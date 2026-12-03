@@ -960,8 +960,8 @@ async function takeOverHome(carry: boolean): Promise<string | undefined> {
   log(`sync: took over ${current!.home}’s record from ${taken.from}${kept ? ', keeping its settings' : ' (its settings folder wasn’t found)'}`);
   await remember(shared, named.generation);
   const choices = 'whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two)';
-  return kept ? `${own.name} syncs this home now, and keeps ${taken.from}’s choices: ${choices}.`
-    : `${own.name} syncs this home now, with its own settings: ${taken.from}’s settings folder wasn’t found, so History is kept for as many days `
+  return kept ? `${own.name} manages this home now and keeps ${taken.from}’s choices. That covers ${choices}.`
+    : `${own.name} manages this home now, with its own settings. ${taken.from}’s settings folder wasn’t found, so History is kept for as many days `
       + `as ${own.name} keeps it, and anything older is dropped at its next change.`;
 }
 /** Where a build keeps its settings: beside this build's folder, named as every build's is (the standard app's by the package's name, any other's by its bundle id: `own` above). */

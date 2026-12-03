@@ -3109,7 +3109,7 @@ const headerResultWords = a => a.run(`(() => {
   return parts.join(' ');
 })()`);
 
-/** Checks that `.header-bar` stays 48px with `.page-title` visible and `sentence` (or its "stopped being..." or " · changed" words when `allowShortName`) is shown whole in Row 2 without Show all, with Undo, × and any (?) inside the window. */
+/** Checks that `.header-bar` stays 48px with `.page-title` visible, no Row-2 `.band-profile` draws, and controls fit; for a `· changed` ending checks `#status-profile` and spoken text, and for a departure sentence checks Row 1's `.band-text`. */
 const profileSentenceWhole = (a, sentence, { allowShortName = false, undoId = '#outcome-undo', dismissId = '#outcome-dismiss' } = {}) => a.run(`((sentence, allowShortName, undoId, dismissId) => {
   const header = document.querySelector('#header');
   const bar = header?.querySelector('.header-bar');
@@ -3118,28 +3118,19 @@ const profileSentenceWhole = (a, sentence, { allowShortName = false, undoId = '#
   const undo = undoId ? header?.querySelector(undoId) : null;
   const dismiss = header?.querySelector(dismissId);
   if (!header || !bar || !result || (undoId && !undo) || !dismiss) return { ok: false, why: 'missing header/bar/result/undo/dismiss' };
-  const bRect = bar.getBoundingClientRect(), hRect = header.getBoundingClientRect(), rRect = result.getBoundingClientRect();
+  const bRect = bar.getBoundingClientRect(), hRect = header.getBoundingClientRect();
   const titleVisible = !!title && title.offsetWidth > 0;
   const uRect = undo?.getBoundingClientRect(), dRect = dismiss.getBoundingClientRect();
-  const el = result.querySelector('.band-profile'), words = ${PROFILE_WORDS}(el);
-  if (!el || words !== sentence) return { ok: false, why: 'sentence not in .band-profile', got: words };
-  const nameEl = el.querySelector('.band-profile-name'), restEl = el.querySelector('.band-profile-rest');
-  if (!nameEl || !restEl) return { ok: false, why: 'missing name/rest spans' };
-  // A " · changed" line carries its (?), inside the window and the header; the older sentence has none.
-  const mark = el.querySelector('.info-mark')?.getBoundingClientRect(), wantsMark = sentence.endsWith(' · changed');
-  const markFits = wantsMark ? !!mark && mark.width > 0 && mark.right <= rRect.right + 1 && mark.right <= window.innerWidth + 1 && mark.bottom <= hRect.bottom + 1 : !mark;
-  const eRect = el.getBoundingClientRect(), nRect = nameEl.getBoundingClientRect(), restRect = restEl.getBoundingClientRect();
-  const restClipped = restRect.width <= 0 || restRect.bottom > hRect.bottom + 1 || restRect.right > eRect.right + 1
-    || restRect.right > rRect.right + 1 || restRect.right > window.innerWidth + 1 || restEl.scrollWidth > restEl.clientWidth + 1;
-  const nameShortened = nameEl.scrollWidth > nameEl.clientWidth;
-  const nameClipped = nRect.width <= 0 || nRect.bottom > hRect.bottom + 1 || nRect.right > restRect.left + 1 || (!allowShortName && nameShortened);
-  const moreEl = result.querySelector('#outcome-reload-more');
-  const moreOk = !moreEl || moreEl.hidden || (moreEl.getBoundingClientRect().height <= 20 && moreEl.scrollWidth <= moreEl.clientWidth + 1);
+  const hasRow2Profile = !!result.querySelector('.band-profile, .result-profile-row');
   const controlsFit = (!uRect || (uRect.width > 0 && uRect.right <= window.innerWidth + 1 && uRect.bottom <= hRect.bottom + 1))
     && dRect.width > 0 && dRect.right <= window.innerWidth + 1 && dRect.bottom <= hRect.bottom + 1;
-  return { ok: Math.round(bRect.height) === 48 && titleVisible && !restClipped && !nameClipped && moreOk && controlsFit && markFits && el.getAttribute('title') === sentence,
-    barH: Math.round(bRect.height), headerH: Math.round(hRect.height), titleVisible, restClipped, nameClipped, nameShortened, moreOk, controlsFit, markFits, title: el.getAttribute('title'),
-    nameScrollW: nameEl.scrollWidth, nameClientW: nameEl.clientWidth, restScrollW: restEl.scrollWidth, restClientW: restEl.clientWidth };
+  const isChanged = sentence.endsWith(' · changed');
+  const statusText = document.getElementById('status-profile')?.textContent?.trim() ?? '';
+  const lead = result.querySelector('.band-done > .band-text, .toolbar-result-text')?.textContent?.trim() ?? '';
+  const spoken = document.getElementById('announcement')?.dataset.text ?? '';
+  const matched = isChanged ? statusText === sentence && spoken.includes(sentence) && !lead.includes('· changed') : lead.includes(sentence);
+  return { ok: Math.round(bRect.height) === 48 && titleVisible && !hasRow2Profile && controlsFit && matched,
+    barH: Math.round(bRect.height), headerH: Math.round(hRect.height), titleVisible, hasRow2Profile, controlsFit, matched, statusText, lead, nameShortened: allowShortName };
 })(${JSON.stringify(sentence)}, ${JSON.stringify(allowShortName)}, ${JSON.stringify(undoId)}, ${JSON.stringify(dismissId)})`);
 
 /**
@@ -4041,31 +4032,26 @@ async function practiceFlow() {
   await openKind(a, 'skills');
   await switchFromBar('Incident');
   // Every ordinary act that ends Incident says so; its Undo, on-then-off in one run, a keep-out, and a switch from the bar say none.
-  // Before the click, standup's opened row says what it would end in the words said after it: Incident · changed.
-  const standupEnds = `#${rowPart('profile-ends', 'skills', 'standup')}`;
-  await openRow('standup', standupEnds);
-  same('before the click, the opened row’s last line says in short what the status bar will then say, the whole forecast and Incident staying saved on hover',
-    [(await a.text(standupEnds))?.trim(), await a.run(`document.querySelector(${JSON.stringify(standupEnds)})?.title`)],
-    ['If on, would show Incident · changed.', 'If on, only this item changes: the status bar will say Incident · changed. Incident stays saved: Undo, or applying it, puts it back in use.']);
-  await shotOpen('profile-changed-forecast-860-light', SMALLEST, 'light', () => a.run(`document.querySelector(${JSON.stringify(standupEnds)})?.scrollIntoView({ block: 'center' })`));
+  // Before the click, standup's row switch carries the forecast on hover/focus; no visible profile-ends line on the opened row.
+  const standupSw = `#${rowPart('switch', 'skills', 'standup')}`;
+  await openRow('standup', `#${rowPart('delete', 'skills', 'standup')}`);
+  same('before the click, the opened row omits #profile-ends and the row switch forecasts Incident · changed on focus/hover',
+    [await a.exists(`#${rowPart('profile-ends', 'skills', 'standup')}`), await a.run(`(sw => { sw.focus(); return [sw.getAttribute('aria-description'), sw.title]; })(document.querySelector(${JSON.stringify(standupSw)}))`)],
+    [false, ['The status bar will say Incident · changed.', 'standup: off, in Central Knot only. Click to put it in every tool. The status bar will say Incident · changed.']]);
   await fullSize(a);
-  await a.click(`#${rowPart('switch', 'skills', 'standup')}`);
+  await a.click(standupSw);
   const rowEndsText = await headerResultWords(a);
-  check('turning standup on from its row ends Incident: the result and the bar say Incident · changed',
-    rowEndsText.endsWith(' Incident · changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed',
+  check('turning standup on from its row ends Incident: the status bar and spoken text say Incident · changed, with no Row-2 profile strip',
+    !rowEndsText.includes('Incident · changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed'
+    && (await a.run(`document.getElementById('announcement')?.dataset.text ?? ''`)).includes('Incident · changed')
+    && !(await a.exists('#header .band-profile, #profile-changed-info')),
     [rowEndsText, await a.text('#status-profile')]);
-  await withSidebarOpen(a, ...SMALLEST, async () => {
-    await checkCard(a, 'profile-changed-info', 'What is on differs from Incident, the profile in use. Incident itself is as you saved it; applying it sets what Central Knot manages as it says.', 'the result’s (?) beside Incident · changed says what that means');
-    await shotOpen('profile-changed-result-card-860-light', SMALLEST, 'light', () => a.click('#profile-changed-info'));
-    if (shots) await a.press('Escape');
-  });
-  await fullSize(a);
   await a.click(`#${rowPart('open', 'skills', 'standup')}`);
   for (const [width, height] of [SMALLEST, [1316, 819]]) {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     const whole = await profileSentenceWhole(a, 'Incident · changed');
-    check(`row switch ending Incident shows the profile sentence whole without Show all at ${width} with sidebar open, keeping 48px header`, whole.ok, whole);
+    check(`row switch ending Incident omits Row-2 profile line, shows Incident · changed in status bar and keeps 48px header at ${width}`, whole.ok, whole);
     if (shots) {
       for (const theme of ['light', 'dark']) {
         await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
@@ -4084,7 +4070,7 @@ async function practiceFlow() {
     [(await a.text('#status-profile'))?.trim(), /stopped being the profile|· changed/.test(await headerResultWords(a))],
     ['Incident', false]);
   // A profile that can't be switched to (nothing left in it) is still the one last switched to: Incident emptied, in use while
-  // nothing is on, then ended by notes turned on. Its card makes no promise of a switch. Then all as it was.
+  // nothing is on, then ended by notes turned on. Its status-bar hover makes no promise of a switch. Then all as it was.
   const tickNotes = async () => {
     await a.click('#nav-profiles');
     await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Incident')).click()`); await a.settle();
@@ -4095,13 +4081,11 @@ async function practiceFlow() {
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
   same('emptied, Incident is in use while nothing is on', (await a.text('#status-profile'))?.trim(), 'Incident');
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
-  same('notes on ends it: Incident · changed', [(await headerResultWords(a)).endsWith(' Incident · changed'), (await a.text('#status-profile'))?.trim()], [true, 'Incident · changed']);
-  await withSidebarOpen(a, ...SMALLEST, async () => {
-    await checkCard(a, 'profile-changed-info', 'What is on differs from Incident, the profile in use. Incident itself is as you saved it.', 'the result’s (?) for a profile with nothing in it promises no switch');
-    await shotOpen('profile-changed-empty-card-860-light', SMALLEST, 'light', () => a.click('#profile-changed-info'));
-    if (shots) await a.press('Escape');
-  });
-  await fullSize(a);
+  same('notes on ends it: status bar says Incident · changed with no switch promise and no Row-2 profile strip',
+    [!(await headerResultWords(a)).includes('Incident · changed'), (await a.text('#status-profile'))?.trim(),
+      (await a.run(`document.getElementById('status-profile')?.title ?? ''`)).includes('What is on differs from Incident, the profile in use. Incident itself is as you saved it.'),
+      !(await a.run(`document.getElementById('status-profile')?.title ?? ''`)).includes('applying it')],
+    [true, 'Incident · changed', true, true]);
   await a.click('#outcome-undo');
   await tickNotes();
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
@@ -4166,16 +4150,16 @@ async function practiceFlow() {
     await sizeTo(a, ...SMALLEST);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     const withProblem = await profileSentenceWhole(a, 'Incident · changed');
-    check('at 860 with sidebar open, the profile sentence stays whole beside a problem line and reload chips in the 48px header',
-      withProblem.ok && await a.exists('#header .problem-line') && await a.exists('#header .result-reloads'),
+    check('at 860 with sidebar open, problem line wraps whole beside folded Reload steps in the 48px header with no Row-2 profile strip',
+      withProblem.ok && await a.exists('#header .problem-line') && await a.exists('#header #outcome-reloads-fold, #header .reload-list'),
       withProblem);
     await shotAt860('profile-with-problem-and-chips-860-light');
     await fullSize(a);
   } finally { chmodSync(join(practice, '.claude/skills'), 0o755); }
   await a.click('#outcome-undo');
   // Long 35-letter names (40 is the most a name may have). Incident, the profile last switched to, renamed (found by its id, the
-  // rename keeping it: main.ts profilesSaved): beside the short " · changed" and its (?) the name is shown whole at 860, and the
-  // status bar cuts the name, never " · changed"; a second one in use beside it, both ended name the one last switched to alone.
+  // rename keeping it: main.ts profilesSaved): the status bar cuts the name, never " · changed"; a second one in use beside it,
+  // both ended name the one last switched to alone.
   const longOne = 'QuarterlyWorkspaceManagementReviews', longTwo = 'ProductionWorkspaceDeploymentGuides';
   const openNamed = async name => { await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes(${JSON.stringify(name)})).click()`); await a.settle(); };
   const renameOpen = async name => {
@@ -4191,15 +4175,13 @@ async function practiceFlow() {
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   const oneLong = await profileSentenceWhole(a, `${longOne} · changed`);
-  check('at 860 with sidebar open, the 35-letter name of the profile last switched to, renamed since, is whole beside " · changed" and its (?), with hover title', oneLong.ok, oneLong);
+  check('at 860 with sidebar open, ending the renamed 35-letter profile keeps 48px header with no Row-2 profile strip', oneLong.ok, oneLong);
   same('…and the status bar cuts the name, never " · changed"', await a.run(`(() => {
     const bar = document.getElementById('status-profile'), clip = bar?.querySelector('.status-clip'), word = bar?.querySelector('.status-changed');
     return [clip?.textContent, !!clip && clip.scrollWidth > clip.clientWidth, word?.textContent, !!word && word.getBoundingClientRect().right <= bar.getBoundingClientRect().right + 1];
   })()`), [longOne, true, ' · changed', true]);
   await shotAt860('profile-long-name-860-light');
-  await a.click('#problems-show-all');
-  check('Show all reveals the whole 35-letter profile name', (await a.text('#header .result-whole .band-text') ?? '').includes(`${longOne} · changed`), await a.text('#header .result-whole .band-text'));
-  await a.click('#problems-show-all');
+  same('short folded lead for one ended 35-letter profile omits Show all at 860', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), true);
   await fullSize(a);
   await a.click('#outcome-undo');
   await a.click('#nav-profiles');
@@ -4238,7 +4220,7 @@ async function practiceFlow() {
     [['Incident · changed'], ['Apply Incident to my tools', 'See changes…', 'Edit profiles…'], 'Applying turns 1 item off', false]);
   const keyIds = [await a.run('document.activeElement?.id')];
   for (const key of ['ArrowDown', 'End', 'Home', 'ArrowUp']) { await a.press(key); keyIds.push(await a.run('document.activeElement?.id')); }
-  // ArrowRight expands the focused Switch back row in place; ArrowDown/ArrowUp from inside .pf-menu-changes stay anchored to Switch back; ArrowLeft collapses cleanly.
+  // ArrowRight expands the focused Apply row in place; ArrowDown/ArrowUp from inside .pf-menu-changes stay anchored to Apply; ArrowLeft collapses cleanly.
   await a.press('Home');
   await a.press('ArrowRight');
   const expandedMenu = [
@@ -4257,7 +4239,7 @@ async function practiceFlow() {
   await a.press('ArrowLeft');
   const afterCollapse = [await a.exists('.pf-menu-changes'), await a.exists('#status-profile-edit'), await a.run('document.activeElement?.id')];
   await a.press('Escape');
-  same('menu keys start on Switch back, step over the heading on Home and ArrowUp, expand/collapse via ArrowRight/ArrowLeft omitting Edit profiles… while expanded and restoring it on collapse, and Escape returns focus to the status bar',
+  same('menu keys start on Apply, step over the heading on Home and ArrowUp, expand/collapse via ArrowRight/ArrowLeft omitting Edit profiles… while expanded and restoring it on collapse, and Escape returns focus to the status bar',
     [keyIds, expandedMenu, afterPanelDown, afterPanelUp, afterCollapse, await a.exists('.pf-menu'), await a.run('document.activeElement?.id')],
     [['status-profile-switch-back', 'status-profile-see-changes', 'status-profile-edit', 'status-profile-switch-back', 'status-profile-edit'],
       [['Turns off 1'], ['standup'], ['Apply to my tools', 'Open in Profiles…'], false],
@@ -4361,16 +4343,21 @@ async function practiceFlow() {
       await a.click(`#${rowPart('switch', 'skills', 'review')}`);
       same(`the status bar after ending ${name === oneName ? 'the one in use' : 'both (no fallback to the one in use before)'}`, (await a.text('#status-profile'))?.trim(), status);
       if (name === oneName) {
-        await checkCard(a, 'profile-changed-info', `${oneName} was in use earlier. What is on now differs from it. ${oneName} itself is as you saved it; applying it sets what Central Knot manages as it says.`, 'inferred changed (?) card says the profile was in use earlier');
+        same('inferred changed status bar hover says the profile was in use earlier',
+          (await a.run(`document.getElementById('status-profile')?.title ?? ''`)).includes(`${oneName} was in use earlier. What is on now differs from it. ${oneName} itself is as you saved it; applying it sets what Central Knot manages as it says.`),
+          true);
         await a.click('#status-profile');
         same('its menu offers Apply to my tools for the one in use before', (await a.text('#status-profile-switch-back .pf-menu-name'))?.trim(), `Apply ${oneName} to my tools`);
         await a.press('Escape');
       }
       await withSidebarOpen(a, ...SMALLEST, async () => {
         const whole = await profileSentenceWhole(a, sentence, { allowShortName: true });
-        check(`at 860 with sidebar open, ${name === oneName ? 'a 35-letter profile name fits cleanly' : 'two 35-letter profile names give way'} while the rest of "${sentence.slice(-34)}" stays whole, with hover title`,
-          whole.ok && (name === oneName || whole.nameShortened), whole);
-        if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
+        check(`at 860 with sidebar open, ${name === oneName ? 'ending one 35-letter profile stays clean in status bar' : 'ending two 35-letter profiles keeps departure wording in the header'}`,
+          whole.ok, whole);
+        if (name === oneName) {
+          same('ending one inferred 35-letter profile omits Show all at 860 (short lead fits)', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), true);
+        } else {
+          same('ending two 35-letter profiles keeps departure sentence uncut in 2 lines or expands via Show all', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), false);
           await a.click('#problems-show-all');
           check('Show all reveals the whole sentence', (await a.text('#header .result-whole .band-text') ?? '').includes(sentence), await a.text('#header .result-whole .band-text'));
           await a.click('#problems-show-all');
@@ -5181,9 +5168,14 @@ async function practiceFlow() {
   check('code-reviewer reached Copilot with name, description and prompt, without Claude Code’s own fields', taken[1].includes('description: Reviews a change') && taken[1].includes('You are a careful code reviewer.') && !taken[1].includes('tools:') && !taken[1].includes('model:'), taken[1]);
   check('release-notes reached Claude Code from Codex', readFileSync(join(practice, '.claude/agents/release-notes.md'), 'utf8').includes('Group them as Added, Changed and Fixed.'));
   check('code-reviewer reached Codex as TOML', taken[2].includes('developer_instructions = """'));
-  same('taken in, they are On, and the two Adds, one soon after the other, are said once',
-    [await switchOn(a, 'agents', 'code-reviewer'), await a.text('#header [data-outcome] .band-text'), await a.all('#header .result-reloads .reload-chip')],
-    [true, '2 agents are on: code-reviewer and release-notes.', ['Copilot CLI: new session', 'Codex: new session']]);
+  same('taken in, they are On, and the two Adds, one soon after the other, are said once with 2 reload steps folded',
+    [await switchOn(a, 'agents', 'code-reviewer'), await a.text('#header [data-outcome] .band-text'), (await a.text('#header #outcome-reloads-toggle'))?.trim()],
+    [true, '2 agents are on: code-reviewer and release-notes.', 'Reload steps (2)']);
+  await a.click('#header #outcome-reloads-toggle');
+  same('opening Reload steps (2) shows Copilot CLI and Codex plain instructions',
+    await a.all('#header #outcome-reloads-fold .reload-row-text'),
+    ['In Copilot CLI, start a new session.', 'In Codex, start a new session.']);
+  await a.click('#header #outcome-reloads-toggle');
   // Off takes the agent out of every harness. Central Knot keeps it: its row stays, off, with its description; On (here the
   // result's Undo) writes every harness's file back byte for byte, Claude Code's own fields included.
   await a.click(`#${rowPart('switch', 'agents', 'code-reviewer')}`);
@@ -5720,7 +5712,7 @@ async function practiceFlow() {
   writeFileSync(claudeStub, `#!/bin/sh\n[ "$*" = "plugin update issue-tracker@ck-test-market --scope user" ] || exit 9\nmkdir -p '${newCopy}/skills/triage' && cp '${join(market, 'plugins/issue-tracker/skills/triage/SKILL.md')}' '${newCopy}/skills/triage/'\nprintf '{"version":2,"plugins":{"issue-tracker@ck-test-market":[{"scope":"user","installPath":"${newCopy}","version":"2.0.0"}]}}' > "$HOME/.claude/plugins/installed_plugins.json"\necho 'Plugin "issue-tracker" updated from 1.9.0 to 2.0.0 for scope user.'\n`);
   await a.click('#pupdate-0-issue-tracker');
   for (let tries = 0; tries < 30 && !/Installed · 2\.0\.0/.test(await a.text('.plugin-panel') ?? ''); tries++) await wait(100);
-  const announcementInSight = () => a.run(`(() => { const el = document.querySelector('#announcement'); if (!el) return null; const r = el.getBoundingClientRect(); return { text: el.dataset.text ?? '', visible: !el.classList.contains('visually-hidden') && r.width > 0 && r.height > 0 }; })()`);
+  const announcementInSight = () => a.run(`(() => { const el = document.querySelector('#announcement'), btn = document.querySelector('#message-mark-btn'); if (!el) return null; const r = el.getBoundingClientRect(), mr = btn?.getBoundingClientRect(); return { text: el.dataset.text ?? '', visible: !el.classList.contains('visually-hidden') && ((r.width > 0 && r.height > 0) || (!!mr && mr.width > 0 && mr.height > 0)) }; })()`);
   const updateSaid = await announcementInSight();
   check('the click updates it at once, read back from Claude Code’s record, says it can’t be undone in sight, and offers no Undo', /Installed · 2\.0\.0/.test(await a.text('.plugin-panel') ?? '') && !/Marketplace has/.test(await a.text('.plugin-panel') ?? '')
     && !!updateSaid?.visible && /updated to 2\.0\.0 in Claude Code, which can’t be undone/i.test(updateSaid.text) && !(await a.exists('#plugins-undo')) && !(await a.exists('.plugin-panel .plugin-click')), [await a.text('.plugin-panel'), updateSaid, await a.text('.bands')]);
@@ -5918,7 +5910,7 @@ async function practiceFlow() {
   same('keyboard Undo on Claude Code’s Plugins tab turns the plugin back on, restores the record and focus to its switch, shows the reload line, and stays on the tab',
     [readNow(tabCalls).trim(), await a.run(`document.querySelector(${JSON.stringify(tabSwitch)})?.getAttribute('aria-checked')`),
       (await a.text(`.harness-plugin:has(${tabSwitch}) .harness-plugin-state`))?.trim() ?? '', readNow(pluginsJson) === pluginsRecBefore,
-      (await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', await a.exists('#header .result-reloads'),
+      (await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', await a.exists('#header .reload-list'),
       await a.exists('#harness-tab-plugins[aria-selected="true"]'), focusAfterUndo],
     ['plugin enable issue-tracker@ck-test-market --scope user', 'true', 'Still installed', true, 'Undone: issue-tracker back on in Claude Code.', true, true, 'harness-plugin-switch-ck-test-market-issue-tracker']);
   // A problem made on Plugin marketplaces stays off Codex's Plugins tab and reappears on Plugin marketplaces.
@@ -8168,9 +8160,11 @@ async function sourcesFlow() {
   const everyday = await a.run(`window.centralKnot.saveProfile({ name: 'Everyday', items: ['skill:deslop'] }, ${JSON.stringify(home)})`);
   await a.click('#source-add');
   await until(async () => (await a.all('.source-row')).length === 2);
-  check('Add says the kinds and names are in Central Knot, Off, with Turn them on and profile forecast on the band', /1 skill, 1 agent and 1 MCP server \(notes, reviewer and relay\) are in Central Knot\. All 3 are off\.$/.test(await a.text('.band-done .band-text') ?? '')
+  check('Add says the kinds and names are in Central Knot, Off, with Turn them on forecasting Everyday · changed on focus/hover and no visible profile-stop span', /1 skill, 1 agent and 1 MCP server \(notes, reviewer and relay\) are in Central Knot\. All 3 are off\.$/.test(await a.text('.band-done .band-text') ?? '')
     && (await a.text('#source-turn-made-on'))?.trim() === 'Turn them on'
-    && (await a.text('#source-turn-made-profile'))?.trim() === 'The status bar will say Everyday · changed' && agentRecord()?.on === false, await a.text('.band-done'));
+    && !(await a.exists('#source-turn-made-profile'))
+    && (await a.run(`(btn => { btn.focus(); return btn.getAttribute('aria-description') ?? ''; })(document.getElementById('source-turn-made-on'))`)) === 'The status bar will say Everyday · changed.'
+    && agentRecord()?.on === false, await a.text('.band-done'));
   const kitId = await a.run(`[...document.querySelectorAll('.source-row')].find(row => row.textContent.includes('team/kit')).dataset.source`);
   same('with two sources, every source row has its own Sync this source info mark', await a.run(`(() => {
     const rows = [...document.querySelectorAll('.source-row')];
@@ -8380,6 +8374,41 @@ async function updateFlow() {
     if (label.getBoundingClientRect().width > 0 && label.scrollWidth > label.clientWidth + 1) out.push('its words are cut: ' + label.textContent);
     return out;
   })()`);
+  /** Tabs from #status-facts onto Message + mark and then Release notes inside the card, moves pointer off the card past the 200ms hover timer, and presses Enter to activate the link. */
+  const checkNarrowCardLink = async (app, expectedUrl, browser) => {
+    const pressKey = async (key, code, vk, text) => {
+      for (const type of ['keyDown', 'keyUp']) {
+        await app.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && text ? { text } : {}) });
+      }
+      await app.settle();
+    };
+    const roleAndLabel = await app.run(`(() => { const c = document.getElementById('message-mark-btn-card'); return [c?.getAttribute('role'), c?.getAttribute('aria-label')]; })()`);
+    same('status card holding a link is a labelled region rather than a tooltip', roleAndLabel, ['region', 'Status message']);
+    await app.run(`[...document.querySelectorAll('#status-facts button:not([disabled])')].at(-1)?.focus()`);
+    await pressKey('Tab', 'Tab', 9);
+    const onMark = await app.run(`[document.activeElement?.id, !!document.getElementById('message-mark-btn-card')?.matches(':popover-open')]`);
+    await pressKey('Tab', 'Tab', 9);
+    const onLink = await app.run(`[document.activeElement?.id, !!document.getElementById('message-mark-btn-card')?.matches(':popover-open'), document.getElementById('message-mark-link')?.textContent]`);
+    const cardMid = await app.run(`(() => { const r = document.getElementById('message-mark-btn-card')?.getBoundingClientRect(); return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null; })()`);
+    if (cardMid) {
+      await mouse(app, 'mouseMoved', cardMid, 0);
+      await wait(50);
+      await mouse(app, 'mouseMoved', { x: 0, y: 0 }, 0);
+      await wait(320);
+    }
+    const afterLeave = await app.run(`[document.activeElement?.id, !!document.getElementById('message-mark-btn-card')?.matches(':popover-open')]`);
+    same('Tab onto Message then Release notes keeps the card open even after moving the pointer away past 200ms',
+      [onMark, onLink, afterLeave], [['message-mark-btn', true], ['message-mark-link', true, 'Release notes'], ['message-mark-link', true]]);
+    const beforeOpen = browser ? browser().length : 0;
+    await pressKey('Enter', 'Enter', 13, '\r');
+    const closedAfterEnter = await app.run(`!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`);
+    if (browser) {
+      for (let i = 0; i < 40 && browser().length <= beforeOpen; i++) await wait(100);
+      same('pressing Enter on Release notes inside the card closes it and opens the release notes URL', [closedAfterEnter, browser().slice(beforeOpen)], [true, [expectedUrl]]);
+    } else {
+      same('pressing Enter on Release notes inside the card closes it', closedAfterEnter, true);
+    }
+  };
   /**
    * On Linux, where an AppImage doesn't install updates itself yet (updates.ts whyNoUpdate), this instead: a newer release with
    * Mac files alone is no update; one with an AppImage turns the control into the outlined Update available, whose click opens
@@ -8559,6 +8588,21 @@ async function updateFlow() {
       main.close();
     } else console.log('updateFlow: skipped in-process Mac reason, retained-offer failure, and race status-bar checks on packaged Linux run');
     same('no page errors on Linux beta offer', a.pageErrors, []);
+    await a.quit();
+    // Narrow 860×560 post-update status bar: Release notes lives in the labelled region card, survives pointer-leave while focused, and activates via Enter.
+    const narrowHome = join(scratch, 'this-computers-home-narrow'), narrowData = join(scratch, 'update-linux-narrow-link');
+    const notesUrl = 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6';
+    cpSync(join(root, 'fixtures/home'), narrowHome, { recursive: true });
+    mkdirSync(narrowData, { recursive: true });
+    writeFileSync(join(narrowData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: narrowHome }, update: { tag: 'v0.5.0-preview.6', page: notesUrl, from: 'v0.5.0-preview.5' } }));
+    a = await launch(narrowData, [], HOME, { ...as('v0.5.0-preview.6'), PATH: `${bin}:${join(scratch, 'bin')}:/usr/bin:/bin` });
+    await sizeTo(a, ...SMALLEST);
+    for (let i = 0; i < 40 && !/now on/.test(await a.text('#announcement') ?? ''); i++) await wait(250);
+    same('narrow post-update status bar hides #said-link and shows Message + mark',
+      [await a.run(`document.getElementById('status-message')?.classList.contains('message-cut')`), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.text('#message-mark-btn .message-mark-label')],
+      [true, 'none', 'Message']);
+    await checkNarrowCardLink(a, notesUrl, browser);
+    same('no page errors in narrow post-update link check', a.pageErrors, []);
     await a.quit();
     a = await launch(join(scratch, 'update-untagged'), ['--practice-copy'], HOME, { CK_UPDATE_RELEASES: fixture.releasesUrl });
     await a.click('#nav-settings');
@@ -8742,14 +8786,25 @@ async function updateFlow() {
     same('while downloading, the icon is ringed by the progress', await a.run(`Number(document.querySelector('#update-control .update-glyph.with-progress')?.style.getPropertyValue('--progress')) > 0`), true);
     same('nor while downloading', [await sidebarFit(), await crowding()], [[], []]);
     await reaches('held');
-    same('nor with the restart held and its reason as a mark', [await a.run(`getComputedStyle(document.getElementById('message-mark')).display !== 'none'`), await crowding()], [true, []]);
+    same('nor with the restart held and its reason as a keyboard-readable mark', [await a.run(`getComputedStyle(document.getElementById('message-mark')).display !== 'none'`), await a.exists('#message-mark-btn'), await crowding()], [true, true, []]);
+    await a.run(`document.getElementById('message-mark-btn')?.focus()`);
+    await a.press('Enter');
+    same('Enter on #message-mark-btn opens the full status message popover above #status and Escape closes it',
+      [await a.run(`!!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`),
+        await a.run(`(() => { const c = document.getElementById('message-mark-btn-card')?.getBoundingClientRect(), s = document.getElementById('status')?.getBoundingClientRect(); return !!c && !!s && c.bottom <= s.top + 1; })()`),
+        (await a.text('#message-mark-btn-card') ?? '').length > 0],
+      [true, true, true]);
+    await a.press('Escape');
     await fitsBothWays('Restart to update, held');
     await a.quit();
     writeFileSync(join(narrowData, 'app-settings.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(narrowData, 'app-settings.json'), 'utf8')), update: { tag: 'v0.5.0-preview.6', page: 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6', from: 'v0.5.0-preview.5' } }));
     a = await launch(narrowData, [], HOME, as('v0.5.0-preview.6'));
     await sizeTo(a, ...SMALLEST);
     for (let i = 0; i < 40 && !/now on/.test(await a.text('#announcement') ?? ''); i++) await wait(250);
-    same('nor after the restart, where the note is its mark and the release notes link waits in Settings', [await a.exists('#status-profile'), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await crowding()], [true, 'none', []]);
+    same('nor after the restart, where Message + mark stand in and #said-link hides without crowding',
+      [await a.exists('#status-profile'), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.text('#message-mark-btn .message-mark-label'), await a.run(`getComputedStyle(document.querySelector('#message-mark-btn .message-mark-label')).display !== 'none'`), await crowding()],
+      [true, 'none', 'Message', true, []]);
+    await checkNarrowCardLink(a, 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6');
     same('no page errors in the narrow window', a.pageErrors, []);
     await a.quit();
     // A build with no release tag never offers updates, and Settings says why (on macOS; on Windows nothing is shown).
@@ -10110,7 +10165,7 @@ async function freedOtherWaysFlow() {
     same(`the alpha moved to the Trash by hand, then ${how}: this build syncs the home, with the alpha's Automatic sync (off) and History days (90)`, [await a.exists('#held'), held.owner(), held.settings()], [false, 'com.centralknot.firstlook', [false, 90]]);
     await a.run(`window.centralKnot.syncNow(${JSON.stringify(held.home)})`);
     check(`and a History write after it keeps the entry from 60 days ago (${how})`, readFileSync(held.notes('.copilot'), 'utf8') === held.edited && held.aged());
-    if (how === 'Refresh') check('Refresh says so in the status bar', (await a.text('#announcement') ?? '').startsWith('Central Knot syncs this home now, and keeps Central Knot Alpha’s choices'), await a.text('#announcement'));
+    if (how === 'Refresh') check('Refresh says so in the status bar', (await a.text('#announcement') ?? '').startsWith('Central Knot manages this home now and keeps Central Knot Alpha’s choices.'), await a.text('#announcement'));
     same(`no page errors, freed by ${how}`, a.pageErrors, []);
     await a.quit();
   }
@@ -10153,7 +10208,7 @@ async function freedOtherWaysFlow() {
   same('without the alpha’s settings folder, the screen promises nothing of it: this build’s own settings, History’s days among them', await b.text('#held > p:nth-of-type(3)'),
     'Central Knot Alpha syncs this home, but its settings folder isn’t on this Mac, so Central Knot will use its own settings, among them how many days of History are kept: anything older is dropped at its next change. Any marketplace added only in Central Knot Alpha doesn’t carry over.');
   await b.click('#held-replace');
-  check('and the result says the same, with this build’s settings as they were', (await b.text('[data-outcome] .band-text') ?? '').startsWith('Central Knot syncs this home now, with its own settings: Central Knot Alpha’s settings folder wasn’t found') && bare.owner() === 'com.centralknot.firstlook' && JSON.stringify(bare.settings()) === JSON.stringify([false, undefined]), [await b.text('[data-outcome] .band-text'), bare.settings()]);
+  check('and the result says the same, with this build’s settings as they were', (await b.text('[data-outcome] .band-text') ?? '').startsWith('Central Knot manages this home now, with its own settings. Central Knot Alpha’s settings folder wasn’t found') && bare.owner() === 'com.centralknot.firstlook' && JSON.stringify(bare.settings()) === JSON.stringify([false, undefined]), [await b.text('[data-outcome] .band-text'), bare.settings()]);
   same('no page errors, no settings folder', b.pageErrors, []);
   await b.quit();
   // Another folder whose record names the alpha, gone before this build ever opened (Automatic sync off, 90 days, plugin updates
@@ -10246,7 +10301,7 @@ async function thisMacTakeOverFlow() {
   const a = await mine.open(true);
   same('this Mac’s home at launch: the record names this build by its name, the alpha’s Automatic sync (off) and 90 days are this build’s, and no tool file changed',
     [mine.record().owner, mine.record().ownerName, mine.settings(), JSON.stringify(toolFiles(mine.home)) === JSON.stringify(files)], ['com.centralknot.firstlook', 'Central Knot', [false, 90], true]);
-  check('the status bar says so, once', (await a.text('#announcement') ?? '').startsWith('Central Knot syncs this home now, and keeps Central Knot Alpha’s choices') && (await a.run('window.centralKnot.refresh()')).tookOver === undefined, await a.text('#announcement'));
+  check('the status bar says so, once', (await a.text('#announcement') ?? '').startsWith('Central Knot manages this home now and keeps Central Knot Alpha’s choices.') && (await a.run('window.centralKnot.refresh()')).tookOver === undefined, await a.text('#announcement'));
   await openKind(a, 'skills');
   check('no band names the alpha, and nothing asks Resume', !(await a.exists('#resume')) && !(await a.text('.bands') ?? '').includes('Central Knot Alpha'), await a.text('.bands'));
   await a.run(`window.centralKnot.syncNow(${JSON.stringify(mine.home)})`);
@@ -10328,7 +10383,7 @@ async function otherBuildFlow() {
   await a.click('#held-replace');
   const said = await a.text('[data-outcome] .band-text') ?? '';
   check('Replace: the alpha is in the stand-in Trash, the held screen is gone and the pages are back', !existsSync(alphaPath) && inTrash().join() === 'Central Knot Alpha.app' && !(await a.exists('#held')) && await a.exists('#nav-library'), inTrash());
-  check('the band says first that this build syncs the home now and keeps the alpha’s choices, then where the alpha went', said.startsWith('Central Knot syncs this home now, and keeps Central Knot Alpha’s choices: whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two). Central Knot Alpha is in the Trash, where it stays until you empty the Trash.'), said);
+  check('the band says first that this build manages the home and keeps the alpha’s choices, then where the alpha went', said.startsWith('Central Knot manages this home now and keeps Central Knot Alpha’s choices. That covers whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two). Central Knot Alpha is in the Trash, where it stays until you empty the Trash.'), said);
   same('the record is this build’s now', JSON.parse(readFileSync(join(home, '.central-knot/sync.json'), 'utf8')).owner, 'com.centralknot.firstlook');
   same('the alpha’s Automatic sync (off) and History’s days (90) are this build’s', [JSON.parse(readFileSync(join(data, 'sync-settings.json'), 'utf8')).syncOn, JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8')).historyDays, await a.run(`document.querySelector('#sync-switch').getAttribute('aria-checked')`)], [false, 90, 'false']);
   check('with Automatic sync off, no pass wrote: the edit waits in Claude Code', readFileSync(notes('.claude'), 'utf8') === edited && readFileSync(notes('.copilot'), 'utf8') !== edited);
@@ -12961,23 +13016,35 @@ esac
   await done();
   same('On installs it in Claude Code with its own command and puts its items in Pi', [calls(), installed(), inPi(), await marks(), await switchIs('#pswitch-0-issue-tracker')],
     [['plugin marketplace add ' + market, 'plugin install issue-tracker@ck-test-market --scope user'], true, [true, true], ['installed', 'items'], 'true']);
-  // With his pattern in Pi's list, Row 1 carries what the switch did (no reload sentence), Row 2 carries Claude Code's /reload-plugins and Pi's /reload chips at 48px.
+  // With his pattern in Pi's list, Row 1 carries what the switch did (no reload sentence), and 2 reload steps fold behind Reload steps (2) at 48px.
   const pluginRow1 = await a.text('#plugins-result .toolbar-result-text') ?? '';
-  check('the result says what the switch did on Row 1 without reload text, Claude Code /reload-plugins and Pi /reload chips on Row 2, Undo and .header-bar 48px',
+  check('the result says what the switch did on Row 1 without reload text, folds 2 reload steps behind Reload steps (2), Undo and .header-bar 48px',
     /issue-tracker: installed in Claude Code; its items put in Pi; \+skills\/triage\/SKILL\.md added to Pi’s skills list \(settings\.json\), where a pattern keeps skills out\./.test(pluginRow1)
     && !/In Pi, type \/reload\.|\/reload-plugins/.test(pluginRow1) && await a.exists('#plugins-undo')
-    && await a.run(`(() => { const c = document.querySelector('#outcome-copy-claude-cli'), b = document.querySelector('#outcome-copy-pi-cli'); return !!c && c.textContent?.trim() === 'Claude Code: /reload-plugins' && c.dataset.copy === '/reload-plugins' && c.title === 'Type this in your Claude Code session.' && !!b && b.textContent?.trim() === 'Pi: /reload' && b.dataset.copy === '/reload' && b.title === 'Type this in your Pi session.' && document.querySelector('#header > .header-bar').offsetHeight === 48 && (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0; })()`),
+    && (await a.text('#header #outcome-reloads-toggle'))?.trim() === 'Reload steps (2)'
+    && await a.run(`document.querySelector('#header > .header-bar').offsetHeight === 48 && (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0`),
     await a.text('#header'));
+  await a.click('#header #outcome-reloads-toggle');
+  same('opening Reload steps (2) shows Claude Code /reload-plugins and Pi /reload Copy buttons',
+    await a.run(`(() => { const c = document.querySelector('#outcome-copy-claude-cli'), b = document.querySelector('#outcome-copy-pi-cli'); return [c?.textContent?.trim(), c?.dataset.copy, c?.title, b?.textContent?.trim(), b?.dataset.copy, b?.title]; })()`),
+    ['Claude Code: /reload-plugins', '/reload-plugins', 'Type this in your Claude Code session.', 'Pi: /reload', '/reload', 'Type this in your Pi session.']);
   await a.run(`(() => { window.__copied = []; Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => { window.__copied.push(text); return Promise.resolve(); } }); })()`);
   await a.click('#outcome-copy-claude-cli');
-  same('Example 4: clicking Claude Code plugin skill chip copies /reload-plugins', await a.run(`window.__copied`), ['/reload-plugins']);
+  same('Example 4: clicking Claude Code plugin skill button copies /reload-plugins', await a.run(`window.__copied`), ['/reload-plugins']);
+  await a.click('#header #outcome-reloads-toggle');
   same('the home records it On, kept out of nothing', [entry()?.on, entry()?.except], [true, []]);
   await sizeTo(a, 860, 560);
   if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
   same('Plugin marketplaces keeps .page-title visible on the 860 rail with a Row-2 header result',
     await a.run(`[document.querySelector('.page-title')?.textContent, (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0]`), ['Plugin marketplaces', true]);
-  // In-flow Show all on Plugin marketplaces keeps the marketplace pane unobstructed at both 860×560 and 1316×822 without collapsing Row 2.
+  // Opening Reload steps (2) or Show all (when lead text is cut) keeps the marketplace pane unobstructed at both 860×560 and 1316×822.
   const marketClear = () => a.run(`(() => { const h = document.getElementById('header'), pane = [...document.querySelectorAll('.plugins-toolbar, #plugins-scroll')].find(el => el.offsetHeight > 0); if (!h || !pane) return null; return { headerH: h.offsetHeight, clear: pane.getBoundingClientRect().top >= h.getBoundingClientRect().bottom - 1 }; })()`);
+  await a.click('#header #outcome-reloads-toggle');
+  const marketFold860 = await marketClear();
+  same('Plugin marketplaces opened Reload steps (2) at 860×560 stays in flow (> 105px) above the marketplace pane with no cutoff',
+    [(marketFold860?.headerH ?? 0) > 105, marketFold860?.clear, await a.run(CUT_OFF)], [true, true, []]);
+  await a.click('#header #outcome-reloads-toggle');
+  same('Plugin marketplaces 1-line clipped lead draws Show all at 860×560', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), false);
   await a.click('#problems-show-all');
   const marketWhole860 = await marketClear();
   same('Plugin marketplaces Show all at 860×560 expands in flow (> 105px) above the marketplace pane',
@@ -13355,21 +13422,17 @@ esac
   await done();
   same('Undo installs it in Claude Code again, the record as before, the focus on the row’s switch, and says what was not brought back', [calls().at(-1), installed(), entry()?.on, entry()?.except, await a.run(`document.activeElement?.id`), await a.text('#plugins-result .toolbar-result-text')],
     ['plugin install issue-tracker@ck-test-market --scope user', true, true, ['pi-cli'], tabSwitch, 'Undone: issue-tracker reinstalled in Claude Code, without its saved options.']);
-  // At 860×600 (sidebar open, light and dark): the consequential Undo keeps #366's Row 2 reload chip and Show all in the 48px header,
-  // stays quiet in the status bar, and opening Show all reveals the whole sentence and reload row without covering the tool switcher or tabs.
+  // At 860×560 (sidebar open, light and dark): the consequential Undo renders Claude Code's 1 reload step inline in #header .reload-list,
+  // keeps 48px header and Harnesses / crumb, stays quiet in the status bar, and omits needless Show all when lead text is uncut.
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   for (const look of ['light', 'dark']) {
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }] });
     await themeSettled();
-    const fit = await a.run(`(() => { const b = document.querySelector('#header > .header-bar'), more = document.querySelector('#problems-show-all'), bar = document.querySelector('#announcement'), crumb = document.querySelector('#header .crumb-word'); return [b?.offsetHeight ?? 0, (crumb?.offsetWidth ?? 0) > 0, document.querySelector('#header .result-reloads #outcome-copy-claude-cli')?.dataset.copy ?? '', !more?.hidden ? more?.textContent?.trim() ?? '' : '', !!bar?.classList.contains('visually-hidden')]; })()`);
-    same(`consequential Undo keeps 48px .header-bar, visible Harnesses / crumb, reload chip, Show all, and quiet status bar at 860 (${look})`, fit, [48, true, '/reload-plugins', 'Show all', true]);
+    const fit = await a.run(`(() => { const b = document.querySelector('#header > .header-bar'), more = document.querySelector('#problems-show-all'), bar = document.querySelector('#announcement'), crumb = document.querySelector('#header .crumb-word'), text = document.querySelector('#plugins-result .toolbar-result-text'); const textCut = !!text && (text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight); return [b?.offsetHeight ?? 0, (crumb?.offsetWidth ?? 0) > 0, document.querySelector('#header .reload-list #outcome-copy-claude-cli')?.dataset.copy ?? '', (!more?.hidden) === textCut, !!bar?.classList.contains('visually-hidden')]; })()`);
+    same(`consequential Undo keeps 48px .header-bar, visible Harnesses / crumb, inline reload line, truthful Show all, and quiet status bar at 860 (${look})`, fit, [48, true, '/reload-plugins', true, true]);
   }
-  await a.click('#problems-show-all');
-  same('Show all opens the whole sentence and Claude Code’s reload row without covering the tool switcher or tabs',
-    await a.run(`(() => { const w = document.querySelector('#header #result-whole.result-whole')?.getBoundingClientRect(), b = document.querySelector('.harness-bar')?.getBoundingClientRect(), t = document.querySelector('#result-whole .toolbar-result-text'); return [!!w && !!b && w.bottom <= b.top + 1, !!t && t.scrollHeight <= t.clientHeight + 1 && t.scrollWidth <= t.clientWidth + 1, document.querySelector('#problems-show-all')?.textContent?.trim() ?? '', document.querySelector('#result-whole #outcome-copy-claude-cli')?.dataset.copy ?? '']; })()`),
-    [true, true, 'Show less', '/reload-plugins']);
-  await a.click('#problems-show-all');
+  same('consequential Undo keeps its 1-line lead uncut at 860 so Show all stays hidden', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), true);
   await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await fullSize(a);
   await a.click('#nav-plugins');
@@ -14763,8 +14826,8 @@ fs.writeFileSync(record, JSON.stringify(now));
   check('three failing plugins and one installed: the sentence says first what didn’t go through, then one ×, the first reason and Show all 3 reasons',
     !missing.length && JSON.stringify(plugActual) === JSON.stringify(plugExpected),
     { actual: plugActual, expected: plugExpected, missing, ...(Object.keys(seen).length ? { seen } : {}), sentence: plugSentence });
-  // Folded, only the name gives way, and no more than its own width: what failed begins right after it.
-  same('folded, what failed begins right after the plugin’s name, with no gap', await a.run(`(text => { const name = text.querySelector('.item-name'), range = document.createRange(); range.selectNodeContents(name); const next = name.nextElementSibling; if (!next) return null; const end = range.getBoundingClientRect().right; range.selectNodeContents(next); return Math.round(range.getBoundingClientRect().left - end); })(document.querySelector('#header .problem-text'))`), 0);
+  // Folded, the problem line wraps whole and what failed begins right after the plugin's name on line 1, with no gap.
+  same('folded, what failed begins right after the plugin’s name, with no gap', await a.run(`(text => { const name = text.querySelector('.item-name'), range = document.createRange(); range.selectNodeContents(name); const next = name.nextElementSibling; if (!next) return null; const end = range.getBoundingClientRect().right; range.selectNodeContents(next); const first = range.getClientRects()[0] ?? range.getBoundingClientRect(); return Math.round(first.left - end); })(document.querySelector('#header .problem-text'))`), 0);
   /** Pictures of the run's result (with --shots): light at 1280×800, dark at 860×600 and 1728×1080, then back light at 1280. */
   const resultShots = async name => {
     if (!shots) return;
@@ -16388,6 +16451,13 @@ async function overviewFlow() {
         spokenStartsWithOpened: (said?.dataset.text ?? '').startsWith('Opened '),
       };
     })()`), { homeText: process.platform === 'darwin' ? 'This Mac’s home' : 'This computer’s home', homeVisible: true, quiet: true, markHidden: true, spokenStartsWithOpened: true });
+    // Routine Refresh on Library at wide 1316×822 is also screen-reader-only (same rule at every width and on every page).
+    await q.click('#nav-library');
+    await q.click('#header-refresh');
+    same('routine Library Refresh with nothing changed stays screen-reader-only at 1316 with no mark', await q.run(`(() => {
+      const said = document.getElementById('announcement'), mark = document.getElementById('message-mark');
+      return [!!said?.classList.contains('visually-hidden'), !mark || mark.hidden === true, /Nothing changed\.$/.test(said?.dataset.text ?? '')];
+    })()`), [true, true, true]);
     same('no page errors, quiet actual-home launch', q.pageErrors, []);
   } finally { await q.quit(); }
 }
@@ -18539,15 +18609,16 @@ async function usageFlow() {
   if (shots) { for (const [width, height] of [[1316, 819], SMALLEST]) { await sizeTo(a, width, height); await a.shot(`usage-band-${width}`); } await fullSize(a); }
   const filesOf = names => Object.fromEntries(names.flatMap(name => [claude, codex, shared].map(root => [join(root, name), readNow(join(root, name, 'SKILL.md'))])));
   const before = filesOf(['standup', 'spare']);
-  same('before Turn these off, beside it, the profile in use it would end (named changed then: no switch since it came into use), its sentence on hover',
-    [(await a.text('#unused-profile'))?.trim(), await a.run(`document.getElementById('unused-profile')?.title`)], ['Would show Everyday · changed', 'If off, the status bar will say Everyday · changed. Everyday stays saved: Undo, or applying it, puts it back in use.']);
+  same('before Turn these off, no visible #unused-profile span; focus/hover on #turn-unused-off forecasts Everyday · changed',
+    [await a.exists('#unused-profile'), await a.run(`(b => { b.focus(); return [b.getAttribute('aria-description'), b.title]; })(document.getElementById('turn-unused-off'))`)],
+    [false, ['The status bar will say Everyday · changed.', 'The status bar will say Everyday · changed.']]);
   await a.click('#turn-unused-off');
   for (let tries = 0; tries < 50 && !(await a.exists('#outcome-undo')); tries++) await wait(100);
   for (const [width, height] of [SMALLEST, [1316, 819]]) {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     const whole = await profileSentenceWhole(a, 'Everyday · changed');
-    check(`Turn these off ending Everyday shows Everyday · changed whole without Show all at ${width} with sidebar open, keeping 48px header`, whole.ok, whole);
+    check(`Turn these off ending Everyday omits Row-2 profile strip, shows Everyday · changed in status bar and keeps 48px header at ${width}`, whole.ok, whole);
     if (shots) {
       for (const theme of ['light', 'dark']) {
         await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
@@ -18561,9 +18632,9 @@ async function usageFlow() {
     await wait(80);
   }
   await fullSize(a);
-  same('Turn these off: one click removes Central Knot’s copies, leaves spare’s shared copy, says Codex still reads spare another way and Everyday changed, with one Undo; the chip, now at 0, is gone',
+  same('Turn these off: one click removes Central Knot’s copies, leaves spare’s shared copy, says Codex still reads spare another way while status bar shows Everyday · changed, with one Undo; the chip, now at 0, is gone',
     [await headerResultWords(a), (await a.text('#status-profile'))?.trim(), Object.entries(filesOf(['standup', 'spare'])).filter(([, body]) => body), (await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'spare')}"] .row-tag`))?.trim(), await withFilter(a, () => a.exists('.chip[data-tip="No use seen in 30 days"]'))],
-    ['Turned off 2 skills with no use seen in the last 30 days: spare and standup. Codex still reads spare another way. Everyday · changed', 'Everyday · changed', [[join(shared, 'spare'), before[join(shared, 'spare')]]], 'another copy in Codex', false]);
+    ['Turned off 2 skills with no use seen in the last 30 days: spare and standup. Codex still reads spare another way.', 'Everyday · changed', [[join(shared, 'spare'), before[join(shared, 'spare')]]], 'another copy in Codex', false]);
   await a.click('#outcome-undo');
   for (let tries = 0; tries < 50 && JSON.stringify(filesOf(['standup', 'spare'])) !== JSON.stringify(before); tries++) await wait(100);
   same('its one Undo puts both back On, every file byte for byte, and the chip offers them again',
@@ -18577,7 +18648,7 @@ async function usageFlow() {
   const chipOn = () => withFilter(a, () => a.run(`document.querySelector('.chip-on')?.dataset.tip`));
   const afterOne = [await sectionsNow(a, 'skills'), await chipOn()];
   await a.clickInRun(`#${rowPart('switch', 'skills', 'spare')}`);
-  same('spare, clicked soon after standup, joins its run: said once, with Everyday changed', await headerResultWords(a), '2 skills are off: standup and spare. Codex still reads spare another way. Everyday · changed');
+  same('spare, clicked soon after standup, joins its run: said once with Everyday · changed in status bar', [await headerResultWords(a), (await a.text('#status-profile'))?.trim()], ['2 skills are off: standup and spare. Codex still reads spare another way.', 'Everyday · changed']);
   await a.shot('usage-chip-pinned');
   same('with the chip on, rows turned Off by their own switch stay listed where they were, and the chip stays on', [afterOne, [await sectionsNow(a, 'skills'), await chipOn()], [await switchOn(a, 'skills', 'standup'), await switchOn(a, 'skills', 'spare')]],
     [[[['on', ['standup', 'spare']]], 'No use seen in 30 days'], [[['on', ['standup', 'spare']]], 'No use seen in 30 days'], [false, false]]);
@@ -19187,9 +19258,9 @@ async function usageFlow() {
       await fullSize(a);
       return metrics;
     };
-    same('ux1a: band is one line for 8 shown, 6 in this action · 2 from plugins beside Turn 6 off everywhere, with no Undo',
+    same('ux1a: band is one line for 8 shown, 6 in this action · 2 also in a plugin beside Turn 6 off everywhere, with no Undo',
       [await a.text('#unused-band .usage-lead'), (await a.text('#unused-counted-toggle'))?.trim(), await a.run(`document.querySelector('#unused-counted-toggle')?.getAttribute('aria-expanded')`), await a.exists('#unused-counted'), (await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim()],
-      ['8 with no use seen in 30 days.', 'What’s counted', 'false', false, '6 in this action · 2 from plugins', 'Turn 6 off everywhere']);
+      ['8 with no use seen in 30 days.', 'What’s counted', 'false', false, '6 in this action · 2 also in a plugin', 'Turn 6 off everywhere']);
     const collapsedCounts = await captureUx1a('band');
     // At 860 the profiles Turn 6 off would end, beside it, take the room of the lead's end: a second line (16 px), no more.
     const twoLines = collapsedCounts[1316]?.height + 16;
@@ -19199,17 +19270,17 @@ async function usageFlow() {
         collapsedCounts[860]?.scopeVisible, collapsedCounts[860]?.scopeBesideBtn],
       [true, true, true, true, true, true]);
     console.log(`usageFlow ux1a collapsed band: 860=${JSON.stringify(collapsedCounts[860])} 1316=${JSON.stringify(collapsedCounts[1316])}`);
-    // Skipped plugin rows show Also in a plugin + Open row at 860 with sidebar open without cutting names or usage cells, open by keyboard without writing, and are unmarked while selecting.
+    // Skipped plugin rows show Also in team-kit + Open row at 860 with sidebar open without cutting names or usage cells, open by keyboard without writing, and are unmarked while selecting.
     await sizeTo(a, 860, 560);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     const markedAt860 = await skippedRowsState();
-    same('ux1a: at 860 with sidebar open, both skipped plugin rows say Also in a plugin + Open row whole without cutting names, and the 6 skills stay normal',
+    same('ux1a: at 860 with sidebar open, both skipped plugin rows say Also in team-kit + Open row whole without cutting names, and the 6 skills stay normal',
       [...uxSkills.map(k => [markedAt860[rowPart('', 'skills', k)]?.text, markedAt860[rowPart('', 'skills', k)]?.skip]),
         ...['plug-audit', 'plug-triage'].map(k => markedAt860[rowPart('', 'agents', k)]),
         await a.run(`document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'agents', 'plug-audit'))}] .ov-used')?.getAttribute('title')?.includes('Also in team-kit in Claude Code. Review it on its own row.')`)],
       [...uxSkills.map(() => ['no use seen', false]),
-        { text: 'Also in a plugin', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-audit'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true },
-        { text: 'Also in a plugin', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-triage'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true },
+        { text: 'Also in team-kit', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-audit'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true },
+        { text: 'Also in team-kit', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-triage'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true },
         true]);
     const beforeOpenRow = [readFileSync(uxRecord('skills'), 'utf8'), readFileSync(uxRecord('agents'), 'utf8')];
     const openRowBtnId = rowPart('used-open', 'agents', 'plug-audit');
@@ -19297,22 +19368,25 @@ async function usageFlow() {
     await a.click('#header-refresh');
     await uxUntil(async () => !(await a.run(`(document.querySelector('.bands')?.textContent ?? '').includes('damaged')`)));
 
-    // Turn 6 off everywhere: 6 skills off, 2 plugin agents stay on, result alone names BOTH ended profiles, as its mark did before.
-    same('ux1a: after Turn 6 off everywhere, both profiles it would end', (await a.text('#unused-profile'))?.trim(), 'Would leave Everyday and Focus');
+    // Turn 6 off everywhere: no visible #unused-profile; focus on #turn-unused-off forecasts both ended profiles, and after the click the result keeps the departure wording.
+    same('ux1a: #turn-unused-off forecasts both ended profiles on focus with no visible #unused-profile span',
+      [await a.exists('#unused-profile'), await a.run(`(b => { b.focus(); return b.getAttribute('aria-description'); })(document.getElementById('turn-unused-off'))`)],
+      [false, 'Everyday and Focus stay saved but stop being the profiles in use.']);
     await a.click('#turn-unused-off');
     await uxDone(a);
     check('ux1a: Undo appears after Turn 6 off everywhere', await uxUntil(() => a.exists('#outcome-undo')));
     const endedWords = await headerResultWords(a);
-    same('ux1a: Turn 6 off everywhere turns off 6 skills, skips 2 plugin agents, and the result alone names both ended profiles',
+    same('ux1a: Turn 6 off everywhere turns off 6 skills, skips 2 plugin agents, notes them left in the band, and the result alone names both ended profiles',
       [uxSkills.every(k => jsonOrNothing(uxRecord('skills'))?.items?.[k]?.on === false),
         ['plug-audit', 'plug-triage'].every(k => jsonOrNothing(uxRecord('agents'))?.items?.[k]?.on === true),
+        await a.text('#unused-band .usage-lead'),
         (endedWords ?? '').includes('Everyday and Focus stopped being the profiles in use.'),
         (await a.text('#status-profile'))?.trim()],
-      [true, true, true, 'No profile']);
+      [true, true, '2 with no use seen in 30 days: plugin-related items were left.', true, 'No profile']);
     await a.click('#outcome-undo');
     await uxDone(a);
     same('ux1a: Undo restores all 6 skills', await uxUntil(() => uxSkills.every(k => jsonOrNothing(uxRecord('skills'))?.items?.[k]?.on === true)), true);
-    // Singular mixed set (1 from a plugin): turn plug-audit off temporarily to verify "6 in this action · 1 from a plugin" beside Turn 6 off everywhere,
+    // Singular mixed set (1 also in a plugin): turn plug-audit off temporarily to verify "6 in this action · 1 also in a plugin" beside Turn 6 off everywhere,
     // and displaced pinned Library row shows Now off pill beside its name at 40px height, then clears when restored.
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
@@ -19321,9 +19395,9 @@ async function usageFlow() {
       const pill = row?.querySelector('.ov-name-main .row-now');
       return { text: pill?.textContent?.trim() ?? null, height: row ? Math.round(row.getBoundingClientRect().height) : 0 };
     })()`);
-    same('ux1a: mixed singular set says 6 in this action · 1 from a plugin beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
+    same('ux1a: mixed singular set says 6 in this action · 1 also in a plugin beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
       [(await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim(), pinnedPlugAudit],
-      ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
+      ['6 in this action · 1 also in a plugin', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
     await captureUx1a('band-singular');
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
@@ -19362,7 +19436,7 @@ async function usageFlow() {
     const beforeNav = [readFileSync(uxRecord('skills'), 'utf8'), readFileSync(uxRecord('agents'), 'utf8')];
     if (await a.exists('#unused-show-other')) await a.click('#unused-show-other');
     const allPluginRows = await skippedRowsState();
-    same('ux1a: Show Agents switches to Agents, keeps the unused chip on, lists both agents marked Also in a plugin + Open row, shows own-row wording with no Turn button, and writes nothing',
+    same('ux1a: Show Agents switches to Agents, keeps the unused chip on, lists both agents marked Also in team-kit + Open row, shows concise band wording with no Turn button, and writes nothing',
       [await a.run(`document.querySelector('#library-kind-agents')?.getAttribute('aria-pressed')`),
         await withFilter(a, () => a.run(`document.querySelector('#chip-unused')?.getAttribute('aria-pressed')`)),
         (await a.all('.ov-row[data-key]', 'e.dataset.key')).sort(),
@@ -19371,9 +19445,9 @@ async function usageFlow() {
         ['plug-audit', 'plug-triage'].map(k => allPluginRows[rowPart('', 'agents', k)]),
         [readFileSync(uxRecord('skills'), 'utf8'), readFileSync(uxRecord('agents'), 'utf8')]],
       ['true', 'true', [rowPart('', 'agents', 'plug-audit'), rowPart('', 'agents', 'plug-triage')],
-        '2 with no use seen in 30 days, both from a plugin: turn each off on its own row.', false,
-        [{ text: 'Also in a plugin', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-audit'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true },
-          { text: 'Also in a plugin', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-triage'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true }], beforeNav]);
+        '2 with no use seen in 30 days.', false,
+        [{ text: 'Also in team-kit', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-audit'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true },
+          { text: 'Also in team-kit', btn: 'Open row', btnId: rowPart('used-open', 'agents', 'plug-triage'), expanded: 'false', skip: true, cellWhole: true, nameWhole: true }], beforeNav]);
     const allPluginMetrics = await capture860Light('band-all-plugin');
     same('ux1a: all-plugin band is two lines high at most (flush wrap) at 860 with sidebar open', [allPluginMetrics?.height <= twoLines, allPluginMetrics?.wrapFlush], [true, true]);
     console.log(`usageFlow ux1a all-plugin band 860=${JSON.stringify(allPluginMetrics)}`);
@@ -21966,11 +22040,9 @@ async function libraryFlow() {
   await openKind(r, 'all');
   const copyIds = () => r.all('.result-copies button[data-copy]', 'e.id.replace("outcome-copy-", "")');
   const copyCmds = () => r.all('.result-copies button[data-copy]', 'e.dataset.copy');
-  const visibleChips = () => r.run(`[...document.querySelectorAll('#header .result-reloads .result-copies > *')].filter(e => !e.hidden).map(e => ({ text: e.textContent?.trim(), title: e.title, copy: e.dataset.copy ?? null }))`);
-  const allChips = () => r.run(`[...document.querySelectorAll('#header .result-reloads .result-copies > *')].map(e => ({ text: e.textContent?.trim(), title: e.title, copy: e.dataset.copy ?? null }))`);
-  const moreChip = () => r.run(`(m => m && !m.hidden ? m.textContent?.trim() : null)(document.querySelector('#outcome-reload-more'))`);
-  const moreLabel = n => (n > 0 ? `+${n} more ${n === 1 ? 'step' : 'steps'}` : null);
-  const visibleTools = () => r.run(`new Set([...document.querySelectorAll('#header .result-reloads .result-copies > *')].filter(e => !e.hidden).map(e => e.dataset.reloadTool)).size`);
+  const headerRows = () => r.run(`[...document.querySelectorAll('#header .reload-row')].map(row => [...row.querySelectorAll('button, .reload-row-text, .reload-row-note')].map(el => el.tagName === 'BUTTON' ? [el.textContent?.trim(), el.dataset.copy] : el.textContent?.trim()))`);
+  const foldLabel = () => r.run(`document.querySelector('#header #outcome-reloads-toggle')?.textContent?.trim() ?? null`);
+  const foldOpen = () => r.run(`!!document.querySelector('#header #outcome-reloads-fold')?.open`);
   const wholeLines = () => r.run(`[...document.querySelectorAll('#result-whole .reload-row')].map(row => [...row.querySelectorAll('button, .reload-row-text, .reload-row-note')].map(el => el.tagName === 'BUTTON' ? [el.textContent?.trim(), el.dataset.copy] : el.textContent?.trim()))`);
   const headerHeight = () => r.run(`document.querySelector('#header > .header-bar').offsetHeight`);
   const row1Text = () => r.text('#header [data-outcome] .band-text');
@@ -21981,19 +22053,17 @@ async function libraryFlow() {
     for (const look of ['light', 'dark']) { await theme(r, look); await r.shot(`${name}-${look}`); }
     await theme(r, 'light');
   };
-  // Example 1: skill written only to Pi (OpenCode shares .claude/skills) -> Row 1 has no reload words, Row 2 has Pi chip, header is 48px.
+  // Example 1: skill written only to Pi (1 tool entry) -> inline .reload-list with Pi /reload button, no fold, no needless Show all, header 48px.
   await r.click(`#${rowPart('add', 'skills', 'pi-only')}`);
   await done(r);
-  same('Example 1: Row 1 has no reload text, Row 2 carries only Pi button at 48px', [
-    /reload|restart|new session|next turn/i.test(await row1Text() ?? ''), await headerHeight(), await allChips(),
-  ], [false, 48, [
-    { text: 'Pi: /reload', title: 'Type this in your Pi session.', copy: '/reload' },
-  ]]);
+  same('Example 1: Row 1 has no reload text, 1 tool renders inline via reloadLines with no fold or Show all at 48px', [
+    /reload|restart|new session|next turn/i.test(await row1Text() ?? ''), await headerHeight(), await foldLabel(), await headerRows(), await r.run(`document.querySelector('#problems-show-all')?.hidden ?? true`),
+  ], [false, 48, null, [[['Pi: /reload', '/reload']]], true]);
   await r.run(`(() => { window.__copied = []; Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => { window.__copied.push(text); return Promise.resolve(); } }); })()`);
   await sizeTo(r, 1316, 819);
   if (await r.run(`document.body.classList.contains('rail')`)) await r.click('#sidebar-toggle');
   await r.click('#outcome-copy-pi-cli');
-  same('clicking Copy chip copies command, flashes check state, and announces Copied /reload.', [
+  same('clicking Copy button copies command, flashes check state, and announces Copied /reload.', [
     await r.run(`window.__copied`),
     await r.run(`document.querySelector('#outcome-copy-pi-cli')?.classList.contains('is-copied')`),
     await r.run(`document.querySelector('#announcement')?.dataset.text`),
@@ -22004,18 +22074,13 @@ async function libraryFlow() {
     await theme(r, 'light');
   }
   await fullSize(r);
-  // Codex skill alone: no chip on Row 2, conditional sentence appears under Show all.
+  // Codex skill alone (1 plain-text tool entry): renders inline via reloadLines with no fold and no needless Show all.
   await r.click(`#${rowPart('add', 'skills', 'codex-only')}`);
   await done(r);
-  same('Codex skill alone has no chip on Row 2, 48px header, and conditional sentence under Show all', [
-    await headerHeight(), await allChips(), await r.run(`!document.querySelector('#problems-show-all')?.hidden`),
-  ], [48, [], true]);
-  await r.click('#problems-show-all');
-  same('Codex skill under Show all shows conditional sentence with no button', await wholeLines(), [
-    ['Codex picks it up at the next turn; if not, start a new chat.'],
-  ]);
-  await r.click('#problems-show-all');
-  // Item 1: skill turned On then Off in one run (clickInRun keeps the run open), then combined Undo -> no reload advice or chips.
+  same('Codex skill alone renders plain instruction inline with no fold or Show all at 48px', [
+    await headerHeight(), await foldLabel(), await headerRows(), await r.run(`document.querySelector('#problems-show-all')?.hidden ?? true`),
+  ], [48, null, [['Codex picks it up at the next turn; if not, start a new chat.']], true]);
+  // Item 1: skill turned On then Off in one run (clickInRun keeps the run open), then combined Undo -> no reload advice or fold.
   await r.click('#outcome-dismiss');
   await r.click(`#${rowPart('switch', 'skills', 'codex-only')}`);
   await done(r);
@@ -22024,28 +22089,30 @@ async function libraryFlow() {
   await done(r);
   await r.clickInRun(`#${rowPart('switch', 'skills', 'codex-only')}`);
   await done(r);
-  same('Item 1: On then Off in one run leaves no reload chips or advice', [await allChips(), await r.run(`document.querySelector('#problems-show-all')?.hasAttribute('data-has-advice') ?? false`)], [[], false]);
+  same('Item 1: On then Off in one run leaves no reload rows or fold', [await headerRows(), await foldLabel()], [[], null]);
   await r.click('#outcome-undo');
   await done(r);
-  same('Item 1: combined Undo of On then Off returns to Off with no reload chips or advice', [await allChips(), await r.run(`document.querySelector('#problems-show-all')?.hasAttribute('data-has-advice') ?? false`)], [[], false]);
-  // Example 2 & 5: MCP server written to all five -> 5 chips (Codex has /new + codex resume --last) in tool order, nothing for Copilot CLI; opened row matches result and clears on dismiss.
+  same('Item 1: combined Undo of On then Off returns to Off with no reload rows or fold', [await headerRows(), await foldLabel()], [[], null]);
+  // Example 2 & 5: MCP server written to all five -> 4 tools fold behind Reload steps (4); opening lists all 4 in tool order (Codex /new + codex resume --last; OpenCode opencode --continue).
   await r.click(`#${rowPart('add', 'mcp', 'docs')}`);
   await done(r);
   await r.click(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
   await r.click(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
-  same('Example 2: MCP server written to all five shows chips in tool order (no Copilot CLI; Codex /new + codex resume --last; OpenCode opencode --continue) at 48px', [
-    /reload|restart|new session/i.test(await row1Text() ?? ''), await headerHeight(), await allChips(),
-  ], [false, 48, [
-    { text: 'Claude Code: claude --continue', title: 'Quit Claude Code, then run this in a terminal: it keeps the chat.', copy: 'claude --continue' },
-    { text: 'Codex: /new', title: 'Type this in your Codex session.', copy: '/new' },
-    { text: 'codex resume --last', title: 'Quit Codex, then run this in a terminal: it keeps the chat.', copy: 'codex resume --last' },
-    { text: 'Pi: /reload', title: 'Type this in your Pi session.', copy: '/reload' },
-    { text: 'OpenCode: opencode --continue', title: 'Quit OpenCode, then run this in a terminal: it keeps the chat.', copy: 'opencode --continue' },
-  ]]);
+  same('Example 2: MCP server written to all five folds 4 tools behind Reload steps (4) at 48px', [
+    /reload|restart|new session/i.test(await row1Text() ?? ''), await headerHeight(), await foldLabel(), await foldOpen(),
+  ], [false, 48, 'Reload steps (4)', false]);
+  await r.click('#header #outcome-reloads-toggle');
+  same('Example 2 opened: all 4 tools in order (no Copilot CLI; Codex /new + codex resume --last; OpenCode opencode --continue)', await headerRows(), [
+    [['Claude Code: claude --continue', 'claude --continue'], 'Restart; keeps the chat.'],
+    [['Codex: /new', '/new'], 'for a new chat,', 'or', ['codex resume --last', 'codex resume --last'], 'to restart and keep the chat.'],
+    [['Pi: /reload', '/reload']],
+    [['OpenCode: opencode --continue', 'opencode --continue'], 'Restart; keeps the chat.'],
+  ]);
   await r.click('#outcome-copy-codex-cli-1');
-  same('Worked example 5: clicking Codex resume chip copies codex resume --last', await r.run(`window.__copied.at(-1)`), 'codex resume --last');
+  same('Worked example 5: clicking Codex resume button copies codex resume --last', await r.run(`window.__copied.at(-1)`), 'codex resume --last');
+  await r.click('#header #outcome-reloads-toggle');
   await r.click(`#${rowPart('open', 'mcp', 'docs')}`);
   const rowLines = () => r.run(`Object.fromEntries([...document.querySelectorAll('.details-tool')].map(row => [row.querySelector('.details-tool-label strong')?.textContent?.trim(), row.querySelector('.details-tool-line')?.textContent ?? '']))`);
   const openedWithResult = await rowLines();
@@ -22063,40 +22130,40 @@ async function libraryFlow() {
   const openedAfterDismiss = await rowLines();
   same('dismissing the result clears the transient reload lines from the opened row', Object.values(openedAfterDismiss).some(line => /reload|restart|new session/i.test(line)), false);
   await r.click(`#${rowPart('open', 'mcp', 'docs')}`);
-  // Example 4: turning Off says no reload sentence and renders no chips.
+  // Example 4: turning Off says no reload sentence and renders no reload rows or fold.
   await r.click(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
-  same('Example 4: turning Off renders no reload chips or Copy button', [await allChips(), await copyIds(), await headerHeight()], [[], [], 48]);
-  // Example 6 & Pi agent rule: agent written to Codex and Pi -> Codex plain chip, Pi button.
+  same('Example 4: turning Off renders no reload rows or Copy button', [await headerRows(), await copyIds(), await headerHeight()], [[], [], 48]);
+  // Example 6 & Pi agent rule: agent written to Codex and Pi -> 2 tools fold behind Reload steps (2).
   await r.click(`#${rowPart('add', 'agents', 'reviewer')}`);
   await done(r);
-  same('Example 6 and Pi agent: agent written to Codex and Pi gives Codex new session chip and Pi /reload button', [await headerHeight(), await allChips()], [48, [
-    { text: 'Codex: new session', title: 'In Codex, start a new session.', copy: null },
-    { text: 'Pi: /reload', title: 'Type this in your Pi session.', copy: '/reload' },
-  ]]);
-  // Two-chip result (Copilot CLI + Pi buttons; Codex skill has no chip, appears in Show all) folded & Show all at 860×528 and 1316×819 (open & rail).
+  same('Example 6 and Pi agent: 2 tools fold behind Reload steps (2)', [await headerHeight(), await foldLabel()], [48, 'Reload steps (2)']);
+  await r.click('#header #outcome-reloads-toggle');
+  same('Example 6 opened: Codex plain text and Pi /reload button', await headerRows(), [
+    ['In Codex, start a new session.'],
+    [['Pi: /reload', '/reload']],
+  ]);
+  await r.click('#header #outcome-reloads-toggle');
+  // Three-tool skill result (Copilot CLI + Codex conditional + Pi) folds behind Reload steps (3) at 860×560 and 1316×819 (open & rail).
   await r.click(`#${rowPart('add', 'skills', 'two-copy')}`);
   await done(r);
-  same('two-chip result: Copilot CLI + Pi buttons (no Codex chip), Undo, 48px header', [await allChips(), await r.exists('#outcome-undo'), await headerHeight()], [[
-    { text: 'Copilot CLI: /skills reload', title: 'Type this in your Copilot CLI session.', copy: '/skills reload' },
-    { text: 'Pi: /reload', title: 'Type this in your Pi session.', copy: '/reload' },
-  ], true, 48]);
+  same('three-tool skill result folds behind Reload steps (3), Undo, 48px header', [await foldLabel(), await r.exists('#outcome-undo'), await headerHeight()], ['Reload steps (3)', true, 48]);
   for (const [label, size, railMode] of [['reload-two-chip-860', SMALLEST, undefined], ['reload-two-chip-1316-open', [1316, 819], false], ['reload-two-chip-1316-rail', [1316, 819], true]]) {
     await sizeTo(r, ...size);
     if (railMode !== undefined && await r.run(`document.body.classList.contains('rail')`) !== railMode) await r.click('#sidebar-toggle');
-    same(`two-chip folded fits at ${label} with 48px header and +1 more step for chipless Codex`, [await r.run(CUT_OFF), await headerHeight(), await visibleTools(), await moreChip()], [[], 48, 2, '+1 more step']);
+    same(`three-tool folded fits at ${label} with 48px header`, [await r.run(CUT_OFF), await headerHeight(), await foldLabel()], [[], 48, 'Reload steps (3)']);
     await rShots(label, size, railMode);
-    await r.click('#outcome-reload-more');
-    same(`two-chip Show all at ${label} lists Copilot CLI, Codex conditional and Pi once each in order`, [await r.run(CUT_OFF), await wholeLines()], [[], [
+    await r.click('#header #outcome-reloads-toggle');
+    same(`three-tool opened fold at ${label} lists Copilot CLI, Codex conditional and Pi once each in order`, [await r.run(CUT_OFF), await headerRows()], [[], [
       [['Copilot CLI: /skills reload', '/skills reload']],
       ['Codex picks it up at the next turn; if not, start a new chat.'],
       [['Pi: /reload', '/reload']],
     ]]);
     await rShots(`${label}-whole`, size, railMode);
-    await r.click('#problems-show-all');
+    await r.click('#header #outcome-reloads-toggle');
   }
   await fullSize(r);
-  // Five-tool result (skill + MCP server across all five tools) folded (+N more when overflowing) & Show all at 860×528 and 1316×819 (open & rail).
+  // Five-tool result (skill + MCP server across all five tools) folds behind Reload steps (5), opens with capped scroll body at 860×560.
   await r.click(`#${rowPart('add', 'skills', 'four-skill')}`);
   await done(r);
   await r.click(`#${rowPart('switch', 'skills', 'four-skill')}`);
@@ -22105,40 +22172,29 @@ async function libraryFlow() {
   await r.clickInRun(`#${rowPart('switch', 'skills', 'four-skill')}`);
   await r.clickInRun(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
-  same('five-tool result in tool order: six copy chips (Codex has /new + codex resume --last; OpenCode has opencode --continue) + Undo', [await copyIds(), await copyCmds(), await allChips(), await r.exists('#outcome-undo')], [
-    ['claude-cli', 'copilot-cli', 'codex-cli', 'codex-cli-1', 'pi-cli', 'opencode-cli'], ['claude --continue', '/skills reload', '/new', 'codex resume --last', '/reload', 'opencode --continue'], [
-      { text: 'Claude Code: claude --continue', title: 'Quit Claude Code, then run this in a terminal: it keeps the chat.', copy: 'claude --continue' },
-      { text: 'Copilot CLI: /skills reload', title: 'Type this in your Copilot CLI session.', copy: '/skills reload' },
-      { text: 'Codex: /new', title: 'Type this in your Codex session.', copy: '/new' },
-      { text: 'codex resume --last', title: 'Quit Codex, then run this in a terminal: it keeps the chat.', copy: 'codex resume --last' },
-      { text: 'Pi: /reload', title: 'Type this in your Pi session.', copy: '/reload' },
-      { text: 'OpenCode: opencode --continue', title: 'Quit OpenCode, then run this in a terminal: it keeps the chat.', copy: 'opencode --continue' },
-    ], true,
-  ]);
+  same('five-tool result folds behind Reload steps (5) with Undo', [await foldLabel(), await r.exists('#outcome-undo')], ['Reload steps (5)', true]);
   for (const [label, size, railMode] of [['reload-five-chip-860', SMALLEST, undefined], ['reload-five-chip-1316-open', [1316, 819], false], ['reload-five-chip-1316-rail', [1316, 819], true]]) {
     await sizeTo(r, ...size);
     if (railMode !== undefined && await r.run(`document.body.classList.contains('rail')`) !== railMode) await r.click('#sidebar-toggle');
-    const vis = await visibleTools(), more = await moreChip();
-    same(`five-chip folded stays 48px without clipping at ${label} and counts unshown rows once per tool`, [await r.run(CUT_OFF), await headerHeight(), more], [[], 48, moreLabel(5 - vis)]);
+    same(`five-tool folded stays 48px without clipping at ${label}`, [await r.run(CUT_OFF), await headerHeight(), await foldLabel()], [[], 48, 'Reload steps (5)']);
     await rShots(label, size, railMode);
-    await r.click(more ? '#outcome-reload-more' : '#problems-show-all');
-    same(`five-chip Show all at ${label} shows all five tool lines once each with paired Codex commands kept together and Show less on the summary line`, [
-      await r.run(CUT_OFF), await wholeLines(),
-      await r.run(`(() => { const t = document.querySelector('#result-whole .band-text')?.getBoundingClientRect(), s = document.querySelector('#result-whole #problems-show-all')?.getBoundingClientRect(); return !!t && !!s && Math.abs(s.bottom - t.bottom) <= 2 && (t.height > 20 || Math.abs(s.top - t.top) <= 2); })()`),
-      await r.run(`(() => { const p = document.querySelector('#result-whole .reload-cmd-part'); if (!p) return false; const ys = [...p.children].map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2)); return Math.max(...ys) - Math.min(...ys) <= 2; })()`),
+    await r.click('#header #outcome-reloads-toggle');
+    same(`five-tool opened fold at ${label} shows all five tool lines once each with paired Codex commands kept together and capped body inside viewport`, [
+      await r.run(CUT_OFF), await headerRows(), await copyIds(), await copyCmds(),
+      await r.run(`(() => { const b = document.querySelector('#header .reload-fold-body')?.getBoundingClientRect(); return !!b && b.bottom <= innerHeight && b.height <= 222; })()`),
+      await r.run(`(() => { const p = document.querySelector('#header .reload-cmd-part'); if (!p) return false; const ys = [...p.children].map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2)); return Math.max(...ys) - Math.min(...ys) <= 2; })()`),
     ], [[], [
       [['Claude Code: claude --continue', 'claude --continue'], 'Restart; keeps the chat.'],
       [['Copilot CLI: /skills reload', '/skills reload']],
       [['Codex: /new', '/new'], 'for a new chat,', 'or', ['codex resume --last', 'codex resume --last'], 'to restart and keep the chat.'],
       [['Pi: /reload', '/reload']],
       [['OpenCode: opencode --continue', 'opencode --continue'], 'Restart; keeps the chat.'],
-    ], true, true]);
+    ], ['claude-cli', 'copilot-cli', 'codex-cli', 'codex-cli-1', 'pi-cli', 'opencode-cli'], ['claude --continue', '/skills reload', '/new', 'codex resume --last', '/reload', 'opencode --continue'], true, true]);
     await rShots(`${label}-whole`, size, railMode);
-    await r.click('#problems-show-all');
+    await r.click('#header #outcome-reloads-toggle');
   }
   await fullSize(r);
-  // Five-tool result WITH a problem line: turning pi-only Off with .claude/skills read-only fails to remove it in Claude Code (problem line),
-  // while four-skill (On) and docs MCP (On) write to all five tools -> chips + problem line on Row 2 at 48px!
+  // Five-tool result WITH a problem line: problem line wraps whole on its own line before Reload steps (5).
   await r.clickInRun(`#${rowPart('switch', 'skills', 'four-skill')}`);
   await r.clickInRun(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
@@ -22152,21 +22208,21 @@ async function libraryFlow() {
     for (const [label, size, railMode] of [['reload-five-problem-860', SMALLEST, undefined], ['reload-five-problem-1316-open', [1316, 819], false], ['reload-five-problem-1316-rail', [1316, 819], true]]) {
       await sizeTo(r, ...size);
       if (railMode !== undefined && await r.run(`document.body.classList.contains('rail')`) !== railMode) await r.click('#sidebar-toggle');
-      const vis = await visibleTools();
-      same(`five-chip + problem line keeps header 48px without clipping and counts unshown rows once per tool at ${label}`, [
-        await r.run(CUT_OFF), await headerHeight(), await r.exists('#header .result-row2'), await moreChip(),
-      ], [[], 48, true, moreLabel(5 - vis)]);
+      same(`five-tool + problem line keeps header 48px without clipping, wraps problem whole before Reload steps (5) at ${label}`, [
+        await r.run(CUT_OFF), await headerHeight(), await r.exists('#header .problem-line'), await foldLabel(),
+        await r.run(`(() => { const p = document.querySelector('#header .problem-line')?.getBoundingClientRect(), f = document.querySelector('#header #outcome-reloads-fold')?.getBoundingClientRect(); return !!p && !!f && p.bottom <= f.top + 1; })()`),
+      ], [[], 48, true, 'Reload steps (5)', true]);
       await rShots(label, size, railMode);
     }
     await sizeTo(r, 1316, 819);
     if (await r.run(`document.body.classList.contains('rail')`)) await r.click('#sidebar-toggle');
-    await r.click('#outcome-reload-more');
-    same('five-chip + problem line Show all keeps the problem line visible before all five reload lines', [
-      await r.run(CUT_OFF), (await wholeLines()).length, await r.exists('#result-whole .problem-line'),
-      await r.run(`(() => { const p = document.querySelector('#result-whole .problem-line')?.getBoundingClientRect(), l = document.querySelector('#result-whole .reload-list')?.getBoundingClientRect(); return !!p && !!l && p.bottom <= l.top + 1; })()`),
+    await r.click('#header #outcome-reloads-toggle');
+    same('five-tool + problem line opened fold keeps the problem line visible before all five reload lines', [
+      await r.run(CUT_OFF), (await headerRows()).length, await r.exists('#header .problem-line'),
+      await r.run(`(() => { const p = document.querySelector('#header .problem-line')?.getBoundingClientRect(), l = document.querySelector('#header .reload-list')?.getBoundingClientRect(); return !!p && !!l && p.bottom <= l.top + 1; })()`),
     ], [[], 5, true, true]);
     await rShots('reload-five-problem-1316-open-whole', [1316, 819], false);
-    await r.click('#problems-show-all');
+    await r.click('#header #outcome-reloads-toggle');
   } finally { chmodSync(join(R.home, '.claude/skills'), 0o755); }
   await fullSize(r);
   // Off-header bands (History and Settings) fold 3+ shown reload steps behind Reload steps (N), keeping Undo before it and saying each command once.
@@ -22225,10 +22281,10 @@ async function libraryFlow() {
   await done(oc);
   await oc.click(`#${rowPart('switch', 'skills', 'oc-only')}`);
   await done(oc);
-  same('Worked example 3: OpenCode skill advises restart with opencode --continue chip and 48px .header-bar', [
+  same('Worked example 3: OpenCode skill renders inline reloadLines row with opencode --continue button and 48px .header-bar', [
     await oc.run(`document.querySelector('#header > .header-bar').offsetHeight`),
-    await oc.run(`[...document.querySelectorAll('#header .result-reloads .result-copies > *')].map(e => ({ text: e.textContent?.trim(), title: e.title, copy: e.dataset.copy ?? null }))`),
-  ], [48, [{ text: 'OpenCode: opencode --continue', title: 'Quit OpenCode, then run this in a terminal: it keeps the chat.', copy: 'opencode --continue' }]]);
+    await oc.run(`[...document.querySelectorAll('#header .reload-list .reload-row')].map(row => ({ text: row.querySelector('.reload-row-text, .reload-row-note')?.textContent?.trim() ?? null, buttons: [...row.querySelectorAll('button[data-copy]')].map(b => [b.textContent?.trim(), b.dataset.copy, b.title]) }))`),
+  ], [48, [{ text: 'Restart; keeps the chat.', buttons: [['OpenCode: opencode --continue', 'opencode --continue', 'Quit OpenCode, then run this in a terminal: it keeps the chat.']] }]]);
   await oc.run(`(() => { window.__copied = []; Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => { window.__copied.push(text); return Promise.resolve(); } }); })()`);
   await oc.click('#outcome-copy-opencode-cli');
   same('Worked example 3: clicking OpenCode chip copies opencode --continue', await oc.run(`window.__copied`), ['opencode --continue']);
@@ -22252,9 +22308,7 @@ async function libraryFlow() {
       for (const look of ['light', 'dark']) { await theme(a, look); await a.shot(`${name}-${look}`); }
       await theme(a, 'light');
     };
-    const aChips = () => a.run(`[...document.querySelectorAll('#header .result-reloads .result-copies > *')].map(e => ({ text: e.textContent?.trim(), title: e.title, copy: e.dataset.copy ?? null }))`);
-    const aMore = () => a.run(`(m => m && !m.hidden ? m.textContent?.trim() : null)(document.querySelector('#outcome-reload-more'))`);
-    const aWhole = () => a.run(`[...document.querySelectorAll('#result-whole .reload-row')].map(row => ({ text: row.querySelector('.reload-row-text, .reload-row-note')?.textContent?.trim() ?? null, buttons: [...row.querySelectorAll('button[data-copy]')].map(b => [b.textContent?.trim(), b.dataset.copy]) }))`);
+    const aRows = () => a.run(`[...document.querySelectorAll('#header .reload-row')].map(row => ({ text: row.querySelector('.reload-row-text, .reload-row-note')?.textContent?.trim() ?? null, buttons: [...row.querySelectorAll('button[data-copy]')].map(b => [b.textContent?.trim(), b.dataset.copy]) }))`);
     const aHeight = () => a.run(`document.querySelector('#header > .header-bar').offsetHeight`);
     await a.click('#nav-overview');
     await a.click('#setup-no');
@@ -22265,24 +22319,21 @@ async function libraryFlow() {
     await done(a);
     await a.click(`#${rowPart('switch', 'mcp', 'docs')}`);
     await done(a);
-    same('Worked example 1: Claude desktop only says to restart Claude desktop and offers no claude --continue', [
-      await aHeight(), await aChips(), await a.exists('#outcome-copy-claude-cli'),
-    ], [48, [{ text: 'Claude desktop: restart', title: 'Restart Claude desktop.', copy: null }], false]);
+    same('Worked example 1: Claude desktop only renders inline Restart Claude desktop with no claude --continue or fold', [
+      await aHeight(), await aRows(), await a.exists('#outcome-copy-claude-cli'), await a.exists('#header #outcome-reloads-fold'),
+    ], [48, [{ text: 'Restart Claude desktop.', buttons: [] }], false, false]);
     await a.click(`#${rowPart('open', 'mcp', 'docs')}`);
     check('Worked example 1: opened row says Restart Claude desktop without claude --continue',
       (await a.text('.details-tool-line') ?? '').includes('Restart Claude desktop.') && !(await a.text('.details-tool-line') ?? '').includes('claude --continue'), await a.text('.details-tool-line'));
     for (const [label, size, railMode] of [['reload-ex1-app-860', SMALLEST, undefined], ['reload-ex1-app-1316-open', [1316, 819], false], ['reload-ex1-app-1316-rail', [1316, 819], true]]) {
       await sizeTo(a, ...size);
       if (railMode !== undefined && await a.run(`document.body.classList.contains('rail')`) !== railMode) await a.click('#sidebar-toggle');
-      same(`Worked example 1 fits at ${label} with 48px header`, [await a.run(CUT_OFF), await aHeight(), await aMore()], [[], 48, null]);
+      same(`Worked example 1 fits at ${label} with 48px header and no needless Show all`, [await a.run(CUT_OFF), await aHeight(), await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`)], [[], 48, true]);
       await aShots(label, size, railMode);
     }
-    await a.click('#problems-show-all');
-    same('Worked example 1 Show all says Restart Claude desktop with no copy button', await aWhole(), [{ text: 'Restart Claude desktop.', buttons: [] }]);
-    await a.click('#problems-show-all');
     await fullSize(a);
     await a.click(`#${rowPart('open', 'mcp', 'docs')}`);
-    // Worked example 2: install claude CLI beside Claude desktop, refresh, turn docs Off then On -> names both ways once and fits 860 wide.
+    // Worked example 2: install claude CLI beside Claude desktop, refresh, turn docs Off then On -> single tool entry renders inline naming both ways once at 860 wide.
     mkdirSync(join(RA.home, '.local/bin'), { recursive: true });
     writeFileSync(join(RA.home, '.local/bin/claude'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.329 (Claude Code)" && exit 0\nexit 9\n', { mode: 0o755 });
     await a.click('#header-refresh');
@@ -22290,29 +22341,20 @@ async function libraryFlow() {
     await done(a);
     await a.click(`#${rowPart('switch', 'mcp', 'docs')}`);
     await done(a);
-    same('Worked example 2: both CLI and Claude desktop show claude --continue and Claude desktop: restart chips at 48px', [
-      await aHeight(), await aChips(),
-    ], [48, [
-      { text: 'Claude Code: claude --continue', title: 'Quit Claude Code, then run this in a terminal: it keeps the chat.', copy: 'claude --continue' },
-      { text: 'Claude desktop: restart', title: 'Restart Claude desktop.', copy: null },
-    ]]);
+    same('Worked example 2: both CLI and Claude desktop render inline as one reloadLines row with claude --continue button and desktop caveat', [
+      await aHeight(), await aRows(), await a.exists('#header #outcome-reloads-fold'),
+    ], [48, [{ text: 'Restart (keeps the chat), or restart Claude desktop.', buttons: [['Claude Code: claude --continue', 'claude --continue']] }], false]);
     for (const [label, size, railMode] of [['reload-ex2-both-860', SMALLEST, undefined], ['reload-ex2-both-1316-open', [1316, 819], false], ['reload-ex2-both-1316-rail', [1316, 819], true]]) {
       await sizeTo(a, ...size);
       if (railMode !== undefined && await a.run(`document.body.classList.contains('rail')`) !== railMode) await a.click('#sidebar-toggle');
-      same(`Worked example 2 fits header’s two lines at ${label} with both chips visible`, [await a.run(CUT_OFF), await aHeight(), await aMore()], [[], 48, null]);
+      same(`Worked example 2 fits cleanly at ${label} with inline reload row and 48px header`, [await a.run(CUT_OFF), await aHeight()], [[], 48]);
       await aShots(label, size, railMode);
-      await a.click('#problems-show-all');
-      same(`Worked example 2 Show all at ${label} names both ways once with one claude --continue button`, [await a.run(CUT_OFF), await aWhole()], [[], [
-        { text: 'Restart (keeps the chat), or restart Claude desktop.', buttons: [['Claude Code: claude --continue', 'claude --continue']] },
-      ]]);
-      await aShots(`${label}-whole`, size, railMode);
-      await a.click('#problems-show-all');
     }
     await fullSize(a);
     same('no page errors, reload app/both', a.pageErrors, []);
     await a.quit();
 
-    // Copilot found both ways (CLI + GitHub Copilot app), a skill and an MCP server turned on in one run -> keeps both /skills reload and desktop app restart in 48px at 860 wide.
+    // Copilot found both ways (CLI + GitHub Copilot app), a skill and an MCP server turned on in one run -> single tool entry renders inline with /skills reload + desktop caveat.
     const RC = { home: join(scratch, 'reload-copilot-both-home'), data: join(scratch, 'reload-copilot-both-data') };
     mkdirSync(join(RC.home, 'Applications/GitHub Copilot.app/Contents'), { recursive: true });
     writeFileSync(join(RC.home, 'Applications/GitHub Copilot.app/Contents/Info.plist'), '<?xml version="1.0"?>\n<plist><dict><key>CFBundleShortVersionString</key><string>1.2.0</string></dict></plist>\n');
@@ -22330,9 +22372,7 @@ async function libraryFlow() {
       for (const look of ['light', 'dark']) { await theme(c, look); await c.shot(`${name}-${look}`); }
       await theme(c, 'light');
     };
-    const cChips = () => c.run(`[...document.querySelectorAll('#header .result-reloads .result-copies > *')].map(e => ({ text: e.textContent?.trim(), title: e.title, copy: e.dataset.copy ?? null }))`);
-    const cMore = () => c.run(`(m => m && !m.hidden ? m.textContent?.trim() : null)(document.querySelector('#outcome-reload-more'))`);
-    const cWhole = () => c.run(`[...document.querySelectorAll('#result-whole .reload-row')].map(row => ({ text: row.querySelector('.reload-row-text, .reload-row-note')?.textContent?.trim() ?? null, buttons: [...row.querySelectorAll('button[data-copy]')].map(b => [b.textContent?.trim(), b.dataset.copy]) }))`);
+    const cRows = () => c.run(`[...document.querySelectorAll('#header .reload-row')].map(row => ({ text: row.querySelector('.reload-row-text, .reload-row-note')?.textContent?.trim() ?? null, buttons: [...row.querySelectorAll('button[data-copy]')].map(b => [b.textContent?.trim(), b.dataset.copy]) }))`);
     const cHeight = () => c.run(`document.querySelector('#header > .header-bar').offsetHeight`);
     await c.click('#nav-overview');
     await c.click('#setup-no');
@@ -22349,23 +22389,14 @@ async function libraryFlow() {
     await c.clickInRun(`#${rowPart('switch', 'skills', 'cop-skill')}`);
     await c.clickInRun(`#${rowPart('switch', 'mcp', 'cop-docs')}`);
     await done(c);
-    same('Copilot found both ways with skill + MCP in one run keeps /skills reload and GitHub Copilot app restart chips at 48px', [
-      await cHeight(), await cChips(),
-    ], [48, [
-      { text: 'Copilot CLI: /skills reload', title: 'Type this in your Copilot CLI session.', copy: '/skills reload' },
-      { text: 'GitHub Copilot app: restart', title: 'Restart the GitHub Copilot app.', copy: null },
-    ]]);
+    same('Copilot found both ways with skill + MCP in one run renders inline reloadLines row with /skills reload and desktop app caveat at 48px', [
+      await cHeight(), await cRows(), await c.exists('#header #outcome-reloads-fold'),
+    ], [48, [{ text: 'Or restart the GitHub Copilot app.', buttons: [['Copilot CLI: /skills reload', '/skills reload']] }], false]);
     for (const [label, size, railMode] of [['reload-copilot-both-860', SMALLEST, undefined], ['reload-copilot-both-1316-open', [1316, 819], false], ['reload-copilot-both-1316-rail', [1316, 819], true]]) {
       await sizeTo(c, ...size);
       if (railMode !== undefined && await c.run(`document.body.classList.contains('rail')`) !== railMode) await c.click('#sidebar-toggle');
-      same(`Copilot both skill+MCP fits header’s two lines at ${label} with both chips visible`, [await c.run(CUT_OFF), await cHeight(), await cMore()], [[], 48, null]);
+      same(`Copilot both skill+MCP fits cleanly at ${label} with inline reload row and 48px header`, [await c.run(CUT_OFF), await cHeight()], [[], 48]);
       await cShots(label, size, railMode);
-      await c.click('#problems-show-all');
-      same(`Copilot both skill+MCP Show all at ${label} shows one Copilot line with both steps and /skills reload button`, [await c.run(CUT_OFF), await cWhole()], [[], [
-        { text: 'Or restart the GitHub Copilot app.', buttons: [['Copilot CLI: /skills reload', '/skills reload']] },
-      ]]);
-      await cShots(`${label}-whole`, size, railMode);
-      await c.click('#problems-show-all');
     }
     await fullSize(c);
     same('no page errors, Copilot both reload', c.pageErrors, []);
@@ -22734,9 +22765,9 @@ async function libraryFlow() {
   // Before the press, the profile it would end: under the status, and on every tool's switch, each of which turns it on.
   // Everyday came into use with no switch: an act that ends it names it changed (profileplan.ts inferredNow).
   const benchEnds = `#${rowPart('profile-ends', 'skills', 'bench-runner')}`, ends = ' The status bar will say Everyday · changed.';
-  same('Off skill opened row: status line, the profile any On would end, and tool lines match keep-outs with per-tool Off switches and Claude Code warns that OpenCode reads it too',
-    [await o.text('.details-status'), (await o.text(benchEnds))?.trim(), await readToolLines(o)],
-    ['On puts it back in 4 of 6 tools.', 'If on, would show Everyday · changed.', [
+  same('Off skill opened row: status line, no visible #profile-ends, and tool lines match keep-outs with per-tool Off switches carrying Everyday · changed hover/focus forecast',
+    [await o.text('.details-status'), await o.exists(benchEnds), await readToolLines(o)],
+    ['On puts it back in 4 of 6 tools.', false, [
       { tool: 'Claude Code', line: 'If on, OpenCode reads it too', word: 'Off', label: `bench-runner in Claude Code: off. Click to turn it on in Claude Code; OpenCode reads it from there too.${ends}` },
       { tool: 'Copilot CLI', line: '', word: 'Off', label: `bench-runner in Copilot CLI: off. Click to turn it on in Copilot CLI only.${ends}` },
       { tool: 'Codex', line: 'Kept out', word: 'Off', label: `bench-runner in Codex: off. Click to turn it on in Codex only.${ends}` },
@@ -22744,12 +22775,12 @@ async function libraryFlow() {
       { tool: 'OpenCode', line: '', word: 'Off', label: `bench-runner in OpenCode: off. Click to turn it on in OpenCode only.${ends}` },
       { tool: 'Antigravity', line: '', word: 'Off', label: `bench-runner in Antigravity: off. Click to turn it on in Antigravity only.${ends}` },
     ]]);
-  // legacy-skill, On and in Everyday: its Off would end Everyday; keeping it out of one tool would not, so that switch says nothing.
+  // legacy-skill, On and in Everyday: its Off switch hover forecasts Everyday · changed; no visible #profile-ends; its tool switches add nothing.
   await o.click(`#${rowPart('open', 'skills', 'legacy-skill')}`);
-  same('an On row Everyday names: "If off" at its head; its tool switches, which only keep it out, add nothing',
-    [(await o.text(`#${rowPart('profile-ends', 'skills', 'legacy-skill')}`))?.trim(), (await readToolLines(o)).filter(entry => entry.label.includes('profile in use')),
+  same('an On row Everyday names: no #profile-ends line; its row switch forecasts Everyday · changed while tool switches add nothing',
+    [await o.exists(`#${rowPart('profile-ends', 'skills', 'legacy-skill')}`), (await readToolLines(o)).filter(entry => entry.label.includes('profile in use')),
       (await o.run(`(sw => { sw.dispatchEvent(new MouseEvent('mouseenter')); return sw.title; })(document.getElementById(${JSON.stringify(rowPart('switch', 'skills', 'legacy-skill'))}))`)).endsWith(ends)],
-    ['If off, would show Everyday · changed.', [], true]);
+    [false, [], true]);
   // The opened row in short (active-skill: On in all six tools, one version, in Everyday): each tool on one line, its use beside what
   // it has; Versions folded beside Where each copy is; what its Off would end and Files and contents on its last line, beside Delete….
   // All six tools' lines show at 860×560 with the row at the top, with the sidebar open and as a rail, and nothing is cut off, a fold's
@@ -22783,9 +22814,9 @@ async function libraryFlow() {
   console.log(`libraryFlow: active-skill’s opened row at 1316×822 is ${activeWide.height} px high (tool lines ${activeWide.lineHeights.join(', ')}).`);
   // Before this row was made short (the build before LIBRARY-ROW-L5) it was 647 px high here, under the row and in the side panel: 40% less is 388.
   check('opened at 1316×822 under its row, the row’s details take at most 388 px, 40% less than before', activeWide.height <= 388, activeWide.height);
-  same('opened at 1316×822: six tools, each on one line; Versions 1 folded beside Where each copy is; what Off would end on the last line before Delete… (no redundant Files and contents link)',
+  same('opened at 1316×822: six tools, each on one line; Versions 1 folded beside Where each copy is; Delete… alone on the last line (no profile-ends or redundant Files and contents link)',
     [activeWide.tools, activeWide.lineHeights.every(height => height <= 48), activeWide.summaries.map(([text, top, shown]) => [text, top === activeWide.summaries[0]?.[1], shown]), activeWide.versionsShown, activeWide.lastLine],
-    [6, true, [['Versions 1', true, true], ['Where each copy is', true, true]], false, ['profile-ends', 'delete']]);
+    [6, true, [['Versions 1', true, true], ['Where each copy is', true, true]], false, ['delete']]);
   for (const rail of [false, true]) {
     await sizeTo(o, ...SMALLEST);
     if (await o.run(`document.body.classList.contains('rail')`) !== rail) await o.click('#sidebar-toggle');
@@ -22829,7 +22860,7 @@ async function libraryFlow() {
   const openCodeSwitch = await o.run(`(() => { const line = [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label')?.textContent?.trim() === 'OpenCode');
     return [!!line?.querySelector('[role="switch"]'), line?.querySelector('.tool-switch-word-own')?.textContent?.trim() ?? null]; })()`);
   const claudeSwitchLabel = await o.run(`document.querySelector('#${rowPart('enable', 'skills', 'bench-runner', 'claude-cli')}')?.getAttribute('aria-label') ?? ''`);
-  same('skill on in Claude Code: only Claude Code gained files, short row tag says On in Claude Code · also read by OpenCode, OpenCode shows non-toggle Another way without Off switch, On row drops bold summary while OpenCode’s line names Claude Code in short (the kept-out sentence its card), Claude Code drops the exact cardless mirror while keeping its switch aria-label, result says OpenCode reads it too, and profile line shows Everyday ended',
+  same('skill on in Claude Code: only Claude Code gained files, short row tag says On in Claude Code · also read by OpenCode, OpenCode shows non-toggle Another way without Off switch, On row drops bold summary while OpenCode’s line names Claude Code in short (the kept-out sentence its card), Claude Code drops the exact cardless mirror while keeping its switch aria-label, result says OpenCode reads it too, and status bar shows Everyday · changed without Row-2 profile strip',
     [existsSync(join(O.home, '.claude/skills/bench-runner/SKILL.md')),
       claudeOnlyOthers.every(rel => JSON.stringify(skillsAfterClaude[rel]) === JSON.stringify(skillsBefore[rel])),
       await o.text(`.ov-row[data-key="${rowPart('', 'skills', 'bench-runner')}"] .row-tag`),
@@ -22839,10 +22870,11 @@ async function libraryFlow() {
       (await readToolLines(o)).find(entry => entry.tool === 'Claude Code')?.line,
       claudeSwitchLabel.includes('OpenCode reads it from there too.'),
       await o.text('#header [data-outcome] .band-text'),
-      await o.run(`${PROFILE_WORDS}(document.querySelector('#header .band-profile'))`),
+      await o.exists('#header .band-profile'),
+      (await o.text('#status-profile'))?.trim(),
       await o.exists(benchEnds)],
     [true, true, 'On in Claude Code · also read by OpenCode', [false, 'Another way'], null, 'Reads Claude Code’s copy', 'Kept out of this tool, but it still has it another way. OpenCode reads Claude Code’s copy, in Claude Code’s skills folder. Keeping it out stops only a folder of Central Knot’s here.',
-      '', true, 'bench-runner is on in Claude Code. OpenCode reads it too.', 'Everyday · changed', false]);
+      '', true, 'bench-runner is on in Claude Code. OpenCode reads it too.', false, 'Everyday · changed', false]);
   const checkFitsAt860 = async (win, expected, shotName) => {
     await sizeTo(win, 860, 600);
     if (await win.run(`document.getElementById('sidebar-toggle')?.getAttribute('aria-label') === 'Expand the sidebar'`)) await win.click('#sidebar-toggle');
@@ -22891,14 +22923,15 @@ async function libraryFlow() {
       count: tools.length,
       allInView: tools.length === 6 && tools.every(t => inView(t.r)),
       result: document.querySelector('#header [data-outcome] .band-text')?.textContent?.trim() ?? '',
-      profile: ${PROFILE_WORDS}(document.querySelector('#header .band-profile')),
+      hasRow2Profile: !!document.querySelector('#header .band-profile'),
+      statusProfile: document.getElementById('status-profile')?.textContent?.trim() ?? '',
       listBottom: list ? Math.round(list.bottom) : null,
       lastBottom: tools.at(-1) ? Math.round(tools.at(-1).r.bottom) : null,
     };
   })()`);
   same('W15 PR3B: enabling Claude Code on bench-runner at 860×560 fits all 6 tool rows inside .scroll.matrix without scrolling after click',
-    [sixFit860.count, sixFit860.allInView, sixFit860.result, sixFit860.profile, await o.run(CUT_OFF)],
-    [6, true, 'bench-runner is on in Claude Code. OpenCode reads it too.', 'Everyday · changed', []]);
+    [sixFit860.count, sixFit860.allInView, sixFit860.result, sixFit860.hasRow2Profile, sixFit860.statusProfile, await o.run(CUT_OFF)],
+    [6, true, 'bench-runner is on in Claude Code. OpenCode reads it too.', false, 'Everyday · changed', []]);
   await o.click('#outcome-undo');
   await done(o);
   await find(o, '');
@@ -23720,7 +23753,7 @@ async function selectFlow() {
   // A plugin's own row's tick is led by plugin- (matrix.ts selectId).
   const id = (key, kind = 'skills') => (key === 'zulu' ? zulu : rowPart('', kind, key)), tick = (key, kind = 'skills') => `[id="tick-${key === 'zulu' ? 'plugin-' : ''}${id(key, kind)}"]`;
   const word = () => a.text('#library-select .band-stack > :not(.band-unshown)');
-  const bar = () => a.run(`[...document.querySelectorAll('#select-bar > :not(.band-unshown) > *')].map(part => part.textContent.trim()).filter(Boolean)`);
+  const bar = () => a.run(`[...document.querySelectorAll('#select-bar > :not(.band-unshown) > :not(.info-wrap)')].map(part => part.textContent.trim()).filter(Boolean)`);
   const ticked = () => a.all('.ov-row.row-ticked', 'e.dataset.key');
   const top = key => a.run(`Math.round(document.querySelector('.ov-row[data-key="${id(key)}"]').getBoundingClientRect().top)`);
   const shiftClick = selector => a.run(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }))`);
@@ -23799,7 +23832,8 @@ async function selectFlow() {
   await find('kilo');
   for (let tries = 0; tries < 50 && (await a.all('.ov-row[data-key]', 'e.dataset.key')).length !== 1; tries++) await wait(100);
   await a.click('#select-delete');
-  same('its question is about the one row listed', (await bar())[0], 'Delete 1 from every tool and Central Knot? History can restore it for 7 days. Deleted items stay selected in saved profiles and are skipped until restored.');
+  same('its question is about the one row listed, with the profiles note in its named help card', (await bar())[0], 'Delete 1 from every tool and Central Knot? History can restore it for 7 days.');
+  await checkCard(a, 'select-delete-profiles-info', 'Deleted items stay selected in saved profiles and are skipped until restored.', 'Select delete (?) card explains saved profiles');
   const placed = names.map(inTools);
   await a.click('#select-delete-now');
   await done();
@@ -23818,7 +23852,7 @@ async function selectFlow() {
   const bare = await rowTop();
   await a.click('#select-delete');
   same('the question, in the bar’s place, the focus on Cancel; no row moved', [await bar(), await a.run('document.activeElement?.id'), await rowTop()],
-    [['Delete 10 from every tool and Central Knot? History can restore them for 7 days. Deleted items stay selected in saved profiles and are skipped until restored. 3 can’t be deleted ›', 'Cancel', 'Delete 10'], 'select-cancel', bare]);
+    [['Delete 10 from every tool and Central Knot? History can restore them for 7 days. 3 can’t be deleted ›', 'Cancel', 'Delete 10'], 'select-cancel', bare]);
   await a.click('#select-why');
   same('the list opens over the rows: no row moved', await rowTop(), bare);
   same('“3 can’t be deleted” names each with its reason', await a.all('#select-why-list p', 'e.textContent'),
@@ -23831,9 +23865,9 @@ async function selectFlow() {
   await a.click('#select-delete');
   await a.click('#select-delete-now');
   await done();
-  same('ten leave every tool and the page, one result, the mode ended',
+  same('ten leave every tool and the page, one result without profile note, the mode ended',
     [names.filter(name => inTools(name).length), await a.text('#header [data-outcome] .band-text'), await a.exists('#outcome-undo'), await word(), await a.exists('.ov [role="checkbox"]')],
-    [[], 'Deleted 10 skills: alpha, bravo, charlie, delta, echo, foxtrot, golf, hotel, india and juliet. 3 not deleted. Deleted items stay selected in saved profiles and are skipped until restored.', true, 'Select', false]);
+    [[], 'Deleted 10 skills: alpha, bravo, charlie, delta, echo, foxtrot, golf, hotel, india and juliet. 3 not deleted.', true, 'Select', false]);
   same('none of the ten is listed', (await a.all('.ov-row[data-key]', 'e.dataset.key')).filter(key => names.some(name => key === id(name))), []);
   await pictures('result');
   await wait(FADE_WAIT);
@@ -23918,26 +23952,32 @@ async function selectFlow() {
   const historyBefore = () => jsonOrNothing(join(home, '.central-knot/history.json'))?.events?.length ?? 0;
   const histCount0 = historyBefore();
   await a.click('#library-select');
-  // delta and echo, Off, first: only Turn on would end Everyday (in use since launch, with no switch: then named changed), and says so right after it.
+  // delta and echo, Off, first: no visible #select-profile span; focus on Turn on forecasts Everyday · changed while Turn off has none.
+  const selectFocus = id => a.run(`(el => { el.focus(); return [el.getAttribute('aria-description') ?? '', el.title ?? '']; })(document.getElementById(${JSON.stringify(id)}))`);
   for (const name of ['delta', 'echo']) await a.click(tick(name));
-  same('two Off rows ticked: what Turn on would end follows Turn on', [await a.run(`document.getElementById('select-profile')?.previousElementSibling?.id`), (await a.text('#select-profile'))?.trim()], ['select-turn-on', 'Turning on would show Everyday · changed']);
+  same('two Off rows ticked: no visible #select-profile; Turn on forecasts Everyday · changed on focus/hover',
+    [await a.exists('#select-profile'), await selectFocus('select-turn-on'), await selectFocus('select-turn-off')],
+    [false, ['The status bar will say Everyday · changed.', 'The status bar will say Everyday · changed.'], ['', '']]);
   await bulkShots('turn-on-bar');
   for (const name of ['alpha', 'bravo', 'charlie']) await a.click(tick(name));
-  same('five ticked (three on, two off): buttons show their own counts, and beside them the profile in use either would end',
-    [await bar(), await a.run(`document.getElementById('select-profile')?.title`)],
-    [['5 selected', 'Turn on 2', 'Turn off 3', 'Turning on or off would show Everyday · changed', 'Delete…'], 'If on or off, the status bar will say Everyday · changed. Everyday stays saved: Undo, or applying it, puts it back in use.']);
+  same('five ticked (three on, two off): buttons show their own counts with no visible profile-stop, and focus forecasts Everyday · changed on both Turn on and Turn off',
+    [await bar(), await selectFocus('select-turn-on'), await selectFocus('select-turn-off')],
+    [['5 selected', 'Turn on 2', 'Turn off 3', 'Delete…'], ['The status bar will say Everyday · changed.', 'The status bar will say Everyday · changed.'], ['The status bar will say Everyday · changed.', 'The status bar will say Everyday · changed.']]);
   same('Turn off button exists in the select bar', await a.exists('#select-turn-off'), true);
   await bulkShots('turn-bar');
   // Deleting the three Everyday names (and two it leaves out, Off) leaves it in use with what is left: its question says nothing of it.
   await a.click('#select-delete');
-  same('the question to delete them names no profile', [await a.exists('#select-profile-delete'), (await bar()).filter(part => /Everyday/.test(part))], [false, []]);
+  same('the question to delete them names no profile and Delete 5 focus carries empty forecast with aria-describedby on the help card',
+    [await a.exists('#select-profile-delete'), (await bar()).filter(part => /Everyday/.test(part)), await selectFocus('select-delete-now'),
+      await a.run(`document.getElementById('select-delete-now')?.getAttribute('aria-describedby')`)],
+    [false, [], ['', ''], 'select-delete-profiles-info-card']);
   await bulkShots('delete-ask');
   await a.click('#select-cancel');
   await a.click('#select-turn-off');
   await done();
-  same('Turn off takes the three on rows, leaves delta and echo untouched, says 2 were already off and Everyday changed, ends the mode',
+  same('Turn off takes the three on rows, leaves delta and echo untouched, says 2 were already off while status bar shows Everyday · changed, ends the mode',
     [['alpha', 'bravo', 'charlie', 'delta', 'echo'].map(inAllTools), await headerResultWords(a), (await a.text('#status-profile'))?.trim(), await a.exists('#outcome-undo'), await word(), await a.exists('#select-bar'), historyBefore() - histCount0],
-    [[[], [], [], [], []], 'Turned off 3 skills: alpha, bravo and charlie. 2 were already off. Everyday · changed', 'Everyday · changed', true, 'Select', false, 3]);
+    [[[], [], [], [], []], 'Turned off 3 skills: alpha, bravo and charlie. 2 were already off.', 'Everyday · changed', true, 'Select', false, 3]);
   await bulkShots('turn-off-result');
   await wait(FADE_WAIT);
   same('Turn off result stays until closed', await a.exists('#outcome-undo'), true);
@@ -23946,16 +23986,16 @@ async function selectFlow() {
   same('Undo puts the three back in the same tools as before (alpha still out of Codex), and Everyday in use',
     [allFolders(), inAllTools('alpha'), inAllTools('bravo').length, ['alpha', 'bravo', 'charlie', 'delta', 'echo'].map(name => JSON.parse(record()).items[name]?.on), (await a.text('#status-profile'))?.trim()],
     [beforeTurn, ['.claude/skills', '.copilot/skills'], 3, [true, true, true, false, false], 'Everyday']);
-  // Paired bulk Delete with Everyday in use: deleting those five skills lists all five names, keeps Everyday in use (never Everyday · changed), preserves Everyday's saved ticks in profiles.json, and Undo restores everything.
+  // Paired bulk Delete with Everyday in use: deleting those five skills lists all five names (without profile note), keeps Everyday in use (never Everyday · changed), preserves Everyday's saved ticks in profiles.json, and Undo restores everything.
   const profilesBeforeDel = JSON.parse(readFileSync(join(home, '.central-knot/profiles.json'), 'utf8')).profiles[0].items;
   await a.click('#library-select');
   for (const name of ['alpha', 'bravo', 'charlie', 'delta', 'echo']) await a.click(tick(name));
   await a.click('#select-delete');
   await a.click('#select-delete-now');
   await done();
-  same('bulk Delete with Everyday in use lists all 5 names, keeps Everyday active without · changed, and keeps Everyday’s saved items in profiles.json',
+  same('bulk Delete with Everyday in use lists all 5 names without profile note, keeps Everyday active without · changed, and keeps Everyday’s saved items in profiles.json',
     [await a.text('#header [data-outcome] .band-text'), (await a.text('#status-profile'))?.trim(), JSON.parse(readFileSync(join(home, '.central-knot/profiles.json'), 'utf8')).profiles[0].items],
-    ['Deleted 5 skills: alpha, bravo, charlie, delta and echo. Deleted items stay selected in saved profiles and are skipped until restored.', 'Everyday', profilesBeforeDel]);
+    ['Deleted 5 skills: alpha, bravo, charlie, delta and echo.', 'Everyday', profilesBeforeDel]);
   await a.click('#outcome-undo');
   await done();
   same('Undo after bulk Delete restores all five skills and keeps Everyday active',
@@ -26164,7 +26204,7 @@ async function headerResultFlow() {
   // holds Row 2 at a steady height (0 px shift) so a fixed-point click on a switch below #header still lands on that exact switch.
   const targetSw = switchOf(names[6]);
   await a.run(`document.querySelector(${JSON.stringify(row(names[6]))}).scrollIntoView({ block: 'center' })`);
-  const steadySnap = () => a.run(`(() => { const res = document.querySelector('#header .header-result'), sw = document.querySelector(${JSON.stringify(targetSw)}); const r = sw?.getBoundingClientRect(); return { h: res?.offsetHeight ?? 0, y: r ? Math.round(r.top + r.height / 2) : null, x: r ? Math.round(r.left + r.width / 2) : null, hasReload: !!document.querySelector('#header .result-reloads') }; })()`);
+  const steadySnap = () => a.run(`(() => { const res = document.querySelector('#header .header-result'), sw = document.querySelector(${JSON.stringify(targetSw)}); const r = sw?.getBoundingClientRect(); return { h: res?.offsetHeight ?? 0, y: r ? Math.round(r.top + r.height / 2) : null, x: r ? Math.round(r.left + r.width / 2) : null, hasReload: !!document.querySelector('#header .reload-list, #header #outcome-reloads-fold') }; })()`);
   const atUndo = await steadySnap();
   await clickRun(names.slice(0, 3));
   const atWrapped = await steadySnap();
@@ -26476,15 +26516,17 @@ async function headerResultFlow() {
   chmodSync(claude, 0o555);
   await a.click(switchOf(names[0]));
   await done();
-  same('on Claude Code’s Skills tab, a refused removal: its line in the header, then Show all', [await lines(), (await toggle())?.[0]], [1, 'Show all']);
+  same('on Claude Code’s Skills tab, a refused removal: its line wraps whole in the header (Show all only if Row 1 is cut)', [await lines(), (await a.run(`document.querySelector('#header .problem-text')?.scrollWidth <= (document.querySelector('#header .problem-text')?.clientWidth ?? 0) + 1`))], [1, true]);
   // The full breadcrumb (`← Harnesses / Claude Code`) stays intact beside a Row-2 result at 860, folded and shown whole.
   const backInSight = () => a.run(`(() => { const title = document.querySelector('#header .page-title')?.getBoundingClientRect(), back = document.getElementById('harness-back')?.getBoundingClientRect(), word = document.querySelector('#header .crumb-word')?.getBoundingClientRect(), name = document.querySelector('#header .title-harness, #header #harness-picker')?.getBoundingClientRect();
     return [!!back && back.width > 0 && back.right <= title.right + 1, !!word && word.width > 0 && word.right <= title.right + 1, !!name && name.width > 0 && name.right <= title.right + 1]; })()`);
   same('beside a Row-2 result at 860×600, ← Harnesses / Claude Code stays whole in .header-bar and nothing is cut off', [await backInSight(), await a.run(CUT_OFF)], [[true, true, true], []]);
   await pictures('tool-tab', [860, 600]);
-  await pressOn('#problems-show-all');
-  same('shown whole, ← Harnesses / Claude Code stays intact in .header-bar and nothing is cut off', [await backInSight(), await a.run(CUT_OFF)], [[true, true, true], []]);
-  await pictures('tool-tab-whole', [860, 600]);
+  if (await toggle()) {
+    await pressOn('#problems-show-all');
+    same('shown whole, ← Harnesses / Claude Code stays intact in .header-bar and nothing is cut off', [await backInSight(), await a.run(CUT_OFF)], [[true, true, true], []]);
+    await pictures('tool-tab-whole', [860, 600]);
+  }
   await undo();
   chmodSync(claude, 0o755);
 
@@ -27200,8 +27242,9 @@ async function profilePluginsFlow() {
   await a.click(byId(rowPart('switch', 'skills', triageKey)));
   await done();
   const pluginRowText = await headerResultWords(a);
-  check('a plugin item’s row switch on the Library ending Work says so and the bar reads Work · changed',
-    pluginRowText.endsWith(' Work · changed') && (await a.text('#status-profile'))?.trim() === 'Work · changed',
+  check('a plugin item’s row switch on the Library ending Work updates status bar and spoken text without Row-2 profile strip',
+    !pluginRowText.includes('Work · changed') && (await a.text('#status-profile'))?.trim() === 'Work · changed'
+    && (await a.run(`document.getElementById('announcement')?.dataset.text ?? ''`)).includes('Work · changed'),
     [pluginRowText, await a.text('#status-profile')]);
   await a.click('#outcome-undo');
   await done();
@@ -27212,8 +27255,9 @@ async function profilePluginsFlow() {
   await a.click(byId(rowPart('enable', 'skills', triageKey, 'codex-cli')));
   await done();
   const pluginToolText = await headerResultWords(a);
-  check('a plugin item’s tool switch in an opened row ending Work says so and the bar reads Work · changed',
-    pluginToolText.endsWith(' Work · changed') && (await a.text('#status-profile'))?.trim() === 'Work · changed',
+  check('a plugin item’s tool switch in an opened row ending Work updates status bar and spoken text without Row-2 profile strip',
+    !pluginToolText.includes('Work · changed') && (await a.text('#status-profile'))?.trim() === 'Work · changed'
+    && (await a.run(`document.getElementById('announcement')?.dataset.text ?? ''`)).includes('Work · changed'),
     [pluginToolText, await a.text('#status-profile')]);
   await a.click('#outcome-undo-plugin');
   await done();
@@ -27222,7 +27266,7 @@ async function profilePluginsFlow() {
     [readNow(config), (await a.text('#status-profile'))?.trim(), /stopped being the profile|· changed/.test(await headerResultWords(a))],
     [codexBefore, 'Work', false]);
 
-  // Plugin acts ending Work say "Work · changed" on Row 2 of #plugins-result (or under a Library plugin line) and in the spoken announcement.
+  // Plugin acts ending Work omit Row-2 .band-profile on #plugins-result (status bar already shows Work · changed) while still speaking it.
   const spoken = () => a.run(`document.querySelector('#announcement')?.dataset.text ?? ''`);
   const pluginProfile = () => a.run(`${PROFILE_WORDS}(document.querySelector('#header .band-profile')) ?? ''`);
   const waitEnabled = async sel => {
@@ -27235,22 +27279,14 @@ async function profilePluginsFlow() {
   await waitEnabled('#pbox-0-issue-tracker-codex-cli');
   await a.click('#pbox-0-issue-tracker-codex-cli');
   await done();
-  same('unticking Codex’s box ends Work: #plugins-result row 2 and spoken text say Work · changed',
+  same('unticking Codex’s box ends Work: status bar and spoken text say Work · changed with no Row-2 profile strip',
     [(await a.text('#status-profile'))?.trim(), await a.exists('#plugins-result'), await pluginProfile(), (await spoken()).includes('Work · changed')],
-    ['Work · changed', true, 'Work · changed', true]);
-  same('plugins result line 1 and profile line match the item list’s 12px ink with no 3em name gap',
-    await a.run(`(() => {
-      const r = getComputedStyle(document.querySelector('#plugins-result'));
-      const p = getComputedStyle(document.querySelector('#header .band-profile'));
-      const n = getComputedStyle(document.querySelector('#header .band-profile-name'));
-      return [r.fontSize, p.fontSize, r.color === p.color, n.minWidth];
-    })()`),
-    ['12px', '12px', true, '0px']);
+    ['Work · changed', true, '', true]);
   for (const [width, height] of [SMALLEST, [1316, 819]]) {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     const whole = await profileSentenceWhole(a, 'Work · changed', { undoId: '#plugins-undo', dismissId: '#report-dismiss' });
-    check(`unticking Codex’s box shows the profile sentence whole at ${width} with sidebar open, keeping 48px header`, whole.ok, whole);
+    check(`unticking Codex’s box keeps 48px header and status bar Work · changed without Row-2 profile strip at ${width}`, whole.ok, whole);
   }
   await fullSize(a);
   await a.click('#plugins-undo');
@@ -27271,14 +27307,14 @@ async function profilePluginsFlow() {
     ['Work', '', false]);
   await a.click('#plugins-undo');
   await done();
-  same('plain Undo ending Work draws #plugins-result row 2 and speaks Work · changed',
+  same('plain Undo ending Work draws #plugins-result, updates status bar and speaks Work · changed without Row-2 profile strip',
     [(await a.text('#status-profile'))?.trim(), await a.exists('#plugins-result'), await a.exists('#plugins-undo'), await pluginProfile(), (await spoken()).includes('Work · changed')],
-    ['Work · changed', true, false, 'Work · changed', true]);
+    ['Work · changed', true, false, '', true]);
   for (const [width, height] of [SMALLEST, [1316, 819]]) {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     const whole = await profileSentenceWhole(a, 'Work · changed', { undoId: null, dismissId: '#report-dismiss' });
-    check(`plain Undo ending Work shows the profile sentence whole at ${width} with sidebar open, keeping 48px header`, whole.ok, whole);
+    check(`plain Undo ending Work keeps 48px header and status bar Work · changed without Row-2 profile strip at ${width}`, whole.ok, whole);
   }
   await fullSize(a);
   // Restore Work, then untick and re-tick Codex's box in one run: Work stays in use and says nothing.
@@ -27295,14 +27331,14 @@ async function profilePluginsFlow() {
   same('unticking then re-ticking Codex’s box in one run leaves Work in use with no profile sentence',
     [(await a.text('#status-profile'))?.trim(), await pluginProfile(), /stopped being the profile|· changed/.test(await spoken())],
     ['Work', '', false]);
-  // A skill's switch under the plugin ending Work says so on #plugins-result row 2 and in spoken text; its Undo restores Work with no sentence.
+  // A skill's switch under the plugin ending Work updates status bar and spoken text without Row-2 profile strip; its Undo restores Work.
   const triageSkillSwitch = '#pskill-0-issue-tracker-triage-codex-cli';
   await waitEnabled(triageSkillSwitch);
   await a.click(triageSkillSwitch);
   await done();
-  same('turning triage off via its plugin-page switch ends Work and says so on #plugins-result row 2 and in spoken text',
+  same('turning triage off via its plugin-page switch ends Work and updates status bar and spoken text without Row-2 profile strip',
     [(await a.text('#status-profile'))?.trim(), await a.exists('#plugins-result'), await pluginProfile(), (await spoken()).includes('Work · changed')],
-    ['Work · changed', true, 'Work · changed', true]);
+    ['Work · changed', true, '', true]);
   await a.click('#plugins-undo');
   await done();
   same('its Undo restores Work with no profile sentence',
@@ -27384,7 +27420,7 @@ async function profilePluginsFlow() {
   };
   await heldShot('held-button-860-light', SMALLEST); await heldShot('held-button-1316-dark', [1316, 819], 'dark');
   // Status-bar menu recovery (`way-past`): on Overview and on Plugins, Work · changed offers Turn on issue-tracker in Codex right inside the menu,
-  // shows the result with visible Undo on the current page, recomputes the menu to Switch back while triage's rule still differs, and Undo restores Codex byte for byte.
+  // shows the result with visible Undo on the current page, recomputes the menu to Apply while triage's rule still differs, and Undo restores Codex byte for byte.
   const runsDir = join(data, 'plugins/native'), runs = () => (existsSync(runsDir) ? readdirSync(runsDir) : []);
   const newRuns = before => runs().filter(run => !before.includes(run)).map(run => run.split('-').slice(-3, -1).join('-'));
   const recordPath = join(home, '.central-knot/plugins.json'), held = () => ({ ...files(), record: JSON.parse(readNow(recordPath)).plugins.find(each => each.plugin === 'issue-tracker') });
@@ -27401,7 +27437,7 @@ async function profilePluginsFlow() {
       [held(), await a.exists(undoSel), (await a.text('.band-done .band-text'))?.startsWith('Turned on issue-tracker in Codex')],
       [{ ...heldFiles, codex: ruleOff }, true, true]);
     await a.click('#status-profile');
-    same(`after menu recovery on ${label}, menu recomputes to Switch back to Work`,
+    same(`after menu recovery on ${label}, menu recomputes to Apply Work to my tools`,
       [await a.exists('#status-profile-switch-back'), await a.exists('[id^="status-profile-turn-on-"]')], [true, false]);
     await a.press('Escape');
     await a.click(undoSel); await done();
@@ -27645,11 +27681,11 @@ async function profilePluginsFlow() {
       await inf.click('#pbox-0-release-helper-claude-cli');
       await infDone();
       const statusAfter05f = await inf.run(`(() => { const b = document.getElementById('status-profile'); return { text: b?.textContent?.trim(), title: b?.getAttribute('title') ?? '' }; })()`);
-      same('05f: Plugins page Off keeps copy installed Off, updates plugins record without writing a profile History switch, and retains Everyday · changed',
+      same('05f: Plugins page Off keeps copy installed Off, updates plugins record without writing a profile History switch, and retains Everyday · changed without Row-2 profile strip',
         [statusAfter05f.text, statusAfter05f.title.includes('Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it.'), !statusAfter05f.title.includes('applying it'),
-          await inf.run(`${PROFILE_WORDS}(document.querySelector('#header .band-profile')) ?? ''`),
+          await inf.exists('#header .band-profile'),
           infClaudeEnabled(), infClaudeInstalled(), infKeptOut(), (await infHistoryEvents()).length],
-        ['Everyday · changed', true, true, 'Everyday · changed', false, true, ['claude-cli'], 0]);
+        ['Everyday · changed', true, true, false, false, true, ['claude-cli'], 0]);
       if (inf.inspect) {
         const menu = await mainHelpers(inf.inspect);
         try {
@@ -27657,10 +27693,10 @@ async function profilePluginsFlow() {
             await menu.menuProfileState('Everyday · changed'), { found: true, enabled: false, editEnabled: true });
         } finally { menu.close(); }
       }
-      // Status bar menu: Turn on release-helper in Claude Code (with item-dependency subtitle) + See changes… (no Switch back); See changes… opens Everyday in All.
+      // Status bar menu: Turn on release-helper in Claude Code (with item-dependency subtitle) + See changes… (no Apply); See changes… opens Everyday in All.
       await inf.click('#status-profile');
       await infWaitEnabled('[id^="status-profile-turn-on-"]');
-      same('05f: status bar menu offers Turn on release-helper in Claude Code with clear dependency subtitle and See changes…, with no Switch back',
+      same('05f: status bar menu offers Turn on release-helper in Claude Code with clear dependency subtitle and See changes…, with no Apply',
         [await inf.all('.pf-menu-head', 'e.textContent'), await inf.text('[id^="status-profile-turn-on-"] .pf-menu-name'),
           await inf.text('[id^="status-profile-turn-on-"] .pf-menu-preview'), await inf.exists('#status-profile-switch-back'), await inf.exists('#status-profile-see-changes')],
         [['Everyday · changed'], 'Turn on release-helper in Claude Code', '2 items in Everyday depend on this plugin', false, true]);
@@ -29107,9 +29143,9 @@ async function sameNamePluginFlow() {
   same('with no server of his by that name, Off reads as today and brings Skill only into use', [await said(), (await a.text('#status-profile'))?.trim()], ['issues (MCP server) is off in Copilot CLI and Codex.', 'Skill only']);
   await a.click('#outcome-dismiss');
   await a.click(serverSwitch); await done();
-  same('with no server of his by that name, On reads as today and says Skill only, the profile last switched to, is changed',
-    [await said(), await a.run(`${PROFILE_WORDS}(document.querySelector('#header .band-profile'))`), (await a.text('#status-profile'))?.trim()],
-    ['issues (MCP server) is on in Copilot CLI and Codex.', 'Skill only · changed', 'Skill only · changed']);
+  same('with no server of his by that name, On reads as today and updates status bar to Skill only · changed without Row-2 profile strip',
+    [await said(), await a.exists('#header .band-profile'), (await a.text('#status-profile'))?.trim()],
+    ['issues (MCP server) is on in Copilot CLI and Codex.', false, 'Skill only · changed']);
   // Two plugin items' switches one right after the other, with a hand edit of a skill of his and a History read between them
   // (worked example 9 of the click-reads step): what is written and said is as before that step.
   const notes = join(home, '.codex/skills/notes/SKILL.md');
@@ -33875,21 +33911,14 @@ async function libraryToolbarFlow() {
           warns: document.querySelectorAll('#header .header-result .tone-warning').length,
           l2: l2.textContent,
           noRepeatPrefix: !l2.textContent.includes('workflow-02 (Claude Code):'),
-          l2Ellipsis: getComputedStyle(l2).textOverflow === 'ellipsis',
+          l2Whole: l2.scrollWidth <= l2.clientWidth + 1 && getComputedStyle(l2).whiteSpace === 'normal',
+          alignedLeft: Math.abs(l2.getBoundingClientRect().left - l1.getBoundingClientRect().left) <= 1,
+          showAllHidden: document.querySelector('#problems-show-all')?.hidden ?? true,
           titleVisible: (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0,
         };
       })()`);
-      same('failed switch at 860 keeps concise line 1, single warning, clean reason on line 2 without repeated prefix, and keeps title visible with sidebar open',
-        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', noRepeatPrefix: true, l2Ellipsis: true, titleVisible: true });
-      if (await a.run(`!document.querySelector('#problems-show-all')?.hidden`)) {
-        await a.click('#problems-show-all');
-        const wholeProblem = await a.run(`(() => {
-          const text = document.querySelector('#result-whole .problem-text');
-          return { shown: !!text, includes: !!text?.textContent?.includes('Could not remove Claude Code’s copy yet.'), whole: !!text && text.scrollWidth <= text.clientWidth + 1 };
-        })()`);
-        same('Show all opens workflow-02’s failed message whole at 860', wholeProblem, { shown: true, includes: true, whole: true });
-        await a.click('#problems-show-all');
-      }
+      same('failed switch at 860 keeps concise line 1, single warning, aligned clean reason wrapping whole on line 2 without ellipsis, hidden Show all, and visible title with sidebar open',
+        failedAt860, { l1: 'workflow-02 is off, but still in Claude Code.', warns: 1, l2: 'Could not remove Claude Code’s copy yet. Central Knot will try again.', noRepeatPrefix: true, l2Whole: true, alignedLeft: true, showAllHidden: true, titleVisible: true });
       same('busiest 860×528: nothing cut off', [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
     });
     // Library keeps its .page-title on the default 860×560 rail with a header result/notice.

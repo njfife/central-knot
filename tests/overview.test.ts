@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import type { ShareContext } from '../src/share.ts';
 import { skillsView } from '../src/skills.ts';
 import type { HarnessId, HomeView } from '../src/types.ts';
@@ -44,9 +44,11 @@ const api = {
 /** The sidebar's Overview button, which the page doesn't draw: where the focus goes once a walk ends with nothing waiting. */
 const navOverview = makeElement('button');
 navOverview.attrs.id = 'nav-overview';
-const { announcement, dispatch } = installDom(api, { byId: id => (id === 'nav-overview' ? navOverview : rendered ? findById(rendered, id) ?? null : null) });
+const extraIds = new Map<string, FakeNode>();
+const { announcement, dispatch } = installDom(api, { byId: id => extraIds.get(id) ?? (id === 'nav-overview' ? navOverview : rendered ? findById(rendered, id) ?? null : null) });
 
-const { closeResult, setRenderer, startHome, state, switchSyncEverything } = await import('../src/app.ts');
+const { announce, closeResult, fitStatusMessage, setRenderer, startHome, state, switchSyncEverything } = await import('../src/app.ts');
+const { closeInfoCard, h, infoMark } = await import('../src/dom.ts');
 const { walkthroughBand } = await import('../src/firstsetup.ts');
 const { overviewPage } = await import('../src/overview.ts');
 const { libraryPage } = await import('../src/pages.ts');
@@ -772,14 +774,49 @@ test('startHome quiets only empty or benign no-change actual-home launches on Ov
     assert.equal(state.said.quiet, false, 'launch with no managed tools stays visible');
     assert.match(announcement.dataset.text, /manages none of the tools here/);
 
-    // Takeover stays visible via tell.
-    state.page = 'overview';
-    state.outcome = undefined;
-    startView = { ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: 'Central Knot syncs this home now.' } as unknown as HomeView;
-    await startHome();
-    assert.ok(state.outcome, 'takeover launch stores an Outcome');
-    assert.equal(state.said.quiet, false, 'takeover launch is announced visibly');
-    assert.match(announcement.dataset.text, /^Central Knot syncs this home now\./);
+    // Non-Overview routine launch with nothing changed is screen-reader-only on every page and at every width (no mark, no visible bar sentence).
+    const markEl = makeElement('span') as FakeNode & { hidden: boolean };
+    extraIds.set('message-mark', markEl);
+    try {
+      for (const mode of ['actual', 'custom'] as const) {
+        state.page = 'library';
+        state.outcome = undefined;
+        startView = { ...home, mode, label: mode === 'actual' ? 'This computer’s home' : 'Backup home', snapshots: actualSnaps, tookOver: undefined } as unknown as HomeView;
+        await startHome();
+        assert.equal(state.outcome, undefined, `non-Overview routine launch (${mode}) stores no Outcome`);
+        assert.equal(state.said.quiet, true, `non-Overview routine launch (${mode}) is screen-reader-only`);
+        assert.equal(markEl.hidden, true, `routine launch (${mode}) leaves no status-bar mark`);
+        assert.match(announcement.dataset.text, /Nothing changed\.$/);
+      }
+
+      // Takeover with a routine read says only the take-over sentences (no "Opened ... Nothing changed." tail).
+      state.page = 'overview';
+      state.outcome = undefined;
+      const takeOverMsg = 'Central Knot Alpha manages this home now, with its own settings. Central Knot’s settings folder wasn’t found, so History is kept for as many days as Central Knot Alpha keeps it, and anything older is dropped at its next change.';
+      startView = { ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: takeOverMsg } as unknown as HomeView;
+      await startHome();
+      assert.ok(state.outcome, 'takeover launch stores an Outcome');
+      assert.equal(state.said.quiet, false, 'takeover launch is announced visibly');
+      assert.equal(markEl.hidden, false, 'takeover launch keeps the status-bar mark');
+      assert.equal(announcement.dataset.text, takeOverMsg, 'routine takeover omits "Opened ... Nothing changed." tail');
+      const firstSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-first'));
+      const restSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-rest'));
+      assert.equal(textOf(firstSpan), 'Central Knot Alpha manages this home now, with its own settings.');
+      assert.match(textOf(restSpan), /History is kept for as many days/);
+      assert.doesNotMatch(textOf(restSpan), /Nothing changed|Opened This Mac/);
+
+      // Takeover with a non-routine read (sync notice) still keeps the read summary after the take-over sentences.
+      state.outcome = undefined;
+      startView = {
+        ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: takeOverMsg,
+        skills: { ...home.skills, notices: [{ kind: 'taken-in', history: 'h-takeover', item: 'notes', tool: 'claude-cli' }] },
+      } as unknown as HomeView;
+      await startHome();
+      assert.match(announcement.dataset.text, /Opened This Mac’s home\. Read /);
+      assert.doesNotMatch(announcement.dataset.text, /Nothing changed\.$/);
+    } finally {
+      extraIds.delete('message-mark');
+    }
   } finally {
     startView = null;
     state.outcome = undefined;
@@ -850,6 +887,150 @@ test('first-setup Synchronize everything keeps its banner concise without a fold
     historyEvents = [];
     state.outcome = undefined;
     await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessage picks full, sentence-1-plus-mark (.message-more), or mark-only (.message-cut)', () => {
+  const box = makeElement('div') as FakeNode & { scrollWidth: number; clientWidth: number };
+  const mark = makeElement('span') as FakeNode & { hidden: boolean };
+  const classes = new Set<string>();
+  box.classList = {
+    add: (...names: string[]) => { for (const name of names) classes.add(name); box.className = [...classes].join(' '); },
+    remove: (...names: string[]) => { for (const name of names) classes.delete(name); box.className = [...classes].join(' '); },
+    contains: (name: string) => classes.has(name),
+    toggle: (name: string, on?: boolean) => { if (on ?? !classes.has(name)) classes.add(name); else classes.delete(name); box.className = [...classes].join(' '); },
+  } as unknown as FakeNode['classList'];
+  const region = announcement as FakeNode & { scrollHeight: number; clientHeight: number };
+  const annClasses = new Set<string>();
+  const origAnnClassList = announcement.classList;
+  announcement.classList = {
+    add: (...names: string[]) => { for (const name of names) annClasses.add(name); announcement.className = [...annClasses].join(' '); },
+    remove: (...names: string[]) => { for (const name of names) annClasses.delete(name); announcement.className = [...annClasses].join(' '); },
+    contains: (name: string) => annClasses.has(name),
+    toggle: (name: string, on?: boolean) => { if (on ?? !annClasses.has(name)) annClasses.add(name); else annClasses.delete(name); announcement.className = [...annClasses].join(' '); },
+  } as unknown as FakeNode['classList'];
+  extraIds.set('status-message', box);
+  extraIds.set('message-mark', mark);
+  try {
+    const full = 'Central Knot Alpha manages this home now, with its own settings. Central Knot’s settings folder wasn’t found.';
+    announce(full);
+    assert.equal(mark.hidden, false);
+    const btn = findById(mark, 'message-mark-btn');
+    const card = findById(mark, 'message-mark-btn-card');
+    assert.ok(btn, 'keyboard-readable infoMark button rendered in #message-mark');
+    assert.equal(btn!.attrs['aria-label'], 'About status message');
+    assert.equal(btn!.attrs['aria-describedby'], 'message-mark-btn-card');
+    const markWord = findNode(btn!, el => el.className.split(/\s+/).includes('message-mark-label'));
+    assert.equal(textOf(markWord), 'Message', 'cut mark carries visible Message label');
+    assert.equal(markWord?.attrs['aria-hidden'], 'true', 'visible Message label stays aria-hidden so aria-label stays About status message');
+    assert.equal(textOf(card), full);
+    assert.equal(card!.attrs.role, 'tooltip', 'text-only status card keeps role="tooltip"');
+
+    const first = findNode(announcement, el => el.className.split(/\s+/).includes('said-first')) as FakeNode & { scrollWidth: number; clientWidth: number };
+    // Fits whole: neither .message-more nor .message-cut.
+    Object.assign(first, { scrollWidth: 200, clientWidth: 200 });
+    Object.assign(region, { scrollHeight: 16, clientHeight: 16 });
+    fitStatusMessage();
+    assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [false, false]);
+
+    // Sentence 1 fits, sentence 2 wraps -> .message-more (whole sentence 1 + mark).
+    Object.assign(region, { scrollHeight: 32, clientHeight: 16 });
+    fitStatusMessage();
+    assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [true, false]);
+
+    // Sentence 1 itself clips -> .message-cut (mark alone, no cut words).
+    Object.assign(first, { scrollWidth: 240, clientWidth: 180 });
+    fitStatusMessage();
+    assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [false, true]);
+
+    // A message with a link (e.g. Release notes) keeps that link reachable inside #message-mark-btn-card as a labelled region (not a tooltip).
+    let openedNotes = 0;
+    announce('Central Knot is now on 0.7.0.', false, { label: 'Release notes', run: () => { openedNotes++; } });
+    const linkCard = findById(mark, 'message-mark-btn-card');
+    assert.equal(linkCard?.attrs.role, 'region', 'card holding a link uses role="region" instead of tooltip');
+    assert.equal(linkCard?.attrs['aria-label'], 'Status message', 'region card is labelled');
+    const cardLink = findById(mark, 'message-mark-link') as (FakeNode & { onclick?: () => void }) | undefined;
+    assert.equal(textOf(cardLink), 'Release notes', 'link stays reachable in the mark card when cut');
+    cardLink?.onclick?.();
+    assert.equal(openedNotes, 1, 'clicking the card link invokes the message link handler');
+
+    // Quiet announcement hides both text and mark and clears overflow classes.
+    announce(full, true);
+    assert.equal(mark.hidden, true);
+    assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [false, false]);
+  } finally {
+    extraIds.clear();
+    announcement.classList = origAnnClassList;
+    announcement.className = '';
+  }
+});
+
+test('infoMark pointer-leave timer stays open while focus is inside an interactive card, and still closes text-only cards', () => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const wirePopover = (node: FakeNode) => {
+    let open = false;
+    Object.assign(node, {
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 40, top: 40, right: 140, bottom: 60, width: 100, height: 20 }),
+      matches: (sel: string) => sel === ':popover-open' && open,
+      showPopover: () => { open = true; },
+      hidePopover: () => { open = false; },
+    });
+    return () => open;
+  };
+  try {
+    // 1. Card with a link: Tab onto mark -> Tab onto link -> mouse pointerleave -> after >200ms card stays open while link keeps focus.
+    const linkEl = h('button.inline-link', { type: 'button', id: 'test-card-link' }, 'Release notes') as unknown as FakeNode;
+    const interactiveWrap = infoMark('test-link-mark', 'status message', ['Updated.', ' ', linkEl as unknown as HTMLElement]) as unknown as FakeNode;
+    const interactiveMark = findById(interactiveWrap, 'test-link-mark') as FakeNode & { onfocus?: (e: unknown) => void; onblur?: (e: unknown) => void };
+    const interactiveCard = findById(interactiveWrap, 'test-link-mark-card') as FakeNode & { onpointerenter?: (e: unknown) => void; onpointerleave?: (e: unknown) => void; onfocusout?: (e: unknown) => void };
+    wirePopover(interactiveMark);
+    const interactiveOpen = wirePopover(interactiveCard);
+    extraIds.set('test-link-mark', interactiveMark);
+    extraIds.set('test-link-mark-card', interactiveCard);
+    interactiveMark.focus();
+    interactiveMark.onfocus?.({ relatedTarget: navOverview });
+    assert.equal(interactiveOpen(), true, 'Tab onto mark opens card unpinned');
+    linkEl.focus();
+    interactiveMark.onblur?.({ relatedTarget: linkEl });
+    assert.equal(interactiveOpen(), true, 'Tab into card link keeps card open');
+    interactiveCard.onpointerenter?.({ pointerType: 'mouse' });
+    interactiveCard.onpointerleave?.({ pointerType: 'mouse' });
+    mock.timers.tick(300);
+    assert.equal(interactiveOpen(), true, 'pointer-leave timer does not close card while focus is inside it');
+    interactiveCard.onfocusout?.({ relatedTarget: navOverview });
+    assert.equal(interactiveOpen(), false, 'Tabbing out of unpinned card still closes it');
+    assert.equal(interactiveCard.attrs.role, 'region');
+    assert.equal(interactiveCard.attrs['aria-label'], 'Status message');
+
+    // 2. Plain text-only card (no control): hover opens after 300ms and pointerleave closes after 200ms as before.
+    const plainWrap = infoMark('test-plain-mark', 'Start at sign-in', 'Only the installed app can start at sign-in.') as unknown as FakeNode;
+    const plainMark = findById(plainWrap, 'test-plain-mark') as FakeNode & { onpointerenter?: (e: unknown) => void; onpointerleave?: (e: unknown) => void };
+    const plainCard = findById(plainWrap, 'test-plain-mark-card') as FakeNode & { onpointerleave?: (e: unknown) => void };
+    wirePopover(plainMark);
+    const plainOpen = wirePopover(plainCard);
+    extraIds.set('test-plain-mark', plainMark);
+    extraIds.set('test-plain-mark-card', plainCard);
+    assert.equal(plainCard.attrs.role, 'tooltip');
+    navOverview.focus();
+    plainMark.onpointerenter?.({ pointerType: 'mouse' });
+    mock.timers.tick(350);
+    assert.equal(plainOpen(), true, 'hover opens text-only card after 300ms');
+    plainCard.onpointerleave?.({ pointerType: 'mouse' });
+    mock.timers.tick(250);
+    assert.equal(plainOpen(), false, 'pointer-leave timer still closes text-only card after 200ms');
+
+    // 3. Real DOM elements expose HTMLCollection (iterable array-like without .some) on .children: plain spans stay tooltip and nested controls still get region.
+    const htmlCollection = <T>(...items: T[]) => ({ ...items, length: items.length, [Symbol.iterator]: function* () { yield* items; } });
+    const htmlCollectionSpan = Object.assign(h('span.plugin-icons-only-note', {}, 'Note'), { children: htmlCollection() }) as unknown as HTMLElement;
+    const spanWrap = infoMark('test-span-mark', 'Every tool', ['Lead.', htmlCollectionSpan]) as unknown as FakeNode;
+    assert.equal(findById(spanWrap, 'test-span-mark-card')?.attrs.role, 'tooltip');
+    const nestedWrap = infoMark('test-nested-mark', 'status message', [Object.assign(h('span', {}), { children: htmlCollection(linkEl) }) as unknown as HTMLElement]) as unknown as FakeNode;
+    assert.equal(findById(nestedWrap, 'test-nested-mark-card')?.attrs.role, 'region');
+  } finally {
+    closeInfoCard();
+    extraIds.clear();
+    mock.timers.reset();
   }
 });
 

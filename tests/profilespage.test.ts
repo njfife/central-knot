@@ -1049,7 +1049,7 @@ test('Each row shows its description muted after its name (a plugin’s from its
   } finally { setRenderer(() => {}); saveReply = undefined; profileState.open = undefined; profileState.changes = undefined; }
 });
 
-test('Launched with Everyday in use and no switch since, a hand change names it `Everyday · changed` in the status bar, its menu offering Switch back to Everyday, with its own card', async () => {
+test('Launched with Everyday in use and no switch since, a hand change names it `Everyday · changed` in the status bar, its menu offering Apply Everyday to my tools, with its own card', async () => {
   const { profileState } = await import('../src/app.ts');
   // pager turned off by hand; Everyday was the one in use (main.ts followProfiles remembers it: ProfilesView `inferred`).
   const home = toolsHome();

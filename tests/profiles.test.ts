@@ -103,7 +103,7 @@ test('Every place names the profiles now by one rule: those in use; else, while 
   assert.deepEqual(profileNow({ profiles: [all], last: 'gone' }, live, []), { inUse: [], name: 'No profile' }, 'or the one last switched to gone');
 });
 
-test('Switch back and See changes in the status bar menu follow switchOffer and listedChanges in order', () => {
+test('Apply and See changes in the status bar menu follow switchOffer and listedChanges in order', () => {
   const live = liveItems(libraryOf([['skill', 'dev', true], ['skill', 'notes', true]]), new Set());
   const first = profile('First', ['skill:notes']), last = profile('Last', ['skill:dev']), both = profile('Both', ['skill:dev', 'skill:notes']), other = profile('Other', ['skill:notes']);
   const heldCopy: PluginCopy = { tool: 'codex-cli', on: false, way: 'plugin-off', why: 'off', target: { libraryKey: 'p' } };
@@ -131,7 +131,7 @@ test('Switch back and See changes in the status bar menu follow switchOffer and 
   const heldOtherPlugin: PluginLive = { id: 'plugin:skill:b@m/q', kind: 'skill', name: 'q', plugin: 'b', marketName: 'm', copies: [heldOtherCopy] };
   const heldOtherProf = { ...profile('HeldOther', [heldOtherPlugin.id]), switchesPluginItems: true };
   assert.deepEqual(kinds(statusMenuRows([first, last, other], changed, live, [], true)), ['profile:First', 'changed-heading:Last', 'switch-back:Last', 'see-changes:Last', 'profile:Other']);
-  assert.deepEqual(kinds(statusMenuRows([first, last], changed, live, [], false)), ['profile:First', 'changed-heading:Last', 'see-changes:Last'], 'read-only hides Switch back, keeps heading and See changes');
+  assert.deepEqual(kinds(statusMenuRows([first, last], changed, live, [], false)), ['profile:First', 'changed-heading:Last', 'see-changes:Last'], 'read-only hides Apply, keeps heading and See changes');
   assert.deepEqual(kinds(statusMenuRows([partHeldProf], profileNow({ profiles: [partHeldProf], last: 'PartHeld' }, live, [heldPlugin]), live, [heldPlugin], false)),
     ['changed-heading:PartHeld', 'see-changes:PartHeld'], 'read-only partly held profile is still offered, so no way-past row');
   assert.deepEqual(kinds(statusMenuRows([first, { ...last, items: [] }], profileNow({ profiles: [first, { ...last, items: [] }], last: 'Last' }, live, []), live, [], true)), ['profile:First', 'profile:Last'], 'empty offers neither');
@@ -182,7 +182,7 @@ test('Before a Library click that would end the profile in use, from one project
   assert.deepEqual(after('pager', false), [['Everyday'], 'Everyday'], 'Off of an item it names: then Everyday · changed');
   assert.deepEqual(after('notes', true), [['Everyday'], undefined], 'On of notes ends Everyday and brings Notes into use: then Notes, and the sentence as before');
   // Switched to Notes last, then notes turned off by hand: Everyday came into use without a switch. A click ending Everyday names
-  // Notes after it (the one last switched to), and Undo puts Everyday back: its words say so (words.ts profileBack).
+  // Notes after it (the one last switched to).
   home.profiles!.last = 'Notes';
   assert.deepEqual(after('pager', false), [['Everyday'], 'Notes'], 'it ends Everyday; Notes, the one last switched to, is then named changed');
   delete home.profiles!.last;
@@ -365,10 +365,10 @@ test('With no switch to go by, the one profile in use is remembered when what is
   const shapedDrifted = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', false]]), new Set(), ['claude-cli', 'codex-cli']);
   const shapedLaunch = follow(undefined, seen([shaped, focus], shapedLive));
   assert.equal(follow(shapedLaunch, seen([reordered, focus], shapedDrifted)).view.inferred, 'Everyday', 'reordered arrays/keys keep inferred');
-  // An unresolvable `last` does not block an inferred match; a read-only home still shows `Everyday · changed` while omitting Switch back from its menu.
+  // An unresolvable `last` does not block an inferred match; a read-only home still shows `Everyday · changed` while omitting Apply from its menu.
   assert.equal(follow(undefined, seen([everyday, focus], live, 'deleted-id')).view.inferred, 'Everyday');
   assert.deepEqual(statusMenuRows([everyday, focus], profileNow(handOff.view, drifted, []), drifted, [], false).map(r => r.kind),
-    ['changed-heading', 'see-changes', 'profile'], 'read-only home keeps Everyday · changed and See changes…, without offering Switch back');
+    ['changed-heading', 'see-changes', 'profile'], 'read-only home keeps Everyday · changed and See changes…, without offering Apply');
   // Only while a switch would change something: Everyday’s items deleted since can’t be brought back by one.
   const deleted = liveItems(libraryOf([['skill', 'notes', true, true], ['skill', 'draft', false], ['skill', 'extra', true], ['agent', 'writer', true, true]]), new Set());
   assert.equal(profileNow(follow(handOff, seen([everyday, focus], deleted)).view, deleted, []).name, 'No profile');
@@ -3303,7 +3303,7 @@ test('W12: inferred Everyday · changed stays retained on a held installed Off p
   assert.deepEqual(statusMenuRows([everyday], now, live, offPlugins, true).map(r => `${r.kind}:${r.profile.name}`),
     ['changed-heading:Everyday', 'way-past:Everyday', 'see-changes:Everyday']);
 
-  // Explicitly switched wholly-held profile also sets canSwitchBack: false (never promises Switch back when switchOffer is false).
+  // Explicitly switched wholly-held profile also sets canSwitchBack: false (never promises Apply when switchOffer is false).
   const explicit = profileNow({ profiles: [everyday], last: 'everyday' }, live, offPlugins);
   assert.equal(explicit.canSwitchBack, false);
   assert.equal(explicit.name, 'Everyday · changed');
