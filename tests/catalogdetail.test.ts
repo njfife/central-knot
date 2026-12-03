@@ -477,3 +477,30 @@ test('NamedPart captures real local file paths (folder skill SKILL.md, root "." 
     assert.equal(projected[0]?.cannot?.['codex-cli'], 'Codex rejects it.');
   } finally { await cleanup(); }
 });
+
+test('Malformed plugin manifests mark every kind unread in pluginContents, installedContents, and pluginFiles, with Codex picking its own manifest first', async () => {
+  const { root, cleanup } = await box();
+  try {
+    const plug = join(root, 'plugins/kit');
+    await put(join(plug, 'skills/hello/SKILL.md'), '---\nname: hello\ndescription: Hi.\n---\nBody\n');
+    await put(join(plug, '.claude-plugin/plugin.json'), '{ bad');
+
+    // Malformed .claude-plugin/plugin.json marks every kind unread across all three readers.
+    assert.deepEqual((await pluginContents(plug, {}, root)).unread, ['skill', 'agent', 'mcp']);
+    assert.deepEqual((await installedContents('codex-cli', plug)).unread, ['skill', 'agent', 'mcp']);
+    assert.deepEqual((await pluginFiles(plug, {}, root)).unread, { skills: ['*'], agents: ['*'], servers: true, manifest: true });
+
+    // Valid .codex-plugin/plugin.json beside malformed .claude-plugin/plugin.json: Codex reads cleanly while Claude readers still mark unread.
+    await put(join(plug, '.codex-plugin/plugin.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+    assert.equal((await installedContents('codex-cli', plug)).unread, undefined);
+    assert.deepEqual((await pluginContents(plug, {}, root)).unread, ['skill', 'agent', 'mcp']);
+    assert.deepEqual((await pluginFiles(plug, {}, root)).unread, { skills: ['*'], agents: ['*'], servers: true, manifest: true });
+
+    // Malformed .codex-plugin/plugin.json beside valid .claude-plugin/plugin.json: Codex marks unread while Claude readers read cleanly.
+    await put(join(plug, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'kit', version: '1.0.0' }));
+    await put(join(plug, '.codex-plugin/plugin.json'), '{ bad');
+    assert.deepEqual((await installedContents('codex-cli', plug)).unread, ['skill', 'agent', 'mcp']);
+    assert.equal((await pluginContents(plug, {}, root)).unread, undefined);
+    assert.deepEqual((await pluginFiles(plug, {}, root)).unread, { skills: [], agents: [], servers: false, manifest: false });
+  } finally { await cleanup(); }
+});
