@@ -253,7 +253,7 @@ ul { list-style: none; }
 .header-bar { height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
 .page-title { flex: 1; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A list page's last result (renderer.ts resultHere): a full-width Row 2 under the 48px .header-bar while a result shows
-   (0px at rest), styled like .band so .page-title and tool breadcrumbs stay visible at every width. Folded, Row 2 holds a
+   (0px at rest), styled like .band so .page-title stays visible at every width. Folded, Row 2 holds a
    steady 57px min-height across 1-line, 2-line and problem variants so rapid clicks never shift rows below;
    shown whole (.result-whole), it expands in flow under .header-bar, capped to the window less 180px with sticky first line. */
 .header-result { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 16px 5px; border-top: 1px solid var(--line); }
@@ -1276,13 +1276,15 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .overview-usage-meta .btn.link:hover:not(:disabled), .overview-usage-meta .btn.link:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
 @container content (width < 680px) { .overview-usage-text { min-height: 48px; } }
 /*
- * A row per installed tool (left-out tools dimmed in place, with a sub-row when Manage opens). The columns' widths are fixed
+ * A row per installed tool (left-out tools stay in place with ordinary-ink clickable names and a sub-row when Manage opens). The columns' widths are fixed
  * and the sessions cell keeps to one line, so no column or row moves when the sessions land; the room left goes to the Tool
  * column, where a tool's version goes under its name when it is narrow.
  */
 .overview-tools { display: flex; flex-direction: column; gap: 8px; }
 .tools-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .overview-tools > .fold { font-size: 12.5px; color: var(--ink-soft); }
+.overview-tools > .fold > summary { color: var(--ink-soft); }
+.overview-tools > .fold > summary:hover { color: var(--ink); }
 .other-apps-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .tools-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; }
 .tools-table th, .tools-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: middle; }
@@ -1336,7 +1338,6 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-version { display: inline-block; color: var(--ink-soft); white-space: nowrap; }
 .tools-table .tools-problem { margin: -2px 0; }
 .tools-row-out > th, .tools-row-out > td { color: var(--ink-soft); }
-.tools-row-out .tools-tool-out { opacity: 0.6; }
 .tools-out-body { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .tools-out-note { font-size: 12.5px; color: var(--ink-soft); }
 .tools-manage-row > td { padding: 8px 12px 10px; background: var(--chrome); }
@@ -1960,7 +1961,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-panel h3, .plugin-section h3 { margin: 0; font-size: 14px; font-weight: 650; }
 /* Tracks at least --tool-min wide, growing to share the panel width when few tools are present (no empty tracks) while 4+ tools line up in rows. */
 .plugin-tool-rows { --tool-min: 170px; --tool-gap: 24px; --tool-track: max(var(--tool-min), calc((100% - (var(--tool-row, var(--tool-count, 6)) - 1) * var(--tool-gap) - 1px) / var(--tool-row, var(--tool-count, 6)))); display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tool-track), 100%), 1fr)); justify-items: start; align-items: start; gap: 10px var(--tool-gap); }
-/* No lone last box: five sit 3 + 2 and six 3 × 2 until all fit in one row; four sit 2 × 2 until four fit (as .harness-cards). */
+/* No lone last box: five sit 3 + 2 and six 3 × 2 until all fit in one row; four sit 2 × 2 until four fit. */
 @container plugin (width < 976px)  { .plugin-tool-rows[data-tools="5"] { --tool-row: 3; } }
 @container plugin (width < 1170px) { .plugin-tool-rows[data-tools="6"] { --tool-row: 3; } }
 @container plugin (width < 782px)  { .plugin-tool-rows[data-tools="4"] { --tool-row: 2; } }
@@ -1976,7 +1977,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-tool-state-row { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }
 .plugin-tool-state-row > .plugin-tool-state { text-wrap: auto; }
 .plugin-tool-state-row > .info-wrap { flex: none; }
-/* Status word and limit link on one line where they fit, separated by a dot that clips off when the link wraps (as .harness-count-part does). */
+/* Status word and limit link on one line where they fit, separated by a dot that clips off when the link wraps. */
 .plugin-tool-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; overflow-x: clip; max-width: 100%; }
 .plugin-tool-part { min-width: 0; max-width: 100%; }
 .plugin-tool-part:first-child { white-space: nowrap; }
@@ -2794,7 +2795,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .other-app-says { color: var(--ink-soft); max-width: 90ch; }
 .harness-scroll > * { flex: none; }
 .harness-scroll > .tools-note { margin: 0; max-width: 80ch; }
-.harness-scroll > .tools-note:not(:has(> svg.icon)) { padding-left: 0; text-indent: 0; }
+.harness-scroll:has(> .empty) > #harness-plugins-cowork { align-self: center; }
 .tools-note-mode { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; text-indent: 0; font-size: 12px; color: var(--ink-soft); }
 /* Tool strip (harnesspage.ts toolStrip): ordinary buttons showing full tool names; wraps cleanly onto a second line when narrow. */
 .harness-strip-bar { flex: none; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
@@ -2804,9 +2805,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-seg:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .harness-seg:disabled { opacity: 0.5; cursor: default; }
 .harness-seg-on { background: var(--current); color: var(--ink); font-weight: 500; }
-.harness-seg-out:not(.harness-seg-on) { color: var(--ink-faint); }
-.harness-seg-out .brand-mark { opacity: 0.45; }
-.harness-seg-warn { flex: none; margin-left: 1px; }
+.harness-seg-out-mark, .harness-seg-warn { flex: none; margin-left: 1px; }
 @container content (width < 720px) {
   .harness-seg { padding: 0 7px; font-size: 12px; gap: 4px; }
   .harness-tab { padding: 7px 8px; gap: 4px; font-size: 12.5px; }
@@ -2865,6 +2864,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Its two groups sit side by side from about 860px of pane, each growing to 640px and then staying beside the other; the card
    is as wide as its groups, so no empty frame runs on past them. */
 .harness-about { padding: 16px; display: flex; flex-wrap: wrap; gap: 16px 48px; width: fit-content; max-width: 100%; }
+.harness-out-about { width: 100%; }
 .harness-about-column { flex: 0 1 auto; display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 640px; }
 /* A note after a path ("(empty; new skills go here)") wraps whole onto a line of its own rather than into stubs. */
 .harness-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; min-width: 0; }

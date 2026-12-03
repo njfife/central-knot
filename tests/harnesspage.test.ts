@@ -1,6 +1,7 @@
 // Harnesses page (harnesspage.ts): installed-tool strip, unified tabs, Managed switch in .harness-bar, Plugins tab, left-out page,
 // tally/partsOf, readProblems and detectionLine.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { HarnessId, HomeView, PluginsView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
@@ -671,7 +672,9 @@ test('Harnesses opens the first installed tool with a strip of installed buttons
     rendered = harnessesPage() as unknown as FakeNode;
     // Never "<Tool> Installed" when version is empty; left-out keeps detection & folder hover.
     assert.equal(segs[0]!.attrs.title?.includes('Claude Code Installed'), false, `must never say Installed: ${segs[0]!.attrs.title}`);
-    assert.ok(segs[2]!.classList.contains('harness-seg-out'), 'left-out segment is dimmed');
+    assert.ok(segs[2]!.classList.contains('harness-seg-out'), 'left-out segment carries left-out class');
+    assert.ok(findNode(segs[2]!, el => el.classList.contains('harness-seg-out-mark')), 'left-out segment carries a quiet mark');
+    assert.equal(segs[2]!.attrs['aria-description'], 'Left out');
     assert.match(segs[2]!.attrs.title ?? '', /Codex 0\.171\.0.*\.codex/, 'left-out segment keeps detection and folder hover');
     assert.match(segs[1]!.attrs.title ?? '', /1 read problem, on About/, 'read problem tool carries warning in strip hover');
 
@@ -690,17 +693,17 @@ test('Harnesses opens the first installed tool with a strip of installed buttons
     assert.match(pluginsTab.attrs['aria-description'] ?? '', /record of its plugins couldn’t be read/);
     assert.ok(findById(rendered, 'caught-up-dismiss'), 'Caught up band stays on selected tool page');
 
-    // 3. Pressing already-selected segment or tab is a no-op (keeps state.outcome); fresh: true bypasses the no-op.
+    // 3. Pressing already-selected segment or tab is a no-op (keeps state.outcome); switching tools clears it.
     findById(rendered, 'harness-claude-cli')!.click();
     assert.equal(app.outcome?.text, 'Kept.');
-    goHarness('claude-cli', 'skills', { fresh: true });
-    assert.equal(app.outcome, undefined);
 
-    // 4. Bar read-problem button on Copilot CLI opens About in one click, and disappears on About.
+    // 4. Bar read-problem button on Copilot CLI carries an arrow cue, opens About in one click, and disappears on About.
     findById(rendered, 'harness-copilot-cli')!.click();
+    assert.equal(app.outcome, undefined);
     const probBtn = findById(rendered, 'harness-problems')!;
     assert.ok(probBtn, 'selected tool with read problems has bar warning button');
     assert.match(probBtn.attrs['aria-label'] ?? '', /1 read problem.*About/);
+    assert.equal(findAll(probBtn, el => el.tag === 'svg').length, 2, 'bar read-problem button carries warning and arrow-right icons');
     probBtn.click();
     assert.equal(app.harnessTab, 'about');
     assert.equal(findById(rendered, 'harness-problems'), undefined, 'bar warning button hides once on About');
@@ -709,30 +712,30 @@ test('Harnesses opens the first installed tool with a strip of installed buttons
     findById(rendered, 'harness-opencode-cli')!.click();
     assert.equal(findById(rendered, 'harness-tab-skills')!.attrs.title, '1 in OpenCode · 1 read from Claude Code’s skills folder');
 
-    // 6. Claude Code Plugins tab carries Cowork line even while marketplace read is reading/failed.
+    // 6. Claude Code Plugins tab carries Cowork line LAST even while marketplace read is reading/empty.
     findById(rendered, 'harness-claude-cli')!.click();
     findById(rendered, 'harness-tab-plugins')!.click();
     resetMarket();
     rendered = harnessesPage() as unknown as FakeNode;
-    assert.equal(textOf(findById(rendered, 'harness-plugins-cowork')), 'Cowork uses the plugins in your Claude account.');
+    const cowork = findById(rendered, 'harness-plugins-cowork')!;
+    assert.equal(textOf(cowork), 'Cowork uses the plugins in your Claude account.');
+    const bodyChildren = findById(rendered, 'harness-body')!.children.filter((c): c is FakeNode => typeof c !== 'string');
+    assert.equal(bodyChildren.at(-1)?.attrs.id, 'harness-plugins-cowork', 'Cowork note is last in reading/empty Plugins states');
 
-    // 7. Left-out tool's own page: Left out bar, Not managed (no (?)), THIS HARNESS card (no Show in folder); re-managing opens Skills (first tab).
+    // 7. Left-out tool's own page: Left out bar with concise clause + hover, Not managed (no (?)), full-width THIS HARNESS card with Version label (no Show in folder).
     findById(rendered, 'harness-codex-cli')!.click();
     assert.equal(app.harness, 'codex-cli');
     assert.ok(findNode(rendered, el => el.classList.contains('harness-bar-out')), 'draws leftOutPage bar');
-    assert.match(textOf(findNode(rendered, el => el.classList.contains('harness-out-text'))), /Central Knot writes nothing in Codex\. Its copies there stay as they are\./);
+    const outText = findNode(rendered, el => el.classList.contains('harness-out-text'))!;
+    assert.equal(textOf(outText), 'Central Knot writes nothing in Codex.');
+    assert.equal(outText.attrs.title, 'Its copies there stay as they are, and every item stays as it is.');
     assert.equal(findById(rendered, 'manage-codex-cli')!.attrs.title, 'Review what managing Codex would change.');
     assert.equal(findNode(rendered, el => el.classList.contains('info-mark')), undefined, 'no (?) beside Not managed');
     const aboutCard = findNode(rendered, el => el.classList.contains('harness-about'))!;
-    assert.match(textOf(aboutCard), /This harness.*0\.171\.0.*\.codex/);
+    assert.ok(aboutCard.classList.contains('harness-out-about'), 'left-out THIS HARNESS card carries full-width class');
+    assert.match(textOf(aboutCard), /This harness.*Version0\.171\.0.*\.codex/);
+    assert.equal(textOf(aboutCard).includes('Found as'), false, 'installed CLI version on left-out card is labeled Version, not Found as');
     assert.equal(textOf(aboutCard).includes('Show in folder'), false);
-    // Simulate leaving Codex out from Plugins tab and re-managing it via syncHarnessPlace: opens first tab ('skills').
-    app.harnessTab = 'plugins';
-    rendered = harnessesPage() as unknown as FakeNode;
-    assert.equal(app.harnessTab, 'skills', 'left-out tool page resets harnessTab to first tab via syncHarnessPlace');
-    app.home!.sync.managed = ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli'];
-    rendered = harnessesPage() as unknown as FakeNode;
-    assert.equal(app.harnessTab, 'skills', 're-managing a tool from its left-out page opens its first tab');
 
     // 8. Zero tools installed: noToolsState('harnesses'), no strip, no uninstalled tool named anywhere.
     app.home = makeHome({ managed: [], leftOut: [], missing: ['claude-cli', 'codex-cli'] });
@@ -745,4 +748,48 @@ test('Harnesses opens the first installed tool with a strip of installed buttons
   } finally {
     setRenderer(() => {});
   }
+});
+
+test('Left-out page leaves remembered tab alone for other tools, and re-managing opens its first tab', async () => {
+  const { manageTool } = await import('../src/managecard.ts');
+  const { syncHarnessPlace } = await import('../src/places.ts');
+  app.home = makeHome({ managed: ['claude-cli', 'copilot-cli'], leftOut: ['codex-cli'] });
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'mcp', busy: undefined, outcome: undefined });
+  setRenderer(() => { rendered = harnessesPage() as unknown as FakeNode; });
+  try {
+    rendered = harnessesPage() as unknown as FakeNode;
+    findById(rendered, 'harness-codex-cli')!.click();
+    syncHarnessPlace();
+    assert.equal(app.harness, 'codex-cli');
+    assert.equal(app.harnessTab, 'mcp', 'syncHarnessPlace on a left-out tool preserves remembered tab');
+    findById(rendered, 'harness-copilot-cli')!.click();
+    assert.deepEqual([app.harness, app.harnessTab], ['copilot-cli', 'mcp'], 'visiting a left-out tool does not wipe remembered MCP tab');
+    findById(rendered, 'harness-codex-cli')!.click();
+    const joined = structuredClone(app.home!);
+    joined.sync.managed = ['claude-cli', 'copilot-cli', 'codex-cli'];
+    const ck = (globalThis as unknown as { window: { centralKnot: { manageTool?: (...args: unknown[]) => Promise<unknown> } } }).window.centralKnot;
+    const orig = ck.manageTool;
+    ck.manageTool = async () => ({ view: joined, did: [] });
+    try {
+      await manageTool('codex-cli', true, app.home!.home);
+    } finally {
+      ck.manageTool = orig;
+    }
+    assert.deepEqual([app.harness, app.harnessTab], ['codex-cli', 'skills'], 're-managing a left-out tool opens its first tab (Skills)');
+  } finally {
+    setRenderer(() => {});
+  }
+});
+
+test('Left-out tools keep ordinary ink with a quiet mark in the strip and clickable ink on Overview instead of looking disabled', () => {
+  app.home = makeHome({ managed: ['claude-cli'], leftOut: ['codex-cli'] });
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', busy: undefined, outcome: undefined });
+  rendered = harnessesPage() as unknown as FakeNode;
+  const codexSeg = findById(rendered, 'harness-codex-cli')!;
+  assert.ok(findNode(codexSeg, el => el.classList.contains('harness-seg-out-mark')), 'left-out segment carries a quiet left-out mark');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.harness-seg-out[^{]*\{[^}]*(color:\s*var\(--ink-faint\)|opacity:\s*0?\.[0-8])/, 'left-out strip segment does not look disabled');
+  assert.doesNotMatch(css, /\.tools-row-out\s+\.tools-tool-out\s*\{[^}]*opacity:\s*0?\.[0-8]/, 'left-out Overview tool name does not look disabled');
+  assert.match(css, /\.harness-out-about\s*\{\s*width:\s*100%;\s*\}/, 'left-out THIS HARNESS card spans full width');
+  assert.match(css, /\.overview-tools\s*>\s*\.fold\s*>\s*summary\s*\{\s*color:\s*var\(--ink-soft\);\s*\}/, 'Overview Also on fold uses soft note ink');
 });

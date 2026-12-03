@@ -5,8 +5,8 @@
 // Cowork note on Claude Code), About, and Caught up (matrix.ts caughtUpBand). A left-out tool shows its own page (leftOutPage):
 // the Left out bar with Not managed, its full-width Manage question and file panel, and This harness. Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
-import { noteMove, harnessManaged as managed, leaveResults, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
-import { CARD, forgetManageQuestion, manageCardFile, manageQuestion, manageRow } from './managecard.ts';
+import { noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
+import { HARNESS_MANAGE, forgetManageQuestion, manageHarnessFile, manageQuestion, manageRow } from './managecard.ts';
 import { HARNESS_TABS, resolveHarness, restoring, syncHarnessPlace } from './places.ts';
 import { MARK_WORDS, installId, installsIn, marketTitle, pluginsInstalled, takenItems, takesItemsOnly, versionDiffers, versionToCompare, viewStopped, type InstalledMarketPlugin } from './pluginstatus.ts';
 import { pluginKey } from './pluginplan.ts';
@@ -38,6 +38,10 @@ export const readProblems = (snapshot: Snapshot) => (snapshot.discovery === 'mis
 const supports = (home: HomeView, kind: PageKind, tool: HarnessId) => kindSource(home, kind).tools.includes(tool);
 /** Said on the tab's tooltip, the empty tab and the Overview's dash when Central Knot doesn't handle a kind for a tool (Antigravity's agents). */
 export const kindNotUsed = (tool: HarnessId, kind: PageKind) => `Central Knot doesn’t handle ${kindNouns[kind].many} for ${names[tool]}.`;
+/** Unread kind/plugins sentences shared by Harnesses' tabs, Plugins tab and Overview's tools table. */
+export const kindUnreadText = (home: HomeView, kind: PageKind, tool: HarnessId) =>
+  `${names[tool]}’s ${kindNouns[kind].many} couldn’t be read${home[kind].unreadReasons?.[tool] ? `: ${home[kind].unreadReasons![tool]}` : '.'}`;
+export const pluginsUnreadText = (tool: HarnessId) => `What ${names[tool]} has installed isn’t known: its own record of its plugins couldn’t be read.`;
 
 /**
  * What one tool has of one kind, shared by Overview's tools table and Harnesses' kind tabs: `total` (copies + plugin items + loads),
@@ -122,29 +126,22 @@ const appLine = (app: DesktopApp) => `${app.name}${app.version ? ` ${app.version
 // ---------- Navigation and tool strip ----------
 
 /**
- * The one transition into or within Harnesses (places.ts resolveHarness): opens `tool` (on `tab` if given and managed, else the
- * current tab), clearing Manage and table filters when switching tools (or on `fresh`, used by Overview count links). Pressing the
- * already-selected segment or tab while on Harnesses is a deliberate no-op (keeps results and scroll as they are).
+ * Explicit navigation to a tool/tab on Harnesses (strip, tabs, links, Back/Forward via places.ts resolveHarness; cross-page resets
+ * live in app.ts showPage, live repairs in places.ts syncHarnessPlace, and Files Back in matrix.ts backFromFiles).
  */
-export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab, { fresh = false }: { fresh?: boolean } = {}) {
+export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab) {
   const home = state.home;
   if (!home) { if (state.page !== 'harnesses') showPage('harnesses'); return; }
   const next = resolveHarness(home, tool, { last: state.harness, tab: tab ?? state.harnessTab });
-  if (!next.tool) { forgetManageQuestion(); state.harness = undefined; if (state.page !== 'harnesses') showPage('harnesses'); return; }
-  if (!fresh && state.page === 'harnesses' && next.tool === state.harness && (!next.tab || next.tab === state.harnessTab)) return;
+  if (!next.tool) { if (state.harness) forgetManageQuestion(state.harness); state.harness = undefined; if (state.page !== 'harnesses') showPage('harnesses'); return; }
+  if (state.page === 'harnesses' && next.tool === state.harness && (!next.tab || next.tab === state.harnessTab)) return;
   const from = state.harness;
-  if (next.tool !== from) forgetManageQuestion();
-  if (fresh || next.tool !== from) resetTablesForHarness();
+  if (from && next.tool !== from) forgetManageQuestion(from);
+  if (state.page === 'harnesses' && next.tool !== from) resetTablesForHarness();
   state.harness = next.tool;
-  state.harnessTab = next.tab ?? HARNESS_TABS[0];
-  if (state.page !== 'harnesses') {
-    showPage('harnesses');
-  } else {
-    noteMove();
-    // A home switch's result (and its Go back) survives one move, as it does across pages.
-    leaveResults();
-    rerender();
-  }
+  if (next.tab) state.harnessTab = next.tab;
+  if (state.page !== 'harnesses') showPage('harnesses');
+  else { noteMove(); leaveResults(); rerender(); }
   if (!restoring) document.querySelectorAll<HTMLElement>('.harness-page .scroll').forEach(el => el.scrollTo(0, 0));
 }
 
@@ -160,9 +157,9 @@ function segmentTitle(snapshot: Snapshot, home: HomeView, selected: boolean, her
   return [who, shownPath(snapshot.root), tail].filter(Boolean).join(' · ');
 }
 
-/** Row of ordinary buttons switching between installed tools only; full names always show and wrap cleanly when narrow. */
+/** Row of ordinary buttons switching between installed tools only; full names always show in ordinary ink and wrap cleanly when narrow. */
 function toolStrip(home: HomeView, openTool: HarnessId) {
-  const present = [...(home.sync.present ?? home.sync.managed)].sort(byToolOrder);
+  const present = [...home.sync.present].sort(byToolOrder);
   return h('div.harness-strip-bar', {},
     h('div.harness-strip', { role: 'group', 'aria-label': 'Tools' },
       present.map(tool => {
@@ -171,11 +168,12 @@ function toolStrip(home: HomeView, openTool: HarnessId) {
         const issues = here && snapshot ? readProblems(snapshot) : [];
         return h(`button.harness-seg${selected ? '.harness-seg-on' : ''}${here ? '' : '.harness-seg-out'}`, {
           type: 'button', id: `harness-${tool}`, 'aria-current': selected ? 'true' : undefined,
+          'aria-description': !here ? 'Left out' : undefined,
           disabled: !!state.busy && !selected,
           title: snapshot ? segmentTitle(snapshot, home, selected, here, issues) : names[tool],
           onclick: () => goHarness(tool),
         }, brandMark(tool, 14), h('span.harness-seg-name', {}, names[tool]),
-          issues.length ? icon('triangle-alert', 13, 'tone-warning harness-seg-warn') : null);
+          !here ? icon('circle-minus', 12, 'tone-muted harness-seg-out-mark') : issues.length ? icon('triangle-alert', 13, 'tone-warning harness-seg-warn') : null);
       })));
 }
 
@@ -188,7 +186,7 @@ function tabs(home: HomeView, tool: HarnessId) {
       const plugins = pluginsInstalled(home, tool);
       if (plugins.state === 'unsupported') return { shown: '—', title: takesItemsOnly(names[tool]) };
       if (plugins.state === 'unknown') {
-        const unread = `What ${names[tool]} has installed isn’t known: its own record of its plugins couldn’t be read.`;
+        const unread = pluginsUnreadText(tool);
         return { title: unread, unread };
       }
       return { shown: plugins.count, title: `${plugins.count} in ${names[tool]}` };
@@ -196,8 +194,7 @@ function tabs(home: HomeView, tool: HarnessId) {
     if (!isKind(tab)) return undefined;
     if (!supports(home, tab, tool)) return { shown: '—', title: kindNotUsed(tool, tab) };
     if (home[tab]?.unread?.includes(tool)) {
-      const reason = home[tab].unreadReasons?.[tool];
-      const unread = reason ? `${names[tool]}’s ${kindNouns[tab].many} couldn’t be read: ${reason}` : `${names[tool]}’s ${kindNouns[tab].many} couldn’t be read.`;
+      const unread = kindUnreadText(home, tab, tool);
       return { title: unread, unread };
     }
     const counted = tally(home, tab, tool), parts = partsOf(counted);
@@ -285,7 +282,7 @@ function pluginsTab(tool: HarnessId) {
   const plugins = pluginsIn(tool);
   const cowork = tool === 'claude-cli' && state.home && hasCowork(state.home.snapshots)
     ? h('p.tools-note', { id: 'harness-plugins-cowork' }, icon('info', 14, 'tone-muted'), `Cowork ${coworkWords.card}.`) : null;
-  const page = (...body: (Node | null)[]) => h('div.page', {}, h('div.scroll.harness-scroll', { id: 'harness-body' }, cowork, ...body));
+  const page = (...body: (Node | null)[]) => h('div.page', {}, h('div.scroll.harness-scroll', { id: 'harness-body' }, ...body, cowork));
   if (plugins.state === 'reading') return page(h('p.empty', {}, 'Reading marketplaces…'));
   if (plugins.state === 'failed') return page(emptyState('circle-alert', 'Marketplaces could not be read', 'Nothing changed.', button({ label: 'Try again', id: 'harness-plugins-retry', onclick: () => void loadPlugins(false, state.home?.readId) })));
   if (plugins.state === 'unsupported') {
@@ -303,21 +300,22 @@ function pluginsTab(tool: HarnessId) {
   const unlistedNote = unlisted.length ? h('p.tools-note', { id: 'harness-plugins-unlisted' }, icon('info', 14, 'tone-muted'),
     `Installed from a marketplace not on ${pageNames.plugins}: ${andList(unlisted.map(install => `${install.plugin} (${install.marketName})`))}.`) : null;
   // Where the tool's own record can't be read, what it has isn't known: never "No plugins".
-  const unread = pluginsInstalled(state.home, tool).state === 'unknown' ? h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'), `What ${names[tool]} has installed isn’t known: its own record of its plugins couldn’t be read.`) : null;
+  const unread = pluginsInstalled(state.home, tool).state === 'unknown' ? h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'), pluginsUnreadText(tool)) : null;
   if (unread && !plugins.installed.length && !unlisted.length) return page(unread, unsureNote);
   if (!plugins.installed.length && !unlisted.length) return page(unsureNote, emptyState('puzzle', `No plugins in ${names[tool]}`, `None of the plugins in your marketplaces is installed in ${names[tool]}.`,
     button({ variant: 'outline', label: 'Browse plugins', id: 'harness-browse-plugins', onclick: () => showPage('plugins') })));
   const stopped = plugins.installed.length && market.view ? viewStopped(market.view) : undefined;
   const stoppedNote = stopped ? h('p.tools-note', { id: 'harness-plugins-stopped' }, icon(market.view?.canWrite ? 'circle-alert' : 'eye', 14, market.view?.canWrite ? 'tone-warning' : 'tone-muted'), stopped) : null;
-  return h('div.page', {}, h('div.scroll.harness-scroll', { id: 'harness-body' }, unread, unsureNote, unlistedNote, stoppedNote,
-    plugins.installed.length ? h('div.harness-plugins', { role: 'list' }, plugins.installed.map(item => pluginRow(item, tool))) : null, cowork));
+  return page(unread, unsureNote, unlistedNote, stoppedNote,
+    plugins.installed.length ? h('div.harness-plugins', { role: 'list' }, plugins.installed.map(item => pluginRow(item, tool))) : null);
 }
 
-/** Shared "This harness" facts (Found as, conditional Version, optional Read by, Config folder with Copy only). */
+/** Shared "This harness" facts (Version on left-out CLI installs or Found as, conditional Version, optional Read by, Config folder with Copy only). */
 function thisHarnessSection(snapshot: Snapshot, home: HomeView, path: (value: string) => HTMLElement, includeReadBy: boolean) {
   const disclosed = home.sync.writes[snapshot.harness];
+  const label = !includeReadBy && home.mode === 'actual' && snapshot.detection === 'Installed' && !!snapshot.probe.version ? 'Version' : 'Found as';
   return section('This harness', h('dl.facts', {},
-    ...fact('Found as', detectionLine(snapshot, home)),
+    ...fact(label, detectionLine(snapshot, home)),
     ...(home.mode === 'actual' && snapshot.detection !== 'Installed' && snapshot.detection !== 'App only' ? fact('Version', snapshot.probe.version ?? snapshot.probe.detail) : []),
     ...(includeReadBy ? fact('Read by', h('span', {}, [fullToolName(snapshot), ...(disclosed?.alsoReadBy ?? [])].join(', '))) : []),
     ...fact('Config folder', path(snapshot.root))));
@@ -355,14 +353,10 @@ function oneHarness(snapshot: Snapshot, home: HomeView) {
   const tool = snapshot.harness, tab = state.harnessTab, issues = readProblems(snapshot);
   const body = isKind(tab) ? kindTab(home, tab, tool) : tab === 'instructions' ? instructionsTab(tool) : tab === 'plugins' ? pluginsTab(tool) : aboutTab(snapshot, home);
   body.classList.add('harness-tab-body');
-  const problems = issues.length && tab !== 'about'
-    ? h('button.harness-bar-problems', {
-      type: 'button', id: 'harness-problems', disabled: !!state.busy,
-      'aria-label': `${plural(issues.length, 'read problem')}. Open ${names[tool]}’s About tab.`,
-      title: `Open ${names[tool]}’s About tab`,
-      onclick: () => goHarness(tool, 'about'),
-    }, icon('triangle-alert', 13, 'tone-warning'), h('span', {}, plural(issues.length, 'read problem')))
-    : null;
+  const problems = issues.length && tab !== 'about' ? h('button.harness-bar-problems', {
+    type: 'button', id: 'harness-problems', disabled: !!state.busy, title: `Open ${names[tool]}’s About tab`,
+    'aria-label': `${plural(issues.length, 'read problem')}. Open ${names[tool]}’s About tab.`, onclick: () => goHarness(tool, 'about'),
+  }, icon('triangle-alert', 13, 'tone-warning'), h('span', {}, plural(issues.length, 'read problem')), icon('arrow-right', 12)) : null;
   const caught = caughtUpBand(home);
   return h('div.page.harness-page', {},
     toolStrip(home, tool),
@@ -372,9 +366,9 @@ function oneHarness(snapshot: Snapshot, home: HomeView) {
 }
 
 /** A left-out tool's own page: strip, Left out bar with Not managed, full-width Manage question + file panel, and This harness. */
-function leftOutPage(snapshot: Snapshot, home: HomeView, file: ReturnType<typeof manageCardFile>) {
+function leftOutPage(snapshot: Snapshot, home: HomeView, file: ReturnType<typeof manageHarnessFile>) {
   const tool = snapshot.harness;
-  const question = manageQuestion(home, tool, CARD, file.tool === tool ? file.marks : undefined);
+  const question = manageQuestion(home, tool, HARNESS_MANAGE, file.tool === tool ? file.marks : undefined);
   const caught = caughtUpBand(home);
   const path = (value: string) => h('span.harness-path', {}, pathText(shownPath(value), value), copyButton(value, 'path', `copy-path-${tool}-0`));
   return h('div.page.harness-page', {},
@@ -382,21 +376,20 @@ function leftOutPage(snapshot: Snapshot, home: HomeView, file: ReturnType<typeof
     h('div.harness-bar.harness-bar-out', {},
       h('div.harness-out-head', {},
         h('strong.harness-out-title', {}, 'Left out'),
-        h('span.harness-out-text', {}, `Central Knot writes nothing in ${names[tool]}. Its copies there stay as they are.`)),
+        h('span.harness-out-text', { title: 'Its copies there stay as they are, and every item stays as it is.' }, `Central Knot writes nothing in ${names[tool]}.`)),
       manageRow(home, tool)),
     caught ? h('div.bands', {}, caught) : null,
     h('div.scroll.harness-scroll', { id: 'harness-body' },
       question ? h(`div.harness-out-ask${file.tool === tool && file.panel ? '.file-anchored' : ''}`, {}, question, file.tool === tool ? file.panel ?? null : null) : null,
-      h('div.card.harness-about', {}, h('div.harness-about-column', {}, thisHarnessSection(snapshot, home, path, false)))));
+      h('div.card.harness-about.harness-out-about', {}, h('div.harness-about-column', {}, thisHarnessSection(snapshot, home, path, false)))));
 }
 
 export function harnessesPage() {
   const home = state.home;
-  if (!home) { manageCardFile(undefined); return notRead(); }
-  const { tool } = syncHarnessPlace();
+  if (!home) { manageHarnessFile(undefined); return notRead(); }
+  const { tool } = state.harness && harnessPresent(home, state.harness) ? { tool: state.harness } : syncHarnessPlace();
   const snapshot = tool ? home.snapshots.find(entry => entry.harness === tool) : undefined;
-  if (!snapshot) { manageCardFile(undefined); return h('div.page', {}, noToolsState('harnesses')); }
-  if (managed(home, snapshot.harness)) { manageCardFile(undefined); return oneHarness(snapshot, home); }
-  const file = manageCardFile(home);
-  return leftOutPage(snapshot, home, file);
+  if (!snapshot) { manageHarnessFile(undefined); return h('div.page', {}, noToolsState('harnesses')); }
+  if (managed(home, snapshot.harness)) { manageHarnessFile(undefined); return oneHarness(snapshot, home); }
+  return leftOutPage(snapshot, home, manageHarnessFile(home));
 }

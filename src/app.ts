@@ -72,14 +72,16 @@ export const isKind = (tab: string | undefined): tab is PageKind => (KINDS as (s
 /** What a harness's page shows: one kind of item, its instruction file, its plugins, or where its files are. */
 export type HarnessTab = PageKind | 'instructions' | 'plugins' | 'about';
 /** Installed: this harness is present in this home (presence.ts presentTools), so it appears in Harnesses' strip. */
-export const harnessPresent = (home: HomeView, tool: HarnessId) => (home.sync.present ?? home.sync.managed).includes(tool);
+export const harnessPresent = (home: HomeView, tool: HarnessId) => home.sync.present.includes(tool);
 /** Managed: Central Knot reads and writes this harness in this home (presence.ts managedTools), so it has tabs. */
 export const harnessManaged = (home: HomeView, tool: HarnessId) => home.sync.managed.includes(tool);
-/** A selected tool no longer installed in this home is forgotten, along with any Manage question open for it. */
+/** A selected tool no longer installed in this home is forgotten, along with its own Harnesses Manage question and result. */
 function forgetLostHarness() {
   if (state.harness && state.home && !harnessPresent(state.home, state.harness)) {
+    const lost = state.harness;
     state.harness = undefined;
-    forgetManageQuestion();
+    forgetManageQuestion(lost);
+    if (state.outcome?.page === 'harnesses' && state.outcome.tool === lost) state.outcome = undefined;
   }
 }
 /** The tab of the harness page on screen, if one is: Harnesses with a harness open that this home still manages. */

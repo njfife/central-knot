@@ -178,7 +178,7 @@ function start() {
   Object.assign(main, { sent: [], restored: [], reads: { plugins: 0, home: 0 }, followUps: { repo: 0, sources: 0 }, answers: [], duringHomeRead: undefined });
   (document as unknown as { hidden: boolean }).hidden = false;
   const none = { tools: [], items: [], notices: [], library: {} };
-  app.home = { home: '/home', sync: { managed: [], gate: { state: 'open' } }, skills: none, mcp: none, agents: none } as unknown as typeof app.home;
+  app.home = { home: '/home', sync: { present: [], managed: [], gate: { state: 'open' } }, skills: none, mcp: none, agents: none } as unknown as typeof app.home;
   Object.assign(app, { page: 'plugins', outcome: undefined, libraryKind: 'all' });
   market.read.data = view;
 }
@@ -764,7 +764,7 @@ function linkedHome(keys: string[], linked: string[]) {
     loads: Object.fromEntries(readers.map(tool => [tool, { folder: key, name: key, skillFile: `/home/.agents/skills/${key}/SKILL.md`, switchedOff: false }])) } : {});
   const draft = { key: 'draft', name: 'draft', copies: { 'claude-cli': { hash: 'x' }, 'codex-cli': { hash: 'y' } }, takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } } };
   const empty = { tools, items: [], notices: [], problems: [], unread: [], library: {} };
-  app.home = { home: '/home', label: 'Practice', sync: { managed: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+  app.home = { home: '/home', label: 'Practice', sync: { present: tools, managed: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: { ...empty, items: [...keys.map(key => ({ key, name: key, copies: {}, ...reads(key) })), draft], library: Object.fromEntries(keys.map(key => [key, newItem(key, key)])) }, mcp: empty, agents: empty } as unknown as HomeView;
 }
 /** draft's Add in its turn: its copies differ, so the pass waits for a choice (librarypass.ts addClicked). */
@@ -854,7 +854,7 @@ test('A closed removal failure stays closed while owed, clears once no longer ow
     };
     return {
       home: '/home', label: 'Practice', syncOn: true, snapshots: [],
-      sync: { managed: tools, caughtUp, access: { allowed: true }, gate: { state: 'ready' } },
+      sync: { present: tools, managed: tools, caughtUp, access: { allowed: true }, gate: { state: 'ready' } },
       skills, mcp: empty, agents: empty,
     } as unknown as HomeView;
   };
@@ -2560,7 +2560,7 @@ function differingPluginHome(t: TestContext) {
   };
   const pluginInstall = { tool: 'codex-cli' as const, plugin: 'kit', source: '/market', marketName: 'team', off: false, skillsOff: ['draft'], items: [{ kind: 'skill' as const, name: 'draft' }] };
   app.home = {
-    home: '/home', label: 'Practice', sync: { managed: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true },
+    home: '/home', label: 'Practice', sync: { present: tools, managed: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true },
     skills: { ...empty, items: [draftFact], library: {} }, mcp: empty, agents: empty, pluginItems: [pluginInstall],
   } as unknown as HomeView;
   t.mock.method(api, 'refresh', async () => app.home);
@@ -4993,7 +4993,7 @@ test('Undo of a one-tool switch on a plugin-linked skill checks only that tool, 
   };
   app.home = {
     home: '/home', label: 'Practice',
-    sync: { managed: ['claude-cli', 'pi-cli', 'opencode-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+    sync: { present: ['claude-cli', 'pi-cli', 'opencode-cli'], managed: ['claude-cli', 'pi-cli', 'opencode-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [fact], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: { tdd: item } },
     mcp: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
     agents: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
@@ -5040,7 +5040,7 @@ test('Library row one-tool Undo keeps next wording (“Undone: notes is as befor
   const fact: any = { key: 'notes', name: 'notes', copies: {}, on: true, except: [] as HarnessId[] };
   app.home = {
     home: '/home', label: 'Practice',
-    sync: { managed: ['claude-cli', 'pi-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+    sync: { present: ['claude-cli', 'pi-cli'], managed: ['claude-cli', 'pi-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: { tools: ['claude-cli', 'pi-cli'], items: [fact], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: { notes: item } },
     mcp: { tools: ['claude-cli', 'pi-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
     agents: { tools: ['claude-cli', 'pi-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
@@ -5082,7 +5082,7 @@ test('Whole-item Undo still checks every managed tool while settling a plugin-he
   };
   app.home = {
     home: '/home', label: 'Practice',
-    sync: { managed: ['claude-cli', 'pi-cli', 'opencode-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+    sync: { present: ['claude-cli', 'pi-cli', 'opencode-cli'], managed: ['claude-cli', 'pi-cli', 'opencode-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [fact], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: { tdd: item } },
     mcp: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
     agents: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },

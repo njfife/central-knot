@@ -222,7 +222,7 @@ export function otherAppCandidates(home: string, platform: string = process.plat
   // Measured on Windows 11 (electron-builder NSIS per-user install); VS Code's Windows places are not yet measured.
   const t3Win = platform === 'win32' ? [{ name: 'T3 Code', app: joinPath(winFolder(env, 'LOCALAPPDATA', joinPath(home, 'AppData', 'Local')), 'Programs', 't3code'), versionFile: 'resources/app.asar', carries: '' }] : [];
   return [
-    { name: 'T3 Code', says: 'Runs your tools for you. One it starts with this computer’s home uses what is set up here.', apps: [...t3Win, ...places('T3 Code', ['T3 Code.app', 'T3 Code (Nightly).app', 'T3 Code (Alpha).app'])] },
+    { name: 'T3 Code', says: 'Runs your tools for you. A session it starts in this computer’s home uses what is set up here.', apps: [...t3Win, ...places('T3 Code', ['T3 Code.app', 'T3 Code (Nightly).app', 'T3 Code (Alpha).app'])] },
     { name: 'VS Code', says: 'Its built-in Copilot lists skills from some of your tools’ folders. Central Knot doesn’t change VS Code’s own settings.', apps: places('VS Code', ['Visual Studio Code.app', 'Visual Studio Code - Insiders.app']) },
   ];
 }

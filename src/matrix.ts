@@ -1117,13 +1117,13 @@ function copyQuote(skill: ItemRow, tool: Tool, others: Tool[]): Child[] | undefi
 }
 
 type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out';
-const OPENCODE_SHARED_NOTE = 'OpenCode reads this skill from Claude Code’s skills folder.';
-/** Whether OpenCode has a verified, enabled shared-folder read route from Claude Code for `skill` (said on a tool tab's copy choice). */
-function openCodeReadsFromClaude(home: HomeView | undefined, skill: ItemRow): boolean {
-  if (!home || skill.kind !== 'skills' || !harnessManaged(home, 'opencode-cli') || !harnessManaged(home, 'claude-cli')) return false;
+export const OPENCODE_SHARED_NOTE = 'OpenCode reads this skill from Claude Code’s skills folder.';
+/** Whether OpenCode has a verified, enabled shared-folder read route from Claude Code for `key` (said on Overview and tool-tab copy choices). */
+export function openCodeReadsFromClaude(home: HomeView | undefined, kind: PageKind, key: string): boolean {
+  if (!home || kind !== 'skills' || !harnessManaged(home, 'opencode-cli') || !harnessManaged(home, 'claude-cli')) return false;
   if (!home.skills.tools.includes('opencode-cli') || !home.skills.tools.includes('claude-cli')) return false;
   if (home.skills.unread.includes('opencode-cli') || home.skills.unread.includes('claude-cli')) return false;
-  const fact = home.skills.items.find(item => item.key === skill.key), load = fact?.loads?.['opencode-cli'];
+  const fact = home.skills.items.find(item => item.key === key), load = fact?.loads?.['opencode-cli'];
   if (!fact || !load || load.in !== 'claude-cli' || fact.readsFrom?.['opencode-cli'] !== 'claude-cli') return false;
   if (fact.copies['opencode-cli'] || fact.cannot['opencode-cli'] || fact.unseen?.['opencode-cli'] || fact.unseen?.['claude-cli']) return false;
   return !load.switchedOff && !fact.switchedOff?.includes('opencode-cli') && !fact.switchProblem?.['opencode-cli'];
@@ -1222,7 +1222,7 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
   const showing = !inFiles && !!open && open.id === id && !!openOcc?.startsWith(`${surface}-`);
   const panel = !page && showing ? filePanel(t, skill, open!, true) : null;
   const titleSpan = h('span', {}, 'Which copy of ', surface === 'card' ? '' : `the ${lib.words.item} `, h('strong.item-name', {}, skill.name ?? skill.key), ` should ${compared.length + reached.size > 2 ? 'every tool' : 'both tools'} use?`);
-  const sharedNote = t.tool && surface === 'card' && openCodeReadsFromClaude(state.home, skill) ? ` ${OPENCODE_SHARED_NOTE}` : '';
+  const sharedNote = t.tool && surface === 'card' && openCodeReadsFromClaude(state.home, skill.kind, skill.key) ? ` ${OPENCODE_SHARED_NOTE}` : '';
   return h('div.compare-block', {},
     h('p.compare-title', {}, icon('circle-question-mark', 14, 'tone-warning'), titleSpan),
     // The choice takes it into Central Knot: the copies it replaces become its versions, each of which can be made current later.
@@ -1445,6 +1445,7 @@ export { brandMark };
  */
 function outcomeShown(outcome: Outcome, t: Table | undefined): boolean {
   if (outcome.page !== state.page) return false;
+  if (outcome.page === 'harnesses' && outcome.tool && state.harness !== outcome.tool) return false;
   const about = (id: string) => (outcome.rows ?? []).some(row => rowId(row.kind, row.key) === id);
   // A newer result (an Undo that brings the question back) is still said.
   const choosing = t?.view.comparing && (outcome.said ?? 0) <= t.view.openedAt && about(t.view.comparing) && rowsIn(t).some(skill => idOf(skill) === t.view.comparing && differs(skill));
@@ -2521,6 +2522,7 @@ export function backFromFiles() {
   if (tool) {
     const home = state.home, present = !!home && harnessPresent(home, tool), isManaged = present && harnessManaged(home!, tool);
     state.harness = present ? tool : undefined;
+    // Predict showPage's visit increment so tableOf's draw inside showPage keeps an opened differing row open.
     if (isManaged) { state.harnessTab = 'skills'; views.skills.openedOn = state.visit + (state.page === 'harnesses' ? 0 : 1); }
     showPage('harnesses', { keepTable: true });
   } else leaveFiles();

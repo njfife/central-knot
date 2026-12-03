@@ -1,13 +1,11 @@
 // Back and Forward in this window: the destination drawn, its visits, the existing page actions that reopen it, and each visit's
-// scroll place, put back once Back or Forward has drawn it. Also owns the one Harnesses selection rule (`resolveHarness` /
-// `syncHarnessPlace`), run before the header and body draw by every route into Harnesses (sidebar, Overview/Library/Plugins links,
-// Back/Forward, and first-read arrival). Exception: Files Back (`matrix.ts backFromFiles`) returns to its originating Skills tab
-// without resetting table state, sharing only the rule's installed/managed validity check (`app.ts harnessPresent`/`harnessManaged`).
+// scroll place, put back once Back or Forward has drawn it. Also owns the Harnesses selection rule (`resolveHarness` /
+// `syncHarnessPlace`), shared by every route into Harnesses (Files Back in `matrix.ts backFromFiles` preserves its Skills table).
 // renderer.ts copies each scrolled element's offset by its id across every draw (scrolledNow), to whichever page draws that id next,
 // moves included; a move to a page that starts at its top resets the area itself (pluginstate.ts browse, harnesspage.ts goHarness,
 // app.ts selectItem), as does a choice of which rows an item list holds (matrix.ts listFromTop).
 // app.ts placeNow is narrower: it names the table where an action's result belongs.
-import { absentKinds, filesSkillAvailable, harnessManaged, leaveFiles, takeMove, machine, noToolManaged, rerender, showPage, state, type HarnessTab } from './app.ts';
+import { absentKinds, filesSkillAvailable, harnessManaged, harnessPresent, leaveFiles, takeMove, machine, noToolManaged, rerender, showPage, state, type HarnessTab } from './app.ts';
 import { goHarness } from './harnesspage.ts';
 import { forgetManageQuestion } from './managecard.ts';
 import { openFiles } from './matrix.ts';
@@ -26,23 +24,19 @@ export const HARNESS_TABS: readonly HarnessTab[] = ['skills', 'mcp', 'agents', '
  * keeps historical visit repair deterministic regardless of which tool happens to be current.
  */
 export function resolveHarness(home: HomeView, asked?: HarnessId, { last, tab }: { last?: HarnessId; tab?: HarnessTab } = {}): { tool?: HarnessId; tab?: HarnessTab } {
-  const present = [...(home.sync.present ?? home.sync.managed)].sort(byToolOrder);
-  const tool = (asked && present.includes(asked) ? asked : undefined)
-    ?? (last && present.includes(last) ? last : undefined)
-    ?? present[0];
+  const pick = (t?: HarnessId) => (t && harnessPresent(home, t) ? t : undefined);
+  const tool = pick(asked) ?? pick(last) ?? [...home.sync.present].sort(byToolOrder)[0];
   if (!tool) return {};
-  if (!harnessManaged(home, tool)) return { tool };
-  return { tool, tab: tab && HARNESS_TABS.includes(tab) ? tab : HARNESS_TABS[0] };
+  return harnessManaged(home, tool) ? { tool, tab: tab && HARNESS_TABS.includes(tab) ? tab : HARNESS_TABS[0] } : { tool };
 }
 
-/** Synchronizes `state.harness` and `state.harnessTab` before Harnesses' header and body draw, dropping Manage on a tool change. */
+/** Synchronizes `state.harness` and (for managed tools) `state.harnessTab` before Harnesses draws, dropping a departing tool's Manage question and result. */
 export function syncHarnessPlace(): { tool?: HarnessId; tab?: HarnessTab } {
   if (state.page !== 'harnesses' || !state.home) return {};
-  const prev = state.harness;
-  const next = resolveHarness(state.home, undefined, { last: state.harness, tab: state.harnessTab });
-  if (next.tool !== prev) forgetManageQuestion();
+  const prev = state.harness, next = resolveHarness(state.home, undefined, { last: prev, tab: state.harnessTab });
+  if (prev && next.tool !== prev) { forgetManageQuestion(prev); if (state.outcome?.page === 'harnesses' && state.outcome.tool === prev) state.outcome = undefined; }
   state.harness = next.tool;
-  state.harnessTab = next.tab ?? HARNESS_TABS[0];
+  if (next.tab) state.harnessTab = next.tab;
   return next;
 }
 

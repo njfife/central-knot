@@ -1931,15 +1931,17 @@ async function manageFlow() {
   const waitHistory = (page, match, tries = 40) => (async () => { for (let n = 0; n < tries && !(await match()); n++) await wait(100); return match(); })();
   await a.click('#harness-codex-cli');
   await a.click('#manage-codex-cli');
-  check('the band says Codex is left out and its copies stay', (await a.text('.band-done .band-text') ?? '').startsWith('Codex is left out: Central Knot writes nothing there now.'), await a.text('.band-done'));
+  check('the band on Harnesses says Codex is left out cleanly', (await a.text('.band-done .band-text') ?? '') === 'Codex is left out.', await a.text('.band-done'));
   same('turning it off wrote nothing in Codex', codex(), before);
   const leftOutPage = await a.text('.harness-page') ?? '';
-  check('Codex’s left-out page shows Left out bar, Not managed without (?), its sentence and This harness without Not found or Install',
+  check('Codex’s left-out page shows Left out bar, Not managed without (?), its single clause + hover and full-width This harness without Not found or Install',
     (await a.text('.harness-out-title')) === 'Left out'
-    && (await a.text('.harness-out-text')) === 'Central Knot writes nothing in Codex. Its copies there stay as they are.'
+    && (await a.text('.harness-out-text')) === 'Central Knot writes nothing in Codex.'
+    && (await a.run(`document.querySelector('.harness-out-text')?.title`)) === 'Its copies there stay as they are, and every item stays as it is.'
     && (await a.text('.harness-manage-label')) === 'Not managed'
     && !(await a.exists('.harness-manage .info-mark'))
-    && await a.exists('#harness-codex-cli.harness-seg-out[aria-current="true"]')
+    && await a.exists('#harness-codex-cli.harness-seg-out[aria-current="true"] .harness-seg-out-mark')
+    && await a.exists('.harness-out-about')
     && leftOutPage.includes('This harness') && !/Not found|Install/.test(leftOutPage), leftOutPage);
   same('its page says nothing of what turning it on would do until the switch is pressed', await a.exists('#manage-codex-cli-text'), false);
   same('the leave-out band offers Manage Codex again without writing until confirmed',
@@ -10142,7 +10144,9 @@ async function otherAppsFlow() {
     [false, `Also on ${process.platform === 'darwin' ? 'this Mac' : 'this computer'}: T3 Code, VS Code`, null]);
   await a.click('#other-apps-toggle');
   const also = await a.text('#other-apps') ?? '';
-  check('opened, the fold names T3 Code and VS Code with shortened nightly version and what each means here', /T3 Code 0\.1\.9-nightlyRuns your tools for you\./.test(also) && /VS Code 1\.99\.0Its built-in Copilot lists skills/.test(also), also);
+  check('opened, the fold names T3 Code and VS Code with shortened nightly version and what each means here',
+    /T3 Code 0\.1\.9-nightlyRuns your tools for you\. A session it starts in this computer’s home uses what is set up here\./.test(also)
+    && /VS Code 1\.99\.0Its built-in Copilot lists skills/.test(also), also);
   await fitsAtMinimum(a, 'Overview with other apps fold opened');
   for (const [w, h] of [[1316, 822], [1728, 1117]]) { await sizeTo(a, w, h); same(`Overview with other apps has nothing cut off at ${w}×${h}`, await a.run(CUT_OFF), []); }
   await a.click('#nav-harnesses');

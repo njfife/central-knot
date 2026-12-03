@@ -7,7 +7,7 @@
 // with its file opening under the card: kindCards, cardFiles, a place of filepanel.ts's); the usage strip (usageStrip, with one
 // link to everything unused); a row per installed tool (toolsTable: its version or detection tag, clickable counts to each tool's
 // tab with partsOf hovers, per-cell ? info marks where a kind, plugin record or session history couldn't be read, amber read-problem
-// card naming each problem with its file mark or path + Show in folder (and <Tool>'s About when About adds more), and left-out tools dimmed in place with Manage <Tool> and its inline question + file panel). Arrival lines leave a
+// card naming each problem with its file mark or path + Show in folder (and <Tool>'s About when About adds more), left-out tools with ordinary-ink clickable names and Manage <Tool> + inline question/file panel, non-actual home (?) mark, and closed Also on <thisMachine> fold). Arrival lines leave a
 // tool out in place (arrivalLines). Nothing is written on open, and opening it reads nothing
 // more than the home's view; what it keeps between draws is the file open under a card, the copies line, a warning row or the walkthrough's question (cardFiles, paired with managecard.ts overviewManageFiles), for its home and visit. The figures come from that view, the usage
 // reading on show and its sum (matrix.ts usageOnShow, usageSums, unusedCount: usagerow.ts usageSummary), Harnesses' counts
@@ -21,11 +21,11 @@ import { brandMark } from './brand.ts';
 import { button, closeInfoCard, fold, h, icon, infoMark, pathText, type Child } from './dom.ts';
 import { issueFile, itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { copiesLine, openFoundItems, setupLead } from './firstsetup.ts';
-import { detectionLine, goHarness, kindNotUsed, partsOf, readProblems, tally } from './harnesspage.ts';
+import { detectionLine, goHarness, kindNotUsed, kindUnreadText, partsOf, pluginsUnreadText, readProblems, tally } from './harnesspage.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { asksWhichCopy, inLibrary, waitsForSync } from './libraryrow.ts';
 import { OVERVIEW_MANAGE, askManage, closeQuestion, manageLocked, manageOverviewFile, manageQuestion, manageTool, pairOverviewFile, resumeWords } from './managecard.ts';
-import { firstReadingRuns, kindGlyph, libraryCopyQuestion, openKind, outcomeBand, problemsBesideStop, showInFolder, unusedCount, usageOnShow, usageSums } from './matrix.ts';
+import { OPENCODE_SHARED_NOTE, firstReadingRuns, kindGlyph, libraryCopyQuestion, openCodeReadsFromClaude, openKind, outcomeBand, problemsBesideStop, showInFolder, unusedCount, usageOnShow, usageSums } from './matrix.ts';
 import { dayAndTime, dayWords, plural } from './model.ts';
 import { noToolsLead, notRead, previewReason } from './pages.ts';
 import { rowCount } from './pluginrows.ts';
@@ -51,7 +51,7 @@ const link = (label: string, id: string, onclick: () => void, disabled?: string)
 
 /**
  * What Central Knot keeps the same, between the managed tools only, naming only the kinds a tool here can hold. A kind not every
- * tool here holds says which do, or which don't ("… in all but Codex"). Left-out tools appear dimmed in the tools table.
+ * tool here holds says which do, or which don't ("… in all but Codex"). Left-out tools stay in the tools table.
  */
 function leadSentence(home: HomeView): string {
   const tools = homeTools(), named = andList(tools.map(tool => toolNames[tool]));
@@ -74,7 +74,7 @@ function leadSentence(home: HomeView): string {
  */
 function nextStep(home: HomeView): string {
   if (!heldKinds(home).some(kind => rowCount(home, kind))) return ' Nothing found in this home yet.';
-  // A tool left out has its own dimmed row with Manage in the tools table.
+  // A tool left out has its own row with Manage in the tools table.
   return homeTools().length === 1 && home.sync.present.length < 2
     ? ' When a second tool is installed, or its folder appears here, Central Knot finds it on its own; then manage what you want the same in both.' : '';
 }
@@ -93,19 +93,6 @@ function practiceBanner() {
 }
 
 // ---------- What needs you ----------
-
-const OPENCODE_SHARED_NOTE = 'OpenCode reads this skill from Claude Code’s skills folder.';
-
-/** Whether OpenCode has a verified, enabled shared-folder read route from Claude Code for `key` (no own copy winning). */
-function openCodeReadsFromClaude(home: HomeView, kind: PageKind, key: string): boolean {
-  if (kind !== 'skills' || !home.skills.tools.includes('opencode-cli') || !home.skills.tools.includes('claude-cli')) return false;
-  if (home.skills.unread.includes('opencode-cli') || home.skills.unread.includes('claude-cli')) return false;
-  const fact = home.skills.items.find(item => item.key === key);
-  const load = fact?.loads?.['opencode-cli'];
-  if (!fact || !load || load.in !== 'claude-cli' || fact.readsFrom?.['opencode-cli'] !== 'claude-cli') return false;
-  if (fact.copies['opencode-cli'] || fact.cannot['opencode-cli'] || fact.unseen?.['opencode-cli'] || fact.unseen?.['claude-cli']) return false;
-  return !load.switchedOff && !fact.switchedOff?.includes('opencode-cli') && !fact.switchProblem?.['opencode-cli'];
-}
 
 /**
  * File marks drawn in Overview's one `cardFiles` place (walkthrough, sole copies line, kind cards' most used, and warning cards'
@@ -351,7 +338,7 @@ function sessionsCell(tool: HarnessId, history: ToolHistory | undefined, read: b
   return h('td.tools-sessions', {}, h('strong.tools-count', {}, String(history.recent)), since);
 }
 
-/** Why a count cell is not a figure, as the tool's card on Harnesses says it: its (?)'s id, what it is about, its words, and optional face (default "—"). */
+/** Why a count cell is not a figure, as the tool's page on Harnesses says it: its (?)'s id, what it is about, its words, and optional face (default "—"). */
 interface DashWhy { id: string; label: string; text: string; face?: string }
 /** A cell's "—" (or short label) with its (?), which says why; a worded face leads the button's accessible name. */
 const dash = (why: DashWhy) => {
@@ -364,8 +351,8 @@ const dash = (why: DashWhy) => {
  * Every installed tool in natural order: managed tools show their version/detection tag, optional amber read-problem card listing
  * each problem with its file mark or path + Show in folder (and <Tool>'s About only when About adds more), clickable counts to
  * each tab with partsOf hovers, per-cell ? info marks for unread files/records/sessions, and dashes whose (?) explains
- * unsupported kinds/plugins/sessions. Left-out tools stay in place dimmed with an in-place Manage <Tool> toggle whose question
- * and file panel open in a sub-row directly underneath.
+ * unsupported kinds/plugins/sessions. Left-out tools stay in place with an ordinary-ink name opening Harnesses and Manage <Tool>
+ * with its inline question and file panel; non-actual homes carry a (?) mark beside the heading, and a closed Also on fold sits below.
  */
 function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>, marks: OverviewMarks) {
   const present = [...home.sync.present].sort(byToolOrder), managedSet = new Set(homeTools()), anyManaged = managedSet.size > 0;
@@ -379,7 +366,7 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
   };
   const countLink = (tool: HarnessId, tab: PageKind | 'plugins', count: number, title: string, ariaLabel: string) => h('button.tools-count-link', {
     type: 'button', id: `overview-${tool}-${tab}`, disabled: !!state.busy, title, 'aria-label': ariaLabel,
-    onclick: () => goHarness(tool, tab, { fresh: true }),
+    onclick: () => goHarness(tool, tab),
   }, String(count));
   const problemsMark = (tool: HarnessId, snap: Snapshot, issues: readonly string[], onRow: () => HTMLElement) => {
     const files = snap.issueFiles;
@@ -400,9 +387,7 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
     const counted = tally(home, kind, tool), noun = kindNouns[kind];
     if (!counted.supported) return h('td.num.tone-faint', {}, dash(why(tool, kind, noun.title, kindNotUsed(tool, kind))));
     if (home[kind].unread.includes(tool)) {
-      const reason = home[kind].unreadReasons?.[tool];
-      const text = reason ? `${toolNames[tool]}’s ${noun.many} couldn’t be read: ${reason}` : `${toolNames[tool]}’s ${noun.many} couldn’t be read.`;
-      return h('td.num', {}, unreadMark(`overview-${tool}-${kind}-unread`, `${toolNames[tool]} ${noun.title}`, `?, ${toolNames[tool]} ${noun.many} couldn’t be read`, text));
+      return h('td.num', {}, unreadMark(`overview-${tool}-${kind}-unread`, `${toolNames[tool]} ${noun.title}`, `?, ${toolNames[tool]} ${noun.many} couldn’t be read`, kindUnreadText(home, kind, tool)));
     }
     const parts = partsOf(counted);
     const title = `${parts ? `${parts}. ` : ''}Opens ${toolNames[tool]}’s ${noun.title} tab.`;
@@ -414,7 +399,7 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
     if (p.state === 'unsupported') return h('td.num.tools-plugins.tone-faint', {}, dash({ ...why(tool, 'plugins', 'Plugins', takesItemsOnly(toolNames[tool])), face: 'Items only' }));
     if (p.state === 'unknown') {
       return h('td.num.tools-plugins', {}, unreadMark(`overview-${tool}-plugins-unread`, `${toolNames[tool]} Plugins`,
-        `?, ${toolNames[tool]} Plugins couldn’t be read`, `What ${toolNames[tool]} has installed isn’t known: its own record of its plugins couldn’t be read.`));
+        `?, ${toolNames[tool]} Plugins couldn’t be read`, pluginsUnreadText(tool)));
     }
     return h('td.num.tools-plugins', {}, countLink(tool, 'plugins', p.count,
       `Opens ${toolNames[tool]}’s Plugins tab.`, `${toolNames[tool]}: ${plural(p.count, 'installed plugin')}. Opens ${toolNames[tool]}’s Plugins tab.`));
@@ -463,14 +448,11 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
   const modeMark = home.mode !== 'actual' ? h('span.tools-note-mode', { 'data-info-block': true }, home.mode === 'fixture' ? 'Practice copy' : 'A folder',
     infoMark('tools-mode-info', home.mode === 'fixture' ? 'Practice copy' : 'Folder home', `Installed apps aren’t checked here. Switch to ${realHomeName} in the sidebar to see their versions.`)) : null;
   const apps = home.otherApps ?? [];
-  const otherApps = apps.length ? fold({
-    id: 'other-apps', toggleId: 'other-apps-toggle',
-    label: `Also on ${thisMachine}: ${apps.map(app => app.name).join(', ')}`,
-    open: otherAppsOpen,
-    onToggle: open => { otherAppsOpen = open; rerender(); },
-  }, h('ul.other-apps-list', {}, apps.map(app => h('li.other-app', {},
-    h('strong.other-app-name', {}, app.name, app.version ? h('span.other-app-version', {}, ` ${shortBuild(app.version)}`) : null),
-    h('span.other-app-says', {}, app.says))))) : null;
+  const otherApps = apps.length ? fold({ id: 'other-apps', toggleId: 'other-apps-toggle', open: otherAppsOpen,
+    label: `Also on ${thisMachine}: ${apps.map(app => app.name).join(', ')}`, onToggle: open => { otherAppsOpen = open; rerender(); } },
+    h('ul.other-apps-list', {}, apps.map(app => h('li.other-app', {},
+      h('strong.other-app-name', {}, app.name, app.version ? h('span.other-app-version', {}, ` ${shortBuild(app.version)}`) : null),
+      h('span.other-app-says', {}, app.says))))) : null;
   return h('section.overview-tools', { 'aria-labelledby': 'overview-tools-title' },
     h('div.tools-head', {}, h('h2.eyebrow', { id: 'overview-tools-title' }, 'Your tools'), modeMark),
     h('table.tools-table', {}, h('thead', {}, head), h('tbody', {}, ...bodyRows)),

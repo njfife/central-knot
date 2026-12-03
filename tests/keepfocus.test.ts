@@ -27,7 +27,7 @@ const draw = (...controls: Control[]) => () => {
 const focusedId = () => (doc.activeElement as Partial<Control> | null)?.id ?? '';
 const OFF = 'session-off-claude-cli-team-alpha';
 /** A home whose Claude Code and Codex have pages under Harnesses. */
-const homeAt = (home: string) => ({ home, sync: { managed: ['claude-cli', 'codex-cli'] } }) as unknown as HomeView;
+const homeAt = (home: string) => ({ home, sync: { present: ['claude-cli', 'codex-cli'], managed: ['claude-cli', 'codex-cli'] } }) as unknown as HomeView;
 
 /** On Instructions in /home, with Turn off drawn enabled and focused, then drawn again disabled while marketplaces are read. */
 function focusedThenDisabled() {
