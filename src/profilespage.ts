@@ -27,12 +27,12 @@ import { button, checkbox, emptyState, findInput, fold, h, icon, infoMark } from
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { asksWhichCopy, canAdd, inLibrary } from './libraryrow.ts';
 import { appliesIn, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, pageChanges, profileNow, keptOn, leftOutItems, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, statusMenuRows, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsEdit, toolsOf, wholeTurns, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
-import { DIRECTORY, noSingleSwitch, pageOfPart, samePart } from './pluginstatus.ts';
+import { DIRECTORY, noSingleSwitch, pageOfPart, partOfPage, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, changedName, toolList, toolNames } from './words.ts';
 import type { ItemKind } from './library.ts';
 import { plural } from './model.ts';
-import type { HarnessId, InstalledPlugin, Profile } from './types.ts';
+import type { HarnessId, HomeView, InstalledPlugin, Profile } from './types.ts';
 
 let find = '';
 /** Whether the status bar's profile menu is open, which home it opened in, and which profile row is expanded to show item names. */
@@ -250,7 +250,6 @@ let foundScope: FoundScope | undefined;
 const scopeMatches = (a: FoundScope | undefined, b: FoundScope) => !!a && a.home === b.home && a.visit === b.visit && a.profileId === b.profileId;
 const sameScope = (scope: FoundScope) => state.page === 'profiles' && state.home?.home === scope.home && state.visit === scope.visit && openProfile()?.id === scope.profileId;
 const chooserOpen = () => !!choosingFound && !!document.getElementById(`pf-found-compare-${choosingFound.replace(':', '-')}`);
-const FIND_HIDE_NOTE = 'Clear Find to tick it in this profile.';
 const foundMatches = (list: readonly FoundEntry[]) => (find ? list.filter(({ facts }) => matches(`${facts.name} ${facts.description}`)) : [...list]);
 const matchItem = (item: LiveItem) => matches(`${item.name} ${descriptionOf(item)}`);
 const matchPlugin = (item: PluginLive) => matches(`${item.name} ${item.plugin} ${pluginDescription(item)}`);
@@ -576,10 +575,17 @@ function toolsStrip(profile: Profile, mode: ToolsMode, changed = false) {
     }));
 }
 
-/** Why Add is refused for a `!canAdd` found item (its unreadable/held-back `unseen` lines in tool order, excluding destination-only `cannot` lines). */
-function foundCantReasons(entry: FoundEntry, row: ReturnType<typeof rowByKey>, tools: readonly HarnessId[]): string | string[] {
-  const unseen = row?.unseen ?? entry.facts.unseen ?? {};
-  const list = [...new Set([...tools.map(tool => unseen[tool]), ...Object.values(unseen)].map(line => line?.trim()).filter((line): line is string => !!line))];
+/** Why Add is refused for a `!canAdd` found item: `entry.facts.unseen` in tool order, excluding whole-folder `unread` lines of tools holding no copy. */
+function foundCantReasons(entry: FoundEntry, view: HomeView[PageKind]): string | string[] {
+  const unseen = entry.facts.unseen ?? {};
+  const ownsCopy = (tool: HarnessId) => !!entry.facts.copies[tool] || !!entry.facts.namedIn?.includes(tool) || !!entry.facts.loads?.[tool];
+  const fromFolderOnly = (tool: HarnessId, line: string) =>
+    !ownsCopy(tool) && (view.unread ?? []).includes(tool) && (!view.unreadReasons?.[tool] || line === view.unreadReasons[tool]);
+  const order: HarnessId[] = [...view.tools, ...(Object.keys(unseen) as HarnessId[]).filter(tool => !view.tools.includes(tool))];
+  const list = [...new Set(order.flatMap(tool => {
+    const line = unseen[tool]?.trim();
+    return line && !fromFolderOnly(tool, line) ? [line] : [];
+  }))];
   return list.length > 1 ? list : list[0] ?? 'Its copy in your tools couldn’t be read, so it can’t be added yet.';
 }
 
@@ -595,10 +601,9 @@ function pinActive(pin: NonNullable<typeof profileState.changes>, all: LiveItem[
   return all.some(item => ids.has(item.id)) || visiblePlugins.some(item => ids.has(item.id)) || listedChangeCount(plan.changes) > 0 ? { synced, ids } : undefined;
 }
 
-/** Scoped `beside` and `focus` hooks shared by Profiles' direct `Add`, inline `Use this copy`, and their `Undo`; `focus` also reopens `#pf-found` when Undo returns the item to Found. */
-function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: FoundScope): Pick<Click, 'focus' | 'beside'> {
+/** Scoped `focus` hook shared by Profiles' direct `Add`, inline `Use this copy`, and their `Undo`; leaves Changes for All when an already-ticked item would vanish from Changes, and reopens `#pf-found` when Undo returns the item to Found. */
+function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: FoundScope): Pick<Click, 'focus'> {
   return {
-    beside: () => (sameScope(scope) && addedRowShown(page, key) === false && !openProfile()!.items.includes(itemId(kind, key)) ? FIND_HIDE_NOTE : ''),
     focus: () => {
       if (!sameScope(scope)) return '';
       const profile = openProfile()!, pin = profileState.changes, all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged);
@@ -608,7 +613,10 @@ function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: FoundSco
       const left = foundMatches(leftOutItems(state.home!));
       const fallback = () => (left.length ? 'pf-found-toggle' : find ? 'profile-find-clear' : pinnedIdsNow ? 'profile-all-items' : 'profile-find');
       const shown = addedRowShown(page, key), id = itemId(kind, key);
-      if (shown !== undefined) return (!pinnedIdsNow || pinnedIdsNow.has(id)) && shown ? `pf-${id}` : fallback();
+      if (shown !== undefined) {
+        if (shown && pinnedIdsNow && !pinnedIdsNow.has(id)) profileState.changes = undefined;
+        return shown ? `pf-${id}` : fallback();
+      }
       if (!left.some(entry => entry.page === page && entry.facts.key === key)) return fallback();
       const inViewNow = (list: { id: string }[]) => (pinnedIdsNow ? list.filter(item => pinnedIdsNow.has(item.id)).length : list.length);
       const shownNow = inViewNow(all.filter(matchItem)) + inViewNow(visiblePlugins.filter(matchPlugin));
@@ -654,7 +662,7 @@ function jumpToKind(kind: ItemKind) {
 }
 
 /** Find, the count while finding, and All kind jumps (when >= 2 kinds show). */
-function findBar(shown: number, total: number, jumpKinds: readonly ItemKind[]) {
+function findBar(shown: number, total: number, jumpKinds: readonly ItemKind[], changes = false) {
   const input = findInput({ id: 'profile-find', label: 'Find a skill, MCP server or agent', value: find, onInput: setFind,
     onKeydown: event => { if (event.key === 'Escape' && find && !chooserOpen()) { event.preventDefault(); setFind(''); } } });
   const jump = jumpKinds.length >= 2 ? h('nav.pf-kind-jump', { 'aria-label': 'Jump to kind' },
@@ -662,7 +670,7 @@ function findBar(shown: number, total: number, jumpKinds: readonly ItemKind[]) {
   return h('div.toolbar.pf-find-bar', {},
     h('label.find', {}, icon('search', 16, 'find-glyph'), input,
       find ? button({ variant: 'ghost', size: 'micro', icon: 'x', name: 'Clear', id: 'profile-find-clear', onclick: () => { setFind(''); document.getElementById('profile-find')?.focus(); } }) : null),
-    find ? h('span.result-count', {}, `${shown} of ${total}`) : null,
+    find ? h('span.result-count', {}, `${shown} of ${total}${changes ? ' changes' : ''}`) : null,
     jump);
 }
 
@@ -785,14 +793,14 @@ function foundFold(entries: readonly FoundRowEntry[], allCount: number, isOpen: 
   const canWriteAny = addableEntries.some(entry => !whyKindReadOnly(state.home!, entry.page));
   const words = leftOutWords(entries, { find: find || undefined, total: allCount, addable: enabledCount, open: isOpen, readOnly })!;
   const note = isOpen && canWriteAny
-    ? [h('p.pf-found-note', {}, 'Add puts an item in Central Knot and turns it on in your tools at once. Tick it below to keep it in this profile.')] : [];
+    ? [h('p.pf-found-note', {}, 'Add turns an item on at once in every managed tool that can take it. Tick it below, or this profile turns it off again.')] : [];
   const rows = !isOpen ? [] : entries.flatMap((entry, at) => {
     const { row } = entry, tools = state.home![entry.page].tools, item = state.home![entry.page].library[entry.facts.key];
     const rid = `${entry.page}-${entry.facts.key}`, idKey = `${entry.page}:${entry.facts.key}`, mark = files.marks[at];
     const panel = files.panel && mark && files.panel.mark === mark ? files.panel.panel : null, addable = !!row && canAdd(row);
     const off = acting() ?? whyKindReadOnly(state.home!, entry.page), drawn = entry === files.chosen && !!files.question;
     const act = !addable
-      ? infoMark(`pf-found-why-${rid}`, entry.facts.name, foundCantReasons(entry, row, tools), { face: ['Can’t be added', icon('circle-question-mark', 14)], look: 'pf-found-cant' })
+      ? infoMark(`pf-found-why-${rid}`, entry.facts.name, foundCantReasons(entry, state.home![entry.page]), { face: ['Can’t be added', icon('circle-question-mark', 14)], look: 'pf-found-cant' })
       : asksWhichCopy(row!)
         ? foundAddButton(row!, item, tools, { id: `pf-found-choose-${rid}`, question: drawn ? 'open' : 'closed', disabled: !!off, whyDisabled: off,
           expanded: drawn, controls: drawn ? `pf-found-compare-${rid}` : undefined,
@@ -898,12 +906,12 @@ function profileDetail(profile: Profile) {
       button({ variant: 'primary', size: 'small', label: 'Start from what’s on now', id: 'profile-from-now', disabled: !canEditProfiles(),
         attrs: { title: profile.switchesPluginItems ? 'Tick every skill, MCP server and agent that is on now' : 'Tick every skill, MCP server and agent of yours that is on now' },
         onclick: () => void saveProfileDef({ id: profile.id, items: [...all.filter(item => item.on), ...visiblePlugins.filter(pluginItemOn)].map(item => item.id) }, `${profile.name} now has what is on.`) })) : null,
-    findBar(shownCount, totalCount, jumpKinds),
+    findBar(shownCount, totalCount, jumpKinds, !!pinned),
     claudeBand(profile, switchable(profile, all, plugged) ? plan.whole : [], changed),
     !profile.switchesPluginItems ? choosePluginsBand(profile, applyVerb) : null,
     h('div.scroll.pf-scroll', { id: 'profile-scroll' }, ...(shownCount
       ? [foundEl, table(profile, shown, pluggedShown, plan, { visible, byId, forItem }, pinned, applyVerb)]
-      : [h('p.pf-none', {}, find ? `Nothing matches “${find}” in this profile.` : !profile.switchesPluginItems && plugged.length ? 'Central Knot has no skills, MCP servers or agents of your own yet.' : 'Central Knot has no skills, MCP servers or agents yet, and no tool has one through a plugin.'), foundEl])));
+      : [find && foundEl ? null : h('p.pf-none', {}, find ? `Nothing matches “${find}” in this profile.` : !profile.switchesPluginItems && plugged.length ? 'Central Knot has no skills, MCP servers or agents of your own yet.' : 'Central Knot has no skills, MCP servers or agents yet, and no tool has one through a plugin.'), foundEl])));
 }
 
 // ---------- Page ----------
@@ -913,17 +921,15 @@ export function profilesPage(): HTMLElement {
   const open = home?.profiles.profiles.length ? openProfile() : undefined;
   if (!open) { foundScope = undefined; foundOpen = undefined; choosingFound = undefined; placePanel(profilesFiles, []); }
   if (!home) return h('div.page', {}, h('div.toolbar'), h('div.scroll', {}, h('p.empty', {}, 'Reading…')));
-  const outcome = state.outcome;
-  if (outcome?.page === 'profiles' && outcome.text.includes(FIND_HIDE_NOTE)) {
-    const row = outcome.rows?.[0], kind: ItemKind = row?.kind === 'mcp' ? 'mcp' : row?.kind === 'agents' ? 'agent' : 'skill';
-    if (!find || !open || !row || addedRowShown(row.kind, row.key) !== false || open.items.includes(itemId(kind, row.key))) {
-      outcome.text = outcome.text.replace(` ${FIND_HIDE_NOTE}`, '').replace(FIND_HIDE_NOTE, '').trim();
-    }
-  }
   const view = home.profiles, readOnly = whyReadOnly(home);
   // What couldn't be done since the last read, told here too: sync's failures, or a switch from the menu bar or tray icon that couldn't start.
   const problems = home.sync.caughtUp.filter(result => result.outcome === 'failed' || result.outcome === 'held');
-  const bands = [outcomeBand(),
+  const band = outcomeBand(), outcome = state.outcome;
+  const added = outcome?.page === 'profiles' && outcome.act?.id === 'outcome-undo' ? outcome.rows?.[0] : undefined;
+  if (band && added && find && open && addedRowShown(added.kind, added.key) === false && !open.items.includes(itemId(partOfPage[added.kind], added.key))) {
+    band.querySelector('.band-text')?.append(' Clear Find to tick it in this profile.');
+  }
+  const bands = [band,
     view.problem ? h('div.band.band-danger', { role: 'alert' }, icon('circle-alert', 14), h('span.band-text', { title: view.problem }, view.problem)) : null,
     problems.length ? problemsBand(problems) : null,
     readOnly ? h('div.band', { role: 'status' }, icon('eye', 14), h('span.band-text', {}, `${readOnly} Profiles can be looked at, not changed.`)) : null].filter(Boolean);

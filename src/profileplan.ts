@@ -157,7 +157,7 @@ export function leftOutItems(home: HomeView): FoundEntry[] {
 
 /**
  * The Profiles page's Found fold summary (`line`) and hover (`title`) for `items` (leftOutItems, optionally narrowed by Find);
- * undefined when `items` is empty. Drops "Open to add…" when the fold is already open or writes are blocked (`readOnly`).
+ * undefined when `items` is empty. Ends after the count when no add action is available (`readOnly`, or opened with none addable).
  */
 export function leftOutWords(
   items: readonly Pick<FoundEntry, 'kind'>[],
@@ -168,17 +168,18 @@ export function leftOutWords(
   for (const item of items) counts[item.kind]++;
   const breakdown = andList(KINDS.filter(kind => counts[kind]).map(kind => plural(counts[kind], kindNouns[pageOfPart[kind]].one, kindNouns[pageOfPart[kind]].many)));
   const one = items.length === 1, verb = one ? 'isn’t' : 'aren’t';
-  const addable = options?.addable ?? items.length, canOpenToAdd = !options?.open && !options?.readOnly;
-  const help = !canOpenToAdd ? `Add ${one ? 'it' : 'an item'} to Central Knot before ticking in a profile.`
-    : addable === 0 ? `Add to Central Knot before ticking in a profile. Open to see why ${one ? 'it can’t' : 'they can’t'} be added.`
-      : addable >= items.length ? `Open to add ${one ? 'it' : 'them'} to Central Knot before ticking in a profile.`
-        : 'Open to add those that can be added, then tick them here.';
+  const addable = options?.addable ?? items.length;
+  const help = options?.readOnly ? ''
+    : addable === 0 ? (options?.open ? '' : 'None can be added now. Open to see why.')
+      : options?.open ? `Add ${one ? 'it' : 'an item'} to Central Knot before ticking in a profile.`
+        : addable >= items.length ? `Open to add ${one ? 'it' : 'them'} to Central Knot before ticking in a profile.`
+          : 'Open to add those that can be added, then tick them here.';
   const lineLead = options?.find ? `${items.length} matching ${one ? 'item' : 'items'}` : plural(items.length, 'item');
   const titleLead = options?.find ? `${breakdown} matching “${options.find}”` : `${breakdown} in your tools`;
   const more = options?.find && options.total && options.total > items.length ? ` (${options.total} total)` : '';
   return {
     line: `${lineLead} in your tools ${verb} in Central Knot yet`,
-    title: `${titleLead} ${verb} in Central Knot yet${more}. ${help}`,
+    title: `${titleLead} ${verb} in Central Knot yet${more}.${help ? ` ${help}` : ''}`,
   };
 }
 

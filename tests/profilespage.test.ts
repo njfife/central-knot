@@ -2533,7 +2533,7 @@ test('Profiles #pf-found: closed at rest, shared Add and gates, focus scope, and
     rendered = profilesPage() as unknown as FakeNode;
     toggleFold(true);
     assert.equal(textOf(findNode(rendered, el => el.classList.contains('pf-found-note'))),
-      'Add puts an item in Central Knot and turns it on in your tools at once. Tick it below to keep it in this profile.',
+      'Add turns an item on at once in every managed tool that can take it. Tick it below, or this profile turns it off again.',
       'open writable fold shows one soft note atop #pf-found-list');
     const extraRow = findNode(rendered, el => el.dataset?.found === 'skills:extra');
     assert.ok(extraRow && !extraRow.classList.contains('pf-row') && !extraRow.dataset?.item, 'found row uses .pf-found-row / data-found, not .pf-row / data-item');
@@ -2684,17 +2684,18 @@ test('Profiles #pf-found: closed at rest, shared Add and gates, focus scope, and
     // 6. Gates: read-only home, stopped kind alone, busy, writable Practice copy & writable chosen folder.
     app.page = 'profiles';
     profileState.open = 'everyday';
-    // Read-only home: Add disabled with reason, file mark still enabled, summary drops "Open to add…".
+    // Read-only home: Add disabled with reason, file mark still enabled, summary ends after count without promising Add.
     app.home = mkHome({ home: '/home-ro', access: { allowed: false, reason: 'Preview only.' } });
     rendered = profilesPage() as unknown as FakeNode;
     assert.equal(findById(rendered, 'pf-found-toggle')?.attrs.title,
-      '2 skills and 1 MCP server in your tools aren’t in Central Knot yet. Add an item to Central Knot before ticking in a profile.',
-      'read-only summary drops Open to add promise while keeping per-kind breakdown');
+      '2 skills and 1 MCP server in your tools aren’t in Central Knot yet.',
+      'read-only summary ends after the count without saying Add');
     toggleFold(true);
     const roAdd = findById(rendered, 'pf-found-add-skills-extra')!;
     const roFile = findNode(findNode(rendered, el => el.dataset?.found === 'skills:extra'), el => el.classList.contains('row-file-btn'))!;
-    assert.deepEqual([roAdd.disabled, roAdd.attrs.title, roFile.disabled, findNode(rendered, el => el.classList.contains('pf-found-note'))],
-      [true, 'Preview only.', false, undefined], 'read-only home disables Add, omits writable note, and keeps file mark enabled');
+    assert.deepEqual([roAdd.disabled, roAdd.attrs.title, roFile.disabled, findNode(rendered, el => el.classList.contains('pf-found-note')), findById(rendered, 'pf-found-toggle')?.attrs.title],
+      [true, 'Preview only.', false, undefined, '2 skills and 1 MCP server in your tools aren’t in Central Knot yet.'],
+      'read-only home disables Add, omits writable note, keeps file mark enabled, and ends open hover after the count');
 
     // Stopped MCP kind alone: closed fold uses partial-addable hover; MCP Add disabled with kind stop reason while skill Add stays enabled.
     app.home = mkHome({ home: '/home-kind-stop', mcpGate: { state: 'stopped', reason: 'MCP record is damaged.' } });
@@ -2760,9 +2761,21 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     takeInAnswers: { click: { take: 'claude-cli' as HarnessId }, rule: { take: 'claude-cli' as HarnessId } },
   };
   const multiRefusal = {
-    key: 'broken', name: 'broken', description: 'Broken item.', copies: {}, on: false, except: [],
+    key: 'broken', name: 'broken', description: 'Broken item.', copies: {}, namedIn: ['claude-cli' as HarnessId], on: false, except: [],
     cannot: { 'codex-cli': 'Codex cannot hold this server.' },
-    unseen: { 'claude-cli': 'Claude Code’s entry for it is not written in a form Central Knot edits, so it is left alone.' },
+    unseen: {
+      'claude-cli': 'Claude Code’s entry for it is not written in a form Central Knot edits, so it is left alone.',
+      'pi-cli': 'Pi’s settings file could not be read. Nothing changes there until it reads again.',
+    },
+    edited: [], takeInAnswers: { click: { leave: 'no-copy' as const }, rule: { leave: 'no-copy' as const } },
+  };
+  const sharedHold = {
+    key: 'held-skill', name: 'held-skill', description: 'Held by shared folder.',
+    copies: { 'codex-cli': copy('codex-cli', 'h-held', 'Held body.') }, on: false, except: [], cannot: {},
+    unseen: {
+      'codex-cli': 'Codex waits for the shared skills folder to be back: nothing is written there until then.',
+      'pi-cli': 'Pi’s skills folder could not be checked just now. Nothing changes there until it can.',
+    },
     edited: [], takeInAnswers: { click: { leave: 'no-copy' as const }, rule: { leave: 'no-copy' as const } },
   };
   const legacyPart = {
@@ -2781,16 +2794,16 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     const el = findById(rendered, 'pf-found') as unknown as { ontoggle?: (e: { currentTarget: { open: boolean } }) => void };
     el.ontoggle?.({ currentTarget: { open } });
   };
-  const mkHome = ({ home = '/home-pf-found-3', skillItems = [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, differing, singleCopy, legacyPart, fallbackBad] as unknown[], skillLib = { notes: libItem('notes', true) } as Record<string, unknown>, skillGate = { state: 'ready' as const } as { state: 'ready' | 'stopped'; reason?: string } } = {}): HomeView => ({
+  const mkHome = ({ home = '/home-pf-found-3', skillItems = [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, differing, singleCopy, sharedHold, legacyPart, fallbackBad] as unknown[], skillLib = { notes: libItem('notes', true) } as Record<string, unknown>, skillGate = { state: 'ready' as const } as { state: 'ready' | 'stopped'; reason?: string } } = {}): HomeView => ({
     home, label: 'Home', mode: 'custom', syncOn: true,
-    sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+    sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: [...tools, 'pi-cli'] },
     snapshots: tools.map(harness => ({
       harness, skills: (skillItems as { key: string; copies?: Record<string, { directory: string; rootLabel: string }> }[])
         .filter(it => it.copies?.[harness]).map(it => ({ folder: it.key, rootLabel: it.copies![harness]!.rootLabel, directory: it.copies![harness]!.directory, realDirectory: it.copies![harness]!.directory })),
     })),
-    skills: { tools, items: skillItems, library: skillLib, gate: skillGate, notices: [] },
-    mcp: { tools, items: [multiRefusal], library: {}, gate: { state: 'ready' }, notices: [] },
-    agents: { tools, items: [], library: {}, gate: { state: 'ready' }, notices: [] },
+    skills: { tools: [...tools, 'pi-cli'], items: skillItems, library: skillLib, gate: skillGate, unread: ['pi-cli'], unreadReasons: { 'pi-cli': 'Pi’s skills folder could not be checked just now. Nothing changes there until it can.' }, notices: [] },
+    mcp: { tools: [...tools, 'pi-cli'], items: [multiRefusal], library: {}, gate: { state: 'ready' }, unread: ['pi-cli'], unreadReasons: { 'pi-cli': 'Pi’s settings file could not be read. Nothing changes there until it reads again.' }, notices: [] },
+    agents: { tools, items: [], library: {}, gate: { state: 'ready' }, unread: [], notices: [] },
     pluginItems: [],
     profiles: { profiles: [{ id: 'everyday', name: 'Everyday', items: ['skill:notes'], switchesPluginItems: true }], plugins: [] },
   } as unknown as HomeView);
@@ -2887,7 +2900,7 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     const useClaude = findById(rendered, 'walk-use-skills-lint-claude-cli')!;
     const afterChoose = mkHome({
       skillLib: { notes: libItem('notes', true), lint: libItem('lint', true) },
-      skillItems: [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, { ...differing, on: true }, singleCopy, legacyPart, fallbackBad],
+      skillItems: [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, { ...differing, on: true }, singleCopy, sharedHold, legacyPart, fallbackBad],
     });
     applyReply = () => ({ results: [{ item: 'lint', harness: 'codex-cli', outcome: 'written', message: 'written' }], made: ['ev-lint'], writes: 1, reloads: [], notices: [] });
     refreshReply = () => afterChoose;
@@ -2906,7 +2919,7 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     };
     const homeLiveDiff = mkHome({
       skillLib: { notes: libItem('notes', true), lint: libItem('lint', true) },
-      skillItems: [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, { ...differing, on: true }, driftNowDiffers, legacyPart, fallbackBad],
+      skillItems: [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, { ...differing, on: true }, driftNowDiffers, sharedHold, legacyPart, fallbackBad],
     });
     applyReply = () => ({ results: [{ item: 'drift', outcome: 'held', differs: true, message: 'drift has different copies.' }], made: [], writes: 0, reloads: [], notices: [] });
     refreshReply = () => homeLiveDiff;
@@ -2915,9 +2928,10 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     assert.ok(findById(rendered, 'pf-found-choose-skills-drift'), 'live-detected differing copies switches row to Choose…');
     assert.equal((document.activeElement as FakeNode | null)?.id, 'pf-found-choose-skills-drift', 'focus moves to updated Choose… button');
 
-    // 3. !canAdd rows: no Add button, Can’t be added (?) reading unseen refusal reasons only (excluding destination-only cannot lines), never "its line in the opened row says why."
+    // 3. !canAdd rows: no Add button, Can’t be added (?) reading only copy-holding tools' unseen lines (excluding destination-only cannot lines and whole-folder unread lines of tools with no copy).
     for (const [id, expected, excluded] of [
-      ['mcp-broken', ['Claude Code’s entry for it is not written in a form Central Knot edits, so it is left alone.'], ['Codex cannot hold this server.']],
+      ['mcp-broken', ['Claude Code’s entry for it is not written in a form Central Knot edits, so it is left alone.'], ['Codex cannot hold this server.', 'Pi’s settings file could not be read']],
+      ['skills-held-skill', ['Codex waits for the shared skills folder to be back: nothing is written there until then.'], ['Pi’s skills folder could not be checked just now']],
       ['skills-legacy', ['A plugin’s part of this name is waiting to be moved to the library, so nothing changes here until it is.'], []],
       ['skills-empty-why', ['Its copy in your tools couldn’t be read, so it can’t be added yet.'], []],
     ] as const) {
@@ -2990,11 +3004,68 @@ test('Profiles #pf-found: visible in Changes, Find auto-open, hint cleanup, and 
       findById(statusNode, 'status-profile-see-changes')!.click();
       assert.ok(findNode(rendered, el => el.classList.contains('pf-changes')), 'See changes… pins Changes view');
       assert.deepEqual([!!findById(rendered, 'pf-found'), findById(rendered, 'pf-found')?.hasAttribute('open')], [true, false], '#pf-found shows closed in pinned Changes after See changes…');
-      setFind('alpha-found');
-      assert.deepEqual([!!findById(rendered, 'pf-found'), findById(rendered, 'pf-found')?.hasAttribute('open'), all(rendered, el => el.classList.contains('pf-found-row')).length],
-        [true, true, 1], 'Find matching a found item auto-opens #pf-found inside pinned Changes');
-      findById(rendered, 'profile-find-clear')!.click();
-      findById(rendered, 'profile-all-items')!.click();
+      try {
+        setFind('alpha-found');
+        assert.deepEqual([
+          !!findById(rendered, 'pf-found'),
+          findById(rendered, 'pf-found')?.hasAttribute('open'),
+          all(rendered, el => el.classList.contains('pf-found-row')).length,
+          textOf(findNode(rendered, el => el.classList.contains('result-count'))),
+          findNode(rendered, el => el.classList.contains('pf-none')) ? textOf(findNode(rendered, el => el.classList.contains('pf-none'))) : undefined,
+        ], [true, true, 1, '0 of 1 changes', undefined], 'Find matching a found item auto-opens #pf-found inside pinned Changes, says "0 of 1 changes", and omits "Nothing matches" while found items show');
+        setFind('zzz-nothing');
+        assert.deepEqual([
+          textOf(findNode(rendered, el => el.classList.contains('result-count'))),
+          textOf(findNode(rendered, el => el.classList.contains('pf-none'))),
+          findById(rendered, 'pf-found'),
+        ], ['0 of 1 changes', 'Nothing matches “zzz-nothing” in this profile.', undefined], 'Find matching nothing in Changes shows "Nothing matches" alongside the changes count');
+      } finally {
+        findById(rendered, 'profile-find-clear')?.click();
+        findById(rendered, 'profile-all-items')?.click();
+      }
+    });
+
+    await t.test('adding a dormant already-ticked found item in Changes switches to All and focuses its tick', async () => {
+      app.home = {
+        ...mkHome({
+          home: '/home-changes-dormant',
+          skillLib: { notes: libItem('notes', true), other: libItem('other', true) },
+          skillItems: [{ ...foundFact('notes'), on: true }, { ...foundFact('other'), on: true }, foundFact('dormant-found', 'Dormant skill')],
+        }),
+        profiles: {
+          profiles: [{ id: 'incident', name: 'Incident', items: ['skill:notes', 'skill:dormant-found'], switchesPluginItems: true }],
+          plugins: [],
+        },
+      } as unknown as HomeView;
+      app.page = 'profiles';
+      profileState.open = 'incident';
+      profileState.changes = undefined;
+      rendered = profilesPage() as unknown as FakeNode;
+      findById(rendered, 'profile-changes')!.click();
+      assert.ok(findNode(rendered, el => el.classList.contains('pf-changes')), 'Incident starts in pinned Changes');
+      toggleFold(true);
+      const afterDormant = {
+        ...mkHome({
+          home: '/home-changes-dormant',
+          skillLib: { notes: libItem('notes', true), other: libItem('other', true), 'dormant-found': libItem('dormant-found', true) },
+          skillItems: [{ ...foundFact('notes'), on: true }, { ...foundFact('other'), on: true }, { ...foundFact('dormant-found', 'Dormant skill'), on: true }],
+        }),
+        profiles: {
+          profiles: [{ id: 'incident', name: 'Incident', items: ['skill:notes', 'skill:dormant-found'], switchesPluginItems: true }],
+          plugins: [],
+        },
+      } as unknown as HomeView;
+      applyReply = () => ({ results: [{ item: 'dormant-found', harness: 'codex-cli', outcome: 'written', message: 'written' }], made: ['ev-cd'], writes: 1, reloads: [], notices: [] });
+      refreshReply = () => afterDormant;
+      historyReply = () => ({ events: [{ id: 'ev-cd', at: '2026-12-03T00:00:00.000Z', kind: 'on', item: 'dormant-found', key: 'dormant-found', page: 'skills', cause: 'click' }], days: 30 });
+      findById(rendered, 'pf-found-add-skills-dormant-found')!.click();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.deepEqual([
+        profileState.changes,
+        findNode(rendered, el => el.classList.contains('pf-changes')),
+        (findById(rendered, 'pf-skill:dormant-found') as unknown as { checked?: boolean })?.checked,
+        (document.activeElement as FakeNode | null)?.id,
+      ], [undefined, undefined, true, 'pf-skill:dormant-found'], 'adding an already-ticked dormant item from Changes shows its ticked row under All with focus on its tick');
     });
 
     await t.test('Find auto-open, hidden-tick hint cleanup after Clear, dormant-tick omission, and Undo reopen', async () => {
@@ -3035,7 +3106,8 @@ test('Profiles #pf-found: visible in Changes, Find auto-open, hint cleanup, and 
     historyReply = () => ({ events: [{ id: 'ev-a', at: '2026-12-03T00:00:00.000Z', kind: 'on', item: 'alpha-found', key: 'alpha-found', page: 'skills', cause: 'click' }], days: 30 });
     findById(rendered, 'pf-found-add-skills-alpha-found')!.click();
     await new Promise(resolve => setTimeout(resolve, 20));
-    assert.match(textOf(findNode(rendered, el => el.classList.contains('band-done'))), /Clear Find to tick it in this profile\./, 'beside notes hidden tick');
+    assert.match(textOf(findNode(rendered, el => el.classList.contains('band-done'))), /Clear Find to tick it in this profile\./, 'live Find-hidden-tick note drawn in result band');
+    assert.doesNotMatch(app.outcome?.text ?? '', /Clear Find to tick it in this profile\./, 'Find-hidden-tick note is drawn from live facts, never stored in state.outcome.text');
     assert.equal((document.activeElement as FakeNode | null)?.id, 'pf-found-toggle', 'focus falls back to #pf-found-toggle while another matching found item remains');
 
     // Add beta-found too (now 0 matching found items remain while Find hides its tick) -> focus falls back to #profile-find-clear.

@@ -22,7 +22,7 @@
 // draw get one, the first's. A sentence naming several items (Settings' added line, a taken-in notice in the card) keeps each
 // name with its mark and the punctuation after it (namesMarked).
 import { rerender, saidInStatusBar, shownPath, state, type Page, type PageKind } from './app.ts';
-import { afterLayout, closeButton, fileBlocks, h, icon, pathText, type Child } from './dom.ts';
+import { closeButton, fileBlocks, h, icon, pathText, type Child } from './dom.ts';
 import { partId, rowId, type ItemRow, type Tool } from './itemrow.ts';
 import { itemKey } from './library.ts';
 import { asksWhichCopy, inLibrary, type SentencePart } from './libraryrow.ts';
@@ -457,7 +457,7 @@ export function pagePlace(page: Page, options: Pick<PagePlace, 'foundAndPlugins'
       const el = document.getElementById(id);
       if (!el || el.parentElement?.classList.contains('bands')) return;
       el.scrollIntoView({ block: 'nearest' });
-      const compare = el.closest<HTMLElement>('.pf-found-compare') ?? el.closest<HTMLElement>('.compare-block'), room = compare && boxRooms.get(id)?.(el.querySelector<HTMLElement>('.file-open-box') ?? el);
+      const compare = el.closest<HTMLElement>('.pf-found-compare'), room = compare && boxRooms.get(id)?.(el.querySelector<HTMLElement>('.file-open-box') ?? el);
       if (compare && room) {
         const over = room.scroller.getBoundingClientRect().top + (room.sticky ?? 0) - compare.getBoundingClientRect().top;
         if (over > 0) room.scroller.scrollTop = Math.max(0, room.scroller.scrollTop - over);
@@ -570,11 +570,12 @@ function bandBoxRoom(box: HTMLElement): BoxRoom | undefined {
  * its row (a table's, just before it; a page's, .file-anchored; elsewhere, the top of what scrolls) is at the container's top,
  * never under eight lines of its last block's text (an agent's definition: its prompt; a custom BoxRoom or bandBoxRoom can cap
  * below that), and one with no text (a sentence: Reading…, a version no longer kept, a file that couldn't be read) never under
- * its own height. It is measured before the page puts its scroll back (renderer.ts renderWindow), so where it is then may not be
- * where it is drawn. A place's reveal (FilePlace) brings it into view.
+ * its own height. Called with `reveal = false` before scroll restoration so an open `<pre>` has its height when `kept` puts its
+ * scroll back, then with `reveal = true` after scroll restoration so tightening scrolls stay in place (renderer.ts renderWindow).
+ * A place's reveal (FilePlace) brings it into view.
  */
 let lastFileBox: { key: string; height: number; width: number } | undefined;
-export function settleFileBox(): void {
+export function settleFileBox(reveal = true): void {
   const box = document.querySelector<HTMLElement>('.file-open-box');
   if (!box || box.classList?.contains('file-open-embedded')) { lastFileBox = undefined; return; }
   const custom = (box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined) ?? bandBoxRoom(box);
@@ -583,7 +584,7 @@ export function settleFileBox(): void {
   const inNotices = !custom && scroller.id === 'notices-card';
   const band = !custom && !box.closest('.scroll') ? box.closest<HTMLElement>('.band-walk') : null;
   const sides = scroller.getBoundingClientRect(), before = box.parentElement?.previousElementSibling;
-  const row = before?.matches?.('.ov-row') ? before : box.closest?.('.pf-found-compare') ?? box.closest?.('.compare-block') ?? scroller.querySelector('.file-anchored');
+  const row = before?.matches?.('.ov-row') ? before : box.closest?.('.pf-found-compare') ?? scroller.querySelector('.file-anchored');
   const sticky = custom?.sticky ?? (inNotices ? (scroller.querySelector<HTMLElement>('.notices-head')?.offsetHeight ?? 0) + 8 : 0);
   // A page's panel leaves its scroll margin under it (style.css: a row's height); inside the walkthrough band, also leave its
   // bottom padding plus 1px bottom border so the panel stays inside .page, capping to `under` when at least 110px remain (header,
@@ -604,9 +605,10 @@ export function settleFileBox(): void {
     box.style.maxHeight = `${Math.ceil(Math.max(floor, under >= floor ? Math.min(under, limit) : limit))}px`;
   };
   fit();
-  // When a resize, sidebar toggle or section-jump strip tightens the list around a standalone row or copy-question file panel, reveal it without pushing its anchor past its top clearance.
-  const anchor = before?.matches?.('.ov-row.ov-file-anchored') ? before : row?.matches?.('.pf-found-row.file-anchored, .pf-found-compare, .compare-block') ? row : null;
-  const key = anchor?.getAttribute?.('data-key') ?? anchor?.getAttribute?.('data-found') ?? anchor?.id ?? anchor?.parentElement?.id ?? '';
+  if (!reveal) return;
+  // When a resize, sidebar toggle or section-jump strip tightens the list around a standalone row or Profiles copy-question file panel, reveal it without pushing its anchor past its top clearance.
+  const anchor = before?.matches?.('.ov-row.ov-file-anchored') ? before : row?.matches?.('.pf-found-row.file-anchored, .pf-found-compare') ? row : null;
+  const key = anchor?.getAttribute?.('data-key') ?? anchor?.getAttribute?.('data-found') ?? anchor?.id ?? '';
   const tightened = !!key && lastFileBox?.key === key && (sides.height < lastFileBox.height - 1 || sides.width < lastFileBox.width - 1);
   lastFileBox = key ? { key, height: sides.height, width: sides.width } : undefined;
   if (tightened && anchor && box.parentElement?.matches('.details.details-file-only')) {
@@ -616,4 +618,3 @@ export function settleFileBox(): void {
     else if (room < 0) { scroller.scrollTop = Math.max(0, scroller.scrollTop + room); fit(); }
   }
 }
-afterLayout(settleFileBox);

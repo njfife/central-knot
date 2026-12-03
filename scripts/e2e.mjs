@@ -3981,12 +3981,13 @@ async function practiceFlow() {
     });
     await a.click('#profile-find-clear'); await a.settle();
   };
-  await checkFindAtMin('1 of 3', 'Changes');
+  await checkFindAtMin('1 of 3 changes', 'Changes');
   same('pinned Changes keeps closed #pf-found visible above the list',
     [await a.exists('#pf-found'), await a.run(`!!document.getElementById('pf-found')?.open`)], [true, false]);
   await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'code-rev'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
-  same('Find matching a found item auto-opens #pf-found inside pinned Changes',
-    [await a.run(`!!document.getElementById('pf-found')?.open`), await a.all('.pf-found-row', 'e.dataset.found')], [true, ['agents:code-reviewer']]);
+  same('Find matching a found item auto-opens #pf-found inside pinned Changes, says "0 of 3 changes", and omits "Nothing matches"',
+    [await a.run(`!!document.getElementById('pf-found')?.open`), await a.all('.pf-found-row', 'e.dataset.found'), await a.text('.pf-find-bar .result-count'), await a.exists('.pf-none')],
+    [true, ['agents:code-reviewer'], '0 of 3 changes', false]);
   await a.click('#profile-find-clear'); await a.settle();
   await a.click('#profile-all-items');
   await checkFindAtMin('1 of 4', 'All');
@@ -4012,7 +4013,7 @@ async function practiceFlow() {
   await a.click('#pf-found-toggle');
   same('open writable #pf-found shows the soft note explaining Add at once and ticking below',
     await a.text('.pf-found-note'),
-    'Add puts an item in Central Knot and turns it on in your tools at once. Tick it below to keep it in this profile.');
+    'Add turns an item on at once in every managed tool that can take it. Tick it below, or this profile turns it off again.');
   await a.click('[data-found="mcp:docs"] .row-file-btn');
   for (let i = 0; i < 40 && !(await a.text('.file-open-box pre.content') ?? '').includes('docs.example.test'); i++) await wait(50);
   await a.settle();
@@ -4023,6 +4024,51 @@ async function practiceFlow() {
       ...await a.run(CUT_OFF)],
     [true, ['Claude Code’s copy'], false]);
   await a.click('[data-found="mcp:docs"] .row-file-btn');
+  // Opening the sidebar at 860×560 wraps a line inside a found item's open file panel: its foot and Copy button stay clear of #status.
+  const tempWrapDir = join(practice, '.claude/skills/d-wrap-skill');
+  mkdirSync(tempWrapDir, { recursive: true });
+  writeFileSync(join(tempWrapDir, 'SKILL.md'), '---\nname: d-wrap-skill\ndescription: Verify staging health and rollout readiness before tagging a release.\n---\n\n# Deploy Check\n\nCheck staging metrics, error budgets, and pending migrations before releasing.\n');
+  try {
+    await a.click('#header-refresh');
+    await sizeTo(a, 1316, 822);
+    if (!(await a.run(`!!document.getElementById('pf-found')?.open`))) await a.click('#pf-found-toggle');
+    await a.click('[data-found="skills:d-wrap-skill"] .row-file-btn');
+    for (let i = 0; i < 40 && !(await a.text('.file-open-box pre.content') ?? '').includes('Check staging metrics'); i++) await wait(50);
+    await a.settle();
+    await sizeTo(a, 860, 560);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    await a.settle();
+    await a.click('#sidebar-toggle');
+    await a.settle();
+    const wrapFit = await a.run(`(() => {
+      const box = document.querySelector('#file-panel-profiles .file-open-box');
+      const foot = document.querySelector('#file-panel-profiles .file-open-foot');
+      const copy = document.querySelector('#file-panel-profiles .file-open-foot-actions button:last-child');
+      const status = document.getElementById('status');
+      const split = document.getElementById('profiles-split');
+      const br = box?.getBoundingClientRect(), fr = foot?.getBoundingClientRect(), cr = copy?.getBoundingClientRect(), sr = status?.getBoundingClientRect();
+      return {
+        rail: document.body.classList.contains('rail'),
+        scrollTop: split?.scrollTop,
+        boxBottom: br ? Math.round(br.bottom) : null,
+        footBottom: fr ? Math.round(fr.bottom) : null,
+        copyBottom: cr ? Math.round(cr.bottom) : null,
+        statusTop: sr ? Math.round(sr.top) : null,
+        boxClear: !!(br && sr && br.bottom <= sr.top + 1),
+        footClear: !!(fr && sr && fr.bottom <= sr.top + 1),
+        copyClear: !!(cr && sr && cr.bottom <= sr.top + 1),
+      };
+    })()`);
+    same('opening sidebar at 860×560 keeps an opened found file panel’s foot and Copy button clear of #status',
+      [wrapFit.rail, wrapFit.boxClear, wrapFit.footClear, wrapFit.copyClear, ...await a.run(CUT_OFF)],
+      [false, true, true, true]);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    await a.click('[data-found="skills:d-wrap-skill"] .row-file-btn');
+  } finally {
+    rmSync(tempWrapDir, { recursive: true, force: true });
+  }
+  await a.click('#header-refresh');
+  if (!(await a.run(`!!document.getElementById('pf-found')?.open`))) await a.click('#pf-found-toggle');
   await a.click('#pf-found-add-mcp-docs');
   const clearBelowNarrow = await a.run(`(() => {
     const tick = document.getElementById('pf-mcp:docs'), row = tick?.closest('.pf-row');
@@ -4071,9 +4117,9 @@ async function practiceFlow() {
   if (await a.run(`document.querySelector('#profile-all-items')?.getAttribute('aria-pressed') === 'false'`)) await a.click('#profile-all-items');
   // Find matching 0 profile rows + 1 found item auto-opens #pf-found; Find matching 0 hides #pf-found until Clear.
   await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'code-rev'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
-  same('Find matching 0 profile rows and 1 found item auto-opens #pf-found with 1 hit',
+  same('Find matching 0 profile rows and 1 found item auto-opens #pf-found with 1 hit and omits "Nothing matches"',
     [await a.exists('.pf-none'), await a.run(`!!document.getElementById('pf-found')?.open`), await a.all('.pf-found-row', 'e.dataset.found')],
-    [true, true, ['agents:code-reviewer']]);
+    [false, true, ['agents:code-reviewer']]);
   await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'zzz-none'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
   same('when Find matches neither profile rows nor found items, #pf-found hides until Clear',
     [await a.text('.pf-none'), await a.exists('#pf-found')],

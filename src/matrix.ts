@@ -1146,7 +1146,7 @@ const copyGroups = (t: Table, skill: ItemRow): Tool[][] => {
  * `'walk'` in the walkthrough band, `'waiting'` or `'taken-out'` on Settings, `'profiles'` on Profiles), deciding button IDs,
  * card-mark occurrences, title wording, and whether Read both copies is offered.
  */
-function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, surface: CopySurface = 'card', page?: { place: PagePlace; marks: (FileMark | undefined)[] }, extra?: Pick<Click, 'focus' | 'beside'>) {
+function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, surface: CopySurface = 'card', page?: { place: PagePlace; marks: (FileMark | undefined)[] }, extra?: Pick<Click, 'focus'>) {
   const versions = skill.versions ?? {}, tools = toolsFor(t, skill.kind);
   // The copies that count: each tool's own, but where a tool can't take the item (it keeps its own copy).
   const groups = copyGroups(t, skill), compared = groups.flat();
@@ -1240,7 +1240,7 @@ export function copyQuestion(t: Table, kind: PageKind, key: string, then: () => 
   return skill && isDiffering(skill) ? compareChoices(t, skill, false, then, 'walk') : null;
 }
 /** The same question on the Library's table, for a page with none of its own (Settings, Overview walkthrough, Harnesses, Profiles), returning its block and card marks for placePanel. */
-export function libraryCopyQuestion(kind: PageKind, key: string, then: () => void, place: PagePlace, surface: Exclude<CopySurface, 'card'>, extra?: Pick<Click, 'focus' | 'beside'>): { block: HTMLElement; marks: (FileMark | undefined)[] } | null {
+export function libraryCopyQuestion(kind: PageKind, key: string, then: () => void, place: PagePlace, surface: Exclude<CopySurface, 'card'>, extra?: Pick<Click, 'focus'>): { block: HTMLElement; marks: (FileMark | undefined)[] } | null {
   const skill = rowByKey(kind, key);
   if (!skill || !isDiffering(skill)) return null;
   const marks: (FileMark | undefined)[] = [];
@@ -1508,6 +1508,7 @@ export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTML
     onToggle: open => {
       reloadFoldOpen = open ? owner : undefined;
       runAfterLayout();
+      settleFileBox();
     },
     bodyClass: 'reload-fold-body',
   }, list);
@@ -2821,7 +2822,7 @@ function turnOn(t: Table, skill: ItemRow, use?: Tool, seen?: boolean): Click {
   return mainClick(t, skill, true, [seen === undefined ? change : { ...change, seenOn: seen }], plugins, said, plugins.left, focusOn(t, skill));
 }
 
-/** One Library row's Turn on click (including any matching plugin item disabled in a managed tool), for another page (sourcespage.ts, profilespage.ts; applied at once via applyClick, never queued in the Library's clickList). */
+/** One Library row's Turn on click (including any matching plugin item disabled in a managed tool), for another page (sourcespage.ts and profilespage.ts via applyClick, Settings' app.ts addTakenOut via carryOut; never queued in the Library's clickList). */
 export function turnOnRow(kind: PageKind, key: string, seen?: boolean, focus?: () => string): Click | undefined {
   const row = rowByKey(kind, key);
   if (!row) return undefined;
@@ -4171,7 +4172,6 @@ function settleSectionJump(): void {
   const transient = (document.querySelector<HTMLElement>('#header .header-result')?.offsetHeight ?? 0)
     + (jump.parentElement?.querySelector<HTMLElement>(':scope > .legend-band, :scope > .legend-foot .legend-band')?.offsetHeight ?? 0);
   jump.hidden = table.offsetHeight - open - grown <= scroller.clientHeight + transient + 1;
-  if (!jump.hidden) settleFileBox();
 }
 afterLayout(settleSectionJump);
 

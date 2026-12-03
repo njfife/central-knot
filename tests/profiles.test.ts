@@ -423,11 +423,14 @@ test('The Profiles page says what the Library lists that no profile can tick, it
     leftOutWords(found),
     leftOutWords(ofKinds('skill')),
     leftOutWords(ofKinds('mcp'), { addable: 0 }),
+    leftOutWords(ofKinds('mcp'), { addable: 0, open: true }),
     leftOutWords(ofKinds('skill', 'skill', 'skill', 'skill', 'agent')),
     leftOutWords(ofKinds('skill', 'skill', 'skill', 'skill', 'agent'), { addable: 3 }),
     leftOutWords(ofKinds('skill', 'skill', 'skill', 'skill', 'agent'), { addable: 0 }),
+    leftOutWords(ofKinds('skill', 'skill', 'skill', 'skill', 'agent'), { addable: 0, open: true }),
     leftOutWords(ofKinds('skill'), { open: true }),
     leftOutWords(ofKinds('skill', 'mcp'), { readOnly: true }),
+    leftOutWords(ofKinds('skill', 'mcp'), { readOnly: true, open: true }),
     leftOutWords(ofKinds('skill'), { find: 'draft', total: 5 }),
     leftOutWords(ofKinds('skill'), { find: 'draft', total: 5, open: true }),
     leftOutWords(Array.from({ length: 50 }, () => ({ kind: 'skill' as const }))),
@@ -442,37 +445,49 @@ test('The Profiles page says what the Library lists that no profile can tick, it
   });
   assert.deepEqual(words[2], {
     line: '1 item in your tools isn’t in Central Knot yet',
-    title: '1 MCP server in your tools isn’t in Central Knot yet. Add to Central Knot before ticking in a profile. Open to see why it can’t be added.',
+    title: '1 MCP server in your tools isn’t in Central Knot yet. None can be added now. Open to see why.',
   });
   assert.deepEqual(words[3], {
-    line: '5 items in your tools aren’t in Central Knot yet',
-    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.',
+    line: '1 item in your tools isn’t in Central Knot yet',
+    title: '1 MCP server in your tools isn’t in Central Knot yet.',
   });
   assert.deepEqual(words[4], {
     line: '5 items in your tools aren’t in Central Knot yet',
-    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add those that can be added, then tick them here.',
+    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.',
   });
   assert.deepEqual(words[5], {
     line: '5 items in your tools aren’t in Central Knot yet',
-    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Add to Central Knot before ticking in a profile. Open to see why they can’t be added.',
+    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add those that can be added, then tick them here.',
   });
   assert.deepEqual(words[6], {
+    line: '5 items in your tools aren’t in Central Knot yet',
+    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. None can be added now. Open to see why.',
+  });
+  assert.deepEqual(words[7], {
+    line: '5 items in your tools aren’t in Central Knot yet',
+    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet.',
+  });
+  assert.deepEqual(words[8], {
     line: '1 item in your tools isn’t in Central Knot yet',
     title: '1 skill in your tools isn’t in Central Knot yet. Add it to Central Knot before ticking in a profile.',
   });
-  assert.deepEqual(words[7], {
+  assert.deepEqual(words[9], {
     line: '2 items in your tools aren’t in Central Knot yet',
-    title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet. Add an item to Central Knot before ticking in a profile.',
+    title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet.',
   });
-  assert.deepEqual(words[8], {
+  assert.deepEqual(words[10], {
+    line: '2 items in your tools aren’t in Central Knot yet',
+    title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet.',
+  });
+  assert.deepEqual(words[11], {
     line: '1 matching item in your tools isn’t in Central Knot yet',
     title: '1 skill matching “draft” isn’t in Central Knot yet (5 total). Open to add it to Central Knot before ticking in a profile.',
   });
-  assert.deepEqual(words[9], {
+  assert.deepEqual(words[12], {
     line: '1 matching item in your tools isn’t in Central Knot yet',
     title: '1 skill matching “draft” isn’t in Central Knot yet (5 total). Add it to Central Knot before ticking in a profile.',
   });
-  assert.deepEqual(words[10], {
+  assert.deepEqual(words[13], {
     line: '50 items in your tools aren’t in Central Knot yet',
     title: '50 skills in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.',
   });
