@@ -7739,10 +7739,12 @@ async function baseParityChecks() {
         await a.click('#nav-harnesses'); await a.click('#harness-codex-cli'); await a.click('#harness-tab-instructions');
         await a.click('#ins-base-go-codex-cli'); await a.click('#base-usecopy-codex-cli'); await a.click('#base-save'); out.useCopy = snap(dir.home);
         await a.click('#outcome-undo-base'); out.useCopyUndo = snap(dir.home);
+        same('Undo on Harnesses omits Earlier versions when only other tools’ files were written back',
+          await a.text('#announcement'), 'The base instructions are back as they were, and so are CLAUDE.md and copilot-instructions.md.');
         await a.click('#ins-base-go-codex-cli'); await a.click('#base-restore-codex-cli'); await a.click('#base-save'); out.replace = snap(dir.home);
         await a.click('#outcome-undo-base'); out.replaceUndo = snap(dir.home);
         same('Undo on Harnesses keeps Earlier versions sentence when this tab’s file was written back',
-          await a.text('#announcement'), 'AGENTS.md is back as it was. The replaced text is under Earlier versions.');
+          await a.text('#announcement'), 'The base instructions are back as they were, and so is AGENTS.md. The replaced text is under Earlier versions.');
         await a.click('#harness-copilot-cli'); await a.click('#harness-tab-instructions');
         same('chosen missing file on Harnesses shows Base instructions strip with Update 2 files…, accurate hover, and Show for base text',
           [await a.text('#ins-base-go-copilot-cli'), await a.run(`document.querySelector('#ins-base-go-copilot-cli')?.title`), await a.text('#ins-base-copilot-cli'), /no file yet/i.test(await a.text('.base-strip') ?? '')],
