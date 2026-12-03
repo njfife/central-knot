@@ -73,7 +73,9 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
-import { carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, planIn, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn } from './library.ts';
+import {
+  carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, planAfter, planIn, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn,
+} from './library.ts';
 import { foundIn, type ItemNow } from './historyactions.ts';
 import type { Copies, FoundCopy, FoundKey, HarnessCopy, ItemKind, LeftFound, LibraryItem, Plan, Origin, RuleUndoOrigin, Shelf, SourceSeen, TakenBy, Version } from './library.ts';
 import { appendHistory, historyCutoff, readHistory, replaceHistory } from './history.ts';
@@ -326,8 +328,8 @@ export async function lookFor<C, E extends Seen, D extends Disk<E>>(kind: Kind<C
  * on: the look a pass makes with `tools` (the managed harnesses with `joining` among them, in their order; the guards included,
  * so cameBack's copies that give way are counted; nothing is saved), and each item's plan there, deleted items' too. `rule`: the home's Synchronize
  * everything is on, so a found item it can take is counted as taken in. The one place this is counted; tests/managetool.test.ts
- * holds it equal to what the pass then does. A kind whose record can't be opened, or whose whole file or folder there can't be
- * seen (unreadIn), is `unread`: what joining does to it is not known, never "nothing".
+ * holds it equal to what the pass then does. A kind whose record can't be opened is `stopped` (its own reason, never blamed on
+ * the tool); a whole unreadable location (unreadIn) is `unread`, and any owed item blocked there or by a locked folder is listed in `held`.
  */
 export async function joinCounts<C, E extends Seen, D extends Disk<E>>(
   kind: Kind<C, E, D>, context: ShareContext, tools: readonly HarnessId[], joining: HarnessId, rule: boolean,
@@ -352,12 +354,11 @@ export async function joinCounts<C, E extends Seen, D extends Disk<E>>(
     const does = planned && !lockWhy ? planned : kept ? 'keep' : undefined;
     if (does === 'write') counts.written++; else if (does === 'remove') counts.removed++;
     if (does) counts.changing.push({ kind: kind.kind, key: item.key, name: item.name, does, saves: kept, ...(kept || copy?.is === 'present' ? { present: true as const } : {}) });
-    const after = made.takeIn || made.turnedOffBy
-      ? { ...item, on: item.on && !made.turnedOffBy, hash: made.takeIn ? (copies[made.takeIn] as { hash: string }).hash : item.hash } : item;
-    const reason = does === 'write' || does === 'remove' ? undefined : (planned && lockWhy) || blockedReason(item, joining, copy, after);
+    const reason = does === 'write' || does === 'remove' ? undefined : (planned && lockWhy) || blockedReason(item, joining, copy, planAfter(item, copies, made));
     if (reason) held.push({ kind: kind.kind, key: item.key, name: item.name, reason });
   }
   if (held.length) counts.held = held.sort((first, second) => first.key.localeCompare(second.key));
+  // A whole unread folder or file cannot list unknown found copies; owed items above were already recorded as waiting.
   if (wholeUnread) return counts;
   // Found there: each key it has a copy of that can be taken in (its own, or one it has another way: foundCopies) with no live
   // item for it, but a deleted item's copy the pass removes there.

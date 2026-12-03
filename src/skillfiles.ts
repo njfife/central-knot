@@ -60,7 +60,7 @@ export async function lockedRoot(context: ShareContext, tool: HarnessId): Promis
   const root = rootOf(context, tool);
   const there = await stat(root).then(info => info.isDirectory(), () => false);
   if (!there || await folderAccess(context, root, constants.W_OK).then(() => true, () => false)) return undefined;
-  return `${toolName(tool)}’s skills folder (${root}) can’t be written, so Central Knot can’t change the skill there. `
+  return `${toolName(tool)}’s skills folder (${root}) can’t be written. `
     + `Once the folder’s permissions let it, ${toolName(tool)} catches up when sync runs.`;
 }
 

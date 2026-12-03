@@ -52,8 +52,8 @@ const joinedParts = <T>(items: readonly T[], word: 'and' | 'or'): (T | string)[]
 /** Joins items as a sentence does, with `word` before the last: "a", "a and b", "a, b and c". */
 const joined = (items: string[], word: 'and' | 'or') => joinedParts(items, word).join('');
 
-/** Names in a sentence, up to `max` (default 4: first three and how many more; `max = 3`: first two and how many more). */
-export const fewNames = (items: string[], max = 4) => (items.length > max ? `${items.slice(0, max - 1).join(', ')} and ${items.length - (max - 1)} more` : andList(items));
+/** Names in a sentence, the first three and how many more ("notes, standup, idle and 37 more"); all of them when four or fewer. */
+export const fewNames = (items: string[]) => (items.length > 4 ? `${items.slice(0, 3).join(', ')} and ${items.length - 3} more` : andList(items));
 /**
  * The first words of a result over several items (a run of clicks, Turn these off, a Plugins run) where some didn't go through
  * in every tool, so the header's cut never hides it (renderer.ts resultHere): how many of `of`, and which.

@@ -1511,6 +1511,7 @@ test('Overview omits Open <Kind> on a whole-folder unreadable warning while keep
   const base = await mkdtemp('/tmp/ck-overview-unread-link-');
   try {
     const folderMsg = 'Codex’s skills folder /home/.codex/skills is there but could not be read. Nothing changes there until it reads again.';
+    const tomlMsg = '/home/.codex/config.toml could not be read as TOML, so its servers are not offered and it is never written.';
     const recordMsg = 'The skills record is damaged. Nothing was written or deleted. Put the record back, then try again.';
     const view = await homeWithNotes(base, true);
     state.page = 'overview';
@@ -1518,11 +1519,14 @@ test('Overview omits Open <Kind> on a whole-folder unreadable warning while keep
     state.home = {
       ...view,
       skills: { ...view.skills, problems: [recordMsg, folderMsg], unread: ['codex-cli'], unreadReasons: { 'codex-cli': folderMsg } },
+      mcp: { ...view.mcp, unread: ['codex-cli'], unreadReasons: { 'codex-cli': tomlMsg } },
     } as unknown as HomeView;
     draw();
     assert.equal(textOf(findById(rendered, 'overview-skills-problem-0-open')), 'Open Skills', 'damaged record keeps Open Skills');
     assert.equal(findById(rendered, 'overview-skills-problem-1-open'), undefined, 'whole-folder unreadable warning omits Open Skills');
     assert.equal(textOf(findById(rendered, 'overview-skills-problem-1')), folderMsg);
+    assert.equal(textOf(findById(rendered, 'overview-codex-cli-skills-unread-card')), folderMsg, 'Overview ? card uses a reason that already names the tool without repeating the prefix');
+    assert.equal(textOf(findById(rendered, 'overview-codex-cli-mcp-unread-card')), `Codex’s MCP servers couldn’t be read: ${tomlMsg}`, 'Overview ? card keeps the prefix when the reason starts with a file path');
   } finally {
     await rm(base, { recursive: true, force: true });
   }

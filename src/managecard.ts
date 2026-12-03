@@ -108,7 +108,8 @@ type QuestionMarks = { copy?: HTMLElement; version?: HTMLElement; held?: HTMLEle
 function manageFileAt(place: PagePlace, at: string, home?: HomeView): { tool?: HarnessId; marks?: QuestionMarks; panel?: HTMLElement } {
   const open = home && question ? openQuestion(home, question.tool, at) : undefined;
   const counts = open?.read && 'counts' in open.read ? open.read.counts : undefined;
-  const one = counts ? namedItem(counts) : undefined, soleHeld = counts?.held?.length === 1 ? counts.held[0] : undefined;
+  const one = counts ? namedItem(counts) : undefined;
+  const soleHeld = counts?.held?.length === 1 ? counts.held[0] : undefined;
   // Namespace Overview Manage marks apart from Overview's Most used marks so one stored item never collides on id or focus.
   const occ = at === OVERVIEW_MANAGE ? 'manage' : undefined;
   const copy = one?.present ? leftOutFile(place, one.kind, one.key, one.name, open!.tool, occ) : undefined;
@@ -130,9 +131,9 @@ const partId = (open: Question, part: 'text' | 'cancel' | 'confirm' | 'close' | 
 const openerId = (open: Question) =>
   (open.at === CARD ? `manage-${open.tool}` : open.at === OVERVIEW_MANAGE ? `overview-manage-${open.tool}` : `history-${open.at}`);
 const scrollQuestion = (open: Question) => {
-  if (open.at === OVERVIEW_MANAGE) requestAnimationFrame(() => scrollIntoBox(document.getElementById(partId(open, 'text'))?.closest('.manage-question'), 'nearest', 12));
+  requestAnimationFrame(() => scrollIntoBox(document.getElementById(partId(open, 'text'))?.closest('.manage-question'), 'nearest', 12));
 };
-/** Draws `open` as the question, its Cancel focused (Close, where the read failed); on Overview scrolls the question into view. */
+/** Draws `open` as the question, its Cancel focused (Close, where the read failed), and scrolls the question into view. */
 const show = (open: Question) => {
   question = open;
   rerender();
@@ -207,11 +208,12 @@ function namedItem(counts: JoinCounts): JoinItem | undefined {
   const acts = counts.changing.filter(item => item.does !== 'take');
   return acts.length === 1 && acts[0]!.saves <= 1 ? acts[0] : undefined;
 }
-const pluralLock = (reason: string, count: number) => (count > 1 ? reason.replace(/can’t change the (skill|agent) there/, 'can’t change $1s there') : reason);
-/** Scopes a kind's own stopped-record message to that kind (never denying writes other kinds make, or saying what hasn't run yet). */
+/** Scopes a kind's own stopped-record message to Central Knot's record for that kind (never denying writes other kinds make, or saying what hasn't run yet). */
 function stoppedLine(kind: PageKind, reason: string, after: boolean): string {
-  const cause = reason.replace(` ${NOTHING_CHANGED}`, ''), many = kindNouns[kind].many;
-  return cause === reason ? reason : `${cause} ${after ? `No ${many} were changed. Put the record back, then try again.` : `Central Knot won’t change ${many} until the record is put back.`}`;
+  const cause = reason.replace(` ${NOTHING_CHANGED}`, '');
+  const own = cause.replace(/^The /, 'Central Knot’s ');
+  const many = kindNouns[kind].many;
+  return cause === reason ? own : `${own} ${after ? `No ${many} were changed. Put the record back, then try again.` : `Central Knot won’t change ${many} until the record is put back.`}`;
 }
 /**
  * What managing `tool` again does there, as its question says (types.ts JoinCounts, read when asked), in the order it happens:
@@ -222,19 +224,26 @@ function stoppedLine(kind: PageKind, reason: string, after: boolean): string {
 function joiningWords(home: HomeView, tool: HarnessId, { counts, plugins }: Forecast, onHistory: boolean, marks?: QuestionMarks): Child[] {
   const n = names[tool], { written, kept, removed, found, takenIn, unread, held = [], stopped = [] } = counts;
   const restore = (them: boolean) => (onHistory ? ` (${them ? 'they' : 'it'} can be restored here)` : '');
-  const one = namedItem(counts), any = !!(one || kept || written || removed), before = new Set([...counts.changing, ...held].map(item => item.kind));
+  const one = namedItem(counts);
+  const any = !!(one || kept || written || removed);
+  // What it keeps, by kind: "other" only for a kind it named or counted an item of before.
+  const before = new Set([...counts.changing, ...held].map(item => item.kind));
   const keeps = (Object.entries(found) as [ItemKind, number][]).map(([kind, count]) => {
     const nouns = kindNouns[pageOfPart[kind]];
-    return plural(count, `${before.has(kind) ? 'other ' : ''}${nouns.one}`, `${before.has(kind) ? 'other ' : ''}${nouns.many}`);
+    const other = before.has(kind) ? 'other ' : '';
+    return plural(count, `${other}${nouns.one}`, `${other}${nouns.many}`);
   });
   const among = [...counts.changing, ...held].map(entry => ({ kind: pageOfPart[entry.kind], name: entry.name }));
+  const oneNamed = one ? { ...one, name: rowNames([{ kind: pageOfPart[one.kind], name: one.name }], among)[0]! } : undefined;
+  const sameSaved = one?.does === 'keep' && held.length === 1 && held[0]!.kind === one.kind && held[0]!.key === one.key;
   const waiting = [...groupBy(held, entry => entry.reason)].map(([reason, items]): Child[] => {
     const labels = rowNames(items.map(entry => ({ kind: pageOfPart[entry.kind], name: entry.name })), among);
-    return [held.length === 1 && marks?.held ? named(labels[0]!, marks.held) : fewNames(labels, 3), ` will wait: ${pluralLock(reason, items.length)}`];
+    const subject = sameSaved ? 'Central Knot’s version' : fewNames(labels);
+    return [held.length === 1 && marks?.held ? named(subject, marks.held) : subject, ` will wait: ${reason}`];
   });
   const unreadOther = unread.filter(kind => !held.some(entry => entry.kind === kind));
   const parts: (Child | Child[])[] = [
-    ...(one ? [oneChange(n, one, restore(false), marks)] : []),
+    ...(oneNamed ? [oneChange(n, oneNamed, restore(false), marks)] : []),
     !one && kept ? `Saves ${kept} of ${n}’s copies as ${kept === 1 ? 'a version' : 'versions'}${restore(kept > 1)}.` : '',
     !one && written ? `Writes Central Knot’s version of ${plural(written, 'item')} in ${n}.` : '',
     !one && removed ? `Removes ${n}’s ${removed === 1 ? 'copy of 1 item that is off' : `copies of ${removed} items that are off`}.` : '',
@@ -316,7 +325,7 @@ export const manageTool = (tool: HarnessId, on: boolean, expectedHome: string, a
       void askManage(tool, page === 'overview' ? OVERVIEW_MANAGE : CARD, `manage-again-${tool}`);
     },
   } : undefined;
-  const bandItems = on && page === 'history' && (done.view?.syncOn ?? home.syncOn) ? manageBandItems(done.view, done.did) : undefined;
+  const bandItems = on && (done.view?.syncOn ?? home.syncOn) ? manageBandItems(done.view, done.did, page === 'history') : undefined;
   tell({ page, band: true, historyBand: true, ...said, ...bandItems, ...(act ? { act } : {}), note: page === 'history' ? undefined : said.note });
 });
 };
@@ -346,52 +355,60 @@ function uniqueDid(did: readonly DestinationResult[]) {
     const key = `${result.of ?? ''}\0${result.item}`, prev = byItem.get(key);
     if (!prev || (heldOrFailed(prev) && !heldOrFailed(result))) byItem.set(key, result);
   }
-  const unique = [...byItem.values()], among = unique.flatMap(result => (result.of ? [{ kind: result.of, name: result.item }] : []));
+  const unique = [...byItem.values()];
+  const among = unique.flatMap(result => (result.of ? [{ kind: result.of, name: result.item }] : []));
   const labelOf = (result: DestinationResult) => (result.of ? rowNames([{ kind: result.of, name: result.item }], among)[0]! : result.item);
   return { unique, labelOf };
 }
-/** Items and rows named in History's Manage result band so History's existing bandMark puts their one-click file mark beside them. */
-function manageBandItems(view: HomeView | null, did: readonly DestinationResult[]) {
-  const { unique, labelOf } = uniqueDid(did), left = unique.filter(heldOrFailed), changed = unique.filter(r => r.outcome === 'written' || r.outcome === 'removed');
-  const found = (changed.length === 1 && !left.length ? changed : left.slice(0, left.length > 3 ? 2 : 3)).filter((r): r is DestinationResult & { of: PageKind } => !!r.of);
-  if (!found.length) return undefined;
-  return { items: found.map(labelOf), rows: found.map(r => ({ kind: r.of, key: view?.[r.of]?.items.find(fact => fact.name === r.item)?.key ?? itemKey(r.item) })) };
+/** Items named in a Manage result band (bold on every page, plus `rows` on History where bandMark draws its file mark). */
+function manageBandItems(view: HomeView | null, did: readonly DestinationResult[], withRows: boolean) {
+  const { unique, labelOf } = uniqueDid(did);
+  const left = unique.filter(heldOrFailed);
+  const changed = unique.filter(r => r.outcome === 'written' || r.outcome === 'removed');
+  const picked = changed.length === 1 && !left.length ? changed : left;
+  if (!picked.length) return undefined;
+  const items = picked.map(labelOf);
+  if (!withRows) return { items };
+  const found = picked.filter((r): r is DestinationResult & { of: PageKind } => !!r.of);
+  if (found.length !== picked.length) return { items };
+  return { items, rows: found.map(r => ({ kind: r.of, key: view?.[r.of]?.items.find(fact => fact.name === r.item)?.key ?? itemKey(r.item) })) };
 }
 /**
  * The band after a click: for On, what the pass did in the tool, from its results (`did`), any whole-kind reasons
- * (`kindReasons`), and any items added to the Library (`added`), not what its question counted before.
+ * (`extraReasons`), and any items added to the Library (`added`), not what its question counted before.
  */
 export function doneWords(tool: HarnessId, on: boolean, syncOn: boolean, did: readonly DestinationResult[],
-  kindReasons: readonly string[] = [], added = 0): { text: string; reasons?: Reason[]; note?: string; warn?: boolean } {
+  extraReasons: readonly string[] = [], added = 0): { text: string; reasons?: Reason[]; note?: string; warn?: boolean } {
   const name = names[tool];
   if (!on) return { text: `${name} is left out: Central Knot writes nothing there now. Its copies stay as they are, and every item stays as it is.` };
   if (!syncOn) return { text: `Central Knot manages ${name} now. ${SYNC_OFF}` };
   const { unique, labelOf } = uniqueDid(did);
-  const written = unique.filter(r => r.outcome === 'written').length, over = unique.filter(r => r.outcome === 'written' && r.replaced).length;
-  const removed = unique.filter(r => r.outcome === 'removed').length, left = unique.filter(heldOrFailed);
-  const grouped = groupBy(left.filter(r => r.message), r => r.message), extra = [...new Set(kindReasons)].filter(reason => reason && !grouped.has(reason));
+  const written = unique.filter(r => r.outcome === 'written').length;
+  const over = unique.filter(r => r.outcome === 'written' && r.replaced).length;
+  const removed = unique.filter(r => r.outcome === 'removed').length;
+  const left = unique.filter(heldOrFailed);
+  const grouped = groupBy(left.filter(r => r.message), r => r.message);
+  const extra = [...new Set(extraReasons)].filter(reason => reason && !grouped.has(reason));
   const reasons: Reason[] = [
-    ...[...grouped].map(([message, items]): Reason => {
-      const why = pluralLock(message, items.length);
-      return grouped.size > 1 || extra.length > 0 ? [fewNames(items.map(labelOf), 3), `: ${why}`] : why;
-    }),
+    ...[...grouped].map(([message, items]): Reason => (grouped.size > 1 || extra.length > 0 ? [fewNames(items.map(labelOf)), `: ${message}`] : message)),
     ...extra,
   ];
   const addedText = added ? `Added ${added} of ${name}’s items to the Library because ‘${autoAddName}’ is on.` : '';
   const tail = {
     ...(written + removed + added > 0 ? { note: 'Each change there is in History.' } : {}),
-    ...(reasons.length ? { reasons } : {}), ...(left.length || reasons.length ? { warn: true } : {}),
+    ...(reasons.length ? { reasons } : {}),
+    ...(left.length || reasons.length ? { warn: true } : {}),
   };
-  const leftWords = left.length ? `${fewNames(left.map(labelOf), 3)} ${left.length === 1 ? 'wasn’t' : 'weren’t'} changed` : '';
+  const leftWords = left.length ? `${fewNames(left.map(labelOf))} ${left.length === 1 ? 'wasn’t' : 'weren’t'} changed.` : '';
   const one = written + removed === 1 && !left.length ? unique.find(r => r.outcome === 'written' || r.outcome === 'removed') : undefined;
   const clauses = [
     written ? `Central Knot’s version written there for ${plural(written, 'item')}${over ? ` (${over} over ${name}’s ${over === 1 ? 'copy, saved as a version: History can restore it' : 'copies, saved as versions: History can restore them'})` : ''}` : '',
     removed ? (removed === 1 ? '1 copy of an item that is off removed' : `${removed} copies of items that are off removed`) : '',
-    leftWords,
   ].filter(Boolean);
   const body = one ? `: ${one.outcome === 'removed' ? `${one.item}, which is off, is removed there.`
     : one.replaced ? `${name}’s copy of ${one.item} is saved as a version (History can restore it), and Central Knot’s is written over it.`
     : `Central Knot’s ${one.item} is written there.`}`
-    : written || removed ? `: ${listed(clauses)}.` : leftWords ? `. ${leftWords}.` : added || extra.length ? '.' : '. No item there needed changing.';
+    : clauses.length ? `: ${listed(clauses)}.${leftWords ? ` ${leftWords}` : ''}`
+    : leftWords ? `. ${leftWords}` : added || extra.length ? '.' : '. No item there needed changing.';
   return { text: `Central Knot manages ${name} now${body}${addedText ? ` ${addedText}` : ''}`, ...tail };
 }

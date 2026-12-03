@@ -75,7 +75,7 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
     const read = await readAgents(context, tool, library.items), folder = agentsFolder(context, tool);
     disk.problems.push(...read.problems);
     for (const key of read.skills) disk.skills.get(tool)?.add(key);
-    const locked = `${nameOf(tool)}’s ${agentsKeptIn[tool]} (${folder}) can’t be written, so Central Knot can’t change the agent there. `
+    const locked = `${nameOf(tool)}’s ${agentsKeptIn[tool]} (${folder}) can’t be written. `
       + `Once the folder’s permissions let it, ${nameOf(tool)} catches up when sync runs.`;
     if (await exists(folder) && await folderAccess(context, folder, constants.W_OK).then(() => false, () => true)) disk.locked.set(tool, { why: locked });
     for (const [key, path] of read.unreadable) {

@@ -400,7 +400,9 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
     if (!counted.supported) return h('td.num.tone-faint', {}, dash(why(tool, kind, noun.title, kindNotUsed(tool, kind))));
     if (home[kind].unread.includes(tool)) {
       const reason = home[kind].unreadReasons?.[tool];
-      const text = reason ? `${toolNames[tool]}’s ${noun.many} couldn’t be read: ${reason}` : `${toolNames[tool]}’s ${noun.many} couldn’t be read.`;
+      const text = reason
+        ? (reason.startsWith(`${toolNames[tool]}’s `) ? reason : `${toolNames[tool]}’s ${noun.many} couldn’t be read: ${reason}`)
+        : `${toolNames[tool]}’s ${noun.many} couldn’t be read.`;
       return h('td.num', {}, unreadMark(`overview-${tool}-${kind}-unread`, `${toolNames[tool]} ${noun.title}`, `?, ${toolNames[tool]} ${noun.many} couldn’t be read`, text));
     }
     const parts = partsOf(counted);

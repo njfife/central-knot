@@ -963,7 +963,7 @@ inPiBox('Every sentence that names Pi’s folder for an agent calls it its skill
   await withLock(piSkills(box), 'dir-readonly', async () => {
     await edit(box, 'claude-cli', 'Be exact.');
     await pass(box);
-    assert.deepEqual(await piLine(box), ['cannot', `Pi’s skills folder (${piSkills(box)}) can’t be written, so Central Knot can’t change the agent there. Once the folder’s permissions let it, Pi catches up when sync runs.`]);
+    assert.deepEqual(await piLine(box), ['cannot', `Pi’s skills folder (${piSkills(box)}) can’t be written. Once the folder’s permissions let it, Pi catches up when sync runs.`]);
   });
   await pass(box);
   await rename(piSkills(box), `${piSkills(box)}-away`);
@@ -1030,7 +1030,7 @@ inBox('A tool whose agents folder can’t be written says why on its line, pass 
     const { row, item } = await seen(box);
     assert.equal(harnessIs(row, item, 'copilot-cli'), 'cannot');
     assert.equal(harnessLine(row, item, 'copilot-cli', 'Copilot CLI'),
-      `Copilot CLI’s agents folder (${folder}) can’t be written, so Central Knot can’t change the agent there. Once the folder’s permissions let it, Copilot CLI catches up when sync runs.`);
+      `Copilot CLI’s agents folder (${folder}) can’t be written. Once the folder’s permissions let it, Copilot CLI catches up when sync runs.`);
   });
   assert.equal((await pass(box)).writes, 1);
   assert.match((await readOf(box, 'copilot-cli'))!, /Be exact\./);
@@ -1055,7 +1055,7 @@ inBox('A tool whose agents folder can’t be written says why on its line, pass 
 
 inBox('Clicking Add, On, or a harness’s switch with a locked agents folder names that harness and says why, and says nothing on later passes', async box => {
   const codexAgents = join(box.home, '.codex/agents');
-  const lockedWhy = `Codex’s agents folder (${codexAgents}) can’t be written, so Central Knot can’t change the agent there. Once the folder’s permissions let it, Codex catches up when sync runs.`;
+  const lockedWhy = `Codex’s agents folder (${codexAgents}) can’t be written. Once the folder’s permissions let it, Codex catches up when sync runs.`;
   await write(box, 'claude-cli', claudeAgent());
   await withLock(codexAgents, 'dir-readonly', async () => {
     const added = await turnOn(box);

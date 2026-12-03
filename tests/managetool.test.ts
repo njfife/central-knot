@@ -517,7 +517,7 @@ test('A copy a pass could not put in a tool has no entry until a later pass puts
     await writeFile(join(b.home, '.claude/skills/todo/SKILL.md'), '---\nname: todo\ndescription: Todo.\n---\n\nDo things.\n');
     await applySkills(b.context, await b.managed(), [{ key: 'todo', on: true, except: [] }]);
     const codexSkills = join(b.home, '.codex/skills');
-    const lockedReason = `Codex’s skills folder (${codexSkills}) can’t be written, so Central Knot can’t change the skill there. Once the folder’s permissions let it, Codex catches up when sync runs.`;
+    const lockedReason = `Codex’s skills folder (${codexSkills}) can’t be written. Once the folder’s permissions let it, Codex catches up when sync runs.`;
     let lockedForecast: JoinCounts;
     await withLock(codexSkills, 'dir-readonly', async () => {
       lockedForecast = await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false);
@@ -761,8 +761,8 @@ test('Manage rejoin keeps malformed MCP bytes untouched, reports a kind stopped 
     const savedAgents = await readFile(join(c.home, '.central-knot/agents.json'), 'utf8');
     await writeFile(join(c.home, '.central-knot/agents.json'), '{ not json');
     const forecast = await whatJoiningDoes(c.context, await c.managed(), 'codex-cli', false);
-    assert.deepEqual([forecast.written, forecast.unread, (forecast as { stopped?: { kind: string; reason: string }[] }).stopped?.map(s => s.kind)], [1, [], ['agent']]);
-    assert.match((forecast as { stopped?: { kind: string; reason: string }[] }).stopped?.[0]?.reason ?? '', /The agents record is damaged/);
+    assert.deepEqual([forecast.written, forecast.unread, forecast.stopped?.map(s => s.kind)], [1, [], ['agent']]);
+    assert.match(forecast.stopped?.[0]?.reason ?? '', /The agents record is damaged/);
     await chooseTools(c.context, 'codex-cli', true);
     const mixedStop = await c.pass();
     const aView = await agentsView(c.context, await c.managed());

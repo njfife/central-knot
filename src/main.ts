@@ -1933,8 +1933,7 @@ app.whenReady().then(async () => {
       if (on && pluginChecksRun) void pluginUpdates?.toolJoined().catch(error => logFailure('plugin updates', error));
     }
     const { view, passes } = await syncAndView(false, !chosen.stopped);
-    const added = chosen.stopped || !on ? 0 : passes.flatMap(ran => [ran.synced?.skills, ran.synced?.servers, ran.synced?.agents])
-      .flatMap(kind => kind?.notices ?? []).reduce((n, notice) => n + (notice.kind === 'taken-in' && notice.from.includes(tool) ? notice.items.length : 0), 0);
+    const added = !chosen.stopped && on && passes.some(ran => ran.synced) ? now?.takenIn ?? 0 : 0;
     return { ...chosen, view, did: chosen.stopped ? [] : passes.flatMap(ran => ran.done ?? []).filter(result => result.harness === tool), ...(added ? { added } : {}) };
   });
   // The question before a tool left out is turned on (managecard.ts askManage): what that would do there, read in the queue

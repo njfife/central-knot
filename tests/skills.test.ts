@@ -1321,7 +1321,7 @@ test('A folder that can’t be written holds the write there, and the tool catch
 });
 
 test('Clicking Add, On, or a tool’s switch with a locked skills folder names that tool and says why, while background passes and History stay unchanged', { skip: lockSkip }, async t => {
-  const lockedWhy = (root: string) => `Codex’s skills folder (${root}) can’t be written, so Central Knot can’t change the skill there. Once the folder’s permissions let it, Codex catches up when sync runs.`;
+  const lockedWhy = (root: string) => `Codex’s skills folder (${root}) can’t be written. Once the folder’s permissions let it, Codex catches up when sync runs.`;
   const withLockedCodex = async (run: (box: Box, codexRoot: string) => Promise<void>) => {
     const box = await sandbox(), codexRoot = join(box.home, roots['codex-cli']);
     try { await run(box, codexRoot); } finally { await box.cleanup(); }
@@ -1468,7 +1468,7 @@ test('Only a tool held by its locked skills folder is named on a click, not one 
       assert.ok(turnedOn !== 'choose');
       assert.deepEqual(clickResults(turnedOn.results, ['fifth']).notIn, ['codex-cli'], 'kept out and plugin tools are not named');
       assert.equal(turnedOn.results.find(entry => entry.harness === 'codex-cli')?.message,
-        `Codex’s skills folder (${codexRoot}) can’t be written, so Central Knot can’t change the skill there. Once the folder’s permissions let it, Codex catches up when sync runs.`, 'held by the folder check, before any write');
+        `Codex’s skills folder (${codexRoot}) can’t be written. Once the folder’s permissions let it, Codex catches up when sync runs.`, 'held by the folder check, before any write');
       // Even if Claude Code's own folder is also locked, Claude Code is held by the plugin (Disk.held), not by the lock.
       await turnOff(box, box.context, 'fifth');
       await withLock(claudeRoot, 'dir-readonly', async () => {
