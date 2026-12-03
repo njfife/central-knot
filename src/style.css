@@ -1794,6 +1794,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .market-page-meta .btn, .plugin-meta .btn { height: auto; min-height: 0; padding: 0; font-size: 12px; }
 .meta-dot { margin: 0 6px; color: var(--ink-faint); }
 .market-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 14px 0 10px; border-bottom: 1px solid var(--line); }
+.plugins-page .market-tabs:has(+ .plugins-select-bar) { margin-bottom: 0; }
 .market-tablist { display: flex; gap: 2px; align-self: flex-end; }
 .market-tab, .harness-tab { all: unset; padding: 7px 12px; margin-bottom: -1px; border-bottom: 2px solid transparent; font-size: 13px; color: var(--ink-soft); cursor: pointer; }
 .market-tab.selected, .harness-tab.selected { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
@@ -1805,7 +1806,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* The marketplace's find box and category chips, on the tab row at its right; chips wrap rather than scroll sideways. */
 .market-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 6px auto; min-width: 0; }
 .market-filter .market-find { flex: none; width: 220px; height: 26px; }
-.plugins-select-bar { margin: -10px 0 8px; padding: 6px 8px; }
+.plugins-select-bar { position: sticky; top: 0; z-index: 4; margin: 0; padding: 6px 8px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .plugins-select-bar > .select-line { flex-wrap: wrap; }
 .market-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .plugins-toolbar.bar-wrap { padding-top: 6px; padding-bottom: 6px; }
@@ -1852,7 +1853,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-table .plugin-row-version { max-width: min(100%, 15ch); }
 }
 /* Room for optional Whole plugin / Plugin items group header and 16px tool marks over their short names. */
-.plugin-table .ov-head { height: auto; min-height: 48px; }
+.plugin-table .ov-head { top: var(--plugin-select-bar, 0px); height: auto; min-height: 48px; }
+.market-page.plugin-head-unstick .plugin-table .ov-head { position: static; }
+.plugin-head-all { display: block; padding: 6px 4px 6px 8px; font-size: 12px; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
 .plugin-table .plugin-head-row, .plugin-table .plugin-head-row:hover, .plugin-table .plugin-head-row:has(:focus-visible) { cursor: default; background: transparent; }
 .plugin-table .plugin-head-groups { min-height: 0; box-shadow: none; }
 .plugin-table .plugin-head-group-spacer { grid-column: 1 / 3; }
@@ -1896,7 +1899,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-row-line { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; min-width: 0; min-height: 20px; line-height: 18px; }
 .plugin-row-about { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 100%; font-size: 12.5px; line-height: 18px; color: var(--ink-soft); white-space: normal; }
 .plugin-row-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; max-width: 100%; }
-.plugin-row-holds { flex: 0 1 auto; max-width: 100%; font-size: 11.5px; line-height: 18px; color: var(--ink-faint); white-space: normal; overflow-wrap: anywhere; }
+.plugin-row-holds, .plugin-row-cant-select { flex: 0 1 auto; max-width: 100%; font-size: 11.5px; line-height: 18px; color: var(--ink-faint); white-space: normal; overflow-wrap: anywhere; }
+.plugin-row-cant-select { color: var(--ink-soft); }
 .plugin-row-parts { all: unset; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 7px; border: 1px solid color-mix(in oklab, var(--accent) 28%, var(--line)); border-radius: 5px; background: color-mix(in oklab, var(--accent) 6%, transparent); font-size: 11.5px; font-weight: 500; line-height: 16px; color: var(--accent-ink); white-space: nowrap; cursor: pointer; }
 .plugin-row-parts:hover { border-color: color-mix(in oklab, var(--accent) 52%, var(--line)); background: color-mix(in oklab, var(--accent) 13%, transparent); }
 .plugin-row-parts:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -2207,7 +2211,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   /* Less height around the table, and two-line rows (the name, then what it holds and what it does), so several show. */
   .market-page, .plugin-page { padding-top: 12px; }
   .market-tabs { margin: 8px 0 6px; }
-  .plugins-select-bar { margin-top: -6px; }
   .market-tab { padding: 5px 10px; }
   .plugin-row-name { padding: 7px 12px 7px 0; }
   /* The strip above names the marketplace: the toolbar keeps only a result or the way back, and isn't drawn without one. */
@@ -2220,9 +2223,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .market-item-name { flex: 0 1 auto; min-width: 0; }
   .market-item-meta { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-/* Short windows (e.g. 860×560): let the marketplace table header scroll with rows and modestly tighten row padding. */
+/* Short windows (e.g. 860×560): modestly tighten marketplace spacing and row padding. */
 @media (max-height: 600px) {
-  .plugins-page .plugin-table .ov-head { position: static; }
   .plugins-page .market-page { padding-top: 6px; }
   .plugins-page .market-tabs { margin: 4px 0 4px; }
   .plugins-page .plugin-row-name { padding: 5px 10px 5px 0; }
