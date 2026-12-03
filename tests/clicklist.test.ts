@@ -2083,6 +2083,12 @@ test('A refused profile Undo says that nothing was undone, naming the profile, w
   reply = { stopped: 'Automatic sync is paused. Nothing was undone.', results: [], harnessWrites: 0, reloads: [] };
   await restoreEvent('sw-1');
   assert.equal(app.outcome?.text, 'Undo switch to PluginOnly: nothing was undone. Automatic sync is paused.');
+  // Apply Undo refusal does not use "applying" as a noun and collapses "Nothing to undo: …" into one sentence without doubling.
+  (events as unknown[]).push({ id: 'ap-1', kind: 'profile', item: 'Everyday', at: '2026-11-21T00:01:00.000Z',
+    profile: { toName: 'Everyday', applied: true, on: [], off: [] } });
+  reply = { stopped: 'Nothing to undo: each item that Apply changed was changed again since.', results: [], harnessWrites: 0, reloads: [] };
+  await restoreEvent('ap-1');
+  assert.equal(app.outcome?.text, 'Undo Apply of Everyday: nothing was undone; each item that Apply changed was changed again since.');
 });
 
 test('A menu-bar profile switch waits while the page is busy, then lands its view, result and follow-ups once the action ends', async t => {

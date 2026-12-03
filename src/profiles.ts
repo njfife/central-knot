@@ -461,7 +461,7 @@ export async function undoSwitch(context: ShareContext, tools: HarnessId[], even
   const history = await readHistory(context);
   const past = history.find(entry => entry.id === eventId);
   const applied = !!past?.profile?.applied;
-  if (!past?.profile?.on || past.profile.undoOf || past.undoneBy) return stop(applied ? 'That apply has nothing to undo.' : 'That switch has nothing to undo.');
+  if (!past?.profile?.on || past.profile.undoOf || past.undoneBy) return stop(applied ? 'That Apply has nothing to undo.' : 'That switch has nothing to undo.');
   const read = await readLibraries(context);
   if ('stop' in read) return stop(read.stop);
   const livePlugins = await plugins.live(), { items, rows } = await withCopilot(context, tools, liveItems(read.libraries, read.plugins, tools), livePlugins);
@@ -470,7 +470,7 @@ export async function undoSwitch(context: ShareContext, tools: HarnessId[], even
   const copilotClear: CopilotRule[] = turns.on.filter(item => item.copilotOff).map(item => ({ id: item.id, name: item.name, server: item.copilotOff! }));
   const keptNotes = [...new Set([...pluginKept, ...ruleKept])].map(name => `Copilot CLI’s off-switch for “${name}” was left off: a server of yours has that name there now.`);
   if (unchanged(turns) && !back.length && !whole.length && !copilotBack.length) {
-    return stop(keptNotes.join(' ') || (applied ? 'Nothing to undo: each item applying that profile changed was changed again since.' : 'Nothing to undo: each item that switch changed was changed again since.'));
+    return stop(keptNotes.join(' ') || (applied ? 'Nothing to undo: each item that Apply changed was changed again since.' : 'Nothing to undo: each item that switch changed was changed again since.'));
   }
   const gate = await libraryGate(context, { start: true });
   if ('refused' in gate) return stop(`${gate.refused} Nothing was undone.`);
@@ -491,7 +491,7 @@ export async function undoSwitch(context: ShareContext, tools: HarnessId[], even
   const since = [...left.map(({ copy, why }) => `${copy.name} in ${toolNames[copy.tool]}, ${why}`),
     // An item turned Off since is left, as its On and Off are.
     ...(past.profile.except ?? []).filter(was => !turns.except.some(turn => turn.item.id === was.id) && items.some(item => item.id === was.id && item.on))
-      .map(was => `${was.name}’s tools, changed since ${applied ? 'applying' : 'the switch'}`),
+      .map(was => `${was.name}’s tools, changed since ${applied ? 'that Apply' : 'the switch'}`),
     ...[...groupBy(letGo, turn => turn.item.id).values()].map(list => `${list[0]!.item.name} in ${andList(list.map(turn => toolNames[turn.copy.tool]))}, edited by hand since, so it is your own now`)];
   return { results: notDone, harnessWrites: changes(done) + toolsChanged(done).length + copies.length + rules.confirmed.length + cleared.confirmed.length, made,
     switched: { on: switchedBack.on, off: [...switchedBack.off, ...rules.confirmed.filter(rule => !done.off.some(item => item.id === rule.id)).map(rule => rule.name)], ...(switchedBack.retooled ? { retooled: switchedBack.retooled } : {}),

@@ -1473,8 +1473,10 @@ export const restoreEvent = (eventId: string, choice?: string, choiceTools?: rea
     // Each item it turned back has its own History entry, with its own action: the band offers no Undo of the Undo.
     if (result.stopped) {
       const name = past.profile?.toName ?? past.item;
-      const lead = past.profile?.applied ? `Undo applying ${name}` : `Undo switch to ${name}`;
-      tell({ page, text: `${lead}: nothing was undone. ${result.stopped.replace(/ Nothing was undone\.$/, '')}`, warn: true, band: true, history: page !== 'history', refused: true });
+      const lead = past.profile?.applied ? `Undo Apply of ${name}` : `Undo switch to ${name}`;
+      const why = result.stopped.replace(/ Nothing was undone\.$/, '');
+      const text = /^Nothing to undo:\s*/i.test(why) ? `${lead}: nothing was undone; ${why.replace(/^Nothing to undo:\s*/i, '')}` : `${lead}: nothing was undone. ${why}`;
+      tell({ page, text, warn: true, band: true, history: page !== 'history', refused: true });
     }
     // A plugin a press on Profiles turned on stays on: its Undo is the press's own (pluginstate.ts stillOnFromProfiles).
     // An item it turned off that a tool still loads (his own copy there) is named among what it left.
@@ -2407,8 +2409,8 @@ export const profileState = {
   renaming: undefined as string | undefined,
   /** The name as typed while renaming, kept across redraws. */
   draft: undefined as string | undefined,
-  /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row. */
-  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[] } | undefined,
+  /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row (`live` keeps changed profiles synced with the live plan while retaining hand-reverted `touched` rows). */
+  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[]; live?: boolean; touched?: string[] } | undefined,
   /** Profile id opened via the status bar menu's `See changes…`, keeping the unfiltered menu list across Changes/All until leaving Profiles. */
   fromMenu: undefined as string | undefined,
 };
@@ -2439,7 +2441,7 @@ const switchOutcome = (result: ProfileSwitchResult, page: Page, apply = !!result
     still: result.profile && state.home ? stillLoadAfter(result.profile, state.home) : '', whole: result.profile && state.home ? wholeSaid(result.profile, state.home) : '',
     act: result.event && state.home && undoOffered(result, state.home)
       ? { label: applied ? 'Undo' : 'Undo switch', id: 'outcome-undo',
-        title: applied ? 'Turn back each item applying this profile changed, where it is still as applying left it' : 'Turn back each item this switch changed, where it is still as the switch left it',
+        title: applied ? 'Turns back each item this Apply changed, unless something changed it since.' : 'Turn back each item this switch changed, where it is still as the switch left it',
         run: () => void restoreEvent(result.event!) } : undefined });
 };
 

@@ -3466,6 +3466,64 @@ test('inferredNow retains inferred across edits, clears it on emptying without r
   ]);
 });
 
+test('Editing a matched profile after an earlier switch keeps that profile as · changed', () => {
+  type Seen = Parameters<typeof inferredNow>[1];
+  const seen = (profiles: Profile[], items: ReturnType<typeof liveItems>, last?: string): Seen => ({ view: { profiles, ...(last ? { last } : {}) }, live: items, plugins: [] });
+  const follow = (before: Seen | undefined, now: Seen, fallback?: string): Seen => {
+    const inferred = inferredNow(before, now, fallback);
+    return { ...now, view: { ...now.view, ...(inferred ? { inferred } : {}) } };
+  };
+  const incident = profile('Incident', ['skill:notes']);
+  const everyday = profile('Everyday', ['skill:notes', 'skill:draft', 'agent:writer']);
+  const incidentLive = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', false]]), new Set());
+  const everydayLive = liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', true], ['agent', 'writer', true]]), new Set());
+  const onIncident = follow(undefined, seen([everyday, incident], incidentLive, 'Incident'));
+  assert.equal(onIncident.view.inferred, undefined);
+  const onEveryday = follow(onIncident, seen([everyday, incident], everydayLive, 'Incident'));
+  assert.equal(onEveryday.view.inferred, 'Everyday', 'sole matched profile becomes inferred even when an earlier switch stands in History');
+  const editedEveryday = { ...everyday, items: ['skill:notes', 'agent:writer'] };
+  const afterEdit = follow(onEveryday, seen([editedEveryday, incident], everydayLive, 'Incident'));
+  const nowAfterEdit = profileNow(afterEdit.view, everydayLive, []);
+  assert.deepEqual([afterEdit.view.inferred, nowAfterEdit.changed?.id, nowAfterEdit.inferred, nowAfterEdit.name], ['Everyday', 'Everyday', true, 'Everyday · changed']);
+  // Applying Everyday moves last to Everyday; undoing that Apply exposes Incident as last again, and fallback restores Everyday · changed.
+  const applied = follow(afterEdit, seen([editedEveryday, incident], liveItems(libraryOf([['skill', 'notes', true], ['skill', 'draft', false], ['agent', 'writer', true]]), new Set()), 'Everyday'));
+  assert.equal(applied.view.inferred, undefined);
+  const undone = follow(applied, seen([editedEveryday, incident], everydayLive, 'Incident'), 'Everyday');
+  assert.equal(profileNow(undone.view, everydayLive, []).name, 'Everyday · changed');
+});
+
+test('Emptying the sole inferred profile in an all-off home clears inferred and re-ticking does not resurrect · changed', () => {
+  type Seen = Parameters<typeof inferredNow>[1];
+  const seen = (profiles: Profile[], items: ReturnType<typeof liveItems>): Seen => ({ view: { profiles }, live: items, plugins: [] });
+  const follow = (before: Seen | undefined, now: Seen): Seen => {
+    const inferred = inferredNow(before, now);
+    return { ...now, view: { ...now.view, ...(inferred ? { inferred } : {}) } };
+  };
+  const sole = profile('Everyday', ['skill:notes']);
+  const oneOn = liveItems(libraryOf([['skill', 'notes', true]]), new Set());
+  const allOff = liveItems(libraryOf([['skill', 'notes', false]]), new Set());
+  const started = follow(undefined, seen([sole], oneOn));
+  const turnedOff = follow(started, seen([sole], allOff));
+  assert.equal(turnedOff.view.inferred, 'Everyday');
+  const emptied = follow(turnedOff, seen([{ ...sole, items: [] }], allOff));
+  assert.equal(emptied.view.inferred, undefined, 'empty profile matching all-off does not keep inferred');
+  const repopulated = follow(emptied, seen([sole], allOff));
+  assert.deepEqual([repopulated.view.inferred, profileNow(repopulated.view, allOff, []).name], [undefined, 'No profile']);
+});
+
+test('consumeRestore keeps one-shot restore pending across a stale background pass carrying the undone Apply last', async () => {
+  const { consumeRestore } = await import('../src/profileplan.ts') as typeof import('../src/profileplan.ts') & {
+    consumeRestore?: (pending: { home: string; id: string } | undefined, home: string | undefined, readLast: string | undefined) => { fallback?: string; next?: { home: string; id: string } };
+  };
+  assert.equal(typeof consumeRestore, 'function', 'consumeRestore exported from profileplan.ts');
+  const pending = { home: '/home', id: 'everyday' };
+  const stale = consumeRestore!(pending, '/home', 'everyday');
+  assert.deepEqual(stale, { next: pending }, 'stale pass carrying undone Apply last does not spend restoreInferred');
+  const fresh = consumeRestore!(stale.next, '/home', undefined);
+  assert.deepEqual(fresh, { fallback: 'everyday' }, 'fresh pass without that last consumes restoreInferred once');
+  assert.deepEqual(consumeRestore!(pending, '/other', undefined), {}, 'switching homes clears pending restore without returning fallback');
+});
+
 test('switchProfile(..., true) records applied, refuses Needs Resume with Apply wording, succeeds with sync off and unanswered setup, and undoSwitch carries applied wording', async () => {
   const { box, made } = await home();
   try {
@@ -3497,27 +3555,27 @@ test('switchProfile(..., true) records applied, refuses Needs Resume with Apply 
     // Change pager by hand so nothing is left to undo -> undoSwitch returns Apply-specific refusal wording.
     await applySkills(box.context, box.tools, [{ key: 'pager', on: false, except: [], seenOn: true }]);
     const nothingToUndo = await undoSwitch(box.context, box.tools, applied.event!, NO_PLUGINS);
-    assert.equal(nothingToUndo.stopped, 'Nothing to undo: each item applying that profile changed was changed again since.');
+    assert.equal(nothingToUndo.stopped, 'Nothing to undo: each item that Apply changed was changed again since.');
 
-    // Apply again, undo cleanly, then trying to undo the already-undone Apply returns "That apply has nothing to undo."
+    // Apply again, undo cleanly, then trying to undo the already-undone Apply returns "That Apply has nothing to undo."
     const applied2 = await switchProfile(box.context, box.tools, dev, NO_PLUGINS, true);
     const undone = await undoSwitch(box.context, box.tools, applied2.event!, NO_PLUGINS);
     assert.equal(undone.stopped, undefined);
     const alreadyUndone = await undoSwitch(box.context, box.tools, applied2.event!, NO_PLUGINS);
-    assert.equal(alreadyUndone.stopped, 'That apply has nothing to undo.');
+    assert.equal(alreadyUndone.stopped, 'That Apply has nothing to undo.');
 
-    // Plugin/rule Undo entry carries applied: true on the Undo profile entry it writes, and pluginUndo uses "changed since applying".
+    // Plugin/rule Undo entry carries applied: true on the Undo profile entry it writes, and pluginUndo uses "changed since that Apply".
     const pluginId = 'plugin:skill:docs@team/pdf';
     const plugCopy: PluginCopy = { tool: 'codex-cli', on: true, way: 'switch', target: { libraryKey: 'x' } };
     const plugLive: PluginLive[] = [{ id: pluginId, kind: 'skill', name: 'pdf', plugin: 'docs', marketName: 'team', copies: [plugCopy] }];
     const changedSince = pluginUndo({ profile: { applied: true, plugins: [{ id: pluginId, name: 'pdf', tool: 'codex-cli', on: false }] } }, plugLive);
-    assert.equal(changedSince.left[0]?.why, 'changed since applying');
-    // Undo of a keep-out change modified since applying names "changed since applying".
+    assert.equal(changedSince.left[0]?.why, 'changed since that Apply');
+    // Undo of a keep-out change modified since that Apply names "changed since that Apply".
     await saveProfile(box.context, { id: dev, items: ['skill:dev'], tools: without('codex-cli'), out: {} });
     const appliedTools = await switchProfile(box.context, box.tools, dev, NO_PLUGINS, true);
     await applySkills(box.context, box.tools, [{ key: 'dev', on: true, except: ['pi-cli'], seenOn: true }]);
     const undoneTools = await undoSwitch(box.context, box.tools, appliedTools.event!, NO_PLUGINS);
-    assert.equal(undoneTools.stopped, 'Nothing to undo: each item applying that profile changed was changed again since.');
+    assert.equal(undoneTools.stopped, 'Nothing to undo: each item that Apply changed was changed again since.');
     // Undo entry created when plugin copies are turned back carries applied: true.
     let copyOn = false;
     const plugSide: PluginSide = {

@@ -179,7 +179,7 @@ function profileSwitch(event: HistoryEvent): { glyph: IconName; text: string; ac
   const was = event.profile!, glyph: IconName = 'sliders-horizontal';
   // What it did, items and plugins alike, or "nothing changed" (profileplan.ts changeWords).
   const did = changeWords(entryTurns(was), wholeCounts({ steps: was.wholeSteps }), 'did') || 'nothing changed';
-  if (was.undoOf) return { glyph, text: was.applied ? `Undid applying profile ${was.toName}: ${did}.` : `Undid the switch to ${was.toName}: ${did}.` };
+  if (was.undoOf) return { glyph, text: was.applied ? `Undid Apply of profile ${was.toName}: ${did}.` : `Undid the switch to ${was.toName}: ${did}.` };
   if (!was.on && !was.off) return { glyph, text: `Switched to ${was.toName ?? NO_PROFILE} with each tool’s own switches, before profiles were sets of items.` };
   const action = state.home && undoOffered(event, state.home) ? 'Undo' : undefined;
   if (was.migrated) {

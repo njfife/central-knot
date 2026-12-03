@@ -185,7 +185,7 @@ export const changedName = (name: string) => `${name}${CHANGED}`;
  * What `Everyday · changed` means, said once from here (the result's (?): matrix.ts profileSpan; the Profiles title's (?), the
  * list row's ` · changed` and the status bar's hover: profilespage.ts): the profile last switched to, or with `inferred` the one in
  * use before, never switched to (profileplan.ts ProfileNow); `current` is false on an older result card once what is on no longer
- * differs from it; the switch is promised only where the profile can be switched to now (`canSwitchBack`).
+ * differs from it; applying it is promised only where Apply can run now (`canSwitchBack`, carried on `ProfileNow.canSwitchBack`).
  */
 export const changedCard = (name: string, canSwitchBack: boolean, inferred = false, current = true) =>
   `${inferred

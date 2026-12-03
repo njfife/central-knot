@@ -711,7 +711,7 @@ test('History renders Applied profile with Undo for applied entries while preser
   };
   assert.deepEqual(rowInfo('apply-undoable'), { about: 'Applied profile Everyday: 1 item turned on.', btn: 'Undo' });
   assert.deepEqual(rowInfo('apply-not-undoable'), { about: 'Applied profile Everyday: 1 item turned on.', btn: null });
-  assert.deepEqual(rowInfo('apply-undo-row'), { about: 'Undid applying profile Everyday: 1 item turned off.', btn: null });
+  assert.deepEqual(rowInfo('apply-undo-row'), { about: 'Undid Apply of profile Everyday: 1 item turned off.', btn: null });
   assert.deepEqual(rowInfo('switch-undoable'), { about: 'Switched to Focus: 1 item turned on.', btn: 'Undo switch' });
   assert.deepEqual(rowInfo('switch-undo-row'), { about: 'Undid the switch to Focus: 1 item turned off.', btn: null });
   assert.deepEqual(rowInfo('legacy-switch'), { about: 'Switched to Legacy with each tool’s own switches, before profiles were sets of items.', btn: null });

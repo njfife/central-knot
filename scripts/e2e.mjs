@@ -3655,7 +3655,7 @@ async function practiceFlow() {
   await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'handoff'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
   same('Find finds a row by the words of its description', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:notes']);
   await a.click('#profile-find-clear'); await a.settle();
-  if (await a.exists('#profile-tools-info')) await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools while plugin switches stay.', 'Tools for this profile (?) card explains how edits apply');
+  if (await a.exists('#profile-tools-info')) await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools while its plugins’ switches there stay.', 'Tools for this profile (?) card explains how edits apply');
   else check('Tools for this profile (?) mark exists', false);
   await a.click('#profile-switch');
   same('the switch takes what Incident leaves out out of every tool, and leaves notes', [folders('standup'), folders('release-notes'), folders('review'), folders('notes')], [gone, gone, gone, allOn.notes]);
@@ -4389,11 +4389,11 @@ async function practiceFlow() {
       await a.exists('.pf-tools-summary'),
       await a.all('.pf-tools input', 'e.checked')],
     ['Tools for Incident', 'Tools for this profile', 'About Tools for this profile', false, [true, true, true]]);
-  await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools while plugin switches stay.', 'the strip says, before a click, when a tick takes effect');
+  await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools while its plugins’ switches there stay.', 'the strip says, before a click, when a tick takes effect');
   await a.click('#pf-tool-copilot-cli');
   same('unticking Copilot CLI saves at once and changes no tool; the header’s clause counts the change of tools once while Tools (?) lists the omission, row state stays blank, and the list says 2 tools',
     [await a.all('.pf-tools input', 'e.checked'), allFolders(), await a.exists('.pf-tools-summary'), await a.text('#profile-tools-info-card'), await a.text('.profile-header p'), await stateShown('notes'), await a.text('.profile-row.selected .list-fraction')],
-    [[true, false, true], toolsBefore, false, 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools while plugin switches stay. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 left out of Copilot CLI', '', '1 item · 2 tools']);
+    [[true, false, true], toolsBefore, false, 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools while its plugins’ switches there stay. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 left out of Copilot CLI', '', '1 item · 2 tools']);
   await a.click('#profile-changes');
   same('Changes omits profile-wide Copilot CLI rows and lists only the 3 items turning off', [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
     [['Turns off'], ['', '', ''], 'Changes 3']);
@@ -4474,17 +4474,18 @@ async function practiceFlow() {
     await a.run(`window.centralKnot.applySkills([{ key: ${JSON.stringify(longKey)}, on: false, except: [], deleted: true }, { key: ${JSON.stringify(afterKey)}, on: false, except: [], deleted: true }], false, ${JSON.stringify(practice)})`);
     await a.click('#header-refresh');
   }
-  // Editing the profile in use offers "Apply to my tools" (both inferred and switched-to), writes no tool files until clicked, and Undo restores files + status bar.
+  // Editing the profile in use offers "Apply to my tools" (both inferred and switched-to), writes no tool files or library records until clicked, and Undo restores files + status bar.
   {
+    const libraryRecords = () => ['skills.json', 'mcp.json', 'agents.json'].map(name => readNow(join(practice, '.central-knot', name)));
     // 1. Inferred profile in use (no prior un-undone switch in History): edit -> Apply -> Undo returns `<Profile> · changed` (never `No profile`).
     await newProfile(a, 'Inferred');
     await a.click('#profile-from-now');
     same('new matching profile starts inferred in use with no prior switch', (await a.text('#status-profile'))?.trim(), 'Inferred');
-    const inferredBefore = allFolders();
+    const inferredBefore = allFolders(), inferredRecords = libraryRecords();
     await a.click('#pf-skill\\:standup');
-    same('editing inferred in-use profile changes zero tool bytes and offers Apply to my tools with full preview',
-      [allFolders(), await a.text('.band-done .band-text'), (await a.text('#status-profile'))?.trim(), await a.text('#profile-switch'), await a.text('#profile-changes')],
-      [inferredBefore, 'Saved to Inferred. Your tools stay as they are until you press Apply to my tools.', 'Inferred · changed', 'Apply to my tools', 'Changes 1']);
+    same('editing inferred in-use profile changes zero tool or library record bytes and offers Apply to my tools with full preview',
+      [allFolders(), libraryRecords(), await a.text('.band-done .band-text'), (await a.text('#status-profile'))?.trim(), await a.text('#profile-switch'), await a.text('#profile-changes')],
+      [inferredBefore, inferredRecords, 'Saved to Inferred. Your tools stay as they are until you press Apply to my tools.', 'Inferred · changed', 'Apply to my tools', 'Changes 1']);
     await a.click('#profile-switch');
     same('Apply on inferred profile updates tools, hides button, and shows Applied profile with Undo',
       [folders('standup'), await a.exists('#profile-switch'), (await a.text('#status-profile'))?.trim(),
@@ -4500,11 +4501,11 @@ async function practiceFlow() {
     // 2. Switched-to Incident in use: edit -> Apply to my tools (page + status bar menu without undo-2 glyph) -> History Undo & band Undo.
     await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Incident')).click()`); await a.settle();
     await a.click('#profile-switch');
-    const incidentBefore = allFolders();
+    const incidentBefore = allFolders(), incidentRecords = libraryRecords();
     await a.click('#pf-skill\\:standup');
-    same('ticking standup in in-use Incident leaves tool files byte-for-byte unchanged and offers Apply to my tools',
-      [allFolders(), await a.text('.band-done .band-text'), await a.text('#profile-switch'), await a.text('#profile-preview'), await a.text('#profile-changes'), await a.text('.pf-head .pf-state')],
-      [incidentBefore, 'Saved to Incident. Your tools stay as they are until you press Apply to my tools.', 'Apply to my tools', 'Applying turns 1 on', 'Changes 1', 'Applying']);
+    same('ticking standup in in-use Incident leaves tool files and library records byte-for-byte unchanged and offers Apply to my tools',
+      [allFolders(), libraryRecords(), await a.text('.band-done .band-text'), await a.text('#profile-switch'), await a.text('#profile-preview'), await a.text('#profile-changes'), await a.text('.pf-head .pf-state')],
+      [incidentBefore, incidentRecords, 'Saved to Incident. Your tools stay as they are until you press Apply to my tools.', 'Apply to my tools', 'Applying turns 1 on', 'Changes 1', 'Applying']);
     await a.click('#profile-changes');
     same('Changes lists the exact edited skill', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:standup']);
     await a.click('#profile-all-items');
@@ -27405,7 +27406,7 @@ async function profilePluginsFlow() {
   await openWork();
   await waitEnabled('#profile-turn-on');
   const cause = 'issue-tracker is off in Codex, so 2 of its items can’t be switched from here', press = 'Turn on issue-tracker in Codex';
-  const pressSaid = 'Turns issue-tracker on in Codex, as its own switch there does. Its items come on with it there, except those their own switch keeps off; Switch then turns off the ones this profile leaves out, wherever they can be switched.';
+  const pressSaid = 'Turns issue-tracker on in Codex, as its own switch there does. Its items come on with it there, except those their own switch keeps off; Apply then turns off the ones this profile leaves out, wherever they can be switched.';
   same('with the plugin off in Codex, the header says why Work can’t switch, with the press, what it does in (?) and its hover; the rows say why, with no press of their own; no Switching head',
     [await a.all(`${row(triageId)} .pf-note`, 'e.textContent'), await a.text('.profile-header p'), await a.text('#profile-preview-info-card'), await a.exists('#profile-switch'), await a.text('#profile-turn-on'),
       await a.run(`document.querySelector('#profile-turn-on').title`), await a.exists('[id^="pf-turn-on-"], [id^="pf-plugin-"]'), await a.text('.pf-head .pf-state'), (await a.text('#status-profile'))?.trim()],
@@ -28172,7 +28173,7 @@ async function profilePluginsFlow() {
       await b.run(`document.querySelector('.pf-row[data-item="mcp:issues"] .pf-tick')?.title`)],
     // The row says where it won't be: the Library keeps issues out of Claude Code and Codex.
     ['Applying turns 1 on', 'Applying turns 1 item on. Plugin items stay as they are.', 'Turns on, not in Claude Code and Codex',
-      'In Old work: switching to it turns issues on. Click to leave it out. issues is off in Copilot CLI now.']);
+      'In Old work: applying it turns issues on. Click to leave it out. issues is off in Copilot CLI now.']);
   const beforePage = await lastProfileEvent();
   await b.click('#profile-switch'); await bDone();
   same('worked example 1 (page): apply clears the off-switch, header keeps the sentence with no Undo, row state is blank, and tooltip says on now',
@@ -28509,7 +28510,7 @@ async function claudeWholeFlow() {
   await a.click('#header-refresh');
   await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Mine')).click()`); await a.settle();
   same('an apply that turns only a plugin off: the header and its (?) card count it, and Apply is offered, with Undo hover', [await a.text('.profile-header p'), await a.text('#profile-preview-info-card'), await a.run(`document.querySelector('#profile-switch')?.title`)],
-    ['Applying turns 1 plugin off', 'Applying turns 1 plugin off in Claude Code', 'One step in History, with Undo.']);
+    ['Applying turns 1 plugin off', 'Applying turns 1 plugin off in Claude Code', 'One step in History.']);
   await a.click('#profile-switch'); await done();
   check('its result says the plugin it turned off, not "nothing changed"', enabled()[2] === false && (await a.text('.band-done .band-text') ?? '').startsWith('Applied profile Mine: 1 plugin turned off in Claude Code.'), [enabled(), await a.text('.band-done .band-text')]);
   await openHistory(a, '#nav-history', () => a.exists('li.history-row[data-kind="profile"]'));
@@ -28518,7 +28519,7 @@ async function claudeWholeFlow() {
   // What Claude Code needs to pick the plugin up (reload.ts) may follow the result's sentence.
   const undoSaid = await a.run(`document.querySelector('#announcement').dataset.text`), undoLine = (await a.all('li.history-row[data-kind="profile"] .history-about', 'e.textContent'))[0];
   check('its Undo turns tracker-kit back on, and its result and its History line say so', enabled()[2] === true && (undoSaid ?? '').startsWith('Undone: 1 plugin turned on in Claude Code.')
-    && undoLine === 'Undid applying profile Mine: 1 plugin turned on in Claude Code.', [enabled(), undoSaid, undoLine]);
+    && undoLine === 'Undid Apply of profile Mine: 1 plugin turned on in Claude Code.', [enabled(), undoSaid, undoLine]);
   // Alphabetical All grouping: an interleaving personal root (`storm-note`) sorts between plugin root `single` and grouped plugin root `write`
   // (keeping `brainstorm` and `outline` contiguous beneath `write`), while Find hiding `write` lets `brainstorm` sort as a root ahead of `storm-note`.
   mkdirSync(join(home, '.claude/skills/storm-note'), { recursive: true });

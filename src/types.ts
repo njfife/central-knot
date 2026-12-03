@@ -734,7 +734,7 @@ export interface HistoryEvent {
   profile?: { toName?: string;
     /** The profile by its id (profileplan.ts lastSwitched finds the one last switched to by it): on a switch's entry, from this build; an older entry, and an Undo's own, have only `toName`. */
     toId?: string;
-    /** Set when applied to the profile already in use (`Apply to my tools`); absent on switches between profiles and older entries. */
+    /** Set when Apply to my tools applies the `· changed` profile; absent on switches between profiles and older entries. */
     applied?: true;
     on?: SwitchedItem[]; off?: SwitchedItem[]; except?: ExceptSwitched[]; plugins?: PluginSwitched[]; wholeSteps?: PluginOp[]; copilotCleared?: { id: string; name: string; server: string }[]; migrated?: true; undoOf?: string };
   /** 'switched': each tool and whether it was disabled there (true) or enabled (false); `before`, a Claude Code override it replaced ("name-only"), for Undo. */

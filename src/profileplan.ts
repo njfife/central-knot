@@ -487,7 +487,7 @@ export function pluginUndo(event: Pick<HistoryEvent, 'profile'>, items: PluginLi
     // A plugin the plugins record keeps off there since (InstalledPlugin `keptOff`) is not turned on by the Undo.
     return { steps, install, asLeft: !!install && !install.problem && !install.keptOff && asLeft(install, steps), run: { copies: [] as CopyTurn[], ops: opposites(steps) } };
   });
-  const since = event.profile?.applied ? 'changed since applying' : 'changed since the switch';
+  const since = event.profile?.applied ? 'changed since that Apply' : 'changed since the switch';
   for (const done of event.profile?.plugins ?? []) {
     const item = items.find(each => each.id === done.id), copy = item?.copies.find(each => each.tool === done.tool);
     const mine = runs.find(({ steps: [op] }) => op!.tool === done.tool && op!.plugin === item?.plugin && op!.marketName === item.marketName);
@@ -640,48 +640,53 @@ export function lastSwitched(events: readonly HistoryEvent[], profiles: readonly
 /** One observation of a home's profiles (main.ts followProfiles makes one with each view and each save): the view, and the live and plugins' items. */
 export interface ProfilesSeen { view: Pick<ProfilesView, 'profiles' | 'last' | 'inferred'>; live: LiveItem[]; plugins: PluginLive[] }
 /**
- * The profile that was in use before what is on stopped matching it, where none was switched to (types.ts ProfilesView
- * `inferred`), from the observation `before` (the last of the same home, which carries its own) and `now`: none while one switched
- * to stands (`last`); the one in use where exactly one is, none where two or more are (a later change couldn't say which); while
- * none is, `before`'s (or `fallback`, passed once after undoing an Apply), kept across edits while the profile still exists and is
- * switchable (emptying it clears `inferred` so re-populating later starts clean; any matching profile takes precedence).
+ * The profile that was in use by match before what is on stopped matching it (types.ts ProfilesView `inferred`), from `before`
+ * and `now`: a new switch (`last` changing) clears it unless `fallback` restores an undone Apply; a sole switchable matching
+ * profile other than `last` sets it (two matching or an empty all-off profile clear it); while none matches, `before`'s (or
+ * `fallback`, passed once after undoing an Apply) is kept across edits while the profile still exists and is switchable.
  */
 export function inferredNow(before: ProfilesSeen | undefined, now: ProfilesSeen, fallback?: string): string | undefined {
-  if (now.view.last && now.view.profiles.some(profile => profile.id === now.view.last)) return undefined;
+  const last = now.view.last && now.view.profiles.some(profile => profile.id === now.view.last) ? now.view.last : undefined;
+  if (before && last && last !== before.view.last && !fallback) return undefined;
   const matching = inUse(now.view.profiles, now.live, now.plugins);
-  if (matching.length) return matching.length === 1 ? matching[0]!.id : undefined;
+  if (matching.length) return matching.length === 1 && matching[0]!.id !== last && switchable(matching[0]!, now.live, now.plugins) ? matching[0]!.id : undefined;
   const id = before?.view.inferred ?? fallback;
   const profile = id ? now.view.profiles.find(each => each.id === id) : undefined;
   return profile && switchable(profile, now.live, now.plugins) ? id : undefined;
 }
+/** Consumes a one-shot post-Undo inferred restore once the open home reads History without that `last`; a stale background pass carrying `last === id` leaves it pending. */
+export function consumeRestore(pending: { home: string; id: string } | undefined, home: string | undefined, readLast: string | undefined): { fallback?: string; next?: { home: string; id: string } } {
+  if (!pending || !home || pending.home !== home) return {};
+  return readLast === pending.id ? { next: pending } : { fallback: pending.id };
+}
 
 /**
- * The profiles now: those in use, else the one last switched to, or the one in use before (`changed`; `inferred` for the latter;
- * can it be switched to now: `canSwitchBack`, switchable), and the name every place says.
+ * The profiles now: those in use, else the one in use before or last switched to (`changed`; `inferred` when not `last`;
+ * `canSwitchBack` is the internal name for whether Apply can run now: `switchOffer`), and the name every place says.
  */
 export interface ProfileNow { inUse: Profile[]; changed?: Profile; canSwitchBack?: boolean; inferred?: true; name: string }
 /**
  * The profiles now, the one rule every place that names the profile in use asks (the status bar and its menu, the menu bar's
  * Profile menu, the tray's tooltip and title, the Profiles list, picker, title and the profile it opens, Harnesses' line, an
  * act's result and the Library's forecast of it): those in use, by name ("Development and Incident"); else, while none is, the
- * one last switched to (`changed`: ProfilesView `last`, from History: lastSwitched), or with none, the one in use before
- * (ProfilesView `inferred`: inferredNow) while a switch to it would change something (switchOffer), named `Everyday · changed`
- * (words.ts changedName); else No profile.
+ * one in use before (`inferred`: inferredNow) while Apply or recovery can act on it, else the one last switched to (`last`, from
+ * History: lastSwitched), named `Everyday · changed` (words.ts changedName); else No profile.
  */
 export function profileNow(view: Pick<ProfilesView, 'profiles' | 'last' | 'inferred'>, live: LiveItem[], plugins: PluginLive[]): ProfileNow {
   const now = inUse(view.profiles, live, plugins), find = (id?: string) => (now.length ? undefined : view.profiles.find(profile => profile.id === id));
-  const last = find(view.last), before = last ? undefined : find(view.inferred);
+  const last = find(view.last), before = find(view.inferred);
   const canRecover = (profile: Profile) => switchable(profile, live, plugins)
     && heldWords(pluginPlan(profile, plugins), plugins).offs.some(({ copy }) => recoverableCopy(copy));
-  const changed = last ?? (before && (switchOffer(before, live, plugins, true).offered || canRecover(before)) ? before : undefined);
+  const usableBefore = before && (switchOffer(before, live, plugins, true).offered || canRecover(before)) ? before : undefined;
+  const changed = usableBefore ?? last;
   const name = now.length ? andList(now.map(profile => profile.name)) : changed ? changedName(changed.name) : NO_PROFILE;
-  return { inUse: now, ...(changed ? { changed, canSwitchBack: switchOffer(changed, live, plugins, true).offered, ...(changed === before ? { inferred: true as const } : {}) } : {}), name };
+  return { inUse: now, ...(changed ? { changed, canSwitchBack: switchOffer(changed, live, plugins, true).offered, ...(changed !== last ? { inferred: true as const } : {}) } : {}), name };
 }
 /** One profile's name where profiles are listed (both menus, the picker): `Everyday · changed` for profileNow's `changed`. */
 export const nameNow = (now: ProfileNow, profile: Profile) => (profile.id === now.changed?.id ? changedName(profile.name) : profile.name);
 /** What leads profileNow's name where a sentence says it (the status bar's hover, Harnesses' line): "Profile in use", or for `Everyday · changed` "Profile". */
 export const nowLead = (now: ProfileNow) => (now.changed ? 'Profile' : 'Profile in use');
-/** Status bar profile menu rows in order (profilespage.ts): each profile, with a heading, Apply (`switch-back`, gated by `switchOffer`), way-past (when wholly held by an off plugin: heldWords) and See changes… (listedChangeCount, or inferred wholly-held recovery) when `now.changed` has actions. */
+/** Status bar profile menu rows in order (profilespage.ts): each profile, with a heading, Apply (internal kind `'switch-back'`, matching `#status-profile-switch-back`, gated by `switchOffer`), way-past (when wholly held by an off plugin: heldWords) and See changes… (listedChangeCount, or inferred wholly-held recovery) when `now.changed` has actions. */
 export type MenuRow =
   | { kind: 'profile' | 'changed-heading' | 'switch-back' | 'see-changes'; profile: Profile }
   | { kind: 'way-past'; profile: Profile; off: HeldOff; offs: HeldOff[]; text: string };
@@ -897,7 +902,7 @@ const isProfileWideOut = (profile: Pick<Profile, 'tools'>, { item, to }: ExceptT
  * Each listed row a switch changes, once, in `on` then `off` then `retooled` (`on` before `off`; skills coming on with a plugin
  * in Claude Code turn on; plugin rows follow `listedPlugins`; `retooled`, his items it leaves On kept out elsewhere:
  * toolsChanged) with its cell words (`said`; one of his turning On kept out of a managed tool, by the profile or the Library, says where it won't be). The one rule
- * read by the status bar menu, `switchPreview`, and a menu `See changes…` visit; Profiles otherwise reads `pageChanges`.
+ * read by the status bar menu, `switchPreview`, `changed` profiles on Profiles, and a menu `See changes…` visit; non-`changed` Profiles views otherwise read `pageChanges`.
  */
 export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
   turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)) {

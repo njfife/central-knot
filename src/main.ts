@@ -63,7 +63,7 @@ import { byHand, observe, passStarts, seenBefore, seenIn, type ToolsSeen } from 
 import { homePass, passTells, syncOnceReport, takenInReloads, type HomePass } from './homepass.ts';
 import { waysFrom } from './reload.ts';
 import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch, type PluginSide } from './profiles.ts';
-import { homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
+import { consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
 import type { ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
@@ -1051,8 +1051,8 @@ function lookAgainSoon(passed: BackgroundPass) {
  */
 function followProfiles(profiles: ProfilesView, items = lastItems, plugins = lastPlugins): ProfilesView {
   const { inferred: _given, ...read } = profiles, before = lastHome === current?.home ? { view: lastProfiles, live: lastItems, plugins: lastPlugins } : undefined;
-  const fallback = restoreInferred && current && restoreInferred.home === current.home ? restoreInferred.id : undefined;
-  restoreInferred = undefined;
+  const { fallback, next } = consumeRestore(restoreInferred, current?.home, read.last);
+  restoreInferred = next;
   const inferred = inferredNow(before, { view: read, live: items, plugins }, fallback), view: ProfilesView = inferred ? { ...read, inferred } : read;
   lastHome = current?.home;
   if (JSON.stringify([view, items, plugins]) === JSON.stringify([lastProfiles, lastItems, lastPlugins])) return view;
@@ -1830,10 +1830,12 @@ app.whenReady().then(async () => {
   handle('instructions:undo-base', async (undo, home) => (home === current?.home && isBaseUndo(undo) ? undoBase(context(), await read(), undo) : otherHome));
   handle('history:restore', async (eventId, home, choice) => (home === current?.home && typeof eventId === 'string'
     ? await (async () => {
-      const past = (await readHistory(context())).find(entry => entry.id === eventId);
+      const history = await readHistory(context()), past = history.find(entry => entry.id === eventId);
       if (past?.kind === 'profile') {
         const tools = await toolsNow(), res = await undoSwitch(context(), tools, eventId, pluginSide(tools));
-        if (!res.stopped && past.profile?.applied && past.profile.toId) restoreInferred = { home: current!.home, id: past.profile.toId };
+        if (!res.stopped && past.profile?.applied && past.profile.toId && !history.some(e => e.id !== eventId && e.kind === 'profile' && e.profile?.toId === past.profile!.toId && !e.profile?.undoOf && !e.undoneBy)) {
+          restoreInferred = { home: current!.home, id: past.profile.toId };
+        }
         return res;
       }
       // A tool's Manage switch has no Undo (History's row offers the reverse Manage act instead, not history:restore).
