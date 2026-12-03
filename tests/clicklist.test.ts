@@ -3717,7 +3717,7 @@ const switchedOn = { id: 'on-1', at: '2026-11-27T09:00:00.000Z', key: 'home:ever
 const ruleAdded = { id: 'took-standup', at: '2026-11-27T09:00:01.000Z', key: 'standup', item: 'standup', kind: 'on', cause: 'sync-everything',
   winner: { tool: 'claude-cli', hash: 'b' }, losers: [{ tool: 'codex-cli', hash: '' }], tookFrom: [{ tool: 'claude-cli', hash: 'b' }], orderProved: true };
 /** The band's Undo after a switch-on: what it does, with no count that later passes would make untrue. */
-const undoSays = 'Switches Synchronize everything off. It takes back the items it added, but for any changed since.';
+const undoSays = 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.';
 
 test('First setup’s Yes is Settings’ switch, answering: on the Overview, what it added counted from History, the profile sentence once, and the switch-on’s own Undo', async t => {
   const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'] };
@@ -3748,7 +3748,7 @@ test('First setup’s Yes is Settings’ switch, answering: on the Overview, wha
   assert.deepEqual(set.mock.calls.map(call => call.arguments), [[true, '/home', true]]);
   // clash waits for a choice of copy, and Automatic sync is on: Yes opens the walkthrough at it, on the Overview.
   assert.deepEqual([app.page, app.outcome?.page, walkingAt()?.key], ['overview', 'overview', 'clash']);
-  assert.equal(app.outcome?.text, 'Synchronize everything is on: it added 1 item. Everyday stopped being the profile in use.');
+  assert.equal(app.outcome?.text, 'The ‘Add found items automatically’ setting is on. Added 1 item. Everyday stopped being the profile in use.');
   assert.equal(app.outcome?.profileLine, 'Everyday stopped being the profile in use.');
   assert.deepEqual([app.outcome?.act?.label, app.outcome?.act?.title], ['Undo', undoSays]);
   // Its click is History's restore of that entry (app.ts restoreEvent).
@@ -3861,7 +3861,7 @@ test('First setup’s No: its hover says what is on stays on only where somethin
   const setNoFound = t.mock.method(api, 'setSyncEverything', async () => ({ view: leftNoFound, reloads: [] }));
   findById(setupLead(app.home!)!, 'setup-no').onclick();
   await settled();
-  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.label, app.outcome?.next], ['overview', 'Synchronize everything is off.', 'Turn on', undefined]);
+  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.label, app.outcome?.next], ['overview', 'The ‘Add found items automatically’ setting is off.', 'Turn on', undefined]);
   setNoFound.mock.restore();
 
   // With personal Found facts: Choose items to add comes FIRST (`act`), Turn on SECOND (`next`); Choose items to add opens Library All at Found with zero writes.
@@ -3877,7 +3877,7 @@ test('First setup’s No: its hover says what is on stays on only where somethin
   findById(setupLead(app.home!)!, 'setup-no').onclick();
   await settled();
   assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.id, app.outcome?.act?.label, app.outcome?.next?.id, app.outcome?.next?.label],
-    ['overview', 'Synchronize everything is off.', 'setup-choose-items', 'Choose items to add', 'setup-turn-on', 'Turn on']);
+    ['overview', 'The ‘Add found items automatically’ setting is off.', 'setup-choose-items', 'Choose items to add', 'setup-turn-on', 'Turn on']);
   const turnOnAct = app.outcome!.next!;
   app.outcome!.act!.run();
   assert.deepEqual([app.page, app.libraryKind, applySkillsSpy.mock.callCount()], ['library', 'all', 0], 'Choose items to add opens Library All with zero writes');
@@ -3889,7 +3889,7 @@ test('First setup’s No: its hover says what is on stays on only where somethin
   // The question was answered, so Turn on doesn't answer it (main refuses that once answered); its result is said where it was clicked.
   assert.deepEqual(set.mock.calls.map(call => call.arguments), [[false, '/home', true], [true, '/home', false]]);
   assert.deepEqual([app.page, app.outcome?.page, app.outcome?.text, app.outcome?.act?.label, app.outcome?.act?.title],
-    ['overview', 'overview', 'Synchronize everything is on: it added 1 item.', 'Undo', undoSays]);
+    ['overview', 'overview', 'The ‘Add found items automatically’ setting is on. Added 1 item.', 'Undo', undoSays]);
 });
 
 test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosure, all-plugin own-row wording, emptied kind and misses', async t => {
@@ -4443,7 +4443,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   await settled();
   await main.answer(installedAlpha);
   await settled();
-  const onLine = resultOn('copilot-cli', { kind: 'agent', name: 'lead' }) as { profileLine?: string } | undefined;
+  const onLine = resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, aim) as { profileLine?: string } | undefined;
   assert.equal(onLine?.profileLine, 'Work stopped being the profile in use.');
   assert.match(app.said.text, /Work stopped being the profile in use\.$/);
   assert.match(textOf(announcement), /Work stopped being the profile in use\.$/);
@@ -4462,7 +4462,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   await settled();
   assert.equal(app.outcome?.profileLine, 'Work stopped being the profile in use.');
   assert.match(app.outcome?.text ?? '', /Work stopped being the profile in use\.$/);
-  assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' }), undefined);
+  assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, aim), undefined);
 
   // Turn the plugin on (let-in) and line Undo ending Work also carry profileLine; failed line act carries none.
   app.home = viewWith(true);
@@ -4478,7 +4478,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   await settled();
   await main.answer(turnedOn);
   await settled();
-  const letInRes = resultOn('codex-cli', { kind: 'skill', name: 'triage' });
+  const letInRes = resultOn('codex-cli', { kind: 'skill', name: 'triage' }, letInAim);
   assert.equal(letInRes?.profileLine, 'Work stopped being the profile in use.');
   assert.match(app.said.text, /Work stopped being the profile in use\.$/);
 
@@ -4489,7 +4489,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   }));
   letInRes!.undo!();
   await settled();
-  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'triage' })?.profileLine, 'Work stopped being the profile in use.');
+  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'triage' }, letInAim)?.profileLine, 'Work stopped being the profile in use.');
   assert.match(app.said.text, /Work stopped being the profile in use\.$/);
 
   app.home = viewWith(true);
@@ -4498,7 +4498,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   await settled();
   await main.answer({ stopped: 'Refused.', done: [] });
   await settled();
-  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'triage' })?.profileLine, undefined);
+  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'triage' }, letInAim)?.profileLine, undefined);
   assert.doesNotMatch(app.said.text, /stopped being the profile/);
 });
 
@@ -4522,7 +4522,7 @@ test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), wh
     back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off' }],
   });
   await settled();
-  assert.deepEqual([app.outcome?.page, app.outcome?.act?.label, app.outcome?.plugins], ['profiles', 'Undo', ['alpha']]);
+  assert.deepEqual([app.outcome?.page, app.outcome?.act?.label, app.outcome?.plugins], ['profiles', 'Undo', ['alpha@/market']]);
   app.outcome!.act!.run();
   await settled();
   assert.deepEqual([app.outcome?.page, app.outcome?.text], ['profiles', 'Undone: alpha off again in Codex.']);
@@ -4654,7 +4654,7 @@ test('Overlapping plugin click and Library line act: only the act that ended Wor
   await main.answer(installedBeta);
   await settled();
   assert.equal(market.lastRun?.profileLine, 'Work stopped being the profile in use.');
-  assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' })?.profileLine, undefined);
+  assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, betaAim)?.profileLine, undefined);
 
   // (a) Reverse: alpha untick ends Work; while it runs, let-in on beta's line restores Work. Alpha's run still credits Work ending.
   closeRun();
@@ -4677,7 +4677,7 @@ test('Overlapping plugin click and Library line act: only the act that ended Wor
   await main.answer(onBeta);
   await settled();
   assert.equal(market.lastRun?.profileLine, 'Work stopped being the profile in use.');
-  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' })?.profileLine, undefined);
+  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' }, letInBeta)?.profileLine, undefined);
 });
 
 test('Overlapping slow plugin install and Library skill switch: only the Library switch says Work ended', async t => {
@@ -5446,7 +5446,7 @@ test('Uninstall… on a tool’s line: main gets that tool’s uninstall; the li
   assert.deepEqual(sent[0]!.slice(0, 4), ['/market', 'alpha', 'uninstall', 'claude-cli']);
   const back = [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, action: 'install' as const }];
   await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: alphaEntry, back });
-  const said = resultOn('claude-cli', { kind: 'skill', name: 'triage' });
+  const said = resultOn('claude-cli', { kind: 'skill', name: 'triage' }, aim);
   assert.equal(said?.words, 'Uninstalled alpha from Claude Code.');
   said!.undo!();
   await settled();
@@ -5460,7 +5460,7 @@ test('Uninstall… whose turn gives nothing to put back (the plugin can’t be i
   turnFromLine(aim);
   await settled();
   await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: { ...alphaEntry, except: ['copilot-cli'] }, back: [] });
-  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' })?.undo, undefined, 'no record-only Undo for an uninstall');
+  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' }, aim)?.undo, undefined, 'no record-only Undo for an uninstall');
   // Nothing ran, though the record reads changed since: still no Undo (a line's record-only Undo is a turn's, never an uninstall's).
   const switches = entry.switches;
   entry.switches = { alpha: { entry: { ...alphaEntry, except: ['claude-cli'] } } } as unknown as typeof entry.switches;
@@ -5468,7 +5468,7 @@ test('Uninstall… whose turn gives nothing to put back (the plugin can’t be i
   turnFromLine(aim);
   await settled();
   await main.answer({ done: [], before: alphaEntry, back: [] });
-  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' })?.undo, undefined, 'nothing ran: still no Undo');
+  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' }, aim)?.undo, undefined, 'nothing ran: still no Undo');
   entry.switches = switches;
   // Claude Code’s copy was the only one: its row goes, so the result and its Undo are the Library header’s.
   onScreen.mock.mockImplementation(() => null);
@@ -5523,9 +5523,9 @@ test('A line’s Undo that didn’t finish (an install’s Undo whose copy place
   turnFromLine(aim);
   await settled();
   await main.answer({ done: [{ ...step('copilot-cli', 'remove', 'installed', 'Installed.'), action: 'install' as const }], before: alphaEntry, back });
-  resultOn('copilot-cli', { kind: 'skill', name: 'triage' })!.undo!();
+  resultOn('copilot-cli', { kind: 'skill', name: 'triage' }, aim)!.undo!();
   await settled();
-  const said = resultOn('copilot-cli', { kind: 'skill', name: 'triage' });
+  const said = resultOn('copilot-cli', { kind: 'skill', name: 'triage' }, aim);
   assert.doesNotMatch(said?.words ?? '', /Nothing changed/);
   assert.match(said?.words ?? '', /isn’t back yet/);
   assert.deepEqual([said?.rest, typeof said?.undo], [true, 'function']);

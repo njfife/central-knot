@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mock, test } from 'node:test';
+import { discover } from '../src/discovery.ts';
 import type { ShareContext } from '../src/share.ts';
 import { skillsView } from '../src/skills.ts';
 import type { HarnessId, HomeView } from '../src/types.ts';
@@ -24,6 +25,7 @@ let reread: (() => Promise<HomeView>) | undefined;
 let startView: HomeView | null = null;
 let setResult: { view?: HomeView; event?: string; reloads: unknown[]; stopped?: string } | undefined;
 let historyEvents: unknown[] = [];
+const shownFiles: string[] = [];
 const api = {
   startHome: async () => startView,
   readUsage: async () => ({ at: new Date().toISOString(), tools: [] }),
@@ -40,6 +42,7 @@ const api = {
   history: async () => ({ events: historyEvents, days: 30 }),
   refresh: async () => (reread ? reread() : state.home),
   skillFoundFile: async (key: string, tool: string) => ({ files: ['SKILL.md'], text: `Found ${key} in ${tool}` }),
+  showFile: async (path: string) => { shownFiles.push(path); },
 };
 /** The sidebar's Overview button, which the page doesn't draw: where the focus goes once a walk ends with nothing waiting. */
 const navOverview = makeElement('button');
@@ -107,13 +110,19 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
     state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [] } };
     draw();
     assert.equal(textOf(findById(rendered, 'setup-question-title')), 'Add the items you already have to your other tools?');
+    assert.equal(textOf(findById(rendered, 'setup-yes')), 'Add found items automatically');
+    assert.equal(findById(rendered, 'setup-question-info')?.attrs['aria-label'], 'About Add found items automatically');
     assert.equal(findById(rendered, 'setup-explanation'), undefined);
     assert.equal(textOf(findById(rendered, 'setup-breakdown')), '1 of 1 ready to add');
-    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose Synchronize everything, additions wait for Automatic sync or Sync once.');
+    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.');
     assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'New items are added too. You can undo this.');
     assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.');
     assert.equal(textOf(findById(rendered, 'overview-skills-usage')), '');
     assert.equal(findById(rendered, 'overview-kept'), undefined);
+    // Needs-resume line names the renamed setting in lowercase.
+    state.home = { ...state.home, sync: { ...state.home.sync, gate: { state: 'needs-resume', reason: 'Sync paused.' } } } as unknown as HomeView;
+    draw();
+    assert.equal(textOf(findById(rendered, 'setup-resume')), 'Sync paused. Resume Then Central Knot asks whether to add found items automatically.');
   } finally {
     state.usage = { state: 'reading', gen: 0 };
     await rm(base, { recursive: true, force: true });
@@ -140,13 +149,13 @@ test('Yes with Automatic sync off: the band’s Sync once is the only one, and n
     state.home = await homeWithNotes(base);
     answered = await homeWithNotes(base, true);
     draw();
-    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose Synchronize everything, additions wait for Automatic sync or Sync once.');
+    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.');
     findById(rendered, 'setup-yes')!.click();
     await idle();
     draw();
     assert.equal(state.outcome?.act?.id, 'outcome-sync-once');
     assert.equal(findById(rendered, 'overview-sync-off'), undefined);
-    assert.equal(state.outcome?.text, 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.');
+    assert.equal(state.outcome?.text, 'The ‘Add found items automatically’ setting is on. Nothing is added until you press Sync once or turn on Automatic sync.');
     assert.doesNotMatch(textOf(rendered), /Open one below|Central Knot keeps/);
     assert.equal(findNode(rendered, el => el.classList.contains('overview-more')), undefined, 'no empty box under the tools');
     state.outcome = { ...state.outcome!, page: 'settings' };
@@ -277,7 +286,7 @@ test('Synchronize everything with copies that differ and Automatic sync on: the 
     await idle();
     await settle();
     assert.deepEqual([state.page, walkAt(), findById(rendered, 'setup-choosing'), !!findById(band(), 'walk-use-latest'), focused(), state.outcome?.text],
-      ['overview', ' · 1 of 2', undefined, true, 'walk-use-skills-review-codex-cli', 'Synchronize everything is on.']);
+      ['overview', ' · 1 of 2', undefined, true, 'walk-use-skills-review-codex-cli', 'The ‘Add found items automatically’ setting is on.']);
     // The last one left: its own latest copy is the main button, so there is no rest to use the latest for.
     press('walk-skip');
     assert.deepEqual([walkAt(), findById(band(), 'walk-use-latest'), !!findById(band(), 'walk-skip')], [' · 2 of 2', undefined, true]);
@@ -321,7 +330,7 @@ test('Synchronize everything answered while the person went to another page and 
   }
 }));
 
-test('Your tools: a kind a tool doesn’t take is a dash whose (?) says so, with no key under the table; a count that couldn’t all be read keeps its key', async () => {
+test('Your tools: unsupported kinds keep their dash (?) and unread counts use per-cell amber ? infoMarks with no #overview-tools-key', async () => {
   const base = await mkdtemp('/tmp/ck-overview-dash-');
   try {
     state.page = 'overview';
@@ -333,22 +342,36 @@ test('Your tools: a kind a tool doesn’t take is a dash whose (?) says so, with
     assert.deepEqual([textOf(dash), dash.attrs['aria-label'], textOf(findById(rendered, 'overview-codex-cli-agents-reason-card'))],
       ['—', 'About Codex Agents', 'Central Knot doesn’t handle agents for Codex.']);
     assert.equal(findById(rendered, 'overview-tools-key'), undefined);
-    // Codex's skills couldn't all be read: "?" in its cell, and the key says what the mark means.
-    state.home = { ...state.home, skills: { ...state.home.skills, unread: ['codex-cli'] } } as HomeView;
+    // Codex's skills couldn't be read (no reason string) and Claude Code's MCP couldn't be read (with unreadReasons) and Claude's plugin record unread.
+    state.home = {
+      ...state.home,
+      skills: { ...state.home.skills, unread: ['codex-cli'] },
+      mcp: { ...state.home.mcp, unread: ['claude-cli'], unreadReasons: { 'claude-cli': 'Invalid JSON in ~/.claude.json.' } },
+      pluginRecordsUnread: ['claude-cli'],
+    } as HomeView;
     draw();
-    assert.match(textOf(findById(rendered, 'overview-tools-key')), /^\?: not known, as what that tool keeps there couldn’t all be read\./);
+    assert.equal(findById(rendered, 'overview-tools-key'), undefined);
+    const codexSkills = findById(rendered, 'overview-codex-cli-skills-unread')!;
+    assert.deepEqual([textOf(codexSkills), codexSkills.classList.contains('tools-unread'), codexSkills.attrs['aria-label'], textOf(findById(rendered, 'overview-codex-cli-skills-unread-card'))],
+      ['?', true, '?, Codex skills couldn’t be read', 'Codex’s skills couldn’t be read.']);
+    const claudeMcp = findById(rendered, 'overview-claude-cli-mcp-unread')!;
+    assert.deepEqual([textOf(claudeMcp), claudeMcp.classList.contains('tools-unread'), claudeMcp.attrs['aria-label'], textOf(findById(rendered, 'overview-claude-cli-mcp-unread-card'))],
+      ['?', true, '?, Claude Code MCP servers couldn’t be read', 'Claude Code’s MCP servers couldn’t be read: Invalid JSON in ~/.claude.json.']);
+    const claudePlug = findById(rendered, 'overview-claude-cli-plugins-unread')!;
+    assert.deepEqual([textOf(claudePlug), claudePlug.classList.contains('tools-unread'), claudePlug.attrs['aria-label'], textOf(findById(rendered, 'overview-claude-cli-plugins-unread-card'))],
+      ['?', true, '?, Claude Code Plugins couldn’t be read', 'What Claude Code has installed isn’t known: its own record of its plugins couldn’t be read.']);
   } finally {
     await rm(base, { recursive: true, force: true });
   }
 });
 
-test('Your tools: with a usage reading, Antigravity sessions says Not read and non-plugin tools say Items only with their (?) cards, keeping unsupported Agents as a dash and no key', async () => {
+test('Your tools: with a usage reading, Antigravity sessions says Not read, non-plugin tools say Items only, and unread/partial sessions use per-cell ? infoMarks with no key', async () => {
   const base = await mkdtemp('/tmp/ck-overview-sessions-');
   try {
     state.page = 'overview';
     const home = await homeWithNotes(base, true), managed: HarnessId[] = [...tools, 'pi-cli', 'opencode-cli', 'antigravity-cli'];
     state.home = { ...home, sync: { ...home.sync, managed, present: managed }, agents: { ...home.agents, tools: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] } } as HomeView;
-    const read = (tool: HarnessId, unread?: true) => ({ tool, tells: { skill: 'sure' as const }, sessions: 0, recent: 0, used: [], ...(unread ? { unread } : {}) });
+    const read = (tool: HarnessId, extra: Record<string, unknown> = {}) => ({ tool, tells: { skill: 'sure' as const }, sessions: 0, recent: 0, used: [], ...extra });
     state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [read('claude-cli'), read('codex-cli'), read('pi-cli'), read('opencode-cli')] } };
     draw();
     const sessions = findById(rendered, 'overview-antigravity-cli-sessions-reason')!;
@@ -361,10 +384,23 @@ test('Your tools: with a usage reading, Antigravity sessions says Not read and n
     }
     assert.equal(textOf(findById(rendered, 'overview-antigravity-cli-agents-reason')), '—', 'unsupported Agents stays an em dash');
     assert.equal(findById(rendered, 'overview-tools-key'), undefined, 'its sentence is no “?”');
-    // Codex's history couldn't be read: its "?" still brings the key.
-    state.usage = { state: 'ready', gen: 2, data: { at: new Date().toISOString(), tools: [read('claude-cli'), read('codex-cli', true)] } };
+    // Unread sessions and partial sessions (1 and 12) use per-cell infoMarks with singular/plural wording and no #overview-tools-key.
+    state.usage = { state: 'ready', gen: 2, data: { at: new Date().toISOString(), tools: [
+      read('claude-cli', { sessions: 1, recent: 1, unread: true }),
+      read('codex-cli', { unread: true }),
+      read('pi-cli', { sessions: 12, recent: 12, unread: true }),
+    ] } };
     draw();
-    assert.ok(findById(rendered, 'overview-tools-key'));
+    assert.equal(findById(rendered, 'overview-tools-key'), undefined);
+    const codexSess = findById(rendered, 'overview-codex-cli-sessions-unread')!;
+    assert.deepEqual([textOf(codexSess), codexSess.attrs['aria-label'], textOf(findById(rendered, 'overview-codex-cli-sessions-unread-card'))],
+      ['?', '?, Codex session history couldn’t be read', 'Codex’s session history couldn’t be read.']);
+    const claudeSess = findById(rendered, 'overview-claude-cli-sessions-unread')!;
+    assert.deepEqual([textOf(claudeSess), claudeSess.attrs['aria-label'], textOf(findById(rendered, 'overview-claude-cli-sessions-unread-card'))],
+      ['1 ?', '1 ?, only part of Claude Code’s session history could be read', 'Only part of Claude Code’s session history could be read. 1 was counted; there may be more.']);
+    const piSess = findById(rendered, 'overview-pi-cli-sessions-unread')!;
+    assert.deepEqual([textOf(piSess), piSess.attrs['aria-label'], textOf(findById(rendered, 'overview-pi-cli-sessions-unread-card'))],
+      ['12 ?', '12 ?, only part of Pi’s session history could be read', 'Only part of Pi’s session history could be read. 12 were counted; there may be more.']);
     state.usage = { state: 'failed', gen: 3 };
     draw();
     const cell = findNode(rendered, el => el.tag === 'tr' && el.dataset.tool === 'antigravity-cli');
@@ -859,7 +895,7 @@ test('first-setup Synchronize everything keeps its banner concise without a fold
     const onePlug = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] }];
     assert.equal(
       await runCase(onePlug, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit', marketplace: 'team' } }), onePlug, 'ev-1'),
-      'Synchronize everything is on: it added 1 item.',
+      'The ‘Add found items automatically’ setting is on. Added 1 item.',
     );
 
     const twoPlugs = [
@@ -868,21 +904,49 @@ test('first-setup Synchronize everything keeps its banner concise without a fold
     ];
     assert.equal(
       await runCase(twoPlugs, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit-a', marketplace: 'team' }, 'copilot-cli': { plugin: 'kit-b', marketplace: 'team' } }), twoPlugs, 'ev-2'),
-      'Synchronize everything is on: it added 1 item.',
+      'The ‘Add found items automatically’ setting is on. Added 1 item.',
     );
 
     // Same-name plugin stays standalone (no fact.plugin link): no folded sentence appended.
     assert.equal(
       await runCase(onePlug, { ...makeAgent('sql-reviewer'), on: true }, onePlug, 'ev-3'),
-      'Synchronize everything is on: it added 1 item.',
+      'The ‘Add found items automatically’ setting is on. Added 1 item.',
     );
 
     // Non-first-setup switch (answering=false): no folded sentence appended.
     assert.equal(
       await runCase(onePlug, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit', marketplace: 'team' } }), onePlug, 'ev-4', false),
-      'Synchronize everything is on: it added 1 item.',
+      'The ‘Add found items automatically’ setting is on. Added 1 item.',
     );
+
+    // Plural added count (2 items) uses "Added 2 items.".
+    historyEvents = [
+      ...ev('ev-5'),
+      { id: 'ev-5-add-2', at: '2026-12-01T10:00:02Z', kind: 'on', cause: 'sync-everything', itemKind: 'agent', item: 'sql-helper', key: 'sql-helper', tools: ['codex-cli'], losers: [], kept: { hash: 'h2', tool: 'codex-cli' } },
+    ];
+    setResult = { view: { ...baseHome, syncOn: true, sync: { ...baseHome.sync, syncEverything: true } } as unknown as HomeView, event: 'ev-5', reloads: [] };
+    await switchSyncEverything(true, false);
+    assert.equal((state.outcome as { text?: string } | undefined)?.text, 'The ‘Add found items automatically’ setting is on. Added 2 items.');
+
+    // Turning off, refused, and busy status labels use the renamed setting.
+    let releaseBusy = () => {};
+    yesHeld = new Promise<void>(resolve => { releaseBusy = resolve; });
+    setResult = { view: { ...baseHome, syncOn: true, sync: { ...baseHome.sync, syncEverything: false } } as unknown as HomeView, reloads: [] };
+    const offRun = switchSyncEverything(false, false);
+    assert.equal(state.busy, 'Turning off ‘Add found items automatically’…');
+    releaseBusy();
+    await offRun;
+    assert.equal(announcement.dataset.text, 'The ‘Add found items automatically’ setting is off. New items found in tools wait for Add.');
+
+    yesHeld = new Promise<void>(resolve => { releaseBusy = resolve; });
+    setResult = { stopped: 'Preview only.', reloads: [] };
+    const refusedRun = switchSyncEverything(true, false);
+    assert.equal(state.busy, 'Turning on ‘Add found items automatically’…');
+    releaseBusy();
+    await refusedRun;
+    assert.equal(announcement.dataset.text, 'The ‘Add found items automatically’ setting stayed as it was. Preview only.');
   } finally {
+    yesHeld = undefined;
     setResult = undefined;
     historyEvents = [];
     state.outcome = undefined;
@@ -1053,6 +1117,327 @@ test('first-setup Choose items to add wraps openFoundItems so an event argument 
     answered = undefined;
     state.outcome = undefined;
     state.page = 'overview';
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('Your tools: count cells link to each tool tab with partsOf hovers, version tags show detectionLine, and amber read-problem button opens About', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-links-');
+  try {
+    state.page = 'overview';
+    const home = await homeWithNotes(base, true);
+    const managed: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+    const copy = { hash: 'h1', directory: '/home/s', rootLabel: '~/.claude/skills' };
+    const viaLoad = { folder: 'on-one', name: 'on-one', skillFile: '/home/s/SKILL.md', switchedOff: false, in: 'claude-cli' as HarnessId };
+    state.home = {
+      ...home,
+      mode: 'actual',
+      snapshots: [
+        {
+          harness: 'claude-cli', root: '/home/.claude', detection: 'Installed',
+          probe: { state: 'ok', version: '2.1.330', detail: '' },
+          app: { name: 'Claude desktop', version: '4.16336.0', carries: 'Code tab', carriedVersion: '2.1.317' },
+          discovery: 'restricted', skills: [], issues: ['~/.claude/skills: folder could not be read.'],
+        },
+        {
+          harness: 'codex-cli', root: '/home/.codex', detection: 'Version unknown',
+          probe: { state: 'failed', detail: 'Version probe failed.' },
+          discovery: 'missing', skills: [], issues: ['No user-wide skills folder found.'],
+        },
+        {
+          harness: 'pi-cli', root: '/home/.pi', detection: 'App only',
+          probe: { state: 'missing', detail: '' },
+          app: { name: 'pi-gui (third-party)', version: '0.4.0', carries: '' },
+          discovery: 'empty', skills: [], issues: [],
+        },
+        {
+          harness: 'opencode-cli', root: '/home/.config/opencode', detection: 'Installed',
+          probe: { state: 'ok', detail: '' },
+          discovery: 'empty', skills: [], issues: [],
+        },
+      ],
+      sync: { ...home.sync, managed, present: managed },
+      skills: {
+        ...home.skills,
+        tools: managed,
+        items: [
+          { key: 'on-one', name: 'on-one', description: '', on: true, copies: { 'claude-cli': copy }, loads: { 'opencode-cli': viaLoad }, except: [], cannot: {}, edited: [] },
+          { key: 'found-one', name: 'found-one', description: '', on: false, copies: { 'claude-cli': copy }, except: [], cannot: {}, edited: [] },
+          { key: 'off-kept', name: 'off-kept', description: '', on: false, copies: { 'claude-cli': copy }, except: [], cannot: {}, edited: [] },
+        ],
+        library: {
+          'on-one': { key: 'on-one', name: 'on-one', on: true, except: [], applied: { 'claude-cli': 'h1' } },
+          'off-kept': { key: 'off-kept', name: 'off-kept', on: false, except: [], applied: {} },
+        },
+      },
+      mcp: {
+        ...emptyKind,
+        tools: managed,
+        items: [{ key: 'docs', name: 'docs', description: '', on: true, copies: { 'pi-cli': copy }, except: [], cannot: {}, edited: [] }],
+        library: { docs: { key: 'docs', name: 'docs', on: true, except: [], applied: { 'pi-cli': 'h1' } } },
+      },
+      agents: { ...emptyKind, tools: managed },
+      pluginItems: [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'plug-a', description: '' }] }],
+    } as unknown as HomeView;
+    draw();
+
+    // Claude Code Skills: 4 total (1 on, 1 found, not added, 1 off or kept out, 1 from plugins: sums to 4).
+    const claudeSkills = findById(rendered, 'overview-claude-cli-skills')!;
+    assert.deepEqual([claudeSkills.tag, claudeSkills.classList.contains('tools-count-link'), textOf(claudeSkills), claudeSkills.attrs.title, claudeSkills.attrs['aria-label']], [
+      'button', true, '4',
+      '1 on · 1 found, not added · 1 off or kept out · 1 from plugins. Opens Claude Code’s Skills tab.',
+      'Claude Code: 4 skills (1 on · 1 found, not added · 1 off or kept out · 1 from plugins). Opens Claude Code’s Skills tab.',
+    ]);
+    claudeSkills.click();
+    assert.deepEqual([state.page, state.harness, state.harnessTab], ['harnesses', 'claude-cli', 'skills']);
+    state.page = 'overview'; state.harness = undefined;
+    draw();
+
+    // Known zero is clickable and opens that tool's tab (Codex Plugins 0).
+    const codexPlugins = findById(rendered, 'overview-codex-cli-plugins')!;
+    assert.deepEqual([codexPlugins.tag, textOf(codexPlugins), codexPlugins.attrs.title, codexPlugins.attrs['aria-label']], [
+      'button', '0', 'Opens Codex’s Plugins tab.', 'Codex: 0 installed plugins. Opens Codex’s Plugins tab.',
+    ]);
+    codexPlugins.click();
+    assert.deepEqual([state.page, state.harness, state.harnessTab], ['harnesses', 'codex-cli', 'plugins']);
+    state.page = 'overview'; state.harness = undefined;
+    draw();
+
+    // OpenCode shared-folder count opens OpenCode's Skills tab with via hover.
+    const ocSkills = findById(rendered, 'overview-opencode-cli-skills')!;
+    assert.deepEqual([textOf(ocSkills), ocSkills.attrs.title], ['1', '1 read from Claude Code’s skills folder. Opens OpenCode’s Skills tab.']);
+
+    // All-on count omits breakdown.
+    const piMcp = findById(rendered, 'overview-pi-cli-mcp')!;
+    assert.deepEqual([textOf(piMcp), piMcp.attrs.title, piMcp.attrs['aria-label']], [
+      '1', 'Opens Pi’s MCP servers tab.', 'Pi: 1 MCP server. Opens Pi’s MCP servers tab.',
+    ]);
+
+    // Version tags: CLI+app hover, Version unknown, App only, Installed without version.
+    const verIn = (tool: HarnessId) => findNode(findNode(rendered, el => el.tag === 'tr' && el.dataset.tool === tool), el => el.classList.contains('tools-version'));
+    assert.deepEqual([textOf(verIn('claude-cli')), verIn('claude-cli')?.attrs.title], ['2.1.330', '2.1.330; Claude desktop 4.16336.0 (Code tab 2.1.317)']);
+    assert.deepEqual([textOf(verIn('codex-cli')), verIn('codex-cli')?.attrs.title], ['Version unknown', 'Version unknown']);
+    assert.deepEqual([textOf(verIn('pi-cli')), verIn('pi-cli')?.attrs.title], ['App only', 'pi-gui (third-party) 0.4.0 · no CLI found']);
+    assert.deepEqual([textOf(verIn('opencode-cli')), verIn('opencode-cli')?.attrs.title], ['Installed', 'Installed']);
+
+    // Amber read-problem mark opens an info card with each problem's own sentence and <Tool>’s About where About adds more; missing skills folder shows none.
+    const probBtn = findById(rendered, 'overview-claude-cli-problems')!;
+    const probCard = findById(rendered, 'overview-claude-cli-problems-card')!;
+    const probAbout = findById(rendered, 'overview-claude-cli-problems-about')!;
+    assert.deepEqual([probBtn.classList.contains('info-mark'), probBtn.attrs['aria-label'], probCard.attrs.role, findById(rendered, 'overview-codex-cli-problems')], [
+      true, 'Claude Code: 1 read problem', 'region', undefined,
+    ]);
+    assert.match(textOf(probCard), /~\/\.claude\/skills: folder could not be read\./);
+    assert.equal(textOf(probAbout), 'Claude Code’s About');
+    probAbout.click();
+    assert.deepEqual([state.page, state.harness, state.harnessTab], ['harnesses', 'claude-cli', 'about']);
+
+    // Single-tool empty home says "Nothing found in this home yet.", not the second-tool sentence.
+    state.page = 'overview'; state.harness = undefined;
+    state.home = {
+      ...home,
+      sync: { ...home.sync, managed: ['claude-cli'], present: ['claude-cli'], syncEverything: false },
+      skills: { ...emptyKind, tools: ['claude-cli'] }, mcp: { ...emptyKind, tools: ['claude-cli'] }, agents: { ...emptyKind, tools: ['claude-cli'] },
+    } as unknown as HomeView;
+    draw();
+    assert.match(textOf(findNode(rendered, el => el.classList.contains('overview-lead'))), /Nothing found in this home yet\.$/);
+  } finally {
+    state.page = 'overview'; state.harness = undefined;
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('Your tools: left-out tool stays in harnessIds order, all-left-out keeps actionable table without Open Harnesses, locked disables buttons, and arrival Leave out discloses Resume', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-leftout-');
+  try {
+    state.page = 'overview';
+    const home = await homeWithNotes(base, true);
+    const present: HarnessId[] = ['pi-cli', 'codex-cli', 'copilot-cli', 'claude-cli'];
+    const managed: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli'];
+    state.home = {
+      ...home,
+      sync: { ...home.sync, present, managed, arrived: [{ tool: 'pi-cli', since: '2026-12-01T00:00:00Z', copied: 2 }] },
+    } as HomeView;
+    draw();
+
+    // Natural harnessIds order preserved with codex-cli dimmed in place between copilot-cli and pi-cli; #overview-left-out gone.
+    const rows: FakeNode[] = [];
+    const collectRows = (node: unknown) => {
+      if (!node || typeof node !== 'object') return;
+      const el = node as FakeNode;
+      if (el.tag === 'tr' && el.dataset.tool) rows.push(el);
+      for (const child of el.children ?? []) collectRows(child);
+    };
+    collectRows(rendered);
+    assert.deepEqual(rows.map(r => [r.dataset.tool, r.dataset.leftOut ?? null]), [
+      ['claude-cli', null], ['copilot-cli', null], ['codex-cli', 'true'], ['pi-cli', null],
+    ]);
+    assert.equal(findById(rendered, 'overview-left-out'), undefined);
+    const codexRow = rows[2]!;
+    const outNote = findNode(codexRow, el => el.classList.contains('tools-out-note'))!;
+    assert.deepEqual([textOf(outNote), outNote.attrs.title, outNote.attrs['aria-description']], [
+      'Left out', 'Central Knot writes nothing here.', 'Central Knot writes nothing here.',
+    ]);
+    const manageCodex = findById(codexRow, 'overview-manage-codex-cli')!;
+    assert.deepEqual([textOf(manageCodex), manageCodex.classList.contains('link'), manageCodex.attrs['aria-expanded'], manageCodex.attrs.title], [
+      'Manage Codex', true, 'false', 'Review what managing Codex would change before turning it on.',
+    ]);
+
+    // Arrival line draws Leave Pi out as a small outline button (like Choose copy), not a link.
+    const arrived = findById(rendered, 'overview-arrived-pi-cli')!;
+    assert.equal(findById(arrived, 'overview-arrived-pi-cli-open'), undefined);
+    const leaveBtn = findById(arrived, 'overview-arrived-pi-cli-leave')!;
+    assert.deepEqual([arrived.classList.contains('overview-choosing'), leaveBtn.classList.contains('outline'), leaveBtn.classList.contains('small'), textOf(arrived), textOf(leaveBtn), leaveBtn.attrs.title], [
+      true, true, true,
+      'Central Knot now manages Pi. Copied 2 items. Leave Pi out',
+      'Leave Pi out',
+      'Stop writing in Pi. Its copies stay, and every item stays as it is.',
+    ]);
+
+    // When gate is needs-resume (unlocked), Resume is disclosed with why sync is waiting beside Leave Pi out before the click.
+    state.home = {
+      ...state.home,
+      sync: { ...state.home.sync, gate: { state: 'needs-resume', reason: 'Resume first.' } },
+    } as HomeView;
+    draw();
+    const resumeArrived = findById(rendered, 'overview-arrived-pi-cli')!;
+    assert.match(textOf(resumeArrived), /Leave Pi out \(sync is waiting for Resume; this also resumes it\)/);
+    assert.match(findById(resumeArrived, 'overview-arrived-pi-cli-leave')!.attrs.title ?? '', /This click resumes sync\./);
+
+    // Preview-only home disables both Manage Codex and Leave Pi out with lock reason and omits Resume note.
+    state.home = {
+      ...state.home,
+      sync: { ...state.home.sync, access: { allowed: false, reason: 'Preview only' }, gate: { state: 'needs-resume', reason: 'Resume first.' } },
+    } as HomeView;
+    draw();
+    const lockedManage = findById(rendered, 'overview-manage-codex-cli')!;
+    const lockedLeave = findById(rendered, 'overview-arrived-pi-cli-leave')!;
+    assert.equal(lockedManage.disabled, true);
+    assert.match(lockedManage.attrs.title ?? '', /Preview only:/);
+    assert.match(lockedManage.attrs['aria-description'] ?? '', /Preview only:/);
+    assert.equal(lockedLeave.disabled, true);
+    assert.match(lockedLeave.attrs.title ?? '', /Preview only:/);
+    assert.doesNotMatch(textOf(findById(rendered, 'overview-arrived-pi-cli')!), /resumes sync/);
+
+    // All installed tools left out: concise lead (no enumeration) without #overview-open-harnesses, and actionable table with short "Left out" notes.
+    state.home = {
+      ...home,
+      sync: { ...home.sync, present: ['claude-cli', 'codex-cli'], managed: [], arrived: [] },
+    } as HomeView;
+    draw();
+    assert.equal(textOf(findNode(rendered, el => el.classList.contains('overview-lead'))), 'Central Knot manages none of the tools here.');
+    assert.equal(findById(rendered, 'overview-open-harnesses'), undefined);
+    assert.ok(findById(rendered, 'overview-manage-claude-cli'));
+    assert.ok(findById(rendered, 'overview-manage-codex-cli'));
+
+    // Zero installed tools: shows Choose another home and no table.
+    state.home = { ...home, sync: { ...home.sync, present: [], managed: [], arrived: [] } } as HomeView;
+    draw();
+    assert.ok(findById(rendered, 'overview-choose-home'));
+    assert.equal(findNode(rendered, el => el.classList.contains('tools-table')), undefined);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('Overview sole differing item has a file mark opening under the line in Overview’s file panel; plural differing line has no mark', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-copies-file-');
+  try {
+    await putSkill(base, '.claude/skills', 'style-check', 'Claude style.', 1_000_000);
+    await putSkill(base, '.codex/skills', 'style-check', 'Codex style.', 2_000_000);
+    state.page = 'overview';
+    state.visit += 1;
+    state.home = await homeView(base, false);
+    draw();
+    const lineEl = findById(rendered, 'setup-choosing')!;
+    const mark = findNode(lineEl, el => el.classList.contains('row-file-btn'));
+    assert.ok(mark, 'sole differing item carries a file mark beside its name');
+    mark!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const needs = findById(rendered, 'overview-needs')!;
+    const at = needs.children.indexOf(findById(rendered, 'setup-choosing')!);
+    const panel = needs.children[at + 1] as FakeNode | undefined;
+    assert.equal(panel?.attrs.id, 'file-panel-overview', 'panel opens right under #setup-choosing using Overview’s file panel');
+    assert.match(textOf(panel), /Found style-check in claude-cli/);
+
+    // Plural differing line names no item and carries no file mark.
+    await putSkill(base, '.claude/skills', 'tidy', 'Claude tidy.', 1_000_000);
+    await putSkill(base, '.codex/skills', 'tidy', 'Codex tidy.', 2_000_000);
+    state.home = await homeView(base, false);
+    draw();
+    assert.equal(findNode(findById(rendered, 'setup-choosing')!, el => el.classList.contains('row-file-btn')), undefined);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('Overview warning card gives each read problem its file mark or path with Show in folder, and shows <Tool>’s About only when About adds more', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-warning-file-');
+  try {
+    const homeDir = join(base, 'home');
+    await mkdir(join(homeDir, '.claude/skills/broken-skill'), { recursive: true });
+    await writeFile(join(homeDir, '.claude/skills/broken-skill/SKILL.md'), '---\nname: [broken\n---\n\nRaw broken body.\n');
+    const claudeSnap = await discover({ home: homeDir, mode: 'actual', harness: 'claude-cli', runProbes: false });
+    const baseHome = await homeWithNotes(base, true);
+    state.page = 'overview';
+    state.visit += 1;
+    shownFiles.length = 0;
+
+    // 1. Readable broken skill: file mark opens raw SKILL.md in Overview's file panel under the tool's row; no redundant About link.
+    state.home = {
+      ...baseHome,
+      mode: 'actual',
+      snapshots: [
+        { ...claudeSnap, detection: 'Installed', probe: { state: 'ok', version: '2.1.330', detail: '' } },
+        { harness: 'codex-cli', root: join(homeDir, '.codex'), detection: 'Installed', probe: { state: 'ok', version: '0.171.0', detail: '' }, discovery: 'empty', skills: [], issues: [] },
+      ],
+      sync: { ...baseHome.sync, present: ['claude-cli', 'codex-cli'], managed: ['claude-cli', 'codex-cli'], arrived: [] },
+    } as unknown as HomeView;
+    draw();
+    const card1 = findById(rendered, 'overview-claude-cli-problems-card')!;
+    assert.match(textOf(card1), /broken-skill: Malformed YAML frontmatter\./);
+    assert.equal(findById(rendered, 'overview-claude-cli-problems-about'), undefined, 'no About link when every problem has its file');
+    const mark = findNode(card1, el => el.classList.contains('row-file-btn'));
+    assert.ok(mark, 'broken-skill carries a file mark inside the warning card');
+    mark!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const subRow = findNode(rendered, el => el.tag === 'tr' && el.dataset.issueFor === 'claude-cli');
+    assert.ok(subRow && findById(subRow, 'file-panel-overview'), 'broken-skill opens in Overview’s file panel under Claude Code’s row');
+    assert.match(textOf(subRow), /Found broken-skill in claude-cli/);
+
+    // 2. Unreadable file/folder (path only, no directory): shows path and Show in folder; omits About link.
+    const badPath = join(homeDir, '.claude/skills/locked-skill/SKILL.md');
+    state.home = {
+      ...state.home,
+      snapshots: [
+        { harness: 'claude-cli', root: join(homeDir, '.claude'), detection: 'Installed', probe: { state: 'ok', version: '2.1.330', detail: '' }, discovery: 'restricted', skills: [],
+          issues: ['locked-skill: Permission restricted.'], issueFiles: [{ path: badPath }] },
+        state.home.snapshots[1]!,
+      ],
+    } as unknown as HomeView;
+    draw();
+    const card2 = findById(rendered, 'overview-claude-cli-problems-card')!;
+    const showBtn = findNode(card2, el => el.tag === 'button' && textOf(el) === 'Show in folder');
+    assert.ok(showBtn, 'unreadable problem carries Show in folder');
+    assert.equal(findById(rendered, 'overview-claude-cli-problems-about'), undefined, 'omits About when every problem carries path + Show in folder');
+    showBtn!.click();
+    assert.deepEqual(shownFiles, [badPath]);
+
+    // 3. Problem without a file (where About adds Config folder / details): draws <Tool>’s About.
+    state.home = {
+      ...state.home,
+      snapshots: [
+        { harness: 'claude-cli', root: 'relative/claude', detection: 'Installed', probe: { state: 'ok', version: '2.1.330', detail: '' }, discovery: 'failed', skills: [],
+          issues: ['CLAUDE_CONFIG_DIR is not absolute; root unknown. No default substituted.', 'Second problem.'] },
+        state.home.snapshots[1]!,
+      ],
+    } as unknown as HomeView;
+    draw();
+    const card3 = findById(rendered, 'overview-claude-cli-problems-card')!;
+    assert.match(textOf(card3), /CLAUDE_CONFIG_DIR is not absolute[\s\S]*Second problem\./, 'multi-problem warning card lists every problem');
+    const aboutLink = findById(rendered, 'overview-claude-cli-problems-about');
+    assert.equal(textOf(aboutLink), 'Claude Code’s About');
+  } finally {
     await rm(base, { recursive: true, force: true });
   }
 });

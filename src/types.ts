@@ -93,6 +93,8 @@ export interface Snapshot {
   discovery: 'ready' | 'empty' | 'missing' | 'restricted' | 'failed';
   skills: Skill[];
   issues: string[];
+  /** Same order as `issues`, where a problem names a path on disk (`directory`/`folder`/`rootLabel` when SKILL.md is readable). */
+  issueFiles?: ({ path: string; directory?: string; folder?: string; rootLabel?: string } | undefined)[];
 }
 
 export interface PlanTarget { harness: HarnessId; directory: string; limits: string[]; note?: string; skipped?: string }
@@ -454,9 +456,9 @@ export interface SwitchRecord { tool: HarnessId; disabled: boolean; target?: Swi
  * skills, whether Central Knot may write here and who syncs it, and what the background passes did since the page last read.
  */
 export interface SyncView {
-  /** The tools Central Knot manages here (presence.ts managedTools): every page but Harnesses shows only these. */
+  /** The tools Central Knot manages here (presence.ts managedTools): every page but Harnesses and Overview's tools table shows only these. */
   managed: HarnessId[];
-  /** The tools installed here, managed or not (presence.ts presentTools): Harnesses has a card with a Manage switch for each. */
+  /** The tools installed here, managed or not (presence.ts presentTools): Harnesses has a card for each, and Overview's tools table shows left-out ones dimmed in place with Manage. */
   present: HarnessId[];
   /** Where each tool's skills folder is, which other apps read it too, and why Central Knot does not write there, if it does not. */
   writes: Partial<Record<HarnessId, { to: string; alsoReadBy: string[]; blocked?: string }>>;
@@ -647,8 +649,8 @@ export interface HistoryEvent {
    * 'deleted': it was deleted from Central Knot; with `cause: 'in-line'`, not a deletion: a copy of an item already deleted was
    *   removed from a harness (librarypass.ts logItem), so a reader counting deletions leaves that cause out. 'chosen': it was taken in with the `winner`'s copy, where the found copies differed.
    * 'managing': a tool's Manage switch was turned (`managing`; key `tool:<id>`, item the tool's name), which has no Undo.
-   * 'everything': the home's Synchronize everything was switched on or off (`everything`; key `home:everything`, item
-   *   'Synchronize everything'); everything.ts's header says what each offers. */
+   * 'everything': Add found items automatically switched on or off (`everything`; key `home:everything`, item `words.ts autoAddName`,
+   *   older entries `'Synchronize everything'`, both shown by kind in `historypage.ts entryName`); everything.ts's header says what each offers. */
   kind: 'edit' | 'conflict' | 'deleted' | 'kept-edit' | 'restored' | 'chosen' | 'added' | 'switched' | 'removed' | 'profile' | 'took-over' | 'written' | 'on' | 'off' | 'current' | 'managing' | 'everything';
   /**
    * 'everything': `ruleOn`, whether Synchronize everything is on once this entry is made (a switch: which way it was switched). A

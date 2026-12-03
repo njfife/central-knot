@@ -68,7 +68,7 @@ import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holds
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
 import type { ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
 import { machineNames, writesRealHome } from './machine.ts';
-import { CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName } from './words.ts';
+import { autoAddName, CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName } from './words.ts';
 import { buildTag, startUpdater, type PendingUpdate } from './updater.ts';
 import { lineApp, releaseLine } from './updates.ts';
 import { autoUpdates, CHECK_EVERY_MS, PLUGIN_UPDATES_DEFAULT, type UpdatesRecord } from './pluginupdates.ts';
@@ -1036,7 +1036,7 @@ async function explicitPass(snapshots: Snapshot[]): Promise<BackgroundPass[]> {
 }
 
 /**
- * Something a pass left inside its settle window (a copy missing just now, or a new one Synchronize everything waits to take
+ * Something a pass left inside its settle window (a copy missing just now, or a new one Add found items automatically waits to take
  * in while it is still being saved): look again just after the window. This follow-up writes only with Automatic sync on.
  * Sync once waits for its own reread (explicitPass).
  */
@@ -1832,7 +1832,7 @@ app.whenReady().then(async () => {
       if (past?.kind === 'profile') { const tools = await toolsNow(); return undoSwitch(context(), tools, eventId, pluginSide(tools)); }
       // A tool's Manage switch has no Undo (History's row offers the reverse Manage act instead, not history:restore).
       if (past?.kind === 'managing') return { stopped: 'Turning a tool’s Manage switch has no Undo: use the entry’s button or the switch on its Harnesses card.', results: [], harnessWrites: 0, reloads: [] };
-      // Synchronize everything switched on: its one Undo; that Undo's entry: its Restore (everything.ts).
+      // Add found items automatically switched on: its one Undo; that Undo's entry: its Restore (everything.ts).
       if (past?.kind === 'everything') return everythingEntryAction(context(), await toolsNow(), eventId);
       // A pull that changed only an agent's Claude Code settings has its own Undo (its earlier file, kept whole).
       if (past?.settingsFile) return undoSettingsChange(context(), eventId);
@@ -1874,13 +1874,13 @@ app.whenReady().then(async () => {
     return { ...result, view: await syncThenView() };
   });
   handle('sync:set', async on => { await saveSyncSetting(on === true); return current ? syncThenView() : null; });
-  // Synchronize everything, the open home's standing rule (everything.ts setSyncEverything): turned on, the pass right after takes
+  // Add found items automatically, the open home's standing rule (everything.ts setSyncEverything): turned on, the pass right after takes
   // in what is found now, with Automatic sync on (with it off, at Sync once), and `event` carries the new switch-on History entry
   // id when the rule moved from off to on. `answering`: first setup's question (firstsetup.ts).
   handle('sync:everything', async (on, home, answering) => {
     if (home !== current?.home) return { stopped: elsewhere, view: null, reloads: [] };
     const set = await setSyncEverything(context(), on === true, answering === true);
-    if (!set.stopped) log(`sync: Synchronize everything ${on === true ? 'on' : 'off'} in ${home}`);
+    if (!set.stopped) log(`sync: ${autoAddName} turned ${on === true ? 'on' : 'off'} in ${home}`);
     const { view, passes } = await syncAndView();
     const reloads = on === true && !set.stopped ? takenInReloads(passes.flatMap(pass => pass.synced ?? [])) : [];
     return { ...set, view, reloads };

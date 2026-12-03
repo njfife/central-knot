@@ -266,9 +266,7 @@ const waitingSnaps = (keys: string[]) => [
   { harness: 'codex-cli', skills: keys.map(key => ({ folder: key, directory: `/tmp/ck/.codex/skills/${key}`, realDirectory: `/tmp/ck/.codex/skills/${key}`, rootLabel: '~/.codex/skills' })) },
 ];
 
-const SYNC_SUBTITLE = 'Adds new items found in your tools.';
-
-test('Synchronize everything shows its compact subtitle in writable mode, preserves Paused notice and card text, and swaps to the fault line when read-only', () => {
+test('Add found items automatically omits the redundant subtitle in writable mode, preserves Paused notice and card text, and shows the fault line when read-only', () => {
   state.outcome = undefined;
   resetPageData(state.history);
   state.dismissed.clear();
@@ -276,10 +274,13 @@ test('Synchronize everything shows its compact subtitle in writable mode, preser
     skills: { ...emptyKind(), items: [takeFact('new-one'), deletedFact('old-one'), waitingFact('review')] },
   });
   draw();
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), SYNC_SUBTITLE);
+  assert.equal(textOf(findById(rendered, 'setting-sync-everything-title')), 'Add found items automatically');
+  assert.equal(findById(rendered, 'setting-sync-everything-info')?.attrs['aria-label'], 'About Add found items automatically');
+  assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-label'], 'Add found items automatically');
+  assert.equal(findById(rendered, 'setting-sync-everything-hint'), undefined);
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), '1 item ready to add.');
   assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'],
-    'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice');
+    'setting-sync-everything-info-card setting-sync-everything-notice');
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-info-card')),
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
     + 'Automatic sync in the status bar keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
@@ -292,31 +293,32 @@ test('Synchronize everything shows its compact subtitle in writable mode, preser
   draw();
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), '4 items ready to add.');
 
-  // Writable with rule on and Automatic sync on (no notice): subtitle stays and aria-describedby omits notice.
+  // Writable with rule on and Automatic sync on (no notice): no hint and aria-describedby points only at info card.
   state.home = makeHome({ sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] } });
   draw();
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), SYNC_SUBTITLE);
+  assert.equal(findById(rendered, 'setting-sync-everything-hint'), undefined);
   assert.equal(findById(rendered, 'setting-sync-everything-notice'), undefined);
-  assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-hint setting-sync-everything-info-card');
+  assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-info-card');
 
-  // Writable with rule on and Automatic sync off: keeps subtitle and separate attention notice together.
+  // Writable with rule on and Automatic sync off: no hint, keeps attention notice and info card in aria-describedby.
   state.home = makeHome({ syncOn: false, sync: { managed: ['claude-cli', 'codex-cli'], present: ['claude-cli', 'codex-cli'], leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true, caughtUp: [] } });
   draw();
-  assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), SYNC_SUBTITLE);
+  assert.equal(findById(rendered, 'setting-sync-everything-hint'), undefined);
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-notice')), 'Paused: Automatic sync is off.');
   assert.equal(findById(rendered, 'setting-sync-everything-notice')?.classList.contains('setting-attention'), true);
-  assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice');
+  assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-info-card setting-sync-everything-notice');
 
-  // Busy while otherwise writable still shows the subtitle.
+  // Busy while otherwise writable still omits the hint.
   state.busy = 'Working…';
   try {
     draw();
-    assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), SYNC_SUBTITLE);
+    assert.equal(findById(rendered, 'setting-sync-everything-hint'), undefined);
+    assert.equal(findById(rendered, 'sync-everything-on')?.attrs['aria-describedby'], 'setting-sync-everything-info-card setting-sync-everything-notice');
   } finally {
     state.busy = undefined;
   }
 
-  // When read-only, the fault line replaces the subtitle in the hint slot and aria-describedby omits the info card.
+  // When read-only, the fault line renders in the hint slot and aria-describedby includes hint while omitting the info card.
   state.home = makeHome({ sync: { managed: ['claude-cli'], present: ['claude-cli'], leftOut: [], access: { allowed: false, reason: 'Preview only.' }, gate: { state: 'ready' }, syncEverything: false, caughtUp: [] } });
   draw();
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-hint')), 'Preview only.');
@@ -803,7 +805,7 @@ test('An added line has its own outline Undo once History is read, omits lines w
     takeEv('take-files', 'mcp', 'files', 'codex-cli'),
   ];
   try {
-    state.outcome = { page: 'settings', band: true, settingsBand: true, everythingUndo: 'sw2', text: 'Synchronize everything is on: it added 3 items.', act: { label: 'Undo', id: 'outcome-undo', run() {} } };
+    state.outcome = { page: 'settings', band: true, settingsBand: true, everythingUndo: 'sw2', text: 'The ‘Add found items automatically’ setting is on. Added 3 items.', act: { label: 'Undo', id: 'outcome-undo', run() {} } };
     // While History is being read (the read the first draw asked for), a line names what it added and offers nothing yet.
     state.history.state = 'reading';
     draw();
@@ -911,7 +913,7 @@ test('A line of two, the first undone in History: it names the other alone, wher
   state.history.data = [{ id: 'sw', at: '2026-11-27T19:00:00Z', kind: 'everything', item: 'Synchronize everything', key: 'home:everything', losers: [], orderProved: true, everything: { ruleOn: true } } as HistoryEvent,
     take('take-deploy', 'deploy', 'claude-cli', { undoneBy: 'gone-deploy' }), take('take-lint', 'lint', 'codex-cli')];
   state.history.state = 'ready';
-  state.outcome = { page: 'settings', band: true, settingsBand: true, everythingUndo: 'sw', text: 'Synchronize everything is on: it added 2 items.' };
+  state.outcome = { page: 'settings', band: true, settingsBand: true, everythingUndo: 'sw', text: 'The ‘Add found items automatically’ setting is on. Added 2 items.' };
   const reads = historyReads;
   historyEvents = state.history.data!;
   draw();

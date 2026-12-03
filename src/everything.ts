@@ -1,4 +1,4 @@
-// Synchronize everything, a home's standing rule (library.ts FOUND; librarypass.ts takeInByRule takes found items in while it is
+// Add found items automatically, a home's standing rule (library.ts FOUND; librarypass.ts takeInByRule takes found items in while it is
 // on): the one place it is switched (setSyncEverything), and the one Undo of switching it on, with that Undo's Restore
 // (everythingEntryAction). The rule is kept in the home's sync record (share.ts SyncRecord syncEverything), absent until it is
 // first answered: first setup asks then (firstsetup.ts), and Settings has the row that switches it. Each switch is a History entry
@@ -33,9 +33,10 @@ import { destinationReloads } from './reload.ts';
 import { libraryGate, readRecord, saveRecord, type ShareContext, type SyncRecord } from './share.ts';
 import { skillKind } from './skills.ts';
 import type { ApplyResult, Change, DestinationResult, HarnessId, HistoryEvent, UndoneAdded } from './types.ts';
+import { autoAddName } from './words.ts';
 
 const entry = (context: ShareContext, everything: NonNullable<HistoryEvent['everything']>): HistoryEvent => ({
-  id: randomUUID(), at: new Date(clock(context)).toISOString(), key: 'home:everything', item: 'Synchronize everything', kind: 'everything', everything, losers: [], orderProved: true,
+  id: randomUUID(), at: new Date(clock(context)).toISOString(), key: 'home:everything', item: autoAddName, kind: 'everything', everything, losers: [], orderProved: true,
 });
 
 /**
@@ -50,7 +51,7 @@ export async function setSyncEverything(context: ShareContext, on: boolean, answ
   const gate = await libraryGate(context, { start: true });
   if ('refused' in gate) return { stopped: gate.refused };
   const { record } = gate;
-  if (answering && record.syncEverything !== undefined) return { stopped: `This home was asked already: Synchronize everything is ${record.syncEverything ? 'on' : 'off'}. Settings › This home can change it.` };
+  if (answering && record.syncEverything !== undefined) return { stopped: `This home was asked already. The ‘${autoAddName}’ setting is ${record.syncEverything ? 'on' : 'off'}. You can change it in Settings under This home.` };
   const said = await saveRule(context, record, on);
   return on && said ? { event: said.id } : {};
 }
@@ -92,7 +93,7 @@ async function ownActions(context: ShareContext, tools: HarnessId[], entries: Hi
   return { results, writes, undid, giveBackFailed };
 }
 
-/** A Synchronize everything entry's History action: a switch-on's one Undo, or that Undo's Restore (historyactions.ts everythingAction says which). */
+/** An Add found items automatically entry's History action: a switch-on's one Undo, or that Undo's Restore (historyactions.ts everythingAction says which). */
 export async function everythingEntryAction(context: ShareContext, tools: HarnessId[], eventId: string): Promise<ApplyResult> {
   const gate = await libraryGate(context);
   if ('refused' in gate) return { stopped: gate.refused, results: [], harnessWrites: 0, reloads: [] };

@@ -21,8 +21,9 @@ const { dispatch } = installDom({
 
 const { rerender, setRenderer, state: app } = await import('../src/app.ts');
 const { harnessesPage } = await import('../src/harnesspage.ts');
-const { askManage, doneWords, manageQuestion, manageTool } = await import('../src/managecard.ts');
-setRenderer(() => { rendered = harnessesPage() as unknown as FakeNode; });
+const { overviewPage } = await import('../src/overview.ts');
+const { OVERVIEW_MANAGE, askManage, doneWords, manageQuestion, manageTool } = await import('../src/managecard.ts');
+setRenderer(() => { rendered = (app.page === 'overview' ? overviewPage() : harnessesPage()) as unknown as FakeNode; });
 
 const counts = (some: Partial<JoinCounts>): JoinCounts => ({ written: 0, kept: 0, removed: 0, found: {}, takenIn: 0, changing: [], unread: [], ...some });
 /** One item of a forecast, as joinCounts plans it: a skill unless said. */
@@ -121,7 +122,7 @@ test('The one item it changes is named from its plan, in the order things happen
     'Saves Codex’s copy of notes as a version.',
     'Saves 1 of Codex’s copies as a version. Writes Central Knot’s version of 2 items in Codex.',
     'Saves 2 of Codex’s copies as versions. Writes Central Knot’s version of 1 item in Codex.',
-    'Removes Codex’s copies of 2 items that are off. Takes 1 of Codex’s items into the Library (Synchronize everything is on).',
+    'Removes Codex’s copies of 2 items that are off. Adds 1 of Codex’s items to the Library because ‘Add found items automatically’ is on.',
     // What it keeps is said by kind; "other" only for a kind it named or counted before.
     'Writes Central Knot’s docs in Codex. Codex keeps 2 skills, 1 other MCP server and 1 agent as its own.',
   ]);
@@ -429,4 +430,160 @@ test('The Manage result reports held items, unread locations and stopped kinds t
   assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.reasons], [
     'Central Knot manages Antigravity now. No item there needed changing.', undefined, undefined,
   ], 'unsupported stopped kind is not reported for Antigravity');
+});
+
+test('Overview Manage question omits History restore clause, namespaces marks beside Most used, coordinates file panels both ways, obeys Escape order, guards visit on changed reply, and offers Manage again on Overview', async () => {
+  open();
+  const held = { versions: [], except: [], applied: { 'claude-cli': 'h1' }, own: {} };
+  const nowAt = new Date().toISOString();
+  app.home!.skills = {
+    ...app.home!.skills,
+    items: [{ key: 'standup', name: 'standup', description: '', on: true, copies: { 'claude-cli': { hash: 'h1', directory: '/home/.claude/skills/standup', rootLabel: '~/.claude/skills' } }, except: [] }],
+    library: { standup: { key: 'standup', name: 'standup', on: true, hash: 'h1', ...held } },
+  } as unknown as HomeView['skills'];
+  app.usage = { state: 'ready', gen: 1, data: { at: nowAt, tools: [{ tool: 'claude-cli', tells: { skill: 'sure' }, sessions: 3, recent: 3, used: [{ kind: 'skill', name: 'standup', last: nowAt, sessions: [0, 1, 2] }], from: nowAt }] } };
+  app.page = 'overview';
+  app.visit += 1;
+  rerender();
+
+  // Ask from Overview's left-out row: renders Managing Codex prefix without History's "(it can be restored here)" and marks Manage button aria-expanded.
+  const one: JoinItem = { ...item('standup', 'write', 1), present: true };
+  answers.read = { counts: counts({ kept: 1, written: 1, changing: [one] }), plugins: false };
+  answers.copy = { files: ['SKILL.md'], directory: '/home/.codex/skills/standup', text: 'Codex standup.' };
+  assert.equal(findById(rendered, 'overview-manage-codex-cli')?.attrs['aria-expanded'], 'false');
+  await press('overview-manage-codex-cli');
+  assert.equal(findById(rendered, 'overview-manage-codex-cli')?.attrs['aria-expanded'], 'true');
+  const qText = textOf(findById(rendered, 'overview-manage-codex-cli-text'));
+  assert.equal(qText, 'Managing Codex: Saves Codex’s copy of standup as a version, then replaces it in Codex with Central Knot’s version.');
+  assert.doesNotMatch(qText, /can be restored here/);
+
+  // Same stored item in Most used and Manage forecast has distinct mark IDs (no duplicate IDs).
+  const ids: string[] = [];
+  const walkIds = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    const el = node as FakeNode;
+    if (el.attrs?.id) ids.push(el.attrs.id);
+    for (const child of el.children ?? []) walkIds(child);
+  };
+  walkIds(rendered);
+  const dupes = ids.filter((id, at) => ids.indexOf(id) !== at);
+  assert.deepEqual(dupes, [], 'no duplicate element IDs on Overview');
+  const topMark = 'file-skills-standup';
+  const manageVersion = 'file-skills-standup-manage';
+  const manageCopy = 'file-left-out-skills-standup-codex-cli-manage';
+  assert.ok(findById(rendered, topMark) && findById(rendered, manageVersion) && findById(rendered, manageCopy));
+
+  // Opening Manage file panel opens #file-panel-overview-manage; opening Most used closes it and opens #file-panel-overview, and vice versa.
+  await press(manageVersion);
+  assert.deepEqual([!!findById(rendered, 'file-panel-overview-manage'), !!findById(rendered, 'file-panel-overview')], [true, false]);
+  await press(topMark);
+  assert.deepEqual([!!findById(rendered, 'file-panel-overview-manage'), !!findById(rendered, 'file-panel-overview')], [false, true]);
+  // Escape with Most used file + Manage question open: 1st Escape closes Most used file (focuses topMark, keeps question); 2nd closes question (focuses opener).
+  const esc = () => { const e = { key: 'Escape', defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } }; dispatch('keydown', e); };
+  esc();
+  assert.deepEqual([findById(rendered, 'file-panel-overview'), !!findById(rendered, 'overview-manage-codex-cli-text'), findById(rendered, topMark)!.focused > 0], [undefined, true, true]);
+  // Other direction: Manage file open, 1st Escape closes Manage file (focuses manageVersion, keeps question); 2nd closes question (focuses #overview-manage-codex-cli).
+  await press(manageVersion);
+  assert.ok(findById(rendered, 'file-panel-overview-manage'));
+  esc();
+  assert.deepEqual([findById(rendered, 'file-panel-overview-manage'), !!findById(rendered, 'overview-manage-codex-cli-text'), findById(rendered, manageVersion)!.focused > 0], [undefined, true, true]);
+  esc();
+  assert.deepEqual([findById(rendered, 'overview-manage-codex-cli-text'), findById(rendered, 'overview-manage-codex-cli')!.focused > 0], [undefined, true]);
+
+  // Pressing Manage <Tool> a second time while its question is open closes the question without re-asking or disturbing unrelated state.
+  const readCalls = () => asked.filter(call => call[0] === 'read').length;
+  const readsBefore = readCalls();
+  await press('overview-manage-codex-cli');
+  assert.equal(findById(rendered, 'overview-manage-codex-cli')!.attrs['aria-expanded'], 'true');
+  assert.equal(readCalls(), readsBefore + 1);
+  // Open Most used file panel alongside the Manage question, then toggle Manage Codex closed: Most used file stays open!
+  await press(topMark);
+  assert.ok(findById(rendered, 'file-panel-overview'));
+  await press('overview-manage-codex-cli');
+  assert.deepEqual([
+    findById(rendered, 'overview-manage-codex-cli-text'),
+    findById(rendered, 'overview-manage-codex-cli')!.attrs['aria-expanded'],
+    readCalls(),
+    !!findById(rendered, 'file-panel-overview'),
+    findById(rendered, 'overview-manage-codex-cli')!.focused > 0,
+  ], [undefined, 'false', readsBefore + 1, true, true], 'second press closes Manage question without re-asking or closing unrelated file panel');
+  esc(); // clean up Most used file panel
+
+  // Works when ALL installed tools are left out.
+  app.home!.sync.managed = [];
+  rerender();
+  await press('overview-manage-codex-cli');
+  assert.ok(findById(rendered, 'overview-manage-codex-cli-confirm'));
+
+  // Changed reply on Overview reopens Overview's question; but if visit changed mid-flight, it does NOT reopen.
+  const changedNow = counts({ written: 1, changing: [item('standup', 'write')] });
+  answers.manage = { changed: changedNow, view: null, did: [] };
+  await press('overview-manage-codex-cli-confirm');
+  assert.match(textOf(findById(rendered, 'overview-manage-codex-cli-text')), /^Changed since this was read; nothing was written\. Managing Codex:/);
+  let releaseManage = () => {};
+  const origManage = (globalThis as { window: { centralKnot: { manageTool: unknown } } }).window.centralKnot.manageTool;
+  answers.manage = { changed: changedNow, view: null, did: [] };
+  const pending = new Promise<void>(resolve => { releaseManage = resolve; });
+  const prevAsk = asked.length;
+  (globalThis as { window: { centralKnot: { manageTool: (...a: unknown[]) => Promise<unknown> } } }).window.centralKnot.manageTool = async (...a: unknown[]) => {
+    asked.push(['manage', ...a]);
+    await pending;
+    return answers.manage;
+  };
+  try {
+    const run = manageTool('codex-cli', true, '/home', { read: { counts: changedNow, plugins: false }, at: OVERVIEW_MANAGE });
+    await settle();
+    app.visit += 1;
+    releaseManage();
+    await run;
+    assert.equal(findById(rendered, 'overview-manage-codex-cli-text'), undefined, 'stale changed reply after navigation does not reopen question');
+    assert.ok(asked.length > prevAsk);
+  } finally {
+    (globalThis as { window: { centralKnot: { manageTool: unknown } } }).window.centralKnot.manageTool = origManage;
+  }
+
+  // Leaving a tool out on Overview offers Manage <Tool> again that opens Overview's question (not Harnesses card),
+  // and Escape returns focus to #manage-again-<tool> while it stays on the page (falling back to the row button if gone).
+  app.home!.sync.managed = ['claude-cli', 'codex-cli'];
+  rerender();
+  const afterOff = structuredClone(app.home!);
+  afterOff.sync.managed = ['claude-cli'];
+  answers.manage = { view: afterOff, did: [] };
+  await manageTool('codex-cli', false, '/home');
+  const again = app.outcome!.act!;
+  assert.deepEqual([again.id, again.label], ['manage-again-codex-cli', 'Manage Codex again']);
+  answers.read = { counts: counts({ found: { skill: 1 } }), plugins: false };
+  again.run();
+  await settle();
+  assert.match(textOf(findById(rendered, 'overview-manage-codex-cli-text')), /^Managing Codex: Changes no item in Codex\./);
+  esc();
+  assert.equal(findById(rendered, 'manage-again-codex-cli')!.focused > 0, true, 'Escape returns focus to Manage again button while still on page');
+  // Pressing Cancel or Close on a question opened from Manage again also returns focus to #manage-again-<tool> (not the row link).
+  again.run();
+  await settle();
+  await press('overview-manage-codex-cli-cancel');
+  assert.equal((globalThis as { document: { activeElement?: FakeNode | null } }).document.activeElement?.attrs.id, 'manage-again-codex-cli', 'Cancel returns focus to Manage again button');
+  answers.read = null;
+  again.run();
+  await settle();
+  await press('overview-manage-codex-cli-close');
+  assert.equal((globalThis as { document: { activeElement?: FakeNode | null } }).document.activeElement?.attrs.id, 'manage-again-codex-cli', 'Close returns focus to Manage again button');
+  answers.read = { counts: counts({ found: { skill: 1 } }), plugins: false };
+  // Reopen from Manage again, then drop the result band before Escape: focus falls back to the table row button.
+  again.run();
+  await settle();
+  app.outcome = undefined;
+  rerender();
+  esc();
+  assert.equal(findById(rendered, 'overview-manage-codex-cli')!.focused > 0, true, 'Escape falls back to row opener once band button is gone');
+
+  // doneWords includes held/failed reasons in the band so Overview shows why without an item row.
+  const heldRes = doneWords('codex-cli', true, true, [
+    { item: 'standup', harness: 'codex-cli', outcome: 'held', message: 'Codex’s folder could not be written.' },
+  ]);
+  assert.equal(heldRes.text, 'Central Knot manages Codex now. standup wasn’t changed.');
+  assert.equal(heldRes.warn, true);
+  assert.equal(heldRes.note, undefined);
+  assert.deepEqual(heldRes.reasons, ['Codex’s folder could not be written.']);
+  app.usage = { state: 'reading', gen: 0 };
 });
