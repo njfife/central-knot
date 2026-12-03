@@ -374,3 +374,30 @@ test('The installs the version before waited to make for a tool new here are rea
   await updates.check(true);
   assert.deepEqual([left('/home/a'), await updates.waitedBefore(), left('/home/b')], [[], [], ['waiting']]);
 });
+
+test('Background install failures emit marketplace-update advice once per tool and marketplace in failedAdvice, never per line', async () => {
+  const { box, updates } = setup();
+  box.due = [due('fail-alpha', 'claude-cli', 'install'), due('fail-gamma', 'claude-cli', 'install'), due('fail-beta', 'codex-cli', 'install')];
+  box.answers.set('fail-alpha claude-cli', { outcome: 'failed', changed: undefined, staleMarketplace: true, message: 'Not installed. Plugin "fail-alpha" not found in marketplace "team".' });
+  box.answers.set('fail-gamma claude-cli', { outcome: 'failed', changed: undefined, staleMarketplace: true, message: 'Not installed. Plugin "fail-gamma" not found in marketplace "team".' });
+  box.answers.set('fail-beta codex-cli', { outcome: 'failed', changed: undefined, message: 'Not installed. TLS handshake timed out.' });
+  const view = await updates.check(true);
+  const byPlugin = new Map(view.failed.map(line => [line.plugin, line.text]));
+  assert.equal(byPlugin.get('fail-alpha'), 'Claude Code: Not installed. Plugin "fail-alpha" not found in marketplace "team".');
+  assert.equal(byPlugin.get('fail-gamma'), 'Claude Code: Not installed. Plugin "fail-gamma" not found in marketplace "team".');
+  assert.equal(byPlugin.get('fail-beta'), 'Codex: Not installed. TLS handshake timed out.');
+  assert.deepEqual(view.failedAdvice, [
+    'Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
+  ]);
+  // Two different stale marketplaces in Claude Code emit one note each, naming the marketplace.
+  box.due = [
+    due('fail-alpha', 'claude-cli', 'install'),
+    { source: '/markets/other', marketName: 'other', plugin: 'fail-delta', tool: 'claude-cli', action: 'install', newHere: true },
+  ];
+  box.answers.set('fail-delta claude-cli', { outcome: 'failed', changed: undefined, staleMarketplace: true, message: 'Not installed.' });
+  const twoMarkets = await updates.check(true);
+  assert.deepEqual(twoMarkets.failedAdvice, [
+    'Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
+    'Claude Code uses its own copy of other, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
+  ]);
+});

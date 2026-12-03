@@ -894,6 +894,7 @@ export interface ActionReport { tool: HarnessId; outcome: 'installed' | 'uninsta
   /** An update: the version the tool records now. */ version?: string;
   /** An update of a copy that differed at the same version: done by the tool's own update, or by uninstalling and installing again. */ byContent?: 'update' | 'reinstall';
   /** A failed update with nobody watching: the tool's own update kept its copy, and only a reinstall (never made unasked) would change that. */ kept?: true;
+  /** A failed install: the tool's own separate readable copy of this already-added marketplace doesn't list this plugin (plugins.ts install). */ staleMarketplace?: true;
   /** Said beside what a step did, to be read (an update that turned a server on and couldn't turn it off again: plugins.ts; what a run on a plugin's items changed in a tool's own settings: pluginlibrary.ts reportIn). */ notes?: string[];
   /** Confirmed item changes for reload advice (plugins.ts, pluginlibrary.ts). */ reloads?: ReloadChange[] }
 
@@ -1498,7 +1499,7 @@ export interface PluginUpdateLine { at: number; source: string; plugin: string; 
 export interface PluginUpdatesView {
   on: boolean; paused: boolean; checking: boolean;
   checked?: { at: number; updated: number; failed: number; unread: string[]; offline?: true; stopped?: string; partway?: true };
-  updated: PluginUpdateLine[]; failed: PluginUpdateLine[]; first: boolean;
+  updated: PluginUpdateLine[]; failed: PluginUpdateLine[]; failedAdvice?: string[]; first: boolean;
 }
 /** Why this copy can't update itself (see updates.ts for each one's words). */
 export type UpdateReason = 'dev' | 'untagged' | 'unsigned' | 'applications' | 'readonly' | 'linux';

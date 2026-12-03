@@ -7,7 +7,7 @@
 // uninstalls. What it did is kept for the page's
 // note and the Settings row; a failed update is tried again, less often each time. The steps are here, without Electron;
 // main.ts gives them the app's parts (AutoUpdateHost).
-import { resultLines, runPlan, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
+import { resultLines, runPlan, staleMarketplaceNotes, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
 import type { WaitedBefore } from './pluginrecord.ts';
 import type { HarnessId, PluginUpdateLine, PluginUpdatesView } from './types.ts';
 import { toolNames as names } from './words.ts';
@@ -36,7 +36,7 @@ export type DueUpdate = PluginOp & { offered?: string; newHere?: true };
  * was closed. `manual`: trying again can't help (the tool's own update kept a copy that differs at the same version, and
  * nothing is uninstalled to be reinstalled with nobody watching): it waits for Update on the plugin's page.
  */
-interface Failure { key: string; source: string; plugin: string; tool: string; offered?: string; text: string; at: number; tries: number; closed?: boolean; manual?: true }
+interface Failure { key: string; source: string; marketName?: string; plugin: string; tool: HarnessId; offered?: string; text: string; at: number; tries: number; closed?: boolean; manual?: true; staleMarketplace?: true }
 
 /** What is kept between checks about one home (plugin-updates.json in Central Knot's data folder holds one of these per home). */
 export interface UpdatesRecord {
@@ -103,9 +103,9 @@ export function autoUpdates(host: AutoUpdateHost) {
   }
 
   const shown = (): PluginUpdatesView => {
-    const mine = records?.get(host.home() ?? '');
+    const mine = records?.get(host.home() ?? ''), open = (mine?.failures ?? []).filter(failure => !failure.closed), failedAdvice = staleMarketplaceNotes(open);
     return { on: host.on(), paused: host.paused(), checking: !!running, checked: mine?.checked, updated: mine?.updated ?? [],
-      failed: (mine?.failures ?? []).filter(failure => !failure.closed).map(({ at, source, plugin, text, manual }) => ({ at, source, plugin, text, ...(manual ? {} : { again: true as const }) })), first: !mine?.told };
+      failed: open.map(({ at, source, plugin, text, manual }) => ({ at, source, plugin, text, ...(manual ? {} : { again: true as const }) })), ...(failedAdvice.length ? { failedAdvice } : {}), first: !mine?.told };
   };
 
   /** The check under way, if one is (Quit waits for it while a tool's command runs, so its note is saved). */
@@ -217,7 +217,7 @@ export function autoUpdates(host: AutoUpdateHost) {
       // A note the person closed stays closed while the same update fails for the same reason.
       const closed = !!before?.closed && before.text === text && before.offered === offered;
       if (!closed) failedNew = true;
-      mine.failures.push({ key, source: entry.source, plugin: entry.plugin, tool: entry.tool, ...(offered ? { offered } : {}), text, at, tries: (before && before.offered === offered ? before.tries : 0) + 1, ...(closed ? { closed } : {}), ...(entry.report.kept || once ? { manual: true as const } : {}) });
+      mine.failures.push({ key, source: entry.source, ...(entry.marketName ? { marketName: entry.marketName } : {}), plugin: entry.plugin, tool: entry.tool, ...(offered ? { offered } : {}), text, at, tries: (before && before.offered === offered ? before.tries : 0) + 1, ...(closed ? { closed } : {}), ...(entry.report.kept || once ? { manual: true as const } : {}), ...(entry.report.staleMarketplace ? { staleMarketplace: true as const } : {}) });
     }
     return lines.length ? 'updated' : failedNew ? 'failed' : undefined;
   }

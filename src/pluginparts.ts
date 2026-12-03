@@ -219,7 +219,7 @@ export function pluginSwitch(view: PluginsView, entry: MarketplaceView, plugin: 
 /**
  * What a plugin's click in the page's list says: its aim while it waits ("Waiting to turn on") and while main runs it
  * ("Turning on…"), then what fits a list row's one line from the same resultLines the header uses, without repeating the
- * plugin's name ("Items put in Pi.", "Installed in Claude Code."). Once it ends, the header holds a result with something
+ * plugin's name ("Items were put in Pi.", "Installed in Claude Code."). Once it ends, the header holds a result with something
  * to act on (and each tool's reason), while a result with nothing to act on goes to the status bar (pluginspage.ts runLine).
  */
 export function clickWords(click: PluginClick): { text: string; failed: boolean } {
