@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { batches, consequentialRun, notUndone, resultLines, resultParts, resultSentence, reverse, runPlan, shortOf, undoTitle, unreachedOps, type PlanApi, type PluginDone, type PluginOp, type ResultLine } from '../src/pluginplan.ts';
+import { batches, consequentialRun, notUndone, resultLines, resultParts, resultSentence, reverse, runPlan, shortOf, staleMarketplaceNotes, undoTitle, unreachedOps, type PlanApi, type PluginDone, type PluginOp, type ResultLine } from '../src/pluginplan.ts';
 import type { ActionReport, HarnessId } from '../src/types.ts';
 
 const op = (plugin: string, tool: HarnessId, action: PluginOp['action'] = 'install'): PluginOp => ({ source: 'anthropics/skills', marketName: 'anthropic-agent-skills', plugin, tool, action });
@@ -146,11 +146,66 @@ test('The toolbar counts three or more tools; the full sentence names them', () 
   assert.equal(lines[0]!.text, 'installed in Claude Code, Copilot CLI and Codex');
   assert.deepEqual(resultParts(lines, false, { short: true }), [{ plugin: 'pdf', source: 'anthropics/skills' }, ': installed in 3 tools', '.']);
   const twoSame: ResultLine[] = [
-    { source: '/m', plugin: 'alpha', ok: true, text: 'its items put in OpenCode', short: 'its items put in OpenCode' },
-    { source: '/m', plugin: 'beta', ok: true, text: 'its items put in OpenCode', short: 'its items put in OpenCode' },
+    { source: '/m', plugin: 'alpha', ok: true, text: 'its items were put in OpenCode', short: 'its items were put in OpenCode' },
+    { source: '/m', plugin: 'beta', ok: true, text: 'its items were put in OpenCode', short: 'its items were put in OpenCode' },
   ];
-  assert.deepEqual(resultParts(twoSame, false, { short: true }), [{ plugin: 'alpha', source: '/m' }, ': its items put in OpenCode', '; ', { plugin: 'beta', source: '/m' }, ': its items put in OpenCode', '.']);
-  assert.deepEqual(resultParts(twoSame, false, { short: true, group: true }), [{ plugin: 'alpha', source: '/m' }, ' and ', { plugin: 'beta', source: '/m' }, ': its items put in OpenCode', '.']);
+  assert.deepEqual(resultParts(twoSame, false, { short: true }), [{ plugin: 'alpha', source: '/m' }, ': its items were put in OpenCode', '; ', { plugin: 'beta', source: '/m' }, ': its items were put in OpenCode', '.']);
+  assert.deepEqual(resultParts(twoSame, false, { short: true, group: true }), [{ plugin: 'alpha', source: '/m' }, ' and ', { plugin: 'beta', source: '/m' }, ': their items were put in OpenCode', '.']);
+});
+
+test('Grouped bulk results use “their items” for two plugins, keep names for short alone, and omit repeated names only when named matches', () => {
+  const partialTwo: ResultLine[] = [
+    { source: '/m', plugin: 'fail-alpha', ok: true, text: 'its items were put in Pi, OpenCode and Antigravity', short: 'its items were put in 3 tools' },
+    { source: '/m', plugin: 'fail-alpha', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
+    { source: '/m', plugin: 'fail-beta', ok: true, text: 'its items were put in Pi, OpenCode and Antigravity', short: 'its items were put in 3 tools' },
+    { source: '/m', plugin: 'fail-beta', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
+  ];
+  const both = [{ source: '/m', plugin: 'fail-alpha' }, { source: '/m', plugin: 'fail-beta' }];
+  // `short` alone only counts tools and never drops plugin names.
+  assert.deepEqual(resultParts(partialTwo, false, { short: true, group: true }),
+    [{ plugin: 'fail-alpha', source: '/m' }, ' and ', { plugin: 'fail-beta', source: '/m' }, ': their items were put in 3 tools', '.']);
+  // Explicit `named` matching the single succeeded group drops the repeated names (both short and full forms).
+  assert.deepEqual(resultParts(partialTwo, false, { short: true, group: true, named: both }), ['Their items were put in 3 tools', '.']);
+  assert.deepEqual(resultParts(partialTwo, false, { short: false, group: true, named: both }), ['Their items were put in Pi, OpenCode and Antigravity', '.']);
+  // Single plugin partial failure: omits repeated name when `named` matches, keeping singular pronoun.
+  assert.deepEqual(resultParts(partialTwo.slice(0, 2), false, { short: true, named: [both[0]!] }), ['Its items were put in 3 tools', '.']);
+  // One success + one failure with same ok text: keeps both names because only one was named in the lead.
+  const oneFailOneOk: ResultLine[] = [
+    { source: '/m', plugin: 'alpha', ok: true, text: 'its items were put in 3 tools', short: 'its items were put in 3 tools' },
+    { source: '/m', plugin: 'fail-beta', ok: true, text: 'its items were put in 3 tools', short: 'its items were put in 3 tools' },
+    { source: '/m', plugin: 'fail-beta', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
+  ];
+  assert.deepEqual(resultParts(oneFailOneOk, false, { short: true, group: true, named: [both[1]!] }), [{ plugin: 'alpha', source: '/m' }, ' and ', { plugin: 'fail-beta', source: '/m' }, ': their items were put in 3 tools', '.']);
+  // Only one of two failed plugins had items placed: keeps that plugin's name.
+  const oneOfTwoPlaced: ResultLine[] = [
+    { source: '/m', plugin: 'fail-alpha', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
+    { source: '/m', plugin: 'fail-beta', ok: true, text: 'its items were put in 3 tools', short: 'its items were put in 3 tools' },
+    { source: '/m', plugin: 'fail-beta', tool: 'claude-cli', ok: false, text: 'Claude Code: Not installed.', short: 'Claude Code: Not installed.' },
+  ];
+  assert.deepEqual(resultParts(oneOfTwoPlaced, false, { short: true, group: true, named: both }), [{ plugin: 'fail-beta', source: '/m' }, ': its items were put in 3 tools', '.']);
+  // Undo never has a failure lead, so grouped names stay even if `named` were passed.
+  const undoTwo: ResultLine[] = [
+    { source: '/m', plugin: 'fail-alpha', ok: true, text: 'its items are out of 3 tools again', short: 'its items are out of 3 tools again' },
+    { source: '/m', plugin: 'fail-alpha', tool: 'claude-cli', ok: false, text: 'Claude Code: Failed.', short: 'Claude Code: Failed.' },
+    { source: '/m', plugin: 'fail-beta', ok: true, text: 'its items are out of 3 tools again', short: 'its items are out of 3 tools again' },
+    { source: '/m', plugin: 'fail-beta', tool: 'claude-cli', ok: false, text: 'Claude Code: Failed.', short: 'Claude Code: Failed.' },
+  ];
+  assert.deepEqual(resultParts(undoTwo, true, { short: true, group: true, named: both }), ['Undone: ', { plugin: 'fail-alpha', source: '/m' }, ' and ', { plugin: 'fail-beta', source: '/m' }, ': their items are out of 3 tools again', '.']);
+  // Full resultSentence (used without failureLead in bands and announcements) always keeps plugin names.
+  assert.equal(resultSentence(partialTwo, false), 'fail-alpha: its items were put in Pi, OpenCode and Antigravity; fail-beta: its items were put in Pi, OpenCode and Antigravity.');
+  // resultLines carries staleMarketplace onto failed ResultLines, and staleMarketplaceNotes deduplicates per (tool, marketplace) in tool order.
+  const staleStep = (plugin: string, tool: HarnessId, staleMarketplace?: true, outcome: ActionReport['outcome'] = 'failed', source = '/m', marketName = 'team'): PluginDone =>
+    ({ ...op(plugin, tool), source, marketName, report: { tool, outcome, message: 'Not installed.', runs: [], ...(staleMarketplace ? { staleMarketplace } : {}) } });
+  const staleLines = resultLines([staleStep('a', 'codex-cli', true), staleStep('b', 'claude-cli', true), staleStep('c', 'claude-cli', true), staleStep('d', 'copilot-cli', true, 'installed')]);
+  assert.deepEqual(staleMarketplaceNotes(staleLines), [
+    'Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
+    'Codex uses its own copy of team, which may be older than the one Central Knot reads: update it in Codex, then try again.',
+  ]);
+  const twoMarketLines = resultLines([staleStep('a', 'claude-cli', true, 'failed', '/m1', 'team-a'), staleStep('b', 'claude-cli', true, 'failed', '/m2', 'team-b')]);
+  assert.deepEqual(staleMarketplaceNotes(twoMarketLines), [
+    'Claude Code uses its own copy of team-a, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
+    'Claude Code uses its own copy of team-b, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
+  ]);
 });
 
 test('A skill’s switch runs between installs and removals, its Undo turns it back, and the report names the skill', () => {
@@ -208,24 +263,26 @@ test('An update the automatic check made first is made once: the click’s own u
 test('What a run left undone is counted by marketplace and name, a plugin that failed in one tool and a stopped run’s unreached ones too', () => {
   const line = (source: string, plugin: string, ok: boolean): ResultLine => ({ source, plugin, ok, text: '', short: '' });
   // helper from two marketplaces is two plugins; editor installed in one tool and refused in another fell short.
-  assert.deepEqual(shortOf([line('one', 'helper', false), line('two', 'helper', false), line('one', 'editor', true), line('one', 'editor', false)]), { names: ['helper', 'helper', 'editor'], of: 3 });
+  assert.deepEqual(shortOf([line('one', 'helper', false), line('two', 'helper', false), line('one', 'editor', true), line('one', 'editor', false)]),
+    { items: [{ source: 'one', plugin: 'helper' }, { source: 'two', plugin: 'helper' }, { source: 'one', plugin: 'editor' }], of: 3 });
   // A run stopped after `kit` went through in Claude Code: kit's Codex step and `later` are unreached, so both fell short.
   const ops = [op('kit', 'claude-cli'), op('kit', 'codex-cli'), op('later', 'claude-cli')], ran = [{ ...ops[0]!, report: { tool: 'claude-cli', outcome: 'installed', message: '', runs: [] } } as PluginDone];
   assert.deepEqual(unreachedOps(ops, ran).map(each => `${each.plugin} ${each.tool}`), ['kit codex-cli', 'later claude-cli']);
-  assert.deepEqual(shortOf(resultLines(ran), unreachedOps(ops, ran)), { names: ['kit', 'later'], of: 2 });
-  assert.deepEqual(shortOf([line('one', 'done', true)]), { names: [], of: 1 });
+  assert.deepEqual(shortOf(resultLines(ran), unreachedOps(ops, ran)),
+    { items: [{ source: 'anthropics/skills', plugin: 'kit' }, { source: 'anthropics/skills', plugin: 'later' }], of: 2 });
+  assert.deepEqual(shortOf([line('one', 'done', true)]), { items: [], of: 1 });
 });
 
 test('A plugin’s Update that also changed a tool’s own settings with its items says so after them', () => {
   const said = '+skills/maps/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.';
   const updated: PluginDone = { ...op('maps', 'pi-cli', 'update-items'), report: { tool: 'pi-cli', outcome: 'updated', message: '', runs: [], changed: true, notes: [said] } };
-  assert.equal(resultLines([updated])[0]?.text, 'its items updated in Pi; +skills/maps/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out');
+  assert.equal(resultLines([updated])[0]?.text, 'its items were updated in Pi; +skills/maps/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out');
 });
 
-test('An Undo of a plugin’s items uses possessive grammar for one plugin, keeps “already” with a colon, and reads on after a tool’s own step', () => {
+test('An Undo of a plugin’s items uses possessive grammar for one plugin, keeps “already” grammatical, and reads on after a tool’s own step', () => {
   const back = (tool: HarnessId, outcome: ActionReport['outcome'], changed: boolean): PluginDone => ({ ...op('kit', tool, 'items-back'), report: { tool, outcome, message: '', runs: [], changed } });
   assert.equal(resultSentence(resultLines([back('pi-cli', 'uninstalled', true)], true), true), 'Undone: kit’s items are out of Pi again.');
-  assert.equal(resultSentence(resultLines([back('opencode-cli', 'uninstalled', false)], true), true), 'Undone: kit: its items already out of OpenCode.');
+  assert.equal(resultSentence(resultLines([back('opencode-cli', 'uninstalled', false)], true), true), 'Undone: kit’s items are already out of OpenCode.');
   const removed: PluginDone = { ...op('kit', 'claude-cli', 'remove'), report: { tool: 'claude-cli', outcome: 'uninstalled', message: '', runs: [], changed: true } };
   assert.equal(resultSentence(resultLines([removed, back('pi-cli', 'uninstalled', true)], true), true), 'Undone: kit removed from Claude Code; its items are out of Pi again.');
 });
@@ -235,7 +292,25 @@ test('Item Undo results use possessive single-plugin grammar, plural grouped gra
     ({ ...op(plugin, tool, 'items-back'), report: { tool, outcome, message: '', runs: [], changed } });
   assert.equal(resultSentence(resultLines([back('kit', 'pi-cli', 'uninstalled', true)], true), true), 'Undone: kit’s items are out of Pi again.');
   assert.equal(resultSentence(resultLines([back('kit', 'pi-cli', 'installed', true)], true), true), 'Undone: kit’s items are back in Pi.');
-  assert.equal(resultSentence(resultLines([back('kit', 'opencode-cli', 'uninstalled', false)], true), true), 'Undone: kit: its items already out of OpenCode.');
+  assert.equal(resultSentence(resultLines([back('kit', 'opencode-cli', 'uninstalled', false)], true), true), 'Undone: kit’s items are already out of OpenCode.');
+  // Every item verb form carries a finite verb ("were put in", "were taken out of", "were updated in", "are already in", "are already out of", "are already up to date in").
+  const itemDone = (action: PluginOp['action'], outcome: ActionReport['outcome'], changed: boolean): PluginDone =>
+    ({ ...op('kit', 'pi-cli', action), report: { tool: 'pi-cli', outcome, message: '', runs: [], changed } });
+  assert.deepEqual([
+    resultSentence(resultLines([itemDone('install-items', 'installed', true)], false), false),
+    resultSentence(resultLines([itemDone('remove-items', 'uninstalled', true)], false), false),
+    resultSentence(resultLines([itemDone('update-items', 'updated', true)], false), false),
+    resultSentence(resultLines([itemDone('install-items', 'installed', false)], false), false),
+    resultSentence(resultLines([itemDone('remove-items', 'uninstalled', false)], false), false),
+    resultSentence(resultLines([itemDone('update-items', 'updated', false)], false), false),
+  ], [
+    'kit: its items were put in Pi.',
+    'kit: its items were taken out of Pi.',
+    'kit: its items were updated in Pi.',
+    'kit: its items are already in Pi.',
+    'kit: its items are already out of Pi.',
+    'kit: its items are already up to date in Pi.',
+  ]);
   const removed: PluginDone = { ...op('kit', 'claude-cli', 'remove'), report: { tool: 'claude-cli', outcome: 'uninstalled', message: '', runs: [], changed: true } };
   assert.equal(resultSentence(resultLines([removed, back('kit', 'pi-cli', 'uninstalled', true)], true), true), 'Undone: kit removed from Claude Code; its items are out of Pi again.');
   // Multi-plugin grouped undo switches to "their items" without breaking grouping.
