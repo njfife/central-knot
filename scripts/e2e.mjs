@@ -6868,15 +6868,72 @@ async function practiceFlow() {
   }
   await a.click('#ins-about summary');
   await fullSize(a);
-  // On Codex's harness page the strip's "Choose what to do…" goes to that choice on Instructions (its target isn't on a harness tab).
+  // On Codex's harness page, "Choose what to do…" opens the edited-copy choice and review inline without leaving Harnesses.
   await a.click('#nav-harnesses'); await a.click('#harness-codex-cli'); await a.click('#harness-tab-instructions');
   await a.click('#ins-base-go-codex-cli');
-  check('“Choose what to do…” on a harness’s Instructions tab opens the choice on Instructions', await a.exists('#base-card') && await a.run(`document.activeElement?.id?.startsWith('base-diff-')`), await a.run(`[document.activeElement?.id, !!document.querySelector('#base-card')]`));
+  same('“Choose what to do…” on a harness’s Instructions tab stays on Harnesses, switches to Close, expands inline choice, and focuses See the difference',
+    [await a.exists('#base-card'), await a.exists('.base-strip .base-choice'), await a.text('#ins-base-go-codex-cli'), await a.run(`document.querySelector('#ins-base-go-codex-cli')?.getAttribute('aria-expanded')`), await a.run(`document.activeElement?.id`)],
+    [false, true, 'Close', 'true', 'base-diff-codex-cli']);
+  await a.click('#base-diff-codex-cli');
+  const fitHarness = async label => {
+    for (const [w, h, rail] of [[860, 560, true], [860, 560, false], [1316, 819, false]]) {
+      await sizeTo(a, w, h);
+      if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle');
+      same(`Harnesses Instructions (${label}) fits at ${w}×${h} (${rail ? 'rail' : 'sidebar'})`,
+        [await a.run(`(() => { const sc = document.getElementById('harness-body'); return sc.scrollWidth <= sc.clientWidth + 1; })()`), await a.run(CUT_OFF)],
+        [true, []]);
+    }
+    await fullSize(a);
+  };
+  await fitHarness('edited choice + diff');
+  await sizeTo(a, 860, 560);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  same('edited-copy toggle sits beside its legend and both choice buttons share one row at 860×560 open sidebar',
+    await a.run(`(() => { const bar = document.querySelector('.base-diff-bar'), u = document.getElementById('base-usecopy-codex-cli'), r = document.getElementById('base-restore-codex-cli');
+      return [!!bar?.querySelector('#base-diff-codex-cli'), !!bar?.querySelector('.base-legend'), Math.abs(u.getBoundingClientRect().top - r.getBoundingClientRect().top) <= 2]; })()`),
+    [true, true, true]);
+  await fullSize(a);
+  await a.click('#base-usecopy-codex-cli');
+  same('opening inline review folds choice to its strip line without #base-card, shows review lock hover, and focuses #base-save clear of pinned chrome',
+    [await a.exists('#base-card'), await a.exists('.base-strip .base-choice'), await a.exists('#base-review-card #base-head'),
+      await a.run(`document.querySelector('#ins-base-go-codex-cli')?.title`), await a.run(`document.activeElement?.id`),
+      await a.run(`(() => { const sc = document.getElementById('harness-body').getBoundingClientRect(), head = document.getElementById('base-head').getBoundingClientRect(); return head.top >= sc.top - 1; })()`)],
+    [false, false, true, 'Finish or cancel the review below first.', 'base-save', true]);
+  await fitHarness('inline base review');
+  // Double-Escape: first closes inline review back to its choice button with diff preserved, second closes choice back to Choose what to do…
+  await a.press('Escape');
+  same('first Escape closes inline review back to Make Codex’s copy the base… with diff state preserved',
+    [await a.exists('#base-review-card'), await a.exists('.base-strip .base-choice'), await a.exists('#base-copy-changes-codex-cli'), await a.text('#ins-base-go-codex-cli'), await a.run(`document.activeElement?.id`)],
+    [false, true, true, 'Close', 'base-usecopy-codex-cli']);
+  await a.press('Escape');
+  same('second Escape closes inline choice back to Choose what to do…',
+    [await a.exists('.base-strip .base-choice'), await a.text('#ins-base-go-codex-cli'), await a.run(`document.querySelector('#ins-base-go-codex-cli')?.getAttribute('aria-expanded')`), await a.run(`document.activeElement?.id`)],
+    [false, 'Choose what to do…', 'false', 'ins-base-go-codex-cli']);
+  // Conflict on Save keeps inline review open on Harnesses with its warning and focus on #base-save.
+  await a.click('#ins-base-go-codex-cli');
+  await a.click('#base-usecopy-codex-cli');
+  writeFileSync(join(practice, '.claude/CLAUDE.md'), `${baseClaude1}\n<!-- changed outside -->\n`);
+  await a.click('#base-save');
+  check('a file changed outside stops inline save on Harnesses, keeps the review open, and keeps focus on #base-save',
+    await a.exists('#base-review-card') && await a.run(`document.activeElement?.id === 'base-save'`) && /CLAUDE\.md changed/.test(await a.text('#base-review-card') ?? ''),
+    [await a.run(`document.activeElement?.id`), await a.text('#base-review-card')]);
+  writeFileSync(join(practice, '.claude/CLAUDE.md'), baseClaude1);
+  await a.click('#base-back');
+  same('Cancel on inline review closes it and returns focus to Make Codex’s copy the base…',
+    [await a.exists('#base-review-card'), await a.exists('#base-usecopy-codex-cli'), await a.run(`document.activeElement?.id`)],
+    [false, true, 'base-usecopy-codex-cli']);
+  await a.click('#header-refresh');
   await a.click('#base-usecopy-codex-cli');
   await a.click('#base-save');
-  check('Use it as the base spreads Codex’s edit to Claude Code', readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8').includes('- Shared, edited in Codex.'));
+  same('Use it as the base from Harnesses spreads Codex’s edit to Claude Code, names what was chosen first, keeps the result on Harnesses, and focuses Undo',
+    [await a.exists('#base-card'), readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8').includes('- Shared, edited in Codex.'),
+      /Codex’s copy is now the base\. CLAUDE\.md updated\./.test(await a.text('.bands') ?? ''), await a.exists('#outcome-undo-base'), await a.run(`document.activeElement?.id`)],
+    [false, true, true, true, 'outcome-undo-base']);
   await a.click('#outcome-undo-base');
-  check('Undo puts Claude Code back', readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8') === baseClaude1);
+  same('Undo on Harnesses puts Claude Code back, omits Earlier versions when this tab’s file was not written, and returns focus to Choose what to do…',
+    [readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8') === baseClaude1, await a.text('#announcement'), await a.run(`document.activeElement?.id`)],
+    [true, 'The base instructions are back as they were, and so is CLAUDE.md.', 'ins-base-go-codex-cli']);
+  await a.click('#nav-instructions');
   await a.click('#base-edit'); await a.click('#base-stop'); await a.click('#base-back');
   check('going back from "Stop sharing" keeps the ticks', await a.run(`document.querySelector('#base-tool-claude-cli').checked && document.querySelector('#base-tool-codex-cli').checked`));
   await a.run(`document.querySelector('#base-tool-claude-cli').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`); await a.settle();
@@ -7738,6 +7795,7 @@ async function practiceFlow() {
   check('an agent edit spreads in the background with no window', spreadClosed);
   main?.close();
   await a.quit();
+  await baseParityChecks();
   // On a Linux desktop with no system tray there would be no icon to open it again from or quit from: a start at sign-in
   // (--hidden) shows the window, and closing the window quits.
   if (process.platform !== 'linux') return;
@@ -7778,6 +7836,111 @@ async function practiceFlow() {
   const notHidden = await launch(join(scratch, 'once-tray-data'), [], noTray, { NO_TRAY: '1', TRAY_ASKED: join(scratch, 'once.asks') });
   same('a start that isn’t hidden asks for the tray once', asked('once'), 1);
   await notHidden.quit();
+}
+
+/**
+ * End-to-end parity: identical made-up homes performing use-copy, replace, and multi-file update (+ Undo for each) on Instructions
+ * vs. Harnesses' Instructions tab leave identical base.md, base-tools.json, tool files, version shelves, and history.json.
+ */
+async function baseParityChecks() {
+  const hash = text => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
+  const mark = text => `<!-- Central Knot base instructions: start (shared by your tools; edit them in Central Knot) -->\n${text}<!-- Central Knot base instructions: end -->\n`;
+  const baseText = '- Shared base line.\n', olderText = '- Older base line.\n', editedText = '- Edited in Codex.\n';
+  const seed = name => {
+    const h = join(scratch, `parity-${name}`), d = join(scratch, `parity-${name}-data`), r = join(scratch, `parity-${name}-real`);
+    mkdirSync(join(h, '.local/bin'), { recursive: true });
+    for (const [bin, out] of [['claude', '2.1.309 (Claude Code)'], ['codex', 'codex-cli 0.42.0'], ['copilot', 'GitHub Copilot CLI 1.0.107.']]) {
+      writeFileSync(join(h, '.local/bin', bin), `#!/bin/sh\n[ "$1" = "--version" ] && echo "${out}" && exit 0\nexit 9\n`);
+      chmodSync(join(h, '.local/bin', bin), 0o755);
+    }
+    mkdirSync(join(h, '.claude'), { recursive: true });
+    mkdirSync(join(h, '.codex'), { recursive: true });
+    mkdirSync(join(h, '.copilot'), { recursive: true });
+    mkdirSync(join(h, '.central-knot/instructions'), { recursive: true });
+    writeFileSync(join(h, '.claude/CLAUDE.md'), `# Claude own\n\n${mark(olderText)}`);
+    writeFileSync(join(h, '.codex/AGENTS.md'), `# Codex own\n\n${mark(editedText)}`);
+    writeFileSync(join(h, '.central-knot/instructions/base.md'), baseText);
+    writeFileSync(join(h, '.central-knot/instructions/base-tools.json'), `${JSON.stringify({
+      tools: ['claude-cli', 'codex-cli', 'copilot-cli'],
+      written: { 'claude-cli': hash(olderText), 'codex-cli': hash(baseText) },
+      leftPlain: {},
+    }, null, 2)}\n`);
+    mkdirSync(d, { recursive: true });
+    mkdirSync(r, { recursive: true });
+    writeFileSync(join(d, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: h } }));
+    return { home: h, data: d, real: r };
+  };
+  const readOpt = p => (existsSync(p) ? readFileSync(p, 'utf8') : null);
+  const snap = home => {
+    const shelves = {};
+    for (const slot of ['base', 'claude-cli', 'codex-cli', 'copilot-cli']) {
+      const dir = join(home, '.central-knot/instructions', slot);
+      shelves[slot] = existsSync(dir) ? readdirSync(dir).sort().map(name => readFileSync(join(dir, name), 'utf8')) : [];
+    }
+    const histRaw = readOpt(join(home, '.central-knot/history.json'));
+    const history = histRaw ? JSON.parse(histRaw).events.map(({ id: _id, at: _at, ...rest }) => JSON.parse(JSON.stringify(rest).replaceAll(home, '<HOME>'))) : [];
+    return {
+      base: readOpt(join(home, '.central-knot/instructions/base.md')),
+      tools: readOpt(join(home, '.central-knot/instructions/base-tools.json')),
+      claude: readOpt(join(home, '.claude/CLAUDE.md')),
+      codex: readOpt(join(home, '.codex/AGENTS.md')),
+      copilot: readOpt(join(home, '.copilot/copilot-instructions.md')),
+      shelves,
+      history,
+    };
+  };
+  const runSide = async (side, dir) => {
+    const a = await launch(dir.data, [], dir.real);
+    try {
+      const out = {};
+      if (side === 'instructions') {
+        await a.click('#nav-instructions');
+        await a.click('#base-usecopy-codex-cli'); await a.click('#base-save'); out.useCopy = snap(dir.home);
+        await a.click('#outcome-undo-base'); out.useCopyUndo = snap(dir.home);
+        await a.click('#base-restore-codex-cli'); await a.click('#base-save'); out.replace = snap(dir.home);
+        await a.click('#outcome-undo-base'); out.replaceUndo = snap(dir.home);
+        await a.click('#base-update'); await a.click('#base-save'); out.update = snap(dir.home);
+        await a.click('#outcome-undo-base'); out.updateUndo = snap(dir.home);
+      } else {
+        await a.click('#nav-harnesses'); await a.click('#harness-codex-cli'); await a.click('#harness-tab-instructions');
+        await a.click('#ins-base-go-codex-cli'); await a.click('#base-usecopy-codex-cli'); await a.click('#base-save'); out.useCopy = snap(dir.home);
+        await a.click('#outcome-undo-base'); out.useCopyUndo = snap(dir.home);
+        same('Undo on Harnesses omits Earlier versions when only other tools’ files were written back',
+          await a.text('#announcement'), 'The base instructions are back as they were, and so are CLAUDE.md and copilot-instructions.md.');
+        await a.click('#ins-base-go-codex-cli'); await a.click('#base-restore-codex-cli'); await a.click('#base-save'); out.replace = snap(dir.home);
+        await a.click('#outcome-undo-base'); out.replaceUndo = snap(dir.home);
+        same('Undo on Harnesses keeps Earlier versions sentence when this tab’s file was written back',
+          await a.text('#announcement'), 'The base instructions are back as they were, and so is AGENTS.md. The replaced text is under Earlier versions.');
+        await a.click('#harness-copilot-cli'); await a.click('#harness-tab-instructions');
+        same('chosen missing file on Harnesses shows Base instructions strip with Update 2 files…, accurate hover, and Show for base text',
+          [await a.text('#ins-base-go-copilot-cli'), await a.run(`document.querySelector('#ins-base-go-copilot-cli')?.title`), await a.text('#ins-base-copilot-cli'), /no file yet/i.test(await a.text('.base-strip') ?? '')],
+          ['Update 2 files…', 'Review the changes to these files', 'Show', false]);
+        await a.click('#ins-base-copilot-cli');
+        same('Show on not-added-yet strip reveals base text to be added', await a.text('.base-strip .base-copy'), '- Shared base line.');
+        await a.click('#ins-base-copilot-cli');
+        await sizeTo(a, 860, 560);
+        if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+        await a.click('#ins-base-go-copilot-cli');
+        same('Update review at 860×560 open sidebar scrolls whole card into view with right-aligned Show changes, concise created row, and no write-into or Each file headings',
+          await a.run(`(() => { const sc = document.getElementById('harness-body').getBoundingClientRect(), card = document.getElementById('base-review-card');
+            const showClaude = document.getElementById('base-plan-claude-cli').getBoundingClientRect(), show = document.getElementById('base-plan-copilot-cli').getBoundingClientRect();
+            return [card.textContent.includes('Created, holding only the base instructions.'), !card.textContent.includes('Each file'), !card.querySelector('.ins-review-title'),
+              Math.abs(show.right - showClaude.right) <= 2, show.top >= sc.top - 1 && show.bottom <= sc.bottom + 1]; })()`),
+          [true, true, true, true, true]);
+        await fullSize(a);
+        await a.click('#base-save'); out.update = snap(dir.home);
+        await a.click('#outcome-undo-base'); out.updateUndo = snap(dir.home);
+      }
+      same(`no page errors, parity (${side})`, a.pageErrors, []);
+      return out;
+    } finally { await a.quit(); }
+  };
+  const insDir = seed('ins'), harDir = seed('har');
+  const ins = await runSide('instructions', insDir);
+  const har = await runSide('harnesses', harDir);
+  for (const act of ['useCopy', 'useCopyUndo', 'replace', 'replaceUndo', 'update', 'updateUndo']) {
+    same(`Instructions vs Harnesses parity (${act}): base.md, base-tools.json, tool files, version shelves, and history match`, har[act], ins[act]);
+  }
 }
 
 /**
@@ -13347,7 +13510,7 @@ async function draftFlow() {
   check('and ran in a folder of its own, gone afterwards', readNow(`${got}.cwd`).includes('central-knot-draft-') && !existsSync(readNow(`${got}.cwd`).trim()), readNow(`${got}.cwd`));
   const plan = await says('.base-plan');
   same('the review shows the base as it will be', await a.all('#base-card .ins-editor > pre.ins-preview', 'e.textContent'), ['# Style\nBe brief.']);
-  check('and says what each file becomes', plan.includes('Its own instructions become 2 lines, then the base:') && plan.includes('Its own instructions become 1 line, then the base:') && plan.includes('copilot-instructions.md is created, holding only the base instructions.'), plan);
+  check('and says what each file becomes', plan.includes('Its own instructions become 2 lines, then the base:') && plan.includes('Its own instructions become 1 line, then the base:') && plan.includes('Created, holding only the base instructions.'), plan);
   same('with the lines each file keeps in view', await a.all('.base-plan pre.ins-preview', 'e.textContent'), ['# Claude\nUse the Task tool.', 'Run codex review before pushing.']);
   check('a line the draft carried nowhere is pointed out under its file', plan.includes('1 line of CLAUDE.md isn’t in the draft as written. It may be reworded or left out.'), plan);
   await a.click('#base-lost-claude-cli');
