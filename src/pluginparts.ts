@@ -84,7 +84,7 @@ export function boxVerdict(view: PluginsView, entry: MarketplaceView, plugin: Pl
   return { mark, words, box, off, canLetIn };
 }
 
-export interface AvailableMarketPlugin extends MarketPlugin { mark: ToolMark; off?: string }
+export interface AvailableMarketPlugin extends MarketPlugin { mark: ToolMark; words: string; off?: string }
 export interface ToolPlugins { active: InstalledMarketPlugin[]; available: AvailableMarketPlugin[]; unknown: (MarketPlugin & { reason: string })[]; unreadable: string[]; hasUnknown: boolean }
 const byPluginTitle = (a: MarketPlugin, b: MarketPlugin) =>
   pluginTitle(a.plugin).localeCompare(pluginTitle(b.plugin), undefined, { sensitivity: 'base' })
@@ -98,7 +98,7 @@ export function pluginsForTool(view: PluginsView, tool: HarnessId): ToolPlugins 
     installed: view.marketplaces.flatMap(entry => entry.plugins.filter(plugin => itemsIn(entry, plugin.name, tool))
       .map(plugin => ({ entry, plugin, installId: installId(plugin.name, entry.name) }))).sort(byPluginTitle),
     unknown: [] as (MarketPlugin & { reason: string })[],
-    unreadable: view.marketplaces.filter(entry => entry.problem && !entry.plugins.length).map(entry => entry.name),
+    unreadable: view.marketplaces.filter(entry => entry.problem && !entry.plugins.length).map(entry => marketTitle(entry) || entry.source),
   };
   const available: AvailableMarketPlugin[] = [];
   let hasUnknown = false;
@@ -107,7 +107,7 @@ export function pluginsForTool(view: PluginsView, tool: HarnessId): ToolPlugins 
       if (entry.switches?.[plugin.name]?.tools[tool]?.has === 'unknown') hasUnknown = true;
       const offered = versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name)));
       const verdict = boxVerdict(view, entry, plugin, tool, offered, true);
-      if (verdict.canLetIn) available.push({ entry, plugin, mark: verdict.mark, ...(verdict.off ? { off: verdict.off } : {}) });
+      if (verdict.canLetIn) available.push({ entry, plugin, mark: verdict.mark, words: verdict.words, ...(verdict.off ? { off: verdict.off } : {}) });
     }
   }
   available.sort(byPluginTitle);

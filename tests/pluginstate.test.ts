@@ -16,7 +16,7 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
 });
 
 const { setRenderer, state, tell } = await import('../src/app.ts');
-const { activeSelect, catalogInstallState, closeRun, endListNews, fadeRun, harnessInstallId, installCatalogPlugin, loadPlugins, market, overRun, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { activeSelect, catalogInstallState, closeRun, endListNews, fadeRun, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
 const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
 const { catalogDocs } = await import('../src/searchdocs.ts');
@@ -1575,7 +1575,13 @@ test('Harnesses Plugins tab turnPlugin/runEnded and undoTurns manage two-way foc
   assert.equal(typeof harnessInstallId, 'function', 'harnessInstallId is exported');
   const installIdOne = harnessInstallId('/markets/one', 'alpha');
   const installIdTwo = harnessInstallId('/markets/two', 'alpha');
+  const switchIdOne = harnessSwitchId('/markets/one', 'alpha');
+  const switchIdTwo = harnessSwitchId('/markets/two', 'alpha');
   assert.notEqual(installIdOne, installIdTwo, 'duplicate marketplace names produce distinct install ids from source');
+  assert.notEqual(switchIdOne, switchIdTwo, 'duplicate marketplace names produce distinct switch ids from source');
+  assert.equal(marketWhere(marketOne), 'shared-name · one');
+  assert.equal(marketWhere(marketTwo), 'shared-name · two');
+  assert.equal(pluginLabel('/markets/two', 'alpha'), 'alpha (shared-name · two)');
 
   let domIds: { id: string; tag?: string; disabled?: boolean }[] = [];
   const draw = () => {
@@ -1623,13 +1629,13 @@ test('Harnesses Plugins tab turnPlugin/runEnded and undoTurns manage two-way foc
     setRenderer(() => {
       // Simulate readback moving alpha from Available to Active.
       if (market.clicks.some(c => c.ran)) {
-        domIds = [{ id: 'harness-plugin-switch-shared-name-alpha' }, { id: 'harness-plugins-available-toggle', tag: 'summary' }, { id: 'harness-tab-plugins' }];
+        domIds = [{ id: switchIdOne }, { id: 'harness-plugins-available-toggle', tag: 'summary' }, { id: 'harness-tab-plugins' }];
       }
       draw();
     });
     turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
     await waitTurns();
-    assert.equal(document.activeElement?.id, 'harness-plugin-switch-shared-name-alpha', 'Install success focuses newly active switch');
+    assert.equal(document.activeElement?.id, switchIdOne, 'Install success focuses newly active switch');
 
     // 2. Undo removes plugin back to Available AND marketplaces reorder: focus lands on harnessInstallId('/markets/one', 'alpha') by (source, plugin) identity!
     nextView = { ...fullView, marketplaces: [marketTwo, marketOne] };
@@ -1687,7 +1693,7 @@ test('Harnesses Plugins tab turnPlugin/runEnded and undoTurns manage two-way foc
     assert.equal(document.activeElement?.id, 'harness-plugins-available-toggle', 'Refusal when no longer eligible falls back to fold toggle');
 
     // 5. Never steals focus if user moved focus elsewhere (e.g. Find) or switched tool/tab before completion.
-    domIds = [{ id: 'harness-plugin-switch-shared-name-alpha' }, { id: 'harness-plugins-find', tag: 'input' }, { id: 'harness-tab-plugins' }];
+    domIds = [{ id: switchIdOne }, { id: 'harness-plugins-find', tag: 'input' }, { id: 'harness-tab-plugins' }];
     draw();
     const findBox = findById(renderedRoot!, 'harness-plugins-find')!;
     findBox.focus();
@@ -1699,7 +1705,7 @@ test('Harnesses Plugins tab turnPlugin/runEnded and undoTurns manage two-way foc
     let finishSlow!: () => void;
     const slowGate = new Promise<void>(resolve => { finishSlow = resolve; });
     api.turnPlugin = async () => { await slowGate; return nextResult; };
-    domIds = [{ id: 'harness-plugin-switch-shared-name-alpha' }, { id: 'harness-tab-plugins' }];
+    domIds = [{ id: switchIdOne }, { id: 'harness-tab-plugins' }];
     draw();
     setActive(document.body);
     turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
@@ -1721,7 +1727,7 @@ test('Harnesses Plugins tab turnPlugin/runEnded and undoTurns manage two-way foc
       if (callN === 1) await gateOne; else await gateTwo;
       return { done: [{ source: '/markets/one', marketName: 'shared-name', plugin: 'alpha', tool: t, action: 'install', report: okReport(t, 'installed', true) }], before: null, back: [] };
     };
-    domIds = [{ id: installIdOne }, { id: 'harness-plugin-switch-shared-name-alpha' }, { id: 'harness-tab-plugins' }];
+    domIds = [{ id: installIdOne }, { id: switchIdOne }, { id: 'harness-tab-plugins' }];
     draw();
     setActive(document.body);
     turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
@@ -1736,13 +1742,121 @@ test('Harnesses Plugins tab turnPlugin/runEnded and undoTurns manage two-way foc
     setActive(document.body);
     finishSecond();
     await waitTurns();
-    assert.equal(document.activeElement?.id, 'harness-plugin-switch-shared-name-alpha', 'Click 2 keeps its own target and focuses it when finishing on Codex');
+    assert.equal(document.activeElement?.id, switchIdOne, 'Click 2 keeps its own target and focuses it when finishing on Codex');
   } finally {
     setRenderer(() => {});
     renderedRoot = null;
     setActive(null);
     delete api.turnPlugin;
     delete api.undoPluginTurn;
+    delete api.refresh;
+    delete api.plugins;
+    resetMarket();
+  }
+});
+
+test('refused click on Pi Plugins tab keeps Claude Code’s install Undo intact', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  const marketEast: MarketplaceView = {
+    source: '/markets/east', origins: ['central-knot'], name: 'same-market', kind: 'folder', sourceLabel: 'Folder: east',
+    plugins: [{ name: 'alpha', description: 'Alpha east.' }], states: { alpha: {} },
+  };
+  const view = setupWorld(marketEast, tools);
+  putPageData(market.read, view);
+  state.page = 'harnesses';
+  state.harness = 'claude-cli';
+  state.harnessTab = 'plugins';
+  const waitTurns = async () => {
+    for (let i = 0; i < 60 && (market.clicks.some(c => c.state !== 'ended') || !!state.busy); i++) await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 20));
+  };
+  let nextResult: PluginTurnResult = { done: [] };
+  api.turnPlugin = async () => nextResult;
+  api.refresh = async () => state.home;
+  api.plugins = async () => view;
+  try {
+    nextResult = {
+      done: [{ source: '/markets/east', marketName: 'same-market', plugin: 'alpha', tool: 'claude-cli', action: 'install', report: okReport('claude-cli', 'installed', true) }],
+      before: null,
+      back: [{ source: '/markets/east', marketName: 'same-market', plugin: 'alpha', tool: 'claude-cli', action: 'remove' }],
+    };
+    turnPlugin(marketEast, 'alpha', 'let-in', 'claude-cli');
+    await waitTurns();
+    assert.equal(canUndo('claude-cli'), true, 'Claude Code install has Undo');
+
+    state.harness = 'pi-cli';
+    nextResult = { stopped: 'Its marketplace can’t be read now.', done: [] };
+    turnPlugin(marketEast, 'alpha', 'let-in', 'pi-cli');
+    await waitTurns();
+    state.harness = 'claude-cli';
+    assert.equal(canUndo('claude-cli'), true, 'refused click on Pi must not discard Claude Code’s only Undo');
+  } finally {
+    delete api.turnPlugin;
+    delete api.refresh;
+    delete api.plugins;
+    resetMarket();
+  }
+});
+
+test('Harnesses Plugins tab runEnded focuses the acted same-name marketplace switch by source identity and scrolls an offscreen switch row into view', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  const marketEast: MarketplaceView = {
+    source: '/markets/east', origins: ['central-knot'], name: 'same-market', kind: 'folder', sourceLabel: 'Folder: east',
+    plugins: [{ name: 'alpha', description: 'Alpha east.' }], states: { alpha: {} },
+  };
+  const marketWest: MarketplaceView = {
+    source: '/markets/west', origins: ['central-knot'], name: 'same-market', kind: 'folder', sourceLabel: 'Folder: west',
+    plugins: [{ name: 'alpha', description: 'Alpha west.' }], states: { alpha: {} },
+  };
+  const view: PluginsView = { ...setupWorld(marketEast, tools), marketplaces: [marketEast, marketWest] };
+  putPageData(market.read, view);
+  state.page = 'harnesses';
+  state.harness = 'pi-cli';
+  state.harnessTab = 'plugins';
+  const waitTurns = async () => {
+    for (let i = 0; i < 60 && (market.clicks.some(c => c.state !== 'ended') || !!state.busy); i++) await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 20));
+  };
+  const setActive = (el: unknown) => { (document as unknown as { activeElement: unknown }).activeElement = el; };
+  const scrollBox = makeElement('div');
+  scrollBox.attrs.id = 'harness-body';
+  scrollBox.className = 'scroll harness-scroll';
+  scrollBox.scrollTop = 420;
+  scrollBox.getBoundingClientRect = () => ({ top: 0, bottom: 300, height: 300 });
+  const eastRow = makeElement('div');
+  eastRow.className = 'harness-plugin';
+  const swEast = makeElement('button');
+  const westRow = makeElement('div');
+  westRow.className = 'harness-plugin';
+  westRow.getBoundingClientRect = () => ({ top: -120, bottom: -68, height: 52 });
+  const swWest = makeElement('button');
+  const swId = (src: string, p: string) => `harness-plugin-switch-${[src, p].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0)!.toString(16)}_`)).join('-')}`;
+  swEast.attrs.id = swId('/markets/east', 'alpha');
+  swWest.attrs.id = swId('/markets/west', 'alpha');
+  swWest.getBoundingClientRect = () => ({ top: -110, bottom: -86, height: 24 });
+  eastRow.append(swEast);
+  westRow.append(swWest);
+  scrollBox.append(eastRow, westRow);
+  setRenderer(() => { renderedRoot = scrollBox; });
+  renderedRoot = scrollBox;
+  api.turnPlugin = async () => ({
+    done: [{ source: '/markets/west', marketName: 'same-market', plugin: 'alpha', tool: 'pi-cli', action: 'install-items', report: okReport('pi-cli', 'installed', true) }],
+    before: null,
+    back: [{ source: '/markets/west', marketName: 'same-market', plugin: 'alpha', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }],
+  });
+  api.refresh = async () => state.home;
+  api.plugins = async () => view;
+  try {
+    setActive(document.body);
+    turnPlugin(marketWest, 'alpha', 'let-in', 'pi-cli');
+    await waitTurns();
+    assert.ok(scrollBox.scrollTop < 420, `offscreen focused switch row must scroll into view (scrollTop stayed ${scrollBox.scrollTop})`);
+    assert.equal(document.activeElement?.id, swWest.attrs.id, 'focus must land on West’s switch by encoded source+plugin ID');
+  } finally {
+    setRenderer(() => {});
+    renderedRoot = null;
+    setActive(null);
+    delete api.turnPlugin;
     delete api.refresh;
     delete api.plugins;
     resetMarket();

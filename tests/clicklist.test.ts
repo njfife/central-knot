@@ -137,7 +137,7 @@ const { settingsPage } = await import('../src/settingspage.ts');
 const { acting, announce, applyByKind, applyClick, askFlash, busy, closeResult, deleteProfileDef, drawPage, flashRequests, lastResult, leaveResults, pinnedRows, profileEndedLine, profilesBefore, saveProfileDef, selectOff, switchToProfile, whyKindReadOnly, whyReadOnly,
   addTakenOut, loadHome, problemKey, queueClick, readAgain, restoreEvent, setHome, setRenderer, showPage, syncNow, tell, undoAdded, state: app } = await import('../src/app.ts');
 const { repo, repoPage } = await import('../src/repopage.ts');
-const { addMarketplace, applyPluginOps, clickOn, closeRun, forgetMarketplace, lastLines, lineBox, lineBusy, market, pluginBusy, resetMarket, resultOn, runReloads, sessionOffId, shownPlugins, turnFromLine, turnPlugin, undoLabel, undoLast, undoOps, usePlugins, viewCurrent } = await import('../src/pluginstate.ts');
+const { addMarketplace, applyPluginOps, clickOn, closeRun, forgetMarketplace, harnessSwitchId, lastLines, lineBox, lineBusy, market, pluginBusy, resetMarket, resultOn, runReloads, sessionOffId, shownPlugins, turnFromLine, turnPlugin, undoLabel, undoLast, undoOps, usePlugins, viewCurrent } = await import('../src/pluginstate.ts');
 const { clickList, drop, endRun, takeBack, wantedOn } = await import('../src/clicklist.ts');
 const { pin, rowId } = await import('../src/itemrow.ts');
 const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, profileSpan, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
@@ -5167,9 +5167,10 @@ test('Undo from a tool’s Plugins tab restores keyboard focus to that tab’s s
   await main.answer(claudeTurnedOff);
   await settled();
   let focusedId = '';
-  const fakeSwitch = { focus: () => { focusedId = 'harness-plugin-switch-team-alpha'; } };
+  const switchId = harnessSwitchId('/market', 'alpha');
+  const fakeSwitch = { focus: () => { focusedId = switchId; } };
   const prevGet = document.getElementById;
-  document.getElementById = ((id: string) => (id === 'harness-plugin-switch-team-alpha' ? fakeSwitch : prevGet(id))) as typeof document.getElementById;
+  document.getElementById = ((id: string) => (id === switchId ? fakeSwitch : prevGet(id))) as typeof document.getElementById;
   t.mock.method(api, 'undoPluginTurn', async () => ({
     done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-on', report: { tool: 'claude-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],
   }));
@@ -5179,7 +5180,7 @@ test('Undo from a tool’s Plugins tab restores keyboard focus to that tab’s s
   } finally {
     document.getElementById = prevGet;
   }
-  assert.equal(focusedId, 'harness-plugin-switch-team-alpha');
+  assert.equal(focusedId, switchId);
 });
 
 test('a plugin click whose work ends after moving to another tool’s Plugins tab draws nothing there and appears on return', async t => {

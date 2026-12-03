@@ -492,7 +492,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       .map(offer => ({ source: offer.source, name: offer.name, tools: offer.tools.filter(tool => read.tools.includes(tool)) }))
       .filter(offer => offer.tools.length && ![...known.map(item => item.source), ...no].some(source => engine.sameSource(source, offer.source)));
     const shown: PluginsView = { home: ctx.home, tools, clis: Object.fromEntries(tools.map(tool => [tool, !!ctx.binaries[tool]])), canWrite: writing.allowed, reason: writing.allowed ? undefined : writing.reason, marketplaces, desktopOnly, via, versions, suggested,
-      ...(recordRead.problem ? { switchProblem: recordRead.problem } : {}), ...(partsWait ? { partsWait } : {}) };
+      ...(recordRead.problem ? { switchProblem: recordRead.problem } : {}), ...(partsWait ? { partsWait } : {}), ...(complete ? {} : { listUnread: true as const }) };
     // The record of parts from before the library unreadable: no plugin is read as items, and Pi and OpenCode read as unknown.
     const share = host.share?.();
     if (share && recordRead.record && recordRead.partsKnown) await withItems(ctx, share, read.tools, marketplaces, recordRead.record.plugins, put, local);

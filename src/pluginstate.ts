@@ -29,6 +29,7 @@
 // (`activeFold`) across visit/page/marketplace/tab/row changes, toggled by `togglePluginFold`, and read through `readPluginDetail`
 // and `hasCurrentDetail`.
 import { acting, harnessTabShown, noteMove, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
+import { scrollIntoBox } from './dom.ts';
 import { pluginReloads, reloadAdvice, settleReloads, type ReloadAdvice, type ReloadChange, type ReloadItem } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Turn } from './clicklist.ts';
 import { pin, placeIn } from './itemrow.ts';
@@ -177,13 +178,13 @@ const pluginDomKey = (source: string, plugin: string) =>
   [source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0)!.toString(16)}_`)).join('-');
 /** Stable id of a listed plugin group’s Turn off button on the hooks page and Instructions folds, surviving redraws for focus after Undo. */
 export const sessionOffId = (tool: HarnessId, source: string, plugin: string) => `session-off-${tool}-${pluginDomKey(source, plugin)}`;
-/** Stable id of an Available row’s Install / Put items in button on a tool’s Plugins tab, surviving redraws and catalog order changes. */
+/** Stable id of an Available row’s Install / Put button on a tool’s Plugins tab, surviving redraws and catalog order changes. */
 export const harnessInstallId = (source: string, plugin: string) => `harness-plugin-install-${pluginDomKey(source, plugin)}`;
+/** Stable id of an Active row’s switch on a tool’s Plugins tab, keeping same-named marketplaces and hyphenated names distinct. */
+export const harnessSwitchId = (source: string, plugin: string) => `harness-plugin-switch-${pluginDomKey(source, plugin)}`;
 const isHarnessPlugins = (place: RunPlace) => place !== 'plugins' && !onBand(place);
-const harnessFocusIds = (source: string, plugin: string): string[] => {
-  const entry = market.view?.marketplaces.find(each => each.source === source);
-  return [...(entry ? [`harness-plugin-switch-${entry.name}-${plugin}`] : []), harnessInstallId(source, plugin), 'harness-plugins-available-toggle', 'harness-tab-plugins'];
-};
+const harnessFocusIds = (source: string, plugin: string): string[] =>
+  [harnessSwitchId(source, plugin), harnessInstallId(source, plugin), 'harness-plugins-available-toggle', 'harness-tab-plugins'];
 const showsPluginsResult = (place?: RunPlace) => {
   const here = pluginsResultPlace();
   return place !== undefined ? here === place : !!here;
@@ -886,7 +887,9 @@ function runEnded(): void {
     if (target.id === 'plugins-undo' || target.plugin || target.harness) rerender();
     const usable = (id?: string) => { const el = id ? document.getElementById(id) : null; return el && !el.hasAttribute?.('disabled') && !(el as { disabled?: boolean }).disabled ? el : null; };
     const ids = target.harness ? harnessFocusIds(target.harness.source, target.harness.plugin) : [target.id, target.fallbackId];
-    (ids.map(usable).find(Boolean) ?? (target.id === 'plugins-undo' ? document.getElementById('plugins-result') : null))?.focus({ preventScroll: true });
+    const focusEl = ids.map(usable).find(Boolean) ?? (target.id === 'plugins-undo' ? document.getElementById('plugins-result') : null);
+    focusEl?.focus({ preventScroll: true });
+    if (target.harness && focusEl && typeof focusEl.closest === 'function') scrollIntoBox(focusEl.closest('.harness-plugin') ?? focusEl, 'nearest');
   }
 }
 
@@ -894,14 +897,12 @@ function runEnded(): void {
  * One click, in its turn, through main (marketplaces.ts turn: recorded first, then what its table owes): its row says it runs,
  * then what main returned; then the view is read back, so its switch and marks are true and it is free again, and the home owes
  * a read at the run's end. The last reversible click to end holds the one Undo (a refused click with no change and no reversal
- * preserves an earlier surviving Undo). A click another home dropped (resetMarket) is passed over.
+ * preserves an earlier surviving Undo across places). A click another home dropped (resetMarket) is passed over.
  */
 async function runClick(click: PluginClick, home: string): Promise<void> {
   if (!clickList.turns.includes(click)) return;
   const before = profilesBefore();
   click.run.before ??= before;
-  const prev = runs.get(click.place);
-  retire(click.plugin, { source: click.source });
   const view = market.view;
   market.working = { source: click.source, plugin: click.plugin, tools: click.tool ? [click.tool] : view?.tools ?? [] };
   rerender();
@@ -919,6 +920,9 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   const refused = !!result.stopped || result.done.some(step => !succeeded(step.report));
   const hasBack = !!result.back?.length, recorded = !!result.recorded;
   const hasTurn = only ? hasBack : hasBack || recorded || (!!result.back && changed);
+  const prev = runs.get(click.place);
+  // Retire earlier results for this plugin only once this act actually changed something; a refusal leaves other places' Undo intact.
+  if (changed || hasBack || recorded) retire(click.plugin, { source: click.source });
   const keptTurn = !changed && !hasBack && !recorded && (refused || !!only) && prev && !prev.undo && prev.home === home && prev.turn?.back.length ? prev.turn : undefined;
   const madeTurn = !keptTurn && hasTurn ? { source: click.source, plugin: click.plugin, before: result.before ?? null, back: result.back!, ...(only ? { only } : {}) } : undefined;
   if (madeTurn) turnMeta.set(madeTurn, { click, tool: click.tool, libPrep: !only && hasLibPrepOnly(result.done, result.back!), madeDone: result.done });
@@ -1126,11 +1130,19 @@ export function titleShared(source: string, plugin: string, extra: { source: str
     || extra.some(other => other.source !== source && other.plugin === plugin);
 }
 
+/** A marketplace’s label: its title, with its short source (or full source) when another listed marketplace shares that title. */
+export function marketWhere(entry: MarketplaceView): string {
+  const title = marketTitle(entry), same = (market.view?.marketplaces ?? []).filter(other => other.source !== entry.source && marketTitle(other).toLowerCase() === title.toLowerCase());
+  if (!same.length) return title;
+  const tag = entry.sourceLabel && entry.sourceLabel !== title && !same.some(other => other.sourceLabel === entry.sourceLabel) ? entry.sourceLabel : entry.source;
+  return tag && tag !== title ? `${title} · ${tag}` : title;
+}
+
 /** A plugin's name in a result or Undo, with its marketplace in parentheses when another marketplace shares its title or name. */
 export function pluginLabel(source: string, plugin: string, extra: { source: string; plugin: string; marketName?: string }[] = []): string {
   if (!titleShared(source, plugin, extra)) return plugin;
   const entry = market.view?.marketplaces.find(each => each.source === source);
-  const where = entry ? marketTitle(entry) : extra.find(each => each.source === source && each.marketName)?.marketName;
+  const where = entry ? marketWhere(entry) : extra.find(each => each.source === source && each.marketName)?.marketName;
   return where ? `${plugin} (${where})` : plugin;
 }
 

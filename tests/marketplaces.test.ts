@@ -93,11 +93,13 @@ test('The marketplaces listed, for the plugin text: complete only when every lis
     // Central Knot's own list, half written: nothing in it can be told apart from nothing listed.
     await put(join(base, 'data/marketplaces.json'), '[ "half');
     assert.deepEqual(await markets.listings(), { sources: [], complete: false });
+    assert.equal((await markets.view()).listUnread, true, 'PluginsView surfaces listUnread when marketplaces.json cannot be read');
     // Readable again, but a tool's own list of its marketplaces can't be read.
     await put(join(base, 'data/marketplaces.json'), JSON.stringify([market]));
     await put(join(home, '.claude/plugins/known_marketplaces.json'), '{ half');
     assert.deepEqual(await markets.listings(), { sources: [market], complete: false });
-    await markets.view();
+    const partialView = await markets.view();
+    assert.equal(partialView.listUnread, true, 'PluginsView surfaces listUnread when a tool’s marketplace list cannot be read');
     assert.deepEqual(told.at(-1), { sources: [market], complete: false, fresh: false });
   } finally { await cleanup(); }
 });

@@ -1140,6 +1140,8 @@ export interface PluginsView {
   switchProblem?: string;
   /** Why the move of the parts written before the library waits, as the last pass gave it (homepass.ts partsWait), while it does. */
   partsWait?: string;
+  /** True when Central Knot’s marketplaces list, a tool’s list of marketplaces, or the older parts record could not be read (marketplaces.ts listedSources). */
+  listUnread?: true;
 }
 
 // ---------- Usage, read from the tools' session history (usage.ts) ----------

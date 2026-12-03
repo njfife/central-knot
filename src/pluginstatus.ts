@@ -113,7 +113,7 @@ export function installsIn(view: PluginsView, tool: HarnessId): { installed: Ins
   return {
     installed,
     unknown: each.flatMap(({ entry, plugin, install }) => (install.state === 'not-known' ? [{ entry, plugin, reason: install.reason }] : [])),
-    unreadable: view.marketplaces.filter(entry => entry.problem && !entry.plugins.length).map(entry => entry.name),
+    unreadable: view.marketplaces.filter(entry => entry.problem && !entry.plugins.length).map(entry => marketTitle(entry) || entry.source),
   };
 }
 
