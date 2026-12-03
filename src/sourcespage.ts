@@ -60,6 +60,8 @@ export const sources = {
   preview: undefined as SourcePreview | undefined,
   /** What stopped the last Add, Sync this source, Remove or Add on one name, in plain words, until dismissed. */
   problem: undefined as string | undefined,
+  /** Retryable Undo offered beside a failed restore's alert, cleared on dismiss or another action. */
+  retryUndo: undefined as Outcome['act'] | undefined,
   /** The source whose Remove is being asked, in place. */
   confirmRemove: undefined as string | undefined,
   /** Saved sources whose branch/folder/commit fold is open on this visit. */
@@ -80,7 +82,7 @@ interface Comparing { id: string; readAt?: string; kind: ItemKind; key: string; 
 /** Leaving the page or the home: its questions, open folds, and (another home) its view and look, belong to it alone; a reading asked before is not drawn. */
 export function forgetSourcePrompts(homeChanged = false): void {
   loads += 1;
-  sources.problem = undefined;
+  sources.problem = sources.retryUndo = undefined;
   sources.confirmRemove = undefined;
   sources.openWhere.clear();
   sources.openFileLists.clear();
@@ -108,6 +110,8 @@ export async function loadSources(): Promise<void> {
  * After a click that may have changed the library: the home read again, so the Library and every count follow, then the
  * band (what the click did, from `said`, with its one action, and where something changed: Open on the Library at that kind).
  * After Add (`added`, the link just added) the band has no Open: the new source's card has its own Open in the Library.
+ * `origin` gates stale responses to the `home` and `visit` they started on (a home switch drops everything; leaving the page
+ * still updates home/sources without drawing a band); `origin.look` is Undo's read-only home read on success, reading nothing on refusal.
  */
 async function settle(result: SourceResult, said: Said | undefined, sourceId?: string, added?: string, origin?: { home: string; visit: number; look?: boolean }) {
   const fresh = origin?.look ? (!result.stopped ? await api().look() : null) : await api().refresh();
@@ -117,6 +121,7 @@ async function settle(result: SourceResult, said: Said | undefined, sourceId?: s
   keepCompare();
   if (origin && (state.page !== 'sources' || state.visit !== origin.visit)) return;
   sources.problem = result.stopped;
+  sources.retryUndo = result.stopped && result.undoToken ? said?.retry?.(result.undoToken) : undefined;
   sources.confirmRemove = undefined;
   if (said && !result.stopped) {
     if (said.focus) focusWhenDone(said.focus);
@@ -151,7 +156,7 @@ const withLookBusy = (message: string, work: () => Promise<void>) => {
 
 const look = () => withLookBusy('Reading the link…', async () => {
   sources.preview = await api().previewSource(sources.draft, state.home!.home);
-  sources.problem = undefined;
+  sources.problem = sources.retryUndo = undefined;
   clearLookFileLists();
   if (!('token' in sources.preview)) announce(sources.preview.refused, true);
 });
@@ -383,33 +388,45 @@ function turnItems(items: readonly TurnTarget[], on: boolean, owner?: TurnOwner,
 /** What Remove keeps, said in the confirmation before removing a source. */
 const removeWords = () => `Its ${broughtNames()} stay in Central Knot as they are, On or Off, with their versions; they are no longer from it.`;
 
+const undoAct = (source: SourceView, token: string, home: string): Outcome['act'] => {
+  const label = linkLabel(source.link);
+  return {
+    label: 'Undo', id: 'outcome-undo',
+    title: `Add ${label} back as a source${label.endsWith(` (${source.ref})`) ? '' : ` (at ${source.ref})`}`,
+    run: () => { if (!acting()) void undoRemove(source, token, home); },
+  };
+};
+
 const remove = (source: SourceView) => {
   const home = state.home!.home, visit = state.visit, label = linkLabel(source.link);
   return busy('Removing the source…', async () => {
     const result = await api().removeSource(source.id, home);
-    const act: Outcome['act'] | undefined = !result.stopped && result.undoToken ? {
-      label: 'Undo', id: 'outcome-undo', title: `Add ${label} back as a source (at ${source.ref})`,
-      run: () => { if (!acting()) void undoRemove(source, result.undoToken!, home); },
-    } : undefined;
-    await settle(result, { text: `Removed ${label}. Its items stay in Central Knot.`, warns: false, ...(act ? { act } : {}) }, undefined, undefined, { home, visit });
+    const act = !result.stopped && result.undoToken ? undoAct(source, result.undoToken, home) : undefined;
+    await settle(result, {
+      text: `Removed ${label}. Its items stay in Central Knot.`, warns: false,
+      focus: act ? 'outcome-undo' : 'outcome-dismiss', failFocus: 'source-problem-dismiss', ...(act ? { act } : {}),
+    }, undefined, undefined, { home, visit });
   });
 };
 
 const undoRemove = (source: SourceView, token: string, home: string) => {
   const visit = state.visit, label = linkLabel(source.link);
+  sources.retryUndo = undefined;
   return busy(`Adding ${label} back…`, async () => {
     const result = await api().restoreSource(token, home);
-    await settle(result, { text: `Added ${label} back.`, warns: false, focus: `source-remove-${source.id}`, failFocus: 'source-problem-dismiss' }, undefined, undefined, { home, visit, look: true });
+    await settle(result, {
+      text: `Added ${label} back.`, warns: false, focus: `source-remove-${source.id}`, failFocus: 'source-problem-dismiss', retry: next => undoAct(source, next, home),
+    }, undefined, undefined, { home, visit, look: true });
   });
 };
 
 /**
  * A click's band: its sentences, whether it took an item out of tools (a warning, not a tick), History's note, its one action,
- * and the page it offers to open (`open`: that of the first kind where something changed).
+ * focus targets on success/failure, a retry action (`retry`) for a failed Undo, and the page it offers to open (`open`).
  */
 interface Said {
   text: string; warns: boolean; note?: string; undo?: { id: string; label: string }; act?: Outcome['act'];
-  focus?: string; failFocus?: string; made?: { kind: ItemKind; key: string; name: string }[]; mixed?: boolean; open?: PageKind;
+  retry?: (token: string) => Outcome['act']; focus?: string; failFocus?: string; made?: { kind: ItemKind; key: string; name: string }[]; mixed?: boolean; open?: PageKind;
 }
 
 /**
@@ -745,9 +762,11 @@ function sourceRow(source: SourceView) {
       removed.map(({ fact, kind }) => removedRow(fact, kind, locked, source.link, source.id))) : null);
 }
 
-/** What stopped the last click, until dismissed. */
+/** What stopped the last click, until dismissed; offers Undo beside a failed restore that can be tried again. */
 const problemBand = () => (sources.problem ? h('div.band.band-danger', { role: 'alert' }, icon('circle-alert', 14), h('span.band-text', {}, sources.problem),
-  closeButton(() => { sources.problem = undefined; rerender(); }, { id: 'source-problem-dismiss' })) : null);
+  sources.retryUndo ? button({ variant: 'outline', size: 'small', label: sources.retryUndo.label, id: sources.retryUndo.id, disabled: !!acting(),
+    attrs: sources.retryUndo.title ? { title: sources.retryUndo.title } : {}, onclick: sources.retryUndo.run }) : null,
+  closeButton(() => { sources.problem = sources.retryUndo = undefined; rerender(); }, { id: 'source-problem-dismiss' })) : null);
 
 export function sourcesPage(): HTMLElement {
   const view = sources.view;

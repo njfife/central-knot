@@ -3,7 +3,6 @@
 // line's and the Add band's file mark (Central Knot's own text of an item it holds, opened inside that line or under the band;
 // none on one coming in or one Central Knot has a different item for).
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,7 +13,7 @@ import type { ItemKind } from '../src/library.ts';
 import { libraryEntry } from '../src/historyactions.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { applySkills, restoreSkill, skillsView, skillVersionFile } from '../src/skills.ts';
-import { addSource, checkSource, compareItem, lookItemFile, previewSource, removeSource, restoreSource, rowClick, SOURCE_RESTORE_GONE, sourcesView, type RemovedSource } from '../src/sources.ts';
+import { addSource, checkSource, compareItem, createSourceUndo, lookItemFile, previewSource, removeSource, restoreSource, rowClick, SOURCE_RESTORE_GONE, sourcesView } from '../src/sources.ts';
 import type { Change, FileRead, HarnessId, HomeView, InstalledPlugin, Profile, SourceCompare, SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import { everywhere, folderOf, put, sandbox, skillText, type Box } from './skillclicks.ts';
@@ -58,7 +57,8 @@ let restoreSourceHook: ((token: string, home: string, run: () => Promise<SourceR
 let refreshCount = 0;
 let lookCount = 0;
 let applyCount = 0;
-let removedReceipt: (RemovedSource & { token: string; home: string; busy?: boolean }) | undefined;
+const sourceUndo = createSourceUndo();
+let lastUndoToken: string | undefined;
 const sourceElsewhere = { stopped: 'The home on screen is not the one open. Nothing was written. Read it again.', reloads: [], view: null };
 
 const api = {
@@ -83,21 +83,13 @@ const api = {
     if (home !== boxNow?.home) return sourceElsewhere;
     const { removed, ...result } = await removeSource(boxNow.context, boxNow.tools, id);
     if (!removed) return result;
-    removedReceipt = { token: randomUUID(), home, ...removed };
-    return { ...result, undoToken: removedReceipt.token };
+    lastUndoToken = sourceUndo.remember(home, removed);
+    return { ...result, undoToken: lastUndoToken };
   },
   restoreSource: async (token: string, home: string): Promise<SourceResult> => {
-    const run = async (): Promise<SourceResult> => {
-      if (home !== boxNow?.home || typeof token !== 'string') return sourceElsewhere;
-      const saved = removedReceipt;
-      if (!saved || saved.token !== token || saved.home !== home || saved.busy) return { stopped: SOURCE_RESTORE_GONE, reloads: [], view: null };
-      saved.busy = true;
-      try {
-        return await restoreSource(boxNow.context, async () => boxNow!.tools, saved, work => work(), () => boxNow?.home === home && removedReceipt === saved);
-      } finally {
-        if (removedReceipt === saved) removedReceipt = undefined;
-      }
-    };
+    const run = async (): Promise<SourceResult> => (home === boxNow?.home && typeof token === 'string'
+      ? sourceUndo.restore(token, home, () => boxNow?.home, (saved, stillValid) => restoreSource(boxNow!.context, async () => boxNow!.tools, saved, work => work(), stillValid))
+      : sourceElsewhere);
     return restoreSourceHook ? restoreSourceHook(token, home, run) : run();
   },
   checkSource: async (id: string) => checkSource(boxNow!.context, async () => boxNow!.tools, id, work => work()),
@@ -167,7 +159,8 @@ async function openOnBox(box: Box, extra: Partial<HomeView> = {}, onSkills?: (sk
   restoreSourceHook = undefined;
   refreshCount = 0;
   lookCount = 0;
-  removedReceipt = undefined;
+  sourceUndo.clear();
+  lastUndoToken = undefined;
   drop(() => true);
   endRun();
   state.page = 'sources';
@@ -1396,7 +1389,7 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     sources.draft = 'https://github.com/team/draft-kept';
     draw();
 
-    // Remove -> Confirm shows band with #outcome-undo and "(at main)" help.
+    // Remove -> Confirm shows band with #outcome-undo, "(at main)" help (link had no branch), and focuses #outcome-undo.
     findById(rendered, `source-remove-${id}`)!.click();
     findById(rendered, `source-remove-confirm-${id}`)!.click();
     await flush();
@@ -1406,7 +1399,8 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     assert.ok(undoBtn, 'Remove band includes #outcome-undo');
     assert.equal(textOf(undoBtn), 'Undo');
     assert.equal(undoBtn.attrs.title, 'Add github.com/team/undo-page back as a source (at main)');
-    const firstToken = removedReceipt!.token;
+    assert.equal((document.activeElement as FakeNode | null)?.id, 'outcome-undo', 'focus lands on Undo after confirming Remove');
+    const firstToken = lastUndoToken!;
 
     // Click #outcome-undo: uses api().look(), never api().refresh(), restores row, keeps draft, focuses #source-remove-<id>.
     refreshCount = 0;
@@ -1422,11 +1416,12 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     // Consumed receipt cannot be reused after success.
     assert.equal((await api.restoreSource(firstToken, box.home)).stopped, SOURCE_RESTORE_GONE);
 
-    // Unreachable remote: neither look() nor refresh() runs, red problemBand focuses #source-problem-dismiss, draft stays, receipt consumed.
+    // Unreachable remote: neither look() nor refresh() runs, red problemBand focuses #source-problem-dismiss,
+    // draft stays, AND Undo stays offered so a second press tries again and succeeds once reachable.
     findById(rendered, `source-remove-${id}`)!.click();
     findById(rendered, `source-remove-confirm-${id}`)!.click();
     await flush();
-    const failToken = removedReceipt!.token;
+    const failToken = lastUndoToken!;
     await rename(repo.dir, `${repo.dir}.away`);
     movedAway = true;
     refreshCount = 0;
@@ -1442,9 +1437,64 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     assert.ok(textOf(danger.querySelector('.band-text')).startsWith('Couldn’t add github.com/team/undo-page back.'));
     assert.equal((document.activeElement as FakeNode | null)?.id, 'source-problem-dismiss');
     assert.equal(sources.draft, 'https://github.com/team/draft-kept');
-    assert.equal((await api.restoreSource(failToken, box.home)).stopped, SOURCE_RESTORE_GONE, 'failed Undo consumes receipt');
+    const retryBtn = findById(danger, 'outcome-undo')!;
+    assert.ok(retryBtn, 'failed fetch keeps Undo offered on the danger band');
+    assert.equal(retryBtn.attrs.title, 'Add github.com/team/undo-page back as a source (at main)');
+
+    // Second press succeeds once the remote is reachable again, and only then consumes the receipt.
     await rename(`${repo.dir}.away`, repo.dir);
     movedAway = false;
+    refreshCount = 0;
+    lookCount = 0;
+    retryBtn.click();
+    await flush();
+    assert.equal(lookCount, 1);
+    assert.equal(refreshCount, 0);
+    assert.ok(findById(rendered, `source-${id}`), 'retrying Undo restores the same source row');
+    assert.equal(textOf(findNode(rendered, el => 'data-outcome' in el.attrs)?.querySelector('.band-text')), 'Added github.com/team/undo-page back.');
+    assert.equal((document.activeElement as FakeNode | null)?.id, `source-remove-${id}`);
+    assert.equal((await api.restoreSource(failToken, box.home)).stopped, SOURCE_RESTORE_GONE, 'successful retry consumes receipt');
+
+    // Permanent refusal (link re-added before Undo) offers no retry Undo on the danger band and consumes the receipt.
+    findById(rendered, `source-remove-${id}`)!.click();
+    findById(rendered, `source-remove-confirm-${id}`)!.click();
+    await flush();
+    const permToken = lastUndoToken!;
+    const lookRe = await previewSource(box.context, box.tools, 'https://github.com/team/undo-page');
+    assert.ok('token' in lookRe);
+    await addSource(box.context, box.tools, lookRe.token);
+    findById(rendered, 'outcome-undo')!.click();
+    await flush();
+    const permDanger = findNode(rendered, el => el.classList.contains('band-danger'))!;
+    assert.equal(textOf(permDanger.querySelector('.band-text')), 'That link is a source already: its row is below.');
+    assert.equal(findById(permDanger, 'outcome-undo'), undefined, 'permanent refusal drops Undo');
+    assert.equal((await api.restoreSource(permToken, box.home)).stopped, SOURCE_RESTORE_GONE);
+    await loadSources();
+    const readdedId = sources.view!.sources[0]!.id;
+    findById(rendered, `source-remove-${readdedId}`)!.click();
+    findById(rendered, `source-remove-confirm-${readdedId}`)!.click();
+    await flush();
+
+    // Branch already named in link label omits repeated "(at main)" from hover; Remove without Undo focuses #outcome-dismiss.
+    await addViaPage(box, 'https://github.com/team/undo-page/tree/main');
+    const branchId = sources.view!.sources[0]!.id;
+    findById(rendered, `source-remove-${branchId}`)!.click();
+    findById(rendered, `source-remove-confirm-${branchId}`)!.click();
+    await flush();
+    assert.equal(findById(rendered, 'outcome-undo')!.attrs.title, 'Add github.com/team/undo-page (main) back as a source');
+    assert.equal((document.activeElement as FakeNode | null)?.id, 'outcome-undo');
+    findById(rendered, 'outcome-undo')!.click();
+    await flush();
+    removeSourceHook = async (rid, home) => {
+      const { removed: _drop, ...res } = await removeSource(box.context, box.tools, rid);
+      return res;
+    };
+    findById(rendered, `source-remove-${branchId}`)!.click();
+    findById(rendered, `source-remove-confirm-${branchId}`)!.click();
+    await flush();
+    removeSourceHook = undefined;
+    assert.equal(findById(rendered, 'outcome-undo'), undefined);
+    assert.equal((document.activeElement as FakeNode | null)?.id, 'outcome-dismiss', 'focus lands on band × when no Undo is offered');
 
     // Double press: clicking #outcome-undo twice while busy sends only one restore, and a concurrent IPC call hits saved.busy.
     await addViaPage(box, 'https://github.com/team/undo-page');
@@ -1452,7 +1502,6 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     findById(rendered, `source-remove-${id2}`)!.click();
     findById(rendered, `source-remove-confirm-${id2}`)!.click();
     await flush();
-    const doubleToken = removedReceipt!.token;
     let releaseDouble!: () => void;
     let restoreCalls = 0;
     restoreSourceHook = async (token, home, run) => {
@@ -1480,7 +1529,7 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     findById(rendered, `source-remove-${id2}`)!.click();
     findById(rendered, `source-remove-confirm-${id2}`)!.click();
     await flush();
-    const homeAToken = removedReceipt!.token;
+    const homeAToken = lastUndoToken!;
     await openOnBox(otherBox);
     assert.equal((await api.restoreSource(homeAToken, box.home)).stopped, sourceElsewhere.stopped);
     assert.equal((await api.restoreSource(homeAToken, otherBox.home)).stopped, SOURCE_RESTORE_GONE);
@@ -1522,8 +1571,7 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     removeSourceHook = async (rid, home) => {
       await new Promise<void>(done => { releaseRem = done; });
       const { removed, ...result } = await removeSource(box.context, box.tools, rid);
-      if (removed) removedReceipt = { token: randomUUID(), home, ...removed };
-      return removed ? { ...result, undoToken: removedReceipt!.token } : result;
+      return removed ? { ...result, undoToken: sourceUndo.remember(home, removed) } : result;
     };
     findById(rendered, `source-remove-${remId}`)!.click();
     findById(rendered, `source-remove-confirm-${remId}`)!.click();

@@ -8272,10 +8272,11 @@ async function sourcesFlow() {
     await until(async () => !(await a.exists(`#source-${id}`))) && record()?.on === true && !!record()?.versions.length
     && /Removed github\.com\/stephenturner\/skill-deslop \(main\)\. Its items stay in Central Knot\.$/.test((await a.text('.band-done .band-text') ?? '').trim())
     && await a.run(`document.querySelector('#source-link').value`) === 'https://github.com/team/unrelated-draft', await a.text('.page'));
-  check('Remove result band offers Undo with (at main) hover',
+  check('Remove result band offers Undo without repeating the branch and moves focus to Undo',
     (await a.text('#outcome-undo'))?.trim() === 'Undo'
-    && await a.run(`document.getElementById('outcome-undo')?.title`) === 'Add github.com/stephenturner/skill-deslop (main) back as a source (at main)',
-    await a.text('.band-done'));
+    && await a.run(`document.getElementById('outcome-undo')?.title`) === 'Add github.com/stephenturner/skill-deslop (main) back as a source'
+    && await a.run(`document.activeElement?.id`) === 'outcome-undo',
+    [await a.text('.band-done'), await a.run(`document.getElementById('outcome-undo')?.title`), await a.run(`document.activeElement?.id`)]);
   for (const [w, h] of [[860, 560], [1316, 822]]) { await sizeTo(a, w, h); same(`Remove Undo band fits at ${w}×${h}`, await a.run(CUT_OFF), []); }
   await fullSize(a);
 
@@ -8294,18 +8295,28 @@ async function sourcesFlow() {
   await a.click(`#source-remove-confirm-${id}`);
   await until(() => a.exists('#outcome-undo'));
   renameSync(deslop, `${deslop}.away`);
+  let movedAway = true;
   try {
     await a.click('#outcome-undo');
-    check('unreachable Undo shows red alert starting with Couldn’t add … back., leaves row absent, keeps draft, and focuses dismiss',
+    check('unreachable Undo shows red alert starting with Couldn’t add … back., keeps Undo offered, leaves row absent, keeps draft, and focuses dismiss',
       await until(async () => (await a.text('.band-danger .band-text') ?? '').trim().startsWith('Couldn’t add github.com/stephenturner/skill-deslop (main) back.'))
+      && (await a.text('.band-danger #outcome-undo'))?.trim() === 'Undo'
       && !(await a.exists(`#source-${id}`))
       && await a.run(`document.querySelector('#source-link').value`) === 'https://github.com/team/unrelated-draft'
       && await a.run(`document.activeElement?.id`) === 'source-problem-dismiss',
       [await a.text('.bands'), await a.run(`document.activeElement?.id`)]);
     for (const [w, h] of [[860, 560], [1316, 822]]) { await sizeTo(a, w, h); same(`unreachable Undo alert fits at ${w}×${h}`, await a.run(CUT_OFF), []); }
     await fullSize(a);
-  } finally {
     renameSync(`${deslop}.away`, deslop);
+    movedAway = false;
+    await a.click('.band-danger #outcome-undo');
+    check('retrying Undo after the link returns puts the same source row back and focuses Remove…',
+      await until(() => a.exists(`#source-${id}`))
+      && (await a.text('.band-done .band-text'))?.trim() === 'Added github.com/stephenturner/skill-deslop (main) back.'
+      && await a.run(`document.activeElement?.id`) === `source-remove-${id}`,
+      [await a.text('.bands'), await a.run(`document.activeElement?.id`)]);
+  } finally {
+    if (movedAway) renameSync(`${deslop}.away`, deslop);
   }
   same('no page errors on Sources', a.pageErrors, []);
   await a.quit();

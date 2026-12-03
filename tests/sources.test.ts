@@ -1,11 +1,12 @@
 // Sources, on real folders and made-up Git repositories standing in for links (tests/sourcerepo.ts: nothing reaches the
 // network): the owner's example first, then each row of the source's table (library.ts A SOURCE) and each way it goes wrong,
 // one worked example each. The table itself, row by row, is in tests/library.test.ts.
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pruneHistory, readHistory } from '../src/history.ts';
@@ -15,8 +16,8 @@ import { applyAgents } from '../src/agents.ts';
 import { lineDiff } from '../src/diff.ts';
 import { DAY_MS } from '../src/model.ts';
 import { applyServers } from '../src/servers.ts';
-import { addSource, checkDue, checkSource, compareItem, lookItemFile, previewSource, removeSource, restoreSource, rowClick, SOURCE_CHECK_EVERY_MS, sourcesView } from '../src/sources.ts';
-import { copyOf, lookOf, readSources, saveSources } from '../src/sourcestore.ts';
+import { addSource, checkDue, checkSource, compareItem, createSourceUndo, lookItemFile, previewSource, removeSource, restoreSource, rowClick, SOURCE_CHECK_EVERY_MS, SOURCE_RESTORE_GONE, sourcesView } from '../src/sources.ts';
+import { copyOf, lookOf, readSources, saveSources, sourcesFolder } from '../src/sourcestore.ts';
 import { chooseTools } from '../src/toolchoice.ts';
 import type { SourceCompare, SourcePreview } from '../src/types.ts';
 import { bytes, everywhere, folderOf, historyActions, itemOf, put, sandbox, seen, skillText, type Box } from './skillclicks.ts';
@@ -1984,15 +1985,17 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
     // Invalidated receipt / switched home inside turn cleans stage and does not lift format-2 sync.json.
     const gone = await restoreSource(box.context, now(box), saved, inTurn, () => false);
     assert.equal(gone.view, null);
-    assert.equal(gone.stopped, 'That source can no longer be restored from here. Paste its link above to add it again.');
+    assert.equal(gone.stopped, 'That source can no longer be added back from here. Paste its link in Add a source to add it again.');
+    assert.equal(gone.keepUndo, undefined);
     assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), []);
     assert.equal(JSON.parse(await readFile(syncPath, 'utf8')).formatVersion, 2);
 
-    // Pre-fetch duplicate resolved link, occupied ID, and connected Git repo.
+    // Pre-fetch duplicate resolved link, occupied ID (distinct sentence), and connected Git repo.
     await add(box, 'team/undo-guards');
     const dupPre = await restoreSource(box.context, now(box), saved, inTurn);
     assert.equal(dupPre.view, null);
     assert.equal(dupPre.stopped, 'That link is a source already: its row is below.');
+    assert.equal(dupPre.keepUndo, undefined);
     const addedId = (await readSources(box.home)).sources[0]!.id;
     await removeSource(box.context, box.tools, addedId);
 
@@ -2001,7 +2004,8 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
     await saveSources(box.home, [{ ...saved.source, link: 'https://github.com/team/occupied-id', repository: 'https://github.com/team/occupied-id.git' }]);
     const idClash = await restoreSource(box.context, now(box), saved, inTurn);
     assert.equal(idClash.view, null);
-    assert.equal(idClash.stopped, 'That link is a source already: its row is below.');
+    assert.equal(idClash.stopped, 'Another source is already recorded in its place. Paste its link in Add a source to add it again.');
+    assert.equal(idClash.keepUndo, undefined);
     await saveSources(box.home, []);
 
     // Mid-fetch duplicate: re-added while restoreSource is fetching outside turn; stage is cleaned.
@@ -2016,6 +2020,7 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
     const midDupRes = await midDup;
     assert.equal(midDupRes.view, null);
     assert.equal(midDupRes.stopped, 'That link is a source already: its row is below.');
+    assert.equal(midDupRes.keepUndo, undefined);
     assert.equal((await readdir(join(box.home, '.central-knot/sources'))).some(name => name.startsWith('.stage-')), false);
     const readdedId = (await readSources(box.home)).sources[0]!.id;
     await removeSource(box.context, box.tools, readdedId);
@@ -2032,15 +2037,20 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
     const midRepoRes = await midRepo;
     assert.equal(midRepoRes.view, null);
     assert.equal(midRepoRes.stopped, 'That is the Git repo Pull and Push use here, so it can’t be a source too. A source is only ever read; that repo stays on the Git repo page.');
+    assert.equal(midRepoRes.keepUndo, undefined);
     assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), []);
     const preRepoRes = await restoreSource(box.context, now(box), saved, inTurn);
     assert.equal(preRepoRes.view, null);
     assert.equal(preRepoRes.stopped, 'That is the Git repo Pull and Push use here, so it can’t be a source too. A source is only ever read; that repo stays on the Git repo page.');
+    assert.equal(preRepoRes.keepUndo, undefined);
     await rm(join(box.home, '.central-knot/repo.json'), { force: true });
 
-    // Failure before install cleans stage; failure at saveSources cleans both stage and newly installed cache.
+    // Pre-install and saveSources write failures return source-specific retryable stops and clean stage + installed cache.
     await writeFile(copyOf(box.home, id), 'blocker');
-    await assert.rejects(() => restoreSource(box.context, now(box), saved, inTurn));
+    const preInstallFail = await restoreSource(box.context, now(box), saved, inTurn);
+    assert.equal(preInstallFail.view, null);
+    assert.equal(preInstallFail.keepUndo, true);
+    assert.ok(preInstallFail.stopped?.startsWith('Couldn’t add github.com/team/undo-guards back.'), preInstallFail.stopped ?? 'missing');
     assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), [id], 'failed pre-install leaves no orphan stage');
     await rm(copyOf(box.home, id), { force: true });
 
@@ -2054,16 +2064,65 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
         return saved.index;
       },
     };
-    await assert.rejects(() => restoreSource(box.context, now(box), failingSave, inTurn));
+    const saveFail = await restoreSource(box.context, now(box), failingSave, inTurn);
+    assert.equal(saveFail.view, null);
+    assert.equal(saveFail.keepUndo, true);
+    assert.ok(saveFail.stopped?.startsWith('Couldn’t add github.com/team/undo-guards back.'), saveFail.stopped ?? 'missing');
     assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), [], 'saveSources failure removes both stage and installed cache');
     await rm(sourcesJson, { recursive: true, force: true });
+
+    // Read-only sources folder at commit (after fetch) returns a source-specific permission message and keeps Undo retryable;
+    // any leftover stage stranded while read-only is cleared by the next Undo or Add without disturbing active stages.
+    if (!lockSkip) {
+      let releaseRo!: () => void;
+      let joinedRo!: () => void;
+      const waitRo = new Promise<void>(done => { joinedRo = done; });
+      const heldRo = new Promise<void>(done => { releaseRo = done; });
+      const roRestore = restoreSource(box.context, now(box), saved, async work => { joinedRo(); await heldRo; return work(); });
+      await within('read-only commit joining turn', waitRo);
+      const roRes = await withLock(sourcesFolder(box.home), 'dir-readonly', async () => {
+        releaseRo();
+        return roRestore;
+      });
+      assert.equal(roRes.view, null);
+      assert.equal(roRes.keepUndo, true);
+      assert.match(roRes.stopped ?? '', /Couldn’t add github\.com\/team\/undo-guards back\. .*couldn’t be written/i);
+      // Leftover .stage-* from the read-only failure is cleared by the next Undo.
+      const retried = await restoreSource(box.context, now(box), saved, inTurn);
+      assert.equal(retried.stopped, undefined);
+      assert.deepEqual(await readdir(sourcesFolder(box.home)), [id], 'next Undo clears leftover stage');
+      await removeSource(box.context, box.tools, id);
+    }
+
+    // Leftover nested clone stage (`.stage-<uuid>.<uuid2>`) is cleared on Add while leaving a concurrently active stage intact.
+    const orphanStage = join(sourcesFolder(box.home), `.stage-${randomUUID()}.${randomUUID()}`);
+    await mkdir(orphanStage, { recursive: true });
+    await writeFile(join(orphanStage, 'SKILL.md'), 'orphan');
+    let releaseLive!: () => void;
+    let joinedLive!: () => void;
+    const waitLive = new Promise<void>(done => { joinedLive = done; });
+    const heldLive = new Promise<void>(done => { releaseLive = done; });
+    const liveRestore = restoreSource(box.context, now(box), saved, async work => { joinedLive(); await heldLive; return work(); });
+    await within('concurrent active stage', waitLive);
+    assert.equal(existsSync(orphanStage), false, 'next Undo clears leftover orphan stage before fetch');
+    const orphan2 = join(sourcesFolder(box.home), `.stage-${randomUUID()}.${randomUUID()}`);
+    await mkdir(orphan2, { recursive: true });
+    await writeFile(join(orphan2, 'SKILL.md'), 'orphan2');
+    const look = await previewSource(box.context, box.tools, 'https://github.com/team/occupied-id');
+    assert.ok('token' in look);
+    const addedOther = await addSource(box.context, box.tools, look.token);
+    assert.equal(addedOther.stopped, undefined);
+    assert.equal(existsSync(orphan2), false, 'next Add clears leftover orphan stage');
+    assert.ok((await readdir(sourcesFolder(box.home))).some(name => name.startsWith('.stage-')), 'concurrent active stage is preserved');
+    releaseLive();
+    assert.equal((await liveRestore).stopped, undefined);
   } finally {
     if (movedAway) await rename(`${repo.dir}.away`, repo.dir);
     await box.cleanup();
   }
 });
 
-test('A source check begun before Remove and landing after Remove + Undo is dropped, while a fresh check after Undo succeeds', async () => {
+test('A source check or daily sweep begun before Remove (including one delayed in its first gate) is dropped after Remove + Undo, while a fresh check succeeds', async () => {
   const box = await sandbox();
   try {
     const { repo, id } = await oneSkill(box, 'undo-race', { skill: 'notes', on: true });
@@ -2098,11 +2157,125 @@ test('A source check begun before Remove and landing after Remove + Undo is drop
     }, afterUndo, 'stale pre-Remove check overwrites neither cache nor library');
     assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), [id]);
 
+    // A single check delayed inside its initial libraryGate before its first await finishes also drops after Remove + Undo.
+    await repo.commit({ 'SKILL.md': skillMd('notes', 'Gate race.') }, '2026-11-03T10:00:00Z');
+    let delayedCheck: Promise<Awaited<ReturnType<typeof checkSource>>>;
+    let unblocked = false;
+    let unblockGate: () => Promise<void> = async () => {};
+    if (process.platform === 'win32') {
+      let releaseWin!: () => void;
+      const storeReal = await realpath(join(box.home, '.central-knot'));
+      const reads = new Map<string, Promise<unknown>>([[`folderAccess ${storeReal}`, new Promise<void>(done => { releaseWin = done; })]]);
+      delayedCheck = checkSource({ ...box.context, reads }, now(box), id, inTurn);
+      unblockGate = async () => { if (unblocked) return; unblocked = true; releaseWin(); };
+    } else {
+      const fifo = join(box.base, 'gate-settings.fifo');
+      execFileSync('mkfifo', [fifo]);
+      const realSettings = await readFile(box.context.settingsPath, 'utf8');
+      delayedCheck = checkSource({ ...box.context, settingsPath: fifo }, now(box), id, inTurn);
+      unblockGate = async () => {
+        if (unblocked) return;
+        unblocked = true;
+        await writeFile(fifo, realSettings);
+        await rm(fifo, { force: true });
+        await writeFile(fifo, realSettings);
+      };
+    }
+    try {
+      const remGate = await removeSource(box.context, box.tools, id);
+      const restGate = await restoreSource(box.context, now(box), remGate.removed!, inTurn);
+      assert.equal(restGate.stopped, undefined);
+      assert.equal(await bodyOf(box, 'notes'), 'First.');
+      await unblockGate();
+      const gateStale = await delayedCheck;
+      assert.equal(gateStale.stopped, 'That source was removed meanwhile. Nothing was changed.');
+      assert.equal(await bodyOf(box, 'notes'), 'First.', 'check delayed in initial gate does not run the restored source');
+    } finally {
+      await unblockGate().catch(() => undefined);
+    }
+
+    // Daily sweep (`checkDue`) with two due sources: removing + restoring the second while the first is running skips the second.
+    const first = await oneSkill(box, 'sweep-first', { skill: 'first-s', on: true });
+    const old = new Date(Date.now() - SOURCE_CHECK_EVERY_MS - 60_000).toISOString();
+    await saveSources(box.home, (await readSources(box.home)).sources.map(s => ({ ...s, readAt: old })));
+    // Order: first-s before undo-race so first-s runs first in checkDue.
+    const currentList = (await readSources(box.home)).sources;
+    await saveSources(box.home, [currentList.find(s => s.id === first.id)!, currentList.find(s => s.id === id)!]);
+    let inFirst!: () => void;
+    let finishFirst!: () => void;
+    const firstStarted = new Promise<void>(done => { inFirst = done; });
+    const firstHeld = new Promise<void>(done => { finishFirst = done; });
+    let turns = 0;
+    const sweeping = checkDue(box.context, now(box), async work => {
+      if (++turns === 1) { inFirst(); await firstHeld; }
+      return work();
+    }, { syncOn: true });
+    await within('daily sweep starting first source', firstStarted);
+    try {
+      const remSweep = await removeSource(box.context, box.tools, id);
+      await repo.commit({ 'SKILL.md': skillMd('notes', 'Sweep should leave this alone.') }, '2026-11-04T10:00:00Z');
+      assert.equal((await restoreSource(box.context, now(box), remSweep.removed!, inTurn)).stopped, undefined);
+      assert.equal(await bodyOf(box, 'notes'), 'First.');
+      finishFirst();
+      const checked = await sweeping;
+      assert.equal(checked.find(entry => entry.link === 'https://github.com/team/undo-race'), undefined, 'daily sweep skips source removed+restored after sweep began');
+      assert.equal(await bodyOf(box, 'notes'), 'First.');
+    } finally {
+      finishFirst();
+      await sweeping;
+    }
+
     // A fresh check after Undo succeeds normally.
-    await repo.commit({ 'SKILL.md': skillMd('notes', 'Second.') }, '2026-11-02T10:00:00Z');
     const fresh = await check(box, id);
     assert.equal(fresh.stopped, undefined);
     assert.deepEqual(answered(fresh), [{ name: 'notes', answer: 'update' }]);
-    assert.equal(await bodyOf(box, 'notes'), 'Second.');
+    assert.equal(await bodyOf(box, 'notes'), 'Sweep should leave this alone.');
   } finally { await box.cleanup(); }
+});
+
+test('createSourceUndo keeps a receipt across fetch/write failures, blocks concurrent double presses, and consumes on success, permanent refusal, or home switch', async () => {
+  const undo = createSourceUndo();
+  const sample = {
+    source: { id: 'id-1', link: 'https://github.com/team/a', repository: 'https://github.com/team/a.git', ref: 'main', folder: '', commit: 'abc', commitAt: '2026-11-01T00:00:00.000Z', readAt: '2026-11-01T00:00:00.000Z', addedAt: '2026-11-01T00:00:00.000Z' },
+    index: 0,
+  };
+  let openHome: string | undefined = '/home/a';
+  const token = undo.remember('/home/a', sample);
+
+  // Retryable failure (`keepUndo: true`) keeps receipt and returns `undoToken`, so a second press tries again and succeeds.
+  const retryable = await undo.restore(token, '/home/a', () => openHome, async () => ({ stopped: 'Couldn’t add a back. Offline.', reloads: [], view: null, keepUndo: true }));
+  assert.equal(retryable.undoToken, token);
+  // Concurrent double press is refused while first is busy without consuming the receipt.
+  let releaseBusy!: () => void;
+  const firstRun = undo.restore(token, '/home/a', () => openHome, async () => {
+    await new Promise<void>(done => { releaseBusy = done; });
+    return { reloads: [], view: null };
+  });
+  const secondRun = await undo.restore(token, '/home/a', () => openHome, async () => assert.fail('must not enter run while busy'));
+  assert.equal(secondRun.stopped, SOURCE_RESTORE_GONE);
+  releaseBusy();
+  const succeeded = await firstRun;
+  assert.equal(succeeded.stopped, undefined);
+  assert.equal(succeeded.undoToken, undefined);
+  // Consumed after success.
+  assert.equal((await undo.restore(token, '/home/a', () => openHome, async () => assert.fail('consumed'))).stopped, SOURCE_RESTORE_GONE);
+
+  // Permanent refusal (`keepUndo` absent) consumes receipt.
+  const tokPerm = undo.remember('/home/a', sample);
+  const perm = await undo.restore(tokPerm, '/home/a', () => openHome, async () => ({ stopped: 'That link is a source already: its row is below.', reloads: [], view: null }));
+  assert.equal(perm.undoToken, undefined);
+  assert.equal((await undo.restore(tokPerm, '/home/a', () => openHome, async () => assert.fail('consumed'))).stopped, SOURCE_RESTORE_GONE);
+
+  // Home switch via clear() or mid-flight home change invalidates receipt and never returns a stale undoToken.
+  const tokSwitch = undo.remember('/home/a', sample);
+  undo.clear();
+  assert.equal((await undo.restore(tokSwitch, '/home/a', () => openHome, async () => assert.fail('cleared'))).stopped, SOURCE_RESTORE_GONE);
+
+  const tokMid = undo.remember('/home/a', sample);
+  const midRes = await undo.restore(tokMid, '/home/a', () => openHome, async (_entry, stillValid) => {
+    openHome = '/home/b';
+    assert.equal(stillValid(), false);
+    return { stopped: 'Couldn’t add a back. Offline.', reloads: [], view: null, keepUndo: true };
+  });
+  assert.equal(midRes.undoToken, undefined, 'failed restore after home switch does not re-emit undoToken');
 });
