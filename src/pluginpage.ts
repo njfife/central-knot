@@ -146,7 +146,7 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
     const box = boxOf(view, entry, plugin.name, tool, { mark, words });
     // Under the box: what it has, or what the box says more (why it is off); in Pi, OpenCode and Antigravity, where none
     // of its items is on, each non-clash reason on its own line, then shared-folder clashes and each name of his (yourLines);
-    // his own copy's Use the plugin's copy is on its item's row (clashMeta).
+    // his own copy's Use the plugin's copy and version consequence are on its item's row (clashMeta).
     const items = entry.items?.[plugin.name];
     const notIn = items?.notIn?.[tool];
     const why = notIn?.nonClash ?? notIn?.reasons ?? [];
@@ -156,8 +156,8 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
     const inst = stateOf(entry, plugin.name, tool);
     const other = inst.state === 'installed' ? marketplaceVersionNote(inst.version, compareTo) : undefined;
     const withInfo = !box.held && !!box.line && !!box.off;
-    const boxText = box.line ? (ownClashes.length ? `${box.line} Using the plugin’s copy keeps ${names[tool]}’s as a version.` : box.line) : status(tool, mark);
-    const stateSpan = h('span.plugin-tool-state', { title: box.line ? (ownClashes.length ? boxText : box.off) : words }, boxText, !withInfo && other ? versionNote(other) : null);
+    const boxText = box.line ? (ownClashes.length && box.line.startsWith(`${names[tool]} has its own `) ? box.line.replace(`${names[tool]} has its own `, 'Has its own ').replace(/\.$/, '') : box.line) : status(tool, mark);
+    const stateSpan = h('span.plugin-tool-state', { title: box.line ? box.off : words }, boxText, !withInfo && other ? versionNote(other) : null);
     const state = why.length ? why.map(reason => h('span.plugin-tool-state.plugin-tool-why', {}, reason))
       : box.held && (yours.length || clashes.length) ? null
         : withInfo ? [h('span.plugin-tool-state-row', {}, stateSpan, infoMark(`pwhy-${marketIndex}-${plugin.name}-${tool}`, `${names[tool]}: ${box.line}`, box.off)), other ? h('span.plugin-tool-state', {}, versionNote(other)) : null]
@@ -212,19 +212,19 @@ function linkedOn(entry: MarketplaceView, plugin: string, ref: Pick<PluginItemLi
   return now?.item.on ? now : undefined;
 }
 
-/** Actual drawn checkbox state under Whole plugin (including suppressed, working, waiting, disabled, or busy). */
-function drawnBoxOf(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, compareTo: string | undefined): DrawnBox {
+/** Actual drawn checkbox states under Whole plugin, computed once per tool per draw (never repeating plugin file comparisons per cell). */
+function drawnBoxes(view: PluginsView, entry: MarketplaceView, plugin: PluginView, compareTo: string | undefined): Partial<Record<HarnessId, DrawnBox>> {
   const onlyIns = onlyInstructionsNow(entry, plugin);
   const suppressBoxes = onlyIns && !view.tools.some(each => installed(entry, plugin.name, each) || itemsIn(entry, plugin.name, each)) && !entry.switches?.[plugin.name]?.entry?.on;
-  const box = boxOf(view, entry, plugin.name, tool, markOf(view, entry, plugin, tool, compareTo));
-  const boxBlocked = !box.installOnly && (box.held || (!!box.off && view.canWrite));
-  const working = market.working?.source === entry.source && market.working.plugin === plugin.name && market.working.tools.includes(tool);
   const click = clickOn(entry.source, plugin.name);
-  const reason = suppressBoxes ? ONLY_INSTRUCTIONS
-    : working ? 'Running that tool’s own command…'
-    : click?.state === 'waiting' && (!click.tool || click.tool === tool) ? click.said.waiting
-    : box.off ?? (onlyIns && !box.ticked ? ONLY_INSTRUCTIONS : pluginBusy(entry.source, plugin.name) ? 'Waiting for another plugin change…' : undefined);
-  return { canAct: !reason, ticked: !suppressBoxes && box.ticked, reason, boxBlocked, boxOff: box.off };
+  return Object.fromEntries(view.tools.map(tool => {
+    const box = boxOf(view, entry, plugin.name, tool, markOf(view, entry, plugin, tool, compareTo));
+    const working = market.working?.source === entry.source && market.working.plugin === plugin.name && market.working.tools.includes(tool);
+    const reason = suppressBoxes ? ONLY_INSTRUCTIONS : working ? 'Running that tool’s own command…'
+      : click?.state === 'waiting' && (!click.tool || click.tool === tool) ? click.said.waiting
+      : box.off ?? (onlyIns && !box.ticked ? ONLY_INSTRUCTIONS : pluginBusy(entry.source, plugin.name) ? 'Waiting for another plugin change…' : undefined);
+    return [tool, { canAct: !reason, reason, boxBlocked: !box.installOnly && (box.held || (!!box.off && view.canWrite)), boxOff: box.off }];
+  }));
 }
 
 /** Real reason a plugin-scoped switch is busy (global app busy, waiting click, or active plugin click). */
@@ -353,8 +353,8 @@ const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, re
  * State sentence for one PluginItemLine (used in both unified rows and the compact fallback Its items section). A line waiting
  * for the plugin's Update says what Update does, but where the page's own Update stands beside it (`updateBeside`: groupColumns).
  */
-function itemLineState(line: PluginItemLine, cells: (ToolSwitch | 'kind')[] | undefined, tools: HarnessId[], updateBeside = false): string {
-  const out = cells ? [] : tools.filter(tool => holds(tool, line.kind) && line.except?.includes(tool)).map(tool => names[tool]);
+function itemLineState(line: PluginItemLine, hasCells: boolean, tools: HarnessId[], updateBeside = false): string {
+  const out = hasCells ? [] : tools.filter(tool => holds(tool, line.kind) && line.except?.includes(tool)).map(tool => names[tool]);
   // A plugin's item is kept out of each tool a placement never put it in too (library.ts LibraryItem except): not in it.
   const where = line.on === false ? 'Off' : out.length ? `Not in ${andList(out)}` : '';
   const said = {
@@ -398,6 +398,8 @@ interface PageCtx {
   compareTo?: string;
   /** What Update runs (pluginparts.ts updateOps; none where the home can't be written): Your tools' head and each waiting item's row. */
   updates: PluginOp[];
+  /** Whole plugin box state computed once per tool per draw (never repeating plugin file comparisons per cell). */
+  boxes: Partial<Record<HarnessId, DrawnBox>>;
 }
 
 interface MatchedPart { part: FilePart; offered?: OfferedPart; key?: string; isOffered: boolean; uniqueOffer: boolean; line?: PluginItemLine; file?: FileMark }
@@ -431,7 +433,7 @@ function matchGroup(kind: ItemKind, parts: FilePart[], detail: PluginDetail, plu
   return new Map(rows.map(row => [row.part, row]));
 }
 
-type ResidualRow = { line: PluginItemLine; hasCells: boolean; itemCells?: (ToolSwitch | 'kind')[]; file?: FileMark };
+type ResidualRow = { line: PluginItemLine; hasCells: boolean; hasItemCells: boolean; file?: FileMark };
 
 /** Resolves linked-On or owned-standalone Library route facts for one `(line, tool)` cell. */
 function resolveLinked({ view, entry, plugin }: PageCtx, line: PluginItemLine, tool: HarnessId): LinkedCellData | undefined {
@@ -451,22 +453,19 @@ function resolveLinked({ view, entry, plugin }: PageCtx, line: PluginItemLine, t
   };
 }
 
-/** Runs `cellLook` once for one cell on a unified or fallback row. */
+/** Runs `cellLook` once for one cell on a unified or fallback row; `cellLook` alone decides route precedence. */
 function decideCell(ctx: PageCtx, mode: 'unified' | 'fallback', kind: ItemKind, tool: HarnessId, opts: { match?: MatchedPart; line?: PluginItemLine; canOffer?: boolean; currentDetail?: boolean }) {
-  const { view, entry, plugin, detail, marketIndex, compareTo } = ctx;
+  const { view, entry, plugin, detail, marketIndex, boxes } = ctx;
   const part = opts.match?.part, line = opts.line ?? opts.match?.line;
-  const st = takesPlugins(tool) ? stateOf(entry, plugin.name, tool) : undefined;
-  const checkWhole = mode === 'unified' && takesPlugins(tool) && st && !['installed', 'held', 'not-known'].includes(st.state) && (kind === 'skill' || (kind === 'agent' && tool === 'codex-cli'));
-  const wholeReason = checkWhole ? nativeWholeBlock(view, entry, plugin.name, tool) : undefined;
+  const wholeReason = mode === 'unified' && takesPlugins(tool) ? nativeWholeBlock(view, entry, plugin.name, tool) : undefined;
   const owed = entry.switches?.[plugin.name]?.tools[tool];
   const wholeBlock = wholeReason ? { reason: wholeReason, unread: !owed || owed.has === 'unknown' || !!app.home?.pluginRecordsUnread?.includes(tool) } : undefined;
-  const linked = line && (mode === 'fallback' || (!takesPlugins(tool) ? holds(tool, kind) : !wholeBlock && !['installed', 'held', 'not-known'].includes(st?.state ?? '')))
-    ? resolveLinked(ctx, line, tool) : undefined;
+  const linked = line ? resolveLinked(ctx, line, tool) : undefined;
   const offer = mode === 'unified' && !linked && opts.match
-    ? { ...opts.match, canOffer: !!opts.canOffer, currentDetail: !!opts.currentDetail, lineState: line ? itemLineState(line, undefined, [tool]) : undefined } : undefined;
+    ? { ...opts.match, canOffer: !!opts.canOffer, currentDetail: !!opts.currentDetail, lineState: line ? itemLineState(line, false, [tool]) : undefined } : undefined;
   const look = cellLook({
     mode, kind, tool, view, entry, plugin, marketIndex, part, line, detail, home: app.home, wholeBlock, linked, offer,
-    drawnBox: drawnBoxOf(view, entry, plugin, tool, compareTo), cantChange: cantChange(view, pageOfPart[kind]), acting: acting(), busyReason: pluginBusyReason(entry.source, plugin.name),
+    drawnBox: boxes[tool]!, cantChange: cantChange(view, pageOfPart[kind]), acting: acting(), busyReason: pluginBusyReason(entry.source, plugin.name),
   });
   return { tool, look, linked, offer, line, part };
 }
@@ -476,7 +475,7 @@ type ResolvedCell = ReturnType<typeof decideCell>;
 function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, look, linked, offer, line, part }: ResolvedCell, fallbackId: string): HTMLElement {
   const where = names[tool], pageKind = pageOfPart[kind];
   if (look.look !== 'switch') {
-    return h('span.skill-switch.item-cell-why', { title: look.hover, 'aria-label': look.hover, 'data-cell': look.dataCell, 'data-tool': tool, 'data-tool-label': where }, look.look === 'quiet' ? look.text : '–');
+    return h(`span.skill-switch.item-cell-why${look.look === 'quiet' ? '.skill-switch-active' : ''}`, { title: look.hover, 'aria-label': look.hover, 'data-cell': look.dataCell, 'data-tool': tool, 'data-tool-label': where }, look.look === 'quiet' ? look.text : '–');
   }
   const drawnHome = app.home?.home === view.home ? view.home : '', disabled = !!look.disabled;
   let attrs: Record<string, unknown> | undefined;
@@ -497,7 +496,7 @@ function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, lo
   } else {
     onchange = () => { if (!disabled) turnPlugin(entry, plugin.name, 'let-in', tool, undefined, { kind, key: offer!.offered!.key, name: offer!.offered?.name ?? line?.name ?? part!.name, switchId: look.id, fallbackId }); };
   }
-  return h('span.skill-switch', { 'data-state': look.state, 'data-tool': tool, 'data-tool-label': where, ...(look.alert ? { title: look.alert } : {}) },
+  return h(`span.skill-switch${look.state === 'on' ? '.skill-switch-active' : ''}`, { 'data-state': look.state, 'data-tool': tool, 'data-tool-label': where, ...(look.alert ? { title: look.alert } : {}) },
     switchToggle({ on: look.state === 'on', label: look.label, disabled, id: look.id, attrs, onchange }),
     look.alert ? icon('circle-alert', 13, 'skill-switch-alert') : null);
 }
@@ -509,8 +508,8 @@ const rowReasonsSlot = (id: string, itemName: string, reasons: string[]) => (rea
 
 /** Row-line clash strip derived from the same eligible tool list as the row's cells: kept-version sentence + one button per clashing tool. */
 function clashMeta({ view, entry, plugin, marketIndex }: PageCtx, cells: readonly ResolvedCell[], fallbackId: string) {
-  const clashes = cells.filter((cell): cell is ResolvedCell & { look: Extract<CellLook, { look: 'dash' }> & { clash: { disabled: boolean | string } } } =>
-    cell.look.look === 'dash' && !!cell.look.clash);
+  const clashes = cells.filter((cell): cell is ResolvedCell & { look: Extract<CellLook, { look: 'quiet' }> & { clash: { disabled: boolean | string } } } =>
+    cell.look.look === 'quiet' && !!cell.look.clash);
   if (!clashes.length) return { note: '', buttons: [] as HTMLElement[] };
   const drawnHome = app.home?.home === view.home ? view.home : '';
   const note = clashes.length === 1
@@ -533,10 +532,10 @@ function clashMeta({ view, entry, plugin, marketIndex }: PageCtx, cells: readonl
   return { note, buttons };
 }
 
-/** Shared sticky header for `.plugin-grid` (unified Items or fallback Its items): title + (?) card on left, tool columns + spacer on right. */
+/** Shared sticky header for `.plugin-grid` (unified Items or fallback Its items): title + optional (?) card on left, tool columns + spacer on right. */
 const gridHead = (title: string, infoId: string, card: string | readonly string[], tools: HarnessId[]) =>
   h('div.plugin-grid-head', { 'data-info-block': true },
-    h('span.plugin-head-label', {}, h('h3', {}, title), infoMark(infoId, title, card)),
+    h('span.plugin-head-label', {}, h('h3', {}, title), card.length ? infoMark(infoId, title, card) : null),
     tools.length ? h('span.skill-switches', { 'aria-hidden': 'true' },
       tools.map(tool => h('span.skill-switch-head', { title: names[tool] },
         h('span.skill-switch-tool', {}, brandMark(tool, 14), h('span.skill-switch-full', {}, names[tool]), h('span.skill-switch-short', {}, shortNames[tool])))),
@@ -546,13 +545,13 @@ const gridHead = (title: string, infoId: string, card: string | readonly string[
  * Compact fallback Its items section: rendered ONLY when detail is loading/unavailable, items.problem exists,
  * or residual lines (removed, unmatched deleted, ambiguous keys, or offline owned native items) were not represented in unified rows.
  */
-function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[], open: { mark: FileMark; panel: HTMLElement } | undefined, hasUnified: boolean) {
+function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[], open: { mark: FileMark; panel: HTMLElement } | undefined, hasUnified: boolean, hasFilesBelow: boolean) {
   const { entry, plugin, marketIndex } = ctx;
   const items = entry.items?.[plugin.name], itemTools = tools.filter(tool => !takesPlugins(tool));
   if (!items || !tools.length || (!items.problem && !residual.length)) return null;
   const card = hasUnified
     ? 'Other items Central Knot keeps for this plugin that aren’t listed in its files below.'
-    : 'Central Knot’s copies of the plugin’s skills, agents and MCP servers, turned on one by one in tools that take no plugins. The plugin’s own files are listed below.';
+    : `Central Knot’s copies of the plugin’s skills, agents and MCP servers, turned on one by one in tools that take no plugins.${hasFilesBelow ? ' The plugin’s own files are listed below.' : ''}`;
   const hasAnyCells = residual.some(row => row.hasCells);
   return h('section.plugin-grid.plugin-items-section', {
     'aria-label': 'Its items',
@@ -561,13 +560,13 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
   },
     gridHead('Its items', 'plugin-items-info', card, hasAnyCells ? tools : []),
     items.problem ? h('p.plugin-muted', {}, `${items.problem} Its items stay as they are.`) : null,
-    residual.length ? h('ul.plugin-outcome-list.plugin-items-list', {}, residual.flatMap(({ line, hasCells, itemCells: cells, file }) => {
+    residual.length ? h('ul.plugin-outcome-list.plugin-items-list', {}, residual.flatMap(({ line, hasCells, hasItemCells, file }) => {
       const panel = open && open.mark === file ? open.panel : null;
       const fallback = file?.mark.id ?? 'plugin-items-info';
       const resolved = hasCells ? tools.map(tool => decideCell(ctx, 'fallback', line.kind, tool, { line })) : [];
       const clash = hasCells ? clashMeta(ctx, resolved, fallback) : { note: '', buttons: [] };
       const reasons = hasCells ? rowReasons(tools, resolved.map(cell => cell.look)) : [];
-      const whatText = [itemLineState(line, cells, itemTools), clash.note].filter(Boolean).join(' · ');
+      const whatText = [itemLineState(line, hasItemCells, itemTools), clash.note].filter(Boolean).join(' · ');
       return [h(`li.plugin-outcome-row${hasCells ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`, { 'data-key': `${line.kind}:${line.key}` },
         h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, showLibraryActions(line)
           ? h('button.inline-link.plugin-part-link', { type: 'button', title: `Open ${line.name} in the Library`, onclick: () => openKind(pageOfPart[line.kind], { key: line.key }) }, h('code.plugin-name', {}, line.name))
@@ -645,13 +644,11 @@ interface GridSeen { skill: boolean; linked: boolean; placement: boolean; withPl
  */
 function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, MatchedPart>, open: { mark: FileMark; panel: HTMLElement } | undefined, seen: GridSeen): RowExtras | undefined {
   const { view, entry, plugin, marketIndex } = ctx, detail = ctx.detail!;
-  const allItemTools = view.tools.filter(tool => !takesPlugins(tool)), kindItemTools = allItemTools.filter(tool => holds(tool, kind));
-  const hasLinked = [...matched.values()].some(row => !!row.line);
+  const allItemTools = view.tools.filter(tool => !takesPlugins(tool));
   const currentDetail = hasCurrentDetail(pluginKey(entry.source, plugin.name));
   const canOffer = detail.offered && detail.offeredItems !== undefined && !detail.problem && !plugin.gone && !noLongerOffered(entry, plugin) && !waitsToMove(entry, plugin.name) && !onlyInstructionsNow(entry, plugin);
-  const itemCols = kindItemTools.length > 0 && (hasLinked || canOffer) ? kindItemTools : [];
   const cols = view.tools;
-  if (!cols.length && !hasLinked) return undefined;
+  if (!cols.length && ![...matched.values()].some(row => !!row.line)) return undefined;
   const updateBeside = (line: PluginItemLine) => line.state in UPDATE_DOES && ctx.updates.length > 0;
   return {
     cols: cols.length || undefined,
@@ -675,7 +672,8 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
         ...resolved.map(cell => renderCell(ctx, kind, cell, toggleId)),
         rowReasonsSlot(`pwhy-row-${marketIndex}-${plugin.name}-${kind}-${toggleId.replace(/^pfile-/, '')}`, part.name, reasons)) : null;
       const clash = clashMeta(ctx, resolved, toggleId);
-      const lineNote = match.line ? itemLineState(match.line, itemCols.length ? itemCells(entry, plugin.name, match.line, itemCols) : undefined, allItemTools, updateBeside(match.line)) : '';
+      const hasItemCells = resolved.some(({ tool, linked }) => !takesPlugins(tool) && holds(tool, kind) && !!linked);
+      const lineNote = match.line ? itemLineState(match.line, hasItemCells, allItemTools, updateBeside(match.line)) : '';
       const note = [lineNote, clash.note].filter(Boolean).join(' · ') || undefined;
       const update = match.line && updateBeside(match.line) && !canUpdateCopies(ctx.updates, kind === 'mcp' ? 'mcp' : `${kind}s`, differCopies(part, !!ctx.detail?.offered))
         ? updateButton(ctx.updates, `pupdate-item-${marketIndex}-${plugin.name}-${match.line.kind}-${match.line.key}`, { row: true, itemRow: true }) : null;
@@ -793,7 +791,7 @@ function gridHeadHeight(grid: Element | null | undefined): number {
 function keepBelowGridHead(grid: HTMLElement, target: HTMLElement | null): void {
   if (!target || target.closest('.plugin-grid-head')) return;
   const headH = gridHeadHeight(grid);
-  if (headH > 0) scrollIntoBox(target, 'nearest', headH + 8);
+  if (headH > 0) scrollIntoBox(target, 'nearest', 8, headH);
 }
 
 /** After layout: measures each `.plugin-grid-head` into `--plugin-grid-head` and unpins `.plugin-file-sticky` when pinned bars exceed half of `#plugins-scroll`. */
@@ -802,17 +800,9 @@ function measurePluginGrid(): void {
   if (!page) return;
   const scroller = page.closest<HTMLElement>('.scroll');
   const half = scroller && scroller.clientHeight > 0 ? scroller.clientHeight / 2 : Infinity;
-  for (const grid of page.querySelectorAll<HTMLElement>('.plugin-grid')) {
-    const headH = gridHeadHeight(grid);
-    grid.style.setProperty('--plugin-grid-head', `${headH}px`);
-    for (const bar of grid.querySelectorAll<HTMLElement>('.plugin-file-sticky')) {
-      const stickyH = Math.ceil(bar.getBoundingClientRect().height);
-      bar.classList.toggle('plugin-file-unstick', headH + stickyH > half);
-    }
-  }
+  for (const grid of page.querySelectorAll<HTMLElement>('.plugin-grid')) grid.style.setProperty('--plugin-grid-head', `${gridHeadHeight(grid)}px`);
   for (const bar of page.querySelectorAll<HTMLElement>('.plugin-file-sticky')) {
-    if (bar.closest('.plugin-grid')) continue;
-    bar.classList.toggle('plugin-file-unstick', Math.ceil(bar.getBoundingClientRect().height) > half);
+    bar.classList.toggle('plugin-file-unstick', gridHeadHeight(bar.closest('.plugin-grid')) + Math.ceil(bar.getBoundingClientRect().height) > half);
   }
 }
 
@@ -829,20 +819,20 @@ function jumpToSection(id: string): void {
   target.focus({ preventScroll: true });
 }
 
-/** After redraw + scroll restoration: reveals the row trigger through its sticky preview title on open, or restores trigger visibility + focus below any sticky head on × close. */
+/** After redraw + scroll restoration: reveals the row trigger through the preview's first lines on open, or restores trigger visibility + focus below any sticky head on × close. */
 function settleFilePreview(id: string, opening: boolean, fromClose?: boolean): void {
   const btn = document.getElementById(id);
   if (!btn) return;
   const headH = gridHeadHeight(btn.closest('.plugin-grid'));
   if (!opening) {
-    if (fromClose) { scrollIntoBox(btn, 'nearest', headH + 12); btn.focus({ preventScroll: true }); }
+    if (fromClose) { scrollIntoBox(btn, 'nearest', 12, headH); btn.focus({ preventScroll: true }); }
     return;
   }
   const box = btn.closest<HTMLElement>('.scroll');
   if (!box || typeof btn.getBoundingClientRect !== 'function') return;
   const view = box.getBoundingClientRect(), top = btn.getBoundingClientRect().top, topBound = view.top + headH + 8;
-  const sticky = btn.closest('li')?.querySelector('.plugin-file-sticky');
-  const bottom = (sticky?.getBoundingClientRect() ?? btn.getBoundingClientRect()).bottom;
+  const li = btn.closest('li'), body = li?.querySelector('.plugin-file pre.content, .plugin-file .content-block')?.getBoundingClientRect();
+  const bottom = body ? Math.min(body.bottom, body.top + 56) : (li?.querySelector('.plugin-file-sticky') ?? btn).getBoundingClientRect().bottom;
   if (top < topBound) box.scrollTop += top - topBound;
   else if (bottom > view.bottom - 8) box.scrollTop += Math.min(bottom - (view.bottom - 8), Math.max(0, top - topBound));
 }
@@ -852,12 +842,13 @@ function settleFilePreview(id: string, opening: boolean, fromClose?: boolean): v
  * above `.plugin-columns`, while Commands, Instruction files, Hooks, Language servers and Programs stay inside `.plugin-columns`.
  * Returns `grid` (full-width item grid, if any), `el` (remaining parts section, if any), and exact rendered jump targets in page order.
  */
-function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAMED_FILE_KINDS[number]; parts: FilePart[] }[], mcpParts: FilePart[], matched: Record<ItemKind, Map<FilePart, MatchedPart>>, openFile: { mark: FileMark; panel: HTMLElement } | undefined) {
+function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAMED_FILE_KINDS[number]; parts: FilePart[] }[], mcpParts: FilePart[], matched: Record<ItemKind, Map<FilePart, MatchedPart>>, openFile: { mark: FileMark; panel: HTMLElement } | undefined, fallbackShowsProblem: boolean) {
   const { view, entry, marketIndex, plugin, detail, compareTo } = ctx;
   const owner = pluginKey(entry.source, plugin.name);
   const section = (...children: (HTMLElement | null)[]) => h('section.plugin-section', {}, ...children);
   if (reading) return { el: section(h('p.plugin-muted', {}, plugin.folder ? 'Reading…' : `Reading its files from ${plugin.from?.label ?? 'its repository'}…`)), jumps: [] as { id: string; label: string; count: number }[] };
   if (!detail) {
+    if (fallbackShowsProblem && !whyNotCarried(entry, plugin.name)) return { el: null, jumps: [] as { id: string; label: string; count: number }[] };
     return {
       el: section(h('p.plugin-muted', {}, whyNotCarried(entry, plugin.name) ? `Its files aren’t in ${entry.bundled!.app}, so what it holds can’t be shown here.`
         : plugin.folder ? 'Its files couldn’t be read.' : plugin.gone ? 'The marketplace no longer has its files, and no tool’s copy could be read.' : 'Its files live outside this marketplace and couldn’t be read, so what it holds shows once a tool installs it.')),
@@ -901,6 +892,7 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
     onfocusin: (event: FocusEvent) => keepBelowGridHead(event.currentTarget as HTMLElement, event.target as HTMLElement | null),
   },
     statusNote,
+    // `seen` is populated while `gridGroups` are built above, so `gridHelpCard` must be called after them.
     gridHead('Items', 'plugin-grid-info', gridHelpCard(plugin.name, seen), view.tools),
     ...untested,
     ...gridGroups) : null;
@@ -1001,14 +993,15 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   const residual: ResidualRow[] = items && residualTools.length ? unmatched.map(line => {
     const file = libraryMark(line, false);
     const native = residualNative.some(tool => !!ownedStandalone(view, entry, plugin.name, line, tool));
-    const cells = itemTools.length ? itemCells(entry, plugin.name, line, itemTools) : undefined;
-    return { line, hasCells: native || !!cells, itemCells: cells, file };
+    const hasItemCells = itemTools.length > 0 && (line.state === 'linked' || line.state === 'update') && line.on !== false && !!linkedOn(entry, plugin.name, line);
+    return { line, hasCells: native || hasItemCells, hasItemCells, file };
   }) : [];
   const unifiedMarks = (['skill', 'agent', 'mcp'] as const).flatMap(kind => [...matched[kind].values()].map(row => row.file));
   // Reconcile the Library file panel once per render across both unified rows and residual fallback rows.
   const openFile = placePanel(pluginFiles, [...unifiedMarks, ...residual.map(row => row.file)]);
-  const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo, updates: view.canWrite ? updateOps(view, entry, plugin) : [] };
-  const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile);
+  const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo, updates: view.canWrite ? updateOps(view, entry, plugin) : [], boxes: drawnBoxes(view, entry, plugin, compareTo) };
+  const fallback = itemsSection(ctx, residual, residualTools, openFile, consumed.size > 0, !!detail && (files.some(each => each.parts.length > 0) || mcpParts.length > 0));
+  const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile, !!fallback && !!items?.problem);
   return h('article.plugin-page', { 'aria-label': title },
     h('header.plugin-head', {},
       h('h2', {}, title, noLongerOffered(entry, plugin) ? h('span.plugin-chip.plugin-chip-gone', {}, 'No longer offered') : null),
@@ -1019,7 +1012,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
         h('button.plugin-jump-link', { type: 'button', id: `pjump-${jump.id}`, onclick: () => jumpToSection(jump.id) }, `${jump.label} (${jump.count})`)))) : null,
       library ? h('p.plugin-meta', {}, library) : null),
     installPanel(view, entry, plugin, marketIndex, compareTo, pageKey, ctx.updates, components),
-    itemsSection(ctx, residual, residualTools, openFile, consumed.size > 0),
+    fallback,
     contents.grid,
     // Remaining parts and In each tool, beside the README fold on a wide page (style.css), one above the other otherwise.
     contents.el || inEachTool || detail?.readme ? h('div.plugin-columns', {},

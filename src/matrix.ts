@@ -3848,7 +3848,7 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
  * looked at again first with no pass run (the look), so a refused click changes nothing; the click is refused unless the tool is
  * still here and its switch stands as `drawn` (libraryrow.ts switchDrawn) and `still` holds; else the row's own click
  * (rowClicks.inHarness) and sentence, or `said`'s (and on its Undo, History's). Sent by the Library's opened row, and by a plugin's
- * page (pluginpage.ts itemSwitch, useOverOwnCopy), whose `still` reads its plugin again.
+ * page (pluginpage.ts renderCell, clashMeta), whose `still` reads its plugin again.
  */
 export function flipInHarness(kind: PageKind, key: string, name: string, tool: string, drawn: SwitchDrawn,
   more: { still?: () => Promise<boolean>; said?: Click['said'] } = {}) {

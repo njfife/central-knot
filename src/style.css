@@ -1996,7 +1996,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-tool-yours .btn, .plugin-tool-clash .btn { max-width: 100%; height: auto; min-height: 28px; padding: 3px 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .plugin-section { margin: 22px 0 0; }
 .plugin-section > .plugin-group:first-child { margin-top: 0; }
-.plugin-section .plugin-outcome-list { margin-top: 8px; }
+:is(.plugin-section, .plugin-grid) .plugin-outcome-list { margin-top: 8px; }
 .plugin-fold > summary { list-style: none; display: inline-flex; align-items: center; gap: 6px; padding: 2px 6px; margin-left: -6px; border-radius: 6px; cursor: pointer; }
 .plugin-fold > summary::-webkit-details-marker { display: none; }
 .plugin-fold > summary:hover { background: var(--hover); }
@@ -2132,13 +2132,16 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container style(--stack: 1) {
   .plugin-grid > .plugin-grid-head { position: static; }
   .plugin-grid > .plugin-grid-head > .skill-switches { display: none; }
-  .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end { grid-template-columns: minmax(0, 1fr); }
+  .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end { position: relative; grid-template-columns: minmax(0, 1fr); }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end > :is(.plugin-file-toggle, .plugin-part-differs, .plugin-part-meta, .plugin-outcome-what) { grid-column: 1 / -1; }
+  .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end:has(.plugin-row-why) > :is(.plugin-file-toggle, .plugin-items-name) { margin-right: 26px; }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end > .skill-switches { grid-column: 1 / -1; grid-row: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 4px 0 2px; }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end > .skill-switches > .skill-switch { width: auto; min-height: 24px; justify-content: flex-start; gap: 6px; }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end > .skill-switches > .skill-switch::before { content: attr(data-tool-label); font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
-  .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end > .skill-switches > .skill-switch.item-cell-why::before { color: var(--ink); }
+  .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end > .skill-switches > .skill-switch.skill-switch-active::before { color: var(--ink); }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end > .skill-switches > .skill-switch .skill-switch-alert { position: static; }
+  .plugin-grid .plugin-parts > li.with-end > .skill-switches > .plugin-row-why-slot { position: absolute; top: 6px; right: 4px; }
+  .plugin-grid .plugin-items-list > li.with-end > .skill-switches > .plugin-row-why-slot { position: absolute; top: 8px; right: 12px; }
   .plugin-grid .plugin-row-why-slot:empty { display: none; }
 }
 /* An off switch keeps a visible edge on the dark page. */
@@ -2184,7 +2187,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-row-version, .plugin-meta-version { font-size: 12px; font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 /* The icon keeps its own column, so a wrapped second line stays under the first line's text */
 .plugin-version-differs { display: inline-flex; align-items: baseline; gap: 4px; color: var(--warning); }
-.plugin-version-differs > .icon { flex: none; align-self: center; }
+.plugin-version-differs > .icon { flex: none; align-self: flex-start; margin-top: 2px; }
 .plugin-version-differs > span { min-width: 0; }
 /* The list row's version warning: its own line under the plugin's description, wrapping between words */
 .plugin-row-warning { font-size: 11.5px; }

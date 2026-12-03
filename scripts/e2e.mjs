@@ -14947,10 +14947,10 @@ async function foundOwnCopyPage() {
   const soloBtn = '#pclash-0-kit-only-pi-cli-skill-solo';
   const kitOnlySwitch = () => a.run(`(() => { const s = document.querySelector('#pswitch-page-0-kit-only'); return [s?.getAttribute('aria-checked'), s?.classList.contains('switch-partial'), s?.title ?? '']; })()`);
   const soloLibOn = () => a.run(`(async () => (await window.centralKnot.look()).skills.library['solo']?.on ?? null)()`);
-  same('solo own copy: box states kept-version consequence, band says the clash once with Library save and no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
+  same('solo own copy: box stays compact with Has its own solo, band says the clash once with Library save and no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
     [readNow(piSoloPath), await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
       await a.text('#plugins-result .toolbar-result-text'), await a.exists('.plugin-problems'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
-    [piSoloMine, 'Pi has its own solo. Using the plugin’s copy keeps Pi’s as a version.', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. Its items were saved in the Library.', false, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
+    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. Its items were saved in the Library.', false, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
   const clashFitsRow = () => a.run(`(() => {
     const btn = document.querySelector(${JSON.stringify(soloBtn)});
     const meta = btn?.closest('.plugin-part-meta'), row = btn?.closest('li'), grid = row?.closest('.plugin-grid');
@@ -14959,7 +14959,7 @@ async function foundOwnCopyPage() {
     const cs = getComputedStyle(grid);
     return {
       compact: cs.getPropertyValue('--compact').trim(), stack: cs.getPropertyValue('--stack').trim(),
-      piDash: piCell?.textContent?.trim() === '–' && piCell?.dataset.cell === 'own-copy',
+      piDash: piCell?.textContent?.trim() === 'Own copy' && piCell?.dataset.cell === 'own-copy',
       slotWidth: Math.round(piCell?.getBoundingClientRect().width ?? 0),
       inMeta: !!meta && !!br && !!mr && !!gr && br.left >= mr.left - 1 && br.right <= gr.right + 1,
     };
@@ -33726,7 +33726,7 @@ async function pluginPageSaysLessFlow() {
       await openCard('plugin-grid-info'),
       await a.exists('#plugin-skills-info'),
       await a.text('.plugin-parts [data-key="skill:alpha"] .row-file-btn')],
-    [true, 'With plugin', [true, 'On an installed skill, a switch uses that tool’s own setting to turn that skill on or off.\nOn a linked copy, a switch turns that item on or off in that tool; it follows plain-kit’s updates.\nWith plugin: active here with the whole plugin.'], false, 'Library copy']);
+    [true, 'With plugin', [true, 'On an installed skill, a switch uses that tool’s own setting to turn that skill on or off.\nWhere this item is already in the Library, its switch turns it on or off in that tool, following plain-kit’s updates.\nWith plugin: active here with the whole plugin.'], false, 'Library copy']);
 
   // Leaving and reopening plain-kit resets folds to their initial closed state.
   await openPluginPage('plain-kit');
@@ -33787,9 +33787,24 @@ async function pluginPageSaysLessFlow() {
       await a.run(`document.getElementById('plugin-readme')?.open ?? null`),
       await a.exists('#plugin-agents-info'),
       await openCard('plugin-grid-info')],
-    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false, false, [true, 'On an unplaced item, an off switch puts only that item in that tool, following agent-kit’s updates.\n–: not active here. Hover a cell, or open the row’s info mark, to see why.']]);
+    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false, false, [true, 'Where agent-kit isn’t installed in a tool, an off switch puts only that item there, following agent-kit’s updates.\n–: hover a dash, or open the row’s info mark, to see why.']]);
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  await a.click('.plugin-grid .plugin-file-toggle');
+  await a.settle();
+  same('opening a file preview at 860×560 sidebar open keeps the trigger below the sticky head and brings the preview’s first lines into view',
+    await a.run(`(() => {
+      const sc = document.getElementById('plugins-scroll').getBoundingClientRect();
+      const head = document.querySelector('.plugin-grid > .plugin-grid-head');
+      const headH = head && getComputedStyle(head).position === 'sticky' ? head.getBoundingClientRect().height : 0;
+      const btn = document.querySelector('.plugin-grid .plugin-file-toggle');
+      const pre = document.querySelector('.plugin-grid .plugin-file pre.content');
+      const br = btn?.getBoundingClientRect(), pr = pre?.getBoundingClientRect();
+      return { expanded: btn?.getAttribute('aria-expanded'), triggerClear: !!br && br.top >= sc.top + headH - 1, bodyFirstLineInView: !!pr && pr.top >= sc.top && pr.top + 16 <= sc.bottom + 1 };
+    })()`),
+    { expanded: 'true', triggerClear: true, bodyFirstLineInView: true });
+  await a.click('.plugin-grid .plugin-file-toggle');
+  await a.settle();
   await a.click('#plimit-0-agent-kit-codex-cli');
   await a.settle();
   same('clicking Codex’s limit note opens In each tool with Codex first, scrolled into sight and flashed',
@@ -34097,7 +34112,7 @@ async function pluginItemSwitchesFlow() {
   same('a switch over a copy of his that came behind the page is refused; his copy byte for byte; plugins re-read so Use the plugin’s copy shows on the row line at once',
     [await header(), readNow(join(home, '.pi/agent/skills/draft/SKILL.md')), await a.exists(sw('trio', 'pi-cli', 'skill', 'draft')), (await cell('skill', 'draft', 'Pi'))?.[0],
       await a.exists('[data-key="skill:draft"] .plugin-part-meta #pclash-0-trio-pi-cli-skill-draft'), await words('skill', 'draft')],
-    ['draft changed since the page was read. Nothing was changed.', draftInPi, false, '–', true, 'Pi has its own copy. Using the plugin’s copy keeps Pi’s as a version.']);
+    ['draft changed since the page was read. Nothing was changed.', draftInPi, false, 'Own copy', true, 'Pi has its own copy. Using the plugin’s copy keeps Pi’s as a version.']);
   // The Library's own row, by the same rule: polish kept out of Pi there and let into OpenCode, then a copy of his named polish comes
   // in the shared skills folder behind the page. The refused click leaves every tool's files (outside OpenCode's copy) as they were and makes no click entry.
   await openKind(a, 'skills');
@@ -34128,14 +34143,14 @@ async function pluginItemSwitchesFlow() {
   await a.click('#pbox-0-pair-pi-cli');
   await done();
   await until(() => a.run(`document.querySelector('${sw('pair', 'pi-cli', 'agent', 'checker')}')?.getAttribute('aria-checked') === 'true'`));
-  same('his own mine in Pi: Pi cell holds –, clash action and kept-version sentence sit on mine’s row line; single .plugin-grid-head renders all 4 tool columns with – for absent Claude Code and unsupported Antigravity',
+  same('his own mine in Pi: Pi cell holds Own copy, clash action and kept-version sentence sit on mine’s row line; single .plugin-grid-head renders all 4 tool columns with – for absent Claude Code and unsupported Antigravity',
     [(await switches('pair')).sort(), await cell('skill', 'mine', 'Pi'), await words('skill', 'mine'), await a.exists('[data-key="skill:mine"] .plugin-part-meta #pclash-0-pair-pi-cli-skill-mine'),
       (await cell('agent', 'checker', 'Claude Code'))?.[0], (await cell('agent', 'checker', 'Antigravity'))?.[0],
       await a.run(`[...document.querySelectorAll('.plugin-grid > .plugin-grid-head .skill-switch-head')].map(e => e.title)`),
       await a.run(`document.querySelector('[data-key="agent:checker"]').closest('.plugin-group').querySelector('.plugin-group-note')?.textContent ?? ''`),
       readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
     [['claude-cli-skill-mine false', 'opencode-cli-skill-mine false', 'antigravity-cli-skill-mine false', `claude-cli-skill-${long} false`, `pi-cli-skill-${long} true`, `opencode-cli-skill-${long} false`, `antigravity-cli-skill-${long} false`, 'pi-cli-agent-checker true', 'opencode-cli-agent-checker false'].sort(),
-      ['–', 'Pi has its own copy of mine. Use the plugin’s copy, on this row, replaces it.'], 'Pi has its own copy. Using the plugin’s copy keeps Pi’s as a version.', true,
+      ['Own copy', 'Pi has its own copy of mine. Use the plugin’s copy, on this row, replaces it.'], 'Pi has its own copy. Using the plugin’s copy keeps Pi’s as a version.', true,
       '–', '–', ['Claude Code', 'Pi', 'OpenCode', 'Antigravity'], '', mineInPi]);
   await sizeTo(a, ...SMALLEST);
   const railed = await a.run(`document.body.classList.contains('rail')`);
@@ -34161,8 +34176,8 @@ async function pluginItemSwitchesFlow() {
   await done();
   await a.click('#pbox-0-pair-pi-cli');
   await done();
-  same('Pi unticked with OpenCode ticked: mine has no Pi switch, dash own-copy cell, his copy byte for byte', [await a.exists(sw('pair', 'pi-cli', 'skill', 'mine')), await cell('skill', 'mine', 'Pi'), readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
-    [false, ['–', 'Pi has its own copy of mine, which stays as it is.'], mineInPi]);
+  same('Pi unticked with OpenCode ticked: mine has no Pi switch, quiet Own copy cell, his copy byte for byte', [await a.exists(sw('pair', 'pi-cli', 'skill', 'mine')), await cell('skill', 'mine', 'Pi'), readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
+    [false, ['Own copy', 'Pi has its own copy of mine, which stays as it is.'], mineInPi]);
   // The home read again under the open page by the app itself (a background refresh, which a profile switched from the menu bar makes
   // too), the plugins view not: checker kept out of OpenCode behind the page; its switch is drawn from the home its click acts on.
   const ocChecker = sw('pair', 'opencode-cli', 'agent', 'checker');

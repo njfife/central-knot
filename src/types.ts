@@ -931,6 +931,7 @@ export interface InstalledPlugin { tool: HarnessId; plugin: string; marketName: 
   items: PluginItem[];
   /** Its hooks as that tool's installed copy declares them; absent when it has none or `problem`. */ hooks?: DeclaredHook[];
   /** Each hooks file of that copy that couldn't be read as JSON (PluginContents hooksUnread). */ hooksUnread?: string[];
+  /** Item kinds whose installed files couldn't be completely read (PluginContents unread). */ unread?: PartKind[];
   /** Why what it brings couldn't be read; then `items` is empty. */ problem?: string;
   /** Whether the copy's files are missing from where the tool records them, or present but unreadable. */ problemKind?: 'missing' | 'unreadable';
   /** Its marketplace is on the Plugins page (it is added in a tool), so the plugin's page can be opened there. */ listed: boolean;
@@ -1081,6 +1082,8 @@ export interface PluginContents {
   hooksByTool: Partial<Record<HarnessId, DeclaredHook[]>>;
   /** Each hooks file it has that couldn't be read as JSON: what those declare isn't known (catalogdetail.ts pluginHooks). */
   hooksUnread?: string[];
+  /** Item kinds whose files or manifest couldn't be completely read: absence of an unfound item of that kind isn't known. */
+  unread?: PartKind[];
   /** Each MCP server with what it runs or connects to, how where its entry is an object (catalogdetail.ts entryTransport), and its entry as the plugin writes it, as JSON. */
   mcpServers: { name: string; runs: string; transport?: NeutralServer['transport']; entry: string }[];
   /** Some server refers to ${CLAUDE_PLUGIN_ROOT}, which only Claude Code fills in. */
@@ -1114,7 +1117,7 @@ export interface PluginDetail extends PluginContents {
   installed?: Partial<Record<HarnessId, InstalledCopy>>;
 }
 /** What one tool has installed of a plugin, read from that tool's own copy, and the settings the tool keeps for it (InstallState ownSettings). */
-export type InstalledCopy = Pick<PluginContents, 'skills' | 'commands' | 'agents' | 'instructions' | 'version'> & { ownSettings?: true | 'unknown' };
+export type InstalledCopy = Pick<PluginContents, 'skills' | 'commands' | 'agents' | 'instructions' | 'version' | 'unread'> & { ownSettings?: true | 'unknown' };
 
 export interface PluginsView {
   home: string;
