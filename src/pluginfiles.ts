@@ -4,9 +4,10 @@ import { shownPath } from './app.ts';
 import { closeButton, fileBlocks, h, icon, infoMark, pathText } from './dom.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { reloadButton, showInFolder } from './matrix.ts';
+import { matchToolParts } from './plugincell.ts';
 import { versionNote } from './pluginparts.ts';
 import { openLink } from './pluginstate.ts';
-import { comparableText, prettyJson, samePart } from './pluginstatus.ts';
+import { comparableText, prettyJson } from './pluginstatus.ts';
 import type { HarnessId, PluginDetail } from './types.ts';
 import { andList, toolNames as names } from './words.ts';
 
@@ -34,8 +35,9 @@ export interface FileCopy {
 }
 
 /**
- * A skill, command, agent or instruction file as listed: where it sits in the plugin (`key`, the same in every copy, so two
- * parts that share a name stay apart), its name, what it says it does, and its file in each copy that has it.
+ * A skill, command, agent or instruction file as listed: its row key (`key`: its path in the marketplace copy, or its own
+ * path when an installed copy didn’t match a listing row; a uniquely matched moved installed skill shares the listing’s key),
+ * its name, what it says it does, and its file in each copy that has it.
  */
 export interface FilePart {
   key: string;
@@ -73,7 +75,7 @@ const fileKinds: Record<FileKind, { title: string; file: string; suffix?: string
   mcp: { title: 'MCP servers', file: 'Entry', mono: true },
 };
 
-/** One kind of part across the marketplace's copy and each tool's installed copy, matched by place in the plugin (and unique same-name skill fold), each copy with its version. */
+/** One kind of part across the marketplace's copy and each tool's installed copy, matched per tool by path then unique same-name skill fold, each copy with its version. */
 export function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: string | undefined): FilePart[] {
   const byKey = new Map<string, FilePart>();
   const add = (key: string, part: { name: string; description: string; text: string; file?: string }, copy: Omit<FileCopy, 'text' | 'file'>) => {
@@ -81,22 +83,14 @@ export function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: 
     byKey.get(key)!.copies.push({ ...copy, text: part.text, ...(part.file ? { file: part.file } : {}) });
   };
   for (const part of detail[kind]) add(part.path, part, { who: 'Marketplace', version: offered, marketplace: true });
-  const sameSkill = (a: string, b: string) => samePart({ kind: 'skill', name: a }, { kind: 'skill', name: b });
+  const offeredSkills = kind === 'skills' && detail.offered ? detail.skills : [];
   for (const [rawTool, copy] of Object.entries(detail.installed ?? {})) {
     const tool = rawTool as HarnessId;
     const holder = { who: names[tool], tool, version: copy.version, marketplace: false };
+    const matched = kind === 'skills' ? matchToolParts('skill', offeredSkills, copy.skills) : undefined;
     for (const part of copy[kind]) {
-      // Where a moved installed skill matches a unique marketplace skill by name (matching plugincell.ts matchPart), fold it into the listing's row.
-      let key = part.path;
-      let moved: true | undefined;
-      if (kind === 'skills' && detail.offered && !byKey.has(part.path) && copy.skills.filter(each => sameSkill(each.name, part.name)).length === 1) {
-        const hits = detail.skills.filter(each => sameSkill(each.name, part.name));
-        if (hits.length === 1 && !copy.skills.some(each => each.path === hits[0]!.path)) {
-          key = hits[0]!.path;
-          moved = true;
-        }
-      }
-      add(key, part, moved ? { ...holder, moved } : holder);
+      const { key, moved } = matched ? matched.rowOf(part) : { key: part.path, moved: false };
+      add(key, part, moved ? { ...holder, moved: true } : holder);
     }
   }
   return [...byKey.values()].sort((first, second) => first.name.localeCompare(second.name) || first.key.localeCompare(second.key));

@@ -404,3 +404,70 @@ test('cellLook reports not-known when home install read has an agent missing fro
   assert.equal(cell.dataCell, 'not-known', 'agent present in home install read but missing in detail read reports not-known, never not-in-copy');
   assert.equal(cell.hover, 'Claude Code’s installed copy couldn’t be confirmed right now.');
 });
+
+test('cellLook says not all its skills/agents could be read when another item of that kind was read', () => {
+  const entryInst = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c' } } } });
+  // One skill readable beside one unread skill -> "not all its skills could be read."
+  const partialSkillInst = baseInstall('claude-cli', {
+    items: [{ kind: 'skill', name: 'other', path: 'skills/other', description: '' }],
+    unread: ['skill'],
+  });
+  const rPartialSkill = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [partialSkillInst] }));
+  assert.equal(rPartialSkill.look, 'dash');
+  assert.equal(rPartialSkill.dataCell, 'not-known');
+  assert.equal(rPartialSkill.hover, 'Claude Code’s installed copy of rel: not all its skills could be read.');
+  assert.deepEqual(rowReasons(['claude-cli'], [rPartialSkill]), ['Claude Code: not all its installed skills could be read.']);
+
+  // One agent readable beside one unread agent -> "not all its agents could be read."
+  const partialAgentInst = baseInstall('claude-cli', {
+    items: [{ kind: 'agent', name: 'other-agent', description: '' }],
+    unread: ['agent'],
+  });
+  const rPartialAgent = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [partialAgentInst] }));
+  assert.equal(rPartialAgent.look, 'dash');
+  assert.equal(rPartialAgent.dataCell, 'not-known');
+  assert.equal(rPartialAgent.hover, 'Claude Code’s installed copy of rel: not all its agents could be read.');
+  assert.deepEqual(rowReasons(['claude-cli'], [rPartialAgent]), ['Claude Code: not all its installed agents could be read.']);
+
+  // Zero readable agents with unread: ['agent'] -> "its agents can’t be read."
+  const noAgentInst = baseInstall('claude-cli', { items: [], unread: ['agent'] });
+  const rNoAgent = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [noAgentInst] }));
+  assert.equal(rNoAgent.look, 'dash');
+  assert.equal(rNoAgent.hover, 'Claude Code’s installed copy of rel: its agents can’t be read.');
+  assert.deepEqual(rowReasons(['claude-cli'], [rNoAgent]), ['Claude Code: its installed agents can’t be read.']);
+});
+
+test('cellLook says couldn’t be confirmed right now when home install record is absent without an observed read failure', () => {
+  const entryInst = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c' } } } });
+  // Absent home install record while detail read is fine -> "couldn’t be confirmed right now.", NEVER "copy can’t be read".
+  const cleanDetail: PluginDetail = {
+    skills: [{ name: 'notes', description: '', text: '# Notes', path: 'skills/notes' }],
+    commands: [],
+    agents: [{ name: 'rev', description: '', text: '# Rev', path: 'agents/rev.md' }],
+    instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [{ name: 'tracker', runs: 'https://t', transport: 'http', entry: '{}' }],
+    mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    installed: {
+      'claude-cli': {
+        skills: [{ name: 'notes', description: '', text: '# Notes', path: 'skills/notes' }],
+        commands: [],
+        agents: [{ name: 'rev', description: '', text: '# Rev', path: 'agents/rev.md' }],
+        instructions: [], version: '1.0.0',
+      },
+    },
+  };
+  const rAbsentMcp = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, detail: cleanDetail, pluginItems: [] }));
+  assert.equal(rAbsentMcp.look, 'dash');
+  assert.equal(rAbsentMcp.dataCell, 'not-known');
+  assert.equal(rAbsentMcp.hover, 'Claude Code’s installed copy couldn’t be confirmed right now.');
+
+  const rAbsentAgent = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, detail: cleanDetail, pluginItems: [] }));
+  assert.equal(rAbsentAgent.look, 'dash');
+  assert.equal(rAbsentAgent.dataCell, 'not-known');
+  assert.equal(rAbsentAgent.hover, 'Claude Code’s installed copy couldn’t be confirmed right now.');
+
+  const rUnobsSkill = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [] }));
+  assert.equal(rUnobsSkill.look, 'dash');
+  assert.equal(rUnobsSkill.dataCell, 'not-known');
+  assert.equal(rUnobsSkill.hover, 'Claude Code’s installed copy couldn’t be confirmed right now.');
+});

@@ -3348,6 +3348,149 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
       'In Copilot CLI (1.2.0) and Codex (1.2.0) this skill sits in another folder.');
   });
 
+  await t.test('per-tool skill matching keeps Codex moved file and switch off Copilot unrelated skill at same old path', () => {
+    setup(allTools);
+    const detail: PluginDetail = {
+      skills: [
+        { name: 'pdf-reader', description: 'Reads PDFs.', text: '# PDF', path: 'skills/pdf-reader', file: '/markets/team/plugins/doc-kit/skills/pdf-reader/SKILL.md' },
+      ],
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: [{ kind: 'skill', path: 'skills/pdf-reader', key: 'pdf-reader', name: 'pdf-reader' }],
+      installed: {
+        'copilot-cli': {
+          skills: [{ name: 'legacy-helper', description: 'Legacy.', text: '# Legacy', path: 'skills/old-pdf', file: '/tmp/g/skills/old-pdf/SKILL.md' }],
+          commands: [], agents: [], instructions: [], version: '1.2.0',
+        },
+        'codex-cli': {
+          skills: [{ name: 'pdf-reader', description: 'Reads PDFs.', text: '# PDF', path: 'skills/old-pdf', file: '/tmp/x/skills/old-pdf/SKILL.md' }],
+          commands: [], agents: [], instructions: [], version: '1.2.0',
+        },
+      },
+    };
+    state.home = {
+      ...baseHome(allTools),
+      pluginItems: [
+        { tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'team', version: '1.2.0', listed: true, items: [{ kind: 'skill', name: 'legacy-helper', path: 'skills/old-pdf', keyName: 'old-pdf', description: '' }] },
+        { tool: 'codex-cli', plugin: 'doc-kit', marketName: 'team', version: '1.2.0', listed: true, items: [{ kind: 'skill', name: 'pdf-reader', path: 'skills/old-pdf', keyName: 'old-pdf', description: '' }] },
+      ],
+    } as unknown as typeof state.home;
+    const entry: MarketplaceView = {
+      source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'doc-kit', version: '1.2.0', description: 'Docs.', folder: 'plugins/doc-kit' }],
+      states: {
+        'doc-kit': {
+          'copilot-cli': { state: 'installed', version: '1.2.0', path: '/tmp/g', skills: ['legacy-helper'] },
+          'codex-cli': { state: 'installed', version: '1.2.0', path: '/tmp/x', skills: ['pdf-reader'] },
+        },
+      },
+    };
+    market.details.set('/markets/team\u0000doc-kit', { reading: false, value: detail });
+    const b = baseView(allTools, entry);
+    const sw = withSwitches(b, entry, { on: true, except: [] });
+    const page = renderPage({ ...b, marketplaces: [sw] }, sw);
+    assert.equal(textOf(findById(page, 'plugin-sec-skills')!), 'Skills (2)');
+    const pdfRow = findNode(page, n => n.tag === 'li' && !!findById(n, 'pfile-0-skills-pdf-reader'))!;
+    const legacyRow = findNode(page, n => n.tag === 'li' && !!findById(n, 'pfile-0-skills-old-pdf'))!;
+    assert.equal(textOf(findNode(pdfRow, n => n.className.split(/\s+/).includes('plugin-part-differs'))!),
+      'In Codex (1.2.0) this skill sits in another folder.', 'Codex moved copy folds onto pdf-reader listing row');
+    assert.equal(textOf(findNode(legacyRow, n => n.className.split(/\s+/).includes('plugin-part-differs'))!),
+      'Only in Copilot CLI (1.2.0)', 'legacy-helper row keeps only Copilot CLI copy (not Codex moved copy)');
+    assert.ok(findById(pdfRow, 'pskill-0-doc-kit-pdf-reader-codex-cli'), 'Codex switch lands on pdf-reader row');
+    assert.equal(findNode(legacyRow, n => n.attrs['data-tool'] === 'codex-cli')!.attrs['data-cell'], 'not-in-copy',
+      'Codex cell on Copilot legacy-helper row is not-in-copy, never phantom match');
+    assert.ok(findById(legacyRow, 'pskill-0-doc-kit-legacy-helper-copilot-cli'), 'Copilot switch lands on legacy-helper row');
+    assert.equal(findNode(pdfRow, n => n.attrs['data-tool'] === 'copilot-cli')!.attrs['data-cell'], 'not-in-copy',
+      'Copilot cell on pdf-reader row is not-in-copy');
+  });
+
+  await t.test('two installed skills sharing one name at distinct non-listing paths never draw duplicate switch ids', () => {
+    setup(allTools);
+    const detail: PluginDetail = {
+      skills: [
+        { name: 'pdf-reader', description: 'Reads PDFs.', text: '# PDF', path: 'skills/pdf-reader' },
+      ],
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: [{ kind: 'skill', path: 'skills/pdf-reader', key: 'pdf-reader', name: 'pdf-reader' }],
+      installed: {
+        'copilot-cli': {
+          skills: [
+            { name: 'pdf-reader', description: 'V1.', text: '# V1', path: 'skills/v1/pdf-reader' },
+            { name: 'pdf-reader', description: 'V2.', text: '# V2', path: 'skills/v2/pdf-reader' },
+          ],
+          commands: [], agents: [], instructions: [], version: '1.2.0',
+        },
+      },
+    };
+    state.home = {
+      ...baseHome(allTools),
+      pluginItems: [
+        {
+          tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'team', version: '1.2.0', listed: true,
+          items: [
+            { kind: 'skill', name: 'pdf-reader', path: 'skills/v1/pdf-reader', keyName: 'pdf-reader', description: '' },
+            { kind: 'skill', name: 'pdf-reader', path: 'skills/v2/pdf-reader', keyName: 'pdf-reader', description: '' },
+          ],
+        },
+      ],
+    } as unknown as typeof state.home;
+    const entry: MarketplaceView = {
+      source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'doc-kit', version: '1.2.0', description: 'Docs.', folder: 'plugins/doc-kit' }],
+      states: { 'doc-kit': { 'copilot-cli': { state: 'installed', version: '1.2.0', path: '/tmp/g', skills: ['pdf-reader'] } } },
+    };
+    market.details.set('/markets/team\u0000doc-kit', { reading: false, value: detail });
+    const b = baseView(allTools, entry);
+    const sw = withSwitches(b, entry, { on: true, except: [] });
+    const page = renderPage({ ...b, marketplaces: [sw] }, sw);
+    const copSwitches = findAll(page, n => n.attrs.id === 'pskill-0-doc-kit-pdf-reader-copilot-cli');
+    assert.equal(copSwitches.length, 0, 'ambiguous duplicate-name installed skills in one tool never draw duplicate switches with one id');
+    for (const toggleId of ['pfile-0-skills-pdf-reader', 'pfile-0-skills-v1-pdf-reader', 'pfile-0-skills-v2-pdf-reader']) {
+      const row = findNode(page, n => n.tag === 'li' && !!findById(n, toggleId))!;
+      const cell = findNode(row, n => n.attrs['data-tool'] === 'copilot-cli')!;
+      assert.equal(cell.attrs['data-cell'], 'not-known', `${toggleId} reports not-known when copy has two same-name skills`);
+    }
+
+    // Two different tools holding the same installed-only name at distinct paths each get their switch once, on their own file's row.
+    const twoToolsDetail: PluginDetail = {
+      skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      installed: {
+        'copilot-cli': { skills: [{ name: 'pdf-reader', description: 'V1.', text: '# V1', path: 'skills/v1/pdf-reader' }], commands: [], agents: [], instructions: [], version: '1.2.0' },
+        'codex-cli': { skills: [{ name: 'pdf-reader', description: 'V2.', text: '# V2', path: 'skills/v2/pdf-reader' }], commands: [], agents: [], instructions: [], version: '1.2.0' },
+      },
+    };
+    state.home = {
+      ...baseHome(allTools),
+      pluginItems: [
+        { tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'team', version: '1.2.0', listed: true, items: [{ kind: 'skill', name: 'pdf-reader', path: 'skills/v1/pdf-reader', keyName: 'pdf-reader', description: '' }] },
+        { tool: 'codex-cli', plugin: 'doc-kit', marketName: 'team', version: '1.2.0', listed: true, items: [{ kind: 'skill', name: 'pdf-reader', path: 'skills/v2/pdf-reader', keyName: 'pdf-reader', description: '' }] },
+      ],
+    } as unknown as typeof state.home;
+    const entry2: MarketplaceView = {
+      ...entry,
+      states: {
+        'doc-kit': {
+          'copilot-cli': { state: 'installed', version: '1.2.0', path: '/tmp/g', skills: ['pdf-reader'] },
+          'codex-cli': { state: 'installed', version: '1.2.0', path: '/tmp/x', skills: ['pdf-reader'] },
+        },
+      },
+    };
+    market.details.set('/markets/team\u0000doc-kit', { reading: false, value: twoToolsDetail });
+    const b2 = baseView(allTools, entry2);
+    const sw2 = withSwitches(b2, entry2, { on: true, except: [] });
+    const page2 = renderPage({ ...b2, marketplaces: [sw2] }, sw2);
+    assert.equal(findAll(page2, n => n.attrs.id === 'pskill-0-doc-kit-pdf-reader-copilot-cli').length, 1, 'Copilot CLI gets its switch once');
+    assert.equal(findAll(page2, n => n.attrs.id === 'pskill-0-doc-kit-pdf-reader-codex-cli').length, 1, 'Codex gets its switch once');
+    const v1Row = findNode(page2, n => n.tag === 'li' && !!findById(n, 'pfile-0-skills-v1-pdf-reader'))!;
+    const v2Row = findNode(page2, n => n.tag === 'li' && !!findById(n, 'pfile-0-skills-v2-pdf-reader'))!;
+    assert.ok(findById(v1Row, 'pskill-0-doc-kit-pdf-reader-copilot-cli'), 'Copilot CLI switch lands on v1 row with its file');
+    assert.equal(findNode(v1Row, n => n.attrs['data-tool'] === 'codex-cli')!.attrs['data-cell'], 'not-in-copy');
+    assert.ok(findById(v2Row, 'pskill-0-doc-kit-pdf-reader-codex-cli'), 'Codex switch lands on v2 row with its file');
+    assert.equal(findNode(v2Row, n => n.attrs['data-tool'] === 'copilot-cli')!.attrs['data-cell'], 'not-in-copy');
+  });
+
   await t.test('installed copy with unparseable .mcp.json or unreadable skill/agent file names only the unread kind instead of absent or whole copy', async () => {
     setup(allTools);
     const dir = mkdtempSync(join(tmpdir(), 'ck-partial-read-'));
@@ -3410,10 +3553,12 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
         assert.match(textOf(findNode(mcpRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code: its installed MCP servers can’t be read\./);
         assert.equal(cellOf(page, 'skill:good', 'claude-cli').attrs['data-cell'], 'with-plugin', 'readable skill stays With plugin');
         if (withFsLock) {
+          const lockedSkillRow = findNode(page, n => n.tag === 'li' && n.attrs['data-key'] === 'skill:locked')!;
           const lockedSkill = cellOf(page, 'skill:locked', 'claude-cli');
           const lockedAgent = cellOf(page, 'agent:locked-agent', 'claude-cli');
           assert.equal(lockedSkill.attrs['data-cell'], 'not-known', 'unreadable skill reports not-known, never not-in-copy');
-          assert.equal(lockedSkill.attrs.title, 'Claude Code’s installed copy of partial-kit: its skills can’t be read.');
+          assert.equal(lockedSkill.attrs.title, 'Claude Code’s installed copy of partial-kit: not all its skills could be read.');
+          assert.match(textOf(findNode(lockedSkillRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code: not all its installed skills could be read\./);
           assert.equal(lockedAgent.attrs['data-cell'], 'not-known', 'unreadable agent reports not-known, never not-in-copy');
           assert.equal(lockedAgent.attrs.title, 'Claude Code’s installed copy of partial-kit: its agents can’t be read.');
         }

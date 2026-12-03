@@ -113,12 +113,67 @@ function boxHover({ view, entry, plugin, kind, tool, drawnBox }: CellInput, lead
   return `${lead}${single ? ` ${single}.` : ''}${why ? ` ${why}` : ''}`;
 }
 
-/** Matches an installed skill or agent by path first, else by unique same-name match (`'ambiguous'` when 2+ share the name). */
-function matchPart<T extends { name: string; path?: string }>(items: readonly T[], kind: 'skill' | 'agent', path: string, name: string): T | 'ambiguous' | undefined {
-  const byPath = items.find(each => each.path === path);
-  if (byPath) return byPath;
-  const hits = items.filter(each => samePart({ kind, name: each.name }, { kind, name }));
-  return hits.length > 1 ? 'ambiguous' : hits[0];
+/** Per-tool result of matching installed skills or agents against a marketplace listing (path first, else unique same name). */
+export interface ToolPartMatch<T> {
+  rowOf: (item: T) => { key: string; moved: boolean };
+  forRow: (rowKey: string, rowName: string) => T | 'ambiguous' | undefined;
+  hasName: (name: string) => boolean;
+  duplicateName: (name: string) => boolean;
+}
+
+/**
+ * Matches one tool's installed items against the marketplace listing (`offered`, empty when the listing wasn't read)
+ * for that tool alone: path first, then a unique same-name match (when both listing and installed copy have one item
+ * of that name and neither path is already matched). Shared by `pluginfiles.ts filePartsOf` and `installedEvidence`
+ * so files and switches always land on the same row.
+ */
+export function matchToolParts<T extends { name: string; path?: string }>(
+  kind: 'skill' | 'agent',
+  offered: readonly { path: string; name: string }[],
+  installed: readonly T[],
+): ToolPartMatch<T> {
+  const same = (a: string, b: string) => samePart({ kind, name: a }, { kind, name: b });
+  const countIn = (list: readonly { name: string }[], name: string) => list.filter(each => same(each.name, name)).length;
+  const offeredPaths = new Set(offered.map(each => each.path));
+  const installedPaths = new Set(installed.map(each => each.path).filter((p): p is string => !!p));
+  const rowMap = new Map<T, { key: string; moved: boolean }>();
+  const byRow = new Map<string, T>();
+  const noPath: T[] = [];
+
+  for (const item of installed) {
+    if (!item.path) {
+      noPath.push(item);
+      continue;
+    }
+    let key = item.path;
+    let moved = false;
+    if (!offeredPaths.has(item.path) && countIn(installed, item.name) === 1) {
+      const hits = offered.filter(each => same(each.name, item.name));
+      if (hits.length === 1 && !installedPaths.has(hits[0]!.path)) {
+        key = hits[0]!.path;
+        moved = true;
+      }
+    }
+    rowMap.set(item, { key, moved });
+    byRow.set(key, item);
+  }
+
+  return {
+    rowOf: item => rowMap.get(item) ?? { key: item.path ?? '', moved: false },
+    forRow: (rowKey, rowName) => {
+      const hit = byRow.get(rowKey);
+      if (hit) return hit;
+      if (offeredPaths.has(rowKey) && countIn(installed, rowName) > 1) return 'ambiguous';
+      if (noPath.length) {
+        const hits = noPath.filter(each => same(each.name, rowName));
+        if (hits.length > 1) return 'ambiguous';
+        if (hits.length === 1) return countIn(installed, rowName) > 1 ? 'ambiguous' : hits[0];
+      }
+      return undefined;
+    },
+    hasName: name => countIn(installed, name) > 0,
+    duplicateName: name => countIn(installed, name) > 1,
+  };
 }
 
 /** True when a native tool's plugin record or own settings could not be confirmed for `needWhole`. */
@@ -140,7 +195,10 @@ function installedEvidence(input: CellInput, part: FilePart, st: Extract<Install
   const install = findInstalledPlugin(home?.pluginItems, tool, plugin.name, entry.name, st.directory), detailCopy = detail?.installed?.[tool];
   const unknown = (reason: string): InstalledEvidence => ({ status: 'unknown', reason });
   const copyUnread = `${where} has ${plugin.name} installed, but the copy can’t be read.`;
-  const kindNotRead = `${where}’s installed copy of ${plugin.name}: its ${partWords[kind][1]} can’t be read.`;
+  const someKindRead = kind !== 'mcp' && ((detailCopy?.[kind === 'skill' ? 'skills' : 'agents'].length ?? 0) > 0 || !!install?.items.some(each => each.kind === kind));
+  const kindNotRead = someKindRead
+    ? `${where}’s installed copy of ${plugin.name}: not all its ${partWords[kind][1]} could be read.`
+    : `${where}’s installed copy of ${plugin.name}: its ${partWords[kind][1]} can’t be read.`;
   const copyConflict = `${where}’s installed copy couldn’t be confirmed right now.`;
   const kindUnread = !!install?.unread?.includes(kind) || !!detailCopy?.unread?.includes(kind);
   const notFound = (): InstalledEvidence => (kindUnread ? unknown(kindNotRead)
@@ -150,29 +208,36 @@ function installedEvidence(input: CellInput, part: FilePart, st: Extract<Install
   if (install?.problem) return unknown(install.problemKind === 'missing' ? `${where} has ${plugin.name} installed, but its installed files are missing.` : copyUnread);
 
   if (kind === 'mcp') {
-    if (!install) return unknown(copyUnread);
+    if (!install) return unknown(kindUnread ? kindNotRead : copyConflict);
     const hit = install.items.find(each => each.kind === 'mcp' && each.name === part.name);
     return hit ? { status: 'present', installedName: hit.name, active: onNow({ kind: 'mcp', name: hit.name, tool, install }), exactName: true } : notFound();
   }
   if (kind === 'skill') {
-    const detailHit = detailCopy ? matchPart(detailCopy.skills, 'skill', part.key, part.name) : undefined;
+    const offeredSkills = detail ? (detail.offered ? detail.skills : []) : [{ path: part.key, name: part.name }];
+    const detailMatch = detailCopy ? matchToolParts('skill', offeredSkills, detailCopy.skills) : undefined;
+    const detailHit = detailMatch?.forRow(part.key, part.name);
     const installSkills = install?.items.filter(each => each.kind === 'skill');
-    const installHit = installSkills ? matchPart(installSkills, 'skill', part.key, detailHit && detailHit !== 'ambiguous' ? detailHit.name : part.name) : undefined;
+    const installMatch = installSkills ? matchToolParts('skill', offeredSkills, installSkills) : undefined;
+    const installHit = installMatch?.forRow(part.key, detailHit && detailHit !== 'ambiguous' ? detailHit.name : part.name);
     if (detailHit === 'ambiguous' || installHit === 'ambiguous') return unknown(copyConflict);
     if (detailCopy && install && (!!detailHit !== !!installHit || (detailHit && installHit && !samePart({ kind: 'skill', name: detailHit.name }, installHit)))) return unknown(kindUnread ? kindNotRead : copyConflict);
     if (detailCopy || install) {
       const found = installHit ?? detailHit;
-      if (!found) return !kindUnread && st.skills?.includes(part.name) ? unknown(copyConflict) : notFound();
+      const matchedElsewhere = !!(detailMatch?.hasName(part.name) || installMatch?.hasName(part.name));
+      if (!found) return !kindUnread && !matchedElsewhere && st.skills?.includes(part.name) ? unknown(copyConflict) : notFound();
+      if (!NO_SKILL_SWITCH[tool] && (detailMatch?.duplicateName(found.name) || installMatch?.duplicateName(found.name))) return unknown(copyConflict);
       if (st.skills && !st.skills.includes(found.name)) return unknown(copyConflict);
       const active = NO_SKILL_SWITCH[tool] ? (install ? onNow({ kind: 'skill', name: found.name, tool, install }) : true) : !skillOff(entry, plugin.name, tool, found.name);
       if (!NO_SKILL_SWITCH[tool] && install && onNow({ kind: 'skill', name: found.name, tool, install }) !== active) return unknown(copyConflict);
       return { status: 'present', installedName: found.name, active, exactName: found.name === part.name };
     }
-    if (NO_SKILL_SWITCH[tool] || !st.skills) return unknown(copyUnread);
+    if (NO_SKILL_SWITCH[tool] || !st.skills) return unknown(copyConflict);
+    if (offeredSkills.filter(each => samePart({ kind: 'skill', name: each.name }, { kind: 'skill', name: part.name })).length > 1) return unknown(copyConflict);
     return st.skills.includes(part.name) ? { status: 'present', installedName: part.name, active: !skillOff(entry, plugin.name, tool, part.name), exactName: true } : notFound();
   }
 
-  const detailHit = detailCopy ? matchPart(detailCopy.agents, 'agent', part.key, part.name) : undefined;
+  const offeredAgents = detail ? (detail.offered ? detail.agents : []) : [{ path: part.key, name: part.name }];
+  const detailHit = detailCopy ? matchToolParts('agent', offeredAgents, detailCopy.agents).forRow(part.key, part.name) : undefined;
   if (detailHit === 'ambiguous') return unknown(copyConflict);
   const installAgents = install?.items.filter(each => each.kind === 'agent');
   const leafKey = part.key === '.' ? plugin.name : nameOfFile(part.key.split('/').at(-1)!);
@@ -180,10 +245,10 @@ function installedEvidence(input: CellInput, part: FilePart, st: Extract<Install
   if (installHits && installHits.length > 1) return unknown(copyConflict);
   const installHit = installAgents && detailHit ? installAgents.find(each => samePart(each, { kind: 'agent', name: detailHit.name })) : installHits?.[0];
   if (detailCopy && install && (detailHit ? !installHit : installAgents!.some(each => samePart(each, { kind: 'agent', name: part.name })))) return unknown(kindUnread ? kindNotRead : copyConflict);
-  if (!detailCopy && !install) return unknown(copyUnread);
+  if (!detailCopy && !install) return unknown(copyConflict);
   const found = detailCopy ? detailHit : installHit;
   if (!found) return notFound();
-  if (hasOwnSwitch(tool, 'agent') && !install) return unknown(copyUnread);
+  if (hasOwnSwitch(tool, 'agent') && !install) return unknown(copyConflict);
   return { status: 'present', installedName: found.name, active: install ? onNow({ kind: 'agent', name: found.name, tool, install }) : true, exactName: found.name === part.name };
 }
 
@@ -314,8 +379,8 @@ export function cellLook(input: CellInput): CellLook {
 function reasonLine(tool: HarnessId, text: string): string {
   const where = names[tool];
   const copyLead = `${where}’s installed copy of `;
-  const short = text.startsWith(copyLead) && text.includes(': its ')
-    ? text.slice(text.indexOf(': its ') + 2).replace(/^its /, 'its installed ')
+  const short = text.startsWith(copyLead) && text.includes(': ')
+    ? text.slice(text.indexOf(': ') + 2).replace(/\bits /, 'its installed ')
     : text
       .replace(`On in ${where} with `, 'on with ')
       .replace(`Off in ${where}’s own settings`, 'off in its own settings')
