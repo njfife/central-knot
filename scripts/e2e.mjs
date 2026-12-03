@@ -14349,18 +14349,15 @@ esac
   same('clicking Done from deep in the list exits Select and brings #plugins-select into view focused',
     afterDoneExit, { barGone: true, selectVisible: true, focused: 'plugins-select' });
 
-  // Tall expanded problem result at 860×560 (rail and open sidebar): tool head lets go first while Select bar stays pinned and hit-testable!
+  // Tall expanded problem result: at 860×560 the 32vh cap leaves room for both pinned bars; at a tighter height (860×420)
+  // the tool head lets go first while Select's bar stays pinned and hit-testable, then re-pins when collapsed.
   await a.click('#plugins-select');
   for (let i = 2; i <= 6; i++) await a.click(`#ptick-0-extra-0${i}`);
   await a.click('#plugins-select-on');
   await done();
   for (let tries = 0; tries < 50 && !(await a.exists('#problems-show-all')); tries++) await wait(100);
   await a.click('#plugins-select');
-  for (const rail of [true, false]) {
-    await sizeTo(a, 860, 560); await setRail(rail);
-    if (await a.run(`document.getElementById('problems-show-all')?.getAttribute('aria-expanded') !== 'true'`)) await a.click('#problems-show-all');
-    await a.settle();
-    const tallCheck = await a.run(`(() => {
+  const readTallCheck = () => a.run(`(() => {
       const box = document.getElementById('plugins-scroll'), bar = document.getElementById('plugins-select-bar');
       const done = document.getElementById('plugins-select-done'), head = document.querySelector('.plugin-table .ov-head');
       const page = document.querySelector('.market-page');
@@ -14376,10 +14373,20 @@ esac
         hitDone: !!hitDone && done.contains(hitDone),
       };
     })()`);
-    same(`with a tall expanded problem result at 860×560 (${rail ? 'rail' : 'open'}), the tool head lets go while Select’s bar stays pinned and hit-testable`,
-      tallCheck, { unstickClass: true, headPos: 'static', headScrolledAway: true, barPos: 'sticky', barFlush: true, hitDone: true });
+  for (const rail of [true, false]) {
+    await sizeTo(a, 860, 560); await setRail(rail);
+    if (await a.run(`document.getElementById('problems-show-all')?.getAttribute('aria-expanded') !== 'true'`)) await a.click('#problems-show-all');
+    await a.settle();
+    same(`with a capped expanded problem result at 860×560 (${rail ? 'rail' : 'open'}), both Select’s bar and the tool head stay pinned`,
+      await readTallCheck(), { unstickClass: false, headPos: 'sticky', headScrolledAway: false, barPos: 'sticky', barFlush: true, hitDone: true });
+    await sizeTo(a, 860, 420);
+    if (await a.run(`document.getElementById('problems-show-all')?.getAttribute('aria-expanded') !== 'true'`)) await a.click('#problems-show-all');
+    await a.settle();
+    same(`when a tall expanded problem result leaves less than one row at 860×420 (${rail ? 'rail' : 'open'}), the tool head lets go while Select’s bar stays pinned and hit-testable`,
+      await readTallCheck(), { unstickClass: true, headPos: 'static', headScrolledAway: true, barPos: 'sticky', barFlush: true, hitDone: true });
   }
   // Collapsing the tall expanded problem result while Select is still active pins the tool head again.
+  await a.run(`document.getElementById('problems-show-all')?.scrollIntoView({ block: 'nearest' })`);
   await a.click('#problems-show-all');
   await a.settle();
   same('collapsing the tall problem result (Show less) while still in Select pins the tool head again flush under Select’s bar',
