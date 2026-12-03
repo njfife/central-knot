@@ -243,7 +243,7 @@ function instructionsTab(tool: HarnessId) {
         blockingBase ? baseReview : null,
         instructionCard(file, { titled: false, blockingBar: true }),
         blockingBase ? null : baseReview];
-  return h('div.page', {}, instructionBands(), h('div.scroll.harness-scroll', { id: 'harness-body' }, body));
+  return h('div.page', {}, instructionBands(!(file && state.instructions.data)), h('div.scroll.harness-scroll', { id: 'harness-body' }, body));
 }
 
 /**

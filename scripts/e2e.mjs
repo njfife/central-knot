@@ -7008,7 +7008,7 @@ async function practiceFlow() {
   check('Show opens the orphaned draft text in place', (await a.text('#ins-orphan-text') ?? '').includes('Codex draft.') && await a.text('#ins-orphan-show') === 'Hide');
   await a.shot('instructions-orphan-draft');
   await a.click('#ins-orphan-discard');
-  check('Discard… asks before dropping the orphaned draft', await a.exists('#ins-orphan-discard-yes') && await a.text('#ins-orphan-keep') === 'Keep changes');
+  check('Discard… asks before dropping the orphaned draft', await a.exists('#ins-orphan-discard-yes') && await a.text('#ins-orphan-keep') === 'Keep draft' && (await a.text('#ins-orphan') ?? '').includes('Discard your draft of AGENTS.md?'));
   await a.press('Escape');
   check('Escape cancels the orphaned draft discard confirm', await a.exists('#ins-orphan-discard') && !(await a.exists('#ins-orphan-discard-yes')));
   await a.click('#ins-orphan-discard');

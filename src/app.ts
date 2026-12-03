@@ -539,14 +539,15 @@ const couldNotFinish = () => (state.home ? `That could not finish. Still on ${st
  * leaving, item clicks (`sayRun`) announce in the status bar while elsewhere and never wait, and base and instruction save/undo
  * acts (`applyBaseChange`, `undoBaseChange`, `saveInstructionText`, `undoInstruction`) go through `tellAt`, which announces in the
  * status bar while elsewhere and holds a band or Undo result (`waitingOutcome`) to show on return (`claimWaitingOutcome`).
+ * Acts that only read pass `{ readsOnly: true }` to keep a waiting result; writing acts, `closeResult`, and `accept` drop it.
  */
-export async function busy(message: string, work: (page: Page) => Promise<void>, { keepWaiting = false }: { keepWaiting?: boolean } = {}) {
+export async function busy(message: string, work: (page: Page) => Promise<void>, { readsOnly = false }: { readsOnly?: boolean } = {}) {
   const focused = document.activeElement?.id, started = document.activeElement, page = state.page;
   const before = state.said;
   // Any other action, an Undo too, ends the run of clicks (clicklist.ts).
   endRun();
   state.outcome = undefined;
-  if (!keepWaiting) waitingOutcome = undefined;
+  if (!readsOnly) waitingOutcome = undefined;
   state.busy = message;
   showActing();
   announce(message);
@@ -1299,7 +1300,7 @@ const openHome = (mode: HomeMode) => (state.lastMode = mode, busy(`Reading ${mod
   if (!taken.tookOver && !left && routineRead(taken)) announce(opened, true);
   else tell({ page: state.page, carry: true, text: opened + leftText,
     act: left && left.mode !== 'custom' ? { label: `Go back to ${left.label}`, id: 'outcome-go-back', run: () => void loadHome(left.mode), whyOff: acting } : undefined });
-}));
+}, { readsOnly: true }));
 
 /** At launch: the home last opened (so sync resumes where it was), else this computer's home (dev builds: the practice copy). */
 export const startHome = () => busy('Reading skills, MCP servers and agents…', async () => {
@@ -1311,7 +1312,7 @@ export const startHome = () => busy('Reading skills, MCP servers and agents…',
   if (practiceNote) announce(readFound(taken), true);
   else if (!taken.tookOver && routineRead(taken)) announce(opened, true);
   else tell({ page: state.page, carry: true, text: opened });
-});
+}, { readsOnly: true });
 
 /** Refresh: reads the home again, then the open page's own data (marketplaces anew), so all it shows is from this read. */
 export async function readAgain() {
@@ -1331,7 +1332,7 @@ export async function readAgain() {
     // Said first, so a page that leaves (setHome) adds its reason after what was read.
     setHome(view, { reload: false, say: taken => announce(readFound(taken), !taken.tookOver && readNothingChanged(taken)), refresh: true });
     read = true;
-  }, { keepWaiting: true });
+  }, { readsOnly: true });
   // Only a new read goes on to the page's own data: after a failure its message stays, and the page keeps what it showed.
   if (read) await loadPageData(state.page, { fresh: true, readId: state.home?.readId });
 }
@@ -1995,7 +1996,7 @@ export const loadInstructionVersion = (file: InstructionFile, id: string) => ask
   if (!openDraft(file, text, 'review', true)) return;
   state.outcome = undefined;
   announce('Review going back to the earlier version, then save to put it back.', true);
-});
+}, { readsOnly: true });
 
 /** Saving this base draft would change the base: other text or tools than saved. Blank text with no saved base is nothing yet. */
 const differsFromBase = (edit: BaseEdit) => {
@@ -2176,7 +2177,7 @@ export const loadBaseVersion = (id: string) => askAboutOpenDraft() ? undefined :
   if (!toolDraftTyped()) state.instructionEdit = undefined;
   state.baseEdit = { text, hash: state.base?.hash ?? '', tools: state.base?.tools ?? [], stage: 'review', source: { kind: 'version' } };
   announce('Review going back to the earlier base instructions, then save to put them back.', true);
-});
+}, { readsOnly: true });
 
 // ---------- A draft of the base, written by one of the person's tools (INS-06) ----------
 
@@ -2190,6 +2191,8 @@ export const draftStale = (edit: BaseEdit) => ({
   files: (state.instructions.data ?? []).filter(file => edit.read?.[file.tool] !== undefined && edit.read[file.tool] !== file.hash),
   base: edit.readBase !== undefined && edit.readBase !== (state.base?.hash ?? ''),
 });
+/** Whether a tool-written base draft is stale because any file or base it read changed since. */
+export const baseDraftStale = (edit = state.baseEdit) => { if (!edit) return false; const stale = draftStale(edit); return stale.files.length > 0 || stale.base; };
 
 /** Opens the panel that sets up a draft, with the prompt main would send now; nothing runs yet. An editor holding typed work is
  *  asked about first. */
@@ -2201,7 +2204,7 @@ export function openDraftPick() {
     const now = await api().draftPrompt(state.home!.home);
     if ('stopped' in now) { announce(now.stopped); return; }
     state.draftPick = { tool: state.base!.drafters[0], model: '', prompt: now.prompt };
-  }).then(() => {
+  }, { readsOnly: true }).then(() => {
     // Focus on Start, placed at the window's foot every time: above it the panel, and over the panel the base's text, still there.
     const start = document.getElementById('base-draft-start');
     start?.focus({ preventScroll: true });
@@ -2262,7 +2265,7 @@ export const startDraft = () => {
       announce(`${namedTools[tool]} wrote a draft. Review it, then save to update the files.`, true);
     } finally { state.drafting = undefined; }
     // Focus is on Save, at the foot of the review; the page shows the draft from its top, where reading it starts.
-  }).then(() => { if (state.baseEdit?.source?.kind === 'draft') scrollIntoBox(document.getElementById('base-card')); });
+  }, { readsOnly: true }).then(() => { if (state.baseEdit?.source?.kind === 'draft') scrollIntoBox(document.getElementById('base-card')); });
 };
 
 /** Stops the draft being written; its request then answers that it was cancelled. */

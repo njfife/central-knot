@@ -1388,7 +1388,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* On a tool's card, keep resting Edit right-aligned on the header row and wrap actions cleanly when editing or narrow. */
 .ins-card:not(.base-card) > .ins-head { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; }
 .ins-card:not(.base-card) > .ins-head > .ins-title { flex: 1 1 200px; }
-.ins-card:not(.base-card) > .ins-head > .ins-actions { margin-inline-start: auto; }
+.ins-card:not(.base-card, .base-review-card) > .ins-head > .ins-actions { margin-inline-start: auto; }
 .ins-head > .ins-actions { margin-top: 0; }
 .ins-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .ins-title > :not(svg, [hidden], .ins-missing) { flex-shrink: 0; height: 24px; display: inline-flex; align-items: center; }
@@ -2409,7 +2409,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ins-blocking-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .ins-blocking-draft .ins-confirm { flex: 1 1 auto; }
 .ins-orphan { flex-wrap: wrap; row-gap: 6px; }
-.ins-orphan > .band-text { flex: 1 1 220px; }
+.ins-orphan > .band-text, .ins-orphan > .ins-blocking-text { flex: 1 1 440px; }
 .ins-orphan > .ins-preview { flex: 1 1 100%; max-height: min(220px, 32vh); }
 
 /*

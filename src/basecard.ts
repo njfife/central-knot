@@ -8,7 +8,7 @@
 // stays only in each tool's file, and the draft is reviewed and saved like any other base change, each file's own text included.
 // Its panel (draftPanel) opens under the base's text and says, before anything runs, which tool runs, on which model, and the
 // whole prompt it is sent; the text above stays as it is while the tool writes.
-import { acting, applyBaseChange, baseDraftTyped, baseSaveDoesSomething, blockingOtherDraft, closeDraftPick, draftFile, draftStale, draftable, focusEditor, focusFirst, harnessInsUi, harnessTabShown,
+import { acting, applyBaseChange, baseDraftStale, baseDraftTyped, baseSaveDoesSomething, blockingOtherDraft, closeDraftPick, draftFile, draftStale, draftable, focusEditor, focusFirst, harnessInsUi, harnessTabShown,
   loadBaseVersion, openDraftPick, ownText, rerender, savingOff, showPage, shownPath, startBaseEdit, startDraft, startTakeOut, state, stopDraft, toolDraftTyped, type BaseEdit, type DraftPick } from './app.ts';
 import { baseAction, draftedOwn, fileWithBase, linesNotCarried, readersOfFile, sameBase, splitBase } from './basetext.ts';
 import { lineDiff } from './diff.ts';
@@ -289,7 +289,7 @@ function reviewView(files: InstructionFile[], edit: BaseEdit, inPlaceTool?: Harn
   const putBackFile = kind === 'putBack' ? fileName(plans[0]?.file.path ?? '') : '';
   const { title, save, done } = reviewWords(files, edit, writes.map(entry => entry.file), putBackFile, !!inPlaceTool);
   const lock = baseLock(files);
-  const stale = draftStale(edit).files.length > 0 || draftStale(edit).base;
+  const stale = baseDraftStale(edit);
   const saveWhy = stale ? 'Something changed after this draft was written. Discard it and have it written again.' : lock.why;
   const saveDisabled = lock.locked || stale;
   const body = h('div.ins-editor', {},
@@ -550,11 +550,14 @@ export function baseStrip(file: InstructionFile, lockedWhy?: string) {
   const updates = base.chosen && (base.state === 'older' || base.state === 'missing') ? updateWrites(files) : [];
   const goTo = base.chosen && base.state !== 'same' ? (isEdited ? `base-diff-${row}` : 'base-update') : undefined;
   const reviewOpen = inPlace && inlineReviewOpen();
-  const baseEditBlocks = !!state.baseEdit && (!inPlace || baseDraftTyped());
+  const baseAbove = inPlace && baseDraftTyped();
   // The choice lives on the resting Base instructions card (or inline on Harnesses), which an open base edit or review replaces.
   const goWhy = !state.base ? (state.instructions.state === 'failed' ? 'Instruction files could not be read.' : 'Reading instruction files…')
-    : reviewOpen ? `Finish or cancel the review ${baseDraftTyped() ? 'above' : 'below'} first.`
-    : baseEditBlocks ? `Finish or cancel the base instructions ${state.baseEdit!.stage === 'review' ? 'review' : 'edit'} first.`
+    : inPlace && savingOff() ? 'Saving is off in this home.'
+    : baseAbove ? (baseDraftStale() ? 'Discard the unsaved draft above first.' : 'Save or discard the unsaved changes above first.')
+    : reviewOpen ? 'Finish or cancel the review below first.'
+    : !inPlace && state.baseEdit ? `Finish or cancel the base instructions ${state.baseEdit.stage === 'review' ? 'review' : 'edit'} first.`
+    : inPlace && blockingOtherDraft(file.tool) ? 'Save or discard the unsaved changes above first.'
     : (inPlace && draftFile() !== file ? baseLock(files).why : lockedWhy);
   const goDisabled = inPlace ? !!acting() || !!goWhy : !!goWhy;
   const chooseOpen = inPlace && isEdited && !!state.base && !reviewOpen && harnessInsUi.choose === file.tool;
