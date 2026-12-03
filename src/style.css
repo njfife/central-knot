@@ -605,7 +605,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .band-lines { display: flex; flex-direction: column; gap: 2px; }
 .band-danger { background: var(--danger-tint); color: var(--danger); }
 /* A result's reasons in a band off the header (matrix.ts outcomeBand), each a line of its own. */
-.band-reason { display: block; }
+.band:has(.band-reason) { align-items: flex-start; }
+.band:has(.band-reason) > svg { margin-top: 1px; }
+.band-reason { display: block; margin-top: 2px; color: var(--ink-soft); }
 .band-done, .band-done .band-text { color: var(--ink); }
 /* A single item's file mark after its bold name in a result band (matrix.ts outcomeBand): kept with its name and punctuation, no taller than the band's buttons. */
 .band-name-mark { white-space: nowrap; }
