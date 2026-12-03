@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { batches, consequentialRun, notUndone, resultLines, resultParts, resultSentence, reverse, runPlan, shortOf, undoTitle, unreachedOps, type PlanApi, type PluginDone, type PluginOp, type ResultLine } from '../src/pluginplan.ts';
 import type { ActionReport, HarnessId } from '../src/types.ts';
 
@@ -144,15 +145,12 @@ test('The toolbar counts three or more tools; the full sentence names them', () 
   const lines = resultLines(done);
   assert.equal(lines[0]!.text, 'installed in Claude Code, Copilot CLI and Codex');
   assert.deepEqual(resultParts(lines, false, { short: true }), [{ plugin: 'pdf', source: 'anthropics/skills' }, ': installed in 3 tools', '.']);
-  // On a plugin's own page its name is left out, but not where the sentence names another plugin too: each result said once, named.
-  const two = resultLines([{ ...done[0]!, plugin: 'docs' }, done[0]!]);
   const twoSame: ResultLine[] = [
     { source: '/m', plugin: 'alpha', ok: true, text: 'its items put in OpenCode', short: 'its items put in OpenCode' },
     { source: '/m', plugin: 'beta', ok: true, text: 'its items put in OpenCode', short: 'its items put in OpenCode' },
   ];
   assert.deepEqual(resultParts(twoSame, false, { short: true }), [{ plugin: 'alpha', source: '/m' }, ': its items put in OpenCode', '; ', { plugin: 'beta', source: '/m' }, ': its items put in OpenCode', '.']);
   assert.deepEqual(resultParts(twoSame, false, { short: true, group: true }), [{ plugin: 'alpha', source: '/m' }, ' and ', { plugin: 'beta', source: '/m' }, ': its items put in OpenCode', '.']);
-  assert.deepEqual(resultParts(two, false, { here: { plugin: 'pdf', source: 'anthropics/skills' } }).filter(part => typeof part !== 'string').map(part => (part as { plugin: string }).plugin), ['docs', 'pdf']);
 });
 
 test('A skill’s switch runs between installs and removals, its Undo turns it back, and the report names the skill', () => {
@@ -224,10 +222,34 @@ test('A plugin’s Update that also changed a tool’s own settings with its ite
   assert.equal(resultLines([updated])[0]?.text, 'its items updated in Pi; +skills/maps/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out');
 });
 
-test('An Undo of a plugin’s items reads after the plugin’s name with a colon, its “already” groups too; a tool’s own step still reads on', () => {
+test('An Undo of a plugin’s items uses possessive grammar for one plugin, keeps “already” with a colon, and reads on after a tool’s own step', () => {
   const back = (tool: HarnessId, outcome: ActionReport['outcome'], changed: boolean): PluginDone => ({ ...op('kit', tool, 'items-back'), report: { tool, outcome, message: '', runs: [], changed } });
-  assert.equal(resultSentence(resultLines([back('pi-cli', 'uninstalled', true)], true), true), 'Undone: kit: its items as they were, out of Pi.');
+  assert.equal(resultSentence(resultLines([back('pi-cli', 'uninstalled', true)], true), true), 'Undone: kit’s items are out of Pi again.');
   assert.equal(resultSentence(resultLines([back('opencode-cli', 'uninstalled', false)], true), true), 'Undone: kit: its items already out of OpenCode.');
   const removed: PluginDone = { ...op('kit', 'claude-cli', 'remove'), report: { tool: 'claude-cli', outcome: 'uninstalled', message: '', runs: [], changed: true } };
-  assert.equal(resultSentence(resultLines([removed, back('pi-cli', 'uninstalled', true)], true), true), 'Undone: kit removed from Claude Code; its items as they were, out of Pi.');
+  assert.equal(resultSentence(resultLines([removed, back('pi-cli', 'uninstalled', true)], true), true), 'Undone: kit removed from Claude Code; its items are out of Pi again.');
+});
+
+test('Item Undo results use possessive single-plugin grammar, plural grouped grammar, preserve no-ops, and format single-item lines without double prefix', () => {
+  const back = (plugin: string, tool: HarnessId, outcome: ActionReport['outcome'], changed: boolean): PluginDone =>
+    ({ ...op(plugin, tool, 'items-back'), report: { tool, outcome, message: '', runs: [], changed } });
+  assert.equal(resultSentence(resultLines([back('kit', 'pi-cli', 'uninstalled', true)], true), true), 'Undone: kit’s items are out of Pi again.');
+  assert.equal(resultSentence(resultLines([back('kit', 'pi-cli', 'installed', true)], true), true), 'Undone: kit’s items are back in Pi.');
+  assert.equal(resultSentence(resultLines([back('kit', 'opencode-cli', 'uninstalled', false)], true), true), 'Undone: kit: its items already out of OpenCode.');
+  const removed: PluginDone = { ...op('kit', 'claude-cli', 'remove'), report: { tool: 'claude-cli', outcome: 'uninstalled', message: '', runs: [], changed: true } };
+  assert.equal(resultSentence(resultLines([removed, back('kit', 'pi-cli', 'uninstalled', true)], true), true), 'Undone: kit removed from Claude Code; its items are out of Pi again.');
+  // Multi-plugin grouped undo switches to "their items" without breaking grouping.
+  const grouped = resultParts(resultLines([back('alpha', 'pi-cli', 'uninstalled', true), back('beta', 'pi-cli', 'uninstalled', true)], true), true, { group: true });
+  assert.deepEqual(grouped, ['Undone: ', { plugin: 'alpha', source: 'anthropics/skills' }, ' and ', { plugin: 'beta', source: 'anthropics/skills' }, ': their items are out of Pi again', '.']);
+  // Single-item Put only line renders "<item>: put in <Tool>." directly without double plugin prefix and without grouping across plugins.
+  const onlyLine: ResultLine = {
+    source: '/m', plugin: 'release-helper',
+    only: { kind: 'skill', key: 'release-notes', name: 'release-notes', tool: 'pi-cli' },
+    ok: true, text: 'release-notes: put in Pi', short: 'release-notes: put in Pi',
+  };
+  assert.deepEqual(resultParts([onlyLine], false, { short: true, group: true }), ['release-notes: put in Pi', '.']);
+  assert.equal(resultSentence([onlyLine], false), 'release-notes: put in Pi.');
+  const planSource = readFileSync(new URL('../src/pluginplan.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(planSource, /\bcapitalized\b/, 'dead capitalized helper removed with dead here option');
+  assert.doesNotMatch(planSource, /here\?:\s*\{/, 'dead here option removed from resultParts');
 });

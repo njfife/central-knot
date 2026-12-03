@@ -518,6 +518,10 @@ ul { list-style: none; }
 .select.from-select select { max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 /* While From narrows the list, its box has the look of a chip that is on. */
 .select.from-select.from-on select { background: var(--current); }
+/* While a visiting order overrides the saved Sort (matrix.ts orderChoice), Sort takes the same tinted box as an active From. */
+.select.order-visiting select { background: var(--current); }
+.order-visit { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; margin-left: -2px; }
+.order-visit::before { content: '·' / ''; margin-right: 3px; color: var(--ink-faint); }
 .apply-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
 .apply-waiting { color: var(--warning); }
 button.apply-state.text-action { border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -781,9 +785,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* A switch that can't be used now (a found item with nothing to take in, a preview-only home): it looks unavailable. */
 .switch:disabled, .switch[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 /* On in some tools only (kept out of others by the person, or switched off in a tool's own settings): on, its track striped, so it never reads as on everywhere nor as halfway. */
-.switch.switch-partial[aria-checked="true"] { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, color-mix(in oklab, var(--switch-on) 52%, var(--switch-off)) 4px 7px); }
+.switch.switch-partial[aria-checked="true"], .plugin-legend-switch { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, color-mix(in oklab, var(--switch-on) 52%, var(--switch-off)) 4px 7px); }
 @media (prefers-color-scheme: dark) {
-  .switch.switch-partial[aria-checked="true"] { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, #064e3b 4px 7px); }
+  .switch.switch-partial[aria-checked="true"], .plugin-legend-switch { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, #064e3b 4px 7px); }
 }
 /* Draw the focus ring outside the track so an off switch never looks filled in with the focus colour. */
 .switch:focus-visible { outline-offset: 2px; }
@@ -1852,7 +1856,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-table .plugin-head-group-spacer { grid-column: 1 / 3; }
 .plugin-table .plugin-head-group { display: flex; align-items: center; justify-content: center; padding: 3px 2px 1px; font-size: 10px; font-weight: 600; line-height: 12px; color: var(--ink-soft); text-align: center; }
 .plugin-table .ov-head .ov-name { padding: 6px 0; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
-.plugin-table .ov-head .plugin-head-every { grid-column: 1 / 3; padding-left: 8px; }
 .plugin-table .ov-tool-head { align-self: stretch; flex-direction: column; gap: 3px; padding: 6px 0; color: var(--ink); }
 .plugin-table .plugin-col-items-start { position: relative; align-self: stretch; }
 .plugin-table .plugin-col-items-start::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: var(--control-line); pointer-events: none; }
@@ -1881,6 +1884,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-row-name { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 8px 10px 8px 0; text-align: left; }
 .plugin-row-name > span { max-width: 100%; }
 .plugin-row-open { all: unset; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.plugin-row.plugin-row-unselectable, .plugin-row-open.plugin-row-unselectable { cursor: default; }
 .plugin-row-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .plugin-chip { padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--ink-faint); }
 /*
@@ -1912,22 +1916,33 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-row-update-btn > .icon,
 .plugin-page .plugin-panel-head > button[id^="pupdate-"] > .icon { color: var(--warning); }
 /* Compact per-tool column tracks where wide names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
-@container market (width < 480px) { .plugin-table { --icons-only: 1; } }
-@container market (width < 540px) { .plugin-table[data-tools="3"] { --icons-only: 1; } }
-@container market (width < 600px) { .plugin-table[data-tools="4"] { --icons-only: 1; } }
-@container market (width < 700px) { .plugin-table[data-tools="5"] { --icons-only: 1; } }
-@container market (width < 780px) { .plugin-table[data-tools="6"] { --icons-only: 1; } }
-@container style(--icons-only: 1) {
+@container market (width < 480px) { .plugin-table { --compact-cols: 1; } }
+@container market (width < 540px) { .plugin-table[data-tools="3"] { --compact-cols: 1; } }
+@container market (width < 600px) { .plugin-table[data-tools="4"] { --compact-cols: 1; } }
+@container market (width < 700px) { .plugin-table[data-tools="5"] { --compact-cols: 1; } }
+@container market (width < 780px) { .plugin-table[data-tools="6"] { --compact-cols: 1; } }
+/* Icons stand alone when compact tracks cannot hold the longest short name on one line (never break mid-word); Columns: … shows only then. */
+@container market (width < 460px) { .plugin-table { --icons-only: 1; } }
+@container market (width < 520px) { .plugin-table[data-tools="3"] { --icons-only: 1; } }
+@container market (width < 580px) { .plugin-table[data-tools="4"] { --icons-only: 1; } }
+@container market (width < 645px) { .plugin-table[data-tools="5"] { --icons-only: 1; } }
+@container market (width < 696px) { .plugin-table[data-tools="6"] { --icons-only: 1; } }
+@container style(--compact-cols: 1) {
   .plugin-table .ov-row { --chevron-width: 20px; --tool-width: clamp(42px, (100% - var(--switch-width) - var(--chevron-width) - 300px) / var(--tool-count, 3), 57px); }
   .plugin-table .ov-head { min-height: 40px; }
-  .plugin-table .plugin-tool-short { font-size: 9.5px; line-height: 11px; white-space: normal; overflow-wrap: anywhere; text-align: center; max-width: 100%; }
+  .plugin-table .plugin-tool-short { font-size: 9.5px; line-height: 11px; }
   .plugin-table .cell-button { width: 26px; }
+}
+@container style(--icons-only: 1) {
+  .plugin-table .plugin-tool-short { display: none; }
   .plugin-icons-only-note { display: inline; }
   .plugin-columns-only-icons { display: inline-flex; align-items: center; }
 }
 .cannot-dash { font-weight: 700; line-height: 1; color: var(--ink-soft); }
 .plugin-add { border-color: color-mix(in oklab, var(--ink) 42%, transparent); color: var(--ink); }
 .plugin-legend { padding: 10px 16px 0; }
+.plugin-legend-switch { position: relative; display: inline-block; flex: none; width: 28px; height: 16px; border-radius: 999px; }
+.plugin-legend-switch::after { content: ""; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 30%); }
 /* The description repeated under About is for narrow content only, where the Plugins tab leaves it out. */
 .about-only-narrow { display: none; margin: 0 0 10px; }
 /* The key draws each mark as the list does: plain, with no box. */
@@ -2028,6 +2043,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-skills .plugin-parts li.with-end:hover { background: var(--hover); }
 .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle { padding: 2px 0; }
 .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: 240px; }
+.plugin-parts li > .plugin-part-differs { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 2px; min-width: 0; }
+.plugin-parts li > .plugin-part-differs > .btn { padding-inline: 0; white-space: nowrap; }
 .plugin-parts li > .plugin-part-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 1px 0 0 17px; min-width: 0; line-height: 1.3; }
 .plugin-part-sep { font-size: 11.5px; color: var(--ink-faint); }
 .plugin-part-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
@@ -2039,6 +2056,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts li > .plugin-item-file { grid-column: 1 / -1; margin-top: 6px; padding: 4px 8px 8px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); min-width: 0; }
 .plugin-part-note code { white-space: nowrap; }
 .plugin-parts li.with-end { grid-template-columns: minmax(100px, max-content) minmax(0, 1fr) auto; min-height: 28px; align-items: start; }
+.plugin-parts li.with-end > .skill-switches { grid-column: 3; grid-row: 1; }
 .skill-switches { display: inline-flex; align-self: start; }
 /* Its items with switches: each line's places at its end, under the marks above the list (its border and padding: 13px); a long
    name shrinks, cut by .plugin-name's ellipsis (its button's title has it whole), before it pushes a switch out. */
@@ -2068,7 +2086,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .skill-switch-tool { gap: 3px; }
 }
 .skill-switch { position: relative; min-height: 22px; }
-.skill-switch .btn.micro { height: auto; min-height: 22px; padding: 2px 4px; white-space: normal; text-align: center; line-height: 1.2; }
+.skill-switch .btn.micro { flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; min-height: 22px; padding: 2px 4px; white-space: normal; overflow-wrap: break-word; text-align: center; line-height: 1.2; }
 /* Narrow group widths: tighten and stack columns uniformly across groups in a section so Pi and OpenCode stay aligned vertically. */
 .plugin-page .skill-switch-short { display: none; }
 @container plugin-col (width < 540px) { .plugin-skills { --stack: 1; } }
@@ -2091,13 +2109,16 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: none; }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 0; }
+  .plugin-skills .plugin-parts li.with-end > .plugin-part-differs { grid-column: 1 / 2; margin-left: 17px; }
+  .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-part-differs { margin-left: 0; }
+  .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 2; }
   .plugin-skills .item-cell-why { box-sizing: border-box; padding-inline: 2px; font-size: 10.5px; }
 }
 @container style(--stack: 1) {
   .plugin-skills > .skill-switch-cols { display: none; }
   .plugin-skills .plugin-parts li.with-end { grid-template-columns: minmax(0, 1fr); }
-  .plugin-skills .plugin-parts li.with-end > :is(.plugin-file-toggle, .plugin-part-meta) { grid-column: 1 / -1; }
-  .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 4px 0 2px 17px; }
+  .plugin-skills .plugin-parts li.with-end > :is(.plugin-file-toggle, .plugin-part-differs, .plugin-part-meta) { grid-column: 1 / -1; }
+  .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 1 / -1; grid-row: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 4px 0 2px 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .skill-switches { padding-left: 0; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches > .skill-switch { width: auto; min-height: 24px; justify-content: flex-start; gap: 6px; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches > .skill-switch::before { content: attr(data-tool-label); font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
