@@ -1314,7 +1314,7 @@ export interface LibraryFacts {
  * (DestinationResult), not a held copy.
  */
 export interface PassResult {
-  /** Owed copies skipped at read time in this whole-home pass. Sync once reports the final read. */
+  /** Owed copies skipped at read time in this whole-home pass. Sync once and Manage report the final read. */
   unread?: DestinationResult[];
   stopped?: string; results: DestinationResult[]; writes: number; reloads: ReloadChange[]; made?: string[]; notices?: SyncNotice[];
   /** True when any give-back copy write was refused or left unresolved in this pass (everything.ts). */
