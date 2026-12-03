@@ -1715,10 +1715,11 @@ test('Harnesses Plugins tab turnPlugin/runEnded and undoTurns manage two-way foc
     const gateOne = new Promise<void>(resolve => { finishFirst = resolve; });
     const gateTwo = new Promise<void>(resolve => { finishSecond = resolve; });
     let callN = 0;
-    api.turnPlugin = async (_s: unknown, _p: unknown, _w: unknown, tool: HarnessId) => {
+    api.turnPlugin = async (_s: unknown, _p: unknown, _w: unknown, tool: unknown) => {
+      const t = tool as HarnessId;
       callN++;
       if (callN === 1) await gateOne; else await gateTwo;
-      return { done: [{ source: '/markets/one', marketName: 'shared-name', plugin: 'alpha', tool, action: 'install', report: okReport(tool, 'installed', true) }], before: null, back: [] };
+      return { done: [{ source: '/markets/one', marketName: 'shared-name', plugin: 'alpha', tool: t, action: 'install', report: okReport(t, 'installed', true) }], before: null, back: [] };
     };
     domIds = [{ id: installIdOne }, { id: 'harness-plugin-switch-shared-name-alpha' }, { id: 'harness-tab-plugins' }];
     draw();

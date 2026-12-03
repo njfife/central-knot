@@ -877,7 +877,7 @@ function runEnded(): void {
   // a multi-click run with an unchanged click stays visible too, showing only the unchanged sentence when the header already holds the rest.
   const quiet = here && !(note && elsewhere) && (one ? !!one.stopped || !!oneFailed || shown : !lines.some(line => !line.ok) && !unchanged.length && shown);
   announce(full, quiet, undefined, undefined, !quiet && headerShows && unchangedText && !(note && elsewhere) ? unchangedText : undefined);
-  const target = clickedLast;
+  const target = clickedLast?.place === place ? clickedLast : undefined;
   if (target) clickedLast = undefined;
   const samePlugin = !target?.plugin || (current()?.entry.source === target.plugin.source && market.nav.plugin === target.plugin.plugin);
   const focusLost = !document.activeElement || document.activeElement === document.body;

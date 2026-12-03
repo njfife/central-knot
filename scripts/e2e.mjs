@@ -15138,7 +15138,7 @@ echo "$@" >> "$HOME/copilot.calls"
 }
 
 /**
- * Harnesses Plugins tab acting in place (HARNESSES-3A):
+ * Harnesses Plugins tab acting in place:
  * 1. Identical made-up homes parity: native Install (+ Undo, zero new History entries, focus to switch and back) and item-only
  *    Put items in (+ Undo, matching files/records/History) vs. Plugin marketplaces' box ticks.
  * 2. All-clash and mixed-clash on Pi's Plugins tab (header reason + Undo Library changes; partial switch + itemsOnWords + (?) clash card).
@@ -15361,7 +15361,7 @@ esac
     for (let tries = 0; tries < 50 && !(await a.exists('#plugins-undo')); tries++) await wait(100);
     same('returning to Claude Code Plugins tab shows its waiting result and Undo',
       [await a.exists('#plugins-result'), await a.exists('#plugins-undo')], [true, true]);
-    same('no page errors on Harnesses side of 3A checks', a.pageErrors, []);
+    same('no page errors on Harnesses Plugins tab checks', a.pageErrors, []);
   } finally {
     await a.quit();
   }
