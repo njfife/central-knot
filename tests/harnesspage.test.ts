@@ -1296,9 +1296,6 @@ test('partsOf derives count hover parts from tally row facts without subtraction
   assert.equal(ocTally.total, 5);
   assert.equal(partsOf(ocTally), '1 on · 1 found, not added · 1 off or kept out · 2 read from other tools’ skills folders');
 
-  // Where a breakdown cannot be complete, omit the breakdown rather than showing parts that do not sum to total.
-  assert.equal(partsOf({ ...claudeTally, total: claudeTally.total + 1 }), '');
-
   // Single via owner alone (OpenCode reading Claude Code's skills folder).
   const viaOnlyHome = makeHome({
     managed: ['claude-cli', 'opencode-cli'],

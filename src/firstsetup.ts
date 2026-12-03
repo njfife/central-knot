@@ -284,7 +284,7 @@ export function walkthroughBand(kinds: PageKind[], question: (kind: PageKind, ke
  * (overview.ts: the Library's, its file marks in the Overview's one file place). A walk with no item left, or in a home with no
  * tool managed or that can't be written, ends here, so none comes back by itself; nothing is drawn in those last two.
  */
-export function copiesLine(home: HomeView, question: Parameters<typeof walkthroughBand>[1]): HTMLElement | null {
+export function copiesLine(home: HomeView, question: Parameters<typeof walkthroughBand>[1], markFor?: (kind: PageKind, key: string) => HTMLElement | null | undefined): HTMLElement | null {
   const can = !noToolManaged() && !whyReadOnly(home);
   // A walk that can't go on here ends, its list kept for what finished it (sameWalk).
   if (walking() && (!can || !walkingAt())) walk.home = undefined;
@@ -293,8 +293,9 @@ export function copiesLine(home: HomeView, question: Parameters<typeof walkthrou
   // While the setup question is shown, its breakdown carries the differing count and Choose copies instead of a second line.
   if (asksNow(home) === 'question') return null;
   const waiting = waitingForChoice(home), count = waiting.length, one = count === 1;
+  const mark = one ? markFor?.(waiting[0]!.kind, waiting[0]!.key) : undefined;
   const line = one
-    ? [icon('diff', 14, 'tone-warning'), h('strong.item-name', {}, waiting[0]!.name), ' has copies that differ and waits for your choice.']
+    ? [icon('diff', 14, 'tone-warning'), h('strong.item-name', {}, waiting[0]!.name), mark ?? null, ' has copies that differ and waits for your choice.']
     : [icon('diff', 14, 'tone-warning'), `${plural(count, 'found item')} have copies that differ and wait for your choice.`];
   return count ? h('p.overview-line.overview-choosing', { id: 'setup-choosing' },
     h('span.overview-choosing-text', {}, ...line), ' ',

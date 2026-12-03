@@ -2,7 +2,7 @@
 // harness's own page manages its items with the same tables as the Library, each row's switch that tool's alone (matrix.ts
 // tabSwitch), plus its instruction file and its plugins, under the header's breadcrumb, whose picker opens another managed harness
 // (harnessTitle). A tool left out has its card and switch here, and no other page shows
-// it as a tool (History's entries, and the Overview's line under its tools table, still name it). Nothing here has its own
+// it as a tool (History's entries, and the Overview's tools table, which keeps its row dimmed with Manage, still name it). Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
 import { noteMove, KINDS, harnessManaged as managed, leaveResults, realHomeName, thisMachine, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
 import { forgetManageQuestion, manageCardFile, manageLocked, manageRow } from './managecard.ts';
@@ -50,6 +50,7 @@ export const kindNotUsed = (tool: HarnessId, kind: PageKind) => `Central Knot do
  * - `found`: own copies not in the Library and not switched off in `tool`'s own settings;
  * - `offHere`: copies/loads switched off in `tool`'s own settings, Off in the Library, or kept out of `tool` via `except`;
  * - `viaHere` / `viaHereFrom`: enabled skills read from another tool's skills folder (no own copy or plugin);
+ * - `via` / `viaFrom`: all skills read from another tool's skills folder (including switched-off ones, for Harnesses cards);
  * - `fromPlugins`: standalone plugin rows (`plugins`) plus Library rows folded onto a plugin in `tool`.
  */
 export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
@@ -62,7 +63,7 @@ export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
     const from = item.loads?.[tool]?.in;
     return !item.copies[tool] && !item.plugin?.[tool] && from && from !== tool ? from : undefined;
   };
-  const switchedOffHere = (item: typeof here[number]) => !!item.switchedOff?.includes(tool) || !!item.loads?.[tool]?.switchedOff;
+  const switchedOffHere = (item: typeof here[number]) => !!item.switchedOff?.includes(tool);
   const folded = (item: typeof here[number]) => !!throughPluginHere(item, tool);
   const viaIn = kind === 'skills' ? here.map(viaOwner).filter((from): from is HarnessId => !!from) : [];
   const via = viaIn.length;
@@ -86,9 +87,9 @@ export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
   };
 }
 
-/** Hover breakdown for Overview's Your tools counts, derived directly from each row's facts (omitted unless parts sum to total). */
+/** Hover breakdown for Overview's Your tools counts, derived directly from each row's facts. */
 export function partsOf({ total, onHere, found, offHere, viaHere, viaHereFrom, fromPlugins }: ReturnType<typeof tally>): string {
-  if (!total || onHere === total || onHere + found + offHere + viaHere + fromPlugins !== total) return '';
+  if (!total || onHere === total) return '';
   return [
     ...(onHere > 0 ? [`${onHere} on`] : []),
     ...(found > 0 ? [`${found} found, not added`] : []),

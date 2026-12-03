@@ -59,6 +59,7 @@ export const OVERVIEW_MANAGE = 'overview';
 const onToolsRow = (at: string) => at === CARD || at === OVERVIEW_MANAGE;
 /** What main read for a question (DesktopApi whatJoiningDoes): what managing the tool does there and whether plugins follow. */
 type Forecast = { counts: JoinCounts; plugins: boolean };
+/** `opener`: optional element id that opened the question (e.g. a result band's Manage <tool> again button); close returns focus there while enabled. */
 type Question = { tool: HarnessId; home: string; at: string; opener?: string; read?: Forecast | { failed: string }; changed?: true };
 /**
  * The one Manage question open: for `tool` in `home`, asked `at` its card, Overview row, or a History entry, with what main
@@ -137,9 +138,9 @@ const show = (open: Question) => {
 };
 
 /**
- * Asks before `tool` is managed again, `at` its card, Overview row, or a History entry: the question opens at once, saying it
- * reads, then says what managing it does there as main reads it now, nothing saved or fetched for it. No answer is no forecast:
- * it says so, and offers no Manage.
+ * Asks before `tool` is managed again, `at` its card, Overview row, or a History entry (`opener` names an alternate trigger
+ * button, such as a result band's action, to return focus to on close): the question opens at once, saying it reads, then says
+ * what managing it does there as main reads it now, nothing saved or fetched for it. No answer is no forecast: it says so, and offers no Manage.
  */
 export async function askManage(tool: HarnessId, at: string, opener?: string) {
   const home = state.home;
@@ -154,17 +155,17 @@ export async function askManage(tool: HarnessId, at: string, opener?: string) {
 }
 
 /**
- * Cancel or Close, or Escape while one is open: the question closes, and the focus goes back to what opened it (where still on
- * the page, else the row's or card's Manage control). On Harnesses and Overview, an open file panel takes Escape first
- * (filepanel.ts pagePlace); on History, the question takes Escape first.
+ * Cancel, Close, a second press on Manage <tool>, or Escape while one is open: the question closes, and focus goes back to
+ * `focusId` (when pressed on a toggle button) or what opened it (`opener` while still enabled on the page, else the row's or
+ * card's Manage control). On Harnesses and Overview, an open file panel takes Escape first (filepanel.ts pagePlace); on History, the question takes Escape first.
  */
-function closeQuestion() {
+export function closeQuestion(focusId?: string) {
   const open = question;
   if (!open) return;
   question = undefined;
   letFileGo();
   rerender();
-  const from = open.opener ? document.getElementById(open.opener) : null;
+  const from = (focusId ?? open.opener) ? document.getElementById((focusId ?? open.opener)!) : null;
   (from && !(from as HTMLButtonElement).disabled ? from : document.getElementById(openerId(open)))?.focus();
 }
 if (typeof document !== 'undefined') {

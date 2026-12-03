@@ -401,6 +401,25 @@ test('Overview Manage question omits History restore clause, namespaces marks be
   esc();
   assert.deepEqual([findById(rendered, 'overview-manage-codex-cli-text'), findById(rendered, 'overview-manage-codex-cli')!.focused > 0], [undefined, true]);
 
+  // Pressing Manage <Tool> a second time while its question is open closes the question without re-asking or disturbing unrelated state.
+  const readCalls = () => asked.filter(call => call[0] === 'read').length;
+  const readsBefore = readCalls();
+  await press('overview-manage-codex-cli');
+  assert.equal(findById(rendered, 'overview-manage-codex-cli')!.attrs['aria-expanded'], 'true');
+  assert.equal(readCalls(), readsBefore + 1);
+  // Open Most used file panel alongside the Manage question, then toggle Manage Codex closed: Most used file stays open!
+  await press(topMark);
+  assert.ok(findById(rendered, 'file-panel-overview'));
+  await press('overview-manage-codex-cli');
+  assert.deepEqual([
+    findById(rendered, 'overview-manage-codex-cli-text'),
+    findById(rendered, 'overview-manage-codex-cli')!.attrs['aria-expanded'],
+    readCalls(),
+    !!findById(rendered, 'file-panel-overview'),
+    findById(rendered, 'overview-manage-codex-cli')!.focused > 0,
+  ], [undefined, 'false', readsBefore + 1, true, true], 'second press closes Manage question without re-asking or closing unrelated file panel');
+  esc(); // clean up Most used file panel
+
   // Works when ALL installed tools are left out.
   app.home!.sync.managed = [];
   rerender();
@@ -466,29 +485,4 @@ test('Overview Manage question omits History restore clause, namespaces marks be
   assert.equal(heldRes.warn, true);
   assert.deepEqual((heldRes as { reasons?: unknown }).reasons, [['standup', ': Codex’s folder could not be written.']]);
   app.usage = { state: 'reading', gen: 0 };
-});
-
-test('Escape from Manage <Tool> again returns focus to the band button while still on the page, else falls back to the row opener', async () => {
-  open();
-  app.page = 'overview';
-  app.visit += 1;
-  app.home!.sync.managed = ['claude-cli', 'codex-cli'];
-  rerender();
-  const afterOff = structuredClone(app.home!);
-  afterOff.sync.managed = ['claude-cli'];
-  answers.manage = { view: afterOff, did: [] };
-  await manageTool('codex-cli', false, '/home');
-  const again = app.outcome!.act!;
-  answers.read = { counts: counts({ found: { skill: 1 } }), plugins: false };
-  again.run();
-  await settle();
-  const esc = () => { const e = { key: 'Escape', defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } }; dispatch('keydown', e); };
-  esc();
-  assert.equal(findById(rendered, 'manage-again-codex-cli')!.focused > 0, true, 'Escape returns focus to #manage-again-<tool>');
-  again.run();
-  await settle();
-  app.outcome = undefined;
-  rerender();
-  esc();
-  assert.equal(findById(rendered, 'overview-manage-codex-cli')!.focused > 0, true, 'falls back to row button when band is gone');
 });

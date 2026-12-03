@@ -93,6 +93,8 @@ export interface Snapshot {
   discovery: 'ready' | 'empty' | 'missing' | 'restricted' | 'failed';
   skills: Skill[];
   issues: string[];
+  /** Same order as `issues`, where a problem names a path on disk (`directory`/`folder`/`rootLabel` when SKILL.md is readable). */
+  issueFiles?: ({ path: string; directory?: string; folder?: string; rootLabel?: string } | undefined)[];
 }
 
 export interface PlanTarget { harness: HarnessId; directory: string; limits: string[]; note?: string; skipped?: string }

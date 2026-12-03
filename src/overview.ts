@@ -7,25 +7,25 @@
 // with its file opening under the card: kindCards, cardFiles, a place of filepanel.ts's); the usage strip (usageStrip, with one
 // link to everything unused); a row per installed tool (toolsTable: its version or detection tag, clickable counts to each tool's
 // tab with partsOf hovers, per-cell ? info marks where a kind, plugin record or session history couldn't be read, amber read-problem
-// link to About, and left-out tools dimmed in place with Manage <Tool> and its inline question + file panel). Arrival lines leave a
+// card naming each problem with its file mark or path + Show in folder (and <Tool>'s About when About adds more), and left-out tools dimmed in place with Manage <Tool> and its inline question + file panel). Arrival lines leave a
 // tool out in place (arrivalLines). Nothing is written on open, and opening it reads nothing
-// more than the home's view; what it keeps between draws is the file open under a card or in the walkthrough's question (cardFiles, paired with managecard.ts overviewManageFiles), for its home and visit. The figures come from that view, the usage
+// more than the home's view; what it keeps between draws is the file open under a card, the copies line, a warning row or the walkthrough's question (cardFiles, paired with managecard.ts overviewManageFiles), for its home and visit. The figures come from that view, the usage
 // reading on show and its sum (matrix.ts usageOnShow, usageSums, unusedCount: usagerow.ts usageSummary), Harnesses' counts
 // (harnesspage.ts tally, partsOf, readProblems, detectionLine, pluginstatus.ts pluginsInstalled) and the update state (updateview.ts updateLine). While a home's first
 // reading runs (matrix.ts firstReadingRuns) every place a reading fills is drawn at its final size, so nothing moves when it
 // lands. The Library opens through matrix.ts openKind. Not here: the empty states every page shares (pages.ts noToolsLead,
 // notRead, previewReason) and first setup's question (firstsetup.ts setupLead).
-import { absentKinds, clickResumes, collectUsage, homeTools, loadHome, noToolManaged, practiceNoteOpen, realHomeName, rerender, setPracticeNote } from './app.ts';
+import { absentKinds, clickResumes, collectUsage, homeTools, loadHome, noToolManaged, practiceNoteOpen, realHomeName, rerender, setPracticeNote, shownPath } from './app.ts';
 import { acting, showPage, state, syncNow, whyReadOnly, type PageKind } from './app.ts';
 import { brandMark } from './brand.ts';
-import { button, closeInfoCard, h, icon, infoMark, type Child } from './dom.ts';
-import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
+import { button, closeInfoCard, h, icon, infoMark, pathText, type Child } from './dom.ts';
+import { issueFile, itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { copiesLine, openFoundItems, setupLead } from './firstsetup.ts';
 import { detectionLine, goHarness, kindNotUsed, partsOf, readProblems, tally } from './harnesspage.ts';
 import { anyOn, kindSource } from './itemrow.ts';
 import { asksWhichCopy, inLibrary, waitsForSync } from './libraryrow.ts';
-import { OVERVIEW_MANAGE, askManage, manageLocked, manageOverviewFile, manageQuestion, manageTool, pairOverviewFile, resumeWords } from './managecard.ts';
-import { firstReadingRuns, kindGlyph, libraryCopyQuestion, openKind, outcomeBand, problemsBesideStop, unusedCount, usageOnShow, usageSums } from './matrix.ts';
+import { OVERVIEW_MANAGE, askManage, closeQuestion, manageLocked, manageOverviewFile, manageQuestion, manageTool, pairOverviewFile, resumeWords } from './managecard.ts';
+import { firstReadingRuns, kindGlyph, libraryCopyQuestion, openKind, outcomeBand, problemsBesideStop, showInFolder, unusedCount, usageOnShow, usageSums } from './matrix.ts';
 import { dayAndTime, dayWords, plural } from './model.ts';
 import { noToolsLead, notRead, previewReason } from './pages.ts';
 import { rowCount } from './pluginrows.ts';
@@ -104,15 +104,15 @@ function openCodeReadsFromClaude(home: HomeView, kind: PageKind, key: string): b
 }
 
 /**
- * First setup's walkthrough on the Overview (firstsetup.ts copiesLine): the copy question the Library asks (matrix.ts
- * libraryCopyQuestion, surface `walk`), and its card marks, for kindCards' one placePanel call (`marks`; `block`, where its panel goes).
+ * File marks drawn in Overview's one `cardFiles` place (walkthrough, sole copies line, kind cards' most used, and warning cards'
+ * readable broken skills), each paired with where its panel attaches in the single `placePanel` call at the end of `overviewPage`.
  */
-type Asked = { block?: HTMLElement; marks: (FileMark | undefined)[] };
-const askedHere = (home: HomeView, asked: Asked) => (kind: PageKind, key: string, then: () => void) => {
+type OverviewMarks = { mark: FileMark; place: (panel: HTMLElement) => void }[];
+const askedHere = (home: HomeView, marks: OverviewMarks) => (kind: PageKind, key: string, then: () => void) => {
   const built = libraryCopyQuestion(kind, key, then, cardFiles, 'walk');
   if (built) {
     if (openCodeReadsFromClaude(home, kind, key)) built.block.querySelector('.compare-note')?.append(' ', OPENCODE_SHARED_NOTE);
-    Object.assign(asked, built);
+    for (const mark of built.marks) if (mark) marks.push({ mark, place: panel => built.block.append(panel) });
   }
   return built?.block ?? null;
 };
@@ -144,7 +144,7 @@ const arrivalLines = (home: HomeView) => home.sync.arrived.map(arrival => {
     h('span.overview-choosing-text', {}, icon('boxes', 14, 'tone-muted'), arrivedWords(arrival)), ' ',
     button({ variant: 'outline', size: 'small', label: `Leave ${toolNames[tool]} out`, id: `${id}-leave`,
       disabled: locked ?? acting(), attrs: { title: help }, onclick: () => void manageTool(tool, false, home.home) }),
-    resumes ? ' (also resumes sync)' : null,
+    resumes ? ' (sync is waiting for Resume; this also resumes it)' : null,
     button({ variant: 'ghost', size: 'micro', icon: 'x', name: `Close: Central Knot now manages ${toolNames[tool]}`, id: `${id}-dismiss`, onclick: close }));
 });
 
@@ -153,18 +153,20 @@ const arrivalLines = (home: HomeView) => home.sync.arrived.map(arrival => {
  * way to Settings, which says where the old file is (settingspage.ts settingsReset); first setup (after the problems when a kind is
  * stopped; its question, or Resume: firstsetup.ts setupLead); an update to install (updateview.ts updateLine); why the home can't
  * be written (readOnlyLine); each kind's problems, each said once (but the stop said above: matrix.ts problemsBesideStop); found
- * items whose copies differ, or the walkthrough choosing them (firstsetup.ts copiesLine, asking with `asked`); Automatic sync off,
+ * items whose copies differ, or the walkthrough choosing them (firstsetup.ts copiesLine, asking with `marks`); Automatic sync off,
  * but while this page's band offers Sync once (Yes with it off: app.ts switchSyncEverything), which says it alone; then each tool
  * that came under management by itself, until it is closed (arrivalLines).
  */
-function needsYou(home: HomeView, asked: Asked): HTMLElement | null {
+function needsYou(home: HomeView, marks: OverviewMarks): HTMLElement | null {
   const empty = noToolManaged(), kinds = heldKinds(home), said = new Set<string>();
   const problems = empty ? [] : kinds.flatMap(kind => problemsBesideStop(home[kind].problems, home.sync.gate)
     .filter(problem => !said.has(problem) && said.add(problem))
     .map((problem, at) => line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', `${problem} `,
       link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind)))));
   // Drawn even with no tool managed (it draws nothing then), so an open walk ends.
-  const copies = copiesLine(home, askedHere(home, asked));
+  let copiesMark: FileMark | undefined;
+  const copies = copiesLine(home, askedHere(home, marks), (kind, key) => (copiesMark = itemFile(cardFiles, kind, key, 'copies'))?.mark);
+  if (copies && copiesMark) marks.push({ mark: copiesMark, place: panel => { copies.classList.add('file-anchored'); copies.after(panel); } });
   const offered = state.outcome?.page === 'overview' && state.outcome.act?.id === 'outcome-sync-once';
   const asking = asksNow(home) === 'question';
   const syncOff = empty || whyReadOnly(home) || home.syncOn || offered ? null
@@ -245,12 +247,12 @@ function syncState(kind: PageKind, home: HomeView): HTMLElement | null {
  * still wait to sync), and how many came from some plugin (origins.ts fromAnyPlugin, as the Library's From says); whether it is in step
  * (syncState); its usage (cardUsage), its three most used given (`top`: kindCards); `.file-anchored` while its file panel is open.
  */
-function kindCard(kind: PageKind, home: HomeView, top: TopRow[], anchored: boolean) {
+function kindCard(kind: PageKind, home: HomeView, top: TopRow[]) {
   const { title, short: noun } = kindNouns[kind], { facts, library } = kindSource(home, kind);
   const total = rowCount(home, kind), on = facts.filter(fact => fact.on).length, fromPlugins = fromAnyPlugin(home, kind);
   const noneLabel = Object.values(library).some(inLibrary) ? 'none on' : asksNow(home) === 'question' ? 'none synced yet' : 'none synced';
   const counts = total ? `${plural(total, noun[0], noun[1])} · ${on ? `${on} on` : noneLabel}${fromPlugins ? ` · ${fromPlugins} from plugins` : ''}` : `No ${noun[1]}`;
-  return h(`div.kind-card${anchored ? '.file-anchored' : ''}`, {},
+  return h('div.kind-card', {},
     h('div.kind-card-about', {},
       h('button.kind-card-main', { type: 'button', id: `overview-${kind}`, onclick: () => openKind(kind) },
         h('span.kind-card-head', {}, icon(kindGlyph[kind], 16), h('strong', {}, title), icon('arrow-right', 14, 'tone-faint'))),
@@ -261,24 +263,26 @@ function kindCard(kind: PageKind, home: HomeView, top: TopRow[], anchored: boole
 // ---------- A most used item's file, under its card ----------
 
 /**
- * The Overview as a file panel's place (filepanel.ts pagePlace): one most used item's file open at a time, drawn under its kind's
- * card (kindCards); its most used may be found or a plugin's, and open too.
+ * The Overview as a file panel's place (filepanel.ts pagePlace): one file open at a time (a card's most used, the sole copies
+ * line, a walkthrough card, or a warning card's readable broken skill). Opening closes any open info card; closing a warning
+ * card's file returns focus to its visible ⚠ mark.
  */
 const cardFiles = pagePlace('overview', { foundAndPlugins: true });
 pairOverviewFile(cardFiles);
+const pairOpen = cardFiles.opening, baseMarkOf = cardFiles.markOf!;
+cardFiles.opening = (id, occ) => { pairOpen?.(id, occ); closeInfoCard(); };
+cardFiles.markOf = id => (cardFiles.occurrenceId?.startsWith('problem-') ? `overview-${cardFiles.occurrenceId.slice(8)}-problems` : baseMarkOf(id));
 
 /**
- * The cards, each followed by its file panel where the file open here is one of the items it names (topRows), kept or let go
- * as every page's is (filepanel.ts placePanel), in one call with the walkthrough's question's marks (`asked`, drawn first): a
- * panel of those goes inside that question, under its copies (style.css "The copy question"). A card's panel spans the cards'
- * row (style.css .kind-cards): under its card in one column, under all three in three.
+ * The cards, each registering its most used items' file marks so overviewPage's one placePanel call places an open panel right
+ * after its card (spanning the cards' row via style.css .kind-cards).
  */
-function kindCards(home: HomeView, kinds: PageKind[], asked: Asked) {
-  const tops = kinds.map(kind => ({ kind, top: topRows(home, kind) }));
-  const open = placePanel(cardFiles, [...asked.marks, ...tops.flatMap(({ top }) => top.map(each => each.file))]);
-  if (open && asked.marks.includes(open.mark)) asked.block?.append(open.panel);
-  const filed = open && tops.find(({ top }) => top.some(each => each.file === open.mark))?.kind;
-  return h('div.kind-cards', { 'data-count': String(kinds.length) }, tops.flatMap(({ kind, top }) => [kindCard(kind, home, top, kind === filed), kind === filed ? open?.panel : null]));
+function kindCards(home: HomeView, kinds: PageKind[], marks: OverviewMarks) {
+  return h('div.kind-cards', { 'data-count': String(kinds.length) }, kinds.map(kind => {
+    const top = topRows(home, kind), card = kindCard(kind, home, top);
+    for (const each of top) if (each.file) marks.push({ mark: each.file, place: panel => { card.classList.add('file-anchored'); card.after(panel); } });
+    return card;
+  }));
 }
 
 // ---------- Usage: the strip that says it and collects it again ----------
@@ -353,12 +357,13 @@ const dash = (why: DashWhy) => {
 };
 
 /**
- * Every installed tool in natural order: managed tools show their version/detection tag, optional amber read-problem button to
- * About, clickable counts to each tab with partsOf hovers, per-cell ? info marks for unread files/records/sessions, and dashes
- * whose (?) explains unsupported kinds/plugins/sessions. Left-out tools stay in place dimmed with an in-place Manage <Tool>
- * button whose question and file panel open in a sub-row directly underneath.
+ * Every installed tool in natural order: managed tools show their version/detection tag, optional amber read-problem card listing
+ * each problem with its file mark or path + Show in folder (and <Tool>'s About only when About adds more), clickable counts to
+ * each tab with partsOf hovers, per-cell ? info marks for unread files/records/sessions, and dashes whose (?) explains
+ * unsupported kinds/plugins/sessions. Left-out tools stay in place dimmed with an in-place Manage <Tool> toggle whose question
+ * and file panel open in a sub-row directly underneath.
  */
-function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>) {
+function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>, marks: OverviewMarks) {
   const present = [...home.sync.present].sort(byToolOrder), managedSet = new Set(homeTools()), anyManaged = managedSet.size > 0;
   const kinds = heldKinds(home), plugins = !absentKinds().includes('plugins'), sums = usageSums(), histories = sums?.tools ?? [];
   const colCount = anyManaged ? 1 + kinds.length + (plugins ? 1 : 0) + 1 : 2, locked = manageLocked(home);
@@ -372,14 +377,17 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
     type: 'button', id: `overview-${tool}-${tab}`, disabled: !!state.busy, title, 'aria-label': ariaLabel,
     onclick: () => { showPage('harnesses'); goHarness(tool, tab); },
   }, String(count));
-  const problemsMark = (tool: HarnessId, issues: readonly string[]) => {
-    const about = h('button.inline-link', {
-      type: 'button', id: `overview-${tool}-problems-about`, disabled: !!state.busy,
-      onclick: () => { closeInfoCard(); showPage('harnesses'); goHarness(tool, 'about'); },
-    }, 'Open About');
-    const wrap = infoMark(`overview-${tool}-problems`, `${toolNames[tool]} read problems`,
-      [...issues.map(issue => h('span.info-line', {}, issue)), h('span.info-line', {}, about)],
-      { face: icon('triangle-alert', 14, 'tone-warning'), look: 'tools-problem' });
+  const problemsMark = (tool: HarnessId, snap: Snapshot, issues: readonly string[], onRow: () => HTMLElement) => {
+    const files = snap.issueFiles;
+    const lines = issues.map((issue, at) => {
+      const f = files?.[at], mark = f?.directory && f.folder && f.rootLabel ? issueFile(cardFiles, tool, f.folder, f.rootLabel, f.directory, `problem-${tool}`) : undefined;
+      if (mark) marks.push({ mark, place: panel => { const row = onRow(); row.classList.add('file-anchored'); row.after(h('tr.tools-manage-row', { 'data-issue-for': tool }, h('td', { colspan: String(colCount) }, panel))); } });
+      if (mark) return h('span.info-line', {}, f?.folder && issue.startsWith(`${f.folder}: `) ? [h('strong.item-name', {}, f.folder), mark.mark, issue.slice(f.folder.length)] : [issue, mark.mark]);
+      return h('span.info-line', {}, issue, f?.path ? h('span.info-path', {}, pathText(shownPath(f.path), f.path), showInFolder(f.path)) : null);
+    });
+    const about = issues.some((_, at) => !files?.[at]) ? h('span.info-line', {}, h('button.inline-link', { type: 'button', id: `overview-${tool}-problems-about`, disabled: !!state.busy,
+      onclick: () => { closeInfoCard(); showPage('harnesses'); goHarness(tool, 'about'); } }, `${toolNames[tool]}’s About`)) : null;
+    const wrap = infoMark(`overview-${tool}-problems`, `${toolNames[tool]} read problems`, about ? [...lines, about] : lines, { face: icon('triangle-alert', 14, 'tone-warning'), look: 'tools-problem' });
     wrap.querySelector('button')?.setAttribute('aria-label', `${toolNames[tool]}: ${plural(issues.length, 'read problem')}`);
     return wrap;
   };
@@ -414,11 +422,12 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
   const bodyRows = present.flatMap(tool => {
     const snap = snapOf(tool), ver = versionTag(snap);
     if (managedSet.has(tool)) {
+      let row!: HTMLElement;
       const issues = snap ? readProblems(snap) : [];
       const meta = ver || issues.length ? h('span.tools-meta', {},
         ver ? h('span.tools-version', { title: ver[1] }, ver[0]) : null,
-        issues.length ? problemsMark(tool, issues) : null) : null;
-      return [h('tr', { 'data-tool': tool },
+        issues.length ? problemsMark(tool, snap!, issues, () => row) : null) : null;
+      row = h('tr', { 'data-tool': tool },
         h('th', { scope: 'row' },
           h('button.tools-tool', { type: 'button', id: `overview-tool-${tool}`, disabled: !!state.busy, title: `Open ${toolNames[tool]}`,
             onclick: () => { showPage('harnesses'); goHarness(tool); } },
@@ -426,7 +435,8 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
           meta),
         ...kinds.map(kind => kindCell(tool, kind)),
         plugins ? pluginsCell(tool) : null,
-        sessionsCell(tool, histories.find(each => each.tool === tool), !!sums))];
+        sessionsCell(tool, histories.find(each => each.tool === tool), !!sums));
+      return [row];
     }
     const q = manageQuestion(home, tool, OVERVIEW_MANAGE, file.tool === tool ? file.marks : undefined);
     const outRow = h(`tr.tools-row-out${file.tool === tool && file.panel ? '.file-anchored' : ''}`, { 'data-tool': tool, 'data-left-out': 'true' },
@@ -439,7 +449,7 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>)
           button({ variant: 'link', size: 'micro', label: `Manage ${toolNames[tool]}`, id: `overview-manage-${tool}`,
             disabled: locked ?? acting(),
             attrs: { title: `Review what managing ${toolNames[tool]} would change before turning it on.`, 'aria-expanded': String(!!q) },
-            onclick: () => void askManage(tool, OVERVIEW_MANAGE) }))));
+            onclick: () => (q ? closeQuestion(`overview-manage-${tool}`) : void askManage(tool, OVERVIEW_MANAGE)) }))));
     const manageSubRow = q ? h('tr.tools-manage-row', { 'data-manage-for': tool },
       h('td', { colspan: String(colCount) }, q, file.tool === tool ? file.panel ?? null : null)) : null;
     return manageSubRow ? [outRow, manageSubRow] : [outRow];
@@ -455,9 +465,11 @@ export function overviewPage() {
   const home = state.home;
   if (!home) return notRead();
   const empty = noToolManaged(), hasInstalled = home.sync.present.length > 0;
-  const absent = absentKinds(), band = outcomeBand(), kinds = heldKinds(home), next = nextStep(home), asked: Asked = { marks: [] };
+  const absent = absentKinds(), band = outcomeBand(), kinds = heldKinds(home), next = nextStep(home), marks: OverviewMarks = [];
   const manageFile = manageOverviewFile(hasInstalled ? home : undefined);
-  if (empty) placePanel(cardFiles, []);
+  const needs = needsYou(home, marks), cards = empty ? null : kindCards(home, kinds, marks), tools = hasInstalled ? toolsTable(home, manageFile, marks) : null;
+  const open = empty ? (placePanel(cardFiles, []), undefined) : placePanel(cardFiles, marks.map(each => each.mark));
+  if (open) marks.find(each => each.mark === open.mark)?.place(open.panel);
   const lead = empty ? (hasInstalled ? h('p.overview-lead', {}, 'Central Knot manages none of the tools here.') : noToolsLead('overview'))
     : !anyOn(home) && asksNow(home) !== 'question' && next ? h('p.overview-lead', {}, leadSentence(home), next) : null;
   return h('div.page', {},
@@ -466,10 +478,6 @@ export function overviewPage() {
       practiceBanner(),
       // Until something is on, and only where the page can't show the next step (nextStep), the lead says what Central Knot does
       // (first setup's question, while it asks); otherwise the cards and the tools say it in figures.
-      lead,
-      needsYou(home, asked),
-      empty ? null : kindCards(home, kinds, asked),
-      empty ? null : usageStrip(kinds),
-      hasInstalled ? toolsTable(home, manageFile) : null,
+      lead, needs, cards, empty ? null : usageStrip(kinds), tools,
       absent.length && !empty ? h('div.overview-more', {}, line('overview-absent', 'info', 'tone-muted', `No tool here holds ${orList(absent.map(kind => kindNames[kind]))}.`)) : null));
 }

@@ -663,9 +663,10 @@ async function backPlaceFlow() {
   mkdirSync(join(P.home, '.copilot'), { recursive: true });
   writeFileSync(join(P.home, '.copilot/copilot-instructions.md'), lines(60, 'Follow project convention'));
   // Enough tools, the Overview's line for an MCP server whose copies differ in Claude Code and Copilot CLI, a session that used a
-  // skill and that server (so the cards' usage has figures and keeps its room), and a second session file that can't be read (the
-  // tools table's "1 ?" and its key under it), for the Overview to scroll at 1316×819 too.
-  for (const folder of ['.codex', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(P.home, folder), { recursive: true });
+  // skill and that server (so the cards' usage has figures and keeps its room), a second session file that can't be read, and
+  // unreadable Codex agent files (problem lines in #overview-needs), so the Overview still scrolls past 180 px at 1316×819.
+  for (const folder of ['.codex/agents', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(P.home, folder), { recursive: true });
+  for (let i = 1; i <= 6; i++) writeFileSync(join(P.home, `.codex/agents/bad-${i}.toml`), '= not valid toml\n');
   writeFileSync(join(P.home, '.claude.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' } } }));
   writeFileSync(join(P.home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp/v2' } } }));
   mkdirSync(join(P.home, '.claude/projects/-work'), { recursive: true });
@@ -2191,6 +2192,15 @@ async function manageFlow() {
   same('second Escape closes Overview’s Manage question and restores focus to #overview-manage-codex-cli', [
     await a.exists('#overview-manage-codex-cli-text'), await a.run(`document.activeElement?.id`),
   ], [false, 'overview-manage-codex-cli']);
+  await a.click('#overview-manage-codex-cli');
+  await waitHistory(a, () => a.exists('#overview-manage-codex-cli-confirm'));
+  same('Overview’s Manage link sets aria-expanded=true while open', await a.run(`document.getElementById('overview-manage-codex-cli')?.getAttribute('aria-expanded')`), 'true');
+  await a.click('#overview-manage-codex-cli');
+  same('second press on Manage Codex closes Overview’s Manage question cleanly', [
+    await a.exists('#overview-manage-codex-cli-text'),
+    await a.run(`document.getElementById('overview-manage-codex-cli')?.getAttribute('aria-expanded')`),
+    await a.run(`document.activeElement?.id`),
+  ], [false, 'false', 'overview-manage-codex-cli']);
   await fullSize(a);
   await a.click('#nav-harnesses');
   await a.click('#manage-codex-cli');
@@ -16131,38 +16141,67 @@ async function overviewFlow() {
   skill(codex, 'notes');
   await a.click('#header-refresh');
   same('the copy back: All in sync again', await cardSays('skills'), 'All in sync');
-  // One copy that can't be read: whether it is in step isn't known, and Codex's amber ⚠ opens a card with the problem and an Open About link.
+  // One copy that can't be read: whether it is in step isn't known, and Codex's amber ⚠ opens a card with the problem, its path + Show in folder, and no redundant About link.
   same('clickable counts carry a rest-state underline cue in Chromium',
     await a.run(`getComputedStyle(document.getElementById('overview-claude-cli-skills')).textDecorationLine`), 'underline');
   chmodSync(join(codex, 'notes/SKILL.md'), 0o000);
   await a.click('#header-refresh');
   const unreadCopy = await cardSays('skills');
   const hasProblemsBtn = await a.exists('#overview-codex-cli-problems');
-  let problemCardHasIssue = false;
   if (hasProblemsBtn) {
     await a.click('#overview-codex-cli-problems');
     const cardText = await a.text('#overview-codex-cli-problems-card') ?? '';
-    problemCardHasIssue = /notes|could not be read|permission/i.test(cardText) && cardText.includes('Open About');
-    await a.click('#overview-codex-cli-problems-about');
-    same('clicking Open About inside Codex’s amber ⚠ card opens Codex’s About tab directly',
-      [problemCardHasIssue, await a.run(`document.getElementById('harness-tab-about')?.getAttribute('aria-selected')`), await a.run(`document.getElementById('harness-picker')?.value`)],
-      [true, 'true', 'codex-cli']);
-    await a.click('#nav-overview');
+    same('unreadable copy warning card names the problem, shows its path + Show in folder, and omits About', [
+      /notes|could not be read|permission/i.test(cardText),
+      cardText.includes('Show in folder') && cardText.includes('notes/SKILL.md'),
+      await a.exists('#overview-codex-cli-problems-about'),
+    ], [true, true, false]);
+    await a.press('Escape');
   }
   chmodSync(join(codex, 'notes/SKILL.md'), 0o644);
+  // A skill with malformed frontmatter: warning card carries a file mark opening its raw SKILL.md under the row, and omits About.
+  skill(codex, 'broken-skill', '---\nname: [broken\n---\n\nRaw broken body text.\n');
+  await a.click('#header-refresh');
+  await a.click('#overview-codex-cli-problems');
+  const brokenMark = await a.run(`document.querySelector('#overview-codex-cli-problems-card .row-file-btn')?.id ?? null`);
+  same('malformed-frontmatter warning card carries a file mark and omits About', [
+    !!brokenMark, await a.exists('#overview-codex-cli-problems-about'),
+  ], [true, false]);
+  await a.click(`#${brokenMark}`);
+  for (let tries = 0; tries < 50 && !(await a.run(`!!document.querySelector('tr[data-issue-for="codex-cli"] #file-panel-overview pre.content')`)); tries++) await wait(100);
+  same('clicking the warning card file mark opens broken-skill’s raw text under Codex’s row', [
+    (await a.text('#file-panel-overview pre.content') ?? '').includes('Raw broken body text.'),
+    await a.exists('#file-panel-overview .details-path-show'),
+  ], [true, true]);
+  await a.press('Escape');
+  same('Escape closes the warning card file panel and focuses #overview-codex-cli-problems', [
+    await a.exists('#file-panel-overview'), await a.run(`document.activeElement?.id`),
+  ], [false, 'overview-codex-cli-problems']);
+  rmSync(join(codex, 'broken-skill'), { recursive: true, force: true });
   await a.click('#header-refresh');
   same('one copy that can’t be read: the Skills card says nothing of sync and shows Codex’s ⚠ read-problem button', [unreadCopy, hasProblemsBtn], [null, true]);
   await a.click('#sync-switch');
-  // Copies that differ: said once at the top naming the sole item, and the Skills card counts it as not synced rather than blank or All in sync.
+  // Copies that differ: said once at the top naming the sole item with a file mark opening its copies under the line, and the Skills card counts it as not synced rather than blank or All in sync.
   skill(claude, 'clash', text('clash', 'Claude Code’s way.'));
   skill(codex, 'clash', text('clash', 'Codex’s way.'));
   await a.click('#header-refresh');
-  same('a found skill whose copies differ: the line names clash at the top with a small outline Choose copy button, and the Skills card shows 1 found, not added link with decorative dot',
+  same('a found skill whose copies differ: the line names clash at the top with a file mark and small outline Choose copy button, and the Skills card shows 1 found, not added link with decorative dot',
     [await a.text('#setup-choosing'), await a.text('#setup-choose'), await a.run(`document.getElementById('setup-choose')?.getAttribute('aria-label')`),
       await a.run(`(() => { const b = document.getElementById('setup-choose'); return !!b && b.classList.contains('btn') && b.classList.contains('outline') && b.classList.contains('small'); })()`),
+      await a.exists('#setup-choosing .row-file-btn'),
       await a.run(`getComputedStyle(document.querySelector('.kind-card:has(#overview-skills) .kind-card-state.tone-muted'), '::before').content`),
       await cardStateInfo('skills')],
-    ['clash has copies that differ and waits for your choice. Choose copy', 'Choose copy', 'Choose copy for clash', true, '"·"', ['1 found, not added', true, true]]);
+    ['clash has copies that differ and waits for your choice. Choose copy', 'Choose copy', 'Choose copy for clash', true, true, '"·"', ['1 found, not added', true, true]]);
+  await a.click('#setup-choosing .row-file-btn');
+  for (let tries = 0; tries < 50 && !(await a.run(`!!document.querySelector('#setup-choosing + #file-panel-overview pre.content')`)); tries++) await wait(100);
+  same('clicking the sole differing item’s file mark opens its copies in #file-panel-overview right under #setup-choosing', [
+    (await a.text('#file-panel-overview pre.content') ?? '').includes('Claude Code’s way.'),
+    await a.exists('#file-panel-overview .file-copy-select'),
+  ], [true, true]);
+  await a.press('Escape');
+  same('Escape closes the copies line file panel and restores focus to its mark', [
+    await a.exists('#file-panel-overview'), await a.run(`document.activeElement?.closest('#setup-choosing') !== null`),
+  ], [false, true]);
   same('Updates rail control uses arrow-down-to-line (distinct from Sync refresh-cw)',
     await a.run(`(() => { const svg = document.querySelector('#update-control svg.icon')?.innerHTML ?? ''; return [svg.includes('M12 17V3') && svg.includes('m6 11 6 6 6-6'), svg.includes('M3 12a9')]; })()`),
     [true, false]);
