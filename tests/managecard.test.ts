@@ -1,7 +1,7 @@
-// The question asked before a tool left out is managed again (managecard.ts askManage, manageQuestion), on its Harnesses card:
-// read when the switch is pressed (main.ts `tools:joining`), answered by Manage <tool> with the counts it showed, asked again
-// with main's new counts when those changed, and the reason where the read failed; and the band after the click (doneWords).
-// A stand-in for main answers; nothing is written.
+// The question asked before a tool left out is managed again (managecard.ts askManage, manageQuestion), on Harnesses' left-out
+// tool page and Overview's tools table: read when the switch or button is pressed (main.ts `tools:joining`), answered by
+// Manage <tool> with the counts it showed, asked again with main's new counts when those changed, and the reason where the read
+// failed; and the band after the click (doneWords). A stand-in for main answers; nothing is written.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HarnessId, HomeView, JoinCounts, JoinItem } from '../src/types.ts';
@@ -20,8 +20,8 @@ const { dispatch } = installDom({
   history: async () => ({ events: [], days: 30 }),
 }, { byId: id => findById(rendered, id) ?? null });
 
-const { rerender, setRenderer, state: app } = await import('../src/app.ts');
-const { harnessesPage } = await import('../src/harnesspage.ts');
+const { rerender, setHome, setRenderer, state: app } = await import('../src/app.ts');
+const { goHarness, harnessesPage } = await import('../src/harnesspage.ts');
 const { overviewPage } = await import('../src/overview.ts');
 const { OVERVIEW_MANAGE, askManage, doneWords, manageQuestion, manageTool } = await import('../src/managecard.ts');
 setRenderer(() => { rendered = (app.page === 'overview' ? overviewPage() : harnessesPage()) as unknown as FakeNode; });
@@ -44,7 +44,7 @@ function open({ syncOn = true } = {}) {
     sync: { present, managed: ['claude-cli'], writes: {}, caughtUp: [], arrived: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: kind, mcp: kind, agents: kind, pluginItems: [], pluginRecordsUnread: [], profiles: { profiles: [] }, otherApps: [],
   } as unknown as HomeView;
-  Object.assign(app, { page: 'harnesses', harness: undefined, busy: undefined, outcome: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', busy: undefined, outcome: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
   asked.length = 0;
   rerender();
 }
@@ -194,9 +194,9 @@ test('A single named library item gets a file mark opening Central Knot’s pane
     undefined,
   ]);
   mark.click();
-  const cards = (findNode(rendered, el => el.classList.contains('harness-cards'))?.children ?? []).map(el => (el as FakeNode).attrs?.id);
-  assert.deepEqual([cards, findById(rendered, 'harness-card-codex-cli')!.classList.contains('file-anchored'), findById(findById(rendered, 'harness-card-codex-cli'), 'file-panel-harnesses')],
-    [['harness-card-claude-cli', 'harness-card-codex-cli', 'file-panel-harnesses'], true, undefined]);
+  const askBox = findNode(rendered, el => el.classList.contains('harness-out-ask'))!;
+  assert.deepEqual([askBox.classList.contains('file-anchored'), (askBox.children as FakeNode[]).map(el => el.attrs?.id ?? el.className)],
+    [true, ['band manage-question', 'file-panel-harnesses']]);
   await ask({ kept: 1, changing: [item('standup', 'keep', 1)] });
   const keepGroup = findNode(rendered, el => el.classList.contains('manage-question'))!;
   assert.deepEqual([
@@ -482,6 +482,8 @@ test('The Manage result reports held items, unread locations, stopped kinds and 
   anti.mcp.tools = ['claude-cli', 'antigravity-cli'];
   anti.agents.tools = ['claude-cli'];
   answers.manage = { view: anti, did: [] };
+  app.home = { ...app.home!, sync: { ...app.home!.sync, present: ['claude-cli', 'antigravity-cli'] } };
+  app.harness = 'antigravity-cli';
   await manageTool('antigravity-cli', true, '/home');
   assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.reasons], [
     'Central Knot manages Antigravity now. No item there needed changing.', undefined, undefined,
@@ -664,4 +666,144 @@ test('Overview Manage question omits History restore clause, namespaces marks be
   assert.equal(heldRes.note, undefined);
   assert.deepEqual(heldRes.reasons, ['Codex’s folder could not be written.']);
   app.usage = { state: 'reading', gen: 0 };
+});
+
+test('Manage question belongs to the selected tool, closes open or in-flight forecasts on tool switch or disappearance, renders in .harness-out-ask and never consumes Escape while hidden', async () => {
+  open();
+  app.harness = 'codex-cli';
+  rerender();
+  // 1. In-flight forecast cancelled by segment switch cannot redraw on Claude Code or reappear on return to Codex.
+  let finishRead!: (value: unknown) => void;
+  const ck = (globalThis as unknown as { window: { centralKnot: { whatJoiningDoes: (...args: unknown[]) => Promise<unknown> } } }).window.centralKnot;
+  const origRead = ck.whatJoiningDoes;
+  ck.whatJoiningDoes = () => new Promise(resolve => { finishRead = resolve; });
+  try {
+    findById(rendered, 'manage-codex-cli')!.click();
+    assert.ok(findNode(rendered, el => el.classList.contains('harness-out-ask')), 'question sits in full-width .harness-out-ask');
+    assert.equal(question(), 'Reading Codex…');
+    goHarness('claude-cli');
+    finishRead({ counts: counts({ found: { skill: 1 } }), plugins: false });
+    await settle();
+    assert.equal(question(), undefined, 'late forecast does not draw on Claude Code');
+    // Escape while on Claude Code must NOT be consumed by a hidden Manage question.
+    const esc = { key: 'Escape', defaultPrevented: false, preventDefault() { esc.defaultPrevented = true; } };
+    dispatch('keydown', esc);
+    assert.equal(esc.defaultPrevented, false, 'Escape is not consumed when no Manage question is open');
+    // Returning to Codex does NOT bring the dropped question back.
+    goHarness('codex-cli');
+    assert.equal(question(), undefined, 'dropped forecast does not reappear on return');
+  } finally {
+    ck.whatJoiningDoes = origRead;
+  }
+
+  // 2. Hidden Manage question (e.g. home became locked while open) never consumes Escape.
+  answers.read = { counts: counts({ found: { skill: 1 } }), plugins: false };
+  await press('manage-codex-cli');
+  assert.ok(question());
+  app.home!.sync.access = { allowed: false, reason: 'Preview only' };
+  const hiddenEsc = { key: 'Escape', defaultPrevented: false, preventDefault() { hiddenEsc.defaultPrevented = true; } };
+  dispatch('keydown', hiddenEsc);
+  assert.equal(hiddenEsc.defaultPrevented, false, 'Escape is not consumed when Manage question is hidden by lock');
+  app.home!.sync.access = { allowed: true, reason: '' };
+
+  // 3. Disappearance of selected tool via setHome drops the open Manage question and file panel.
+  const withoutCodex = structuredClone(app.home!);
+  withoutCodex.sync.present = ['claude-cli'];
+  withoutCodex.snapshots = withoutCodex.snapshots.filter(s => s.harness === 'claude-cli');
+  setHome(withoutCodex, { reload: false });
+  rerender();
+  assert.equal(question(), undefined, 'tool disappearing via setHome closes its Manage question');
+});
+
+test('Manage result belongs to its tool on Harnesses and never shows above another tool or carries across a background disappearance', async () => {
+  const { listResult } = await import('../src/matrix.ts');
+  const { showPage } = await import('../src/app.ts');
+
+  // Item 1a: confirm Manage Codex, move to Library and then Claude Code while the pass runs; Codex's result must NOT show above Claude Code.
+  open();
+  answers.read = { counts: counts({ found: { skill: 1 } }), plugins: false };
+  await press('manage-codex-cli');
+  let finishManage!: (value: unknown) => void;
+  const ck = (globalThis as unknown as { window: { centralKnot: { manageTool: (...args: unknown[]) => Promise<unknown> } } }).window.centralKnot;
+  const origManage = ck.manageTool;
+  ck.manageTool = () => new Promise(resolve => { finishManage = resolve; });
+  try {
+    findById(rendered, 'manage-codex-cli-confirm')!.click();
+    showPage('library');
+    goHarness('claude-cli', 'about');
+    const joined = structuredClone(app.home!);
+    joined.sync.managed = ['claude-cli', 'codex-cli'];
+    finishManage({ view: joined, did: [] });
+    await settle();
+    assert.deepEqual([app.page, app.harness], ['harnesses', 'claude-cli']);
+    assert.equal(app.outcome, undefined, 'navigated-away Codex Manage pass does not store a stale outcome');
+    assert.deepEqual(listResult(), [], 'Codex Manage result must not show above Claude Code');
+  } finally {
+    ck.manageTool = origManage;
+  }
+
+  // Item 1b: leaving Codex out shows its result above Codex; a background read removing Codex must NOT carry Codex's result onto Claude Code.
+  open();
+  app.home!.sync.managed = ['claude-cli', 'codex-cli'];
+  app.harness = 'codex-cli';
+  rerender();
+  const leftOutView = structuredClone(app.home!);
+  leftOutView.sync.managed = ['claude-cli'];
+  answers.manage = { view: leftOutView, did: [] };
+  await press('manage-codex-cli');
+  assert.ok(listResult().length > 0, 'leave-out result shows above Codex');
+  assert.equal((app.outcome as { text?: string } | undefined)?.text, 'Codex is left out.', 'Harnesses leave-out band uses the single short sentence');
+  const codexGone = structuredClone(leftOutView);
+  codexGone.sync.present = ['claude-cli'];
+  codexGone.snapshots = codexGone.snapshots.filter(s => s.harness === 'claude-cli');
+  setHome(codexGone, { reload: false, background: true });
+  rerender();
+  assert.equal(app.harness, 'claude-cli');
+  assert.equal(app.outcome, undefined, 'uninstalling Codex clears its stored Harnesses result');
+  assert.deepEqual(listResult(), [], 'Codex leave-out result must not carry onto fallback Claude Code');
+  // Even if a Harnesses outcome for Codex is held in state, outcomeShown hides it while viewing Claude Code.
+  app.outcome = { page: 'harnesses', tool: 'codex-cli', band: true, text: 'Codex is left out.' };
+  assert.deepEqual(listResult(), [], 'outcomeShown suppresses another tool’s Harnesses result');
+  app.outcome = undefined;
+});
+
+test('An unrelated Harnesses tool disappearing on Refresh keeps Overview’s open Manage question and file panel open', async () => {
+  const { showPage } = await import('../src/app.ts');
+  const { manageOverviewFile } = await import('../src/managecard.ts');
+
+  // Item 2: visit Claude Code on Harnesses, go to Overview, open Codex's Manage question and file; Claude Code disappearing on Refresh must keep Codex's Overview question and file open.
+  open();
+  app.harness = 'claude-cli';
+  showPage('overview');
+  answers.read = { counts: counts({ kept: 1, written: 1, changing: [{ ...item('standup', 'write', 1), present: true }] }), plugins: false };
+  answers.copy = { files: ['SKILL.md'], text: 'Codex copy of standup.' };
+  await askManage('codex-cli', OVERVIEW_MANAGE);
+  await settle();
+  rerender();
+  findById(rendered, 'file-left-out-skills-standup-codex-cli-manage')!.click();
+  await settle();
+  rerender();
+  assert.ok(findById(rendered, 'overview-manage-codex-cli-text'), 'Overview Codex question open before refresh');
+  assert.ok(findById(rendered, 'file-panel-overview-manage'), 'Overview Codex file panel open before refresh');
+  const claudeGone = structuredClone(app.home!);
+  claudeGone.sync.present = ['codex-cli'];
+  claudeGone.sync.managed = [];
+  claudeGone.snapshots = claudeGone.snapshots.filter(s => s.harness === 'codex-cli');
+  setHome(claudeGone, { reload: false });
+  rerender();
+  assert.ok(findById(rendered, 'overview-manage-codex-cli-text'), 'unrelated Claude Code disappearing keeps Overview Codex question open');
+  assert.ok(manageOverviewFile(app.home).panel, 'unrelated Claude Code disappearing keeps Overview Codex file panel open');
+
+  // Uninstalling Codex itself discards Overview's open Codex question and file so reinstalling Codex never resurrects the old forecast.
+  const codexGone = structuredClone(claudeGone);
+  codexGone.sync.present = [];
+  codexGone.snapshots = [];
+  setHome(codexGone, { reload: false });
+  rerender();
+  assert.equal(findById(rendered, 'overview-manage-codex-cli-text'), undefined, 'uninstalling Codex hides Overview Codex question');
+  const codexBack = structuredClone(claudeGone);
+  setHome(codexBack, { reload: false });
+  rerender();
+  assert.equal(findById(rendered, 'overview-manage-codex-cli-text'), undefined, 'reinstalling Codex does not resurrect stale Overview Manage question');
+  assert.equal(manageOverviewFile(app.home).panel, undefined, 'reinstalling Codex does not resurrect stale Overview Manage file panel');
 });

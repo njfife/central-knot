@@ -11,7 +11,7 @@ import type { Owed, PluginEntry, ToolNow } from './pluginrecord.ts';
 import { wantedIn } from './library.ts';
 
 /**
- * How many plugins a tool has installed, the one count the Overview's tools table and a tool's card and Plugins tab on Harnesses
+ * How many plugins a tool has installed, the one count the Overview's tools table and a tool's Plugins tab on Harnesses
  * say: the plugins the tool's own record lists, read with the home (HomeView pluginItems), each once, whatever names a catalog
  * gives it; no marketplace is read for it, so the number is the same wherever the person has been. `unknown` where that record
  * can't be read (HomeView pluginRecordsUnread); none where the tool takes no plugins from a marketplace.
