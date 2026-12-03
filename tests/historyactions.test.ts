@@ -3,7 +3,7 @@
 // click each action runs: tests/agents.test.ts and tests/agentswalk.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canUndoBatch, choiceUndoWords, doneWords, entriesNow, entryKind, everythingAction, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
+import { canUndoBatch, choiceUndoWords, doneWords, entriesNow, entryKind, everythingAction, everythingDone, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
 import { libraryWords } from '../src/libraryrow.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
 import type { HarnessId, HistoryEvent, HomeView, LibraryFacts } from '../src/types.ts';
@@ -269,7 +269,7 @@ const about = (agent: LibraryItem | undefined = item(), now = settled) => () => 
 test('A switch-on’s Undo takes back what the rule took in after it, up to the next switch, and switches the rule off only while no switch came after it', () => {
   const on = rule('on', true), took = ruleTook('took'), off = rule('off', false), later = ruleTook('later');
   assert.deepEqual(everythingPlan(on, [on, took], about()).takeBack.map(event => event.id), ['took']);
-  assert.deepEqual(everythingAction(on, [on, took], about()), { label: 'Undo', help: 'Switch Synchronize everything off and take back the 1 item it took in since, each tool it was found in keeping its own copy' });
+  assert.deepEqual(everythingAction(on, [on, took], about()), { label: 'Undo', help: 'Turn off ‘Add found items automatically’ and take back the 1 item it took in since, each tool it was found in keeping its own copy' });
   // Switched off in Settings since: it takes back what it took in, and leaves the rule as it is; what came after the next switch is another's.
   assert.deepEqual([everythingPlan(on, [on, took, off, later], about()).takeBack.map(event => event.id), everythingPlan(on, [on, took, off], about()).switchOff], [['took'], false]);
   assert.equal(everythingAction(on, [on, took, off], about())?.help, 'Take back the 1 item it took in since, each tool it was found in keeping its own copy');
@@ -277,7 +277,7 @@ test('A switch-on’s Undo takes back what the rule took in after it, up to the 
   assert.equal(everythingAction(on, [on, took, off], about(item({ on: false }))), undefined);
   assert.deepEqual([everythingAction(off, [on, took, off], about()), everythingAction({ ...on, undoneBy: 'x' }, [on, took], about())], [undefined, undefined]);
   // With nothing taken in yet it still switches the rule off.
-  assert.equal(everythingAction(on, [on], about())?.help, 'Switch Synchronize everything off');
+  assert.equal(everythingAction(on, [on], about())?.help, 'Turn off ‘Add found items automatically’');
 });
 
 test('A take-in is taken back only while every place it was found in still holds the copy it held then, in a tool still managed; its own Undo the same', () => {
@@ -360,7 +360,7 @@ test('An added line’s Undo says what is out of Central Knot again, what went a
 });
 
 test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entry offers Restore while it can put an item back, passing over one touched since', () => {
-  assert.equal(everythingSentence(rule('on', true)).text, 'Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. Its Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.');
+  assert.equal(everythingSentence(rule('on', true)).text, 'Switched on.');
   assert.equal(everythingSentence(rule('off', false)).text, 'Switched off: what turns up in a tool waits in the Library for Add.');
   const deleted = entry({ id: 'gone', kind: 'deleted', gaveBack: ['claude-cli'], losers: [{ tool: 'codex-cli', hash: 'b' }] });
   // An Undo an earlier build recorded, which left in a server found in Claude Code (LeftIn `claude-code`), still says so.
@@ -377,8 +377,14 @@ test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entr
   const stayedOnZero = rule('undo-zero', true, { everything: { ruleOn: true, undo: { switchedOff: false, itemUndos: [], left: [], keptIn: [] } } });
   assert.equal(everythingSentence(stayedOnZero).text, 'Undone: nothing was taken back.');
   assert.equal(everythingAction(rule('on', true), [rule('on', true), ruleTook('t1'), ruleTook('t2')], about())?.help,
-    'Switch Synchronize everything off and take back the 2 items it took in since, each tool they were found in keeping its own');
-  assert.deepEqual(everythingAction(undo, [deleted, undo], about(item({ deleted: { at } }))), { label: 'Restore', help: 'Switch Synchronize everything on again and put back the 1 item this took out of Central Knot, which the switch-on’s Undo then takes back again' });
+    'Turn off ‘Add found items automatically’ and take back the 2 items it took in since, each tool they were found in keeping its own');
+  assert.deepEqual(everythingAction(undo, [deleted, undo], about(item({ deleted: { at } }))), { label: 'Restore', help: 'Turn ‘Add found items automatically’ back on and put back the 1 item this took out of Central Knot, which the switch-on’s Undo then takes back again' });
+  assert.deepEqual(everythingAction(undo, [deleted, undo, rule('later-off', false)], about(item({ deleted: { at } }))), { label: 'Restore', help: 'Put back the 1 item this took out of Central Knot, which the switch-on’s Undo then takes back again' });
+  assert.equal(everythingDone(undo, [], 1, true), 'The ‘Add found items automatically’ setting is back on. Restored 1 item; the switch-on’s Undo takes it back.');
+  assert.equal(everythingDone(undo, [], 2, true), 'The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back.');
+  assert.equal(everythingDone(undo, [], 1, false), 'Restored 1 item; the switch-on’s Undo takes it back.');
+  assert.equal(librarySentence(ruleTook('took'), libraryWords.agents, tools)?.text, 'Found in Claude Code and added automatically to Central Knot; put in Codex.');
+  assert.equal(librarySentence(ruleTook('took-only', { losers: [] }), libraryWords.agents, tools)?.text, 'Found in Claude Code and added automatically to Central Knot.');
   assert.equal(everythingAction(undo, [deleted, undo], about(item())), undefined, 'added again since: nothing to restore');
   // Added again, edited and deleted since the Undo: its own Restore is offered, but the Undo's Restore passes it over.
   const touched = [deleted, undo, entry({ id: 'again', kind: 'deleted', losers: [] })];
