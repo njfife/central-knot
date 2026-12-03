@@ -134,8 +134,9 @@ const flush = async () => {
     await new Promise(resolve => setTimeout(resolve, 10));
   }
 };
-// Main's file or compare read is no click the page waits on (flush): wait until the panel no longer says Reading….
+// flush waits only for state.busy and clickList.running; file and Compare reads set neither, so wait until the drawn panel no longer says Reading….
 const waitForPanel = async (panelId = 'file-panel-sources') => {
+  if (!findById(rendered, panelId)) assert.fail(`${panelId} is not drawn`);
   const deadline = Date.now() + 15_000;
   while (/Reading…/.test(textOf(findById(rendered, panelId)))) {
     if (Date.now() >= deadline) assert.fail(`${panelId} timed out while Reading…`);
