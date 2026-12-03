@@ -26,7 +26,7 @@ import { appendHistory, readHistory, replaceHistory } from './history.ts';
 import { isClearedSwitch, libraryAction, libraryEntry } from './historyactions.ts';
 import { keepVersion, listed, noteAgainst, pendingEdits, plan, wantedIn } from './library.ts';
 import type { LibraryItem, Version, VersionChange } from './library.ts';
-import { copiesOf, foundCopies, foundFacts, lookFor, restore, runPass, unreadIn, unseenIn, type Disk, type Kind, type Look, type PassOptions, type Wanted } from './librarypass.ts';
+import { copiesOf, foundCopies, foundFacts, lookFor, restore, runPass, unreadIn, unreadReasons, unseenIn, type Disk, type Kind, type Look, type PassOptions, type Wanted } from './librarypass.ts';
 import { libraryWords } from './libraryrow.ts';
 import type { PluginCopy } from './marketplaces.ts';
 import { comparableText } from './pluginstatus.ts';
@@ -169,6 +169,8 @@ const copiesIn = (read: Awaited<ReturnType<typeof readSkillsFolder>>) => [...rea
 async function readOwnFolder(context: ShareContext, disk: SkillDisk, tool: HarnessId, sharedAt: string | undefined, reads: FolderReads): Promise<boolean> {
   const root = rootOf(context, tool), read = await readSkillsFolder(tool, root, ownLabel(tool), reads);
   for (const [key, why] of read.unseen) disk.unseen.set(`${tool}:${key}`, why);
+  const unread = read.unseen.get('*');
+  if (unread) disk.problems.push(unread);
   for (const key of read.uncopied) disk.uncopied.add(key);
   const pinned = await rootProblem(context, tool);
   if (pinned) {
@@ -805,7 +807,8 @@ export async function skillsView(context: ShareContext, tools: HarnessId[], noti
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
   const readsFrom = Object.keys(look.disk.readsFrom).length ? { readsFrom: look.disk.readsFrom } : {};
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread: unreadIn(look.disk, managed), notices, ...readsFrom };
+  const reasons = unreadReasons(look.disk, managed), unread = unreadIn(look.disk, managed);
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread, ...(reasons ? { unreadReasons: reasons } : {}), notices, ...readsFrom };
 }
 
 /** One copy as the page shows it (types.ts ToolCopy): the copy question quotes its first line of body text; Read both copies opens the Files view. */

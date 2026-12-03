@@ -666,8 +666,8 @@ interface ServersAndAgentsResult { serverNotices: SyncNotice[]; agentNotices: Sy
 /**
  * `synced`: the original results by kind for Sync once. `seen`: what a person would see of the home as the pass read it
  * (homepass.ts pageSees), compared with what the page was last given (seenChanged).
- * `told`: what the page is told of the pass, every kind alike (homepass.ts passTells); `done`: every result of the pass, all
- * three kinds, for a caller that says what it did (a tool's Manage switch). `kept`: a pass for a view whose every kind left the
+ * `told`: what the page is told of the pass, every kind alike (homepass.ts passTells); `done`: every result and owed hold
+ * (`results` and `unread`) of the pass, all three kinds, for a caller that says what it did (a tool's Manage switch). `kept`: a pass for a view whose every kind left the
  * home as it read it (homepass.ts HomePass untouched): each kind's read and the plugins it read, for that view (syncAndView).
  */
 interface BackgroundPass { synced?: HomePass['synced']; seen?: string; skills?: LibraryPass; serversAndAgents?: ServersAndAgentsResult; told?: ReturnType<typeof passTells>;
@@ -706,7 +706,9 @@ async function pass(snapshots: Snapshot[], explicit = false, forView = false): P
   if (partsWait && !partsWaitsLogged.has(partsWait)) { partsWaitsLogged.add(partsWait); log(`plugin parts: waiting to be moved to the library: ${partsWait}`); }
   if (!synced) return {};
   const { skills, servers, agents } = synced;
-  return { synced, seen, skills: skills ?? { results: [], writes: 0, reloads: [] }, done: [skills, servers, agents].flatMap(kind => kind?.results ?? []), told: passTells(synced), serversAndAgents: {
+  const done = ([['skills', skills], ['mcp', servers], ['agents', agents]] as const)
+    .flatMap(([of, kind]) => [...(kind?.results ?? []), ...(kind?.unread ?? [])].map(result => ({ ...result, of })));
+  return { synced, seen, skills: skills ?? { results: [], writes: 0, reloads: [] }, done, told: passTells(synced), serversAndAgents: {
     serverNotices: servers?.notices ?? [], agentNotices: agents?.notices ?? [], settling: !!(servers?.settling || agents?.settling),
     changed: !!(servers?.writes || servers?.notices?.length || agents?.writes || agents?.notices?.length) }, ...(untouched && forView ? { kept: { kept: shared.kept, reads: withoutFolderAnswers(shared.reads) } } : {}) };
 }
@@ -1931,7 +1933,8 @@ app.whenReady().then(async () => {
       if (on && pluginChecksRun) void pluginUpdates?.toolJoined().catch(error => logFailure('plugin updates', error));
     }
     const { view, passes } = await syncAndView(false, !chosen.stopped);
-    return { ...chosen, view, did: chosen.stopped ? [] : passes.flatMap(pass => pass.done ?? []).filter(result => result.harness === tool) };
+    const added = !chosen.stopped && on && passes.some(ran => ran.synced) ? now?.takenIn ?? 0 : 0;
+    return { ...chosen, view, did: chosen.stopped ? [] : passes.flatMap(ran => ran.done ?? []).filter(result => result.harness === tool), ...(added ? { added } : {}) };
   });
   // The question before a tool left out is turned on (managecard.ts askManage): what that would do there, read in the queue
   // between passes and never by one (a Refresh's pass could write in the managed tools), or why the click would be refused now.

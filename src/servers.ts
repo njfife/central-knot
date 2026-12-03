@@ -33,7 +33,8 @@ import { appendHistory, readHistory, replaceHistory } from './history.ts';
 import { isClearedSwitch, libraryAction, libraryKey } from './historyactions.ts';
 import { listed, noteAgainst, pendingEdits, plan, wantedIn } from './library.ts';
 import type { LibraryItem, Version, VersionChange } from './library.ts';
-import { copiesOf, foundFacts, lookFor, restore, runPass, sharedFileAt, unreadIn, type Disk, type Kind, type KindLibrary, type Look, type PassOptions, type Wanted } from './librarypass.ts';
+import { copiesOf, foundFacts, lookFor, restore, runPass, sharedFileAt, unreadIn, unreadReasons } from './librarypass.ts';
+import type { Disk, Kind, KindLibrary, Look, PassOptions, Wanted } from './librarypass.ts';
 import { libraryWords } from './libraryrow.ts';
 import { mergeServer } from './merge.ts';
 import { cannotHold, editEntry, entryText, fromJson, mcpFile, ownPartOf, readTool, recoverSettings, SERVER_PARTS, serverHash, type McpEntry, type NeutralServer } from './mcp.ts';
@@ -414,12 +415,8 @@ export async function serversView(context: ShareContext, tools: HarnessId[], not
   for (const key of keys) items.push(await rowFacts(look, key, live.find(item => item.key === key), fromSource.get(key)));
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
-  const unread = unreadIn(look.disk, managed);
-  const unreadReasons = Object.fromEntries(unread.flatMap(tool => {
-    const why = look.disk.unseen.get(`${tool}:*`);
-    return why ? [[tool, why]] : [];
-  })) as Partial<Record<HarnessId, string>>;
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread, ...(Object.keys(unreadReasons).length ? { unreadReasons } : {}), notices };
+  const unread = unreadIn(look.disk, managed), reasons = unreadReasons(look.disk, managed);
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread, ...(reasons ? { unreadReasons: reasons } : {}), notices };
 }
 
 /** One entry as the page shows it (types.ts ToolCopy): the copy question quotes its summary; `ownPart` names its own fields. */

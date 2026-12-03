@@ -39,8 +39,10 @@ const supports = (home: HomeView, kind: PageKind, tool: HarnessId) => kindSource
 /** Said on the tab's tooltip, the empty tab and the Overview's dash when Central Knot doesn't handle a kind for a tool (Antigravity's agents). */
 export const kindNotUsed = (tool: HarnessId, kind: PageKind) => `Central Knot doesn’t handle ${kindNouns[kind].many} for ${names[tool]}.`;
 /** Unread kind/plugins sentences shared by Harnesses' tabs, Plugins tab and Overview's tools table. */
-export const kindUnreadText = (home: HomeView, kind: PageKind, tool: HarnessId) =>
-  `${names[tool]}’s ${kindNouns[kind].many} couldn’t be read${home[kind].unreadReasons?.[tool] ? `: ${home[kind].unreadReasons![tool]}` : '.'}`;
+export const kindUnreadText = (home: HomeView, kind: PageKind, tool: HarnessId) => {
+  const r = home[kind].unreadReasons?.[tool], head = `${names[tool]}’s ${kindNouns[kind].many} couldn’t be read`;
+  return r ? (r.startsWith(`${names[tool]}’s `) ? r : `${head}: ${r}`) : `${head}.`;
+};
 export const pluginsUnreadText = (tool: HarnessId) => `What ${names[tool]} has installed isn’t known: its own record of its plugins couldn’t be read.`;
 
 /**
