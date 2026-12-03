@@ -469,6 +469,17 @@ test('Overview Manage question omits History restore clause, namespaces marks be
   assert.match(textOf(findById(rendered, 'overview-manage-codex-cli-text')), /^Managing Codex: Changes no item in Codex\./);
   esc();
   assert.equal(findById(rendered, 'manage-again-codex-cli')!.focused > 0, true, 'Escape returns focus to Manage again button while still on page');
+  // Pressing Cancel or Close on a question opened from Manage again also returns focus to #manage-again-<tool> (not the row link).
+  again.run();
+  await settle();
+  await press('overview-manage-codex-cli-cancel');
+  assert.equal((globalThis as { document: { activeElement?: FakeNode | null } }).document.activeElement?.attrs.id, 'manage-again-codex-cli', 'Cancel returns focus to Manage again button');
+  answers.read = null;
+  again.run();
+  await settle();
+  await press('overview-manage-codex-cli-close');
+  assert.equal((globalThis as { document: { activeElement?: FakeNode | null } }).document.activeElement?.attrs.id, 'manage-again-codex-cli', 'Close returns focus to Manage again button');
+  answers.read = { counts: counts({ found: { skill: 1 } }), plugins: false };
   // Reopen from Manage again, then drop the result band before Escape: focus falls back to the table row button.
   again.run();
   await settle();

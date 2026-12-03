@@ -195,8 +195,8 @@ export function manageQuestion(home: HomeView, tool: HarnessId, at: string, file
   // With a file mark inside the text, name the group from the question's words alone so the mark's own label isn't read twice.
   return h('div.band.manage-question', { role: 'group', ...(fileMarks?.copy || fileMarks?.version ? { 'aria-label': line.textContent ?? '' } : { 'aria-labelledby': partId(open, 'text') }) },
     line,
-    h('span.manage-question-actions', {}, failed ? [act('close', 'Close', closeQuestion), act('retry', 'Try again', () => void askManage(tool, at, open.opener))]
-      : [act('cancel', 'Cancel', closeQuestion), read && 'counts' in read ? act('confirm', `Manage ${name}`, () => void manageTool(tool, true, open.home, { read, at, opener: open.opener })) : null]));
+    h('span.manage-question-actions', {}, failed ? [act('close', 'Close', () => closeQuestion()), act('retry', 'Try again', () => void askManage(tool, at, open.opener))]
+      : [act('cancel', 'Cancel', () => closeQuestion()), read && 'counts' in read ? act('confirm', `Manage ${name}`, () => void manageTool(tool, true, open.home, { read, at, opener: open.opener })) : null]));
 }
 
 function namedItem(counts: JoinCounts): JoinItem | undefined {
