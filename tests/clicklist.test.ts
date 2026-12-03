@@ -3443,7 +3443,7 @@ test('Before a click, a row’s switch says on hover/focus the profile in use it
   const delConfirm = findById(libraryTable(), 'delete-confirm-skills-notes');
   assert.equal(typeof delConfirm.onfocus, 'function', 'armed Delete carries endsOnHover focus handler');
   delConfirm.onfocus({ currentTarget: delConfirm });
-  assert.equal(delConfirm.attrs['aria-description'], '', 'deleting Everyday’s sole item skips it in the saved profile rather than ending Everyday');
+  assert.equal(delConfirm.attrs['aria-description'], 'Everyday stays saved but stops being the profile in use.', 'deleting Everyday’s sole live item leaves it empty, ending Everyday as the profile in use');
   findById(libraryTable(), 'delete-cancel-skills-notes').onclick({ stopPropagation() {} });
   flip('notes', false);
   await settled();
