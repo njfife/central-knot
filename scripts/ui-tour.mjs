@@ -1083,22 +1083,22 @@ if (wanted('first-setup')) {
   await refresh();
   await a.click('#nav-overview');
   if (await a.has('#intro-dismiss')) await a.click('#intro-dismiss');
-  await atEverySize('question-new-home', 'A new home (the Practice copy, never asked): the Overview’s question is one line, Add 6 of the items found in your tools to every tool, and new ones as they turn up?, with its (?), and no lead above it; under it, one line for the 4 found items whose copies differ, which stay as they are until you choose, with Choose copies. Synchronize everything is the main button, No, I’ll add items myself beside it, what No leaves in its hover, and You can undo this.', true, '#setup-question');
+  await atEverySize('question-new-home', 'A new home (the Practice copy, never asked): the Overview’s question is Add the items you already have to your other tools?, with its (?), and no lead above it; under it, a compact breakdown naming the items ready to add and the 4 that need a copy choice with Choose copies. Add found items automatically is the main button, No, I’ll add items myself beside it, what No leaves in its hover, and New items are added too. You can undo this.', true, '#setup-question');
   await a.size(860, 560); await show('#setup-question'); await focusOn('#setup-yes');
-  await shot(a, 'question-focus-860', 'Tabbed to Synchronize everything at 860×560: its focus ring');
+  await shot(a, 'question-focus-860', 'Tabbed to Add found items automatically at 860×560: its focus ring');
   await a.run(`document.activeElement?.blur()`); await a.size(1280, 800);
   await a.click('#setup-no');
-  await atEverySize('after-no', 'Clicked No, I’ll add items myself: the band says Synchronize everything is off., with Turn on; the question is gone, and the line in its place counts the found items whose copies differ, with Choose copies', true);
+  await atEverySize('after-no', 'Clicked No, I’ll add items myself: the band says “The ‘Add found items automatically’ setting is off.” with Choose items to add and Turn on; the question is gone, and the line in its place counts the found items whose copies differ, with Choose copies', true);
   // A home from before this step, with an item already On, whose rule was never answered: the record without its answer.
   await openKind(a, 'skills');
   await turnOnRow('skills', 'notes'); await switchOn('skills', 'notes');
   edit(join(practice, '.central-knot/sync.json'), text => { const record = JSON.parse(text); delete record.syncEverything; return JSON.stringify(record, null, 2); });
   await refresh();
   await a.click('#nav-overview');
-  await atEverySize('question-items-on', 'A home from before this step, with notes already On and the rule never answered: asked as a new home is, 5 items to add now; the skills card counts 1 synced; No’s hover now says what is on stays on', false, '#setup-question');
+  await atEverySize('question-items-on', 'A home from before this step, with notes already On and the rule never answered: asked as a new home is, 5 items ready to add; the skills card counts 1 synced; No’s hover now says what is on stays on', false, '#setup-question');
   await a.click('#setup-yes');
   await waitFor(a, `!!document.querySelector('#walkthrough')`, 15000);
-  await atEverySize('after-yes', 'Clicked Synchronize everything: still on the Overview; the band says what it added, with the switch-on’s own Undo; under it the walkthrough opened by itself in the line’s place, at its first of the 4 found items whose copies differ, deploy, with its copy question as its row asks it, Codex’s copy (the latest) the main button and the focus, and beside Skip the line Skip changes no copy', true, '#walkthrough', 'start');
+  await atEverySize('after-yes', 'Clicked Add found items automatically: still on the Overview; the band says “The ‘Add found items automatically’ setting is on. Added 5 items.” with the switch-on’s own Undo; under it the walkthrough opened by itself in the line’s place, at its first of the 4 found items whose copies differ, deploy, with its copy question as its row asks it, Codex’s copy (the latest) the main button and the focus, and beside Skip the line Skip changes no copy', true, '#walkthrough', 'start');
   await a.size(860, 560); await show('#walkthrough', 'start'); await focusOn(`#${rowPart('walk-use', 'skills', 'deploy', 'codex-cli')}`);
   await shot(a, 'walkthrough-focus-860', 'Tabbed to Codex’s copy, the latest, at 860×560: the focus ring is on its Use this copy');
   await a.run(`document.activeElement?.blur()`); await a.size(1280, 800);
@@ -1116,16 +1116,16 @@ if (wanted('first-setup')) {
   await atEverySize('after-use-latest', 'Clicked Choose copies (the walkthrough starts again at review, 1 of 3), then Use the latest for the rest: the band says it used the latest copy for 2 items with Undo all 2, and skipped docs, with no dates to go by; the walkthrough ended, and the line counts docs, which still waits', true, '#setup-choosing');
   await a.click('#nav-settings');
   await waitFor(a, `!!document.querySelector('#setting-sync-everything')`);
-  await atEverySize('settings-promise', 'Opened Settings: Synchronize everything is on; its hint says switching it on is one entry in History, and what the one Undo covers: a copy you choose has its own Undo; its line counts the 1 item that waits, with Choose copies', false, '#setting-sync-everything');
+  await atEverySize('settings-promise', 'Opened Settings: the ‘Add found items automatically’ setting is on (its details in its (?) card, no redundant writable subtitle); its fold counts the 1 item waiting for a choice of copy', false, '#setting-sync-everything');
   await a.click('#nav-history');
   await waitFor(a, `!!document.querySelector('.history-row[data-kind="everything"]')`, 15000);
-  await atEverySize('history-switch-on', 'Opened History and scrolled to the entry for Synchronize everything switched on, kind Setting: its words say what its Undo covers, and it offers Undo', true, '.history-row[data-kind="everything"]');
+  await atEverySize('history-switch-on', 'Opened History and scrolled to the entry for ‘Add found items automatically’ switched on, kind Setting: it says “Switched on.” and offers Undo', true, '.history-row[data-kind="everything"]');
   await a.click('.history-row[data-kind="everything"] .history-actions button');
   await waitFor(a, `[...document.querySelectorAll('.history-row[data-kind="everything"]')].some(row => /Restore/.test(row.textContent))`, 15000);
   await atEverySize('after-undo', 'Clicked its Undo: at the top, its entry says it switched the rule off, took 5 items back out of Central Knot, each tool keeping its own copy, and left in deploy, review and triage, whose copies were chosen; it offers Restore. The entries under it are each item’s own Undo, each with Restore', true);
   await a.click('.history-row[data-kind="everything"] .history-actions button');
   await waitFor(a, `[...document.querySelectorAll('.history-row[data-kind="everything"] .history-done')].some(done => /Restored/.test(done.textContent))`, 15000);
-  await atEverySize('after-restore', 'Clicked Restore: at the top, an entry for each item restored; the Undo’s entry under them says Restored. The status bar says “Synchronize everything is on again. Restored 5 items; the switch-on’s Undo takes them back.”, cut short at the narrower sizes.', true);
+  await atEverySize('after-restore', 'Clicked Restore: at the top, an entry for each item restored; the Undo’s entry under them says Restored. The status bar says “The ‘Add found items automatically’ setting is back on. Restored 5 items; the switch-on’s Undo takes them back.” (cut short at the narrower sizes).', true);
   if (pageErrors.length) throw new Error(`The page threw: ${pageErrors.join(' | ')}`);
 }
 
@@ -1134,10 +1134,10 @@ if (wanted('sync-everything')) {
   begin('sync-everything');
   await fresh();
   await openKind(a, 'skills');
-  await atEverySize('skills-found-off', 'Opened Skills on the Practice copy, Synchronize everything off as it is until chosen: the Found heading says Add takes each in', false, '[data-section="found"]');
+  await atEverySize('skills-found-off', 'Opened Skills on the Practice copy, with the ‘Add found items automatically’ setting off as it is until chosen: the Found heading’s (?) says Add keeps an item in Central Knot and turns it on in managed tools', false, '[data-section="found"]');
   await a.click('#nav-settings');
   await waitFor(a, `!!document.querySelector('#setting-sync-everything')`);
-  await atEverySize('settings-off', 'Opened Settings: under This home, Synchronize everything is off; its hint says switching it on is one History entry whose Undo takes back all it took in; its line says how many found items turning it on would add now, and how many wait for a choice of copy, with Choose copies', true, '#setting-sync-everything');
+  await atEverySize('settings-off', 'Opened Settings: under This home, the ‘Add found items automatically’ setting is off (no redundant writable subtitle, details in its (?) card); its notice says how many found items are ready to add, and its fold lists items waiting for a choice of copy', true, '#setting-sync-everything');
   await a.size(860, 560); await show('#setting-sync-everything'); await focusOn('#sync-everything-on');
   await shot(a, 'settings-off-focus-860', 'Tabbed to its switch at 860×560: the focus ring, the row’s words beside it');
   await a.run(`document.activeElement?.blur()`); await a.size(1280, 800);
@@ -1146,11 +1146,11 @@ if (wanted('sync-everything')) {
   await wait(2500);
   await a.click('#sync-everything-on');
   await waitFor(a, `document.querySelector('#sync-everything-on')?.getAttribute('aria-checked') === 'true'`, 15000);
-  await atEverySize('settings-on', 'Clicked its switch: Synchronize everything is on; under the row, what the pass right after took in, a line per kind with History, and what still waits for a choice of copy', true, '#setting-sync-everything');
+  await atEverySize('settings-on', 'Clicked its switch: the ‘Add found items automatically’ setting is on; under the row, what the pass right after added, a line per kind, and what still waits for a choice of copy', true, '#setting-sync-everything');
   await a.click('#nav-overview');
-  await atEverySize('overview-on', 'Opened Overview: its question is gone, now Synchronize everything is on; what still needs you is the one found item whose copies differ, with Choose copies, and the cards count what it took in');
+  await atEverySize('overview-on', 'Opened Overview: its question is gone, now that the ‘Add found items automatically’ setting is on; what still needs you is the one found item whose copies differ, with Choose copies, and the cards count what it added');
   await openKind(a, 'skills');
-  await atEverySize('skills-on', 'Opened Skills: one notice names the skills it took in and the tools it found them in; the Found heading says Synchronize everything leaves these, the opened row saying why, and counts what waits for a choice', true);
+  await atEverySize('skills-on', 'Opened Skills: one notice names the skills added automatically and the tools they were found in; the Found heading’s (?) says what Central Knot skips when adding automatically, the opened row saying why, and counts what waits for a choice', true);
   await openRow('skills', 'review');
   await atEverySize('skills-on-review', 'Opened review, left found: its copies differ, so it asks which copy every tool uses, as Add would; the row and its question are one block, its bar the warning colour', false, '.ov-row.open', 'start');
   await closeRow('skills', 'review');
@@ -1160,7 +1160,7 @@ if (wanted('sync-everything')) {
   await atEverySize('agents-on', 'Opened Agents: its notice names the agents it took in and where they were found');
   await a.click('#nav-history');
   await waitFor(a, `!!document.querySelector('.history-row')`, 15000);
-  await atEverySize('history', 'Opened History: the entries in view each say Synchronize everything took the item in and from which tool, each with Undo, docs’s, found in Claude Code, too', true);
+  await atEverySize('history', 'Opened History: the entries in view each say the item was found and added automatically to Central Knot and from which tool, each with Undo, docs’s, found in Claude Code, too', true);
   // The skill notes's own row, by its name and kind (release-notes, an agent, has one too).
   const notesRow = `[...document.querySelectorAll('.history-row[data-kind="on"]')].find(row => row.querySelector('.history-what strong')?.textContent === 'notes' && row.querySelector('.history-kind')?.textContent === 'Skill')`;
   await a.run(`${notesRow}.querySelector('.history-actions button').click()`); await a.settle();
@@ -3190,9 +3190,9 @@ if (wanted('overview')) {
   await must(`!!document.querySelector('#setup-choose')`, 30000, 'the line for copies that differ');
   if (await a.has('#outcome-dismiss')) await a.click('#outcome-dismiss');
   await top();
-  await shot(a, 'synchronize-everything-off-1280', 'Answered No: the found items whose copies differ are said once, on a line of their own with Choose copies (Synchronize everything off) (1280×800)');
+  await shot(a, 'synchronize-everything-off-1280', 'Answered No: the found items whose copies differ are said once, on a line of their own with Choose copies (‘Add found items automatically’ is off) (1280×800)');
   await a.click('#nav-settings');
-  await must(`!!document.querySelector('#sync-everything-on')`, 15000, 'Settings’ Synchronize everything');
+  await must(`!!document.querySelector('#sync-everything-on')`, 15000, 'Settings’ Add found items automatically');
   await a.click('#sync-everything-on');
   await waitFor(a, `!!document.querySelector('#walkthrough') || !document.querySelector('#sync-everything-on:not([aria-checked="true"])')`, 60000);
   if (await a.has('#walk-leave')) await a.click('#walk-leave');
@@ -3205,7 +3205,7 @@ if (wanted('overview')) {
     await a.click('#home-actual');
     await must(`/Collecting usage/.test(document.querySelector('#overview-usage .overview-usage-text:not(.band-unshown)')?.textContent ?? '') && !!document.querySelector('.kind-card') && !document.querySelector('#walkthrough')`, 15000, 'the first reading held back');
     await top();
-    await atEverySize('collecting', 'Synchronize everything on, the home opened again, its first reading running (held back here): every place a reading fills is drawn at its size, with … where a figure will be', true);
+    await atEverySize('collecting', 'With the ‘Add found items automatically’ setting on, the home opened again, its first reading running (held back here): every place a reading fills is drawn at its size, with … where a figure will be', true);
     await requests.restore('usage:read');
   }
   await must(`/Usage collected/.test(document.querySelector('#overview-usage .overview-usage-text:not(.band-unshown)')?.textContent ?? '') && !!document.querySelector('#setup-choosing')`, 30000, 'the reading landed');

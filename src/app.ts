@@ -7,7 +7,7 @@
 // (sayRun), an Undo's kind by kind (undoClick); History's actions (restoreEvent), and Settings' added line's Undo, bulk copy-choice
 // Undo and taken-out list's Add (undoAdded, choiceUndoAct, addTakenOut); the reads of
 // the home (loadHome, readAgain, readHomeOnce), usage collected when a home opens and on Update (collectUsage), and the Sync
-// switch, Sync once and Synchronize everything's row; the rows a click pins where they were (pinnedRows, drawPage); and the
+// switch, Sync once and Add found items automatically's row; the rows a click pins where they were (pinnedRows, drawPage); and the
 // Instructions, base instructions and Profiles pages' actions.
 // A background view set aside while acting joins the next taken view (setHome). A sync notice lives across reads here, until its page shows it (keepUnshown); on its page, matrix.ts toldNotices keeps or folds it. Not here: drawing (renderer.ts and each
 // page's module), the Plugins page's state (pluginstate.ts), the Sources and Git repo pages' (sourcespage.ts, repopage.ts), and
@@ -29,9 +29,9 @@ import { readFlag, writeFlag } from './flags.ts';
 import { pluginItemCount } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { clickResults, heldWhole, keptBack } from './clickplan.ts';
-import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
+import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
 import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } from './libraryrow.ts';
-import { andList, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
+import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
 import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
@@ -454,7 +454,7 @@ export const focusWhenDone = (id: string | readonly string[]) => { focusAfterBus
  * route opens another home, a background refresh waits, and the writes to the home are off, each saying why (dom.ts button and
  * toggle take the reason as `disabled`): Refresh, Automatic sync, Turn these off, Resume, an opened row's controls, History's
  * actions, Profiles, the sources page (words.ts pageNames), Instructions, the Git repo, a tool's Manage switch, first setup's
- * choices, Settings' Synchronize everything, the Plugins page's other actions and the other-build screen. A row's switch or Add
+ * choices, Settings' Add found items automatically, the Plugins page's other actions and the other-build screen. A row's switch or Add
  * (the item lists and Plugins) joins the list instead; Settings' own switches, which write the app's settings, stay on.
  * showActing marks body[data-busy] for the end-to-end checks and says held news when acting ends, before the finished draw.
  */
@@ -1451,7 +1451,7 @@ export async function putHistory() {
 /** A History entry's action: Undo, Restore, or one of its choices; what it did is said in the band, with its own way back. */
 export const restoreEvent = (eventId: string, choice?: string, choiceTools?: readonly HarnessId[]) => busy('Restoring…', async page => {
   const home = state.home!;
-  // A Restore of Synchronize everything's Undo: whether it switches the rule on again, as its plan says before the click (the
+  // A Restore of Add found items automatically's Undo: whether it switches the rule on again, as its plan says before the click (the
   // one place that decides it: historyactions.ts restorePlan), for the words after it.
   const clicked = state.history.data?.find(event => event.id === eventId);
   const switchesOn = !!clicked?.everything?.undo && !!state.history.data && restorePlan(clicked, state.history.data, entriesNow(home)).switchOn;
@@ -1471,7 +1471,7 @@ export const restoreEvent = (eventId: string, choice?: string, choiceTools?: rea
   const where = [...new Set(restored.map(entry => entry.harness ?? ''))].filter(Boolean);
   const past = state.history.data?.find(event => event.id === eventId);
   // An Undo of a profile switch lists what it couldn't change in its own band, so the page's problems band gets only a stop.
-  // Synchronize everything's covers every kind: its band says what it couldn't do (sayEverything), no page's problems band.
+  // Add found items automatically's covers every kind: its band says what it couldn't do (sayEverything), no page's problems band.
   if ((past?.kind !== 'profile' && past?.kind !== 'everything') || result.stopped) keepOwn([{ kind: (past && libraryEntry(past)?.kind) || 'agents', results: result.results, notices: result.notices }]);
   if (past?.kind === 'profile') {
     // Each item it turned back has its own History entry, with its own action: the band offers no Undo of the Undo.
@@ -1642,18 +1642,18 @@ function sayLibraryAction(page: Page, past: HistoryEvent, result: ApplyResult, d
 }
 
 /**
- * After Synchronize everything's one Undo, or that Undo's Restore (everything.ts everythingEntryAction): what it did, in the Undo's
+ * After Add found items automatically's one Undo, or that Undo's Restore (everything.ts everythingEntryAction): what it did, in the Undo's
  * entry's words, or what the Restore put back; what it could not do after it, each sentence once. Which it was is the entry clicked:
  * an Undo's entry (`undo`) offers the Restore, a switch-on the Undo. `switchedOn`: the Restore switched the rule on again
  * (restoreEvent, from restorePlan before the click); a switch made in Settings since is not its doing.
  */
 function sayEverything(page: Page, past: HistoryEvent, result: ApplyResult, switchedOn: boolean, did = true) {
   const onSettings = page === 'settings';
-  if (result.stopped) { tell({ page, item: past.item, text: result.stopped, warn: true, history: true, refused: true, ...(onSettings ? { settingsBand: true } : {}) }); return; }
+  if (result.stopped) { tell({ page, item: autoAddName, text: result.stopped, warn: true, history: true, refused: true, ...(onSettings ? { settingsBand: true } : {}) }); return; }
   const made = (result.made ?? []).map(id => state.history.data?.find(event => event.id === id));
   const text = everythingDone(past, made, made.filter(event => event?.kind === 'restored').length, switchedOn);
   const notDone = [...new Set(result.results.filter(keptBack).map(entry => entry.message))];
-  tellWritten({ page, item: past.item, warn: notDone.length > 0, ...(onSettings ? { band: true, settingsBand: true } : { history: true }), text: [text, ...notDone.slice(0, 3)].filter(Boolean).join(' ') }, result.reloads, did);
+  tellWritten({ page, item: autoAddName, warn: notDone.length > 0, ...(onSettings ? { band: true, settingsBand: true } : { history: true }), text: [text, ...notDone.slice(0, 3)].filter(Boolean).join(' ') }, result.reloads, did);
 }
 
 // ---------- A skill's own two actions ----------
@@ -1715,7 +1715,7 @@ export interface Outcome {
   refused?: boolean;
   /** Shown as a band even with nothing to offer: a click's result, which belongs where the click's Undo would be; Settings draws a band only for reload advice or `settingsBand` (settingspage.ts). */
   band?: boolean;
-  /** Shown as a band on Settings even without reload advice: Synchronize everything's switch-on and its band's Undo (settingspage.ts). */
+  /** Shown as a band on Settings even without reload advice: Add found items automatically's switch-on and its band's Undo (settingspage.ts). */
   settingsBand?: boolean;
   /** Switch-on History entry id whose Undo this Settings band holds, so only covered take-in lines drop History (settingspage.ts). */
   everythingUndo?: string;
@@ -2167,10 +2167,10 @@ export const setSync = (on: boolean) => busy(on ? 'Turning Sync on…' : 'Turnin
 });
 
 /** The Undo's hover on a band after a switch-on: what it does, with no count (a later pass adds more, and the Undo takes those back too). */
-const undoEverything = `Switches Synchronize everything off. ${oneUndoCovers('It', false)}`;
+const undoEverything = `Turns off the ‘${autoAddName}’ setting. Also takes back the items the setting added, except any changed since.`;
 
 /**
- * What Synchronize everything did once switched on, from History: how many items the switch-on entry `event` (everything.ts
+ * What Add found items automatically did once switched on, from History: how many items the switch-on entry `event` (everything.ts
  * setSyncEverything's id) added so far (historyactions.ts everythingPlan), and History's own Undo of it (everythingAction). None
  * where the open home is no longer `home`, or History has no such entry.
  */
@@ -2185,7 +2185,7 @@ export async function everythingSwitchedOn(event: string | undefined, home: stri
 }
 
 /**
- * Synchronize everything, the open home's standing rule, on or off: Settings' switch, first setup's Yes (`answering`: refused once
+ * Add found items automatically, the open home's standing rule, on or off: Settings' switch, first setup's Yes (`answering`: refused once
  * the home has an answer, everything.ts setSyncEverything) and the band after its No. Turned on, main's next pass adds what is
  * found now: at once with Automatic sync on, at Sync once (or once it is turned on) with it off. One band says it, on the page
  * clicked on: what it added, or when it will add (with Sync once, the Overview's own then unsaid: overview.ts needsYou), and the
@@ -2196,21 +2196,21 @@ export async function everythingSwitchedOn(event: string | undefined, home: stri
 export async function switchSyncEverything(on: boolean, answering = false) {
   const visit = state.visit;
   let opened = false;
-  await busy(on ? 'Turning on Synchronize everything…' : 'Turning off Synchronize everything…', async page => {
+  await busy(on ? `Turning on ‘${autoAddName}’…` : `Turning off ‘${autoAddName}’…`, async page => {
     const home = state.home!.home;
     const set = await api().setSyncEverything(on, home, answering);
     if (set.view) setHome(set.view);
     if (set.stopped) {
-      announce(`Synchronize everything was not changed. ${set.stopped}`);
+      announce(`The ‘${autoAddName}’ setting stayed as it was. ${set.stopped}`);
       return;
     }
     if (!on) {
-      announce('Synchronize everything is off: what turns up in a tool waits for Add.', true);
+      announce(`The ‘${autoAddName}’ setting is off. New items found in tools wait for Add.`, true);
       return;
     }
     const { added, undo } = await everythingSwitchedOn(set.event, home), syncOn = !!state.home?.syncOn;
-    const text = !syncOn ? 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.'
-      : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.`;
+    const text = !syncOn ? `The ‘${autoAddName}’ setting is on. Nothing is added until you press Sync once or turn on Automatic sync.`
+      : `The ‘${autoAddName}’ setting is on.${added ? ` Added ${plural(added, 'item')}.` : ''}`;
     const once = { label: 'Sync once', id: 'outcome-sync-once', title: 'Add what is found now; Automatic sync stays off', run: () => void syncNow() };
     tellWritten({ page, band: true, settingsBand: true, ...(undo && set.event ? { everythingUndo: set.event } : {}), text, ...(syncOn ? { act: undo } : { act: once, next: undo }) }, syncOn ? set.reloads : [], !!set.event);
     if (syncOn && page === 'overview' && state.page === 'overview' && state.home?.home === home) opened = beginWalk(state.home);
@@ -2329,7 +2329,7 @@ const noticesByKind = (view: HomeView): [PageKind, SyncNotice[]][] => [['skills'
 /**
  * A sync notice not seen yet (matrix.ts noticeUnseen) stays in the next read of the same home until it is seen, dismissed or
  * folded into History by a newer one: main says each notice once, and a pass's own writes (a settings file it wrote) bring a read
- * with none right after the one that had them, so a page opened a moment later still tells what Synchronize everything, or an
+ * with none right after the one that had them, so a page opened a moment later still tells what Add found items automatically, or an
  * edit, did. One the read brings a later save's notice of the same item for is superseded (matrix.ts supersedes): its save is in History.
  * Also keeps the open home's newer `sessionCosts` when an older home read carries a lower `types.ts SessionCostsView.seq` (same rule as `applySessionCosts`).
  */

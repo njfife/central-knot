@@ -1,6 +1,6 @@
 // Words shared by the pages and by what the engines say: each tool's display name (toolNames) and short column name (toolShortNames), each kind's (kindNouns; the
 // rows of one result, of one kind or several: rowNouns, rowNames), the names of the pages called otherwise on screen
-// (pageNames), "Turn it on" (turnIt), where a copy was deleted (deletedIn), "a, b and c" lists, and a few sentences more than
+// (pageNames), the take-in rule's name (autoAddName), "Turn it on" (turnIt), where a copy was deleted (deletedIn), "a, b and c" lists, and a few sentences more than
 // one module says (a tool left out or not managed, through a plugin, a profile leaving use or `Everyday · changed`). A page's own words are its module's; a library row's are
 // libraryrow.ts libraryWords, a History entry's historyactions.ts and historypage.ts.
 import type { HomeKind } from './presence.ts';
@@ -128,6 +128,8 @@ export const problemText = (problem: SwitchProblem, show = (path: string) => pat
  * points a person to the page. The things themselves keep their plain words ("a plugin", "a source", "an instruction hook").
  */
 export const pageNames = { hooks: 'Instruction hooks', plugins: 'Plugin marketplaces', sources: 'Library sources' } as const;
+/** The open home's standing take-in rule, shown in Settings › This home, first setup, bands and History (everything.ts). */
+export const autoAddName = 'Add found items automatically';
 /** The button on the sources' page that hands a marketplace's link to the plugins' page (sourcespage.ts toPlugins). */
 export const toPluginsLabel = `Add to ${pageNames.plugins}`;
 /**

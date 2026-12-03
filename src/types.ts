@@ -645,8 +645,8 @@ export interface HistoryEvent {
    * 'deleted': it was deleted from Central Knot; with `cause: 'in-line'`, not a deletion: a copy of an item already deleted was
    *   removed from a harness (librarypass.ts logItem), so a reader counting deletions leaves that cause out. 'chosen': it was taken in with the `winner`'s copy, where the found copies differed.
    * 'managing': a tool's Manage switch was turned (`managing`; key `tool:<id>`, item the tool's name), which has no Undo.
-   * 'everything': the home's Synchronize everything was switched on or off (`everything`; key `home:everything`, item
-   *   'Synchronize everything'); everything.ts's header says what each offers. */
+   * 'everything': Add found items automatically switched on or off (`everything`; key `home:everything`, item `words.ts autoAddName`,
+   *   older entries `'Synchronize everything'`, both shown by kind in `historypage.ts entryName`); everything.ts's header says what each offers. */
   kind: 'edit' | 'conflict' | 'deleted' | 'kept-edit' | 'restored' | 'chosen' | 'added' | 'switched' | 'removed' | 'profile' | 'took-over' | 'written' | 'on' | 'off' | 'current' | 'managing' | 'everything';
   /**
    * 'everything': `ruleOn`, whether Synchronize everything is on once this entry is made (a switch: which way it was switched). A

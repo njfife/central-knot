@@ -1,5 +1,5 @@
-// First setup, on the page: the one question a home is asked once (synchronize everything, or not), and the walkthrough of the
-// found items whose copies differ, one at a time. Nothing about either is stored: the answer is the home's Synchronize everything
+// First setup, on the page: the one question a home is asked once (add found items automatically, or not), and the walkthrough of the
+// found items whose copies differ, one at a time. Nothing about either is stored: the answer is the home's Add found items automatically
 // (everything.ts setSyncEverything; absent in the view until it is answered: types.ts SyncView syncEverything), and the
 // walkthrough's place lives in this window until it is left. Whether the question is asked, what Yes would do, and which items
 // wait for a choice are setupcounts.ts's, pure. The question has one place: the top of the Overview (setupLead, first of what
@@ -10,7 +10,7 @@
 // the row's own copyQuestion), and each step there shows that item's row (matrix.ts showRow). Both answers' results stay on the
 // Overview: Yes is Settings' switch (app.ts switchSyncEverything, answering), whose band says what it added with the switch-on's
 // Undo, and which opens the walkthrough under it where found items wait for a choice and Automatic sync is on (beginWalk); No's
-// band names the setting and turns it on there with that same switch. Settings' Synchronize everything row counts
+// band names the setting and turns it on there with that same switch. Settings' Add found items automatically row counts
 // with setupcounts.ts whatYesDoes too, and calls useLatest from its waiting list (settingspage.ts), whose band carries one live
 // Undo for the choices that press made (app.ts choiceUndoAct). What Yes does in the engine, and its one Undo, are everything.ts's.
 import { acting, applyClick, busy, clickResumes, focusWhenDone, noToolManaged, putHistory, rerender, runSwitches, setHome, state, switchReasons, switchSyncEverything, tell, tellWritten, whyReadOnly, type BulkChoices, type PageKind } from './app.ts';
@@ -28,7 +28,7 @@ import { asksNow, bulkUndoNote, KINDS, setupKinds, latestDone, waitingForChoice,
 import { turnEvery } from './pluginswitch.ts';
 import type { Change, HomeView, PassResult } from './types.ts';
 import { openKind, showRow, throughItemsFor } from './matrix.ts';
-import { andList, kindNouns, rowNames } from './words.ts';
+import { andList, autoAddName, kindNouns, rowNames } from './words.ts';
 
 
 // ---------- The question ----------
@@ -94,12 +94,12 @@ function question(home: HomeView) {
   const breakdown = parts.flatMap((part, at) => (at ? [' · ', ...part] : part));
   const no = `Leaves it off: ${anyOn(home) ? 'what is on stays on, and ' : ''}each found item waits in the Library for Add.`;
   return h('section.setup-question', { id: 'setup-question', 'aria-labelledby': 'setup-question-title', 'data-info-block': true },
-    h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', 'Synchronize everything', yesInfo(takes, choosing > 0, sharedNames))),
+    h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', autoAddName, yesInfo(takes, choosing > 0, sharedNames))),
     explanation ? h('p.setup-explanation', { id: 'setup-explanation' }, explanation) : null,
     breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,
     h('div.setup-actions', {},
-      button({ variant: 'primary', label: 'Synchronize everything', id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
+      button({ variant: 'primary', label: autoAddName, id: 'setup-yes', disabled: acting(), onclick: () => void switchSyncEverything(true, true) }),
       button({ variant: 'outline', label: 'No, I’ll add items myself', id: 'setup-no', disabled: acting(), attrs: { title: no, 'aria-description': no },
         onclick: () => void leaveOff() }),
       h('span.setup-undo', { id: 'setup-undo-note' }, takes ? 'New items are added too. You can undo this.' : 'You can undo this.')));
@@ -108,7 +108,7 @@ function question(home: HomeView) {
 /** A home that waits for Resume: Resume comes first (any click resumes, as on the item lists), and the question after it. */
 const resumeFirst = (reason: string) => h('p.overview-line', { id: 'setup-resume' }, icon('circle-alert', 14, 'tone-warning'), `${reason} `,
   button({ variant: 'link', size: 'micro', label: 'Resume', id: 'setup-resume-button', disabled: acting(), onclick: () => void applyClick({ kind: 'skills', changes: [], items: [], rows: [], said: 'Resumed: sync carries on from the record as it is.' }) }),
-  ' Then Central Knot asks whether to synchronize everything.');
+  ` Then Central Knot asks whether to ${autoAddName.toLowerCase()}.`);
 
 /**
  * No: the rule stored off, refused where the home was answered meanwhile (another window). Its band, on the Overview, names the
@@ -138,7 +138,7 @@ const leaveOff = () => busy('Leaving it off…', async () => {
   const choose = state.home && hasPersonalFound(state.home)
     ? { label: 'Choose items to add', id: 'setup-choose-items', title: 'Open the Library at the items found in your tools so you can add the ones you want.', run: () => openFoundItems() }
     : undefined;
-  tell({ page: 'overview', band: true, text: 'Synchronize everything is off.', ...(choose ? { act: choose, next: turnOn } : { act: turnOn }) });
+  tell({ page: 'overview', band: true, text: `The ‘${autoAddName}’ setting is off.`, ...(choose ? { act: choose, next: turnOn } : { act: turnOn }) });
 });
 
 // ---------- The walkthrough ----------

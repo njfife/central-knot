@@ -2109,7 +2109,7 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome, n
 }
 
 /**
- * Synchronize everything's notice for one pass (types.ts TakenInNotice): in the header, how many it took in and where it
+ * Add found items automatically's notice for one pass (types.ts TakenInNotice): in the header, how many it took in and where it
  * found them; in the notices card (`whole`), the names it still holds (historyactions.ts addedUndo), each with its file mark
  * (its panel under the notice), and its own Undo of those a batch Undo takes back once History is read (app.ts historyReadFor).
  * `refused`: what that Undo did while the notice stays (it left some), said under its words with its Restore (outcomeBand).
@@ -2123,7 +2123,7 @@ function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, r
   const undo = offer && historyReadFor(offer.named.map(each => each.id)) && offer.takes.size && !whyReadOnly(home!) ? button({ variant: 'outline', size: 'small', label: offer.label,
     id: `notice-undo-${notice.history}`, disabled: !!acting(), attrs: { title: offer.title }, onclick: (event: Event) => actOn(event, notice, () => undoAdded(notice.of, offer.takes)) }) : null;
   const text = offer ? namesMarked(say.takenInParts(offer.words), at => rows[at] && fileButton(noticeFiles, rows[at], occ), 'span.band-name-mark') : say.takenInWords(notice, { lead: false, names: false });
-  const dismiss = noticeDismiss(notice, whole, 'Dismiss this notice of what Synchronize everything took in', nextDismiss);
+  const dismiss = noticeDismiss(notice, whole, 'Dismiss this notice about items added automatically', nextDismiss);
   const body = h('span.notice-text', {}, once ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`));
   const actions = whole ? h('span.notice-actions', {}, undo, smallAction('History', `notice-history-${notice.history}`, () => showPage('history')), dismiss) : null;
   return h(`p.sync-notice${opened ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
@@ -3694,16 +3694,16 @@ function awayCard(t: Table): string {
   return `${scope} Add brings a found item into Central Knot and turns it on in each tool that can take it; Choose… lets you pick which differing copy to use.`;
 }
 
-/** The card behind the Found heading's mark: what Add does, and (while Synchronize everything is on) what the rule skips. */
+/** The card behind the Found heading's mark: what Add does, and (while Add found items automatically is on) what the rule skips. */
 function foundCard(): string {
   const base = 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools.';
   if (state.home?.sync.syncEverything) {
-    return `${base} Synchronize everything skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.`;
+    return `${base} When adding automatically, Central Knot skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.`;
   }
   return base;
 }
 
-/** The Found heading's live line while Synchronize everything is on: how many rows wait for a choice of copy, or empty. */
+/** The Found heading's live line while Add found items automatically is on: how many rows wait for a choice of copy, or empty. */
 function foundNote(list: ItemRow[]): string {
   if (!state.home?.sync.syncEverything) return '';
   const choosing = list.filter(skill => skill.takeInAnswers && 'wait' in skill.takeInAnswers.rule).length;
