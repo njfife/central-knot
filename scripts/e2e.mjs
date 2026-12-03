@@ -3653,7 +3653,7 @@ async function practiceFlow() {
   await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'handoff'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
   same('Find finds a row by the words of its description', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:notes']);
   await a.click('#profile-find-clear'); await a.settle();
-  if (await a.exists('#profile-tools-info')) await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools while its plugins’ switches there stay.', 'Tools for this profile (?) card explains how edits apply');
+  if (await a.exists('#profile-tools-info')) await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.', 'Tools for this profile (?) card explains how edits apply');
   else check('Tools for this profile (?) mark exists', false);
   await a.click('#profile-switch');
   same('the switch takes what Incident leaves out out of every tool, and leaves notes', [folders('standup'), folders('release-notes'), folders('review'), folders('notes')], [gone, gone, gone, allOn.notes]);
@@ -4210,7 +4210,7 @@ async function practiceFlow() {
   const withStandup = allFolders();
   same('after a hand click no profile is in use, and the status bar names the one last switched to: Incident · changed', (await a.text('#status-profile'))?.trim(), 'Incident · changed');
   const changedCard = 'What is on differs from Incident, the profile in use. Incident itself is as you saved it; applying it sets what Central Knot manages as it says.';
-  same('the status bar’s hover says what Incident · changed means', await a.run(`document.getElementById('status-profile')?.title`), `Profile: Incident · changed. ${changedCard} Click to switch profiles.`);
+  same('the status bar’s hover says what Incident · changed means', await a.run(`document.getElementById('status-profile')?.title`), `Profile: Incident · changed. ${changedCard} Click to apply or switch profiles.`);
   // Status bar menu under Incident · changed: heading (non-interactive), Apply Incident to my tools (with consequence), See changes…, keys step over heading, and Apply → Undo.
   await a.click('#status-profile');
   same('the status bar’s menu shows Incident · changed as a heading with Apply Incident to my tools and See changes… under it',
@@ -4387,11 +4387,11 @@ async function practiceFlow() {
       await a.exists('.pf-tools-summary'),
       await a.all('.pf-tools input', 'e.checked')],
     ['Tools for Incident', 'Tools for this profile', 'About Tools for this profile', false, [true, true, true]]);
-  await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools while its plugins’ switches there stay.', 'the strip says, before a click, when a tick takes effect');
+  await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.', 'the strip says, before a click, when a tick takes effect');
   await a.click('#pf-tool-copilot-cli');
   same('unticking Copilot CLI saves at once and changes no tool; the header’s clause counts the change of tools once while Tools (?) lists the omission, row state stays blank, and the list says 2 tools',
     [await a.all('.pf-tools input', 'e.checked'), allFolders(), await a.exists('.pf-tools-summary'), await a.text('#profile-tools-info-card'), await a.text('.profile-header p'), await stateShown('notes'), await a.text('.profile-row.selected .list-fraction')],
-    [[true, false, true], toolsBefore, false, 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools while its plugins’ switches there stay. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 left out of Copilot CLI', '', '1 item · 2 tools']);
+    [[true, false, true], toolsBefore, false, 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 left out of Copilot CLI', '', '1 item · 2 tools']);
   await a.click('#profile-changes');
   same('Changes omits profile-wide Copilot CLI rows and lists only the 3 items turning off', [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
     [['Turns off'], ['', '', ''], 'Changes 3']);
@@ -4534,6 +4534,52 @@ async function practiceFlow() {
     await openHistory(a, '#nav-history', () => a.exists('.history-row[data-kind="profile"] .history-actions button'));
     await a.click('.history-row[data-kind="profile"] .history-actions button');
     same('undoing the setup switch restores all 4 skills and No profile', [allFolders(), (await a.text('#status-profile'))?.trim()], [inferredBefore, 'No profile']);
+
+    // 3. History Undo of an Apply goes by the newest standing event and the one before it (both sequences through history:restore).
+    await a.click('#nav-profiles');
+    await newProfile(a, 'Everyday');
+    await a.click('#pf-skill\\:notes');
+    await a.click('#pf-skill\\:standup');
+    await a.click('#profile-switch');
+    await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Incident')).click()`); await a.settle();
+    await a.click('#profile-switch');
+    // Sequence A: match Everyday manually via Library switches -> edit Everyday -> Apply -> Undo: older Everyday switch must not suppress restore.
+    await a.run(`window.centralKnot.applySkills([{ key: 'standup', on: true, except: [] }], false, ${JSON.stringify(practice)})`);
+    await a.click('#header-refresh');
+    same('after matching Everyday manually over earlier Incident switch, Everyday is in use', (await a.text('#status-profile'))?.trim(), 'Everyday');
+    await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Everyday')).click()`); await a.settle();
+    await a.click('#pf-skill\\:review');
+    await a.click('#profile-switch');
+    await a.click('#outcome-undo');
+    same('Undo of Apply after earlier Everyday and Incident switches restores Everyday · changed (not Incident · changed)',
+      [(await a.text('#status-profile'))?.trim(), await a.text('#profile-switch')], ['Everyday · changed', 'Apply to my tools']);
+    // Sequence B (reverse): Apply Fresh (inferred, turns review on) -> Switch to Later (keeps review, adds release-notes) -> Undo older Apply Fresh on History: Later stays Later · changed.
+    await a.click('#profile-delete');
+    await a.click('#profile-delete-confirm');
+    await newProfile(a, 'Fresh');
+    await a.click('#profile-from-now');
+    await a.click('#pf-skill\\:review');
+    await a.click('#profile-switch');
+    await newProfile(a, 'Later');
+    await a.click('#profile-from-now');
+    await a.click('#pf-skill\\:release-notes');
+    await a.click('#profile-switch');
+    same('Later is now in use after switching from Applied Fresh', (await a.text('#status-profile'))?.trim(), 'Later');
+    await openHistory(a, '#nav-history', () => a.run(`[...document.querySelectorAll('li.history-row[data-kind="profile"]')].some(r => r.textContent.includes('Applied profile Fresh') && r.querySelector('.history-actions button'))`));
+    const freshUndoId = await a.run(`[...document.querySelectorAll('li.history-row[data-kind="profile"]')].find(r => r.textContent.includes('Applied profile Fresh') && r.querySelector('.history-actions button'))?.querySelector('.history-actions button')?.id`);
+    await a.click(`#${freshUndoId}`);
+    same('undoing an older Apply Fresh after a newer switch to Later keeps Later · changed (Fresh does not displace Later)',
+      (await a.text('#status-profile'))?.trim(), 'Later · changed');
+    // Restore clean state: delete Fresh and Later, turn review back on so all 4 skills are on and status is No profile.
+    await a.click('#nav-profiles');
+    for (const name of ['Fresh', 'Later']) {
+      await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes(${JSON.stringify(name)})).click()`); await a.settle();
+      await a.click('#profile-delete');
+      await a.click('#profile-delete-confirm');
+    }
+    await a.run(`window.centralKnot.applySkills([{ key: 'review', on: true, except: [] }], false, ${JSON.stringify(practice)})`);
+    await a.click('#header-refresh');
+    same('cleanup after Item 1 sequences restores all 4 skills and No profile', [allFolders(), (await a.text('#status-profile'))?.trim()], [inferredBefore, 'No profile']);
   }
   await openKind(a, 'skills');
   // An armed Delete from Central Knot stays on the visit it was clicked on.
@@ -27868,11 +27914,11 @@ async function profilePluginsFlow() {
     }
     return text.slice(start).trim();
   })()`);
-  same('status bar menu shows preview for Legacy, (empty) for Empty old, max-width 400px without orphan "are.", and never fades the in-use row',
+  same('status bar menu shows preview for Legacy, (empty) for Empty old (not in use), and max-width 400px without orphan "are."',
     [await b.text('#status-profile-legacy .pf-menu-preview'), await b.text('#status-profile-empty-old .pf-menu-name'), await b.exists('#status-profile-empty-old .pf-menu-preview'),
       await b.run(`getComputedStyle(document.querySelector('.pf-menu')).maxWidth`), await lastPreviewLine() !== 'are.',
-      await b.run(`getComputedStyle(document.querySelector('.pf-menu-item[aria-checked="true"]')).opacity`)],
-    [legacyPreview, 'Empty old (empty)', false, '400px', true, '1']);
+      await b.run(`document.querySelector('#status-profile-empty-old')?.getAttribute('aria-checked')`)],
+    [legacyPreview, 'Empty old (empty)', false, '400px', true, 'false']);
   if (b.inspect) {
     const menu = await mainHelpers(b.inspect);
     try { check('the menu bar menu shows Empty old as (empty)', await menu.clickMenu('Empty old (empty)', true) >= 1); } finally { menu.close(); }
@@ -27914,6 +27960,9 @@ async function profilePluginsFlow() {
     [existsSync(join(oldHome, '.claude/skills/notes/SKILL.md')), oldPluginFiles(), readNow(oldProfilesFile), (await b.text('#status-profile'))?.trim(), await b.text('.profile-header p'), await b.text('#profile-preview-info-card'),
       await b.run(`document.querySelector('.profile-row.selected .profile-in-use')?.title`)],
     [true, oldBefore, format2Text, 'Legacy', 'In use · 1 on', legacyInUse, 'Legacy is in use: what it has is on, and every other item of yours is off. Plugin items stay as they are.']);
+  await b.click('#status-profile');
+  same('status bar menu never fades the in-use Legacy row', await b.run(`getComputedStyle(document.querySelector('.pf-menu-item[aria-checked="true"]')).opacity`), '1');
+  await b.click('#status-profile');
   if (b.inspect) {
     const menu = await mainHelpers(b.inspect);
     try { check('the menu bar menu ticks Legacy with the In use preview line', await menu.clickMenu(`Legacy · ${legacyInUse}`, true) >= 1); } finally { menu.close(); }
@@ -27923,7 +27972,7 @@ async function profilePluginsFlow() {
   await bDone();
   same('Undo of the menu switch turns notes back off and still leaves mixed plugin copies and format 2 file byte for byte',
     [existsSync(join(oldHome, '.claude/skills/notes/SKILL.md')), oldPluginFiles(), readNow(oldProfilesFile), (await b.text('#status-profile'))?.trim()],
-    [false, oldBefore, format2Text, 'Empty old']);
+    [false, oldBefore, format2Text, 'No profile']);
 
   // Worked example 2: Choose plugin items -> tick triage -> switch (on in Codex & Copilot CLI) -> untick -> switch (off in both) -> reopen.
   const historyBeforeChoose = readNow(join(oldHome, '.central-knot/history.json'));
@@ -28217,7 +28266,7 @@ async function profilePluginsFlow() {
       await b.run(`document.querySelector('.pf-row[data-item="mcp:issues"] .pf-state')?.dataset.state`),
       await b.run(`document.querySelector('.pf-row[data-item="mcp:issues"] .pf-tick')?.title`)],
     [undefined, 'mine', 'Applied profile Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.', false,
-      '', 'In Old work: switching to it turns issues on. Click to leave it out. issues is on now.']);
+      '', 'In Old work: applying it turns issues on. Click to leave it out. issues is on now.']);
   await b.click('#nav-history');
   const pageWords = 'Applied profile Old work: 1 item turned on. Copilot CLI’s off-switch for “issues” was cleared, so yours is on there.';
   same('worked example 1 (page): History’s newest profile entry, newer than the last, has no Undo', await newerProfileRow(beforePage, pageWords), [true, pageWords, false]);
@@ -28545,7 +28594,7 @@ async function claudeWholeFlow() {
   await a.click('#header-refresh');
   await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Mine')).click()`); await a.settle();
   same('an apply that turns only a plugin off: the header and its (?) card count it, and Apply is offered, with Undo hover', [await a.text('.profile-header p'), await a.text('#profile-preview-info-card'), await a.run(`document.querySelector('#profile-switch')?.title`)],
-    ['Applying turns 1 plugin off', 'Applying turns 1 plugin off in Claude Code', 'One step in History.']);
+    ['Applying turns 1 plugin off', 'Applying turns 1 plugin off in Claude Code', 'Applies what Changes lists. One step in History.']);
   await a.click('#profile-switch'); await done();
   check('its result says the plugin it turned off, not "nothing changed"', enabled()[2] === false && (await a.text('.band-done .band-text') ?? '').startsWith('Applied profile Mine: 1 plugin turned off in Claude Code.'), [enabled(), await a.text('.band-done .band-text')]);
   await openHistory(a, '#nav-history', () => a.exists('li.history-row[data-kind="profile"]'));

@@ -2089,6 +2089,9 @@ test('A refused profile Undo says that nothing was undone, naming the profile, w
   reply = { stopped: 'Nothing to undo: each item that Apply changed was changed again since.', results: [], harnessWrites: 0, reloads: [] };
   await restoreEvent('ap-1');
   assert.equal(app.outcome?.text, 'Undo Apply of Everyday: nothing was undone; each item that Apply changed was changed again since.');
+  reply = { stopped: 'That Apply has nothing to undo.', results: [], harnessWrites: 0, reloads: [] };
+  await restoreEvent('ap-1');
+  assert.equal(app.outcome?.text, 'Undo Apply of Everyday: nothing to undo.');
 });
 
 test('A menu-bar profile switch waits while the page is busy, then lands its view, result and follow-ups once the action ends', async t => {

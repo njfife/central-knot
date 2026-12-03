@@ -2600,8 +2600,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .profiles-split .profiles-list .toolbar-title, .profiles-split .list-scroll { display: none; }
   .profiles-split .pf-picker { display: inline-flex; }
   .profiles-split .detail-column, .profiles-split .pf-scroll { flex: none; min-height: auto; overflow: visible; }
-  /* Compact narrow header and tools strip keep more rows in view in both All and Changes */
-  .profiles-split .profile-header { min-height: 0; padding-block: 6px; row-gap: 4px; }
+  /* Compact narrow header stays in view while scrolling rows; table heads scroll with the rows below it */
+  .profiles-split .profile-header { position: sticky; top: 0; z-index: 3; background: var(--surface); min-height: 0; padding-block: 6px; row-gap: 4px; }
+  .profiles-split .pf-head, .profiles-split .pf-section { position: static; }
   .profiles-split .pf-tools { padding-block: 4px; }
 }
 

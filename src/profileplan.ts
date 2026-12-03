@@ -21,9 +21,10 @@
 //   when a switchable Copilot CLI plugin copy covers a name, `pluginPlan` / `pluginUndo` owns it and `plugins.ts setPart` writes it;
 //   otherwise a standing rule rides on `LiveItem.copilotOff` (`switchPlan`, `inUse`, `switchPreview`, `copilotUndo`) and
 //   `profiles.ts runCopilotRules` writes it.
-// - `inUse` holds while a switch changes and holds nothing (never stored); while none is, the one last switched to is named
-//   `Everyday · changed` (`lastSwitched`, from History, never stored either), or with none switched to, the one in use before
-//   (`inferredNow`, kept in memory by main.ts from one view to the next): `profileNow` is the one rule every place that names
+// - `inUse` holds while a profile is switchable and a switch changes and holds nothing (never stored); while none is, `profileNow`
+//   prefers the one in use by match before while Apply or recovery can act on it (`inferredNow`, kept in memory by main.ts from one
+//   view of the open home to the next), else the one last switched to (`lastSwitched`, from History, never stored either), named
+//   `Everyday · changed` (`applyUndoRestoreId` decides when undoing an Apply restores `inferred`): `profileNow` is the one rule every place that names
 //   the profile in use asks; `switchSaid`, `switchOffer` and `listedChangeCount` are the shared rules for switch eligibility and listed changes, and `statusMenuRows` orders the status bar's profile menu (a heading, Apply and See changes… under `changed`). `endedByChanges` says before a Library click which in use it would end (its changes projected over the
 //   live and plugin items: projected), by the rule its result says after it (`endedProfiles`), and the name every place would then give;
 //   `listedPlugins` is the one rule for which plugin rows
@@ -614,7 +615,7 @@ export const listedChangeCount = (changes: Pick<ReturnType<typeof listedChanges>
   changes.on.length + changes.off.length + changes.retooled.length;
 
 /**
- * The profiles in use: each one switching to which would change nothing and hold nothing, of its library items (switchPlan, their
+ * The profiles in use: each switchable one switching to which would change nothing and hold nothing, of its library items (switchPlan, their
  * keep-outs too for a profile that holds them: effectiveOut) and
  * of the plugins' items (`plugins`: pluginLive; pluginItemsAgree). A copy that `stays` (a plugin's agent in Copilot CLI) is left
  * out of that, so two profiles that differ only by such an item are both in use. In Claude Code a plugin is on or off whole
@@ -623,7 +624,11 @@ export const listedChangeCount = (changes: Pick<ReturnType<typeof listedChanges>
  * an MCP server or agent of it that is on there by its own switch.
  */
 export const inUse = (profiles: Profile[], live: LiveItem[], plugins: PluginLive[]) =>
-  profiles.filter(profile => unchanged(switchPlan(profile, live)) && pluginItemsAgree(profile, plugins));
+  profiles.filter(profile => switchable(profile, live, plugins) && unchanged(switchPlan(profile, live)) && pluginItemsAgree(profile, plugins));
+
+const standingProfile = (event: HistoryEvent) => event.kind === 'profile' && !!event.profile && !event.profile.undoOf && !event.undoneBy;
+const profileOf = (entry: NonNullable<HistoryEvent['profile']>, profiles: readonly Profile[]) =>
+  (entry.toId ? profiles.find(profile => profile.id === entry.toId) : profiles.find(profile => profile.name === entry.toName))?.id;
 
 /**
  * The profile last switched to (types.ts ProfilesView `last`), by id: the newest profile entry of `events` (History, newest last)
@@ -632,9 +637,15 @@ export const inUse = (profiles: Profile[], live: LiveItem[], plugins: PluginLive
  * stored: an Undo of a switch marks it undone, so the switch before it is last again.
  */
 export function lastSwitched(events: readonly HistoryEvent[], profiles: readonly Profile[]): string | undefined {
-  const entry = events.findLast(event => event.kind === 'profile' && !!event.profile && !event.profile.undoOf && !event.undoneBy)?.profile;
-  if (!entry) return undefined;
-  return (entry.toId ? profiles.find(profile => profile.id === entry.toId) : profiles.find(profile => profile.name === entry.toName))?.id;
+  const entry = events.findLast(standingProfile)?.profile;
+  return entry ? profileOf(entry, profiles) : undefined;
+}
+/** Profile id whose inferred changed status should be restored after undoing `eventId`: only when `eventId` was the newest standing profile entry, was an Apply, and the standing entry before it does not resolve to the same profile. */
+export function applyUndoRestoreId(events: readonly HistoryEvent[], eventId: string, profiles: readonly Profile[]): string | undefined {
+  const stood = events.filter(standingProfile), top = stood.at(-1);
+  if (top?.id !== eventId || !top.profile?.applied || !top.profile.toId) return undefined;
+  const prev = stood.at(-2)?.profile;
+  return prev && profileOf(prev, profiles) === top.profile.toId ? undefined : top.profile.toId;
 }
 
 /** One observation of a home's profiles (main.ts followProfiles makes one with each view and each save): the view, and the live and plugins' items. */
@@ -649,7 +660,7 @@ export function inferredNow(before: ProfilesSeen | undefined, now: ProfilesSeen,
   const last = now.view.last && now.view.profiles.some(profile => profile.id === now.view.last) ? now.view.last : undefined;
   if (before && last && last !== before.view.last && !fallback) return undefined;
   const matching = inUse(now.view.profiles, now.live, now.plugins);
-  if (matching.length) return matching.length === 1 && matching[0]!.id !== last && switchable(matching[0]!, now.live, now.plugins) ? matching[0]!.id : undefined;
+  if (matching.length) return matching.length === 1 && matching[0]!.id !== last ? matching[0]!.id : undefined;
   const id = before?.view.inferred ?? fallback;
   const profile = id ? now.view.profiles.find(each => each.id === id) : undefined;
   return profile && switchable(profile, now.live, now.plugins) ? id : undefined;
@@ -950,6 +961,7 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
   const keep = profile.switchesPluginItems ? '' : `. ${pluginStayNote(plugs, plugins)}`;
   const count = namedCount(profile, live, plugins);
   const pack = (line: string, card: string, plain = line): PreviewWords => (card !== plain ? { line, card, tip: card } : { line, card });
+  if (!count) return pack('0 items', `0 items${keep}`);
   if (unchanged(turns) && !plugs.length && !whole.length) {
     // In Claude Code a skill left out is on while its plugin is (comesWith): counted apart, not among those off.
     const brought = plugins.filter(item => comesWith(profile, item)), others = live.length + (profile.switchesPluginItems ? plugins.length : 0) - count - brought.length;
@@ -961,7 +973,6 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
     const named = namedKept([], brought.map(item => ({ item, kept: { tools: ['claude-cli'] } })));
     return named ? { line, card, tip: `${named}.${keep ? ` ${keep.slice(2)}` : ''}` } : pack(line, card, plain);
   }
-  if (!count) return pack('0 items', `0 items${keep}`);
   const ownEntries = turns.off.map(item => ({ item, kept: keptOn(item, plugs) })).filter(each => each.kept.tools.length);
   const plugEntries = plugs.filter(turn => turn.off.length).map(turn => { const item = plugins.find(each => each.id === turn.id)!; return { item, kept: keptOn(item, plugs) }; }).filter(each => each.kept.tools.length);
   const ownKept = ownEntries.map(each => each.kept), plugKept = plugEntries.map(each => each.kept);

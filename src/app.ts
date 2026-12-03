@@ -1479,7 +1479,9 @@ export const restoreEvent = (eventId: string, choice?: string, choiceTools?: rea
       const name = past.profile?.toName ?? past.item;
       const lead = past.profile?.applied ? `Undo Apply of ${name}` : `Undo switch to ${name}`;
       const why = result.stopped.replace(/ Nothing was undone\.$/, '');
-      const text = /^Nothing to undo:\s*/i.test(why) ? `${lead}: nothing was undone; ${why.replace(/^Nothing to undo:\s*/i, '')}` : `${lead}: nothing was undone. ${why}`;
+      const text = /^That (?:Apply|switch) has nothing to undo\.$/i.test(why) ? `${lead}: nothing to undo.`
+        : /^Nothing to undo:\s*/i.test(why) ? `${lead}: nothing was undone; ${why.replace(/^Nothing to undo:\s*/i, '')}`
+        : `${lead}: nothing was undone. ${why}`;
       tell({ page, text, warn: true, band: true, history: page !== 'history', refused: true });
     }
     // A plugin a press on Profiles turned on stays on: its Undo is the press's own (pluginstate.ts stillOnFromProfiles).

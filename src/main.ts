@@ -63,7 +63,7 @@ import { byHand, observe, passStarts, seenBefore, seenIn, type ToolsSeen } from 
 import { homePass, passTells, syncOnceReport, takenInReloads, type HomePass } from './homepass.ts';
 import { waysFrom } from './reload.ts';
 import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch, type PluginSide } from './profiles.ts';
-import { consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
+import { applyUndoRestoreId, consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
 import type { ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
@@ -1833,9 +1833,8 @@ app.whenReady().then(async () => {
       const history = await readHistory(context()), past = history.find(entry => entry.id === eventId);
       if (past?.kind === 'profile') {
         const tools = await toolsNow(), res = await undoSwitch(context(), tools, eventId, pluginSide(tools));
-        if (!res.stopped && past.profile?.applied && past.profile.toId && !history.some(e => e.id !== eventId && e.kind === 'profile' && e.profile?.toId === past.profile!.toId && !e.profile?.undoOf && !e.undoneBy)) {
-          restoreInferred = { home: current!.home, id: past.profile.toId };
-        }
+        const restoreId = !res.stopped ? applyUndoRestoreId(history, eventId, lastProfiles.profiles) : undefined;
+        if (restoreId) restoreInferred = { home: current!.home, id: restoreId };
         return res;
       }
       // A tool's Manage switch has no Undo (History's row offers the reverse Manage act instead, not history:restore).

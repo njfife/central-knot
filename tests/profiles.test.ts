@@ -13,7 +13,7 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import { allTurns, changeWords, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOut, leftOutWords, listedChanges, liveItems, namedCount, pageChanges, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
+import { allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOut, leftOutWords, listedChanges, liveItems, namedCount, pageChanges, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pluginOnIn } from '../src/pluginrows.ts';
@@ -55,7 +55,7 @@ test('A switch turns what the profile names On and every other library item Off;
   assert.equal(turnsWords({ on: [], off: [1] }, 'will'), 'turns 1 item off');
 });
 
-test('A profile is in use exactly while switching to it would change nothing: two with the same items both are, an empty one only while nothing is On', () => {
+test('A profile is in use exactly while switchable and switching to it would change nothing: two with the same items both are, an empty one never is', () => {
   const live = liveItems(libraryOf([['skill', 'dev', true], ['agent', 'writer', true], ['mcp', 'docs', false], ['skill', 'gone', false, true]]), new Set());
   const dev = profile('Dev', ['skill:dev', 'agent:writer']), same = profile('Same', ['agent:writer', 'skill:dev', 'skill:gone', 'skill:loose']);
   const all = profile('All', ['skill:dev', 'agent:writer', 'mcp:docs']), empty = profile('Empty', []);
@@ -63,7 +63,8 @@ test('A profile is in use exactly while switching to it would change nothing: tw
   assert.equal(profileNow({ profiles: [dev, same, all, empty] }, live, []).name, 'Dev and Same');
   assert.equal(profileNow({ profiles: [all, empty] }, live, []).name, 'No profile');
   const nothingOn = liveItems(libraryOf([['skill', 'dev', false]]), new Set());
-  assert.deepEqual(inUse([dev, empty], nothingOn, []), [empty]);
+  assert.deepEqual(inUse([dev, empty], nothingOn, []), []);
+  assert.equal(switchPreview(empty, nothingOn, []).line, '0 items');
   // A profile with nothing live in it is not offered to switch to: it would turn every item off.
   assert.deepEqual([dev, empty, profile('Gone', ['skill:gone', 'skill:loose'])].map(each => switchable(each, live, [])), [true, false, false]);
 });
@@ -3506,22 +3507,30 @@ test('Emptying the sole inferred profile in an all-off home clears inferred and 
   const turnedOff = follow(started, seen([sole], allOff));
   assert.equal(turnedOff.view.inferred, 'Everyday');
   const emptied = follow(turnedOff, seen([{ ...sole, items: [] }], allOff));
-  assert.equal(emptied.view.inferred, undefined, 'empty profile matching all-off does not keep inferred');
+  assert.deepEqual([emptied.view.inferred, profileNow(emptied.view, allOff, []).name, switchPreview({ ...sole, items: [] }, allOff, []).line],
+    [undefined, 'No profile', '0 items'], 'empty profile matching all-off clears inferred, shows No profile, and previews 0 items');
   const repopulated = follow(emptied, seen([sole], allOff));
   assert.deepEqual([repopulated.view.inferred, profileNow(repopulated.view, allOff, []).name], [undefined, 'No profile']);
 });
 
-test('consumeRestore keeps one-shot restore pending across a stale background pass carrying the undone Apply last', async () => {
-  const { consumeRestore } = await import('../src/profileplan.ts') as typeof import('../src/profileplan.ts') & {
-    consumeRestore?: (pending: { home: string; id: string } | undefined, home: string | undefined, readLast: string | undefined) => { fallback?: string; next?: { home: string; id: string } };
-  };
-  assert.equal(typeof consumeRestore, 'function', 'consumeRestore exported from profileplan.ts');
+test('consumeRestore keeps one-shot restore pending across a stale background pass carrying the undone Apply last, and applyUndoRestoreId follows the newest standing event and its predecessor', () => {
   const pending = { home: '/home', id: 'everyday' };
-  const stale = consumeRestore!(pending, '/home', 'everyday');
+  const stale = consumeRestore(pending, '/home', 'everyday');
   assert.deepEqual(stale, { next: pending }, 'stale pass carrying undone Apply last does not spend restoreInferred');
-  const fresh = consumeRestore!(stale.next, '/home', undefined);
+  const fresh = consumeRestore(stale.next, '/home', undefined);
   assert.deepEqual(fresh, { fallback: 'everyday' }, 'fresh pass without that last consumes restoreInferred once');
-  assert.deepEqual(consumeRestore!(pending, '/other', undefined), {}, 'switching homes clears pending restore without returning fallback');
+  assert.deepEqual(consumeRestore(pending, '/other', undefined), {}, 'switching homes clears pending restore without returning fallback');
+
+  const everyday = profile('Everyday', ['skill:notes']), incident = profile('Incident', ['skill:notes']);
+  const swEvery = profileEntry('e1', { toId: 'Everyday', toName: 'Everyday' });
+  const swInc = profileEntry('e2', { toId: 'Incident', toName: 'Incident' });
+  const apEvery = profileEntry('e3', { toId: 'Everyday', toName: 'Everyday', applied: true });
+  const apLegacy = profileEntry('e0', { toName: 'Everyday' });
+  assert.equal(applyUndoRestoreId([swEvery, swInc, apEvery], 'e3', [everyday, incident]), 'Everyday', 'older Everyday switch before Incident does not suppress restore');
+  assert.equal(applyUndoRestoreId([apEvery, swInc], 'e3', [everyday, incident]), undefined, 'undoing an older Apply after a newer switch does not displace the newer switch');
+  assert.equal(applyUndoRestoreId([swEvery, apEvery], 'e3', [everyday, incident]), undefined, 'same-profile predecessor already keeps Everyday as last');
+  assert.equal(applyUndoRestoreId([apLegacy, apEvery], 'e3', [everyday, incident]), undefined, 'legacy name-only same-profile predecessor also keeps Everyday as last');
+  assert.equal(applyUndoRestoreId([apEvery], 'e3', [everyday, incident]), 'Everyday', 'first Apply with no predecessor restores inferred');
 });
 
 test('switchProfile(..., true) records applied, refuses Needs Resume with Apply wording, succeeds with sync off and unanswered setup, and undoSwitch carries applied wording', async () => {
