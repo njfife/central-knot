@@ -2284,7 +2284,7 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
   assert.equal(textOf(rowCell(agv2, 'agent:release-reviewer', 'claude-cli')), 'With plugin');
   assert.match(rowCell(agv2, 'agent:release-reviewer', 'claude-cli').attrs.title ?? '', /On in Claude Code with rel\. Claude Code’s box under Whole plugin turns rel off\./);
   assert.deepEqual([textOf(rowCell(agv2, 'agent:release-reviewer', 'copilot-cli')), rowCell(agv2, 'agent:release-reviewer', 'copilot-cli').attrs['data-cell']], ['–', 'plugin-off']);
-  // Absent from installed v1 copy (v2-only skill/agent) -> truthful dash not-in-copy in Claude Code (Point 1 fix), while off Copilot stays dash plugin-off.
+  // Absent from installed v1 copy (v2-only skill/agent) -> truthful dash not-in-copy in Claude Code, while off Copilot stays dash plugin-off.
   assert.deepEqual([textOf(rowCell(skv2, 'skill:changelog-check', 'claude-cli')), rowCell(skv2, 'skill:changelog-check', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
   assert.equal(rowCell(skv2, 'skill:changelog-check', 'claude-cli').attrs.title, 'The copy Claude Code has installed has no skill named “changelog-check”.');
   assert.deepEqual([textOf(rowCell(agv2, 'agent:v2-agent', 'claude-cli')), rowCell(agv2, 'agent:v2-agent', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
@@ -3090,7 +3090,7 @@ test('installed plugin cells require positive evidence: absent, unreadable, miss
   });
 });
 
-test('Part A Commit 2: full-width sticky .plugin-grid, 3 looks, row-line clash strip, row-end reasons mark, unified file marks, partial box trim, and item-row Update naming', async t => {
+test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clash strip, row-end reasons mark, unified file marks, partial box trim, and item-row Update naming', async t => {
   const allTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
   const { updateButton } = await import('../src/pluginparts.ts');
   const { fileGroup, partIds } = await import('../src/pluginfiles.ts');
