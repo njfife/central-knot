@@ -268,7 +268,7 @@ function resultHere(): { bar: HTMLElement[]; result: HTMLElement | null } {
   const whole = parts.some(part => part.querySelector('#problems-show-all[aria-expanded="true"]'));
   const notices = state.home && !heldBy(state.home) ? headerNotices(parts.length > 0) : undefined;
   if (!whole && !notices?.card) state.shownWhole = undefined;
-  const result = parts.length && !notices?.card ? h(`div.header-result${whole ? '.result-whole' : ''}`, { id: whole ? 'result-whole' : undefined }, parts) : null;
+  const result = parts.length && !notices?.card ? h(`div.header-result${whole ? '.result-whole' : ''}`, { id: whole ? 'result-whole' : undefined, ...(whole ? { tabindex: '0', onscroll: (event: Event) => markMore(event.currentTarget as Element) } : {}) }, parts) : null;
   const bar = [notices?.lines, notices?.control].filter((part): part is HTMLElement => !!part);
   return { bar, result };
 }
@@ -307,6 +307,7 @@ window.addEventListener('focus', () => { if (!document.activeElement?.matches('t
 
 // Laid out, and at each resize: show Show all only when lead text is cut, and refit the status-bar message.
 const cut = (text: Element) => text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight;
+const markMore = (box: Element | null) => box?.toggleAttribute('data-more', box.scrollHeight - box.scrollTop - box.clientHeight > 2);
 /** Anchors #notices-card directly below #notices, clamped within #header's content width and above #status, then re-sizes any open notice file box. */
 function placeNoticesCard(): void {
   const card = document.getElementById('notices-card'), btn = document.getElementById('notices'), header = document.getElementById('header');
@@ -332,6 +333,7 @@ afterLayout(() => {
   if (more) more.hidden = !textCut;
   fitStatusMessage();
   placeNoticesCard();
+  markMore(document.getElementById('result-whole'));
 });
 
 /** The whole window drawn again, the focus kept on the control that had it (app.ts keepingFocus). */
@@ -373,7 +375,7 @@ function renderWindow() {
   selected();
   for (const { id, top, left, text } of kept) {
     const node = document.getElementById(id);
-    if (node && fieldText(node) === text) Object.assign(node, { scrollTop: top, scrollLeft: left });
+    if (node && fieldText(node) === text) { Object.assign(node, { scrollTop: top, scrollLeft: left }); if (id === 'result-whole') markMore(node); }
   }
   putBack();
   settleFoundFileBox();

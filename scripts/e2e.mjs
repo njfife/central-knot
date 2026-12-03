@@ -13570,7 +13570,7 @@ esac
   // With his pattern in Pi's list, Row 1 carries what the switch did (no reload sentence), and 2 reload steps fold behind Reload steps (2) at 48px.
   const pluginRow1 = await a.text('#plugins-result .toolbar-result-text') ?? '';
   check('the result says what the switch did on Row 1 without reload text, folds 2 reload steps behind Reload steps (2), Undo and .header-bar 48px',
-    /issue-tracker: installed in Claude Code; its items put in Pi; \+skills\/triage\/SKILL\.md added to Pi’s skills list \(settings\.json\), where a pattern keeps skills out\./.test(pluginRow1)
+    /issue-tracker: installed in Claude Code; its items were put in Pi; \+skills\/triage\/SKILL\.md added to Pi’s skills list \(settings\.json\), where a pattern keeps skills out\./.test(pluginRow1)
     && !/In Pi, type \/reload\.|\/reload-plugins/.test(pluginRow1) && await a.exists('#plugins-undo')
     && (await a.text('#header #outcome-reloads-toggle'))?.trim() === 'Reload steps (2)'
     && await a.run(`document.querySelector('#header > .header-bar').offsetHeight === 48 && (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0`),
@@ -13799,7 +13799,7 @@ esac
   same('Use the plugin’s writes the plugin’s triage over his in Pi, and nothing else: Pi’s list and Claude Code as they were', [changedFiles, clashAfter['.pi/agent/skills/triage/SKILL.md'] === readFileSync(triage, 'utf8')], [['.pi/agent/skills/triage/SKILL.md'], true]);
   check('then both its items are on in Pi, the tick full', /2 of its 2 items are on$/.test(await piLine() ?? '') && await piBox() === 'true', [await piLine(), await piBox()]);
   if (shots) { await a.run(`window.centralKnot.setAppearance('light')`); await sizeTo(a, 1316, 819); await a.shot('name-conflict-after-click-1316'); await fullSize(a); await a.run(`window.centralKnot.setAppearance('system')`); }
-  check('one result, with Undo', /^issue-tracker: its items put in Pi\./.test(await a.text('#plugins-result') ?? '') && await a.exists('#plugins-undo'), await a.text('#plugins-result'));
+  check('one result, with Undo', /^issue-tracker: its items were put in Pi\./.test(await a.text('#plugins-result') ?? '') && await a.exists('#plugins-undo'), await a.text('#plugins-result'));
   await a.click('#plugins-undo');
   await done();
   same('the header’s Undo leaves every tool file as before the click, his triage back in Pi', toolFiles(), clashBefore);
@@ -13816,7 +13816,7 @@ esac
   await a.click(box('pi-cli'));
   await done();
   same('unticked, its items leave Pi alone (not triage, his own now), it is recorded, the header says so once, and the switch shows partial', [inPi(), installed(), entry()?.except, await boxIs('pi-cli'), await a.text('.plugin-panel .plugin-click'), await a.text('#plugins-result .toolbar-result-text'), await switchIs('#pswitch-page-0-issue-tracker')],
-    [[true, false], true, ['pi-cli'], ['false', false, 'absent'], null, 'issue-tracker: its items taken out of Pi.', 'true partial']);
+    [[true, false], true, ['pi-cli'], ['false', false, 'absent'], null, 'issue-tracker: its items were taken out of Pi.', 'true partial']);
   // Its items are put back by Central Knot, through no tool's command: the tooltip ends its sentence where nothing follows.
   const undoTitle = await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`);
   check('the Undo of a click in Pi alone says a whole sentence, nothing empty after a colon', /^Reverses what changed for issue-tracker\.( |$)/.test(undoTitle) && !/: \./.test(undoTitle), undoTitle);
@@ -14376,18 +14376,16 @@ esac
   same('clicking Done from deep in the list exits Select and brings #plugins-select into view focused',
     afterDoneExit, { barGone: true, selectVisible: true, focused: 'plugins-select' });
 
-  // Tall expanded problem result at 860×560 (rail and open sidebar): tool head lets go first while Select bar stays pinned and hit-testable!
+  // Tall expanded problem result: at 860×560 the short-window 32vh cap leaves room for both pinned bars; at 860×650 (a real
+  // window height above main.ts minHeight: 560 where calc(100vh - 180px) lets a 15-reason result expand tall) the tool head
+  // lets go first while Select's bar stays pinned and hit-testable, then re-pins when collapsed.
   await a.click('#plugins-select');
   for (let i = 2; i <= 6; i++) await a.click(`#ptick-0-extra-0${i}`);
   await a.click('#plugins-select-on');
   await done();
   for (let tries = 0; tries < 50 && !(await a.exists('#problems-show-all')); tries++) await wait(100);
   await a.click('#plugins-select');
-  for (const rail of [true, false]) {
-    await sizeTo(a, 860, 560); await setRail(rail);
-    if (await a.run(`document.getElementById('problems-show-all')?.getAttribute('aria-expanded') !== 'true'`)) await a.click('#problems-show-all');
-    await a.settle();
-    const tallCheck = await a.run(`(() => {
+  const readTallCheck = () => a.run(`(() => {
       const box = document.getElementById('plugins-scroll'), bar = document.getElementById('plugins-select-bar');
       const done = document.getElementById('plugins-select-done'), head = document.querySelector('.plugin-table .ov-head');
       const page = document.querySelector('.market-page');
@@ -14403,8 +14401,17 @@ esac
         hitDone: !!hitDone && done.contains(hitDone),
       };
     })()`);
-    same(`with a tall expanded problem result at 860×560 (${rail ? 'rail' : 'open'}), the tool head lets go while Select’s bar stays pinned and hit-testable`,
-      tallCheck, { unstickClass: true, headPos: 'static', headScrolledAway: true, barPos: 'sticky', barFlush: true, hitDone: true });
+  for (const rail of [true, false]) {
+    await sizeTo(a, 860, 560); await setRail(rail);
+    if (await a.run(`document.getElementById('problems-show-all')?.getAttribute('aria-expanded') !== 'true'`)) await a.click('#problems-show-all');
+    await a.settle();
+    same(`with a capped expanded problem result at 860×560 (${rail ? 'rail' : 'open'}), both Select’s bar and the tool head stay pinned`,
+      await readTallCheck(), { unstickClass: false, headPos: 'sticky', headScrolledAway: false, barPos: 'sticky', barFlush: true, hitDone: true });
+    await sizeTo(a, 860, 650);
+    if (await a.run(`document.getElementById('problems-show-all')?.getAttribute('aria-expanded') !== 'true'`)) await a.click('#problems-show-all');
+    await a.settle();
+    same(`when a tall expanded problem result leaves less than one row at 860×650 (${rail ? 'rail' : 'open'}), the tool head lets go while Select’s bar stays pinned and hit-testable`,
+      await readTallCheck(), { unstickClass: true, headPos: 'static', headScrolledAway: true, barPos: 'sticky', barFlush: true, hitDone: true });
   }
   // Collapsing the tall expanded problem result while Select is still active pins the tool head again.
   await a.click('#problems-show-all');
@@ -14421,6 +14428,221 @@ esac
   await toolPluginsTabCases();
   await nameClashPage();
   await rootSkillPage();
+}
+
+/**
+ * Bulk Turn on partial-failure result words, clickable lead links, reason count, and short-window height cap:
+ * TLS timeout omits marketplace-update advice; older tool copy lacking the plugins gives advice once for the batch
+ * without counting it as a reason; Row 1 names two plugins once as links with “Their items” and matching hover;
+ * expanded Show less sits in the pinned first row at every size, with a short-window 32vh cap + overflow cue at 860×560.
+ */
+async function pluginBulkResultFlow() {
+  const home = join(scratch, 'home-bulk-words'), data = join(scratch, 'bulk-words-data'), market = join(scratch, 'market-bulk-words'), oldMarket = join(scratch, 'market-bulk-words-old'), tools = join(scratch, 'tools-bulk-words');
+  const file = (root, path, body) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), body); };
+  const pluginSpecs = [
+    ['fail-alpha', '1.0.0', 'checks', 'Alpha checks for pull requests.', 'alpha-skill'],
+    ['fail-beta', '1.0.0', 'checks', 'Beta checks for pull requests.', 'beta-skill'],
+    ['design-notes', '1.0.0', 'docs', 'Team conventions and style guidance.', null],
+    ['document-tools', '1.4.0', 'docs', 'Read and convert PDF and office documents.', 'doc-skill'],
+    ['issue-tracker', '2.0.0', 'ops', 'Triage issues and pull requests.', 'issue-skill'],
+    ['release-helper', '1.2.0', 'ops', 'Generate changelogs and release notes.', 'rel-skill'],
+    ['starter-skills', '1.0.0', 'core', 'Everyday helper skills for the team.', 'start-skill'],
+  ];
+  const writeCatalog = (root, specs) => {
+    file(root, '.claude-plugin/marketplace.json', JSON.stringify({
+      name: 'team-tools',
+      plugins: specs.map(([name, version, category, description]) => ({ name, version, category, description, source: `./plugins/${name}` })),
+    }, null, 2));
+    for (const [name, , , description, sk] of specs) {
+      if (sk) file(root, `plugins/${name}/skills/${sk}/SKILL.md`, `---\nname: ${sk}\ndescription: ${description}\n---\n\nRun ${sk}.\n`);
+      else file(root, `plugins/${name}/CLAUDE.md`, '# Design notes\n\nKeep code clear.\n');
+    }
+  };
+  writeCatalog(market, pluginSpecs);
+  // Genuinely older marketplace copy lacking fail-alpha and fail-beta (for the missing-plugin pass).
+  writeCatalog(oldMarket, pluginSpecs.slice(2));
+  for (const dir of ['.claude/plugins', '.copilot', '.codex', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(home, dir), { recursive: true });
+  file(home, '.claude/plugins/known_marketplaces.json', JSON.stringify({ 'team-tools': { source: { source: 'directory', path: market }, installLocation: market } }));
+  const bin = (name, body) => { file(tools, `.local/bin/${name}`, body); chmodSync(join(tools, '.local/bin', name), 0o755); };
+  bin('claude', `#!/bin/sh
+[ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0
+if [ -f "$HOME/missing-mode" ]; then
+  p="\${3%%@*}"
+  echo "Plugin \\"$p\\" not found in marketplace \\"team-tools\\"." >&2
+  exit 1
+fi
+echo "Network error while fetching package metadata from upstream registry — TLS handshake timed out." >&2
+exit 1
+`);
+  bin('copilot', '#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.107." && exit 0\nexit 1\n');
+  bin('codex', '#!/bin/sh\n[ "$1" = "--version" ] && echo "codex-cli 0.167.1" && exit 0\nexit 1\n');
+  bin('pi', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.2" && exit 0\nexit 0\n');
+  bin('opencode', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.19.6" && exit 0\nexit 0\n');
+  bin('agy', '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.14" && exit 0\nexit 0\n');
+  file(data, 'app-settings.json', JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
+
+  const a = await launch(data, [], tools, { CK_PLUGIN_TEXT: 'on' });
+  same('bulk-words marketplace added', await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)}).then(r => r.problem ?? 'added')`), 'added');
+  await a.click('#nav-plugins');
+  for (let tries = 0; tries < 50 && !(await a.exists('#pswitch-0-fail-alpha')); tries++) await wait(100);
+  const done = async () => { for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
+  const sidebarOpen = async open => { if (await a.run(`document.body.classList.contains('rail')`) === open) await a.click('#sidebar-toggle'); await wait(40); };
+  const advice = 'Claude Code uses its own copy of team-tools, which may be older than the one Central Knot reads: update it in Claude Code, then try again.';
+  const row1Expected = '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items were put in 3 tools.';
+  const row1TitleExpected = '2 of 2 didn’t go through in every tool: fail-alpha and fail-beta. Their items were put in Pi, OpenCode and Antigravity.';
+
+  const runBatchFolded = async () => {
+    await a.click('#plugins-select');
+    for (let tries = 0; tries < 40 && !(await a.exists('#ptick-0-fail-alpha')); tries++) await wait(50);
+    await a.click('#ptick-0-fail-alpha');
+    await a.click('#ptick-0-fail-beta');
+    await a.click('#plugins-select-on');
+    await done();
+    for (let tries = 0; tries < 40 && !(await a.exists('#problems-show-all')); tries++) await wait(50);
+    await a.settle();
+  };
+
+  const ensureFolded = async () => {
+    if (await a.exists('#result-whole')) { await a.click('#problems-show-all'); await a.settle(); }
+    await a.run(`(() => { document.activeElement?.blur?.(); const sc = document.getElementById('plugins-scroll'); if (sc) sc.scrollTop = 0; })()`);
+    await a.settle();
+  };
+
+  const ensureExpanded = async () => {
+    if (!(await a.exists('#result-whole')) && await a.exists('#problems-show-all')) { await a.click('#problems-show-all'); await a.settle(); }
+    await a.run(`(() => { document.activeElement?.blur?.(); const sc = document.getElementById('plugins-scroll'); if (sc) sc.scrollTop = 0; const rw = document.getElementById('result-whole'); if (rw) { rw.scrollTop = 0; rw.dispatchEvent(new Event('scroll')); } })()`);
+    await a.settle();
+  };
+
+  const inspectExpanded = async (label, [w, h], open) => {
+    await sizeTo(a, w, h);
+    await sidebarOpen(open);
+    await ensureExpanded();
+    const m = await a.run(`(() => {
+      const rw = document.getElementById('result-whole');
+      const sc = document.getElementById('plugins-scroll');
+      const dismiss = document.getElementById('report-dismiss');
+      const toggle = document.getElementById('problems-show-all');
+      const undo = document.getElementById('plugins-undo');
+      if (!rw || !sc || !dismiss || !toggle || !undo) return { missing: true };
+      const br = sc.getBoundingClientRect();
+      const wholeRows = [...document.querySelectorAll('.plugin-row')].filter(r => {
+        const rr = r.getBoundingClientRect();
+        return rr.height > 0 && rr.top >= br.top - 1 && rr.bottom <= br.bottom + 1;
+      }).length;
+      const dr = dismiss.getBoundingClientRect(), tr = toggle.getBoundingClientRect(), ur = undo.getBoundingClientRect();
+      const dismissHit = document.elementFromPoint(Math.round(dr.left + dr.width / 2), Math.round(dr.top + dr.height / 2));
+      const toggleHit = document.elementFromPoint(Math.round(tr.left + tr.width / 2), Math.round(tr.top + tr.height / 2));
+      const scrolls = rw.scrollHeight > rw.clientHeight + 1;
+      const hasMoreAtTop = rw.hasAttribute('data-more');
+      let moreClearsAtBottom = true;
+      if (scrolls) {
+        rw.scrollTop = rw.scrollHeight;
+        rw.dispatchEvent(new Event('scroll'));
+        moreClearsAtBottom = !rw.hasAttribute('data-more');
+        rw.scrollTop = 0;
+        rw.dispatchEvent(new Event('scroll'));
+      }
+      return {
+        wholeRows,
+        resultHeight: Math.round(rw.getBoundingClientRect().height),
+        scrolls,
+        hasMoreAtTop,
+        moreClearsAtBottom,
+        dismissReachable: !!dismissHit && dismiss.contains(dismissHit),
+        toggleLabel: toggle.textContent?.trim(),
+        toggleInFirstRow: Math.abs(tr.top - ur.top) <= 6 && Math.abs(tr.top - dr.top) <= 6,
+        toggleReachableWithoutScroll: !!toggleHit && toggle.contains(toggleHit),
+      };
+    })()`);
+    const cut = await a.run(CUT_OFF);
+    check(`${label} (${w}×${h} ${open ? 'open' : 'rail'}): >=2 whole rows, Show less pinned in Row 1 without scrolling, overflow cue matches scroll, nothing cut off`,
+      !m.missing && m.wholeRows >= 2 && m.dismissReachable && m.toggleLabel === 'Show less' && m.toggleInFirstRow && m.toggleReachableWithoutScroll
+      && m.hasMoreAtTop === m.scrolls && m.moreClearsAtBottom && cut.length === 0,
+      { ...m, cut });
+    return m;
+  };
+
+  // 1. Timeout batch: no marketplace-update advice, clickable lead links, hover says names once, Show all 6 reasons folded, short-window cap only.
+  await runBatchFolded();
+  same('bulk timeout folded toggle counts 6 reasons', await a.text('#problems-show-all'), 'Show all 6 reasons');
+  await shotAt(a, 'timeout-1316-dark-folded', [1316, 819], 'dark', async () => { await sidebarOpen(true); await ensureFolded(); });
+  await shotAt(a, 'timeout-860-light-folded', [860, 560], 'light', async () => { await sidebarOpen(true); await ensureFolded(); });
+  await ensureExpanded();
+  const timeoutHead = await a.run(`(() => { const el = document.querySelector('#plugins-result .toolbar-result-text'); return { text: el?.textContent?.trim(), title: el?.title, links: [document.getElementById('result-plugin-0')?.textContent, document.getElementById('result-plugin-1')?.textContent] }; })()`);
+  const timeoutAll = await a.text('#header .header-result') ?? '';
+  same('bulk timeout Row 1 names two plugins once as links with “Their items” and matching hover',
+    timeoutHead, { text: row1Expected, title: row1TitleExpected, links: ['fail-alpha', 'fail-beta'] });
+  same('bulk timeout expanded result carries no marketplace-update advice', timeoutAll.split(advice).length - 1, 0);
+  await shotAt(a, 'timeout-1316-dark', [1316, 819], 'dark', async () => { await sidebarOpen(true); await ensureExpanded(); });
+  await shotAt(a, 'timeout-860-light', [860, 560], 'light', async () => { await sidebarOpen(true); await ensureExpanded(); });
+  const m860Open = await inspectExpanded('timeout expanded result', [860, 560], true);
+  same('timeout expanded result scrolls with overflow cue at 860×560', [m860Open.scrolls, m860Open.hasMoreAtTop], [true, true]);
+  await inspectExpanded('timeout expanded result', [860, 560], false);
+  const m1316 = await inspectExpanded('timeout expanded result', [1316, 819], true);
+  same('timeout expanded result fits uncapped without scrolling at 1316×819', m1316.scrolls, false);
+  for (const size of [[1280, 800], [1728, 1117], [2560, 1440]]) await inspectExpanded('timeout expanded result', size, true);
+  // Clicking Show less directly in the pinned first row collapses cleanly without scrolling.
+  await sizeTo(a, 860, 560);
+  await sidebarOpen(true);
+  await ensureExpanded();
+  await a.click('#problems-show-all');
+  await a.settle();
+  same('clicking Show less folds the expanded result back to Show all 6 reasons', [await a.exists('#result-whole'), await a.text('#problems-show-all')], [false, 'Show all 6 reasons']);
+
+  // 2. Undo, switch Claude Code's registered copy to the genuinely older copy lacking both plugins, and run bulk Turn on again.
+  await a.click('#plugins-undo');
+  await done();
+  file(home, '.claude/plugins/known_marketplaces.json', JSON.stringify({ 'team-tools': { source: { source: 'directory', path: market }, installLocation: oldMarket } }));
+  writeFileSync(join(home, 'missing-mode'), '');
+  await runBatchFolded();
+  same('bulk missing-plugin folded toggle counts only the 6 failures, never the advice', await a.text('#problems-show-all'), 'Show all 6 reasons');
+  same('bulk missing-plugin folded result shows stale-marketplace advice first and set apart',
+    await a.run(`(() => { const first = document.querySelector('#header .problem-line'); return [first?.classList.contains('problem-advice'), first?.textContent?.trim()]; })()`),
+    [true, advice]);
+  await shotAt(a, 'missing-1316-dark-folded', [1316, 819], 'dark', async () => { await sidebarOpen(true); await ensureFolded(); });
+  await shotAt(a, 'missing-860-light-folded', [860, 560], 'light', async () => { await sidebarOpen(true); await ensureFolded(); });
+  await ensureExpanded();
+  const missingHead = await a.run(`(() => { const el = document.querySelector('#plugins-result .toolbar-result-text'); return { text: el?.textContent?.trim(), title: el?.title, links: [document.getElementById('result-plugin-0')?.textContent, document.getElementById('result-plugin-1')?.textContent] }; })()`);
+  const missingAll = await a.text('#header .header-result') ?? '';
+  same('bulk missing-plugin Row 1 names two plugins once as links with “Their items were put in” and matching hover',
+    missingHead, { text: row1Expected, title: row1TitleExpected, links: ['fail-alpha', 'fail-beta'] });
+  same('bulk missing-plugin expanded result carries marketplace-update advice once, first under the lead',
+    [missingAll.split(advice).length - 1, await a.run(`document.querySelector('#header .problem-line')?.classList.contains('problem-advice')`)], [1, true]);
+  await shotAt(a, 'missing-1316-dark', [1316, 819], 'dark', async () => { await sidebarOpen(true); await ensureExpanded(); });
+  await shotAt(a, 'missing-860-light', [860, 560], 'light', async () => { await sidebarOpen(true); await ensureExpanded(); });
+  await inspectExpanded('missing-plugin expanded result', [860, 560], true);
+  await inspectExpanded('missing-plugin expanded result', [860, 560], false);
+  await ensureExpanded();
+  await a.click('#problems-show-all');
+  await a.settle();
+  same('clicking Show less on missing-plugin result folds back to Show all 6 reasons', [await a.exists('#result-whole'), await a.text('#problems-show-all')], [false, 'Show all 6 reasons']);
+  // Clicking the first lead link opens fail-alpha's plugin page.
+  await a.click('#result-plugin-0');
+  await a.settle();
+  same('clicking fail-alpha in the lead opens its plugin page', await a.text('.crumb-here'), 'fail-alpha');
+
+  // 3. Undo and install fail-alpha from the Library (where no marketplace is shown): advice names team-tools first and folded, not counted as a reason.
+  await a.click('#plugins-undo');
+  await done();
+  await a.click('#nav-library');
+  await a.settle();
+  for (let tries = 0; tries < 120; tries++) {
+    await a.run(`(() => { const el = document.getElementById('find'); if (el && el.value !== 'alpha-skill') { el.value = 'alpha-skill'; el.dispatchEvent(new Event('input', { bubbles: true })); } })()`);
+    if (await a.run(`(() => { const btn = document.querySelector('[id^="catalog-install-"]'); return !!btn && !btn.disabled; })()`)) break;
+    await wait(100);
+  }
+  await a.click('[id^="catalog-install-"]');
+  await done();
+  for (let tries = 0; tries < 40 && !(await a.exists('#problems-show-all')); tries++) await wait(50);
+  await a.run(`(() => { const el = document.getElementById('find'); if (el) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); } document.activeElement?.blur?.(); })()`);
+  await a.settle();
+  same('Library stale-marketplace result names team-tools first (folded too), counts only 3 failures, and never says “shown here”',
+    await a.run(`(() => { const first = document.querySelector('#header .problem-line'), res = document.querySelector('#header .header-result')?.textContent ?? ''; return [first?.classList.contains('problem-advice'), first?.textContent?.trim(), document.getElementById('problems-show-all')?.textContent?.trim(), res.includes('shown here') || res.includes('this marketplace')]; })()`),
+    [true, advice, 'Show all 3 reasons', false]);
+  await shotAt(a, 'library-advice-1316-dark', [1316, 819], 'dark', async () => { await sidebarOpen(true); await a.run(`document.activeElement?.blur?.()`); await a.settle(); });
+  same('no page errors in pluginBulkResultFlow', a.pageErrors, []);
+  await a.quit();
 }
 
 /**
@@ -14720,7 +14942,14 @@ echo "$@" >> "$HOME/copilot.calls"
     return [canSwitch, document.getElementById('harness-codex-cli')?.getAttribute('aria-current') === 'true'];
   })()`);
   same('switching to Codex during Claude Code’s slow uninstall is allowed and selects the Codex segment', switchedToCodex, [true, true]);
-  for (let tries = 0; tries < 100 && JSON.parse(readFileSync(claudeInstalled, 'utf8')).plugins['solo-kit@alpha-market']; tries++) await wait(100);
+  // The stand-in rewrites installed_plugins.json in place: an unparsable read mid-write is "not yet", not removed.
+  let soloRemoved = false;
+  for (let tries = 0; tries < 100; tries++) {
+    const plugins = jsonOrNothing(claudeInstalled)?.plugins;
+    if (plugins && !plugins['solo-kit@alpha-market']) { soloRemoved = true; break; }
+    await wait(100);
+  }
+  check('Claude Code’s installed_plugins.json parses cleanly with solo-kit@alpha-market removed', soloRemoved);
   await done();
   rmSync(join(home, 'slow-uninstall'));
   same('Codex tab open during Claude Code’s irreversible uninstall stays on Codex and neither shows its result nor offers Undo',
@@ -16032,6 +16261,52 @@ esac
   await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: updSvgAt[0], y: updSvgAt[1], button: 'left', clickCount: 1 });
   check('Update clicked on its SVG makes it, keeps the row closed, and the failure’s note goes with no check in between', await until(() => versions()['issue-tracker'] === '4.0.0' && noted().failures?.length === 0, 10000) && await until(async () => !(await a.exists('#plugin-updates-failed')), 5000) && !(await a.exists('#plugin-back')), JSON.stringify([versions(), noted().failures, await a.text('#plugin-updates-failed')]));
   same('no page errors, plugin updates on a schedule', a.pageErrors, []);
+  await a.run(`window.centralKnot.setSync(true).then(() => true)`);
+  await a.quit();
+
+  // 6. Stale-marketplace background install failures: advice sits straight after the lead, before failure lines and Show all N.
+  const olderMarket = join(scratch, 'market-auto-older');
+  mkdirSync(join(olderMarket, '.claude-plugin'), { recursive: true });
+  writeFileSync(join(olderMarket, '.claude-plugin/marketplace.json'), JSON.stringify({
+    name: 'ck-test-market',
+    plugins: [{ name: 'issue-tracker', version: '4.0.0', description: 'Issue tracker.', source: './plugins/issue-tracker' }],
+  }));
+  const autoNames = ['auto-alpha', 'auto-beta', 'auto-gamma', 'auto-delta', 'auto-epsilon'];
+  const cat = JSON.parse(readFileSync(catalogPath, 'utf8'));
+  for (const name of autoNames) {
+    mkdirSync(join(market, `plugins/${name}/skills/${name}-skill`), { recursive: true });
+    writeFileSync(join(market, `plugins/${name}/skills/${name}-skill/SKILL.md`), `---\nname: ${name}-skill\ndescription: ${name}.\n---\n`);
+    cat.plugins.push({ name, version: '1.0.0', description: `${name}.`, source: `./plugins/${name}` });
+  }
+  writeFileSync(catalogPath, JSON.stringify(cat, null, 2));
+  writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({
+    'ck-test-market': { source: { source: 'git', url: market }, installLocation: olderMarket },
+  }));
+  mkdirSync(join(home, '.central-knot'), { recursive: true });
+  writeFileSync(join(home, '.central-knot/plugins.json'), JSON.stringify({
+    formatVersion: 1,
+    tools: ['codex-cli'],
+    knows: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'],
+    plugins: autoNames.map(name => ({ id: name, source: market, marketName: 'ck-test-market', plugin: name, on: true, except: ['codex-cli'] })),
+  }));
+  writeFileSync(join(tools, '.local/bin/claude'), `#!/bin/sh
+[ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0
+echo "$*" >> "$HOME/claude-calls.txt"
+case "$*" in
+  "plugin install "*) printf 'Plugin "%s" not found in marketplace "ck-test-market".\\n' "\${3%@*}"; exit 1 ;;
+  *) exit 9 ;;
+esac
+`, { mode: 0o755 });
+  a = await launch(data, [], tools, { CK_PLUGIN_UPDATES_EVERY_MS: '1500' });
+  await a.run(`(document.querySelector('#nav-plugins').click(), true)`);
+  check('stale-marketplace automatic install failures appear behind Show all 5',
+    await until(() => noted().failures?.length === 5, 20000) && await until(() => a.exists('#plugin-updates-failed-all'), 10000), JSON.stringify(noted()));
+  const expectedAdvice = 'Claude Code uses its own copy of ck-test-market, which may be older than the one Central Knot reads: update it in Claude Code, then try again.';
+  same('automatic-updates note draws stale-marketplace advice straight after the lead, before failure lines and Show all 5',
+    await a.run(`(() => { const kids = [...document.querySelectorAll('#plugin-updates-failed .band-lines > *')]; return [kids[0]?.classList.contains('plugin-auto-lead'), kids[1]?.classList.contains('problem-advice'), kids[1]?.textContent?.trim(), kids.at(-1)?.id, kids.at(-1)?.textContent?.trim()]; })()`),
+    [true, true, expectedAdvice, 'plugin-updates-failed-all', 'Show all 5']);
+  await shotAt(a, 'auto-updates-advice-1316-dark', [1316, 819], 'dark', async () => { await a.run(`document.activeElement?.blur?.()`); });
+  same('no page errors, automatic-updates stale-marketplace note', a.pageErrors, []);
   await a.quit();
 }
 
@@ -27229,8 +27504,8 @@ async function headerResultFlow() {
   const toolbarInView = async () => { const seen = []; for (const control of ['#library-kind-skills', '#find', '#library-filter', '#item-order']) seen.push(await inView(control)); return seen; };
   /** The words of an opened result that can't be read: a text running past its box sideways (its first words, to name it). */
   const hidden = () => a.run(`[...document.querySelectorAll('#header .result-whole :is(.band-text, .problem-text, .problem-text > *, .toolbar-result-text)')].filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.slice(0, 40))`);
-  /** Whether Show less ends the last words the opened result shows, as it does on a problem card and on a success card alike. */
-  const toggleAtEnd = () => a.run(`(toggle => { const last = Math.max(...[...document.querySelectorAll('#header .header-result :is(.band-text, .problem-text)')].map(node => node.getBoundingClientRect().bottom)); return !!toggle && Math.abs(toggle.getBoundingClientRect().bottom - last) <= 4; })(document.querySelector('#problems-show-all'))`);
+  /** Whether Show less sits in the opened result's pinned first line beside Undo and ×. */
+  const toggleInFirstLine = () => a.run(`((toggle, close) => !!toggle && !!close && Math.abs(toggle.getBoundingClientRect().top - close.getBoundingClientRect().top) <= 6)(document.querySelector('#problems-show-all'), document.querySelector('#outcome-dismiss, #problems-dismiss'))`);
   /** In the card, whether each reason starts with its item's name in bold and has room above it. */
   const reasonsApart = () => a.run(`[...document.querySelectorAll('#header .lines-whole .problem-line')].every((line, at, all) => !!line.querySelector('.problem-text > .item-name') && (!at || line.getBoundingClientRect().top - all[at - 1].getBoundingClientRect().bottom >= 3))`);
   /** A point inside `selector` that nothing lies over (where it shows beside an open card), or null. */
@@ -27275,8 +27550,8 @@ async function headerResultFlow() {
     [2, ['Show all', 'false'], true, [true, true, true, true], quiet]);
   await pictures('long-success', [860, 600]);
   await pressOn('#problems-show-all');
-  same('Show all: the sentence whole, as a card below .header-bar, Show less at its end, nothing of it hidden, .header-bar 48px and .page-title visible',
-    [await linesOf(sentence) > 2, await toggle(), await toggleAtEnd(), await hidden(), await places()], [true, ['Show less', 'true'], true, [], quiet]);
+  same('Show all: the sentence whole, as a card below .header-bar, Show less pinned in Row 1, nothing of it hidden, .header-bar 48px and .page-title visible',
+    [await linesOf(sentence) > 2, await toggle(), await toggleInFirstLine(), await inView('#problems-show-all'), await hidden(), await places()], [true, ['Show less', 'true'], true, true, [], quiet]);
   await pictures('long-success-whole', [860, 600]);
   // Opened, it stays whatever the pointer and the focus do, past the 8 seconds in which a folded success goes.
   await mouse(a, 'mouseMoved', await middle(row(names[6])), 0);
@@ -27483,9 +27758,9 @@ async function headerResultFlow() {
     same(`${at}, beside it the kind switch, Find, the chip and Sort are in view`, await toolbarInView(), [true, true, true, true]);
     if (size[0] === 1316) await pictures('three-problems', size);
     await pressOn('#problems-show-all');
-    same(`${at}, Show all: every reason whole as a card inside the window, each led by its name, Show less at the end, Undo and × in view, and nothing moved`,
-      [await lines(), await toggle(), await reasonsApart(), await toggleAtEnd(), await hidden(), await inView('#outcome-undo'), await inView('#outcome-dismiss'), await a.run(`document.querySelector('#header .header-result').getBoundingClientRect().bottom <= innerHeight`), await places()],
-      [3, ['Show less', 'true'], true, true, [], true, true, true, was]);
+    same(`${at}, Show all: every reason whole as a card inside the window, each led by its name, Show less pinned in Row 1 beside Undo and ×, and nothing moved`,
+      [await lines(), await toggle(), await reasonsApart(), await toggleInFirstLine(), await inView('#problems-show-all'), await hidden(), await inView('#outcome-undo'), await inView('#outcome-dismiss'), await a.run(`document.querySelector('#header .header-result').getBoundingClientRect().bottom <= innerHeight`), await places()],
+      [3, ['Show less', 'true'], true, true, true, [], true, true, true, was]);
     if (size[0] === 860 || size[0] === 1316) {
       if (size[0] === 860) await sizeTo(a, 860, 560);
       const findClear = await a.run(`(() => { const h = document.getElementById('header'), f = document.getElementById('find'); if (!h || !f) return null; const r = f.getBoundingClientRect(); return { headerH: h.offsetHeight, hits: [0.1, 0.5, 0.9].map(fx => { const el = document.elementFromPoint(Math.round(r.left + r.width * fx), Math.round(r.top + r.height / 2)); return !!el && f.contains(el); }) }; })()`);
@@ -27583,19 +27858,37 @@ async function headerResultFlow() {
   const lastInView = () => a.run(`(text => { const box = text.getBoundingClientRect(); return text.contains(document.elementFromPoint(box.left + 4, box.top + box.height / 2)); })([...document.querySelectorAll('#header .problem-text')].at(-1))`);
   // A scrollbar takes room of its own: the width the box gives up beyond its borders.
   const scrollbar = () => a.run(`[document.querySelector('#header .header-result'), ...document.querySelectorAll('#header .header-result *')].some(node => { const style = getComputedStyle(node); return node.scrollHeight > node.clientHeight + 1 && ['auto', 'scroll'].includes(style.overflowY) && node.offsetWidth - node.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth) > 0; })`);
-  same('opened, the card ends in the window, Undo and × in view, its lines scroll with a scrollbar to say so, the last out of view',
-    [await lines(), await a.run(`document.querySelector('#header .header-result').getBoundingClientRect().bottom <= innerHeight`), await inView('#outcome-undo'), await inView('#outcome-dismiss'), await scrollbar(), await lastInView()],
-    [many, true, true, true, true, false]);
+  same('opened, the card ends in the window, Show less, Undo and × pinned in view, its lines scroll with a scrollbar and overflow cue, the last out of view',
+    [await lines(), await a.run(`document.querySelector('#header .header-result').getBoundingClientRect().bottom <= innerHeight`), await toggleInFirstLine(), await inView('#problems-show-all'), await inView('#outcome-undo'), await inView('#outcome-dismiss'), await scrollbar(), await a.run(`document.getElementById('result-whole')?.hasAttribute('data-more')`), await lastInView()],
+    [many, true, true, true, true, true, true, true, false]);
   await pictures('dozen-reasons-whole', [860, 600]);
-  // Read after the page is drawn again, as it is soon after a run (the Git repo's count read again: app.ts afterActing), when that
-  // comes within 3 s of the Tab: the card is drawn anew, and keeps its scroll (renderer.ts renderWindow).
+  // Tab from Undo lands directly on Show less in the pinned first line; focusing #result-whole and pressing End scrolls to
+  // the last reason while keeping Show less and × pinned, and a redraw keeps that scroll position (renderer.ts scrolledNow).
   await a.run(`document.querySelector('#outcome-undo').focus()`);
-  for (let tabs = 0; tabs < 4 && await a.run(`document.activeElement?.id`) !== 'problems-show-all'; tabs++) await key('Tab', 9);
+  await key('Tab', 9);
+  same('Tab from Undo reaches Show less pinned in Row 1', [await a.run(`document.activeElement?.id`), await inView('#problems-show-all')], ['problems-show-all', true]);
+  await a.run(`document.getElementById('result-whole').focus()`);
+  await key('End', 35);
   await a.run(`window.tabbedTo = document.activeElement`);
   await until(() => a.run(`document.activeElement !== window.tabbedTo`), 3000);
-  same('the keyboard reaches the last reason: Tab to Show less, at its end, brings it into view, and the page drawn again keeps it there',
-    [await a.run(`document.activeElement?.id`), await lastInView(), await inView('#outcome-dismiss')], ['problems-show-all', true, true]);
+  same('the keyboard reaches the last reason in #result-whole, Show less and × stay pinned, and the page drawn again keeps it there',
+    [await lastInView(), await inView('#problems-show-all'), await inView('#outcome-dismiss'), await a.run(`document.getElementById('result-whole')?.hasAttribute('data-more')`)], [true, true, true, false]);
   if (shots) await a.shot('result-dozen-reasons-end-860');
+  // At 1316×819 (normal window height, not short), the Library's opened bulk result keeps its full calc(100vh - 180px) room (639px max, uncapped past 32vh = 262px).
+  await sizeTo(a, 1316, 819);
+  await a.run(`(() => { const rw = document.getElementById('result-whole'); if (rw) { rw.scrollTop = 0; rw.dispatchEvent(new Event('scroll')); } })()`);
+  await a.settle();
+  const libRoom = await a.run(`(() => { const rw = document.getElementById('result-whole'); return rw ? { height: Math.round(rw.getBoundingClientRect().height), maxHeight: Math.round(parseFloat(getComputedStyle(rw).maxHeight)), scrolls: rw.scrollHeight > rw.clientHeight + 1 } : null; })()`);
+  check('at 1316×819, the Library’s opened bulk result keeps full calc(100vh - 180px) room (> 300px, max 639px, no 32vh cap)',
+    !!libRoom && libRoom.height > 300 && Math.abs(libRoom.maxHeight - 639) <= 2 && !libRoom.scrolls, libRoom);
+  if (shots) {
+    await a.run(`(() => { (document.activeElement)?.blur?.(); const rw = document.getElementById('result-whole'); if (rw) { rw.scrollTop = 0; rw.dispatchEvent(new Event('scroll')); } })()`);
+    await theme('dark');
+    await wait(80);
+    await a.shot('library-bulk-1316-dark');
+    await theme('light');
+  }
+  await sizeTo(a, 860, 600);
   await undo();
   for (const folder of [claude, copilot]) chmodSync(folder, 0o755);
   asBefore('its Undo puts every copy back as it was', eightBefore);
@@ -35351,7 +35644,7 @@ async function libraryToolbarFlow() {
 const groups = [
   [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
-  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
+  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.

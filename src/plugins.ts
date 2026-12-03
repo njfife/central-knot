@@ -572,11 +572,10 @@ async function copyVersion(recorded: unknown, path: string, codex = false): Prom
   return text((codex ? await codexManifest(path) : await pluginManifest(path))?.version) || undefined;
 }
 
+const folderCatalog = (context: PluginContext, folderPath: string) => once(context, `catalog:${folderPath}`, () => parseCatalog(folderPath, folderPath, 'folder', { counts: false }));
 /** A plugin as the folder marketplace at `folderPath` lists it, read once per request; `folder` is set when its files are kept there. */
-async function folderItem(context: PluginContext, folderPath: string, plugin: string): Promise<CatalogPlugin | undefined> {
-  const catalog = await once(context, `catalog:${folderPath}`, () => parseCatalog(folderPath, folderPath, 'folder', { counts: false }));
-  return catalog.plugins.find(candidate => candidate.name === plugin);
-}
+const folderItem = async (context: PluginContext, folderPath: string, plugin: string): Promise<CatalogPlugin | undefined> =>
+  (await folderCatalog(context, folderPath)).plugins.find(candidate => candidate.name === plugin);
 
 /**
  * Installed only with files at the path the tool records; an enabled record with no files is Not known yet (PLG-03), while
@@ -1362,10 +1361,11 @@ export async function install(context: PluginContext, catalog: Catalog, plugin: 
   const state = await installState(context, tool, catalog.name, plugin);
   if (state.state === 'installed' && !state.off) return { tool, outcome: 'installed', changed: true, ...(state.live ? { live: true as const } : {}), ...withNext(context, tool, await installedReloads(context, tool, catalog.name, plugin, true), `${installed.ok ? 'Installed' : 'The command reported a problem, but it is installed'}${state.live ? ', loaded live from the marketplace folder' : ''}.`), runs };
   if (state.state === 'not-known') return { tool, outcome: 'not-known', message: state.reason, runs };
-  // A marketplace the tool already had is used as the tool last fetched it, which may predate what this page shows.
-  // A tool that says it has the same plugin from elsewhere has it: an older copy of this marketplace isn't why.
-  const older = registered && !/already installed from/i.test(installed.output) ? ` ${name} uses its own copy of this marketplace, which may be older than the one shown here: update it in ${name}, then try again.` : '';
-  return { tool, outcome: 'failed', message: `Not installed. ${lastLines(installed.output)}${older}`.trim(), runs };
+  // A marketplace the tool already had is used as the tool last fetched it: flag only when its own separate copy (not the source folder itself) is readable and lacks this plugin.
+  const known = registered && tool === 'claude-cli' ? record((await recordJson(context, join(configRootOf(context, tool), 'plugins/known_marketplaces.json')))?.[catalog.name]) : undefined;
+  const where = text(known?.installLocation);
+  const copy = where && !sameSource(where, catalog.source) ? await folderCatalog(context, where) : undefined;
+  return { tool, outcome: 'failed', ...(copy && !copy.problem && copy.name === catalog.name && !copy.plugins.some(candidate => candidate.name === plugin) ? { staleMarketplace: true as const } : {}), message: `Not installed. ${lastLines(installed.output)}`.trim(), runs };
 }
 
 /**
