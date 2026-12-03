@@ -5,7 +5,7 @@
 // or Turn <name> on for one in a mixed result, and Turn it on on every In Central Knot, Off (`nothing` / `same`) and removed
 // line, all through `turnItemsOn`, which checks live state at the press and sends the Library's own click (`matrix.ts turnOnRow`),
 // forecasting an ended profile before the press (`matrix.ts endsOnHover`). Each source has a row: its link, what it brought (On or Off),
-// when it was last read, why it couldn't be read if so, Sync this source (with its own `(?)` card) and Remove; an item there
+// when it was last read, why it couldn't be read if so, Sync this source (with its own `(?)` card) and Remove (with Undo on its band); an item there
 // the library holds deleted has its own Add, and one whose version waits (library.ts changedHere) its own Merge, Replace mine
 // and Keep mine, with Compare before them (toggleCompare: yours beside the source's version, sources.ts compareItem, drawn under
 // the line by comparePanel in the place its file mark's panel takes, so either closes the other); Open in the Library, on a
@@ -24,7 +24,7 @@
 // handOff), the look's one action is the hand-off button (words.ts toPluginsLabel), the Plugins page's own add (pluginstate.ts
 // addMarketplace), run on that page, which tells its outcome. Its own page rather than the Git repo's: that page is Pull and Push of the whole set, two-way
 // and in Central Knot's layout, while a source is read only, holds a few items, and its rows grow one per link.
-import { acting, announce, applyByKind, applyClick, busy, rerender, setHome, showPage, state, tellWritten, whyKindReadOnly, type Click, type PageKind } from './app.ts';
+import { acting, announce, applyByKind, applyClick, busy, focusWhenDone, rerender, setHome, showPage, state, tellWritten, whyKindReadOnly, type Click, type Outcome, type PageKind } from './app.ts';
 import { button, closeButton, fold, h, icon, infoCardId, infoMark, toggle } from './dom.ts';
 import { itemKey, type ItemKind } from './library.ts';
 import { lineDiff, type Line } from './diff.ts';
@@ -60,6 +60,8 @@ export const sources = {
   preview: undefined as SourcePreview | undefined,
   /** What stopped the last Add, Sync this source, Remove or Add on one name, in plain words, until dismissed. */
   problem: undefined as string | undefined,
+  /** Retryable Undo offered beside a failed restore's alert, cleared on dismiss or another action. */
+  retryUndo: undefined as Outcome['act'] | undefined,
   /** The source whose Remove is being asked, in place. */
   confirmRemove: undefined as string | undefined,
   /** Saved sources whose branch/folder/commit fold is open on this visit. */
@@ -80,7 +82,7 @@ interface Comparing { id: string; readAt?: string; kind: ItemKind; key: string; 
 /** Leaving the page or the home: its questions, open folds, and (another home) its view and look, belong to it alone; a reading asked before is not drawn. */
 export function forgetSourcePrompts(homeChanged = false): void {
   loads += 1;
-  sources.problem = undefined;
+  sources.problem = sources.retryUndo = undefined;
   sources.confirmRemove = undefined;
   sources.openWhere.clear();
   sources.openFileLists.clear();
@@ -108,20 +110,27 @@ export async function loadSources(): Promise<void> {
  * After a click that may have changed the library: the home read again, so the Library and every count follow, then the
  * band (what the click did, from `said`, with its one action, and where something changed: Open on the Library at that kind).
  * After Add (`added`, the link just added) the band has no Open: the new source's card has its own Open in the Library.
+ * `origin` gates stale responses to the `home` and `visit` they started on (a home switch drops everything; leaving the page
+ * still updates home/sources without drawing a band); `origin.look` is Undo's read-only home read on success, reading nothing on refusal.
  */
-async function settle(result: SourceResult, said: Said | undefined, sourceId?: string, added?: string) {
+async function settle(result: SourceResult, said: Said | undefined, sourceId?: string, added?: string, origin?: { home: string; visit: number; look?: boolean }) {
+  const fresh = origin?.look ? (!result.stopped ? await api().look() : null) : await api().refresh();
+  if (origin && state.home?.home !== origin.home) return;
+  if (fresh && (!origin || fresh.home === origin.home)) setHome(fresh, { reload: false });
   if (result.view) sources.view = result.view;
   keepCompare();
+  if (origin && (state.page !== 'sources' || state.visit !== origin.visit)) return;
   sources.problem = result.stopped;
+  sources.retryUndo = undefined;
   sources.confirmRemove = undefined;
-  setHome(await api().refresh(), { reload: false });
   if (said && !result.stopped) {
+    if (said.focus) focusWhenDone(said.focus);
     const fromId = sourceId ?? (added ? sources.view?.sources.find(source => source.link === added)?.id : undefined);
     const owner: TurnOwner | undefined = fromId ? { id: fromId } : undefined;
     const open = !said.open || added ? undefined : { label: 'Open in the Library', id: `source-open-${said.open}`, run: () => openKind(said.open!) };
     const made = said.made?.length ? said.made : undefined;
     // One new item alone is turned on from its line's Turn it on; the band keeps a Turn for several, or for one in a mixed result.
-    const act = made && (made.length > 1 || said.mixed) ? {
+    const act = said.act ?? (made && (made.length > 1 || said.mixed) ? {
       label: made.length === 1 ? `Turn ${made[0]!.name} on` : 'Turn them on',
       id: 'source-turn-made-on',
       title: made.length === 1
@@ -129,11 +138,14 @@ async function settle(result: SourceResult, said: Said | undefined, sourceId?: s
         : `Turn ${andList(kindCounts(made))} (${fewNames(made.map(item => item.name))}) on in every tool each isn’t kept out of, as their switches in the Library do. Undo turns them off again.`,
       ends: { clicks: () => previewClicks(made, true, owner) },
       run: () => void turnItems(made, true, owner),
-    } : undefined;
+    } : undefined);
     // A lone new item is named with its row, so its name on the band has its file mark (filepanel.ts bandMark).
     const lone = made?.length === 1 ? { item: made[0]!.name, rows: [{ kind: pageOfPart[made[0]!.kind], key: made[0]!.key }] } : {};
     tellWritten({ page: 'sources', text: said.text, band: true, warn: said.warns, ...lone, ...(said.note ? { note: said.note } : {}), ...(said.undo ? { undo: said.undo } : {}), ...(act ? { act } : {}), ...(open ? { next: open } : {}) }, result.reloads);
-  } else announce(result.stopped ?? '', true);
+  } else {
+    if (said?.failFocus) focusWhenDone(said.failFocus);
+    announce(result.stopped ?? '', true);
+  }
 }
 
 const withLookBusy = (message: string, work: () => Promise<void>) => {
@@ -144,7 +156,7 @@ const withLookBusy = (message: string, work: () => Promise<void>) => {
 
 const look = () => withLookBusy('Reading the link…', async () => {
   sources.preview = await api().previewSource(sources.draft, state.home!.home);
-  sources.problem = undefined;
+  sources.problem = sources.retryUndo = undefined;
   clearLookFileLists();
   if (!('token' in sources.preview)) announce(sources.preview.refused, true);
 });
@@ -376,16 +388,42 @@ function turnItems(items: readonly TurnTarget[], on: boolean, owner?: TurnOwner,
 /** What Remove keeps, said in the confirmation before removing a source. */
 const removeWords = () => `Its ${broughtNames()} stay in Central Knot as they are, On or Off, with their versions; they are no longer from it.`;
 
-const remove = (source: SourceView) => busy('Removing the source…', async () => {
-  const result = await api().removeSource(source.id, state.home!.home);
-  await settle(result, { text: `Removed ${linkLabel(source.link)}. Its items stay in Central Knot.`, warns: false });
-});
+const undoAct = (source: SourceView, token: string, home: string, retry = false): Outcome['act'] => {
+  const label = linkLabel(source.link), hasRef = label.endsWith(` (${source.ref})`) || label.includes(` (${source.ref}/`);
+  return { label: retry ? 'Try again' : 'Undo', id: retry ? 'source-retry-undo' : 'outcome-undo',
+    title: `Add ${label} back as a source${hasRef ? '' : ` (at ${source.ref})`}`, run: () => { if (!acting()) void undoRemove(source, token, home); } };
+};
+
+const remove = (source: SourceView) => {
+  const home = state.home!.home, visit = state.visit, label = linkLabel(source.link);
+  return busy('Removing the source…', async () => {
+    const result = await api().removeSource(source.id, home);
+    const act = !result.stopped && result.undoToken ? undoAct(source, result.undoToken, home) : undefined;
+    await settle(result, { text: `Removed ${label}. Its items stay in Central Knot.`, warns: false,
+      focus: act ? 'outcome-undo' : 'outcome-dismiss', failFocus: 'source-problem-dismiss', ...(act ? { act } : {}) }, undefined, undefined, { home, visit });
+  });
+};
+
+const undoRemove = (source: SourceView, token: string, home: string) => {
+  const visit = state.visit, label = linkLabel(source.link);
+  sources.retryUndo = undefined;
+  return busy(`Adding ${label} back…`, async () => {
+    const result = await api().restoreSource(token, home);
+    const stopped = result.stopped?.startsWith('That source can no longer be added back') ? `Couldn’t add ${label} back. ${result.stopped}` : result.stopped;
+    await settle(stopped === result.stopped ? result : { ...result, stopped }, { text: `Added ${label} back.`, warns: false,
+      focus: `source-remove-${source.id}`, failFocus: ['source-retry-undo', 'source-problem-dismiss'] }, undefined, undefined, { home, visit, look: true });
+    if (result.stopped && result.undoToken && state.home?.home === home && state.page === 'sources' && state.visit === visit) sources.retryUndo = undoAct(source, token, home, true);
+  });
+};
 
 /**
  * A click's band: its sentences, whether it took an item out of tools (a warning, not a tick), History's note, its one action,
- * and the page it offers to open (`open`: that of the first kind where something changed).
+ * focus targets on success/failure, and the page it offers to open (`open`).
  */
-interface Said { text: string; warns: boolean; note?: string; undo?: { id: string; label: string }; made?: { kind: ItemKind; key: string; name: string }[]; mixed?: boolean; open?: PageKind }
+interface Said {
+  text: string; warns: boolean; note?: string; undo?: { id: string; label: string }; act?: Outcome['act'];
+  focus?: string; failFocus?: string | readonly string[]; made?: { kind: ItemKind; key: string; name: string }[]; mixed?: boolean; open?: PageKind;
+}
 
 /**
  * What a source's click did, from what its passes did (types.ts SourcedItem: each item's kind and answer, the History entry that
@@ -720,9 +758,11 @@ function sourceRow(source: SourceView) {
       removed.map(({ fact, kind }) => removedRow(fact, kind, locked, source.link, source.id))) : null);
 }
 
-/** What stopped the last click, until dismissed. */
+/** What stopped the last click, until dismissed; offers Try again beside a failed restore that can be retried. */
 const problemBand = () => (sources.problem ? h('div.band.band-danger', { role: 'alert' }, icon('circle-alert', 14), h('span.band-text', {}, sources.problem),
-  closeButton(() => { sources.problem = undefined; rerender(); }, { id: 'source-problem-dismiss' })) : null);
+  sources.retryUndo ? button({ variant: 'outline', size: 'small', label: sources.retryUndo.label, id: sources.retryUndo.id, disabled: !!acting(),
+    attrs: sources.retryUndo.title ? { title: sources.retryUndo.title } : {}, onclick: sources.retryUndo.run }) : null,
+  closeButton(() => { sources.problem = sources.retryUndo = undefined; rerender(); }, { id: 'source-problem-dismiss' })) : null);
 
 export function sourcesPage(): HTMLElement {
   const view = sources.view;
