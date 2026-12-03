@@ -30175,7 +30175,7 @@ async function libraryLinesFlow() {
   const copilotEnabled = () => JSON.parse(readNow(join(home, '.copilot/config.json')) || '{"installedPlugins":[]}').installedPlugins.find(each => each.name === plugin)?.enabled;
   const rowSwitchState = (kind, key) => a.run(`(() => { const s = document.getElementById(${JSON.stringify(rowPart('switch', kind, key))}); return s ? [s.getAttribute('aria-checked'), s.classList.contains('switch-partial')] : null; })()`);
   const pageBoxState = tool => a.run(`(() => { const b = document.querySelector('#pbox-0-${plugin}-${tool}'); const st = document.querySelector('.plugin-tool[data-tool="${tool}"] .plugin-tool-state'); return [b?.getAttribute('aria-checked'), b?.dataset.state, st?.textContent?.trim()]; })()`);
-  const skillSwitchState = (skillName, tool) => a.run(`(() => { const s = document.querySelector('#pskill-0-${plugin}-${skillName}-${tool}'); return s ? [s.getAttribute('aria-checked'), s.disabled, !!s.closest('.skill-switch')?.querySelector('.skill-switch-lock')] : null; })()`);
+  const skillSwitchState = (skillName, tool) => a.run(`(() => { const s = document.querySelector('#pskill-0-${plugin}-${skillName}-${tool}'); return s ? [s.getAttribute('aria-checked'), s.disabled, !!s.closest('.skill-switch')?.querySelector('.skill-switch-alert')] : null; })()`);
   same('off from Library line: Copilot CLI disabled, copilot-cli in record except, row switch partial, line offers Turn the plugin on, result names the same parts as the line',
     [copilotEnabled(), entryNow(plugin)?.except.includes('copilot-cli'), await rowSwitchState('agents', lead), await label(act('agents', lead, 'copilot-cli')),
       ((await resultOf('Copilot CLI'))?.[0] ?? '').startsWith(`${plugin}: turned off in Copilot CLI, with its ${copilotLineBefore.replace(/^With the plugin · /, '')}.`)],
@@ -30506,10 +30506,10 @@ async function libraryLinesFlow() {
   await a.click('#nav-plugins');
   await until(() => a.exists(`#popen-0-${plugin}`) || a.exists(`#pbox-0-${plugin}-copilot-cli`));
   if (!(await a.exists(`#pbox-0-${plugin}-copilot-cli`))) await a.click(`#popen-0-${plugin}`);
-  await until(() => a.exists(`#pskill-0-${plugin}-incident-triage-copilot-cli`));
-  same('plugin page after Library line Off (Copilot CLI live): box unticked Off, kept installed, skill switch off and locked',
-    [await pageBoxState('copilot-cli'), await skillSwitchState('incident-triage', 'copilot-cli')],
-    [['false', 'kept-off', 'Off, kept installed'], ['false', true, true]]);
+  await until(() => a.exists(`[data-key="skill:incident-triage"] .item-cell-why[data-tool="copilot-cli"][data-cell="plugin-off"]`));
+  same('plugin page after Library line Off (Copilot CLI live): box unticked Off, kept installed, skill cell shows – (plugin-off) with no locked switch',
+    [await pageBoxState('copilot-cli'), await skillSwitchState('incident-triage', 'copilot-cli'), await a.text('[data-key="skill:incident-triage"] .item-cell-why[data-tool="copilot-cli"]')],
+    [['false', 'kept-off', 'Off, kept installed'], null, '–']);
   const liveTickBefore = readNow(join(home, 'copilot-calls.txt'));
   await a.click(`#pbox-0-${plugin}-copilot-cli`);
   await until(() => a.run(`document.querySelector('#pbox-0-${plugin}-copilot-cli')?.getAttribute('aria-checked') === 'true'`));

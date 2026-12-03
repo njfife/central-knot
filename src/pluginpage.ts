@@ -146,7 +146,7 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
     const box = boxOf(view, entry, plugin.name, tool, { mark, words });
     // Under the box: what it has, or what the box says more (why it is off); in Pi, OpenCode and Antigravity, where none
     // of its items is on, each non-clash reason on its own line, then shared-folder clashes and each name of his (yourLines);
-    // his own copy's Use the plugin's is on its item's row (useOverOwnCopy).
+    // his own copy's Use the plugin's copy is on its item's row (clashMeta).
     const items = entry.items?.[plugin.name];
     const notIn = items?.notIn?.[tool];
     const why = notIn?.nonClash ?? notIn?.reasons ?? [];
@@ -269,7 +269,7 @@ const hasNativeOwnClash = (entry: MarketplaceView, plugin: string, tool: Harness
 /**
  * What stands in each of `tools`' place for a linked item line (on unified Skills/Agents/MCP rows or fallback Its items): where
  * the line is linked to the plugin and On, the Library's rule (libraryrow.ts toolSwitch), or `kind` in a tool that holds none of
- * its kind; none on any other line. Read by unifiedItemCell/itemsSection and again by stillLinked before a click acts.
+ * its kind; none on any other line. Read by groupColumns/itemsSection and again by stillLinked before a click acts.
  */
 function itemCells(entry: MarketplaceView, plugin: string, line: PluginItemLine, tools: HarnessId[]): (ToolSwitch | 'kind')[] | undefined {
   const now = (line.state === 'linked' || line.state === 'update') && line.on !== false ? linkedOn(entry, plugin, line) : undefined;
