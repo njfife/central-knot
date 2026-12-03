@@ -4,23 +4,22 @@ import { shownPath } from './app.ts';
 import { closeButton, fileBlocks, h, icon, infoMark, pathText } from './dom.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { reloadButton, showInFolder } from './matrix.ts';
+import { matchToolParts } from './plugincell.ts';
 import { versionNote } from './pluginparts.ts';
 import { openLink } from './pluginstate.ts';
 import { comparableText, prettyJson } from './pluginstatus.ts';
 import type { HarnessId, PluginDetail } from './types.ts';
 import { andList, toolNames as names } from './words.ts';
 
-/** What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part an end column, sibling Library controls, Library file panel, row key and note. */
+/** What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part one row callback returning end cells, note and sibling actions, plus row key and Library file panel. */
 export interface RowExtras {
   title?: string;
   info?: string;
   cols?: number;
   head: (HTMLElement | null)[];
   rowKey?: (part: FilePart) => string | undefined;
-  actions?: (part: FilePart) => (HTMLElement | null | undefined)[] | null | undefined;
   panel?: (part: FilePart) => HTMLElement | null | undefined;
-  end?: (part: FilePart, toggleId: string) => HTMLElement | null | undefined;
-  note: (part: FilePart) => string | undefined;
+  row?: (part: FilePart, toggleId: string) => { end?: HTMLElement | null; note?: string; actions?: (HTMLElement | null | undefined)[] };
 }
 
 /** One copy of a part's file: who holds it (the marketplace or a tool), at which version, its text, and its real local file path when on disk. */
@@ -31,11 +30,14 @@ export interface FileCopy {
   text: string;
   marketplace: boolean;
   file?: string;
+  /** Installed copy of a skill matched by name from a different folder than the marketplace listing. */
+  moved?: true;
 }
 
 /**
- * A skill, command, agent or instruction file as listed: where it sits in the plugin (`key`, the same in every copy, so two
- * parts that share a name stay apart), its name, what it says it does, and its file in each copy that has it.
+ * A skill, command, agent or instruction file as listed: its row key (`key`: its path in the marketplace copy, or its own
+ * path when an installed copy didn’t match a listing row; a uniquely matched moved installed skill shares the listing’s key),
+ * its name, what it says it does, and its file in each copy that has it.
  */
 export interface FilePart {
   key: string;
@@ -53,7 +55,7 @@ export interface FileGroupState {
   isOpen: (kind: FileKind, key: string) => boolean;
   toggle: (kind: FileKind, key: string, id: string, fromClose?: boolean) => void;
   infoPrefix?: string;
-  /** Plugin detail page: adds focusable section heading ids, [📄] document triggers and sticky preview headers with × close on skills and agents. */
+  /** Plugin detail page: adds focusable section heading ids, [📄] document triggers and sticky preview headers with × close across all five readable kinds. */
   detail?: boolean;
   /** Optional Update control rendered beside a row's differing-copy warning outside the file-toggle button. */
   update?: (kind: FileKind, part: FilePart, copies: FileCopy[], id: string) => HTMLElement | null | undefined;
@@ -73,25 +75,22 @@ const fileKinds: Record<FileKind, { title: string; file: string; suffix?: string
   mcp: { title: 'MCP servers', file: 'Entry', mono: true },
 };
 
-/** One kind of part across the marketplace's copy and each tool's installed copy, matched by place in the plugin, each copy with its version. */
+/** One kind of part across the marketplace's copy and each tool's installed copy, matched per tool by path then unique same-name skill fold, each copy with its version. */
 export function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: string | undefined): FilePart[] {
-  const sources = [
-    { who: 'Marketplace', version: offered, marketplace: true, parts: detail[kind] },
-    ...Object.entries(detail.installed ?? {}).map(([tool, copy]) => ({
-      who: names[tool as HarnessId],
-      tool: tool as HarnessId,
-      version: copy.version,
-      marketplace: false,
-      parts: copy[kind],
-    })),
-  ];
   const byKey = new Map<string, FilePart>();
-  for (const { parts, ...holder } of sources) {
-    for (const part of parts) {
-      if (!byKey.has(part.path)) {
-        byKey.set(part.path, { key: part.path, name: part.name, description: part.description, copies: [] });
-      }
-      byKey.get(part.path)!.copies.push({ ...holder, text: part.text, ...(part.file ? { file: part.file } : {}) });
+  const add = (key: string, part: { name: string; description: string; text: string; file?: string }, copy: Omit<FileCopy, 'text' | 'file'>) => {
+    if (!byKey.has(key)) byKey.set(key, { key, name: part.name, description: part.description, copies: [] });
+    byKey.get(key)!.copies.push({ ...copy, text: part.text, ...(part.file ? { file: part.file } : {}) });
+  };
+  for (const part of detail[kind]) add(part.path, part, { who: 'Marketplace', version: offered, marketplace: true });
+  const offeredSkills = kind === 'skills' && detail.offered ? detail.skills : [];
+  for (const [rawTool, copy] of Object.entries(detail.installed ?? {})) {
+    const tool = rawTool as HarnessId;
+    const holder = { who: names[tool], tool, version: copy.version, marketplace: false };
+    const matched = kind === 'skills' ? matchToolParts('skill', offeredSkills, copy.skills) : undefined;
+    for (const part of copy[kind]) {
+      const { key, moved } = matched ? matched.rowOf(part) : { key: part.path, moved: false };
+      add(key, part, moved ? { ...holder, moved: true } : holder);
     }
   }
   return [...byKey.values()].sort((first, second) => first.name.localeCompare(second.name) || first.key.localeCompare(second.key));
@@ -127,13 +126,22 @@ export function differsIn(part: FilePart): FileCopy[] {
 const fileCaption = (kind: FileKind, holders: FileCopy[], distinct: number) =>
   `${fileKinds[kind].file} · ${distinct === 1 && holders.length > 1 ? 'the same in ' : ''}${holdersLine(holders)}`;
 
-/** Copies that trigger a differing-copy or "Only in …" warning (shared with pluginpage.ts to suppress duplicate Update controls). */
-export const differCopies = (part: FilePart, offeredRead: boolean, differs = differsIn(part)): FileCopy[] =>
-  (differs.length ? differs : offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : []);
+/** Copies that trigger a differing-copy, moved-folder, or "Only in …" warning (shared with pluginpage.ts to suppress duplicate Update controls). */
+export const differCopies = (part: FilePart, offeredRead: boolean, differs = differsIn(part)): FileCopy[] => {
+  const moved = part.copies.filter(copy => copy.moved);
+  if (differs.length || moved.length) return [...new Set([...differs, ...moved])];
+  return offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : [];
+};
 
-/** Under a closed row's description: which tools' copies differ from the marketplace's, or "Only in …" when absent there. */
-const differsNote = (differs: FileCopy[], copies: FileCopy[]) =>
-  (!copies.length ? null : versionNote(differs.length ? `${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : `Only in ${holdersLine(copies)}`));
+/** Under a closed row's description: which tools' copies differ, sit in another folder, or exist only in installed copies. */
+const differsNote = (differs: FileCopy[], copies: FileCopy[]) => {
+  if (!copies.length) return null;
+  const moved = copies.filter(copy => copy.moved);
+  const parts: string[] = [];
+  if (differs.length) parts.push(`${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy${moved.length ? '.' : ''}`);
+  if (moved.length) parts.push(`In ${holdersLine(moved)} this skill sits in another folder.`);
+  return versionNote(parts.length ? parts.join(' ') : `Only in ${holdersLine(copies)}`);
+};
 
 /** Holder-labelled path footer with Show in folder and Copy path for each real local file sharing one text block. */
 function fileFooter(id: string, holders: FileCopy[], blockIndex: number): HTMLElement | null {
@@ -188,7 +196,7 @@ export function fileGroup(
   const card = info ?? extras?.info;
   const infoPrefix = state.infoPrefix ?? 'plugin';
   const heading = h('h4', state.detail ? { id: `plugin-sec-${kind}`, tabindex: '-1' } : {}, `${title} (${parts.length})${suffix}`);
-  const docPreview = !!state.detail && (kind === 'skills' || kind === 'agents');
+  const docPreview = !!state.detail;
   return h(
     `div.plugin-group${extras?.cols ? '.plugin-skills' : ''}`,
     extras?.cols ? { 'data-cols': String(extras.cols) } : {},
@@ -200,13 +208,13 @@ export function fileGroup(
       const idSuffix = id.replace(/^pfile-/, '');
       const previewId = `pfile-preview-${idSuffix}`;
       const closeId = `pfile-close-${idSuffix}`;
+      const closeLabel = `Close ${part.name} ${kind === 'mcp' ? 'entry' : 'file'}`;
       const differs = differsIn(part);
       const label = `${part.name}: ${file}`;
       const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
       const rowKey = extras?.rowKey?.(part);
-      const end = extras?.end?.(part, id);
-      const note = extras?.note(part);
-      const actions = extras?.actions?.(part)?.filter((item): item is HTMLElement => !!item) ?? [];
+      const { end, note, actions: rawActions } = extras?.row?.(part, id) ?? {};
+      const actions = rawActions?.filter((item): item is HTMLElement => !!item) ?? [];
       const panel = extras?.panel?.(part);
       const meta = note || actions.length
         ? h('div.plugin-part-meta', {},
@@ -249,8 +257,8 @@ export function fileGroup(
                 h('span.plugin-file-sticky-title', {}, label),
                 closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, {
                   id: closeId,
-                  label: `Close ${part.name} file`,
-                  title: `Close ${part.name} file`,
+                  label: closeLabel,
+                  title: closeLabel,
                 }))
               : null,
             fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText, footer: (holders, blockIndex) => fileFooter(id, holders, blockIndex) }))

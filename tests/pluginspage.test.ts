@@ -2256,6 +2256,66 @@ test('Plugin marketplaces CSS pins Select bar above .ov-head, keeps column 1 at 
   assert.match(css, /\.plugin-row-holds,\s*\.plugin-row-cant-select\s*\{/, 'holds and cant-select share one base typography rule');
 });
 
+test('Plugin marketplaces list folds a uniquely matched moved installed skill into its listing row for count and inline rows', async () => {
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{
+      name: 'doc-kit', version: '1.2.0', description: 'Read PDFs and clean tables.', folder: 'plugins/doc-kit',
+      components: { skills: 2, commands: 0, agents: 1, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] },
+    }],
+    states: {
+      'doc-kit': {
+        'copilot-cli': { state: 'installed', version: '1.2.0', path: '/tmp/g', skills: ['pdf-reader', 'table-clean'] },
+        'codex-cli': { state: 'installed', version: '1.2.0', path: '/tmp/x', skills: ['pdf-reader', 'table-clean'] },
+      },
+    },
+  };
+  const movedDetail = emptyDetail({
+    skills: [
+      { name: 'pdf-reader', description: 'Reads PDFs.', text: '# PDF', path: 'skills/pdf-reader', file: '/markets/team/plugins/doc-kit/skills/pdf-reader/SKILL.md' },
+      { name: 'table-clean', description: 'Cleans tables.', text: '# Tables', path: 'skills/table-clean' },
+    ],
+    agents: [{ name: 'sql-reviewer', description: 'Checks SQL.', text: '# SQL', path: 'agents/sql-reviewer.md' }],
+    installed: {
+      'copilot-cli': {
+        skills: [
+          { name: 'pdf-reader', description: 'Reads PDFs.', text: '# PDF', path: 'skills/old-pdf-location', file: '/tmp/g/skills/old-pdf-location/SKILL.md' },
+          { name: 'table-clean', description: 'Cleans tables.', text: '# Tables', path: 'skills/table-clean' },
+        ],
+        commands: [], agents: [{ name: 'sql-reviewer', description: 'Checks SQL.', text: '# SQL', path: 'agents/sql-reviewer.md' }], instructions: [], version: '1.2.0',
+      },
+      'codex-cli': {
+        skills: [
+          { name: 'pdf-reader', description: 'Reads PDFs.', text: '# PDF', path: 'skills/old-pdf-location', file: '/tmp/x/skills/old-pdf-location/SKILL.md' },
+          { name: 'table-clean', description: 'Cleans tables.', text: '# Tables', path: 'skills/table-clean' },
+        ],
+        commands: [], agents: [], instructions: [], version: '1.2.0',
+      },
+    },
+  });
+  const view = makeView([entry], ['claude-cli', 'copilot-cli', 'codex-cli']);
+  api.pluginDetail = async () => movedDetail;
+  try {
+    const page = setup(view);
+    const btn = findById(page(), 'pparts-0-doc-kit')!;
+    btn.click();
+    await flush();
+    const loadedBtn = findById(page(), 'pparts-0-doc-kit')!;
+    assert.equal(textOf(loadedBtn), '3 parts', 'list count agrees with plugin page (2 skills + 1 agent, not 4 parts)');
+    assert.equal(loadedBtn.attrs.title, '2 skills · 1 agent');
+    const panel = findById(page(), 'pparts-panel-0-doc-kit')!;
+    const headings = findAll(panel, el => el.tag === 'h4').map(textOf);
+    assert.deepEqual(headings, ['Skills (2)', 'Agents (1)']);
+    const pdfRows = findAll(panel, el => el.tag === 'li' && textOf(el).includes('pdf-reader'));
+    assert.equal(pdfRows.length, 1, 'inline fold lists moved pdf-reader once');
+    assert.match(textOf(pdfRows[0]!), /In Copilot CLI \(1\.2\.0\) and Codex \(1\.2\.0\) this skill sits in another folder\./);
+    assert.doesNotMatch(textOf(panel), /Only in Copilot CLI/);
+  } finally {
+    setRenderer(() => {});
+    delete api.pluginDetail;
+  }
+});
+
 test('Partial failure lead keeps clickable plugin links, hover says names once, stopped/abbreviated runs keep subjects, and short-window height cap leaves tall windows uncapped', async () => {
   const { pluginsResult } = await import('../src/pluginspage.ts');
   const { closeRun } = await import('../src/pluginstate.ts');

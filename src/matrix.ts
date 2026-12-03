@@ -1119,7 +1119,7 @@ function copyQuote(skill: ItemRow, tool: Tool, others: Tool[]): Child[] | undefi
   return text ? [inMarks(text)] : undefined;
 }
 
-type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out';
+type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out' | 'profiles';
 export const OPENCODE_SHARED_NOTE = 'OpenCode reads this skill from Claude Code’s skills folder.';
 /** Whether OpenCode has a verified, enabled shared-folder read route from Claude Code for `key` (said on Overview and tool-tab copy choices). */
 export function openCodeReadsFromClaude(home: HomeView | undefined, kind: PageKind, key: string): boolean {
@@ -1143,10 +1143,10 @@ const copyGroups = (t: Table, skill: ItemRow): Tool[][] => {
  * copy it leaves as it is, where one does); the latest copy's is the main one. Copies that are the same are one choice. Its
  * layout at each width is style.css "The copy question"; its words' rules are copywords.ts. `then`: run once a choice's click
  * is done (first setup's walkthrough goes on). `surface`: which surface draws the question (`'card'` in Library/tool tabs,
- * `'walk'` in the walkthrough band, `'waiting'` or `'taken-out'` on Settings), deciding button IDs, card-mark occurrences, title
- * wording, and whether Read both copies is offered.
+ * `'walk'` in the walkthrough band, `'waiting'` or `'taken-out'` on Settings, `'profiles'` on Profiles), deciding button IDs,
+ * card-mark occurrences, title wording, and whether Read both copies is offered.
  */
-function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, surface: CopySurface = 'card', page?: { place: PagePlace; marks: (FileMark | undefined)[] }) {
+function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, surface: CopySurface = 'card', page?: { place: PagePlace; marks: (FileMark | undefined)[] }, extra?: Pick<Click, 'focus'>) {
   const versions = skill.versions ?? {}, tools = toolsFor(t, skill.kind);
   // The copies that count: each tool's own, but where a tool can't take the item (it keeps its own copy).
   const groups = copyGroups(t, skill), compared = groups.flat();
@@ -1207,7 +1207,7 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
         // choice does is the note's, above the copies (copywords.ts choiceSummary); a row says only what it leaves as it is.
         const keeping = others.filter(entry => skill.anotherWay?.[entry]);
         const said = copyQuote(skill, tool, others);
-        return h('button.version', { type: 'button', id: elId(`${prefix}use`, skill, tool), 'aria-label': `Use ${tools}’s copy`, disabled: !!writeOff(kindStops(skill.kind)), ...whyOff(selectOff()), onclick: () => void applyClick(turnOn(t, skill, tool)).then(then) },
+        return h('button.version', { type: 'button', id: elId(`${prefix}use`, skill, tool), 'aria-label': `Use ${tools}’s copy`, disabled: !!writeOff(kindStops(skill.kind)), ...whyOff(selectOff()), onclick: () => void applyClick(extra ? { ...turnOn(t, skill, tool), ...extra } : turnOn(t, skill, tool)).then(then) },
           who,
           h('span.version-says', {},
             said ? h('span.version-text', {}, ...said) : null,
@@ -1239,12 +1239,12 @@ export function copyQuestion(t: Table, kind: PageKind, key: string, then: () => 
   const skill = rowByKey(kind, key);
   return skill && isDiffering(skill) ? compareChoices(t, skill, false, then, 'walk') : null;
 }
-/** The same question on the Library's table, for a page with none of its own (Settings' waiting and taken-out lists: settingspage.ts; the Overview's walkthrough: overview.ts), returning its block and card marks for placePanel. */
-export function libraryCopyQuestion(kind: PageKind, key: string, then: () => void, place: PagePlace, surface: Exclude<CopySurface, 'card'>): { block: HTMLElement; marks: (FileMark | undefined)[] } | null {
+/** The same question on the Library's table, for a page with none of its own (Settings, Overview walkthrough, Harnesses, Profiles), returning its block and card marks for placePanel. */
+export function libraryCopyQuestion(kind: PageKind, key: string, then: () => void, place: PagePlace, surface: Exclude<CopySurface, 'card'>, extra?: Pick<Click, 'focus'>): { block: HTMLElement; marks: (FileMark | undefined)[] } | null {
   const skill = rowByKey(kind, key);
   if (!skill || !isDiffering(skill)) return null;
   const marks: (FileMark | undefined)[] = [];
-  const block = compareChoices(useLibrary(), skill, false, then, surface, { place, marks });
+  const block = compareChoices(useLibrary(), skill, false, then, surface, { place, marks }, extra);
   return { block, marks };
 }
 
@@ -2205,8 +2205,8 @@ function tableOf(name: keyof typeof views, kinds: PageKind[], harness?: Tool, fi
   const { view } = t;
   if (!state.home || (!view.comparing && !view.confirmDelete && !view.openFile)) return t;
   const answer = answerFor(t);
-  // Wait while Find is still reading, or when search already published a newer readId ahead of the renderer's HomeView.
-  if (searching(t) && ((!answer && findAnswer.state === 'reading') || (answer?.readId !== undefined && answer.readId > state.home.readId))) return t;
+  // Wait while no usable Find answer is in hand and Find is still reading or ahead of the renderer's HomeView.
+  if (searching(t) && !answer && (findAnswer.state === 'reading' || aheadOfHome(findAnswer.data))) return t;
   const { shown, plugins } = drawnRows(t, pins), drawn = [...shown, ...plugins];
   const holds = (id: string) => drawn.some(row => idOf(row) === id);
   if (view.comparing && view.openedOn !== state.visit && rowsIn(t).some(skill => idOf(skill) === view.comparing && isDiffering(skill))) view.comparing = undefined;
@@ -2290,9 +2290,17 @@ const holdsFindText = (t: Table, row: ItemRow | PluginRow) => {
 interface FindAnswer { text: string; home: string; readId?: number; hits: Map<string, SearchHit>; catalog: SearchHit[] }
 /**
  * The answer in hand: the latest ask's (an older ask's answer is dropped, pagedata.ts), kept across reads and through a reply
- * that main has no index yet, until another is kept or another home is taken (findInHome). Used only for its text and home (hitsFor).
+ * that main has no index yet, until another is kept or another home is taken (findInHome). Used only while its text and home
+ * are those on screen and its read is no newer than the home's (answerFor).
  */
 const findAnswer = pageData<FindAnswer>();
+/**
+ * Kept while `findAnswer.data` is ahead of `state.home.readId` (answerFor): set when an answer ahead of the home replaces one
+ * that is not (askFind), kept through later answers that are also ahead, and let go when an answer that is not ahead is kept or another home is taken (findInHome).
+ */
+let priorAnswer: FindAnswer | undefined;
+/** Whether a Find answer belongs to a newer HomeView readId than `state.home`. */
+const aheadOfHome = (answer?: FindAnswer) => answer?.readId !== undefined && state.home?.readId !== undefined && answer.readId > state.home.readId;
 /** Two answers alike: the same text and home, and the same rows in the same order, with the same excerpts. */
 const sameAnswer = (one?: FindAnswer, other?: FindAnswer) => !!one && !!other && JSON.stringify([one.text, one.home, [...one.hits.values()], one.catalog]) === JSON.stringify([other.text, other.home, [...other.hits.values()], other.catalog]);
 /**
@@ -2306,11 +2314,10 @@ async function askFind(text: string): Promise<'dropped' | 'same' | 'new'> {
   const read = await readPageData(findAnswer, async () => {
     const answer = await window.centralKnot.search(text, views.library.revealed);
     return answer.ready ? { text, home: answer.home, readId: answer.readId, hits: new Map(answer.rows.filter(hit => !hit.kind).map(hit => [hit.id, hit])), catalog: answer.rows.filter(hit => hit.kind) } : null;
-  });
+  }, next => { if (!aheadOfHome(next)) priorAnswer = undefined; else if (findAnswer.data && !aheadOfHome(findAnswer.data)) priorAnswer = findAnswer.data; });
   if (read === 'dropped') return 'dropped';
   if (read === 'ready' ? sameAnswer(before.data, findAnswer.data) : before.noIndex) return 'same';
-  const ahead = !!findAnswer.data?.readId && !!state.home?.readId && findAnswer.data.readId > state.home.readId;
-  if (read === 'ready' && !ahead) followHold();
+  if (read === 'ready' && !aheadOfHome(findAnswer.data)) followHold();
   return 'new';
 }
 /** The Library's Find asked again while it has text, wherever the person is (or for more of the group's rows); the Library is drawn again only for another answer. */
@@ -2319,7 +2326,7 @@ function askAgain() {
   if (!text.trim()) return;
   void askFind(text).then(came => {
     if (came === 'dropped') return;
-    if (findAnswer.data?.readId !== undefined && state.home?.readId !== undefined && findAnswer.data.readId > state.home.readId) return;
+    if (aheadOfHome(findAnswer.data)) return;
     const settled = settlePendingOpen();
     if (settled === 'none' && (came !== 'new' || state.page !== 'library')) return;
     if (state.page !== 'library') return;
@@ -2332,9 +2339,10 @@ function askAgain() {
 }
 // At each index main publishes (search.ts searchFollower, at every view), so the answer in hand is the newest on return.
 window.centralKnot.onSearchPublished(askAgain);
-/** Another home taken (app.ts accept): the answer in hand, and an ask on its way, let go unless it is that home's already; asked again. */
+/** Another home taken (app.ts accept): the answer in hand, prior answer, and an ask on its way, let go unless they are that home's already; asked again. */
 export function findInHome(home: string) {
   if (findAnswer.data?.home !== home) resetPageData(findAnswer);
+  if (priorAnswer?.home !== home) priorAnswer = undefined;
   askAgain();
 }
 /** Find given new text (typed, Escape, Clear Find, a link that lets it go, a view started afresh): an armed Delete disarms, the group's first rows only are drawn, and on the Library the rows held are let go. */
@@ -2354,8 +2362,12 @@ function findTyped(t: Table, text: string) {
 }
 /** The Library's list while its Find has text: one list of the rows Find finds (foundRows), under one heading, Sort at Best match. */
 const searching = (t: Table) => !t.tool && !filesView(t) && !!t.view.find.trim();
-/** The answer in hand, on the Library's list while its Find has text and the answer is for that text and the home on screen; else none. */
-const answerFor = (t: Table) => { const answer = findAnswer.data; return searching(t) && answer?.text === t.view.find && answer.home === state.home?.home ? answer : undefined; };
+/** The answer in hand for the Library's Find: matching text, home and readId <= state.home.readId, falling back to priorAnswer while findAnswer is ahead. */
+const answerFor = (t: Table) => {
+  if (!searching(t)) return undefined;
+  const answer = aheadOfHome(findAnswer.data) ? priorAnswer : findAnswer.data;
+  return answer?.text === t.view.find && answer.home === state.home?.home && !aheadOfHome(answer) ? answer : undefined;
+};
 /** The Library's own rows the answer in hand found (answerFor), by row id, best first. */
 const hitsFor = (t: Table) => answerFor(t)?.hits;
 /** Whether Find finds a row: in the answer in hand (hitsFor), else as holdsFindText says. */
@@ -2828,7 +2840,7 @@ function turnOn(t: Table, skill: ItemRow, use?: Tool, seen?: boolean): Click {
   return mainClick(t, skill, true, [seen === undefined ? change : { ...change, seenOn: seen }], plugins, said, plugins.left, focusOn(t, skill));
 }
 
-/** One Library row's Turn on click (including any matching plugin item disabled in a managed tool), for another page (sourcespage.ts). */
+/** One Library row's Turn on click (including any matching plugin item disabled in a managed tool), for another page (sourcespage.ts and profilespage.ts via applyClick, Settings' app.ts addTakenOut via carryOut; never queued in the Library's clickList). */
 export function turnOnRow(kind: PageKind, key: string, seen?: boolean, focus?: () => string): Click | undefined {
   const row = rowByKey(kind, key);
   if (!row) return undefined;
@@ -3077,6 +3089,23 @@ function tabPluginSwitch(t: Table, skill: ItemRow, through: PluginItemAt, id: st
   } });
 }
 
+/** Shared Add / Choose… control for a found item (Library's `addButton` and Profiles' `#pf-found` rows), with `addLabel` and `endsOnHover` forecast. */
+export function foundAddButton(
+  skill: ItemRow,
+  item: LibraryItem | undefined,
+  tools: readonly Tool[],
+  { id, question, disabled, whyDisabled, expanded, controls, onClick }: { id: string; question?: 'open' | 'closed'; disabled: boolean; whyDisabled?: string; expanded?: boolean; controls?: string; onClick: () => void },
+): HTMLElement {
+  const label = addLabel(skill, item, tools, question);
+  const name = question ? `Choose copy of ${nameOf(skill)}` : label;
+  return h(`button.btn.outline.small.add-item${question ? '.add-choose' : ''}`, {
+    type: 'button', id, title: label, 'aria-label': name, ...(question ? { 'aria-description': label } : {}),
+    ...(expanded !== undefined ? { 'aria-expanded': String(expanded) } : {}), ...(controls ? { 'aria-controls': controls } : {}),
+    disabled, ...whyOff(whyDisabled), ...(question || !canAdd(skill) ? {} : endsOnHover(label, () => switchClicks(skill))),
+    onclick: (event: Event) => { event.stopPropagation(); onClick(); },
+  }, question ? 'Choose…' : 'Add');
+}
+
 /**
  * A found item's Add, in the switch's place: a click takes it into Central Knot and turns it on, or (its copies differ) opens
  * the question of which copy, and a second click closes it (flip). As wide as the switch (style.css .add-item), so the name
@@ -3084,11 +3113,9 @@ function tabPluginSwitch(t: Table, skill: ItemRow, through: PluginItemAt, id: st
  */
 function addButton(t: Table, skill: ItemRow, id: string) {
   const question = isDiffering(skill) ? (t.view.comparing === idOf(skill) ? 'open' : 'closed') : undefined;
-  const label = addLabel(skill, itemOf(skill), toolsFor(t, skill.kind), question);
-  const name = question ? `Choose copy of ${nameOf(skill)}` : label;
-  return h(`button.btn.outline.small.add-item${question ? '.add-choose' : ''}`, { type: 'button', id, title: label, 'aria-label': name, ...(question ? { 'aria-description': label } : {}),
-    disabled: queueOff(kindStops(skill.kind)) || !canAdd(skill), ...(question || !canAdd(skill) ? {} : endsOnHover(label, () => switchClicks(skill))),
-    onclick: (event: Event) => { event.stopPropagation(); flip(t, skill, true); } }, question ? 'Choose…' : 'Add');
+  return foundAddButton(skill, itemOf(skill), toolsFor(t, skill.kind), {
+    id, question, disabled: queueOff(kindStops(skill.kind)) || !canAdd(skill), onClick: () => flip(t, skill, true),
+  });
 }
 
 /**
@@ -3866,7 +3893,7 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
  * looked at again first with no pass run (the look), so a refused click changes nothing; the click is refused unless the tool is
  * still here and its switch stands as `drawn` (libraryrow.ts switchDrawn) and `still` holds; else the row's own click
  * (rowClicks.inHarness) and sentence, or `said`'s (and on its Undo, History's). Sent by the Library's opened row, and by a plugin's
- * page (pluginpage.ts itemSwitch, useOverOwnCopy), whose `still` reads its plugin again.
+ * page (pluginpage.ts renderCell, clashMeta), whose `still` reads its plugin again.
  */
 export function flipInHarness(kind: PageKind, key: string, name: string, tool: string, drawn: SwitchDrawn,
   more: { still?: () => Promise<boolean>; said?: Click['said'] } = {}) {
