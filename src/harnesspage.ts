@@ -25,7 +25,7 @@ import { caughtUpBand, resetTablesForHarness, itemsTable, emptyList } from './ma
 import { kindSource } from './itemrow.ts';
 import { inLibrary } from './libraryrow.ts';
 import { aboutInstructions, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
-import { browse, clickOn, harnessInstallId, harnessSwitchId, lineBox, loadPlugins, market, marketWhere, pluginBusy, shownDetail, titleShared, turnPlugin } from './pluginstate.ts';
+import { browse, clickOn, harnessInstallId, harnessPageId, harnessSwitchId, harnessUninstallId, lineBox, loadPlugins, market, marketWhere, pluginBusy, shownDetail, titleShared, turnPlugin } from './pluginstate.ts';
 import { copyButton, fact, kindEmpty, noToolsState, notRead } from './pages.ts';
 
 /** A tab's name: the page of the same name's title, but Plugins for the plugins installed in that tool (their page's is pageNames.plugins). */
@@ -217,17 +217,14 @@ function tabs(home: HomeView, tool: HarnessId) {
     return { shown: counted.total, title: [`${counted.total} in ${names[tool]}`, parts].filter(Boolean).join(' · ') };
   };
   return h('div.harness-tabs', { role: 'tablist', 'aria-label': `${names[tool]}` },
-    HARNESS_TABS.flatMap(tab => {
+    HARNESS_TABS.map(tab => {
       const info = describe(tab);
-      const btn = h(`button.harness-tab${state.harnessTab === tab ? '.selected' : ''}${info?.shown === '—' ? '.harness-tab-none' : ''}`, {
+      return h(`button.harness-tab${state.harnessTab === tab ? '.selected' : ''}${info?.shown === '—' ? '.harness-tab-none' : ''}`, {
         type: 'button', role: 'tab', id: `harness-tab-${tab}`, 'aria-selected': String(state.harnessTab === tab),
         disabled: !!state.busy && state.harnessTab !== tab, title: info?.title,
         ...(info?.unread ? { 'aria-description': info.unread } : {}),
         onclick: () => goHarness(tool, tab),
       }, tabLabel(tab), typeof info?.shown === 'number' && info.shown > 0 ? h('span.harness-tab-count', {}, String(info.shown)) : null);
-      if (tab !== 'plugins' || state.harnessTab !== 'plugins' || takesPlugins(tool)) return [btn];
-      const note = itemOnlyNote(tool), here = pluginsIn(tool);
-      return [btn, infoMark('harness-plugins-about', `Plugins in ${names[tool]}`, here.state === 'read' && here.active.length > 0 ? [note.put, note.stay] : note.stay)];
     }));
 }
 
@@ -280,21 +277,21 @@ function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin,
   const live = liveClickRow(entry.source, plugin.name, tool);
   const items = !!mark && itemsThere(mark, tool), partial = items && !itemsAllIn(entry, plugin.name, tool);
   const itemState = items && own && !own.line;
-  // whyNoneIn is empty once any item is on, so mixed clashes also format entry.items clashes via notInWhy.
+  // whyNoneIn's notIn reasons are empty once any item is on, so mixed clashes also format entry.items clashes via notInWhy.
   const clashes = itemState && partial ? (entry.items?.[plugin.name]?.clashes ?? []).filter(clash => clash.tool === tool) : [];
   const why = itemState && partial ? [...whyNoneIn(entry, plugin.name, tool), ...(clashes.length ? notInWhy(tool, plugin.name, clashes.map(clash => ({ name: clash.name, kind: clash.kind, out: clash.clash }))) : [])].join(' ') : '';
-  const stateText = own ? own.line ?? (itemState ? itemsOnWords(entry, plugin.name, tool) : mark && (mark === 'kept-off' || mark === 'stays' || own.held) ? MARK_WORDS[mark] : undefined) : undefined;
+  const stateText = own ? own.line ?? (itemState ? (partial ? itemsOnWords(entry, plugin.name, tool) : undefined) : mark && (mark === 'kept-off' || mark === 'stays' || own.held) ? MARK_WORDS[mark] : undefined) : undefined;
   const stateTip = own?.line && own.off ? (mark === 'kept-off' ? `${words} ${own.off}` : own.off) : why || words;
   const cardText = own?.line && own.off ? own.off : why || undefined;
   const stateWhy = stateText && cardText ? infoMark(`harness-plugin-why-${entry.name}-${plugin.name}`, `${named}: ${stateText}`, cardText) : null;
   const stateRow = stateText ? (stateWhy ? h('span.harness-plugin-state-line', {}, h('span.harness-plugin-state', { title: stateTip }, stateText), stateWhy) : h('span.harness-plugin-state', { title: stateTip }, stateText)) : null;
   const does = own && mark && market.view ? boxDoes(market.view, entry, plugin.name, tool, mark, own.ticked, true, named) : undefined;
   const disabled = own?.off || live.text || state.busy || pluginBusy(entry.source, plugin.name);
-  const pageLink = hasPluginsPage ? button({ variant: 'link', size: 'small', label: 'Its page', name: `Open ${named} in ${pageNames.plugins}`, id: `harness-plugin-${entry.name}-${plugin.name}`,
+  const pageLink = hasPluginsPage ? button({ variant: 'link', size: 'small', label: 'Its page', name: `Open ${named} in ${pageNames.plugins}`, id: harnessPageId(entry.source, plugin.name),
     onclick: () => { showPage('plugins'); browse({ source: entry.source, plugin: plugin.name, tab: 'plugins', find: '', category: undefined, hookTool: tool }); } }) : null;
   const control = own ? toggle({ on: own.ticked, partial, label: `${named} in ${names[tool]}`, disabled, attrs: does ? { title: does, 'aria-description': does } : {},
     id: harnessSwitchId(entry.source, plugin.name), onchange: () => turnPlugin(entry, plugin.name, own.ticked ? 'keep-out' : 'let-in', tool) }) : null;
-  const [uninstall, question] = own ? uninstallControl(entry, plugin, tool, `harness-plugin-uninstall-${entry.name}-${plugin.name}`, own, showMarket) : [null, null];
+  const [uninstall, question] = own ? uninstallControl(entry, plugin, tool, harnessUninstallId(entry.source, plugin.name), own, showMarket) : [null, null];
   // Its id is the row's installed id: two plugins' names joined by a hyphen with their marketplaces' can be one string.
   const updates = market.view?.canWrite ? updateOps(market.view, entry, plugin).filter(op => op.tool === tool) : [];
   const update = updates.length ? updateButton(updates, `harness-plugin-update-${installId}`, { row: true }) : null;
@@ -382,35 +379,42 @@ function pluginsTab(tool: HarnessId) {
   const native = takesPlugins(tool), hasPluginsPage = !absentKinds().includes('plugins'), ready = market.read.state === 'ready';
   const staleRead = ready ? undefined : market.read.state === 'reading' ? 'Reading marketplaces…' : 'Marketplaces could not be read again; click Try again first.';
   // What could not be checked is said, so the list is never taken for everything installed.
-  const unsure = [...plugins.unknown.map(({ plugin, reason }) => `${pluginTitle(plugin)}: ${reason}`), ...plugins.unreadable.map(name => `${name} could not be read.`)];
-  const unsureNote = unsure.length ? h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'), h('span', {}, `Not known for ${plural(unsure.length, 'plugin')}: ${unsure.join(' ')} `,
-    retry('harness-plugins-unsure-retry', 'link', 'micro', plugins.unreadable.length > 0))) : null;
+  const unknownLine = plugins.unknown.length ? `Not known for ${plural(plugins.unknown.length, 'plugin')}: ${plugins.unknown.map(({ plugin, reason }) => `${pluginTitle(plugin)}: ${reason}`).join(' ')}` : '';
+  const unsureLines = [unknownLine, ...plugins.unreadable.map(name => `${name} could not be read.`)].filter(Boolean);
+  const unsureNotes = unsureLines.map((line, at) => h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'),
+    h('span', {}, at === unsureLines.length - 1 ? [line, ' ', retry('harness-plugins-unsure-retry', 'link', 'micro', plugins.unreadable.length > 0)] : line)));
   const shownIds = new Set(active.map(item => item.installId));
   const unlisted = native ? (state.home?.pluginItems ?? []).filter(install => install.tool === tool && !install.listed && !shownIds.has(installId(install.plugin, install.marketName))) : [];
   const unlistedNote = unlisted.length ? h('p.tools-note', { id: 'harness-plugins-unlisted' }, icon('info', 14, 'tone-muted'),
     `Installed from an unlisted marketplace: ${andList(unlisted.map(install => `${install.plugin} (${install.marketName})`))}.`) : null;
   const unread = pluginsInstalled(state.home, tool).state === 'unknown' ? h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'), pluginsUnreadText(tool)) : null;
-  const complete = ready && !unread && !unsure.length && !plugins.hasUnknown && !view.listUnread;
+  const complete = ready && !unread && !unsureLines.length && !plugins.hasUnknown && !view.listUnread;
   const availFold = available.length ? availableFold(view, tool, available, !active.length && !unlisted.length, hasPluginsPage, staleRead) : null;
   if (!active.length && !unlisted.length && !availFold) {
     if (!ready) return page(false, market.read.state === 'reading' ? h('p.empty', {}, 'Reading marketplaces…') : emptyState('circle-alert', 'Marketplaces could not be read again', 'Nothing changed.', retry()));
     if (complete && !view.marketplaces.length) {
       const noMarketBody: Child | Child[] = hasPluginsPage
         ? ['Plugins come from marketplaces. Add one on ', h('button.inline-link', { type: 'button', id: 'harness-open-marketplaces', onclick: () => showPage('plugins') }, pageNames.plugins), '.']
-        : 'Plugins come from marketplaces.';
-      return page(true, emptyState('puzzle', `No ${pageNames.plugins.toLowerCase()} yet.`, noMarketBody));
+        : `A marketplace is added on ${pageNames.plugins}, which shows when a tool that takes plugins is managed.`;
+      return page(true, emptyState('puzzle', hasPluginsPage ? `No ${pageNames.plugins.toLowerCase()} yet.` : `No ${pageNames.plugins.toLowerCase()}.`, noMarketBody));
     }
     if (complete) return page(true, emptyState('puzzle', native ? `No plugins in ${names[tool]}` : `No plugin items can be put in ${names[tool]}`,
-      native ? (!view.clis[tool] ? blocked(view, view.marketplaces[0]!, tool) : `None of the plugins in your marketplaces can be installed in ${names[tool]}.`) : itemOnlyNote(tool).stay));
-    if (plugins.hasUnknown && !unread && !unsureNote) return page(true, h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'), viewStopped(view) ?? (native ? recordUnread(tool) : `What plugin items are in ${names[tool]} couldn’t be read now.`)));
-    if (view.listUnread && !unread && !unsureNote) return page(true, emptyState('circle-alert', 'The list of marketplaces could not be read', 'Nothing changed.', retry()));
-    return page(true, unread, unsureNote);
+      native ? (!view.clis[tool] ? blocked(view, view.marketplaces[0]!, tool) : `None of the plugins in your marketplaces can be installed in ${names[tool]}.`)
+        : `None of your marketplaces’ plugins have items ${names[tool]} can take.`));
+    if (plugins.hasUnknown && !unread && !unsureLines.length) return page(true, h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'),
+      h('span', {}, viewStopped(view) ?? (native ? recordUnread(tool) : `What plugin items are in ${names[tool]} couldn’t be read now.`), ' ', retry('harness-plugins-retry', 'link', 'micro'))));
+    if (view.listUnread && !unread && !unsureLines.length) return page(true, emptyState('circle-alert', 'A list of marketplaces could not be read', 'Nothing changed.', retry()));
+    return page(true, unread, ...unsureNotes);
   }
-  const listUnreadNote = view.listUnread && ready ? h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'), h('span', {}, 'The list of marketplaces could not be read. ', retry('harness-plugins-retry', 'link', 'micro'))) : null;
+  const listUnreadNote = view.listUnread && ready ? h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'), h('span', {}, 'A list of marketplaces could not be read. ', retry('harness-plugins-retry', 'link', 'micro'))) : null;
+  const unknownNote = plugins.hasUnknown && ready && !unread && !unsureLines.length && !view.switchProblem
+    ? h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'), h('span', {}, native ? recordUnread(tool) : `Some plugin items in ${names[tool]} could not be checked.`, ' ', retry('harness-plugins-unknown-retry', 'link', 'micro'))) : null;
   const stopped = (active.length || available.length) ? viewStopped(view) : undefined;
   const stoppedNote = stopped ? h('p.tools-note', { id: 'harness-plugins-stopped' }, icon(view.canWrite ? 'circle-alert' : 'eye', 14, view.canWrite ? 'tone-warning' : 'tone-muted'), stopped) : null;
-  const intro = !native && view.marketplaces.length && !active.length ? h('p.tools-note', { id: 'harness-plugins-intro' }, itemOnlyNote(tool).put) : null;
-  return page(true, unread, listUnreadNote, unsureNote, unlistedNote, stoppedNote, intro,
+  const note = !native ? itemOnlyNote(tool) : undefined;
+  const intro = note && view.marketplaces.length && !active.length ? h('p.tools-note', { id: 'harness-plugins-intro' }, `${note.put} ${note.stay}`) : null;
+  const activeHead = note && active.length ? h('div.harness-plugins-head', { 'data-info-block': true }, h('span', {}, `Plugin items in ${names[tool]}`), infoMark('harness-plugins-about', `Plugins in ${names[tool]}`, [note.put, note.stay])) : null;
+  return page(true, unread, listUnreadNote, ...unsureNotes, unknownNote, unlistedNote, stoppedNote, intro, activeHead,
     active.length ? h('div.harness-plugins', { role: 'list' }, active.map(item => pluginRow(item, tool, hasPluginsPage))) : null,
     availFold);
 }

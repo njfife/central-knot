@@ -53,6 +53,9 @@ function check(name, ok, detail) {
   console.error(`FAIL [${flowRunning}] ${name}${detail === undefined ? '' : `: ${JSON.stringify(detail)?.slice(0, 2000)}`}`);
 }
 const same = (name, actual, expected) => check(name, JSON.stringify(actual) === JSON.stringify(expected), { actual, expected });
+/** Encodes a Harnesses Plugins tab row control id the same way pluginstate.ts pluginDomKey does. */
+const pluginDomKey = (source, plugin) => [source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0).toString(16)}_`)).join('-');
+const harnessRowId = (kind, source, plugin) => `${kind ? `harness-plugin-${kind}` : 'harness-plugin'}-${pluginDomKey(source, plugin)}`;
 // A file a poll reads; empty for the moment the app's checked write has it moved aside.
 const readNow = path => { try { return readFileSync(path, 'utf8'); } catch { return ''; } };
 /** A JSON file's value, or undefined where it is missing or isn't JSON. */
@@ -496,9 +499,10 @@ async function backFlow() {
   await a.click(byId('nav-harnesses'));
   await a.click(byId('harness-claude-cli'));
   await a.click(byId('harness-tab-plugins'));
-  for (let tries = 0; tries < 50 && !(await a.exists(byId('harness-plugin-back-market-issue-tracker'))); tries++) await wait(100);
-  const tabBeforeOpen = [await a.exists('#harness-body .tools-note'), (await a.text(byId('harness-plugin-back-market-issue-tracker')))?.trim() ?? ''];
-  await a.click(byId('harness-plugin-back-market-issue-tracker'));
+  const issuePageId = harnessRowId('', market, 'issue-tracker');
+  for (let tries = 0; tries < 50 && !(await a.exists(byId(issuePageId))); tries++) await wait(100);
+  const tabBeforeOpen = [await a.exists('#harness-body .tools-note'), (await a.text(byId(issuePageId)))?.trim() ?? ''];
+  await a.click(byId(issuePageId));
   for (let tries = 0; tries < 50 && !(await a.exists('.crumb-here')); tries++) await wait(100);
   same('Its page replaces Open on Claude Code’s Plugins tab with the standing note gone and opens the plugin’s page',
     [...tabBeforeOpen, ...(await exactPlugin())], [false, 'Its page', 'back-market', 'issue-tracker']);
@@ -6089,14 +6093,14 @@ async function practiceFlow() {
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
   await a.click('#harness-tab-plugins');
-  for (let tries = 0; tries < 50 && !(await a.exists('#harness-plugin-ck-test-market-issue-tracker')); tries++) await wait(100);
+  const issuePageLink = `#${harnessRowId('', market, 'issue-tracker')}`;
+  for (let tries = 0; tries < 50 && !(await a.exists(issuePageLink)); tries++) await wait(100);
   same('Claude Code’s Plugins tab shows the version Claude Code has, not the marketplace catalog’s',
-    (await a.text('.harness-plugin:has(#harness-plugin-ck-test-market-issue-tracker) strong'))?.trim() ?? '', 'issue-tracker 1.9.0');
-  const switchId = (source, plugin) => `harness-plugin-switch-${[source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0).toString(16)}_`)).join('-')}`;
-  const tabSwitchId = switchId(market, 'issue-tracker'), tabSwitch = `#${tabSwitchId}`;
+    (await a.text(`.harness-plugin:has(${issuePageLink}) strong`))?.trim() ?? '', 'issue-tracker 1.9.0');
+  const tabSwitchId = harnessRowId('switch', market, 'issue-tracker'), tabSwitch = `#${tabSwitchId}`;
   same('Claude Code’s Plugins tab drops the standing note, moves the marketplace and description to row hover, puts switches first in DOM/left order, groups Its page right, and gives each row its tool switch',
     await a.run(`(() => {
-      const row = document.querySelector('.harness-plugin:has(#harness-plugin-ck-test-market-issue-tracker)');
+      const row = document.querySelector('.harness-plugin:has(${issuePageLink})');
       const sw = document.querySelector(${JSON.stringify(tabSwitch)});
       const text = row?.querySelector('.harness-plugin-text');
       const acts = row?.querySelector('.harness-plugin-actions');
@@ -6104,7 +6108,7 @@ async function practiceFlow() {
       const leftOrder = !!(sw && text && acts && sw.getBoundingClientRect().right <= text.getBoundingClientRect().left + 1 && text.getBoundingClientRect().right <= acts.getBoundingClientRect().left + 1);
       const firstFocusable = row?.querySelector('button:not(:disabled)')?.id ?? null;
       return [standing, !!row?.querySelector('.harness-plugin-note'), row?.title ?? '',
-        document.querySelector('#harness-plugin-ck-test-market-issue-tracker')?.textContent?.trim() ?? '',
+        document.querySelector(${JSON.stringify(issuePageLink)})?.textContent?.trim() ?? '',
         sw?.getAttribute('role') ?? null, sw?.getAttribute('aria-checked') ?? null, sw?.getAttribute('aria-label') ?? null, sw?.disabled ?? null, leftOrder, firstFocusable];
     })()`),
     [false, false, 'ck-test-market · Look up and triage issues through an MCP server.', 'Its page', 'switch', 'true', 'issue-tracker in Claude Code', false, true, tabSwitchId]);
@@ -6117,7 +6121,7 @@ async function practiceFlow() {
   dirJson.plugins['spark@anthropic-plugin-directory'] = [{ scope: 'user', installPath: sparkDir, version: '1.0.0', directoryRepositoryKey: 'github.com/github/copilot-plugins#plugins/spark' }];
   writeFileSync(dirRecord, JSON.stringify(dirJson, null, 2));
   await a.click('#header-refresh');
-  const sparkSwitch = `#${switchId(market, 'spark')}`;
+  const sparkSwitch = `#${harnessRowId('switch', market, 'spark')}`;
   for (let tries = 0; tries < 50 && !(await a.exists(sparkSwitch)); tries++) await wait(100);
   const dirReason = 'Claude Code has its copy from the Anthropic Directory: update or uninstall it in Claude Code (/plugin).';
   same('a plugin whose box is disabled shows its short box line on the row and a disabled switch described and hovered by the box’s reason',
@@ -6127,7 +6131,7 @@ async function practiceFlow() {
   rmSync(join(practice, '.claude/plugins/cache/anthropic-plugin-directory'), { recursive: true, force: true });
   await a.click('#header-refresh');
   for (let tries = 0; tries < 50 && await a.exists(sparkSwitch); tries++) await wait(100);
-  await a.click('#harness-plugin-ck-test-market-issue-tracker');
+  await a.click(issuePageLink);
   for (let tries = 0; tries < 30 && !(await a.exists('#pfile-0-skills-triage')); tries++) await wait(100);
   check('the plugin page says which version Claude Code has', /Installed · 1\.9\.0\s*Marketplace has 2\.0\.0/.test(await a.text('.plugin-panel')), await a.text('.plugin-panel'));
   check('a skill only an installed copy has says where it is outside its file button beside Update', await a.run(`(() => {
@@ -9804,13 +9808,11 @@ async function antigravityFlow() {
   await a.click('#nav-harnesses'); await a.click('#harness-antigravity-cli'); await a.click('#harness-tab-plugins');
   for (let tries = 0; tries < 50 && !(await a.exists('#harness-plugins-available')); tries++) await wait(100);
   const tab = await a.text('#harness-body') ?? '';
-  const agAbout = await a.text('#harness-plugins-about-card') ?? '';
-  check('its Plugins tab acts in place for skills and MCP servers without agents, keeps its own plugins in the tab info mark, and offers Put in Antigravity without pointing to Plugin marketplaces',
-    tab.includes('Put a plugin’s skills and MCP servers in Antigravity.')
-    && !tab.includes('Antigravity’s own plugins stay as they are.')
-    && agAbout.includes('Antigravity’s own plugins stay as they are.')
+  check('its Plugins tab acts in place for skills and MCP servers without agents, keeps its own plugins line without a tab-strip info mark, and offers Put in Antigravity without pointing to Plugin marketplaces',
+    tab.includes('Put a plugin’s skills and MCP servers in Antigravity. Antigravity’s own plugins stay as they are.')
+    && !(await a.exists('#harness-plugins-about'))
     && !tab.includes('A plugin’s page on Plugin marketplaces')
-    && (await a.all('.harness-plugin-avail button.outline', 'e.textContent.trim()')).includes('Put in Antigravity'), [tab, agAbout]);
+    && (await a.all('.harness-plugin-avail button.outline', 'e.textContent.trim()')).includes('Put in Antigravity'), [tab]);
   await fitsAtMinimum(a, 'Antigravity’s Plugins tab');
   if (canWriteRealHome) {
     // Instructions with six tools: empty base sentence, six matching folded, five matching + one edited (direct focus), and missing file unfolded.
@@ -9930,13 +9932,12 @@ async function openCodeFlow() {
   for (let tries = 0; tries < 50 && /Reading marketplaces/.test(await a.text('#harness-body') ?? ''); tries++) await wait(100);
   await pictures(a, 'opencode-page-plugins');
   const ocPlugins = await a.text('#harness-body') ?? '';
-  const ocAbout = await a.text('#harness-plugins-about-card') ?? '';
-  check('its Plugins tab with no marketplaces says No plugin marketplaces yet. with a link to Plugin marketplaces and keeps OpenCode’s own packages in the tab info mark',
+  check('its Plugins tab with no marketplaces says No plugin marketplaces yet. with a link to Plugin marketplaces and no tab-strip info mark',
     ocPlugins.includes('No plugin marketplaces yet.')
     && ocPlugins.includes('Plugins come from marketplaces. Add one on Plugin marketplaces.')
     && (await a.exists('#harness-open-marketplaces'))
-    && ocAbout.includes('OpenCode’s own packages stay as they are.')
-    && !(await a.exists('#harness-browse-plugins')), [ocPlugins, ocAbout]);
+    && !(await a.exists('#harness-plugins-about'))
+    && !(await a.exists('#harness-browse-plugins')), [ocPlugins]);
   await a.click('#harness-tab-about');
   const about = await a.text('#harness-body');
   check('About names its folders and its settings file', ['~/.config/opencode/skills', '~/.claude/skills', '~/.config/opencode/opencode.json', '~/.config/opencode/agents', '~/.config/opencode/AGENTS.md'].every(path => about.includes(path)), about);
@@ -14119,7 +14120,7 @@ esac
   check('Uninstall… is under Claude Code’s box on the plugin’s page, apart from its state line', await a.exists('.plugin-tool[data-tool="claude-cli"] #puninstall-0-issue-tracker-claude-cli')
     && !(await a.exists('.plugin-tool-state #puninstall-0-issue-tracker-claude-cli')), await a.text('.plugin-tool[data-tool="claude-cli"]'));
   writeFileSync(join(copy, 'skills/triage/SKILL.md'), `${readFileSync(join(copy, 'skills/triage/SKILL.md'), 'utf8')}\nEdited here.\n`);
-  const uninstallFrom = 'harness-plugin-uninstall-ck-test-market-issue-tracker', tabSwitch = `harness-plugin-switch-${[market, 'issue-tracker'].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0).toString(16)}_`)).join('-')}`, dataBefore = treeOf(join(home, '.claude/plugins/data'));
+  const uninstallFrom = harnessRowId('uninstall', market, 'issue-tracker'), tabSwitch = harnessRowId('switch', market, 'issue-tracker'), dataBefore = treeOf(join(home, '.claude/plugins/data'));
   /** The question, once its comparison of the copy has landed (it says "Comparing Claude Code’s copy…" until then). */
   const asked = async () => { for (let tries = 0; tries < 100 && /^Comparing/.test(await a.text('.uninstall-ask .band-text') ?? 'Comparing'); tries++) await wait(100); return a.text('.uninstall-ask .band-text'); };
   // The plugin's page closed first, so nothing has read its copy since the edit: the question's own comparison does.
@@ -14128,7 +14129,7 @@ esac
   await a.click('#header-refresh'); await done();
   // An option saved after the home was last read: the question's own read, as it opens, finds it.
   writeFileSync(settingsPath, JSON.stringify({ ...jsonOrNothing(settingsPath), pluginConfigs: { [id]: { options: { endpoint: 'https://issues.example.test' } } } }));
-  const tabPageLink = '#harness-plugin-ck-test-market-issue-tracker';
+  const tabPageLink = `#${harnessRowId('', market, 'issue-tracker')}`;
   const linkLeftBefore = await a.run(`document.querySelector(${JSON.stringify(tabPageLink)})?.getBoundingClientRect().left ?? -1`);
   const question = 'Uninstall issue-tracker from Claude Code? Installing it again gives the marketplace’s copy; the edits to this one are lost. Its saved options there are deleted for good.';
   await a.click(`#${uninstallFrom}`);
@@ -14942,11 +14943,13 @@ echo "$@" >> "$HOME/copilot.calls"
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
   await a.click('#harness-tab-plugins');
-  for (let tries = 0; tries < 60 && !(await a.exists('#harness-plugin-alpha-market-shared-kit')); tries++) await wait(100);
+  const alphaSharedPage = harnessRowId('', alphaM, 'shared-kit'), betaSharedPage = harnessRowId('', betaM, 'shared-kit'), soloPage = harnessRowId('', alphaM, 'solo-kit'), stalePage = harnessRowId('', alphaM, 'stale-kit'), incidentPage = harnessRowId('', officialM, 'incident-io');
+  const alphaSharedUninstall = harnessRowId('uninstall', alphaM, 'shared-kit'), soloUninstall = harnessRowId('uninstall', alphaM, 'solo-kit'), staleUninstall = harnessRowId('uninstall', alphaM, 'stale-kit');
+  for (let tries = 0; tries < 60 && !(await a.exists(`#${alphaSharedPage}`)); tries++) await wait(100);
 
   // 1. Ambiguous titles show marketplace inline; unique titles do not.
   same('ambiguous plugin titles show marketplace inline while unique titles stay bare',
-    await a.run(`(() => { const m = id => document.querySelector('.harness-plugin:has(#' + id + ') .harness-plugin-market')?.textContent ?? null; return [m('harness-plugin-alpha-market-shared-kit'), m('harness-plugin-beta-market-shared-kit'), m('harness-plugin-alpha-market-solo-kit'), m('harness-plugin-official-market-incident-io')]; })()`),
+    await a.run(`(() => { const m = id => document.querySelector('.harness-plugin:has(#' + id + ') .harness-plugin-market')?.textContent ?? null; return [${JSON.stringify(alphaSharedPage)}, ${JSON.stringify(betaSharedPage)}, ${JSON.stringify(soloPage)}, ${JSON.stringify(incidentPage)}].map(m); })()`),
     [' · alpha-market', ' · beta-market', null, null]);
 
   // Pictures of Claude Code's Plugins tab with stale-kit's Update and its Uninstall… question open (--shots with CK_SHOT_ONLY=tool-switch or unrestricted).
@@ -14954,30 +14957,29 @@ echo "$@" >> "$HOME/copilot.calls"
   if (shots && (!shotOnly || shotOnly.has('tool-switch'))) {
     const sidebarAs = async open => { if (await a.run(`document.body.classList.contains('rail')`) === open) await a.click('#sidebar-toggle'); };
     const take = async (name, [w, h], open, theme) => { await sizeTo(a, w, h); await sidebarAs(open); await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`); await wait(120); await a.shot(name); };
-    await a.click('#harness-plugin-uninstall-alpha-market-stale-kit');
+    await a.click(`#${staleUninstall}`);
     await asked();
-    await a.run(`document.querySelector('.harness-plugin:has(#harness-plugin-alpha-market-stale-kit)').scrollIntoView({ block: 'center' })`);
+    await a.run(`document.querySelector('.harness-plugin:has(#${stalePage})').scrollIntoView({ block: 'center' })`);
     await take('t1-plugins-update-860-open', [860, 560], true, 'light');
     await take('t1-plugins-update-860-rail', [860, 560], false, 'dark');
     await take('t1-plugins-update-1316-dark', [1316, 822], true, 'dark');
     await take('t1-plugins-update-1316-light', [1316, 822], true, 'light');
-    await a.click('#harness-plugin-uninstall-alpha-market-stale-kit-cancel');
+    await a.click(`#${staleUninstall}-cancel`);
     await a.run(`window.centralKnot.setAppearance('system')`);
     await fullSize(a);
   }
 
   // stale-kit is behind in Claude Code and in Copilot CLI: Claude Code's tab offers its Update in Claude Code alone, left of
   // Uninstall… so Uninstall… and Its page align vertically across rows sharing a line; a click updates Claude Code's copy and asks nothing of Copilot CLI, whose own tab still offers its own.
-  const swFor = (source, plugin) => `harness-plugin-switch-${[source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0).toString(16)}_`)).join('-')}`;
-  const staleSw = swFor(alphaM, 'stale-kit'), soloSw = swFor(alphaM, 'solo-kit'), alphaSharedSw = swFor(alphaM, 'shared-kit'), betaSharedSw = swFor(betaM, 'shared-kit');
+  const staleSw = harnessRowId('switch', alphaM, 'stale-kit'), soloSw = harnessRowId('switch', alphaM, 'solo-kit'), alphaSharedSw = harnessRowId('switch', alphaM, 'shared-kit'), betaSharedSw = harnessRowId('switch', betaM, 'shared-kit');
   const updateIn = `document.getElementById('harness-plugin-update-stale-kit@alpha-market')`;
   same('Claude Code’s Plugins tab offers stale-kit’s Update to 2.0.0 in Claude Code alone, left of Uninstall…, aligning Uninstall… and Its page vertically across normal rows',
     await a.run(`(() => {
       const button = ${updateIn};
-      const u1 = document.getElementById('harness-plugin-uninstall-alpha-market-stale-kit')?.getBoundingClientRect();
-      const u2 = document.getElementById('harness-plugin-uninstall-alpha-market-solo-kit')?.getBoundingClientRect();
-      const p1 = document.getElementById('harness-plugin-alpha-market-stale-kit')?.getBoundingClientRect();
-      const p2 = document.getElementById('harness-plugin-alpha-market-solo-kit')?.getBoundingClientRect();
+      const u1 = document.getElementById(${JSON.stringify(staleUninstall)})?.getBoundingClientRect();
+      const u2 = document.getElementById(${JSON.stringify(soloUninstall)})?.getBoundingClientRect();
+      const p1 = document.getElementById(${JSON.stringify(stalePage)})?.getBoundingClientRect();
+      const p2 = document.getElementById(${JSON.stringify(soloPage)})?.getBoundingClientRect();
       const s1 = document.getElementById(${JSON.stringify(staleSw)})?.getBoundingClientRect();
       const s2 = document.getElementById(${JSON.stringify(soloSw)})?.getBoundingClientRect();
       const sameLine = !!u1 && !!u2 && !!p1 && !!p2 && !!s1 && !!s2
@@ -14988,16 +14990,16 @@ echo "$@" >> "$HOME/copilot.calls"
         && Math.abs(p1.left - p2.left) <= 1 && Math.abs(p1.right - p2.right) <= 1;
       return [button?.textContent?.trim() ?? null, button?.title ?? null, button?.nextElementSibling?.id ?? null, aligned];
     })()`),
-    ['Update to 2.0.0 in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.', 'harness-plugin-uninstall-alpha-market-stale-kit', true]);
+    ['Update to 2.0.0 in Claude Code', 'Updates it in Claude Code now. An update can’t be undone.', staleUninstall, true]);
   // At 860×560 with the sidebar open and its Uninstall… question open, the row's Update is whole and nothing is cut off.
   await sizeTo(a, 860, 560);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
-  await a.click('#harness-plugin-uninstall-alpha-market-stale-kit');
+  await a.click(`#${staleUninstall}`);
   await asked();
   await a.run(`${updateIn}.scrollIntoView({ block: 'center' })`);
   same('at 860×560 with the sidebar open and stale-kit’s Uninstall… question open, its Update stays whole and nothing is cut off',
     [await a.run(`(button => button.getBoundingClientRect().width > 0 && button.scrollWidth <= button.clientWidth + 1)(${updateIn})`), await a.run(CUT_OFF)], [true, []]);
-  await a.click('#harness-plugin-uninstall-alpha-market-stale-kit-cancel');
+  await a.click(`#${staleUninstall}-cancel`);
   // With Uninstall… closed and a very long target version at 860×560 open sidebar, controls wrap cleanly inside the list bounds with zero overlap.
   const alphaManifest = join(alphaM, '.claude-plugin/marketplace.json'), savedAlpha = readFileSync(alphaManifest, 'utf8');
   const longVer = '2.0.0-beta.12+0123456789abcdef0123456789abcdef01234567';
@@ -15047,13 +15049,13 @@ echo "$@" >> "$HOME/copilot.calls"
   writeFileSync(join(home, 'slow'), '');
   await a.run(`document.getElementById(${JSON.stringify(betaSharedSw)}).click(); document.getElementById(${JSON.stringify(soloSw)}).click();`);
   for (let tries = 0; tries < 50 && !(await a.exists('[data-click="running"]')); tries++) await wait(50);
-  const liveSnap = await a.run(`(() => { const row = id => document.querySelector('.harness-plugin:has(#' + id + ')'); const r1 = row('harness-plugin-beta-market-shared-kit'), r2 = row('harness-plugin-alpha-market-solo-kit'); return [r1?.querySelector('.plugin-click')?.dataset.click ?? null, r1?.querySelector('.plugin-click')?.textContent?.trim() ?? '', r2?.querySelector('.plugin-click')?.dataset.click ?? null, r2?.querySelector('.plugin-click')?.textContent?.trim() ?? '']; })()`);
+  const liveSnap = await a.run(`(() => { const row = id => document.querySelector('.harness-plugin:has(#' + id + ')'); const r1 = row(${JSON.stringify(betaSharedPage)}), r2 = row(${JSON.stringify(soloPage)}); return [r1?.querySelector('.plugin-click')?.dataset.click ?? null, r1?.querySelector('.plugin-click')?.textContent?.trim() ?? '', r2?.querySelector('.plugin-click')?.dataset.click ?? null, r2?.querySelector('.plugin-click')?.textContent?.trim() ?? '']; })()`);
   same('queued and running clicks show live state on their rows', liveSnap,
     ['running', 'Turning off in Claude Code…', 'waiting', 'Waiting to turn off in Claude Code']);
   rmSync(join(home, 'slow'));
   await done();
   same('after settling, turned-off row shows Off, kept installed',
-    await a.run(`document.querySelector('.harness-plugin:has(#harness-plugin-alpha-market-solo-kit) .harness-plugin-state')?.textContent?.trim() ?? ''`),
+    await a.run(`document.querySelector('.harness-plugin:has(#${soloPage}) .harness-plugin-state')?.textContent?.trim() ?? ''`),
     'Off, kept installed');
   await a.click(`#${soloSw}`);
   await done();
@@ -15061,10 +15063,10 @@ echo "$@" >> "$HOME/copilot.calls"
   // 4. Copilot CLI live/off on Copilot CLI's Plugins tab: no Uninstall…, switch turns off (Off, kept installed) and Undo restores.
   await pickHarness(a, 'copilot-cli');
   for (let tries = 0; tries < 50 && !(await a.exists(`#${soloSw}`)); tries++) await wait(100);
-  const copilotHasUninstall = await a.exists('#harness-plugin-uninstall-alpha-market-solo-kit');
+  const copilotHasUninstall = await a.exists(`#${soloUninstall}`);
   await a.click(`#${soloSw}`);
   await done();
-  const copilotLiveOff = await a.run(`document.querySelector('.harness-plugin:has(#harness-plugin-alpha-market-solo-kit) .harness-plugin-state')?.textContent?.trim() ?? ''`);
+  const copilotLiveOff = await a.run(`document.querySelector('.harness-plugin:has(#${soloPage}) .harness-plugin-state')?.textContent?.trim() ?? ''`);
   await a.click('#plugins-undo');
   await done();
   same('Copilot CLI live copy has no Uninstall…, turns off to Off, kept installed, and Undo turns it back on',
@@ -15076,10 +15078,10 @@ echo "$@" >> "$HOME/copilot.calls"
   for (let tries = 0; tries < 50 && !(await a.exists(`#${alphaSharedSw}`)); tries++) await wait(100);
   await a.click(`#${alphaSharedSw}`);
   await done();
-  await a.click('#harness-plugin-uninstall-alpha-market-shared-kit');
+  await a.click(`#${alphaSharedUninstall}`);
   same('older kept-off copy uninstall prompt names the marketplace for a shared title and the lost version', await asked(),
     'Uninstall shared-kit (alpha-market) from Claude Code? Installing it again gives 2.0.0; this 1.0.0 can’t be brought back.');
-  await a.click('#harness-plugin-uninstall-alpha-market-shared-kit-confirm');
+  await a.click(`#${alphaSharedUninstall}-confirm`);
   await done();
   const recAfterUninstall = readFileSync(join(home, '.central-knot/plugins.json'), 'utf8');
   same('uninstall of kept-off copy gives Undo hover naming marketplace and off as it was', await a.run(`document.getElementById('plugins-undo')?.title ?? ''`),
@@ -15088,7 +15090,7 @@ echo "$@" >> "$HOME/copilot.calls"
   await a.click('#plugins-undo');
   await done();
   same('failed reinstall on Undo keeps record as uninstall left it, keeps row absent, says nothing was undone, and button visibly reads Undo the rest with accurate hover',
-    [readFileSync(join(home, '.central-knot/plugins.json'), 'utf8') === recAfterUninstall, await a.exists('#harness-plugin-alpha-market-shared-kit'), await a.exists('#header .plugin-problems'),
+    [readFileSync(join(home, '.central-knot/plugins.json'), 'utf8') === recAfterUninstall, await a.exists(`#${alphaSharedPage}`), await a.exists('#header .plugin-problems'),
       (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Nothing was undone.'),
       (await a.text('#plugins-undo'))?.trim() ?? '', await a.run(`document.getElementById('plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.getElementById('plugins-undo')?.title ?? ''`)],
     [true, false, true, true, 'Undo the rest', '', 'Installs shared-kit (alpha-market) again in Claude Code, from the marketplace, off as it was.']);
@@ -15096,13 +15098,13 @@ echo "$@" >> "$HOME/copilot.calls"
   await a.click('#plugins-undo');
   await done();
   same('retrying Undo the rest brings shared-kit back off as it was',
-    [await a.exists('#harness-plugin-alpha-market-shared-kit'), await a.run(`document.querySelector('.harness-plugin:has(#harness-plugin-alpha-market-shared-kit) .harness-plugin-state')?.textContent?.trim() ?? ''`)],
+    [await a.exists(`#${alphaSharedPage}`), await a.run(`document.querySelector('.harness-plugin:has(#${alphaSharedPage}) .harness-plugin-state')?.textContent?.trim() ?? ''`)],
     [true, 'Off, kept installed']);
 
   // 6. Unread Claude Code settings.json when opening Uninstall… warns settings couldn't be read instead of promising nothing is lost.
   const validClaudeSettings = readFileSync(claudeSettings, 'utf8');
   writeFileSync(claudeSettings, '{broken');
-  await a.click('#harness-plugin-uninstall-alpha-market-solo-kit');
+  await a.click(`#${soloUninstall}`);
   const unreadAsk = await asked();
   await a.press('Escape');
   writeFileSync(claudeSettings, validClaudeSettings);
@@ -15113,12 +15115,12 @@ echo "$@" >> "$HOME/copilot.calls"
   writeMini(alphaM, 'alpha-market', [{ name: 'shared-kit', description: 'Alpha shared kit.', version: '2.0.0' }]);
   await a.click('#header-refresh');
   await done();
-  await a.click('#harness-plugin-uninstall-alpha-market-solo-kit');
+  await a.click(`#${soloUninstall}`);
   same('no-longer-offered uninstall prompt says there is no Undo', await asked(),
     'Uninstall solo-kit from Claude Code? It is no longer offered, so it can’t be installed again: there is no Undo.');
   writeFileSync(join(home, 'slow-uninstall'), '');
   const switchedToCodex = await a.run(`(() => {
-    document.getElementById('harness-plugin-uninstall-alpha-market-solo-kit-confirm').click();
+    document.getElementById(${JSON.stringify(`${soloUninstall}-confirm`)}).click();
     const codex = document.getElementById('harness-codex-cli');
     const canSwitch = !!codex && !codex.disabled;
     codex?.click();
@@ -15156,11 +15158,11 @@ echo "$@" >> "$HOME/copilot.calls"
 /**
  * Harnesses Plugins tab acting in place:
  * 1. Identical made-up homes parity: native Install (+ Undo, zero new History entries, focus to switch and back) and item-only
- *    Put items in (+ Undo, matching files/records/History) vs. Plugin marketplaces' box ticks.
+ *    Put in Pi (+ Undo, matching files/records/History) vs. Plugin marketplaces' box ticks.
  * 2. All-clash and mixed-clash on Pi's Plugins tab (header reason + Undo Library changes; partial switch + itemsOnWords + (?) clash card).
  * 3. Undo while #harness-plugins-find hides the undone plugin (focus falls back to #harness-plugins-available-toggle / #harness-tab-plugins).
  * 4. Slow Install + switching tool/tab before completion (result/Undo stay off new tab, status bar announces, returns on Claude Code Plugins tab).
- * 5. Item-only home (Pi alone): 0 marketplaces shows plain No marketplaces yet; with a marketplace in marketplaces.json loads without hanging,
+ * 5. Item-only home (Pi alone): 0 marketplaces shows No plugin marketplaces. explaining how Plugin marketplaces appears; with a marketplace in marketplaces.json loads without hanging,
  *    omits Its page and .result-link, puts items in, and undoes cleanly.
  */
 async function toolPluginsInPlaceCases() {
@@ -15181,9 +15183,8 @@ async function toolPluginsInPlaceCases() {
     file(market, `plugins/extra-0${i}/skills/extra-0${i}-sk/SKILL.md`, `---\nname: extra-0${i}-sk\ndescription: Extra ${i}.\n---\n\nExtra ${i}.\n`);
   }
 
-  const domKey = (source, plugin) => [source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0).toString(16)}_`)).join('-');
-  const installIdFor = (source, plugin) => `harness-plugin-install-${domKey(source, plugin)}`;
-  const switchIdFor = (source, plugin) => `harness-plugin-switch-${domKey(source, plugin)}`;
+  const installIdFor = (source, plugin) => harnessRowId('install', source, plugin);
+  const switchIdFor = (source, plugin) => harnessRowId('switch', source, plugin);
   const normalizeText = (raw, home) => {
     if (raw == null) return null;
     const seen = new Map();
@@ -15433,10 +15434,10 @@ esac
   }
   same('native Install parity: identical Claude Code files, plugins.json, and zero History entries', hNativeInstall, mNativeInstall);
   same('native Undo parity: identical restored Claude Code files, plugins.json, and zero History entries', hNativeUndo, mNativeUndo);
-  same('item-only Put items in parity: identical Pi files, Library records, and normalized History', hPiInstall, mPiInstall);
+  same('item-only Put in Pi parity: identical Pi files, Library records, and normalized History', hPiInstall, mPiInstall);
   same('item-only Undo parity: identical restored Pi files, Library records, and normalized History', hPiUndo, mPiUndo);
 
-  // 5. Item-only home (Pi alone, no native plugin tool): 0 marketplaces -> No marketplaces yet; with marketplaces.json -> loads, omits Its page & .result-link, acts and undoes cleanly.
+  // 5. Item-only home (Pi alone, no native plugin tool): 0 marketplaces -> No plugin marketplaces. explaining how Plugin marketplaces appears; with marketplaces.json -> loads, omits Its page & .result-link, acts and undoes cleanly.
   const piHome = join(scratch, 'home-3a-pi-only'), piData = join(scratch, 'data-3a-pi-only'), piTools = join(scratch, 'tools-3a-pi-only');
   mkdirSync(join(piHome, '.pi/agent'), { recursive: true });
   mkdirSync(join(piTools, '.local/bin'), { recursive: true });
@@ -15450,10 +15451,9 @@ esac
     await c.click('#harness-tab-plugins');
     for (let tries = 0; tries < 60 && /Reading marketplaces/.test(await c.text('#harness-body') ?? ''); tries++) await wait(100);
     const emptyPi = await c.text('#harness-body') ?? '';
-    const emptyPiAbout = await c.text('#harness-plugins-about-card') ?? '';
-    check('item-only home with zero marketplaces loads cleanly and shows No plugin marketplaces yet. without dead link',
-      !emptyPi.includes('Reading marketplaces') && emptyPi.includes('No plugin marketplaces yet.') && emptyPi.includes('Plugins come from marketplaces.') && emptyPiAbout.includes('Pi’s own packages stay as they are.') && !(await c.exists('#harness-body button')),
-      [emptyPi, emptyPiAbout]);
+    check('item-only home with zero marketplaces loads cleanly and shows No plugin marketplaces. without yet or dead link',
+      !emptyPi.includes('Reading marketplaces') && emptyPi.includes('No plugin marketplaces.') && !emptyPi.includes('No plugin marketplaces yet.') && emptyPi.includes('A marketplace is added on Plugin marketplaces, which shows when a tool that takes plugins is managed.') && !(await c.exists('#harness-plugins-about')) && !(await c.exists('#harness-body button')),
+      [emptyPi]);
 
     writeFileSync(join(piData, 'marketplaces.json'), JSON.stringify([market], null, 2));
     await c.click('#header-refresh');
@@ -15464,8 +15464,8 @@ esac
       [false, false, true, true]);
     await c.click(`#${auditInstallId}`);
     await waitDone(c);
-    same('item-only home Put items in writes Pi files, omits Its page on active row, omits .result-link in header, and offers Undo',
-      [existsSync(join(piHome, '.pi/agent/skills/audit-check/SKILL.md')), await c.exists('#harness-plugin-in-place-market-audit-kit'), await c.exists('#plugins-result .result-link'), await c.exists('#plugins-undo')],
+    same('item-only home Put in Pi writes Pi files, omits Its page on active row, omits .result-link in header, and offers Undo',
+      [existsSync(join(piHome, '.pi/agent/skills/audit-check/SKILL.md')), await c.exists(`#${harnessRowId('', market, 'audit-kit')}`), await c.exists('#plugins-result .result-link'), await c.exists('#plugins-undo')],
       [true, false, false, true]);
     await c.click('#plugins-undo');
     await waitDone(c);
@@ -26757,7 +26757,7 @@ esac
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
   await a.click('#harness-tab-plugins');
-  const tabSw = `.harness-plugin:has(#harness-plugin-${name}-release-helper) [role="switch"]`;
+  const tabSw = `#${harnessRowId('switch', market, 'release-helper')}`;
   for (let tries = 0; tries < 100 && !(await a.exists(tabSw)); tries++) await wait(100);
   await a.click(tabSw);
   for (let tries = 0; tries < 300 && (await a.run(`document.body.dataset.busy === 'true'`) || (await a.run(`document.querySelector(${JSON.stringify(tabSw)})?.getAttribute('aria-checked')`)) !== 'false'); tries++) await wait(100);
@@ -27767,8 +27767,9 @@ async function hookRunFlow() {
   await a.click('#nav-harnesses');
   await a.click('#harness-codex-cli');
   await a.click('#harness-tab-plugins');
-  await waitFor(`!!document.querySelector('#harness-plugin-${marketName}-release-helper')`);
-  await a.click(`#harness-plugin-${marketName}-release-helper`);
+  const tabLink = `#${harnessRowId('', market, 'release-helper')}`;
+  await waitFor(`!!document.querySelector(${JSON.stringify(tabLink)})`);
+  await a.click(tabLink);
   await waitFor(`document.querySelector('.crumb-here')?.textContent === 'release-helper' && document.getElementById('plugin-hook-tool')?.value === 'codex-cli'`);
   same('arriving from Codex selects As Codex', await a.run(`document.getElementById('plugin-hook-tool')?.value`), 'codex-cli');
   // Marketplace-only plugin (document-tools) and off plugin (off-plugin) keep View source alone and explain why in actual home.

@@ -180,8 +180,10 @@ const pluginDomKey = (source: string, plugin: string) =>
 export const sessionOffId = (tool: HarnessId, source: string, plugin: string) => `session-off-${tool}-${pluginDomKey(source, plugin)}`;
 /** Stable id of an Available row’s Install / Put button on a tool’s Plugins tab, surviving redraws and catalog order changes. */
 export const harnessInstallId = (source: string, plugin: string) => `harness-plugin-install-${pluginDomKey(source, plugin)}`;
-/** Stable id of an Active row’s switch on a tool’s Plugins tab, keeping same-named marketplaces and hyphenated names distinct. */
+/** Stable id of an Active row’s switch, Its page link, or Uninstall… button on a tool’s Plugins tab, keeping same-named marketplaces and hyphenated names distinct. */
 export const harnessSwitchId = (source: string, plugin: string) => `harness-plugin-switch-${pluginDomKey(source, plugin)}`;
+export const harnessPageId = (source: string, plugin: string) => `harness-plugin-${pluginDomKey(source, plugin)}`;
+export const harnessUninstallId = (source: string, plugin: string) => `harness-plugin-uninstall-${pluginDomKey(source, plugin)}`;
 const isHarnessPlugins = (place: RunPlace) => place !== 'plugins' && !onBand(place);
 const harnessFocusIds = (source: string, plugin: string): string[] =>
   [harnessSwitchId(source, plugin), harnessInstallId(source, plugin), 'harness-plugins-available-toggle', 'harness-tab-plugins'];
@@ -1358,9 +1360,11 @@ export function closeLineResult(result: LineResult): void {
 /** He pressed Refresh (app.ts readAgain): every line's result goes. */
 export const forgetResults = () => { results = []; };
 /**
- * An act on a plugin starts, from any page (a line's, a box's or a switch's, the item lists' plugin switches: app.ts runSwitches):
- * that plugin's earlier results and their Undo go, on its line, in the header (an Outcome naming it in `plugins`), and the Plugins
- * page's last run where it was that plugin's. Only that plugin's (and only that marketplace's when `from` names one).
+ * Clears a plugin's earlier results and their Undo on its line, in the header (an Outcome naming it in `plugins`), and in the
+ * Plugins page's last run where it was that plugin's — only that plugin's (and only that marketplace's when `from` names one).
+ * A box's or switch's click (`runClick`) retires once it has changed something; a Library line's click (`runLine`), Update
+ * (`applyPluginOps`), the bulk switch (`turnPluginsBulk`), a catalog install (`installCatalogPlugin`), and the item lists'
+ * plugin switches (`app.ts runSwitches`) retire as they start.
  */
 export function retire(plugin: string, from?: { source?: string; marketName?: string }): void {
   const qualified = !!(from?.source || from?.marketName);

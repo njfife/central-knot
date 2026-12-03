@@ -1830,9 +1830,8 @@ test('Harnesses Plugins tab runEnded focuses the acted same-name marketplace swi
   westRow.className = 'harness-plugin';
   westRow.getBoundingClientRect = () => ({ top: -120, bottom: -68, height: 52 });
   const swWest = makeElement('button');
-  const swId = (src: string, p: string) => `harness-plugin-switch-${[src, p].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0)!.toString(16)}_`)).join('-')}`;
-  swEast.attrs.id = swId('/markets/east', 'alpha');
-  swWest.attrs.id = swId('/markets/west', 'alpha');
+  swEast.attrs.id = harnessSwitchId('/markets/east', 'alpha');
+  swWest.attrs.id = harnessSwitchId('/markets/west', 'alpha');
   swWest.getBoundingClientRect = () => ({ top: -110, bottom: -86, height: 24 });
   eastRow.append(swEast);
   westRow.append(swWest);

@@ -223,7 +223,7 @@ export function boxDoes(view: PluginsView, entry: MarketplaceView, plugin: strin
   const act = asSwitch ? 'turn it on' : 'tick it';
   if (ticked && takesPlugins(tool)) return `Click to turn ${what} off in ${where}, kept installed: it stays off until you ${act} again. Undo turns it on again.`;
   if (ticked) return `Click to turn ${named}’s items off in ${where}. Undo restores what was on.`;
-  if (on && mark !== 'kept-off') return `Click to put ${what} in ${where}. Undo takes it out again.`;
+  if (on && mark !== 'kept-off') return `Click to put ${what} in ${where}. Undo takes ${takesPlugins(tool) ? 'it' : 'them'} out again.`;
   // A tick on an Off plugin turns it On where another tool has it in use too (marketplaces.ts turnedEntry): "alone" only where none does.
   const alone = on || view.tools.some(other => other !== tool && inUseIn(entry, plugin, other)) ? '' : ' alone';
   if (!takesPlugins(tool)) return `Click to put ${named}’s items in ${where}${alone}. Undo takes them out again.`;
