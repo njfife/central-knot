@@ -316,15 +316,21 @@ export function updateOps(view: PluginsView, entry: MarketplaceView, plugin: Plu
   return [...tools.map(tool => op(tool, 'update')), ...items.map(tool => op(tool, 'update-items'))];
 }
 
-/** "Update in Claude Code and Codex" (or in 3 tools) for these ops; a click runs them at once. `row`: on a list row; `icon`: show warning refresh icon inside the row link. */
-export function updateButton(ops: PluginOp[], id: string, { row = false, disabled = false, icon: showIcon = !row }: { row?: boolean; disabled?: boolean; icon?: boolean } = {}) {
+/** "Update in Claude Code and Codex" (or in 3 tools) for these ops; a click runs them at once. `row`: on a list row; `itemRow`: item row on a plugin's page (named by plan); `icon`: show warning refresh icon inside the row link. */
+export function updateButton(ops: PluginOp[], id: string, { row = false, itemRow = false, disabled = false, icon: showIcon = !row }: { row?: boolean; itemRow?: boolean; disabled?: boolean; icon?: boolean } = {}) {
   const tools = [...new Set(ops.map(op => op.tool))];
   const named = (action: PluginOp['action']) => andList(ops.filter(op => op.action === action).map(op => names[op.tool]));
-  const title = [named('update') && `Updates it in ${named('update')} now. An update can’t be undone.`,
-    named('update-items') && `Brings its items up to date from the plugin now, in ${named('update-items')}; History can undo each.`];
+  const whole = named('update'), items = named('update-items');
+  const title = [whole && `Updates it in ${whole} now. An update can’t be undone.`,
+    items && `Brings its items up to date from the plugin now, in ${items}; History can undo each.`];
+  const where = tools.length > 2 ? `${tools.length} tools` : andList(tools.map(tool => names[tool]));
+  const label = !itemRow ? `Update in ${where}`
+    : whole && items ? 'Update from plugin'
+    : whole ? `Update plugin in ${where}`
+    : `Update plugin items in ${where}`;
   // On a list row it is a link, so the row keeps its height, and a click on it doesn't open the plugin.
   const control = button({ variant: row ? 'link' : 'outline', size: row ? 'micro' : 'small', icon: showIcon ? 'refresh-cw' : undefined, id, disabled: disabled || acting(),
-    label: `Update in ${tools.length > 2 ? `${tools.length} tools` : andList(tools.map(tool => names[tool]))}`, attrs: { title: title.filter(Boolean).join(' ') },
+    label, attrs: { title: title.filter(Boolean).join(' ') },
     onclick: (event: Event) => { if (row) event.stopPropagation(); void applyPluginOps(ops); } });
   if (row && showIcon) control.className = `${control.className} plugin-row-update-btn`;
   return control;

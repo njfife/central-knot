@@ -261,8 +261,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const states = (await statesFor(ctx, tools, catalog, source, [item]))[item.name] ?? {};
     const copies = await Promise.all(Object.entries(states).map(async ([tool, state]) => {
       if (state?.state !== 'installed') return undefined;
-      const { skills, commands, agents, instructions } = await installedContents(tool as HarnessId, state.path, item.entry, !!item.isMarketplaceRoot);
-      return [tool, { skills, commands, agents, instructions, version: state.version, ...(state.ownSettings ? { ownSettings: state.ownSettings } : {}) }] as const;
+      const { skills, commands, agents, instructions, unread } = await installedContents(tool as HarnessId, state.path, item.entry, !!item.isMarketplaceRoot);
+      return [tool, { skills, commands, agents, instructions, version: state.version, ...(unread ? { unread } : {}), ...(state.ownSettings ? { ownSettings: state.ownSettings } : {}) }] as const;
     }));
     return Object.fromEntries(copies.filter(copy => !!copy));
   }
