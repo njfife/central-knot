@@ -13,7 +13,7 @@ import type { ItemKind } from './library.ts';
 import { plural } from './model.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import type { DestinationResult, HarnessId, HomeView, JoinCounts, JoinItem, Reason } from './types.ts';
-import { andList, kindNames, kindNouns, toolNames as names } from './words.ts';
+import { andList, autoAddName, kindNames, kindNouns, toolNames as names } from './words.ts';
 
 /**
  * Why no switch can be turned in this home, if so: preview only, or its record stops every write. Said
@@ -224,7 +224,7 @@ function joiningWords(home: HomeView, tool: HarnessId, { counts, plugins }: Fore
     !one && written ? `Writes Central Knot’s version of ${plural(written, 'item')} in ${n}.` : '',
     !one && removed ? `Removes ${n}’s ${removed === 1 ? 'copy of 1 item that is off' : `copies of ${removed} items that are off`}.` : '',
     any || unread.length ? '' : `Changes no item in ${n}.`,
-    takenIn ? `Takes ${takenIn} of ${n}’s items into the Library (Synchronize everything is on).` : '',
+    takenIn ? `Adds ${takenIn} of ${n}’s items to the Library because ‘${autoAddName}’ is on.` : '',
     keeps.length ? `${n} keeps ${andList(keeps)} as its own.` : '',
     unread.length ? `${n}’s ${andList(unread.map(kind => kindNames[pageOfPart[kind]]))} couldn’t be read, so what it does to them isn’t known.` : '',
     plugins ? `${n} also gets each plugin that is on and not kept out of it.` : '', home.syncOn ? '' : SYNC_OFF,

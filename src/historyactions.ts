@@ -68,7 +68,7 @@
 //                                            as before (`took`)
 //   that Undo (current, `plugin-taken`)      none: the plugin's page offers Use the plugin's again
 //
-// Synchronize everything's own entries (a switch on or off, and the one Undo of a switch-on: everything.ts, whose header has
+// Add found items automatically's own entries (a switch on or off, and the one Undo of a switch-on: everything.ts, whose header has
 // their table) are worded and decided at the end of this file: everythingPlan reads what that Undo takes back from History,
 // each take-in by its own Undo above (takeInHeld says why one is not offered). After them, Settings' added lines and the notices
 // card's taken-in notices (stillAdded, addedUndo) and batch Undo of rule additions or bulk copy choices, with its Restore (undoesAddition, restoresAddition, canUndoBatch, choiceUndoWords, undoneAddedWords).
@@ -82,11 +82,11 @@ import { itemKey, pendingChanges, theVersion, type LibraryItem } from './library
 import { linkLabel, pluginOf } from './sourcelink.ts';
 import { asItIs, noTimeTells, versionClock, type RowWords } from './libraryrow.ts';
 import type { Change, HarnessId, HistoryEvent, HomeView, LibraryFacts, PartKind, TakenInNotice } from './types.ts';
-import { andList, byToolOrder, deletedIn, harnessIds, keptOutWords, readsIt, sameTools, sentence, toolName, toolsPhrase, turnIt } from './words.ts';
+import { andList, autoAddName, byToolOrder, deletedIn, harnessIds, keptOutWords, readsIt, sameTools, sentence, toolName, toolsPhrase, turnIt } from './words.ts';
 
 /**
  * Whose a History entry is among the library's kinds, by the page's name for the kind (app.ts PageKind), with the item's key.
- * No library item's: a profile's, a tool's Manage switch's and Synchronize everything's entries (by their kind), a Pull's
+ * No library item's: a profile's, a tool's Manage switch's and Add found items automatically's entries (by their kind), a Pull's
  * change to the base instructions (`base`) or to an agent's Claude Code settings alone (`settingsFile`), both gitrepo.ts's.
  * Of the rest, an agent's is keyed `agent:<key>`; an MCP server's `mcp:<key>` (before the library, `mcp:<name>` as written,
  * whose key is share.ts itemKey of it); and a skill's by its key alone, whatever characters its folder's name holds. A skill's
@@ -105,7 +105,7 @@ export function libraryKey(of: PartKind, key: string): { kind: 'agents' | 'skill
 }
 /**
  * The kind of item an entry is about: the one it records (`of`), or an older entry's, by its key's start; none for an entry about
- * no item (a profile's, a tool's Manage switch's, Synchronize everything's, the base instructions'). An agent's Claude Code
+ * no item (a profile's, a tool's Manage switch's, Add found items automatically's, the base instructions'). An agent's Claude Code
  * settings change, from a Pull, is about the agent, though it has no library action (libraryEntry).
  */
 export const entryKind = (event: HistoryEvent): PartKind | undefined => (!event.key || event.base || ['profile', 'managing', 'everything'].includes(event.kind) ? undefined
@@ -172,7 +172,7 @@ export function librarySentence(
       const said = {
         switch: { glyph: 'circle-check', text: `Turned on${also(': put in')}${reads ? `; ${reads}` : ''}.` },
         found: { glyph: 'plus', text: `Found in ${from} and taken into Central Knot${also('; put in')}.` },
-        'sync-everything': { glyph: 'plus', text: `Found in ${from} and taken into Central Knot by Synchronize everything${also('; put in')}.` },
+        'sync-everything': { glyph: 'plus', text: `Found in ${from} and added automatically to Central Knot${also('; put in')}.` },
         pulled: { glyph: 'git-branch', text: `Pulled from the Git repo into Central Knot${also('; put in')}.` },
       } as const;
       const { glyph, text } = said[event.cause === 'found' || event.cause === 'sync-everything' || event.cause === 'pulled' ? event.cause : 'switch'];
@@ -284,7 +284,7 @@ export function doneWords(event: HistoryEvent): string {
   return event.kind === 'off' ? 'Turned on since' : event.kind === 'on' ? 'Turned off since' : event.kind === 'deleted' ? 'Restored' : 'Undone';
 }
 
-/** A found item taken in, by a click on Add (`found`, or `chosen` among copies that differed) or by Synchronize everything. */
+/** A found item taken in, by a click on Add (`found`, or `chosen` among copies that differed) or by Add found items automatically. */
 const tookIn = (event: HistoryEvent) => event.kind === 'chosen' || (event.kind === 'on' && (event.cause === 'found' || event.cause === 'sync-everything'));
 
 /**
@@ -334,7 +334,7 @@ export function libraryAction(event: HistoryEvent, item: LibraryItem | undefined
   // Offered while one of those tools still loads it (`loads`, the row's: each tool's own switch now; unknown, it is offered).
   const stillCleared = !loads || event.switched?.some(entry => !loads[entry.tool]?.switchedOff);
   if (isClearedSwitch(event) && stillCleared) return { label: 'Undo', help: `Turn ${name} off again in ${andList(event.switched!.map(entry => toolName(entry.tool)))}’s own settings`, change: now };
-  // A found item taken in (by a click on Add, or by Synchronize everything), while it is still as that left it: its Undo takes it
+  // A found item taken in (by a click on Add, or by Add found items automatically), while it is still as that left it: its Undo takes it
   // out again (found once more, a tombstone the rule leaves for good), each tool it was found in keeping its own copy.
   // Once it is not (takeInHeld), an `on` one offers a plain Turn it off, which gives no copy back, and a `chosen` one nothing.
   if (tookIn(event)) {
@@ -419,7 +419,7 @@ export const entriesNow = (home: Pick<HomeView, 'skills' | 'mcp' | 'agents' | 's
  * tool still managed; anything else is left in. In the order asked: the item is deleted from Central Knot or Off since; at another
  * version, or a copy holds an edit not taken in yet or was deleted by hand (`changed`, by the copies now: ItemNow pending); a tool it was found in is not
  * managed now (`left-out`); a tool it took a copy from is kept out (`kept-out`); a place it was found in another way (a link,
- * ~/.agents/skills) holds Central Knot's copy now (`taken-over`). Synchronize everything's one Undo leaves and names each by
+ * ~/.agents/skills) holds Central Knot's copy now (`taken-over`). Add found items automatically's one Undo leaves and names each by
  * this (everythingPlan).
  */
 export type TakeInHeld = 'deleted' | 'off' | 'changed' | 'left-out' | 'kept-out' | 'taken-over';
@@ -491,7 +491,7 @@ export function versionChoices(event: HistoryEvent, item: LibraryItem | undefine
   return [...byHash.values()];
 }
 
-// ---------- Synchronize everything's own entries (everything.ts) ----------
+// ---------- Add found items automatically's own entries (everything.ts) ----------
 
 /**
  * One take-in a switch-on's Undo leaves in, by name, with why (TakeInHeld); `chosen`: a copy chosen meanwhile, with its own Undo.
@@ -502,17 +502,16 @@ export type LeftIn = { item: string; why: TakeInHeld | 'chosen' | 'claude-code' 
 
 /**
  * What a switch-on's one Undo covers (everythingPlan): the items it added, but those changed since (takeInHeld: edited, off,
- * deleted, kept or left out, taken over); and, where a copy may be chosen (`chosen`), that a chosen copy has its own Undo. Said,
- * each with its own subject, by first setup's (?) (firstsetup.ts), the band's Undo after a switch-on (app.ts
- * everythingSwitchedOn) and History's entry.
+ * deleted, kept or left out, taken over); and, where a copy may be chosen (`chosen`), that a chosen copy has its own Undo. Said
+ * by first setup's (?) (firstsetup.ts).
  */
 export const oneUndoCovers = (subject: string, chosen = true) => `${subject} takes back the items it added, but for any changed since${chosen ? '; a copy you choose has its own Undo' : ''}.`;
 
-/** A take-in by Synchronize everything's rule, no click behind it. */
+/** A take-in by Add found items automatically's rule, no click behind it. */
 const takenByRule = (entry: HistoryEvent) => entry.kind === 'on' && entry.cause === 'sync-everything';
 /**
  * What a switch-on entry's one Undo would do now, read from History (`history`, oldest first): the rule's take-ins after it (cause
- * `sync-everything`) up to the next switch (a Synchronize everything entry that is no Undo), and the copies chosen meanwhile.
+ * `sync-everything`) up to the next switch (an Add found items automatically entry that is no Undo), and the copies chosen meanwhile.
  * Each take-in whose own Undo is offered (takeInHeld) is taken back (`takeBack`); each other is left in, named with why (`left`),
  * as is each copy chosen (its `chosen` entry has its own Undo, or is named by why it hasn't); one undone by itself already is
  * neither. `switchOff`: no switch came after it, so the rule is on as it set it and the Undo switches it off. `keptIn`: the tools a
@@ -569,10 +568,10 @@ const keptOwn = (count: number, finite = false) => `each tool ${count === 1 ? 'i
 const keptSaid = (tools: HarnessId[]) => (tools.length === 1 ? `${toolName(tools[0])} isn’t managed now, so it keeps Central Knot’s copy until it is`
   : `${andList(tools.map(toolName))} aren’t managed now, so they keep Central Knot’s copies until they are`);
 
-/** What a Synchronize everything entry says: switched on, switched off, or a switch-on's Undo and what it did. */
+/** What an Add found items automatically entry says: switched on, switched off, or a switch-on's Undo and what it did. */
 export function everythingSentence(event: HistoryEvent): { glyph: IconName; text: string } {
   const { ruleOn, undo } = event.everything ?? { ruleOn: false };
-  if (!undo) return ruleOn ? { glyph: 'refresh-cw', text: `Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. ${oneUndoCovers('Its Undo')}` }
+  if (!undo) return ruleOn ? { glyph: 'refresh-cw', text: 'Switched on.' }
     : { glyph: 'circle-minus', text: 'Switched off: what turns up in a tool waits in the Library for Add.' };
   const count = undo.itemUndos.length;
   const out = count ? `${itemsSaid(count)} ${count === 1 ? 'is' : 'are'} out of Central Knot${undo.giveBackFailed ? '' : `; ${keptOwn(count, true)}`}` : 'nothing was taken back';
@@ -581,18 +580,18 @@ export function everythingSentence(event: HistoryEvent): { glyph: IconName; text
 }
 
 /**
- * What a Synchronize everything entry's action did, as its band says it (app.ts sayEverything): `past` is the entry clicked, a
+ * What an Add found items automatically entry's action did, as its band says it (app.ts sayEverything): `past` is the entry clicked, a
  * switch-on (its Undo ran: the Undo's entry, `made[0]`, says what it did) or an Undo's entry (its Restore ran: `restored` items
  * came back).
  */
 export function everythingDone(past: HistoryEvent, made: (HistoryEvent | undefined)[], restored: number, switchedOn: boolean): string {
   const undo = past.everything?.undo;
   if (!undo) return made[0] ? everythingSentence(made[0]).text : 'Undone.';
-  return `${switchedOn ? 'Synchronize everything is on again. ' : ''}Restored ${itemsSaid(restored)}; the switch-on’s Undo takes ${restored === 1 ? 'it' : 'them'} back.`;
+  return `${switchedOn ? `The ‘${autoAddName}’ setting is back on. ` : ''}Restored ${itemsSaid(restored)}; the switch-on’s Undo takes ${restored === 1 ? 'it' : 'them'} back.`;
 }
 
 /**
- * What a Synchronize everything entry offers now: a switch-on its one Undo, while that would do something (switch the rule off,
+ * What an Add found items automatically entry offers now: a switch-on its one Undo, while that would do something (switch the rule off,
  * or take something back); a switch-on's Undo its Restore, while it can put an item back (restorePlan). None once used, and none
  * for a plain switch-off (the Settings row is the way back).
  */
@@ -603,12 +602,12 @@ export function everythingAction(event: HistoryEvent, history: HistoryEvent[], a
     const { back, passed, switchOn } = restorePlan(event, history, about);
     if (!back.length) return undefined;
     const skipped = passed.length ? `; ${andList(passed)} ${passed.length === 1 ? 'was' : 'were'} added, changed or deleted since, and ${passed.length === 1 ? 'stays' : 'stay'} as ${passed.length === 1 ? 'it is' : 'they are'}` : '';
-    return { label: 'Restore', help: `${switchOn ? 'Switch Synchronize everything on again and put' : 'Put'} back the ${itemsSaid(back.length)} this took out of Central Knot, which the switch-on’s Undo then takes back again${skipped}` };
+    return { label: 'Restore', help: `${switchOn ? `Turn ‘${autoAddName}’ back on and put` : 'Put'} back the ${itemsSaid(back.length)} this took out of Central Knot, which the switch-on’s Undo then takes back again${skipped}` };
   }
   const { takeBack, left, switchOff, keptIn } = everythingPlan(event, history, about);
   if (!switchOff && !takeBack.length) return undefined;
   const takes = takeBack.length ? `take back the ${itemsSaid(takeBack.length)} it took in since, ${keptOwn(takeBack.length)}` : '';
-  const help = sentence([switchOff ? 'switch Synchronize everything off' : '', takes].filter(Boolean).join(' and '));
+  const help = sentence([switchOff ? `turn off ‘${autoAddName}’` : '', takes].filter(Boolean).join(' and '));
   return { label: 'Undo', help: `${help}${left.length ? `; ${leftSaid(left)} stay${left.length === 1 ? 's' : ''}` : ''}${keptIn.length ? `; ${keptSaid(keptIn)}` : ''}` };
 }
 
@@ -641,7 +640,7 @@ export function addedUndo(notice: TakenInNotice, events: readonly HistoryEvent[]
   return { named, words, takes: new Map(can.map(each => [each.id, each.name])), label, title };
 }
 
-/** Whether a batch Undo acts on Synchronize everything's take-ins (`added`, Settings' lines) or a bulk copy choice (`chosen`, firstsetup.ts useLatest). */
+/** Whether a batch Undo acts on Add found items automatically's take-ins (`added`, Settings' lines) or a bulk copy choice (`chosen`, firstsetup.ts useLatest). */
 export type BatchUndo = 'added' | 'chosen';
 const batchTakeIn = (entry: HistoryEvent, mode: BatchUndo) => (mode === 'chosen' ? tookIn(entry) && !takenByRule(entry) : takenByRule(entry));
 /**

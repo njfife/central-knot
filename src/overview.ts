@@ -37,7 +37,7 @@ import { updateLine } from './updateview.ts';
 import { asksNow } from './setupcounts.ts';
 import { settingsReset } from './settingspage.ts';
 import { USAGE_DAYS, type KindUsage, type ToolHistory } from './usagerow.ts';
-import { andList, byToolOrder, kindNames, kindNouns, orList, toolNames } from './words.ts';
+import { andList, autoAddName, byToolOrder, kindNames, kindNouns, orList, toolNames } from './words.ts';
 
 /** One line of the page: its mark, then words and links that wrap under themselves. */
 const line = (id: string, glyph: Parameters<typeof icon>[0], tone: string, ...rest: (Node | string | null)[]) => h('p.overview-line', { id }, icon(glyph, 14, tone), ...rest);
@@ -171,7 +171,7 @@ function needsYou(home: HomeView, marks: OverviewMarks): HTMLElement | null {
   const asking = asksNow(home) === 'question';
   const syncOff = empty || whyReadOnly(home) || home.syncOn || offered ? null
     : line('overview-sync-off', 'circle-minus', 'tone-warning',
-      asking ? 'Automatic sync is off. If you choose Synchronize everything, additions wait for Automatic sync or '
+      asking ? `Automatic sync is off. If you choose ‘${autoAddName}’, nothing is added until you turn on Automatic sync or press `
         : 'Automatic sync is off: edits wait until you turn it on or ',
       link('Sync once', 'overview-sync-now', () => void syncNow(), acting()), '.');
   const setup = empty ? null : setupLead(home);

@@ -110,13 +110,19 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
     state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [] } };
     draw();
     assert.equal(textOf(findById(rendered, 'setup-question-title')), 'Add the items you already have to your other tools?');
+    assert.equal(textOf(findById(rendered, 'setup-yes')), 'Add found items automatically');
+    assert.equal(findById(rendered, 'setup-question-info')?.attrs['aria-label'], 'About Add found items automatically');
     assert.equal(findById(rendered, 'setup-explanation'), undefined);
     assert.equal(textOf(findById(rendered, 'setup-breakdown')), '1 of 1 ready to add');
-    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose Synchronize everything, additions wait for Automatic sync or Sync once.');
+    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.');
     assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'New items are added too. You can undo this.');
     assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.');
     assert.equal(textOf(findById(rendered, 'overview-skills-usage')), '');
     assert.equal(findById(rendered, 'overview-kept'), undefined);
+    // Needs-resume line names the renamed setting in lowercase.
+    state.home = { ...state.home, sync: { ...state.home.sync, gate: { state: 'needs-resume', reason: 'Sync paused.' } } } as unknown as HomeView;
+    draw();
+    assert.equal(textOf(findById(rendered, 'setup-resume')), 'Sync paused. Resume Then Central Knot asks whether to add found items automatically.');
   } finally {
     state.usage = { state: 'reading', gen: 0 };
     await rm(base, { recursive: true, force: true });
@@ -143,13 +149,13 @@ test('Yes with Automatic sync off: the band’s Sync once is the only one, and n
     state.home = await homeWithNotes(base);
     answered = await homeWithNotes(base, true);
     draw();
-    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose Synchronize everything, additions wait for Automatic sync or Sync once.');
+    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.');
     findById(rendered, 'setup-yes')!.click();
     await idle();
     draw();
     assert.equal(state.outcome?.act?.id, 'outcome-sync-once');
     assert.equal(findById(rendered, 'overview-sync-off'), undefined);
-    assert.equal(state.outcome?.text, 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.');
+    assert.equal(state.outcome?.text, 'The ‘Add found items automatically’ setting is on. Nothing is added until you press Sync once or turn on Automatic sync.');
     assert.doesNotMatch(textOf(rendered), /Open one below|Central Knot keeps/);
     assert.equal(findNode(rendered, el => el.classList.contains('overview-more')), undefined, 'no empty box under the tools');
     state.outcome = { ...state.outcome!, page: 'settings' };
@@ -280,7 +286,7 @@ test('Synchronize everything with copies that differ and Automatic sync on: the 
     await idle();
     await settle();
     assert.deepEqual([state.page, walkAt(), findById(rendered, 'setup-choosing'), !!findById(band(), 'walk-use-latest'), focused(), state.outcome?.text],
-      ['overview', ' · 1 of 2', undefined, true, 'walk-use-skills-review-codex-cli', 'Synchronize everything is on.']);
+      ['overview', ' · 1 of 2', undefined, true, 'walk-use-skills-review-codex-cli', 'The ‘Add found items automatically’ setting is on.']);
     // The last one left: its own latest copy is the main button, so there is no rest to use the latest for.
     press('walk-skip');
     assert.deepEqual([walkAt(), findById(band(), 'walk-use-latest'), !!findById(band(), 'walk-skip')], [' · 2 of 2', undefined, true]);
@@ -889,7 +895,7 @@ test('first-setup Synchronize everything keeps its banner concise without a fold
     const onePlug = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'agent', name: 'sql-reviewer' }] }];
     assert.equal(
       await runCase(onePlug, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit', marketplace: 'team' } }), onePlug, 'ev-1'),
-      'Synchronize everything is on: it added 1 item.',
+      'The ‘Add found items automatically’ setting is on. Added 1 item.',
     );
 
     const twoPlugs = [
@@ -898,21 +904,49 @@ test('first-setup Synchronize everything keeps its banner concise without a fold
     ];
     assert.equal(
       await runCase(twoPlugs, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit-a', marketplace: 'team' }, 'copilot-cli': { plugin: 'kit-b', marketplace: 'team' } }), twoPlugs, 'ev-2'),
-      'Synchronize everything is on: it added 1 item.',
+      'The ‘Add found items automatically’ setting is on. Added 1 item.',
     );
 
     // Same-name plugin stays standalone (no fact.plugin link): no folded sentence appended.
     assert.equal(
       await runCase(onePlug, { ...makeAgent('sql-reviewer'), on: true }, onePlug, 'ev-3'),
-      'Synchronize everything is on: it added 1 item.',
+      'The ‘Add found items automatically’ setting is on. Added 1 item.',
     );
 
     // Non-first-setup switch (answering=false): no folded sentence appended.
     assert.equal(
       await runCase(onePlug, makeAgent('sql-reviewer', { 'claude-cli': { plugin: 'kit', marketplace: 'team' } }), onePlug, 'ev-4', false),
-      'Synchronize everything is on: it added 1 item.',
+      'The ‘Add found items automatically’ setting is on. Added 1 item.',
     );
+
+    // Plural added count (2 items) uses "Added 2 items.".
+    historyEvents = [
+      ...ev('ev-5'),
+      { id: 'ev-5-add-2', at: '2026-12-01T10:00:02Z', kind: 'on', cause: 'sync-everything', itemKind: 'agent', item: 'sql-helper', key: 'sql-helper', tools: ['codex-cli'], losers: [], kept: { hash: 'h2', tool: 'codex-cli' } },
+    ];
+    setResult = { view: { ...baseHome, syncOn: true, sync: { ...baseHome.sync, syncEverything: true } } as unknown as HomeView, event: 'ev-5', reloads: [] };
+    await switchSyncEverything(true, false);
+    assert.equal((state.outcome as { text?: string } | undefined)?.text, 'The ‘Add found items automatically’ setting is on. Added 2 items.');
+
+    // Turning off, refused, and busy status labels use the renamed setting.
+    let releaseBusy = () => {};
+    yesHeld = new Promise<void>(resolve => { releaseBusy = resolve; });
+    setResult = { view: { ...baseHome, syncOn: true, sync: { ...baseHome.sync, syncEverything: false } } as unknown as HomeView, reloads: [] };
+    const offRun = switchSyncEverything(false, false);
+    assert.equal(state.busy, 'Turning off ‘Add found items automatically’…');
+    releaseBusy();
+    await offRun;
+    assert.equal(announcement.dataset.text, 'The ‘Add found items automatically’ setting is off. New items found in tools wait for Add.');
+
+    yesHeld = new Promise<void>(resolve => { releaseBusy = resolve; });
+    setResult = { stopped: 'Preview only.', reloads: [] };
+    const refusedRun = switchSyncEverything(true, false);
+    assert.equal(state.busy, 'Turning on ‘Add found items automatically’…');
+    releaseBusy();
+    await refusedRun;
+    assert.equal(announcement.dataset.text, 'The ‘Add found items automatically’ setting stayed as it was. Preview only.');
   } finally {
+    yesHeld = undefined;
     setResult = undefined;
     historyEvents = [];
     state.outcome = undefined;

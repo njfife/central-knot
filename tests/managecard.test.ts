@@ -122,7 +122,7 @@ test('The one item it changes is named from its plan, in the order things happen
     'Saves Codex’s copy of notes as a version.',
     'Saves 1 of Codex’s copies as a version. Writes Central Knot’s version of 2 items in Codex.',
     'Saves 2 of Codex’s copies as versions. Writes Central Knot’s version of 1 item in Codex.',
-    'Removes Codex’s copies of 2 items that are off. Takes 1 of Codex’s items into the Library (Synchronize everything is on).',
+    'Removes Codex’s copies of 2 items that are off. Adds 1 of Codex’s items to the Library because ‘Add found items automatically’ is on.',
     // What it keeps is said by kind; "other" only for a kind it named or counted before.
     'Writes Central Knot’s docs in Codex. Codex keeps 2 skills, 1 other MCP server and 1 agent as its own.',
   ]);
