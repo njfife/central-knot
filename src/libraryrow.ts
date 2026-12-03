@@ -10,7 +10,7 @@
 //          person keeps it out of some (the opened row's switches), which its row and switch tell apart from On everywhere
 //   off    in the library and Off: in Central Knot only, in no harness (a tool may still have it on through a plugin: `pluginOn`,
 //          or a copy of its own that Central Knot leaves alone: ownCopies)
-//   found  in a managed harness, not in the library; its Add takes it in, and so does Synchronize everything where it may
+//   found  in a managed harness, not in the library; its Add takes it in, and so does Add found items automatically where it may
 //          (the kind's view gives both answers of library.ts takeInAnswer: `takeInAnswers`; this file only says them)
 // A harness's line can say two more things the kind's view works out at each look and that change nothing a pass does: how
 // the harness has the item another way (`anotherWay`), and that its own switch turns it off there (`switchedOff`, skills and
@@ -119,7 +119,7 @@ export interface LibraryRow {
   /** Why a harness the item should be in can't be given a copy, and why a harness's copy can't be seen for sure. */
   cannot?: Partial<Record<string, string>>;
   unseen?: Partial<Record<string, string>>;
-  /** Found: what a click on its Add does, and what Synchronize everything does with it (types.ts LibraryFacts takeInAnswers). */
+  /** Found: what a click on its Add does, and what Add found items automatically does with it (types.ts LibraryFacts takeInAnswers). */
   takeInAnswers?: { click: TakeInAnswer; rule: TakeInAnswer };
   /** How a harness has it another way (a link, a folder Central Knot doesn't own, another tool's folder, a plugin), in words. */
   anotherWay?: Partial<Record<string, string>>;
@@ -569,7 +569,7 @@ function offOnWords(item: LibraryItem | undefined, tools: readonly string[], for
 }
 
 /**
- * An opened row's status line: where a found item is and what Add does (and with Synchronize everything on, what the rule does);
+ * An opened row's status line: where a found item is and what Add does (and with Add found items automatically on, what the rule does);
  * and where turning an Off item On puts it back (with any exceptional still-present or shared copies). Empty on every On row and on a found
  * row that can't be added (its tag and tool lines already say so).
  */
@@ -656,15 +656,15 @@ const keptOutLoading = ({ own, another }: { own: readonly string[]; another: rea
   another.length ? `${andList(another.map(toolName))} ${another.length === 1 ? 'has' : 'have'} it another way` : ''].filter(Boolean);
 
 /**
- * What Synchronize everything does with a found item, as its row says it while the rule is on (the take-in table's answer for
+ * What Add found items automatically does with a found item, as its row says it while the rule is on (the take-in table's answer for
  * the rule; library.ts takeInAnswer). Nothing where its row already says it can't be added, nor for a copy still being
  * saved, which the page never sees (its look has no settle clock).
  */
 export function ruleSays(answer: TakeInAnswer): string {
-  if ('take' in answer) return 'Synchronize everything takes it in when sync runs.';
-  if ('wait' in answer) return 'Synchronize everything leaves it for you to choose: its copies differ.';
+  if ('take' in answer) return 'Central Knot adds it automatically when sync runs.';
+  if ('wait' in answer) return 'Its copies differ. Choose which one to add.';
   return { deleted: 'It was deleted from Central Knot, so it will not be added by itself again. Add, or Restore in History, brings it back.',
-    'switched-off': 'Synchronize everything leaves it: every tool that has it has it switched off in its own settings, so only Add takes it in.',
+    'switched-off': 'It’s off in every tool that has it. Use Add to bring it in.',
     settling: '', 'held-back': '', 'no-copy': '', 'choice-changed': '' }[answer.leave];
 }
 /** Where a found item is: "in Claude Code and Codex", or, with no copy of a harness's own, "Pi has it another way". */
@@ -943,10 +943,10 @@ export function sentences(words: RowWords) {
   }
 
   /**
-   * What Synchronize everything's notice says (types.ts TakenInNotice), split at each item's name (with its index in
+   * What Add found items automatically's notice says (types.ts TakenInNotice), split at each item's name (with its index in
    * `notice.items`), so Settings and the notices card can put a file mark after each name while `takenInWords` joins the same
    * parts into one sentence. Its Undo is the line's own (historyactions.ts addedUndo), so it points nowhere else.
-   * `lead: false` omits the repeated "Synchronize everything" lead under Settings' own row and in the header's notice;
+   * `lead: false` omits the "Automatically added … found in" lead under Settings' own row and in the header's notice;
    * `names: false` gives the count without item names or per-item settings-edit paths (the header's notice; its chevron's card keeps them).
    */
   function takenInParts(notice: Pick<TakenInNotice, 'items' | 'from' | 'settingsChanged'>, options?: { lead?: boolean; names?: boolean }): SentencePart[] {
@@ -954,8 +954,8 @@ export function sentences(words: RowWords) {
     const count = notice.items.length, from = andList(notice.from.map(toolName));
     const names = andParts(notice.items.map((name, index) => ({ index, name })));
     const head: SentencePart[] = lead
-      ? showNames ? [`Synchronize everything took in ${count} ${count === 1 ? noun : words.many}, found in ${from}: `, ...names, '.']
-        : [`Synchronize everything took in ${count} ${count === 1 ? noun : words.many}, found in ${from}.`]
+      ? showNames ? [`Automatically added ${count} ${count === 1 ? noun : words.many} found in ${from}: `, ...names, '.']
+        : [`Automatically added ${count} ${count === 1 ? noun : words.many} found in ${from}.`]
       : !showNames ? [`Added ${count} ${count === 1 ? noun : words.many} from ${from}.`]
       : count === 1 ? [`Added ${noun} `, { index: 0, name: notice.items[0] ?? '' }, ` from ${from}.`]
       : [`Added ${count} ${words.many} from ${from}: `, ...names, '.'];

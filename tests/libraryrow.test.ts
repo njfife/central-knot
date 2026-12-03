@@ -210,10 +210,15 @@ test('The status line drops the bold On summary, keeps Off without an Off · pre
   assert.equal(statusLine(...withItem({ 'codex-cli': 'x' }, item({ on: false, applied: {} })), tools), 'In Central Knot and Codex. On puts it in each tool below that can take it. Codex has a copy of its own.');
   const differing = row({ 'claude-cli': 'a', 'codex-cli': 'x' }, { takeInAnswers: { click: { wait: 'choice' }, rule: { wait: 'choice' } } });
   assert.equal(statusLine(differing, undefined, tools), 'Not in Central Knot · in Claude Code and Codex, with different copies. Add it to keep it in Central Knot and put it in every tool.');
-  // With Synchronize everything on, a found row says what the rule does with it.
-  assert.equal(statusLine(differing, undefined, tools, true), 'Not in Central Knot · in Claude Code and Codex, with different copies. Add it to keep it in Central Knot and put it in every tool. Synchronize everything leaves it for you to choose: its copies differ.');
-  assert.deepEqual([ruleSays({ leave: 'deleted' }), ruleSays({ leave: 'no-copy' })],
-    ['It was deleted from Central Knot, so it will not be added by itself again. Add, or Restore in History, brings it back.', '']);
+  // With Add found items automatically on, a found row says what the rule does with it.
+  assert.equal(statusLine(differing, undefined, tools, true), 'Not in Central Knot · in Claude Code and Codex, with different copies. Add it to keep it in Central Knot and put it in every tool. Its copies differ. Choose which one to add.');
+  assert.deepEqual([ruleSays({ take: { harness: 'claude-cli', hash: 'a' }, chosen: false }), ruleSays({ wait: 'choice' }), ruleSays({ leave: 'switched-off' }), ruleSays({ leave: 'deleted' }), ruleSays({ leave: 'no-copy' })], [
+    'Central Knot adds it automatically when sync runs.',
+    'Its copies differ. Choose which one to add.',
+    'It’s off in every tool that has it. Use Add to bring it in.',
+    'It was deleted from Central Knot, so it will not be added by itself again. Add, or Restore in History, brings it back.',
+    '',
+  ]);
 });
 
 test('The switch says what a click does: off everywhere, or on everywhere; a found agent’s Add says it takes it in, or asks which copy', () => {
@@ -897,18 +902,20 @@ test('takenInWords keeps the lead by default, drops it for Settings, gives a cou
   const three = { items: ['alpha', 'beta', 'gamma'], from: ['claude-cli' as HarnessId] };
   const fourteen = { items: Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`), from: ['claude-cli' as HarnessId] };
   const withPi = { items: ['found-one'], from: ['claude-cli' as HarnessId], settingsChanged: ['+skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.'] };
-  assert.equal(takenInWords(one), 'Synchronize everything took in 1 skill, found in Claude Code: notes.');
-  assert.equal(takenInWords(two), 'Synchronize everything took in 2 skills, found in Claude Code and Codex: notes and lint.');
+  assert.equal(takenInWords(one), 'Automatically added 1 skill found in Claude Code: notes.');
+  assert.equal(takenInWords(two), 'Automatically added 2 skills found in Claude Code and Codex: notes and lint.');
+  assert.equal(takenInWords(one, { names: false }), 'Automatically added 1 skill found in Claude Code.');
+  assert.equal(takenInWords(two, { names: false }), 'Automatically added 2 skills found in Claude Code and Codex.');
   assert.equal(takenInWords(one, { lead: false, names: false }), 'Added 1 skill from Claude Code.');
   assert.equal(takenInWords(fourteen, { lead: false, names: false }), 'Added 14 skills from Claude Code.');
   assert.equal(takenInWords(withPi, { lead: false, names: false }), 'Added 1 skill from Claude Code.');
-  assert.equal(takenInWords(withPi), 'Synchronize everything took in 1 skill, found in Claude Code: found-one. +skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.');
+  assert.equal(takenInWords(withPi), 'Automatically added 1 skill found in Claude Code: found-one. +skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.');
   assert.equal(takenInWords(withPi, { lead: false }), 'Added skill found-one from Claude Code. +skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.');
   assert.equal(takenInWords(one, { lead: false }), 'Added skill notes from Claude Code.');
   assert.equal(takenInWords(two, { lead: false }), 'Added 2 skills from Claude Code and Codex: notes and lint.');
   assert.deepEqual(takenInParts(one, { lead: false }), ['Added skill ', { index: 0, name: 'notes' }, ' from Claude Code.']);
   assert.deepEqual(takenInParts(three, { lead: false }), ['Added 3 skills from Claude Code: ', { index: 0, name: 'alpha' }, ', ', { index: 1, name: 'beta' }, ' and ', { index: 2, name: 'gamma' }, '.']);
-  assert.deepEqual(takenInParts(two), ['Synchronize everything took in 2 skills, found in Claude Code and Codex: ', { index: 0, name: 'notes' }, ' and ', { index: 1, name: 'lint' }, '.']);
+  assert.deepEqual(takenInParts(two), ['Automatically added 2 skills found in Claude Code and Codex: ', { index: 0, name: 'notes' }, ' and ', { index: 1, name: 'lint' }, '.']);
 });
 
 test('said.off drops the copy-restoration tail only for brief partial Off refusals, never for unseen copies or clean Off', () => {
