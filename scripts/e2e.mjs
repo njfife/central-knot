@@ -9629,8 +9629,13 @@ async function antigravityFlow() {
   await fitsAtMinimum(a, 'a plugin’s page with six tools');
   await pictures('antigravity-plugin-page');
   await a.click('#nav-harnesses'); await a.click('#harness-antigravity-cli'); await a.click('#harness-tab-plugins');
+  for (let tries = 0; tries < 50 && !(await a.exists('#harness-plugins-available')); tries++) await wait(100);
   const tab = await a.text('#harness-body') ?? '';
-  check('its Plugins tab says a plugin’s page puts its skills and MCP servers there, no agents, and its own plugins stay', ['puts its skills and MCP servers in Antigravity as items', 'Antigravity’s own plugins stay as they are'].every(said => tab.includes(said)), tab);
+  check('its Plugins tab acts in place for skills and MCP servers without agents, keeps its own plugins, and offers Put items in without pointing to Plugin marketplaces',
+    tab.includes('Put a plugin’s skills and MCP servers in Antigravity. Antigravity’s own plugins stay as they are.')
+    && !tab.includes('A plugin’s page on Plugin marketplaces')
+    && (await a.all('.harness-plugin-avail button.outline', 'e.textContent.trim()')).includes('Put items in'), tab);
+  await fitsAtMinimum(a, 'Antigravity’s Plugins tab');
   if (canWriteRealHome) {
     // Instructions with six tools: empty base sentence, six matching folded, five matching + one edited (direct focus), and missing file unfolded.
     await a.click('#nav-instructions');
@@ -9746,8 +9751,12 @@ async function openCodeFlow() {
   await a.click('#nav-harnesses'); await a.click('#harness-opencode-cli');
   await pictures(a, 'opencode-page-skills');
   await a.click('#harness-tab-plugins');
+  for (let tries = 0; tries < 50 && /Reading marketplaces/.test(await a.text('#harness-body') ?? ''); tries++) await wait(100);
   await pictures(a, 'opencode-page-plugins');
-  check('its Plugins tab says where plugins install and that a plugin’s items can go in', /installs marketplace plugins into Claude Code\. A plugin’s page on Plugin marketplaces puts its skills, agents and MCP servers in OpenCode as items of Central Knot’s that follow the plugin\./.test(await a.text('#harness-body') ?? ''), await a.text('#harness-body'));
+  const ocPlugins = await a.text('#harness-body') ?? '';
+  check('its Plugins tab with no marketplaces says No marketplaces yet and keeps OpenCode’s own packages, with no detour to Plugin marketplaces',
+    ocPlugins.includes('No marketplaces yet') && ocPlugins.includes('OpenCode’s own packages stay as they are.')
+    && !ocPlugins.includes('Plugin marketplaces') && !(await a.exists('#harness-browse-plugins')), ocPlugins);
   await a.click('#harness-tab-about');
   const about = await a.text('#harness-body');
   check('About names its folders and its settings file', ['~/.config/opencode/skills', '~/.claude/skills', '~/.config/opencode/opencode.json', '~/.config/opencode/agents', '~/.config/opencode/AGENTS.md'].every(path => about.includes(path)), about);
@@ -14417,6 +14426,7 @@ esac
   same('no page errors, a plugin’s switch', a.pageErrors, []);
   await a.quit();
   await toolPluginsTabCases();
+  await toolPluginsInPlaceCases();
   await nameClashPage();
   await rootSkillPage();
 }
@@ -14953,6 +14963,302 @@ echo "$@" >> "$HOME/copilot.calls"
   same('no page errors, tool Plugins tab legibility cases', a.pageErrors, []);
   await a.quit();
 }
+
+/**
+ * Harnesses Plugins tab acting in place (HARNESSES-3A):
+ * 1. Identical made-up homes parity: native Install (+ Undo, zero new History entries, focus to switch and back) and item-only
+ *    Put items in (+ Undo, matching files/records/History) vs. Plugin marketplaces' box ticks.
+ * 2. All-clash and mixed-clash on Pi's Plugins tab (header reason + Undo Library changes; partial switch + itemsOnWords + (?) clash card).
+ * 3. Undo while #harness-plugins-find hides the undone plugin (focus falls back to #harness-plugins-available-toggle / #harness-tab-plugins).
+ * 4. Slow Install + switching tool/tab before completion (result/Undo stay off new tab, status bar announces, returns on Claude Code Plugins tab).
+ * 5. Item-only home (Pi alone): 0 marketplaces shows plain No marketplaces yet; with a marketplace in marketplaces.json loads without hanging,
+ *    omits Its page and .result-link, puts items in, and undoes cleanly.
+ */
+async function toolPluginsInPlaceCases() {
+  const market = join(scratch, 'market-3a');
+  const file = (root, rel, body) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), body); };
+  const pluginList = [
+    { name: 'audit-kit', description: 'Audit skill and MCP server.', version: '1.0.0', source: './plugins/audit-kit' },
+    { name: 'clash-only', description: 'Single skill for all-clash check.', version: '1.0.0', source: './plugins/clash-only' },
+    ...Array.from({ length: 8 }, (_, i) => ({
+      name: `extra-0${i + 1}`, description: `Extra plugin ${i + 1} for Find.`, version: '1.0.0', source: `./plugins/extra-0${i + 1}`,
+    })),
+  ];
+  file(market, '.claude-plugin/marketplace.json', JSON.stringify({ name: 'in-place-market', plugins: pluginList }, null, 2));
+  file(market, 'plugins/audit-kit/skills/audit-check/SKILL.md', '---\nname: audit-check\ndescription: Plugin audit skill.\n---\n\nPlugin audit steps.\n');
+  file(market, 'plugins/audit-kit/.mcp.json', JSON.stringify({ mcpServers: { 'audit-srv': { command: 'npx', args: ['-y', '@example/audit-mcp'] } } }, null, 2));
+  file(market, 'plugins/clash-only/skills/solo-clash/SKILL.md', '---\nname: solo-clash\ndescription: Plugin solo clash.\n---\n\nPlugin solo clash.\n');
+  for (let i = 1; i <= 8; i++) {
+    file(market, `plugins/extra-0${i}/skills/extra-0${i}-sk/SKILL.md`, `---\nname: extra-0${i}-sk\ndescription: Extra ${i}.\n---\n\nExtra ${i}.\n`);
+  }
+
+  const installIdFor = (source, plugin) =>
+    `harness-plugin-install-${[source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0).toString(16)}_`)).join('-')}`;
+  const normalizeText = (raw, home) => {
+    if (raw == null) return null;
+    const seen = new Map();
+    const tag = id => { if (!seen.has(id)) seen.set(id, `<ID-${seen.size + 1}>`); return seen.get(id); };
+    return raw
+      .replaceAll(home, '<HOME>')
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '<TIME>')
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, tag)
+      .replace(/\b(?:evt|ev|his|h)-[0-9a-zA-Z_-]{6,}\b/g, tag);
+  };
+  const readJsonNorm = (path, home) => {
+    if (!existsSync(path)) return null;
+    const obj = JSON.parse(normalizeText(readFileSync(path, 'utf8'), home));
+    // Also map opaque history event ids consistently in order of appearance.
+    if (Array.isArray(obj?.events)) {
+      const ids = new Map();
+      const mapId = v => { if (!v) return v; if (!ids.has(v)) ids.set(v, `<EVT-${ids.size + 1}>`); return ids.get(v); };
+      for (const ev of obj.events) {
+        if (ev.id) ev.id = mapId(ev.id);
+        if (ev.undoneBy) ev.undoneBy = mapId(ev.undoneBy);
+        if (ev.undoOf) ev.undoOf = mapId(ev.undoOf);
+      }
+    }
+    if (obj?.folders && typeof obj.folders === 'object') {
+      for (const folder of Object.values(obj.folders)) {
+        if (folder && typeof folder === 'object') {
+          if (typeof folder.ino === 'number') folder.ino = '<INO>';
+          if (typeof folder.birth === 'number') folder.birth = '<BIRTH>';
+        }
+      }
+    }
+    return obj;
+  };
+  const claudeSnap = home => ({
+    pluginsTree: treeOf(join(home, '.claude/plugins')),
+    settings: jsonOrNothing(join(home, '.claude/settings.json')),
+    pluginsRec: readJsonNorm(join(home, '.central-knot/plugins.json'), home),
+    historyCount: jsonOrNothing(join(home, '.central-knot/history.json'))?.events?.length ?? 0,
+  });
+  const piSnap = home => ({
+    piTree: treeOf(join(home, '.pi/agent')),
+    pluginsRec: readJsonNorm(join(home, '.central-knot/plugins.json'), home),
+    skillsRec: readJsonNorm(join(home, '.central-knot/skills.json'), home),
+    mcpRec: readJsonNorm(join(home, '.central-knot/mcp.json'), home),
+    agentsRec: readJsonNorm(join(home, '.central-knot/agents.json'), home),
+    history: readJsonNorm(join(home, '.central-knot/history.json'), home),
+  });
+  const seedSide = name => {
+    const home = join(scratch, `home-3a-${name}`), data = join(scratch, `data-3a-${name}`), tools = join(scratch, `tools-3a-${name}`);
+    for (const dir of ['.claude/plugins', '.pi/agent']) mkdirSync(join(home, dir), { recursive: true });
+    writeFileSync(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: {} }, null, 2));
+    writeFileSync(join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: {} }, null, 2));
+    mkdirSync(join(tools, '.local/bin'), { recursive: true });
+    writeFileSync(join(tools, '.local/bin/claude'), `#!/bin/sh
+[ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0
+[ "$1" = "plugin" ] || exit 9
+act="$2"; id="$3"
+case "$act" in
+  marketplace)
+    mkdir -p "$HOME/.claude/plugins"
+    echo '{"in-place-market":{"source":{"source":"directory","path":"${market}"}}}' > "$HOME/.claude/plugins/known_marketplaces.json"
+    ;;
+  install)
+    [ -f "$HOME/slow-install" ] && sleep 1.5
+    p="\${id%%@*}"
+    "${process.execPath}" -e 'const fs=require("fs"),fi=process.argv[1],fs2=process.argv[2],id=process.argv[3],p=process.argv[4];const i=fs.existsSync(fi)?JSON.parse(fs.readFileSync(fi,"utf8")):{version:2,plugins:{}};i.plugins[id]=[{scope:"user",installPath:p,version:"1.0.0"}];fs.writeFileSync(fi,JSON.stringify(i,null,2));const s=fs.existsSync(fs2)?JSON.parse(fs.readFileSync(fs2,"utf8")):{};s.enabledPlugins={...s.enabledPlugins,[id]:true};fs.writeFileSync(fs2,JSON.stringify(s,null,2));' "$HOME/.claude/plugins/installed_plugins.json" "$HOME/.claude/settings.json" "$id" "${market}/plugins/$p"
+    ;;
+  uninstall)
+    "${process.execPath}" -e 'const fs=require("fs"),fi=process.argv[1],fs2=process.argv[2],id=process.argv[3];const i=JSON.parse(fs.readFileSync(fi,"utf8"));delete i.plugins[id];fs.writeFileSync(fi,JSON.stringify(i,null,2));const s=JSON.parse(fs.readFileSync(fs2,"utf8"));delete s.enabledPlugins?.[id];fs.writeFileSync(fs2,JSON.stringify(s,null,2));' "$HOME/.claude/plugins/installed_plugins.json" "$HOME/.claude/settings.json" "$id"
+    ;;
+  disable|enable)
+    "${process.execPath}" -e 'const fs=require("fs"),f=process.argv[1],id=process.argv[2],on=process.argv[3]==="enable";const j=JSON.parse(fs.readFileSync(f,"utf8"));j.enabledPlugins={...j.enabledPlugins,[id]:on};fs.writeFileSync(f,JSON.stringify(j,null,2));' "$HOME/.claude/settings.json" "$id" "$act"
+    ;;
+  *) exit 9 ;;
+esac
+`, { mode: 0o755 });
+    writeFileSync(join(tools, '.local/bin/pi'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.2" && exit 0\nexit 9\n', { mode: 0o755 });
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
+    writeFileSync(join(data, 'marketplaces.json'), JSON.stringify([market], null, 2));
+    return { home, data, tools };
+  };
+  const waitDone = async a => { for (let tries = 0; tries < 120 && (await a.run(`document.body.dataset.busy === 'true' || !!document.querySelector('.plugin-click')`)); tries++) await wait(100); await a.settle(); };
+  const onlyEnv = { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' };
+
+  // 1. Parity from identical made-up homes: Harnesses Plugins tab vs Plugin marketplaces box ticks.
+  const sideA = seedSide('harness'), sideB = seedSide('markets');
+  const auditInstallId = installIdFor(market, 'audit-kit');
+  const auditSwitchId = 'harness-plugin-switch-in-place-market-audit-kit';
+
+  const a = await launch(sideA.data, [], sideA.tools, onlyEnv);
+  let hNativeInstall, hNativeUndo, hPiInstall, hPiUndo;
+  try {
+    await a.click('#nav-harnesses');
+    await a.click('#harness-claude-cli');
+    await a.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && !(await a.exists(`#${auditInstallId}`)); tries++) await wait(100);
+    await a.click(`#${auditInstallId}`);
+    await waitDone(a);
+    same('native Install on Claude Code Plugins tab focuses its newly installed switch and leaves zero History entries',
+      [await a.run(`document.activeElement?.id`), jsonOrNothing(join(sideA.home, '.central-knot/history.json'))?.events?.length ?? 0],
+      [auditSwitchId, 0]);
+    hNativeInstall = claudeSnap(sideA.home);
+    await a.click('#plugins-undo');
+    await waitDone(a);
+    same('native Undo on Claude Code Plugins tab returns focus to harnessInstallId',
+      await a.run(`document.activeElement?.id`), auditInstallId);
+    hNativeUndo = claudeSnap(sideA.home);
+
+    await a.click('#harness-pi-cli');
+    await a.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && !(await a.exists(`#${auditInstallId}`)); tries++) await wait(100);
+    await a.click(`#${auditInstallId}`);
+    await waitDone(a);
+    same('Put items in on Pi Plugins tab focuses its newly active switch',
+      await a.run(`document.activeElement?.id`), auditSwitchId);
+    hPiInstall = piSnap(sideA.home);
+    await a.click('#plugins-undo');
+    await waitDone(a);
+    same('Undo on Pi Plugins tab returns focus to harnessInstallId',
+      await a.run(`document.activeElement?.id`), auditInstallId);
+    hPiUndo = piSnap(sideA.home);
+
+    // 2. All-clash and mixed-clash on Pi's Plugins tab.
+    file(sideA.home, '.pi/agent/skills/solo-clash/SKILL.md', '---\nname: solo-clash\ndescription: Mine.\n---\n\nMy own solo-clash.\n');
+    file(sideA.home, '.pi/agent/skills/audit-check/SKILL.md', '---\nname: audit-check\ndescription: Mine.\n---\n\nMy own audit-check.\n');
+    await a.click('#header-refresh');
+    await waitDone(a);
+    const clashOnlyBtn = installIdFor(market, 'clash-only');
+    for (let tries = 0; tries < 60 && !(await a.exists(`#${clashOnlyBtn}`)); tries++) await wait(100);
+    await a.click(`#${clashOnlyBtn}`);
+    await waitDone(a);
+    const allClashRes = await a.text('#plugins-result .toolbar-result-text') ?? '';
+    const allClashUndo = await a.run(`[document.getElementById('plugins-undo')?.textContent?.trim() ?? '', document.getElementById('plugins-undo')?.getAttribute('aria-label') ?? '']`);
+    check('all-clash on Pi Plugins tab names the clashed skill in header and offers Undo Library changes',
+      allClashRes.includes('clash-only didn’t go into Pi') && allClashRes.includes('solo-clash')
+      && allClashUndo[0] === 'Undo' && allClashUndo[1] === 'Undo Library changes',
+      [allClashRes, allClashUndo]);
+    await a.click('#plugins-undo');
+    await waitDone(a);
+
+    for (let tries = 0; tries < 60 && !(await a.exists(`#${auditInstallId}`)); tries++) await wait(100);
+    await a.click(`#${auditInstallId}`);
+    await waitDone(a);
+    const mixedRow = await a.run(`(() => {
+      const sw = document.getElementById(${JSON.stringify(auditSwitchId)});
+      const row = sw?.closest('.harness-plugin');
+      const st = row?.querySelector('.harness-plugin-state')?.textContent?.trim() ?? '';
+      const why = document.getElementById('harness-plugin-why-in-place-market-audit-kit-card')?.textContent?.trim() ?? '';
+      return { partial: !!sw?.classList.contains('switch-partial'), st, why };
+    })()`);
+    check('mixed clash on Pi Plugins tab shows striped switch, 1 of its 2 items is on, and (?) naming the kept own copy',
+      mixedRow.partial && mixedRow.st === '1 of its 2 items is on' && mixedRow.why.includes('audit-check'), mixedRow);
+    await a.click('#plugins-undo');
+    await waitDone(a);
+    check('Undo of mixed clash restores Pi cleanly while keeping user’s own audit-check',
+      readFileSync(join(sideA.home, '.pi/agent/skills/audit-check/SKILL.md'), 'utf8').includes('My own audit-check.')
+      && (!existsSync(join(sideA.home, '.pi/agent/mcp.json')) || !(readNow(join(sideA.home, '.pi/agent/mcp.json')) ?? '').includes('audit-srv')),
+      readNow(join(sideA.home, '.pi/agent/mcp.json')));
+
+    // 3. Undo while #harness-plugins-find hides the undone plugin: focus lands on #harness-plugins-available-toggle.
+    await a.click('#harness-claude-cli');
+    await a.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && !(await a.exists(`#${auditInstallId}`)); tries++) await wait(100);
+    await a.click(`#${auditInstallId}`);
+    await waitDone(a);
+    await a.run(`(() => { const f = document.getElementById('harness-plugins-find'); f.value = 'extra-08'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await a.settle();
+    await a.click('#plugins-undo');
+    await waitDone(a);
+    same('Undo while Find hides the undone plugin lands focus on #harness-plugins-available-toggle',
+      await a.run(`document.activeElement?.id`), 'harness-plugins-available-toggle');
+    await a.run(`(() => { const f = document.getElementById('harness-plugins-find'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await a.settle();
+
+    // 4. Slow Install followed by switching to another tool/tab before it finishes.
+    writeFileSync(join(sideA.home, 'slow-install'), '');
+    await a.run(`(() => { document.getElementById(${JSON.stringify(auditInstallId)}).click(); document.getElementById('harness-pi-cli').click(); })()`);
+    for (let tries = 0; tries < 80 && !jsonOrNothing(join(sideA.home, '.claude/plugins/installed_plugins.json'))?.plugins?.['audit-kit@in-place-market']; tries++) await wait(100);
+    await waitDone(a);
+    rmSync(join(sideA.home, 'slow-install'), { force: true });
+    const awaySnap = [
+      await harnessOpen(a),
+      await a.exists('#plugins-result'),
+      await a.exists('#plugins-undo'),
+      await a.run(`document.querySelector('#announcement')?.dataset.text ?? ''`),
+    ];
+    check('slow Install finished while on Pi stays off Pi’s tab and announces completion in status bar',
+      awaySnap[0] === 'Pi' && awaySnap[1] === false && awaySnap[2] === false && /audit-kit.*Claude Code/.test(awaySnap[3]), awaySnap);
+    await a.click('#harness-claude-cli');
+    await a.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 50 && !(await a.exists('#plugins-undo')); tries++) await wait(100);
+    same('returning to Claude Code Plugins tab shows its waiting result and Undo',
+      [await a.exists('#plugins-result'), await a.exists('#plugins-undo')], [true, true]);
+    same('no page errors on Harnesses side of 3A checks', a.pageErrors, []);
+  } finally {
+    await a.quit();
+  }
+
+  const b = await launch(sideB.data, [], sideB.tools, onlyEnv);
+  let mNativeInstall, mNativeUndo, mPiInstall, mPiUndo;
+  try {
+    await b.click('#nav-plugins');
+    for (let tries = 0; tries < 60 && !(await b.exists('#pcell-0-audit-kit-claude-cli')); tries++) await wait(100);
+    await b.click('#pcell-0-audit-kit-claude-cli');
+    await waitDone(b);
+    mNativeInstall = claudeSnap(sideB.home);
+    await b.click('#plugins-undo');
+    await waitDone(b);
+    mNativeUndo = claudeSnap(sideB.home);
+
+    await b.click('#pcell-0-audit-kit-pi-cli');
+    await waitDone(b);
+    mPiInstall = piSnap(sideB.home);
+    await b.click('#plugins-undo');
+    await waitDone(b);
+    mPiUndo = piSnap(sideB.home);
+    same('no page errors on Plugin marketplaces parity side', b.pageErrors, []);
+  } finally {
+    await b.quit();
+  }
+  same('native Install parity: identical Claude Code files, plugins.json, and zero History entries', hNativeInstall, mNativeInstall);
+  same('native Undo parity: identical restored Claude Code files, plugins.json, and zero History entries', hNativeUndo, mNativeUndo);
+  same('item-only Put items in parity: identical Pi files, Library records, and normalized History', hPiInstall, mPiInstall);
+  same('item-only Undo parity: identical restored Pi files, Library records, and normalized History', hPiUndo, mPiUndo);
+
+  // 5. Item-only home (Pi alone, no native plugin tool): 0 marketplaces -> No marketplaces yet; with marketplaces.json -> loads, omits Its page & .result-link, acts and undoes cleanly.
+  const piHome = join(scratch, 'home-3a-pi-only'), piData = join(scratch, 'data-3a-pi-only'), piTools = join(scratch, 'tools-3a-pi-only');
+  mkdirSync(join(piHome, '.pi/agent'), { recursive: true });
+  mkdirSync(join(piTools, '.local/bin'), { recursive: true });
+  writeFileSync(join(piTools, '.local/bin/pi'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.2" && exit 0\nexit 9\n', { mode: 0o755 });
+  mkdirSync(piData, { recursive: true });
+  writeFileSync(join(piData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: piHome }, closeExplained: true }));
+
+  const c = await launch(piData, [], piTools, onlyEnv);
+  try {
+    await c.click('#nav-harnesses');
+    await c.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && /Reading marketplaces/.test(await c.text('#harness-body') ?? ''); tries++) await wait(100);
+    const emptyPi = await c.text('#harness-body') ?? '';
+    check('item-only home with zero marketplaces loads cleanly and shows plain No marketplaces yet',
+      !emptyPi.includes('Reading marketplaces') && emptyPi.includes('No marketplaces yet') && emptyPi.includes('Pi’s own packages stay as they are.') && !(await c.exists('#harness-body button')),
+      emptyPi);
+
+    writeFileSync(join(piData, 'marketplaces.json'), JSON.stringify([market], null, 2));
+    await c.click('#header-refresh');
+    for (let tries = 0; tries < 60 && !(await c.exists(`#${auditInstallId}`)); tries++) await wait(100);
+    same('item-only home with marketplace loads Available fold, omits Its page, and keeps Plugin marketplaces out of nav',
+      [await c.exists('#nav-plugins'), await c.exists(`#${auditInstallId}-page`), await c.exists(`#${auditInstallId}`)],
+      [false, false, true]);
+    await c.click(`#${auditInstallId}`);
+    await waitDone(c);
+    same('item-only home Put items in writes Pi files, omits Its page on active row, omits .result-link in header, and offers Undo',
+      [existsSync(join(piHome, '.pi/agent/skills/audit-check/SKILL.md')), await c.exists('#harness-plugin-in-place-market-audit-kit'), await c.exists('#plugins-result .result-link'), await c.exists('#plugins-undo')],
+      [true, false, false, true]);
+    await c.click('#plugins-undo');
+    await waitDone(c);
+    same('item-only home Undo removes placed Pi items cleanly',
+      existsSync(join(piHome, '.pi/agent/skills/audit-check/SKILL.md')), false);
+    same('no page errors in item-only Pi home', c.pageErrors, []);
+  } finally {
+    await c.quit();
+  }
+}
+
 
 /**
  * A plugin kept in a repository of its own, pinned to a commit, whose root is one skill (library.ts A PLUGIN: named for the

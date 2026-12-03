@@ -15,8 +15,8 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
   byId: id => (renderedRoot ? findById(renderedRoot, id) : undefined),
 });
 
-const { setRenderer, state } = await import('../src/app.ts');
-const { activeSelect, catalogInstallState, closeRun, endListNews, fadeRun, installCatalogPlugin, loadPlugins, market, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { setRenderer, state, tell } = await import('../src/app.ts');
+const { activeSelect, catalogInstallState, closeRun, endListNews, fadeRun, harnessInstallId, installCatalogPlugin, loadPlugins, market, overRun, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
 const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
 const { catalogDocs } = await import('../src/searchdocs.ts');
@@ -1503,5 +1503,247 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
     delete api.turnPlugin;
     delete api.refresh;
     delete api.plugins;
+  }
+});
+
+test('overRun ignores Harnesses outcomes belonging to another tab (instructions) or another tool, preserving the Plugins tab run', () => {
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'alpha', description: 'Alpha.' }],
+    states: { alpha: {} },
+  };
+  setupWorld(baseEntry, tools);
+  state.page = 'harnesses';
+  state.harness = 'claude-cli';
+  state.harnessTab = 'plugins';
+  market.lastRun = {
+    done: [{ source: '/markets/team', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install', report: okReport('claude-cli', 'installed', true) }],
+    undo: false, home: '/tmp/h', place: 'claude-cli',
+    turn: { source: '/markets/team', plugin: 'alpha', before: null, back: [{ source: '/markets/team', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove' }] },
+  };
+  try {
+    const insOutcome = { page: 'harnesses' as const, tool: 'claude-cli' as HarnessId, tab: 'instructions' as const, band: true, text: 'Saved base instructions.' };
+    const otherToolOutcome = { page: 'harnesses' as const, tool: 'codex-cli' as HarnessId, tab: 'plugins' as const, band: true, text: 'Codex change.' };
+    const samePlaceOutcome = { page: 'harnesses' as const, tool: 'claude-cli' as HarnessId, tab: 'plugins' as const, band: true, text: 'Claude Plugins change.' };
+    const homeWideOutcome = { page: 'harnesses' as const, band: true, text: 'Synced once.' };
+
+    assert.equal(overRun(insOutcome), false, 'Instructions tab outcome must not replace Plugins tab run');
+    assert.equal(overRun(otherToolOutcome), false, 'another tool’s outcome must not replace Claude Code Plugins tab run');
+    assert.equal(overRun(samePlaceOutcome), true, 'same tool and tab outcome replaces Plugins tab run');
+    assert.equal(overRun(homeWideOutcome), true, 'tool/tab-agnostic Harnesses outcome still replaces Plugins tab run');
+
+    // Calling tell() with a waiting Instructions-tab outcome must NOT clear market.lastRun or hide pluginsResult().
+    tell(insOutcome);
+    assert.equal(canUndo('claude-cli'), true, 'Plugins tab Undo survives Instructions outcome');
+    const nodes = pluginsResult() as unknown as FakeNode[];
+    assert.ok(findById(nodes[0], 'plugins-undo'), 'pluginsResult() keeps showing the Plugins tab run');
+
+    // Same for another tool's outcome.
+    tell(otherToolOutcome);
+    assert.equal(canUndo('claude-cli'), true);
+    assert.ok(findById((pluginsResult() as unknown as FakeNode[])[0], 'plugins-undo'));
+
+    // Home-wide outcome still clears the Plugins run as before.
+    tell(homeWideOutcome);
+    assert.equal(canUndo('claude-cli'), false);
+  } finally {
+    state.outcome = undefined;
+    resetMarket();
+  }
+});
+
+test('Harnesses Plugins tab turnPlugin/runEnded and undoTurns manage two-way focus by (source, plugin) identity without stealing focus', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+  const marketOne: MarketplaceView = {
+    source: '/markets/one', origins: ['central-knot'], name: 'shared-name', kind: 'folder', sourceLabel: 'one',
+    plugins: [{ name: 'alpha', description: 'Alpha one.' }],
+    states: { alpha: {} },
+  };
+  const marketTwo: MarketplaceView = {
+    source: '/markets/two', origins: ['central-knot'], name: 'shared-name', kind: 'folder', sourceLabel: 'two',
+    plugins: [{ name: 'alpha', description: 'Alpha two.' }],
+    states: { alpha: {} },
+  };
+  const view = setupWorld(marketOne, tools);
+  const fullView: PluginsView = { ...view, marketplaces: [marketOne, marketTwo] };
+  putPageData(market.read, fullView);
+  state.page = 'harnesses';
+  state.harness = 'claude-cli';
+  state.harnessTab = 'plugins';
+
+  assert.equal(typeof harnessInstallId, 'function', 'harnessInstallId is exported');
+  const installIdOne = harnessInstallId('/markets/one', 'alpha');
+  const installIdTwo = harnessInstallId('/markets/two', 'alpha');
+  assert.notEqual(installIdOne, installIdTwo, 'duplicate marketplace names produce distinct install ids from source');
+
+  let domIds: { id: string; tag?: string; disabled?: boolean }[] = [];
+  const draw = () => {
+    const host = makeElement('div');
+    for (const item of domIds) {
+      const el = makeElement(item.tag ?? 'button');
+      el.attrs.id = item.id;
+      if (item.disabled) el.attrs.disabled = '';
+      host.append(el);
+    }
+    renderedRoot = host;
+  };
+  setRenderer(draw);
+  const waitTurns = async () => {
+    for (let i = 0; i < 60 && (market.clicks.some(c => c.state !== 'ended') || !!state.busy); i++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    await new Promise(resolve => setTimeout(resolve, 20));
+  };
+
+  let nextResult: PluginTurnResult = { done: [] };
+  let releaseTurn: (() => void) | undefined;
+  let nextView: PluginsView = fullView;
+  api.turnPlugin = async () => {
+    if (releaseTurn) await new Promise<void>(resolve => { const done = releaseTurn!; releaseTurn = undefined; done(); resolve(); });
+    return nextResult;
+  };
+  api.undoPluginTurn = async (_s: unknown, _p: unknown, _b: unknown, back: unknown) => ({
+    done: (back as PluginOp[]).map(op => ({ ...op, report: okReport(op.tool, 'uninstalled', true) })),
+  });
+  api.refresh = async () => state.home;
+  api.plugins = async () => nextView;
+
+  const setActive = (el: unknown) => { (document as unknown as { activeElement: unknown }).activeElement = el; };
+  try {
+    // 1. Success on Install: moves focus from lost body to #harness-plugin-switch-... once installed.
+    domIds = [{ id: installIdOne }, { id: 'harness-plugins-available-toggle', tag: 'summary' }, { id: 'harness-tab-plugins' }];
+    draw();
+    setActive(document.body);
+    nextResult = {
+      done: [{ source: '/markets/one', marketName: 'shared-name', plugin: 'alpha', tool: 'claude-cli', action: 'install', report: okReport('claude-cli', 'installed', true) }],
+      before: null,
+      back: [{ source: '/markets/one', marketName: 'shared-name', plugin: 'alpha', tool: 'claude-cli', action: 'remove' }],
+    };
+    setRenderer(() => {
+      // Simulate readback moving alpha from Available to Active.
+      if (market.clicks.some(c => c.ran)) {
+        domIds = [{ id: 'harness-plugin-switch-shared-name-alpha' }, { id: 'harness-plugins-available-toggle', tag: 'summary' }, { id: 'harness-tab-plugins' }];
+      }
+      draw();
+    });
+    turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
+    await waitTurns();
+    assert.equal(document.activeElement?.id, 'harness-plugin-switch-shared-name-alpha', 'Install success focuses newly active switch');
+
+    // 2. Undo removes plugin back to Available AND marketplaces reorder: focus lands on harnessInstallId('/markets/one', 'alpha') by (source, plugin) identity!
+    nextView = { ...fullView, marketplaces: [marketTwo, marketOne] };
+    setRenderer(() => {
+      if (!state.busy) {
+        domIds = [{ id: installIdTwo }, { id: installIdOne }, { id: 'harness-plugins-available-toggle', tag: 'summary' }, { id: 'harness-tab-plugins' }];
+      }
+      draw();
+    });
+    setActive(document.body);
+    undoLast();
+    await waitTurns();
+    assert.equal(document.activeElement?.id, installIdOne, 'Undo restores focus to exact (source, plugin) Install button even after catalog reorder');
+
+    // 3. Undo when Find or closed fold hides Install button: focus falls back to #harness-plugins-available-toggle, or #harness-tab-plugins if fold gone.
+    nextView = fullView;
+    setRenderer(draw);
+    turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
+    await waitTurns();
+    setRenderer(() => {
+      domIds = [{ id: 'harness-plugins-available-toggle', tag: 'summary' }, { id: 'harness-tab-plugins' }];
+      draw();
+    });
+    setActive(document.body);
+    undoLast();
+    await waitTurns();
+    assert.equal(document.activeElement?.id, 'harness-plugins-available-toggle', 'Undo falls back to fold toggle when Find or closed fold hides button');
+
+    turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
+    await waitTurns();
+    setRenderer(() => {
+      domIds = [{ id: 'harness-tab-plugins' }];
+      draw();
+    });
+    setActive(document.body);
+    undoLast();
+    await waitTurns();
+    assert.equal(document.activeElement?.id, 'harness-tab-plugins', 'Undo falls back to Plugins tab when fold is absent');
+
+    // 4. Refusal where still eligible focuses harnessInstallId; refusal where no longer eligible focuses fold toggle / tab.
+    setRenderer(draw);
+    nextResult = { done: [{ source: '/markets/one', marketName: 'shared-name', plugin: 'alpha', tool: 'claude-cli', action: 'install', report: failReport('claude-cli', 'CLI failed.') }] };
+    domIds = [{ id: installIdOne }, { id: 'harness-plugins-available-toggle', tag: 'summary' }, { id: 'harness-tab-plugins' }];
+    draw();
+    setActive(document.body);
+    turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
+    await waitTurns();
+    assert.equal(document.activeElement?.id, installIdOne, 'Refusal while still eligible focuses Install button');
+
+    domIds = [{ id: 'harness-plugins-available-toggle', tag: 'summary' }, { id: 'harness-tab-plugins' }];
+    draw();
+    setActive(document.body);
+    turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
+    await waitTurns();
+    assert.equal(document.activeElement?.id, 'harness-plugins-available-toggle', 'Refusal when no longer eligible falls back to fold toggle');
+
+    // 5. Never steals focus if user moved focus elsewhere (e.g. Find) or switched tool/tab before completion.
+    domIds = [{ id: 'harness-plugin-switch-shared-name-alpha' }, { id: 'harness-plugins-find', tag: 'input' }, { id: 'harness-tab-plugins' }];
+    draw();
+    const findBox = findById(renderedRoot!, 'harness-plugins-find')!;
+    findBox.focus();
+    turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
+    await waitTurns();
+    assert.equal(document.activeElement?.id, 'harness-plugins-find', 'must not steal focus when user focused another control');
+
+    // Switched to another tool before completion: never steals focus from body on Codex.
+    let finishSlow!: () => void;
+    const slowGate = new Promise<void>(resolve => { finishSlow = resolve; });
+    api.turnPlugin = async () => { await slowGate; return nextResult; };
+    domIds = [{ id: 'harness-plugin-switch-shared-name-alpha' }, { id: 'harness-tab-plugins' }];
+    draw();
+    setActive(document.body);
+    turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
+    state.harness = 'codex-cli';
+    finishSlow();
+    await waitTurns();
+    assert.equal(document.activeElement, document.body, 'must not steal focus after user switched to another tool');
+
+    // 6. Click 1 on Claude Code while Click 2 is queued on Codex: Click 1 ending while back on Claude Code neither steals focus onto Codex’s plugin nor clears Click 2’s target.
+    state.harness = 'claude-cli';
+    let finishFirst!: () => void;
+    let finishSecond!: () => void;
+    const gateOne = new Promise<void>(resolve => { finishFirst = resolve; });
+    const gateTwo = new Promise<void>(resolve => { finishSecond = resolve; });
+    let callN = 0;
+    api.turnPlugin = async (_s: unknown, _p: unknown, _w: unknown, tool: HarnessId) => {
+      callN++;
+      if (callN === 1) await gateOne; else await gateTwo;
+      return { done: [{ source: '/markets/one', marketName: 'shared-name', plugin: 'alpha', tool, action: 'install', report: okReport(tool, 'installed', true) }], before: null, back: [] };
+    };
+    domIds = [{ id: installIdOne }, { id: 'harness-plugin-switch-shared-name-alpha' }, { id: 'harness-tab-plugins' }];
+    draw();
+    setActive(document.body);
+    turnPlugin(marketOne, 'alpha', 'let-in', 'claude-cli');
+    state.harness = 'codex-cli';
+    turnPlugin(marketOne, 'alpha', 'let-in', 'codex-cli');
+    state.harness = 'claude-cli';
+    setActive(document.body);
+    finishFirst();
+    for (let i = 0; i < 30 && callN < 2; i++) await new Promise(r => setTimeout(r, 10));
+    assert.equal(document.activeElement, document.body, 'Click 1 ending on Claude Code does not focus Codex’s queued target');
+    state.harness = 'codex-cli';
+    setActive(document.body);
+    finishSecond();
+    await waitTurns();
+    assert.equal(document.activeElement?.id, 'harness-plugin-switch-shared-name-alpha', 'Click 2 keeps its own target and focuses it when finishing on Codex');
+  } finally {
+    setRenderer(() => {});
+    renderedRoot = null;
+    setActive(null);
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    delete api.refresh;
+    delete api.plugins;
+    resetMarket();
   }
 });

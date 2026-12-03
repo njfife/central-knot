@@ -173,8 +173,17 @@ const onBand = (place: RunPlace) => place === 'hooks' || place === 'instructions
 let reopenFold: ((place: RunPlace, tool: HarnessId) => void) | undefined;
 /** Registers hookspage.ts' fold-reopen callback so a successful Undo from a closed fold reopens it before refocusing. */
 export const onReopenFold = (fn: (place: RunPlace, tool: HarnessId) => void): void => { reopenFold = fn; };
+const pluginDomKey = (source: string, plugin: string) =>
+  [source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0)!.toString(16)}_`)).join('-');
 /** Stable id of a listed plugin group’s Turn off button on the hooks page and Instructions folds, surviving redraws for focus after Undo. */
-export const sessionOffId = (tool: HarnessId, source: string, plugin: string) => `session-off-${tool}-${[source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0)!.toString(16)}_`)).join('-')}`;
+export const sessionOffId = (tool: HarnessId, source: string, plugin: string) => `session-off-${tool}-${pluginDomKey(source, plugin)}`;
+/** Stable id of an Available row’s Install / Put items in button on a tool’s Plugins tab, surviving redraws and catalog order changes. */
+export const harnessInstallId = (source: string, plugin: string) => `harness-plugin-install-${pluginDomKey(source, plugin)}`;
+const isHarnessPlugins = (place: RunPlace) => place !== 'plugins' && !onBand(place);
+const harnessFocusIds = (source: string, plugin: string): string[] => {
+  const entry = market.view?.marketplaces.find(each => each.source === source);
+  return [...(entry ? [`harness-plugin-switch-${entry.name}-${plugin}`] : []), harnessInstallId(source, plugin), 'harness-plugins-available-toggle', 'harness-tab-plugins'];
+};
 const showsPluginsResult = (place?: RunPlace) => {
   const here = pluginsResultPlace();
   return place !== undefined ? here === place : !!here;
@@ -800,12 +809,14 @@ export function turnPlugin(entry: MarketplaceView, plugin: string, what: PluginT
   // The control clicked waits until it is read back; Add gives way to the switch then. The focus goes back to it at the
   // list's end if nothing else took it; after Uninstall…, whose control goes with the copy, to the result's Undo (pluginspage.ts undoButton).
   clickedLast = what === 'uninstall' || onBand(place)
-    ? { id: 'plugins-undo' }
-    : { id: onlyRun?.switchId ?? document.activeElement?.id?.replace(/^padd/, 'pswitch'), fallbackId: onlyRun?.fallbackId, plugin: onlyRun ? { source: entry.source, plugin } : undefined };
+    ? { place, id: 'plugins-undo' }
+    : isHarnessPlugins(place)
+      ? { place, harness: { source: entry.source, plugin } }
+      : { place, id: onlyRun?.switchId ?? document.activeElement?.id?.replace(/^padd/, 'pswitch'), fallbackId: onlyRun?.fallbackId, plugin: onlyRun ? { source: entry.source, plugin } : undefined };
   join(click);
   rerender();
 }
-let clickedLast: { id?: string; fallbackId?: string; plugin?: { source: string; plugin: string } } | undefined;
+let clickedLast: { place: RunPlace; id?: string; fallbackId?: string; plugin?: { source: string; plugin: string }; harness?: { source: string; plugin: string } } | undefined;
 
 /** What a row says of its click while it waits and while it runs: a tool's box names its tool ("Waiting to install in Codex"). */
 function aimWords(what: PluginTurn, tool?: HarnessId, only?: OnlyRun): PluginClick['said'] {
@@ -867,14 +878,15 @@ function runEnded(): void {
   const quiet = here && !(note && elsewhere) && (one ? !!one.stopped || !!oneFailed || shown : !lines.some(line => !line.ok) && !unchanged.length && shown);
   announce(full, quiet, undefined, undefined, !quiet && headerShows && unchangedText && !(note && elsewhere) ? unchangedText : undefined);
   const target = clickedLast;
-  clickedLast = undefined;
+  if (target) clickedLast = undefined;
   const samePlugin = !target?.plugin || (current()?.entry.source === target.plugin.source && market.nav.plugin === target.plugin.plugin);
   const focusLost = !document.activeElement || document.activeElement === document.body;
-  if (here && samePlugin && focusLost && target?.id) {
-    // Undo or a newly placed item switch was off while the list ran; draw unlocked first so focus lands cleanly.
-    if (target.id === 'plugins-undo' || target.plugin) rerender();
+  if (here && target && samePlugin && focusLost && (target.id || target.harness)) {
+    // Undo, a newly placed item switch, or a Harnesses Plugins tab row was off while the list ran; draw unlocked first so focus lands cleanly.
+    if (target.id === 'plugins-undo' || target.plugin || target.harness) rerender();
     const usable = (id?: string) => { const el = id ? document.getElementById(id) : null; return el && !el.hasAttribute?.('disabled') && !(el as { disabled?: boolean }).disabled ? el : null; };
-    (usable(target.id) ?? usable(target.fallbackId) ?? (target.id === 'plugins-undo' ? document.getElementById('plugins-result') : null))?.focus({ preventScroll: true });
+    const ids = target.harness ? harnessFocusIds(target.harness.source, target.harness.plugin) : [target.id, target.fallbackId];
+    (ids.map(usable).find(Boolean) ?? (target.id === 'plugins-undo' ? document.getElementById('plugins-result') : null))?.focus({ preventScroll: true });
   }
 }
 
@@ -1091,9 +1103,10 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
         const moved = !!active && active !== document.body && active !== document.documentElement && active !== startedFocus && (!startedId || active.id !== startedId);
         if (!moved && !homeStop && !remaining.length && done.every(step => succeeded(step.report)) && place !== 'hooks') reopenFold?.(place, tool);
         focusWhenDone([sessionOffId(tool, last.turn.source, last.turn.plugin), 'plugins-undo', 'plugins-result']);
+      } else if (isHarnessPlugins(place)) {
+        focusWhenDone(harnessFocusIds(last.turn.source, last.turn.plugin));
       } else {
-        focusWhenDone(place !== 'plugins' && entry ? `harness-plugin-switch-${entry.name}-${last.turn.plugin}`
-          : `${entry && foundIn(market.view!, entry, last.turn.plugin).length ? 'padd' : 'pswitch'}-${market.nav.plugin ? 'page-' : ''}${at}-${last.turn.plugin}`);
+        focusWhenDone(`${entry && foundIn(market.view!, entry, last.turn.plugin).length ? 'padd' : 'pswitch'}-${market.nav.plugin ? 'page-' : ''}${at}-${last.turn.plugin}`);
       }
     }
   } else if (showsPluginsResult(place) && place === 'plugins') {
@@ -1182,7 +1195,9 @@ export function closeRun(): void { endRun(); clearRun(); }
  * result stands in a place at a time. How the header draws it is pluginspage.ts pluginsResult's.
  */
 export const overRun = (outcome: Outcome | undefined): boolean =>
-  !!outcome && !!pluginsResultPlace() && outcome.page === app.page && !saidInStatusBar(outcome);
+  !!outcome && !!pluginsResultPlace() && outcome.page === app.page
+  && (outcome.page !== 'harnesses' || ((!outcome.tool || outcome.tool === app.harness) && (!outcome.tab || outcome.tab === harnessTabShown())))
+  && !saidInStatusBar(outcome);
 /** Whether `outcome` renders in the header in place of `market.lastRun` (shared by pluginspage.ts and pluginparts.ts). */
 export const outcomeReplacesRun = (outcome: Outcome | undefined): boolean =>
   overRun(outcome) && (!outcome!.act || !!outcome!.rows?.length || !!outcome!.band);

@@ -2861,6 +2861,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-plugin-version { font-variant-numeric: tabular-nums; }
 .harness-plugin-state { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .harness-plugin-state-line { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+/* Available plugins fold on a tool's Plugins tab (harnesspage.ts availableFold / availablePluginRow). */
+.harness-plugins-avail { display: flex; flex-direction: column; min-width: 0; }
+.harness-plugins-avail > summary { align-self: flex-start; font-weight: 500; }
+.harness-plugins-avail-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+.harness-plugins-find { flex: none; width: min(320px, 100%); max-width: 100%; }
+.harness-plugin-avail { min-height: 48px; }
+.harness-plugin-avail > .harness-plugin-text { flex: 1 1 200px; }
+.harness-plugin-desc { font-size: 12px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.harness-plugins-none { margin: 0; font-size: 12.5px; color: var(--ink-soft); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
 /* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and below the
    tool rows on a plugin's page; its words, then its two buttons side by side. */
 .harness-plugin > .uninstall-ask { flex-basis: 100%; }

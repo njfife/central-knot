@@ -1,6 +1,6 @@
-// Pieces the marketplace and plugin pages draw: a plugin's switch and its click's line (clickNote), a tool's mark on the list
-// and its box on the plugin's page, Uninstall… beside a tool's copy (uninstallControl, a tool's Plugins tab and a tool's line in the
-// Library too, matrix.ts pluginLine), Update, the link
+// Pieces the marketplace, plugin and Harnesses Plugins pages draw: a plugin's switch and its click's line (clickNote), one box verdict
+// (`boxVerdict`) and tool partition (`pluginsForTool`) shared by `markCell`, `toolBox` and Harnesses, Uninstall… beside a tool's copy
+// (uninstallControl, a tool's Plugins tab and a tool's line in the Library too, matrix.ts pluginLine), Update, the link
 // to its items in the Library (libraryLink), a README, and "a · b · c" lines. The switch's, a box's and Uninstall's click wait their
 // turn (pluginstate.ts turnPlugin); Update acts at once (applyPluginOps). What they say comes from pluginstatus.ts.
 import { acting, rerender, state as app } from './app.ts';
@@ -9,7 +9,7 @@ import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
 import { applyPluginOps, clickOn, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
-import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type ToolMark } from './pluginstatus.ts';
+import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
 import type { Components, HarnessId, MarketplaceView, NamedPart, PluginView, PluginsView } from './types.ts';
 import { takesPlugins } from './presence.ts';
@@ -74,6 +74,46 @@ export function gridMarkOf(view: PluginsView, entry: MarketplaceView, plugin: Pl
   return raw.mark === 'absent' && onlyInstructionsNow(entry, plugin) ? { mark: 'cannot', words: `${raw.words} ${ONLY_INSTRUCTIONS}` } : raw;
 }
 
+/** One tool's box verdict for a plugin, shared by markCell (`grid = true`), toolBox (`grid = false`), and Harnesses' Plugins tab. */
+export function boxVerdict(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, offered: string | undefined, grid = false) {
+  const { mark, words } = (grid ? gridMarkOf : markOf)(view, entry, plugin, tool, offered);
+  const box = boxOf(view, entry, plugin.name, tool, { mark, words });
+  const onlyIns = onlyInstructionsNow(entry, plugin) && !box.ticked && (!grid || mark !== 'kept-off');
+  const off = box.off ?? (onlyIns ? ONLY_INSTRUCTIONS : undefined);
+  const canLetIn = !box.ticked && !box.held && mark !== 'kept-off' && !onlyIns;
+  return { mark, words, box, off, canLetIn };
+}
+
+export interface AvailableMarketPlugin extends MarketPlugin { mark: ToolMark; off?: string }
+export interface ToolPlugins { active: InstalledMarketPlugin[]; available: AvailableMarketPlugin[]; unknown: (MarketPlugin & { reason: string })[]; unreadable: string[]; hasUnknown: boolean }
+const byPluginTitle = (a: MarketPlugin, b: MarketPlugin) =>
+  pluginTitle(a.plugin).localeCompare(pluginTitle(b.plugin), undefined, { sensitivity: 'base' })
+  || marketTitle(a.entry).localeCompare(marketTitle(b.entry), undefined, { sensitivity: 'base' })
+  || a.entry.source.localeCompare(b.entry.source);
+
+/** Active (installed or items-on) and available-to-let-in plugins for one tool, from one verdict (boxVerdict). */
+export function pluginsForTool(view: PluginsView, tool: HarnessId): ToolPlugins | null {
+  if (!view.tools.includes(tool)) return null;
+  const base = takesPlugins(tool) ? installsIn(view, tool)! : {
+    installed: view.marketplaces.flatMap(entry => entry.plugins.filter(plugin => itemsIn(entry, plugin.name, tool))
+      .map(plugin => ({ entry, plugin, installId: installId(plugin.name, entry.name) }))).sort(byPluginTitle),
+    unknown: [] as (MarketPlugin & { reason: string })[],
+    unreadable: view.marketplaces.filter(entry => entry.problem && !entry.plugins.length).map(entry => entry.name),
+  };
+  const available: AvailableMarketPlugin[] = [];
+  let hasUnknown = false;
+  for (const entry of view.marketplaces) {
+    for (const plugin of entry.plugins) {
+      if (entry.switches?.[plugin.name]?.tools[tool]?.has === 'unknown') hasUnknown = true;
+      const offered = versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name)));
+      const verdict = boxVerdict(view, entry, plugin, tool, offered, true);
+      if (verdict.canLetIn) available.push({ entry, plugin, mark: verdict.mark, ...(verdict.off ? { off: verdict.off } : {}) });
+    }
+  }
+  available.sort(byPluginTitle);
+  return { active: base.installed, available, unknown: base.unknown, unreadable: base.unreadable, hasUnknown };
+}
+
 const stopClick = (event: Event) => event.stopPropagation();
 
 /** A tool's cell while a command runs there for the plugin, or undefined. */
@@ -100,9 +140,7 @@ export function markCell(view: PluginsView, entry: MarketplaceView, plugin: Plug
   const id = `pcell-${marketIndex}-${plugin.name}-${tool}`;
   const live = workingCell(entry, plugin, tool, id) ?? waitingCell(entry, plugin, tool, id);
   if (live) return live;
-  const { mark, words } = gridMarkOf(view, entry, plugin, tool, offered);
-  const box = boxOf(view, entry, plugin.name, tool, { mark, words });
-  const off = box.off ?? (onlyInstructionsNow(entry, plugin) && !box.ticked && mark !== 'kept-off' ? ONLY_INSTRUCTIONS : undefined);
+  const { mark, words, box, off } = boxVerdict(view, entry, plugin, tool, offered, true);
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
   const { look, glyph } = some
     ? { ...(mark === 'stays' ? MARK_LOOKS.stays : MARK_LOOKS.items), glyph: () => icon('minus', 16) }
@@ -130,8 +168,7 @@ export const itemsThere = (mark: ToolMark, tool: HarnessId) => mark === 'items' 
  */
 export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined) {
   const id = `pbox-${marketIndex}-${plugin.name}-${tool}`;
-  const { mark, words } = markOf(view, entry, plugin, tool, offered), box = boxOf(view, entry, plugin.name, tool, { mark, words });
-  const off = box.off ?? (onlyInstructionsNow(entry, plugin) && !box.ticked ? ONLY_INSTRUCTIONS : undefined);
+  const { mark, words, box, off } = boxVerdict(view, entry, plugin, tool, offered);
   const label = box.held ? words : `${words} ${off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`;
   // Ticked with its items in full only where each is on there or the same as his (pluginstatus.ts itemsAllIn); else a dash, mixed.
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);

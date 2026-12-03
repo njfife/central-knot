@@ -1353,9 +1353,9 @@ function loadPageData(page: Page, { fresh = false, readId }: { fresh?: boolean; 
   if (page === 'instructions') return loadInstructions(readId);
   if (page === 'hooks') return loadInstructions(readId ?? state.home?.readId, true);
   if (page === 'sessions') return loadSessions(readId);
-  // Harnesses shows the selected tool's instruction file and installs, as Instructions and Plugins read them. It only counts installs,
-  // so its Refresh reads the tools again without fetching every marketplace anew (Plugins' Refresh does that).
-  if (page === 'harnesses') return Promise.all([loadInstructions(readId), absentKinds().includes('plugins') ? undefined : loadPlugins(false, readId)]).then(() => undefined);
+  // Harnesses shows the selected tool's instruction file and plugins, as Instructions and Plugins read them; its Refresh reads
+  // the tools again without fetching every marketplace anew (Plugins' Refresh does that), including item-only homes.
+  if (page === 'harnesses') return Promise.all([loadInstructions(readId), noToolManaged() ? undefined : loadPlugins(false, readId)]).then(() => undefined);
   if (page === 'plugins') return loadPlugins(fresh, readId);
   if (page === 'repo') return loadRepo(true);
   if (page === 'sources') return loadSources();

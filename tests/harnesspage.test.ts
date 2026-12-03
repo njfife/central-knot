@@ -9,8 +9,13 @@ import { findById, findNode, installDom, textOf, type FakeNode } from './domstub
 let rendered: FakeNode | undefined;
 /** The tools main was asked to update a plugin in, one list per update. */
 const updatedIn: string[][] = [];
+const pluginsCalls: [boolean, number | undefined][] = [];
+let nextPluginsView: PluginsView | null = null;
 installDom({
   updatePlugin: async (_source: string, _marketName: string, _plugin: string, tools: string[]) => { updatedIn.push(tools); return { reports: [] }; },
+  plugins: async (fresh = false, readId?: number) => { pluginsCalls.push([fresh, readId]); return nextPluginsView; },
+  instructions: async () => [],
+  instructionBase: async () => ({ text: '', hash: 'h0', tools: [] }),
   refresh: async () => app.home ?? null,
   applySkills: async () => ({ results: [], writes: 0, reloads: [] }),
   history: async () => ({ events: [] }),
@@ -18,12 +23,13 @@ installDom({
   whatJoiningDoes: async () => ({ counts: { written: 0, kept: 0, removed: 0, found: {}, takenIn: 0, unread: [], changing: [] }, plugins: false }),
 }, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
-const { setRenderer, state: app } = await import('../src/app.ts');
+const { setRenderer, showPage, state: app } = await import('../src/app.ts');
 const { detectionLine, goHarness, harnessesPage, partsOf, readProblems, tally } = await import('../src/harnesspage.ts');
 const { failPageData, putPageData } = await import('../src/pagedata.ts');
 const { clickList, drop } = await import('../src/clicklist.ts');
 const { pluginKey } = await import('../src/pluginplan.ts');
-const { market, resetMarket } = await import('../src/pluginstate.ts');
+const { harnessInstallId, market, resetMarket } = await import('../src/pluginstate.ts');
+const { pluginsResult } = await import('../src/pluginspage.ts');
 
 const findAll = (node: unknown, match: (el: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] => {
   if (!node || typeof node !== 'object') return out;
@@ -208,7 +214,7 @@ test('Plugins tab matches boxOf disabled rule, shows box.line on locked rows, an
   resetMarket();
 });
 
-const mkMarket = (source: string, name: string, plugins: { name: string; description: string; displayName?: string }[], states: Record<string, unknown>, switches: Record<string, unknown>) => ({
+const mkMarket = (source: string, name: string, plugins: { name: string; description: string; displayName?: string; version?: string }[], states: Record<string, unknown>, switches: Record<string, unknown>) => ({
   source, name, kind: 'folder', sourceLabel: source, origins: ['central-knot'], readAt: '2026-11-26T00:00:00.000Z', plugins, states, switches,
 });
 
@@ -798,4 +804,329 @@ test('Left-out tools keep ordinary ink with a quiet mark in the strip and clicka
   assert.doesNotMatch(css, /\.tools-row-out\s+\.tools-tool-out\s*\{[^}]*opacity:\s*0?\.[0-8]/, 'left-out Overview tool name does not look disabled');
   assert.match(css, /\.harness-out-about\s*\{\s*width:\s*100%;\s*\}/, 'left-out THIS HARNESS card spans full width');
   assert.match(css, /\.overview-tools\s*>\s*\.fold\s*>\s*summary\s*\{\s*color:\s*var\(--ink-soft\);\s*\}/, 'Overview Also on fold uses soft note ink');
+});
+
+const mkAvailPlugins = (count: number, prefix = 'plug') => Array.from({ length: count }, (_, i) => ({
+  name: `${prefix}-${String(i + 1).padStart(2, '0')}`,
+  description: `Description for ${prefix}-${i + 1}.`,
+  version: '1.0.0',
+}));
+
+const mkAvailSwitches = (tools: HarnessId[], names: string[], active: Record<string, 'whole' | 'items'> = {}) =>
+  Object.fromEntries(names.map(name => [name, {
+    tools: Object.fromEntries(tools.map(tool => [tool, { wanted: !!active[name], has: active[name] ?? 'none', takes: true }])),
+  }]));
+
+test('native Plugins tab with 0 installed + 12 available opens fold by default with Find, no Browse plugins, shared-title market suffix only, boxDoes hover without tick it, and Cowork last', () => {
+  resetMarket();
+  drop(() => true);
+  app.home = makeHome({
+    managed: ['claude-cli'],
+    snapshots: [{
+      harness: 'claude-cli', root: '/home/.claude', discovery: 'found', detection: 'Installed',
+      probe: { version: '2.1.0', detail: '' },
+      app: { name: 'Claude desktop', version: '4.1.0', carries: 'Code tab', carriedVersion: '2.1.0' },
+      skills: [], issues: [],
+    }],
+  });
+  app.visit += 1;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'plugins', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  const m1Plugins = [{ name: 'shared-kit', description: 'Shared one.', version: '1.0.0' }, ...mkAvailPlugins(10)];
+  const m2Plugins = [{ name: 'shared-kit', description: 'Shared two.', version: '2.0.0' }];
+  putPageData(market.read, {
+    home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
+    marketplaces: [
+      mkMarket('/m1', 'alpha-cat', m1Plugins, Object.fromEntries(m1Plugins.map(p => [p.name, {}])), mkAvailSwitches(['claude-cli'], m1Plugins.map(p => p.name))),
+      mkMarket('/m2', 'beta-cat', m2Plugins, { 'shared-kit': {} }, mkAvailSwitches(['claude-cli'], ['shared-kit'])),
+    ],
+  } as unknown as PluginsView);
+  try {
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'harness-browse-plugins'), undefined, 'Browse plugins detour removed');
+    const fold = findById(rendered, 'harness-plugins-available')!;
+    assert.ok(fold, 'Available fold renders');
+    assert.equal('open' in fold.attrs, true, 'fold opens by default when 0 installed');
+    assert.equal(textOf(findById(rendered, 'harness-plugins-available-toggle')), 'Available plugins (12)');
+    const findEl = findById(rendered, 'harness-plugins-find')!;
+    assert.ok(findEl, 'Find renders above 8 available plugins');
+    assert.equal(findEl.attrs.placeholder, 'Find in 12 plugins');
+    assert.equal(findEl.attrs['aria-label'], 'Find available plugins');
+    assert.ok(textOf(findById(rendered, 'harness-body')).includes('No plugins installed in Claude Code yet.'));
+    const availRows = findAll(rendered, el => el.classList.contains('harness-plugin-avail'));
+    assert.equal(availRows.length, 12);
+    const sharedRows = availRows.filter(row => textOf(row).includes('shared-kit'));
+    assert.deepEqual(sharedRows.map(r => textOf(findNode(r, el => el.classList.contains('harness-plugin-market')))), [' · alpha-cat', ' · beta-cat']);
+    const uniqueRow = availRows.find(row => textOf(row).includes('plug-01'))!;
+    assert.equal(findNode(uniqueRow, el => el.classList.contains('harness-plugin-market')), undefined, 'unique title omits marketplace suffix');
+    const installBtn = findById(uniqueRow, harnessInstallId('/m1', 'plug-01'))!;
+    assert.equal(textOf(installBtn), 'Install');
+    assert.equal(installBtn.attrs['aria-label'], 'Install plug-01 in Claude Code');
+    assert.match(installBtn.attrs.title ?? '', /^Click to turn plug-01 on in Claude Code/);
+    assert.equal((installBtn.attrs.title ?? '').includes('tick it'), false, 'hover must never say tick it');
+    assert.equal(installBtn.attrs['aria-description'], installBtn.attrs.title);
+    const bodyKids = findById(rendered, 'harness-body')!.children.filter((c): c is FakeNode => typeof c !== 'string');
+    assert.equal(bodyKids.at(-1)?.attrs.id, 'harness-plugins-cowork', 'Cowork stays last');
+  } finally { resetMarket(); }
+});
+
+test('native Plugins tab closes fold by default with installed plugins (0 avail nodes), latches open across first install, and keeps Find clearable from 9 to 8', () => {
+  resetMarket();
+  drop(() => true);
+  app.home = makeHome({ managed: ['claude-cli'] });
+  app.visit += 1;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'plugins', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  const twenty = mkAvailPlugins(20);
+  putPageData(market.read, {
+    home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
+    marketplaces: [mkMarket(
+      '/m1', 'team',
+      [{ name: 'installed-one', description: 'Already here.', version: '1.0.0' }, ...twenty],
+      { 'installed-one': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p' } }, ...Object.fromEntries(twenty.map(p => [p.name, {}])) },
+      mkAvailSwitches(['claude-cli'], ['installed-one', ...twenty.map(p => p.name)], { 'installed-one': 'whole' }),
+    )],
+  } as unknown as PluginsView);
+  setRenderer(() => { rendered = harnessesPage() as unknown as FakeNode; });
+  try {
+    // 1. Populated tab starts with fold closed and 0 .harness-plugin-avail DOM nodes.
+    rendered = harnessesPage() as unknown as FakeNode;
+    const closedFold = findById(rendered, 'harness-plugins-available')!;
+    assert.equal('open' in closedFold.attrs, false, 'fold starts closed when active plugins exist');
+    assert.equal(findAll(rendered, el => el.classList.contains('harness-plugin-avail')).length, 0, 'closed fold builds zero available rows');
+    assert.equal(findById(rendered, 'harness-plugins-find'), undefined, 'closed fold builds no Find input');
+    assert.equal(findById(rendered, 'harness-plugins-available-toggle')!.attrs.title, 'Open to install a plugin in Claude Code.');
+
+    // Opening the fold builds all 20 rows.
+    (closedFold as FakeNode & { ontoggle?: (e: unknown) => void }).ontoggle?.({ currentTarget: { open: true } });
+    assert.equal(findAll(rendered, el => el.classList.contains('harness-plugin-avail')).length, 20);
+    assert.equal(findById(rendered, 'harness-plugins-available-toggle')!.attrs.title, 'Plugins from your marketplaces that Claude Code can install.');
+
+    // 2. Empty tab with 9 available starts open; typing in Find and installing 1 (dropping 9 -> 8) keeps fold open and Find visible + clearable.
+    app.visit += 1;
+    const nine = mkAvailPlugins(9);
+    const makeNineView = (installedFirst: boolean) => ({
+      home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
+      marketplaces: [mkMarket(
+        '/m1', 'team', nine,
+        Object.fromEntries(nine.map((p, i) => [p.name, installedFirst && i === 0 ? { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p0' } } : {}])),
+        mkAvailSwitches(['claude-cli'], nine.map(p => p.name), installedFirst ? { 'plug-01': 'whole' } : {}),
+      )],
+    } as unknown as PluginsView);
+    putPageData(market.read, makeNineView(false));
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal('open' in findById(rendered, 'harness-plugins-available')!.attrs, true, 'empty tab opens fold');
+    const findInputEl = findById(rendered, 'harness-plugins-find') as FakeNode & { oninput?: (e: unknown) => void };
+    findInputEl.oninput?.({ target: { value: 'plug-09' } });
+    assert.equal(findAll(rendered, el => el.classList.contains('harness-plugin-avail')).length, 1);
+    assert.equal(textOf(findById(rendered, 'harness-plugins-available-toggle')), 'Available plugins (9)', 'summary keeps single total while searching');
+    // First install lands: now 1 active + 8 available, fold stays open and Find stays visible because query is non-empty!
+    putPageData(market.read, makeNineView(true));
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal('open' in findById(rendered, 'harness-plugins-available')!.attrs, true, 'first install keeps fold open');
+    assert.ok(findById(rendered, 'harness-plugins-find'), 'Find stays visible while query is non-empty even at 8 available');
+    assert.equal(textOf(findById(rendered, 'harness-plugins-available-toggle')), 'Available plugins (8)');
+    // Non-matching query shows No plugin matches. + Clear; clicking Clear restores all 8 rows and hides Find (<= 8).
+    (findById(rendered, 'harness-plugins-find') as FakeNode & { oninput?: (e: unknown) => void }).oninput?.({ target: { value: 'no-such-xyz' } });
+    assert.ok(textOf(findById(rendered, 'harness-plugins-available')).includes('No plugin matches.'));
+    findById(rendered, 'harness-plugins-find-clear')!.click();
+    assert.equal(findById(rendered, 'harness-plugins-find'), undefined, 'clearing Find at 8 hides Find');
+    assert.equal(findAll(rendered, el => el.classList.contains('harness-plugin-avail')).length, 8);
+  } finally {
+    setRenderer(() => {});
+    resetMarket();
+  }
+});
+
+test('item-only tool (Pi & Antigravity) renders active partial switch with itemsOnWords + whyNoneIn infoMark + Update (no Uninstall…), Put items in, and item-only home reads marketplaces without Its page or .result-link', async () => {
+  resetMarket();
+  drop(() => true);
+  pluginsCalls.length = 0;
+  // 1. Item-only home (Pi alone -> absentKinds().includes('plugins') is true): showPage('harnesses') loads plugins!
+  app.home = makeHome({ managed: ['pi-cli'] });
+  app.page = 'overview';
+  app.harness = 'pi-cli';
+  app.harnessTab = 'plugins';
+  const piView: PluginsView = {
+    home: '/home', canWrite: true, tools: ['pi-cli'], clis: { 'pi-cli': true },
+    marketplaces: [{
+      ...mkMarket('/m1', 'team', [
+        { name: 'mixed-kit', description: 'Mixed clash active.', version: '2.0.0' },
+        { name: 'avail-kit', description: 'Ready to place.', version: '1.0.0' },
+      ], { 'mixed-kit': {}, 'avail-kit': {} }, {
+        'mixed-kit': { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'mixed-kit', on: true, except: [] }, tools: { 'pi-cli': { wanted: true, has: 'items', takes: true } } },
+        'avail-kit': { tools: { 'pi-cli': { wanted: false, has: 'none', takes: true } } },
+      }),
+      items: {
+        'mixed-kit': {
+          lines: [{ kind: 'skill', key: 's1', name: 's1', state: 'on' }, { kind: 'skill', key: 'triage', name: 'triage', state: 'not-brought', why: 'yours' }],
+          on: { 'pi-cli': 1 }, of: { 'pi-cli': 2 }, ready: true,
+          yours: { 'pi-cli': [{ kind: 'skill', key: 'triage', name: 'triage', same: false }] },
+          clashes: [{ tool: 'pi-cli', kind: 'skill', key: 'local-own', name: 'local-own', clash: 'own' }],
+        },
+      },
+    }],
+  } as unknown as PluginsView;
+  nextPluginsView = piView;
+  setRenderer(() => { rendered = harnessesPage() as unknown as FakeNode; });
+  try {
+    showPage('harnesses');
+    for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+    assert.ok(pluginsCalls.length >= 1, 'loadPageData(harnesses) must read marketplaces in an item-only home');
+    rendered = harnessesPage() as unknown as FakeNode;
+    const bodyText = textOf(findById(rendered, 'harness-body'));
+    assert.equal(bodyText.includes('Reading marketplaces'), false, 'never stuck on Reading marketplaces');
+    assert.equal(bodyText.includes('Plugin marketplaces'), false, 'never sends user to Plugin marketplaces');
+    assert.ok(bodyText.includes('Put a plugin’s skills, agents and MCP servers in Pi. Pi’s own packages stay as they are.'));
+
+    // Active item-only row: striped switch, itemsOnWords, whyNoneIn infoMark, Update in Pi, NO Uninstall…, NO Its page.
+    const sw = findById(rendered, 'harness-plugin-switch-team-mixed-kit')!;
+    assert.equal(sw.classList.contains('switch-partial'), true, 'mixed-clash row switch is partial/striped');
+    const stateEl = findNode(rendered, el => el.classList.contains('harness-plugin-state'))!;
+    assert.equal(textOf(stateEl), '1 of its 2 items is on');
+    const whyCard = findById(rendered, 'harness-plugin-why-team-mixed-kit-card')!;
+    assert.match(textOf(whyCard), /triage: you keep your own skill by that name/);
+    assert.match(textOf(whyCard), /Pi has its own local-own\./);
+    assert.equal(textOf(findById(rendered, 'harness-plugin-update-mixed-kit@team')), 'Update in Pi');
+    assert.equal(findById(rendered, 'harness-plugin-uninstall-team-mixed-kit'), undefined, 'item-only has no Uninstall…');
+    assert.equal(findById(rendered, 'harness-plugin-team-mixed-kit'), undefined, 'item-only home omits Its page on active row');
+
+    // Open Available fold -> Put items in button, no Its page.
+    const fold = findById(rendered, 'harness-plugins-available') as FakeNode & { ontoggle?: (e: unknown) => void };
+    fold.ontoggle?.({ currentTarget: { open: true } });
+    const putBtn = findById(rendered, harnessInstallId('/m1', 'avail-kit'))!;
+    assert.equal(textOf(putBtn), 'Put items in');
+    assert.equal(putBtn.attrs['aria-label'], 'Put avail-kit’s items in Pi');
+    assert.equal(findById(rendered, `${harnessInstallId('/m1', 'avail-kit')}-page`), undefined, 'item-only home omits Its page on available row');
+
+    // Header result in item-only home renders plugin name as plain text (no .result-link to unreachable Plugin marketplaces).
+    market.lastRun = {
+      done: [{ source: '/m1', marketName: 'team', plugin: 'avail-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }],
+      undo: false, home: '/home', place: 'pi-cli',
+      turn: { source: '/m1', plugin: 'avail-kit', before: null, back: [{ source: '/m1', marketName: 'team', plugin: 'avail-kit', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }] },
+    };
+    const res = pluginsResult() as unknown as FakeNode[];
+    assert.equal(findNode(res[0], el => el.classList.contains('result-link')), undefined, 'item-only home renders no .result-link to Plugin marketplaces');
+    assert.match(textOf(res[0]), /avail-kit/);
+
+    // Item-only home with 0 marketplaces shows plain No marketplaces yet + Pi's own packages stay as they are, no detour button.
+    putPageData(market.read, { ...piView, marketplaces: [] } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.ok(textOf(rendered).includes('No marketplaces yet'));
+    assert.ok(textOf(rendered).includes('Pi’s own packages stay as they are.'));
+    assert.equal(findById(rendered, 'harness-browse-plugins'), undefined);
+
+    // Antigravity with a native tool also present shows skills and MCP servers (no agents) and keeps Its page.
+    app.home = makeHome({ managed: ['claude-cli', 'antigravity-cli'] });
+    app.harness = 'antigravity-cli';
+    putPageData(market.read, {
+      home: '/home', canWrite: true, tools: ['claude-cli', 'antigravity-cli'], clis: { 'claude-cli': true, 'antigravity-cli': true },
+      marketplaces: [mkMarket('/m1', 'team', [{ name: 'ag-kit', description: 'Skills.', version: '1.0.0' }], { 'ag-kit': {} }, mkAvailSwitches(['claude-cli', 'antigravity-cli'], ['ag-kit']))],
+    } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    const agText = textOf(findById(rendered, 'harness-body'));
+    assert.ok(agText.includes('Put a plugin’s skills and MCP servers in Antigravity. Antigravity’s own plugins stay as they are.'));
+    assert.ok(findById(rendered, `${harnessInstallId('/m1', 'ag-kit')}-page`), 'Its page shows when a native plugin tool makes Plugin marketplaces reachable');
+  } finally {
+    nextPluginsView = null;
+    setRenderer(() => {});
+    resetMarket();
+  }
+});
+
+test('Plugins tab handles cached reread in flight/failed, inline unsure retry, unlisted wording, preview-only available, and honest complete-read empty states', async () => {
+  resetMarket();
+  drop(() => true);
+  pluginsCalls.length = 0;
+  app.home = makeHome({
+    managed: ['claude-cli'],
+    pluginItems: [{ tool: 'claude-cli', plugin: 'ghost', marketName: 'off-list', listed: false, items: [] }],
+  });
+  app.visit += 1;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'plugins', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  const baseView = {
+    home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
+    marketplaces: [
+      mkMarket('/m1', 'team', [
+        { name: 'inst', description: 'Installed.' },
+        { name: 'avail', description: 'Available.' },
+      ], { inst: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p' } }, avail: {} },
+      mkAvailSwitches(['claude-cli'], ['inst', 'avail'], { inst: 'whole' })),
+    ],
+  } as unknown as PluginsView;
+  try {
+    // 1. Cached reread in flight: shows rereading band above #harness-body, keeps active rows, hides Available fold.
+    putPageData(market.read, baseView);
+    market.read.state = 'reading';
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.ok(textOf(findNode(rendered, el => el.classList.contains('rereading'))).includes('Reading marketplaces…'));
+    assert.ok(findById(rendered, 'harness-plugin-switch-team-inst'), 'active row stays usable during reread');
+    assert.equal(findById(rendered, 'harness-plugins-available'), undefined, 'Available fold hidden during reread');
+
+    // 2. Cached reread failed: shows reread-failed band with #harness-plugins-retry, keeps active rows, hides Available fold; with 0 active never says No plugins.
+    failPageData(market.read);
+    rendered = harnessesPage() as unknown as FakeNode;
+    const failedBand = findNode(rendered, el => el.classList.contains('reread-failed'))!;
+    assert.ok(textOf(failedBand).includes('Could not read marketplaces again; showing the last read.'));
+    assert.ok(findById(failedBand, 'harness-plugins-retry'), 'reread-failed band offers inline Try again');
+    assert.equal(findById(rendered, 'harness-plugins-available'), undefined);
+
+    putPageData(market.read, { ...baseView, marketplaces: [] } as unknown as PluginsView);
+    app.home = makeHome({ managed: ['claude-cli'] });
+    failPageData(market.read);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'harness-body')).includes('No marketplaces yet'), false, 'failed reread never claims confirmed zero');
+    assert.equal(textOf(findById(rendered, 'harness-body')).includes('No plugins'), false);
+
+    // 3. Unsure note replaces Open Plugin marketplaces with inline Try again (#harness-plugins-unsure-retry) and fresh=true on unreadable marketplace.
+    app.home = makeHome({
+      managed: ['claude-cli'],
+      pluginItems: [{ tool: 'claude-cli', plugin: 'ghost', marketName: 'off-list', listed: false, items: [] }],
+    });
+    putPageData(market.read, {
+      ...baseView,
+      marketplaces: [{ source: '/m-bad', name: 'bad-cat', kind: 'folder', sourceLabel: '/m-bad', origins: ['central-knot'], problem: 'Offline.', plugins: [], states: {} }],
+    } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'harness-plugins-unsure'), undefined, 'Open Plugin marketplaces link removed');
+    const retryUnsure = findById(rendered, 'harness-plugins-unsure-retry')!;
+    assert.equal(textOf(retryUnsure), 'Try again');
+    assert.equal(textOf(findById(rendered, 'harness-plugins-unlisted')), 'Installed from an unlisted marketplace: ghost (off-list).');
+    pluginsCalls.length = 0;
+    retryUnsure.click();
+    assert.equal(pluginsCalls[0]?.[0], true, 'unreadable marketplace retry passes fresh=true');
+
+    // 4. Preview-only with 0 installed + 1 available disables Install with preview reason and shows #harness-plugins-stopped once.
+    app.home = makeHome({ managed: ['claude-cli'] });
+    app.visit += 1;
+    putPageData(market.read, {
+      home: '/home', canWrite: false, reason: 'Preview only: read-only.', tools: ['claude-cli'], clis: { 'claude-cli': true },
+      marketplaces: [mkMarket('/m1', 'team', [{ name: 'avail', description: 'Avail.' }], { avail: {} }, mkAvailSwitches(['claude-cli'], ['avail']))],
+    } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(findAll(rendered, el => el.attrs.id === 'harness-plugins-stopped').length, 1);
+    const roBtn = findById(rendered, harnessInstallId('/m1', 'avail'))!;
+    assert.equal('disabled' in roBtn.attrs, true);
+    assert.equal(roBtn.attrs.title, 'Preview only: read-only.');
+
+    // 5. Complete read with 0 marketplaces: plain No marketplaces yet, no button.
+    putPageData(market.read, { home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true }, marketplaces: [] } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.ok(textOf(findById(rendered, 'harness-body')).includes('No marketplaces yet'));
+    assert.equal(findAll(findById(rendered, 'harness-body'), el => el.tag === 'button').length, 0, 'no detour button on No marketplaces yet');
+
+    // 6. Complete read with marketplaces, 0 active, 0 available: missing CLI shows blocked() reason; otherwise honest empty sentence.
+    putPageData(market.read, {
+      home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': false },
+      marketplaces: [mkMarket('/m1', 'team', [{ name: 'avail', description: 'Avail.' }], { avail: {} }, { avail: { tools: { 'claude-cli': { wanted: false, has: 'none', takes: false, held: 'Claude Code’s command-line tool wasn’t found, so its plugin commands can’t run.' } } } })],
+    } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.ok(textOf(findById(rendered, 'harness-body')).includes('No plugins in Claude Code'));
+    assert.ok(textOf(findById(rendered, 'harness-body')).includes('command-line tool wasn’t found'));
+
+    putPageData(market.read, {
+      home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
+      marketplaces: [{ ...mkMarket('/m1', 'team', [{ name: 'codex-only-p', description: 'Codex.' }], { 'codex-only-p': {} }, { 'codex-only-p': { tools: { 'claude-cli': { wanted: false, has: 'none', takes: false, held: 'Only Codex.' } } } }), codexOnly: 'Only Codex.' }],
+    } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.ok(textOf(findById(rendered, 'harness-body')).includes('None of the plugins in your marketplaces can be installed in Claude Code.'));
+  } finally { resetMarket(); }
 });
