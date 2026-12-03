@@ -25,7 +25,7 @@ export function manageLocked(home: HomeView): string | undefined {
 }
 
 /**
- * The switch and its status in `.harness-bar`: Managed or Not managed, with its concise hover (carrying the Resume clause when
+ * The switch and its status in `.harness-bar`: Managed or Left out, with its concise hover (carrying the Resume clause when
  * leaving out also resumes sync). Every switch keeps its tool-named accessible label even when locked; the lock's reason comes
  * from toggle's whyOff (title and aria-description).
  */
@@ -35,7 +35,7 @@ export function manageRow(home: HomeView, tool: HarnessId): HTMLElement {
   return h('div.harness-manage', {},
     h('span.harness-manage-head', {},
       toggle({ on, label: `Manage ${name}`, id: `manage-${tool}`, disabled: why ?? acting(), attrs: { title: tip, 'aria-description': tip }, onchange: next => void (next ? askManage(tool, HARNESS_MANAGE) : manageTool(tool, false, home.home)) }),
-      h('span.harness-manage-label', {}, on ? 'Managed' : 'Not managed')));
+      h('span.harness-manage-label', {}, on ? 'Managed' : 'Left out')));
 }
 
 /** With Automatic sync off, what brings a tool turned on into line (a click's pass is about its own item: librarypass.ts PassOptions only). */
@@ -88,10 +88,14 @@ const letFileGo = (harnessOnly = false) => {
   manageFiles.view.openFile = manageFiles.occurrenceId = undefined;
   if (!harnessOnly) overviewManageFiles.view.openFile = overviewManageFiles.occurrenceId = undefined;
 };
-/** Drops the open Manage question and file panel; pass `onlyTool` to clear only that tool's Harnesses question (leaving Overview untouched). */
-export const forgetManageQuestion = (onlyTool?: HarnessId) => {
-  if (!onlyTool) { question = undefined; letFileGo(); }
-  else if (question?.at === HARNESS_MANAGE && question.tool === onlyTool) { question = undefined; letFileGo(true); }
+/** Drops the open Manage question and file panel: all with no argument, that tool's Harnesses question (`onlyTool`), or any question whose tool left `home`. */
+export const forgetManageQuestion = (only?: HarnessId | HomeView) => {
+  if (!only) { question = undefined; letFileGo(); }
+  else if (typeof only === 'string') { if (question?.at === HARNESS_MANAGE && question.tool === only) { question = undefined; letFileGo(true); } }
+  else if (question && onToolsRow(question.at) && question.home === only.home && !only.sync.present.includes(question.tool)) {
+    letFileGo(question.at === HARNESS_MANAGE);
+    question = undefined;
+  }
 };
 /** A question's file marks, after the names they open: the tool's own copy (where it has one), Central Knot's version, and a single waiting item's version. */
 type QuestionMarks = { copy?: HTMLElement; version?: HTMLElement; held?: HTMLElement };

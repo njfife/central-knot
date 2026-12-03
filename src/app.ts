@@ -75,12 +75,13 @@ export type HarnessTab = PageKind | 'instructions' | 'plugins' | 'about';
 export const harnessPresent = (home: HomeView, tool: HarnessId) => home.sync.present.includes(tool);
 /** Managed: Central Knot reads and writes this harness in this home (presence.ts managedTools), so it has tabs. */
 export const harnessManaged = (home: HomeView, tool: HarnessId) => home.sync.managed.includes(tool);
-/** A selected tool no longer installed in this home is forgotten, along with its own Harnesses Manage question and result. */
+/** A selected tool no longer installed in this home is forgotten, along with its Harnesses result and any Manage question for an absent tool. */
 function forgetLostHarness() {
-  if (state.harness && state.home && !harnessPresent(state.home, state.harness)) {
+  if (!state.home) return;
+  forgetManageQuestion(state.home);
+  if (state.harness && !harnessPresent(state.home, state.harness)) {
     const lost = state.harness;
     state.harness = undefined;
-    forgetManageQuestion(lost);
     if (state.outcome?.page === 'harnesses' && state.outcome.tool === lost) state.outcome = undefined;
   }
 }

@@ -1287,7 +1287,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .overview-tools > .fold { font-size: 12.5px; color: var(--ink-soft); }
 .overview-tools > .fold > summary { color: var(--ink-soft); }
 .overview-tools > .fold > summary:hover { color: var(--ink); }
-.other-apps-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.other-apps-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .tools-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; }
 .tools-table th, .tools-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: middle; }
 .tools-table tbody tr:last-child > * { border-bottom: 0; }
@@ -2793,7 +2793,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* ---------- Harnesses ---------- */
 .harness-scroll { container-type: inline-size; padding: 12px var(--pad-end) 16px 16px; display: flex; flex-direction: column; gap: 12px; }
 /* Apps that run the tools or read their files (T3 Code, VS Code): inside Overview's closed fold. */
-.other-app { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 12.5px; }
+.other-app { display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; }
 .other-app-name { color: var(--ink); font-weight: 600; }
 .other-app-version { font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .other-app-says { color: var(--ink-soft); max-width: 90ch; }
@@ -2825,10 +2825,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-bar-problems:hover:not(:disabled) { background: var(--hover); text-decoration: underline; }
 .harness-bar-problems:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .harness-bar-problems:disabled { opacity: 0.5; cursor: default; }
-.harness-bar-out { padding-block: 8px; align-items: baseline; }
-.harness-out-head { flex: 1 1 280px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 13px; }
-.harness-out-title { font-weight: 600; color: var(--ink); white-space: nowrap; }
-.harness-out-text { color: var(--ink-soft); }
+@container content (width < 760px) {
+  .harness-bar:has(#harness-problems) { row-gap: 0; }
+  .harness-bar:has(#harness-problems) > .harness-tabs { flex-basis: 100%; margin-inline: -16px; padding-inline: 16px; border-bottom: 1px solid var(--line); }
+  .harness-bar:has(#harness-problems) > .harness-bar-end { flex-basis: 100%; justify-content: space-between; padding-block: 4px; }
+}
+.harness-bar-out { padding-block: 8px; }
+.harness-bar-out > .harness-manage { padding-block: 0; }
+.harness-out-text { flex: 1 1 280px; min-width: 0; font-size: 13px; color: var(--ink-soft); }
 .harness-out-ask { display: flex; flex-direction: column; gap: 8px; }
 .harness-out-ask.file-anchored > .manage-question { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--accent); }
 .harness-out-ask > .details-file-only > .file-open-box { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); border-left: 3px solid var(--accent); }

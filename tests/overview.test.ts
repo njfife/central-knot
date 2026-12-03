@@ -1325,7 +1325,7 @@ test('Your tools: left-out tool stays in harnessIds order, all-left-out keeps ac
     } as HomeView;
     draw();
 
-    // Natural harnessIds order preserved with codex-cli dimmed in place between copilot-cli and pi-cli; #overview-left-out gone.
+    // Natural harnessIds order preserved with codex-cli left out in place between copilot-cli and pi-cli; #overview-left-out gone.
     const rows: FakeNode[] = [];
     const collectRows = (node: unknown) => {
       if (!node || typeof node !== 'object') return;

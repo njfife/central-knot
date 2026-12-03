@@ -942,9 +942,9 @@ async function harnessFlow() {
   // Turning Codex left out keeps Codex open on its left-out page; re-managing returns it to its Skills tab.
   await a.click('#harness-codex-cli');
   await a.click('#manage-codex-cli');
-  same('leaving Codex out stays on Codex’s left-out page with a dimmed segment and Not managed in the bar',
-    [await harnessOpen(a), await a.exists('#harness-codex-cli.harness-seg-out[aria-current="true"]'), await a.exists('.harness-bar-out'), await a.exists('.harness-bar-out .info-mark')],
-    ['Codex', true, true, false]);
+  same('leaving Codex out stays on Codex’s left-out page with its left-out segment mark and Left out in the bar',
+    [await harnessOpen(a), await a.exists('#harness-codex-cli.harness-seg-out[aria-current="true"]'), await a.exists('.harness-bar-out'), await a.text('.harness-manage-label'), await a.exists('.harness-bar-out .info-mark')],
+    ['Codex', true, true, 'Left out', false]);
   await manageAgain(a, 'codex-cli');
   same('re-managing Codex restores its managed Skills tab',
     [await harnessOpen(a), await a.exists('#harness-codex-cli.harness-seg-out'), await a.exists('#harness-tab-skills[aria-selected="true"]')],
@@ -1934,11 +1934,11 @@ async function manageFlow() {
   check('the band on Harnesses says Codex is left out cleanly', (await a.text('.band-done .band-text') ?? '') === 'Codex is left out.', await a.text('.band-done'));
   same('turning it off wrote nothing in Codex', codex(), before);
   const leftOutPage = await a.text('.harness-page') ?? '';
-  check('Codex’s left-out page shows Left out bar, Not managed without (?), its single clause + hover and full-width This harness without Not found or Install',
-    (await a.text('.harness-out-title')) === 'Left out'
+  check('Codex’s left-out page shows left-out bar with single Left out switch label without (?), its single clause + hover and full-width This harness without Not found or Install',
+    !(await a.exists('.harness-out-title'))
     && (await a.text('.harness-out-text')) === 'Central Knot writes nothing in Codex.'
     && (await a.run(`document.querySelector('.harness-out-text')?.title`)) === 'Its copies there stay as they are, and every item stays as it is.'
-    && (await a.text('.harness-manage-label')) === 'Not managed'
+    && (await a.text('.harness-manage-label')) === 'Left out'
     && !(await a.exists('.harness-manage .info-mark'))
     && await a.exists('#harness-codex-cli.harness-seg-out[aria-current="true"] .harness-seg-out-mark')
     && await a.exists('.harness-out-about')
@@ -1977,7 +1977,7 @@ async function manageFlow() {
   await openKind(a, 'skills');
   check('the Library’s skills has no Codex mark', (await a.exists('.tool-mark')) && !(await a.exists('.tool-mark[data-tool="codex-cli"]')));
   await a.click('#nav-overview');
-  same('the Overview’s tools table keeps Codex dimmed in place with short Left out + hover/description, Manage Codex (aria-expanded=false), and omits #overview-left-out', [
+  same('the Overview’s tools table keeps Codex in place with short Left out + hover/description, Manage Codex (aria-expanded=false), and omits #overview-left-out', [
     await a.all('.tools-table tbody tr[data-tool]', 'e.dataset.tool'),
     await a.run(`document.querySelector('.tools-table tbody tr[data-tool="codex-cli"]')?.dataset.leftOut`),
     await a.text('.tools-table tbody tr[data-tool="codex-cli"] .tools-out-note'),
@@ -2019,7 +2019,7 @@ async function manageFlow() {
   ], [`Changed since this was read; nothing was written. ${counted}`, 'false', editedOnCard, 'manage-codex-cli-cancel']);
   await shotAt(a, 'changed-860-light', SMALLEST, 'light');
   await a.click('#manage-codex-cli-cancel');
-  // On Overview at 860×560, Manage Codex opens in place under its dimmed row with [▤] file panel, scrolls into view, and Escape closes panel then question with focus restored.
+  // On Overview at 860×560, Manage Codex opens in place under its left-out row with [▤] file panel, scrolls into view, and Escape closes panel then question with focus restored.
   await a.click('#nav-overview');
   await sizeTo(a, ...SMALLEST);
   await a.click('#overview-manage-codex-cli');
@@ -2262,7 +2262,7 @@ async function manageFlow() {
   await manageAgain(a, 'codex-cli');
   check('and so does the band after it', (await a.text('.band-done .band-text') ?? '') === 'Central Knot manages Codex now. With Automatic sync off, Sync once brings it into line; a click on an item brings that item.', await a.text('.band-done'));
   await a.click('#sync-switch');
-  // Every tool left out: the pages say so and Harnesses shows the selected left-out tool with all segments dimmed.
+  // Every tool left out: the pages say so and Harnesses shows the selected left-out tool with every segment marked left out.
   for (const tool of ['claude-cli', 'copilot-cli', 'codex-cli']) { await a.click(`#harness-${tool}`); await a.click(`#manage-${tool}`); }
   await a.click('#nav-history');
   await waitHistory(a, () => a.run(`document.querySelectorAll('.history-row[data-kind="managing"] .history-actions button').length >= 2`));
@@ -2272,7 +2272,7 @@ async function manageFlow() {
   await waitHistory(a, () => a.exists('[id^="history-manage-confirm-"]'));
   same('only one Manage-again question stays open at a time on History', (await a.all('.manage-question')).length, 1);
   await a.click('#nav-harnesses');
-  same('with every tool left out, Harnesses shows all segments dimmed on the remembered left-out tool and omits the unmanaged introduction',
+  same('with every tool left out, Harnesses marks every segment left out on the remembered left-out tool and omits the unmanaged introduction',
     [await a.all('.harness-seg.harness-seg-out', 'e.id'), !(await a.text('.harness-page') ?? '').includes('Central Knot manages none of your tools here.')],
     [['harness-claude-cli', 'harness-copilot-cli', 'harness-codex-cli'], true]);
   same('with every tool left out, the sidebar holds only the pages that need no tool', await a.all('#nav [id^="nav-"]', 'e.id.slice(4)'), ['overview', 'harnesses', 'sources', 'history', 'sessions', 'repo', 'settings']);
@@ -2851,7 +2851,7 @@ async function arrivalFlow() {
   check('its action takes docs out of OpenCode and leaves it in the others', !readNow(openCodeSettings).includes('"docs"') && readNow(join(home, '.copilot/mcp-config.json')).includes('"docs"'), readNow(openCodeSettings));
   await a.click('#nav-overview');
   await a.click('#overview-arrived-opencode-cli-leave');
-  same('Leave OpenCode out acts in place on Overview: leaves OpenCode out, offers Manage OpenCode again in the top band, dims OpenCode’s row, and clears the arrival line', [
+  same('Leave OpenCode out acts in place on Overview: leaves OpenCode out, offers Manage OpenCode again in the top band, marks OpenCode’s row left out, and clears the arrival line', [
     await a.text('.page-title'), await a.text('#manage-again-opencode-cli'),
     await a.run(`document.querySelector('.tools-table tr[data-tool="opencode-cli"]')?.dataset.leftOut`),
     await lines(a),

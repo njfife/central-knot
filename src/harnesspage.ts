@@ -3,7 +3,7 @@
 // Overview via tally + partsOf), a bar read-problem control to About when needed, and its Manage switch (managecard.ts manageRow)
 // in `.harness-bar`, with the same tables as the Library (matrix.ts tabSwitch), its instruction file, its plugins (carrying the
 // Cowork note on Claude Code), About, and Caught up (matrix.ts caughtUpBand). A left-out tool shows its own page (leftOutPage):
-// the Left out bar with Not managed, its full-width Manage question and file panel, and This harness. Nothing here has its own
+// the left-out bar with Left out, its full-width Manage question and file panel, and This harness. Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
 import { noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
 import { HARNESS_MANAGE, forgetManageQuestion, manageHarnessFile, manageQuestion, manageRow } from './managecard.ts';
@@ -312,10 +312,10 @@ function pluginsTab(tool: HarnessId) {
     plugins.installed.length ? h('div.harness-plugins', { role: 'list' }, plugins.installed.map(item => pluginRow(item, tool))) : null);
 }
 
-/** Shared "This harness" facts (Version on left-out CLI installs or Found as, conditional Version, optional Read by, Config folder with Copy only). */
+/** Shared "This harness" facts (Version where a CLI version was found, else Found as; conditional Version, optional Read by, Config folder with Copy only). */
 function thisHarnessSection(snapshot: Snapshot, home: HomeView, path: (value: string) => HTMLElement, includeReadBy: boolean) {
   const disclosed = home.sync.writes[snapshot.harness];
-  const label = !includeReadBy && home.mode === 'actual' && snapshot.detection === 'Installed' && !!snapshot.probe.version ? 'Version' : 'Found as';
+  const label = home.mode === 'actual' && snapshot.detection === 'Installed' && !!snapshot.probe.version ? 'Version' : 'Found as';
   return section('This harness', h('dl.facts', {},
     ...fact(label, detectionLine(snapshot, home)),
     ...(home.mode === 'actual' && snapshot.detection !== 'Installed' && snapshot.detection !== 'App only' ? fact('Version', snapshot.probe.version ?? snapshot.probe.detail) : []),
@@ -367,7 +367,7 @@ function oneHarness(snapshot: Snapshot, home: HomeView) {
     body);
 }
 
-/** A left-out tool's own page: strip, Left out bar with Not managed, full-width Manage question + file panel, and This harness. */
+/** A left-out tool's own page: strip, left-out bar with Left out switch, full-width Manage question + file panel, and This harness. */
 function leftOutPage(snapshot: Snapshot, home: HomeView, file: ReturnType<typeof manageHarnessFile>) {
   const tool = snapshot.harness;
   const question = manageQuestion(home, tool, HARNESS_MANAGE, file.tool === tool ? file.marks : undefined);
@@ -376,9 +376,7 @@ function leftOutPage(snapshot: Snapshot, home: HomeView, file: ReturnType<typeof
   return h('div.page.harness-page', {},
     toolStrip(home, tool),
     h('div.harness-bar.harness-bar-out', {},
-      h('div.harness-out-head', {},
-        h('strong.harness-out-title', {}, 'Left out'),
-        h('span.harness-out-text', { title: 'Its copies there stay as they are, and every item stays as it is.' }, `Central Knot writes nothing in ${names[tool]}.`)),
+      h('span.harness-out-text', { title: 'Its copies there stay as they are, and every item stays as it is.' }, `Central Knot writes nothing in ${names[tool]}.`),
       manageRow(home, tool)),
     caught ? h('div.bands', {}, caught) : null,
     h('div.scroll.harness-scroll', { id: 'harness-body' },

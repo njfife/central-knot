@@ -759,6 +759,7 @@ test('Manage result belongs to its tool on Harnesses and never shows above anoth
   setHome(codexGone, { reload: false, background: true });
   rerender();
   assert.equal(app.harness, 'claude-cli');
+  assert.equal(app.outcome, undefined, 'uninstalling Codex clears its stored Harnesses result');
   assert.deepEqual(listResult(), [], 'Codex leave-out result must not carry onto fallback Claude Code');
   // Even if a Harnesses outcome for Codex is held in state, outcomeShown hides it while viewing Claude Code.
   app.outcome = { page: 'harnesses', tool: 'codex-cli', band: true, text: 'Codex is left out.' };
@@ -792,4 +793,17 @@ test('An unrelated Harnesses tool disappearing on Refresh keeps Overview’s ope
   rerender();
   assert.ok(findById(rendered, 'overview-manage-codex-cli-text'), 'unrelated Claude Code disappearing keeps Overview Codex question open');
   assert.ok(manageOverviewFile(app.home).panel, 'unrelated Claude Code disappearing keeps Overview Codex file panel open');
+
+  // Uninstalling Codex itself discards Overview's open Codex question and file so reinstalling Codex never resurrects the old forecast.
+  const codexGone = structuredClone(claudeGone);
+  codexGone.sync.present = [];
+  codexGone.snapshots = [];
+  setHome(codexGone, { reload: false });
+  rerender();
+  assert.equal(findById(rendered, 'overview-manage-codex-cli-text'), undefined, 'uninstalling Codex hides Overview Codex question');
+  const codexBack = structuredClone(claudeGone);
+  setHome(codexBack, { reload: false });
+  rerender();
+  assert.equal(findById(rendered, 'overview-manage-codex-cli-text'), undefined, 'reinstalling Codex does not resurrect stale Overview Manage question');
+  assert.equal(manageOverviewFile(app.home).panel, undefined, 'reinstalling Codex does not resurrect stale Overview Manage file panel');
 });

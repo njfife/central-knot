@@ -707,13 +707,17 @@ test('Harnesses opens the first installed tool with a strip of installed buttons
     probBtn.click();
     assert.equal(app.harnessTab, 'about');
     assert.equal(findById(rendered, 'harness-problems'), undefined, 'bar warning button hides once on About');
+    const copilotAbout = findNode(rendered, el => el.classList.contains('harness-about'))!;
+    assert.match(textOf(copilotAbout), /This harness.*Version1\.0\.114/);
+    assert.equal(textOf(copilotAbout).includes('Found as'), false, 'installed CLI version on About is labeled Version, not Found as');
 
     // 5. OpenCode Skills tab hover uses partsOf shared-read wording.
     findById(rendered, 'harness-opencode-cli')!.click();
     assert.equal(findById(rendered, 'harness-tab-skills')!.attrs.title, '1 in OpenCode · 1 read from Claude Code’s skills folder');
 
-    // 6. Claude Code Plugins tab carries Cowork line LAST even while marketplace read is reading/empty.
+    // 6. Claude Code About keeps Found as when CLI version is empty; Plugins tab carries Cowork line LAST even while marketplace read is reading/empty.
     findById(rendered, 'harness-claude-cli')!.click();
+    assert.match(textOf(findNode(rendered, el => el.classList.contains('harness-about'))!), /This harness.*Found asInstalled; Claude desktop/, 'non-version detection on About keeps Found as');
     findById(rendered, 'harness-tab-plugins')!.click();
     resetMarket();
     rendered = harnessesPage() as unknown as FakeNode;
@@ -722,15 +726,17 @@ test('Harnesses opens the first installed tool with a strip of installed buttons
     const bodyChildren = findById(rendered, 'harness-body')!.children.filter((c): c is FakeNode => typeof c !== 'string');
     assert.equal(bodyChildren.at(-1)?.attrs.id, 'harness-plugins-cowork', 'Cowork note is last in reading/empty Plugins states');
 
-    // 7. Left-out tool's own page: Left out bar with concise clause + hover, Not managed (no (?)), full-width THIS HARNESS card with Version label (no Show in folder).
+    // 7. Left-out tool's own page: left-out bar with single Left out switch label (no bold title, no (?)), concise clause + hover, full-width THIS HARNESS card with Version label (no Show in folder).
     findById(rendered, 'harness-codex-cli')!.click();
     assert.equal(app.harness, 'codex-cli');
     assert.ok(findNode(rendered, el => el.classList.contains('harness-bar-out')), 'draws leftOutPage bar');
+    assert.equal(findNode(rendered, el => el.classList.contains('harness-out-title')), undefined, 'no second Left out title beside the clause');
+    assert.equal(textOf(findNode(rendered, el => el.classList.contains('harness-manage-label'))!), 'Left out');
     const outText = findNode(rendered, el => el.classList.contains('harness-out-text'))!;
     assert.equal(textOf(outText), 'Central Knot writes nothing in Codex.');
     assert.equal(outText.attrs.title, 'Its copies there stay as they are, and every item stays as it is.');
     assert.equal(findById(rendered, 'manage-codex-cli')!.attrs.title, 'Review what managing Codex would change.');
-    assert.equal(findNode(rendered, el => el.classList.contains('info-mark')), undefined, 'no (?) beside Not managed');
+    assert.equal(findNode(rendered, el => el.classList.contains('info-mark')), undefined, 'no (?) beside Left out');
     const aboutCard = findNode(rendered, el => el.classList.contains('harness-about'))!;
     assert.ok(aboutCard.classList.contains('harness-out-about'), 'left-out THIS HARNESS card carries full-width class');
     assert.match(textOf(aboutCard), /This harness.*Version0\.171\.0.*\.codex/);
