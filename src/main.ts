@@ -13,7 +13,8 @@ import packageInfo from '../package.json' with { type: 'json' };
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, shell, Tray, type MenuItemConstructorOptions } from 'electron';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { watchTree } from './watch.ts';
 import { access, constants, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { discover, findOtherApps, forgetVersions } from './discovery.ts';
 import { envOverride, harnesses, harnessIds, toolConfigRoot, writeRoot } from './harnesses.ts';
@@ -43,7 +44,7 @@ import { applyBase, baseView, instructionsView, instructionVersion, repoBase, sa
 import { clearDraftFolders, draftSources, draftTools, promptNow, writeDraft } from './draftbase.ts';
 import { registerMarketplaces } from './marketplaces.ts';
 import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
-import { addSource, checkDue, checkSource, compareItem, lookItemFile, previewSource, removeSource, rowClick, sourcesView } from './sources.ts';
+import { addSource, checkDue, checkSource, compareItem, createSourceUndo, lookItemFile, previewSource, removeSource, restoreSource, rowClick, sourcesView } from './sources.ts';
 import { searchFollower, type SearchDoc } from './search.ts';
 import { catalogDocs, libraryDocs } from './searchdocs.ts';
 import { readUsage } from './usage.ts';
@@ -126,6 +127,8 @@ const BUILD = own.bundleId;
 let bundle: ActiveBundle | undefined;
 let window: BrowserWindow;
 let current: { mode: HomeMode; home: string; label: string; canonical: string } | undefined;
+/** Pending receipt for undoing the last source removal in the open home (sources.ts createSourceUndo). */
+const sourceUndo = createSourceUndo();
 /** Whether the open home can be written; read with each view, so the menus can say "preview only" like the window. */
 let homeWritable = true;
 let lastManagedCount = 0;
@@ -1004,7 +1007,7 @@ function addCarriedSoon(present: HarnessId[]) {
 
 /** Background passes run through the same queue as the page's requests, one at a time, and tell the page when something changed. */
 const POLL_MS = 20_000;
-let watchers: FSWatcher[] = [];
+let watchers: { close(): void }[] = [];
 let poller: NodeJS.Timeout | undefined;
 let soon: NodeJS.Timeout | undefined;
 let followUp: NodeJS.Timeout | undefined;
@@ -1221,7 +1224,7 @@ async function startWatching() {
     }
   }
   for (const root of roots) {
-    try { watchers.push(watch(root, { recursive: true, persistent: false }, () => nudge())); } catch { /* not there: polling covers it */ }
+    try { watchers.push(watchTree(root, () => nudge())); } catch { /* missing root off Linux (Sync on: poll; Sync off: Refresh) */ }
   }
   poller = setInterval(queueBackgroundPass, POLL_MS);
 }
@@ -1263,6 +1266,7 @@ async function selectHome(mode: HomeMode, remembered?: string): Promise<HomeView
     stopWatching();
     void startWatching();
     lookAgainSoon(passes[passes.length - 1]);
+    sourceUndo.clear();
     return shown;
   } catch (error) { ({ current, handoff, lastPresent, lastSeen, lastProfiles, lastItems, lastPlugins, lastHome, homeWritable, lastManagedCount } = previous); refreshTray(); throw error; }
 }
@@ -2036,7 +2040,13 @@ app.whenReady().then(async () => {
   // A click on a name's line: its kind and click passed on as sent (as text), and refused there unless both are known.
   handle('sources:row', async (id, kind, key, click, home) => (home === current?.home && typeof id === 'string' && typeof key === 'string'
     ? rowClick(context(), await toolsNow(), id, String(kind), key, String(click)) : sourceElsewhere));
-  handle('sources:remove', async (id, home) => (home === current?.home && typeof id === 'string' ? removeSource(context(), await toolsNow(), id) : sourceElsewhere));
+  handle('sources:remove', async (id, home) => {
+    if (typeof home !== 'string' || home !== current?.home || typeof id !== 'string') return sourceElsewhere;
+    const { removed, ...result } = await removeSource(context(), await toolsNow(), id);
+    return removed ? { ...result, undoToken: sourceUndo.remember(home, removed) } : result;
+  });
+  handleNow('sources:restore', async (token, home) => (typeof home === 'string' && home === current?.home && typeof token === 'string'
+    ? sourceUndo.restore(token, home, () => current?.home, (saved, stillValid) => restoreSource(context(), toolsNow, saved, queued, stillValid)) : sourceElsewhere));
   await loading;
   if (smoke) {
     try {

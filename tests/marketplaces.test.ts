@@ -7,7 +7,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createMarketplaces, registerMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
-import { resultLines, resultParts, resultSentence, undoTitle } from '../src/pluginplan.ts';
+import { resultLines, resultSentence, undoTitle } from '../src/pluginplan.ts';
 import * as engine from '../src/plugins.ts';
 import { FROM_DIRECTORY, WAITS_TO_MOVE, boxOf, foundIn, installsIn, recordUnread, toolMark } from '../src/pluginstatus.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
@@ -1521,7 +1521,6 @@ test('Undo of a fresh install of Copilot CLI’s live copy restores the record w
     const undone = await box.markets.undoTurn(box.root, 'pdf', ticked.before!, ticked.back!, box.home);
     assert.deepEqual(box.calls, ['uninstall pdf@team copilot-cli']);
     assert.equal(resultSentence(resultLines(undone.done, true), true), 'Undone: pdf turned off in Copilot CLI.');
-    assert.deepEqual(resultParts(resultLines(undone.done, true), true, { short: true, here: { plugin: 'pdf', source: box.root } }), ['Undone: ', 'turned off in Copilot CLI', '.']);
     const saved = (await box.record()).plugins.find(each => each.plugin === 'pdf');
     assert.equal(saved, undefined, 'live Undo restores the missing record without writing an entry');
     const view = await box.markets.view(), entry = view.marketplaces.find(each => each.source === box.root)!;

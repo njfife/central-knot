@@ -8,13 +8,13 @@ import { button, h, icon, toggle } from './dom.ts';
 import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
-import { applyPluginOps, clickOn, market, onlyInstructionsNow, openLink, pluginBusy, readAgainNow, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
+import { applyPluginOps, clickOn, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
 import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type ToolMark } from './pluginstatus.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
-import type { Components, HarnessId, MarketplaceView, NamedPart, PluginTurn, PluginView, PluginsView } from './types.ts';
+import type { Components, HarnessId, MarketplaceView, NamedPart, PluginView, PluginsView } from './types.ts';
 import { takesPlugins } from './presence.ts';
 import { aloneTools } from './library.ts';
-import { andList, toolNames as names } from './words.ts';
+import { andList, byToolOrder, toolNames as names } from './words.ts';
 import { pluginFrom, pluginsHere } from './origins.ts';
 import { openKind } from './matrix.ts';
 
@@ -218,31 +218,45 @@ export function pluginSwitch(view: PluginsView, entry: MarketplaceView, plugin: 
 
 /**
  * What a plugin's click in the page's list says: its aim while it waits ("Waiting to turn on") and while main runs it
- * ("Turning on…"), then what fits a list row's one line ("Turned on in 3 tools", "Turned on in 2 tools, not in Codex");
- * once it ends, the header holds a result with something to act on (and each tool's reason), while a result with nothing
- * to act on goes to the status bar (pluginspage.ts runLine, app.ts saidInStatusBar). It stays until the list's news ends (pluginstate.ts endListNews).
+ * ("Turning on…"), then what fits a list row's one line from the same resultLines the header uses, without repeating the
+ * plugin's name ("Items put in Pi.", "Installed in Claude Code."). Once it ends, the header holds a result with something
+ * to act on (and each tool's reason), while a result with nothing to act on goes to the status bar (pluginspage.ts runLine).
  */
 export function clickWords(click: PluginClick): { text: string; failed: boolean } {
   if (!click.ran) return { text: click.state === 'waiting' ? click.said.waiting : click.said.running, failed: false };
-  const lines = resultLines(click.ran.done), failed = !!click.ran.stopped || lines.some(line => !line.ok);
-  if (click.only && click.tool) return { text: failed ? `Not put in ${names[click.tool]}` : click.ran.done.length ? `Put ${click.only.name} in ${names[click.tool]}` : 'Nothing changed', failed };
-  return { text: rowWords(click.what, click.ran), failed };
-}
-/** Each click's verb on a row, and the word before its tools. */
-const ROW_VERBS: Record<PluginTurn, [string, string]> = { on: ['Turned on', 'in'], 'let-in': ['Turned on', 'in'], add: ['Added', 'in'], off: ['Turned off', 'in'], 'keep-out': ['Turned off', 'in'],
-  uninstall: ['Uninstalled', 'from'] };
-function rowWords(what: PluginTurn, { done, stopped }: NonNullable<PluginClick['ran']>): string {
-  const [verb, to] = ROW_VERBS[what], missed = [...new Set(done.filter(step => !succeeded(step.report)).map(step => step.tool))];
-  const went = [...new Set(done.map(step => step.tool))].filter(tool => !missed.includes(tool));
-  const tools = (list: HarnessId[]) => (list.length === 1 ? names[list[0]!] : `${list.length} tools`);
-  if (!went.length) return missed.length ? `Not ${verb.toLowerCase()} ${to} ${tools(missed)}` : stopped ? 'Not done' : 'Nothing changed';
-  return `${verb} ${to} ${tools(went)}${missed.length ? `, not ${to} ${tools(missed)}` : ''}`;
+  const lines = click.only ? onlyLines(click.ran.done, click.only, false) : resultLines(click.ran.done);
+  const ok = lines.filter(line => line.ok).map(line => line.short), bad = lines.filter(line => !line.ok);
+  const failed = !!click.ran.stopped || bad.length > 0;
+  const tools = (list: HarnessId[]) => (list.length > 2 ? `${list.length} tools` : andList(list.map(tool => names[tool])));
+  const missed = [...new Set(bad.flatMap(line => (line.tool ? [line.tool] : [])))].sort(byToolOrder);
+  if (!ok.length) {
+    return { text: click.only && click.tool ? (failed ? `Not put in ${names[click.tool]}` : 'Nothing changed')
+      : missed.length ? `Didn’t go through in ${tools(missed)}.` : click.ran.stopped ? 'Not done' : 'Nothing changed', failed };
+  }
+  const head = ok.join('; ');
+  const body = click.only ? head : head.startsWith('its items ') ? `Items ${head.slice(10)}` : head.charAt(0).toUpperCase() + head.slice(1);
+  if (!failed) return { text: `${body}.`, failed: false };
+  const okTools = new Set(click.ran.done.filter(step => succeeded(step.report)).map(step => step.tool));
+  const onlyMissed = missed.filter(tool => !okTools.has(tool)), sameMissed = missed.filter(tool => okTools.has(tool));
+  const tails = [onlyMissed.length ? `not in ${tools(onlyMissed)}` : '', sameMissed.length ? `with a problem in ${tools(sameMissed)}` : ''].filter(Boolean);
+  return { text: `${body}${tails.length ? `, ${tails.join('; ')}` : '; not finished'}.`, failed: true };
 }
 
-/** A plugin's latest click in the page's list: on its row (`onRow`), through its ended line; on its page, only while it waits or runs (the ended result is in the header, or in the status bar when there is nothing to act on). */
+/** True when the header drawn on this page already shows this single plugin's finished result, so its row repeats nothing. */
+function headerCovers(click: PluginClick): boolean {
+  const here = pluginsResultPlace();
+  if (!here || here !== click.place || outcomeReplacesRun(app.outcome)) return false;
+  const { last, lines, elsewhere, shown } = runDisplay(here);
+  if (!last || last.undo || !shown || elsewhere) return false;
+  const placeClicks = market.clicks.filter(each => each.place === here);
+  return placeClicks.length > 0 && placeClicks.every(each => each.state === 'ended' && each.source === click.source && each.plugin === click.plugin)
+    && lines.length > 0 && lines.every(line => line.source === click.source && line.plugin === click.plugin);
+}
+
+/** A plugin's latest click in the page's list: on its row (`onRow`), through its ended line unless the header drawn on this page already shows that one plugin; on its page, only while waiting or running. */
 export function clickNote(entry: MarketplaceView, plugin: string, onRow = false): HTMLElement | null {
   const click = clickOn(entry.source, plugin);
-  if (!click || (!onRow && (click.ran || click.state === 'ended'))) return null;
+  if (!click || ((click.ran || click.state === 'ended') && (!onRow || headerCovers(click)))) return null;
   const { text, failed } = clickWords(click);
   const glyph = click.state === 'waiting' ? icon('clock', 12) : !click.ran ? icon('refresh-cw', 12, 'spin') : icon(failed ? 'triangle-alert' : 'check', 12);
   return h(`span.plugin-click${failed ? '.failed' : ''}`, { 'data-click': click.state }, glyph, h('span', {}, text));

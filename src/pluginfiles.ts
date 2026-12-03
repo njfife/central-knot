@@ -26,6 +26,7 @@ export interface RowExtras {
 /** One copy of a part's file: who holds it (the marketplace or a tool), at which version, its text, and its real local file path when on disk. */
 export interface FileCopy {
   who: string;
+  tool?: HarnessId;
   version?: string;
   text: string;
   marketplace: boolean;
@@ -54,6 +55,8 @@ export interface FileGroupState {
   infoPrefix?: string;
   /** Plugin detail page: adds focusable section heading ids, [📄] document triggers and sticky preview headers with × close on skills and agents. */
   detail?: boolean;
+  /** Optional Update control rendered beside a row's differing-copy warning outside the file-toggle button. */
+  update?: (kind: FileKind, part: FilePart, copies: FileCopy[], id: string) => HTMLElement | null | undefined;
 }
 
 /** Each kind of part with a file or entry: its group heading, optional heading suffix, info card and mono description, and what its block is called above its text. */
@@ -64,7 +67,7 @@ const fileKinds: Record<FileKind, { title: string; file: string; suffix?: string
   instructions: {
     title: 'Instruction files',
     file: 'Instruction file',
-    suffix: ', read by no tool',
+    suffix: ', not read by themselves',
     info: 'The model sees one only when something tells it to read the file, such as one of the plugin’s skills.',
   },
   mcp: { title: 'MCP servers', file: 'Entry', mono: true },
@@ -76,6 +79,7 @@ export function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: 
     { who: 'Marketplace', version: offered, marketplace: true, parts: detail[kind] },
     ...Object.entries(detail.installed ?? {}).map(([tool, copy]) => ({
       who: names[tool as HarnessId],
+      tool: tool as HarnessId,
       version: copy.version,
       marketplace: false,
       parts: copy[kind],
@@ -111,7 +115,7 @@ const holdersLine = (holders: FileCopy[]) =>
  * The tools whose copy of a part's file differs from the marketplace's, with their versions (none when the marketplace's
  * isn't known). Line endings alone are no difference (see comparableText in pluginstatus.ts).
  */
-function differsIn(part: FilePart): FileCopy[] {
+export function differsIn(part: FilePart): FileCopy[] {
   const offered = part.copies.find(copy => copy.marketplace);
   return offered ? part.copies.filter(copy => !copy.marketplace && comparableText(copy.text) !== comparableText(offered.text)) : [];
 }
@@ -123,17 +127,13 @@ function differsIn(part: FilePart): FileCopy[] {
 const fileCaption = (kind: FileKind, holders: FileCopy[], distinct: number) =>
   `${fileKinds[kind].file} · ${distinct === 1 && holders.length > 1 ? 'the same in ' : ''}${holdersLine(holders)}`;
 
-/**
- * Under a closed row's description: which tools' copies differ from the marketplace's; or, for a part the marketplace's
- * copy doesn't have while its files were read (`offeredRead`), which tools have it ("Only in Claude Code (0.9.0)", as when
- * a skill moved between releases). Nothing otherwise.
- */
-function differsNote(part: FilePart, differs: FileCopy[], offeredRead: boolean) {
-  if (differs.length) {
-    return versionNote(`${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy`);
-  }
-  return offeredRead && !part.copies.some(copy => copy.marketplace) ? versionNote(`Only in ${holdersLine(part.copies)}`) : null;
-}
+/** Copies that trigger a differing-copy or "Only in …" warning (shared with pluginpage.ts to suppress duplicate Update controls). */
+export const differCopies = (part: FilePart, offeredRead: boolean, differs = differsIn(part)): FileCopy[] =>
+  (differs.length ? differs : offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : []);
+
+/** Under a closed row's description: which tools' copies differ from the marketplace's, or "Only in …" when absent there. */
+const differsNote = (differs: FileCopy[], copies: FileCopy[]) =>
+  (!copies.length ? null : versionNote(differs.length ? `${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : `Only in ${holdersLine(copies)}`));
 
 /** Holder-labelled path footer with Show in folder and Copy path for each real local file sharing one text block. */
 function fileFooter(id: string, holders: FileCopy[], blockIndex: number): HTMLElement | null {
@@ -214,6 +214,8 @@ export function fileGroup(
           note && actions.length ? h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·') : null,
           actions.length ? h('span.plugin-part-actions', {}, actions) : null)
         : null;
+      const copies = differCopies(part, offeredRead, differs), differ = differsNote(differs, copies);
+      const differRow = differ ? h('div.plugin-part-differs', {}, differ, state.update?.(kind, part, copies, id) ?? null) : null;
       return h(
         `li${open ? '.open' : ''}${end ? '.with-end' : ''}${panel ? '.file-anchored' : ''}${docPreview ? '.plugin-file-doc' : ''}`,
         rowKey ? { 'data-key': rowKey } : {},
@@ -235,9 +237,9 @@ export function fileGroup(
             'span.plugin-part-body',
             {},
             part.description ? h(`span.plugin-part-what${mono ? '.mono' : ''}`, { title: part.description }, part.description) : null,
-            differsNote(part, differs, offeredRead),
           ),
         ),
+        differRow,
         end ?? null,
         meta,
         open

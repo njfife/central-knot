@@ -731,7 +731,7 @@ const withAlso = (lines: ResultLine[], also?: string): ResultLine[] =>
   !also ? lines : lines.map(line => (line.ok && /^turned off in /.test(line.text) ? { ...line, text: `${line.text}, with its ${also}`, short: `${line.short}, with its ${also}` } : line));
 
 /** Formats item-specific ResultLines for a single-item placement (Put only) or its Undo, scoped to its one tool. */
-function onlyLines(done: PluginDone[], only: OnlyRun, undo: boolean): ResultLine[] {
+export function onlyLines(done: PluginDone[], only: OnlyRun, undo: boolean): ResultLine[] {
   const mine = done.filter(step => step.tool === only.tool);
   if (!mine.length) return [];
   const { source, plugin } = mine[0]!, where = toolNames[only.tool];
@@ -741,7 +741,7 @@ function onlyLines(done: PluginDone[], only: OnlyRun, undo: boolean): ResultLine
     const notes = okSteps.filter(step => step.report.changed).flatMap(step => step.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
     const text = undo
       ? (changed ? `${only.name} back as it was in ${where}` : `${only.name} already as it was in ${where}`)
-      : (changed ? `put ${only.name} in ${where}${notes}` : `${only.name} already in ${where}`);
+      : (changed ? `${only.name}: put in ${where}${notes}` : `${only.name} already in ${where}`);
     out.push({ source, plugin, only, ...(undo || !changed ? { part: { kind: only.kind, name: only.name } } : {}), ok: true, text, short: text });
   }
   for (const step of mine.filter(step => !succeeded(step.report))) {
@@ -777,7 +777,7 @@ export const pluginBusy = (source: string, plugin: string) => !!app.busy || (cli
 
 /**
  * The latest list's rows are its news, true until the plugins change or are read again: they go at a new run, at any other
- * plugin action (act), at an item list's switch for a plugin's item (app.ts runSwitches), at the person's Refresh (app.ts
+ * plugin action (act), when the header fades (fadeRun), at an item list's switch for a plugin's item (app.ts runSwitches), at the person's Refresh (app.ts
  * readAgain) and with another home (resetMarket). A running list keeps them.
  */
 export function endListNews(place?: RunPlace): void {
@@ -1183,6 +1183,9 @@ export function closeRun(): void { endRun(); clearRun(); }
  */
 export const overRun = (outcome: Outcome | undefined): boolean =>
   !!outcome && !!pluginsResultPlace() && outcome.page === app.page && !saidInStatusBar(outcome);
+/** Whether `outcome` renders in the header in place of `market.lastRun` (shared by pluginspage.ts and pluginparts.ts). */
+export const outcomeReplacesRun = (outcome: Outcome | undefined): boolean =>
+  overRun(outcome) && (!outcome!.act || !!outcome!.rows?.length || !!outcome!.band);
 const clearRun = (place: RunPlace = placeNow()) => { runs.delete(place); problems.delete(place); };
 /**
  * The run's result with no problem line goes by itself, as a list page's result in the header does (app.ts FADE_MS); its Undo with
@@ -1193,7 +1196,7 @@ export function fadeRun(): boolean {
   const here = pluginsResultPlace();
   const last = here ? runs.get(here) : undefined;
   const goes = !!here && !!last && !problems.get(here) && !last.notes?.length && lastLines(here).every(line => line.ok);
-  if (goes) clearRun(here);
+  if (goes) { endListNews(here); clearRun(here); }
   return goes;
 }
 
@@ -1413,9 +1416,10 @@ async function runLine(click: LineClick): Promise<void> {
       ? `${aim.plugin} was already off in ${where}${recordChanged ? '; Central Knot now keeps it out' : ''}.`
       : `${aim.plugin} was already in ${where}${recordChanged ? '; Central Knot now keeps it there' : ''}.`)
     : problem ? `${words.not} ${where}: ${theirs}.`
-    : aim.only ? `Put ${aim.item.name} in ${where}.`
-    : aim.act === 'place' ? `Placed ${aim.plugin}: ${mine[0]!.report.message}`
-    : `${words.done} ${lineWhat(aim, false)}${aim.act === 'install' ? installedNow(aim) : also ? `, with its ${also}` : ''}.${aim.yours?.length ? ` ${yoursStay(aim.yours)}` : ''}`;
+    : aim.only ? `${aim.item.name}: put in ${where}.`
+    : aim.act === 'place' ? `${aim.plugin}: ${mine[0]!.report.message}`
+    : aim.act === 'uninstall' ? (resultSentence(resultLines(mine, false), false) || `${aim.plugin}: wasn’t installed in ${where}.`)
+    : `${aim.plugin}: ${words.done.toLowerCase()} in ${where}${aim.act === 'install' ? installedNow(aim) : also ? `, with its ${also}` : ''}.${aim.yours?.length ? ` ${yoursStay(aim.yours)}` : ''}`;
   // An Undo only where the turn gives steps to put back (an uninstall that can't be installed again gives none: its question says so),
   // or where a click that ran nothing changed the record.
   const back = result.back ?? [], undoes = back.length > 0 || (already && recordChanged);

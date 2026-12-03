@@ -17,8 +17,8 @@ import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type Fil
 import { pluginPage } from './pluginpage.ts';
 import { clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, updateButton, updateOps, versionNote } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
-import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, onlyInstructionsNow, openLink, overRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
+import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
+import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, onlyInstructionsNow, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { listResult, problemLines, reloadLines, wholeToggle } from './matrix.ts';
@@ -302,21 +302,24 @@ function pluginRow(
     },
   }, disclosure.label, icon('chevron-down', 12, 'plugin-parts-chevron')) : null;
   const leadControl = select
-    ? h('button.row-tick', {
+    ? (select.state.selectable ? h('button.row-tick', {
       type: 'button',
       id: `ptick-${marketIndex}-${plugin.name}`,
       role: 'checkbox',
       'aria-checked': String(ticked),
-      'aria-label': select.state.selectable ? pluginTitle(plugin) : `${pluginTitle(plugin)}: ${select.state.cant}`,
-      title: select.state.selectable ? 'Shift-click selects a run' : select.state.cant,
-      disabled: !select.state.selectable,
+      'aria-label': pluginTitle(plugin),
+      title: 'Shift-click selects a run',
       onclick: (event: MouseEvent) => { event.stopPropagation(); pick(event); },
-    }, icon(ticked ? 'square-check' : 'square', 16))
+    }, icon(ticked ? 'square-check' : 'square', 16)) : null)
     : pluginSwitch(view, entry, plugin, `pswitch-${marketIndex}-${plugin.name}`);
-  const row = h(`div.ov-row.plugin-row${foldOpen ? '.plugin-row-expanded' : ''}${ticked ? '.row-ticked' : ''}`, { role: 'row', 'data-plugin': plugin.name, onclick: select ? pick : open },
-    h('div.ov-managed.plugin-row-switch', { role: 'cell' }, leadControl),
+  const cantSelect = !!select && !select.state.selectable;
+  const row = h(`div.ov-row.plugin-row${foldOpen ? '.plugin-row-expanded' : ''}${ticked ? '.row-ticked' : ''}${cantSelect ? '.plugin-row-unselectable' : ''}`, { role: 'row', 'data-plugin': plugin.name, ...(cantSelect ? {} : { onclick: select ? pick : open }) },
+    h('div.ov-managed.plugin-row-switch', { role: 'cell', ...(cantSelect && select.state.cant ? { title: select.state.cant } : {}) }, leadControl),
     h('div.ov-name.plugin-row-name', { role: 'cell' },
-      h('button.plugin-row-open', { type: 'button', id: `popen-${marketIndex}-${plugin.name}`, 'aria-label': select ? pluginTitle(plugin) : `Open ${pluginTitle(plugin)}`, onclick: (event: MouseEvent) => { event.stopPropagation(); if (select) pick(event); else open(); } },
+      h(cantSelect ? 'span.plugin-row-open.plugin-row-unselectable' : 'button.plugin-row-open',
+        cantSelect
+          ? { id: `popen-${marketIndex}-${plugin.name}`, tabindex: '0', 'aria-label': pluginTitle(plugin), 'aria-description': select.state.cant, title: select.state.cant }
+          : { type: 'button', id: `popen-${marketIndex}-${plugin.name}`, 'aria-label': select ? pluginTitle(plugin) : `Open ${pluginTitle(plugin)}`, onclick: (event: MouseEvent) => { event.stopPropagation(); if (select) pick(event); else open(); } },
         // The category pill is left out while that category is the filter: every row would say the same.
         // Version and chips stay in one group so a category chip moves with its version rather than sitting alone.
         h('span.plugin-row-title', {}, pluginTitle(plugin)),
@@ -435,7 +438,7 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
 }
 
 const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
-const EVERY_TOOL_CARD = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. Add brings an installed plugin under this switch. ${TOOL_BOX_HELP}`;
+const EVERY_TOOL_CARD = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
 
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
@@ -453,7 +456,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const reasons = [...new Set([noCli.length > 1 ? `${andList(noCli.map(tool => names[tool]))}: command-line tools not found, so plugins can’t be installed there.` : '',
     ...pluginColumns.filter(tool => noCli.length < 2 || !noCli.includes(tool)).map(tool => blocked(view, entry, tool) ?? '')])].filter(Boolean);
   const someCan = view.canWrite && (pluginColumns.some(tool => !blocked(view, entry, tool)) || view.tools.length > pluginColumns.length);
-  // Every tool (?) heads the switch and name columns when a switch can act; while selecting, the sticky header carries Select all (#plugins-tick-all).
+  // Plugin (?) heads the name column when a switch can act; while selecting, the sticky header carries Select all (#plugins-tick-all).
   const nativeCount = pluginColumns.length, itemCount = view.tools.length - nativeCount;
   const firstItems = nativeCount && itemCount ? view.tools.find(tool => !takesPlugins(tool)) : undefined;
   const colsText = columnsInfo(view.tools);
@@ -472,21 +475,22 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
         h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin' }, 'Plugin'),
       ]
       : someCan
-        ? h('div.ov-name.plugin-head-every', { role: 'columnheader', 'aria-colspan': '2', 'aria-label': 'Every tool', 'data-info-block': true },
-          'Every tool', infoMark('plugin-switch-info', 'Every tool', [EVERY_TOOL_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))
+        ? [h('div.ov-managed', { role: 'columnheader', 'aria-label': 'Every tool' }),
+          h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
+            'Plugin', infoMark('plugin-switch-info', 'Plugin', [EVERY_TOOL_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))]
         : [h('div.ov-managed', { role: 'columnheader', 'aria-label': 'On or off' }),
           h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
             'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', `${TOOL_BOX_HELP} ${colsText}`)))],
     view.tools.map(tool => {
-      const role = takesPlugins(tool) ? 'Installs plugin' : 'Places items';
+      const role = takesPlugins(tool) ? 'Installs plugin' : 'Puts items in';
       const tip = `${names[tool]} · ${role}`;
       return h(`div.ov-cell.ov-tool-head${tool === firstItems ? '.plugin-col-items-start' : ''}`, { role: 'columnheader', tabindex: '0', title: tip, 'aria-label': names[tool], 'aria-description': role, 'data-tool-name': tip },
         brandMark(tool, 16), h('span.plugin-tool-short', { 'aria-hidden': 'true' }, shortNames[tool]));
     }),
     h('div.ov-cell.plugin-row-go', { role: 'columnheader' }));
   // When both native and item-only tools exist, wrap group labels and tool headers in one height-auto .ov-head for unified sticky/scroll measurement.
-  const groupCell = (label: string, start: number, span: number, extra = '') => {
-    const cell = h(`div.plugin-head-group${extra}`, { role: 'columnheader', 'aria-colindex': String(start), 'aria-colspan': String(span) }, label);
+  const groupCell = (label: string, start: number, span: number, title: string, extra = '') => {
+    const cell = h(`div.plugin-head-group${extra}`, { role: 'columnheader', 'aria-colindex': String(start), 'aria-colspan': String(span), title }, label);
     cell.style.setProperty('grid-column', `${start} / span ${span}`);
     return cell;
   };
@@ -494,8 +498,8 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     ? h('div.ov-head.plugin-head-wrap', { role: 'rowgroup' },
       h('div.ov-row.plugin-head-row.plugin-head-groups', { role: 'row' },
         h('div.plugin-head-group-spacer', { role: 'columnheader', 'aria-hidden': 'true' }),
-        groupCell('Whole plugin', 3, nativeCount),
-        groupCell('Plugin items', 3 + nativeCount, itemCount, '.plugin-col-items-start'),
+        groupCell('Whole plugin', 3, nativeCount, 'Installs or turns the whole plugin on or off.'),
+        groupCell('Plugin items', 3 + nativeCount, itemCount, 'Puts its skills, agents and MCP servers in or takes them out.', '.plugin-col-items-start'),
         h('div.ov-cell.plugin-row-go', { role: 'columnheader', 'aria-hidden': 'true' })),
       toolRow)
     : toolRow;
@@ -519,7 +523,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     view.switchProblem ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, view.switchProblem)) : null,
     updateAll,
     table ?? h('p.market-empty', {}, entry.plugins.length ? 'No plugin matches.' : entry.problem ? '' : 'This marketplace lists no plugins.'),
-    shown.length ? legend(view, entry, !!sel) : null,
+    shown.length ? legend(view, entry, shown, !!sel) : null,
   ];
 }
 
@@ -650,11 +654,12 @@ function marketPage(view: PluginsView, entry: MarketplaceView, marketIndex: numb
 }
 
 /**
- * What the marks mean, only for marks on screen that need saying: a check, nothing and a striped switch explain themselves
- * with their tooltips, and an out-of-date row already carries Update in <tool>, so the key names the rest.
+ * What the marks mean, only for marks on screen that need saying: a check and nothing explain themselves with their
+ * tooltips, and an out-of-date row already carries Update in <tool>, so the key names a striped switch and the rest.
  */
-function legend(view: PluginsView, entry: MarketplaceView, selecting = false) {
+function legend(view: PluginsView, entry: MarketplaceView, visible: PluginView[], selecting = false) {
   const marks = new Set<ToolMark>(entry.plugins.flatMap(plugin => view.tools.map(tool => gridMarkOf(view, entry, plugin, tool, versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name)))).mark)));
+  const striped = !selecting && visible.some(plugin => !foundIn(view, entry, plugin.name).length && switchPartial(view, entry, plugin.name));
   const keyed: [ToolMark[], string, string, Parameters<typeof icon>[0]][] = [
     [['waits'], 'Goes in at the next automatic check', 'cell-waiting', 'clock'],
     [['parts-waiting'], 'Waits to be moved: parts from an earlier version', 'cell-waiting', 'clock'],
@@ -665,27 +670,38 @@ function legend(view: PluginsView, entry: MarketplaceView, selecting = false) {
     [['unknown', 'not-known'], 'Unknown: its record can’t be read', 'cell-differs', 'circle-question-mark'],
   ];
   const shown = keyed.filter(([which]) => which.some(mark => marks.has(mark)));
-  if (!shown.length && !marks.has('cannot')) return null;
+  if (!shown.length && !marks.has('cannot') && !striped) return null;
   const item = (label: string, node: HTMLElement) => h('span.legend-item', {}, node, label);
   return h('div.legend.plugin-legend', { 'aria-label': 'Key' },
+    striped ? item('On in some tools', h('span.plugin-legend-switch', { 'aria-hidden': 'true' })) : null,
     shown.map(([, label, look, glyph]) => item(label, h(`span.legend-cell.${look}`, {}, icon(glyph, 10)))),
     marks.has('cannot') ? item('Can’t go there', h('span.legend-cell.cell-cannot', {}, h('span.cannot-dash', { 'aria-hidden': 'true' }, '–'))) : null);
 }
 
-/** The way back from the last run, as a button labelled by undoLabel. */
+/** The way back from the last run: visibly "Undo the rest" after an Undo that left something, otherwise "Undo" with undoLabel's detail as accessible name and tooltip/description. */
 function undoButton(alwaysName = false): HTMLElement | null {
   if (!canUndo()) return null;
-  const back = undoOps();
-  const undo = button({ variant: 'outline', size: 'small', label: undoLabel(undefined, alwaysName), id: 'plugins-undo', disabled: acting(), onclick: undoLast });
+  const back = undoOps(), detail = undoLabel(undefined, alwaysName);
   const last = market.lastRun;
   const updated = !last?.undo && !!last?.done.some(entry => entry.action === 'update' && entry.report.changed);
   // A switch's Undo (and "Undo the rest" after a failed reinstall) names its plugin (and marketplace when shared) so its tooltip says what comes back.
   const single = last?.turn ?? (last?.turns?.length === 1 ? last.turns[0] : undefined);
   const plugin = single ? pluginLabel(single.source, single.plugin, [...lastLines(), ...last!.done]) : undefined;
-  undo.title = acting() ?? (isLibraryPrepTurn(last)
+  const tip = isLibraryPrepTurn(last)
     ? `Restores the previous Library state for ${plugin ?? 'this plugin'}. Tool files stay untouched.`
-    : single?.only ? `Puts ${single.only.name} back as it was in ${names[single.only.tool]}.` : undoTitle(back, { plugin, updated }));
+    : single?.only ? `Puts ${single.only.name} back as it was in ${names[single.only.tool]}.` : undoTitle(back, { plugin, updated });
+  const label = last?.undo ? 'Undo the rest' : 'Undo';
+  const undo = button({ variant: 'outline', size: 'small', label, ...(detail !== label ? { name: detail } : {}), id: 'plugins-undo', disabled: acting(),
+    attrs: tip ? { 'aria-description': tip } : undefined, onclick: undoLast });
+  undo.title = acting() ?? tip;
   return undo;
+}
+
+/** Status sentence when an Undo left something undone (retryable or held) or undid nothing at all. */
+function undoLeftNote(last: LastRun | undefined, lines: ResultLine[], hasUndo: boolean, problem?: string): string {
+  if (!last?.undo || (!hasUndo && !lines.some(line => !line.ok) && !last.unreached?.length && !problem)) return '';
+  return lines.some(line => line.ok) || last.done.some(step => step.report.changed) || !!last.recordLines?.length
+    ? 'Not everything was undone.' : 'Nothing was undone.';
 }
 
 const dismiss = (onclick: () => void, id?: string) => closeButton(() => { onclick(); rerender(); }, { id });
@@ -703,9 +719,9 @@ export function pluginsResult(): HTMLElement[] {
   // or a band result (profile switches and held-plugin recovery from the status-bar menu). One with an action of the Plugins page's
   // own (Add back, Undo suggestion) is its own line here (runLine).
   const told = app.outcome;
-  if (told && overRun(told) && (!told.act || !!told.rows?.length || !!told.band)) {
+  if (outcomeReplacesRun(told)) {
     const items = listResult();
-    if (told.refused && canUndo(here)) {
+    if (told!.refused && canUndo(here)) {
       const undo = undoButton(true);
       const actions = items[0]?.querySelector?.('.band-actions');
       if (undo && actions) actions.append(undo);
@@ -716,8 +732,8 @@ export function pluginsResult(): HTMLElement[] {
   const { last, lines, elsewhere, advice, shown } = runDisplay(here);
   const of = last ?? app.outcome, whole = of !== undefined && app.shownWhole === of;
   const showProfile = whole || (!!last?.profileLine && !last.profileLine.endsWith(CHANGED));
-  const ran = runLine(last, here, lines, shown, elsewhere, showProfile), run = ran?.el ?? null;
-  const problems = problemBand(problem, lines, !run, last, !!ran?.warned);
+  const ran = runLine(last, here, lines, shown, elsewhere, showProfile, problem), run = ran?.el ?? null;
+  const problems = ran?.inlined ? null : problemBand(problem, lines, !run, last, !!ran?.warned);
   // With no problem line, Show all follows the sentence when the header cuts it.
   if (run && !problems) run.querySelector('.toolbar-result-text')!.after(wholeToggle(of, 0));
   const reloads = run && advice.items.length ? reloadLines(advice, whole ? 'whole' : of!) : null;
@@ -734,7 +750,7 @@ export function runBand(): HTMLElement | null {
   const label = pluginLabeler([...lines, ...(last?.done ?? [])]);
   const reasons = [...lines.filter(line => !line.ok).map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...(problem ? [problem] : [])];
   const undo = undoButton();
-  const said = [last ? `${resultSentence(lines, last.undo, label)}${noUndoNote(last, !!undo)}` : '', last?.profileLine].filter(Boolean).join(' ');
+  const said = [last ? `${resultSentence(lines, last.undo, label)}${noUndoNote(last, !!undo)}` : '', undoLeftNote(last, lines, !!undo, problem), last?.profileLine].filter(Boolean).join(' ');
   if (!said && !reasons.length) return null;
   return h('div.band.band-done.plugin-run', { role: 'status', id: 'plugins-result', tabindex: '-1' }, reasons.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
     h('span.band-text', {}, said, reasons.map(reason => h('span.band-reason', {}, reason))),
@@ -751,37 +767,47 @@ function failureLead(last: LastRun, lines: ResultLine[], short: { names: string[
   return notAllThrough(short.names, short.of);
 }
 
-/** What just happened (each plugin named a link to its page, with Undo), or else the last notice ("… added"), with whether it carries a warning icon. */
-function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[], shown: boolean, elsewhere: boolean, showProfile = false): { el: HTMLElement; warned: boolean } | null {
+/** What just happened (each plugin named a link to its page, with Undo), or else the last notice ("… added"), with whether it carries a warning icon or inlined its sole failure. */
+function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[], shown: boolean, elsewhere: boolean, showProfile = false, problem?: string): { el: HTMLElement; warned: boolean; inlined?: boolean } | null {
   // Visibility follows pluginstate.ts runDisplay so the header and status-bar quiet check always agree.
   const back = last ? undoButton() : null;
   const open = current()?.entry;
   const here = place === 'plugins' && open && market.nav.plugin ? { plugin: market.nav.plugin, source: open.source } : undefined;
-  const parts = last ? resultParts(lines, last.undo, { short: true, here, group: place !== 'plugins' || last.turns !== undefined }) : [];
+  const parts = last ? resultParts(lines, last.undo, { short: true, group: place !== 'plugins' || last.turns !== undefined }) : [];
   const label = pluginLabeler([...lines, ...(last?.done ?? [])]);
   // A run that left something undone counts it first, Undo or not (its reasons are the problem lines under it), so the cut never hides it.
   const short = last ? shortOf(lines, last.unreached, label) : { names: [], of: 0 }, failed = short.names;
   if (last && (parts.length || failed.length) && shown) {
     const link = (part: { plugin: string; source: string }, at: number) => {
       const named = label(part);
-      return h('button.result-link', { type: 'button', id: `result-plugin-${at}`, title: `Open ${named}`, onclick: () => browse({ source: part.source, plugin: part.plugin, tab: 'plugins' }) }, named);
+      return here && part.plugin === here.plugin && part.source === here.source ? named
+        : h('button.result-link', { type: 'button', id: `result-plugin-${at}`, title: `Open ${named}`, onclick: () => browse({ source: part.source, plugin: part.plugin, tab: 'plugins' }) }, named);
     };
     // On another plugin's page the result is only named, so it never reads as being about the plugin on screen; an
     // Undo still says it was undone.
     // Once the tools were read again (Refresh) the run is only named, so its sentence never contradicts what the page now shows.
-    // Each plugin the run changed, once, whether or not the sentence names it (it leaves out the plugin on screen).
+    // Each plugin the run changed, once, for the compact "Last change:" / "Undone:" summary after a redraw elsewhere.
     const changed = [...new Map(lines.filter(line => line.ok).map(line => [pluginKey(line.source, line.plugin), { plugin: line.plugin, source: line.source }])).values()];
     const sentence = elsewhere
       ? changed.length ? [last.undo ? 'Undone: ' : 'Last change: ', ...changed.flatMap((part, at) => [at ? ', ' : '', link(part, at)]), '.'] : []
       : parts.map((part, at) => (typeof part === 'string' ? part : link(part, at)));
-    const prepNote = !elsewhere && isLibraryPrepTurn(last, true) && lines.every(line => line.source === last.turn!.source && line.plugin === last.turn!.plugin) ? 'Saved its items in the Library. ' : '';
-    const lead = failed.length ? `${failureLead(last, lines, short)} ${prepNote}` : '';
-    const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${showProfile && last.profileLine ? ` ${last.profileLine}` : ''}`;
-    return { warned: failed.length > 0, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, failed.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
+    const singleStep = last.done.length === 1 ? last.done[0] : undefined;
+    const singleFail = !elsewhere && !last.undo && !parts.length && !problem && !last.notes?.length && !last.unreached?.length
+      && lines.length === 1 && !lines[0]!.ok && !lines[0]!.only && !!lines[0]!.tool && !takesPlugins(lines[0]!.tool)
+      && (singleStep?.action === 'install-items' || singleStep?.action === 'remove-items') ? lines[0]! : undefined;
+    const prepNote = !elsewhere && isLibraryPrepTurn(last, true) && lines.every(line => line.source === last.turn!.source && line.plugin === last.turn!.plugin) ? 'Its items were saved in the Library.' : '';
+    const singleText = singleFail
+      ? `${singleStep!.action === 'install-items' ? `${label(singleFail)} didn’t go into` : `Couldn’t take ${label(singleFail)}’s items out of`} ${names[singleFail.tool!]}: ${singleFail.text.startsWith(`${names[singleFail.tool!]}: `) ? singleFail.text.slice(names[singleFail.tool!].length + 2) : singleFail.text}${prepNote ? ` ${prepNote}` : ''}`
+      : '';
+    const lead = singleText || (failed.length && !last.undo ? `${failureLead(last, lines, short)}${prepNote ? ` ${prepNote}` : ''}${parts.length || !prepNote ? ' ' : ''}` : '');
+    const leftNote = undoLeftNote(last, lines, !!back, problem);
+    const restNote = leftNote ? `${sentence.length ? ' ' : ''}${leftNote}` : '';
+    const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${restNote}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${showProfile && last.profileLine ? ` ${last.profileLine}` : ''}`;
+    return { warned: failed.length > 0, inlined: !!singleFail, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, failed.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
       h('span.toolbar-result-text', { title: `${lead}${resultSentence(lines, last.undo, label)}${tail}` }, lead, sentence, tail || null), back, dismiss(closeRun, 'report-dismiss')) };
   }
   // An Undo that undid nothing still offers its way back here, whether or not its failures are still shown.
-  if (last && back) return { warned: false, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, h('span.toolbar-result-text', {}, 'Not everything was undone.'), back, dismiss(closeRun, 'report-dismiss')) };
+  if (last && back) return { warned: false, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, h('span.toolbar-result-text', {}, undoLeftNote(last, lines, true, problem) || 'Not everything was undone.'), back, dismiss(closeRun, 'report-dismiss')) };
   const outcome = place === 'plugins' && app.outcome?.page === 'plugins' && app.outcome.act ? app.outcome : undefined;
   if (!outcome?.act) return null;
   const action = button({ variant: 'outline', size: 'small', label: outcome.act.label, id: outcome.act.id, disabled: acting(), onclick: () => outcome.act!.run() });
