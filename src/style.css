@@ -550,14 +550,17 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .library-toolbar:not(.bar-wrap) .find { width: 240px; }
 .library-toolbar .toolbar-end { margin-left: 0; border-left: 0; padding-left: 0; gap: 6px; }
 .library-toolbar .order { gap: 5px; }
-.library-toolbar .order .select select { width: calc(7.1em + 30px); padding: 0 24px 0 9px; }
+.library-toolbar .order .select select { width: calc(11.2em + 30px); padding: 0 24px 0 9px; }
 .library-toolbar .order .select .icon { right: 6px; }
 .library-toolbar .btn.small { font-size: 12.5px; padding: 0 7px; }
 .library-toolbar.bar-short { padding-inline: 12px; gap: 6px; }
 .library-toolbar.bar-short .toolbar-lead { gap: 6px; }
+.library-toolbar.bar-short .toolbar-end { gap: 4px; }
+.library-toolbar.bar-short .kind-seg { padding: 0 6px; gap: 4px; }
+.library-toolbar.bar-short .btn.small { padding: 0 5px; }
 .library-toolbar.bar-wrap > :is(.toolbar-lead, .toolbar-group) { flex: 1 0 100%; }
 .library-toolbar :is(.chip, .chip-room) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; white-space: nowrap; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); box-shadow: var(--lift); color: var(--ink); font: inherit; font-size: 12.5px; }
-.library-toolbar.bar-short :is(.chip, .chip-room) { padding: 0 7px; }
+.library-toolbar.bar-short :is(.chip, .chip-room) { padding: 0 6px; gap: 4px; }
 .library-toolbar .chip:hover { background: var(--press); }
 .library-toolbar .chip.chip-on, .btn.outline.filter-on { background: var(--picked); border-color: color-mix(in oklab, var(--accent) 48%, transparent); color: var(--accent-ink); }
 .library-toolbar .chip.chip-on:hover, .btn.outline.filter-on:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); }
@@ -2980,7 +2983,6 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* One or two harnesses don't stretch across a wide window: each card is at most about 560px wide. */
 .harness-cards[data-count="1"], .harness-cards[data-count="2"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 560px)); }
 .ov-section-after > .text-action { padding-left: 0; margin-left: 0; }
-.ov-section-after > .order-put { white-space: nowrap; }
 
 /* Git repo: Library items and base instructions kept in a git repo, with Pull and Push. */
 /* The state line wraps to a second row rather than clip; each part stays whole. */

@@ -12,6 +12,7 @@ import { heldKinds } from './presence.ts';
 import { andList, kindNouns, noToolsSentence, orList, sentence } from './words.ts';
 import { rowCount } from './pluginrows.ts';
 import { partId, rowId } from './itemrow.ts';
+import { filesPanel } from './filepanel.ts';
 
 // ---------- What every page shares when it has nothing to show ----------
 
@@ -147,16 +148,18 @@ export function libraryPage() {
   // whose plugins can be read, the list all the same, whose Find also finds their items (matrix.ts catalogGroup).
   if (!kinds.some(kind => rowCount(home, kind)) && !pluginsListed()) return emptyList(emptyWithActions(libraryEmpty(kinds), 'library-empty'));
   if (state.libraryView !== 'files') return libraryTable(none);
-  return skillsBrowser(key => {
+  return skillsBrowser(skill => {
     if (!home) return { where: [], contents: [] };
-    const copies = copiesOf(home, key);
+    const copies = copiesOf(home, skill.key);
     const notes = [...new Set(copies.flatMap(copy => copy.skill.notes))];
+    const distinct = new Set(copies.map(copy => copy.skill.content)).size;
     return {
       // Each copy once, under "Where each copy is" (matrix.ts filesLayout), so the contents come first.
-      where: copies.map((copy, index) => copyEntry(key, copy, index)),
+      where: copies.map((copy, index) => copyEntry(skill.key, copy, index)),
       contents: [
         notes.length > 0 && section('Notes', notes.map(note => h('p', {}, note))),
-        h('section.section', {}, h('h3.eyebrow.eyebrow-file', {}, 'SKILL.md'), contents(key, copies)),
+        filesPanel(skill, distinct > 1 ? contents(skill.key, copies) : undefined)
+          ?? h('section.section', {}, h('h3.eyebrow.eyebrow-file', {}, 'SKILL.md'), contents(skill.key, copies)),
       ],
     };
   }, selectItem);
