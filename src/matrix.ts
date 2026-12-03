@@ -36,16 +36,16 @@
 import { brandMark } from './brand.ts';
 import { caughtUpNames, clockTime, dayAndTime, dayWords, defaultHistoryDays, groupBy, holdingBuild, noticeNames, plural } from './model.ts';
 import { cantUse, choiceSummary, keepsReading, nearestLine, shortQuote } from './copywords.ts';
-import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileBack, profileStops, readsIt, rowNames, rowNouns,
+import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, readsIt, rowNames, rowNouns,
   saidByKind, sentence, toolList as toolsInWords, toolNames, toolsPhrase, turnIt, withKind, type Ending } from './words.ts';
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type CantSay, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
 import { focusWhenDone, hasOrWaitsFocus, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
-import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fold, h, icon, infoMark, middle, pathText, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
+import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fold, h, icon, infoCardId, infoMark, middle, pathText, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
-import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
+import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, sameRow, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
 import { addLabel, asksWhichCopy, canAdd, copiesDiffer, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, isObservedOpenCodeReader, readersNow, switchDrawn, tabToolSwitch, TOOL_STATE_WORDS, toolSwitch, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
 import { libraryPages, type LibraryPage } from './librarypages.ts';
@@ -1445,27 +1445,7 @@ export function reloadButton(item: { chip?: string; command: string; title: stri
   return control;
 }
 
-/** Count of Show all rows with no chip in sight (one per tool, whether a tool has zero chips or multiple commands). */
-export const unshownReloadRows = (total: number, chips: readonly { tool?: string; hidden: boolean }[]): number =>
-  Math.max(0, total - new Set(chips.filter(chip => !chip.hidden && chip.tool).map(chip => chip.tool)).size);
-
-/** One non-wrapping line of per-tool reload chips for the folded header, with +N more step(s) opening Show all for any unshown row. */
-export function reloadChips(advice: ReloadAdvice, of: typeof state.shownWhole): HTMLElement | null {
-  const chips = advice.items.flatMap(item => [
-    ...(item.chip ? [{ tool: item.tool, chip: item.chip, command: item.command, title: item.title!, id: `outcome-copy-${item.tool}` }] : []),
-    ...(item.more ?? []).map((extra, at) => ({ ...extra, tool: item.tool, id: `outcome-copy-${item.tool}-${at + 1}` })),
-  ]);
-  const view = (chip: { tool: string; chip: string; command?: string; title: string; id: string }) => {
-    const node = chip.command ? reloadButton({ chip: chip.chip, command: chip.command, title: chip.title }, chip.id) : h('span.reload-chip', { title: chip.title }, chip.chip);
-    node.setAttribute('data-reload-tool', chip.tool);
-    return node;
-  };
-  return chips.length ? h('div.result-reloads', {},
-    h('span.result-copies', {}, chips.map(view)),
-    h('button.inline-link.reload-more', { type: 'button', id: 'outcome-reload-more', hidden: true, 'data-reload-rows': String(advice.items.length), onclick: (event: Event) => { event.stopPropagation(); state.shownWhole = of; rerender(); } }, '')) : null;
-}
-
-const RELOAD_FOLD_FROM = 3;
+const RELOAD_FOLD_FROM = 2;
 let reloadFoldOpen: object | undefined;
 /** One reload step's row: each distinct command once paired with its own note (grouped so a wrap never parts a command from its purpose), or plain text when there is no command. */
 function reloadRow(item: ReloadItem): HTMLElement {
@@ -1484,9 +1464,8 @@ function reloadRow(item: ReloadItem): HTMLElement {
 }
 
 /**
- * Per-tool reload steps for page bands and the header's whole result: each command said once on its Copy button, caveats and
- * no-command steps in plain text. Every page band folds 3+ shown steps behind "Reload steps (N)" (keyed by its outcome/run);
- * the header's Show all card passes `'whole'` as the one named exception that never folds.
+ * Per-tool reload steps for headers and bands alike: each command said once on its Copy button, caveats and no-command steps in
+ * plain text. One tool renders inline; 2+ fold behind "Reload steps (N)" (keyed by its outcome/run); `'whole'` stays unfolded.
  */
 export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTMLElement | null {
   if (!advice.items.length) return null;
@@ -1529,7 +1508,7 @@ export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Ma
   const outcome = cardResult ?? state.outcome;
   if (!outcome || (!cardResult && !outcomeShown(outcome, useTableShown())) || saidInStatusBar(outcome)) return null;
   const text: (string | Node)[] = [];
-  const raw = omitProfile && outcome.profileLine ? outcome.text.slice(0, -outcome.profileLine.length).trimEnd() : outcome.text;
+  const raw = omitProfile && outcome.profileLine && outcome.text.endsWith(outcome.profileLine) ? outcome.text.slice(0, -outcome.profileLine.length).trimEnd() : outcome.text;
   const marked = new Set<string>();
   let cursor = 0;
   for (const hit of bandNames(outcome, raw)) {
@@ -1556,7 +1535,6 @@ export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Ma
     },
     onclick: (event: Event) => { event.stopPropagation(); act.run(); },
   }) : null;
-  const actEnds = act?.ends ? endsMark(endsOf(act.ends.clicks()), act.ends.act, act.ends.id, 'band') : null;
   return h(`div.band.band-done${outcome.next || (act && outcome.undo) ? '.band-two' : ''}`, { role: 'status', 'data-outcome': cardResult ? undefined : outcome.kind ?? '' }, outcome.warn ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'), h('span.band-text', {}, ...text,
     // The space before the note sits outside it, so a note kept whole on its line never carries the last word with it.
     outcome.note ? [' ', outcome.note === 'History'
@@ -1564,7 +1542,7 @@ export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Ma
       : h('span.tone-faint', {}, outcome.note.replace(/ History\.$/, ' '), h('button.inline-link', { type: 'button', id: 'outcome-note-history', onclick: (event: Event) => { event.stopPropagation(); showPage('history'); } }, 'History'), '.')] : null, reasons),
     outcome === state.outcome && h('span.band-actions', {},
       outcome.undo ? button({ variant: 'outline', size: 'small', label: outcome.undo.label, id: 'outcome-undo', disabled: acting(), onclick: (event: Event) => { event.stopPropagation(); void restoreEvent(outcome.undo!.id); } }) : null,
-      actEnds ? h(`span.band-act-stop${outcome.next ? '.band-act-sep' : ''}`, {}, actBtn, actEnds) : actBtn,
+      actBtn,
       !act && !outcome.undo && outcome.history ? smallAction(outcome.refused ? 'History' : 'Undo in History', 'outcome-history', () => showPage('history')) : null,
       outcome.next ? button({ variant: 'outline', size: 'small', label: outcome.next.label, id: outcome.next.id, attrs: outcome.next.title ? { title: outcome.next.title } : undefined, onclick: (event: Event) => { event.stopPropagation(); outcome.next!.run(); } }) : null),
     cardResult ? null : closeButton(closeResult, { id: 'outcome-dismiss' }),
@@ -1642,7 +1620,7 @@ export function listResult(): HTMLElement[] {
   // Outcome kinds), so two alike are told apart.
   const table = useTableShown(), kinds = !table ? (state.page === 'plugins' ? [...new Set((state.outcome?.rows ?? []).map(row => row.kind))] : []) : table.tool || !state.home ? table.kinds : heldKinds(state.home);
   const kept = kinds.flatMap(kind => (lastResult(kind)?.results ?? []).filter(keptBack).map(problem => ({ kind, problem })));
-  const foldProfile = state.outcome !== undefined && state.shownWhole !== state.outcome && !!state.outcome.profileLine;
+  const foldProfile = state.outcome !== undefined && state.shownWhole !== state.outcome && !!state.outcome.profileLine?.endsWith(CHANGED);
   const done = outcomeBand(undefined, foldProfile), several = new Set([...kept.map(each => each.kind), ...(done ? state.outcome?.kinds ?? [] : [])]).size > 1;
   // The background's lines wait while a result or a click's problem line is on show, and come back with the next read after it.
   const background = !table || done || kept.length ? [] : backgroundProblems();
@@ -1660,16 +1638,12 @@ export function listResult(): HTMLElement[] {
   const of = done ? state.outcome : kept.length ? lastResult(kept[0]!.kind) : background[0]?.problem;
   const whole = of !== undefined && state.shownWhole === of;
   const advice = done && state.outcome?.reloads ? reloadAdvice(state.outcome.reloads, toolWays()) : undefined;
-  const hasAdvice = !!advice?.items.length;
-  // With no problem line, Show all follows the sentence, for one the header cuts or whose reload sentences live under Show all.
-  if (done && !lines.length) done.querySelector('.band-text')!.after(wholeToggle(state.outcome, 0, hasAdvice));
-  const chips = !whole && advice ? reloadChips(advice, of) : null;
-  const profile = profileSpan(done && !whole ? state.outcome?.profileLine : undefined, 'profile-changed-info', state.outcome?.profileInferred);
+  // With no problem line, Show all follows the sentence when the header cuts it.
+  if (done && !lines.length) done.querySelector('.band-text')!.after(wholeToggle(state.outcome, 0));
   const warned = !!(done && state.outcome?.warn);
-  const pluginWarn = warned && !whole && !!table && !table.tool && !!state.outcome?.plugins?.length && !!state.outcome?.reasons?.length;
-  const problem = lines.length ? h(`div.band${chips || profile ? '.result-row2' : ''}${pluginWarn && chips ? '.result-plugin-warn' : ''}`, { role: 'status' }, profile, warned ? null : icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of, hasAdvice), chips, done ? null : closeButton(close, { id: 'problems-dismiss' })) : null;
-  const row2 = whole && advice ? reloadLines(advice, 'whole') : problem ? null : profile ? h('div.result-row2.result-profile-row', {}, profile, chips) : chips;
-  return [done, problem, row2].filter((band): band is HTMLElement => !!band);
+  const problem = lines.length ? h('div.band', { role: 'status' }, warned ? null : icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of), done ? null : closeButton(close, { id: 'problems-dismiss' })) : null;
+  const reloads = advice ? reloadLines(advice, whole ? 'whole' : of!) : null;
+  return [done, problem, reloads].filter((band): band is HTMLElement => !!band);
 }
 
 /**
@@ -1678,12 +1652,12 @@ export function listResult(): HTMLElement[] {
  * promised only while the home on screen can switch to it (profileplan.ts profileNowIn `canSwitchBack`), or " stopped being the
  * profile in use." `id`: the (?)'s, one per place a result is drawn.
  */
-export function profileSpan(line: string | undefined, id = 'profile-changed-info', inferred?: boolean): HTMLElement | null {
+export function profileSpan(line: string | undefined, id = 'profile-changed-info'): HTMLElement | null {
   if (!line) return null;
   const changed = line.endsWith(CHANGED), at = changed ? line.length - CHANGED.length : line.lastIndexOf(' stopped being the '), name = line.slice(0, at);
   const now = changed && state.home ? profileNowIn(state.home) : undefined;
   const same = now?.changed?.name === name;
-  const wasInferred = inferred ?? (same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name)));
+  const wasInferred = same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name));
   const card = changed ? infoMark(id, 'the profile', changedCard(name, same && !!now.canSwitchBack, wasInferred, same)) : null;
   // The span's own title names the line where its name is cut; the (?) says the rest.
   card?.setAttribute('title', '');
@@ -1709,23 +1683,23 @@ export const standingBackgroundProblems = () => (state.home?.sync.caughtUp ?? []
 export const backgroundProblems = () => standingBackgroundProblems().filter(({ problem }) => !state.dismissed.has(problemKey(problem)));
 
 /**
- * What went wrong, under a result in the header (renderer.ts resultHere): its first line, on the header's second line, then
- * Show all; shown whole (`of`, their result: app.ts state.shownWhole), every line whole. A line given in parts is what leads it,
- * its item's name (`.item-name`), then what happened to it (the last part): folded, the name stays whole and what follows gives way first (style.css).
+ * What went wrong, under a result in the header (renderer.ts resultHere): its first line, wrapping whole on the header's second
+ * line, then Show all; shown whole (`of`, their result: app.ts state.shownWhole), every line whole. A line given in parts is what
+ * leads it, its item's name (`.item-name`), then what happened to it (the last part).
  */
-export function problemLines(lines: (Child | Child[])[], of: typeof state.shownWhole, hasAdvice = false): HTMLElement {
+export function problemLines(lines: (Child | Child[])[], of: typeof state.shownWhole): HTMLElement {
   const whole = of !== undefined && state.shownWhole === of, shown = whole ? lines : lines.slice(0, 1);
   const text = (line: Child | Child[]) => h('span.problem-text', {}, Array.isArray(line) ? [...line.slice(0, -1).map(part => (typeof part === 'string' ? h('span', {}, part) : part)), h('span.problem-rest', {}, line.at(-1))] : line);
-  return h(`span.band-text.band-lines${whole ? '.lines-whole' : ''}`, {}, shown.map((line, at) => h('span.problem-line', {}, text(line), at === shown.length - 1 ? wholeToggle(of, lines.length, hasAdvice) : null)));
+  return h(`span.band-text.band-lines${whole ? '.lines-whole' : ''}`, {}, shown.map((line, at) => h('span.problem-line', {}, text(line), at === shown.length - 1 ? wholeToggle(of, lines.length) : null)));
 }
 
 /**
  * The one Show all of a result in the header, after the last thing it shows (the sentence, or a problem line): "Show all 3 reasons"
- * where `count` lines wait, else drawn only when the header cuts what it shows or holds reload lines under Show all (renderer.ts, data-when-cut); Show less on the card.
+ * where `count` lines wait, else drawn only when the header cuts the lead sentence (renderer.ts, data-when-cut); Show less on the card.
  */
-export function wholeToggle(of: typeof state.shownWhole, count: number, hasAdvice = false): HTMLElement {
+export function wholeToggle(of: typeof state.shownWhole, count: number): HTMLElement {
   const whole = of !== undefined && state.shownWhole === of, more = count > 1;
-  return h('button.inline-link', { type: 'button', id: 'problems-show-all', 'aria-expanded': String(whole), 'data-when-cut': whole || more ? undefined : '', 'data-has-advice': hasAdvice && !whole ? '' : undefined, onclick: () => { state.shownWhole = whole ? undefined : of; rerender(); } },
+  return h('button.inline-link', { type: 'button', id: 'problems-show-all', 'aria-expanded': String(whole), 'data-when-cut': whole || more ? undefined : '', onclick: () => { state.shownWhole = whole ? undefined : of; rerender(); } },
     whole ? 'Show less' : `Show all${more ? ` ${count} reasons` : ''}`);
 }
 
@@ -2668,11 +2642,9 @@ function selectBar(t: Table, rows: (ItemRow | PluginRow)[]) {
   const toOff = turnOf(false);
   const days = state.historyDays ?? defaultHistoryDays;
   const takenOf = (list: Listed[]) => rows.filter((row): row is ItemRow => !isPluginRow(row) && list.some(each => each.id === selectId(row)));
-  // Turn on's, Turn off's and Delete's clicks, built once: each button sends its own, and what they would end is said beside it.
+  // Turn on's, Turn off's and Delete's clicks, built once: each button sends its own and forecasts an ended profile on hover/focus.
   const clicksOf = (list: Listed[], make: Parameters<typeof changeBy>[0]) => clicksByKind(takenOf(list), changeBy(make));
   const onClicks = clicksOf(toOn.takes, rowClicks.on), offClicks = clicksOf(toOff.takes, rowClicks.off), deleteClicks = clicksOf(takes, rowClicks.remove);
-  const endsOn = endsOf(onClicks), endsOff = endsOf(offClicks);
-  const mark = selectEndsMark(endsOn, endsOff);
   const offDelete = acting() ?? !takes.length;
   const idIf = (shown: boolean, id: string) => (shown ? id : undefined);
   const why = (shown: boolean, count: number) => (count ? h('button.inline-link', { type: 'button', id: idIf(shown, 'select-why'), 'aria-expanded': String(whyShown()),
@@ -2685,17 +2657,23 @@ function selectBar(t: Table, rows: (ItemRow | PluginRow)[]) {
   };
   const turnBtn = (on: boolean, group: ReturnType<typeof turnOf>, clicks: Click[]) => button({
     variant: 'outline', size: 'small', label: turnLabel(on, group.takes.length, ticked.length), id: on ? 'select-turn-on' : 'select-turn-off',
-    disabled: acting() ?? !group.takes.length, onclick: () => turnTicked(on, clicks, group.already.length, group.leaves),
+    disabled: acting() ?? !group.takes.length, attrs: endsOnHover('', () => clicks), onclick: () => turnTicked(on, clicks, group.already.length, group.leaves),
   });
   const counting = () => h('span.select-line', {}, h('span.select-text.select-count', {}, selectedWords(ticked.length)),
-    turnBtn(true, toOn, onClicks), endsOff ? null : mark, turnBtn(false, toOff, offClicks), endsOff ? mark : null,
+    turnBtn(true, toOn, onClicks), turnBtn(false, toOff, offClicks),
     button({ variant: 'outline', size: 'small', label: 'Delete…', id: 'select-delete', disabled: offDelete, onclick: askNow }), why(true, leaves.length));
   const question = (shown: boolean, deletes: number, cant: number) => {
-    const now = button({ variant: 'outline', size: 'small', label: `Delete ${deletes}`, id: idIf(shown, 'select-delete-now'), disabled: offDelete, onclick: () => deleteTicked(deleteClicks, leaves.length) });
+    const forecast = shown ? h('span.visually-hidden', { id: 'select-delete-forecast' }) : null, base = infoCardId('select-delete-profiles-info');
+    const now = button({
+      variant: 'outline', size: 'small', label: `Delete ${deletes}`, id: idIf(shown, 'select-delete-now'), disabled: offDelete,
+      attrs: shown ? { ...endsOnHover('', () => deleteClicks, { id: 'select-delete-forecast', node: forecast!, base }), 'aria-describedby': base } : undefined,
+      onclick: () => deleteTicked(deleteClicks, leaves.length),
+    });
     now.classList.add('delete-now');
-    return h('span.select-line', {}, h('span.select-text', {}, `${questionWords(deletes, days)} ${DELETED_PROFILES_NOTE}`, cant ? [' ', why(shown, cant)] : null),
-      shown ? endsMark(endsOf(deleteClicks), 'If deleted', 'select-profile-delete') : null,
-      button({ variant: 'ghost', size: 'small', label: 'Cancel', id: idIf(shown, 'select-cancel'), onclick: () => { cancelAsk(); rerender(); } }), now);
+    return h('span.select-line', shown ? { 'data-info-block': true } : {},
+      h('span.select-text', {}, questionWords(deletes, days), cant ? [' ', why(shown, cant)] : null),
+      shown ? infoMark('select-delete-profiles-info', 'deleted items in saved profiles', DELETED_PROFILES_NOTE) : h('span.info-wrap', { 'aria-hidden': 'true' }, h('span.info-mark', {})),
+      forecast, button({ variant: 'ghost', size: 'small', label: 'Cancel', id: idIf(shown, 'select-cancel'), onclick: () => { cancelAsk(); rerender(); } }), now);
   };
   const room = question(false, listed.filter(row => !row.cant).length, listed.filter(row => row.cant).length);
   room.classList.add('band-unshown');
@@ -2711,10 +2689,8 @@ const withAllNames = (names: string[], make: (names: string[]) => string) => mak
  */
 function deleteTicked(clicks: Click[], left: number) {
   stopSelecting();
-  void applyByKind(clicks, deleted => {
-    const base = withAllNames(rowNames(deleted), names => deletedWords(names, rowNouns(deleted.map(row => row.kind)), left));
-    return deleted.length ? `${base} ${DELETED_PROFILES_NOTE}` : base;
-  }, { now: 'deleted', withoutUndo: restoreWords, stays: true });
+  void applyByKind(clicks, deleted => withAllNames(rowNames(deleted), names => deletedWords(names, rowNouns(deleted.map(row => row.kind)), left)),
+    { now: 'deleted', withoutUndo: restoreWords, stays: true });
 }
 /**
  * Turn on or Turn off in Select's bar: the clicks of the rows it takes (selectBar), each as its own switch would (rowClicks.on / rowClicks.off), one
@@ -3293,18 +3269,21 @@ export function usedCellWords(figure: RowFigure, order: RowOrder, inUnused = fal
   const text = inUnused || order === 'used' ? when : order === 'most-used' ? sessions : '';
   return { text, hover: text ? `${sentence(`used ${when} · ${sessions}`)}.` : '' };
 }
-/** Short label and hover sentence for an unused row skipped by bulk Turn off because a plugin provides or owns it. */
-function unusedPluginSkip(row: ItemRow): { label: string; note: string } {
+/** Short label, hover sentence and single matched plugin (if one) for an unused row skipped by bulk Turn off because a plugin provides or owns it. */
+function unusedPluginSkip(row: ItemRow): { label: string; note: string; plugin?: string; from: boolean } {
   const fromPlugin = row.fromSource ? pluginOf(row.fromSource.link) : undefined;
   const byPlugin = new Map<string, HarnessId[]>();
   for (const [tool, given] of Object.entries(row.plugin ?? {}).sort(([first], [second]) => byToolOrder(first as HarnessId, second as HarnessId))) {
     if (given) (byPlugin.get(given.plugin) ?? byPlugin.set(given.plugin, []).get(given.plugin)!).push(tool as HarnessId);
   }
   const copies = [...byPlugin.entries()].map(([plugin, tools]) => `${plugin} in ${toolsInWords(tools)}`);
-  if (!fromPlugin) return { label: 'Also in a plugin', note: `${copies.length ? `Also in ${andList(copies)}` : 'Also in a plugin'}. Review it on its own row.` };
+  if (!fromPlugin) {
+    const sole = byPlugin.size === 1 ? [...byPlugin.keys()][0] : undefined;
+    return { label: sole ? `Also in ${sole}` : 'Also in a plugin', note: `${copies.length ? `Also in ${andList(copies)}` : 'Also in a plugin'}. Review it on its own row.`, plugin: sole, from: false };
+  }
   const ownTools = byPlugin.get(fromPlugin), extra = [...byPlugin.entries()].filter(([plugin]) => plugin !== fromPlugin).map(([plugin, tools]) => `${plugin} in ${toolsInWords(tools)}`);
   const from = `From ${ownTools ? `${fromPlugin} in ${toolsInWords(ownTools)}` : fromPlugin}.`;
-  return { label: 'From a plugin', note: `${from}${extra.length ? ` Also in ${andList(extra)}.` : ''} Review it on its own row.` };
+  return { label: 'From a plugin', note: `${from}${extra.length ? ` Also in ${andList(extra)}.` : ''} Review it on its own row.`, plugin: fromPlugin, from: true };
 }
 type UsedSection = Role | 'plugins';
 function usedCell(t: Table, row: ItemRow | PluginRow, heading: UsedSection) {
@@ -3416,10 +3395,12 @@ function unusedBand(t: Table, shown: ItemRow[]) {
     fresh.length ? `${counted(fresh)} under ${USAGE_DAYS} days old` : '',
     found.length ? `${counted(found)} found, not yet in Central Knot` : '',
   ].filter(Boolean);
-  const ofPlugin = shown.length === 1 ? '' : shown.length === 2 ? 'both ' : 'all ';
+  const skippedRows = shown.filter(skippedByTurnOff), afterBulk = !!state.outcome?.unusedLeft?.some(left => shown.some(row => sameRow(left, row)));
+  const sole = !off.length && shown.length === 1 ? unusedPluginSkip(shown[0]!) : undefined;
   const lead = [
     off.length ? `${shown.length} with no use seen in ${USAGE_DAYS} days.`
-      : `${shown.length} with no use seen in ${USAGE_DAYS} days, ${ofPlugin}from a plugin: turn ${shown.length === 1 ? 'it' : 'each'} off on its own row.`,
+      : sole ? `1 with no use seen in ${USAGE_DAYS} days: ${nameOf(shown[0]!)} ${sole.plugin ? `${sole.from ? 'is from' : 'also comes with'} ${sole.plugin}` : 'also comes with plugins'}${afterBulk ? ', so it was left' : ''}.`
+        : `${shown.length} with no use seen in ${USAGE_DAYS} days${afterBulk ? ': plugin-related items were left' : ''}.`,
     unread.length ? `Use in ${toolsInWords(unread)} not counted.` : '',
   ].filter(Boolean).join(' ');
   const open = t.view.unusedCounted;
@@ -3435,13 +3416,14 @@ function unusedBand(t: Table, shown: ItemRow[]) {
     `Not seen from here: ${['uses on another computer or in tools not read', ...caveats].join('; ')}.`,
     excluded.length ? `Not counted: ${excluded.join('; ')}.` : '',
   ].filter(Boolean);
-  const clicks = theseOff(off), turn = off.length ? button({ variant: 'outline', size: 'micro', label: `Turn ${off.length} off everywhere`, id: 'turn-unused-off',
+  const clicks = theseOff(off), forecast = () => clicks.filter(click => !kindStops(click.kind));
+  const turn = off.length ? button({ variant: 'outline', size: 'micro', label: `Turn ${off.length} off everywhere`, id: 'turn-unused-off',
     // The home's gate: a kind whose own record stops its writes is skipped and named by the click (app.ts applyByKind), and not forecast.
-    disabled: writeOff(homeStops()) || state.usage.state === 'reading', onclick: () => turnTheseOff(clicks) }) : null;
-  const skipped = shown.length - off.length;
-  const scope = turn && skipped > 0 ? h('span.usage-scope', { id: 'unused-scope' }, `${off.length} in this action · ${skipped === 1 ? '1 from a plugin' : `${skipped} from plugins`}`) : null;
-  const ends = turn && endsMark(endsOf(clicks.filter(click => !kindStops(click.kind))), 'If off', 'unused-profile');
-  return shell(lead, scope || ends ? h('span.band-act.usage-act', {}, scope, turn, ends) : turn, toggleCounted, open ? h('div.usage-more', { id: 'unused-counted' }, more.map(line => h('p', {}, line))) : null);
+    disabled: writeOff(homeStops()) || state.usage.state === 'reading', attrs: endsOnHover('', forecast), onclick: () => turnTheseOff(clicks, skippedRows.map(rowKey)) }) : null;
+  const fromCount = skippedRows.filter(row => unusedPluginSkip(row).from).length, alsoCount = skippedRows.length - fromCount;
+  const skippedParts = [fromCount ? (fromCount === 1 ? '1 from a plugin' : `${fromCount} from plugins`) : '', alsoCount ? `${alsoCount} also in a plugin` : ''].filter(Boolean);
+  const scope = turn && skippedParts.length ? h('span.usage-scope', { id: 'unused-scope' }, `${off.length} in this action · ${skippedParts.join(', ')}`) : null;
+  return shell(lead, scope ? h('span.band-act.usage-act', {}, scope, turn) : turn, toggleCounted, open ? h('div.usage-more', { id: 'unused-counted' }, more.map(line => h('p', {}, line))) : null);
 }
 
 /** The rows Turn these off takes of those the chip shows: all but a plugin's items and items linked to a plugin, each left to its own row (usagerow.ts leftToItsRow). */
@@ -3470,53 +3452,30 @@ function endsOf(clicks: Pick<Click, 'kind' | 'changes'>[]): Ending | undefined {
   if (!ended.length) return undefined;
   return { names: ended.map(profile => profile.name), may: !!acting(), ...(changed ? { changed: changed.name } : {}) };
 }
-/** What `clicks` would end, as a control's hover (after `label`) and its description, worked out as the pointer or the focus comes to it, not as the page draws. */
-export const endsOnHover = (label: string, clicks: () => Pick<Click, 'kind' | 'changes'>[]) => {
+/** What `clicks` would end, as a control's hover (after `label`) and its description (via `described` when `aria-describedby` already carries another card), worked out as the pointer or the focus comes to it. */
+export const endsOnHover = (label: string, clicks: () => Pick<Click, 'kind' | 'changes'>[], described?: { id: string; node: HTMLElement; base: string }) => {
   const say = ({ currentTarget: node }: Event) => {
+    if ((node as HTMLButtonElement).disabled) return;
     // Its words start with the profile's name (as typed), or, where it would then be `<Profile> · changed`, with "the profile".
     const ending = endsOf(clicks()), stops = ending && profileStops(ending), more = stops ? `${ending.changed ? sentence(stops) : stops}.` : '';
-    (node as HTMLElement).setAttribute('title', more ? `${label} ${more}` : label);
-    (node as HTMLElement).setAttribute('aria-description', more);
+    (node as HTMLElement).setAttribute('title', [label, more].filter(Boolean).join(' '));
+    if (described) { described.node.replaceChildren(more); (node as HTMLElement).setAttribute('aria-describedby', more ? `${described.base} ${described.id}` : described.base); }
+    else (node as HTMLElement).setAttribute('aria-description', more);
   };
   return { onmouseenter: say, onfocus: say };
 };
-/**
- * After a control, what its click would end (endsOf): "Would leave Everyday", or "Would show Everyday · changed", its sentence
- * and what brings it back on hover; `line`, an opened row's last line ("If off, would leave Everyday."), the forecast whole on
- * hover; `band`, the result band's full wording.
- */
-function endsMark(ending: ReturnType<typeof endsOf>, act: string, id: string, shown: 'mark' | 'line' | 'band' = 'mark') {
-  if (!ending) return null;
-  const said = `${act}, ${shown === 'line' ? 'only this item changes: ' : ''}${profileStops(ending)}.`, back = profileBack(ending);
-  const short = profileStops(ending, true);
-  // The band's wording; where the profile is then named `· changed`, the words said after the click (profileStops).
-  const bandText = ending.changed ? sentence(profileStops(ending))
-    : `${andList([...ending.names])} ${ending.may ? 'may' : 'would'} stop being the ${ending.names.length === 1 ? 'profile' : 'profiles'} in use`;
-  const text = shown === 'band' ? bandText : shown === 'line' ? `${act}, ${short}.` : sentence(short);
-  return h('span.profile-stop', { id, title: `${said} ${back}` }, icon('sliders-horizontal', 12), h('span', {}, text));
-}
-/** Action-bound profile forecast for Select's toolbar so Turn on / Turn off never implies Delete changes the profile in use. */
-function selectEndsMark(endsOn: Ending | undefined, endsOff: Ending | undefined) {
-  if (!endsOn && !endsOff) return null;
-  const one = endsOn ?? endsOff!, both = !!endsOn && !!endsOff, act = both ? 'on or off' : endsOn ? 'on' : 'off';
-  const same = !both || profileStops(endsOn) === profileStops(endsOff);
-  const text = same ? `Turning ${act} ${profileStops(one, true)}` : `Turning ${act} ${endsOn!.may || endsOff!.may ? 'might' : 'would'} change the profile in use`;
-  const back = same || profileBack(endsOn!) === profileBack(endsOff!) ? profileBack(one) : 'Undo puts the previous profile back in use.';
-  const title = `${same ? `If ${act}, ${profileStops(one)}.` : `If on, ${profileStops(endsOn!)}. If off, ${profileStops(endsOff!)}.`} ${back}`;
-  return h('span.profile-stop', { id: 'select-profile', title }, icon('sliders-horizontal', 12), h('span', {}, text));
-}
 /**
  * Turn these off, over rows of any kinds (its clicks: theseOff): each kind's rows one click with each row's own Off (libraryrow.ts rowClicks.off), the
  * kinds in turn (app.ts applyByKind: a kind that refuses is skipped and named), with one Undo that puts them all back. Its words
  * name the rows that went through (what didn't is said first: app.ts applyByKind; a row's kind named where another kind shares its
  * name: words.ts rowNames), then any tools still reading them another way (from applyByKind's stillRead).
  */
-export function turnTheseOff(clicks: Click[]) {
+export function turnTheseOff(clicks: Click[], unusedLeft?: RowKey[]) {
   void applyByKind(clicks, (off, stayed) => {
     const { one, many } = rowNouns(off.map(row => row.kind));
     return [`Turned off ${plural(off.length, one, many)} with no use seen in the last ${USAGE_DAYS} days: ${fewNames(rowNames(off))}.`,
       ...stayed].join(' ');
-  });
+  }, { unusedLeft });
 }
 
 /** Why a tool can't say an item wasn't used, in an opened row: standing reasons go in use unknown's (?) card; unread counts stay inline. */
@@ -3739,17 +3698,6 @@ function foundNote(list: ItemRow[]): string {
   return choosing ? `${choosing} ${choosing === 1 ? 'waits' : 'wait'} for your choice of copy` : '';
 }
 
-/**
- * What an opened row's switch or Add would end, on its last line ("If off, would leave Everyday."), on a tool's tab that tool's
- * switch (tabClicks); none while its own click is out (clicklist.ts wantedOn).
- */
-function switchEnds(t: Table, skill: ItemRow) {
-  const item = inLibrary(itemOf(skill)), tool = item && t.tool;
-  if ((!item && !canAdd(skill)) || wantedOn(skill.kind, skill.key, tool || undefined) !== undefined) return null;
-  const on = tool ? wantedIn(item, tool as HarnessId) : item?.on;
-  return endsMark(endsOf(tool ? tabClicks(skill, item, tool) : switchClicks(skill)), !item ? 'If added' : on ? 'If off' : 'If on', elId('profile-ends', skill), 'line');
-}
-
 /** A found or Off item's status line (libraryrow.ts statusLine; empty on On rows, whose tool lines show every On state, including in the Files view's pane). */
 const switchStatus = (t: Table, skill: ItemRow) => statusLine(skill, itemOf(skill), toolsFor(t, skill.kind), !!state.home?.sync.syncEverything, leftOutTools());
 
@@ -3943,10 +3891,11 @@ function libraryDelete(t: Table, lib: LibraryPage, skill: ItemRow) {
   const removal: Click = { kind: skill.kind, items: [name], rows: [rowKey(skill)], changes: [rowClicks.remove(skill, item)], said };
   const run = () => { view.confirmDelete = undefined; click(removal); };
   // Armed, it is still a button (outlined in red); Cancel beside it is a link.
-  const now = button({ variant: 'outline', size: 'micro', label: 'Delete it now', id: elId('delete-confirm', skill), disabled: writeOff(cant), onclick: run });
+  const title = `Delete ${name} from Central Knot now. History can restore it.`;
+  const now = button({ variant: 'outline', size: 'micro', label: 'Delete it now', id: elId('delete-confirm', skill), disabled: writeOff(cant),
+    attrs: { title, ...endsOnHover(title, () => [removal]) }, onclick: run });
   now.classList.add('delete-now');
-  now.title = selectOff() ?? `Delete ${name} from Central Knot now. History can restore it.`;
-  return h('span.delete-armed', {}, smallAction('Cancel', elId('delete-cancel', skill), disarm), endsMark(endsOf([removal]), 'If deleted', elId('delete-profile', skill)), now,
+  return h('span.delete-armed', {}, smallAction('Cancel', elId('delete-cancel', skill), disarm), now,
     h('span.delete-armed-note', { id: elId('delete-note', skill) }, lib.say.said.deleteArmed(state.historyDays ?? defaultHistoryDays)));
 }
 
@@ -4014,7 +3963,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
   // The copy question is asked in one place: by first setup's walkthrough where it is at this row, else here.
   const asked = walkingAt();
   if (differs) return box(close, excerptLine(t, skill), asked?.kind === skill.kind && asked.key === skill.key ? h('p.compare-note', {}, 'Choosing copies, above, asks which copy to use.') : compareChoices(t, skill, inFiles));
-  const remove = !inFiles ? libraryDelete(t, lib, skill) : null, ends = switchEnds(t, skill);
+  const remove = !inFiles ? libraryDelete(t, lib, skill) : null;
   const status = inFiles ? '' : switchStatus(t, skill);
   const quietStatus = libraryPlace(itemOf(skill)) === 'off' && status === 'On puts it in every tool.';
   // The Files view keeps where each copy is in its own column (filesLayout).
@@ -4042,7 +3991,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
     h('div.details-tools', {}, lines.map(([tool, line]) => toolRow(tool, line, openCodeRendered && tool === 'claude-cli', openCodeRendered && tool === 'opencode-cli')), usageElsewhere(t, skill)),
     folds.length ? h('div.details-folds', {}, folds) : null,
     skill.fromSource ? fromSourceLine(skill, skill.fromSource) : null,
-    ends || remove ? h('div.details-actions.details-danger', {}, ends, remove) : null);
+    remove ? h('div.details-actions.details-danger', {}, remove) : null);
 }
 
 /** What waits, in the toolbar: the changes waiting for sync (libraryrow.ts waitsForSync); on a tool's tab also that sync is off. */

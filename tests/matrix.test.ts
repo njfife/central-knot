@@ -1,4 +1,4 @@
-// Library Used cell words by Sort (matrix.ts usedCellWords), reload step rendering (reloadLines, reloadChips), row-hiding rules (matrix.ts tableOf), tool-tab single mark, What the marks mean disclosure, section jump and docked description priority.
+// Library Used cell words by Sort (matrix.ts usedCellWords), reload step rendering (reloadLines), row-hiding rules (matrix.ts tableOf), tool-tab single mark, What the marks mean disclosure, section jump and docked description priority.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -79,7 +79,7 @@ Object.assign(globalThis, {
 await import('../src/settingspage.ts');
 const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readHomeOnce, runSwitches, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
-const { backFromFiles, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadChips, reloadLines, rowByKey, skillsBrowser, unshownReloadRows, usedCellWords } = await import('../src/matrix.ts');
+const { backFromFiles, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
 const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
@@ -225,29 +225,30 @@ test('reloadLines says each command once paired with its own note, distinguishes
   ]);
 });
 
-test('reloadLines folds from exactly 3 shown steps on every page band (including Instructions runBand), keeps header whole unfolded, and counts unshown tool rows once per tool', () => {
+test('reloadLines renders 1 tool entry inline (retaining alternate commands, caveats and plain instructions), folds 2+ behind Reload steps (N) everywhere (headers and bands), and keeps whole unfolded', () => {
   const outcomeA: Outcome = { page: 'history', text: 'Done A.' };
   const outcomeB: Outcome = { page: 'history', text: 'Done B.' };
-  // 2 shown steps from 3 raw writes -> inline, no disclosure.
+  // 1 shown step (even with alternate command + caveat or plain text) -> inline, no disclosure.
+  const onePlain = reloadAdvice([{ tool: 'codex-cli', kind: 'skill', key: 'notes', on: true }]);
+  const onePlainNode = reloadLines(onePlain, outcomeA) as unknown as FakeNode;
+  assert.equal(onePlainNode.tag, 'div');
+  assert.equal(findById(onePlainNode, 'outcome-reloads-fold'), undefined);
+  assert.match(textOf(onePlainNode), /Codex picks it up at the next turn/);
+  const oneDualCmd = reloadAdvice([{ tool: 'codex-cli', kind: 'mcp', key: 'docs', on: true }]);
+  const oneDualNode = reloadLines(oneDualCmd, outcomeA) as unknown as FakeNode;
+  assert.equal(oneDualNode.tag, 'div');
+  assert.equal(findById(oneDualNode, 'outcome-reloads-fold'), undefined);
+  assert.ok(findById(oneDualNode, 'outcome-copy-codex-cli') && findById(oneDualNode, 'outcome-copy-codex-cli-1'), '1 tool keeps alternate command inline');
+  // 2 shown steps from 3 raw writes -> folds behind Reload steps (2).
   const twoShown = reloadAdvice([
     { tool: 'claude-cli', kind: 'skill', key: 'notes', on: true },
     { tool: 'copilot-cli', kind: 'skill', key: 'notes', on: true },
     { tool: 'pi-cli', kind: 'skill', key: 'notes', on: true },
   ]);
-  const inline = reloadLines(twoShown, outcomeA) as unknown as FakeNode;
-  assert.equal(inline.tag, 'div');
-  assert.equal(findById(inline, 'outcome-reloads-fold'), undefined);
-  // Exactly 3 shown steps -> folds behind Reload steps (3).
-  const threeShown = reloadAdvice([
-    { tool: 'claude-cli', kind: 'skill', key: 'notes', on: true },
-    { tool: 'copilot-cli', kind: 'skill', key: 'notes', on: true },
-    { tool: 'codex-cli', kind: 'skill', key: 'notes', on: true },
-    { tool: 'pi-cli', kind: 'skill', key: 'notes', on: true },
-  ]);
-  const foldedThree = reloadLines(threeShown, outcomeA) as unknown as FakeNode;
-  assert.equal(foldedThree.tag, 'details');
-  assert.equal(foldedThree.attrs.id, 'outcome-reloads-fold');
-  assert.equal(textOf(findById(foldedThree, 'outcome-reloads-toggle')), 'Reload steps (3)');
+  const foldedTwo = reloadLines(twoShown, outcomeA) as unknown as FakeNode;
+  assert.equal(foldedTwo.tag, 'details');
+  assert.equal(foldedTwo.attrs.id, 'outcome-reloads-fold');
+  assert.equal(textOf(findById(foldedTwo, 'outcome-reloads-toggle')), 'Reload steps (2)');
   // 4 shown steps -> folds behind Reload steps (4); open state persists per owner and resets for a new owner.
   const fourShown = reloadAdvice([
     { tool: 'claude-cli', kind: 'skill', key: 'draft-rfc', on: true },
@@ -267,39 +268,7 @@ test('reloadLines folds from exactly 3 shown steps on every page band (including
   // Header whole result ('whole') never folds; 0 steps returns null.
   assert.equal((reloadLines(fourShown, 'whole') as unknown as FakeNode).tag, 'div');
   assert.equal(reloadLines(reloadAdvice([{ tool: 'claude-cli', kind: 'skill', key: 'notes', on: true }]), outcomeA), null);
-  // reloadChips stamps data-reload-rows and per-chip data-reload-tool so +N more counts rows without a chip in sight (one per tool).
-  const mcpFour = reloadAdvice([
-    { tool: 'claude-cli', kind: 'mcp', key: 'docs', on: true },
-    { tool: 'codex-cli', kind: 'mcp', key: 'docs', on: true },
-    { tool: 'pi-cli', kind: 'mcp', key: 'docs', on: true },
-    { tool: 'opencode-cli', kind: 'mcp', key: 'docs', on: true },
-  ]);
-  const chipsWithCodex = reloadChips(fourShown, outcomeA) as unknown as FakeNode;
-  assert.equal(findById(chipsWithCodex, 'outcome-reload-more')?.attrs['data-reload-rows'], '4');
-  assert.deepEqual(
-    findAll(chipsWithCodex, el => 'data-reload-tool' in el.attrs).map(el => el.attrs['data-reload-tool']),
-    ['copilot-cli', 'pi-cli', 'antigravity-cli'],
-  );
-  const chipsTwoCmd = reloadChips(mcpFour, outcomeA) as unknown as FakeNode;
-  assert.equal(findById(chipsTwoCmd, 'outcome-reload-more')?.attrs['data-reload-rows'], '4');
-  assert.deepEqual(
-    findAll(chipsTwoCmd, el => 'data-reload-tool' in el.attrs).map(el => el.attrs['data-reload-tool']),
-    ['claude-cli', 'codex-cli', 'codex-cli', 'pi-cli', 'opencode-cli'],
-  );
-  // One unit: unshownReloadRows counts rows Show all opens without a visible chip (chipless row counts even when all chips fit; two hidden commands for one tool count once).
-  assert.equal(unshownReloadRows(4, [{ tool: 'copilot-cli', hidden: false }, { tool: 'pi-cli', hidden: false }, { tool: 'antigravity-cli', hidden: false }]), 1);
-  assert.equal(unshownReloadRows(5, [
-    { tool: 'claude-cli', hidden: false }, { tool: 'copilot-cli', hidden: false },
-    { tool: 'codex-cli', hidden: true }, { tool: 'codex-cli', hidden: true },
-    { tool: 'pi-cli', hidden: true }, { tool: 'opencode-cli', hidden: true },
-  ]), 3);
-  assert.equal(unshownReloadRows(5, [
-    { tool: 'claude-cli', hidden: false }, { tool: 'copilot-cli', hidden: false },
-    { tool: 'codex-cli', hidden: false }, { tool: 'codex-cli', hidden: true },
-    { tool: 'pi-cli', hidden: true }, { tool: 'opencode-cli', hidden: true },
-  ]), 2);
-  assert.equal(unshownReloadRows(2, [{ tool: 'copilot-cli', hidden: false }, { tool: 'pi-cli', hidden: false }]), 0);
-  // Instructions runBand follows the same band fold rule (3+ steps fold behind Reload steps (N)), and Plugins header whole places problems before reload rows.
+  // Instructions runBand follows the same 2+ fold rule, and Plugins header uses reloadLines (folded when 2+, unfolded in whole).
   const prevPage = state.page, prevHome = state.home, prevShown = state.shownWhole, prevOutcome = state.outcome;
   const okStep = (tool: HarnessId) => ({ source: 'm', marketName: 'team', plugin: 'kit', tool, action: 'install-items' as const, report: { tool, outcome: 'installed' as const, changed: true, message: 'ok', runs: [], reloads: [{ tool, kind: 'mcp' as const, key: 'docs', on: true }] } });
   const failStep = { source: 'm', marketName: 'team', plugin: 'bad', tool: 'claude-cli' as const, action: 'install' as const, report: { tool: 'claude-cli' as const, outcome: 'failed' as const, changed: false, message: 'failed', runs: [] } };
@@ -307,14 +276,18 @@ test('reloadLines folds from exactly 3 shown steps on every page band (including
     state.home = makeHome('/tmp/ck-reload-unit', []);
     state.outcome = undefined;
     state.page = 'instructions';
-    const insRun = { done: [okStep('claude-cli'), okStep('codex-cli'), okStep('pi-cli')], undo: false, home: '/tmp/ck-reload-unit', place: 'instructions' as const };
+    const insRun = { done: [okStep('claude-cli'), okStep('pi-cli')], undo: false, home: '/tmp/ck-reload-unit', place: 'instructions' as const };
     market.lastRun = insRun;
     const insBand = runBand() as unknown as FakeNode;
     assert.equal(findById(insBand, 'outcome-reloads-fold')?.tag, 'details');
-    assert.equal(textOf(findById(insBand, 'outcome-reloads-toggle')), 'Reload steps (3)');
+    assert.equal(textOf(findById(insBand, 'outcome-reloads-toggle')), 'Reload steps (2)');
     state.page = 'plugins';
     const plugRun = { done: [failStep, okStep('claude-cli'), okStep('codex-cli'), okStep('pi-cli')], undo: false, home: '/tmp/ck-reload-unit', place: 'plugins' as const };
     market.lastRun = plugRun;
+    state.shownWhole = undefined;
+    const foldedParts = pluginsResult() as unknown as FakeNode[];
+    assert.equal(textOf(findById(foldedParts[2], 'outcome-reloads-toggle')), 'Reload steps (3)');
+    assert.equal(findById(foldedParts[1], 'problems-show-all')?.attrs['data-has-advice'], undefined);
     state.shownWhole = market.lastRun;
     const parts = pluginsResult() as unknown as FakeNode[];
     const problemAt = parts.findIndex(part => !!findNode(part, el => el.className.split(/\s+/).includes('problem-line')));
@@ -3037,12 +3010,13 @@ test('W12: rendered canonical row detects independent local v2-only skill confli
 test('W12: unused-row hover keeps source plugin and overlap plugin distinct across overlap-only, source-only, and mixed rows', () => {
   const mkItem = (key: string) => ({ key, name: key, on: true, hash: `h-${key}`, versions: [{ hash: `h-${key}`, at: OLD_AT, from: { how: 'found' as const, harness: 'claude-cli' as const } }], except: [], applied: { 'claude-cli': `h-${key}` }, own: {} });
   const overlapOnly = makeFact('overlap-only', { on: true, copies: { 'claude-cli': makeCopy('overlap-only') }, plugin: { 'copilot-cli': { plugin: 'doc-kit', marketplace: 'team' } } });
+  const multiOverlap = makeFact('multi-overlap', { on: true, copies: { 'claude-cli': makeCopy('multi-overlap') }, plugin: { 'claude-cli': { plugin: 'doc-kit', marketplace: 'team' }, 'copilot-cli': { plugin: 'other', marketplace: 'team' } } });
   const sourceOnly = makeFact('source-only', { on: true, copies: { 'claude-cli': makeCopy('source-only') }, fromSource: { link: 'plugin:original@team' } });
   const mixed = makeFact('mixed-row', { on: true, copies: { 'claude-cli': makeCopy('mixed-row') }, fromSource: { link: 'plugin:original@team' }, plugin: { 'copilot-cli': { plugin: 'other', marketplace: 'team' } } });
   const mixedOwn = makeFact('mixed-own', { on: true, copies: { 'claude-cli': makeCopy('mixed-own') }, fromSource: { link: 'plugin:original@team' }, plugin: { 'claude-cli': { plugin: 'original', marketplace: 'team' }, 'copilot-cli': { plugin: 'other', marketplace: 'team' } } });
   const plain = makeFact('plain-old', { on: true, copies: { 'claude-cli': makeCopy('plain-old') } });
-  const home = makeFiveToolHome([overlapOnly, sourceOnly, mixed, mixedOwn, plain], {
-    'overlap-only': mkItem('overlap-only'), 'source-only': mkItem('source-only'), 'mixed-row': mkItem('mixed-row'), 'mixed-own': mkItem('mixed-own'), 'plain-old': mkItem('plain-old'),
+  const home = makeFiveToolHome([overlapOnly, multiOverlap, sourceOnly, mixed, mixedOwn, plain], {
+    'overlap-only': mkItem('overlap-only'), 'multi-overlap': mkItem('multi-overlap'), 'source-only': mkItem('source-only'), 'mixed-row': mkItem('mixed-row'), 'mixed-own': mkItem('mixed-own'), 'plain-old': mkItem('plain-old'),
   });
   const prevUsage = app.usage;
   let currentTree: FakeNode | undefined;
@@ -3060,8 +3034,9 @@ test('W12: unused-row hover keeps source plugin and overlap plugin distinct acro
       return findNode(row, el => el.classList.contains('ov-used-skip'))!;
     };
     const skipText = (key: string) => textOf(findNode(skipCell(key), el => el.classList.contains('ov-used-skip-text')));
-    assert.equal(skipText('overlap-only'), 'Also in a plugin');
+    assert.equal(skipText('overlap-only'), 'Also in doc-kit');
     assert.ok(skipCell('overlap-only').attrs.title?.includes('Also in doc-kit in Copilot CLI. Review it on its own row.'), skipCell('overlap-only').attrs.title);
+    assert.equal(skipText('multi-overlap'), 'Also in a plugin');
     assert.equal(skipText('source-only'), 'From a plugin');
     assert.ok(skipCell('source-only').attrs.title?.includes('From original. Review it on its own row.'), skipCell('source-only').attrs.title);
     assert.equal(skipText('mixed-row'), 'From a plugin');
@@ -3572,21 +3547,25 @@ test('W14: Select toolbar forecast binds explicitly to Turn on / Turn off and ha
   Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 120, outcome: undefined });
   openKind('skills');
   startSelecting();
+  const focusForecast = (tree: FakeNode, id: string) => {
+    const node = findById(tree, id) as FakeNode & { onfocus?: (event: unknown) => void };
+    node.onfocus?.({ currentTarget: node });
+    return [node.attrs['aria-description'] ?? '', node.attrs.title ?? ''];
+  };
   try {
-    // 1. Only On row ticked -> Turning off would show Everyday · changed
+    // 1. Only On row ticked -> no visible #select-profile; focus/hover on Turn off carries forecast.
     let tree = libraryTable() as unknown as FakeNode;
     findById(tree, 'tick-skills-alpha')!.click();
     tree = libraryTable() as unknown as FakeNode;
-    assert.equal(textOf(findById(tree, 'select-profile')), 'Turning off would show Everyday · changed');
-    // 2. Both On and Off rows ticked, both agree -> Turning on or off would show Everyday · changed
+    assert.equal(findById(tree, 'select-profile'), undefined);
+    assert.deepEqual(focusForecast(tree, 'select-turn-off'), ['The status bar will say Everyday · changed.', 'The status bar will say Everyday · changed.']);
+    // 2. Both On and Off rows ticked -> each button carries its own forecast on focus.
     findById(tree, 'tick-skills-charlie')!.click();
     tree = libraryTable() as unknown as FakeNode;
-    assert.equal(textOf(findById(tree, 'select-profile')), 'Turning on or off would show Everyday · changed');
-    // 3. Only Off row ticked -> Turning on would show Everyday · changed
-    findById(tree, 'tick-skills-alpha')!.click();
-    tree = libraryTable() as unknown as FakeNode;
-    assert.equal(textOf(findById(tree, 'select-profile')), 'Turning on would show Everyday · changed');
-    // 4. Turn on vs Turn off lead to different status outcomes.
+    assert.equal(findById(tree, 'select-profile'), undefined);
+    assert.deepEqual(focusForecast(tree, 'select-turn-on'), ['The status bar will say Everyday · changed.', 'The status bar will say Everyday · changed.']);
+    assert.deepEqual(focusForecast(tree, 'select-turn-off'), ['The status bar will say Everyday · changed.', 'The status bar will say Everyday · changed.']);
+    // 3. Turn on vs Turn off lead to different profile outcomes -> each control reports its own.
     state.home = withProfiles({
       profiles: [
         { id: 'p-1', name: 'Everyday', items: ['skill:alpha', 'skill:bravo'], switchesPluginItems: false },
@@ -3595,18 +3574,16 @@ test('W14: Select toolbar forecast binds explicitly to Turn on / Turn off and ha
       ],
       last: 'p-1',
     });
-    // Turn off alpha -> Everyday · changed (last = p-1); Turn on charlie -> matches With-charlie (so changed is undefined, leaves Everyday and All-off!).
-    findById(tree, 'tick-skills-alpha')!.click();
     tree = libraryTable() as unknown as FakeNode;
-    const diffMark = findById(tree, 'select-profile')!;
-    assert.equal(textOf(diffMark), 'Turning on or off would change the profile in use');
-    assert.match(diffMark.attrs.title ?? '', /If on, .*If off, /);
+    assert.equal(findById(tree, 'select-profile'), undefined);
+    assert.equal(focusForecast(tree, 'select-turn-on')[0], 'Everyday and All-off stay saved but stop being the profiles in use.');
+    assert.equal(focusForecast(tree, 'select-turn-off')[0], 'The status bar will say Everyday · changed.');
   } finally {
     stopSelecting();
   }
 });
 
-test('W14: Select bulk delete and bulk turn callbacks list every successful name literally (including commas, regex chars and $&)', async () => {
+test('Select bulk delete keeps the profiles note in a named help card beside the question (not in the result) and forecasts on Delete N focus', async () => {
   const tricky = ['alpha', 'bravo', 'a, b ($&)', 'foo.*bar', 'echo'];
   const facts = tricky.map(name => makeFact(name, { name, on: true, copies: { 'claude-cli': makeCopy(name) } }));
   const lib = Object.fromEntries(tricky.map(name => [name, { ...makeItem(name, true, []), name }]));
@@ -3633,16 +3610,23 @@ test('W14: Select bulk delete and bulk turn callbacks list every successful name
     }
     findById(tree, 'select-delete')!.click();
     tree = libraryTable() as unknown as FakeNode;
+    const selectText = findNode(findById(tree, 'select-bar')!, el => el.classList.contains('select-text'))!;
+    assert.equal(textOf(selectText).includes('Deleted items stay selected in saved profiles'), false, 'visible question omits profile note');
+    const helpMark = findById(tree, 'select-delete-profiles-info');
+    assert.equal(helpMark?.attrs['aria-label'], 'About deleted items in saved profiles');
+    assert.equal(textOf(findById(tree, 'select-delete-profiles-info-card')), 'Deleted items stay selected in saved profiles and are skipped until restored.');
+    assert.equal(findById(tree, 'select-delete-now')?.attrs['aria-describedby'], 'select-delete-profiles-info-card');
+    assert.equal(findById(tree, 'select-profile-delete'), undefined);
     findById(tree, 'select-delete-now')!.click();
     await new Promise(done => setTimeout(done, 20));
-    assert.equal(state.outcome?.text, 'Deleted 5 skills: a, b ($&), alpha, bravo, echo and foo.*bar. Deleted items stay selected in saved profiles and are skipped until restored. History can restore them.', 'bulk delete lists all 5 names literally and appends profile note');
+    assert.equal(state.outcome?.text, 'Deleted 5 skills: a, b ($&), alpha, bravo, echo and foo.*bar. History can restore them.', 'bulk delete result omits profile note');
   } finally {
     stopSelecting();
     nextRefresh = undefined;
   }
 });
 
-test('W14: folded narrow Library plugin warning result adds .result-plugin-warn, and collapsed Library Find hit shortens plugin tag when paired with a tool-state tag', async () => {
+test('Library plugin warning result folds 2+ reloads behind Reload steps (N), drops folded Everyday · changed from Row 2 while keeping it in Show all details, and keeps collapsed Find plugin tag shortening', async () => {
   const link = pluginLink('audit-kit', 'team-tools');
   const auditFact = makeFact('audit-check', {
     on: true,
@@ -3655,7 +3639,7 @@ test('W14: folded narrow Library plugin warning result adds .result-plugin-warn,
     page: 'library', libraryKind: 'all', libraryView: 'list', visit: 122, shownWhole: undefined, wide: false,
     outcome: {
       page: 'library',
-      text: 'audit-kit: installed in Claude Code, not in Codex.',
+      text: 'audit-kit: installed in Claude Code, not in Codex. Everyday · changed',
       warn: true,
       band: true,
       plugins: ['audit-kit'],
@@ -3666,8 +3650,22 @@ test('W14: folded narrow Library plugin warning result adds .result-plugin-warn,
   });
   openKind('all');
   const headerBands = listResult() as unknown as FakeNode[];
-  const row2 = headerBands.find(node => node.classList.contains('result-row2'));
-  assert.ok(row2?.classList.contains('result-plugin-warn'), 'folded Library plugin warning with reason and reload chips gets .result-plugin-warn');
+  assert.equal(headerBands.some(node => node.classList.contains('result-row2') || node.classList.contains('result-plugin-warn')), false);
+  assert.equal(headerBands.some(node => !!findNode(node, el => el.classList.contains('band-profile'))), false, 'no Everyday · changed on folded Row 2');
+  assert.equal(textOf(headerBands[0]).includes('Everyday · changed'), false, 'Everyday · changed omitted from folded lead');
+  const showAllBtn = findById(headerBands[1], 'problems-show-all') as (FakeNode & { onclick?: () => void }) | undefined;
+  assert.ok(showAllBtn, 'Show all control is drawn on the problem line');
+  assert.equal(showAllBtn!.attrs['data-has-advice'], undefined);
+  assert.equal(textOf(findById(headerBands[2], 'outcome-reloads-toggle')), 'Reload steps (2)');
+  showAllBtn!.onclick?.();
+  const wholeBands = listResult() as unknown as FakeNode[];
+  assert.ok(textOf(wholeBands[0]).includes('Everyday · changed'), 'Everyday · changed stays in opened result details');
+  (findById(wholeBands[1], 'problems-show-all') as FakeNode & { onclick?: () => void }).onclick?.();
+  assert.equal(state.shownWhole, undefined, 'clicking Show less folds the result back');
+  // At every width (including 860), row 2's problem text keeps the same 20px left edge as row 1 and Reload steps.
+  const css = await (await import('node:fs/promises')).readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /^\.header-result > \.band:not\(\.band-done\) > \.band-lines:first-child \{ padding-left: 20px; \}/m,
+    'row 2 problem text aligns at 20px at every width rather than dropping alignment under 900px');
 
   // Collapsed Library Find row with both tool-state tag and plugin-source tag marks "the plugin " collapsible via .row-tag-short/.row-tag-long (narrow table hides it, wide table shows full text); opening details OR file view removes .row-tag-short completely.
   nextSearch = async () => ({ ready: true, home: '/tool-page-unit', rows: [{ id: 'skills-audit-check' }] });
@@ -4162,14 +4160,15 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     (findById(findTree, 'find') as FakeNode & { oninput: (e: unknown) => void }).oninput({ target: { value: '' } });
     nextSearch = undefined;
 
-    // 2. Bulk Delete confirmation (visible + hidden measuring copy) includes profile note, and zero-change refusal omits it.
+    // 2. Bulk Delete confirmation puts the profiles note in its named help card (not inline text), and zero-change refusal omits it.
     startSelecting();
     findById(libraryTable() as unknown as FakeNode, 'tick-skills-alpha')!.click();
     findById(libraryTable() as unknown as FakeNode, 'select-delete')!.click();
     const askBar = findById(libraryTable() as unknown as FakeNode, 'select-bar')!;
-    const copies = findAll(askBar, el => el.classList.contains('select-line')).map(textOf);
+    const copies = findAll(askBar, el => el.classList.contains('select-line'));
     assert.equal(copies.length, 2, 'visible and hidden measuring copies both present');
-    assert.ok(copies.every(line => line.includes('Deleted items stay selected in saved profiles and are skipped until restored.')), JSON.stringify(copies));
+    assert.equal(copies.some(line => textOf(findNode(line, el => el.classList.contains('select-text'))!).includes('Deleted items stay selected in saved profiles')), false, 'inline delete question omits profile note');
+    assert.equal(textOf(findById(askBar, 'select-delete-profiles-info-card')), 'Deleted items stay selected in saved profiles and are skipped until restored.');
     const origApply = window.centralKnot.applySkills;
     (window.centralKnot as { applySkills: unknown }).applySkills = async () => ({ stopped: 'The skills record is damaged.', results: [], reloads: [] });
     nextRefresh = async () => state.home!;

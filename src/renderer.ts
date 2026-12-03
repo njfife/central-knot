@@ -9,7 +9,7 @@
 // state and actions are app.ts's; each page is drawn by its own module (pages.ts and the *page.ts modules, matrix.ts for the item tables).
 import { settingsPage } from './settingspage.ts';
 import packageInfo from '../package.json' with { type: 'json' };
-import { absentKinds, acting, drawPage, keepingFocus, noToolManaged, noToolManagedSentence, loadHome, paintStatusMessage, readAgain, realHomeName, startHome, rerender, setPlaceDrawn, setRenderer, setSync, showPage, state, type Page } from './app.ts';
+import { absentKinds, acting, drawPage, fitStatusMessage, keepingFocus, noToolManaged, noToolManagedSentence, loadHome, paintStatusMessage, readAgain, realHomeName, startHome, rerender, setPlaceDrawn, setRenderer, setSync, showPage, state, type Page } from './app.ts';
 import { afterLayout, button, closeInfoCard, fitBars, h, icon, keepClicksAcrossRedraws, keepSelection, runAfterLayout, syncInfoCard, whyOff } from './dom.ts';
 import { afterPageDrawn } from './selection.ts';
 import type { IconName } from './icons.ts';
@@ -22,7 +22,7 @@ import { harnessesPage, harnessTitle } from './harnesspage.ts';
 import { pluginsPage, pluginsResult } from './pluginspage.ts';
 import { pluginsResultPlace } from './pluginstate.ts';
 import { afterPluginPageDrawn } from './pluginpage.ts';
-import { backFromFiles, headerNotices, listResult, noticeKindsShown, resultInHeader, unseenNotices, unshownReloadRows } from './matrix.ts';
+import { backFromFiles, headerNotices, listResult, noticeKindsShown, resultInHeader, unseenNotices } from './matrix.ts';
 import { settleFileBox } from './filepanel.ts';
 import { historyPage } from './historypage.ts';
 import { mcpSigninPage } from './mcpsigninpage.ts';
@@ -251,8 +251,8 @@ function renderStatus() {
  * The header's two rows on a list page: Row 1 (.header-bar, 48px) holds the page title, Refresh, the Notices control and
  * (with no result on show) the newest sync notice's line or the open notices card, keeping notice-only arrivals at 48px with
  * zero list movement. Row 2 (.header-result, full-width, 0px at rest, present only while a result shows and the notices card is
- * closed) holds the last click's result (matrix.ts resultInHeader) at a steady folded height across 1-line, 2-line, problem,
- * reload-chip and profile-note variants so rapid clicks never shift rows below, cut where it runs past them with Show all
+ * closed) holds the last click's result (matrix.ts resultInHeader) at a steady folded height across 1-line, 2-line, problem
+ * and reload-step variants so rapid clicks never shift rows below, cut where it runs past them with Show all
  * (matrix.ts wholeToggle). Opening Show all (.result-whole) expands in flow below Row 1 (capped so toolbar controls and Find
  * stay clear); one card at a time (state.shownWhole), closing like a menu on Show less, Notices again, ×, Escape or a press
  * outside it (foldResult), and keeping its scroll through a redraw by its id (scrolledNow).
@@ -305,28 +305,8 @@ window.addEventListener('keydown', event => { if (event.key === 'Escape' && (clo
 // come up to date), except while an editor's text area has the focus: drawn again, it would lose its Undo, and its page draws no notices.
 window.addEventListener('focus', () => { if (!document.activeElement?.matches('textarea.ins-text')) rerender(); });
 
-// Laid out, and at each resize: fit reload chips on Row 2 (+N more step(s) for any row with no chip in sight) and show Show all on cut or hidden advice.
+// Laid out, and at each resize: show Show all only when lead text is cut, and refit the status-bar message.
 const cut = (text: Element) => text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight;
-function fitReloadChips(header: HTMLElement): boolean {
-  const strip = header.querySelector<HTMLElement>('.header-result:not(.result-whole) .result-reloads');
-  if (!strip) return false;
-  const chips = [...strip.querySelectorAll<HTMLElement>('.result-copies > *')], more = strip.querySelector<HTMLElement>('#outcome-reload-more');
-  const total = Number(more?.dataset.reloadRows || 0);
-  const syncMore = () => {
-    const hiddenRows = unshownReloadRows(total, chips.map(chip => ({ tool: chip.dataset.reloadTool, hidden: Boolean(chip.hidden) })));
-    if (more) { more.textContent = hiddenRows ? `+${hiddenRows} more ${hiddenRows === 1 ? 'step' : 'steps'}` : ''; more.hidden = !hiddenRows; }
-    return hiddenRows > 0;
-  };
-  for (const chip of chips) chip.hidden = false;
-  let any = syncMore();
-  if (strip.scrollWidth <= strip.clientWidth + 1) return any;
-  for (let hidden = 1; hidden <= chips.length; hidden++) {
-    chips[chips.length - hidden]!.hidden = true;
-    any = syncMore();
-    if (strip.scrollWidth <= strip.clientWidth + 1) return any;
-  }
-  return any;
-}
 /** Anchors #notices-card directly below #notices, clamped within #header's content width and above #status, then re-sizes any open notice file box. */
 function placeNoticesCard(): void {
   const card = document.getElementById('notices-card'), btn = document.getElementById('notices'), header = document.getElementById('header');
@@ -348,9 +328,9 @@ function placeNoticesCard(): void {
 }
 afterLayout(() => {
   const header = region('header'), more = header.querySelector<HTMLElement>('[data-when-cut]');
-  const textCut = more ? (more.hidden = true, [...header.querySelectorAll('.problem-text, .problem-text > *, .band-done > .band-text, .toolbar-result-text, .band-profile-name')].some(cut)) : false;
+  const textCut = more ? (more.hidden = true, [...header.querySelectorAll('.band-done > .band-text, .toolbar-result-text')].some(cut)) : false;
   if (more) more.hidden = !textCut;
-  if (!fitReloadChips(header) && more && !textCut && more.hasAttribute('data-has-advice')) { more.hidden = false; fitReloadChips(header); }
+  fitStatusMessage();
   placeNoticesCard();
 });
 
@@ -403,8 +383,6 @@ setRenderer(render);
 listenForTravel();
 keepClicksAcrossRedraws(placeDrawn);
 setPlaceDrawn(placeDrawn);
-// The status bar's mark for a message too narrow to show (app.ts paintStatusMessage): drawn once.
-region('message-mark').replaceChildren(icon('info', 14));
 
 // The width a scroll area's scrollbar takes (0 for overlay scrollbars): padded scroll areas give it back from their
 // right padding (style.css --scrollbar), so their content ends where the header's and the tables' do.

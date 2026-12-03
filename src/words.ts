@@ -198,24 +198,13 @@ export const changedCard = (name: string, canSwitchBack: boolean, inferred = fal
  */
 export interface Ending { names: readonly string[]; may: boolean; changed?: string }
 /**
- * Before an act that would end the profiles in use, in the words every page's forecast and the Sources band read (matrix.ts
- * endsMark): where one would then be named `· changed`, what the status bar will then say; else that they stop being in use.
- * `short`: beside a control.
+ * Before an act that would end the profiles in use, for hover and focus forecasts (matrix.ts endsOnHover):
+ * where one would then be named `· changed`, what the status bar will then say; else that they stop being in use.
  */
-export function profileStops({ names, may, changed }: Ending, short = false): string {
-  if (changed) return short ? `${may ? 'might' : 'would'} show ${changedName(changed)}` : `the status bar ${may ? 'may' : 'will'} say ${changedName(changed)}`;
+export function profileStops({ names, may, changed }: Ending): string {
+  if (changed) return `the status bar ${may ? 'may' : 'will'} say ${changedName(changed)}`;
   const many = names.length > 1, who = andList([...names]);
-  if (short) return `${may ? 'might' : 'would'} leave ${who}`;
   return `${who} ${many ? 'stay' : 'stays'} saved but ${may ? 'may stop' : many ? 'stop' : 'stops'} being the ${many ? 'profiles' : 'profile'} in use`;
-}
-/**
- * What puts back in use the profiles an act would end (profileStops' hover). Undo puts back those it ends (`names`): where
- * the one then named `· changed` is among them, it is said to stay saved; where it is not (they came into use without a
- * switch), the hover names those Undo puts back.
- */
-export function profileBack({ names, changed }: Ending): string {
-  if (changed && !names.includes(changed)) return `Undo puts ${andList([...names])} back in use.`;
-  return `${changed ? `${changed} stays saved: ` : ''}Undo, or switching to ${!changed && names.length > 1 ? 'one of them' : 'it'} again, puts it back in use.`;
 }
 
 /**

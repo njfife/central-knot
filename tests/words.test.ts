@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { capitalToolsPhrase, changedCard, changedName, fewNames, pageNames, profileBack, profileLeftUse, profileStops, toolsPhrase, touchedTools } from '../src/words.ts';
+import * as words from '../src/words.ts';
+import { capitalToolsPhrase, changedCard, changedName, fewNames, pageNames, profileLeftUse, profileStops, toolsPhrase, touchedTools } from '../src/words.ts';
 
 test('A page named otherwise on screen is spelled once, in words.ts pageNames: every other sentence, link and button reads it from there', () => {
   const src = new URL('../src/', import.meta.url);
@@ -50,17 +51,14 @@ test('before an act that would end the profile in use, its words are those said 
     'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.',
     'What was on then differed from Everyday, the profile you last switched to. Everyday itself is as you saved it.'],
   'inferred wording and past tense when an older result card’s difference has ended');
-  assert.deepEqual([profileStops(ending), profileStops(ending, true), profileBack(ending)],
-    ['the status bar will say Everyday · changed', 'would show Everyday · changed', 'Everyday stays saved: Undo, or switching to it again, puts it back in use.']);
-  assert.deepEqual([profileStops({ ...ending, may: true }), profileStops({ ...ending, may: true }, true)], ['the status bar may say Everyday · changed', 'might show Everyday · changed'],
+  assert.equal(profileStops(ending), 'the status bar will say Everyday · changed');
+  assert.equal(profileStops({ ...ending, may: true }), 'the status bar may say Everyday · changed',
     'while other clicks still wait');
-  // Focus came into use without a switch, Everyday was switched to last: the click ends Focus, after it Everyday is named changed,
-  // and Undo puts Focus back in use, which the hover says.
-  assert.equal(profileBack({ names: ['Focus'], may: false, changed: 'Everyday' }), 'Undo puts Focus back in use.');
   // With none last switched to, as before: the sentence after it is profileLeftUse's.
   const before = { names: ['Everyday', 'Focus'], may: false };
-  assert.deepEqual([profileStops(before), profileStops(before, true), profileBack(before)],
-    ['Everyday and Focus stay saved but stop being the profiles in use', 'would leave Everyday and Focus', 'Undo, or switching to one of them again, puts it back in use.']);
+  assert.equal(profileStops(before), 'Everyday and Focus stay saved but stop being the profiles in use');
+  assert.equal('profileBack' in words, false, 'unused profileBack helper removed');
+  assert.equal(profileStops.length, 1, 'unused short parameter removed from profileStops');
 });
 
 test('a profile leaving use: singular and plural', () => {
