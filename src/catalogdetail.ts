@@ -382,20 +382,26 @@ export async function pluginContents(folder: string, entry: Record<string, unkno
   const manifests = await manifestOf(folder, entry, root, readAs), { own, added } = manifests;
   const declared: Record<string, unknown> = { ...own, ...added, version: text(own.version) || added.version };
   const hooks = await hooksOf(folder, root, readAs, declared, own);
-  const servers = (await section(root, folder, declared.mcpServers, 'mcpServers', '.mcp.json')).values;
+  const servers = await section(root, folder, declared.mcpServers, 'mcpServers', '.mcp.json');
   const lsp = (await section(root, folder, declared.lspServers, 'lspServers', '.lsp.json')).values;
+  const skillsUnread: string[] = [], agentsUnread: string[] = [];
   const read: Omit<PluginContents, 'onlyInstructions'> = {
-    skills: await skillsOf(folder, entry, root, readAs),
+    skills: await skillsOf(folder, entry, root, readAs, skillsUnread),
     commands: await markdownIn(root, folder, listedOr(folder, manifests, 'commands')),
-    agents: await markdownIn(root, folder, listedOr(folder, manifests, 'agents')),
+    agents: await markdownIn(root, folder, listedOr(folder, manifests, 'agents'), agentsUnread),
     instructions: await instructionsIn(root, folder),
     hooks: hooks.hooks, hooksByTool: hooks.byTool, ...(hooks.unread.length ? { hooksUnread: hooks.unread } : {}),
-    mcpServers: serverList(servers),
-    mcpUsesPluginRoot: JSON.stringify(servers).includes('${CLAUDE_PLUGIN_ROOT}'),
+    mcpServers: serverList(servers.values),
+    mcpUsesPluginRoot: JSON.stringify(servers.values).includes('${CLAUDE_PLUGIN_ROOT}'),
     lspServers: Object.keys(lsp).sort(),
     bin: (await listInside(root, folder)).includes('bin'),
     version: text(declared.version) || undefined,
   };
+  const claudeManifest = join(folder, '.claude-plugin/plugin.json'), codexFile = join(folder, '.codex-plugin/plugin.json');
+  const badManifest = readAs.codex && await present(codexFile) ? !(await jsonInside(root, codexFile)) : !(await pluginManifest(folder, root)) && await present(claudeManifest);
+  const unread = ([['skill', skillsUnread.length], ['agent', agentsUnread.length], ['mcp', servers.unread]] as const)
+    .filter(([, hit]) => badManifest || hit).map(([kind]) => kind);
+  if (unread.length) read.unread = unread;
   return { ...read, onlyInstructions: await holdsOnlyInstructions(root, folder, declared, read) };
 }
 

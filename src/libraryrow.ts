@@ -376,7 +376,7 @@ export function readersNow(row: LibraryRow | undefined, tool: string, readers: r
 
 /**
  * What a tool's own switch for an On item does (`out`: kept out there now), as its tooltip says: in the opened row (matrix.ts) and
- * on a plugin's page (pluginpage.ts itemSwitch). `plugin`: a plugin's item, kept out of each tool a placement never put it in
+ * on a plugin's page (plugincell.ts linkedLook). `plugin`: a plugin's item, kept out of each tool a placement never put it in
  * too (library.ts LibraryItem except), so letting it in is never said as "again".
  */
 export const inHarnessDoes = (where: string, out: boolean, copy: string, plugin = false) =>
