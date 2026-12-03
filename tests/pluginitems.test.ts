@@ -358,3 +358,23 @@ test('reading plugin items for one plugin in two tools walks and hashes no files
       [['claude-cli', '1.2.0', 'skills/hello'], ['codex-cli', '1.2.0', 'skills/hello']]);
   } finally { await box.cleanup(); }
 });
+
+test('plugin MCP server rows use recorded transport (HTTP, SSE, Command) and fall back to URL only when transport is absent', () => {
+  const mcpInstall = install('claude-cli', {
+    items: [
+      { kind: 'mcp', name: 'http-srv', description: '', runs: 'https://tracker.example.test/mcp', transport: 'http' },
+      { kind: 'mcp', name: 'sse-srv', description: '', runs: 'https://stream.example.test/events', transport: 'sse' },
+      { kind: 'mcp', name: 'stdio-srv', description: '', runs: 'npx -y mcp-stdio', transport: 'stdio' },
+      { kind: 'mcp', name: 'unknown-url', description: '', runs: 'https://legacy.example.test/mcp' },
+      { kind: 'mcp', name: 'unknown-cmd', description: '', runs: 'node server.mjs' },
+    ],
+  });
+  const rows = Object.fromEntries(pageRows(homeOf([], [mcpInstall]), 'mcp').rows.map(row => [row.name, row.description]));
+  assert.deepEqual(rows, {
+    'http-srv': 'HTTP · https://tracker.example.test/mcp',
+    'sse-srv': 'SSE · https://stream.example.test/events',
+    'stdio-srv': 'Command · npx -y mcp-stdio',
+    'unknown-url': 'URL · https://legacy.example.test/mcp',
+    'unknown-cmd': 'Command · node server.mjs',
+  });
+});

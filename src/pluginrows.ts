@@ -115,8 +115,9 @@ export function pageRows(home: Pick<HomeView, 'pluginItems' | Page>, page: Page)
     const id = pluginRowKey(install.plugin, install.marketName, kind, item.name);
     const row = byKey.get(id) ?? { key: id, kind, name: item.name, description: '', plugin: install.plugin, marketName: install.marketName, copies: {}, installs: {} };
     row.copies[install.tool] = item;
-    // An MCP server reads as the page's own do: "Command · npx -y …", "URL · https://…".
-    row.description ||= kind === 'mcp' ? (item.runs ? `${/^https?:/i.test(item.runs) ? 'URL' : 'Command'} · ${item.runs}` : '') : item.description;
+    // An MCP server reads as the page's own do (servers.ts summary): "Command · …", "HTTP · …", "SSE · …" (URL only when transport is absent).
+    const mcpKind = item.transport === 'stdio' ? 'Command' : item.transport ? item.transport.toUpperCase() : /^https?:/i.test(item.runs ?? '') ? 'URL' : 'Command';
+    row.description ||= kind === 'mcp' ? (item.runs ? `${mcpKind} · ${item.runs}` : '') : item.description;
     byKey.set(id, row);
   }
   // Every tool with the plugin, so a copy without this item (Codex and an agent, another version) says so in its cell.
