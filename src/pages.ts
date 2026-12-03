@@ -9,7 +9,8 @@ import { toolName } from './model.ts';
 import type { HarnessId, HomeView, Skill } from './types.ts';
 import { brandMark, emptyList, kindGlyph, libraryTable, notAllRead, outcomeBand, pluginsListed, resultInHeader, skillsBrowser, wrappingPath } from './matrix.ts';
 import { heldKinds } from './presence.ts';
-import { andList, kindNouns, noToolsSentence, orList, sentence } from './words.ts';
+import { goHarness } from './harnesspage.ts';
+import { andList, byToolOrder, kindNouns, noToolsSentence, orList, sentence } from './words.ts';
 import { rowCount } from './pluginrows.ts';
 import { partId, rowId } from './itemrow.ts';
 import { filesPanel } from './filepanel.ts';
@@ -45,10 +46,14 @@ export const noToolsLead = (page: string, more?: string) => {
 export const noToolsState = (page: string, more?: string) => h('div.scroll.overview-scroll.no-tools', { id: `${page}-no-tools-scroll` }, noToolsLead(page, more));
 
 type Empty = { glyph: Parameters<typeof emptyState>[0]; title: string; body: string };
-/** What is missing and the way forward: which folders were read (Harnesses), and the practice copy. */
+/** What is missing and the way forward: which folders were read (a managed tool's About tab on Harnesses), and the practice copy. */
 const emptyWithActions = ({ glyph, title, body }: Empty, id: string) => emptyState(glyph, title, body,
   h('div.empty-actions', {},
-    button({ variant: 'outline', label: 'See which folders were read', id: `${id}-tools`, onclick: () => showPage('harnesses') }),
+    button({ variant: 'outline', label: 'See which folders were read', id: `${id}-tools`, onclick: () => {
+      const managed = [...homeTools()].sort(byToolOrder);
+      const target = state.harness && managed.includes(state.harness) ? state.harness : managed[0];
+      goHarness(target, 'about');
+    } }),
     state.home?.practice && state.home.mode !== 'fixture' ? button({ variant: 'link', label: 'Try the practice copy', id: `${id}-practice`, disabled: acting(), onclick: () => void loadHome('fixture') }) : null));
 /** An empty page. In a home with no tool managed, the way forward is another home or Harnesses. */
 const nothingHere = (empty: Empty, id: string) => h('div.page', {}, emptyBands(), noToolManaged() ? noToolsState(id) : emptyWithActions(empty, id));
