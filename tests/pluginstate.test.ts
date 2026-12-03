@@ -16,7 +16,8 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
 });
 
 const { busy, leaveResults, setRenderer, showPage, state, tell } = await import('../src/app.ts');
-const { activeSelect, addMarketplace, browse, catalogInstallState, clearNotice, closeRun, declineMarketplace, endListNews, fadeRun, forgetMarketplace, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, onOpenAvailable, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { clickList } = await import('../src/clicklist.ts');
+const { ACTIVITIES, activeSelect, addMarketplace, browse, catalogInstallState, clearNotice, closeRun, declineMarketplace, endListNews, fadeRun, forgetMarketplace, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, onOpenAvailable, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
 const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
 const { catalogDocs } = await import('../src/searchdocs.ts');
@@ -2059,14 +2060,20 @@ test('declineMarketplace routes Undo via tellAt/runLine on Harnesses, preserves 
     assert.ok(shown.some(n => !!findById(n, 'outcome-suggest-again')), 'runLine renders suggestion Undo on Harnesses Plugins tab');
     assert.equal(document.activeElement?.id, 'outcome-suggest-again', 'focus moves cleanly to Undo after × button disappears');
 
-    // Undo restores the suggestion and moves focus back cleanly.
+    // Undo restores the suggestion and moves focus back cleanly (activity checked at step 7 below so queued-write failure surfaces first).
     const undo = state.outcome!.act!;
+    let releaseUndo!: () => void;
+    api.declineMarketplace = () => new Promise(resolve => { releaseUndo = () => resolve(withOffer); });
     setActive(undoBtn);
     undo.run();
+    for (let i = 0; i < 30 && !releaseUndo; i++) await new Promise(r => setTimeout(r, 5));
+    const undoActivity = String(market.activity);
+    releaseUndo();
     for (let i = 0; i < 30 && !!state.busy; i++) await new Promise(r => setTimeout(r, 10));
     await new Promise(r => setTimeout(r, 10));
     assert.match(state.outcome?.text ?? '', /is suggested again\./);
     assert.equal(document.activeElement?.id, 'suggested-add-anthropics-claude-plugins-official', 'Undo restores focus to restored suggestion');
+    api.declineMarketplace = async (_s, again) => (again ? withOffer : withoutOffer);
 
     // 2. Generic header action (e.g. carried home-switch outcome-go-back) on Harnesses Plugins tab is NOT hijacked by runLine.
     tell({ page: 'harnesses', text: 'Opened Practice copy.', act: { label: 'Go back', id: 'outcome-go-back', run: () => {} } });
@@ -2095,17 +2102,29 @@ test('declineMarketplace routes Undo via tellAt/runLine on Harnesses, preserves 
     assert.equal(outcomeNow()?.act?.id, 'outcome-suggest-again', 'read-only Look preserves pending Undo and return claims it');
     assert.ok(pluginsResult().some(n => !!findById(n, 'outcome-suggest-again')));
 
-    // 5. Decline -> leave -> write (readsOnly: false) -> return clears pending Undo!
+    // 5. Decline -> leave for Plugin marketplaces -> queued write via turnPlugin -> return clears pending Undo!
     state.outcome = undefined;
+    const queuedEntry = attachSwitches(withOffer, entry, {});
+    const withQueuedOffer: PluginsView = { ...withOffer, marketplaces: [queuedEntry] };
+    const withoutQueuedOffer: PluginsView = { ...withoutOffer, marketplaces: [queuedEntry] };
+    putPageData(market.read, withQueuedOffer);
+    api.plugins = async () => withoutQueuedOffer;
+    api.refresh = async () => state.home;
+    api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => ({
+      done: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'claude-cli', action: 'install', report: okReport('claude-cli', 'installed', true) }],
+      before: null,
+      back: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'claude-cli', action: 'remove' }],
+    });
     let releaseDecline2!: () => void;
-    api.declineMarketplace = () => new Promise(resolve => { releaseDecline2 = () => resolve(withoutOffer); });
+    api.declineMarketplace = () => new Promise(resolve => { releaseDecline2 = () => resolve(withoutQueuedOffer); });
     const pendingDecline2 = declineMarketplace(offer.source, offer.name);
-    showPage('sources');
+    showPage('plugins');
     releaseDecline2();
     await pendingDecline2;
-    await busy('Adding the source…', async () => {});
+    turnPlugin(queuedEntry, 'kit', 'let-in', 'claude-cli');
+    for (let i = 0; i < 60 && clickList.running; i++) await new Promise(r => setTimeout(r, 10));
     showPage('harnesses');
-    assert.equal(outcomeNow(), undefined, 'a writing action clears the pending Undo slot');
+    assert.equal(outcomeNow(), undefined, 'a queued turnPlugin write clears the pending Undo slot');
 
     // 6. clearNotice matches active Harnesses tool/tab without dropping status-only clearing on active place.
     state.page = 'harnesses';
@@ -2124,12 +2143,16 @@ test('declineMarketplace routes Undo via tellAt/runLine on Harnesses, preserves 
     state.outcome = { page: 'plugins', text: 'Marketplace added.' };
     browse({ tab: 'about' });
     assert.equal(state.outcome, undefined, 'browse still clears status-only outcome on Plugin marketplaces');
+    assert.equal(undoActivity, 'restoring', 'suggestion Undo runs under restoring activity, not adding');
+    assert.equal(ACTIVITIES.restoring.band, 'Restoring suggestion…');
     leaveResults();
   } finally {
     setRenderer(() => {});
     renderedRoot = null;
     setActive(null);
     delete api.declineMarketplace;
+    delete api.turnPlugin;
+    delete api.refresh;
     delete api.plugins;
     delete api.instructions;
     delete api.instructionBase;

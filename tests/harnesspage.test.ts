@@ -1464,7 +1464,12 @@ test('Plugins tab renders foot + Add marketplace across populated, unlisted, 0-e
     } as unknown as PluginsView);
     rendered = harnessesPage() as unknown as FakeNode;
     assert.ok(textOf(findById(rendered, 'harness-body')).includes('No plugins in Claude Code'));
-    assert.ok(findById(rendered, 'open-add-marketplace'), '0-eligible-plugins empty state renders foot #open-add-marketplace');
+    const zeroEmpty = findNode(rendered, el => el.classList.contains('empty'))!;
+    assert.ok(zeroEmpty && findById(zeroEmpty, 'open-add-marketplace'), '0-eligible-plugins empty state renders #open-add-marketplace inside .empty');
+    assert.equal(findNode(rendered, el => el.classList.contains('harness-plugins-add')), undefined, '0-eligible-plugins empty state does not push foot add box below .empty');
+    findById(zeroEmpty, 'open-add-marketplace')!.click();
+    assert.ok(findById(findNode(rendered, el => el.classList.contains('empty'))!, 'marketplace-source'), 'clicking #open-add-marketplace on 0-eligible empty state opens the form inside .empty');
+    market.addOpen = false;
 
     putPageData(market.read, {
       home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },

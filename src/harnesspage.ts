@@ -409,7 +409,8 @@ function pluginsTab(tool: HarnessId) {
     }
     if (complete) return page(true, emptyState('puzzle', native ? `No plugins in ${names[tool]}` : `No plugin items can be put in ${names[tool]}`,
       native ? (!view.clis[tool] ? blocked(view, view.marketplaces[0]!, tool) : `None of the plugins in your marketplaces can be installed in ${names[tool]}.`)
-        : `None of your marketplaces’ plugins have items ${names[tool]} can take.`), footAdd());
+        : `None of your marketplaces’ plugins have items ${names[tool]} can take.`,
+      ready && !view.listUnread ? h('div.market-empty-add', {}, addBox(false, suggestions(view, 'add'))) : undefined));
     if (plugins.hasUnknown && !unread && !unsureLines.length) return page(true, h('p.tools-note', { role: 'status' }, icon('circle-alert', 14, 'tone-warning'),
       h('span', {}, viewStopped(view) ?? (native ? recordUnread(tool) : `What plugin items are in ${names[tool]} couldn’t be read now.`), ' ', retry('harness-plugins-retry', 'link', 'micro'))));
     if (view.listUnread && !unread && !unsureLines.length) return page(true, emptyState('circle-alert', 'A list of marketplaces could not be read', 'Nothing changed.', retry()));

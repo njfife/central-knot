@@ -1,6 +1,6 @@
 // The page's state and most pages' actions (MAP.md, "The app's shell and Settings"): the open home's view and each page's own
-// state (`state`), the page shown (showPage), what is said after a click (tell, tellAt and claimWaitingOutcome for base and instruction
-// save/undo results waiting at their place, announce; profileEndedLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
+// state (`state`), the page shown (showPage), what is said after a click (tell, tellAt, claimWaitingOutcome and clearWaitingOutcome for base,
+// instruction save/undo and marketplace results waiting at their place, announce; profileEndedLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
 // (profileplan.ts profileNow) or words.ts profileLeftUse when an act ended every profile in use, called by withProfileEnded and pluginstate.ts) and when a result goes by itself
 // (FADE_MS), the busy line (busy) and whether the page is acting (acting: busy, or a run of clicks: clicklist.ts); a click on an
 // item list sent to its kind's engine (carryOut, through kindPages), at once under busy (applyClick), one per kind as one
@@ -107,6 +107,8 @@ export const outcomeAt = (at: ActionPlace, fields: Omit<Outcome, 'page' | 'tab'>
   ({ page: at.page, ...(at.page === 'harnesses' ? { tool: at.tool, tab: at.tab } : {}), ...fields });
 /** Result waiting at its place after landing while another place was open; claimed on return. */
 let waitingOutcome: { at: ActionPlace; outcome: Outcome } | undefined;
+/** Drops any waiting result (called when a queued click starts writing in clicklist.ts). */
+export function clearWaitingOutcome() { waitingOutcome = undefined; }
 /** Moves a waiting result onto `state.outcome` once back at its place, or drops it if another home opened. */
 export function claimWaitingOutcome() {
   if (!waitingOutcome) return;
@@ -536,10 +538,11 @@ const couldNotFinish = () => (state.home ? `That could not finish. Still on ${st
  * One piece of work at a time: every mutating control is disabled while it runs. Its "Reading…" message gives way, when
  * the work said nothing of its own, to what the status bar said before. A background refresh that arrived meanwhile runs
  * once it is done. `work` is given the page it was started on: ordinary results (`tell`) show only on that page and go on
- * leaving, item clicks (`sayRun`) announce in the status bar while elsewhere and never wait, and base and instruction save/undo
- * acts (`applyBaseChange`, `undoBaseChange`, `saveInstructionText`, `undoInstruction`) go through `tellAt`, which announces in the
- * status bar while elsewhere and holds a band or Undo result (`waitingOutcome`) to show on return (`claimWaitingOutcome`).
- * Acts that only read pass `{ readsOnly: true }` to keep a waiting result; writing acts, `closeResult`, and `accept` drop it.
+ * leaving, item clicks (`sayRun`) announce in the status bar while elsewhere and never wait, and base, instruction save/undo,
+ * and marketplace acts (`applyBaseChange`, `undoBaseChange`, `saveInstructionText`, `undoInstruction`, `pluginstate.ts addMarketplace`,
+ * `pluginstate.ts declineMarketplace`) go through `tellAt`, which announces in the status bar while elsewhere and holds a band or
+ * Undo result (`waitingOutcome`) to show on return (`claimWaitingOutcome`).
+ * Acts that only read pass `{ readsOnly: true }` to keep a waiting result; writing acts (including queued writes via `clearWaitingOutcome`), `closeResult`, and `accept` drop it.
  */
 export async function busy(message: string, work: (page: Page) => Promise<void>, { readsOnly = false }: { readsOnly?: boolean } = {}) {
   const focused = document.activeElement?.id, started = document.activeElement, page = state.page;

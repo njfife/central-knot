@@ -1752,8 +1752,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .market-add-input:focus, .market-find:focus { outline: 2px solid var(--focus); outline-offset: -1px; }
 .market-add-actions { display: flex; gap: 6px; }
 .empty-title > .info-wrap { margin-left: 4px; vertical-align: -3px; }
-.market-empty-add { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.market-empty-add .market-add { width: 360px; max-width: 100%; text-align: left; }
+.market-empty-add { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 4px; }
+.empty .market-empty-add .btn { margin-top: 0; }
+.market-empty-add .market-add { width: 360px; max-width: 100%; text-align: left; margin-top: 0; padding-top: 0; border-top: 0; }
+.market-empty-add .market-add:not(.market-add-open) { width: auto; align-items: center; }
+.market-empty-add .market-add:not(.market-add-open) > .btn { align-self: center; }
+.market-empty-add .market-add-open { padding-left: 0; padding-right: 0; }
 /* Suggested marketplaces: under the list (and under the add box on the empty page), each a name, whose default it is, Add and a way to say no. */
 .market-suggested { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding: 10px 0 0; border-top: 1px solid var(--line); }
 .market-suggested-title { margin: 0 6px 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); }
@@ -1762,8 +1766,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A name wraps in the list's narrow column rather than being cut short; in the strip and on the empty page it has the room. */
 .market-suggestion-name { font-size: 13px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 .market-suggestion-meta { font-size: 11.5px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: break-word; }
-.market-suggested-first { width: 360px; max-width: 100%; margin: 4px 0 10px; text-align: left; }
+.market-suggested-first { width: 360px; max-width: 100%; margin: 4px 0 0; text-align: left; }
+.market-suggested-first .market-suggested-title { margin-left: 0; }
+.market-suggested-first .market-suggestion { padding-left: 0; padding-right: 0; }
 .market-suggested-add { margin-top: 6px; padding-top: 8px; }
+.market-suggested-add .market-suggested-title { margin-left: 0; }
 .market-suggested-add .market-suggestion { padding: 4px 0; }
 .market-empty { color: var(--ink-soft); font-size: 13px; }
 .empty-aside { margin: 10px 0 0; font-size: 12px; color: var(--ink-soft); }
@@ -2854,6 +2861,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .other-app-version { font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .other-app-says { color: var(--ink-soft); max-width: 90ch; }
 .harness-scroll > * { flex: none; }
+.harness-scroll > .empty { padding-top: 12px; padding-bottom: 12px; }
 .harness-scroll > .tools-note { margin: 0; max-width: 80ch; }
 .harness-scroll:has(> .empty) > #harness-plugins-cowork { align-self: center; }
 .tools-note-mode { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; text-indent: 0; font-size: 12px; color: var(--ink-soft); }
@@ -2925,6 +2933,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-plugins-none { margin: 0; font-size: 12.5px; color: var(--ink-soft); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
 .harness-plugins-add { border-top: 1px solid var(--line); padding-top: 10px; }
 .harness-plugins-add > .market-add { margin-top: 0; padding-top: 0; border-top: 0; width: min(380px, 100%); max-width: 100%; }
+.harness-plugins-add > .market-add.market-add-open { padding-left: 0; padding-right: 0; }
 /* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and below the
    tool rows on a plugin's page; its words, then its two buttons side by side. */
 .harness-plugin > .uninstall-ask { flex-basis: 100%; }

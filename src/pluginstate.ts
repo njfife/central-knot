@@ -54,11 +54,12 @@ export type MarketTab = 'plugins' | 'about';
  * The action the page is running, so it can say so; set by each action, cleared when it ends. Reading the marketplaces
  * is not an action: it is the page's data (market.read), and a read never clears an action's activity.
  */
-export type MarketActivity = 'adding' | 'removing' | 'applying' | 'undoing' | 'listing' | 'checking';
+export type MarketActivity = 'adding' | 'removing' | 'restoring' | 'applying' | 'undoing' | 'listing' | 'checking';
 /** Each activity's short label (the app's busy line) and what the page's band says while it runs. */
 export const ACTIVITIES: Record<MarketActivity, { label: string; band: string }> = {
   adding: { label: 'Reading the marketplace…', band: 'Reading the marketplace… Nothing is installed by this.' },
   removing: { label: 'Removing from the list…', band: 'Removing from the list…' },
+  restoring: { label: 'Restoring suggestion…', band: 'Restoring suggestion…' },
   applying: { label: 'Applying…', band: 'Applying… Each change runs that tool’s own command. An update can take a minute or more.' },
   undoing: { label: 'Undoing…', band: 'Undoing… Each change runs that tool’s own command and can take a few seconds.' },
   checking: { label: 'Checking for newer plugins…', band: 'Checking for newer plugins… Nothing is installed by this.' },
@@ -560,7 +561,7 @@ export const declineMarketplace = (source: string, name: string) => {
     showView(await api().declineMarketplace(source));
     tellAt(at, outcomeAt(at, { item: name, text: `${name} won’t be suggested again.`, act: { label: 'Undo', id: 'outcome-suggest-again', run: () => {
       const undoPlace = placeNow(), undoAt = actionPlace();
-      void act('adding', async () => {
+      void act('restoring', async () => {
         showView(await api().declineMarketplace(source, true));
         tellAt(undoAt, outcomeAt(undoAt, { item: name, text: `${name} is suggested again.` }));
         if (showsPluginsResult(undoPlace) && app.home?.home === undoAt.home) {

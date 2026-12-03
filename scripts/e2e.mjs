@@ -15853,14 +15853,29 @@ async function toolPluginsAddMarketplaceCases() {
     await s.click('#harness-claude-cli');
     await s.click('#harness-tab-plugins');
     for (let tries = 0; tries < 60 && !(await s.exists('#suggested-no-anthropics-claude-plugins-official')); tries++) await wait(100);
-    // At 860×560, the shared empty add form keeps its "Add a marketplace" label visible and stacks vertically.
+    // At 860×560, the shared empty add form keeps its "Add a marketplace" label visible, stacks vertically, fits without vertical overflow, and aligns Suggested Add/× centers and left edges.
     await sizeTo(s, 860, 560);
     const narrowEmpty = await s.run(`(() => {
+      const body = document.getElementById('harness-body');
       const box = document.querySelector('#harness-body .market-add');
       const label = box?.querySelector('.market-add-label');
-      return { dir: box ? getComputedStyle(box).flexDirection : '', labelShown: !!label && label.checkVisibility({ visibilityProperty: true, opacityProperty: true }) };
+      const addBtn = document.getElementById('suggested-add-anthropics-claude-plugins-official');
+      const noBtn = document.getElementById('suggested-no-anthropics-claude-plugins-official');
+      const sugTitle = document.querySelector('#harness-body .market-suggested-title');
+      const sugName = document.querySelector('#harness-body .market-suggestion-name');
+      const addR = addBtn?.getBoundingClientRect(), noR = noBtn?.getBoundingClientRect();
+      const lefts = [label, sugTitle, sugName].map(e => e?.getBoundingClientRect().left ?? NaN);
+      return {
+        dir: box ? getComputedStyle(box).flexDirection : '',
+        labelShown: !!label && label.checkVisibility({ visibilityProperty: true, opacityProperty: true }),
+        overflow: body ? body.scrollHeight - body.clientHeight : 999,
+        centerDelta: addR && noR ? Math.abs((addR.top + addR.height / 2) - (noR.top + noR.height / 2)) : 999,
+        leftSpread: Math.max(...lefts) - Math.min(...lefts),
+      };
     })()`);
-    same('at 860×560 on Harnesses empty Plugins tab, add box stays vertical and keeps its label visible', narrowEmpty, { dir: 'column', labelShown: true });
+    check('at 860×560 on Harnesses empty-with-suggested Plugins tab: vertical stack, label shown, zero overflow, Suggested Add/× centered (<=2px), left edges aligned (<=1px)',
+      narrowEmpty.dir === 'column' && narrowEmpty.labelShown && narrowEmpty.overflow <= 0 && narrowEmpty.centerDelta <= 2 && narrowEmpty.leftSpread <= 1,
+      narrowEmpty);
     await fullSize(s);
 
     // Decline Suggested offer -> header Undo renders on tab and takes focus; Undo restores the offer.
@@ -15888,11 +15903,44 @@ async function toolPluginsAddMarketplaceCases() {
     for (let tries = 0; tries < 60 && !(await s.exists('#marketplace-source')); tries++) await wait(100);
     same('tab add error does not leak onto Plugin marketplaces', await s.exists('#header .plugin-problems'), false);
 
-    // Adding a real marketplace from the tab opens Available plugins with its plugins.
+    // Zero-compatible-plugins empty state: add a Codex-only marketplace on Claude Code -> #open-add-marketplace sits inside .empty and visible at 860×560 without scrolling, opening inline in place.
+    const codexOnly = join(scratch, 'market-3d-codex-only');
+    for (const [rel, val] of Object.entries({
+      '.agents/plugins/marketplace.json': { name: 'codex-only', plugins: [{ name: 'latex', source: { source: 'local', path: './plugins/latex' } }] },
+      'plugins/latex/.codex-plugin/plugin.json': { name: 'latex', version: '0.2.8' },
+    })) {
+      mkdirSync(dirname(join(codexOnly, rel)), { recursive: true });
+      writeFileSync(join(codexOnly, rel), JSON.stringify(val));
+    }
     await s.click('#nav-harnesses');
     await s.click('#harness-claude-cli');
     await s.click('#harness-tab-plugins');
     for (let tries = 0; tries < 60 && !(await s.exists('#marketplace-source')); tries++) await wait(100);
+    await typeSource(s, codexOnly);
+    await s.click('#add-marketplace');
+    await waitDone(s);
+    for (let tries = 0; tries < 60 && !(await s.exists('#open-add-marketplace')); tries++) await wait(100);
+    await sizeTo(s, 860, 560);
+    const noUsable = await s.run(`(() => {
+      const body = document.getElementById('harness-body');
+      const btn = document.getElementById('open-add-marketplace');
+      const bodyR = body?.getBoundingClientRect(), btnR = btn?.getBoundingClientRect();
+      return {
+        textOk: (body?.textContent ?? '').includes('No plugins in Claude Code'),
+        inEmpty: !!btn?.closest('.empty'),
+        visibleInViewport: !!(bodyR && btnR && btnR.top >= bodyR.top && btnR.bottom <= bodyR.bottom),
+        overflow: body ? body.scrollHeight - body.clientHeight : 999,
+      };
+    })()`);
+    check('zero-compatible-plugins empty state keeps #open-add-marketplace inside .empty and visible at 860×560 without scrolling',
+      noUsable.textOk && noUsable.inEmpty && noUsable.visibleInViewport && noUsable.overflow <= 0, noUsable);
+    await s.click('#open-add-marketplace');
+    for (let tries = 0; tries < 60 && !(await s.exists('#harness-body .empty .market-empty-add #marketplace-source')); tries++) await wait(100);
+    same('clicking #open-add-marketplace on zero-compatible-plugins empty state opens the form in place',
+      await s.exists('#harness-body .empty .market-empty-add #marketplace-source'), true);
+    await fullSize(s);
+
+    // Adding a compatible marketplace from the opened in-place form opens Available plugins with its plugins.
     await typeSource(s, market1);
     await s.click('#add-marketplace');
     await waitDone(s);
