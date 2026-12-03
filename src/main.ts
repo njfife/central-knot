@@ -13,7 +13,8 @@ import packageInfo from '../package.json' with { type: 'json' };
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, shell, Tray, type MenuItemConstructorOptions } from 'electron';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync } from 'node:fs';
+import { watchTree } from './watch.ts';
 import { access, constants, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { discover, findOtherApps, forgetVersions } from './discovery.ts';
 import { envOverride, harnesses, harnessIds, toolConfigRoot, writeRoot } from './harnesses.ts';
@@ -1004,7 +1005,7 @@ function addCarriedSoon(present: HarnessId[]) {
 
 /** Background passes run through the same queue as the page's requests, one at a time, and tell the page when something changed. */
 const POLL_MS = 20_000;
-let watchers: FSWatcher[] = [];
+let watchers: { close(): void }[] = [];
 let poller: NodeJS.Timeout | undefined;
 let soon: NodeJS.Timeout | undefined;
 let followUp: NodeJS.Timeout | undefined;
@@ -1221,7 +1222,7 @@ async function startWatching() {
     }
   }
   for (const root of roots) {
-    try { watchers.push(watch(root, { recursive: true, persistent: false }, () => nudge())); } catch { /* not there: polling covers it */ }
+    try { watchers.push(watchTree(root, () => nudge())); } catch { /* not there: polling covers it */ }
   }
   poller = setInterval(queueBackgroundPass, POLL_MS);
 }

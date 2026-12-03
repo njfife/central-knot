@@ -15878,8 +15878,9 @@ async function ownPartsFlow() {
  * sync off, then on, each change waited for as a newer index for this home whose answers hold it and the row's going or coming: a
  * plugin's first install (which makes Claude Code's plugins folder), a found skill edited, one deleted, the plugin taken out of
  * Claude Code's record and put back, with what was typed in Find and the row opened kept; and with Automatic sync off (so no 20 s
- * poll can carry it), Copilot CLI's MCP settings file edited. With it on, the home brought back to what a view had, after views
- * that made no value.
+ * poll can carry it), Copilot CLI's MCP settings file edited, and on Linux an agent file moved out as its real parent folder is
+ * locked mode 000 with no main-process exception and a nested skill edit still arriving from its own watch event. With it on, the
+ * home brought back to what a view had, after views that made no value.
  * Then, with it on, how light it stays: no signal for .claude.json and the plugin record written again with the same content;
  * none after a click's own view and a minute idle; while a skill changes every second, no more than the watch's debounce and
  * the poll allow.
@@ -15888,9 +15889,12 @@ async function staleFlow() {
   const home = join(scratch, 'stale-home'), data = join(scratch, 'stale-data'), skills = join(home, '.claude/skills');
   const notes = join(skills, 'notes/SKILL.md'), record = join(home, '.claude/plugins/installed_plugins.json'), servers = join(home, '.claude.json');
   const copilotServers = join(home, '.copilot/mcp-config.json');
+  const agents = join(home, '.claude/agents'), agentFile = join(agents, 'inspector.md');
   skill(skills, 'notes', text('notes', 'Write it down in the lantern log.'));
   // Each body has a word of its own, which only that skill's text holds.
   for (const [name, body] of [['review', 'Read the diff twice.'], ['spare', 'A tyre for the road.'], ['keep', 'Nothing changes here.'], ['busy', 'Round one.']]) skill(skills, name, text(name, body));
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(agentFile, '---\nname: inspector\ndescription: Checks syntax.\n---\nCheck syntax carefully.\n');
   writeFileSync(servers, `${JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' } } }, null, 2)}\n`);
   mkdirSync(dirname(copilotServers), { recursive: true });
   writeFileSync(copilotServers, `${JSON.stringify({ mcpServers: { atlas: { type: 'local', command: 'npx', args: ['-y', 'quarry'], tools: ['*'] } } }, null, 2)}\n`);
@@ -15940,10 +15944,65 @@ async function staleFlow() {
   // With Automatic sync off, no 20 s poll asks for a view: only the watch on MCP settings files (main.ts startWatching) delivers this edit.
   took['off: copilot mcp edited'] = await arrives(() => writeFileSync(copilotServers, readFileSync(copilotServers, 'utf8').replace('quarry', 'anchor')),
     async () => (await ids('anchor')).includes('mcp-atlas') && !(await ids('quarry')).includes('mcp-atlas'));
+  let notesWord = 'compass';
+  if (process.platform === 'linux' && process.getuid?.() !== 0) {
+    // Moving an agent file out and locking its real parent in one turn must not throw in main, and a later nested skill edit must
+    // still arrive from its own watch event (Automatic sync is off, so no 20 s poll can carry it).
+    const main = a.inspect ? await a.main() : undefined;
+    if (!main) console.log('(staleFlow: the packaged app opens no main process to the checks, so the main-process uncaught-exception trap is skipped here)');
+    let stderr = '';
+    const onStderr = chunk => { stderr += chunk; };
+    a.child.stderr.on('data', onStderr);
+    const aside = join(scratch, 'stale-reviewer.md');
+    if (main) {
+      await main.run(`(() => {
+        globalThis.ckMainErrors = [];
+        globalThis.ckSavedUncaught = process.listeners('uncaughtException');
+        process.removeAllListeners('uncaughtException');
+        globalThis.ckMainTrap = err => globalThis.ckMainErrors.push(String(err?.stack ?? err));
+        process.on('uncaughtException', globalThis.ckMainTrap);
+        return true;
+      })()`);
+    }
+    try {
+      renameSync(agentFile, aside);
+      chmodSync(agents, 0o000);
+      // Let any nudge from the agents move and lock settle and stay quiet past DEBOUNCE_MS before editing the skill, so the
+      // nested skill edit below can arrive only from its own watch event.
+      let last = await a.run('[window.ckSignals, window.ckPublished.length]'), quiet = 0;
+      for (let tries = 0; tries < 100 && quiet < DEBOUNCE_MS + 1000; tries++) {
+        await wait(100);
+        const now = await a.run('[window.ckSignals, window.ckPublished.length]');
+        quiet = now[0] === last[0] && now[1] === last[1] ? quiet + 100 : 0;
+        last = now;
+      }
+      if (main) same('no uncaught main-process exceptions when a watched agents folder becomes unreadable', await main.run('globalThis.ckMainErrors'), []);
+      same('no EACCES on stderr when a watched agents folder becomes unreadable', stderr.includes('EACCES'), false);
+      notesWord = 'sextant';
+      took['off: nested skill edited while agents folder unreadable'] = await arrives(
+        () => writeFileSync(notes, text('notes', `Write it down in the ${notesWord} log.`)),
+        async () => (await ids(notesWord)).includes('skills-notes') && !(await ids('compass')).includes('skills-notes'));
+    } finally {
+      a.child.stderr.off('data', onStderr);
+      try { chmodSync(agents, 0o755); } catch { /* already restored */ }
+      if (existsSync(aside)) renameSync(aside, agentFile);
+      if (main) {
+        try {
+          await main.run(`(() => {
+            process.off('uncaughtException', globalThis.ckMainTrap);
+            for (const fn of globalThis.ckSavedUncaught ?? []) process.on('uncaughtException', fn);
+            delete globalThis.ckMainTrap; delete globalThis.ckSavedUncaught; delete globalThis.ckMainErrors;
+            return true;
+          })()`);
+        } catch { /* closing */ }
+        main.close();
+      }
+    }
+  }
   // ---------- Automatic sync on: a pass tells the page when what it read differs ----------
   await a.click('#sync-switch');
   same('Automatic sync is on', await a.run(`document.querySelector('#sync-switch').getAttribute('aria-checked')`), 'true');
-  await sequences('on', ['compass', 'harbour'], ['spare', 'tyre']);
+  await sequences('on', [notesWord, 'harbour'], ['spare', 'tyre']);
   // A view whose pass made no value (the home's record set aside while two views are read: the switch off, then on) leaves the
   // page nothing to compare with, so the home brought back to what an earlier view had is told all the same.
   const record0 = join(home, '.central-knot/sync.json'), harbour = readFileSync(notes, 'utf8');

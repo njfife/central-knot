@@ -1,0 +1,300 @@
+// Linux recursive folder watcher (src/watch.ts watchTree): unreadable children at start, a file moved out as its folder locks,
+// edits in a readable sibling, replacement at the same path, permission recovery, symlinked folders and loops, and silence after close.
+import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as wait } from 'node:timers/promises';
+import { watchTree } from '../src/watch.ts';
+import { lockPath, lockSkip, makeWritableTree, withLock } from './fslock.ts';
+
+const skip = process.platform !== 'linux' ? 'Linux recursive folder watcher only' : lockSkip;
+
+async function waitFor(holds: () => boolean, limitMs = 2000): Promise<boolean> {
+  const end = Date.now() + limitMs;
+  while (Date.now() < end) {
+    if (holds()) return true;
+    await wait(20);
+  }
+  return holds();
+}
+
+interface Fixture {
+  dir: string;
+  uncaught: string[];
+  track(handle: { close(): void }): { close(): void };
+}
+
+async function withFixture(run: (fixture: Fixture) => Promise<void>): Promise<void> {
+  const dir = mkdtempSync(join('/tmp', 'ck-watch-'));
+  const handles: { close(): void }[] = [];
+  const uncaught: string[] = [];
+  const saved = process.listeners('uncaughtException');
+  process.removeAllListeners('uncaughtException');
+  const trap = (error: Error) => { uncaught.push(`${(error as NodeJS.ErrnoException).code ?? 'ERR'}: ${error.message}`); };
+  process.on('uncaughtException', trap);
+  try {
+    await run({
+      dir,
+      uncaught,
+      track(handle) { handles.push(handle); return handle; },
+    });
+  } finally {
+    for (const handle of handles) { try { handle.close(); } catch { /* already closed */ } }
+    await wait(50);
+    process.off('uncaughtException', trap);
+    for (const listener of saved) process.on('uncaughtException', listener);
+    await makeWritableTree(dir).catch(() => undefined);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('starting with an unreadable child still watches a readable sibling', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const locked = join(root, 'locked');
+    const sibling = join(root, 'ok');
+    const file = join(sibling, 'SKILL.md');
+    mkdirSync(locked, { recursive: true });
+    mkdirSync(sibling, { recursive: true });
+    writeFileSync(file, 'before');
+
+    await withLock(locked, 'dir-unreadable', async () => {
+      let sawMarker = false;
+      track(watchTree(root, () => {
+        if (readFileSync(file, 'utf8') === 'sibling-after-start') sawMarker = true;
+      }));
+      await wait(150);
+      writeFileSync(file, 'sibling-after-start');
+      assert.equal(await waitFor(() => sawMarker), true, 'edit in readable sibling should call back');
+      assert.deepEqual(uncaught, []);
+    });
+  });
+});
+
+test('moving a file out and locking its folder in the same turn throws no uncaught exception', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const agents = join(dir, 'agents');
+    const file = join(agents, 'reviewer.md');
+    mkdirSync(agents, { recursive: true });
+    writeFileSync(file, 'hello');
+
+    track(watchTree(agents, () => {}));
+    await wait(100);
+    // Synchronous chmodSync keeps the move and the lock in one turn (lockPath awaits realpath first, letting the move event drain).
+    renameSync(file, join(dir, 'reviewer.md'));
+    chmodSync(agents, 0o000);
+    try {
+      await wait(250);
+      assert.deepEqual(uncaught, []);
+    } finally {
+      chmodSync(agents, 0o755);
+    }
+  });
+});
+
+test('locking a child folder leaves edits in a readable sibling calling back', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const locked = join(root, 'locked');
+    const nested = join(root, 'sibling', 'nested');
+    const file = join(nested, 'SKILL.md');
+    mkdirSync(locked, { recursive: true });
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(join(locked, 'SKILL.md'), 'locked');
+    writeFileSync(file, 'initial');
+
+    let armed = false;
+    let sawMarker = false;
+    track(watchTree(root, () => {
+      if (armed && readFileSync(file, 'utf8') === 'sibling-only-marker') sawMarker = true;
+    }));
+    await wait(100);
+
+    await withLock(locked, 'dir-unreadable', async () => {
+      await wait(200);
+      assert.deepEqual(uncaught, []);
+      armed = true;
+      writeFileSync(file, 'sibling-only-marker');
+      assert.equal(await waitFor(() => sawMarker), true, 'nested edit in readable sibling should call back');
+      assert.deepEqual(uncaught, []);
+    });
+  });
+});
+
+test('a folder replaced at the same path calls back on a later edit inside, and the old folder does not', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const sub = join(root, 'notes');
+    const deep = join(sub, 'deep');
+    const file = join(deep, 'SKILL.md');
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(file, 'old');
+
+    const replacement = join(dir, 'replacement');
+    mkdirSync(join(replacement, 'deep'), { recursive: true });
+    writeFileSync(join(replacement, 'deep', 'SKILL.md'), 'fresh');
+
+    let calls = 0;
+    let sawMarker = false;
+    track(watchTree(root, () => {
+      calls++;
+      try { if (readFileSync(file, 'utf8') === 'replaced-marker') sawMarker = true; } catch { /* mid-swap */ }
+    }));
+    await wait(100);
+
+    const aside = join(dir, 'aside');
+    renameSync(sub, aside);
+    renameSync(replacement, sub);
+    await wait(200);
+
+    // Editing the moved-aside folder must not call back: its handle was dropped.
+    const beforeAside = calls;
+    writeFileSync(join(aside, 'deep', 'SKILL.md'), 'aside-edit');
+    await wait(200);
+    assert.equal(calls, beforeAside, 'moved-aside folder should no longer be watched');
+
+    writeFileSync(file, 'replaced-marker');
+    assert.equal(await waitFor(() => sawMarker), true, 'edit inside replaced folder should call back');
+    assert.deepEqual(uncaught, []);
+  });
+});
+
+test('a child folder made readable again calls back on a later edit inside', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const sub = join(root, 'notes');
+    const deep = join(sub, 'deep');
+    const file = join(deep, 'SKILL.md');
+    mkdirSync(deep, { recursive: true });
+    writeFileSync(file, 'before');
+
+    const unlock = await lockPath(sub, 'dir-unreadable');
+    try {
+      let sawMarker = false;
+      track(watchTree(root, () => {
+        try { if (readFileSync(file, 'utf8') === 'reopened-marker') sawMarker = true; } catch { /* locked */ }
+      }));
+      await wait(150);
+      await unlock();
+      await wait(200);
+
+      writeFileSync(file, 'reopened-marker');
+      assert.equal(await waitFor(() => sawMarker), true, 'edit inside reopened folder should call back');
+      assert.deepEqual(uncaught, []);
+    } finally {
+      await unlock();
+    }
+  });
+});
+
+test('the watched root made unreadable and readable again calls back on a later nested edit', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const sub = join(root, 'notes');
+    const file = join(sub, 'SKILL.md');
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(file, 'before');
+
+    let sawMarker = false;
+    track(watchTree(root, () => {
+      try { if (readFileSync(file, 'utf8') === 'root-restored-marker') sawMarker = true; } catch { /* locked */ }
+    }));
+    await wait(100);
+
+    const unlock = await lockPath(root, 'dir-unreadable');
+    try {
+      await wait(200);
+      assert.deepEqual(uncaught, []);
+      await unlock();
+      await wait(200);
+
+      writeFileSync(file, 'root-restored-marker');
+      assert.equal(await waitFor(() => sawMarker), true, 'nested edit after root becomes readable again should call back');
+      assert.deepEqual(uncaught, []);
+    } finally {
+      await unlock();
+    }
+  });
+});
+
+test('symlinked directories are watched once, loops end, and removing the link drops its target', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const sub = join(root, 'sub');
+    const ext = join(dir, 'ext');
+    const nested = join(ext, 'nested');
+    const extFile = join(nested, 'SKILL.md');
+    const subFile = join(sub, 'once.txt');
+    mkdirSync(sub, { recursive: true });
+    mkdirSync(nested, { recursive: true });
+    writeFileSync(subFile, 'initial');
+    writeFileSync(extFile, 'initial');
+    const link = join(root, 'linked');
+    symlinkSync(ext, link);
+    symlinkSync(root, join(sub, 'loop'));
+
+    let calls = 0;
+    let sawMarker = false;
+    track(watchTree(root, () => {
+      calls++;
+      if (readFileSync(extFile, 'utf8') === 'linked-marker') sawMarker = true;
+    }));
+    await wait(150);
+
+    // Keying by real path watches sub once despite the loop back to root (without realpath deduplication, Linux ELOOP attaches ~40 duplicates).
+    const beforeSub = calls;
+    writeFileSync(subFile, 'edited');
+    await wait(150);
+    const subCalls = calls - beforeSub;
+    assert.ok(subCalls >= 1 && subCalls <= 4, `expected 1–4 callbacks for one edit in sub, got ${subCalls}`);
+
+    writeFileSync(extFile, 'linked-marker');
+    assert.equal(await waitFor(() => sawMarker), true, 'edit inside symlinked directory should call back');
+
+    unlinkSync(link);
+    await wait(200);
+    const afterUnlink = calls;
+    writeFileSync(extFile, 'after-unlink');
+    await wait(200);
+    assert.equal(calls, afterUnlink, 'unlinked external directory should no longer be watched');
+    assert.deepEqual(uncaught, []);
+  });
+});
+
+test('close stops further callbacks', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const root = join(dir, 'skills');
+    const sub = join(root, 'notes');
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(sub, 'SKILL.md'), 'before');
+
+    let calls = 0;
+    const handle = track(watchTree(root, () => { calls++; }));
+    await wait(100);
+    handle.close();
+    await wait(100);
+
+    calls = 0;
+    writeFileSync(join(root, 'top.txt'), 'after');
+    writeFileSync(join(sub, 'SKILL.md'), 'after');
+    mkdirSync(join(root, 'fresh'), { recursive: true });
+    writeFileSync(join(root, 'fresh', 'new.txt'), 'after');
+    await wait(250);
+    assert.equal(calls, 0, 'no callbacks should arrive after close()');
+    assert.deepEqual(uncaught, []);
+  });
+});
+
+test('a missing or unreadable root at start throws nothing and closes cleanly', { skip }, async () => {
+  await withFixture(async ({ dir, uncaught, track }) => {
+    const locked = join(dir, 'locked-root');
+    mkdirSync(locked, { recursive: true });
+    await withLock(locked, 'dir-unreadable', async () => {
+      track(watchTree(join(dir, 'missing-root'), () => {}));
+      track(watchTree(locked, () => {}));
+      await wait(100);
+      assert.deepEqual(uncaught, []);
+    });
+  });
+});
