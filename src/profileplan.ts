@@ -172,7 +172,7 @@ export function leftOutWords(
   const help = !canOpenToAdd ? `Add ${one ? 'it' : 'an item'} to Central Knot before ticking in a profile.`
     : addable === 0 ? `Add to Central Knot before ticking in a profile. Open to see why ${one ? 'it can’t' : 'they can’t'} be added.`
       : addable >= items.length ? `Open to add ${one ? 'it' : 'them'} to Central Knot before ticking in a profile.`
-        : 'Open to add what can be taken in before ticking in a profile.';
+        : 'Open to add those that can be added, then tick them here.';
   const lineLead = options?.find ? `${items.length} matching ${one ? 'item' : 'items'}` : plural(items.length, 'item');
   const titleLead = options?.find ? `${breakdown} matching “${options.find}”` : `${breakdown} in your tools`;
   const more = options?.find && options.total && options.total > items.length ? ` (${options.total} total)` : '';

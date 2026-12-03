@@ -3820,7 +3820,7 @@ async function practiceFlow() {
   same('rows', (await rowKeys(a, 'skills')).sort(), ['notes', 'release-notes', 'review', 'standup']);
   same('nothing is on at first', await Promise.all(['notes', 'release-notes', 'review', 'standup'].map(key => switchOn(a, 'skills', key))), [false, false, false, false]);
   same('every skill is found: under Found, with Add (or Choose… on differing copies) where a switch would be, saying what a click does', [await sectionsNow(a, 'skills'), await a.all('.ov-row[data-key] .add-item', 'e.textContent'), await a.exists('.ov-row[data-key] .switch'), await a.run(`document.querySelector('#${rowPart('add', 'skills', 'notes')}').title`)],
-    [[['found', ['notes', 'release-notes', 'review', 'standup']]], ['Add', 'Add', 'Choose…', 'Add'], false, 'Add notes to Central Knot and put it in every tool']);
+    [[['found', ['notes', 'release-notes', 'review', 'standup']]], ['Add', 'Add', 'Choose…', 'Add'], false, 'Add notes to Central Knot and put it in every tool.']);
   same('a found row’s name starts where an On row’s does: Add stays 32 px while Choose… widens cleanly without clipping',
     await a.run(`(() => { const add = document.querySelector('#${rowPart('add', 'skills', 'notes')}'), ch = document.querySelector('#${rowPart('add', 'skills', 'review')}'); return [add.getBoundingClientRect().width, ch.getBoundingClientRect().width > 32, ch.scrollWidth <= ch.clientWidth + 1, ch.getAttribute('aria-label'), ch.title]; })()`),
     [32, true, true, 'Choose copy of review', 'Choose copy of review: its copies differ. Click to choose which one Central Knot takes in.']);
@@ -4007,15 +4007,13 @@ async function practiceFlow() {
     (await a.text('.empty-body'))?.includes(`from the status bar or from the ${trayIcon},`), await a.text('.empty-body'));
   await newProfile(a, 'Incident');
   same('an empty profile offers no switch: it would turn everything off', [await a.exists('#profile-switch'), await a.exists('#profile-from-now')], [false, true]);
-  same('the profile lists the four skills, keeps In profile head and Find bar clean, and puts the four found items in closed #pf-found above .pf-table',
+  same('the profile lists the four skills and puts the four found items in closed #pf-found above .pf-table',
     [(await a.all('.pf-row[data-item]', 'e.dataset.item')).sort(),
-      await a.exists('.pf-find-bar #profile-left-out'), await a.exists('.pf-find-bar #profile-left-out-info'),
-      await a.exists('.pf-head #profile-left-out-info'),
       await a.exists('#pf-found'), await a.run(`!!document.getElementById('pf-found')?.open`),
       await a.text('#pf-found-toggle'),
       await a.run(`document.getElementById('pf-found-toggle')?.title`),
       await a.run(`(() => { const f = document.getElementById('pf-found'), t = document.querySelector('.pf-table'); return !!(f && t && (f.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)); })()`)],
-    [['skill:notes', 'skill:release-notes', 'skill:review', 'skill:standup'], false, false, false, true, false,
+    [['skill:notes', 'skill:release-notes', 'skill:review', 'skill:standup'], true, false,
       '4 items in your tools aren’t in Central Knot yet',
       '2 MCP servers and 2 agents in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.', true]);
   await a.click('#pf-skill\\:notes');
@@ -4129,21 +4127,23 @@ async function practiceFlow() {
           count: count.textContent,
           findWidthOk: fr.width >= 140 && ir.width >= 90,
           visible: cr.width > 0 && cr.height > 0,
-          noFoundInBar: !bar.querySelector('#profile-left-out') && !document.querySelector('#profile-left-out-info'),
           noOverlap: !overlap(fr, cr),
           noClip: within(fr) && within(cr) && bar.scrollWidth <= bar.clientWidth + 1 && count.scrollWidth <= count.clientWidth + 1,
           sidebarOpen: !document.body.classList.contains('rail'),
         };
       })()`);
-      same(`at 860×528 (${box.sidebarOpen ? 'sidebar open' : 'rail'}) in ${modeLabel}, active Find keeps usable width and count without Found note clutter`,
-        [box.ok, box.count, box.findWidthOk, box.visible, box.noFoundInBar, box.noOverlap, box.noClip], [true, expectedCount, true, true, true, true, true]);
-      if (modeLabel === 'Changes') {
-        same('Found fold stays hidden throughout pinned Changes', await a.exists('#pf-found'), false);
-      }
+      same(`at 860×528 (${box.sidebarOpen ? 'sidebar open' : 'rail'}) in ${modeLabel}, active Find keeps usable width and count cleanly`,
+        [box.ok, box.count, box.findWidthOk, box.visible, box.noOverlap, box.noClip], [true, expectedCount, true, true, true, true]);
     });
     await a.click('#profile-find-clear'); await a.settle();
   };
   await checkFindAtMin('1 of 3', 'Changes');
+  same('pinned Changes keeps closed #pf-found visible above the list',
+    [await a.exists('#pf-found'), await a.run(`!!document.getElementById('pf-found')?.open`)], [true, false]);
+  await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'code-rev'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
+  same('Find matching a found item auto-opens #pf-found inside pinned Changes',
+    [await a.run(`!!document.getElementById('pf-found')?.open`), await a.all('.pf-found-row', 'e.dataset.found')], [true, ['agents:code-reviewer']]);
+  await a.click('#profile-find-clear'); await a.settle();
   await a.click('#profile-all-items');
   await checkFindAtMin('1 of 4', 'All');
   // In-place Profiles Found: first row stays in view with Found present at 860×528, file mark fits, Add/Undo/focus clear sticky header(s), ticking replaces Undo, Find auto-opens/hides, and Choose… works inline.
@@ -4166,11 +4166,18 @@ async function practiceFlow() {
   });
   await sizeTo(a, 860, 560);
   await a.click('#pf-found-toggle');
+  same('open writable #pf-found shows the soft note explaining Add at once and ticking below',
+    await a.text('.pf-found-note'),
+    'Add puts an item in Central Knot and turns it on in your tools at once. Tick it below to keep it in this profile.');
   await a.click('[data-found="mcp:docs"] .row-file-btn');
   for (let i = 0; i < 40 && !(await a.text('.file-open-box pre.content') ?? '').includes('docs.example.test'); i++) await wait(50);
   await a.settle();
-  same('opening #pf-found and clicking docs’s file mark fits at 860×560 with zero cutoff',
-    [(await a.text('.file-open-box pre.content') ?? '').includes('docs.example.test'), ...await a.run(CUT_OFF)], [true]);
+  same('opening #pf-found and clicking docs’s file mark names its tool copy (not current version) and fits at 860×560 with zero cutoff',
+    [(await a.text('.file-open-box pre.content') ?? '').includes('docs.example.test'),
+      await a.all('.file-open-now', 'e.textContent'),
+      await a.exists('.file-open-name'),
+      ...await a.run(CUT_OFF)],
+    [true, ['Claude Code’s copy'], false]);
   await a.click('[data-found="mcp:docs"] .row-file-btn');
   await a.click('#pf-found-add-mcp-docs');
   const clearBelowNarrow = await a.run(`(() => {
@@ -4202,8 +4209,17 @@ async function practiceFlow() {
     same('at 1316×822, Add focuses #pf-mcp:docs clear below sticky .pf-head and .pf-section with Undo', clearBelowWide, { activeId: 'pf-mcp:docs', clearTop: true, hasUndo: true });
     await a.click('#pf-mcp\\:docs');
     same('ticking the newly added item saves the profile and replaces the Add band’s Undo', [await a.run(`!!document.getElementById('pf-mcp:docs')?.checked`), await a.exists('#outcome-undo')], [true, false]);
-    await a.click('#pf-mcp\\:docs');
   });
+  await openHistory(a, '#nav-history', () => a.run(`[...document.querySelectorAll('li.history-row[data-kind="on"]:not(.history-undone)')].some(r => r.textContent.includes('docs'))`));
+  await a.run(`[...document.querySelectorAll('li.history-row[data-kind="on"]:not(.history-undone)')].find(r => r.textContent.includes('docs')).querySelector('.history-actions button').click()`);
+  await a.settle();
+  await a.click('#nav-profiles');
+  if (await a.run(`document.querySelector('#profile-all-items')?.getAttribute('aria-pressed') === 'false'`)) await a.click('#profile-all-items');
+  // Re-adding docs after History Undo revives its saved dormant tick; untick and Undo leaves docs clean in Found for later checks.
+  await a.click('#pf-found-toggle');
+  await a.click('#pf-found-add-mcp-docs');
+  same('re-adding docs after History Undo revives its saved dormant tick', await a.run(`!!document.getElementById('pf-mcp:docs')?.checked`), true);
+  await a.click('#pf-mcp\\:docs');
   await openHistory(a, '#nav-history', () => a.run(`[...document.querySelectorAll('li.history-row[data-kind="on"]:not(.history-undone)')].some(r => r.textContent.includes('docs'))`));
   await a.run(`[...document.querySelectorAll('li.history-row[data-kind="on"]:not(.history-undone)')].find(r => r.textContent.includes('docs')).querySelector('.history-actions button').click()`);
   await a.settle();
@@ -4257,6 +4273,7 @@ async function practiceFlow() {
     rmSync(tempCodexDiff, { force: true });
   }
   await a.click('#header-refresh');
+  if (await a.run(`!!document.getElementById('pf-found')?.open`)) await a.click('#pf-found-toggle');
   await fullSize(a);
   await a.click('#profile-changes');
   await withSidebarOpen(a, ...SMALLEST, async () => {

@@ -1532,7 +1532,7 @@ test('A found row says “every tool” only when it is true: the tools it will 
     await put(box, 'claude-cli', { 'SKILL.md': 'Just text.\n' });
     const plain = await seen(box);
     assert.equal(statusLine(plain.row, plain.item, tools), 'Not in Central Knot · in Claude Code. Add it to keep it in Central Knot; Copilot CLI and Codex can’t take it (see below).');
-    assert.equal(addLabel(plain.row, plain.item, tools), 'Add notes to Central Knot; Copilot CLI and Codex can’t take it');
+    assert.equal(addLabel(plain.row, plain.item, tools), 'Add notes to Central Knot; Copilot CLI and Codex can’t take it.');
     await rm(folderOf(box, 'claude-cli'), { recursive: true });
     const shared = join(box.home, '.agents/skills/notes');
     await mkdir(shared, { recursive: true });

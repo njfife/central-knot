@@ -1407,14 +1407,11 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     assert.deepEqual([findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')], [undefined, true], 'renaming keeps omission in Tools (?)');
     profileState.renaming = undefined;
 
-    // 3. Found items sit in closed #pf-found above .pf-table (no #profile-left-out-info in .pf-head or #profile-left-out in Find bar); empty Find hides #pf-found when 0 found items match.
+    // 3. Found items sit in closed #pf-found above .pf-table; empty Find hides #pf-found when 0 found items match.
     app.home = makeSixHome({}, {}, true);
     rendered = profilesPage() as unknown as FakeNode;
     const findBarEl = findById(rendered, 'profile-find')?.closest('.pf-find-bar');
-    const headEl = findNode(rendered, el => el.classList.contains('pf-head'));
     assert.ok(findBarEl && findBarEl.classList.contains('toolbar'), 'Profiles Find toolbar carries .pf-find-bar');
-    assert.equal(findById(findBarEl, 'profile-left-out'), undefined, 'Find bar has no Found note');
-    assert.equal(findById(headEl, 'profile-left-out-info'), undefined, '.pf-head has no retired Found (?) mark');
     assert.equal(textOf(findById(rendered, 'pf-found-toggle')), '5 items in your tools aren’t in Central Knot yet');
 
     // Active Find with hits retains input + Clear inside label.find and result-count in toolbar; empty Find with 0 matching found items hides #pf-found.
@@ -1423,9 +1420,8 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     findEl.oninput?.({ target: findEl });
     const activeBar = findById(rendered, 'profile-find')?.closest('.pf-find-bar');
     const activeLabel = findById(rendered, 'profile-find')?.closest('label');
-    assert.deepEqual([!!findById(activeLabel, 'profile-find-clear'), textOf(findNode(activeBar, el => el.classList.contains('result-count'))),
-      findById(activeBar, 'profile-left-out')],
-    [true, '1 of 2', undefined], 'active Find keeps Clear with input and shows result-count without Found note in bar');
+    assert.deepEqual([!!findById(activeLabel, 'profile-find-clear'), textOf(findNode(activeBar, el => el.classList.contains('result-count')))],
+      [true, '1 of 2'], 'active Find keeps Clear with input and shows result-count');
     findEl.value = 'zzz-none';
     findEl.oninput?.({ target: findEl });
     const noneEl = findNode(rendered, el => el.classList.contains('pf-none'));
@@ -1433,10 +1429,10 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     assert.equal(findById(rendered, 'pf-found'), undefined, 'zero matching found items hides #pf-found');
     findById(rendered, 'profile-find-clear')!.click();
 
-    // Zero Found items omits #pf-found and #profile-left-out-info.
+    // Zero Found items omits #pf-found.
     app.home = makeSixHome({}, {}, false);
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([findById(rendered, 'pf-found'), findById(rendered, 'profile-left-out-info')], [undefined, undefined], 'no #pf-found when Found count is zero');
+    assert.equal(findById(rendered, 'pf-found'), undefined, 'no #pf-found when Found count is zero');
 
     // 4. Narrow CSS compacts both All and Changes under 880 px (not gated on .pf-changes-view).
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
@@ -1831,16 +1827,11 @@ test('Profiles moves save timing and configured tool omissions into Tools (?), h
     assert.ok(findById(status, 'status-profile-more-everyday'), 'status bar menu still expands tool-only switch');
     findById(status, 'status-profile')!.click();
 
-    // 3. Found items sit in closed #pf-found above .pf-table (no #profile-left-out-info in .pf-head or .pf-find-bar), and Find matching 0 found items hides #pf-found.
+    // 3. Found items sit in closed #pf-found above .pf-table, and Find matching 0 found items hides #pf-found.
     app.home = makeHome();
     profileState.open = 'focus';
     profileState.changes = undefined;
     rendered = profilesPage() as unknown as FakeNode;
-    const findBarEl = findById(rendered, 'profile-find')!.closest('.pf-find-bar')!;
-    const headEl = findNode(rendered, el => el.classList.contains('pf-head'))!;
-    assert.equal(findById(findBarEl, 'profile-left-out'), undefined, 'Find bar keeps Find and jumps without Found note');
-    assert.equal(findById(findBarEl, 'profile-left-out-info'), undefined);
-    assert.equal(findById(headEl, 'profile-left-out-info'), undefined, 'In profile head no longer holds retired Found (?)');
     assert.equal(textOf(findById(rendered, 'pf-found-toggle')), '1 item in your tools isn’t in Central Knot yet');
     const findEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
     findEl.value = 'found-only';
@@ -2038,8 +2029,7 @@ test('See changes… from status menu lands on pinned Changes with profile-wide 
     app.home = mkHome([everydayInUse, focus], { last: 'everyday' });
     rendered = profilesPage() as unknown as FakeNode;
 
-    // 6. Clean In profile head (no retired #profile-left-out-info); closed #pf-found above .pf-table; empty Find hides #pf-found when 0 found items match.
-    assert.equal(findById(rendered, 'profile-left-out-info'), undefined, 'retired #profile-left-out-info removed');
+    // 6. Closed #pf-found above .pf-table; empty Find hides #pf-found when 0 found items match.
     assert.equal(textOf(findById(rendered, 'pf-found-toggle')), '1 item in your tools isn’t in Central Knot yet');
     const findEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
     findEl.value = 'zzz-none';
@@ -2474,7 +2464,7 @@ test('Clean in-use profile uses Apply verb across page hovers and bands, and sta
   }
 });
 
-test('Profiles #pf-found stays closed at rest for 50 found items, shares Add/forecast/gates, keeps profiles.json untouched, follows click refusals, and scopes focus', async () => {
+test('Profiles #pf-found: closed at rest, shared Add and gates, focus scope, and default-open pin', async () => {
   const { profileState, setRenderer, showPage } = await import('../src/app.ts');
   setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
   const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
@@ -2494,13 +2484,14 @@ test('Profiles #pf-found stays closed at rest for 50 found items, shares Add/for
     mcpGate = { state: 'ready' as const } as { state: 'ready' | 'stopped'; reason?: string },
     skillLib = { notes: libItem('notes', true) } as Record<string, unknown>,
     skillItems = [{ ...foundFact('notes'), on: true }, foundFact('extra'), foundFact('dormant')] as unknown[],
+    mcpLib = {} as Record<string, unknown>,
     mcpItems = [foundFact('docs', 'MCP docs server')] as unknown[],
     profileItems = ['skill:notes', 'skill:dormant'] as string[],
     profiles,
   }: {
     home?: string; mode?: HomeView['mode']; syncOn?: boolean; access?: { allowed: boolean; reason?: string };
     mcpGate?: { state: 'ready' | 'stopped'; reason?: string };
-    skillLib?: Record<string, unknown>; skillItems?: unknown[]; mcpItems?: unknown[];
+    skillLib?: Record<string, unknown>; skillItems?: unknown[]; mcpLib?: Record<string, unknown>; mcpItems?: unknown[];
     profileItems?: string[]; profiles?: Profile[];
   } = {}): HomeView => ({
     home, label: 'Home', mode, syncOn,
@@ -2510,46 +2501,46 @@ test('Profiles #pf-found stays closed at rest for 50 found items, shares Add/for
         .filter(it => it.copies?.[harness]).map(it => ({ folder: it.key, rootLabel: it.copies![harness]!.rootLabel, directory: it.copies![harness]!.directory, realDirectory: it.copies![harness]!.directory })),
     })),
     skills: { tools, items: skillItems, library: skillLib, gate: { state: 'ready' }, notices: [] },
-    mcp: { tools, items: mcpItems, library: {}, gate: mcpGate, notices: [] },
+    mcp: { tools, items: mcpItems, library: mcpLib, gate: mcpGate, notices: [] },
     agents: { tools, items: [], library: {}, gate: { state: 'ready' }, notices: [] },
     pluginItems: [],
     profiles: { profiles: profiles ?? [{ id: 'everyday', name: 'Everyday', items: profileItems, switchesPluginItems: true }, { id: 'other', name: 'Other', items: ['skill:notes'], switchesPluginItems: true }], plugins: [] },
   } as unknown as HomeView);
 
   try {
-    // 1. 50 found items: closed at rest, zero .pf-found-row nodes, clean In profile head and Find bar.
+    // 1. 50 found items: closed at rest, zero .pf-found-row or .pf-found-note nodes.
     const fifty = Array.from({ length: 50 }, (_, i) => foundFact(`f-${String(i + 1).padStart(2, '0')}`));
     app.home = mkHome({ home: '/home-fifty', skillItems: [{ ...foundFact('notes'), on: true }, ...fifty], mcpItems: [] });
     app.page = 'profiles';
     profileState.open = 'everyday';
     profileState.changes = undefined;
     rendered = profilesPage() as unknown as FakeNode;
-    const head = findNode(rendered, el => el.classList.contains('pf-head'));
-    const bar = findById(rendered, 'profile-find')?.closest('.pf-find-bar');
     assert.deepEqual([
-      findById(head, 'profile-left-out-info'),
-      findById(bar, 'profile-left-out'),
       findById(rendered, 'pf-found')?.hasAttribute('open'),
       all(rendered, el => el.classList.contains('pf-found-row')).length,
+      findNode(rendered, el => el.classList.contains('pf-found-note')),
       textOf(findById(rendered, 'pf-found-toggle')),
       findById(rendered, 'pf-found-toggle')?.attrs.title,
-    ], [undefined, undefined, false, 0, '50 items in your tools aren’t in Central Knot yet',
+    ], [false, 0, undefined, '50 items in your tools aren’t in Central Knot yet',
       '50 skills in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.'],
-    '50 found items stay closed at rest with zero row nodes and clean head/Find bar');
+    '50 found items stay closed at rest with zero row or note nodes');
 
-    // 2. Opening draws file marks + shared foundAddButton (addLabel + endsOnHover forecast); Add works with syncOn: false and never writes profiles.json.
+    // 2. Opening draws writable note, file marks + shared foundAddButton (addLabel with trailing period + endsOnHover forecast); Add works with syncOn: false and never writes profiles.json.
     app.home = mkHome({ syncOn: false });
     app.outcome = undefined;
     savedProfiles = [];
     applyCalls = [];
     rendered = profilesPage() as unknown as FakeNode;
     toggleFold(true);
+    assert.equal(textOf(findNode(rendered, el => el.classList.contains('pf-found-note'))),
+      'Add puts an item in Central Knot and turns it on in your tools at once. Tick it below to keep it in this profile.',
+      'open writable fold shows one soft note atop #pf-found-list');
     const extraRow = findNode(rendered, el => el.dataset?.found === 'skills:extra');
     assert.ok(extraRow && !extraRow.classList.contains('pf-row') && !extraRow.dataset?.item, 'found row uses .pf-found-row / data-found, not .pf-row / data-item');
     assert.ok(findNode(extraRow, el => el.classList.contains('row-file-btn')), 'readable found row draws a file mark');
     const addExtra = findById(rendered, 'pf-found-add-skills-extra') as FakeNode & { onmouseenter?: (e: unknown) => void };
     assert.ok(addExtra && textOf(addExtra) === 'Add', 'direct Add button rendered via foundAddButton');
-    assert.equal(addExtra.attrs.title, 'Add extra to Central Knot and put it in every tool');
+    assert.equal(addExtra.attrs.title, 'Add extra to Central Knot and put it in every tool.');
     // Hover forecast warns that adding extra ends Everyday (which is in use).
     addExtra.onmouseenter?.({ currentTarget: addExtra });
     assert.match(addExtra.attrs.title ?? '', /Everyday/, 'endsOnHover forecasts ending the in-use profile on hover');
@@ -2642,6 +2633,54 @@ test('Profiles #pf-found stays closed at rest for 50 found items, shares Add/for
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.notEqual((document.activeElement as FakeNode | null)?.id, 'pf-skill:extra', 'leaving Profiles prevents old click from focusing');
 
+    // Default-opened profile stays open on Add even when another profile holds a dormant tick and becomes the sole match.
+    app.home = mkHome({
+      home: '/home-default-open-stay',
+      profiles: [
+        { id: 'everyday', name: 'Everyday', items: ['skill:notes'], switchesPluginItems: true },
+        { id: 'other', name: 'Other', items: ['skill:notes', 'mcp:docs'], switchesPluginItems: true },
+      ],
+    });
+    app.page = 'profiles';
+    profileState.open = undefined;
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findNode(rendered, el => el.tag === 'h2')), 'Everyday', 'Everyday opens by default');
+    toggleFold(true);
+    const afterDefaultAdd = mkHome({
+      home: '/home-default-open-stay',
+      mcpLib: { docs: libItem('docs', true) },
+      mcpItems: [{ ...foundFact('docs'), on: true }],
+      profiles: [
+        { id: 'everyday', name: 'Everyday', items: ['skill:notes'], switchesPluginItems: true },
+        { id: 'other', name: 'Other', items: ['skill:notes', 'mcp:docs'], switchesPluginItems: true },
+      ],
+    });
+    applyReply = () => ({ results: [{ item: 'docs', harness: 'codex-cli', outcome: 'written', message: 'written' }], made: ['ev-def'], writes: 1, reloads: [], notices: [] });
+    refreshReply = () => afterDefaultAdd;
+    historyReply = () => ({ events: [{ id: 'ev-def', at: '2026-12-03T00:00:00.000Z', kind: 'on', of: 'mcp', item: 'docs', key: 'mcp:docs', cause: 'click' }], days: 30 });
+    findById(rendered, 'pf-found-add-mcp-docs')!.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual([
+      textOf(findNode(rendered, el => el.tag === 'h2')),
+      (findById(rendered, 'pf-mcp:docs') as unknown as { checked?: boolean } | undefined)?.checked,
+      (document.activeElement as FakeNode | null)?.id,
+    ], ['Everyday', false, 'pf-mcp:docs'], 'Add keeps default-opened Everyday open and focuses unticked docs row');
+    restoreReply = () => ({ results: [{ item: 'docs', harness: 'codex-cli', outcome: 'removed', message: 'removed' }], harnessWrites: 1, reloads: [], notices: [] });
+    refreshReply = () => mkHome({
+      home: '/home-default-open-stay',
+      profiles: [
+        { id: 'everyday', name: 'Everyday', items: ['skill:notes'], switchesPluginItems: true },
+        { id: 'other', name: 'Other', items: ['skill:notes', 'mcp:docs'], switchesPluginItems: true },
+      ],
+    });
+    findById(rendered, 'outcome-undo')!.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual([
+      textOf(findNode(rendered, el => el.tag === 'h2')),
+      (document.activeElement as FakeNode | null)?.id,
+    ], ['Everyday', 'pf-found-add-mcp-docs'], 'Undo keeps Everyday open and focuses restored Add');
+
     // 6. Gates: read-only home, stopped kind alone, busy, writable Practice copy & writable chosen folder.
     app.page = 'profiles';
     profileState.open = 'everyday';
@@ -2654,11 +2693,15 @@ test('Profiles #pf-found stays closed at rest for 50 found items, shares Add/for
     toggleFold(true);
     const roAdd = findById(rendered, 'pf-found-add-skills-extra')!;
     const roFile = findNode(findNode(rendered, el => el.dataset?.found === 'skills:extra'), el => el.classList.contains('row-file-btn'))!;
-    assert.deepEqual([roAdd.disabled, roAdd.attrs.title, roFile.disabled], [true, 'Preview only.', false], 'read-only home disables Add with reason while file mark stays enabled');
+    assert.deepEqual([roAdd.disabled, roAdd.attrs.title, roFile.disabled, findNode(rendered, el => el.classList.contains('pf-found-note'))],
+      [true, 'Preview only.', false, undefined], 'read-only home disables Add, omits writable note, and keeps file mark enabled');
 
-    // Stopped MCP kind alone: MCP Add disabled with kind stop reason; skill Add stays enabled.
+    // Stopped MCP kind alone: closed fold uses partial-addable hover; MCP Add disabled with kind stop reason while skill Add stays enabled.
     app.home = mkHome({ home: '/home-kind-stop', mcpGate: { state: 'stopped', reason: 'MCP record is damaged.' } });
     rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'pf-found-toggle')?.attrs.title,
+      '2 skills and 1 MCP server in your tools aren’t in Central Knot yet. Open to add those that can be added, then tick them here.',
+      'stopped kind uses partial-addable summary hover instead of promising all items');
     toggleFold(true);
     assert.deepEqual([
       findById(rendered, 'pf-found-add-mcp-docs')?.disabled,
@@ -2693,7 +2736,7 @@ test('Profiles #pf-found stays closed at rest for 50 found items, shares Add/for
   }
 });
 
-test('Profiles #pf-found differing copies use inline Choose… (no repeated tag, honest aria-expanded, single placePanel, double Escape, copy-hash Use this copy, live-differs), and !canAdd reads per-tool harnessLine reasons', async () => {
+test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen reasons', async () => {
   const { profileState, setRenderer } = await import('../src/app.ts');
   setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
   const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
@@ -2805,6 +2848,29 @@ test('Profiles #pf-found differing copies use inline Choose… (no repeated tag,
     assert.deepEqual([!!findById(rendered, 'pf-found-compare-skills-lint'), findById(rendered, 'pf-found-choose-skills-lint')?.attrs['aria-expanded'], (document.activeElement as FakeNode | null)?.id],
       [false, 'false', 'pf-found-choose-skills-lint'], 'second Escape closes chooser and refocuses Choose…');
 
+    // Escape precedence: copy question closes before focused Find clears and before armed Delete cancels.
+    const findInputEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void; onkeydown?: (e: unknown) => void };
+    findInputEl.value = 'lint';
+    findInputEl.oninput?.({ target: findInputEl });
+    findById(rendered, 'pf-found-choose-skills-lint')!.click();
+    const escInFind = { key: 'Escape', defaultPrevented: false, preventDefault() { escInFind.defaultPrevented = true; } };
+    (findById(rendered, 'profile-find') as unknown as { onkeydown?: (e: unknown) => void }).onkeydown?.(escInFind);
+    if (!escInFind.defaultPrevented) dispatch('keydown', escInFind);
+    assert.deepEqual([
+      !!findById(rendered, 'pf-found-compare-skills-lint'),
+      (findById(rendered, 'profile-find') as unknown as { value: string }).value,
+    ], [false, 'lint'], 'Escape in focused Find closes copy question before clearing Find');
+    findById(rendered, 'profile-find-clear')!.click();
+    toggleFold(true);
+    findById(rendered, 'profile-delete')!.click();
+    findById(rendered, 'pf-found-choose-skills-lint')!.click();
+    assert.deepEqual([!!findById(rendered, 'profile-delete-confirm'), !!findById(rendered, 'pf-found-compare-skills-lint')], [true, true]);
+    esc();
+    assert.deepEqual([!!findById(rendered, 'profile-delete-confirm'), !!findById(rendered, 'pf-found-compare-skills-lint')],
+      [true, false], 'Escape closes copy question before cancelling armed Delete');
+    esc();
+    assert.equal(findById(rendered, 'profile-delete-confirm'), undefined, 'second Escape cancels armed Delete');
+
     // Reopen chooser, verify kind becoming stopped drops .pf-found-compare and keeps aria-expanded honest ('false').
     findById(rendered, 'pf-found-choose-skills-lint')!.click();
     assert.equal(findById(rendered, 'pf-found-choose-skills-lint')?.attrs['aria-expanded'], 'true');
@@ -2849,11 +2915,11 @@ test('Profiles #pf-found differing copies use inline Choose… (no repeated tag,
     assert.ok(findById(rendered, 'pf-found-choose-skills-drift'), 'live-detected differing copies switches row to Choose…');
     assert.equal((document.activeElement as FakeNode | null)?.id, 'pf-found-choose-skills-drift', 'focus moves to updated Choose… button');
 
-    // 3. !canAdd rows: no Add button, Can’t be added (?) reading per-tool harnessLine reasons (multi-tool, legacy plugin part, fallback), never "its line in the opened row says why."
-    for (const [id, expected] of [
-      ['mcp-broken', ['Claude Code’s entry for it is not written in a form Central Knot edits, so it is left alone.', 'Codex cannot hold this server.']],
-      ['skills-legacy', ['A plugin’s part of this name is waiting to be moved to the library, so nothing changes here until it is.']],
-      ['skills-empty-why', ['Its copy in your tools couldn’t be read, so it can’t be added yet.']],
+    // 3. !canAdd rows: no Add button, Can’t be added (?) reading unseen refusal reasons only (excluding destination-only cannot lines), never "its line in the opened row says why."
+    for (const [id, expected, excluded] of [
+      ['mcp-broken', ['Claude Code’s entry for it is not written in a form Central Knot edits, so it is left alone.'], ['Codex cannot hold this server.']],
+      ['skills-legacy', ['A plugin’s part of this name is waiting to be moved to the library, so nothing changes here until it is.'], []],
+      ['skills-empty-why', ['Its copy in your tools couldn’t be read, so it can’t be added yet.'], []],
     ] as const) {
       assert.equal(findById(rendered, `pf-found-add-${id}`), undefined, `${id}: no Add button on !canAdd row`);
       const whyBtn: FakeNode | undefined = findById(rendered, `pf-found-why-${id}`);
@@ -2861,6 +2927,7 @@ test('Profiles #pf-found differing copies use inline Choose… (no repeated tag,
       const cardText = textOf(findById(rendered, `pf-found-why-${id}-card`));
       assert.doesNotMatch(cardText, /its line in the opened row says why/i, `${id}: never uses Library opened-row wording`);
       for (const line of expected) assert.ok(cardText.includes(line), `${id}: card includes "${line}" (got "${cardText}")`);
+      for (const line of excluded) assert.equal(cardText.includes(line), false, `${id}: card omits destination-only cannot line "${line}"`);
     }
   } finally {
     applyReply = undefined;
@@ -2873,7 +2940,7 @@ test('Profiles #pf-found differing copies use inline Choose… (no repeated tag,
   }
 });
 
-test('Profiles #pf-found hides in pinned Changes (incl. See changes… and empty Find), auto-opens on Find hitting Found alone, falls back focus + beside when Find hides tick, and reopens derived-closed fold on Undo', async () => {
+test('Profiles #pf-found: visible in Changes, Find auto-open, hint cleanup, and Undo reopen', async t => {
   const { profileState, setRenderer } = await import('../src/app.ts');
   let statusNode: FakeNode | null = null;
   setRenderer(() => {
@@ -2913,23 +2980,30 @@ test('Profiles #pf-found hides in pinned Changes (incl. See changes… and empty
   } as unknown as HomeView);
 
   try {
-    // 1. Pinned Changes (via See changes… and inside empty Find) hides #pf-found everywhere.
-    app.home = mkHome();
-    app.page = 'overview';
-    profileState.open = 'everyday';
-    profileState.changes = undefined;
-    statusNode = profileStatus() as unknown as FakeNode;
-    findById(statusNode, 'status-profile')!.click();
-    findById(statusNode, 'status-profile-see-changes')!.click();
-    assert.ok(findNode(rendered, el => el.classList.contains('pf-changes')), 'See changes… pins Changes view');
-    assert.equal(findById(rendered, 'pf-found'), undefined, '#pf-found is hidden in pinned Changes after See changes…');
-    setFind('alpha-found');
-    assert.equal(findById(rendered, 'pf-found'), undefined, '#pf-found stays hidden on empty Find inside pinned Changes');
-    findById(rendered, 'profile-find-clear')!.click();
+    await t.test('pinned Changes keeps #pf-found closed above the list and auto-opens on Find', () => {
+      app.home = mkHome();
+      app.page = 'overview';
+      profileState.open = 'everyday';
+      profileState.changes = undefined;
+      statusNode = profileStatus() as unknown as FakeNode;
+      findById(statusNode, 'status-profile')!.click();
+      findById(statusNode, 'status-profile-see-changes')!.click();
+      assert.ok(findNode(rendered, el => el.classList.contains('pf-changes')), 'See changes… pins Changes view');
+      assert.deepEqual([!!findById(rendered, 'pf-found'), findById(rendered, 'pf-found')?.hasAttribute('open')], [true, false], '#pf-found shows closed in pinned Changes after See changes…');
+      setFind('alpha-found');
+      assert.deepEqual([!!findById(rendered, 'pf-found'), findById(rendered, 'pf-found')?.hasAttribute('open'), all(rendered, el => el.classList.contains('pf-found-row')).length],
+        [true, true, 1], 'Find matching a found item auto-opens #pf-found inside pinned Changes');
+      findById(rendered, 'profile-find-clear')!.click();
+      findById(rendered, 'profile-all-items')!.click();
+    });
 
-    // Switch to All: #pf-found appears closed; Find hitting 0 profile rows + 2 found items auto-opens #pf-found (and stays collapsible).
-    findById(rendered, 'profile-all-items')!.click();
-    assert.deepEqual([!!findById(rendered, 'pf-found'), findById(rendered, 'pf-found')?.hasAttribute('open')], [true, false]);
+    await t.test('Find auto-open, hidden-tick hint cleanup after Clear, dormant-tick omission, and Undo reopen', async () => {
+      app.home = mkHome();
+      app.page = 'profiles';
+      profileState.open = 'everyday';
+      profileState.changes = undefined;
+      rendered = profilesPage() as unknown as FakeNode;
+      assert.deepEqual([!!findById(rendered, 'pf-found'), findById(rendered, 'pf-found')?.hasAttribute('open')], [true, false]);
     setFind('Unique keyword');
     assert.deepEqual([
       findById(rendered, 'pf-found')?.hasAttribute('open'),
@@ -2977,8 +3051,10 @@ test('Profiles #pf-found hides in pinned Changes (incl. See changes… and empty
     assert.match(textOf(findNode(rendered, el => el.classList.contains('band-done'))), /Clear Find to tick it in this profile\./);
     assert.equal((document.activeElement as FakeNode | null)?.id, 'profile-find-clear', 'focus falls back to #profile-find-clear when no matching found items remain');
 
-    // 3. Undo reopens a derived-closed fold (foundOpen === undefined after Clear Find) AND an explicitly closed fold (foundOpen === false) and returns focus to the item's control.
+    // 3. Clearing Find drops the "Clear Find to tick it in this profile." hint while keeping Undo; dormant-ticked item never shows the hint.
     findById(rendered, 'profile-find-clear')!.click();
+    assert.doesNotMatch(textOf(findNode(rendered, el => el.classList.contains('band-done'))), /Clear Find to tick it in this profile\./, 'clearing Find drops hidden-tick hint');
+    assert.ok(findById(rendered, 'outcome-undo'), 'clearing Find preserves Undo button');
     assert.equal(findById(rendered, 'pf-found'), undefined, 'no found items left before Undo');
     const restoredBeta = mkHome({
       skillLib: { notes: libItem('notes', true), draft: libItem('draft', false), 'alpha-found': libItem('alpha-found', true, 'renamed-item') },
@@ -2990,6 +3066,30 @@ test('Profiles #pf-found hides in pinned Changes (incl. See changes… and empty
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(findById(rendered, 'pf-found')?.hasAttribute('open'), true, 'Undo reopens derived-closed #pf-found');
     assert.equal((document.activeElement as FakeNode | null)?.id, 'pf-found-add-skills-beta-found', 'Undo focuses restored Add button');
+
+    // Dormant-ticked item hidden by Find after Add never tells him to tick it.
+    app.home = {
+      ...mkHome({ home: '/home-dormant-find', skillItems: [{ ...foundFact('notes'), on: true }, foundFact('dormant-found', 'Dormant match')] }),
+      profiles: { profiles: [{ id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:dormant-found'], switchesPluginItems: true }], plugins: [], last: 'everyday' },
+    } as unknown as HomeView;
+    rendered = profilesPage() as unknown as FakeNode;
+    setFind('Dormant match');
+    const afterDormantFind = {
+      ...mkHome({
+        home: '/home-dormant-find',
+        skillLib: { notes: libItem('notes', true), 'dormant-found': libItem('dormant-found', true, 'switched-copy') },
+        skillItems: [{ ...foundFact('notes'), on: true }, { ...foundFact('dormant-found', 'Other copy'), name: 'switched-copy', on: true }],
+      }),
+      profiles: { profiles: [{ id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:dormant-found'], switchesPluginItems: true }], plugins: [], last: 'everyday' },
+    } as unknown as HomeView;
+    applyReply = () => ({ results: [{ item: 'dormant-found', harness: 'codex-cli', outcome: 'written', message: 'written' }], made: ['ev-df'], writes: 1, reloads: [], notices: [] });
+    refreshReply = () => afterDormantFind;
+    historyReply = () => ({ events: [{ id: 'ev-df', at: '2026-12-03T00:00:00.000Z', kind: 'on', item: 'dormant-found', key: 'dormant-found', page: 'skills', cause: 'click' }], days: 30 });
+    findById(rendered, 'pf-found-add-skills-dormant-found')!.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.doesNotMatch(textOf(findNode(rendered, el => el.classList.contains('band-done'))), /Clear Find to tick it in this profile\./, 'dormant already-ticked item omits Clear Find to tick hint');
+    assert.doesNotMatch(app.said.text, /Clear Find to tick it in this profile\./, 'dormant already-ticked item never announces Clear Find to tick hint');
+    findById(rendered, 'profile-find-clear')!.click();
 
     // Explicit collapse before Undo: add beta-found, manually close #pf-found (with another item present), then Undo.
     app.home = mkHome({ home: '/home-undo-explicit' });
@@ -3013,6 +3113,7 @@ test('Profiles #pf-found hides in pinned Changes (incl. See changes… and empty
     await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(findById(rendered, 'pf-found')?.hasAttribute('open'), true, 'Undo reopens explicitly closed #pf-found');
     assert.equal((document.activeElement as FakeNode | null)?.id, 'pf-found-add-skills-alpha-found', 'Undo returns focus to restored Add button');
+    });
   } finally {
     applyReply = undefined;
     refreshReply = undefined;

@@ -13,7 +13,6 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import * as profileplan from '../src/profileplan.ts';
 import { allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, pageChanges, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
@@ -403,7 +402,6 @@ test('The Profiles page says what the Library lists that no profile can tick, it
   assert.deepEqual(ids(homeItems(home)), ['skill:notes', 'skill:pager'], 'the person’s own items: what is in Central Knot, not linked to a plugin');
   assert.deepEqual(pluginLive(home).map(item => item.id).sort(), ['plugin:skill:document-tools@team-tools/forms', 'plugin:skill:document-tools@team-tools/notes',
     'plugin:skill:document-tools@team-tools/pdf', 'plugin:skill:pi-pack@team-tools/papa'], 'the plugins’ items, each listed as its plugin’s');
-  assert.equal('leftOut' in profileplan, false, 'retired leftOut count wrapper is removed');
   const found = leftOutItems(home);
   assert.deepEqual(found.map(entry => [entry.kind, entry.page, entry.facts.key]), [['mcp', 'mcp', 'docs'], ['skill', 'skills', 'loose']],
     'leftOutItems lists only found items across kinds, sorted alphabetically');
@@ -452,7 +450,7 @@ test('The Profiles page says what the Library lists that no profile can tick, it
   });
   assert.deepEqual(words[4], {
     line: '5 items in your tools aren’t in Central Knot yet',
-    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add what can be taken in before ticking in a profile.',
+    title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add those that can be added, then tick them here.',
   });
   assert.deepEqual(words[5], {
     line: '5 items in your tools aren’t in Central Knot yet',

@@ -617,7 +617,7 @@ export function addLabel(row: LibraryRow, item: LibraryItem | undefined, tools: 
   const name = row.name ?? row.key;
   if (question) return `Choose copy of ${name}: its copies differ. Click to ${question === 'open' ? 'close the question' : 'choose which one Central Knot takes in'}.`;
   if (!canAdd(row)) return `Add ${name}: it can’t be added now; its line in the opened row says why.`;
-  return `Add ${name} to Central Knot${whereAdded(row, item, tools)}`;
+  return `Add ${name} to Central Knot${whereAdded(row, item, tools)}.`;
 }
 
 /**

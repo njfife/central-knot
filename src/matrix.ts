@@ -2810,7 +2810,7 @@ function turnOn(t: Table, skill: ItemRow, use?: Tool, seen?: boolean): Click {
   return mainClick(t, skill, true, [seen === undefined ? change : { ...change, seenOn: seen }], plugins, said, plugins.left, focusOn(t, skill));
 }
 
-/** One Library row's Turn on click (including any matching plugin item disabled in a managed tool), for another page (sourcespage.ts). */
+/** One Library row's Turn on click (including any matching plugin item disabled in a managed tool), for another page (sourcespage.ts, profilespage.ts; applied at once via applyClick, never queued in the Library's clickList). */
 export function turnOnRow(kind: PageKind, key: string, seen?: boolean, focus?: () => string): Click | undefined {
   const row = rowByKey(kind, key);
   if (!row) return undefined;
