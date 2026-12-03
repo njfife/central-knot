@@ -6,14 +6,15 @@
 // whatJoiningDoes, read for the question (main.ts `tools:joining`, a look and no pass) and again for the click, which turns
 // nothing and asks again where that changed. The band says what the pass after the click did (main.ts `tools:manage`, `did`).
 // Cards are harnesspage.ts's.
-import { acting, busy, clickResumes, focusWhenDone, putHistory, rerender, setHome, state, tell } from './app.ts';
+import { acting, busy, clickResumes, focusWhenDone, putHistory, rerender, setHome, state, tell, type PageKind } from './app.ts';
 import { button, h, infoMark, scrollIntoBox, toggle, type Child } from './dom.ts';
 import { itemFile, leftOutFile, pagePlace, placePanel } from './filepanel.ts';
 import type { ItemKind } from './library.ts';
-import { plural } from './model.ts';
+import { kindOwnStopped } from './matrix.ts';
+import { groupBy, plural } from './model.ts';
 import { pageOfPart } from './pluginstatus.ts';
-import type { DestinationResult, HarnessId, HomeView, JoinCounts, JoinItem } from './types.ts';
-import { andList, kindNames, kindNouns, toolNames as names } from './words.ts';
+import type { DestinationResult, HarnessId, HomeView, JoinCounts, JoinItem, Reason } from './types.ts';
+import { andList, kindNames, kindNouns, rowNames, toolNames as names } from './words.ts';
 
 /**
  * Why no switch can be turned in this home, if so: preview only, or its record stops every write. Said
@@ -167,25 +168,31 @@ function namedItem(counts: JoinCounts): JoinItem | undefined {
 }
 /**
  * What managing `tool` again does there, as its question says (types.ts JoinCounts, read when asked), in the order it happens:
- * the one item it changes by name, or each kind of change counted (copies saved, then written, then removed); what it takes in
- * and leaves as the tool's own; a kind it can't tell, as unknown, never as no change; the plugins it gets; Sync once with
- * Automatic sync off; and the Resume the click makes. `onHistory`: asked on History, where a saved copy can be restored.
+ * the one item it changes by name, or each kind of change counted (copies saved, then written, then removed); any items that
+ * wait and why; what it takes in and leaves as the tool's own; a kind it can't tell, as unknown, never as no change; the plugins
+ * it gets; Sync once with Automatic sync off; and the Resume the click makes. `onHistory`: asked on History, where a saved copy can be restored.
  */
 function joiningWords(home: HomeView, tool: HarnessId, { counts, plugins }: Forecast, onHistory: boolean, marks?: QuestionMarks): Child[] {
-  const n = names[tool], { written, kept, removed, found, takenIn, unread } = counts;
+  const n = names[tool], { written, kept, removed, found, takenIn, unread, held = [] } = counts;
   const restore = (them: boolean) => (onHistory ? ` (${them ? 'they' : 'it'} can be restored here)` : '');
   const one = namedItem(counts), any = !!(one || kept || written || removed);
   // What it keeps, by kind: "other" only for a kind it named or counted an item of before.
-  const before = new Set(counts.changing.map(item => item.kind));
+  const before = new Set([...counts.changing, ...held].map(item => item.kind));
   const keeps = (Object.entries(found) as [ItemKind, number][]).map(([kind, count]) => {
     const nouns = kindNouns[pageOfPart[kind]], other = before.has(kind) ? 'other ' : '';
     return plural(count, `${other}${nouns.one}`, `${other}${nouns.many}`);
+  });
+  const among = [...counts.changing, ...held].map(entry => ({ kind: pageOfPart[entry.kind], name: entry.name }));
+  const waiting = [...groupBy(held, entry => entry.reason)].map(([reason, items]) => {
+    const who = items.length === 1 ? rowNames([{ kind: pageOfPart[items[0]!.kind], name: items[0]!.name }], among)[0]! : plural(items.length, 'item');
+    return `${who} will wait: ${reason}`;
   });
   const rest = [
     !one && kept ? `Saves ${kept} of ${n}’s copies as ${kept === 1 ? 'a version' : 'versions'}${restore(kept > 1)}.` : '',
     !one && written ? `Writes Central Knot’s version of ${plural(written, 'item')} in ${n}.` : '',
     !one && removed ? `Removes ${n}’s ${removed === 1 ? 'copy of 1 item that is off' : `copies of ${removed} items that are off`}.` : '',
-    any || unread.length ? '' : `Changes no item in ${n}.`,
+    ...waiting,
+    any || unread.length || held.length ? '' : `Changes no item in ${n}.`,
     takenIn ? `Takes ${takenIn} of ${n}’s items into the Library (Synchronize everything is on).` : '',
     keeps.length ? `${n} keeps ${andList(keeps)} as its own.` : '',
     unread.length ? `${n}’s ${andList(unread.map(kind => kindNames[pageOfPart[kind]]))} couldn’t be read, so what it does to them isn’t known.` : '',
@@ -241,7 +248,7 @@ export const manageTool = (tool: HarnessId, on: boolean, expectedHome: string, a
     if (latest) focusWhenDone(done.view.sync.present.includes(tool) && done.view.sync.managed.includes(tool) === latest.managing?.on ? `history-${latest.id}` : `history-row-${latest.id}`);
   }
   if (done.stopped) return tell({ page, band: true, historyBand: true, warn: true, text: done.full ? done.stopped : `Nothing changed: ${done.stopped}` });
-  const said = doneWords(tool, on, done.view?.syncOn ?? home.syncOn, done.did);
+  const said = doneWords(tool, on, done.view?.syncOn ?? home.syncOn, done.did, on ? manageUnread(done.view, tool) : []);
   const act = !on && page === 'harnesses' ? {
     label: `Manage ${names[tool]} again`, id: `manage-again-${tool}`,
     title: `Review what managing ${names[tool]} again would change before turning it back on.`,
@@ -260,26 +267,72 @@ export const manageTool = (tool: HarnessId, on: boolean, expectedHome: string, a
 });
 };
 
-const listed = (clauses: string[]) => (clauses.length < 2 ? clauses.join('') : `${clauses.slice(0, -1).join(', ')} and ${clauses.at(-1)}`);
+const MANAGE_KINDS: readonly PageKind[] = ['skills', 'mcp', 'agents'];
 /**
- * The band after a click: for On, what the pass did in the tool, from its results (`did`), not what its question counted before;
- * the one item it changed there by name, in its question's words.
+ * Distinct reasons for kinds `tool` belongs to whose own record stopped writes (matrix.ts kindOwnStopped) or whose folder/file
+ * in `tool` couldn't be read, kept apart so both reasons survive when both happen.
  */
-export function doneWords(tool: HarnessId, on: boolean, syncOn: boolean, did: readonly DestinationResult[]): { text: string; note?: string; warn?: boolean } {
+function manageUnread(view: HomeView | null, tool: HarnessId): string[] {
+  if (!view) return [];
+  const reasons: string[] = [];
+  for (const kind of MANAGE_KINDS) {
+    const part = view[kind];
+    if (!part.tools.includes(tool)) continue;
+    if (kindOwnStopped(view, kind) && part.gate.state === 'stopped') reasons.push(part.gate.reason);
+    if (part.unread.includes(tool)) reasons.push(part.unreadReasons?.[tool] ?? `${names[tool]}’s ${kindNames[kind]} couldn’t be read.`);
+  }
+  return reasons;
+}
+
+const listed = (clauses: string[]) => (clauses.length < 2 ? clauses.join('') : `${clauses.slice(0, -1).join(', ')} and ${clauses.at(-1)}`);
+const heldOrFailed = (result: DestinationResult) => result.outcome === 'held' || result.outcome === 'failed';
+/**
+ * The band after a click: for On, what the pass did in the tool, from its results (`did`) and any unread or stopped kind
+ * reasons (`unread`), not what its question counted before; the one item it changed there by name, in its question's words.
+ */
+export function doneWords(tool: HarnessId, on: boolean, syncOn: boolean, did: readonly DestinationResult[],
+  unread: readonly string[] = []): { text: string; reasons?: Reason[]; note?: string; warn?: boolean } {
   const name = names[tool];
   if (!on) return { text: `${name} is left out: Central Knot writes nothing there now. Its copies stay as they are, and every item stays as it is.` };
   if (!syncOn) return { text: `Central Knot manages ${name} now. ${SYNC_OFF}` };
-  const count = (outcome: DestinationResult['outcome']) => did.filter(result => result.outcome === outcome).length;
-  const written = count('written'), over = did.filter(result => result.outcome === 'written' && result.replaced).length;
-  const removed = count('removed'), left = count('held') + count('failed');
-  const one = written + removed === 1 && !left ? did.find(result => result.outcome === 'written' || result.outcome === 'removed') : undefined;
+  // Report each kind and item once; a real write or removal takes the place of a held entry.
+  const byItem = new Map<string, DestinationResult>();
+  for (const result of did) {
+    const key = `${result.of ?? ''}\0${result.item}`, prev = byItem.get(key);
+    if (!prev || (heldOrFailed(prev) && !heldOrFailed(result))) byItem.set(key, result);
+  }
+  const unique = [...byItem.values()];
+  const among = unique.flatMap(result => (result.of ? [{ kind: result.of, name: result.item }] : []));
+  const labelOf = (result: DestinationResult) => (result.of ? rowNames([{ kind: result.of, name: result.item }], among)[0]! : result.item);
+  const written = unique.filter(result => result.outcome === 'written').length;
+  const over = unique.filter(result => result.outcome === 'written' && result.replaced).length;
+  const removed = unique.filter(result => result.outcome === 'removed').length;
+  const left = unique.filter(heldOrFailed);
+  const grouped = groupBy(left.filter(result => result.message), result => result.message);
+  const extra = [...new Set(unread)].filter(reason => reason && !grouped.has(reason));
+  const nameSingle = left.length > 1 || extra.length > 0;
+  const reasons: Reason[] = [
+    ...[...grouped].map(([message, items]): Reason => (items.length === 1 && nameSingle ? [labelOf(items[0]!), `: ${message}`] : message)),
+    ...extra,
+  ];
+  const tail = {
+    ...(written + removed > 0 ? { note: 'Each change there is in History.' } : {}),
+    ...(reasons.length ? { reasons } : {}),
+    ...(left.length || reasons.length ? { warn: true } : {}),
+  };
+  const one = written + removed === 1 && !left.length ? unique.find(result => result.outcome === 'written' || result.outcome === 'removed') : undefined;
   if (one) return { text: `Central Knot manages ${name} now: ${one.outcome === 'removed' ? `${one.item}, which is off, is removed there.`
-    : one.replaced ? `${name}’s copy of ${one.item} is saved as a version (History can restore it), and Central Knot’s is written over it.` : `Central Knot’s ${one.item} is written there.`}`, note: 'Each change there is in History.' };
+    : one.replaced ? `${name}’s copy of ${one.item} is saved as a version (History can restore it), and Central Knot’s is written over it.`
+    : `Central Knot’s ${one.item} is written there.`}`, ...tail };
+  if (!written && !removed) {
+    if (left.length) return { text: `Central Knot manages ${name} now. ${left.length === 1 ? `${labelOf(left[0]!)} wasn’t changed.` : `${left.length} items weren’t changed.`}`, ...tail };
+    if (extra.length) return { text: `Central Knot manages ${name} now.`, ...tail };
+    return { text: `Central Knot manages ${name} now. No item there needed changing.` };
+  }
   const clauses = [
     written ? `Central Knot’s version written there for ${plural(written, 'item')}${over ? ` (${over} over ${name}’s ${over === 1 ? 'copy, saved as a version: History can restore it' : 'copies, saved as versions: History can restore them'})` : ''}` : '',
     removed ? (removed === 1 ? '1 copy of an item that is off removed' : `${removed} copies of items that are off removed`) : '',
-    left ? `${plural(left, 'item')} not changed there this time (its row says why)` : '',
+    left.length ? (left.length === 1 ? `${labelOf(left[0]!)} wasn’t changed` : `${left.length} items weren’t changed`) : '',
   ].filter(Boolean);
-  if (!clauses.length) return { text: `Central Knot manages ${name} now. No item there needed changing.` };
-  return { text: `Central Knot manages ${name} now: ${listed(clauses)}.`, note: 'Each change there is in History.', warn: left > 0 };
+  return { text: `Central Knot manages ${name} now: ${listed(clauses)}.`, ...tail };
 }

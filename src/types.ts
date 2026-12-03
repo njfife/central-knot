@@ -489,9 +489,11 @@ export interface Arrival { tool: HarnessId; since: string; copied?: number }
  * items that are Off there, removed; and items there Central Knot doesn't hold, found (counted by kind, a kind with none absent),
  * or taken in by Synchronize everything where it is on. `changing`: each item those are about, from its own plan, in plan order.
  * `unread`: the kinds whose file or folder there, or whose own record in Central Knot, can't be read, so what it does to them is
- * not known (their counts say nothing).
+ * not known (their counts say nothing). `held`: items waiting on an unseen copy or locked folder there (absent when empty).
  */
-export interface JoinCounts { written: number; kept: number; removed: number; found: Partial<Record<ItemKind, number>>; takenIn: number; changing: JoinItem[]; unread: ItemKind[] }
+export interface JoinCounts { written: number; kept: number; removed: number; found: Partial<Record<ItemKind, number>>; takenIn: number; changing: JoinItem[]; unread: ItemKind[]; held?: JoinHeld[] }
+/** One item managing a tool again leaves waiting because its copy is unseen or its destination folder is locked. */
+export interface JoinHeld { kind: ItemKind; key: string; name: string; reason: string }
 /**
  * One item managing a tool again changes, from its own plan (librarypass.ts joinCounts): its kind, key and name; what the pass
  * does there (writes Central Knot's version, removes a copy of an item that is off, only saves its copy, or takes a found item
@@ -1208,7 +1210,7 @@ export interface LibraryView {
   problems: string[];
   /** The managed tools whose whole file or folder of this kind couldn't be read, or isn't there just now: what they hold of it isn't known (librarypass.ts unreadIn). */
   unread: HarnessId[];
-  /** Per-tool reasons for entries in `unread` where the underlying whole-file read failed (servers.ts). */
+  /** Per-tool reasons for entries in `unread` (librarypass.ts unreadReasons). */
   unreadReasons?: Partial<Record<HarnessId, string>>;
   /** What a pass did on its own since the page last read. */
   notices: SyncNotice[];

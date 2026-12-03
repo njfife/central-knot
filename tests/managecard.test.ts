@@ -341,3 +341,92 @@ test('Leaving a tool out on Harnesses offers Manage <Tool> again on the result b
   await settle();
   assert.equal(asked.length, beforeStale, 'guarded when home changed');
 });
+
+test('The Manage question names waiting items and groups identical reasons, keeping same-named items apart and Sync off words intact', async () => {
+  const lockMsg = 'Codex’s skills folder (/home/.codex/skills) can’t be written, so Central Knot can’t change the skill there. Once the folder’s permissions let it, Codex catches up when sync runs.';
+  const agentMsg = 'Codex’s agents folder (/home/.codex/agents) can’t be written, so Central Knot can’t change the agent there. Once the folder’s permissions let it, Codex catches up when sync runs.';
+  open();
+  const said = async (some: Partial<JoinCounts>) => { answers.read = { counts: counts(some), plugins: false }; await press('manage-codex-cli'); return question(); };
+  assert.equal(await said({ held: [{ kind: 'skill', key: 'standup', name: 'standup', reason: lockMsg }] }),
+    `standup will wait: ${lockMsg}`, '1 held item replaces Changes no item');
+  assert.equal(await said({ held: [{ kind: 'skill', key: 'standup', name: 'standup', reason: lockMsg }, { kind: 'skill', key: 'todo', name: 'todo', reason: lockMsg }] }),
+    `2 items will wait: ${lockMsg}`, '2 held items sharing one reason are grouped');
+  assert.equal(await said({ held: [{ kind: 'skill', key: 'notes', name: 'notes', reason: lockMsg }, { kind: 'agent', key: 'notes', name: 'notes', reason: agentMsg }] }),
+    `notes (skill) will wait: ${lockMsg} notes (agent) will wait: ${agentMsg}`, 'same-named items of two kinds are told apart');
+  assert.equal(await said({ kept: 1, changing: [item('notes', 'keep', 1)], held: [{ kind: 'skill', key: 'notes', name: 'notes', reason: lockMsg }] }),
+    `Saves Codex’s copy of notes as a version. notes will wait: ${lockMsg}`, 'saved version and waiting write are said apart');
+  open({ syncOn: false });
+  assert.equal(await said({ held: [{ kind: 'skill', key: 'standup', name: 'standup', reason: lockMsg }] }),
+    `standup will wait: ${lockMsg} With Automatic sync off, Sync once brings it into line; a click on an item brings that item.`, 'Sync off sentence stays');
+});
+
+test('The Manage result reports held items, unread locations and stopped kinds truthfully, with History note only when something changed', async () => {
+  const lockMsg = 'Codex’s skills folder (/home/.codex/skills) can’t be written.';
+  const tomlMsg = '/home/.codex/config.toml could not be read as TOML, so its servers are not offered and it is never written.';
+  const stoppedMsg = 'The agents record is damaged. Nothing was written or deleted. Put the record back, then try again.';
+  const written = (name: string, of?: 'skills' | 'mcp' | 'agents') => ({ item: name, harness: 'codex-cli' as const, outcome: 'written' as const, message: '', ...(of ? { of } : {}) });
+  const held = (name: string, message: string, of?: 'skills' | 'mcp' | 'agents') => ({ item: name, harness: 'codex-cli' as const, outcome: 'held' as const, message, ...(of ? { of } : {}) });
+  // 1 held item alone: names item, bare reason below, warn true, no History note, no "No item there needed changing." or "(its row says why)".
+  assert.deepEqual(doneWords('codex-cli', true, true, [held('standup', lockMsg, 'skills')]), {
+    text: 'Central Knot manages Codex now. standup wasn’t changed.',
+    reasons: [lockMsg], warn: true,
+  });
+  // N held items sharing 1 reason: emits reason once.
+  assert.deepEqual(doneWords('codex-cli', true, true, [held('standup', lockMsg, 'skills'), held('todo', lockMsg, 'skills')]), {
+    text: 'Central Knot manages Codex now. 2 items weren’t changed.',
+    reasons: [lockMsg], warn: true,
+  });
+  // 2 held items of same name across two kinds with distinct reasons: each item named with kind before its reason.
+  assert.deepEqual(doneWords('codex-cli', true, true, [held('notes', lockMsg, 'skills'), held('notes', tomlMsg, 'mcp')], [tomlMsg]), {
+    text: 'Central Knot manages Codex now. 2 items weren’t changed.',
+    reasons: [['notes (skill)', `: ${lockMsg}`], ['notes (MCP server)', `: ${tomlMsg}`]], warn: true,
+  });
+  // Real result takes precedence over a duplicate held result for the same kind and item; another kind's same-named item stays separate.
+  assert.deepEqual(doneWords('codex-cli', true, true, [held('notes', lockMsg, 'skills'), written('notes', 'skills'), held('notes', tomlMsg, 'mcp')]), {
+    text: 'Central Knot manages Codex now: Central Knot’s version written there for 1 item and notes (MCP server) wasn’t changed.',
+    note: 'Each change there is in History.', reasons: [tomlMsg], warn: true,
+  });
+  // 0 owed items with an unread location: no "so nothing changed there", no History note.
+  assert.deepEqual(doneWords('codex-cli', true, true, [], [tomlMsg]), {
+    text: 'Central Knot manages Codex now.',
+    reasons: [tomlMsg], warn: true,
+  });
+  // 1 written item alongside a kind stopped on its own record: keeps single-write wording + History note + stopped reason.
+  assert.deepEqual(doneWords('codex-cli', true, true, [written('notes', 'skills')], [stoppedMsg]), {
+    text: 'Central Knot manages Codex now: Central Knot’s notes is written there.',
+    note: 'Each change there is in History.', reasons: [stoppedMsg], warn: true,
+  });
+
+  // Wiring through manageTool: distinguishes tool's own unread location from another tool's and from a kind's own stopped record.
+  open();
+  const after = structuredClone(app.home!);
+  after.sync.managed = ['claude-cli', 'codex-cli'];
+  after.skills.tools = ['claude-cli', 'codex-cli'];
+  after.mcp.tools = ['claude-cli', 'codex-cli'];
+  after.mcp.unread = ['claude-cli'];
+  after.mcp.unreadReasons = { 'claude-cli': '/home/.claude.json could not be read.' };
+  after.agents.tools = ['claude-cli', 'codex-cli'];
+  after.agents.gate = { state: 'stopped', reason: stoppedMsg };
+  after.agents.unread = ['codex-cli'];
+  after.agents.unreadReasons = { 'codex-cli': 'Codex’s agents folder /home/.codex/agents is there but could not be read.' };
+  answers.manage = { view: after, did: [written('notes', 'skills')] };
+  await manageTool('codex-cli', true, '/home');
+  assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.note, app.outcome?.reasons], [
+    'Central Knot manages Codex now: Central Knot’s notes is written there.',
+    true, 'Each change there is in History.',
+    [stoppedMsg, 'Codex’s agents folder /home/.codex/agents is there but could not be read.'],
+  ], 'reports both stopped agents record and Codex’s unread agents folder, ignoring Claude Code’s unread MCP file');
+
+  // A stopped kind the tool does not support (Antigravity does not hold agents) is omitted.
+  const anti = structuredClone(after);
+  anti.sync.present = ['claude-cli', 'antigravity-cli'];
+  anti.sync.managed = ['claude-cli', 'antigravity-cli'];
+  anti.skills.tools = ['claude-cli', 'antigravity-cli'];
+  anti.mcp.tools = ['claude-cli', 'antigravity-cli'];
+  anti.agents.tools = ['claude-cli'];
+  answers.manage = { view: anti, did: [] };
+  await manageTool('antigravity-cli', true, '/home');
+  assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.reasons], [
+    'Central Knot manages Antigravity now. No item there needed changing.', undefined, undefined,
+  ], 'unsupported stopped kind is not reported for Antigravity');
+});

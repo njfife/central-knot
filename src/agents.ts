@@ -25,7 +25,7 @@ import { libraryAction } from './historyactions.ts';
 import { itemKey, listed, noteAgainst, pendingEdits, plan } from './library.ts';
 import { libraryWords } from './libraryrow.ts';
 import type { LibraryItem, Version, VersionChange } from './library.ts';
-import { copiesOf, foundFacts, lookFor, restore, runPass, unreadIn, unseenIn, type Disk, type Kind, type KindLibrary, type Look, type PassOptions, type Wanted } from './librarypass.ts';
+import { copiesOf, foundFacts, lookFor, restore, runPass, unreadIn, unreadReasons, unseenIn, type Disk, type Kind, type KindLibrary, type Look, type PassOptions, type Wanted } from './librarypass.ts';
 import { mergeAgent } from './merge.ts';
 import { partsHolding, pluginHolds, type ThroughWhichPlugin } from './plugins.ts';
 import { agentsKeptIn, type AgentTool } from './presence.ts';
@@ -75,11 +75,11 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
     const read = await readAgents(context, tool, library.items), folder = agentsFolder(context, tool);
     disk.problems.push(...read.problems);
     for (const key of read.skills) disk.skills.get(tool)?.add(key);
-    const locked = `${nameOf(tool)}’s ${agentsKeptIn[tool]} can’t be written, so Central Knot can’t change the agent there. `
+    const locked = `${nameOf(tool)}’s ${agentsKeptIn[tool]} (${folder}) can’t be written, so Central Knot can’t change the agent there. `
       + `Once the folder’s permissions let it, ${nameOf(tool)} catches up when sync runs.`;
     if (await exists(folder) && await folderAccess(context, folder, constants.W_OK).then(() => false, () => true)) disk.locked.set(tool, { why: locked });
-    for (const key of read.unreadable.keys()) {
-      const what = key === '*' ? agentsKeptIn[tool] : 'file for this agent';
+    for (const [key, path] of read.unreadable) {
+      const what = key === '*' ? `${agentsKeptIn[tool]} ${path}` : `file for this agent (${path})`;
       disk.unseen.set(`${tool}:${key}`, `${nameOf(tool)}’s ${what} is there but could not be read. Nothing changes there until it reads again.`);
     }
     for (const entry of read.entries) {
@@ -295,7 +295,8 @@ export async function agentsView(context: ShareContext, tools: HarnessId[], noti
   for (const key of keys) items.push(await rowFacts(look, key, live.find(item => item.key === key), fromSource.get(key)));
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread: unreadIn(look.disk, managed), notices };
+  const reasons = unreadReasons(look.disk, managed), unread = unreadIn(look.disk, managed);
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread, ...(reasons ? { unreadReasons: reasons } : {}), notices };
 }
 
 /**

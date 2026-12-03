@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { withLock } from './fslock.ts';
+import { lockSkip, withLock } from './fslock.ts';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { agentsView, applyAgents, restoreAgent } from '../src/agents.ts';
@@ -506,7 +506,7 @@ test('Use Codex’s copy on an entry about Codex still works once Codex is not m
   } finally { await b.cleanup(); }
 });
 
-test('A copy a pass could not put in a tool has no entry until a later pass puts it there: a skills folder that can’t be written', async () => {
+test('A copy a pass could not put in a tool has no entry until a later pass puts it there: a skills folder that can’t be written', { skip: lockSkip }, async () => {
   const b = await box();
   try {
     await b.turnOn();
@@ -514,8 +514,24 @@ test('A copy a pass could not put in a tool has no entry until a later pass puts
     await mkdir(join(b.home, '.claude/skills/todo'), { recursive: true });
     await writeFile(join(b.home, '.claude/skills/todo/SKILL.md'), '---\nname: todo\ndescription: Todo.\n---\n\nDo things.\n');
     await applySkills(b.context, await b.managed(), [{ key: 'todo', on: true, except: [] }]);
-    await withLock(join(b.home, '.codex/skills'), 'dir-readonly', async () => {
-      await turnCodexOn(b);
+    const codexSkills = join(b.home, '.codex/skills');
+    const lockedReason = `Codex’s skills folder (${codexSkills}) can’t be written, so Central Knot can’t change the skill there. Once the folder’s permissions let it, Codex catches up when sync runs.`;
+    let lockedForecast: JoinCounts;
+    await withLock(codexSkills, 'dir-readonly', async () => {
+      lockedForecast = await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false);
+      assert.deepEqual([lockedForecast.written, lockedForecast.changing, lockedForecast.held],
+        [0, [], [{ kind: 'skill', key: 'todo', name: 'todo', reason: lockedReason }]], 'forecast names the waiting item and locked folder path');
+    });
+    // Unlocking between the question and confirm changes the forecast so nothing is written before asking again.
+    const unlockedForecast = await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false);
+    assert.deepEqual([unlockedForecast.written, unlockedForecast.held, sameJoin(unlockedForecast, lockedForecast!)], [1, undefined, false]);
+    await withLock(codexSkills, 'dir-readonly', async () => {
+      assert.equal(sameJoin(await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false), lockedForecast!), true, 'order stays stable while still locked');
+      assert.deepEqual(await chooseTools(b.context, 'codex-cli', true), {});
+      const done = await b.pass();
+      assert.deepEqual(done.skills?.results.filter(result => result.harness === 'codex-cli'), [], 'regular pass results stay quiet on held locked folders');
+      assert.deepEqual(done.skills?.unread?.filter(result => result.harness === 'codex-cli'),
+        [{ item: 'todo', harness: 'codex-cli', outcome: 'held', removal: false, message: lockedReason }], 'pass unread carries the blocked item and path reason');
       assert.deepEqual([await b.read('.codex/skills/todo/SKILL.md'), (await b.history()).filter(event => event.cause === 'in-line' && event.only)], [undefined, []]);
     });
     await b.pass();
@@ -699,4 +715,110 @@ test('A left-out agent’s or server’s file is checked against its folder befo
     await symlink(join(b.base, 'outside.toml'), join(b.home, CODEX.config));
     assert.equal(await file('mcp', 'docs'), undefined, 'Codex’s settings file a link out of its folder');
   } finally { await b.cleanup(); }
+});
+
+test('Manage rejoin keeps malformed MCP bytes untouched, reports a kind stopped on its own record beside a write, and counts a saved copy apart from a blocked write', { skip: lockSkip }, async () => {
+  // Owed MCP server with malformed config.toml + 0 owed items with malformed config.toml.
+  const b = await box();
+  try {
+    await b.turnOn();
+    await b.pass();
+    await chooseTools(b.context, 'codex-cli', false);
+    const brokenToml = '[mcp_servers.docs\ncommand = "docs-server"\n';
+    await writeFile(join(b.home, CODEX.config), brokenToml);
+    // 0 MCP items owed (docs already applied before Codex left out): pass.servers.unread is empty, view carries unread + unreadReasons.
+    await chooseTools(b.context, 'codex-cli', true);
+    const zeroPass = await b.pass();
+    const zeroView = await serversView(b.context, await b.managed());
+    assert.deepEqual([zeroPass.servers?.unread, zeroView.unread, await b.read(CODEX.config)], [[], ['codex-cli'], brokenToml]);
+    assert.match(zeroView.unreadReasons?.['codex-cli'] ?? '', /config\.toml could not be read as TOML/);
+    // Now add a new On MCP server while Codex is left out: pass.servers.unread carries it held.
+    await chooseTools(b.context, 'codex-cli', false);
+    await writeFile(join(b.home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { ...docs().mcpServers, relay: { type: 'local', command: 'relay-server', tools: ['*'] } } }));
+    await applyServers(b.context, await b.managed(), [{ key: 'relay', on: true, except: [] }]);
+    assert.deepEqual((await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false)).unread, ['mcp']);
+    await chooseTools(b.context, 'codex-cli', true);
+    const owedPass = await b.pass();
+    const heldRelay = owedPass.servers?.unread?.filter(result => result.harness === 'codex-cli');
+    assert.deepEqual(heldRelay?.map(r => [r.item, r.outcome, r.removal]), [['relay', 'held', false]]);
+    assert.match(heldRelay?.[0]?.message ?? '', /config\.toml could not be read as TOML/);
+    assert.equal(await b.read(CODEX.config), brokenToml);
+  } finally { await b.cleanup(); }
+
+  // One kind stopped on its own record (agents.json damaged) while another kind writes (todo skill) + one success beside one refusal (locked agents folder).
+  const c = await box();
+  try {
+    await c.turnOn();
+    await c.pass();
+    await chooseTools(c.context, 'codex-cli', false);
+    await mkdir(join(c.home, '.claude/skills/todo'), { recursive: true });
+    await writeFile(join(c.home, '.claude/skills/todo/SKILL.md'), '---\nname: todo\ndescription: Todo.\n---\n\nDo things.\n');
+    await applySkills(c.context, await c.managed(), [{ key: 'todo', on: true, except: [] }]);
+    const savedAgents = await readFile(join(c.home, '.central-knot/agents.json'), 'utf8');
+    await writeFile(join(c.home, '.central-knot/agents.json'), '{ not json');
+    const forecast = await whatJoiningDoes(c.context, await c.managed(), 'codex-cli', false);
+    assert.deepEqual([forecast.written, forecast.unread], [1, ['agent']]);
+    await chooseTools(c.context, 'codex-cli', true);
+    const mixedStop = await c.pass();
+    const aView = await agentsView(c.context, await c.managed());
+    assert.deepEqual([mixedStop.skills?.results.filter(r => r.harness === 'codex-cli').map(r => [r.item, r.outcome]), aView.gate.state, (await syncGate(c.context)).state],
+      [[['todo', 'written']], 'stopped', 'ready']);
+    assert.match(aView.gate.state === 'stopped' ? aView.gate.reason : '', /The agents record is damaged/);
+    // Restore agents.json; now one success (skills write) beside one refusal (locked agents folder holding a new agent).
+    await writeFile(join(c.home, '.central-knot/agents.json'), savedAgents);
+    await chooseTools(c.context, 'codex-cli', false);
+    await mkdir(join(c.home, '.claude/skills/second'), { recursive: true });
+    await writeFile(join(c.home, '.claude/skills/second/SKILL.md'), '---\nname: second\ndescription: Second.\n---\n\nSecond.\n');
+    await applySkills(c.context, await c.managed(), [{ key: 'second', on: true, except: [] }]);
+    await writeFile(join(c.home, '.claude/agents/planner.md'), '---\nname: planner\ndescription: Plans.\n---\n\nPlan work.\n');
+    await applyAgents(c.context, await c.managed(), [{ key: 'planner', on: true, except: [] }]);
+    const codexAgents = join(c.home, '.codex/agents');
+    await withLock(codexAgents, 'dir-readonly', async () => {
+      const mixForecast = await whatJoiningDoes(c.context, await c.managed(), 'codex-cli', false);
+      assert.deepEqual([mixForecast.written, mixForecast.held?.map(h => [h.kind, h.key, h.name])], [1, [['agent', 'planner', 'planner']]]);
+      assert.ok(mixForecast.held?.[0]?.reason.includes(codexAgents), mixForecast.held?.[0]?.reason ?? '');
+      await chooseTools(c.context, 'codex-cli', true);
+      const mixPass = await c.pass();
+      assert.deepEqual(mixPass.skills?.results.filter(r => r.harness === 'codex-cli').map(r => [r.item, r.outcome]), [['second', 'written']]);
+      assert.deepEqual(mixPass.agents?.unread?.filter(r => r.harness === 'codex-cli').map(r => [r.item, r.outcome]), [['planner', 'held']]);
+      assert.ok(mixPass.agents?.unread?.[0]?.message.includes(codexAgents));
+    });
+  } finally { await c.cleanup(); }
+
+  // A saved version (does: 'keep') and a blocked write (plugins.json damaged holding a plugin-linked skill) are counted apart.
+  const d = await box();
+  try {
+    await d.turnOn();
+    await d.pass();
+    const skillsPath = join(d.home, '.central-knot/skills.json');
+    const skillsRecord = JSON.parse(await readFile(skillsPath, 'utf8'));
+    skillsRecord.items.notes.source = 'plug-1';
+    skillsRecord.items.notes.versions[0].from = { how: 'source', link: 'plugin:kit@team' };
+    await writeFile(skillsPath, JSON.stringify(skillsRecord));
+    await chooseTools(d.context, 'codex-cli', false);
+    await writeFile(join(d.home, CODEX.skill), skillText('Codex’s edited copy while left out.'));
+    await writeFile(join(d.home, '.central-knot/plugins.json'), '{ damaged');
+    const keepAndHold = await whatJoiningDoes(d.context, await d.managed(), 'codex-cli', false);
+    assert.deepEqual([keepAndHold.kept, keepAndHold.written, keepAndHold.changing.map(item => [item.key, item.does, item.saves]), keepAndHold.held?.map(h => [h.kind, h.key])],
+      [1, 0, [['notes', 'keep', 1]], [['skill', 'notes']]]);
+    assert.match(keepAndHold.held?.[0]?.reason ?? '', /plugins record is damaged/i);
+  } finally { await d.cleanup(); }
+
+  // Synchronize everything take-in while Codex's skills folder is locked: reported once in results, not duplicated in unread.
+  const e = await box();
+  try {
+    await e.turnOn();
+    await e.pass();
+    await setSyncEverything(e.context, true);
+    await mkdir(join(e.home, '.claude/skills/auto-held'), { recursive: true });
+    await writeFile(join(e.home, '.claude/skills/auto-held/SKILL.md'), '---\nname: auto-held\ndescription: Auto.\n---\n\nAuto.\n');
+    await withLock(join(e.home, '.codex/skills'), 'dir-readonly', async () => {
+      const first = await e.pass();
+      assert.deepEqual(first.skills?.results.filter(r => r.harness === 'codex-cli').map(r => [r.item, r.outcome]), [['auto-held', 'held']]);
+      assert.deepEqual(first.skills?.unread?.filter(r => r.harness === 'codex-cli'), [], 'already in results, so unread does not duplicate it');
+      const next = await e.pass();
+      assert.deepEqual(next.skills?.results.filter(r => r.harness === 'codex-cli'), [], 'later pass keeps results quiet');
+      assert.deepEqual(next.skills?.unread?.filter(r => r.harness === 'codex-cli').map(r => [r.item, r.outcome]), [['auto-held', 'held']]);
+    });
+  } finally { await e.cleanup(); }
 });

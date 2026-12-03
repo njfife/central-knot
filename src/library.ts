@@ -549,10 +549,10 @@ export const theVersion = (from: Origin) => `the version ${from.how === 'was-in'
  * it as it is) or `held` (it can't be given the item; with `anotherWay`, it has the item another way: the header says which is
  * which), and `why` says it on the page. THE SHARED FOLDER:
  * `throughShared`, the other way is that folder, at its folder there; `sharedWay`, it had it so and that folder (`copy`) or its
- * link to it (`link`) was deleted by hand.
+ * link to it (`link`) was deleted by hand; `locked`, the tool's own folder cannot be written.
  */
 export type HarnessCopy = { is: 'present'; hash: string; at?: number; anotherWay?: string; throughShared?: string }
-  | { is: 'absent'; sharedWay?: 'copy' | 'link' } | { is: 'unseen'; why: string } | { is: 'held'; why: string; anotherWay?: true; throughShared?: string };
+  | { is: 'absent'; sharedWay?: 'copy' | 'link' } | { is: 'unseen'; why: string } | { is: 'held'; why: string; anotherWay?: true; throughShared?: string; locked?: true };
 
 /**
  * Whether the item should be in this harness's own folder: wanted there (wantedIn), and the harness doesn't have it another
