@@ -31,7 +31,10 @@ export function resolveHarness(home: HomeView, asked?: HarnessId, { last, tab }:
   return harnessManaged(home, tool) ? { tool, tab: tab && HARNESS_TABS.includes(tab) ? tab : HARNESS_TABS[0] } : { tool };
 }
 
-/** Synchronizes `state.harness` and (for managed tools) `state.harnessTab` before Harnesses draws, dropping a departing tool's Manage question and result. */
+/**
+ * Synchronizes `state.harness` and (for managed tools) `state.harnessTab` before Harnesses draws, dropping a departing tool's
+ * Manage question, inline base UI and result, and claiming any waiting base result (`claimWaitingOutcome`).
+ */
 export function syncHarnessPlace(): { tool?: HarnessId; tab?: HarnessTab } {
   if (state.page !== 'harnesses' || !state.home) return {};
   const prev = state.harness, next = resolveHarness(state.home, undefined, { last: prev, tab: state.harnessTab });

@@ -700,7 +700,7 @@ test('Harnesses inline base review enforces locks, scopes save/undo, keeps confl
     };
     findById(rendered, 'outcome-undo-base')!.click();
     await flush();
-    assert.match(app.said.text, /The replaced text is under Earlier versions\.$/, 'Harnesses Undo uses concise Earlier versions sentence');
+    assert.equal(app.said.text, 'The base instructions are back as they were, and so is CLAUDE.md.', 'Harnesses Undo omits Earlier versions when this tab’s file was not written');
     assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-base-go-codex-cli', 'Undo returns focus to originating control');
 
     // Multi-file Update opens inline review directly without Each file heading and Cancel returns focus to #ins-base-go-codex-cli.
@@ -801,7 +801,7 @@ test('Harnesses inline base review enforces locks, scopes save/undo, keeps confl
   }
 });
 
-test('Item 1: late base save announces while away, preserves Plugins run, and waits with Undo until returning to its tab', async () => {
+test('late base save announces while away, preserves Plugins run, and waits with Undo until returning to its tab', async () => {
   const { putPageData } = await import('../src/pagedata.ts');
   const { market, resetMarket, turnPlugin } = await import('../src/pluginstate.ts');
   let files = [
@@ -822,7 +822,10 @@ test('Item 1: late base save announces while away, preserves Plugins run, and wa
   app.base = baseView;
   app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
   Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
-  const draw = () => { rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode; };
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode;
+  };
   setRenderer(draw);
   try {
     // 1. Leave for Instructions during Save: status bar announces on Instructions, no band/Undo there, returning shows band + Undo.
@@ -906,7 +909,7 @@ test('Item 1: late base save announces while away, preserves Plugins run, and wa
   }
 });
 
-test('Item 2: Harnesses tab base openers stay disabled with reading/failed reason until state.base arrives', () => {
+test('Harnesses tab base openers stay disabled with reading/failed reason until state.base arrives', () => {
   const editedFiles = [
     makeFile('claude-cli', 'same'),
     makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
@@ -940,7 +943,7 @@ test('Item 2: Harnesses tab base openers stay disabled with reading/failed reaso
   assert.equal('disabled' in findById(rendered, 'ins-base-go-codex-cli')!.attrs, false, 'opener enables once state.base arrives');
 });
 
-test('Item 3: Update opener count matches review write plan when an unchosen file holds a restored base block', () => {
+test('Update opener count matches review write plan when an unchosen file holds a restored base block', () => {
   const files = [
     makeFile('claude-cli', 'older', { text: withBase('Own line.\n', '- Older.\n'), base: { chosen: true, state: 'older', own: 'Own line.\n', copy: '- Older.\n', leftPlain: false } }),
     makeFile('copilot-cli', 'missing', { exists: false, text: '', base: { chosen: true, state: 'missing', own: '', copy: undefined, leftPlain: false } }),
@@ -965,7 +968,7 @@ test('Item 3: Update opener count matches review write plan when an unchosen fil
   }
 });
 
-test('Item 4: Harnesses in-place base choice uses baseLock rather than card lockedWhy on a restoring draft', () => {
+test('Harnesses in-place base choice uses baseLock rather than card lockedWhy on a restoring draft', () => {
   const files = [
     makeFile('claude-cli', 'same'),
     makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
@@ -998,7 +1001,7 @@ test('Item 4: Harnesses in-place base choice uses baseLock rather than card lock
   }
 });
 
-test('Item 5: active inline review folds the edited-copy choice to its strip line and Cancel reopens it with its diff intact', () => {
+test('active inline review folds the edited-copy choice to its strip line and Cancel reopens it with its diff intact', () => {
   const files = [
     makeFile('claude-cli', 'same'),
     makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
@@ -1033,6 +1036,225 @@ test('Item 5: active inline review folds the edited-copy choice to its strip lin
   } finally {
     forgetHarnessInsUi();
     app.baseEdit = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('Harnesses Undo names Earlier versions only when this tab’s file was written back', async () => {
+  let files = [
+    makeFile('claude-cli', 'same'),
+    makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited in Codex.\n', leftPlain: false } }),
+  ];
+  let baseView = { path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h1', tools: ['claude-cli', 'codex-cli'] as HarnessId[], versions: [], drafters: [] as HarnessId[] };
+  let applyReply: () => Promise<unknown> = async () => ({ written: [], left: [] });
+  let undoReply: () => Promise<unknown> = async () => ({ written: [], left: [] });
+  apiHooks.instructions = async () => files;
+  apiHooks.instructionBase = async () => baseView;
+  apiHooks.applyBase = () => applyReply();
+  apiHooks.undoBase = () => undoReply();
+  setupBase(files);
+  app.base = baseView;
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  try {
+    // Undoing "Make Codex's copy the base" on Codex's tab writes back CLAUDE.md, not AGENTS.md: omit "Earlier versions".
+    draw();
+    findById(rendered, 'ins-base-go-codex-cli')!.click();
+    findById(rendered, 'base-usecopy-codex-cli')!.click();
+    applyReply = async () => {
+      files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'same')];
+      baseView = { ...baseView, text: '- Edited in Codex.\n', hash: 'base-h2' };
+      return {
+        written: [{ tool: 'claude-cli', path: FILE_NAMES['claude-cli'], before: 'old', afterHash: 'h-new' }],
+        left: [],
+        undo: { text: '- Shared.\n', list: { tools: ['claude-cli', 'codex-cli'], written: {}, leftPlain: {} }, baseHash: 'base-h2', files: [] },
+      };
+    };
+    findById(rendered, 'base-save')!.click();
+    await flush();
+    undoReply = async () => {
+      files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited in Codex.\n', leftPlain: false } })];
+      baseView = { ...baseView, text: '- Shared.\n', hash: 'base-h1' };
+      return { written: [{ tool: 'claude-cli', path: FILE_NAMES['claude-cli'], before: 'new', afterHash: 'h-old' }], left: [] };
+    };
+    findById(rendered, 'outcome-undo-base')!.click();
+    await flush();
+    assert.equal(app.said.text, 'The base instructions are back as they were, and so is CLAUDE.md.');
+
+    // Undoing "Replace Codex's copy with the base" writes back AGENTS.md itself: keep "The replaced text is under Earlier versions."
+    findById(rendered, 'ins-base-go-codex-cli')!.click();
+    findById(rendered, 'base-restore-codex-cli')!.click();
+    applyReply = async () => {
+      files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'same')];
+      return {
+        written: [{ tool: 'codex-cli', path: FILE_NAMES['codex-cli'], before: 'edited', afterHash: 'h-same' }],
+        left: [],
+        undo: { text: '- Shared.\n', list: { tools: ['claude-cli', 'codex-cli'], written: {}, leftPlain: {} }, baseHash: 'base-h1', files: [] },
+      };
+    };
+    findById(rendered, 'base-save')!.click();
+    await flush();
+    undoReply = async () => {
+      files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited in Codex.\n', leftPlain: false } })];
+      return { written: [{ tool: 'codex-cli', path: FILE_NAMES['codex-cli'], before: 'same', afterHash: 'h-ed' }], left: [] };
+    };
+    findById(rendered, 'outcome-undo-base')!.click();
+    await flush();
+    assert.equal(app.said.text, 'AGENTS.md is back as it was. The replaced text is under Earlier versions.');
+  } finally {
+    delete apiHooks.instructions;
+    delete apiHooks.instructionBase;
+    delete apiHooks.applyBase;
+    delete apiHooks.undoBase;
+    forgetHarnessInsUi();
+    app.baseEdit = undefined;
+    app.outcome = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('Update review omits the write-into summary sentence and openers say Review the changes to these files', () => {
+  const files = [
+    makeFile('claude-cli', 'older', { text: withBase('Own line.\n', '- Older.\n'), base: { chosen: true, state: 'older', own: 'Own line.\n', copy: '- Older.\n', leftPlain: false } }),
+    makeFile('copilot-cli', 'missing', { exists: false, text: '', base: { chosen: true, state: 'missing', own: '', copy: undefined, leftPlain: false } }),
+    makeFile('codex-cli', 'same', { text: withBase('Own line.\n', '- Shared.\n'), base: { chosen: false, state: 'same', own: 'Own line.\n', copy: '- Shared.\n', leftPlain: false } }),
+  ];
+  setupBase(files);
+  app.base!.tools = ['claude-cli', 'copilot-cli'];
+  app.home = makeHarnessHome(['claude-cli', 'copilot-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = harnessesPage() as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  try {
+    draw();
+    assert.equal(findById(rendered, 'ins-base-go-copilot-cli')!.attrs.title, 'Review the changes to these files');
+    const card = baseCard(files) as unknown as FakeNode;
+    assert.equal(findById(card, 'base-update')!.attrs.title, 'Review the changes to these files');
+    findById(rendered, 'ins-base-go-copilot-cli')!.click();
+    const reviewCard = findById(rendered, 'base-review-card')!;
+    assert.equal(findNode(reviewCard, el => el.classList.contains('ins-review-title')), undefined, 'Update review omits write-into sentence');
+    assert.doesNotMatch(textOf(reviewCard), /Write the base instructions into/);
+    assert.equal(textOf(findById(rendered, 'base-save')), 'Update 3 files');
+  } finally {
+    forgetHarnessInsUi();
+    app.baseEdit = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('untyped base review or edit left open on Instructions does not lock Harnesses tab; typed draft locks with review or edit', () => {
+  const files = [
+    makeFile('claude-cli', 'same'),
+    makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
+  ];
+  setupBase(files);
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  try {
+    // Untyped review left open on Instructions does not lock Harnesses and is replaced cleanly on click.
+    app.baseEdit = { text: '- Shared.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'review', source: { kind: 'update' } };
+    draw();
+    assert.equal('disabled' in findById(rendered, 'ins-base-go-codex-cli')!.attrs, false, 'untyped base review on Instructions does not lock tab');
+    findById(rendered, 'ins-base-go-codex-cli')!.click();
+    findById(rendered, 'base-usecopy-codex-cli')!.click();
+    assert.equal(app.baseEdit?.source?.kind, 'copy', 'opening a tab review replaces untyped Instructions review');
+    assert.ok(findById(rendered, 'base-review-card'));
+    findById(rendered, 'base-back')!.click();
+
+    // Untouched edit left open on Instructions does not lock Harnesses either.
+    app.baseEdit = { text: '- Shared.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'edit' };
+    draw();
+    assert.equal('disabled' in findById(rendered, 'ins-base-go-codex-cli')!.attrs, false, 'untouched base edit on Instructions does not lock tab');
+
+    // Typed draft in review locks with "review"; in edit locks with "edit".
+    app.baseEdit = { text: '- Typed.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'review' };
+    draw();
+    const lockedReview = findById(rendered, 'ins-base-go-codex-cli')!;
+    assert.equal('disabled' in lockedReview.attrs, true);
+    assert.equal(lockedReview.attrs.title, 'Finish or cancel the base instructions review first.');
+
+    app.baseEdit = { text: '- Typed.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], stage: 'edit' };
+    draw();
+    const lockedEdit = findById(rendered, 'ins-base-go-codex-cli')!;
+    assert.equal('disabled' in lockedEdit.attrs, true);
+    assert.equal(lockedEdit.attrs.title, 'Finish or cancel the base instructions edit first.');
+
+    // On Instructions, starting a base edit keeps an earlier-version restoring review open on a tool card (matching next).
+    app.page = 'instructions';
+    app.baseEdit = undefined;
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Earlier.\n', hash: 'h-claude-cli', stage: 'review', restoring: true };
+    draw();
+    findById(rendered, 'base-edit')!.click();
+    assert.equal(app.instructionEdit?.tool, 'claude-cli', 'startBaseEdit keeps earlier-version review open on Instructions');
+    assert.equal((app.baseEdit as { stage?: string } | undefined)?.stage, 'edit');
+  } finally {
+    forgetHarnessInsUi();
+    app.baseEdit = undefined;
+    app.instructionEdit = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('shared symlinked file copy-as-base result names every tool that reads the file', async () => {
+  const sharedCopy = { chosen: true, state: 'edited' as const, own: 'Own.\n', copy: '- Edited shared.\n', leftPlain: false };
+  let files = [
+    makeFile('claude-cli', 'edited', { sameFile: ['codex-cli'], base: sharedCopy }),
+    makeFile('codex-cli', 'edited', { sameFile: ['claude-cli'], base: sharedCopy }),
+    makeFile('copilot-cli', 'same'),
+  ];
+  let baseView = { path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h1', tools: ['claude-cli', 'codex-cli', 'copilot-cli'] as HarnessId[], versions: [], drafters: [] as HarnessId[] };
+  apiHooks.instructions = async () => files;
+  apiHooks.instructionBase = async () => baseView;
+  apiHooks.applyBase = async () => {
+    files = [
+      makeFile('claude-cli', 'same', { sameFile: ['codex-cli'] }),
+      makeFile('codex-cli', 'same', { sameFile: ['claude-cli'] }),
+      makeFile('copilot-cli', 'same'),
+    ];
+    baseView = { ...baseView, text: '- Edited shared.\n', hash: 'base-h2' };
+    return {
+      written: [{ tool: 'copilot-cli', path: FILE_NAMES['copilot-cli'], before: 'old', afterHash: 'h-new' }],
+      left: [],
+      undo: { text: '- Shared.\n', list: { tools: ['claude-cli', 'codex-cli', 'copilot-cli'], written: {}, leftPlain: {} }, baseHash: 'base-h2', files: [] },
+    };
+  };
+  setupBase(files);
+  app.base = baseView;
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli', 'copilot-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => {
+    if (app.page === 'harnesses') syncHarnessPlace();
+    rendered = harnessesPage() as unknown as FakeNode;
+  };
+  setRenderer(draw);
+  try {
+    draw();
+    findById(rendered, 'ins-base-go-codex-cli')!.click();
+    assert.equal(textOf(findById(rendered, 'base-usecopy-claude-cli')), 'Make Claude Code and Codex’s copy the base…');
+    findById(rendered, 'base-usecopy-claude-cli')!.click();
+    findById(rendered, 'base-save')!.click();
+    await flush();
+    assert.match(app.outcome?.text ?? '', /^Claude Code and Codex’s copy is now the base\. copilot-instructions\.md updated\./);
+  } finally {
+    delete apiHooks.instructions;
+    delete apiHooks.instructionBase;
+    delete apiHooks.applyBase;
+    forgetHarnessInsUi();
+    app.baseEdit = undefined;
+    app.outcome = undefined;
     setRenderer(() => {});
   }
 });
