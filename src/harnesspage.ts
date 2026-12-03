@@ -5,7 +5,8 @@
 // Cowork note on Claude Code), About, and Caught up (matrix.ts caughtUpBand). A left-out tool shows its own page (leftOutPage):
 // the left-out bar with Left out, its full-width Manage question and file panel, and This harness. Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
-import { forgetHarnessInsUi, noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
+import { claimWaitingOutcome, forgetHarnessInsUi, noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state,
+  type HarnessTab, type PageKind } from './app.ts';
 import { baseReviewBox } from './basecard.ts';
 import { HARNESS_MANAGE, forgetManageQuestion, manageHarnessFile, manageQuestion, manageRow } from './managecard.ts';
 import { HARNESS_TABS, resolveHarness, restoring, syncHarnessPlace } from './places.ts';
@@ -136,7 +137,6 @@ export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab) {
   const home = state.home;
   if (!home) { if (state.page !== 'harnesses') showPage('harnesses'); return; }
   const next = resolveHarness(home, tool, { last: state.harness, tab: tab ?? state.harnessTab });
-  if (!next.tool) forgetHarnessInsUi();
   if (!next.tool) { if (state.harness) forgetManageQuestion(state.harness); state.harness = undefined; if (state.page !== 'harnesses') showPage('harnesses'); return; }
   if (state.page === 'harnesses' && next.tool === state.harness && (!next.tab || next.tab === state.harnessTab)) return;
   const from = state.harness;
@@ -146,7 +146,7 @@ export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab) {
   state.harness = next.tool;
   if (next.tab) state.harnessTab = next.tab;
   if (state.page !== 'harnesses') showPage('harnesses');
-  else { noteMove(); leaveResults(); rerender(); }
+  else { noteMove(); leaveResults(); claimWaitingOutcome(); rerender(); }
   if (!restoring) document.querySelectorAll<HTMLElement>('.harness-page .scroll').forEach(el => el.scrollTo(0, 0));
 }
 
@@ -396,6 +396,5 @@ export function harnessesPage() {
   const snapshot = tool ? home.snapshots.find(entry => entry.harness === tool) : undefined;
   if (!snapshot) { manageHarnessFile(undefined); return h('div.page', {}, noToolsState('harnesses')); }
   if (managed(home, snapshot.harness)) { manageHarnessFile(undefined); return oneHarness(snapshot, home); }
-  forgetHarnessInsUi();
   return leftOutPage(snapshot, home, manageHarnessFile(home));
 }

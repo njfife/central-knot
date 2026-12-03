@@ -6705,9 +6705,9 @@ async function practiceFlow() {
   // On Codex's harness page, "Choose what to do…" opens the edited-copy choice and review inline without leaving Harnesses.
   await a.click('#nav-harnesses'); await a.click('#harness-codex-cli'); await a.click('#harness-tab-instructions');
   await a.click('#ins-base-go-codex-cli');
-  same('“Choose what to do…” on a harness’s Instructions tab stays on Harnesses, expands inline choice, and focuses See the difference',
-    [await a.exists('#base-card'), await a.exists('.base-strip .base-choice'), await a.run(`document.querySelector('#ins-base-go-codex-cli')?.getAttribute('aria-expanded')`), await a.run(`document.activeElement?.id`)],
-    [false, true, 'true', 'base-diff-codex-cli']);
+  same('“Choose what to do…” on a harness’s Instructions tab stays on Harnesses, switches to Close, expands inline choice, and focuses See the difference',
+    [await a.exists('#base-card'), await a.exists('.base-strip .base-choice'), await a.text('#ins-base-go-codex-cli'), await a.run(`document.querySelector('#ins-base-go-codex-cli')?.getAttribute('aria-expanded')`), await a.run(`document.activeElement?.id`)],
+    [false, true, 'Close', 'true', 'base-diff-codex-cli']);
   await a.click('#base-diff-codex-cli');
   const fitHarness = async label => {
     for (const [w, h, rail] of [[860, 560, true], [860, 560, false], [1316, 819, false]]) {
@@ -6720,21 +6720,29 @@ async function practiceFlow() {
     await fullSize(a);
   };
   await fitHarness('edited choice + diff');
+  await sizeTo(a, 860, 560);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  same('edited-copy toggle sits beside its legend and both choice buttons share one row at 860×560 open sidebar',
+    await a.run(`(() => { const bar = document.querySelector('.base-diff-bar'), u = document.getElementById('base-usecopy-codex-cli'), r = document.getElementById('base-restore-codex-cli');
+      return [!!bar?.querySelector('#base-diff-codex-cli'), !!bar?.querySelector('.base-legend'), Math.abs(u.getBoundingClientRect().top - r.getBoundingClientRect().top) <= 2]; })()`),
+    [true, true, true]);
+  await fullSize(a);
   await a.click('#base-usecopy-codex-cli');
-  same('opening inline review stays on Harnesses without #base-card and focuses #base-save clear of pinned chrome',
-    [await a.exists('#base-card'), await a.exists('#base-review-card #base-head'), await a.run(`document.activeElement?.id`),
+  same('opening inline review folds choice to its strip line without #base-card, shows review lock hover, and focuses #base-save clear of pinned chrome',
+    [await a.exists('#base-card'), await a.exists('.base-strip .base-choice'), await a.exists('#base-review-card #base-head'),
+      await a.run(`document.querySelector('#ins-base-go-codex-cli')?.title`), await a.run(`document.activeElement?.id`),
       await a.run(`(() => { const sc = document.getElementById('harness-body').getBoundingClientRect(), head = document.getElementById('base-head').getBoundingClientRect(); return head.top >= sc.top - 1; })()`)],
-    [false, true, 'base-save', true]);
+    [false, false, true, 'Finish or cancel the review below first.', 'base-save', true]);
   await fitHarness('inline base review');
-  // Double-Escape: first closes inline review back to its choice button, second closes choice back to Choose what to do…
+  // Double-Escape: first closes inline review back to its choice button with diff preserved, second closes choice back to Choose what to do…
   await a.press('Escape');
-  same('first Escape closes inline review back to Make Codex’s copy the base…',
-    [await a.exists('#base-review-card'), await a.exists('.base-strip .base-choice'), await a.run(`document.activeElement?.id`)],
-    [false, true, 'base-usecopy-codex-cli']);
+  same('first Escape closes inline review back to Make Codex’s copy the base… with diff state preserved',
+    [await a.exists('#base-review-card'), await a.exists('.base-strip .base-choice'), await a.exists('#base-copy-changes-codex-cli'), await a.text('#ins-base-go-codex-cli'), await a.run(`document.activeElement?.id`)],
+    [false, true, true, 'Close', 'base-usecopy-codex-cli']);
   await a.press('Escape');
   same('second Escape closes inline choice back to Choose what to do…',
-    [await a.exists('.base-strip .base-choice'), await a.run(`document.querySelector('#ins-base-go-codex-cli')?.getAttribute('aria-expanded')`), await a.run(`document.activeElement?.id`)],
-    [false, 'false', 'ins-base-go-codex-cli']);
+    [await a.exists('.base-strip .base-choice'), await a.text('#ins-base-go-codex-cli'), await a.run(`document.querySelector('#ins-base-go-codex-cli')?.getAttribute('aria-expanded')`), await a.run(`document.activeElement?.id`)],
+    [false, 'Choose what to do…', 'false', 'ins-base-go-codex-cli']);
   // Conflict on Save keeps inline review open on Harnesses with its warning and focus on #base-save.
   await a.click('#ins-base-go-codex-cli');
   await a.click('#base-usecopy-codex-cli');
@@ -6751,13 +6759,14 @@ async function practiceFlow() {
   await a.click('#header-refresh');
   await a.click('#base-usecopy-codex-cli');
   await a.click('#base-save');
-  same('Use it as the base from Harnesses spreads Codex’s edit to Claude Code, keeps the result on Harnesses, and focuses Undo',
-    [await a.exists('#base-card'), readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8').includes('- Shared, edited in Codex.'), await a.exists('#outcome-undo-base'), await a.run(`document.activeElement?.id`)],
-    [false, true, true, 'outcome-undo-base']);
+  same('Use it as the base from Harnesses spreads Codex’s edit to Claude Code, names what was chosen first, keeps the result on Harnesses, and focuses Undo',
+    [await a.exists('#base-card'), readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8').includes('- Shared, edited in Codex.'),
+      /Codex’s copy is now the base\. CLAUDE\.md updated\./.test(await a.text('.bands') ?? ''), await a.exists('#outcome-undo-base'), await a.run(`document.activeElement?.id`)],
+    [false, true, true, true, 'outcome-undo-base']);
   await a.click('#outcome-undo-base');
-  same('Undo on Harnesses puts Claude Code back and returns focus to Choose what to do…',
-    [readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8') === baseClaude1, await a.run(`document.activeElement?.id`)],
-    [true, 'ins-base-go-codex-cli']);
+  same('Undo on Harnesses puts Claude Code back, uses concise Earlier versions wording, and returns focus to Choose what to do…',
+    [readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8') === baseClaude1, /The replaced text is under Earlier versions\./.test(await a.text('#announcement') ?? ''), await a.run(`document.activeElement?.id`)],
+    [true, true, 'ins-base-go-codex-cli']);
   await a.click('#nav-instructions');
   await a.click('#base-edit'); await a.click('#base-stop'); await a.click('#base-back');
   check('going back from "Stop sharing" keeps the ticks', await a.run(`document.querySelector('#base-tool-claude-cli').checked && document.querySelector('#base-tool-codex-cli').checked`));
@@ -7733,10 +7742,21 @@ async function baseParityChecks() {
         await a.click('#ins-base-go-codex-cli'); await a.click('#base-restore-codex-cli'); await a.click('#base-save'); out.replace = snap(dir.home);
         await a.click('#outcome-undo-base'); out.replaceUndo = snap(dir.home);
         await a.click('#harness-copilot-cli'); await a.click('#harness-tab-instructions');
-        same('chosen missing file on Harnesses shows Base instructions strip with Update 2 files… and no Show/Hide',
-          [await a.text('#ins-base-go-copilot-cli'), await a.exists('#ins-base-copilot-cli'), /no file yet/i.test(await a.text('.base-strip') ?? '')],
-          ['Update 2 files…', false, false]);
-        await a.click('#ins-base-go-copilot-cli'); await a.click('#base-save'); out.update = snap(dir.home);
+        same('chosen missing file on Harnesses shows Base instructions strip with Update 2 files… and Show for base text',
+          [await a.text('#ins-base-go-copilot-cli'), await a.text('#ins-base-copilot-cli'), /no file yet/i.test(await a.text('.base-strip') ?? '')],
+          ['Update 2 files…', 'Show', false]);
+        await a.click('#ins-base-copilot-cli');
+        same('Show on not-added-yet strip reveals base text to be added', await a.text('.base-strip .base-copy'), '- Shared base line.');
+        await a.click('#ins-base-copilot-cli');
+        await sizeTo(a, 860, 560);
+        if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+        await a.click('#ins-base-go-copilot-cli');
+        same('Update review at 860×560 open sidebar scrolls whole card into view with last Show changes visible, concise created row, and no Each file heading',
+          await a.run(`(() => { const sc = document.getElementById('harness-body').getBoundingClientRect(), card = document.getElementById('base-review-card'), show = document.getElementById('base-plan-copilot-cli').getBoundingClientRect();
+            return [card.textContent.includes('Created, holding only the base instructions.'), !card.textContent.includes('Each file'), show.top >= sc.top - 1 && show.bottom <= sc.bottom + 1]; })()`),
+          [true, true, true]);
+        await fullSize(a);
+        await a.click('#base-save'); out.update = snap(dir.home);
         await a.click('#outcome-undo-base'); out.updateUndo = snap(dir.home);
       }
       same(`no page errors, parity (${side})`, a.pageErrors, []);
@@ -13318,7 +13338,7 @@ async function draftFlow() {
   check('and ran in a folder of its own, gone afterwards', readNow(`${got}.cwd`).includes('central-knot-draft-') && !existsSync(readNow(`${got}.cwd`).trim()), readNow(`${got}.cwd`));
   const plan = await says('.base-plan');
   same('the review shows the base as it will be', await a.all('#base-card .ins-editor > pre.ins-preview', 'e.textContent'), ['# Style\nBe brief.']);
-  check('and says what each file becomes', plan.includes('Its own instructions become 2 lines, then the base:') && plan.includes('Its own instructions become 1 line, then the base:') && plan.includes('copilot-instructions.md is created, holding only the base instructions.'), plan);
+  check('and says what each file becomes', plan.includes('Its own instructions become 2 lines, then the base:') && plan.includes('Its own instructions become 1 line, then the base:') && plan.includes('Created, holding only the base instructions.'), plan);
   same('with the lines each file keeps in view', await a.all('.base-plan pre.ins-preview', 'e.textContent'), ['# Claude\nUse the Task tool.', 'Run codex review before pushing.']);
   check('a line the draft carried nowhere is pointed out under its file', plan.includes('1 line of CLAUDE.md isn’t in the draft as written. It may be reworded or left out.'), plan);
   await a.click('#base-lost-claude-cli');

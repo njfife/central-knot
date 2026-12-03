@@ -12,8 +12,9 @@ const apiHooks: Record<string, (...args: unknown[]) => unknown> = {
 };
 const dom = installDom(new Proxy(apiHooks, { get: (target, prop) => target[prop as string] }), { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
-const { keepingFocus, setRenderer, showPage, state: app } = await import('../src/app.ts');
+const { forgetHarnessInsUi, keepingFocus, setRenderer, showPage, state: app } = await import('../src/app.ts');
 const { baseCard } = await import('../src/basecard.ts');
+const { withBase } = await import('../src/basetext.ts');
 const { scrollIntoBox } = await import('../src/dom.ts');
 const { harnessesPage, goHarness } = await import('../src/harnesspage.ts');
 const { instructionsPage } = await import('../src/instructionspage.ts');
@@ -531,6 +532,7 @@ test('Harnesses Instructions tab opens edited-copy choice, symlink canonical rea
     assert.equal(textOf(go), 'Choose what to do…');
     go.click();
     assert.equal(app.page, 'harnesses', 'Choose what to do… stays on Harnesses instead of jumping to Instructions');
+    assert.equal(textOf(findById(rendered, 'ins-base-go-codex-cli')), 'Close', 'opener changes to Close while choice is open');
     assert.equal(findById(rendered, 'ins-base-go-codex-cli')!.attrs['aria-expanded'], 'true');
     assert.ok(findNode(rendered, el => el.classList.contains('base-strip') && !!findNode(el, inner => inner.classList.contains('base-choice'))), 'editedChoice renders inside .base-strip');
     assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'base-diff-codex-cli', 'opening choice focuses See the difference');
@@ -566,7 +568,7 @@ test('Harnesses Instructions tab opens edited-copy choice, symlink canonical rea
     assert.deepEqual(Object.keys((lastApply?.seen ?? {}) as Record<string, unknown>), ['claude-cli'], 'write set names only one physical file');
     assert.deepEqual(lastApply?.overwrite, ['claude-cli']);
 
-    // Chosen missing base (both !exists and exists) renders strip with Update… / Update 2 files… and omits Show/Hide.
+    // Chosen missing base (both !exists and exists) renders strip with Update… / Update 2 files… and Show/Hide for what would be added.
     const behindFiles = [
       makeFile('claude-cli', 'older'),
       makeFile('codex-cli', 'missing', { exists: false }),
@@ -578,7 +580,11 @@ test('Harnesses Instructions tab opens edited-copy choice, symlink canonical rea
     const strip = findNode(rendered, el => el.classList.contains('base-strip'))!;
     assert.ok(strip, 'missing chosen file still renders .base-strip on Harnesses');
     assert.equal(textOf(findById(strip, 'ins-base-go-codex-cli')), 'Update 2 files…', 'multi-file Update exposes scope before Save');
-    assert.equal(findById(strip, 'ins-base-codex-cli'), undefined, 'no Show/Hide when copy is missing');
+    const showMissing = findById(strip, 'ins-base-codex-cli')!;
+    assert.equal(textOf(showMissing), 'Show', 'Show/Hide offered on missing chosen base when base text is loaded');
+    showMissing.click();
+    assert.equal(textOf(findNode(rendered, el => el.classList.contains('base-copy'))), '- Shared.', 'Show reveals the base text that would be added');
+    findById(rendered, 'ins-base-codex-cli')!.click();
     assert.doesNotMatch(textOf(strip), /no file yet/i, 'missing file strip does not repeat head pill No file yet');
 
     // Shared review wording never says "on this card" or "on its card".
@@ -683,6 +689,7 @@ test('Harnesses inline base review enforces locks, scopes save/undo, keeps confl
     await flush();
     assert.equal(app.outcome?.page, 'harnesses');
     assert.equal(app.outcome?.tool, 'codex-cli');
+    assert.match(app.outcome?.text ?? '', /^Codex’s copy is now the base\. CLAUDE\.md updated\./, 'use-copy result names what was chosen first');
     assert.ok(findById(rendered, 'outcome-undo-base'), 'Undo band renders on Harnesses Instructions tab');
     assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'outcome-undo-base');
 
@@ -693,16 +700,19 @@ test('Harnesses inline base review enforces locks, scopes save/undo, keeps confl
     };
     findById(rendered, 'outcome-undo-base')!.click();
     await flush();
+    assert.match(app.said.text, /The replaced text is under Earlier versions\.$/, 'Harnesses Undo uses concise Earlier versions sentence');
     assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'ins-base-go-codex-cli', 'Undo returns focus to originating control');
 
-    // Multi-file Update opens inline review directly and Cancel returns focus to #ins-base-go-codex-cli.
-    files = [makeFile('claude-cli', 'older'), makeFile('codex-cli', 'older')];
+    // Multi-file Update opens inline review directly without Each file heading and Cancel returns focus to #ins-base-go-codex-cli.
+    files = [makeFile('claude-cli', 'older'), makeFile('codex-cli', 'missing', { exists: false })];
     app.instructions.data = files;
     draw();
     assert.equal(textOf(findById(rendered, 'ins-base-go-codex-cli')), 'Update 2 files…');
     findById(rendered, 'ins-base-go-codex-cli')!.click();
     assert.equal(app.page, 'harnesses');
     assert.equal(textOf(findById(rendered, 'base-save')), 'Update 2 files');
+    assert.doesNotMatch(textOf(findById(rendered, 'base-review-card')), /Each file/, 'Each file heading removed');
+    assert.match(textOf(findById(rendered, 'base-review-card')), /Created, holding only the base instructions\./, 'created row omits repeated file name');
     assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'base-save');
     findById(rendered, 'base-back')!.click();
     assert.equal(findById(rendered, 'base-save'), undefined);
@@ -787,6 +797,242 @@ test('Harnesses inline base review enforces locks, scopes save/undo, keeps confl
     app.instructionEdit = undefined;
     app.outcome = undefined;
     resetMarket();
+    setRenderer(() => {});
+  }
+});
+
+test('Item 1: late base save announces while away, preserves Plugins run, and waits with Undo until returning to its tab', async () => {
+  const { putPageData } = await import('../src/pagedata.ts');
+  const { market, resetMarket, turnPlugin } = await import('../src/pluginstate.ts');
+  let files = [
+    makeFile('claude-cli', 'same'),
+    makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited in Codex.\n', leftPlain: false } }),
+  ];
+  let baseView = { path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h1', tools: ['claude-cli', 'codex-cli'] as HarnessId[], versions: [], drafters: [] as HarnessId[] };
+  let releaseSave!: (value: unknown) => void;
+  let undoCalled = 0;
+  apiHooks.instructions = async () => files;
+  apiHooks.instructionBase = async () => baseView;
+  apiHooks.applyBase = () => new Promise(resolve => { releaseSave = resolve; });
+  apiHooks.undoBase = async () => {
+    undoCalled++;
+    return { written: [{ tool: 'claude-cli', path: FILE_NAMES['claude-cli'], before: 'new', afterHash: 'h-old' }], left: [] };
+  };
+  setupBase(files);
+  app.base = baseView;
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => { rendered = (app.page === 'harnesses' ? harnessesPage() : instructionsPage()) as unknown as FakeNode; };
+  setRenderer(draw);
+  try {
+    // 1. Leave for Instructions during Save: status bar announces on Instructions, no band/Undo there, returning shows band + Undo.
+    draw();
+    findById(rendered, 'ins-base-go-codex-cli')!.click();
+    findById(rendered, 'base-usecopy-codex-cli')!.click();
+    findById(rendered, 'base-save')!.click();
+    showPage('instructions');
+    files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'same')];
+    baseView = { ...baseView, text: '- Edited in Codex.\n', hash: 'base-h2' };
+    releaseSave({
+      written: [{ tool: 'claude-cli', path: FILE_NAMES['claude-cli'], before: 'old', afterHash: 'h-new' }],
+      left: [],
+      undo: { text: '- Shared.\n', list: { tools: ['claude-cli', 'codex-cli'], written: {}, leftPlain: {} }, baseHash: 'base-h2', files: [] },
+    });
+    await flush();
+    assert.equal(app.outcome, undefined, 'Instructions shows no result band for Harnesses save');
+    assert.equal(findById(rendered, 'outcome-undo-base'), undefined);
+    assert.equal(app.said.quiet, false, 'late save announces visibly in the status bar while away');
+    assert.match(app.said.text, /CLAUDE\.md/, 'late save status announcement names the written file');
+
+    showPage('harnesses');
+    const claimed = app.outcome as { page?: string; tool?: string; tab?: string } | undefined;
+    assert.equal(claimed?.page, 'harnesses', 'returning to Codex Instructions claims waiting outcome');
+    assert.equal(claimed?.tool, 'codex-cli');
+    assert.equal(claimed?.tab, 'instructions');
+    assert.ok(findById(rendered, 'outcome-undo-base'), 'waiting Undo renders back on Codex Instructions tab');
+    findById(rendered, 'outcome-undo-base')!.click();
+    await flush();
+    assert.equal(undoCalled, 1, 'claimed waiting Undo executes undoBase');
+
+    // 2. Leave for Codex Plugins tab during Save: Plugins run stays intact, status bar announces, returning to Instructions tab claims Undo.
+    resetMarket();
+    app.harnessTab = 'plugins';
+    putPageData(market.read, {
+      home: '/home', canWrite: true, tools: ['claude-cli', 'codex-cli'], clis: { 'claude-cli': true, 'codex-cli': true },
+      marketplaces: [{
+        source: '/m1', name: 'team', kind: 'folder', sourceLabel: '/m1', origins: ['central-knot'], readAt: '2026-11-26T00:00:00.000Z',
+        plugins: [{ name: 'alpha', description: 'Alpha.' }],
+        states: { alpha: { 'codex-cli': { state: 'installed', version: '1.0.0', path: '/p' } } },
+        switches: { alpha: { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'alpha', on: true, except: [] }, tools: { 'codex-cli': { wanted: true, has: 'whole', takes: true } } } },
+      }],
+    } as never);
+    apiHooks.turnPlugin = async () => ({
+      done: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'plugin-off', changed: true, message: 'Turned off.', runs: [] } }],
+      before: null, back: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on' }],
+    });
+    turnPlugin(market.view!.marketplaces[0]!, 'alpha', 'keep-out', 'codex-cli');
+    await flush();
+    files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited again.\n', leftPlain: false } })];
+    app.instructions.data = files;
+    goHarness('codex-cli', 'instructions');
+    findById(rendered, 'ins-base-go-codex-cli')!.click();
+    findById(rendered, 'base-usecopy-codex-cli')!.click();
+    findById(rendered, 'base-save')!.click();
+    goHarness('codex-cli', 'plugins');
+    releaseSave({
+      written: [{ tool: 'claude-cli', path: FILE_NAMES['claude-cli'], before: 'old', afterHash: 'h-new2' }],
+      left: [],
+      undo: { text: '- Shared.\n', list: { tools: ['claude-cli', 'codex-cli'], written: {}, leftPlain: {} }, baseHash: 'base-h3', files: [] },
+    });
+    await flush();
+    assert.equal(app.outcome, undefined, 'Plugins tab shows no base outcome');
+    assert.ok(market.lastRun, 'late base save leaves Plugins tab run intact');
+    assert.equal(app.said.quiet, false);
+    goHarness('codex-cli', 'instructions');
+    assert.ok(findById(rendered, 'outcome-undo-base'), 'returning from Plugins tab to Instructions tab shows waiting Undo');
+    goHarness('codex-cli', 'skills');
+    goHarness('codex-cli', 'instructions');
+    assert.equal(findById(rendered, 'outcome-undo-base'), undefined, 'claimed outcome does not reappear after leaving again');
+  } finally {
+    delete apiHooks.instructions;
+    delete apiHooks.instructionBase;
+    delete apiHooks.applyBase;
+    delete apiHooks.undoBase;
+    delete apiHooks.turnPlugin;
+    app.baseEdit = undefined;
+    app.outcome = undefined;
+    resetMarket();
+    setRenderer(() => {});
+  }
+});
+
+test('Item 2: Harnesses tab base openers stay disabled with reading/failed reason until state.base arrives', () => {
+  const editedFiles = [
+    makeFile('claude-cli', 'same'),
+    makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
+  ];
+  setupBase(editedFiles);
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  app.base = undefined;
+  app.instructions = { state: 'reading', data: editedFiles, gen: 1 };
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  rendered = harnessesPage() as unknown as FakeNode;
+  const readingGo = findById(rendered, 'ins-base-go-codex-cli')!;
+  assert.equal('disabled' in readingGo.attrs, true, 'Choose what to do… disabled while state.base is unread');
+  assert.equal(readingGo.attrs.title, 'Reading instruction files…');
+
+  app.instructions = { state: 'failed', data: editedFiles, gen: 1 };
+  rendered = harnessesPage() as unknown as FakeNode;
+  const failedGo = findById(rendered, 'ins-base-go-codex-cli')!;
+  assert.equal('disabled' in failedGo.attrs, true);
+  assert.equal(failedGo.attrs.title, 'Instruction files could not be read.');
+
+  const olderFiles = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'older')];
+  app.instructions = { state: 'reading', data: olderFiles, gen: 2 };
+  rendered = harnessesPage() as unknown as FakeNode;
+  const updateGo = findById(rendered, 'ins-base-go-codex-cli')!;
+  assert.equal('disabled' in updateGo.attrs, true, 'Update… disabled while state.base is unread');
+  assert.equal(updateGo.attrs.title, 'Reading instruction files…');
+
+  app.instructions = { state: 'ready', data: editedFiles, gen: 3 };
+  app.base = { path: '/home/.central-knot/instructions/base.md', text: '- Shared.\n', hash: 'base-h', tools: ['claude-cli', 'codex-cli'], versions: [], drafters: [] };
+  rendered = harnessesPage() as unknown as FakeNode;
+  assert.equal('disabled' in findById(rendered, 'ins-base-go-codex-cli')!.attrs, false, 'opener enables once state.base arrives');
+});
+
+test('Item 3: Update opener count matches review write plan when an unchosen file holds a restored base block', () => {
+  const files = [
+    makeFile('claude-cli', 'older', { text: withBase('Own line.\n', '- Older.\n'), base: { chosen: true, state: 'older', own: 'Own line.\n', copy: '- Older.\n', leftPlain: false } }),
+    makeFile('copilot-cli', 'missing', { exists: false, text: '', base: { chosen: true, state: 'missing', own: '', copy: undefined, leftPlain: false } }),
+    makeFile('codex-cli', 'same', { text: withBase('Own line.\n', '- Shared.\n'), base: { chosen: false, state: 'same', own: 'Own line.\n', copy: '- Shared.\n', leftPlain: false } }),
+  ];
+  setupBase(files);
+  app.base!.tools = ['claude-cli', 'copilot-cli'];
+  app.home = makeHarnessHome(['claude-cli', 'copilot-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => { rendered = harnessesPage() as unknown as FakeNode; };
+  setRenderer(draw);
+  try {
+    draw();
+    assert.equal(textOf(findById(rendered, 'ins-base-go-copilot-cli')), 'Update 3 files…', 'tab opener counts all 3 files the review writes');
+    const card = baseCard(files) as unknown as FakeNode;
+    assert.equal(textOf(findById(card, 'base-update')), 'Update 3 files…', 'Instructions Update button uses the same plan count');
+    findById(rendered, 'ins-base-go-copilot-cli')!.click();
+    assert.equal(textOf(findById(rendered, 'base-save')), 'Update 3 files', 'review Save matches opener count');
+  } finally {
+    app.baseEdit = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('Item 4: Harnesses in-place base choice uses baseLock rather than card lockedWhy on a restoring draft', () => {
+  const files = [
+    makeFile('claude-cli', 'same'),
+    makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
+  ];
+  setupBase(files);
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  // Restoring an earlier version on Claude Code is not a typed tool draft: baseLock stays unlocked, matching Base instructions.
+  app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Earlier.\n', hash: 'h-claude-cli', stage: 'review', restoring: true };
+  const draw = () => { rendered = harnessesPage() as unknown as FakeNode; };
+  setRenderer(draw);
+  try {
+    draw();
+    assert.equal('disabled' in findById(rendered, 'ins-base-go-codex-cli')!.attrs, false, 'restoring draft does not lock Harnesses base choice');
+    findById(rendered, 'ins-base-go-codex-cli')!.click();
+    assert.equal('disabled' in findById(rendered, 'base-usecopy-codex-cli')!.attrs, false);
+    assert.equal('disabled' in findById(rendered, 'base-restore-codex-cli')!.attrs, false);
+
+    // A typed tool draft DOES lock Harnesses base choice via baseLock.
+    app.instructionEdit = { tool: 'claude-cli', from: { home: '/home', path: FILE_NAMES['claude-cli'], text: 'Own.\n' }, text: 'Typed.\n', hash: 'h-claude-cli', stage: 'edit' };
+    draw();
+    assert.equal('disabled' in findById(rendered, 'ins-base-go-codex-cli')!.attrs, true);
+    assert.equal(findById(rendered, 'ins-base-go-codex-cli')!.attrs.title, 'Finish or cancel the CLAUDE.md edit first.');
+    assert.equal('disabled' in findById(rendered, 'base-usecopy-codex-cli')!.attrs, true);
+  } finally {
+    forgetHarnessInsUi();
+    app.instructionEdit = undefined;
+    app.baseEdit = undefined;
+    setRenderer(() => {});
+  }
+});
+
+test('Item 5: active inline review folds the edited-copy choice to its strip line and Cancel reopens it with its diff intact', () => {
+  const files = [
+    makeFile('claude-cli', 'same'),
+    makeFile('codex-cli', 'edited', { base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
+  ];
+  setupBase(files);
+  app.home = makeHarnessHome(['claude-cli', 'codex-cli']);
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'instructions', busy: undefined, outcome: undefined });
+  const draw = () => { rendered = harnessesPage() as unknown as FakeNode; };
+  setRenderer(draw);
+  try {
+    draw();
+    findById(rendered, 'ins-base-go-codex-cli')!.click();
+    assert.equal(textOf(findById(rendered, 'ins-base-go-codex-cli')), 'Close');
+    findById(rendered, 'base-diff-codex-cli')!.click();
+    assert.ok(findById(rendered, 'base-copy-changes-codex-cli'), 'diff is open before review');
+    assert.ok(findNode(rendered, el => el.classList.contains('base-diff-bar') && !!findById(el, 'base-diff-codex-cli') && !!findNode(el, inner => inner.classList.contains('base-legend'))), 'diff toggle sits beside legend');
+    findById(rendered, 'base-usecopy-codex-cli')!.click();
+    assert.ok(findById(rendered, 'base-review-card'), 'inline review is open');
+    assert.equal(findNode(rendered, el => el.classList.contains('base-choice')), undefined, 'choice folds away while review is open');
+    assert.equal(findById(rendered, 'base-diff-codex-cli'), undefined, 'no duplicate diff toggle above active review');
+    assert.equal(findById(rendered, 'base-usecopy-codex-cli'), undefined, 'no dead choice buttons above active review');
+    const foldedGo = findById(rendered, 'ins-base-go-codex-cli')!;
+    assert.equal('disabled' in foldedGo.attrs, true);
+    assert.equal(foldedGo.attrs['aria-expanded'], 'false');
+    assert.equal(foldedGo.attrs.title, 'Finish or cancel the review below first.');
+
+    findById(rendered, 'base-back')!.click();
+    assert.equal(findById(rendered, 'base-review-card'), undefined);
+    assert.ok(findNode(rendered, el => el.classList.contains('base-choice')), 'Cancel reopens the choice as it was');
+    assert.ok(findById(rendered, 'base-copy-changes-codex-cli'), 'diff stays open after Cancel');
+    assert.equal((document.activeElement as unknown as FakeNode)?.attrs?.id, 'base-usecopy-codex-cli');
+  } finally {
+    forgetHarnessInsUi();
+    app.baseEdit = undefined;
     setRenderer(() => {});
   }
 });

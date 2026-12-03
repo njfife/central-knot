@@ -260,6 +260,7 @@ export function installDom(
       observe() {}
       disconnect() {}
     },
+    HTMLTextAreaElement: class {},
     requestAnimationFrame: () => 0,
   });
   Object.defineProperty(globalThis, 'navigator', { value: { userAgent }, configurable: true });
