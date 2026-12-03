@@ -4449,7 +4449,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   await settled();
   await main.answer(installedAlpha);
   await settled();
-  const onLine = resultOn('copilot-cli', { kind: 'agent', name: 'lead' }) as { profileLine?: string } | undefined;
+  const onLine = resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, aim) as { profileLine?: string } | undefined;
   assert.equal(onLine?.profileLine, 'Work stopped being the profile in use.');
   assert.match(app.said.text, /Work stopped being the profile in use\.$/);
   assert.match(textOf(announcement), /Work stopped being the profile in use\.$/);
@@ -4468,7 +4468,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   await settled();
   assert.equal(app.outcome?.profileLine, 'Work stopped being the profile in use.');
   assert.match(app.outcome?.text ?? '', /Work stopped being the profile in use\.$/);
-  assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' }), undefined);
+  assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, aim), undefined);
 
   // Turn the plugin on (let-in) and line Undo ending Work also carry profileLine; failed line act carries none.
   app.home = viewWith(true);
@@ -4484,7 +4484,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   await settled();
   await main.answer(turnedOn);
   await settled();
-  const letInRes = resultOn('codex-cli', { kind: 'skill', name: 'triage' });
+  const letInRes = resultOn('codex-cli', { kind: 'skill', name: 'triage' }, letInAim);
   assert.equal(letInRes?.profileLine, 'Work stopped being the profile in use.');
   assert.match(app.said.text, /Work stopped being the profile in use\.$/);
 
@@ -4495,7 +4495,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   }));
   letInRes!.undo!();
   await settled();
-  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'triage' })?.profileLine, 'Work stopped being the profile in use.');
+  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'triage' }, letInAim)?.profileLine, 'Work stopped being the profile in use.');
   assert.match(app.said.text, /Work stopped being the profile in use\.$/);
 
   app.home = viewWith(true);
@@ -4504,7 +4504,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   await settled();
   await main.answer({ stopped: 'Refused.', done: [] });
   await settled();
-  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'triage' })?.profileLine, undefined);
+  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'triage' }, letInAim)?.profileLine, undefined);
   assert.doesNotMatch(app.said.text, /stopped being the profile/);
 });
 
@@ -4528,7 +4528,7 @@ test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), wh
     back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off' }],
   });
   await settled();
-  assert.deepEqual([app.outcome?.page, app.outcome?.act?.label, app.outcome?.plugins], ['profiles', 'Undo', ['alpha']]);
+  assert.deepEqual([app.outcome?.page, app.outcome?.act?.label, app.outcome?.plugins], ['profiles', 'Undo', ['alpha@/market']]);
   app.outcome!.act!.run();
   await settled();
   assert.deepEqual([app.outcome?.page, app.outcome?.text], ['profiles', 'Undone: alpha off again in Codex.']);
@@ -4660,7 +4660,7 @@ test('Overlapping plugin click and Library line act: only the act that ended Wor
   await main.answer(installedBeta);
   await settled();
   assert.equal(market.lastRun?.profileLine, 'Work stopped being the profile in use.');
-  assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' })?.profileLine, undefined);
+  assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, betaAim)?.profileLine, undefined);
 
   // (a) Reverse: alpha untick ends Work; while it runs, let-in on beta's line restores Work. Alpha's run still credits Work ending.
   closeRun();
@@ -4683,7 +4683,7 @@ test('Overlapping plugin click and Library line act: only the act that ended Wor
   await main.answer(onBeta);
   await settled();
   assert.equal(market.lastRun?.profileLine, 'Work stopped being the profile in use.');
-  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' })?.profileLine, undefined);
+  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' }, letInBeta)?.profileLine, undefined);
 });
 
 test('Overlapping slow plugin install and Library skill switch: only the Library switch says Work ended', async t => {
@@ -5452,7 +5452,7 @@ test('Uninstall… on a tool’s line: main gets that tool’s uninstall; the li
   assert.deepEqual(sent[0]!.slice(0, 4), ['/market', 'alpha', 'uninstall', 'claude-cli']);
   const back = [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, action: 'install' as const }];
   await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: alphaEntry, back });
-  const said = resultOn('claude-cli', { kind: 'skill', name: 'triage' });
+  const said = resultOn('claude-cli', { kind: 'skill', name: 'triage' }, aim);
   assert.equal(said?.words, 'Uninstalled alpha from Claude Code.');
   said!.undo!();
   await settled();
@@ -5466,7 +5466,7 @@ test('Uninstall… whose turn gives nothing to put back (the plugin can’t be i
   turnFromLine(aim);
   await settled();
   await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: { ...alphaEntry, except: ['copilot-cli'] }, back: [] });
-  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' })?.undo, undefined, 'no record-only Undo for an uninstall');
+  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' }, aim)?.undo, undefined, 'no record-only Undo for an uninstall');
   // Nothing ran, though the record reads changed since: still no Undo (a line's record-only Undo is a turn's, never an uninstall's).
   const switches = entry.switches;
   entry.switches = { alpha: { entry: { ...alphaEntry, except: ['claude-cli'] } } } as unknown as typeof entry.switches;
@@ -5474,7 +5474,7 @@ test('Uninstall… whose turn gives nothing to put back (the plugin can’t be i
   turnFromLine(aim);
   await settled();
   await main.answer({ done: [], before: alphaEntry, back: [] });
-  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' })?.undo, undefined, 'nothing ran: still no Undo');
+  assert.equal(resultOn('claude-cli', { kind: 'skill', name: 'triage' }, aim)?.undo, undefined, 'nothing ran: still no Undo');
   entry.switches = switches;
   // Claude Code’s copy was the only one: its row goes, so the result and its Undo are the Library header’s.
   onScreen.mock.mockImplementation(() => null);
@@ -5529,9 +5529,9 @@ test('A line’s Undo that didn’t finish (an install’s Undo whose copy place
   turnFromLine(aim);
   await settled();
   await main.answer({ done: [{ ...step('copilot-cli', 'remove', 'installed', 'Installed.'), action: 'install' as const }], before: alphaEntry, back });
-  resultOn('copilot-cli', { kind: 'skill', name: 'triage' })!.undo!();
+  resultOn('copilot-cli', { kind: 'skill', name: 'triage' }, aim)!.undo!();
   await settled();
-  const said = resultOn('copilot-cli', { kind: 'skill', name: 'triage' });
+  const said = resultOn('copilot-cli', { kind: 'skill', name: 'triage' }, aim);
   assert.doesNotMatch(said?.words ?? '', /Nothing changed/);
   assert.match(said?.words ?? '', /isn’t back yet/);
   assert.deepEqual([said?.rest, typeof said?.undo], [true, 'function']);

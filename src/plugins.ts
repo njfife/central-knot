@@ -20,7 +20,7 @@ import { reloadAdvice, reloadStep, settleReloads, type ReloadChange, type ToolWa
 import type { ItemKind, LibraryItem } from './library.ts';
 import { placedAlone, readPluginRecord, type PluginEntry } from './pluginrecord.ts';
 import { errorCode, itemKey, plainError, writeFileChecked } from './share.ts';
-import { SAFE_NAME, compareVersions, githubRepo, isCommitHash, isFolder, isHttps, record, strings, text, withoutBom } from './values.ts';
+import { SAFE_NAME, compareVersions, githubRepo, isCommitHash, isFolder, isHttps, record, sourceKey as pureSourceKey, strings, text, withoutBom } from './values.ts';
 
 /** Names the tools accept (values.ts holds it, so the page can check a skill's name too). */
 export { DIRECTORY, SAFE_NAME };
@@ -61,27 +61,11 @@ function once<T>(context: PluginContext, key: string, read: () => Promise<T>): P
 
 // ---------- Sources and access ----------
 
-/** Git hosts whose repository paths ignore case (github.com/Owner/Repo is github.com/owner/repo). */
-const CASELESS_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org']);
-
-/** One spelling for one repository or folder, so the same marketplace is recognised however it was typed (MKT-07). */
-export function sourceKey(value: string): string {
-  let text = value.trim();
-  // A folder may be named through a link (macOS: /var is /private/var), and tools record whichever spelling they saw.
-  if (isFolder(text)) { try { return realpathSync(text); } catch { return resolve(text); } }
-  const repo = githubRepo(text);
-  if (repo) return `github.com/${repo.toLowerCase()}`;
-  const scp = text.match(/^([\w.-]+)@([\w.-]+):(.+)$/);
-  if (scp) text = `ssh://${scp[1]}@${scp[2]}/${scp[3]}`;
-  try {
-    const url = new URL(text);
-    const host = url.hostname.toLowerCase();
-    const path = url.pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
-    // Only hosts known to ignore case in repository paths fold it; on any other server /Team/tools and /team/tools may be two repositories.
-    return `${host}${url.port ? `:${url.port}` : ''}/${CASELESS_HOSTS.has(host) ? path.toLowerCase() : path}`;
-  } catch { return text; }
-}
-/** Whether two spellings name one repository or folder (sourceKey). */
+// A folder may be named through a link (macOS: /var is /private/var), and tools record whichever spelling they saw.
+const resolveFolder = (folder: string) => { try { return realpathSync(folder); } catch { return resolve(folder); } };
+/** values.ts’s `sourceKey`, with folders resolved through links (`realpathSync`/`resolve`). */
+export const sourceKey = (value: string): string => pureSourceKey(value, resolveFolder);
+/** values.ts’s `sameSource`, with folders resolved through links (`sourceKey`). */
 export function sameSource(first: string, second: string): boolean { return sourceKey(first) === sourceKey(second); }
 
 /** The URL CK itself fetches; native commands get the text exactly as the person typed it. */
