@@ -1985,7 +1985,7 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
     // Invalidated receipt / switched home inside turn cleans stage and does not lift format-2 sync.json.
     const gone = await restoreSource(box.context, now(box), saved, inTurn, () => false);
     assert.equal(gone.view, null);
-    assert.equal(gone.stopped, 'That source can no longer be added back from here. Paste its link in Add a source to add it again.');
+    assert.equal(gone.stopped, 'Couldn’t add github.com/team/undo-guards back. That source can no longer be added back from here. Paste that link in Add a source to add it again.');
     assert.equal(gone.keepUndo, undefined);
     assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), []);
     assert.equal(JSON.parse(await readFile(syncPath, 'utf8')).formatVersion, 2);
@@ -2004,7 +2004,7 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
     await saveSources(box.home, [{ ...saved.source, link: 'https://github.com/team/occupied-id', repository: 'https://github.com/team/occupied-id.git' }]);
     const idClash = await restoreSource(box.context, now(box), saved, inTurn);
     assert.equal(idClash.view, null);
-    assert.equal(idClash.stopped, 'Another source is already recorded in its place. Paste its link in Add a source to add it again.');
+    assert.equal(idClash.stopped, 'Couldn’t add github.com/team/undo-guards back. Another source is already recorded in its place. Paste that link in Add a source to add it again.');
     assert.equal(idClash.keepUndo, undefined);
     await saveSources(box.home, []);
 
@@ -2045,12 +2045,12 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
     assert.equal(preRepoRes.keepUndo, undefined);
     await rm(join(box.home, '.central-knot/repo.json'), { force: true });
 
-    // Pre-install and saveSources write failures return source-specific retryable stops and clean stage + installed cache.
+    // Pre-install and saveSources write failures return source-specific retryable stops naming Central Knot’s own folder and clean stage + installed cache.
     await writeFile(copyOf(box.home, id), 'blocker');
     const preInstallFail = await restoreSource(box.context, now(box), saved, inTurn);
     assert.equal(preInstallFail.view, null);
     assert.equal(preInstallFail.keepUndo, true);
-    assert.ok(preInstallFail.stopped?.startsWith('Couldn’t add github.com/team/undo-guards back.'), preInstallFail.stopped ?? 'missing');
+    assert.ok(preInstallFail.stopped?.startsWith('Couldn’t add github.com/team/undo-guards back. Central Knot’s own folder couldn’t be written.'), preInstallFail.stopped ?? 'missing');
     assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), [id], 'failed pre-install leaves no orphan stage');
     await rm(copyOf(box.home, id), { force: true });
 
@@ -2067,11 +2067,11 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
     const saveFail = await restoreSource(box.context, now(box), failingSave, inTurn);
     assert.equal(saveFail.view, null);
     assert.equal(saveFail.keepUndo, true);
-    assert.ok(saveFail.stopped?.startsWith('Couldn’t add github.com/team/undo-guards back.'), saveFail.stopped ?? 'missing');
+    assert.ok(saveFail.stopped?.startsWith('Couldn’t add github.com/team/undo-guards back. Central Knot’s own folder couldn’t be written.'), saveFail.stopped ?? 'missing');
     assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), [], 'saveSources failure removes both stage and installed cache');
     await rm(sourcesJson, { recursive: true, force: true });
 
-    // Read-only sources folder at commit (after fetch) returns a source-specific permission message and keeps Undo retryable;
+    // Read-only sources folder at commit (after fetch) names Central Knot’s own folder + plainError and keeps Undo retryable;
     // any leftover stage stranded while read-only is cleared by the next Undo or Add without disturbing active stages.
     if (!lockSkip) {
       let releaseRo!: () => void;
@@ -2086,7 +2086,7 @@ test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync
       });
       assert.equal(roRes.view, null);
       assert.equal(roRes.keepUndo, true);
-      assert.match(roRes.stopped ?? '', /Couldn’t add github\.com\/team\/undo-guards back\. .*couldn’t be written/i);
+      assert.equal(roRes.stopped, 'Couldn’t add github.com/team/undo-guards back. Central Knot’s own folder couldn’t be written. Permission was denied.');
       // Leftover .stage-* from the read-only failure is cleared by the next Undo.
       const retried = await restoreSource(box.context, now(box), saved, inTurn);
       assert.equal(retried.stopped, undefined);

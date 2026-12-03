@@ -8296,18 +8296,19 @@ async function sourcesFlow() {
   let movedAway = true;
   try {
     await a.click('#outcome-undo');
-    check('unreachable Undo shows red alert starting with Couldn’t add … back., keeps Undo offered, leaves row absent, keeps draft, and focuses dismiss',
+    check('unreachable Undo shows red alert starting with Couldn’t add … back., offers Try again with its own id, leaves row absent, keeps draft, and focuses Try again',
       await until(async () => (await a.text('.band-danger .band-text') ?? '').trim().startsWith('Couldn’t add github.com/stephenturner/skill-deslop (main) back.'))
-      && (await a.text('.band-danger #outcome-undo'))?.trim() === 'Undo'
+      && (await a.text('.band-danger #source-retry-undo'))?.trim() === 'Try again'
+      && !(await a.exists('.band-danger #outcome-undo'))
       && !(await a.exists(`#source-${id}`))
       && await a.run(`document.querySelector('#source-link').value`) === 'https://github.com/team/unrelated-draft'
-      && await a.run(`document.activeElement?.id`) === 'source-problem-dismiss',
+      && await a.run(`document.activeElement?.id`) === 'source-retry-undo',
       [await a.text('.bands'), await a.run(`document.activeElement?.id`)]);
     for (const [w, h] of [[860, 560], [1316, 822]]) { await sizeTo(a, w, h); same(`unreachable Undo alert fits at ${w}×${h}`, await a.run(CUT_OFF), []); }
     await fullSize(a);
     renameSync(`${deslop}.away`, deslop);
     movedAway = false;
-    await a.click('.band-danger #outcome-undo');
+    await a.click('.band-danger #source-retry-undo');
     check('retrying Undo after the link returns puts the same source row back and focuses Remove…',
       await until(() => a.exists(`#source-${id}`))
       && (await a.text('.band-done .band-text'))?.trim() === 'Added github.com/stephenturner/skill-deslop (main) back.'

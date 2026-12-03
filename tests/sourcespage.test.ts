@@ -1380,7 +1380,7 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
   const box = await sandbox();
   const otherBox = await sandbox();
   const repo = await repository(hosts, 'https://github.com/team/undo-page');
-  await repo.commit({ 'SKILL.md': skillText('Undo page test.', 'undo-page') }, '2026-11-01T10:00:00Z');
+  await repo.commit({ 'SKILL.md': skillText('Undo page test.', 'undo-page'), 'skills/sub/SKILL.md': skillText('Sub skill.', 'sub-skill') }, '2026-11-01T10:00:00Z');
   let movedAway = false;
   try {
     await openOnBox(box);
@@ -1416,8 +1416,8 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     // Consumed receipt cannot be reused after success.
     assert.equal((await api.restoreSource(firstToken, box.home)).stopped, SOURCE_RESTORE_GONE);
 
-    // Unreachable remote: neither look() nor refresh() runs, red problemBand focuses #source-problem-dismiss,
-    // draft stays, AND Undo stays offered so a second press tries again and succeeds once reachable.
+    // Unreachable remote: neither look() nor refresh() runs, red problemBand focuses #source-retry-undo ("Try again"),
+    // draft stays, AND Try again stays offered so a second press tries again and succeeds once reachable.
     findById(rendered, `source-remove-${id}`)!.click();
     findById(rendered, `source-remove-confirm-${id}`)!.click();
     await flush();
@@ -1435,10 +1435,12 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     assert.ok(danger, 'red problemBand is drawn');
     assert.equal(danger.attrs.role, 'alert');
     assert.ok(textOf(danger.querySelector('.band-text')).startsWith('Couldn’t add github.com/team/undo-page back.'));
-    assert.equal((document.activeElement as FakeNode | null)?.id, 'source-problem-dismiss');
+    assert.equal((document.activeElement as FakeNode | null)?.id, 'source-retry-undo', 'focus lands on Try again when retry is offered');
     assert.equal(sources.draft, 'https://github.com/team/draft-kept');
-    const retryBtn = findById(danger, 'outcome-undo')!;
-    assert.ok(retryBtn, 'failed fetch keeps Undo offered on the danger band');
+    const retryBtn = findById(danger, 'source-retry-undo')!;
+    assert.ok(retryBtn, 'failed fetch keeps Try again offered with its own id on the danger band');
+    assert.equal(findById(danger, 'outcome-undo'), undefined, 'retry button does not reuse #outcome-undo');
+    assert.equal(textOf(retryBtn), 'Try again');
     assert.equal(retryBtn.attrs.title, 'Add github.com/team/undo-page back as a source (at main)');
 
     // Second press succeeds once the remote is reachable again, and only then consumes the receipt.
@@ -1455,7 +1457,7 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     assert.equal((document.activeElement as FakeNode | null)?.id, `source-remove-${id}`);
     assert.equal((await api.restoreSource(failToken, box.home)).stopped, SOURCE_RESTORE_GONE, 'successful retry consumes receipt');
 
-    // Permanent refusal (link re-added before Undo) offers no retry Undo on the danger band and consumes the receipt.
+    // Permanent refusal (link re-added before Undo) drops retry button, focuses ×, and consumes the receipt.
     findById(rendered, `source-remove-${id}`)!.click();
     findById(rendered, `source-remove-confirm-${id}`)!.click();
     await flush();
@@ -1467,7 +1469,8 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     await flush();
     const permDanger = findNode(rendered, el => el.classList.contains('band-danger'))!;
     assert.equal(textOf(permDanger.querySelector('.band-text')), 'That link is a source already: its row is below.');
-    assert.equal(findById(permDanger, 'outcome-undo'), undefined, 'permanent refusal drops Undo');
+    assert.equal(findById(permDanger, 'source-retry-undo'), undefined, 'permanent refusal drops Try again');
+    assert.equal((document.activeElement as FakeNode | null)?.id, 'source-problem-dismiss', 'final refusal focuses ×');
     assert.equal((await api.restoreSource(permToken, box.home)).stopped, SOURCE_RESTORE_GONE);
     await loadSources();
     const readdedId = sources.view!.sources[0]!.id;
@@ -1475,7 +1478,24 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     findById(rendered, `source-remove-confirm-${readdedId}`)!.click();
     await flush();
 
-    // Branch already named in link label omits repeated "(at main)" from hover; Remove without Undo focuses #outcome-dismiss.
+    // Expired receipt clicked from Remove band names the removed source’s link and says "Paste that link", focusing ×.
+    sourceUndo.clear();
+    findById(rendered, 'outcome-undo')!.click();
+    await flush();
+    const goneDanger = findNode(rendered, el => el.classList.contains('band-danger'))!;
+    assert.equal(textOf(goneDanger.querySelector('.band-text')), 'Couldn’t add github.com/team/undo-page back. That source can no longer be added back from here. Paste that link in Add a source to add it again.');
+    assert.equal(findById(goneDanger, 'source-retry-undo'), undefined);
+    assert.equal((document.activeElement as FakeNode | null)?.id, 'source-problem-dismiss');
+
+    // Branch and branch/folder already named in link label omit repeated "(at main)" from hover; Remove without Undo focuses #outcome-dismiss.
+    await addViaPage(box, 'https://github.com/team/undo-page/tree/main/skills');
+    const folderId = sources.view!.sources[0]!.id;
+    findById(rendered, `source-remove-${folderId}`)!.click();
+    findById(rendered, `source-remove-confirm-${folderId}`)!.click();
+    await flush();
+    assert.equal(findById(rendered, 'outcome-undo')!.attrs.title, 'Add github.com/team/undo-page (main/skills) back as a source');
+    assert.equal((document.activeElement as FakeNode | null)?.id, 'outcome-undo');
+
     await addViaPage(box, 'https://github.com/team/undo-page/tree/main');
     const branchId = sources.view!.sources[0]!.id;
     findById(rendered, `source-remove-${branchId}`)!.click();
