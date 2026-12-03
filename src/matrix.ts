@@ -658,8 +658,8 @@ const newView = () => ({
   filterOpen: false,
   /** Peak Copies differ count shown on the Library in this visit, so its place stays empty when narrowed to 0 or resolved. */
   differRoom: 0,
-  /** The order a way in asked for (openKind `order`: the Overview's Most used), shown on the visit it is first drawn on (`visit`); Sort's kept choice stays as it was. */
-  askedOrder: undefined as { order: RowOrder; visit?: number } | undefined,
+  /** The order a way in asked for (openKind `order`: Overview's Most used link and names), shown on the visit it is first drawn on (`visit`) for that `kind` and `home`; Sort's kept choice stays as it was. */
+  askedOrder: undefined as { order: RowOrder; kind: PageKind | 'all'; home: string | undefined; visit?: number } | undefined,
 });
 /** What one table keeps between draws. */
 type View = ReturnType<typeof newView>;
@@ -677,20 +677,23 @@ function startFresh(table: View, harness: Tool | undefined) {
 }
 /**
  * The one way into the Library from elsewhere (the Overview's cards and lines, a plugin's page and its row on Plugins, History,
- * the Git repo, Sources): the Library with `which` chosen (a kind, or All: app.ts state.libraryKind), drawn afresh (startFresh:
- * no Find, no chip, From at Anywhere, no open row), narrowed by `filter` ("Copies differ", "No use seen in 30 days") or, on All,
- * by `from` (a plugin's or a source's items: origins.ts pluginFrom, sourceFrom), in `order` on that visit (View askedOrder); or with the row `key` open and scrolled into
- * view (a plugin's own row too; a key needs its kind, so All takes none), Find, the chip and From let go only where they hide it
- * (showRow). The row is opened once the page is drawn, as its own click opens it (markOpen): so the
- * first draw in another home, which drops that home's open row, can't drop it, and a row whose copies differ keeps its question.
+ * the Git repo, Sources): the Library with `which` chosen (a kind, or All: app.ts state.libraryKind), optionally in `order` for
+ * that visit, kind and home (View askedOrder, clearing Find so `order` applies with or without `key`). Without `key`, drawn
+ * afresh (startFresh: no Find, no chip, From at Anywhere, no open row), narrowed by `filter` ("Copies differ", "No use seen in 30 days")
+ * or, on All, by `from` (a plugin's or a source's items: origins.ts pluginFrom, sourceFrom); with `key` (needs a kind, not All),
+ * opens and scrolls that row into view (a plugin's own row too), letting go of Find (unless already cleared for `order`), the
+ * chip and From only where they hide it (showRow). The row is opened once the page is drawn, as its own click opens it
+ * (markOpen): so the first draw in another home, which drops that home's open row, can't drop it, and a row whose copies differ
+ * keeps its question.
  */
 export function openKind(which: 'all', options?: { filter?: Filter; from?: From }): void;
 export function openKind(which: PageKind, options?: { filter?: Filter; key?: string; order?: RowOrder }): void;
 export function openKind(which: PageKind | 'all', { filter, key, from, order }: { filter?: Filter; key?: string; from?: From; order?: RowOrder } = {}) {
   state.libraryKind = which;
+  views.library.askedOrder = order ? { order, kind: which, home: state.home?.home } : undefined;
+  if (order) newFind(views.library, '');
   if (key && which !== 'all') { showRow(which, key); return; }
   startFresh(views.library, undefined);
-  if (order) views.library.askedOrder = { order };
   if (filter) views.library.filter = filter;
   if (from) views.library.from = from;
   showPage('library');
@@ -2163,7 +2166,9 @@ function tableOf(name: keyof typeof views, kinds: PageKind[], harness?: Tool, fi
   // An armed Delete belongs to the visit it was clicked on: another page disarms it.
   if (state.visit !== tablesVisit) { for (const each of Object.values(views)) each.confirmDelete = undefined; tablesVisit = state.visit; }
   const asked = views[name].askedOrder;
-  if (asked && (asked.visit ??= state.visit) !== state.visit) views[name].askedOrder = undefined;
+  if (asked && ((asked.visit ??= state.visit) !== state.visit
+    || asked.kind !== state.libraryKind
+    || asked.home !== state.home?.home)) views[name].askedOrder = undefined;
   const t: Table = { kinds, tool: harness, view: views[name] };
   Object.assign(t, fileHooks(t));
   forgetOtherHomes(t, name);
@@ -3546,8 +3551,11 @@ const usageElsewhere = (t: Table, skill: ItemRow) => usageOf(t, skill).filter(ea
 /** The flags (flags.ts) that remember a non-default Sort on the Library: one choice, kept.
  * Where more than one of the three flags is set, the first in `orderFlags` wins. */
 const orderFlags: Record<Exclude<RowOrder, 'name'>, string> = { 'most-used': 'ck-items-by-most-used', used: 'ck-items-by-last-used', updated: 'ck-items-by-last-updated' };
+const orderLabels: Record<RowOrder, string> = { name: 'Name', updated: 'Last updated', used: 'Last used', 'most-used': `Most used (${USAGE_DAYS} days)` };
+/** The saved Sort choice on the Library (orderFlags), defaulting to Name when no flag is set. */
+const savedOrder = (): RowOrder => (Object.entries(orderFlags) as [RowOrder, string][]).find(([, flag]) => readFlag(flag))?.[0] ?? 'name';
 /** The order of the rows under each heading (itemrow.ts inOrder): on the Library, the one a way in asked for this visit (View askedOrder), else the one chosen; by name on a harness's tab. */
-const chosenOrder = (t: Table): RowOrder => (t.tool ? 'name' : t.view.askedOrder?.order ?? (Object.entries(orderFlags) as [RowOrder, string][]).find(([, flag]) => readFlag(flag))?.[0] ?? 'name');
+const chosenOrder = (t: Table): RowOrder => (t.tool ? 'name' : t.view.askedOrder?.order ?? savedOrder());
 /** A row's usage on a table, for Last used and Most used (itemrow.ts inOrder): newest use at any time, and the sessions its Used cell shows. */
 const usageIn = (t: Table) => (skill: ItemRow): RowUsage => {
   const figure = figureOf(t, skill);
@@ -3590,7 +3598,7 @@ function orderPutSlot(t: Table) {
   const room = h('span.order-put-room.band-unshown', { 'aria-hidden': 'true' }, 'Put in order');
   return h('span.order-slot.band-stack', {}, put, room);
 }
-/** The choice of order on the Library: Sort stays always visible immediately before the select. */
+/** The choice of order on the Library: Sort stays always visible immediately before the select, with "This visit" beside it while a visiting order overrides the saved Sort. */
 function orderChoice(t: Table) {
   if (t.tool) return null;
   const choose = (event: Event) => {
@@ -3599,13 +3607,25 @@ function orderChoice(t: Table) {
     t.view.askedOrder = undefined;
     rerender();
   };
-  const order = chosenOrder(t), option = (value: RowOrder, label: string) => h('option', { value, selected: order === value }, label);
+  const order = chosenOrder(t);
+  const option = (value: RowOrder) => h('option', { value, selected: order === value }, orderLabels[value]);
   // While the Library's Find has text: Best match, greyed, its tooltip saying why.
-  const best = searching(t), options = best ? [h('option', { value: 'best', selected: true }, 'Best match')]
-    : [option('name', 'Name'), option('updated', 'Last updated'), option('used', 'Last used'), option('most-used', `Most used (${USAGE_DAYS} days)`)];
-  return h('span.order', { title: best ? 'Best match while Find has text; the Sort you chose comes back when Find is cleared' : 'The order of the rows under each heading' },
+  const best = searching(t);
+  const options = best ? [h('option', { value: 'best', selected: true }, 'Best match')]
+    : (['name', 'updated', 'used', 'most-used'] as RowOrder[]).map(option);
+  const saved = savedOrder();
+  const hasVisit = !!t.view.askedOrder && t.view.askedOrder.order !== saved;
+  const visiting = !best && hasVisit;
+  const visitNote = visiting ? `${orderLabels[order]} for this visit. Your saved Sort is ${orderLabels[saved]}.` : undefined;
+  const barTitle = best
+    ? (hasVisit ? `Best match while Find has text; ${orderLabels[order]} for this visit comes back when Find is cleared` : 'Best match while Find has text; the Sort you chose comes back when Find is cleared')
+    : visitNote ?? 'The order of the rows under each heading';
+  return h('span.order', { title: barTitle },
     h('label.order-word', { for: 'item-order' }, 'Sort'),
-    h('span.select.select-bar', {}, h('select', { id: 'item-order', 'aria-label': 'Sort by', title: best ? undefined : 'Sort by', disabled: best, onchange: choose }, options), best ? null : icon('chevrons-up-down', 14)));
+    visiting ? h('span.order-visit', { id: 'item-order-visit' }, 'This visit') : null,
+    h(`span.select.select-bar${visiting ? '.order-visiting' : ''}`, {},
+      h('select', { id: 'item-order', 'aria-label': 'Sort by', title: best ? undefined : visitNote ?? 'Sort by', 'aria-description': visitNote, disabled: best, onchange: choose }, options),
+      best ? null : icon('chevrons-up-down', 14)));
 }
 /**
  * The ids of a table's rows as drawn, heading by heading, given the rows pinned on it (none: each row under its own heading,

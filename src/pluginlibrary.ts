@@ -299,7 +299,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const looks = await lookAtKinds(ctx, tools);
   const madeOut = (tool: HarnessId) => (item: LibraryItem, kind: ItemKind) => item.except.includes(tool) && made.has(`${kind}:${item.name}`);
   const outs = (tool: HarnessId) => outsIn(tool, lines, after, madeOut(tool), heldByShared(looks, tool));
-  const why = (tool: HarnessId) => files.problem ?? `Nothing of ${entry.plugin} is on in ${toolNames[tool]}. ${notInWhy(tool, entry.plugin, outs(tool)).join(' ')}`;
+  const why = (tool: HarnessId) => files.problem ?? notInWhy(tool, entry.plugin, outs(tool)).join(' ');
   // Put only: whether its one item is on in the tool (his of the same content counts, as for the box), and if not, why that item isn't.
   const landed = (tool: HarnessId) => !!only && onThere(looks, [...after, ...alike].filter(each => isOnly(only, each)), tool) > 0;
   const onlyWhy = (tool: HarnessId) => {
