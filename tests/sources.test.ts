@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { chmod, mkdtemp, readdir, readFile, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,13 +15,14 @@ import { applyAgents } from '../src/agents.ts';
 import { lineDiff } from '../src/diff.ts';
 import { DAY_MS } from '../src/model.ts';
 import { applyServers } from '../src/servers.ts';
-import { addSource, checkDue, checkSource, compareItem, lookItemFile, previewSource, removeSource, rowClick, SOURCE_CHECK_EVERY_MS, sourcesView } from '../src/sources.ts';
-import { lookOf } from '../src/sourcestore.ts';
+import { addSource, checkDue, checkSource, compareItem, lookItemFile, previewSource, removeSource, restoreSource, rowClick, SOURCE_CHECK_EVERY_MS, sourcesView } from '../src/sources.ts';
+import { copyOf, lookOf, readSources, saveSources } from '../src/sourcestore.ts';
 import { chooseTools } from '../src/toolchoice.ts';
 import type { SourceCompare, SourcePreview } from '../src/types.ts';
 import { bytes, everywhere, folderOf, historyActions, itemOf, put, sandbox, seen, skillText, type Box } from './skillclicks.ts';
 import { applySkills, restoreSkill } from '../src/skills.ts';
 import { deslopFiles, repository, skillMd, standInHosts } from './sourcerepo.ts';
+import { lockSkip, withLock } from './fslock.ts';
 import { within } from './within.ts';
 import { posixModeSkip } from './wincompat.ts';
 
@@ -1776,5 +1778,331 @@ test('Compare on a server whose .mcp.json in the saved read stopped parsing, wit
     assert.ok('mine' in await compare(box, id, 'mcp', 'relay'));
     await writeFile(join(box.home, '.central-knot/sources', id, '.mcp.json'), '{"mcpServers": {"relay": ');
     assert.deepEqual(await compare(box, id, 'mcp', 'relay'), { unavailable: 'The saved source couldn’t be read. Sync this source to try again.' });
+  } finally { await box.cleanup(); }
+});
+
+// ---------- Remove Undo ----------
+
+test('Remove Undo restores the original record byte-for-byte at its slot, restores the cache without running the source or writing History, and keeps intervening item edits, deletions and re-links', async () => {
+  const box = await sandbox();
+  try {
+    const first = await oneSkill(box, 'first-slot', { skill: 'first-skill' });
+    const repo = await repository(hosts, 'https://github.com/team/undo-bundle');
+    await repo.commit({
+      'skills/alpha/SKILL.md': skillMd('alpha', 'Alpha v1.'),
+      'skills/beta/SKILL.md': skillMd('beta', 'Beta v1.'),
+      'skills/gamma/SKILL.md': skillMd('gamma', 'Gamma v1.'),
+      'skills/delta/SKILL.md': skillMd('delta', 'Delta v1.'),
+    }, '2026-11-01T10:00:00Z');
+    const bundleLink = 'https://github.com/team/undo-bundle';
+    await add(box, bundleLink);
+    const bundleId = (await sourcesView(box.context, box.tools)).sources.find(source => source.link === bundleLink)!.id;
+    const last = await oneSkill(box, 'last-slot', { skill: 'last-skill' });
+    await applySkills(box.context, box.tools, [
+      { key: 'alpha', on: true, except: [], seenOn: false },
+      { key: 'beta', on: true, except: [], seenOn: false },
+      { key: 'delta', on: true, except: [], seenOn: false },
+    ]);
+    await editHere(box, 'beta', 'Beta mine.', '2026-11-03T10:00:00Z');
+    await repo.commit({
+      'skills/alpha/SKILL.md': skillMd('alpha', 'Alpha v1.'),
+      'skills/beta/SKILL.md': skillMd('beta', 'Beta v2.'),
+      'skills/gamma/SKILL.md': skillMd('gamma', 'Gamma v1.'),
+      'skills/delta/SKILL.md': skillMd('delta', 'Delta v1.'),
+    }, '2026-11-04T10:00:00Z');
+    assert.deepEqual(answered(await check(box, bundleId)), [{ name: 'beta', answer: 'wait' }]);
+    await applySkills(box.context, box.tools, [{ key: 'gamma', on: false, except: [], deleted: true }]);
+
+    const snap = async () => ({
+      sources: await readFile(join(box.home, '.central-knot/sources.json'), 'utf8'),
+      skills: await readFile(join(box.home, '.central-knot/skills.json'), 'utf8'),
+      history: await readFile(join(box.home, '.central-knot/history.json'), 'utf8'),
+      alpha: await everywhere(box, 'alpha'),
+      beta: await everywhere(box, 'beta'),
+      gamma: await everywhere(box, 'gamma'),
+      delta: await everywhere(box, 'delta'),
+    });
+    const before = await snap();
+
+    const rem = await removeSource(box.context, box.tools, bundleId);
+    assert.equal(rem.stopped, undefined);
+    assert.equal(rem.removed?.index, 1);
+    assert.equal(rem.removed?.source.id, bundleId);
+    assert.equal(existsSync(copyOf(box.home, bundleId)), false);
+    assert.equal((await seen(box, box.context, 'beta')).fact?.fromSource, undefined);
+
+    const restored = await restoreSource(box.context, now(box), rem.removed!, inTurn);
+    assert.equal(restored.stopped, undefined);
+    assert.deepEqual(restored.reloads, []);
+    assert.deepEqual(await snap(), before, 'sources.json, skills.json, history.json and tool files match byte for byte');
+    assert.equal(existsSync(copyOf(box.home, bundleId)), true);
+    assert.deepEqual(restored.view!.sources.map(source => source.id), [first.id, bundleId, last.id]);
+    assert.deepEqual((await seen(box, box.context, 'beta')).fact?.fromSource, { link: bundleLink, waits: true });
+    assert.ok((await itemOf(box, 'gamma'))!.deleted);
+
+    // Intervening item changes between Remove and Undo stay intact; Undo never runs the source.
+    const rem2 = await removeSource(box.context, box.tools, bundleId);
+    await editHere(box, 'alpha', 'Alpha edited while removed.', '2026-11-05T10:00:00Z');
+    await applySkills(box.context, box.tools, [{ key: 'beta', on: false, except: [], deleted: true }]);
+    const otherRepo = await repository(hosts, 'https://github.com/team/relink-delta');
+    await otherRepo.commit({ 'SKILL.md': skillMd('delta', 'Delta v1.') }, '2026-11-01T10:00:00Z');
+    await add(box, 'https://github.com/team/relink-delta');
+    const relinkId = (await sourcesView(box.context, box.tools)).sources.find(source => source.link === 'https://github.com/team/relink-delta')!.id;
+    assert.equal((await itemOf(box, 'delta'))!.source, relinkId);
+    const beforeUndo2 = {
+      skills: await readFile(join(box.home, '.central-knot/skills.json'), 'utf8'),
+      history: await readFile(join(box.home, '.central-knot/history.json'), 'utf8'),
+      alpha: await everywhere(box, 'alpha'),
+      beta: await everywhere(box, 'beta'),
+      delta: await everywhere(box, 'delta'),
+    };
+    const restored2 = await restoreSource(box.context, now(box), rem2.removed!, inTurn);
+    assert.equal(restored2.stopped, undefined);
+    assert.deepEqual({
+      skills: await readFile(join(box.home, '.central-knot/skills.json'), 'utf8'),
+      history: await readFile(join(box.home, '.central-knot/history.json'), 'utf8'),
+      alpha: await everywhere(box, 'alpha'),
+      beta: await everywhere(box, 'beta'),
+      delta: await everywhere(box, 'delta'),
+    }, beforeUndo2, 'Undo writes no library items, tool files, or History entries');
+    assert.equal(await bodyOf(box, 'alpha'), 'Alpha edited while removed.');
+    assert.deepEqual((await seen(box, box.context, 'alpha')).fact?.fromSource, { link: bundleLink, nextWaits: true });
+    assert.ok((await itemOf(box, 'beta'))!.deleted);
+    assert.equal((await itemOf(box, 'delta'))!.source, relinkId);
+    const bundleRow = restored2.view!.sources.find(source => source.id === bundleId)!;
+    assert.equal(bundleRow.names.find(name => name.key === 'delta')?.state, 'another');
+  } finally { await box.cleanup(); }
+});
+
+test('Remove Undo clears an old fetch problem, updates commit and readAt when the ref moved (resetting checkDue), and refuses unreachable links without writing', async () => {
+  const box = await sandbox();
+  const { repo, link, id } = await oneSkill(box, 'undo-moved', { skill: 'notes', on: true });
+  let movedAway = false;
+  try {
+    await rename(repo.dir, `${repo.dir}.away`);
+    movedAway = true;
+    const failedCheck = await check(box, id);
+    assert.ok(failedCheck.stopped);
+    const withProblem = (await readSources(box.home)).sources[0]!;
+    assert.ok(withProblem.problem);
+
+    const rem1 = await removeSource(box.context, box.tools, id);
+    await rename(`${repo.dir}.away`, repo.dir);
+    movedAway = false;
+    const cleared = await restoreSource(box.context, now(box), rem1.removed!, inTurn);
+    assert.equal(cleared.stopped, undefined);
+    const afterClear = (await readSources(box.home)).sources[0]!;
+    assert.equal(afterClear.problem, undefined, 'old fetch problem is dropped');
+    assert.deepEqual([afterClear.id, afterClear.commit, afterClear.commitAt, afterClear.readAt, afterClear.addedAt],
+      [withProblem.id, withProblem.commit, withProblem.commitAt, withProblem.readAt, withProblem.addedAt]);
+
+    // Ref moves between Remove and Undo: same id, updated commit/commitAt/readAt (resetting checkDue), zero item/History writes.
+    const rem2 = await removeSource(box.context, box.tools, id);
+    const staleSaved = { source: { ...rem2.removed!.source, readAt: new Date(Date.now() - 2 * DAY_MS).toISOString() }, index: rem2.removed!.index };
+    await repo.commit({ 'SKILL.md': skillMd('notes', 'Moved commit.') }, '2026-11-10T10:00:00Z');
+    const beforeMoved = {
+      skills: await readFile(join(box.home, '.central-knot/skills.json'), 'utf8'),
+      history: await readFile(join(box.home, '.central-knot/history.json'), 'utf8'),
+      tools: await everywhere(box, 'notes'),
+    };
+    const moved = await restoreSource(box.context, now(box), staleSaved, inTurn);
+    assert.equal(moved.stopped, undefined);
+    const afterMoved = (await readSources(box.home)).sources[0]!;
+    assert.equal(afterMoved.id, id);
+    assert.equal(afterMoved.addedAt, withProblem.addedAt);
+    assert.notEqual(afterMoved.commit, withProblem.commit);
+    assert.equal(afterMoved.commitAt, '2026-11-10T10:00:00.000Z');
+    assert.ok(Date.now() - Date.parse(afterMoved.readAt) < SOURCE_CHECK_EVERY_MS);
+    assert.deepEqual({
+      skills: await readFile(join(box.home, '.central-knot/skills.json'), 'utf8'),
+      history: await readFile(join(box.home, '.central-knot/history.json'), 'utf8'),
+      tools: await everywhere(box, 'notes'),
+    }, beforeMoved);
+    assert.deepEqual(await checkDue(box.context, now(box), inTurn, { syncOn: true }), [], 'updated readAt resets the daily check');
+
+    // Unreachable remote refuses cleanly and leaves disk untouched.
+    const rem3 = await removeSource(box.context, box.tools, id);
+    const beforeUnreach = {
+      sources: await readFile(join(box.home, '.central-knot/sources.json'), 'utf8'),
+      skills: await readFile(join(box.home, '.central-knot/skills.json'), 'utf8'),
+      history: await readFile(join(box.home, '.central-knot/history.json'), 'utf8'),
+    };
+    await rename(repo.dir, `${repo.dir}.away`);
+    movedAway = true;
+    const unreach = await restoreSource(box.context, now(box), rem3.removed!, inTurn);
+    assert.equal(unreach.view, null);
+    assert.ok(unreach.stopped?.startsWith(`Couldn’t add github.com/team/undo-moved back.`), unreach.stopped ?? 'missing stopped');
+    assert.deepEqual({
+      sources: await readFile(join(box.home, '.central-knot/sources.json'), 'utf8'),
+      skills: await readFile(join(box.home, '.central-knot/skills.json'), 'utf8'),
+      history: await readFile(join(box.home, '.central-knot/history.json'), 'utf8'),
+    }, beforeUnreach);
+    assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), []);
+  } finally {
+    if (movedAway) await rename(`${repo.dir}.away`, repo.dir);
+    await box.cleanup();
+  }
+});
+
+test('Remove Undo keeps pre-fetch checks read-only without lifting format-2 sync.json, refuses duplicates/occupied id/connected repo (pre-fetch and mid-fetch), and cleans stage and cache on write failure', async () => {
+  const { connectRepo } = await import('../src/gitrepo.ts');
+  const box = await sandbox();
+  const { repo, id } = await oneSkill(box, 'undo-guards', { skill: 'notes' });
+  let movedAway = false;
+  try {
+    const rem = await removeSource(box.context, box.tools, id);
+    const saved = rem.removed!;
+    const syncPath = join(box.home, '.central-knot/sync.json');
+    const syncRec = JSON.parse(await readFile(syncPath, 'utf8'));
+    syncRec.formatVersion = 2;
+    await writeFile(syncPath, `${JSON.stringify(syncRec, null, 2)}\n`);
+
+    // Preview-only home refuses pre-fetch without lifting format-2 sync.json.
+    const previewOnly = await restoreSource({ ...box.context, mode: 'actual', allowActualWrites: false }, now(box), saved, inTurn);
+    assert.equal(previewOnly.view, null);
+    assert.match(previewOnly.stopped ?? '', /Preview only/);
+    assert.equal(JSON.parse(await readFile(syncPath, 'utf8')).formatVersion, 2);
+
+    // Read-only .central-knot refuses pre-fetch without lifting format-2 sync.json.
+    if (!lockSkip) {
+      const locked = await withLock(join(box.home, '.central-knot'), 'dir-readonly', () => restoreSource(box.context, now(box), saved, inTurn));
+      assert.equal(locked.view, null);
+      assert.ok(locked.stopped);
+      assert.equal(JSON.parse(await readFile(syncPath, 'utf8')).formatVersion, 2);
+    }
+
+    // Unreachable fetch also leaves format-2 sync.json untouched (proving libraryGate does not run before fetch).
+    await rename(repo.dir, `${repo.dir}.away`);
+    movedAway = true;
+    const unreach = await restoreSource(box.context, now(box), saved, inTurn);
+    assert.equal(unreach.view, null);
+    assert.ok(unreach.stopped?.startsWith('Couldn’t add github.com/team/undo-guards back.'));
+    assert.equal(JSON.parse(await readFile(syncPath, 'utf8')).formatVersion, 2, 'failed fetch does not lift format-2 sync.json');
+    await rename(`${repo.dir}.away`, repo.dir);
+    movedAway = false;
+
+    // Invalidated receipt / switched home inside turn cleans stage and does not lift format-2 sync.json.
+    const gone = await restoreSource(box.context, now(box), saved, inTurn, () => false);
+    assert.equal(gone.view, null);
+    assert.equal(gone.stopped, 'That source can no longer be restored from here. Paste its link above to add it again.');
+    assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), []);
+    assert.equal(JSON.parse(await readFile(syncPath, 'utf8')).formatVersion, 2);
+
+    // Pre-fetch duplicate resolved link, occupied ID, and connected Git repo.
+    await add(box, 'team/undo-guards');
+    const dupPre = await restoreSource(box.context, now(box), saved, inTurn);
+    assert.equal(dupPre.view, null);
+    assert.equal(dupPre.stopped, 'That link is a source already: its row is below.');
+    const addedId = (await readSources(box.home)).sources[0]!.id;
+    await removeSource(box.context, box.tools, addedId);
+
+    const otherRepo = await repository(hosts, 'https://github.com/team/occupied-id');
+    await otherRepo.commit({ 'SKILL.md': skillMd('other') }, '2026-11-01T10:00:00Z');
+    await saveSources(box.home, [{ ...saved.source, link: 'https://github.com/team/occupied-id', repository: 'https://github.com/team/occupied-id.git' }]);
+    const idClash = await restoreSource(box.context, now(box), saved, inTurn);
+    assert.equal(idClash.view, null);
+    assert.equal(idClash.stopped, 'That link is a source already: its row is below.');
+    await saveSources(box.home, []);
+
+    // Mid-fetch duplicate: re-added while restoreSource is fetching outside turn; stage is cleaned.
+    let release!: () => void;
+    let joined!: () => void;
+    const waitJoin = new Promise<void>(done => { joined = done; });
+    const held = new Promise<void>(done => { release = done; });
+    const midDup = restoreSource(box.context, now(box), saved, async work => { joined(); await held; return work(); });
+    await within('mid-fetch duplicate joining turn', waitJoin);
+    await add(box, 'team/undo-guards');
+    release();
+    const midDupRes = await midDup;
+    assert.equal(midDupRes.view, null);
+    assert.equal(midDupRes.stopped, 'That link is a source already: its row is below.');
+    assert.equal((await readdir(join(box.home, '.central-knot/sources'))).some(name => name.startsWith('.stage-')), false);
+    const readdedId = (await readSources(box.home)).sources[0]!.id;
+    await removeSource(box.context, box.tools, readdedId);
+
+    // Connected Git repo: both mid-fetch and pre-fetch.
+    let releaseRepo!: () => void;
+    let joinedRepo!: () => void;
+    const waitRepoJoin = new Promise<void>(done => { joinedRepo = done; });
+    const heldRepo = new Promise<void>(done => { releaseRepo = done; });
+    const midRepo = restoreSource(box.context, now(box), saved, async work => { joinedRepo(); await heldRepo; return work(); });
+    await within('mid-fetch repo joining turn', waitRepoJoin);
+    await connectRepo(box.context, saved.source.repository, '');
+    releaseRepo();
+    const midRepoRes = await midRepo;
+    assert.equal(midRepoRes.view, null);
+    assert.equal(midRepoRes.stopped, 'That is the Git repo Pull and Push use here, so it can’t be a source too. A source is only ever read; that repo stays on the Git repo page.');
+    assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), []);
+    const preRepoRes = await restoreSource(box.context, now(box), saved, inTurn);
+    assert.equal(preRepoRes.view, null);
+    assert.equal(preRepoRes.stopped, 'That is the Git repo Pull and Push use here, so it can’t be a source too. A source is only ever read; that repo stays on the Git repo page.');
+    await rm(join(box.home, '.central-knot/repo.json'), { force: true });
+
+    // Failure before install cleans stage; failure at saveSources cleans both stage and newly installed cache.
+    await writeFile(copyOf(box.home, id), 'blocker');
+    await assert.rejects(() => restoreSource(box.context, now(box), saved, inTurn));
+    assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), [id], 'failed pre-install leaves no orphan stage');
+    await rm(copyOf(box.home, id), { force: true });
+
+    const sourcesJson = join(box.home, '.central-knot/sources.json');
+    const failingSave = {
+      source: saved.source,
+      get index() {
+        rmSync(sourcesJson, { force: true });
+        mkdirSync(sourcesJson);
+        writeFileSync(join(sourcesJson, 'block'), 'x');
+        return saved.index;
+      },
+    };
+    await assert.rejects(() => restoreSource(box.context, now(box), failingSave, inTurn));
+    assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), [], 'saveSources failure removes both stage and installed cache');
+    await rm(sourcesJson, { recursive: true, force: true });
+  } finally {
+    if (movedAway) await rename(`${repo.dir}.away`, repo.dir);
+    await box.cleanup();
+  }
+});
+
+test('A source check begun before Remove and landing after Remove + Undo is dropped, while a fresh check after Undo succeeds', async () => {
+  const box = await sandbox();
+  try {
+    const { repo, id } = await oneSkill(box, 'undo-race', { skill: 'notes', on: true });
+    await repo.commit({ 'SKILL.md': skillMd('notes', 'Second.') }, '2026-11-02T10:00:00Z');
+    let release!: () => void;
+    let joined!: () => void;
+    const waitJoin = new Promise<void>(done => { joined = done; });
+    const held = new Promise<void>(done => { release = done; });
+    const checking = checkSource(box.context, now(box), id, async work => { joined(); await held; return work(); });
+    await within('pre-Remove check joining turn', waitJoin);
+
+    // Reset remote back to v1 while the pre-Remove check still holds v2 in its stage, then Remove and Undo the same id.
+    repo.git('reset', '--hard', 'HEAD~1');
+    const rem = await removeSource(box.context, box.tools, id);
+    const restored = await restoreSource(box.context, now(box), rem.removed!, inTurn);
+    assert.equal(restored.stopped, undefined);
+    const afterUndo = {
+      sources: await readFile(join(box.home, '.central-knot/sources.json'), 'utf8'),
+      skills: await readFile(join(box.home, '.central-knot/skills.json'), 'utf8'),
+      history: await readFile(join(box.home, '.central-knot/history.json'), 'utf8'),
+      cache: await readFile(join(copyOf(box.home, id), 'SKILL.md'), 'utf8'),
+    };
+
+    release();
+    const stale = await checking;
+    assert.equal(stale.stopped, 'That source was removed meanwhile. Nothing was changed.');
+    assert.deepEqual({
+      sources: await readFile(join(box.home, '.central-knot/sources.json'), 'utf8'),
+      skills: await readFile(join(box.home, '.central-knot/skills.json'), 'utf8'),
+      history: await readFile(join(box.home, '.central-knot/history.json'), 'utf8'),
+      cache: await readFile(join(copyOf(box.home, id), 'SKILL.md'), 'utf8'),
+    }, afterUndo, 'stale pre-Remove check overwrites neither cache nor library');
+    assert.deepEqual(await readdir(join(box.home, '.central-knot/sources')), [id]);
+
+    // A fresh check after Undo succeeds normally.
+    await repo.commit({ 'SKILL.md': skillMd('notes', 'Second.') }, '2026-11-02T10:00:00Z');
+    const fresh = await check(box, id);
+    assert.equal(fresh.stopped, undefined);
+    assert.deepEqual(answered(fresh), [{ name: 'notes', answer: 'update' }]);
+    assert.equal(await bodyOf(box, 'notes'), 'Second.');
   } finally { await box.cleanup(); }
 });

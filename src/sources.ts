@@ -15,7 +15,7 @@
 //   of it, is atlink.ts's (holdsAt, readOf: whether it was read whole is decided there);
 // - the clicks: Look (previewSource: what Add would do, name by name, before anything is kept, recording a sidecar `previews`
 //   manifest read before Add by lookItemFile), Add, Check now, a click on one name's line in its kind (rowClick: Add on one
-//   the library holds deleted; Replace, Merge and Keep mine on one whose version waits) and Remove; Compare on a line whose
+//   the library holds deleted; Replace, Merge and Keep mine on one whose version waits) and Remove (with Undo: restoreSource); Compare on a line whose
 //   version waits (compareItem: yours beside the source's, in one form, each kind's SourceKind `compare`); and whether Look hands a
 //   marketplace to the Plugins page (handOff: its button, words.ts toPluginsLabel, is the Plugins page's own add, marketplaces.ts add, which the page calls; no source is made, and nothing is kept here);
 // - the check once a day (checkDue: the rhythm is here, main.ts only calls it on its schedule's turn, with Automatic sync on);
@@ -23,16 +23,16 @@
 //   the Library (sourceFacts), both from the same answers the pass carries out, with the tools read now.
 // Kept elsewhere: the page (sourcespage.ts); the words of a source's History entries (historyactions.ts) and of its versions
 // (library.ts originWords); the Git repo's refusal of a source (gitrepo.ts connectRepo, through sourcestore.ts sourceAt), as
-// a source refuses that repo here (theGitRepo, at Look and at Add).
+// a source refuses that repo here (theGitRepo, at Look, Add and restoreSource).
 //
 // Each click's own refusals come first; then, where it writes, it enters the gate for library writes (share.ts libraryGate):
-// Add and Check now before they write the record and run the pass (which enters it too), Remove for Central Knot's own file
-// alone (`ownFile`); Look, which writes only its own folder, asks it for that; Add, Replace, Merge and Keep mine on a line write
+// Add and Check now before they write the record and run the pass (which enters it too), Remove and restoreSource (at commit,
+// after read-only pre-fetch checks) for Central Knot's own file alone (`ownFile`); Look asks it for its own folder; row clicks write
 // nothing themselves (their passes enter); Compare writes nothing at all.
 //
 // A fetch can take a while, so it runs outside the queue main.ts keeps for every change: Look writes only its own folder
-// (sources/.look-<token>); Check now fetches into a stage of its own and only in its turn (`turn`) swaps it in for the source's
-// copy and runs the pass, so a source removed meanwhile, or another check, never meets a half-swapped copy.
+// (sources/.look-<token>); Check now and restoreSource fetch into a stage and swap it in their turn (`turn`), where a source
+// removed before a Check now began drops that check even if Undo put its id back, so no stale fetch overwrites the restored copy.
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -46,7 +46,7 @@ import { copiesOf, lookFor, type Kind, type PassOptions, type Seen } from './lib
 import { canonical, type NeutralServer } from './mcp.ts';
 import { copySource, gitFailure, runGit, sameSource } from './plugins.ts';
 import { itemId } from './profileplan.ts';
-import { exists, libraryGate, overShown, readTree, removeTree, shownText, writeAccess, writeDurably, type ShareContext, type Tree } from './share.ts';
+import { exists, libraryGate, overShown, readTree, removeTree, shownText, syncGate, writeAccess, writeDurably, type ShareContext, type Tree } from './share.ts';
 import { applyServers, serverKind } from './servers.ts';
 import { applySkills, readSkillFile, skillKind } from './skills.ts';
 import { readVersion as storedSkill, type SkillContent } from './skillstore.ts';
@@ -63,6 +63,10 @@ type Resolved = Pick<SourceRecord, 'link' | 'repository' | 'ref' | 'folder'>;
 /** The source a link resolves to already, if one does: one repository however it is spelt, one branch, one folder. */
 const twinOf = (sources: SourceRecord[], where: Resolved) =>
   sources.find(source => sameSource(source.repository, where.repository) && source.ref === where.ref && source.folder === where.folder);
+/** What removeSource hands main.ts for Undo (restoreSource): the removed record and its slot in sources.json. */
+export type RemovedSource = { source: SourceRecord; index: number };
+export const SOURCE_RESTORE_GONE = 'That source can no longer be restored from here. Paste its link above to add it again.';
+const removals = new Map<string, number>(), removalKey = (home: string, id: string) => `${home}\0${id}`;
 
 // ---------- The kinds a source brings ----------
 
@@ -396,13 +400,14 @@ export async function checkSource(context: ShareContext, toolsNow: () => Promise
   // Asked before the fetch, so a home that can't be written fetches nothing; entered in its turn, before anything is written.
   const asked = await libraryGate(context);
   if ('refused' in asked) return stop(asked.refused);
+  const key = removalKey(context.home, id), gen = removals.get(key) ?? 0;
   const before = (await readSources(context.home)).sources.find(source => source.id === id);
   if (!before) return stop('That source is no longer recorded. Nothing was changed.');
   const stage = stageOf(context.home, randomUUID());
   const fetched = await fetchInto(before, stage);
   return turn(async () => {
     const { sources, problem } = await readSources(context.home), source = sources.find(each => each.id === id);
-    if (problem || !source) { await removeTree(stage); return stop(problem ?? 'That source was removed meanwhile. Nothing was changed.'); }
+    if (problem || !source || (removals.get(key) ?? 0) !== gen) { await removeTree(stage); return stop(problem ?? 'That source was removed meanwhile. Nothing was changed.'); }
     const gate = await libraryGate(context, { start: true });
     if ('refused' in gate) { await removeTree(stage); return stop(gate.refused); }
     if ('problem' in fetched) {
@@ -445,16 +450,60 @@ export async function rowClick(context: ShareContext, tools: HarnessId[], id: st
 const ROW_CLICKS: readonly SourceRowClick[] = ['bringBack', 'replace', 'merge', 'keep'];
 
 /** Remove: the source is forgotten, with its last read. Each item it brought stays as it is, On or Off, with its versions, no longer linked. */
-export async function removeSource(context: ShareContext, tools: HarnessId[], id: string): Promise<SourceResult> {
+export async function removeSource(context: ShareContext, tools: HarnessId[], id: string): Promise<SourceResult & { removed?: RemovedSource }> {
   const stop = (stopped: string) => answer(context, tools, { stopped, reloads: [] });
   const { sources, problem } = await readSources(context.home);
   if (problem) return stop(problem);
-  if (!sources.some(source => source.id === id)) return stop('That source is no longer recorded. Nothing was changed.');
+  const index = sources.findIndex(source => source.id === id), removed = index >= 0 ? sources[index] : undefined;
+  if (!removed) return stop('That source is no longer recorded. Nothing was changed.');
   const gate = await libraryGate(context, { ownFile: true });
   if ('refused' in gate) return stop(gate.refused);
   await saveSources(context.home, sources.filter(source => source.id !== id));
+  const key = removalKey(context.home, id);
+  removals.set(key, (removals.get(key) ?? 0) + 1);
   await removeTree(copyOf(context.home, id));
-  return answer(context, tools, { reloads: [] }); // Forgets source; no tool files change.
+  return { ...(await answer(context, tools, { reloads: [] })), removed: { source: removed, index } };
+}
+
+/** Restores a removed source's record and cache by fetching its link and ref without running it or writing History. */
+export async function restoreSource(context: ShareContext, toolsNow: () => Promise<HarnessId[]>,
+  saved: RemovedSource, turn: <T>(work: () => Promise<T>) => Promise<T>, stillValid = () => true): Promise<SourceResult> {
+  const stop = (stopped: string): SourceResult => ({ stopped, reloads: [], view: null });
+  const checkRecord = async () => {
+    const { sources, problem } = await readSources(context.home);
+    const clash = twinOf(sources, saved.source) || sources.some(each => each.id === saved.source.id);
+    return { sources, refused: problem ?? (clash ? 'That link is a source already: its row is below.' : await theGitRepo(context, saved.source.repository)) };
+  };
+  const access = await writeAccess(context), gateBefore = access.allowed ? await syncGate(context) : undefined;
+  const refusedBefore = !access.allowed ? access.reason : gateBefore?.state === 'stopped' ? gateBefore.reason : (await checkRecord()).refused;
+  if (refusedBefore) return stop(refusedBefore);
+  const stage = stageOf(context.home, randomUUID()), fetched = await fetchInto(saved.source, stage);
+  if ('problem' in fetched) return stop(`Couldn’t add ${linkLabel(saved.source.link)} back. ${fetched.problem}`);
+  return turn(async () => {
+    const drop = (stopped: string) => removeTree(stage).then(() => stop(stopped));
+    if (!stillValid()) return drop(SOURCE_RESTORE_GONE);
+    const { sources, refused } = await checkRecord();
+    if (refused) return drop(refused);
+    const gate = await libraryGate(context, { ownFile: true });
+    if ('refused' in gate) return drop(gate.refused);
+    const target = copyOf(context.home, saved.source.id);
+    let installed = false;
+    try {
+      await removeTree(target);
+      await rename(stage, target);
+      installed = true;
+      const { problem: _problem, ...kept } = saved.source;
+      const restored: SourceRecord = fetched.commit === saved.source.commit
+        ? kept : { ...kept, commit: fetched.commit, commitAt: fetched.commitAt, readAt: new Date().toISOString() };
+      const at = Math.min(Math.max(0, saved.index), sources.length);
+      await saveSources(context.home, [...sources.slice(0, at), restored, ...sources.slice(at)]);
+    } catch (error) {
+      await removeTree(stage).catch(() => undefined);
+      if (installed) await removeTree(target).catch(() => undefined);
+      throw error;
+    }
+    return answer(context, await toolsNow(), { reloads: [] });
+  });
 }
 
 // ---------- Compare ----------

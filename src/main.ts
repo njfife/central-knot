@@ -11,6 +11,7 @@
 import { DEBOUNCE_MS, jsonObject, onlyAllowed, PRODUCT, record, strings } from './values.ts';
 import packageInfo from '../package.json' with { type: 'json' };
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, shell, Tray, type MenuItemConstructorOptions } from 'electron';
+import { randomUUID } from 'node:crypto';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
@@ -43,7 +44,7 @@ import { applyBase, baseView, instructionsView, instructionVersion, repoBase, sa
 import { clearDraftFolders, draftSources, draftTools, promptNow, writeDraft } from './draftbase.ts';
 import { registerMarketplaces } from './marketplaces.ts';
 import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
-import { addSource, checkDue, checkSource, compareItem, lookItemFile, previewSource, removeSource, rowClick, sourcesView } from './sources.ts';
+import { addSource, checkDue, checkSource, compareItem, lookItemFile, previewSource, removeSource, restoreSource, rowClick, SOURCE_RESTORE_GONE, sourcesView, type RemovedSource } from './sources.ts';
 import { searchFollower, type SearchDoc } from './search.ts';
 import { catalogDocs, libraryDocs } from './searchdocs.ts';
 import { readUsage } from './usage.ts';
@@ -126,6 +127,8 @@ const BUILD = own.bundleId;
 let bundle: ActiveBundle | undefined;
 let window: BrowserWindow;
 let current: { mode: HomeMode; home: string; label: string; canonical: string } | undefined;
+/** One-shot receipt for undoing the last source removal in the open home (sources.ts restoreSource). */
+let removedSource: (RemovedSource & { token: string; home: string; busy?: boolean }) | undefined;
 /** Whether the open home can be written; read with each view, so the menus can say "preview only" like the window. */
 let homeWritable = true;
 let lastManagedCount = 0;
@@ -1263,6 +1266,7 @@ async function selectHome(mode: HomeMode, remembered?: string): Promise<HomeView
     stopWatching();
     void startWatching();
     lookAgainSoon(passes[passes.length - 1]);
+    removedSource = undefined;
     return shown;
   } catch (error) { ({ current, handoff, lastPresent, lastSeen, lastProfiles, lastItems, lastPlugins, lastHome, homeWritable, lastManagedCount } = previous); refreshTray(); throw error; }
 }
@@ -2036,7 +2040,25 @@ app.whenReady().then(async () => {
   // A click on a name's line: its kind and click passed on as sent (as text), and refused there unless both are known.
   handle('sources:row', async (id, kind, key, click, home) => (home === current?.home && typeof id === 'string' && typeof key === 'string'
     ? rowClick(context(), await toolsNow(), id, String(kind), key, String(click)) : sourceElsewhere));
-  handle('sources:remove', async (id, home) => (home === current?.home && typeof id === 'string' ? removeSource(context(), await toolsNow(), id) : sourceElsewhere));
+  handle('sources:remove', async (id, home) => {
+    if (typeof home !== 'string' || home !== current?.home || typeof id !== 'string') return sourceElsewhere;
+    const { removed, ...result } = await removeSource(context(), await toolsNow(), id);
+    if (!removed) return result;
+    const token = randomUUID();
+    removedSource = { token, home, ...removed };
+    return { ...result, undoToken: token };
+  });
+  handleNow('sources:restore', async (token, home) => {
+    if (home !== current?.home || typeof token !== 'string') return sourceElsewhere;
+    const saved = removedSource;
+    if (!saved || saved.token !== token || saved.home !== home || saved.busy) return { stopped: SOURCE_RESTORE_GONE, reloads: [], view: null };
+    saved.busy = true;
+    try {
+      return await restoreSource(context(), toolsNow, saved, queued, () => current?.home === home && removedSource === saved);
+    } finally {
+      if (removedSource === saved) removedSource = undefined;
+    }
+  });
   await loading;
   if (smoke) {
     try {

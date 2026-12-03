@@ -3,8 +3,9 @@
 // line's and the Add band's file mark (Central Knot's own text of an item it holds, opened inside that line or under the band;
 // none on one coming in or one Central Knot has a different item for).
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { agentToolFile, agentVersion, applyAgents, agentsView, restoreAgent } from '../src/agents.ts';
@@ -13,7 +14,7 @@ import type { ItemKind } from '../src/library.ts';
 import { libraryEntry } from '../src/historyactions.ts';
 import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { applySkills, restoreSkill, skillsView, skillVersionFile } from '../src/skills.ts';
-import { addSource, checkSource, compareItem, lookItemFile, previewSource, removeSource, rowClick, sourcesView } from '../src/sources.ts';
+import { addSource, checkSource, compareItem, lookItemFile, previewSource, removeSource, restoreSource, rowClick, SOURCE_RESTORE_GONE, sourcesView, type RemovedSource } from '../src/sources.ts';
 import type { Change, FileRead, HarnessId, HomeView, InstalledPlugin, Profile, SourceCompare, SourceName, SourcePreview, SourceResult, SourceRowClick, SourcesView, SourceView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import { everywhere, folderOf, put, sandbox, skillText, type Box } from './skillclicks.ts';
@@ -51,11 +52,19 @@ async function readBoxHome(box: Box): Promise<HomeView> {
 }
 
 let refreshHook: (() => Promise<HomeView | null>) | undefined;
+let lookHook: (() => Promise<HomeView | null>) | undefined;
+let removeSourceHook: ((id: string, home: string) => Promise<SourceResult>) | undefined;
+let restoreSourceHook: ((token: string, home: string, run: () => Promise<SourceResult>) => Promise<SourceResult>) | undefined;
+let refreshCount = 0;
+let lookCount = 0;
 let applyCount = 0;
+let removedReceipt: (RemovedSource & { token: string; home: string; busy?: boolean }) | undefined;
+const sourceElsewhere = { stopped: 'The home on screen is not the one open. Nothing was written. Read it again.', reloads: [], view: null };
 
 const api = {
   sources: async () => (sourcesHook ? sourcesHook() : boxNow ? sourcesView(boxNow.context, boxNow.tools) : sourcesNow ?? null),
-  refresh: async () => (refreshHook ? refreshHook() : boxNow ? readBoxHome(boxNow) : state.home),
+  refresh: async () => { refreshCount++; return refreshHook ? refreshHook() : boxNow ? readBoxHome(boxNow) : state.home; },
+  look: async () => { lookCount++; return lookHook ? lookHook() : boxNow ? readBoxHome(boxNow) : state.home; },
   applySkills: async (changes: Change[]) => { applyCount++; return applySkills(boxNow!.context, boxNow!.tools, changes); },
   skillVersionFile: async (key: string, hash: string, file: string) => skillVersionFile(boxNow!.context, key, hash, file),
   agentVersion: async (key: string, hash: string) => agentVersion(boxNow!.context, key, hash),
@@ -69,7 +78,28 @@ const api = {
   previewSource: async (link: string) => (previewSourceHook ? previewSourceHook(link) : previewSource(boxNow!.context, boxNow!.tools, link)),
   lookItemFile: async (home: string, token: string, kind: string, key: string, file?: string) => (lookFileHook ? lookFileHook(home, token, kind, key, file) : (await lookItemFile(boxNow!.context, token, kind, key, file)) ?? null),
   addSource: async (token: string) => (addSourceHook ? addSourceHook(token) : addSource(boxNow!.context, boxNow!.tools, token)),
-  removeSource: async (id: string) => removeSource(boxNow!.context, boxNow!.tools, id),
+  removeSource: async (id: string, home: string): Promise<SourceResult> => {
+    if (removeSourceHook) return removeSourceHook(id, home);
+    if (home !== boxNow?.home) return sourceElsewhere;
+    const { removed, ...result } = await removeSource(boxNow.context, boxNow.tools, id);
+    if (!removed) return result;
+    removedReceipt = { token: randomUUID(), home, ...removed };
+    return { ...result, undoToken: removedReceipt.token };
+  },
+  restoreSource: async (token: string, home: string): Promise<SourceResult> => {
+    const run = async (): Promise<SourceResult> => {
+      if (home !== boxNow?.home || typeof token !== 'string') return sourceElsewhere;
+      const saved = removedReceipt;
+      if (!saved || saved.token !== token || saved.home !== home || saved.busy) return { stopped: SOURCE_RESTORE_GONE, reloads: [], view: null };
+      saved.busy = true;
+      try {
+        return await restoreSource(boxNow.context, async () => boxNow!.tools, saved, work => work(), () => boxNow?.home === home && removedReceipt === saved);
+      } finally {
+        if (removedReceipt === saved) removedReceipt = undefined;
+      }
+    };
+    return restoreSourceHook ? restoreSourceHook(token, home, run) : run();
+  },
   checkSource: async (id: string) => checkSource(boxNow!.context, async () => boxNow!.tools, id, work => work()),
   rowClick: async (id: string, kind: ItemKind, key: string, click: SourceRowClick) => rowClick(boxNow!.context, boxNow!.tools, id, kind, key, click),
   compareSourceItem: async (home: string, id: string, kind: ItemKind, key: string, file?: string) =>
@@ -132,6 +162,12 @@ async function openOnBox(box: Box, extra: Partial<HomeView> = {}, onSkills?: (sk
   previewSourceHook = undefined;
   compareHook = undefined;
   sourcesHook = undefined;
+  lookHook = undefined;
+  removeSourceHook = undefined;
+  restoreSourceHook = undefined;
+  refreshCount = 0;
+  lookCount = 0;
+  removedReceipt = undefined;
   drop(() => true);
   endRun();
   state.page = 'sources';
@@ -1345,4 +1381,166 @@ test('Library sources labels submit button Preview source, labels saved switch r
     assert.match(textOf(findById(rendered, 'source-s-mkt')), /Remove this source, then preview its link again, above,/);
     assert.match(textOf(findNode(findById(rendered, 'source-s-mkt'), el => el.classList.contains('source-name-state'))), /^In Central Knot, On, as it was:/);
   } finally { await box.cleanup(); }
+});
+
+test('Remove result band offers Undo using api().look() (never refresh), focuses the restored row or error dismiss, keeps draft, guards double press and other-home receipts, and gates stale visits', async () => {
+  const box = await sandbox();
+  const otherBox = await sandbox();
+  const repo = await repository(hosts, 'https://github.com/team/undo-page');
+  await repo.commit({ 'SKILL.md': skillText('Undo page test.', 'undo-page') }, '2026-11-01T10:00:00Z');
+  let movedAway = false;
+  try {
+    await openOnBox(box);
+    await addViaPage(box, 'https://github.com/team/undo-page');
+    const id = sources.view!.sources[0]!.id;
+    sources.draft = 'https://github.com/team/draft-kept';
+    draw();
+
+    // Remove -> Confirm shows band with #outcome-undo and "(at main)" help.
+    findById(rendered, `source-remove-${id}`)!.click();
+    findById(rendered, `source-remove-confirm-${id}`)!.click();
+    await flush();
+    const band = findNode(rendered, el => 'data-outcome' in el.attrs)!;
+    assert.equal(textOf(band.querySelector('.band-text')), 'Removed github.com/team/undo-page. Its items stay in Central Knot.');
+    const undoBtn = findById(rendered, 'outcome-undo')!;
+    assert.ok(undoBtn, 'Remove band includes #outcome-undo');
+    assert.equal(textOf(undoBtn), 'Undo');
+    assert.equal(undoBtn.attrs.title, 'Add github.com/team/undo-page back as a source (at main)');
+    const firstToken = removedReceipt!.token;
+
+    // Click #outcome-undo: uses api().look(), never api().refresh(), restores row, keeps draft, focuses #source-remove-<id>.
+    refreshCount = 0;
+    lookCount = 0;
+    undoBtn.click();
+    await flush();
+    assert.equal(lookCount, 1, 'successful Undo calls api().look() once');
+    assert.equal(refreshCount, 0, 'successful Undo never calls api().refresh()');
+    assert.ok(findById(rendered, `source-${id}`), 'restored source row returns with same id');
+    assert.equal(textOf(findNode(rendered, el => 'data-outcome' in el.attrs)?.querySelector('.band-text')), 'Added github.com/team/undo-page back.');
+    assert.equal(sources.draft, 'https://github.com/team/draft-kept');
+    assert.equal((document.activeElement as FakeNode | null)?.id, `source-remove-${id}`);
+    // Consumed receipt cannot be reused after success.
+    assert.equal((await api.restoreSource(firstToken, box.home)).stopped, SOURCE_RESTORE_GONE);
+
+    // Unreachable remote: neither look() nor refresh() runs, red problemBand focuses #source-problem-dismiss, draft stays, receipt consumed.
+    findById(rendered, `source-remove-${id}`)!.click();
+    findById(rendered, `source-remove-confirm-${id}`)!.click();
+    await flush();
+    const failToken = removedReceipt!.token;
+    await rename(repo.dir, `${repo.dir}.away`);
+    movedAway = true;
+    refreshCount = 0;
+    lookCount = 0;
+    findById(rendered, 'outcome-undo')!.click();
+    await flush();
+    assert.equal(lookCount, 0, 'failed Undo reads nothing (no look)');
+    assert.equal(refreshCount, 0, 'failed Undo reads nothing (no refresh)');
+    assert.equal(findById(rendered, `source-${id}`), undefined, 'source stays absent on failure');
+    const danger = findNode(rendered, el => el.classList.contains('band-danger'))!;
+    assert.ok(danger, 'red problemBand is drawn');
+    assert.equal(danger.attrs.role, 'alert');
+    assert.ok(textOf(danger.querySelector('.band-text')).startsWith('Couldn’t add github.com/team/undo-page back.'));
+    assert.equal((document.activeElement as FakeNode | null)?.id, 'source-problem-dismiss');
+    assert.equal(sources.draft, 'https://github.com/team/draft-kept');
+    assert.equal((await api.restoreSource(failToken, box.home)).stopped, SOURCE_RESTORE_GONE, 'failed Undo consumes receipt');
+    await rename(`${repo.dir}.away`, repo.dir);
+    movedAway = false;
+
+    // Double press: clicking #outcome-undo twice while busy sends only one restore, and a concurrent IPC call hits saved.busy.
+    await addViaPage(box, 'https://github.com/team/undo-page');
+    const id2 = sources.view!.sources[0]!.id;
+    findById(rendered, `source-remove-${id2}`)!.click();
+    findById(rendered, `source-remove-confirm-${id2}`)!.click();
+    await flush();
+    const doubleToken = removedReceipt!.token;
+    let releaseDouble!: () => void;
+    let restoreCalls = 0;
+    restoreSourceHook = async (token, home, run) => {
+      restoreCalls++;
+      if (restoreCalls === 1) {
+        const pending = run();
+        const concurrent = await api.restoreSource(token, home);
+        assert.equal(concurrent.stopped, SOURCE_RESTORE_GONE, 'concurrent IPC double press is refused by saved.busy');
+        await new Promise<void>(done => { releaseDouble = done; });
+        return pending;
+      }
+      return run();
+    };
+    const doubleBtn = findById(rendered, 'outcome-undo')!;
+    doubleBtn.click();
+    doubleBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(restoreCalls, 2, 'second button click ignored while busy; only the explicit concurrent IPC probe ran');
+    releaseDouble();
+    await flush();
+    restoreSourceHook = undefined;
+    assert.ok(findById(rendered, `source-${id2}`));
+
+    // Undo from another home: switching homes drops the receipt and rejects both old-home and new-home restore calls.
+    findById(rendered, `source-remove-${id2}`)!.click();
+    findById(rendered, `source-remove-confirm-${id2}`)!.click();
+    await flush();
+    const homeAToken = removedReceipt!.token;
+    await openOnBox(otherBox);
+    assert.equal((await api.restoreSource(homeAToken, box.home)).stopped, sourceElsewhere.stopped);
+    assert.equal((await api.restoreSource(homeAToken, otherBox.home)).stopped, SOURCE_RESTORE_GONE);
+
+    // Visit gating: leaving Sources (and returning on a newer visit) while Undo or Remove is pending drops late band, error, and focus.
+    await openOnBox(box);
+    await addViaPage(box, 'https://github.com/team/undo-page');
+    const id3 = sources.view!.sources[0]!.id;
+    for (const mode of ['succeed', 'fail'] as const) {
+      if (!sources.view!.sources.length) await addViaPage(box, 'https://github.com/team/undo-page');
+      const curId = sources.view!.sources[0]!.id;
+      findById(rendered, `source-remove-${curId}`)!.click();
+      findById(rendered, `source-remove-confirm-${curId}`)!.click();
+      await flush();
+      let releaseVisit!: () => void;
+      restoreSourceHook = async (_t, _h, run) => {
+        await new Promise<void>(done => { releaseVisit = done; });
+        return mode === 'fail' ? { stopped: 'Couldn’t add github.com/team/undo-page back. Simulated.', reloads: [], view: null } : run();
+      };
+      findById(rendered, 'outcome-undo')!.click();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      state.visit += 1;
+      const sentinel = { page: 'library' as const, text: 'Keep this outcome.' };
+      state.outcome = sentinel;
+      (document as unknown as { activeElement: FakeNode | null }).activeElement = null;
+      releaseVisit();
+      await flush();
+      restoreSourceHook = undefined;
+      assert.equal(state.outcome, sentinel, `stale visit (${mode}) does not replace later outcome`);
+      assert.equal(sources.problem, undefined, `stale visit (${mode}) does not set sources.problem`);
+      assert.equal((document.activeElement as FakeNode | null)?.id ?? '', '', `stale visit (${mode}) does not steal focus`);
+    }
+    assert.ok(id3);
+
+    // Visit gating mid-Remove: navigating away while Remove is pending suppresses stale Remove band.
+    if (!sources.view!.sources.length) await addViaPage(box, 'https://github.com/team/undo-page');
+    const remId = sources.view!.sources[0]!.id;
+    let releaseRem!: () => void;
+    removeSourceHook = async (rid, home) => {
+      await new Promise<void>(done => { releaseRem = done; });
+      const { removed, ...result } = await removeSource(box.context, box.tools, rid);
+      if (removed) removedReceipt = { token: randomUUID(), home, ...removed };
+      return removed ? { ...result, undoToken: removedReceipt!.token } : result;
+    };
+    findById(rendered, `source-remove-${remId}`)!.click();
+    findById(rendered, `source-remove-confirm-${remId}`)!.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    state.visit += 1;
+    const remSentinel = { page: 'overview' as const, text: 'Other page outcome.' };
+    state.outcome = remSentinel;
+    releaseRem();
+    await flush();
+    removeSourceHook = undefined;
+    assert.equal(state.outcome, remSentinel, 'stale visit mid-Remove does not replace another page outcome');
+    assert.equal(sources.problem, undefined);
+  } finally {
+    restoreSourceHook = undefined;
+    removeSourceHook = undefined;
+    if (movedAway) await rename(`${repo.dir}.away`, repo.dir);
+    await otherBox.cleanup();
+    await box.cleanup();
+  }
 });
