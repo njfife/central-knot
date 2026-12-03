@@ -1263,7 +1263,7 @@ test('Compare on an agent asks for no file, then or when the sources are read ag
   } finally { await box.cleanup(); }
 });
 
-test('Library sources labels submit button Preview source, shortens saved switch rows to In Central Knot while keeping preview and leftOut states explicit, and says preview its link again', async () => {
+test('Library sources labels submit button Preview source, labels saved switch rows On/Off while keeping named switches and preview/leftOut states explicit, shortens plugin preview and remove result while keeping remove confirmation explicit', async () => {
   const repo = await repository(hosts, 'https://github.com/team/wording-check');
   await repo.commit({ 'deslop/SKILL.md': skillText('Remove slop.', 'deslop') }, '2026-11-01T10:00:00Z');
   const box = await sandbox();
@@ -1274,11 +1274,14 @@ test('Library sources labels submit button Preview source, shortens saved switch
     await addViaPage(box, 'https://github.com/team/wording-check');
     const sid = sources.view!.sources[0]!.id;
     const savedState = () => textOf(findNode(findById(rendered, `source-${sid}`), el => el.classList.contains('source-name-state')));
-    assert.equal(savedState(), 'In Central Knot', 'Off saved row with inline switch says In Central Knot');
+    const sw = () => findById(rendered, `source-switch-${sid}-skill-deslop`)!;
+    assert.equal(savedState(), 'Off', 'Off saved row with inline switch says Off');
+    assert.match(sw().attrs['aria-label'] ?? '', /^Turn deslop on in every tool/);
 
-    findById(rendered, `source-switch-${sid}-skill-deslop`)!.click();
+    sw().click();
     await flush();
-    assert.equal(savedState(), 'In Central Knot', 'On saved row with inline switch says In Central Knot');
+    assert.equal(savedState(), 'On', 'On saved row with inline switch says On');
+    assert.match(sw().attrs['aria-label'] ?? '', /^Turn deslop off in every tool/);
 
     // Preview row without inline switch still states On/Off in words.
     const sameOn: SourceName = { kind: 'skill', key: 'deslop', name: 'deslop', state: 'same', on: true, there: { folder: 'deslop', folderName: 'deslop', files: ['SKILL.md'] } };
@@ -1286,6 +1289,54 @@ test('Library sources labels submit button Preview source, shortens saved switch
     sources.preview = { link: 'https://github.com/team/wording-check', repository: 'https://github.com/team/wording-check', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'items', names: [sameOn, sameOff], token: 'tok-wording' };
     draw();
     assert.deepEqual(allNodes(findById(rendered, 'source-preview'), el => el.classList.contains('source-name-state')).map(textOf), ['In Central Knot, On', 'In Central Knot, Off']);
+
+    // Plugin source preview uses one unconditional sentence across addable, colliding (differs without refusal), empty and all-refused previews;
+    // colliding rows point to the Library rather than removed kind pages.
+    const pluginSentence = /This link holds a plugin\. Each item below comes in separately, or says why not\./;
+    const pluginItem: SourceName = { kind: 'skill', key: 'pdf', name: 'pdf', state: 'make', there: { folder: 'pdf', folderName: 'pdf', files: ['SKILL.md'] } };
+    sources.preview = { link: 'https://github.com/team/plugin-ok', repository: 'https://github.com/team/plugin-ok', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [pluginItem], notComing: { commands: 0, hooks: true, lspServers: 0, bin: false }, token: 'tok-plugin-ok' };
+    draw();
+    assert.match(textOf(findById(rendered, 'source-preview')), pluginSentence);
+
+    const pluginCollision: SourceName = { kind: 'skill', key: 'pdf', name: 'pdf', state: 'differs', there: { folder: 'pdf', folderName: 'pdf', files: ['SKILL.md'] } };
+    sources.preview = { link: 'https://github.com/team/plugin-differs', repository: 'https://github.com/team/plugin-differs', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [pluginCollision], token: 'tok-plugin-differs' };
+    draw();
+    const collisionPreview = textOf(findById(rendered, 'source-preview'));
+    assert.match(collisionPreview, pluginSentence);
+    assert.doesNotMatch(collisionPreview, /come in as separate items/);
+    assert.equal(textOf(findNode(findById(rendered, 'source-preview'), el => el.classList.contains('source-name-state'))),
+      'Not brought in: Central Knot already has a different pdf. To take this one instead, delete yours in the Library (that also takes it out of every tool it is on in), then once the source is added, press Add on its row.');
+
+    const pluginEmpty: SourcePreview = { link: 'https://github.com/team/hooks-only', repository: 'https://github.com/team/hooks-only', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [], notComing: { commands: 0, hooks: true, lspServers: 0, bin: false }, refused: 'The plugin at its root holds no skill, agent or MCP server.', token: 'tok-plugin' };
+    sources.preview = pluginEmpty;
+    draw();
+    assert.match(textOf(findById(rendered, 'source-preview')), pluginSentence);
+
+    const pluginAllRefused: SourcePreview = { link: 'https://github.com/team/local-only', repository: 'https://github.com/team/local-only', ref: 'main', folder: '', commit: 'abcdef1234567', holds: 'plugin', names: [{ kind: 'mcp', key: 'srv', name: 'srv', state: 'leftOut', why: 'it runs local files' }], refused: 'No skill, agent or MCP server there can be brought in: each one’s line says why.', token: 'tok-plugin-refused' };
+    sources.preview = pluginAllRefused;
+    draw();
+    assert.match(textOf(findById(rendered, 'source-preview')), pluginSentence);
+    sources.preview = undefined;
+
+    // Saved colliding row points to the Library and "press Add on this row", never removed kind pages.
+    const differsSaved: SourceName = { kind: 'mcp', key: 'docs', name: 'docs', state: 'differs', there: { folder: '', folderName: '.mcp.json', files: ['.mcp.json'] } };
+    const savedSourcesBefore = sources.view!;
+    sources.view = { ...savedSourcesBefore, sources: [sourceViewOf('s-differs', 'https://github.com/team/differs', [differsSaved])] };
+    draw();
+    assert.equal(textOf(findNode(findById(rendered, 'source-s-differs'), el => el.classList.contains('source-name-state'))),
+      'Not brought in: Central Knot already has a different docs. To take this one instead, delete yours in the Library (that also takes it out of every tool it is on in), then press Add on this row.');
+    sources.view = savedSourcesBefore;
+    draw();
+
+    // Remove confirmation keeps full explanation; remove result band is shortened.
+    findById(rendered, `source-remove-${sid}`)!.click();
+    const confirmBand = findNode(findById(rendered, `source-${sid}`), el => el.classList.contains('source-confirm'))!;
+    assert.equal(textOf(findNode(confirmBand, el => el.classList.contains('band-text'))),
+      'Remove this source? Its skills, agents and MCP servers stay in Central Knot as they are, On or Off, with their versions; they are no longer from it.');
+    findById(rendered, `source-remove-confirm-${sid}`)!.click();
+    await flush();
+    assert.equal(textOf(findNode(rendered, el => 'data-outcome' in el.attrs)?.querySelector('.band-text')),
+      'Removed github.com/team/wording-check. Its items stay in Central Knot.');
 
     // Unread marketplace source prose uses "preview its link again" and leftOut keeps "In Central Knot, On, as it was".
     const leftOutItem: SourceName = { kind: 'mcp', key: 'srv', name: 'srv', state: 'leftOut', on: true, why: 'it runs local files' };

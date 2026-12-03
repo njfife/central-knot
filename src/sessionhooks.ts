@@ -1,7 +1,8 @@
-// A hook as the pages show it (hookLine, hookFingerprint, textHookRows, on a plugin's page and the Instructions page alike), the strip on
-// each tool's card on the Instructions page ("Hooks that can add text", Pi's packages, OpenCode's plugins; its standing warning
-// HOOK_RUN_WARN / hookRunWarn, info-card text hookStripHelp / hookStripCard, and refusal HOOK_RUN_ACTUAL_ONLY),
-// and what a hook run's result says in words (hookRunWords), drawn by instructionspage.ts sessionStripView, pluginpage.ts sessionHookStrip and hooksourceview.ts. Pure: nothing here reads a file or runs a hook. Its facts:
+// A hook as the pages show it (hookLine, hookFingerprint, textHookRows, on a plugin's page, the hooks page and Instructions alike),
+// each tool's strip of hooks/packages/plugins that can add text (sessionStrip, its kind, fold label hookFoldLabel, turned-off
+// sentence hooksTurnedOff, standing warnings HOOK_RUN_WARN / HOOK_RUN_WARN_NAMED / hookRunWarn, info-card text hookStripHelp /
+// hookStripCard / hooksPageHelp, and refusal HOOK_RUN_ACTUAL_ONLY), and what a hook run's result says in words (hookRunWords),
+// drawn by hookspage.ts, pluginpage.ts sessionHookStrip and hooksourceview.ts. Pure: nothing here reads a file or runs a hook. Its facts:
 // - each plugin installed whole in the tool and On there, with its hooks as its installed copy declares them (HomeView
 //   pluginItems, read by pluginitems.ts readPluginItems);
 // - the person's own hooks, and Pi's packages and OpenCode's plugins, as the tool's own settings name them (InstructionFile
@@ -10,7 +11,7 @@
 // addsText, whenItRuns, and the tool's card note, sessionTextCardNote). A hook's text is known only when it runs, so the strip says
 // when it runs, never what it adds. Not listed: other kinds of hook (one that calls a URL or an MCP tool, or asks a model), a
 // project's or an organisation's hooks, a skill's or an agent's own hooks, and `additionalContext` printed by other events.
-import { dayAndTime } from './model.ts';
+import { dayAndTime, plural } from './model.ts';
 import { addsText, hookEventLabel, ignoresText, sessionTextCardNote } from './pluginoutcomes.ts';
 import { commandLine, toolNames } from './words.ts';
 import type { DeclaredHook, HarnessId, HookRunOutcome, HookRunResult, HookSourceOwner, HookSourceRef, InstalledPlugin, InstructionFile } from './types.ts';
@@ -64,16 +65,17 @@ export interface SessionGroup {
   /** Each hook that can add text: when it runs, its command (hookLine), and what identifies it for View source. */
   hooks: TextHookRow[];
 }
-export interface SessionStrip { heading: string; note?: string; groups: SessionGroup[] }
+export type StripKind = 'hooks' | 'packages' | 'plugins';
+export interface SessionStrip { kind: StripKind; note?: string; groups: SessionGroup[] }
 
 /** Each tool's own word for what it loads into every session from its settings: Pi's packages, OpenCode's plugins. */
-const EXTENSIONS: Partial<Record<HarnessId, string>> = { 'pi-cli': 'packages', 'opencode-cli': 'plugins' };
+const EXTENSIONS: Partial<Record<HarnessId, 'packages' | 'plugins'>> = { 'pi-cli': 'packages', 'opencode-cli': 'plugins' };
 
 /**
- * The strip on a tool's card: its heading, the tool's note, then the person's own hooks that can add text (a group per
- * settings file), each plugin installed whole in the tool and On there, by name (its hooks, or why they aren't known), and
- * Pi's or OpenCode's extensions. Undefined with nothing to show; a tool whose note says why its hooks have no rows (Copilot
- * CLI's prompt hooks) shows the note alone.
+ * The strip of a tool's hooks, packages or plugins: its kind, the tool's note, then the person's own hooks that can add text
+ * (a group per settings file), each plugin installed whole in the tool and On there, by name (its hooks, or why they aren't
+ * known), and Pi's or OpenCode's extensions. Undefined with nothing to show; a tool whose note says why its hooks have no
+ * rows (Copilot CLI's prompt hooks) returns an empty `groups` list with its note.
  */
 export function sessionStrip(tool: HarnessId, items: InstalledPlugin[], file: Pick<InstructionFile, 'ownHooks' | 'ownHooksUnread' | 'extensions' | 'extensionsSettings'>): SessionStrip | undefined {
   const plugins = items.filter(install => install.tool === tool && !install.off)
@@ -92,9 +94,31 @@ export function sessionStrip(tool: HarnessId, items: InstalledPlugin[], file: Pi
   ];
   const note = sessionTextCardNote(tool, groups.length > 0), word = EXTENSIONS[tool];
   if (!groups.length && ![...own, ...plugins.flatMap(install => install.hooks ?? [])].some(hook => ignoresText(tool, hook))) return undefined;
-  return word
-    ? { heading: `${word[0]!.toUpperCase()}${word.slice(1)} that can add text`, groups }
-    : { heading: 'Hooks that can add text', groups, ...(note ? { note } : {}) };
+  return word ? { kind: word, groups } : { kind: 'hooks', groups, ...(note ? { note } : {}) };
+}
+
+/** One sentence for a tool whose hooks are turned off in its own settings (used by hookFoldLabel, hooksPage, and hookrun.ts). */
+export const hooksTurnedOff = (tool: HarnessId) => `Hooks are turned off in ${toolNames[tool]}’s settings`;
+
+const KIND_WORD: Record<StripKind, [string, string, string]> = {
+  hooks: ['hook', 'hooks', 'Hooks'],
+  packages: ['package', 'packages', 'Packages'],
+  plugins: ['plugin', 'plugins', 'Plugins'],
+};
+
+/** The closed fold's label in an instruction card's head (hookspage.ts hooksFold): counts the same rows or groups drawn; undefined when there is nothing to open. */
+export function hookFoldLabel(tool: HarnessId, strip: SessionStrip | undefined, file: Pick<InstructionFile, 'ownHooksDisabled'>, pluginRecordUnread = false): { text?: string; warn?: string } | undefined {
+  if (!strip?.groups.length && !pluginRecordUnread) return undefined;
+  const kind = strip?.kind ?? 'hooks';
+  if (kind === 'hooks' && file.ownHooksDisabled) return pluginRecordUnread ? { text: hooksTurnedOff(tool), warn: 'some couldn’t be read' } : { text: hooksTurnedOff(tool) };
+  const [one, many, title] = KIND_WORD[kind];
+  const count = !strip ? 0 : kind === 'hooks'
+    ? strip.groups.reduce((sum, group) => sum + group.hooks.length, 0)
+    : strip.groups.filter(group => !group.problem && !group.unread.length).length;
+  const hasUnread = pluginRecordUnread || !!strip?.groups.some(group => group.problem || group.unread.length > 0);
+  if (!count && hasUnread) return { warn: `${title} couldn’t be read` };
+  const text = `${plural(count, one, many)} can also add text`;
+  return hasUnread ? { text, warn: 'some couldn’t be read' } : { text };
 }
 
 /** One source for main's hookrun.ts refusal and hooksourceview.ts stripCantRunReason outside this computer's home. */
@@ -106,26 +130,35 @@ const KEPT_HOOK_OUTCOMES = new Set<HookRunOutcome>(['adds', 'empty', 'copilot-ig
 export const isKeptHookOutcome = (outcome: unknown): outcome is HookRunOutcome =>
   typeof outcome === 'string' && KEPT_HOOK_OUTCOMES.has(outcome as HookRunOutcome);
 
-/** Standing line above the first row of every strip that has a runnable hook. */
+/** Standing line above the first row of a plugin page's runnable hooks strip. */
 export const HOOK_RUN_WARN = 'Runs locally (may change files); nothing is added to any session.';
+/** Standing line on the hooks page and in an opened instruction card fold, naming the button from HOOK_RUN_WARN. */
+export const HOOK_RUN_WARN_NAMED = `“See what it adds” ${HOOK_RUN_WARN[0]!.toLowerCase()}${HOOK_RUN_WARN.slice(1)}`;
 /** Standing line for a runnable strip (shared across tools; Codex's /hooks trust distinction sits in its (?) card). */
 export const hookRunWarn = (_tool: HarnessId): string => HOOK_RUN_WARN;
 /** Single-sentence Codex /hooks trust distinction shown in runnable Codex (?) cards on Instructions and Plugin pages. */
 const CODEX_RUN_TRUST = 'Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.';
 
-/** Whole-sentence parts for the first hooks strip's (?) card (at most 2 sentences, ≤30 words). */
-const hookStripHelpParts = (tool: HarnessId, runnable: boolean): string[] => [
+/** Whole-sentence parts for a hooks strip's or the hooks page's (?) card (at most 2 sentences, ≤30 words). */
+const hookStripHelpParts = (tool: HarnessId | undefined, runnable: boolean): string[] => [
   `This lists ${tool === 'copilot-cli' ? 'session-start' : 'session-start and prompt'} hooks, not URL, MCP, project or organisation.`,
   ...(runnable ? [tool === 'codex-cli' ? CODEX_RUN_TRUST : '“See what it adds” uses your home or the hook’s folder, and plugin hooks can change installed files.'] : []),
 ];
 
-/** Information-mark card text on the first hooks strip of a page (≤2 sentences, ≤30 words). */
+/** Information-mark card text on a hooks strip (≤2 sentences, ≤30 words). */
 export const hookStripHelp = (tool: HarnessId, runnable: boolean): string => hookStripHelpParts(tool, runnable).join(' ');
+
+/** Information-mark card text at the top of the hooks page, adding Pi/OpenCode and Copilot CLI notes when present. */
+export const hooksPageHelp = (anyRunnable: boolean, copilotPromptOnly = false, hasExtensions = false): string => [
+  ...hookStripHelpParts(undefined, anyRunnable),
+  ...(hasExtensions ? ['Pi’s packages and OpenCode’s plugins are listed because they can add text too.'] : []),
+  ...(copilotPromptOnly ? [sessionTextCardNote('copilot-cli', false)!] : []),
+].join(' ');
 
 /** Standing text for one hooks strip's (?) card: at most two whole sentences, in order (why not runnable, tool note, then first-strip help if room). */
 export function hookStripCard(tool: HarnessId, strip: Pick<SessionStrip, 'note'>,
-  info: { first: boolean; anyRunnable: boolean; cantRun?: string; runnable?: boolean }): string | undefined {
-  const note = tool === 'codex-cli' && !info.cantRun && (info.runnable ?? info.anyRunnable) ? CODEX_RUN_TRUST : strip.note;
+  info: { first: boolean; anyRunnable: boolean; cantRun?: string; runnable?: boolean; hooksOff?: boolean }): string | undefined {
+  const note = info.hooksOff ? undefined : tool === 'codex-cli' && !info.cantRun && (info.runnable ?? info.anyRunnable) ? CODEX_RUN_TRUST : strip.note;
   const parts = [info.cantRun, note, ...(info.first ? hookStripHelpParts(tool, info.anyRunnable) : [])]
     .filter((part): part is string => !!part).slice(0, 2);
   return parts.length ? parts.join(' ') : undefined;

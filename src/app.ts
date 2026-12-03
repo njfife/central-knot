@@ -24,9 +24,9 @@ import type { Reason, ApplyResult, Profile, ProfileEdit, ProfileSwitchResult, Ba
 import { anyOn, kindSource, noPins, partId, pinsOn, rowId, sameRow, type NamedRow, type Pinned, type RowKey } from './itemrow.ts';
 import { itemKey, wantedIn } from './library.ts';
 import { caughtUpNames, groupBy, noticeNames, plural, withSetAside } from './model.ts';
-import { button, h, icon, infoMark, scrollIntoBox, syncInfoCard } from './dom.ts';
+import { button, closeInfoCard, h, icon, infoMark, scrollIntoBox, syncInfoCard } from './dom.ts';
 import { readFlag, writeFlag } from './flags.ts';
-import { pageRows, pluginItemCount } from './pluginrows.ts';
+import { pluginItemCount } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { clickResults, heldWhole, keptBack } from './clickplan.ts';
 import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, oneUndoCovers, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
@@ -41,7 +41,7 @@ import type { PluginEntry } from './pluginrecord.ts';
 import { nextDraft, unsaved, type InstructionDraft } from './drafts.ts';
 import { absentKindsIn, heldKinds, type HomeKind } from './presence.ts';
 import { pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
-import { changeWords, endedProfiles, filledWords, leftLoadingAfter, profileNowIn, stillLoadAfter, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
+import { changeWords, endedProfiles, leftLoadingAfter, profileNowIn, saveProfileWords, stillLoadAfter, switchOfferedIn, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
 import { hasReloadAdvice, pluginReloads, reloadAdvice, reloadsFor, settleReloads, waysFrom, type ReloadChange } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Run, type Turn } from './clicklist.ts';
 import { followView, readSavedSignin, type SigninChecks } from './mcpsignin.ts';
@@ -57,7 +57,7 @@ declare global { interface Window { centralKnot: DesktopApi } }
 const api = () => window.centralKnot;
 
 /** Every page, in the sidebar's order. The Library lists every kind of item (matrix.ts libraryTable), its segment `state.libraryKind`. */
-export const pages = ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'plugins', 'profiles', 'history', 'sessions', 'sources', 'repo', 'settings'] as const;
+export const pages = ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'plugins', 'profiles', 'history', 'sessions', 'sources', 'repo', 'settings'] as const;
 export type Page = typeof pages[number];
 
 const platform = pagePlatform(navigator.userAgent);
@@ -288,23 +288,19 @@ export function profilesBefore(): ProfilesBefore | undefined {
 }
 /**
  * When every profile in `before` (defaults to busy's `actBefore` when omitted/undefined) stopped being in use in `after` (same
- * home): `Everyday · changed` where `after` names the one last switched to or in use earlier (carrying whether it was inferred),
- * else profileLeftUse; undefined when none ended.
+ * home): `Everyday · changed` where `after` names the one last switched to or in use earlier, else profileLeftUse; undefined when none ended.
  */
-function profileEnded(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): { line: string; inferred?: boolean } | undefined {
+export function profileEndedLine(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): string | undefined {
   if (!before || !after || after.home !== before.home) return undefined;
   const now = profileNowIn(after), ended = endedProfiles(before.profiles, now.inUse);
   if (!ended.length) return undefined;
-  return now.changed ? { line: changedName(now.changed.name), inferred: !!now.inferred } : { line: profileLeftUse(ended.map(profile => profile.name)) };
-}
-export function profileEndedLine(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): string | undefined {
-  return profileEnded(before, after)?.line;
+  return now.changed ? changedName(now.changed.name) : profileLeftUse(ended.map(profile => profile.name));
 }
 /** Appends profileEndedLine's words when an act in the same home ended every profile that was in use before it. */
 function withProfileEnded(outcome: Outcome, { checkProfile = true, before = actBefore }: { checkProfile?: boolean; before?: ProfilesBefore } = {}): Outcome {
   if (!checkProfile || outcome.refused || outcome.profileLine) return outcome;
-  const ended = profileEnded(before);
-  return ended ? { ...outcome, text: [outcome.text, ended.line].filter(Boolean).join(' '), profileLine: ended.line, ...(ended.inferred !== undefined ? { profileInferred: ended.inferred } : {}) } : outcome;
+  const line = profileEndedLine(before);
+  return line ? { ...outcome, text: [outcome.text, line].filter(Boolean).join(' '), profileLine: line } : outcome;
 }
 
 /**
@@ -376,13 +372,15 @@ export function paintStatusMessage() {
   // sync notice not seen yet (matrix.ts noticeUnseen): one the header only counts, or of a kind not on show.
   const quiet = told.quiet && !(state.outcome && told.text === spoken(state.outcome) && !document.querySelector('[data-outcome]')) && !told.notices?.some(noticeUnseen);
   region.classList.toggle('visually-hidden', quiet);
-  // A narrow status bar keeps sentence 1 whole beside a keyboard-readable mark when sentence 2 wraps, or swaps to the mark alone if sentence 1 or its link would clip.
+  // A narrow status bar keeps sentence 1 whole beside a keyboard-readable mark when sentence 2 wraps, or swaps to `Message` + mark if sentence 1 or its link would clip.
   const mark = document.getElementById('message-mark'), reopened = markOpen();
   if (mark) {
     mark.hidden = !shown || quiet;
-    if (shown && mark.dataset.shown !== shown) {
-      mark.dataset.shown = shown;
-      mark.replaceChildren(infoMark('message-mark-btn', 'status message', shown, { face: icon('info', 14) }));
+    const cardKey = `${shown}\0${told.link?.label ?? ''}`;
+    if (shown && mark.dataset.shown !== cardKey) {
+      mark.dataset.shown = cardKey;
+      const card = told.link ? [shown, ' ', h('button.inline-link', { type: 'button', id: 'message-mark-link', onclick: () => { closeInfoCard(); state.said.link?.run(); } }, told.link.label)] : shown;
+      mark.replaceChildren(infoMark('message-mark-btn', 'status message', card, { face: [h('span.message-mark-label', { 'aria-hidden': 'true' }, 'Message'), icon('info', 14)] }));
     }
   }
   fitStatusMessage(reopened);
@@ -530,6 +528,7 @@ function accept(view: HomeView): HomeView {
   unpin();
   stopSelecting();
   profileState.changes = undefined;
+  profileState.fromMenu = undefined;
   // A harness page belongs to the home it was opened in.
   state.harness = undefined;
   if (!draftUnsaved()) state.instructionEdit = undefined;
@@ -835,9 +834,9 @@ const stillRead = (rows: NamedRow[], among: NamedRow[]) => [...groupBy(rows, row
  */
 type ByKindBatch = { clicks: Click[]; reasons?: string[]; tail?: string };
 export const applyByKind = (clicks: Click[] | (() => Promise<ByKindBatch | Outcome>), said: (changed: NamedRow[], stayed: string[]) => string,
-  { now = 'off', withoutUndo, stays, reasons: extra = [], tail, failedRow, exactUndo }: {
+  { now = 'off', withoutUndo, stays, reasons: extra = [], tail, failedRow, exactUndo, unusedLeft }: {
     now?: 'on' | 'off' | 'deleted'; withoutUndo?: (count: number) => string; stays?: boolean; reasons?: string[];
-    tail?: string; failedRow?: (name: string, failedTools: HarnessId[]) => string; exactUndo?: boolean;
+    tail?: string; failedRow?: (name: string, failedTools: HarnessId[]) => string; exactUndo?: boolean; unusedLeft?: RowKey[];
   } = {}) => busy('Applying…', async page => {
   const batch = typeof clicks === 'function' ? await clicks() : { clicks, reasons: extra, tail };
   if (!('clicks' in batch)) { tell({ ...batch, page }); return; }
@@ -869,6 +868,7 @@ export const applyByKind = (clicks: Click[] | (() => Promise<ByKindBatch | Outco
   const back = changed.length && !undo ? withoutUndo?.(changed.length) : undefined;
   const diffReasons = differed.map(row => `${rowNames([row], all)[0]}: ${DIFFERS_REASON}`);
   tellWritten({ page, items: rowNames(changed), rows: changed, kinds: [...new Set(list.map(click => click.kind))], band: true, warn: parts.some(part => part.done.outcome.warn) || differed.length > 0, stays,
+    ...(unusedLeft?.length && through.length > 0 ? { unusedLeft } : {}),
     text: [lead, after, endTail, back].filter(Boolean).join(' '), reasons: [...stops, ...went.flatMap(part => part.done.outcome.reasons ?? []), ...failedReasons, ...diffReasons, ...extraReasons],
     act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: undo } }, parts.flatMap(part => part.done.reloads), did.length > 0);
   for (const row of changed) flashRow(row);
@@ -1173,6 +1173,9 @@ export async function runSwitches(ops: PluginOp[], undo = false, turnsIn: TurnUn
   return { done, lines, failed: lines.filter(line => !line.ok), failedIn, back: ownBack, turns: undo ? [] : [...turns].reverse(), stopped };
 }
 
+const readNothingChanged = (view: HomeView) => view.sync.managed.length > 0 && !caughtUpNames(view).items.length && ![view.skills.notices, view.mcp.notices, view.agents.notices].some(notices => notices.length > 0) && !noticesKept();
+const emptyHome = (view: HomeView) => !view.skills.items.length && !view.mcp.items.length && !view.agents.items.length;
+const routineRead = (view: HomeView) => emptyHome(view) || readNothingChanged(view);
 /**
  * What a read found, naming only the kinds a tool in that home can hold ("Read 1 skill and 0 MCP servers."),
  * or that it found no tools at all. "Nothing changed" means nothing was written.
@@ -1185,17 +1188,15 @@ function readFound(view: HomeView): string {
   // A catch-up that copied something has its own Caught up band, and what sync did on its own (an edit spread, a deletion)
   // its notice: either is a change, so neither read says "Nothing changed". Nor does a read while a list still keeps an
   // earlier read's notice (matrix.ts noticesKept): side by side, the two would read as a contradiction.
-  const caught = caughtUpNames(view).items.length > 0;
-  const told = [view.skills.notices, view.mcp.notices, view.agents.notices].some(notices => notices.length > 0);
-  return `Read ${andList(counts)}.${caught || told || noticesKept() ? '' : ' Nothing changed.'}`;
+  return `Read ${andList(counts)}.${readNothingChanged(view) ? ' Nothing changed.' : ''}`;
 }
 
 /**
- * A home just opened, as its band says it: first a record taken over at its look (HomeView tookOver), so the band doesn't hide
- * it; an empty home (no tools, or nothing in them) says only that it opened; the page says the rest.
+ * A home just opened, as its band says it: first a record taken over at its look (HomeView tookOver), alone where the read
+ * would otherwise be routine; an empty home (no tools, or nothing in them) says only that it opened; the page says the rest.
  */
-const openedText = (view: HomeView) => [view.tookOver,
-  !view.skills.items.length && !view.mcp.items.length && !view.agents.items.length ? `Opened ${view.label}.` : `Opened ${view.label}. ${readFound(view)}`].filter(Boolean).join(' ');
+const openedText = (view: HomeView) => (view.tookOver && routineRead(view) ? view.tookOver
+  : [view.tookOver, emptyHome(view) ? `Opened ${view.label}.` : `Opened ${view.label}. ${readFound(view)}`].filter(Boolean).join(' '));
 
 /**
  * The kinds the open home's tools can hold, as a sentence names them: "skills, MCP servers and agents", or, for `one` of
@@ -1226,8 +1227,9 @@ const openHome = (mode: HomeMode) => (state.lastMode = mode, busy(`Reading ${mod
   const left = previous && view && previous.home !== view.home && anyOn(previous) ? previous : undefined;
   const leftText = left ? ` ${left.label} is not syncing while another home is open.` : '';
   if (!view) { announce(''); return; }
-  const taken = accept(view);
-  tell({ page: state.page, carry: true, text: openedText(taken) + leftText,
+  const taken = accept(view), opened = openedText(taken);
+  if (!taken.tookOver && !left && routineRead(taken)) announce(opened, true);
+  else tell({ page: state.page, carry: true, text: opened + leftText,
     act: left && left.mode !== 'custom' ? { label: `Go back to ${left.label}`, id: 'outcome-go-back', run: () => void loadHome(left.mode), whyOff: acting } : undefined });
 }));
 
@@ -1237,13 +1239,9 @@ export const startHome = () => busy('Reading skills, MCP servers and agents…',
   // The first read is said the same way as a home switch: a band, not a passing status line.
   const practiceNote = view?.mode === 'fixture' && practiceNoteOpen();
   if (!view) { announce(''); return; }
-  const taken = accept(view);
-  const opened = openedText(taken);
-  const quietActual = taken.mode === 'actual' && state.page === 'overview' && !taken.tookOver
-    && (opened === `Opened ${taken.label}.`
-      || (taken.sync.managed.length > 0 && opened.startsWith(`Opened ${taken.label}. Read `) && opened.endsWith(' Nothing changed.')));
+  const taken = accept(view), opened = openedText(taken);
   if (practiceNote) announce(readFound(taken), true);
-  else if (quietActual) announce(opened, true);
+  else if (!taken.tookOver && routineRead(taken)) announce(opened, true);
   else tell({ page: state.page, carry: true, text: opened });
 });
 
@@ -1263,7 +1261,7 @@ export async function readAgain() {
     resetHookSources(true);
     state.skillsResult = undefined;
     // Said first, so a page that leaves (setHome) adds its reason after what was read.
-    setHome(view, { reload: false, say: taken => announce(readFound(taken)), refresh: true });
+    setHome(view, { reload: false, say: taken => announce(readFound(taken), !taken.tookOver && readNothingChanged(taken)), refresh: true });
     read = true;
   });
   // Only a new read goes on to the page's own data: after a failure its message stays, and the page keeps what it showed.
@@ -1283,7 +1281,7 @@ export const selectOff = (): string | undefined => (state.page === 'library' && 
 export const writeOff = (stops: boolean): string | boolean => acting() ?? selectOff() ?? stops;
 
 /**
- * Reads what a page shows beyond the home itself: History, Settings, Instructions, Sessions or Plugins, into its slot
+ * Reads what a page shows beyond the home itself: History, Settings, Instructions, the hooks page, Sessions or Plugins, into its slot
  * (pagedata.ts), never as an action: the page says it is reading, and anything else can go on meanwhile. `fresh` reads
  * each marketplace anew.
  */
@@ -1291,6 +1289,7 @@ function loadPageData(page: Page, { fresh = false, readId }: { fresh?: boolean; 
   if (page === 'history') return Promise.all([loadHistory(), loadSettings()]).then(() => undefined);
   if (page === 'settings') return loadSettings().then(() => undefined);
   if (page === 'instructions') return loadInstructions(readId);
+  if (page === 'hooks') return loadInstructions(readId ?? state.home?.readId, true);
   if (page === 'sessions') return loadSessions(readId);
   // Harnesses sums up each tool's instruction file and installs, as Instructions and Plugins read them. It only counts installs,
   // so its Refresh reads the tools again without fetching every marketplace anew (Plugins' Refresh does that).
@@ -1371,7 +1370,7 @@ export function showPage(page: Page, { repair = false } = {}) {
   const leavingHarness = page === 'harnesses' && !state.busy && !!state.harness;
   // A new page drops the last page’s result (plugin runs stay tied to their own place: pluginstate.ts pluginsResultPlace).
   if (page !== state.page || leavingHarness) leaveResults(page);
-  if (state.page === 'profiles' && page !== 'profiles' && profileState.changes?.fromMenu) profileState.changes = undefined;
+  if (state.page === 'profiles' && page !== 'profiles' && profileState.fromMenu) { profileState.changes = undefined; profileState.fromMenu = undefined; }
   if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); }
   if (leavingHarness) state.harness = undefined;
   // Settings opens fresh (what its rows said last visit belongs to that visit); every other page reads its own data.
@@ -1714,10 +1713,9 @@ export interface Outcome {
   choices?: BulkChoices;
   /** Shown as a band on History even without warn, reloads or profileLine: a tool's Manage click or a version choice (managecard.ts, app.ts, historypage.ts). */
   historyBand?: boolean;
-  /** Appended profileEndedLine words (`Everyday · changed`, or profileLeftUse's sentence) when an act ended every profile in use; keeps the result in a band (saidInStatusBar) and whole on Row 2 (matrix.ts listResult, profileSpan). */
+  /** Appended profileEndedLine words (`Everyday · changed`, or profileLeftUse's sentence) when an act ended every profile in use; keeps the result in a band (saidInStatusBar), shown in Show all or Row 1 departures (matrix.ts listResult). */
   profileLine?: string;
-  /** Whether `profileLine`'s ` · changed` came from an inferred match rather than History's `last` (kept truthful across refreshes: matrix.ts profileSpan). */
-  profileInferred?: boolean;
+  unusedLeft?: RowKey[];
   /** The band goes after a few seconds: an Undo's confirmation. */
   fade?: boolean;
   /** It stays in the header until closed or replaced, problems or none: a Delete of many's, whose Undo is many History Restores (fadeNow). */
@@ -1729,8 +1727,8 @@ export interface Outcome {
     label: string; id: string; run: () => void; title?: string;
     /** Why it is off now, asked at each drawing (a home's Go back while the page acts). */
     whyOff?: () => string | undefined;
-    /** Clicks this button sends, for forecasting an ended profile on hover and beside it (matrix.ts endsMark / endsOnHover). */
-    ends?: { clicks: () => Pick<Click, 'kind' | 'changes'>[]; act: string; id: string };
+    /** Clicks this button sends, for forecasting an ended profile on hover and focus (matrix.ts endsOnHover). */
+    ends?: { clicks: () => Pick<Click, 'kind' | 'changes'>[] };
   };
   /** A second button after `act`: the next step the result offers (the whole plugin's switch, "Turn its plugins off in Codex"). */
   next?: { label: string; id: string; run: () => void; title?: string };
@@ -1789,9 +1787,9 @@ const settleDraft = () => {
   Object.assign(edit, { from: { ...edit.from, path: file.path, text }, text, hash: file.hash });
 };
 
-/** Reads each tool's instruction file into its slot; the page redraws once the answer is the newest. */
-export const loadInstructions = async (readId?: number): Promise<void> => {
-  const reading = readPageData(state.instructions, () => readInstructionsAndBase(readId, true));
+/** Reads each tool's instruction file into its slot; `readOnly` (the hooks page) skips base recovery and the base read. */
+export const loadInstructions = async (readId?: number, readOnly = false): Promise<void> => {
+  const reading = readPageData(state.instructions, () => readInstructionsAndBase(readId, true, readOnly));
   rerender();
   const result = await reading;
   if (result === 'dropped') return;
@@ -1802,10 +1800,10 @@ export const loadInstructions = async (readId?: number): Promise<void> => {
 /** The files again after a save, as an action read them. */
 const rereadInstructions = async () => { const files = await readInstructionsAndBase(); if (files) { putPageData(state.instructions, files); settleDraft(); } };
 
-/** Each tool's instruction file, with the base read beside it (state.base) and kept hook results staged before strips draw. */
-async function readInstructionsAndBase(readId?: number, hooks = false) {
-  const [files, base] = await Promise.all([api().instructions(readId), api().instructionBase()]);
-  state.base = base ?? undefined;
+/** Each tool's instruction file, with the base read beside it (state.base, omitted when `readOnly`) and kept hook results staged before strips draw. */
+async function readInstructionsAndBase(readId?: number, hooks = false, readOnly = false) {
+  const [files, base] = await Promise.all([readOnly ? api().instructions(readId, true) : api().instructions(readId), readOnly ? Promise.resolve(undefined) : api().instructionBase()]);
+  if (!readOnly) state.base = base ?? undefined;
   if (hooks && files) await loadHookResults(files);
   return files;
 }
@@ -2176,16 +2174,6 @@ export async function everythingSwitchedOn(event: string | undefined, home: stri
   return { added: everythingPlan(entry, events, about).added, undo };
 }
 
-/** Prior standalone plugin rows that now fold onto a personal row in `after` (counted per plugin entry). */
-function foldedPluginRows(before: HomeView, after: HomeView): number {
-  return KINDS.reduce((count, kind) => {
-    const standalone = new Set(pageRows(before, kind).rows.map(row => row.key));
-    if (!standalone.size) return count;
-    const nowFolded = new Set([...pageRows(after, kind).folded.values()].flat().map(row => row.key));
-    return count + [...standalone].filter(key => nowFolded.has(key)).length;
-  }, 0);
-}
-
 /**
  * Synchronize everything, the open home's standing rule, on or off: Settings' switch, first setup's Yes (`answering`: refused once
  * the home has an answer, everything.ts setSyncEverything) and the band after its No. Turned on, main's next pass adds what is
@@ -2199,7 +2187,7 @@ export async function switchSyncEverything(on: boolean, answering = false) {
   const visit = state.visit;
   let opened = false;
   await busy(on ? 'Turning on Synchronize everything…' : 'Turning off Synchronize everything…', async page => {
-    const before = state.home!, home = before.home;
+    const home = state.home!.home;
     const set = await api().setSyncEverything(on, home, answering);
     if (set.view) setHome(set.view);
     if (set.stopped) {
@@ -2211,10 +2199,8 @@ export async function switchSyncEverything(on: boolean, answering = false) {
       return;
     }
     const { added, undo } = await everythingSwitchedOn(set.event, home), syncOn = !!state.home?.syncOn;
-    const folded = answering && syncOn && added > 0 && set.view?.home === home ? foldedPluginRows(before, set.view) : 0;
-    const foldedNote = !folded ? '' : folded === 1 ? ' 1 plugin entry now shares a Library row with its matching item.' : ` ${folded} plugin entries now share Library rows with their matching items.`;
     const text = !syncOn ? 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.'
-      : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.${foldedNote}`;
+      : `Synchronize everything is on${added ? `: it added ${plural(added, 'item')}` : ''}.`;
     const once = { label: 'Sync once', id: 'outcome-sync-once', title: 'Add what is found now; Automatic sync stays off', run: () => void syncNow() };
     tellWritten({ page, band: true, settingsBand: true, ...(undo && set.event ? { everythingUndo: set.event } : {}), text, ...(syncOn ? { act: undo } : { act: once, next: undo }) }, syncOn ? set.reloads : [], !!set.event);
     if (syncOn && page === 'overview' && state.page === 'overview' && state.home?.home === home) opened = beginWalk(state.home);
@@ -2417,8 +2403,10 @@ export const profileState = {
   renaming: undefined as string | undefined,
   /** The name as typed while renaming, kept across redraws. */
   draft: undefined as string | undefined,
-  /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row (`fromMenu`: opened by See changes…, cleared on leaving). */
-  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[]; fromMenu?: boolean } | undefined,
+  /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row. */
+  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[] } | undefined,
+  /** Profile id opened via the status bar menu's `See changes…`, keeping the unfiltered menu list across Changes/All until leaving Profiles. */
+  fromMenu: undefined as string | undefined,
 };
 
 /**
@@ -2452,6 +2440,7 @@ export const switchToProfile = (id: string) => busy('Switching profile…', asyn
   if (result.view) setHome(result.view);
   if (result.stopped) { announce(result.stopped); return; }
   profileState.changes = undefined;
+  profileState.fromMenu = undefined;
   switchOutcome(result, page);
   if (state.page === 'history') await putHistory();
 });
@@ -2463,6 +2452,7 @@ async function applyMenuSwitch(result: ProfileSwitchResult) {
   try {
     if (result.view) setHome(result.view, { background: true, sayNews: false });
     profileState.changes = undefined;
+    profileState.fromMenu = undefined;
     switchOutcome(result, state.page);
     sayBackgroundNews();
     // History lists the new switch at once when it is the page open (it reads History only when opened).
@@ -2478,15 +2468,18 @@ api().onProfileSwitched(result => void applyMenuSwitch(result));
  * edit leaves the page where it is. Quiet by default; `band` shows `said` visibly on the page it was started on.
  */
 export const saveProfileDef = (profile: ProfileEdit, said?: string, band = false) => busy('Saving profile…', async page => {
+  const wasInUse = !!profile.id && profileNowIn(state.home!).inUse.some(each => each.id === profile.id);
   const result = await api().saveProfile(profile, state.home!.home);
   if (result.profiles) state.home = { ...state.home!, profiles: result.profiles };
   if (result.problem) { announce(result.problem); return; }
   if (result.id && (!profile.id || profile.restore || !profileState.open || !state.home!.profiles.profiles.some(each => each.id === profileState.open))) profileState.open = result.id;
   if (result.id && !profile.id) profileState.renaming = result.id;
-  // The save that moved the file to profiles that hold their tools (profiles.ts saveProfile): which others it filled in, once.
-  if (result.filled) tell({ page, band: true, text: filledWords(result.filled) }, '', { checkProfile: false });
+  const saved = state.home!.profiles.profiles.find(each => each.id === (result.id ?? profile.id));
+  const afterInUse = !!saved && profileNowIn(state.home!).inUse.some(each => each.id === saved.id);
+  const mode = !saved ? 'other' : afterInUse ? 'in-use' : wasInUse ? (switchOfferedIn(state.home!, saved) ? 'apply' : 'in-use') : 'other';
+  if (result.filled || (wasInUse && !afterInUse && !said)) tell({ page, band: true, text: saved ? saveProfileWords(saved.name, mode, !!result.filled) : 'Profile saved.' }, '', { checkProfile: false });
   else if (band && said) tell({ page, band: true, text: said }, '', { checkProfile: false });
-  else announce(said ?? 'Profile saved.', true);
+  else announce(said ?? (saved ? saveProfileWords(saved.name, mode) : 'Profile saved.'), true);
 });
 
 /** Deletes a profile's definition; one click on Undo saves it again. */
@@ -2497,6 +2490,7 @@ export const deleteProfileDef = (id: string) => busy('Deleting profile…', asyn
   profileState.confirmDelete = undefined;
   if (result.problem || !gone) { announce(result.problem ?? 'That profile is gone.'); return; }
   profileState.open = undefined;
+  profileState.fromMenu = undefined;
   tell({ page: 'profiles', item: gone.name, text: `Deleted the profile ${gone.name}. No item changed.`,
     act: { label: 'Undo', id: 'outcome-undo-delete-profile', title: `Make ${gone.name} again, with the same items`, run: () => void saveProfileDef({ ...gone, restore: true }, `${gone.name} is back.`) } }, '', { checkProfile: false });
 });

@@ -16,7 +16,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, watch, writeFileSync, type FSWatcher } from 'node:fs';
 import { access, constants, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { discover, findOtherApps, forgetVersions } from './discovery.ts';
-import { envOverride, harnesses, harnessIds, writeRoot } from './harnesses.ts';
+import { envOverride, harnesses, harnessIds, toolConfigRoot, writeRoot } from './harnesses.ts';
 import { appCandidates, executableCandidates, macPlaces, searchPath, TRAY_ASKS, trayWithin } from './platform.ts';
 import { intoFolder, lookForBuilds, quitBuild, removeBuild, runsOutside, type BuildsContext } from './otherbuilds.ts';
 import {
@@ -28,7 +28,7 @@ import { chooseTools, joiningFile, manageRefused, sameJoin, whatJoiningDoes } fr
 import { pruneHistory, readHistory } from './history.ts';
 import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView, takeOver } from './skills.ts';
 import { agentTools, mcpTools, noteTools, pluginTools, presentTools, takesPlugins } from './presence.ts';
-import { forgetRefusals, installedPlugins, pluginRecordFiles, recordReadable, sameSource } from './plugins.ts';
+import { forgetRefusals, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
 import { readPluginRecord } from './pluginrecord.ts';
 import { wantedIn } from './library.ts';
 import { checkFeed, type FeedCheck } from './bundlefeed.ts';
@@ -53,8 +53,8 @@ import { dayByDay, sessionRows } from './sessionrow.ts';
 import { checkSignin, startSignin, stopChecks, stopCopilotCheck, stopSignin } from './mcpsigninrun.ts';
 import { callbackPort, createSigninKeeper, hasOwnPort, signinRows, snapshotVersion } from './mcpsignin.ts';
 import { linkLabel } from './sourcelink.ts';
-import { readItemTexts, readPluginItems } from './pluginitems.ts';
-import { parseHookRef, readHookSource } from './hooksource.ts';
+import { readItemTexts, readPluginItems, sessionSettings } from './pluginitems.ts';
+import { parseHookRef, parseHookSourceAsk, readHookSource } from './hooksource.ts';
 import { hookRunRefused, runHook, stopHookRun, stopHookRuns } from './hookrun.ts';
 import { createHookRunStore } from './hookrunstore.ts';
 import { trayIconPng } from './trayicon.ts';
@@ -777,7 +777,11 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   made.pluginItems = await readPluginItems(pluginItemsContext(shared.overrides, shared.reads), managed);
   // Whose own record of its plugins can't be read, as the Plugins page finds it (marketplaces.ts look): what it has isn't known.
   const records = pluginItemsContext(shared.overrides, shared.reads);
-  made.pluginRecordsUnread = (await Promise.all(managed.filter(takesPlugins).map(async tool => ((await recordReadable(records, tool)) ? [] : [tool])))).flat();
+  const unreadRec = await Promise.all(managed.filter(takesPlugins).map(async tool => [tool, await unreadableRecordFiles(records, tool)] as const));
+  made.pluginRecordsUnread = unreadRec.filter(([, paths]) => paths.length).map(([tool]) => tool);
+  if (made.pluginRecordsUnread.length) made.pluginRecordUnreadPaths = Object.fromEntries(unreadRec.filter(([, paths]) => paths.length));
+  const hooksOff = (await Promise.all(managed.filter(tool => tool === 'claude-cli' || tool === 'codex-cli').map(async tool => ((await sessionSettings(tool, toolConfigRoot(records, tool))).ownHooksDisabled ? [tool] : [])))).flat();
+  if (hooksOff.length) made.hooksDisabled = hooksOff;
   // What the look above found, and where this copy runs from.
   const builds = buildsContext(), outside = builds && runsOutside(builds);
   if (builds && others !== 'unlooked') {
@@ -954,8 +958,8 @@ async function takeOverHome(carry: boolean): Promise<string | undefined> {
   log(`sync: took over ${current!.home}’s record from ${taken.from}${kept ? ', keeping its settings' : ' (its settings folder wasn’t found)'}`);
   await remember(shared, named.generation);
   const choices = 'whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two)';
-  return kept ? `${own.name} took over this home’s sync record. It keeps ${taken.from}’s choices: ${choices}.`
-    : `${own.name} took over this home’s sync record. ${taken.from}’s settings folder wasn’t found, so it uses its own settings; History is kept for as many days `
+  return kept ? `${own.name} manages this home now and keeps ${taken.from}’s choices. That covers ${choices}.`
+    : `${own.name} manages this home now, with its own settings. ${taken.from}’s settings folder wasn’t found, so History is kept for as many days `
       + `as ${own.name} keeps it, and anything older is dropped at its next change.`;
 }
 /** Where a build keeps its settings: beside this build's folder, named as every build's is (the standard app's by the package's name, any other's by its bundle id: `own` above). */
@@ -1100,11 +1104,13 @@ const toolsNow = async (): Promise<HarnessId[]> => managedNow(context(), await r
 
 /**
  * The home for a request that names the read it follows (`readId`, from the page's view): that read when it is the one
- * just handed over, else a new read. A new read that finds the tools changed tells the page, so the sidebar and every
- * page follow it, not only the request that noticed.
+ * just handed over, else a new read (with `local`, returns this home's latest read whatever the id, else nothing, and
+ * never starts a read). A new read that finds the tools changed tells the page, so the sidebar and every page follow it,
+ * not only the request that noticed.
  */
-async function readFor(readId?: number): Promise<Snapshot[]> {
-  if (current && readId === handoff.id && handoff.home === current.home) return handoff.snapshots;
+async function readFor(readId?: number, local = false): Promise<Snapshot[]> {
+  if (current && handoff.home === current.home && (local || readId === handoff.id)) return handoff.snapshots;
+  if (local) return [];
   const snapshots = await read();
   if (toolsChangedHere(snapshots)) send('sync:changed');
   return snapshots;
@@ -1591,8 +1597,8 @@ app.whenReady().then(async () => {
     ...(change.giveBack && typeof change.giveBack === 'object' ? { giveBack: Object.fromEntries(Object.entries(change.giveBack).filter(([tool, hash]) => harnessIds.includes(tool as HarnessId) && typeof hash === 'string')) } : {}) }));
   // Marketplaces and plugins: their own module, given only what it needs from here.
   const markets = carriedMarket = registerMarketplaces({ handle, handleNow }, {
-    home: () => (current ? { home: current.home, overrides: context().overrides, actual: current.mode === 'actual' } : undefined),
-    read: async readId => { const snapshots = await readFor(readId); return { tools: await managedNow(context(), snapshots), snapshots }; },
+    home: () => (current ? { home: current.home, overrides: context().overrides, actual: current.mode === 'actual', ready: handoff.home === current.home } : undefined),
+    read: async (readId, local) => { const snapshots = await readFor(readId, local); return { tools: await managedNow(context(), snapshots), snapshots }; },
     leftOut: () => leftOutNow(context()),
     writeAccess: () => writeAccess(context()),
     dataDir: app.getPath('userData'),
@@ -1683,9 +1689,9 @@ app.whenReady().then(async () => {
   // One plugin item's file or server entry in each tool's copy, read on demand (the home's read leaves file text out).
   handleNow('plugin-items:texts', async (plugin, marketName, kind, name) => (current && [plugin, marketName, name].every(value => typeof value === 'string') && (kind === 'skill' || kind === 'agent' || kind === 'mcp')
     ? readItemTexts(pluginItemsContext(context().overrides), harnessIds, { plugin: plugin as string, marketName: marketName as string, kind, name: name as string }) : []));
-  // One hook's declaring entry and script file, read from disk on click (hooksource.ts). Nothing is run, written or fetched.
+  // One hook's entry and script, a Pi/OpenCode settings entry (plus local file), or an unreadable settings/hooks file main itself found, read on click (hooksource.ts). Nothing is run, written or fetched.
   handleNow('hook:source', async (home, ref) => {
-    const parsed = parseHookRef(ref);
+    const parsed = parseHookSourceAsk(ref);
     if (!current || home !== current.home || !parsed) return { problem: HOOK_SOURCE_UNREADABLE };
     return readHookSource({ home: current.home, mode: current.mode, overrides: context().overrides, dataDir: join(app.getPath('userData'), 'plugins'),
       marketplace: (marketName, plugin) => markets.pluginCopy(marketName, plugin) }, parsed);
@@ -1736,7 +1742,7 @@ app.whenReady().then(async () => {
   // A sweep the 7 days ask for once drawn: started or joined by the keeper, for the open home while it keeps; its news says when it ends.
   handleNow('sessions:sweep', async home => { if (typeof home === 'string') sessionKeep?.sweepNow(home); });
   // MCP sign-in: one tool's own check for the home on screen, of the servers the page names, run on a click (mcpsigninrun.ts:
-  // list commands for Claude Code, Codex, Pi and OpenCode; an isolated headless protocol-4 session for Copilot CLI on Linux):
+  // list commands for Claude Code, Codex, Pi and OpenCode; an isolated headless protocol 3 or 4 session for Copilot CLI on macOS and Linux):
   // outside the queue, as it can take 70 s and changes nothing of Central Knot's. `searchPath` is passed as a lookup function so
   // Copilot CLI reserves synchronously before async PATH lookup. CK_SIGNIN_LIMIT_MS: an end-to-end run's shorter limit.
   handleNow('mcp-signin:check', async (tool, home, names) => {
@@ -1783,7 +1789,7 @@ app.whenReady().then(async () => {
     const shared = context();
     return (await agentToolFile(shared, await managedNow(shared, await readFor(handoff.id)), home, key, tool)) ?? null;
   });
-  handle('instructions:view', async readId => (current ? instructionsView(context(), await readFor(readId as number | undefined), true) : null));
+  handle('instructions:view', async (readId, readOnly) => (current && (readOnly !== true || handoff.home === current.home) ? instructionsView(context(), await readFor(readId as number | undefined, readOnly === true), true, readOnly !== true) : null));
   handle('instructions:save', async (tool, text, expected, home, restoring) => (home === current?.home && isTool(tool) && typeof text === 'string' && typeof expected === 'string'
     ? saveInstruction(context(), await read(), tool, text, expected, restoring === true)
     : { stopped: notOpenHome }));

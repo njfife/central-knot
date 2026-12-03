@@ -1132,7 +1132,7 @@ test('hookCantRunReason only speaks when one known cause covers every text hook 
   assert.equal(reason({ inAnyTool: true, installs: [claudeOff, codexOff], fingerprints: [fpA] }, 'actual', 'linux'), 'Off in Claude Code and Codex, so these can’t be collected here.');
   assert.equal(reason({ inAnyTool: true, installs: [copilotOff], fingerprints: [fpCop] }, 'actual', 'linux'), 'Off in Copilot CLI, so these can’t be collected here.');
   assert.equal(reason({ inAnyTool: true, installs: [claudeOffNoText], fingerprints: [fpA] }, 'actual', 'linux'), undefined, 'off copy with no text hooks says nothing');
-  assert.equal(reason({ inAnyTool: true, installs: [claudeOff], fingerprints: [fpA, fpB] }, 'actual', 'linux'), undefined, 'marketplace-only text hook not covered by off copy says nothing');
+  assert.equal(reason({ inAnyTool: true, installs: [claudeOff], fingerprints: [fpA, fpB] }, 'actual', 'linux'), 'Off in Claude Code, so these can’t be collected here.', 'every copy that adds text is off before coverage test');
   assert.equal(reason({ inAnyTool: true, installs: [copilotOn], fingerprints: [fpCop] }, 'actual', 'linux'), undefined, 'on Copilot CLI with CLI installed returns undefined');
   assert.equal(reason('claude-cli', 'actual', 'linux'), undefined, 'installed CLI returns undefined');
   assert.equal(reason('copilot-cli', 'actual', 'linux'), undefined, 'installed Copilot CLI returns undefined');
@@ -1168,7 +1168,8 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   const { state } = await import('../src/app.ts');
   const { market } = await import('../src/pluginstate.ts');
   const { pluginPage } = await import('../src/pluginpage.ts');
-  const { instructionCard } = await import('../src/instructionspage.ts');
+  const { hooksFold, hooksPage } = await import('../src/hookspage.ts');
+  const { HOOK_RUN_WARN_NAMED, sessionStrip } = await import('../src/sessionhooks.ts');
   const { resetHookSources } = await import('../src/hooksourceview.ts');
   resetHookSources();
 
@@ -1313,41 +1314,52 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   const mixedNoCliPage = pluginPage(view, singleClaudeEntry, 0, singleClaudeEntry.plugins[0]);
   assert.doesNotMatch(dom.textOf(mixedNoCliPage), /so these can’t be run here/, 'marketplace-only hook not in Claude copy suppresses CLI reason');
 
-  const noCliInsCard = instructionCard({
+  const openFold = (file: any) => {
+    state.page = 'instructions';
+    const strip = sessionStrip(file.tool, state.home?.pluginItems ?? [], file);
+    const closed = hooksFold(file, strip);
+    if (!closed.body) dom.findAll(closed.head, n => n.id === `hooks-fold-${file.tool}`)[0]?.onclick();
+    return hooksFold(file, strip).body!;
+  };
+  const noCliInsCard = openFold({
     tool: 'claude-cli', path: '/tmp/h/.claude/CLAUDE.md', exists: true, text: '# Hi', hash: 'h1',
     readers: 'Claude Code', notes: [], versions: [],
     ownHooks: [{ declaredIn: '/tmp/h/.claude/settings.json', event: 'SessionStart', at: 0, launch: { shell: 'echo mine' } }],
-  } as any);
+  });
   assert.equal(dom.findAll(noCliInsCard, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
   assert.equal(dom.findAll(noCliInsCard, n => n.className === 'session-run-warn').length, 0);
   assert.match(dom.textOf(noCliInsCard), /Claude Code’s command line isn’t on this computer, so these can’t be run here\./);
   state.home!.snapshots = prevSnaps;
 
-  // Instructions strip with a runnable plugin hook shows only HOOK_RUN_WARN standing, with plugin sentence in (?).
+  // Opened fold with a runnable hook shows HOOK_RUN_WARN_NAMED standing, with plugin sentence in (?).
   const ownClaude = [{ declaredIn: '/tmp/h/.claude/settings.json', event: 'SessionStart', at: 0, launch: { shell: 'echo mine' } }];
   const mkFile = (tool: string, ownHooks?: any[]) => ({ tool, path: `/tmp/h/${tool}.md`, exists: true, text: '# Hi', hash: tool, readers: tool, notes: [], versions: [], ...(ownHooks ? { ownHooks } : {}) }) as any;
-  const withPluginCard = instructionCard(mkFile('claude-cli', ownClaude));
-  assert.equal(dom.textOf(dom.findAll(withPluginCard, n => n.className === 'session-run-warn')[0]), HOOK_RUN_WARN);
+  const withPluginCard = openFold(mkFile('claude-cli', ownClaude));
+  assert.equal(dom.textOf(dom.findAll(withPluginCard, n => n.className === 'session-run-warn')[0]), HOOK_RUN_WARN_NAMED);
   assert.match(dom.textOf(dom.findAll(withPluginCard, n => n.attrs?.role === 'tooltip')[0]), /plugin hooks can change installed files\./);
 
   await t.test('item 2 & 3: Copilot card order/words, runnable Codex gets (?), chosen folder starts with reason, one (?) per strip', () => {
-    const info = { marked: false, anyRunnable: true };
-    const [claude, copilot, codex] = [mkFile('claude-cli', ownClaude), mkFile('copilot-cli'), mkFile('codex-cli')].map(f => instructionCard(f, { hookInfo: info }));
-    assert.deepEqual([claude, copilot, codex].map(c => dom.findAll(c, n => n.className.includes('info-mark')).map(n => n.id)),
-      [['session-hooks-info'], ['session-hooks-info-copilot-cli'], ['session-hooks-info-codex-cli']]);
-    const copTip = dom.textOf(dom.findAll(copilot, n => n.id === 'session-hooks-info-copilot-cli-card')[0]);
+    state.page = 'hooks';
+    state.instructions.state = 'ready';
+    state.instructions.data = [mkFile('claude-cli', ownClaude), mkFile('copilot-cli'), mkFile('codex-cli')];
+    const page = hooksPage();
+    assert.deepEqual(dom.findAll(page, n => n.className.includes('info-mark')).map(n => n.id),
+      ['hooks-info', 'session-hooks-info-copilot-cli', 'session-hooks-info-codex-cli']);
+    const copTip = dom.textOf(dom.findAll(page, n => n.id === 'session-hooks-info-copilot-cli-card')[0]);
     assert.equal(copTip, sessionTextCardNote('copilot-cli', true));
-    assert.doesNotMatch(dom.textOf(dom.findAll(claude, n => n.id === 'session-hooks-info-card')[0]), /this computer’s home/);
-    assert.equal(dom.textOf(dom.findAll(codex, n => n.id === 'session-hooks-info-codex-cli-card')[0]), 'Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.');
-    assert.equal(dom.textOf(dom.findAll(codex, n => n.id === 'session-hooks-info-codex-cli')[0]), '', 'a runnable strip’s (?) has no cue');
-    // Tool's own Instructions tab (first strip with a tool note) stays one mark with both in its card.
-    const copTab = instructionCard(mkFile('copilot-cli'));
-    assert.deepEqual(dom.findAll(copTab, n => n.className.includes('info-mark')).map(n => n.id), ['session-hooks-info']);
+    assert.doesNotMatch(dom.textOf(dom.findAll(page, n => n.id === 'hooks-info-card')[0]), /this computer’s home/);
+    assert.equal(dom.textOf(dom.findAll(page, n => n.id === 'session-hooks-info-codex-cli-card')[0]), 'Codex runs a hook only once trusted in /hooks, while “See what it adds” runs regardless.');
+    assert.equal(dom.textOf(dom.findAll(page, n => n.id === 'session-hooks-info-codex-cli')[0]), '', 'a runnable card’s (?) has no cue');
+    // Opened fold for a tool with a tool note stays one mark with both in its card.
+    const copFold = openFold(mkFile('copilot-cli'));
+    assert.deepEqual(dom.findAll(copFold, n => n.className.includes('info-mark')).map(n => n.id), ['session-hooks-info-copilot-cli']);
     state.home!.mode = 'custom';
-    const folderCard = instructionCard(mkFile('claude-cli', ownClaude), { hookInfo: { marked: false, anyRunnable: false } });
-    assert.equal(dom.findAll(folderCard, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
-    assert.match(dom.textOf(dom.findAll(folderCard, n => n.id === 'session-hooks-info-card')[0]), /^“See what it adds” works only on this computer’s home\. This lists /);
-    assert.equal(dom.textOf(dom.findAll(folderCard, n => n.id === 'session-hooks-info')[0]), 'Can’t be run here');
+    state.page = 'hooks';
+    state.instructions.data = [mkFile('claude-cli', ownClaude)];
+    const folderPage = hooksPage();
+    assert.equal(dom.findAll(folderPage, n => 'data-hook-run' in (n.attrs ?? {})).length, 0);
+    assert.match(dom.textOf(dom.findAll(folderPage, n => n.id === 'hooks-info-card')[0]), /^“See what it adds” works only on this computer’s home\. This lists /);
+    assert.equal(dom.textOf(dom.findAll(folderPage, n => n.id === 'hooks-info')[0]), 'Can’t be run here');
     state.home!.mode = 'actual';
   });
 });
@@ -1464,7 +1476,8 @@ test('View-only and Other hooks on plugin page use one plain heading, plain even
   const { state } = await import('../src/app.ts');
   const { market } = await import('../src/pluginstate.ts');
   const { pluginPage } = await import('../src/pluginpage.ts');
-  const { instructionCard } = await import('../src/instructionspage.ts');
+  const { hooksFold } = await import('../src/hookspage.ts');
+  const { sessionStrip } = await import('../src/sessionhooks.ts');
   const { resetHookSources } = await import('../src/hooksourceview.ts');
   resetHookSources();
 
@@ -1508,22 +1521,29 @@ test('View-only and Other hooks on plugin page use one plain heading, plain even
   assert.equal(cantRunPlugin.length, 1);
   assert.match(dom.textOf(cantRunPlugin[0]), /Claude Code’s command line isn’t on this computer/);
 
-  const insCard = instructionCard({
+  const openFold = (file: any) => {
+    state.page = 'instructions';
+    const strip = sessionStrip(file.tool, state.home?.pluginItems ?? [], file);
+    const closed = hooksFold(file, strip);
+    if (!closed.body) dom.findAll(closed.head, n => n.id === `hooks-fold-${file.tool}`)[0]?.onclick();
+    return hooksFold(file, strip).body!;
+  };
+  const insCard = openFold({
     tool: 'claude-cli', path: '/tmp/h/.claude/CLAUDE.md', exists: true, text: '# Hi', hash: 'h1',
     readers: 'Claude Code', notes: [], versions: [],
     ownHooks: [{ declaredIn: '/tmp/h/.claude/settings.json', event: 'SessionStart', at: 0, launch: { shell: 'echo mine' } }],
-  } as any);
-  // On Instructions the missing command line is the strip's (?) card, opened from its cue; Codex's card adds its trust note.
-  assert.equal(dom.textOf(dom.findAll(insCard, n => n.id === 'session-hooks-info')[0]), 'Can’t be run here');
-  assert.equal(dom.textOf(dom.findAll(insCard, n => n.id === 'session-hooks-info-card')[0]),
+  });
+  // In an opened fold the missing command line is the strip's (?) card, opened from its cue; Codex's card adds its trust note.
+  assert.equal(dom.textOf(dom.findAll(insCard, n => n.id === 'session-hooks-info-claude-cli')[0]), 'Can’t be run here');
+  assert.equal(dom.textOf(dom.findAll(insCard, n => n.id === 'session-hooks-info-claude-cli-card')[0]),
     `Claude Code’s command line isn’t on this computer, so these can’t be run here. ${hookStripHelp('claude-cli', false)}`);
-  const codexIns = instructionCard({
+  const codexIns = openFold({
     tool: 'codex-cli', path: '/tmp/h/.codex/AGENTS.md', exists: true, text: '# Hi', hash: 'h2',
     readers: 'Codex', notes: [], versions: [],
     ownHooks: [{ declaredIn: '/tmp/h/.codex/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo mine' } }],
-  } as any);
-  assert.equal(dom.textOf(dom.findAll(codexIns, n => n.id === 'session-hooks-info')[0]), 'Can’t be run here');
-  assert.equal(dom.textOf(dom.findAll(codexIns, n => n.id === 'session-hooks-info-card')[0]),
+  });
+  assert.equal(dom.textOf(dom.findAll(codexIns, n => n.id === 'session-hooks-info-codex-cli')[0]), 'Can’t be run here');
+  assert.equal(dom.textOf(dom.findAll(codexIns, n => n.id === 'session-hooks-info-codex-cli-card')[0]),
     'Codex’s command line isn’t on this computer, so these can’t be run here. Codex runs a hook only after you trust it in its /hooks command.');
 });
 
@@ -1780,7 +1800,7 @@ test('Plugin page hook fallback uses Copilot-specific wording ONLY when Claude C
   assert.doesNotMatch(dom.textOf(p2b), /so these can’t be run here/);
   state.home = { ...baseHome } as any;
 
-  // 3. When marketplace hook WOULD add text in Copilot CLI (sessionStart), Copilot's older empty copy says "Only in the marketplace's copy...", and an older Off Claude copy with a different text hook does too.
+  // 3. When marketplace hook WOULD add text in Copilot CLI (sessionStart), Copilot's older empty copy says "Only in the marketplace's copy...", while an Off Claude copy that adds text says "Off in Claude Code, so these can't be collected here." (off tested before coverage).
   const copStartEntry = makeEntry('start-kit', {
     'start-kit': {
       'claude-cli': { state: 'not-installed' },
@@ -1800,7 +1820,7 @@ test('Plugin page hook fallback uses Copilot-specific wording ONLY when Claude C
     },
   });
   const p3b = pluginPage(view, oldStartEntry, 0, oldStartEntry.plugins[0]);
-  assert.match(dom.textOf(p3b), /Only in the marketplace’s copy, so these can’t be run here\./);
+  assert.match(dom.textOf(p3b), /Off in Claude Code, so these can’t be collected here\./);
 
   // 4. Practice copy preserves non-actual gate (falls back to sessionHooksAbout).
   state.home = { ...baseHome, mode: 'fixture' } as any;

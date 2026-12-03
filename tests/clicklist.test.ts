@@ -143,7 +143,9 @@ const { pin, rowId } = await import('../src/itemrow.ts');
 const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, profileSpan, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
 const { openWalkthrough, setupLead, walkingAt, walkthroughBand } = await import('../src/firstsetup.ts');
 const { pluginsResult } = await import('../src/pluginspage.ts');
-const { instructionBands, instructionCard, pluginOffButton } = await import('../src/instructionspage.ts');
+const { instructionBands, instructionCard } = await import('../src/instructionspage.ts');
+const { hooksPage, pluginOffButton, toolHooks } = await import('../src/hookspage.ts');
+const { sessionStrip } = await import('../src/sessionhooks.ts');
 const { versionsList } = await import('../src/editparts.ts');
 const { timesApart } = await import('../src/model.ts');
 const { newItem } = await import('../src/library.ts');
@@ -543,13 +545,13 @@ test('Refresh beside a notice an earlier read drew says what it read and stops t
   const noticeDrawn = () => textOf(headerNotices(false)?.lines).includes('notes was deleted in Copilot CLI');
   assert.equal(noticeDrawn(), true);
   await readAgain();
-  assert.deepEqual([app.said.text, noticeDrawn()], ['Read 1 skill, 0 MCP servers and 0 agents.', true]);
+  assert.deepEqual([app.said.text, noticeDrawn(), app.said.quiet], ['Read 1 skill, 0 MCP servers and 0 agents.', true, false]);
   // Dismissed by its ×, or by its Undo, which History offers too, where the list isn't drawn again before the next Refresh.
   // (The tests after this one bring the same notice again.)
   app.dismissed.add('deletion');
   t.after(() => app.dismissed.delete('deletion'));
   await readAgain();
-  assert.deepEqual([app.said.text, noticeDrawn()], ['Read 1 skill, 0 MCP servers and 0 agents. Nothing changed.', false]);
+  assert.deepEqual([app.said.text, noticeDrawn(), app.said.quiet], ['Read 1 skill, 0 MCP servers and 0 agents. Nothing changed.', false, true]);
 });
 
 test('Another home opened from beside the last home’s notice says "Nothing changed": that notice goes with its home', async t => {
@@ -560,6 +562,14 @@ test('Another home opened from beside the last home’s notice says "Nothing cha
   t.mock.method(api, 'selectHome', async () => ({ ...home, home: '/other', label: 'Other' }));
   await loadHome('custom');
   assert.match(app.said.text, /^Opened Other\. Read 1 skill, 0 MCP servers and 0 agents\. Nothing changed\./);
+  assert.equal(app.outcome?.act?.label?.startsWith('Go back to '), true, 'switching away from a home with On items keeps a visible outcome band');
+  // Switching from a home with no On items and nothing changed is screen-reader-only on every page and width.
+  for (const item of app.home!.skills.items) item.on = false;
+  for (const item of Object.values(app.home!.skills.library)) item.on = false;
+  t.mock.method(api, 'selectHome', async () => ({ ...home, home: '/quiet', label: 'Quiet' }));
+  await loadHome('custom');
+  assert.equal(app.said.text, 'Opened Quiet. Read 1 skill, 0 MCP servers and 0 agents. Nothing changed.');
+  assert.deepEqual([app.outcome, app.said.quiet], [undefined, true], 'routine home switch with nothing changed and no syncing home left is screen-reader-only');
 });
 
 test('A deletion notice held during Delete leaves the finished result and its Undo in the header: the notice is only counted', async t => {
@@ -1041,13 +1051,13 @@ const itemRow = (kind: PageKind, name: string, copies: Record<string, string> = 
 test('Turn these off clicked on the Library, then History opened before it is done: its result and its Undo stay the Library’s', async t => {
   onLibrary();
   homeWith(t, [{ kind: 'skills', key: 'notes' }], { on: true });
-  turnTheseOff(theseOff([itemRow('skills', 'notes')]));
+  turnTheseOff(theseOff([itemRow('skills', 'notes')]), [{ kind: 'agents', key: 'plug-1' }]);
   await settled();
   showPage('history');
   app.home!.skills.library.notes!.on = false;
   await main.pass(offMade('skills', 'notes'));
   // Its result names the page it was clicked on, so History's header shows neither it nor its Undo (matrix.ts outcomeShown).
-  assert.deepEqual([app.outcome?.page, app.outcome?.act?.label], ['library', 'Undo']);
+  assert.deepEqual([app.outcome?.page, app.outcome?.act?.label, app.outcome?.unusedLeft], ['library', 'Undo', [{ kind: 'agents', key: 'plug-1' }]]);
 });
 
 test('Turn these off where one skill’s Off is refused as stale: the result says that one first, counts, names and flashes the one it turned off, and its Undo is about that one alone', async t => {
@@ -1101,12 +1111,12 @@ test('An Undo started on the Library, then History opened before it is done: its
 test('Turn these off where every kind refuses: nothing is turned off; the result says first what didn’t go through, and each kind’s reason is a line led by its name', async t => {
   onLibrary();
   homeWith(t, [{ kind: 'skills', key: 'notes' }, { kind: 'mcp', key: 'github' }], { on: true });
-  turnTheseOff(theseOff([itemRow('skills', 'notes'), itemRow('mcp', 'github')]));
+  turnTheseOff(theseOff([itemRow('skills', 'notes'), itemRow('mcp', 'github')]), [{ kind: 'agents', key: 'plug-1' }]);
   await settled();
   await main.pass({ stopped: 'The skills record is damaged.', results: [], writes: 0, reloads: [] });
   await main.pass({ stopped: 'The MCP record is damaged.', results: [], writes: 0, reloads: [] });
-  assert.deepEqual([app.outcome?.text, app.outcome?.reasons, app.outcome?.act, flashRequests.size],
-    ['2 of 2 didn’t go through in every tool: notes and github. Nothing changed.', ['Skills: The skills record is damaged.', 'MCP servers: The MCP record is damaged.'], undefined, 0]);
+  assert.deepEqual([app.outcome?.text, app.outcome?.reasons, app.outcome?.act, flashRequests.size, app.outcome?.unusedLeft],
+    ['2 of 2 didn’t go through in every tool: notes and github. Nothing changed.', ['Skills: The skills record is damaged.', 'MCP servers: The MCP record is damaged.'], undefined, 0, undefined]);
 });
 
 test('An Undo one of whose History entries is gone says not all of it could be undone, and puts back the rest', async t => {
@@ -1432,7 +1442,7 @@ test('× on the run’s result closes its problem lines too', async () => {
 
 // A plugin's switch clicked on Instructions or on a tool's Instructions tab (I2b's Turn off, a click as a tool's Plugins tab makes it):
 // each is a place of its own (pluginstate.ts pluginsResultPlace), said on that page (pluginspage.ts runBand), never in the header.
-const onPage = (page: 'plugins' | 'instructions') => Object.assign(app, { page, harness: undefined });
+const onPage = (page: 'plugins' | 'instructions' | 'hooks') => Object.assign(app, { page, harness: undefined });
 const onTab = (harnessTab: 'plugins' | 'instructions', harness: HarnessId = 'claude-cli') => {
   app.home!.sync.managed = ['claude-cli', 'codex-cli'];
   Object.assign(app, { page: 'harnesses', harness, harnessTab });
@@ -1514,37 +1524,113 @@ function claudeStrip() {
   return { alpha, beta, drawnIn };
 }
 
-test('On Instructions a switch’s result is said under the strip it was clicked in while that strip shows its plugin, else above the cards; × closes it there', async () => {
+test('A switch’s result is said under that tool’s rows on the page or tab it was clicked on, while they are drawn there; else at the top of that page; never on Plugin marketplaces; Undo reopens a closed fold unless focus moved', async t => {
+  assert.equal(typeof hooksPage, 'function', 'hooksPage exported');
   start();
-  onPage('instructions');
-  const { alpha, beta, drawnIn } = claudeStrip();
-  // Claude Code refuses: its group is still in the strip, so the failure is said under it.
+  onPage('hooks');
+  const { alpha, beta } = claudeStrip();
+  const pageBand = () => {
+    const page = hooksPage();
+    const card = findById(page, 'session-claude-cli');
+    const bands = byClass(page, 'bands');
+    return [!!findById(card, 'plugins-result'), !!findById(bands, 'plugins-result')];
+  };
+  // 1. On Instruction hooks: refusal under Claude Code's rows; turning off alpha with beta still there keeps band under Claude Code's rows; both off moves band to page top; Plugin marketplaces shows none of it.
   turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
   await settled();
   await main.answer(turnedOff('claude-cli', 'failed'));
-  assert.deepEqual(drawnIn(), [true, false]);
-  assert.match(textOf(findById(instructionCard(app.instructions.data![0]!), 'plugins-result')), /alpha: Claude Code: Still on in Claude Code\. It stopped with exit code 9\./);
-  // Turned off: its group leaves the strip (sessionhooks.ts sessionStrip), beta's stays, and the result and its Undo are said above the cards.
+  assert.deepEqual(pageBand(), [true, false], 'refusal sits under Claude Code’s rows on Instruction hooks');
   turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
   await settled();
   Object.assign(app.home!, { pluginItems: [{ ...alpha, off: true }, beta] });
   await main.answer(turnedOff());
-  assert.deepEqual(drawnIn(), [false, true]);
-  assert.deepEqual([!!findById(instructionBands(), 'plugins-undo'), !!findById(instructionBands(), 'report-dismiss')], [true, true]);
+  assert.deepEqual(pageBand(), [true, false], 'turning off alpha with beta remaining keeps result under Claude Code’s rows');
+  onPage('plugins');
+  assert.deepEqual(pluginsResult(), [], 'Plugin marketplaces shows none of Instruction hooks’ result');
+  onPage('hooks' as any);
+  // Both off: Claude Code's card leaves, band moves to top of Instruction hooks.
+  Object.assign(app.home!, { pluginItems: [{ ...alpha, off: true }, { ...beta, off: true }] });
+  assert.deepEqual(pageBand(), [false, true], 'emptied tool card moves result band to top of Instruction hooks');
   closeRun();
-  assert.deepEqual(drawnIn(), [false, false]);
-});
+  assert.deepEqual(pageBand(), [false, false]);
 
-test('A run in two tools on Instructions, Claude Code refusing and Codex turning it off, is said above the cards: neither strip speaks for both', async () => {
-  start();
-  onPage('instructions');
-  const { drawnIn } = claudeStrip();
+  // 2. Run in two tools on Instruction hooks is said at the top.
+  Object.assign(app.home!, { pluginItems: [alpha, beta] });
   turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
   turnPlugin(entry, 'alpha', 'keep-out', 'codex-cli');
   await settled();
   await main.answer(turnedOff('claude-cli', 'failed'));
   await main.answer(turnedOff('codex-cli'));
-  assert.deepEqual(drawnIn(), [false, true]);
+  assert.deepEqual(pageBand(), [false, true], 'two-tool run sits at top of Instruction hooks');
+  closeRun();
+
+  // 3. On Instructions: fold open keeps result under Claude Code's rows; closing fold moves band to instructionBands(); Undo from closed fold reopens the fold and restores focus to sessionOffId (unless user moved focus elsewhere).
+  onPage('instructions');
+  const file = app.instructions.data![0]!;
+  const insBand = () => [!!findById(instructionCard(file), 'plugins-result'), !!findById(instructionBands(), 'plugins-result')];
+  findById(instructionCard(file), 'hooks-fold-claude-cli')!.onclick();
+  assert.equal(!!findById(instructionCard(file), 'session-claude-cli'), true, 'fold opened');
+  turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
+  await settled();
+  Object.assign(app.home!, { pluginItems: [{ ...alpha, off: true }, beta] });
+  await main.answer(turnedOff());
+  assert.deepEqual(insBand(), [true, false], 'on Instructions with fold open, result stays under Claude Code’s rows');
+  // Close fold: band moves above cards.
+  findById(instructionCard(file), 'hooks-fold-claude-cli')!.onclick();
+  assert.deepEqual([!!findById(instructionCard(file), 'session-claude-cli'), ...insBand()], [false, false, true], 'closing fold moves band to instructionBands()');
+  // Undo from closed fold reopens fold and focuses sessionOffId.
+  const readyView = {
+    ...view, clis: { 'claude-cli': true },
+    marketplaces: [{
+      ...entry,
+      switches: {
+        alpha: { state: 'on', tools: { 'claude-cli': { ticked: true } } },
+        beta: { state: 'on', tools: { 'claude-cli': { ticked: true } } },
+      },
+    }],
+  } as unknown as PluginsView;
+  market.read.data = readyView;
+  market.read.state = 'ready';
+  t.mock.method(api, 'plugins', async () => readyView);
+  const focused: string[] = [];
+  const undoBtn = { ...element(), id: 'plugins-undo', focus() { focused.push('plugins-undo'); } };
+  const offId = sessionOffId('claude-cli', '/market', 'alpha');
+  let latestCard: any;
+  setRenderer(() => { latestCard = instructionCard(file); });
+  t.mock.method(document, 'getElementById', (id: string) => {
+    if (id === 'announcement') return announcement;
+    if (id === 'plugins-undo') return undoBtn;
+    const hit = findById(latestCard, id);
+    return hit ? { ...hit, focus() { focused.push(id); } } : null;
+  });
+  (document as any).activeElement = undoBtn;
+  t.after(() => { (document as any).activeElement = null; setRenderer(() => {}); });
+  t.mock.method(api, 'undoPluginTurn', async (_s: string, _p: string, _b: unknown, back: PluginOp[]) => {
+    Object.assign(app.home!, { pluginItems: [alpha, beta] });
+    return { done: back.map(op => ({ source: op.source, marketName: 'team', plugin: op.plugin, tool: op.tool, action: op.action, report: { tool: op.tool, outcome: 'plugin-on' as const, changed: true, message: 'Turned on.', runs: [] } })) };
+  });
+  t.mock.method(api, 'refresh', async () => app.home!);
+  undoLast();
+  await settled();
+  assert.equal(!!findById(latestCard, 'session-claude-cli'), true, 'successful Undo reopens the initiating fold');
+  assert.equal(focused.at(-1), offId, 'Undo returns focus to the restored Turn off button');
+  // If user deliberately moved focus elsewhere while Undo ran, closed fold does NOT reopen.
+  turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
+  await settled();
+  Object.assign(app.home!, { pluginItems: [{ ...alpha, off: true }, beta] });
+  await main.answer(turnedOff());
+  findById(instructionCard(file), 'hooks-fold-claude-cli')!.onclick();
+  assert.equal(!!findById(instructionCard(file), 'session-claude-cli'), false, 'fold closed before second Undo');
+  const otherEl = { ...element(), id: 'ins-edit-claude-cli', isConnected: true, focus() { focused.push('ins-edit-claude-cli'); } };
+  t.mock.method(api, 'undoPluginTurn', async (_s: string, _p: string, _b: unknown, back: PluginOp[]) => {
+    (document as any).activeElement = otherEl;
+    Object.assign(app.home!, { pluginItems: [alpha, beta] });
+    return { done: back.map(op => ({ source: op.source, marketName: 'team', plugin: op.plugin, tool: op.tool, action: op.action, report: { tool: op.tool, outcome: 'plugin-on' as const, changed: true, message: 'Turned on.', runs: [] } })) };
+  });
+  undoLast();
+  await settled();
+  assert.equal(!!findById(latestCard, 'session-claude-cli'), false, 'closed fold stays closed when user moved focus elsewhere');
+  assert.notEqual(focused.at(-1), offId, 'focus stays away from restored Turn off button when user moved focus');
 });
 
 test('pluginOffButton decides label, hover, hooksOff, wait/failed states, and wantView keeps lineBox cached while Instructions button waits', async t => {
@@ -1575,22 +1661,23 @@ test('pluginOffButton decides label, hover, hooksOff, wait/failed states, and wa
   t.after(() => resolveRead?.(null));
   const pluginsMock = t.mock.method(api, 'plugins', async () => { main.reads.plugins++; return ready; });
   app.home!.readId = 6;
-  instructionCard(app.instructions.data![0]!);
+  const drawStrip = (file: InstructionFile) => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
+  drawStrip(app.instructions.data![0]!);
   await settled();
   const id = sessionOffId('claude-cli', '/market', 'alpha');
-  const actionable = instructionCard(app.instructions.data![0]!);
+  const actionable = drawStrip(app.instructions.data![0]!);
   assert.deepEqual([viewCurrent(), 'disabled' in (findById(actionable, id)?.attrs ?? {}), !!lineBox('alpha', 'team', '/market', 'claude-cli').box], [true, false, true]);
   pluginsMock.mock.mockImplementation(() => { main.reads.plugins++; return new Promise<PluginsView | null>(done => { resolveRead = done; }); });
   app.home!.readId = 7;
-  const first = instructionCard(app.instructions.data![0]!);
-  instructionCard(app.instructions.data![0]!);
+  const first = drawStrip(app.instructions.data![0]!);
+  drawStrip(app.instructions.data![0]!);
   assert.equal(!!lineBox('alpha', 'team', '/market', 'claude-cli').box, true);
   await settled();
   assert.deepEqual([main.reads.plugins, findById(first, id)?.attrs.disabled, textOf(first).includes('Reading…')], [2, '', true]);
   resolveRead?.(null);
   resolveRead = undefined;
   await settled();
-  const afterFail = instructionCard(app.instructions.data![0]!);
+  const afterFail = drawStrip(app.instructions.data![0]!);
   assert.deepEqual([viewCurrent(), !!lineBox('alpha', 'team', '/market', 'claude-cli').box, findById(afterFail, id)?.attrs.disabled, textOf(afterFail).includes('Marketplaces could not be read.')], [false, true, '', true]);
 });
 
@@ -1615,9 +1702,10 @@ test('Every cannot-turn-off group on Instructions draws compact Can’t be turne
         states: { [install.plugin]: { [install.tool]: install.problem ? { state: 'not-known', reason: install.problem } : { state: 'installed' } } },
         switches: { [install.plugin]: { entry: { id: 'e1', source: '/market', marketName: 'team', plugin: install.plugin, on: true, except: [] },
           tools: { [install.tool]: { wanted: true, has: 'whole', takes: true } } } } }] } as unknown as PluginsView;
-    instructionCard(file);
+    const drawStrip = () => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
+    drawStrip();
     await settled();
-    const card = instructionCard(file);
+    const card = drawStrip();
     const [group] = findByClass(card, 'session-group');
     const [head] = findByClass(group, 'session-head');
     return {
@@ -1667,7 +1755,7 @@ test('Every cannot-turn-off group on Instructions draws compact Can’t be turne
 
 test('Same plugin in two tools locks both while busy, keeps pressed group disabled until home read, focuses band on failure, and keeps other buttons steady (no Reading blink)', async t => {
   start();
-  onPage('instructions');
+  onPage('hooks');
   const { alpha, beta } = claudeStrip();
   const alphaWithSkill = { ...alpha, items: [{ kind: 'skill', name: 'one', description: '' }] } as unknown as InstalledPlugin;
   const codexInstall = { ...alphaWithSkill, tool: 'codex-cli' as const };
@@ -1675,6 +1763,7 @@ test('Same plugin in two tools locks both while busy, keeps pressed group disabl
   app.home!.pluginItems = [alphaWithSkill, beta, codexInstall];
   app.home!.sync.managed = ['claude-cli', 'codex-cli'];
   app.instructions.data = [app.instructions.data![0]!, codexFile];
+  const drawStrip = (file: InstructionFile) => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
   const readyView = (claudeOff: boolean) => ({ ...view, tools: ['claude-cli', 'codex-cli'], clis: { 'claude-cli': true, 'codex-cli': true },
     marketplaces: [{ ...entry, states: { alpha: { 'claude-cli': { state: 'installed', off: claudeOff }, 'codex-cli': { state: 'installed' } }, beta: { 'claude-cli': { state: 'installed' } } },
       switches: {
@@ -1686,7 +1775,7 @@ test('Same plugin in two tools locks both while busy, keeps pressed group disabl
   let nextView = readyView(false);
   t.mock.method(api, 'plugins', async () => { main.reads.plugins++; return nextView; });
   app.home!.readId = 10;
-  instructionCard(app.instructions.data[0]!);
+  drawStrip(app.instructions.data[0]!);
   await settled();
   const claudeId = sessionOffId('claude-cli', '/market', 'alpha'), betaId = sessionOffId('claude-cli', '/market', 'beta'), codexId = sessionOffId('codex-cli', '/market', 'alpha');
   const focused: string[] = [];
@@ -1695,23 +1784,23 @@ test('Same plugin in two tools locks both while busy, keeps pressed group disabl
   (document as unknown as { activeElement: unknown }).activeElement = document.body;
   t.after(() => { (document as unknown as { activeElement: unknown }).activeElement = null; });
   // Failure with no Undo focuses #plugins-result (which has tabindex=-1) and does not append "with its ...".
-  findById(instructionCard(app.instructions.data[0]!), claudeId)?.onclick();
+  findById(drawStrip(app.instructions.data[0]!), claudeId)?.onclick();
   await main.answer(turnedOff('claude-cli', 'failed'));
-  assert.deepEqual([focused.at(-1), findById(instructionCard(app.instructions.data[0]!), 'plugins-result')?.attrs.tabindex, textOf(instructionCard(app.instructions.data[0]!)).includes('with its')], ['plugins-result', '-1', false]);
+  assert.deepEqual([focused.at(-1), findById(drawStrip(app.instructions.data[0]!), 'plugins-result')?.attrs.tabindex, textOf(drawStrip(app.instructions.data[0]!)).includes('with its')], ['plugins-result', '-1', false]);
   // Press on Claude Code locks both alpha buttons while busy; before home read removes the group, pressed button stays disabled while Codex and beta stay live; after home read bumps readId, beta never blinks Reading….
   nextView = readyView(true);
-  findById(instructionCard(app.instructions.data[0]!), claudeId)?.onclick();
-  assert.deepEqual([findById(instructionCard(app.instructions.data[0]!), claudeId)?.attrs.disabled, findById(instructionCard(codexFile), codexId)?.attrs.disabled], ['', '']);
+  findById(drawStrip(app.instructions.data[0]!), claudeId)?.onclick();
+  assert.deepEqual([findById(drawStrip(app.instructions.data[0]!), claudeId)?.attrs.disabled, findById(drawStrip(codexFile), codexId)?.attrs.disabled], ['', '']);
   let holdHome: (() => void) | undefined;
   t.after(() => holdHome?.());
   t.mock.method(api, 'refresh', () => { main.reads.home++; return new Promise<HomeView | null>(done => { holdHome = () => done({ ...app.home!, readId: 11, pluginItems: [{ ...alphaWithSkill, off: true }, beta, codexInstall] } as HomeView); }); });
   await main.answer(turnedOff('claude-cli'));
-  assert.deepEqual([findById(instructionCard(app.instructions.data[0]!), claudeId)?.attrs.disabled, 'disabled' in (findById(instructionCard(codexFile), codexId)?.attrs ?? {})], ['', false]);
+  assert.deepEqual([findById(drawStrip(app.instructions.data[0]!), claudeId)?.attrs.disabled, 'disabled' in (findById(drawStrip(codexFile), codexId)?.attrs ?? {})], ['', false]);
   const readsBeforeHome = main.reads.plugins;
   holdHome?.();
   holdHome = undefined;
   await settled();
-  const cardAfter = instructionCard(app.instructions.data[0]!);
+  const cardAfter = drawStrip(app.instructions.data[0]!);
   assert.deepEqual([
     'disabled' in (findById(cardAfter, betaId)?.attrs ?? {}),
     textOf(cardAfter).includes('Reading…'),
@@ -1723,22 +1812,23 @@ test('Failed marketplaces re-read after a press marks the view failed, blocks a 
   start();
   onPage('instructions');
   claudeStrip();
+  const drawStrip = (file: InstructionFile) => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
   const ready = { ...view, tools: ['claude-cli'], clis: { 'claude-cli': true },
     marketplaces: [{ ...entry, states: { alpha: { 'claude-cli': { state: 'installed' } } },
       switches: { alpha: { entry: { id: 'e1', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: [] },
         tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } } }] } as unknown as PluginsView;
   const pluginsMock = t.mock.method(api, 'plugins', async () => { main.reads.plugins++; return ready; });
   app.home!.readId = 20;
-  instructionCard(app.instructions.data![0]!);
+  drawStrip(app.instructions.data![0]!);
   await settled();
   const id = sessionOffId('claude-cli', '/market', 'alpha');
   let holdHome: (() => void) | undefined;
   t.after(() => holdHome?.());
   t.mock.method(api, 'refresh', () => { main.reads.home++; return new Promise<HomeView | null>(done => { holdHome = () => done(null); }); });
   pluginsMock.mock.mockImplementation(async () => { main.reads.plugins++; return null; });
-  findById(instructionCard(app.instructions.data![0]!), id)?.onclick();
+  findById(drawStrip(app.instructions.data![0]!), id)?.onclick();
   await main.answer(turnedOff('claude-cli'));
-  const cardBetween = instructionCard(app.instructions.data![0]!);
+  const cardBetween = drawStrip(app.instructions.data![0]!);
   assert.deepEqual([market.read.state, viewCurrent(), findById(cardBetween, id)?.attrs.disabled, textOf(cardBetween).includes('Marketplaces could not be read.')], ['failed', false, '', true]);
   // A second click while failed does not run or replace the first press's Undo.
   const sentBefore = main.sent.length;
@@ -1755,6 +1845,7 @@ test('Undo reads the home before marketplaces for the returned readId, and with 
   onPage('instructions');
   const { alpha, beta } = claudeStrip();
   app.home!.pluginItems = [alpha, beta];
+  const drawStrip = (file: InstructionFile) => toolHooks(file, sessionStrip(file.tool, app.home?.pluginItems ?? [], file)!, null);
   const off = new Set<string>();
   let readId = 30;
   const viewNow = () => ({ ...view, tools: ['claude-cli'], clis: { 'claude-cli': true },
@@ -1777,15 +1868,15 @@ test('Undo reads the home before marketplaces for the returned readId, and with 
     return { done: back.map(op => ({ source: op.source, marketName: op.marketName ?? 'team', plugin: op.plugin, tool: op.tool, action: op.action, report: { tool: op.tool, outcome: 'plugin-on' as const, changed: true, message: 'Turned on.', runs: [] } })) };
   });
   app.home!.readId = readId;
-  instructionCard(app.instructions.data![0]!);
+  drawStrip(app.instructions.data![0]!);
   await settled();
   const alphaId = sessionOffId('claude-cli', '/market', 'alpha'), betaId = sessionOffId('claude-cli', '/market', 'beta');
   // Turn alpha off, then beta off in the same run; the home now holds both off.
-  findById(instructionCard(app.instructions.data![0]!), alphaId)?.onclick();
+  findById(drawStrip(app.instructions.data![0]!), alphaId)?.onclick();
   off.add('alpha');
   readId++;
   await main.answer(turnedOff('claude-cli'));
-  findById(instructionCard(app.instructions.data![0]!), betaId)?.onclick();
+  findById(drawStrip(app.instructions.data![0]!), betaId)?.onclick();
   off.add('beta');
   readId++;
   await main.answer({ done: [{ source: '/market', marketName: 'team', plugin: 'beta', tool: 'claude-cli', action: 'plugin-off', report: report('plugin-off', 'Turned off.') }],
@@ -2824,17 +2915,15 @@ test('An inferred Everyday · changed result card keeps inferred provenance afte
   app.page = 'library';
   t.mock.method(api, 'refresh', async () => driftedAfter);
   await restoreEvent('off-1');
-  assert.deepEqual([app.outcome?.profileLine, app.outcome?.profileInferred], ['Everyday · changed', true]);
-  // listResult omits folded Row-2 profileSpan (status bar already shows Everyday · changed); profileSpan itself (used by matrix.ts resultLine) preserves inferred provenance.
+  assert.equal(app.outcome?.profileLine, 'Everyday · changed');
+  assert.equal('profileInferred' in (app.outcome ?? {}), false, 'dead Outcome.profileInferred removed');
+  // listResult omits folded Row-2 profileSpan (status bar already shows Everyday · changed); profileSpan itself (used by matrix.ts resultLine) works out inferred provenance from state.home.
   assert.equal(listResult().map(node => findById(node, 'profile-changed-info-card')).find(Boolean), undefined);
-  const cardNow = () => textOf(findById(profileSpan(app.outcome?.profileLine, 'profile-changed-info', app.outcome?.profileInferred), 'profile-changed-info-card'));
+  const cardNow = () => textOf(findById(profileSpan(app.outcome?.profileLine, 'profile-changed-info'), 'profile-changed-info-card'));
   assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
   // A background refresh brings the home back to matching Everyday: `now.changed` is gone, so the switch promise drops,
   // and the card uses past tense (inferred) instead of claiming what is on now still differs or that it was "the profile you last switched to".
   app.home = exactBefore;
-  assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
-  // Even without stored `profileInferred` (e.g. plugin result card), profileSpan stays in past tense and never claims "the profile you last switched to" when `profiles.last` does not name it.
-  app.outcome = { ...app.outcome!, profileInferred: undefined };
   assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
 });
 
@@ -3391,6 +3480,20 @@ test('Keeping his server out of Copilot CLI ends Mine where a plugin’s server 
   findById(libraryTable(), 'open-mcp-issues').onclick({ stopPropagation() {} });
   const said = (tool: string) => { const node = findById(libraryTable(), `enable-mcp-issues-${tool}`); node.onfocus({ currentTarget: node }); return node.attrs['aria-description']; };
   assert.deepEqual([said('copilot-cli'), said('claude-cli')], ['Mine stays saved but stops being the profile in use.', ''], 'out of Copilot CLI, kit’s issues is on by no name Mine has; out of Claude Code, it still is');
+  // In Select's Delete question, Delete 1 keeps both the saved-profiles card and the profile forecast in aria-describedby reading order without clobbering via aria-description.
+  const { startSelecting, stopSelecting, tickRow } = await import('../src/selection.ts');
+  t.after(stopSelecting);
+  startSelecting();
+  tickRow(rowId('mcp', 'issues'), [rowId('mcp', 'issues')], false);
+  findById(libraryTable(), 'select-delete').onclick();
+  const askTree = libraryTable();
+  const delNow = findById(askTree, 'select-delete-now');
+  delNow.onfocus?.({ currentTarget: delNow });
+  assert.equal(delNow.attrs['aria-description'], undefined, 'Delete N avoids aria-description so aria-describedby carries both descriptions');
+  assert.equal(delNow.attrs['aria-describedby'], 'select-delete-profiles-info-card select-delete-forecast');
+  assert.equal(textOf(findById(askTree, 'select-delete-profiles-info-card')), 'Deleted items stay selected in saved profiles and are skipped until restored.');
+  assert.equal(textOf(findById(askTree, 'select-delete-forecast')), 'Mine stays saved but stops being the profile in use.');
+  assert.equal(delNow.attrs.title, 'Mine stays saved but stops being the profile in use.');
 });
 
 test('Leaving the Library mid-run still announces the ended profile in the status bar', async t => {
@@ -3664,8 +3767,8 @@ test('First setup’s question counts as found only what is found in his tools: 
     takeInAnswers: { click: { take: { harness: 'claude-cli', hash: key } }, rule: { take: { harness: 'claude-cli', hash: key } } } });
   home.skills.items.push(ready('alpha') as never, ready('beta') as never);
   const lead2 = setupLead(home)!;
-  assert.deepEqual([textOf(findById(lead2, 'setup-question-title')), textOf(findById(lead2, 'setup-explanation')), textOf(findById(lead2, 'setup-breakdown'))],
-    ['Add the items you already have to your other tools?', 'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.', '2 of 2 ready to add']);
+  assert.deepEqual([textOf(findById(lead2, 'setup-question-title')), findById(lead2, 'setup-explanation'), textOf(findById(lead2, 'setup-breakdown')), textOf(findById(lead2, 'setup-undo-note')), textOf(findById(lead2, 'setup-question-info-card'))],
+    ['Add the items you already have to your other tools?', undefined, '2 of 2 ready to add', 'New items are added too. You can undo this.', 'Each item goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.']);
   // One item: still leads with 1 of 1 ready to add.
   home.skills.items.pop();
   const lead1 = setupLead(home)!;
@@ -3683,12 +3786,12 @@ test('First setup’s question says under it what of the found items Yes doesn�
   home.pluginItems = [{ tool: 'claude-cli', plugin: 'kit', marketName: 'team', items: [{ kind: 'skill', name: 'yankee' }, { kind: 'skill', name: 'zulu' }] }] as HomeView['pluginItems'];
   const said = (view: HomeView) => {
     const lead = setupLead(view)!;
-    return [textOf(findById(lead, 'setup-question-title')), textOf(findById(lead, 'setup-explanation')), textOf(findById(lead, 'setup-breakdown'))];
+    return [textOf(findById(lead, 'setup-question-title')), findById(lead, 'setup-explanation'), textOf(findById(lead, 'setup-breakdown'))];
   };
   assert.deepEqual(said(home), [
     'Add the items you already have to your other tools?',
-    'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.',
-    '1 of 5 ready to add · 2 from plugins · 1 needs a copy choice Choose copies · 1 left as is',
+    undefined,
+    '1 of 5 ready to add · 2 from plugins · 1 needs a copy choice Choose copy · 1 left as is',
   ]);
   // A kind whose record stops it: its found items are on hold, and the line under the breakdown says why.
   const stopped = structuredClone(home);
@@ -3697,8 +3800,8 @@ test('First setup’s question says under it what of the found items Yes doesn�
     items: [found('scout', { take: { harness: 'claude-cli', hash: 'scout' } }) as never, found('ranger', { take: { harness: 'claude-cli', hash: 'ranger' } }) as never] } as HomeView['agents'];
   assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])], [
     'Add the items you already have to your other tools?',
-    'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.',
-    '1 of 7 ready to add · 2 from plugins · 1 needs a copy choice Choose copies · 2 on hold · 1 left as is',
+    undefined,
+    '1 of 7 ready to add · 2 from plugins · 1 needs a copy choice Choose copy · 2 on hold · 1 left as is',
     'Found agents wait until their record can be used.',
   ]);
   // Every found item ready to add: leading count with zero exception fragments.
@@ -3707,16 +3810,19 @@ test('First setup’s question says under it what of the found items Yes doesn�
   ready.pluginItems = [];
   assert.deepEqual(said(ready), [
     'Add the items you already have to your other tools?',
-    'Central Knot also adds new items to managed tools that can take them, or you can add items yourself.',
+    undefined,
     '1 of 1 ready to add',
   ]);
-  // Nothing new found: leads with future-item question, explains nothing new, and omits breakdown.
+  // Nothing new found: leads with future-item question, explains nothing new, omits breakdown, keeps differing-copies note in (?), and keeps quiet note plain without "too".
   const empty = structuredClone(ready);
   empty.skills.items = empty.skills.items.filter(item => item.key !== 'alpha');
-  assert.deepEqual([textOf(findById(setupLead(empty)!, 'setup-question-title')), textOf(findById(setupLead(empty)!, 'setup-explanation')), findById(setupLead(empty)!, 'setup-breakdown')], [
+  const emptyLead = setupLead(empty)!;
+  assert.deepEqual([textOf(findById(emptyLead, 'setup-question-title')), textOf(findById(emptyLead, 'setup-explanation')), findById(emptyLead, 'setup-breakdown'), textOf(findById(emptyLead, 'setup-undo-note')), textOf(findById(emptyLead, 'setup-question-info-card'))], [
     'Add new items to your tools as they turn up?',
     'Nothing new in your tools now. You can add items yourself.',
     undefined,
+    'You can undo this.',
+    'Each item goes to the tools that lack it and can take it. Copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.',
   ]);
 });
 
@@ -3888,14 +3994,27 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(textOf(findById(band, 'turn-unused-off')), 'Turn 6 off everywhere');
   });
 
-  await t.test('beside Turn N off everywhere, a mixed set says how many the action takes and how many it leaves to their own rows; a set it takes whole says nothing more', () => {
+  await t.test('beside Turn N off everywhere, a mixed set says how many the action takes and distinguishes from a plugin vs also in a plugin; a set it takes whole says nothing more', () => {
     reset();
     const scopeOf = () => { const band = findById(libraryTable(), 'unused-band'); return [textOf(findById(band, 'unused-scope')) || null, textOf(findById(band, 'turn-unused-off'))]; };
     const act = findAll(findById(libraryTable(), 'unused-band'), n => String(n.className ?? '').split(/\s+/).includes('band-act'))[0];
     assert.ok(act && findById(act, 'unused-scope') && findById(act, 'turn-unused-off'), 'the scope sits with the button it describes');
-    assert.deepEqual(scopeOf(), ['6 in this action · 2 from plugins', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['6 in this action · 2 also in a plugin', 'Turn 6 off everywhere']);
     reset({ agentsOn: ['plug-1'] });
+    assert.deepEqual(scopeOf(), ['6 in this action · 1 also in a plugin', 'Turn 6 off everywhere']);
+    // Source-only plugin item is counted as "from a plugin"; mixed counts both truthfully.
+    const srcHome = makeHome({ agentsOn: ['plug-1'] });
+    (srcHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
+    (srcHome.agents.items[0] as any).plugin = undefined;
+    (srcHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
+    app.home = srcHome;
     assert.deepEqual(scopeOf(), ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere']);
+    const mixedHome = makeHome({ agentsOn: ['plug-1', 'plug-2'] });
+    (mixedHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
+    (mixedHome.agents.items[0] as any).plugin = undefined;
+    (mixedHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
+    app.home = mixedHome;
+    assert.deepEqual(scopeOf(), ['6 in this action · 1 from a plugin, 1 also in a plugin', 'Turn 6 off everywhere']);
     reset({ agentsOn: [] });
     assert.deepEqual(scopeOf(), [null, 'Turn 6 off everywhere']);
   });
@@ -3937,20 +4056,22 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(srcCell.text, 'From a plugin');
     assert.equal(srcCell.btn, 'Open row');
     assert.match(srcCell.title ?? '', /From doc-kit\. Review it on its own row\./);
-    // Single plugin-sourced item on the unused band names the plugin with "is from".
+    // Single plugin-sourced item on the unused band names the plugin with "is from" (no "Review it on its row.").
     const onlySrc = makeHome({ skillsOn: [], agentsOn: ['plug-1'] });
     onlySrc.pluginItems = [];
     (onlySrc.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
     (onlySrc.agents.items[0] as any).plugin = undefined;
     (onlySrc.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
     app.home = onlySrc;
-    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days: plug-1 is from doc-kit. Review it on its row.'));
-    // Multiple matched plugins fall back to "Also in a plugin" on the row and generic wording on the band.
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')?.children[1]?.children?.[0] ?? findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days: plug-1 is from doc-kit.'), true);
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('Review it on its row'), false);
+    // Multiple matched plugins fall back to "Also in a plugin" on the row and truthful wording on the band.
     const multiPlug = makeHome({ skillsOn: [], agentsOn: ['plug-1'] });
     (multiPlug.agents.items[0] as any).plugin = { 'claude-cli': { plugin: 'kit-a', marketplace: 'm' }, 'copilot-cli': { plugin: 'kit-b', marketplace: 'm' } };
     app.home = multiPlug;
     assert.equal(usedCells(libraryTable())[rowId('agents', 'plug-1')].text, 'Also in a plugin');
-    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days. Review plugin-related items on their rows.'));
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('1 with no use seen in 30 days: plug-1 also comes with plugins.'), true);
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('Review'), false);
 
     reset();
     findById(libraryTable(), 'library-select').onclick();
@@ -4077,7 +4198,8 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(findById(libraryTable(), 'chip-unused').attrs['aria-pressed'], 'true');
     const allPluginBand = findById(agentsTree, 'unused-band');
     assert.equal(findById(allPluginBand, 'turn-unused-off'), undefined);
-    assert.ok(textOf(allPluginBand).includes('2 with no use seen in 30 days. Review plugin-related items on their rows.'), textOf(allPluginBand));
+    assert.equal(textOf(allPluginBand).includes('2 with no use seen in 30 days.'), true, textOf(allPluginBand));
+    assert.equal(textOf(allPluginBand).includes('Review'), false, textOf(allPluginBand));
     const agentCells = usedCells(agentsTree);
     assert.deepEqual([agentCells[rowId('agents', 'plug-1')].text, agentCells[rowId('agents', 'plug-1')].btn, agentCells[rowId('agents', 'plug-1')].skip], ['Also in team-kit', 'Open row', true]);
     assert.deepEqual([agentCells[rowId('agents', 'plug-2')].text, agentCells[rowId('agents', 'plug-2')].btn, agentCells[rowId('agents', 'plug-2')].skip], ['Also in team-kit', 'Open row', true]);
@@ -4085,12 +4207,26 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
 
     reset({ skillsOn: [], agentsOn: ['plug-1'] }, undefined, 'agents', 'unused');
     const onePluginTree = libraryTable();
-    assert.ok(textOf(findById(onePluginTree, 'unused-band')).includes('1 with no use seen in 30 days: plug-1 also comes with team-kit. Review it on its row.'));
+    assert.equal(textOf(findById(onePluginTree, 'unused-band')).includes('1 with no use seen in 30 days: plug-1 also comes with team-kit.'), true);
+    assert.equal(textOf(findById(onePluginTree, 'unused-band')).includes('so it was left'), false, 'before bulk turn-off, omits "so it was left"');
+    assert.equal(textOf(findById(onePluginTree, 'unused-band')).includes('Review'), false);
+    // Right after bulk Turn off, the single left-behind plugin item says "<name> also comes with <plugin>, so it was left." without "Review it on its row."; an unrelated unusedLeft leaves it plain.
+    app.outcome = { page: 'library', text: 'Turned off 6 skills.', band: true, unusedLeft: [{ kind: 'skills', key: 'other' }] } as any;
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('so it was left'), false, 'unrelated unusedLeft does not claim this item was left');
+    app.outcome = { page: 'library', text: 'Turned off 6 skills with no use seen in the last 30 days: old-1, old-2, old-3 and 3 more.', band: true, unusedLeft: [{ kind: 'agents', key: 'plug-1' }] } as any;
+    const afterBulkBand = textOf(findById(libraryTable(), 'unused-band'));
+    assert.equal(afterBulkBand.includes('1 with no use seen in 30 days: plug-1 also comes with team-kit, so it was left.'), true, afterBulkBand);
+    assert.equal(afterBulkBand.includes('Review'), false, afterBulkBand);
+    app.outcome = undefined;
     const oneCell = usedCells(onePluginTree)[rowId('agents', 'plug-1')];
     assert.deepEqual([oneCell.text, oneCell.btn, oneCell.skip], ['Also in team-kit', 'Open row', true]);
 
     reset({ skillsOn: [], extraAgents: ['plug-3'], agentsOn: ['plug-1', 'plug-2', 'plug-3'] }, undefined, 'agents', 'unused');
-    assert.ok(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days. Review plugin-related items on their rows.'));
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days.'), true);
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('Review'), false);
+    app.outcome = { page: 'library', text: 'Turned off 6 skills.', band: true, unusedLeft: [{ kind: 'agents', key: 'plug-1' }] } as any;
+    assert.equal(textOf(findById(libraryTable(), 'unused-band')).includes('3 with no use seen in 30 days: plugin-related items were left.'), true);
+    app.outcome = undefined;
 
     reset({ skillsOn: [], agentsOn: ['plug-1'] }, undefined, 'skills', 'unused');
     assert.equal(textOf(findById(libraryTable(), 'unused-band')), 'No unused skills left. 1 agent has no use seen in 30 days.Show allShow Agents');
@@ -4616,15 +4752,16 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
       : origById(id)
   )) as typeof document.getElementById;
   try {
-    const full = 'Central Knot Alpha took over this home’s sync record. Central Knot’s settings folder wasn’t found, so History is kept for 30 days.';
+    const full = 'Central Knot Alpha manages this home now, with its own settings. Central Knot’s settings folder wasn’t found, so History is kept for 30 days.';
     announce(full, false);
     const btn = findById(mark, 'message-mark-btn');
     const card = findById(mark, 'message-mark-btn-card');
     assert.ok(btn && btn.attrs?.['aria-label'] === 'About status message', 'keyboard-readable mark button rendered');
+    assert.equal(textOf(byClass(btn, 'message-mark-label')), 'Message', 'cut mark carries visible Message label');
     assert.equal(textOf(card), full, 'mark card holds full message including History retention');
+    assert.equal(card.attrs?.role, 'tooltip', 'text-only card keeps role="tooltip"');
     const first = byClass(announcement, 'said-first');
     const appMod = await import('../src/app.ts') as { fitStatusMessage?: () => void };
-    assert.equal(typeof appMod.fitStatusMessage, 'function', 'fitStatusMessage exported');
     // 1. Everything fits -> neither .message-cut nor .message-more.
     Object.assign(first, { scrollWidth: 100, clientWidth: 120 });
     Object.assign(announcement, { scrollHeight: 16, clientHeight: 16 });
@@ -4639,11 +4776,19 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
     Object.assign(announcement, { scrollHeight: 32, clientHeight: 16 });
     appMod.fitStatusMessage!();
     assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [false, true]);
-    // 4. Release-notes link overflows box -> .message-cut.
+    // 4. Release-notes link overflows box -> .message-cut, and link stays reachable inside #message-mark-btn-card as a labelled region.
+    let ranLink = 0;
+    announce('Central Knot is now on 0.7.0.', false, { label: 'Release notes', run: () => { ranLink++; } });
     link.hidden = false;
     Object.assign(statusBox, { scrollWidth: 210, clientWidth: 180 });
     appMod.fitStatusMessage!();
     assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [true, false]);
+    const linkCard = findById(mark, 'message-mark-btn-card');
+    assert.deepEqual([linkCard?.attrs?.role, linkCard?.attrs?.['aria-label']], ['region', 'Status message']);
+    const cardLink = findById(mark, 'message-mark-link');
+    assert.equal(textOf(cardLink), 'Release notes');
+    cardLink?.onclick?.();
+    assert.equal(ranLink, 1);
   } finally {
     document.getElementById = origById;
   }

@@ -4,7 +4,7 @@
 // marketplaces.ts turn); Update, Update all, a skill's switch, Use the plugin's (usePlugins, whose Undo is a turn's), bulk
 // Select turns (turnPluginsBulk) and their Undo (undoTurns / applyPluginOps) run sequentially under app.ts busy. Both set
 // market.lastRun, for the place they were made in (pluginsResultPlace), which the window's header says with one Undo
-// (pluginspage.ts pluginsResult), or on Instructions a band (pluginspage.ts runBand); a newer result said there in its place lets it go (overRun).
+// (pluginspage.ts pluginsResult), or on the hooks page and Instructions a band (pluginspage.ts runBand); a newer result said there in its place lets it go (overRun).
 // Which clicks wait their turn and which lock, in one place:
 // - A switch or a tool's box joins the page's one list of clicks (clicklist.ts, which the item lists' switches join too) as a
 //   PluginClick, sent to main one click at a time, in the order clicked (runClick); its run is decided there as an item's is
@@ -133,6 +133,7 @@ export function resetMarket(): void {
   // Its clicks leave the list: those not yet sent never run, and the result of one running is passed over (runClick).
   drop(turn => isPluginClick(turn) || isLineClick(turn));
   viewFor = undefined;
+  viewLocal = false;
   clickedLast = undefined;
   results = [];
   resetPageData(market.read); runs.clear(); problems.clear(); market.working = undefined; market.addOpen = false; market.asking = undefined; market.fold = undefined; market.select = undefined;
@@ -157,17 +158,21 @@ export function current(): { entry: MarketplaceView; index: number } | undefined
 }
 
 /**
- * Which plugin-result place is open now (pluginplan.ts RunPlace: Plugins or Instructions, or a tool's Plugins or Instructions tab
- * under Harnesses), if any. The one place every caller asks; a tool's two tabs are two places.
+ * Which plugin-result place is open now (pluginplan.ts RunPlace: Plugins, the hooks page, Instructions, or a tool's
+ * Plugins or Instructions tab under Harnesses), if any. The one place every caller asks; a tool's two tabs are two places.
  */
 export function pluginsResultPlace(): RunPlace | undefined {
   const tab = harnessTabShown();
-  if (app.page === 'plugins' || app.page === 'instructions') return app.page;
+  if (app.page === 'plugins' || app.page === 'instructions' || app.page === 'hooks') return app.page;
   return tab === 'plugins' ? app.harness : tab === 'instructions' ? `instructions:${app.harness!}` : undefined;
 }
 const placeNow = (): RunPlace => pluginsResultPlace() ?? 'plugins';
-const isInstructions = (place: RunPlace) => place === 'instructions' || place.startsWith('instructions:');
-/** Stable id of a listed plugin group’s Turn off button on Instructions, surviving redraws for focus after Undo. */
+/** The places whose plugin run is shown in a band (pluginspage.ts runBand) rather than the window header. */
+const onBand = (place: RunPlace) => place === 'hooks' || place === 'instructions' || place.startsWith('instructions:');
+let reopenFold: ((place: RunPlace, tool: HarnessId) => void) | undefined;
+/** Registers hookspage.ts' fold-reopen callback so a successful Undo from a closed fold reopens it before refocusing. */
+export const onReopenFold = (fn: (place: RunPlace, tool: HarnessId) => void): void => { reopenFold = fn; };
+/** Stable id of a listed plugin group’s Turn off button on the hooks page and Instructions folds, surviving redraws for focus after Undo. */
 export const sessionOffId = (tool: HarnessId, source: string, plugin: string) => `session-off-${tool}-${[source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0)!.toString(16)}_`)).join('-')}`;
 const showsPluginsResult = (place?: RunPlace) => {
   const here = pluginsResultPlace();
@@ -321,7 +326,7 @@ function readShown(): void {
  * place on screen shows is read.
  */
 function showView(view?: PluginsView | null): void {
-  if (view) putPageData(market.read, view);
+  if (view) { viewLocal = false; putPageData(market.read, view); }
   settleView();
 }
 
@@ -430,20 +435,21 @@ export function browse(patch: Partial<typeof market.nav>): void {
  * and `readId` (the home's view, just read) lets the main process use that read rather than reading the home again.
  * The page says it is reading meanwhile, and anything else can go on: an action keeps its own activity and result.
  */
-export async function readPlugins(fresh = false, readId?: number): Promise<'ready' | 'failed' | 'dropped'> {
+export async function readPlugins(fresh = false, readId?: number, local = false): Promise<'ready' | 'failed' | 'dropped'> {
   const forRead = readId ?? app.home?.readId;
-  if (forRead !== undefined) viewFor = forRead;
-  const reading = readPageData(market.read, () => api().plugins(fresh, readId));
+  if (forRead !== undefined) { viewFor = forRead; viewLocal = local; }
+  const reading = readPageData(market.read, () => (local ? api().plugins(fresh, readId, true) : api().plugins(fresh, readId)));
   rerender();
   const result = await reading;
   if (result === 'dropped') return result;
   if (result === 'ready') {
     viewFor = forRead;
+    viewLocal = local;
     // Refresh all reads every README and every plugin's files again, and tries again those that couldn't be read (see
     // markDetailsStale); a folder marketplace is read from disk every time, so its README may have changed.
     if (fresh) { market.readmes.clear(); forgetDetails(); }
     else for (const entry of market.view?.marketplaces ?? []) if (entry.kind === 'folder') market.readmes.delete(entry.source);
-    settleView();
+    if (!local) settleView();
     // Only a Refresh the person clicked: the app's own reads after a change (the home read again, a background pass that
     // saw the files it wrote) leave the result's sentence standing.
     if (fresh) markReread();
@@ -451,7 +457,7 @@ export async function readPlugins(fresh = false, readId?: number): Promise<'read
   rerender();
   return result;
 }
-export async function loadPlugins(fresh = false, readId?: number): Promise<void> { await readPlugins(fresh, readId); }
+export async function loadPlugins(fresh = false, readId?: number, local = false): Promise<void> { await readPlugins(fresh, readId, local); }
 
 /** The person had the tools read again (Refresh): each place's last run is only named from now on (its Undo stays), never restated over a page that may differ. */
 const markReread = () => { for (const [place, run] of runs) runs.set(place, { ...run, reread: true, profileLine: undefined }); };
@@ -715,11 +721,11 @@ async function readAgain(): Promise<boolean> {
 /**
  * A plugin's click in the page's list (a clicklist.ts Turn): the plugin, what was clicked (in one tool, for a tool's box), what its
  * row says while it waits and while it runs (`said`: aimWords), and once main has answered, what it returned (`ran`; the view is
- * then read back before the click ends). `also`: parts turned off with it on Instructions, taken at the press.
+ * then read back before the click ends). `also`: parts turned off with it on the hooks page or Instructions, taken at the press.
  */
 export interface PluginClick extends Turn { place: RunPlace; source: string; plugin: string; what: PluginTurn; tool?: HarnessId; also?: string; only?: OnlyRun; said: { waiting: string; running: string }; ran?: PluginTurnResult }
 const isPluginClick = (turn: Turn): turn is PluginClick => 'plugin' in turn;
-/** Appends the parts turned off with a plugin on Instructions to a successful turn-off line. */
+/** Appends the parts turned off with a plugin on the hooks page or Instructions to a successful turn-off line. */
 const withAlso = (lines: ResultLine[], also?: string): ResultLine[] =>
   !also ? lines : lines.map(line => (line.ok && /^turned off in /.test(line.text) ? { ...line, text: `${line.text}, with its ${also}`, short: `${line.short}, with its ${also}` } : line));
 
@@ -792,7 +798,7 @@ export function turnPlugin(entry: MarketplaceView, plugin: string, what: PluginT
   if (market.view) pin(pinnedPlugins(entry), plugin, pluginPlace(market.view, entry, plugin));
   // The control clicked waits until it is read back; Add gives way to the switch then. The focus goes back to it at the
   // list's end if nothing else took it; after Uninstall…, whose control goes with the copy, to the result's Undo (pluginspage.ts undoButton).
-  clickedLast = what === 'uninstall' || isInstructions(place)
+  clickedLast = what === 'uninstall' || onBand(place)
     ? { id: 'plugins-undo' }
     : { id: onlyRun?.switchId ?? document.activeElement?.id?.replace(/^padd/, 'pswitch'), fallbackId: onlyRun?.fallbackId, plugin: onlyRun ? { source: entry.source, plugin } : undefined };
   join(click);
@@ -951,8 +957,8 @@ export const runReloads = (place: RunPlace = placeNow()): ReloadAdvice => {
 };
 
 /**
- * One rule for where a run's result shows (header on Plugins and a tool's Plugins tab, band on Instructions), shared by
- * pluginspage.ts and the status-bar quiet check so a result is never dropped from both.
+ * One rule for where a run's result shows (header on Plugins and a tool's Plugins tab, band on the hooks page and Instructions),
+ * shared by pluginspage.ts and the status-bar quiet check so a result is never dropped from both.
  */
 export function runDisplay(place: RunPlace = placeNow()) {
   const last = runs.get(place), lines = last ? lastLines(place) : [];
@@ -961,8 +967,7 @@ export function runDisplay(place: RunPlace = placeNow()) {
   const elsewhere = !!last && (last.reread || (!!openName && !lines.some(line => line.plugin === openName && (!openEntry || line.source === openEntry.source))));
   const advice = !last || elsewhere ? { text: '', items: [] } : runReloads(place);
   const hasUndo = canUndo(place), failed = last ? shortOf(lines, last.unreached).names.length > 0 : false, hasOk = lines.some(line => line.ok), hasNotes = !!last?.notes?.length;
-  const onBand = place === 'instructions' || place.startsWith('instructions:');
-  const shown = !!last && (onBand
+  const shown = !!last && (onBand(place)
     ? hasOk || failed || !!last.profileLine || !!problems.get(place) || hasNotes
     : ((hasOk || failed) && (hasUndo || failed || hasNotes || advice.items.length > 0 || !!last.profileLine || consequentialRun(last))) || hasUndo);
   return { last, lines, elsewhere, advice, shown };
@@ -970,7 +975,7 @@ export function runDisplay(place: RunPlace = placeNow()) {
 
 /**
  * Each click of the place's run, then each step it did, by plugin and tool (a whole switch's click has none), in the order made:
- * Instructions says the run under the strip of the first (instructionspage.ts runStrip).
+ * the hooks page and Instructions say the run under that tool's rows while they are drawn there (hookspage.ts runUnder).
  */
 export function runTouches(place: RunPlace = placeNow()): { source: string; plugin: string; tool?: HarnessId }[] {
   const last = runs.get(place);
@@ -983,7 +988,9 @@ export function runTouches(place: RunPlace = placeNow()): { source: string; plug
  * entries/operations (including a stopped record-only restore) for "Undo the rest". Where a plugin's later turn is left
  * unfinished, its earlier turns wait with it, in order, so an earlier `before` is never put back ahead of a later one.
  */
-const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = false) => act('undoing', async () => {
+const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = false) => {
+  const startedFocus = document.activeElement, startedId = startedFocus?.id;
+  return act('undoing', async () => {
   stopPluginSelect();
   const home = app.home!.home, place = last.place ?? 'plugins';
   const entries = !last.undo && !single ? [...sourceEntries].reverse() : sourceEntries;
@@ -1078,16 +1085,23 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
       }
     } else {
       const tool = entries[0]?.back?.[0]?.tool ?? (place.startsWith('instructions:') ? place.slice(13) as HarnessId : undefined);
-      focusWhenDone(isInstructions(place) && tool ? sessionOffId(tool, last.turn.source, last.turn.plugin)
-        : place !== 'plugins' && entry ? `harness-plugin-switch-${entry.name}-${last.turn.plugin}`
-        : `${entry && foundIn(market.view!, entry, last.turn.plugin).length ? 'padd' : 'pswitch'}-${market.nav.plugin ? 'page-' : ''}${at}-${last.turn.plugin}`);
+      if (onBand(place) && tool) {
+        const active = document.activeElement;
+        const moved = !!active && active !== document.body && active !== document.documentElement && active !== startedFocus && (!startedId || active.id !== startedId);
+        if (!moved && !homeStop && !remaining.length && done.every(step => succeeded(step.report)) && place !== 'hooks') reopenFold?.(place, tool);
+        focusWhenDone([sessionOffId(tool, last.turn.source, last.turn.plugin), 'plugins-undo', 'plugins-result']);
+      } else {
+        focusWhenDone(place !== 'plugins' && entry ? `harness-plugin-switch-${entry.name}-${last.turn.plugin}`
+          : `${entry && foundIn(market.view!, entry, last.turn.plugin).length ? 'padd' : 'pswitch'}-${market.nav.plugin ? 'page-' : ''}${at}-${last.turn.plugin}`);
+      }
     }
   } else if (showsPluginsResult(place) && place === 'plugins') {
     focusWhenDone(canUndo(place) ? 'plugins-undo' : 'plugins-select');
   }
   const lines = lastLines(place);
   return problems.get(place) ?? (resultSentence(lines, true, pluginLabeler([...lines, ...done])) || homeStop || 'Nothing changed.');
-});
+  });
+};
 
 /** Whether another listed marketplace (or another entry in `extra`) shares this plugin's title or name. */
 export function titleShared(source: string, plugin: string, extra: { source: string; plugin: string }[] = []): boolean {
@@ -1231,15 +1245,17 @@ export function lineBox(plugin: string, marketName: string, source: string | und
 
 /** The home readId this page's view matches; set by wantView, loadPlugins (when given a readId), readAgain (for the returned home), runClick, and runEnded (when ready after a click), and cleared on home switch (resetMarket). */
 let viewFor: number | undefined;
+let viewLocal = false;
 /** Whether this page's view is the one read for the home on screen (wantView), so a press may act on what it says: not while read again, or after a read failed. */
 export const viewCurrent = () => market.read.state === 'ready' && viewFor === app.home?.readId;
-/** While a plugin's item is open in the Library or the status bar menu needs it, its lines need this page's view: read once for each read of the home. */
-export function wantView(readId: number | undefined): void {
-  if (viewFor === readId) return;
+/** While a plugin's item is open in the Library, the status bar menu, or a hooks strip needs it, its lines need this page's view: read once for each read of the home (`local`: disk-only read for read-only hooks views). */
+export function wantView(readId: number | undefined, local = false): void {
+  if (viewFor === readId && (!viewLocal || local)) return;
   viewFor = readId;
+  viewLocal = local;
   market.read.state = 'reading';
   // Asked while the page is drawn: the read starts after the drawing.
-  queueMicrotask(() => void loadPlugins(false, readId));
+  queueMicrotask(() => void loadPlugins(false, readId, local));
 }
 
 /**
