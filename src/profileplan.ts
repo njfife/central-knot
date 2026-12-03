@@ -38,7 +38,7 @@
 //   Copilot CLI name a server of his uses now (`onAfterUndo`, `copilotHasYours`), and `undoOffered` (`undoInHome`) is the one rule
 //   both History and the header ask. `itemRowState` and `pluginLiveState` word an item's live state for its row tooltip (`pluginRowState` gives the `Off · on in <Tool>` tag for an in-use plugin row). Dormant ids
 //   stay skipped; plugin-linked library items belong to `pluginLive` (`pluginItemKey`), not `liveItems`; found-only rows no
-//   profile can tick are counted by `leftOut` (`leftOutWords`).
+//   profile can tick are listed by `leftOutItems` (`FoundEntry`, worded by `leftOutWords`).
 import { aloneIn, earlierRootName, itemKey, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
 import { hashesOf, keptByOff, placeOf, type LoadWay } from './libraryrow.ts';
 import { plural } from './model.ts';
@@ -139,26 +139,47 @@ function pluginItemThrough(home: PluginHome, kind: ItemKind, facts: LibraryFacts
 /** The ids of the plugins the home records. */
 const recordedPlugins = (home: Pick<HomeView, 'profiles'>) => new Set(home.profiles.plugins?.map(entry => entry.id));
 
+/** One item found in a tool, not in Central Knot yet (leftOutItems). */
+export interface FoundEntry { kind: ItemKind; page: (typeof pageOfPart)[ItemKind]; facts: LibraryFacts }
+
 /**
- * Of each kind, how many of the Library's rows no profile can tick: items found in a tool, not in Central Knot yet
- * (libraryrow.ts placeOf). A deleted item is not counted; a plugin's items are ticked as the plugin's (pluginLive).
+ * Every item found in a tool, not in Central Knot yet (libraryrow.ts placeOf), sorted by display name (case-insensitive,
+ * tie-breaking by kind order then key). Deleted-only items with no copy and installed plugins' items are excluded.
  */
-export function leftOut(home: HomeView): Record<ItemKind, number> {
-  const count = (kind: ItemKind) => { const { items, library } = home[pageOfPart[kind]]; return items.filter(row => placeOf(library[row.key]) === 'found').length; };
-  return { skill: count('skill'), mcp: count('mcp'), agent: count('agent') };
+export function leftOutItems(home: HomeView): FoundEntry[] {
+  return KINDS.flatMap(kind => {
+    const page = pageOfPart[kind], { items, library } = home[page];
+    return items.filter(row => placeOf(library[row.key]) === 'found').map(facts => ({ kind, page, facts }));
+  }).sort((first, second) => first.facts.name.toLowerCase().localeCompare(second.facts.name.toLowerCase())
+    || KINDS.indexOf(first.kind) - KINDS.indexOf(second.kind)
+    || first.facts.key.localeCompare(second.facts.key));
 }
 
 /**
- * The Profiles page's short Found summary and `(?)` card on what its list leaves out, with leftOut's counts (`line` as total
- * items under Found, and `card` with the per-kind breakdown plus Library and Add guidance); undefined when it leaves nothing out.
+ * The Profiles page's Found fold summary (`line`) and hover (`title`) for `items` (leftOutItems, optionally narrowed by Find);
+ * undefined when `items` is empty. Drops "Open to add…" when the fold is already open or writes are blocked (`readOnly`).
  */
-export function leftOutWords(counts: Record<ItemKind, number>): { line: string; card: string } | undefined {
-  const total = KINDS.reduce((sum, kind) => sum + counts[kind], 0);
-  if (!total) return undefined;
-  const counted = andList(KINDS.filter(kind => counts[kind]).map(kind => plural(counts[kind], kindNouns[pageOfPart[kind]].one, kindNouns[pageOfPart[kind]].many)));
-  const one = total === 1;
-  return { line: `${plural(total, 'item')} in your tools ${one ? 'isn’t' : 'aren’t'} in Central Knot yet`,
-    card: `${counted} in your tools ${one ? 'isn’t' : 'aren’t'} in Central Knot. ${one ? 'It is' : 'They are'} under Found in the Library, with Add ${one ? 'if it' : 'on each that'} can be taken in.` };
+export function leftOutWords(
+  items: readonly Pick<FoundEntry, 'kind'>[],
+  options?: { find?: string; total?: number; addable?: number; open?: boolean; readOnly?: boolean },
+): { line: string; title: string } | undefined {
+  if (!items.length) return undefined;
+  const counts: Record<ItemKind, number> = { skill: 0, mcp: 0, agent: 0 };
+  for (const item of items) counts[item.kind]++;
+  const breakdown = andList(KINDS.filter(kind => counts[kind]).map(kind => plural(counts[kind], kindNouns[pageOfPart[kind]].one, kindNouns[pageOfPart[kind]].many)));
+  const one = items.length === 1, verb = one ? 'isn’t' : 'aren’t';
+  const addable = options?.addable ?? items.length, canOpenToAdd = !options?.open && !options?.readOnly;
+  const help = !canOpenToAdd ? `Add ${one ? 'it' : 'an item'} to Central Knot before ticking in a profile.`
+    : addable === 0 ? `Add to Central Knot before ticking in a profile. Open to see why ${one ? 'it can’t' : 'they can’t'} be added.`
+      : addable >= items.length ? `Open to add ${one ? 'it' : 'them'} to Central Knot before ticking in a profile.`
+        : 'Open to add what can be taken in before ticking in a profile.';
+  const lineLead = options?.find ? `${items.length} matching ${one ? 'item' : 'items'}` : plural(items.length, 'item');
+  const titleLead = options?.find ? `${breakdown} matching “${options.find}”` : `${breakdown} in your tools`;
+  const more = options?.find && options.total && options.total > items.length ? ` (${options.total} total)` : '';
+  return {
+    line: `${lineLead} in your tools ${verb} in Central Knot yet`,
+    title: `${titleLead} ${verb} in Central Knot yet${more}. ${help}`,
+  };
 }
 
 /** The tools `profile` itself keeps item `id` out of, any tool: outside its `tools`, and its `out` for it; undefined with neither. */

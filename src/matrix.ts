@@ -1121,7 +1121,7 @@ function copyQuote(skill: ItemRow, tool: Tool, others: Tool[]): Child[] | undefi
   return text ? [inMarks(text)] : undefined;
 }
 
-type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out' | 'harness';
+type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out' | 'harness' | 'profiles';
 /** Each card's tool group in column order (same-hash copies grouped into one card, its first tool the representative). */
 const copyGroups = (t: Table, skill: ItemRow): Tool[][] => {
   const compared = toolsFor(t, skill.kind).filter(tool => skill.copies[tool] !== undefined && !skill.cannot?.[tool]);
@@ -1134,10 +1134,10 @@ const copyGroups = (t: Table, skill: ItemRow): Tool[][] => {
  * copy it leaves as it is, where one does); the latest copy's is the main one. Copies that are the same are one choice. Its
  * layout at each width is style.css "The copy question"; its words' rules are copywords.ts. `then`: run once a choice's click
  * is done (first setup's walkthrough goes on). `surface`: which surface draws the question (`'card'` in Library/tool tabs,
- * `'walk'` in the walkthrough band, `'waiting'` or `'taken-out'` on Settings), deciding button IDs, card-mark occurrences, title
- * wording, and whether Read both copies is offered.
+ * `'walk'` in the walkthrough band, `'waiting'` or `'taken-out'` on Settings, `'harness'` on Harnesses, `'profiles'` on
+ * Profiles), deciding button IDs, card-mark occurrences, title wording, and whether Read both copies is offered.
  */
-function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, surface: CopySurface = 'card', page?: { place: PagePlace; marks: (FileMark | undefined)[] }) {
+function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, surface: CopySurface = 'card', page?: { place: PagePlace; marks: (FileMark | undefined)[] }, extra?: Pick<Click, 'focus' | 'beside'>) {
   const versions = skill.versions ?? {}, tools = toolsFor(t, skill.kind);
   // The copies that count: each tool's own, but where a tool can't take the item (it keeps its own copy).
   const groups = copyGroups(t, skill), compared = groups.flat();
@@ -1198,7 +1198,7 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
         // choice does is the note's, above the copies (copywords.ts choiceSummary); a row says only what it leaves as it is.
         const keeping = others.filter(entry => skill.anotherWay?.[entry]);
         const said = copyQuote(skill, tool, others);
-        return h('button.version', { type: 'button', id: elId(`${prefix}use`, skill, tool), 'aria-label': `Use ${tools}’s copy`, disabled: !!writeOff(kindStops(skill.kind)), ...whyOff(selectOff()), onclick: () => void applyClick(turnOn(t, skill, tool)).then(then) },
+        return h('button.version', { type: 'button', id: elId(`${prefix}use`, skill, tool), 'aria-label': `Use ${tools}’s copy`, disabled: !!writeOff(kindStops(skill.kind)), ...whyOff(selectOff()), onclick: () => void applyClick(extra ? { ...turnOn(t, skill, tool), ...extra } : turnOn(t, skill, tool)).then(then) },
           who,
           h('span.version-says', {},
             said ? h('span.version-text', {}, ...said) : null,
@@ -1232,12 +1232,12 @@ export function copyQuestion(t: Table, kind: PageKind, key: string, then: () => 
   const skill = rowByKey(kind, key);
   return skill && isDiffering(skill) ? compareChoices(t, skill, false, then, 'walk') : null;
 }
-/** The same question on the Library's table, for a page with none of its own (Settings' waiting and taken-out lists: settingspage.ts; the Overview's walkthrough: overview.ts), returning its block and card marks for placePanel. */
-export function libraryCopyQuestion(kind: PageKind, key: string, then: () => void, place: PagePlace, surface: Exclude<CopySurface, 'card'>): { block: HTMLElement; marks: (FileMark | undefined)[] } | null {
+/** The same question on the Library's table, for a page with none of its own (Settings, Overview walkthrough, Harnesses, Profiles), returning its block and card marks for placePanel. */
+export function libraryCopyQuestion(kind: PageKind, key: string, then: () => void, place: PagePlace, surface: Exclude<CopySurface, 'card'>, extra?: Pick<Click, 'focus' | 'beside'>): { block: HTMLElement; marks: (FileMark | undefined)[] } | null {
   const skill = rowByKey(kind, key);
   if (!skill || !isDiffering(skill)) return null;
   const marks: (FileMark | undefined)[] = [];
-  const block = compareChoices(useLibrary(), skill, false, then, surface, { place, marks });
+  const block = compareChoices(useLibrary(), skill, false, then, surface, { place, marks }, extra);
   return { block, marks };
 }
 
@@ -3056,6 +3056,23 @@ function tabPluginSwitch(t: Table, skill: ItemRow, through: PluginItemAt, id: st
   } });
 }
 
+/** Shared Add / Choose… control for a found item (Library's `addButton` and Profiles' `#pf-found` rows), with `addLabel` and `endsOnHover` forecast. */
+export function foundAddButton(
+  skill: ItemRow,
+  item: LibraryItem | undefined,
+  tools: readonly Tool[],
+  { id, question, disabled, whyDisabled, expanded, controls, onClick }: { id: string; question?: 'open' | 'closed'; disabled: boolean; whyDisabled?: string; expanded?: boolean; controls?: string; onClick: () => void },
+): HTMLElement {
+  const label = addLabel(skill, item, tools, question);
+  const name = question ? `Choose copy of ${nameOf(skill)}` : label;
+  return h(`button.btn.outline.small.add-item${question ? '.add-choose' : ''}`, {
+    type: 'button', id, title: label, 'aria-label': name, ...(question ? { 'aria-description': label } : {}),
+    ...(expanded !== undefined ? { 'aria-expanded': String(expanded) } : {}), ...(controls ? { 'aria-controls': controls } : {}),
+    disabled, ...whyOff(whyDisabled), ...(question || !canAdd(skill) ? {} : endsOnHover(label, () => switchClicks(skill))),
+    onclick: (event: Event) => { event.stopPropagation(); onClick(); },
+  }, question ? 'Choose…' : 'Add');
+}
+
 /**
  * A found item's Add, in the switch's place: a click takes it into Central Knot and turns it on, or (its copies differ) opens
  * the question of which copy, and a second click closes it (flip). As wide as the switch (style.css .add-item), so the name
@@ -3063,11 +3080,9 @@ function tabPluginSwitch(t: Table, skill: ItemRow, through: PluginItemAt, id: st
  */
 function addButton(t: Table, skill: ItemRow, id: string) {
   const question = isDiffering(skill) ? (t.view.comparing === idOf(skill) ? 'open' : 'closed') : undefined;
-  const label = addLabel(skill, itemOf(skill), toolsFor(t, skill.kind), question);
-  const name = question ? `Choose copy of ${nameOf(skill)}` : label;
-  return h(`button.btn.outline.small.add-item${question ? '.add-choose' : ''}`, { type: 'button', id, title: label, 'aria-label': name, ...(question ? { 'aria-description': label } : {}),
-    disabled: queueOff(kindStops(skill.kind)) || !canAdd(skill), ...(question || !canAdd(skill) ? {} : endsOnHover(label, () => switchClicks(skill))),
-    onclick: (event: Event) => { event.stopPropagation(); flip(t, skill, true); } }, question ? 'Choose…' : 'Add');
+  return foundAddButton(skill, itemOf(skill), toolsFor(t, skill.kind), {
+    id, question, disabled: queueOff(kindStops(skill.kind)) || !canAdd(skill), onClick: () => flip(t, skill, true),
+  });
 }
 
 /**

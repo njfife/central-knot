@@ -3709,13 +3709,17 @@ async function practiceFlow() {
     (await a.text('.empty-body'))?.includes(`from the status bar or from the ${trayIcon},`), await a.text('.empty-body'));
   await newProfile(a, 'Incident');
   same('an empty profile offers no switch: it would turn everything off', [await a.exists('#profile-switch'), await a.exists('#profile-from-now')], [false, true]);
-  same('the profile lists the four skills, and puts Found (?) in the In profile list head rather than the Find bar',
+  same('the profile lists the four skills, keeps In profile head and Find bar clean, and puts the four found items in closed #pf-found above .pf-table',
     [(await a.all('.pf-row[data-item]', 'e.dataset.item')).sort(),
       await a.exists('.pf-find-bar #profile-left-out'), await a.exists('.pf-find-bar #profile-left-out-info'),
-      await a.exists('.pf-head #profile-left-out-info')],
-    [['skill:notes', 'skill:release-notes', 'skill:review', 'skill:standup'], false, false, true]);
-  if (await a.exists('#profile-left-out-info')) await checkCard(a, 'profile-left-out-info', 'Items in Central Knot can be ticked here. 2 MCP servers and 2 agents in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.', 'left-out (?) card leads with In profile explanation and per-kind Found/Add guidance');
-  else check('left-out (?) mark exists', false);
+      await a.exists('.pf-head #profile-left-out-info'),
+      await a.exists('#pf-found'), await a.run(`!!document.getElementById('pf-found')?.open`),
+      await a.text('#pf-found-toggle'),
+      await a.run(`document.getElementById('pf-found-toggle')?.title`),
+      await a.run(`(() => { const f = document.getElementById('pf-found'), t = document.querySelector('.pf-table'); return !!(f && t && (f.compareDocumentPosition(t) & Node.DOCUMENT_POSITION_FOLLOWING)); })()`)],
+    [['skill:notes', 'skill:release-notes', 'skill:review', 'skill:standup'], false, false, false, true, false,
+      '4 items in your tools aren’t in Central Knot yet',
+      '2 MCP servers and 2 agents in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.', true]);
   await a.click('#pf-skill\\:notes');
   same('ticking only edits the profile', allFolders(), allOn);
   await sizeTo(a, ...SMALLEST);
@@ -3827,7 +3831,7 @@ async function practiceFlow() {
           count: count.textContent,
           findWidthOk: fr.width >= 140 && ir.width >= 90,
           visible: cr.width > 0 && cr.height > 0,
-          noFoundInBar: !bar.querySelector('#profile-left-out'),
+          noFoundInBar: !bar.querySelector('#profile-left-out') && !document.querySelector('#profile-left-out-info'),
           noOverlap: !overlap(fr, cr),
           noClip: within(fr) && within(cr) && bar.scrollWidth <= bar.clientWidth + 1 && count.scrollWidth <= count.clientWidth + 1,
           sidebarOpen: !document.body.classList.contains('rail'),
@@ -3835,16 +3839,8 @@ async function practiceFlow() {
       })()`);
       same(`at 860×528 (${box.sidebarOpen ? 'sidebar open' : 'rail'}) in ${modeLabel}, active Find keeps usable width and count without Found note clutter`,
         [box.ok, box.count, box.findWidthOk, box.visible, box.noFoundInBar, box.noOverlap, box.noClip], [true, expectedCount, true, true, true, true, true]);
-      if (box.sidebarOpen && modeLabel === 'All') {
-        await a.click('#profile-left-out-info');
-        const card = await a.run(`(() => {
-          const head = document.querySelector('.pf-head')?.getBoundingClientRect(), c = document.getElementById('profile-left-out-info-card');
-          if (!head || !c) return { open: false, clearHead: false };
-          const cr = c.getBoundingClientRect();
-          return { open: c.matches(':popover-open'), clearHead: cr.top >= head.bottom - 1 || cr.bottom <= head.top + 1 };
-        })()`);
-        same('at 860×528 with sidebar open in All, Found (?) card opens clear of the list head with nothing cut off', [card.open, card.clearHead, ...await a.run(CUT_OFF)], [true, true]);
-        await a.press('Escape');
+      if (modeLabel === 'Changes') {
+        same('Found fold stays hidden throughout pinned Changes', await a.exists('#pf-found'), false);
       }
     });
     await a.click('#profile-find-clear'); await a.settle();
@@ -3852,11 +3848,118 @@ async function practiceFlow() {
   await checkFindAtMin('1 of 3', 'Changes');
   await a.click('#profile-all-items');
   await checkFindAtMin('1 of 4', 'All');
+  // In-place Profiles Found: first row stays in view with Found present at 860×528, file mark fits, Add/Undo/focus clear sticky header(s), ticking replaces Undo, Find auto-opens/hides, and Choose… works inline.
+  await fitsAtMinimum(a, 'Profiles All with closed #pf-found keeps first data row visible', async () => {
+    const firstRow = await a.run(`(() => {
+      const split = document.getElementById('profiles-split');
+      const sc = split && getComputedStyle(split).overflowY === 'auto' ? split : document.getElementById('profile-scroll');
+      if (sc) sc.scrollTop = 0;
+      const fold = document.getElementById('pf-found'), row = document.querySelector('.pf-row[data-item]');
+      const tickEl = row?.querySelector('.pf-tick'), nameEl = row?.querySelector('.pf-name-text');
+      const status = document.getElementById('status'), head = sc?.querySelector('.pf-head'), sec = sc?.querySelector('.pf-section');
+      const hdr = sc?.id === 'profiles-split' ? sc.querySelector('.profile-header') : null;
+      const scr = sc?.getBoundingClientRect(), sr = status?.getBoundingClientRect();
+      const floor = Math.min(scr?.bottom ?? Infinity, sr?.top ?? Infinity);
+      const stickyBottom = Math.max(scr?.top ?? 0, hdr?.getBoundingClientRect().bottom ?? 0, head?.getBoundingClientRect().bottom ?? 0, sec?.getBoundingClientRect().bottom ?? 0);
+      const fits = r => !!(r && r.height > 0 && r.top >= stickyBottom - 1 && r.bottom <= floor + 1);
+      return { hasFold: !!fold && !fold.open, tickVisible: fits(tickEl?.getBoundingClientRect()), nameVisible: fits(nameEl?.getBoundingClientRect()) };
+    })()`);
+    same('at 860×528 with Found present, #pf-found stays closed and first data row stays in view', firstRow, { hasFold: true, tickVisible: true, nameVisible: true });
+  });
+  await sizeTo(a, 860, 560);
+  await a.click('#pf-found-toggle');
+  await a.click('[data-found="mcp:docs"] .row-file-btn');
+  for (let i = 0; i < 40 && !(await a.text('.file-open-box pre.content') ?? '').includes('docs.example.test'); i++) await wait(50);
+  await a.settle();
+  same('opening #pf-found and clicking docs’s file mark fits at 860×560 with zero cutoff',
+    [(await a.text('.file-open-box pre.content') ?? '').includes('docs.example.test'), ...await a.run(CUT_OFF)], [true]);
+  await a.click('[data-found="mcp:docs"] .row-file-btn');
+  await a.click('#pf-found-add-mcp-docs');
+  const clearBelowNarrow = await a.run(`(() => {
+    const tick = document.getElementById('pf-mcp:docs'), row = tick?.closest('.pf-row');
+    const hdr = document.querySelector('.profiles-split .profile-header')?.getBoundingClientRect();
+    const status = document.getElementById('status')?.getBoundingClientRect();
+    const rr = row?.getBoundingClientRect();
+    return { activeId: document.activeElement?.id, checked: !!tick?.checked, clearTop: !!(rr && hdr && rr.top >= hdr.bottom - 1), aboveStatus: !!(rr && status && rr.bottom <= status.top + 1), toggleText: document.getElementById('pf-found-toggle')?.textContent };
+  })()`);
+  same('at 860×560, Add brings docs in unticked, focuses #pf-mcp:docs clear below sticky .profile-header, and decrements fold count',
+    [clearBelowNarrow, /docs is in Central Knot now/.test(await a.text('.band-done') ?? ''), await a.exists('#outcome-undo')],
+    [{ activeId: 'pf-mcp:docs', checked: false, clearTop: true, aboveStatus: true, toggleText: '3 items in your tools aren’t in Central Knot yet' }, true, true]);
+  // Collapse fold explicitly before Undo; Undo puts docs back, reopens #pf-found, and focuses #pf-found-add-mcp-docs.
+  await a.click('#pf-found-toggle');
+  await a.click('#outcome-undo');
+  same('Undo puts docs back in Found, reopens closed #pf-found, and focuses #pf-found-add-mcp-docs',
+    [await a.run(`!!document.getElementById('pf-found')?.open`), await a.run(`document.activeElement?.id`), await a.exists('#pf-mcp\\:docs')],
+    [true, 'pf-found-add-mcp-docs', false]);
+  // At 1316×822 (sidebar open): Add docs focuses clear below sticky .pf-head + .pf-section; ticking it replaces the band's Undo; History Undo puts docs back in Found.
+  await withSidebarOpen(a, 1316, 822, async () => {
+    await a.click('#pf-found-add-mcp-docs');
+    const clearBelowWide = await a.run(`(() => {
+      const tick = document.getElementById('pf-mcp:docs'), row = tick?.closest('.pf-row');
+      const sc = document.getElementById('profile-scroll'), head = sc?.querySelector('.pf-head')?.getBoundingClientRect(), sec = document.getElementById('pf-section-mcp')?.getBoundingClientRect();
+      const rr = row?.getBoundingClientRect();
+      const stickyBottom = Math.max(head?.bottom ?? 0, sec?.bottom ?? 0);
+      return { activeId: document.activeElement?.id, clearTop: !!(rr && rr.top >= stickyBottom - 1), hasUndo: !!document.getElementById('outcome-undo') };
+    })()`);
+    same('at 1316×822, Add focuses #pf-mcp:docs clear below sticky .pf-head and .pf-section with Undo', clearBelowWide, { activeId: 'pf-mcp:docs', clearTop: true, hasUndo: true });
+    await a.click('#pf-mcp\\:docs');
+    same('ticking the newly added item saves the profile and replaces the Add band’s Undo', [await a.run(`!!document.getElementById('pf-mcp:docs')?.checked`), await a.exists('#outcome-undo')], [true, false]);
+    await a.click('#pf-mcp\\:docs');
+  });
+  await openHistory(a, '#nav-history', () => a.run(`[...document.querySelectorAll('li.history-row[data-kind="on"]:not(.history-undone)')].some(r => r.textContent.includes('docs'))`));
+  await a.run(`[...document.querySelectorAll('li.history-row[data-kind="on"]:not(.history-undone)')].find(r => r.textContent.includes('docs')).querySelector('.history-actions button').click()`);
+  await a.settle();
+  await a.click('#nav-profiles');
+  if (await a.run(`document.querySelector('#profile-all-items')?.getAttribute('aria-pressed') === 'false'`)) await a.click('#profile-all-items');
+  // Find matching 0 profile rows + 1 found item auto-opens #pf-found; Find matching 0 hides #pf-found until Clear.
+  await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'code-rev'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
+  same('Find matching 0 profile rows and 1 found item auto-opens #pf-found with 1 hit',
+    [await a.exists('.pf-none'), await a.run(`!!document.getElementById('pf-found')?.open`), await a.all('.pf-found-row', 'e.dataset.found')],
+    [true, true, ['agents:code-reviewer']]);
   await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'zzz-none'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
-  same('when Find returns nothing, empty Find reads as one sentence and Found/Add guidance stays reachable in .pf-none',
-    [await a.exists('.pf-none #profile-left-out-info'), await a.text('.pf-none .pf-left-out-text'), await a.text('.pf-none #profile-left-out-info-card')],
-    [true, '4 items in your tools aren’t in Central Knot yet', '2 MCP servers and 2 agents in your tools aren’t in Central Knot. They are under Found in the Library, with Add on each that can be taken in.']);
+  same('when Find matches neither profile rows nor found items, #pf-found hides until Clear',
+    [await a.text('.pf-none'), await a.exists('#pf-found')],
+    ['Nothing matches “zzz-none” in this profile.', false]);
   await a.click('#profile-find-clear'); await a.settle();
+  same('Clear Find restores closed #pf-found', [await a.exists('#pf-found'), await a.run(`!!document.getElementById('pf-found')?.open`)], [true, false]);
+  // Temporary differing-copy agent proves inline Choose…, Open + double-Escape, Use this copy, and Undo without adding a version to code-reviewer's later checks.
+  const tempClaudeDiff = join(practice, '.claude/agents/pf-diff-agent.md');
+  const tempCodexDiff = join(practice, '.codex/agents/pf-diff-agent.toml');
+  writeFileSync(tempClaudeDiff, '---\nname: pf-diff-agent\ndescription: Claude version of diff agent.\n---\n\nReview from Claude.\n');
+  writeFileSync(tempCodexDiff, 'name = "pf-diff-agent"\ndescription = "Codex version of diff agent."\ndeveloper_instructions = """\nReview from Codex.\n"""\n');
+  try {
+    await a.click('#header-refresh');
+    await a.click('#pf-found-toggle');
+    same('differing-copy row offers Choose… with no repeated copies differ tag',
+      [await a.text('#pf-found-choose-agents-pf-diff-agent'), await a.exists('[data-found="agents:pf-diff-agent"] .row-tag-differs'), await a.run(`document.getElementById('pf-found-choose-agents-pf-diff-agent')?.getAttribute('aria-expanded')`)],
+      ['Choose…', false, 'false']);
+    await a.click('#pf-found-choose-agents-pf-diff-agent');
+    await a.click('#pf-found-compare-agents-pf-diff-agent .compare-choice .row-file-btn');
+    for (let i = 0; i < 40 && !(await a.exists('#pf-found-compare-agents-pf-diff-agent .file-open-box pre.content')); i++) await wait(50);
+    await a.settle();
+    same('Choose… opens inline chooser with copy file panel and zero cutoff',
+      [await a.run(`document.getElementById('pf-found-choose-agents-pf-diff-agent')?.getAttribute('aria-expanded')`), await a.exists('#pf-found-compare-agents-pf-diff-agent .file-open-box'), ...await a.run(CUT_OFF)],
+      ['true', true]);
+    await a.press('Escape');
+    const afterEsc1 = [await a.exists('#pf-found-compare-agents-pf-diff-agent .file-open-box'), await a.exists('#pf-found-compare-agents-pf-diff-agent')];
+    await a.press('Escape');
+    const afterEsc2 = [await a.exists('#pf-found-compare-agents-pf-diff-agent'), await a.run(`document.activeElement?.id`)];
+    same('double Escape closes copy file panel first, then chooser and refocuses Choose…', [afterEsc1, afterEsc2], [[false, true], [false, 'pf-found-choose-agents-pf-diff-agent']]);
+    await a.click('#pf-found-choose-agents-pf-diff-agent');
+    await a.click('#walk-use-agents-pf-diff-agent-claude-cli');
+    same('Use this copy adds pf-diff-agent unticked, focuses #pf-agent:pf-diff-agent, and offers Undo',
+      [await a.run(`document.activeElement?.id`), await a.run(`!!document.getElementById('pf-agent:pf-diff-agent')?.checked`), await a.exists('#pf-found-compare-agents-pf-diff-agent'), await a.exists('#outcome-undo')],
+      ['pf-agent:pf-diff-agent', false, false, true]);
+    await a.click('#outcome-undo');
+    same('Undo after Use this copy puts pf-diff-agent back in Found and focuses Choose…',
+      [await a.run(`!!document.getElementById('pf-found')?.open`), await a.run(`document.activeElement?.id`)],
+      [true, 'pf-found-choose-agents-pf-diff-agent']);
+  } finally {
+    rmSync(tempClaudeDiff, { force: true });
+    rmSync(tempCodexDiff, { force: true });
+  }
+  await a.click('#header-refresh');
+  await fullSize(a);
   await a.click('#profile-changes');
   await withSidebarOpen(a, ...SMALLEST, async () => {
     const picker = await a.run(`(() => {
@@ -27597,7 +27700,7 @@ async function profilePluginsFlow() {
   same('no kind’s head says a plugin’s skills stay on in Claude Code, which takes the plugin whole now; a ticked row with nothing to bring says nothing of it',
     [await a.exists('#pf-kind-skill-info'), await a.all(`${row(triageId)} .pf-note`, 'e.textContent'), await a.text(`${row(triageId)} .pf-state`), await a.exists('#pf-kind-mcp-info')],
     [false, [], '', false]);
-  check('no line says a profile doesn’t switch a plugin’s items yet', !(await a.exists('#profile-left-out')), await a.text('#profile-left-out'));
+  check('no Found fold appears when only plugin items exist', !(await a.exists('#pf-found')), await a.text('#pf-found'));
   same('with everything on, Work is in use with no redundant (?)', [(await a.text('#status-profile'))?.trim(), await a.text('.profile-header p'), await a.exists('#profile-preview-info')], ['Work', 'In use · 2 on', false]);
   await newProfile(a, 'Quiet');
   await a.click(byId(`pf-${issuesId}`)); await done();
@@ -29303,25 +29406,31 @@ async function stillLoadsFlow() {
   await fitsAtMinimum(b, 'Profiles ordinary Tools v alignment + 6 ticks + long keep-out preview row visibility', async () => {
     same('at 860×528, ordinary Tools v aligns across stateful and state-free rows', await toolsAligned(), { ok: true, aligned: true, statefulState: 'Turns on' });
   });
-  // Untick Codex profile-wide so 6 profile tool ticks + long keep-out preview appear together at 860×528, and verify first data row's tick and name are usable inside the active scroller below sticky headings and above status bar.
+  // Add a found-only skill beside the 6 tools so first-row-in-view at 860×528 also proves closed #pf-found keeps the first data row visible.
+  skill(join(kit, '.claude/skills'), 'found-check', '---\nname: found-check\ndescription: Found-only skill for first-row check.\n---\n\nFound.\n');
+  await b.click('#header-refresh');
+  await bDone();
+  // Untick Codex profile-wide so 6 profile tool ticks + long keep-out preview appear together with closed #pf-found at 860×528, and verify first data row's tick and name are usable inside the active scroller below sticky headings and above status bar.
   await b.click('#pf-tool-codex-cli');
   await bDone();
-  await fitsAtMinimum(b, 'Profiles 6 tool ticks + long keep-out preview first row visible', async () => {
+  await fitsAtMinimum(b, 'Profiles 6 tool ticks + long keep-out preview + Found fold first row visible', async () => {
     const firstRowVis = await b.run(`(() => {
       const p = document.getElementById('profile-preview'), ticks = document.querySelectorAll('.pf-tools input[type="checkbox"]').length;
+      const fold = document.getElementById('pf-found');
       const split = document.getElementById('profiles-split');
       const sc = split && getComputedStyle(split).overflowY === 'auto' ? split : document.getElementById('profile-scroll');
       if (sc) sc.scrollTop = 0;
       const row = document.querySelector('.pf-row[data-item]'), tickEl = row?.querySelector('.pf-tick'), nameEl = row?.querySelector('.pf-name-text');
       const status = document.getElementById('status'), head = sc?.querySelector('.pf-head'), sec = sc?.querySelector('.pf-section');
+      const hdr = sc?.id === 'profiles-split' ? sc.querySelector('.profile-header') : null;
       const scr = sc?.getBoundingClientRect(), sr = status?.getBoundingClientRect();
       const floor = Math.min(scr?.bottom ?? Infinity, sr?.top ?? Infinity);
-      const stickyBottom = Math.max(scr?.top ?? 0, head?.getBoundingClientRect().bottom ?? 0, sec?.getBoundingClientRect().bottom ?? 0);
+      const stickyBottom = Math.max(scr?.top ?? 0, hdr?.getBoundingClientRect().bottom ?? 0, head?.getBoundingClientRect().bottom ?? 0, sec?.getBoundingClientRect().bottom ?? 0);
       const tr = tickEl?.getBoundingClientRect(), nr = nameEl?.getBoundingClientRect();
       const fits = r => !!(r && r.height > 0 && r.top >= stickyBottom - 1 && r.bottom <= floor + 1);
-      return { ticks, hasKeepOut: !!p?.textContent.includes('left out of Codex'), tickVisible: fits(tr), nameVisible: fits(nr) };
+      return { ticks, hasClosedFold: !!fold && !fold.open, hasKeepOut: !!p?.textContent.includes('left out of Codex'), tickVisible: fits(tr), nameVisible: fits(nr) };
     })()`);
-    same('at 860×528 with 6 tool ticks and long keep-out preview, first data row tick and name stay visible below sticky headings and above status bar', firstRowVis, { ticks: 6, hasKeepOut: true, tickVisible: true, nameVisible: true });
+    same('at 860×528 with 6 tool ticks, long keep-out preview and closed #pf-found, first data row tick and name stay visible below sticky headings and above status bar', firstRowVis, { ticks: 6, hasClosedFold: true, hasKeepOut: true, tickVisible: true, nameVisible: true });
   });
   await b.click('#pf-tool-codex-cli');
   await bDone();
