@@ -2083,6 +2083,15 @@ test('A refused profile Undo says that nothing was undone, naming the profile, w
   reply = { stopped: 'Automatic sync is paused. Nothing was undone.', results: [], harnessWrites: 0, reloads: [] };
   await restoreEvent('sw-1');
   assert.equal(app.outcome?.text, 'Undo switch to PluginOnly: nothing was undone. Automatic sync is paused.');
+  // Apply Undo refusal does not use "applying" as a noun and collapses "Nothing to undo: …" into one sentence without doubling.
+  (events as unknown[]).push({ id: 'ap-1', kind: 'profile', item: 'Everyday', at: '2026-11-21T00:01:00.000Z',
+    profile: { toName: 'Everyday', applied: true, on: [], off: [] } });
+  reply = { stopped: 'Nothing to undo: each item that Apply changed was changed again since.', results: [], harnessWrites: 0, reloads: [] };
+  await restoreEvent('ap-1');
+  assert.equal(app.outcome?.text, 'Undo Apply of Everyday: nothing was undone; each item that Apply changed was changed again since.');
+  reply = { stopped: 'That Apply has nothing to undo.', results: [], harnessWrites: 0, reloads: [] };
+  await restoreEvent('ap-1');
+  assert.equal(app.outcome?.text, 'Undo Apply of Everyday: nothing to undo.');
 });
 
 test('A menu-bar profile switch waits while the page is busy, then lands its view, result and follow-ups once the action ends', async t => {
@@ -2920,7 +2929,7 @@ test('An inferred Everyday · changed result card keeps inferred provenance afte
   // listResult omits folded Row-2 profileSpan (status bar already shows Everyday · changed); profileSpan itself (used by matrix.ts resultLine) works out inferred provenance from state.home.
   assert.equal(listResult().map(node => findById(node, 'profile-changed-info-card')).find(Boolean), undefined);
   const cardNow = () => textOf(findById(profileSpan(app.outcome?.profileLine, 'profile-changed-info'), 'profile-changed-info-card'));
-  assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; switching to it sets what Central Knot manages as it says.');
+  assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; applying it sets what Central Knot manages as it says.');
   // A background refresh brings the home back to matching Everyday: `now.changed` is gone, so the switch promise drops,
   // and the card uses past tense (inferred) instead of claiming what is on now still differs or that it was "the profile you last switched to".
   app.home = exactBefore;
@@ -3434,7 +3443,7 @@ test('Before a click, a row’s switch says on hover/focus the profile in use it
   const delConfirm = findById(libraryTable(), 'delete-confirm-skills-notes');
   assert.equal(typeof delConfirm.onfocus, 'function', 'armed Delete carries endsOnHover focus handler');
   delConfirm.onfocus({ currentTarget: delConfirm });
-  assert.equal(delConfirm.attrs['aria-description'], '', 'deleting Everyday’s sole item skips it in the saved profile rather than ending Everyday');
+  assert.equal(delConfirm.attrs['aria-description'], 'Everyday stays saved but stops being the profile in use.', 'deleting Everyday’s sole live item leaves it empty, ending Everyday as the profile in use');
   findById(libraryTable(), 'delete-cancel-skills-notes').onclick({ stopPropagation() {} });
   flip('notes', false);
   await settled();

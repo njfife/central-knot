@@ -551,9 +551,9 @@ test('On, its Undo, then On again: every item is On in Pi again', async () => {
 
 /** The profiles in use as the status bar names them, from the home as the page reads it (profileplan.ts pluginLive, inUse). */
 async function profilesInUse(box: Awaited<ReturnType<typeof kitHome>>) {
-  const home = { pluginItems: [], profiles: await readProfiles(box.home), skills: await skillsView(box.share, box.tools), mcp: await serversView(box.share, box.tools), agents: await agentsView(box.share, box.tools) } as unknown as HomeView;
+  const home = { pluginItems: await readPluginItems({ home: box.home, dataDir: box.host.dataDir, binaries: {} }, box.tools), profiles: await readProfiles(box.home), skills: await skillsView(box.share, box.tools), mcp: await serversView(box.share, box.tools), agents: await agentsView(box.share, box.tools) } as unknown as HomeView;
   const plugins = pluginLive(home);
-  return { names: inUse((await readProfiles(box.home)).profiles, homeItems(home, plugins), plugins).map(profile => profile.name), notesIn: plugins.find(item => item.name === 'notes')?.copies.map(copy => copy.tool) ?? [] };
+  return { names: inUse((await readProfiles(box.home)).profiles, homeItems(home, plugins), plugins).map(profile => profile.name), notesIn: plugins.find(item => item.name === 'notes')?.copies.filter(copy => copy.tool !== 'claude-cli').map(copy => copy.tool) ?? [] };
 }
 
 test('A tool’s box ticked makes the plugin’s items, and its Undo leaves no copy of them anywhere: a profile ticking them is in use again, and the Undo names that tool alone, after a colon', async () => {
