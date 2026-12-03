@@ -2,7 +2,7 @@
 // stands, what each harness's mark says, when its switch asks which copy, and the click each control sends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDED_VERSIONS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, pluginToolsCard, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
+import { FOLDED_VERSIONS, PLUGIN_FOLLOWS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, pluginToolsCard, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
 import { readAgainst, wordDiff } from '../src/diff.ts';
 import { newItem, plan, takeInAnswer, type Copies, type FoundKey, type LibraryItem } from '../src/library.ts';
 import { anyOn, kindSource } from '../src/itemrow.ts';
@@ -218,7 +218,7 @@ test('The status line drops the bold On summary, keeps Off without an Off · pre
 
 test('The switch says what a click does: off everywhere, or on everywhere; a found agent’s Add says it takes it in, or asks which copy', () => {
   assert.equal(switchLabel(...withItem({ 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' }, item()), tools), 'reviewer: on. Click to take it out of every tool; Central Knot keeps it.');
-  assert.equal(switchLabel(...withItem({ 'codex-cli': 'x' }, item({ on: false, applied: {} })), tools), 'reviewer: off, in Central Knot and Codex. Click to put it in each tool below that can take it; Codex has a copy of its own, which is kept as versions first.');
+  assert.equal(switchLabel(...withItem({ 'codex-cli': 'x' }, item({ on: false, applied: {} })), tools), 'reviewer: off, in Central Knot and Codex. Click to put it in each tool that can take it; Codex has a copy of its own, which is kept as versions first.');
   assert.equal(addLabel(row({ 'claude-cli': 'a' }), undefined, tools), 'Add reviewer to Central Knot and put it in every tool');
   assert.equal(addLabel(row({ 'claude-cli': 'a', 'codex-cli': 'x' }), undefined, tools, 'closed'), 'Choose copy of reviewer: its copies differ. Click to choose which one Central Knot takes in.');
   assert.equal(addLabel(row({ 'claude-cli': 'a', 'codex-cli': 'x' }), undefined, tools, 'open'), 'Choose copy of reviewer: its copies differ. Click to close the question.');
@@ -377,7 +377,7 @@ test('An Off skill whose only copy left is one a tool has switched off in its ow
     loads: { 'codex-cli': { folder: 'notes', name: 'notes', skillFile: '/home/me/.agents/skills/notes/SKILL.md', switchedOff: true } } };
   const off = { ...newItem('notes', 'notes'), on: false }, skills = sentences(libraryWords.skills);
   assert.deepEqual(skills.placeTag(notes, off, tools), { text: 'in Central Knot · switched off in Codex', title: 'Central Knot keeps this skill and its versions. Codex has a copy switched off in its own settings.' });
-  assert.equal(switchLabel(notes, off, tools), 'notes: off, in Central Knot · switched off in Codex. Click to put it in each tool below that can take it.');
+  assert.equal(switchLabel(notes, off, tools), 'notes: off, in Central Knot · switched off in Codex. Click to put it in each tool that can take it.');
   assert.deepEqual([stillReadWords([{ name: 'notes', row: notes }], tools), switchedOffWords(notes, tools)], [[], ['Codex has a copy switched off in its own settings.']]);
   assert.equal(skills.said.off('notes', [], tools, [], [], switchedOffWords(notes, tools)),
     'notes is off. Codex has a copy switched off in its own settings. Central Knot keeps it, and turning it on puts each folder back as it was.');
@@ -387,11 +387,11 @@ test('The switch of an Off item says where it is as its row does: a removal stil
   // Codex's removal was refused (its file couldn't be written): the plan still removes it there, so the row reads "still in Codex until sync runs".
   const off = item({ on: false, applied: { 'codex-cli': 'b' } }), owed = row({ 'codex-cli': 'b' }, {}, off);
   assert.deepEqual([placeTag(owed, off, tools)?.text, switchLabel(owed, off, tools)],
-    ['still in Codex until sync runs', 'reviewer: off, still in Codex until sync runs. Click to put it in each tool below that can take it.']);
+    ['still in Codex until sync runs', 'reviewer: off, still in Codex until sync runs. Click to put it in each tool that can take it.']);
   const twins = { 'claude-cli': 'Two folders whose names differ only by case are in Claude Code’s skills folder.' };
   const unseen = row({ 'claude-cli': 'b' }, { unseen: twins }, item({ on: false, applied: { 'claude-cli': 'b' } }));
   assert.deepEqual([placeTag(unseen, item({ on: false, applied: { 'claude-cli': 'b' } }), tools)?.text, switchLabel(unseen, item({ on: false, applied: { 'claude-cli': 'b' } }), tools)],
-    ['still in Claude Code', 'reviewer: off, still in Claude Code. Click to put it in each tool below that can take it.']);
+    ['still in Claude Code', 'reviewer: off, still in Claude Code. Click to put it in each tool that can take it.']);
   // The opened row's status line says the same place.
   assert.deepEqual([statusLine(owed, off, tools), statusLine(unseen, item({ on: false, applied: { 'claude-cli': 'b' } }), tools)].map(line => line.split('. ')[0]),
     ['Still in Codex until sync runs', 'Still in Claude Code']);
@@ -523,7 +523,7 @@ test('An Off row offers one tool only: rowClicks.onOnly keeps every other tool o
   ]);
   assert.equal(statusLine.length, 3, 'statusLine keeps only row, item, tools (optional everything=false; no dead _leftOut)');
   assert.deepEqual([switchLabel(row({}), offAll, six), switchLabel(row({}), offTwo, six), switchLabel(row({}), offOne, six), switchLabel(row({}), offNone, six)], [
-    'reviewer: off, in Central Knot only. Click to put it in each tool below that can take it.',
+    'reviewer: off, in Central Knot only. Click to put it in each tool that can take it.',
     'reviewer: off, in Central Knot only. Click to put it back in 4 of 6 tools.',
     'reviewer: off, in Central Knot only. Click to put it back in Claude Code.',
     'reviewer: off, in Central Knot only. Click to turn it on (kept out of every tool).',
@@ -586,9 +586,10 @@ test('Opened-row shared cards, own-settings label, and armed Delete use the shor
     'Name, description and prompt are shared; the rest stays in each tool’s file.',
     'Command, arguments, environment, or URL and headers are shared; the rest stays in each tool’s file.',
   ]);
-  assert.deepEqual([libraryWords.agents.own(['tools', 'model']), libraryWords.mcp.own(['timeout']), libraryWords.skills.own()], [
-    'Keeps its own tools and model settings.',
-    'Keeps its own timeout setting.',
+  assert.deepEqual([libraryWords.agents.own(['tools', 'model']), libraryWords.mcp.own(['timeout']), libraryWords.mcp.own(['tools'], 'Copilot CLI'), libraryWords.skills.own()], [
+    'Keeps its own “tools” and “model” settings.',
+    'Keeps its own “timeout” setting.',
+    'Copilot CLI keeps its own “tools” setting.',
     '',
   ]);
   assert.equal(said.deleteArmed(7), 'Removed from Central Knot and every tool it manages. History can restore it for 7 days.');
@@ -733,7 +734,7 @@ test('MCP server Off in settings carries a card naming Copilot CLI’s action on
   assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', ['tools'], true), [
     {
       text: 'Off in Copilot CLI’s settings',
-      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings. Keeps its own tools setting.',
+      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.',
     },
   ]);
   // canClear defaults to false (no third rule checking row.hashes).
@@ -808,7 +809,7 @@ test('A library row from a Git source names Sync this source and Replace mine in
   // A plugin link keeps its hover tag and drops the standing paragraph at the bottom of details.
   const fromPlugin = fromSourceWords({ link: 'plugin:issue-tracker@team-tools' });
   assert.deepEqual([fromPlugin.tag?.text, fromPlugin.before, fromPlugin.after], ['from the plugin issue-tracker', '', '']);
-  assert.match(fromPlugin.tag?.title ?? '', /In Pi, OpenCode and Antigravity it follows the plugin; a change you make to it here makes it your own/);
+  assert.equal(fromPlugin.tag?.title, 'Copies placed here follow the plugin’s updates; a change you make to it here makes it your own, no longer the plugin’s.');
 });
 
 test('showsPlaceTag hides routine Found and Off tags under their own headings, keeps non-routine rows and every tag under other headings', () => {
@@ -1083,21 +1084,21 @@ test('takenIn names active and awaiting folder readers from refreshed row facts 
   assert.equal(pluginToolsCard(undefined, { itemOnly: true, follows: 'release-helper' }),
     'A switch here puts only this item in that tool; the copy follows release-helper’s updates. Hooks and commands come only with the whole plugin.');
   assert.equal(pluginToolsCard(undefined, { itemOnly: true, itemSwitch: true, follows: 'release-helper' }),
-    'A switch here switches or puts only this item in that tool; copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
+    'A switch here turns only this item on or off, or puts only this item in that tool; copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
   assert.equal(pluginToolsCard(undefined, { itemSwitch: true, follows: 'release-helper' }),
-    'A switch here switches only this item in that tool. Copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
+    'A switch here turns only this item on or off in that tool. Copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
   assert.equal(pluginToolsCard(undefined, { itemSwitch: true }),
-    'A switch here switches only this item in that tool. Hooks and commands come only with the whole plugin.');
+    'A switch here turns only this item on or off in that tool. Hooks and commands come only with the whole plugin.');
   assert.equal(pluginToolsCard(undefined, { follows: 'release-helper' }),
     'Copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
   assert.equal(pluginToolsCard(undefined),
     'Hooks and commands come only with the whole plugin.');
   assert.equal(pluginToolsCard(libraryWords.skills.shared, { itemOnly: true, itemSwitch: true, follows: 'release-helper', notes: ['Claude Code loads plugins whole: uninstall it to place just this skill here.'] }),
-    `${libraryWords.skills.shared} A switch here switches or puts only this item in that tool; copies placed here follow release-helper’s updates, and a change you make to it here makes it your own. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole: uninstall it to place just this skill here.`);
+    `${libraryWords.skills.shared} A switch here turns only this item on or off, or puts only this item in that tool; copies placed here follow release-helper’s updates, and a change you make to it here makes it your own. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole: uninstall it to place just this skill here.`);
   assert.equal(pluginToolsCard(libraryWords.skills.shared, { itemOnly: true, follows: 'release-helper' }),
     `${libraryWords.skills.shared} A switch here puts only this item in that tool; the copy follows release-helper’s updates, and a change you make to it here makes it your own. Hooks and commands come only with the whole plugin.`);
   assert.equal(pluginToolsCard(libraryWords.skills.shared, { itemSwitch: true, follows: 'release-helper' }),
-    `${libraryWords.skills.shared} A switch here switches only this item in that tool. Copies placed here follow release-helper’s updates; a change you make to it here makes it your own. Hooks and commands come only with the whole plugin.`);
+    `${libraryWords.skills.shared} A switch here turns only this item on or off in that tool. Copies placed here follow release-helper’s updates; a change you make to it here makes it your own. Hooks and commands come only with the whole plugin.`);
 
   // Opened row's placeTag keeps "in N of M tools" and full tooltip, omitting the tool list already shown on the lines below.
   const partialRow: LibraryRow = {
@@ -1111,4 +1112,40 @@ test('takenIn names active and awaiting folder readers from refreshed row facts 
   assert.equal(closedTag.text, 'in 2 of 6 tools · not in Codex, Pi, OpenCode and Antigravity');
   assert.equal(openedTag.text, 'in 2 of 6 tools');
   assert.equal(openedTag.title, closedTag.title);
+});
+
+test('W16 last list (Item 2): switch-scope pluginToolsCard leads with bare-name or whole-plugin switch notes and uses turns on or off wording', () => {
+  assert.equal(pluginToolsCard(undefined, { itemSwitch: true }),
+    'A switch here turns only this item on or off in that tool. Hooks and commands come only with the whole plugin.');
+  assert.equal(pluginToolsCard(undefined, { itemOnly: true, itemSwitch: true, follows: 'release-helper' }),
+    'A switch here turns only this item on or off, or puts only this item in that tool; copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
+  assert.equal(
+    (pluginToolsCard as (shared?: string, opts?: Record<string, unknown>) => string)(undefined, {
+      itemOnly: true,
+      follows: 'shared-docs',
+      switchNotes: ['Copilot CLI goes by the name, so any other server named “docs” there goes off too.'],
+    }),
+    'Copilot CLI goes by the name, so any other server named “docs” there goes off too. Other switches here put only this item in that tool; copies placed here follow shared-docs’s updates. Hooks and commands come only with the whole plugin.',
+  );
+  assert.equal(
+    (pluginToolsCard as (shared?: string, opts?: Record<string, unknown>) => string)(undefined, {
+      itemOnly: true,
+      follows: 'solo-kit',
+      switchNotes: ['Claude Code’s switch turns the whole plugin solo-kit off, with its 1 command.'],
+    }),
+    'Claude Code’s switch turns the whole plugin solo-kit off, with its 1 command. Other switches here put only this item in that tool; copies placed here follow solo-kit’s updates. Hooks and commands come only with the whole plugin.',
+  );
+});
+
+test('W16 last list (Item 4): switchLabel omits below while opened-row statusLine keeps below', () => {
+  const offAll = item({ on: false, applied: {} });
+  assert.equal(statusLine(row({}, {}, offAll), offAll, tools), 'On puts it in each tool below that can take it.');
+  assert.equal(switchLabel(row({}, {}, offAll), offAll, tools), 'reviewer: off, in Central Knot only. Click to put it in each tool that can take it.');
+  assert.equal(switchLabel(...withItem({ 'codex-cli': 'x' }, offAll), tools),
+    'reviewer: off, in Central Knot and Codex. Click to put it in each tool that can take it; Codex has a copy of its own, which is kept as versions first.');
+});
+
+test('W16 last list (Item 5): PLUGIN_FOLLOWS matches In each tool card after Put only in any tool', () => {
+  assert.equal(PLUGIN_FOLLOWS, 'Copies placed here follow the plugin’s updates; a change you make to it here makes it your own, no longer the plugin’s.');
+  assert.equal(fromSourceWords({ link: 'plugin:release-helper@team' }).tag?.title, PLUGIN_FOLLOWS);
 });

@@ -38,7 +38,7 @@ import { caughtUpNames, clockTime, dayAndTime, dayWords, defaultHistoryDays, gro
 import { cantUse, choiceSummary, keepsReading, nearestLine, shortQuote } from './copywords.ts';
 import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, readsIt, rowNames, rowNouns,
   saidByKind, sentence, toolList as toolsInWords, toolNames, toolsPhrase, turnIt, withKind, type Ending } from './words.ts';
-import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type CantSay, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
+import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
 import { focusWhenDone, hasOrWaitsFocus, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
@@ -62,7 +62,7 @@ import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogP
 import { pluginTitle, uninstallControl } from './pluginparts.ts';
 import { follows, lineControl, placeWhole, type LineFacts } from './pluginline.ts';
 import { pluginKey, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
-import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, hasOwnSwitch, itemSaid, onNow as itemOn, turnEvery, wholeWords, type PluginItemAt } from './pluginswitch.ts';
+import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, hasOwnSwitch, itemSaid, onNow as itemOn, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
 import { cantInstallAgain, pageOfPart, partOfPage, stateOf, waitsToMove } from './pluginstatus.ts';
 import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
@@ -183,8 +183,11 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     && !cantInstallAgain(entry, facts.plugin) && !waitsToMove(entry, facts.plugin)
     && !!toolState && toolState.state === 'installed' && !toolState.directory;
   const uninstallOffered = exactListing && ((!!uninstall && !uninstall.hasAttribute('disabled')) || !!question);
+  const rowSurvivesUninstall = isPluginRow(row)
+    ? Object.keys(row.copies).some(other => other !== facts.tool)
+    : !!inLibrary(itemOf(row)) && pluginOf(row.fromSource?.link ?? '') === facts.plugin && pluginMarketOf(row.fromSource?.link ?? '') === facts.marketName;
   let offeredItems: LineFacts['offeredItems'];
-  if (uninstallOffered && facts.tool === 'claude-cli' && facts.kind === 'skill' && facts.through && !facts.through.install.off
+  if (uninstallOffered && rowSurvivesUninstall && facts.tool === 'claude-cli' && facts.kind === 'skill' && facts.through
     && !state.home?.[kindOf(row)].unread?.includes(facts.tool)) {
     const detailKey = pluginKey(entry!.source, facts.plugin), ready = hasCurrentDetail(detailKey);
     const reveal = handoffReveal?.to === idOf(row) ? handoffReveal : undefined;
@@ -198,7 +201,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     const detail = ready ? shownDetail(detailKey) : undefined;
     if (detail && detail.offered && !detail.problem) offeredItems = detail.offeredItems;
   }
-  const control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(offeredItems ? { offeredItems } : {}) });
+  const control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(rowSurvivesUninstall ? { rowSurvivesUninstall } : {}), ...(offeredItems ? { offeredItems } : {}) });
   const singleItem = control.control === 'button' && control.act === 'place' && !!control.only;
   const lead = busy ?? control.sentence;
   const text = [lead, result ? '' : reload].filter(Boolean).join(' ');
@@ -226,17 +229,22 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
       links.push(altLink);
     }
   }
-  const claudeNote = control.control === 'button' ? control.uninstallTitle : undefined;
+  const claudeNote = control.uninstallTitle;
   if (uninstall) {
     if (claudeNote) { uninstall.setAttribute('title', claudeNote); uninstall.setAttribute('aria-description', claudeNote); }
     links.push(uninstall);
   }
   const alt = links.length === 1 ? links[0]! : links.length > 1 ? h('span.details-tool-links', {}, links) : null;
   const shown = controls.filter(Boolean);
+  const activeSwitch = control.control === 'switch' && facts.through && !cantSwitch(facts.through) ? facts.through : undefined;
+  const whole = activeSwitch ? wholeTurn(activeSwitch) : undefined;
+  const switchNote = whole
+    ? `${names[facts.tool]}’s switch turns ${whole.replace(` in ${names[facts.tool]}`, '')}${facts.parts?.commands ? `, with its ${plural(facts.parts.commands, 'command')}` : ''}.`
+    : activeSwitch && facts.tool === 'copilot-cli' && facts.kind === 'mcp' ? copilotByName(activeSwitch.name, !itemOn(activeSwitch)) : undefined;
   // A placement here follows its plugin: the "In each tool" card says so once for this row.
   const placed = follows(control) ? { plugin: facts.plugin, marketName: facts.marketName } : undefined;
   return {
-    text, result, question, alt, follows: placed, itemOnly: singleItem, itemSwitch: control.control === 'switch', claudeNote,
+    text, result, question, alt, follows: placed, itemOnly: singleItem, itemSwitch: !!activeSwitch && !switchNote, switchNote, claudeNote,
     control: shown.length ? h('span.details-tool-actions', {}, shown) : null,
   };
 }
@@ -401,9 +409,11 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
     const item: PluginItemAt | undefined = copy && { kind: row.kind, name: row.name, tool: at, install: copy };
     const reload = state.outcome && outcomeShown(state.outcome, t)
       ? rowReload(state.outcome.reloads, row.kind, itemKey(row.name), at, `${row.plugin}@${row.marketName}`, toolWays()) : '';
-    return { tool, copy, line: pluginLine(row, lineFacts(row.kind, row.plugin, row.marketName, at, item, copy ? undefined : install), reload, t) };
+    return { tool, line: pluginLine(row, lineFacts(row.kind, row.plugin, row.marketName, at, item, copy ? undefined : install), reload, t) };
   });
-  const offEverywhere = !rowItems(row).some(itemOn), notes = lines.map(({ line }) => line.claudeNote).filter((note): note is string => !!note);
+  const offEverywhere = !rowItems(row).some(itemOn);
+  const switchNotes = lines.map(({ line }) => line.switchNote).filter((note): note is string => !!note);
+  const notes = lines.map(({ line }) => line.claudeNote).filter((note): note is string => !!note);
   return h(`div.compare.details.details-plugin.details-grid${placement === 'row' ? '' : '.details-bare'}`, { role: 'region', 'aria-label': `Details for ${row.name}` },
     h('div.details-head', {},
       row.kind === 'mcp' && row.description ? h('dl.details-definition', {}, h('dt', {}, 'Type'), h('dd', {}, type === 'Command' ? 'Command (stdio)' : type), h('dt', {}, type === 'Command' ? 'Command' : 'URL'), h('dd.mono', {}, rest.join(' · ')))
@@ -412,7 +422,7 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
       pluginStrip(row.plugin, row.marketName, Object.values(row.installs).filter(install => !!install), elId('open-whole', row), handledWhere(row))),
     tools.length ? h('p.details-tools-head', { 'data-info-block': true }, 'In each tool', infoMark(elId('shared', row), 'In each tool',
       pluginToolsCard(undefined, { itemOnly: lines.some(({ line }) => line.itemOnly), itemSwitch: lines.some(({ line }) => line.itemSwitch),
-        follows: lines.find(({ line }) => line.follows)?.line.follows?.plugin, notes }))) : null,
+        follows: lines.find(({ line }) => line.follows)?.line.follows?.plugin, switchNotes, notes }))) : null,
     h('div.details-tools', {}, lines.map(({ tool, line }) => h('div.details-tool', {}, h('div.details-tool-head', {},
       h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
       toolSays(h('span.details-tool-line', {}, line.text || null), line.alt, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.control), line.result, line.question))));
@@ -3240,11 +3250,11 @@ const figureOf = (t: Table, row: ItemRow | PluginRow) => {
  * passed for Find's Best match) or Last updated, nothing for a used row. Unused rows keep "no use seen" (with the window or
  * date whole on hover) and unknown rows keep faint "use unknown" under every Sort.
  */
-export function usedCellWords(figure: RowFigure, order: RowOrder, inUnused = false): { text: string; hover: string } {
+export function usedCellWords(figure: RowFigure, order: RowOrder, inUnused = false, hasOlder = false): { text: string; hover: string } {
   if (!figure) return { text: 'use unknown', hover: 'No tool that has it on can tell whether it was used.' };
   if ('noneSeen' in figure) {
     const hover = figure.since ? `No use seen · records from ${dayWords(figure.since)}.` : `No use seen in ${USAGE_DAYS} days.`;
-    return { text: 'no use seen', hover };
+    return { text: hasOlder ? 'no recent use seen' : 'no use seen', hover };
   }
   const when = sinceThen(Date.parse(figure.used));
   const sessions = plural(figure.sessions, 'session');
@@ -3276,7 +3286,7 @@ function usedCell(t: Table, row: ItemRow | PluginRow, heading: UsedSection) {
     && (heading === 'found' || heading === 'plugins' || heading === 'off') && (!figure || 'noneSeen' in figure)) {
     return h('div.ov-used', { role: 'cell' });
   }
-  const { text, hover } = usedCellWords(figure, searching(t) ? 'name' : chosenOrder(t), t.view.filter === 'unused');
+  const { text, hover } = usedCellWords(figure, searching(t) ? 'name' : chosenOrder(t), t.view.filter === 'unused', lastUse(usageOf(t, row)) !== undefined);
   if (t.view.filter === 'unused' && !t.selectable && !isPluginRow(row) && inUnusedChip(t, row) && skippedByTurnOff(row)) {
     const { label, note } = unusedPluginSkip(row), open = t.view.comparing === idOf(row);
     const toggleRow = h('button.inline-link.ov-used-open', {
@@ -3460,60 +3470,41 @@ export function turnTheseOff(clicks: Click[], unusedLeft?: RowKey[]) {
   }, { unusedLeft });
 }
 
-/** Why a tool can't say an item wasn't used, in an opened row: standing reasons and zero/older use go in focusable clock help; recent use and unread faults stay inline. */
-const cantSayWords: Record<CantSay, (nouns: { one: string }, says: ToolSays) => string> = {
-  'no-record': ({ one }) => `Its sessions don’t record which ${one} was used.`,
-  'not-sure': ({ one }) => `It doesn’t always record which ${one} was used.`,
-  'no-sessions': (_, says) => `${names[says.tool]} keeps no sessions here.`,
-  'unread': (_, says) => (says.skipped ? `${plural(says.skipped, 'session file')} couldn’t be read` : 'its sessions couldn’t be read'),
-};
 /**
  * One tool's usage for an opened row (one rule for library and plugin lines): recent use (`used 2 days ago · 28 sessions`) and
- * unread-session faults stay inline (`text`); a focusable clock button (`card`) is drawn only when holding an older recorded date
- * (`last`) on a row that is not off everywhere. Zero use and unknown use without a date return undefined.
+ * older recorded dates (`last used 5 weeks ago`) stay inline with the decorative clock; unread faults stay inline (clock only
+ * when dated); active tools whose use cannot be read say `use unknown` alone; blank where read and none was seen or not on.
  */
-function usageLineWords(says: ToolSays | undefined, kind: PageKind, offEverywhere = false): { text: string } | { card: string } | undefined {
-  if (!says) return undefined;
-  const last = says.last ? `last used ${sinceThen(Date.parse(says.last))}` : '';
-  if (says.sessions) {
+function usageLineWords(says: ToolSays | undefined, offEverywhere = false, onHere = false): { text: string; dated: boolean } | undefined {
+  const last = says?.last ? `last used ${sinceThen(Date.parse(says.last))}` : '';
+  if (says?.sessions) {
     const skipped = says.skipped ? ` · ${plural(says.skipped, 'session file')} couldn’t be read` : '';
-    return { text: `used ${sinceThen(Date.parse(says.last!))} · ${plural(says.sessions, 'session')}${skipped}` };
+    return { text: `used ${sinceThen(Date.parse(says.last!))} · ${plural(says.sessions, 'session')}${skipped}`, dated: true };
   }
-  if (says.cantSay === 'unread') {
-    const reason = cantSayWords.unread(kindNouns[kind], says);
-    return { text: [`use unknown: ${reason}`, last].filter(Boolean).join(' · ') };
+  if (says?.cantSay === 'unread') {
+    const reason = says.skipped ? `${plural(says.skipped, 'session file')} couldn’t be read` : 'its sessions couldn’t be read';
+    return { text: [`use unknown: ${reason}`, last].filter(Boolean).join(' · '), dated: !!last };
   }
-  if (offEverywhere || !last) return undefined;
-  if (says.cantSay) return { card: `Use unknown · ${last}. ${cantSayWords[says.cantSay](kindNouns[kind], says)}` };
-  const none = says.since ? `No use seen · records from ${dayWords(says.since)}` : `No use seen in ${USAGE_DAYS} days`;
-  return { card: `${none} · ${last}.` };
+  if (offEverywhere) return undefined;
+  if (last) return { text: last, dated: true };
+  if (onHere && (!says || says.cantSay)) return { text: 'use unknown', dated: false };
+  return undefined;
 }
 /**
- * One tool's figure for a row in its opened details (usageLineWords): inline text for recent use or unread faults, or a focusable
- * clock button when holding an older recorded date. While a home's first reading runs, says Collecting….
+ * One tool's figure for a row in its opened details (usageLineWords): decorative clock on dated lines only, never a button;
+ * Collecting… and undated unread/unknown states show words alone.
  */
 function usageLine(t: Table, row: ItemRow | PluginRow, tool: Tool, offEverywhere = false) {
-  const kind = kindOf(row), id = elId('usage', row, tool);
-  if (firstReading(t)) return h('span.details-usage', { id }, icon('history', 12, 'tone-muted'), 'Collecting usage statistics…');
-  if (!reading(t) || !usageFactsOf(row)) return null;
+  const id = elId('usage', row, tool);
+  if (firstReading(t)) return h('span.details-usage', { id }, 'Collecting usage statistics…');
+  const facts = reading(t) ? usageFactsOf(row) : undefined;
+  if (!facts) return null;
   const says = usageOf(t, row).find(each => each.tool === tool);
-  const shown = usageLineWords(says, kind, offEverywhere);
-  if (!shown) return null;
-  if ('text' in shown) return h('span.details-usage', { id }, icon('history', 12, 'tone-muted'), shown.text);
-  return h('span.details-usage.details-usage-mark', { id, 'data-info-block': true },
-    infoMark(elId('usage-info', row, tool), `${names[tool]} usage`, shown.card, { face: icon('history', 12, 'tone-muted') }));
+  const shown = usageLineWords(says, offEverywhere, onIn(facts, [tool as HarnessId]).length > 0);
+  return shown ? h('span.details-usage', { id }, shown.dated ? icon('history', 12, 'tone-muted') : null, shown.text) : null;
 }
-/** A tool's words on its line (line, quiet alt links, usage), pairing a clock mark in `.details-tool-tail` so it never wraps alone. */
-function toolSays(line: HTMLElement, alt: HTMLElement | null, usage: HTMLElement | null) {
-  if (!usage?.classList.contains('details-usage-mark')) return h('span.details-tool-says', {}, line, alt, usage);
-  if (alt?.classList.contains('details-tool-links') && alt.children.length) {
-    const kids = Array.from(alt.children), last = kids.pop()!;
-    alt.replaceChildren(...kids, h('span.details-tool-tail', {}, last, usage));
-    return h('span.details-tool-says', {}, line, alt);
-  }
-  if (alt) return h('span.details-tool-says', {}, line, h('span.details-tool-tail', {}, alt, usage));
-  return h('span.details-tool-says', {}, line.textContent ? h('span.details-tool-tail', {}, line, usage) : line, line.textContent ? null : usage);
-}
+/** A tool's words on its line (line, quiet alt links, usage), wrapping without clipping. */
+const toolSays = (line: HTMLElement, alt: HTMLElement | null, usage: HTMLElement | null) => h('span.details-tool-says', {}, line, alt, usage);
 /** In an opened row, a use seen in a tool this page doesn't show (not managed here), which counts in the row's figure too. */
 const usageElsewhere = (t: Table, skill: ItemRow) => usageOf(t, skill).filter(each => !toolsFor(t, skill.kind).includes(each.tool) && each.sessions).map(each =>
   h('p.details-usage', { id: elId('usage', skill, each.tool) }, icon('history', 12, 'tone-muted'),
@@ -3768,7 +3759,7 @@ function mismatchesCanonical(skill: ItemRow, item: LibraryItem, plugin: string, 
   return !!item.source && ((!!sw && !sw.entry) || (!!entryId && entryId !== item.source));
 }
 
-/** Quiet "Put <plugin>’s eligible items here" alternate beside an active canonical plugin-linked row's ordinary switch in an unticked no-native-plugin tool. */
+/** Quiet "Put <plugin>’s items here" alternate beside an active canonical plugin-linked row's ordinary switch in an unticked no-native-plugin tool. */
 function placeWholeAlt(skill: ItemRow, tool: Tool) {
   const item = inLibrary(itemOf(skill)), at = item && !takesPlugins(tool) && !throughPluginHere(skill, tool) ? toolSwitch(skill, item, tool) : 'none';
   if (!item?.on || (at !== 'switch' && at !== 'own-copy')) return undefined;
@@ -3797,7 +3788,7 @@ function placeWholeAlt(skill: ItemRow, tool: Tool) {
 function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
   text?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null;
   question?: HTMLElement | null; alt?: HTMLElement | null;
-  follows?: { plugin: string; marketName: string }; itemOnly?: boolean; itemSwitch?: boolean; claudeNote?: string; ownNote?: string;
+  follows?: { plugin: string; marketName: string }; itemOnly?: boolean; itemSwitch?: boolean; switchNote?: string; claudeNote?: string; ownNote?: string;
 } {
   const plugged = rowPluginFacts(skill, tool), through = plugged?.through;
   const reload = state.outcome && outcomeShown(state.outcome, useTableShown())
@@ -3806,8 +3797,7 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
   const lib = libraryPages[skill.kind], own = skill.ownPart?.[tool], item = inLibrary(itemOf(skill));
   const canClear = tool === 'copilot-cli' && !throughPluginHere(skill, tool) && !!copilotClearName(skill);
   const parts = lib.say.detailLine(skill, item, tool, names[tool], own, canClear);
-  const ownText = own?.length ? lib.words.own(own) : '';
-  const ownNote = ownText && !parts.some(part => part.card) ? `${names[tool]} ${ownText[0]!.toLowerCase()}${ownText.slice(1)}` : undefined;
+  const ownNote = own?.length && !parts.some(part => part.card) ? lib.words.own(own, names[tool]) || undefined : undefined;
   const whole = placeWholeAlt(skill, tool);
   const hasLibSwitch = !throughPluginHere(skill, tool) && !!item && toolSwitch(skill, item, tool) === 'switch' && !isObservedOpenCodeReader(skill, item, tool);
   const itemOnly = !!(whole && !whole.busy && hasLibSwitch && item.except.includes(tool as HarnessId)
@@ -4002,11 +3992,12 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
     && isObservedOpenCodeReader(skill, item, 'opencode-cli')
     && lines.some(([tool, line]) => tool === 'opencode-cli' && !!line.parts?.some(part => part.text === 'Reads Claude Code’s copy'));
   const linkedPlugin = pluginOf(skill.fromSource?.link ?? ''), shared = inLibrary(itemOf(skill)) || canAdd(skill) ? lib.words.shared : undefined;
+  const switchNotes = lines.map(([, line]) => line.switchNote).filter((note): note is string => !!note);
   const notes = lines.flatMap(([, line]) => [line.ownNote, line.claudeNote]).filter((note): note is string => !!note);
   const headCard = linkedPlugin
     ? pluginToolsCard(shared, { itemOnly: lines.some(([, line]) => line.itemOnly), itemSwitch: lines.some(([, line]) => line.itemSwitch),
-      follows: lines.find(([, line]) => line.follows)?.[1].follows?.plugin ?? linkedPlugin, notes })
-    : [shared, ...notes].filter(Boolean).join(' ');
+      follows: lines.find(([, line]) => line.follows)?.[1].follows?.plugin ?? linkedPlugin, switchNotes, notes })
+    : [shared, ...switchNotes, ...notes].filter(Boolean).join(' ');
   return box(
     h('div.details-head', {},
       // The Files view's pane says it under the skill's name; an On row's tool lines already say where it is.
@@ -4016,7 +4007,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
       excerptLine(t, skill),
       rowPlugins(skill).map(({ plugin, marketName, installs }) => pluginStrip(plugin, marketName, installs, elId('strip', skill, plugin)))),
     // What every tool shares of it, any tool-own settings without a state card, and any plugin/Claude Code guidance.
-    headCard && (tools.length > 1 || !!linkedPlugin || notes.length > 0)
+    headCard && (tools.length > 1 || !!linkedPlugin || switchNotes.length > 0 || notes.length > 0)
       ? h('p.details-tools-head', { 'data-info-block': true }, 'In each tool', infoMark(elId('shared', skill), 'In each tool', headCard)) : null,
     h('div.details-tools', {}, lines.map(([tool, line]) => toolRow(tool, line, openCodeRendered && tool === 'claude-cli')), usageElsewhere(t, skill)),
     folds.length ? h('div.details-folds', {}, folds) : null,

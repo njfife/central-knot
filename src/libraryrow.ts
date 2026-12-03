@@ -46,7 +46,7 @@ export interface RowWords {
   /** Said once in the opened row, where there is more than one tool: what every tool shares of it, and what stays each tool's own. */
   shared: string;
   /** Focusable help on a harness's line: what of its copy stays that harness's own (`names`: its own part's, types.ts ToolCopy ownPart; at least one). */
-  own(names: readonly string[]): string;
+  own(names: readonly string[], where?: string): string;
   /**
    * The part of a copy the copy question quotes (types.ts ToolCopy body), as its heading names it
    * ("Prompt"). A kind without one (skills, MCP servers) quotes each copy's summary; each card's file mark opens its copy in
@@ -66,6 +66,8 @@ export interface RowWords {
 
 /** A skill's, or an agent's in Pi (a skill there), that the tool's own switch keeps out: the opened row's Let … load it clears it. */
 const notLoaded = { line: (where: string) => `${where} doesn’t load it.`, tag: () => 'The opened row can clear it.' };
+const ownSetting = (names: readonly string[], where?: string) =>
+  `${where ? `${where} keeps` : 'Keeps'} its own ${andList(names.map(name => `“${name}”`))} ${names.length === 1 ? 'setting' : 'settings'}.`;
 /**
  * Each kind on the library, in its words, keyed by the page's name for it (app.ts PageKind); the one place they are written
  * (agents.ts takes its Kind's from here). Every other place a kind is wired in is in librarypass.ts's recipe.
@@ -74,7 +76,7 @@ export const libraryWords = {
   agents: {
     item: kindNouns.agents.one, an: kindNouns.agents.a, many: kindNouns.agents.many, copy: 'file', body: 'Prompt',
     shared: 'Name, description and prompt are shared; the rest stays in each tool’s file.',
-    own: names => `Keeps its own ${andList([...names])} ${names.length === 1 ? 'setting' : 'settings'}.`,
+    own: ownSetting,
     switchedOff: notLoaded,
     asSkill: true,
   },
@@ -88,7 +90,7 @@ export const libraryWords = {
   mcp: {
     item: kindNouns.mcp.one, an: kindNouns.mcp.a, many: kindNouns.mcp.many, copy: 'entry',
     shared: 'Command, arguments, environment, or URL and headers are shared; the rest stays in each tool’s file.',
-    own: names => `Keeps its own ${andList([...names])} ${names.length === 1 ? 'setting' : 'settings'}.`,
+    own: ownSetting,
     // Claude Code's and Copilot's switch is kept apart from the entry, Codex's, Pi's and OpenCode's in it: either way it stays.
     switchedOff: {
       line: where => `${where} doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On.`,
@@ -140,22 +142,24 @@ export interface LibraryRow {
   aloneIn?: readonly string[];
 }
 
-const FOLLOWS_IN = 'In Pi, OpenCode and Antigravity';
-/** How a plugin's item follows its plugin in tools that take no plugins: one home for its row tag (fromSourceWords) and In each tool (?) (pluginToolsCard). */
-export const PLUGIN_FOLLOWS = `${FOLLOWS_IN} it follows the plugin; a change you make to it here makes it your own, no longer the plugin’s.`;
+/** How a plugin's placed item follows its plugin: one home for its row tag (fromSourceWords) and In each tool (?) (pluginToolsCard). */
+export const PLUGIN_FOLLOWS = 'Copies placed here follow the plugin’s updates; a change you make to it here makes it your own, no longer the plugin’s.';
 /**
  * The card behind In each tool (?) when a plugin supplies the row: plugin-only (`shared` omitted) or plugin-linked (`shared` first),
- * saying what switches here do, whether placed copies follow updates, that hooks and commands come only with the whole plugin, and any row notes.
+ * saying what each kind of switch on the row does (special-scope `switchNotes` first, then single-item / placement switches),
+ * whether placed copies follow updates, that hooks and commands come only with the whole plugin, and any row notes.
  */
-export function pluginToolsCard(shared?: string, opts: { itemOnly?: boolean; itemSwitch?: boolean; follows?: string; notes?: readonly string[] } = {}): string {
-  const { itemOnly = false, itemSwitch = false, follows, notes = [] } = opts;
-  const sw = itemOnly && itemSwitch ? 'A switch here switches or puts only this item in that tool'
-    : itemOnly ? 'A switch here puts only this item in that tool' : itemSwitch ? 'A switch here switches only this item in that tool.' : '';
+export function pluginToolsCard(shared?: string, opts: { itemOnly?: boolean; itemSwitch?: boolean; follows?: string; switchNotes?: readonly string[]; notes?: readonly string[] } = {}): string {
+  const { itemOnly = false, itemSwitch = false, follows, switchNotes = [], notes = [] } = opts;
+  const subj = switchNotes.length ? 'Other switches here' : 'A switch here', more = switchNotes.length > 0;
+  const sw = itemOnly && itemSwitch ? `${subj} ${more ? 'turn' : 'turns'} only this item on or off, or ${more ? 'put' : 'puts'} only this item in that tool`
+    : itemOnly ? `${subj} ${more ? 'put' : 'puts'} only this item in that tool`
+    : itemSwitch ? `${subj} ${more ? 'turn' : 'turns'} only this item on or off in that tool.` : '';
   const tail = follows ? `Copies placed here follow ${follows}’s updates${shared ? '; a change you make to it here makes it your own' : ''}.` : '';
   const lead = itemOnly && follows
-    ? `${sw}; ${itemSwitch ? 'copies placed here follow' : 'the copy follows'} ${follows}’s updates${shared ? ', and a change you make to it here makes it your own' : ''}.`
+    ? `${sw}; ${itemSwitch || more ? 'copies placed here follow' : 'the copy follows'} ${follows}’s updates${shared ? ', and a change you make to it here makes it your own' : ''}.`
     : [sw ? (sw.endsWith('.') ? sw : `${sw}.`) : '', tail].filter(Boolean).join(' ');
-  return [shared, lead, 'Hooks and commands come only with the whole plugin.', ...notes].filter(Boolean).join(' ');
+  return [shared, ...switchNotes, lead, 'Hooks and commands come only with the whole plugin.', ...notes].filter(Boolean).join(' ');
 }
 
 /**
@@ -558,7 +562,7 @@ export const ownCopies = (row: LibraryRow, item: LibraryItem | undefined, tools:
 /** Where turning an Off item On puts it back, given its kept-out tools, for statusLine and switchLabel. */
 function offOnWords(item: LibraryItem | undefined, tools: readonly string[], forSwitch: boolean, ownClause = ''): string {
   const back = tools.filter(tool => !item?.except.includes(tool as HarnessId));
-  if (back.length === tools.length) return forSwitch ? `Click to put it in each tool below that can take it${ownClause}.` : 'On puts it in each tool below that can take it.';
+  if (back.length === tools.length) return forSwitch ? `Click to put it in each tool that can take it${ownClause}.` : 'On puts it in each tool below that can take it.';
   if (!back.length) return forSwitch ? 'Click to turn it on (kept out of every tool).' : 'Kept out of every tool; turn on in a tool below.';
   const place = back.length === 1 ? toolName(back[0]!) : `${back.length} of ${tools.length} tools`;
   return forSwitch ? `Click to put it back in ${place}${ownClause}.` : `On puts it back in ${place}${back.length === 1 ? ' only' : ''}.`;
@@ -718,7 +722,7 @@ export function sentences(words: RowWords) {
       const card = words.switchedOff.card ? `${words.switchedOff.line(where)} ${words.switchedOff.tag(where, canClear)}` : undefined;
       parts.push({ text: `Off in ${where}’s settings`, ...(card ? { card } : {}) });
     }
-    const ownText = own.length ? words.own(own) : '';
+    const ownText = own.length ? words.own(own, where) : '';
     const withCard = ownText ? [...parts].reverse().find(part => part.card) : undefined;
     if (withCard) withCard.card = `${withCard.card} ${ownText}`;
     // The tools that read this tool's copy now (row.readsFrom), on its own line.

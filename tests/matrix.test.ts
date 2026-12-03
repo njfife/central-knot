@@ -2276,17 +2276,17 @@ test('An opened plugin’s row says once, in its In each tool card, that copies 
   assert.equal(strips.length, 1);
   assert.equal(findAll(strips[0], el => el.className.split(/\s+/).includes('plugin-strip-follows')).length, 0);
   assert.equal(textOf(findById(tree, `shared-${from}-card`)),
-    'A switch here switches or puts only this item in that tool; copies placed here follow kit’s updates. Hooks and commands come only with the whole plugin.');
+    'Claude Code’s switch turns the whole plugin kit off. Other switches here put only this item in that tool; copies placed here follow kit’s updates. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole.');
   assert.deepEqual(findAll(tree, el => el.className.split(/\s+/).includes('details-tool-line')).map(textOf).filter(text => /follow|Switch for this item only/i.test(text)), []);
   const piPut = findById(tree, `line-${from}-pi-cli`);
   assert.deepEqual([piPut?.attrs.role, piPut?.attrs['aria-label']], ['switch', 'Put only triage here']);
-  // The Plugins page's view not read: no line offers a placement (Claude Code has a 1-item switch only), so the card omits placement wording.
+  // The Plugins page's view not read: no line offers a placement (Claude Code has a 1-item whole-plugin switch only), so the card omits placement wording.
   market.read.state = 'reading';
   pluginsView = null;
   market.read.data = undefined as unknown as typeof market.read.data;
   tree = libraryTable() as unknown as FakeNode;
   assert.equal(textOf(findById(tree, `shared-${from}-card`)),
-    'A switch here switches only this item in that tool. Hooks and commands come only with the whole plugin.');
+    'Claude Code’s switch turns the whole plugin kit off. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole.');
   findById(tree, `open-${from}`)!.click();
 });
 
@@ -2855,7 +2855,7 @@ test('active canonical plugin-linked row keeps quiet Put <plugin>’s eligible i
   const copilotAll = findById(tree, 'line-all-skills-triage-copilot-cli');
   const sharedCard = textOf(findById(tree, 'shared-skills-triage-card'));
   assert.ok(piSwitch, 'Pi keeps its ordinary item switch');
-  assert.equal(textOf(piAll), 'Put kit’s eligible items here', 'unticked Pi offers quiet whole placement beside its switch');
+  assert.equal(textOf(piAll), 'Put kit’s items here', 'unticked Pi offers quiet whole placement beside its switch');
   assert.match((piAll as unknown as { title?: string })?.title ?? piAll?.attrs.title ?? '', /^Puts kit’s skills and agents into Pi, following the plugin\./);
   assert.equal(openCodeAll, undefined, 'ticked OpenCode box omits Put all alternate');
   assert.equal(copilotAll, undefined, 'native Copilot CLI keeps solo switch without Put all alternate');
@@ -2913,7 +2913,7 @@ test('W12: canonical Put all never adopts another same-named marketplace’s nat
   findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
   await new Promise(done => setImmediate(done));
   const piAll = findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli');
-  assert.equal(textOf(piAll), 'Put kit’s eligible items here', 'proven marketplace A enables canonical Put eligible items');
+  assert.equal(textOf(piAll), 'Put kit’s items here', 'proven marketplace A enables canonical Put items');
   turnCalls.length = 0;
   piAll!.click();
   for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
@@ -3003,7 +3003,7 @@ test('W12: rendered canonical row detects independent local v2-only skill confli
   openKind('skills');
   findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
   await new Promise(done => setImmediate(done));
-  assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli')), 'Put kit’s eligible items here', 'stale v1 skill conflict in Pi does not suppress Put eligible items for v2 `new`');
+  assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli')), 'Put kit’s items here', 'stale v1 skill conflict in Pi does not suppress Put items for v2 `new`');
   pluginsView = null;
 });
 
@@ -3272,6 +3272,9 @@ test('W13: Library installed Claude Code skill line shows Uninstall plugin… an
       { kind: 'agent' as const, name: 'release-reviewer', description: '' },
     ],
     hooks: [{ declaredIn: 'hooks/hooks.json', event: 'SessionStart', at: 1 }],
+  }, {
+    tool: 'copilot-cli' as HarnessId, plugin: 'release-helper', marketName: 'team', version: '0.4.1', listed: true, source: opts.source ?? '/market',
+    items: [{ kind: 'skill' as const, name: 'release-notes', ...(opts.keyName ? { keyName: opts.keyName } : {}), description: 'Drafts release notes.' }],
   }];
   let detailNow: PluginDetail | null = mkDetail([
     { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
@@ -3516,7 +3519,7 @@ test('post-placement canonical plugin-linked row describes item-only Off switche
       .find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))) === label)!;
     const piLine = textOf(findNode(lineFor('Pi'), el => el.classList.contains('details-tool-line')));
     assert.equal(piLine.includes('Switch for this item only'), false, `tool line omits repeated Switch for this item only, got: ${piLine}`);
-    assert.equal(textOf(findById(tree, 'line-all-skills-release-notes-pi-cli')), 'Put release-helper’s eligible items here');
+    assert.equal(textOf(findById(tree, 'line-all-skills-release-notes-pi-cli')), 'Put release-helper’s items here');
     assert.ok(textOf(findById(tree, 'shared-skills-release-notes-card')).includes('A switch here puts only this item in that tool; the copy follows release-helper’s updates'), 'In each tool card describes item-only placement switches when Pi has one');
     // Observed OpenCode reader stays clean.
     const ocLine = textOf(findNode(lineFor('OpenCode'), el => el.classList.contains('details-tool-line')));
@@ -4036,7 +4039,7 @@ test('opened Library Skills suppresses exact cardless OpenCode mirror on Claude 
   const offPlainStatus = findNode(offPlainTree, el => el.classList.contains('details-status'))!;
   assert.equal(textOf(offPlainStatus), 'On puts it in each tool below that can take it.');
   assert.equal(offPlainStatus.classList.contains('details-status-quiet'), true);
-  assert.equal(findById(offPlainTree, 'switch-skills-off-plain')!.attrs['aria-label'], 'off-plain: off, in Central Knot only. Click to put it in each tool below that can take it.');
+  assert.equal(findById(offPlainTree, 'switch-skills-off-plain')!.attrs['aria-label'], 'off-plain: off, in Central Knot only. Click to put it in each tool that can take it.');
   findById(libraryTable() as unknown as FakeNode, 'open-skills-off-partial')!.click();
   const offPartialStatus = findNode(libraryTable() as unknown as FakeNode, el => el.classList.contains('details-status'))!;
   assert.equal(textOf(offPartialStatus), 'On puts it back in 4 of 6 tools.');
@@ -4272,16 +4275,19 @@ test('opened Library row usage keeps recent use and unread faults inline, draws 
     const claudeUsage = findById(onTree, 'usage-skills-active-claude-cli')!;
     assert.match(textOf(claudeUsage), /^used 2 days ago · 4 sessions$/);
     assert.equal(findById(claudeUsage, 'usage-info-skills-active-claude-cli'), undefined);
-    // Unread fault stays visible inline.
+    // Unread fault stays visible inline without a clock when undated.
     const codexUsage = findById(onTree, 'usage-skills-active-codex-cli')!;
     assert.match(textOf(codexUsage), /^use unknown: 2 session files couldn’t be read$/);
-    // Older recorded date gets a focusable clock button; standing unknown (Pi) and zero use / kept-out with no recorded use (OpenCode) get NO mark.
-    const copilotMark = findById(onTree, 'usage-info-skills-active-copilot-cli')!;
-    assert.equal(copilotMark.tag, 'button');
-    assert.match(textOf(findById(onTree, 'usage-info-skills-active-copilot-cli-card')!), /No use seen in 30 days · last used /);
-    assert.equal(textOf(findById(onTree, 'usage-skills-active-copilot-cli')!).replace(textOf(findById(onTree, 'usage-info-skills-active-copilot-cli-card')!), ''), '');
-    assert.equal(findById(onTree, 'usage-skills-active-pi-cli'), undefined, 'standing unknown without date draws no clock');
-    assert.equal(findById(onTree, 'usage-skills-active-opencode-cli'), undefined, 'zero use / kept-out without date draws no clock');
+    assert.equal(findNode(codexUsage, el => el.tag === 'svg'), undefined);
+    // Older recorded date stays inline with a decorative clock (NO button); standing unknown where tool has it on (Pi) says "use unknown" without a clock; kept-out / zero use (OpenCode) stays blank.
+    const copilotUsage = findById(onTree, 'usage-skills-active-copilot-cli')!;
+    assert.equal(findById(onTree, 'usage-info-skills-active-copilot-cli'), undefined);
+    assert.match(textOf(copilotUsage), /^last used 5 weeks ago$/);
+    assert.ok(findNode(copilotUsage, el => el.tag === 'svg'));
+    const piUsage = findById(onTree, 'usage-skills-active-pi-cli')!;
+    assert.equal(textOf(piUsage), 'use unknown');
+    assert.equal(findNode(piUsage, el => el.tag === 'svg' || el.tag === 'button'), undefined, 'standing unknown shows words alone');
+    assert.equal(findById(onTree, 'usage-skills-active-opencode-cli'), undefined, 'zero use / kept-out without date stays blank');
 
     // Canonical row Off everywhere hides all clocks (including older date) while keeping unread faults inline.
     findById(onTree, 'open-skills-idle-off')!.click();
@@ -4342,15 +4348,16 @@ test('Copilot CLI switched-off MCP line drops gear button, folds own settings in
     assert.ok(findById(tree, 'clear-switch-mcp-docs-copilot-cli'));
     assert.equal(textOf(findById(tree, 'copilot-off-shared-mcp-docs-copilot-cli')!),
       'Also enables “docs” in Copilot CLI plugin shared-docs (shared bare name).');
-    // Copilot CLI's own tools setting goes at the end of its state's (?) card; Claude Code's timeout (no state card) goes into In each tool (?).
+    // Copilot CLI's own tools setting goes at the end of its state's (?) card with tool subject & quoted field name; Claude Code's timeout goes into In each tool (?).
     assert.equal(textOf(findById(tree, 'line-info-mcp-docs-copilot-cli-card')!),
-      'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings. Keeps its own tools setting.');
+      'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.');
     assert.equal(textOf(findById(tree, 'shared-mcp-docs-card')!),
-      'Command, arguments, environment, or URL and headers are shared; the rest stays in each tool’s file. Claude Code keeps its own timeout setting.');
-    // Older-use clock beside Copilot CLI's non-empty line is paired in .details-tool-tail (never wraps alone) without leaking into .details-tool-line.
-    const copilotTail = findNode(copilotRow, el => el.classList.contains('details-tool-tail'))!;
-    assert.ok(copilotTail && findById(copilotTail, 'usage-mcp-docs-copilot-cli'), 'older clock glued in .details-tool-tail beside non-empty line');
-    assert.equal(textOf(findNode(copilotRow, el => el.classList.contains('details-tool-line'))!).includes('last used'), false, 'clock text stays out of .details-tool-line');
+      'Command, arguments, environment, or URL and headers are shared; the rest stays in each tool’s file. Claude Code keeps its own “timeout” setting.');
+    // Older-use date stays inline beside Copilot CLI's non-empty line with decorative clock and NO clock button.
+    const copilotUsage = findById(copilotRow, 'usage-mcp-docs-copilot-cli')!;
+    assert.match(textOf(copilotUsage), /^last used 5 weeks ago$/);
+    assert.ok(findNode(copilotUsage, el => el.tag === 'svg') && !findNode(copilotUsage, el => el.tag === 'button'));
+    assert.equal(textOf(findNode(copilotRow, el => el.classList.contains('details-tool-line'))!).includes('last used'), false, 'usage text stays out of .details-tool-line');
 
     // Without a shared enabled plugin, copilot-off-shared is absent too.
     state.home = { ...state.home, pluginItems: [] } as HomeView;
@@ -4369,7 +4376,7 @@ test('Copilot CLI switched-off MCP line drops gear button, folds own settings in
     state.home = { ...state.home, mcp: { ...state.home.mcp, tools: ['claude-cli'], items: [mcpFact] } } as HomeView;
     tree = libraryTable() as unknown as FakeNode;
     assert.equal(textOf(findById(tree, 'shared-mcp-docs-card')!),
-      'Command, arguments, environment, or URL and headers are shared; the rest stays in each tool’s file. Claude Code keeps its own timeout setting.');
+      'Command, arguments, environment, or URL and headers are shared; the rest stays in each tool’s file. Claude Code keeps its own “timeout” setting.');
   } finally {
     state.usage = prevUsage;
   }
@@ -4531,14 +4538,15 @@ test('W16 R1: plugin row In each tool card, Claude Code explanation on Uninstall
     assert.equal(claudeUninstall.attrs['aria-description'], claudeExplain);
     assert.equal(textOf(findById(skillTree, `shared-${skillRowId}-card`)!),
       `A switch here puts only this item in that tool; the copy follows release-helper’s updates. Hooks and commands come only with the whole plugin. ${claudeExplain}`);
-    // Older clock on Claude Code's line is glued to Uninstall inside .details-tool-tail (never wraps alone).
+    // Older date on Claude Code's line renders inline with decorative clock (no clock button, no .details-tool-tail wrapper).
     const claudeLine = findAll(skillTree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Claude Code')!;
-    const claudeTail = findNode(claudeLine, el => el.classList.contains('details-tool-tail'))!;
-    assert.ok(claudeTail && findById(claudeTail, `uninstall-${skillRowId}-claude-cli`) && findById(claudeTail, `usage-${skillRowId}-claude-cli`),
-      'clock mark sits in .details-tool-tail beside Uninstall link');
-    // Copilot CLI has the plugin installed and OFF -> static "Off" at right (Item 5).
+    const claudeUsage = findById(claudeLine, `usage-${skillRowId}-claude-cli`)!;
+    assert.match(textOf(claudeUsage), /^last used 5 weeks ago$/);
+    assert.ok(findNode(claudeUsage, el => el.tag === 'svg') && !findNode(claudeUsage, el => el.tag === 'button'));
+    // Copilot CLI has the plugin installed and OFF -> static "Off" at right (Item 5) and "Kept installed" in line (Item 6).
     const copilotLine = findAll(skillTree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
     assert.equal(textOf(findNode(copilotLine, el => el.classList.contains('tool-switch-word-own'))!), 'Off');
+    assert.equal(textOf(findNode(copilotLine, el => el.classList.contains('details-tool-line'))!), 'Kept installed');
     // Arming Uninstall removes the button, yet In each tool (?) STILL carries Claude Code's explanation (Item 2).
     claudeUninstall.click();
     await new Promise(done => setTimeout(done, 25));
@@ -4546,7 +4554,7 @@ test('W16 R1: plugin row In each tool card, Claude Code explanation on Uninstall
     assert.equal(findById(armedTree, `uninstall-${skillRowId}-claude-cli`), undefined);
     assert.ok(textOf(findById(armedTree, `shared-${skillRowId}-card`)!).includes(claudeExplain), 'explanation stays in In each tool (?) while Uninstall confirm is open');
 
-    // 3. Plugin agent row: Claude Code switch drops "Switches only this agent"; card says "switches or puts only this item".
+    // 3. Plugin agent row: Claude Code switch drops "Switches only this agent"; card says "turns only this item on or off, or puts only this item in that tool".
     openKind('agents');
     const agentRowId = 'agents-release-helper@team/release-reviewer';
     findById(libraryTable() as unknown as FakeNode, `open-${agentRowId}`)!.click();
@@ -4554,7 +4562,7 @@ test('W16 R1: plugin row In each tool card, Claude Code explanation on Uninstall
     const agentClaude = findAll(agentTree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Claude Code')!;
     assert.equal(textOf(findNode(agentClaude, el => el.classList.contains('details-tool-line'))!), '');
     assert.equal(textOf(findById(agentTree, `shared-${agentRowId}-card`)!),
-      'A switch here switches or puts only this item in that tool; copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
+      'A switch here turns only this item on or off, or puts only this item in that tool; copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
 
     // 4. Item 9: single exported copilotClearName rule in librarypages.ts.
     const { copilotClearName } = await import('../src/librarypages.ts') as { copilotClearName?: (row: unknown) => string | undefined };
@@ -4566,6 +4574,163 @@ test('W16 R1: plugin row In each tool card, Claude Code explanation on Uninstall
     assert.equal(copilotClearName!({ ...mcpOff, kind: 'skills' }), undefined);
     state.home = { ...state.home, mcp: { ...state.home.mcp, items: [{ ...mcpOff, copies: {} }] } } as HomeView;
     assert.equal(copilotClearName!({ ...mcpOff, kind: 'mcp' }), undefined);
+  } finally {
+    state.usage = prevUsage;
+    pluginsView = null;
+    nextPluginDetail = undefined;
+  }
+});
+
+test('W16 last list (Items 1, 2, 3): usage in words with no clock button, row head no recent use seen, Copilot MCP & single-item switch-scope cards, and sole-supplier Claude Code gating', async () => {
+  // Item 1a: usedCellWords says "no recent use seen" when an older use exists, "no use seen" otherwise.
+  assert.deepEqual((usedCellWords as (f: unknown, o: string, u?: boolean, older?: boolean) => unknown)({ noneSeen: true }, 'name', false, true),
+    { text: 'no recent use seen', hover: 'No use seen in 30 days.' });
+  assert.deepEqual((usedCellWords as (f: unknown, o: string, u?: boolean, older?: boolean) => unknown)({ noneSeen: true }, 'name', false, false),
+    { text: 'no use seen', hover: 'No use seen in 30 days.' });
+
+  const recentAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+  const olderAt = new Date(Date.now() - 40 * 86_400_000).toISOString();
+  const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const olderSkill = makeFact('legacy-deploy', {
+    on: true,
+    copies: { 'claude-cli': makeCopy('legacy-deploy'), 'copilot-cli': makeCopy('legacy-deploy'), 'codex-cli': makeCopy('legacy-deploy'), 'pi-cli': makeCopy('legacy-deploy'), 'antigravity-cli': makeCopy('legacy-deploy') },
+  });
+  const soleClaudePlugin: HomeView['pluginItems'] = [
+    {
+      tool: 'claude-cli', plugin: 'release-helper', source: '/market', marketName: 'team', version: '0.4.1', off: false, listed: true,
+      items: [
+        { kind: 'skill', name: 'release-notes', description: 'Notes.', path: 'skills/release-notes', keyName: 'release-notes' },
+        { kind: 'skill', name: 'changelog-check', description: 'Check.', path: 'skills/changelog-check', keyName: 'changelog-check' },
+      ],
+    },
+    {
+      tool: 'claude-cli', plugin: 'solo-kit', source: '/market', marketName: 'team', version: '1.0.0', off: false, listed: true,
+      items: [{ kind: 'skill', name: 'solo-skill', description: 'Solo.', path: 'skills/solo-skill', keyName: 'solo-skill' }],
+    },
+    {
+      tool: 'copilot-cli', plugin: 'shared-docs', source: '/market', marketName: 'team', version: '1.0.0', off: false, listed: true,
+      items: [{ kind: 'mcp', name: 'docs', description: '', runs: 'https://docs.example.test/mcp' }],
+    },
+  ];
+  const baseHome = makeFiveToolHome([olderSkill], { 'legacy-deploy': makeItem('legacy-deploy', true) }, soleClaudePlugin);
+  const homeSix: HomeView = {
+    ...baseHome,
+    sync: { ...baseHome.sync, managed: six },
+    skills: { ...baseHome.skills, tools: six },
+    mcp: { ...baseHome.mcp, tools: six },
+  };
+  const prevUsage = state.usage;
+  state.home = homeSix;
+  state.usage = {
+    state: 'ready',
+    gen: 20,
+    data: {
+      at: recentAt,
+      tools: [
+        { tool: 'claude-cli', sessions: 8, recent: 8, from: OLD_AT, tells: { skill: 'sure', mcp: 'sure', agent: 'sure' }, used: [{ kind: 'skill', name: 'legacy-deploy', sessions: [], last: olderAt }] },
+        { tool: 'copilot-cli', sessions: 4, recent: 4, from: OLD_AT, tells: { skill: 'sure', mcp: 'seen' }, used: [] },
+        { tool: 'codex-cli', sessions: 3, recent: 3, from: OLD_AT, tells: { skill: 'seen', agent: 'seen', mcp: 'sure' }, used: [] },
+        { tool: 'pi-cli', sessions: 0, recent: 0, from: OLD_AT, skipped: 2, unread: true, tells: { skill: 'sure', mcp: 'sure', agent: 'sure' }, used: [] },
+        { tool: 'opencode-cli', sessions: 3, recent: 3, from: OLD_AT, tells: { skill: 'sure', agent: 'sure' }, used: [] },
+        // antigravity-cli intentionally omitted (history not read)
+      ],
+    },
+  };
+  pluginsView = {
+    home: homeSix.home,
+    tools: six, clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [{
+      name: 'team', source: '/market', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder',
+      plugins: [
+        { name: 'release-helper', description: 'Helper.', version: '0.4.1', components: { skills: 2, skillNames: ['release-notes', 'changelog-check'], commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } },
+        { name: 'solo-kit', description: 'Solo.', version: '1.0.0', components: { skills: 1, skillNames: ['solo-skill'], commands: 1, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } },
+        { name: 'shared-docs', description: 'Docs.', version: '1.0.0', components: { skills: 0, commands: 0, agents: 0, mcp: 1, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } },
+      ],
+      states: {
+        'release-helper': { 'claude-cli': { state: 'installed', version: '0.4.1' }, 'copilot-cli': { state: 'not-installed' }, 'codex-cli': { state: 'not-installed' } },
+        'solo-kit': { 'claude-cli': { state: 'installed', version: '1.0.0' }, 'copilot-cli': { state: 'not-installed' }, 'codex-cli': { state: 'not-installed' } },
+        'shared-docs': { 'copilot-cli': { state: 'installed', version: '1.0.0' }, 'claude-cli': { state: 'not-installed' }, 'codex-cli': { state: 'not-installed' } },
+      },
+      switches: {
+        'release-helper': { entry: { id: 'p1', source: '/market', plugin: 'release-helper', marketName: 'team', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'installed', takes: true }, 'copilot-cli': { wanted: false, has: 'none', takes: true }, 'codex-cli': { wanted: false, has: 'none', takes: true }, 'pi-cli': { wanted: false, has: 'none', takes: true }, 'opencode-cli': { wanted: false, has: 'none', takes: true }, 'antigravity-cli': { wanted: false, has: 'none', takes: true } } },
+        'solo-kit': { entry: { id: 'p2', source: '/market', plugin: 'solo-kit', marketName: 'team', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'installed', takes: true }, 'copilot-cli': { wanted: false, has: 'none', takes: true }, 'codex-cli': { wanted: false, has: 'none', takes: true }, 'pi-cli': { wanted: false, has: 'none', takes: true }, 'opencode-cli': { wanted: false, has: 'none', takes: true }, 'antigravity-cli': { wanted: false, has: 'none', takes: true } } },
+        'shared-docs': { entry: { id: 'p3', source: '/market', plugin: 'shared-docs', marketName: 'team', on: true, except: [] }, tools: { 'copilot-cli': { wanted: true, has: 'installed', takes: true }, 'claude-cli': { wanted: false, has: 'none', takes: true }, 'codex-cli': { wanted: false, has: 'none', takes: true }, 'pi-cli': { wanted: false, has: 'none', takes: true }, 'opencode-cli': { wanted: false, has: 'none', takes: true }, 'antigravity-cli': { wanted: false, has: 'none', takes: true } } },
+      },
+    }],
+  } as unknown as PluginsView;
+  resetPageData(market.read);
+  market.details.clear();
+  market.previous.clear();
+  market.asking = undefined;
+  setRenderer(() => { libraryTable(); });
+  nextPluginDetail = async () => ({
+    skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false,
+    offered: true,
+    offeredItems: [
+      { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
+      { kind: 'skill', path: 'skills/solo-skill', key: 'solo-skill', name: 'solo-skill' },
+    ],
+  } as PluginDetail);
+  Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 220, outcome: undefined, busy: undefined });
+  openKind('skills');
+  try {
+    // Item 1b: opened legacy-deploy row — head says "no recent use seen"; Claude Code shows inline "last used 5 weeks ago" with decorative clock (NO button); Codex & Antigravity show inline "use unknown" with NO clock; Copilot CLI (read & none seen) is blank; undated unread (Pi) has NO clock.
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-legacy-deploy')!.click();
+    const legacyTree = libraryTable() as unknown as FakeNode;
+    const legacyHead = findAll(legacyTree, el => el.attrs['data-key'] === 'skills-legacy-deploy')[0]!;
+    assert.equal(textOf(findNode(legacyHead, el => el.classList.contains('ov-used'))!), 'no recent use seen');
+    const claudeUsage = findById(legacyTree, 'usage-skills-legacy-deploy-claude-cli')!;
+    assert.match(textOf(claudeUsage), /^last used 5 weeks ago$/);
+    assert.ok(findNode(claudeUsage, el => el.tag === 'svg'), 'older use keeps decorative clock');
+    assert.equal(findById(claudeUsage, 'usage-info-skills-legacy-deploy-claude-cli'), undefined, 'no clock button');
+    assert.equal(findById(legacyTree, 'usage-skills-legacy-deploy-copilot-cli'), undefined, 'read & none seen stays blank');
+    const codexUsage = findById(legacyTree, 'usage-skills-legacy-deploy-codex-cli')!;
+    assert.equal(textOf(codexUsage), 'use unknown');
+    assert.equal(findNode(codexUsage, el => el.tag === 'svg' || el.tag === 'button'), undefined, 'use unknown has no clock or mark');
+    const agyUsage = findById(legacyTree, 'usage-skills-legacy-deploy-antigravity-cli')!;
+    assert.equal(textOf(agyUsage), 'use unknown');
+    assert.equal(findNode(agyUsage, el => el.tag === 'svg' || el.tag === 'button'), undefined, 'Antigravity use unknown has no clock or mark');
+    const piUnread = findById(legacyTree, 'usage-skills-legacy-deploy-pi-cli')!;
+    assert.equal(textOf(piUnread), 'use unknown: 2 session files couldn’t be read');
+    assert.equal(findNode(piUnread, el => el.tag === 'svg'), undefined, 'undated unread omits clock glyph');
+
+    // Item 1c: Collecting state shows words alone (no clock glyph).
+    const savedUsage = state.usage;
+    state.usage = { state: 'reading', gen: 21 };
+    const readingTree = libraryTable() as unknown as FakeNode;
+    const collecting = findById(readingTree, 'usage-skills-legacy-deploy-claude-cli')!;
+    assert.equal(textOf(collecting), 'Collecting usage statistics…');
+    assert.equal(findNode(collecting, el => el.tag === 'svg'), undefined, 'collecting state omits clock glyph');
+    state.usage = savedUsage;
+
+    // Item 3: Sole-supplier Claude Code PluginRow omits "uninstall it to place just this skill here" on both Uninstall and In each tool (?), while keeping whole-plugin explanation; absent Antigravity stays blank (no "use unknown").
+    const soleId = 'skills-release-helper@team/release-notes';
+    findById(libraryTable() as unknown as FakeNode, `open-${soleId}`)!.click();
+    await new Promise(done => setTimeout(done, 25));
+    const soleTree = libraryTable() as unknown as FakeNode;
+    const soleUn = findById(soleTree, `uninstall-${soleId}-claude-cli`)!;
+    assert.equal(soleUn.attrs.title, 'Claude Code loads plugins whole.');
+    assert.equal(soleUn.attrs['aria-description'], 'Claude Code loads plugins whole.');
+    assert.equal(textOf(findById(soleTree, `shared-${soleId}-card`)!),
+      'A switch here puts only this item in that tool; the copy follows release-helper’s updates. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole.');
+    assert.equal(findById(soleTree, `usage-${soleId}-antigravity-cli`), undefined, 'absent plugin tool does not say use unknown');
+
+    // Item 2a: Single-item whole-plugin switch in Claude Code is NOT counted as itemSwitch and states whole-plugin scope (including commands) in In each tool (?).
+    const soloId = 'skills-solo-kit@team/solo-skill';
+    findById(libraryTable() as unknown as FakeNode, `open-${soloId}`)!.click();
+    await new Promise(done => setTimeout(done, 25));
+    const soloTree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findById(soloTree, `shared-${soloId}-card`)!),
+      'Claude Code’s switch turns the whole plugin solo-kit off, with its 1 command. Other switches here put only this item in that tool; copies placed here follow solo-kit’s updates. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole.');
+
+    // Item 2b: Installed Copilot CLI plugin MCP server states bare-name scope in In each tool (?) and qualifies remaining switches as "Other switches here".
+    openKind('mcp');
+    const mcpId = 'mcp-shared-docs@team/docs';
+    findById(libraryTable() as unknown as FakeNode, `open-${mcpId}`)!.click();
+    const mcpTree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findById(mcpTree, `shared-${mcpId}-card`)!),
+      'Copilot CLI goes by the name, so any other server named “docs” there goes off too. Other switches here put only this item in that tool; copies placed here follow shared-docs’s updates. Hooks and commands come only with the whole plugin.');
   } finally {
     state.usage = prevUsage;
     pluginsView = null;
