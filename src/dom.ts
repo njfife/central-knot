@@ -547,7 +547,7 @@ export function infoMark(id: string, label: string, text: Child | readonly Child
  * for an inner `.fold-body`, or omit it and pass `controls` when the caller draws the opened body outside `<details>`.
  */
 export function fold(
-  options: { id: string; toggleId: string; label: string; open: boolean; onToggle: (open: boolean) => void; bodyClass?: string; controls?: string },
+  options: { id: string; toggleId: string; label: string; open: boolean; onToggle: (open: boolean) => void; bodyClass?: string; controls?: string; title?: string },
   ...body: (Child | Child[])[]
 ): HTMLElement {
   let shown = options.open;
@@ -560,6 +560,6 @@ export function fold(
       options.onToggle(now);
     },
   },
-    h('summary.fold-head', { id: options.toggleId, 'aria-controls': options.controls }, options.label, icon('chevron-right', 12, 'tone-faint fold-chevron')),
+    h('summary.fold-head', { id: options.toggleId, 'aria-controls': options.controls, ...(options.title ? { title: options.title } : {}) }, options.label, icon('chevron-right', 12, 'tone-faint fold-chevron')),
     body.length ? h(`div.fold-body${options.bodyClass ? `.${options.bodyClass}` : ''}`, {}, ...body) : null);
 }
