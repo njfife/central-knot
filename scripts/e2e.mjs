@@ -29754,8 +29754,9 @@ async function stillLoadsFlow() {
   await fitsAtMinimum(b, 'Profiles ordinary Tools v alignment + 6 ticks + long keep-out preview row visibility', async () => {
     same('at 860×528, ordinary Tools v aligns across stateful and state-free rows', await toolsAligned(), { ok: true, aligned: true, statefulState: 'Turns on' });
   });
-  // Add a found-only skill beside the 6 tools so first-row-in-view at 860×528 also proves closed #pf-found keeps the first data row visible.
-  skill(join(kit, '.claude/skills'), 'found-check', '---\nname: found-check\ndescription: Found-only skill for first-row check.\n---\n\nFound.\n');
+  // Add a differing-copy found-only skill beside the 6 tools (so Add found items automatically leaves it in Found) to prove closed #pf-found keeps the first data row visible at 860×528.
+  skill(join(kit, '.claude/skills'), 'found-check', '---\nname: found-check\ndescription: Found-only skill for first-row check.\n---\n\nFound in Claude.\n');
+  skill(join(kit, '.codex/skills'), 'found-check', '---\nname: found-check\ndescription: Found-only skill for first-row check.\n---\n\nFound in Codex.\n');
   await b.click('#header-refresh');
   await bDone();
   // Untick Codex profile-wide so 6 profile tool ticks + long keep-out preview appear together with closed #pf-found at 860×528, and verify first data row's tick and name are usable inside the active scroller below sticky headings and above status bar.
