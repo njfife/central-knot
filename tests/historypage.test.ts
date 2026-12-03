@@ -669,6 +669,59 @@ test('History renders muted status on unmarked reversed whole-item switch rows o
   forgetHistoryFolds();
 });
 
+test('History renders Applied profile with Undo for applied entries while preserving Switched to and Undo switch for switches and older entries', () => {
+  forgetHistoryFolds();
+  state.page = 'history';
+  state.busy = undefined;
+  state.home = makeHome(['claude-cli', 'codex-cli'], ['claude-cli', 'codex-cli']);
+  state.home.skills.library.draft = {
+    key: 'draft', name: 'draft', on: true, hash: 'h',
+    versions: [{ hash: 'h', at: '2026-12-02T10:00:00.000Z', from: { how: 'edited', harness: 'claude-cli' } }],
+    except: [], applied: {}, own: {},
+  };
+  state.home.skills.library.notes = {
+    key: 'notes', name: 'notes', on: false, hash: 'h',
+    versions: [{ hash: 'h', at: '2026-12-02T10:00:00.000Z', from: { how: 'edited', harness: 'claude-cli' } }],
+    except: [], applied: {}, own: {},
+  };
+  const at = '2026-12-02T10:00:00.000Z';
+  state.history.state = 'ready';
+  state.history.data = [
+    { id: 'apply-undoable', at, key: 'profiles:switch', item: 'Everyday', kind: 'profile', losers: [], orderProved: true,
+      profile: { toName: 'Everyday', toId: 'everyday', applied: true, on: [{ id: 'skill:draft', name: 'draft' }], off: [] } } as HistoryEvent,
+    { id: 'apply-not-undoable', at, key: 'profiles:switch', item: 'Everyday', kind: 'profile', losers: [], orderProved: true,
+      profile: { toName: 'Everyday', toId: 'everyday', applied: true, on: [{ id: 'skill:notes', name: 'notes' }], off: [] } } as HistoryEvent,
+    { id: 'apply-undo-row', at, key: 'profiles:switch', item: 'Everyday', kind: 'profile', losers: [], orderProved: true,
+      profile: { toName: 'Everyday', undoOf: 'apply-prev', applied: true, on: [], off: [{ id: 'skill:draft', name: 'draft' }] } } as HistoryEvent,
+    { id: 'switch-undoable', at, key: 'profiles:switch', item: 'Focus', kind: 'profile', losers: [], orderProved: true,
+      profile: { toName: 'Focus', toId: 'focus', on: [{ id: 'skill:draft', name: 'draft' }], off: [] } },
+    { id: 'switch-undo-row', at, key: 'profiles:switch', item: 'Focus', kind: 'profile', losers: [], orderProved: true,
+      profile: { toName: 'Focus', undoOf: 'switch-prev', on: [], off: [{ id: 'skill:draft', name: 'draft' }] } },
+    { id: 'legacy-switch', at, key: 'profiles:switch', item: 'Legacy', kind: 'profile', losers: [], orderProved: true,
+      profile: { toName: 'Legacy' } },
+    { id: 'migrated-switch', at, key: 'profiles:switch', item: 'Old', kind: 'profile', losers: [], orderProved: true,
+      profile: { toName: 'Old', migrated: true, on: [], off: [{ id: 'skill:notes', name: 'notes' }] } },
+  ];
+  const page = draw();
+  const rowInfo = (id: string) => {
+    const row = findById(page, `history-row-${id}`)!;
+    const about = textOf(findNode(row, el => el.classList.contains('history-about')));
+    const btn = findById(row, `history-${id}`);
+    return { about, btn: btn ? textOf(btn) : null };
+  };
+  assert.deepEqual(rowInfo('apply-undoable'), { about: 'Applied profile Everyday: 1 item turned on.', btn: 'Undo' });
+  assert.deepEqual(rowInfo('apply-not-undoable'), { about: 'Applied profile Everyday: 1 item turned on.', btn: null });
+  assert.deepEqual(rowInfo('apply-undo-row'), { about: 'Undid Apply of profile Everyday: 1 item turned off.', btn: null });
+  assert.deepEqual(rowInfo('switch-undoable'), { about: 'Switched to Focus: 1 item turned on.', btn: 'Undo switch' });
+  assert.deepEqual(rowInfo('switch-undo-row'), { about: 'Undid the switch to Focus: 1 item turned off.', btn: null });
+  assert.deepEqual(rowInfo('legacy-switch'), { about: 'Switched to Legacy with each tool’s own switches, before profiles were sets of items.', btn: null });
+  assert.deepEqual(rowInfo('migrated-switch'), {
+    about: 'Profiles are sets of items now: 1 item Old held off in every tool is off now, and the switches profiles had set in tools are released.',
+    btn: 'Undo switch',
+  });
+  forgetHistoryFolds();
+});
+
 test('Legacy Synchronize everything History entries display, label, filter, and bold on Restore as Add found items automatically', async () => {
   forgetHistoryFolds();
   state.page = 'history';

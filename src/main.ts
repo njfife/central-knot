@@ -64,7 +64,7 @@ import { byHand, observe, passStarts, seenBefore, seenIn, type ToolsSeen } from 
 import { homePass, passTells, syncOnceReport, takenInReloads, type HomePass } from './homepass.ts';
 import { waysFrom } from './reload.ts';
 import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch, type PluginSide } from './profiles.ts';
-import { homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
+import { applyUndoRestoreId, consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
 import type { ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
@@ -134,6 +134,8 @@ let homeWritable = true;
 let lastManagedCount = 0;
 /** The open home's profiles as last read, with the one in use before (ProfilesView `inferred`), for the menu bar's Profile menu. */
 let lastProfiles: ProfilesView = { profiles: [] };
+/** One-shot inferred profile id to restore after undoing an Apply (so the status bar returns to `<Profile> · changed`). */
+let restoreInferred: { home: string; id: string } | undefined;
 /** The home those were read in (followProfiles): another home's starts with nothing remembered. */
 let lastHome: string | undefined;
 /** The library's live items as last read (profileplan.ts LiveItem): which profile is in use is worked out from them. */
@@ -1054,7 +1056,9 @@ function lookAgainSoon(passed: BackgroundPass) {
  */
 function followProfiles(profiles: ProfilesView, items = lastItems, plugins = lastPlugins): ProfilesView {
   const { inferred: _given, ...read } = profiles, before = lastHome === current?.home ? { view: lastProfiles, live: lastItems, plugins: lastPlugins } : undefined;
-  const inferred = inferredNow(before, { view: read, live: items, plugins }), view: ProfilesView = inferred ? { ...read, inferred } : read;
+  const { fallback, next } = consumeRestore(restoreInferred, current?.home, read.last);
+  restoreInferred = next;
+  const inferred = inferredNow(before, { view: read, live: items, plugins }, fallback), view: ProfilesView = inferred ? { ...read, inferred } : read;
   lastHome = current?.home;
   if (JSON.stringify([view, items, plugins]) === JSON.stringify([lastProfiles, lastItems, lastPlugins])) return view;
   lastProfiles = view;
@@ -1832,8 +1836,13 @@ app.whenReady().then(async () => {
   handle('instructions:undo-base', async (undo, home) => (home === current?.home && isBaseUndo(undo) ? undoBase(context(), await read(), undo) : otherHome));
   handle('history:restore', async (eventId, home, choice) => (home === current?.home && typeof eventId === 'string'
     ? await (async () => {
-      const past = (await readHistory(context())).find(entry => entry.id === eventId);
-      if (past?.kind === 'profile') { const tools = await toolsNow(); return undoSwitch(context(), tools, eventId, pluginSide(tools)); }
+      const history = await readHistory(context()), past = history.find(entry => entry.id === eventId);
+      if (past?.kind === 'profile') {
+        const tools = await toolsNow(), res = await undoSwitch(context(), tools, eventId, pluginSide(tools));
+        const restoreId = !res.stopped ? applyUndoRestoreId(history, eventId, lastProfiles.profiles) : undefined;
+        if (restoreId) restoreInferred = { home: current!.home, id: restoreId };
+        return res;
+      }
       // A tool's Manage switch has no Undo (History's row offers the reverse Manage act instead, not history:restore).
       if (past?.kind === 'managing') return { stopped: 'Turning a tool’s Manage switch has no Undo: use the entry’s button or the switch on its Harnesses card.', results: [], harnessWrites: 0, reloads: [] };
       // Add found items automatically switched on: its one Undo; that Undo's entry: its Restore (everything.ts).
@@ -1872,9 +1881,9 @@ app.whenReady().then(async () => {
     const deleted = await deleteProfile(context(), id);
     return deleted.problem ? deleted : { profiles: await profilesSaved() };
   });
-  handle('profiles:switch', async (id, home) => {
+  handle('profiles:switch', async (id, home, apply) => {
     if (home !== current?.home || typeof id !== 'string') return { stopped: elsewhere, on: [], off: [], left: [], results: [], reloads: [] };
-    const tools = await toolsNow(), result = await switchProfile(context(), tools, id, pluginSide(tools));
+    const tools = await toolsNow(), result = await switchProfile(context(), tools, id, pluginSide(tools), apply === true);
     return { ...result, view: await syncThenView() };
   });
   handle('sync:set', async on => { await saveSyncSetting(on === true); return current ? syncThenView() : null; });

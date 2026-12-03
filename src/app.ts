@@ -1476,7 +1476,15 @@ export const restoreEvent = (eventId: string, choice?: string, choiceTools?: rea
   if ((past?.kind !== 'profile' && past?.kind !== 'everything') || result.stopped) keepOwn([{ kind: (past && libraryEntry(past)?.kind) || 'agents', results: result.results, notices: result.notices }]);
   if (past?.kind === 'profile') {
     // Each item it turned back has its own History entry, with its own action: the band offers no Undo of the Undo.
-    if (result.stopped) tell({ page, text: `Undo switch to ${past.profile?.toName ?? past.item}: nothing was undone. ${result.stopped.replace(/ Nothing was undone\.$/, '')}`, warn: true, band: true, history: page !== 'history', refused: true });
+    if (result.stopped) {
+      const name = past.profile?.toName ?? past.item;
+      const lead = past.profile?.applied ? `Undo Apply of ${name}` : `Undo switch to ${name}`;
+      const why = result.stopped.replace(/ Nothing was undone\.$/, '');
+      const text = /^That (?:Apply|switch) has nothing to undo\.$/i.test(why) ? `${lead}: nothing to undo.`
+        : /^Nothing to undo:\s*/i.test(why) ? `${lead}: nothing was undone; ${why.replace(/^Nothing to undo:\s*/i, '')}`
+        : `${lead}: nothing was undone. ${why}`;
+      tell({ page, text, warn: true, band: true, history: page !== 'history', refused: true });
+    }
     // A plugin a press on Profiles turned on stays on: its Undo is the press's own (pluginstate.ts stillOnFromProfiles).
     // An item it turned off that a tool still loads (his own copy there) is named among what it left.
     else if (result.switched) turnedOutcome(page, 'Undone', { ...result.switched, since: [...result.switched.since ?? [], ...(state.home && past.profile ? leftLoadingAfter(past.profile, state.home) : [])] },
@@ -2408,8 +2416,8 @@ export const profileState = {
   renaming: undefined as string | undefined,
   /** The name as typed while renaming, kept across redraws. */
   draft: undefined as string | undefined,
-  /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row. */
-  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[] } | undefined,
+  /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row (`live` keeps changed profiles synced with the live plan while retaining hand-reverted `touched` rows). */
+  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[]; live?: boolean; touched?: string[] } | undefined,
   /** Profile id opened via the status bar menu's `See changes…`, keeping the unfiltered menu list across Changes/All until leaving Profiles. */
   fromMenu: undefined as string | undefined,
 };
@@ -2434,19 +2442,24 @@ function turnedOutcome(page: Page, lead: string, turned: NonNullable<ApplyResult
  * (profileplan.ts stillLoadAfter), each plugin it turned on or off whole in Claude Code (profileplan.ts wholeSaid), and Undo switch
  * only where History would offer it (profileplan.ts undoOffered).
  */
-const switchOutcome = (result: ProfileSwitchResult, page: Page) => turnedOutcome(page, `Switched to ${result.name}`, { ...result, plugins: wholeCounts({ steps: result.profile?.wholeSteps }) }, result.results, result.reloads, {
-  still: result.profile && state.home ? stillLoadAfter(result.profile, state.home) : '', whole: result.profile && state.home ? wholeSaid(result.profile, state.home) : '',
-  act: result.event && state.home && undoOffered(result, state.home)
-    ? { label: 'Undo switch', id: 'outcome-undo', title: 'Turn back each item this switch changed, where it is still as the switch left it', run: () => void restoreEvent(result.event!) } : undefined });
+const switchOutcome = (result: ProfileSwitchResult, page: Page, apply = !!result.profile?.applied) => {
+  const applied = apply || !!result.profile?.applied;
+  turnedOutcome(page, applied ? `Applied profile ${result.name}` : `Switched to ${result.name}`, { ...result, plugins: wholeCounts({ steps: result.profile?.wholeSteps }) }, result.results, result.reloads, {
+    still: result.profile && state.home ? stillLoadAfter(result.profile, state.home) : '', whole: result.profile && state.home ? wholeSaid(result.profile, state.home) : '',
+    act: result.event && state.home && undoOffered(result, state.home)
+      ? { label: applied ? 'Undo' : 'Undo switch', id: 'outcome-undo',
+        title: applied ? 'Turns back each item this Apply changed, unless something changed it since.' : 'Turn back each item this switch changed, where it is still as the switch left it',
+        run: () => void restoreEvent(result.event!) } : undefined });
+};
 
-/** Switches to a profile. The band says what changed, with Undo where History offers it; the menu bar follows. */
-export const switchToProfile = (id: string) => busy('Switching profile…', async page => {
-  const result = await api().switchProfile(id, state.home!.home);
+/** Switches to or applies a profile. The band says what changed, with Undo where History offers it; the menu bar follows. */
+export const switchToProfile = (id: string, apply = false) => busy(apply ? 'Applying profile…' : 'Switching profile…', async page => {
+  const result = await api().switchProfile(id, state.home!.home, apply);
   if (result.view) setHome(result.view);
   if (result.stopped) { announce(result.stopped); return; }
   profileState.changes = undefined;
   profileState.fromMenu = undefined;
-  switchOutcome(result, page);
+  switchOutcome(result, page, apply);
   if (state.page === 'history') await putHistory();
 });
 // A switch from the menu bar: its fresh view and result land together so switchOutcome asks undoOffered against the post-switch home, waiting while busy like backgroundRefresh.
@@ -2480,8 +2493,9 @@ export const saveProfileDef = (profile: ProfileEdit, said?: string, band = false
   if (result.id && (!profile.id || profile.restore || !profileState.open || !state.home!.profiles.profiles.some(each => each.id === profileState.open))) profileState.open = result.id;
   if (result.id && !profile.id) profileState.renaming = result.id;
   const saved = state.home!.profiles.profiles.find(each => each.id === (result.id ?? profile.id));
-  const afterInUse = !!saved && profileNowIn(state.home!).inUse.some(each => each.id === saved.id);
-  const mode = !saved ? 'other' : afterInUse ? 'in-use' : wasInUse ? (switchOfferedIn(state.home!, saved) ? 'apply' : 'in-use') : 'other';
+  const after = profileNowIn(state.home!), afterInUse = !!saved && after.inUse.some(each => each.id === saved.id);
+  const afterChanged = !!saved && after.changed?.id === saved.id;
+  const mode = !saved ? 'other' : afterInUse ? 'in-use' : afterChanged ? (switchOfferedIn(state.home!, saved) ? 'apply' : 'in-use') : wasInUse && !switchOfferedIn(state.home!, saved) ? 'in-use' : 'other';
   if (result.filled || (wasInUse && !afterInUse && !said)) tell({ page, band: true, text: saved ? saveProfileWords(saved.name, mode, !!result.filled) : 'Profile saved.' }, '', { checkProfile: false });
   else if (band && said) tell({ page, band: true, text: said }, '', { checkProfile: false });
   else announce(said ?? (saved ? saveProfileWords(saved.name, mode) : 'Profile saved.'), true);
