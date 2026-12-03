@@ -51,7 +51,7 @@ import { DIFFERS_REASON, selecting, stopSelecting } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { pluginOf } from './sourcelink.ts';
 import { beginWalk, focusWalk } from './firstsetup.ts';
-import { findInHome, holdOrder, keptNoticeList, noticeArrived, noticesKept, noticeUnseen, resultInHeader, rowByKey, standingBackgroundProblems, supersedes, turnOnRow, usageNotCollected } from './matrix.ts';
+import { findInHome, holdOrder, keptNoticeList, noticeArrived, noticesKept, noticeUnseen, resetTablesForHarness, resultInHeader, rowByKey, standingBackgroundProblems, supersedes, turnOnRow, usageNotCollected } from './matrix.ts';
 
 declare global { interface Window { centralKnot: DesktopApi } }
 const api = () => window.centralKnot;
@@ -71,10 +71,20 @@ export const KINDS: PageKind[] = ['skills', 'mcp', 'agents'];
 export const isKind = (tab: string | undefined): tab is PageKind => (KINDS as (string | undefined)[]).includes(tab);
 /** What a harness's page shows: one kind of item, its instruction file, its plugins, or where its files are. */
 export type HarnessTab = PageKind | 'instructions' | 'plugins' | 'about';
-/** Managed: Central Knot reads and writes this harness in this home (presence.ts managedTools), so it has a page. */
+/** Installed: this harness is present in this home (presence.ts presentTools), so it appears in Harnesses' strip. */
+export const harnessPresent = (home: HomeView, tool: HarnessId) => home.sync.present.includes(tool);
+/** Managed: Central Knot reads and writes this harness in this home (presence.ts managedTools), so it has tabs. */
 export const harnessManaged = (home: HomeView, tool: HarnessId) => home.sync.managed.includes(tool);
-/** A harness's page whose tool is no longer managed (uninstalled, or left out) closes, so it doesn't reopen by itself later. */
-function forgetLostHarness() { if (state.harness && state.home && !harnessManaged(state.home, state.harness)) state.harness = undefined; }
+/** A selected tool no longer installed in this home is forgotten, along with its Harnesses result and any Manage question for an absent tool. */
+function forgetLostHarness() {
+  if (!state.home) return;
+  forgetManageQuestion(state.home);
+  if (state.harness && !harnessPresent(state.home, state.harness)) {
+    const lost = state.harness;
+    state.harness = undefined;
+    if (state.outcome?.page === 'harnesses' && state.outcome.tool === lost) state.outcome = undefined;
+  }
+}
 /** The tab of the harness page on screen, if one is: Harnesses with a harness open that this home still manages. */
 export const harnessTabShown = (): HarnessTab | undefined => (state.page === 'harnesses' && state.harness && state.home && harnessManaged(state.home, state.harness) ? state.harnessTab : undefined);
 /** The kind whose table is on screen on a harness's page, if one is. */
@@ -173,7 +183,7 @@ export const state = {
   seenNotices: new Map<string, number>(),
   /** Whether the content is wide enough to dock an open row's details beside its table; set by the renderer's layout. */
   wide: false,
-  /** The harness whose page is open on Harnesses; none shows every harness. */
+  /** The tool selected on Harnesses (places.ts resolveHarness picks a default when unset). */
   harness: undefined as HarnessId | undefined,
   harnessTab: 'skills' as HarnessTab,
   /** The window chooses the sidebar shape until the person uses the toggle, which holds until the window crosses the rail breakpoint. */
@@ -1295,7 +1305,7 @@ function loadPageData(page: Page, { fresh = false, readId }: { fresh?: boolean; 
   if (page === 'instructions') return loadInstructions(readId);
   if (page === 'hooks') return loadInstructions(readId ?? state.home?.readId, true);
   if (page === 'sessions') return loadSessions(readId);
-  // Harnesses sums up each tool's instruction file and installs, as Instructions and Plugins read them. It only counts installs,
+  // Harnesses shows the selected tool's instruction file and installs, as Instructions and Plugins read them. It only counts installs,
   // so its Refresh reads the tools again without fetching every marketplace anew (Plugins' Refresh does that).
   if (page === 'harnesses') return Promise.all([loadInstructions(readId), absentKinds().includes('plugins') ? undefined : loadPlugins(false, readId)]).then(() => undefined);
   if (page === 'plugins') return loadPlugins(fresh, readId);
@@ -1328,7 +1338,7 @@ export const absentKinds = (): HomeKind[] => (state.home ? absentKindsIn(state.h
  */
 export const noToolManaged = (): boolean => !!state.home && !homeTools().length;
 
-/** Why a home has no tool managed, in one sentence: none installed, or the ones installed all left out (Harnesses' switches). */
+/** Why a home has no tool managed, in one sentence: none installed, or the ones installed all left out (Harnesses' Manage switch). */
 export const noToolManagedSentence = (view: HomeView): string => (view.sync.present.length
   ? `Central Knot manages none of the tools here: ${toolList(view.sync.present)} ${view.sync.present.length === 1 ? 'is' : 'are'} left out.` : noToolsSentence);
 
@@ -1366,18 +1376,14 @@ let moveRequested: 'visit' | 'back' | undefined;
 export const noteMove = (move: 'visit' | 'back' = 'visit') => { if (moveRequested !== 'back') moveRequested = move; };
 export const takeMove = () => { const moved = moveRequested; moveRequested = undefined; return moved; };
 
-export function showPage(page: Page, { repair = false } = {}) {
+export function showPage(page: Page, { repair = false, keepTable = false } = {}) {
   if (!repair) noteMove();
   // Plugins keep what they read while the person stays on them; every other page reads its data each time it opens.
   const stays = page === 'plugins' && state.page === 'plugins';
-  // The sidebar's Harnesses opens the list of every harness, except while an action runs: its result belongs to the harness it
-  // started on. Leaving a harness's page this way drops that page's result, as its own back arrow does.
-  const leavingHarness = page === 'harnesses' && !state.busy && !!state.harness;
   // A new page drops the last page’s result (plugin runs stay tied to their own place: pluginstate.ts pluginsResultPlace).
-  if (page !== state.page || leavingHarness) leaveResults(page);
+  if (page !== state.page) leaveResults(page);
   if (state.page === 'profiles' && page !== 'profiles' && profileState.fromMenu) { profileState.changes = undefined; profileState.fromMenu = undefined; }
-  if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); }
-  if (leavingHarness) state.harness = undefined;
+  if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); if (page === 'harnesses' && !keepTable) resetTablesForHarness(); }
   // Settings opens fresh (what its rows said last visit belongs to that visit); every other page reads its own data.
   state.page = page;
   if (page === 'settings') openSettings();

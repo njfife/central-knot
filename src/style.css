@@ -253,7 +253,7 @@ ul { list-style: none; }
 .header-bar { height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
 .page-title { flex: 1; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A list page's last result (renderer.ts resultHere): a full-width Row 2 under the 48px .header-bar while a result shows
-   (0px at rest), styled like .band so .page-title and tool breadcrumbs stay visible at every width. Folded, Row 2 holds a
+   (0px at rest), styled like .band so .page-title stays visible at every width. Folded, Row 2 holds a
    steady 57px min-height across 1-line, 2-line and problem variants so rapid clicks never shift rows below;
    shown whole (.result-whole), it expands in flow under .header-bar, capped to the window less 180px with sticky first line. */
 .header-result { flex: none; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 16px 5px; border-top: 1px solid var(--line); }
@@ -319,18 +319,13 @@ ul { list-style: none; }
 .problem-text { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .band-lines.lines-whole { gap: 4px; }
 .header-bar:has(.header-notice) > .page-title { flex: none; }
-/* A tool's breadcrumb beside a notice takes at most half the bar, its note shortened first, so the notice keeps its room. */
-.header-bar:has(.header-notice) > .page-title:has(.title-crumb) { max-width: 50%; }
 @container content (width < 900px) {
   /* Trim 8px of Library header spacing under 900px so a notice still fits beside the visible Library title on the 860 rail. */
   #header[data-page="library"] > .header-bar { gap: 8px; padding-inline: 12px; }
-  #header:not([data-page="library"]) > .header-bar:has(.header-notice) > .page-title:not(:has(.title-crumb)) { display: none; }
-  /* A tool's breadcrumb is the way back, never hidden: beside a notice it folds to ← and the tool (harnesspage.ts harnessTitle). */
-  .header-bar:has(.title-crumb):has(.header-notice) :is(.title-note, .crumb-word, .crumb-sep) { display: none; }
+  #header:not([data-page="library"]) > .header-bar:has(.header-notice) > .page-title { display: none; }
 }
 @container content (width < 780px) {
   #header[data-page="library"] > .header-bar:has(.header-notice) > .page-title { display: none; }
-  .header-bar:has(.title-crumb):has(.header-notice) :is(.title-harness, .harness-picker) { display: none; }
 }
 /* The sync notices in the header (matrix.ts headerNotices, placed by renderer.ts resultHere). With no result there, the newest
    in its two lines, on a faint fill of the colour of what the app does by itself (the sidebar's dot's), led by its compact
@@ -1283,11 +1278,16 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .overview-usage-meta .btn.link:hover:not(:disabled), .overview-usage-meta .btn.link:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
 @container content (width < 680px) { .overview-usage-text { min-height: 48px; } }
 /*
- * A row per installed tool (left-out tools dimmed in place, with a sub-row when Manage opens). The columns' widths are fixed
+ * A row per installed tool (left-out tools stay in place with ordinary-ink clickable names and a sub-row when Manage opens). The columns' widths are fixed
  * and the sessions cell keeps to one line, so no column or row moves when the sessions land; the room left goes to the Tool
  * column, where a tool's version goes under its name when it is narrow.
  */
 .overview-tools { display: flex; flex-direction: column; gap: 8px; }
+.tools-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.overview-tools > .fold { font-size: 12.5px; color: var(--ink-soft); }
+.overview-tools > .fold > summary { color: var(--ink-soft); }
+.overview-tools > .fold > summary:hover { color: var(--ink); }
+.other-apps-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .tools-table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 13px; }
 .tools-table th, .tools-table td { padding: 8px 12px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: middle; }
 .tools-table tbody tr:last-child > * { border-bottom: 0; }
@@ -1340,7 +1340,6 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .tools-version { display: inline-block; color: var(--ink-soft); white-space: nowrap; }
 .tools-table .tools-problem { margin: -2px 0; }
 .tools-row-out > th, .tools-row-out > td { color: var(--ink-soft); }
-.tools-row-out .tools-tool-out { opacity: 0.6; cursor: default; }
 .tools-out-body { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
 .tools-out-note { font-size: 12.5px; color: var(--ink-soft); }
 .tools-manage-row > td { padding: 8px 12px 10px; background: var(--chrome); }
@@ -1522,11 +1521,11 @@ span.ins-confirm { margin-top: 0; }
 .history-versions { grid-column: 3 / -1; list-style: none; margin: -4px 0 0 -8px; padding: 8px 0 2px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); }
 .history-version { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; color: var(--ink); }
 .history-version > .btn.link { height: auto; padding: 0; margin-left: 4px; }
-/* The question before a tool left out is managed again, in its History row, Harnesses card, or Overview tools sub-row (managecard.ts manageQuestion). */
+/* The question before a tool left out is managed again, in its History row, Harnesses left-out page, or Overview tools sub-row (managecard.ts manageQuestion). */
 .history-row > .manage-question { grid-column: 1 / -1; }
 /* An item's file, opened at its name's mark (historypage.ts fileMark), spans the row under the sentence and the actions. */
 .history-row > .details-file-only { grid-column: 1 / -1; }
-.history-row > .manage-question, .harness-manage > .manage-question, .tools-manage-row .manage-question { border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; padding: 8px 12px; }
+.history-row > .manage-question, .harness-out-ask > .manage-question, .tools-manage-row .manage-question { border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px; padding: 8px 12px; }
 .manage-question > .band-text { flex: 1 1 320px; color: var(--ink); }
 .manage-question > .band-text:has(.row-file-btn) { line-height: 22px; }
 .manage-question-mark { white-space: nowrap; }
@@ -1968,7 +1967,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-panel h3, .plugin-section h3 { margin: 0; font-size: 14px; font-weight: 650; }
 /* Tracks at least --tool-min wide, growing to share the panel width when few tools are present (no empty tracks) while 4+ tools line up in rows. */
 .plugin-tool-rows { --tool-min: 170px; --tool-gap: 24px; --tool-track: max(var(--tool-min), calc((100% - (var(--tool-row, var(--tool-count, 6)) - 1) * var(--tool-gap) - 1px) / var(--tool-row, var(--tool-count, 6)))); display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--tool-track), 100%), 1fr)); justify-items: start; align-items: start; gap: 10px var(--tool-gap); }
-/* No lone last box: five sit 3 + 2 and six 3 × 2 until all fit in one row; four sit 2 × 2 until four fit (as .harness-cards). */
+/* No lone last box: five sit 3 + 2 and six 3 × 2 until all fit in one row; four sit 2 × 2 until four fit. */
 @container plugin (width < 976px)  { .plugin-tool-rows[data-tools="5"] { --tool-row: 3; } }
 @container plugin (width < 1170px) { .plugin-tool-rows[data-tools="6"] { --tool-row: 3; } }
 @container plugin (width < 782px)  { .plugin-tool-rows[data-tools="4"] { --tool-row: 2; } }
@@ -1984,7 +1983,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-tool-state-row { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }
 .plugin-tool-state-row > .plugin-tool-state { text-wrap: auto; }
 .plugin-tool-state-row > .info-wrap { flex: none; }
-/* Status word and limit link on one line where they fit, separated by a dot that clips off when the link wraps (as .harness-count-part does). */
+/* Status word and limit link on one line where they fit, separated by a dot that clips off when the link wraps. */
 .plugin-tool-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; overflow-x: clip; max-width: 100%; }
 .plugin-tool-part { min-width: 0; max-width: 100%; }
 .plugin-tool-part:first-child { white-space: nowrap; }
@@ -2793,95 +2792,50 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 
 /* ---------- Harnesses ---------- */
 .harness-scroll { container-type: inline-size; padding: 12px var(--pad-end) 16px 16px; display: flex; flex-direction: column; gap: 12px; }
-/* Apps that run the tools or read their files (T3 Code, VS Code): a quiet list under the cards. */
-.other-apps { margin-top: 4px; }
-.other-apps-title { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-faint); }
-.other-apps ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.other-app { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; font-size: 12.5px; }
+/* Apps that run the tools or read their files (T3 Code, VS Code): inside Overview's closed fold. */
+.other-app { display: flex; flex-direction: column; gap: 1px; font-size: 12.5px; }
 .other-app-name { color: var(--ink); font-weight: 600; }
 .other-app-version { font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .other-app-says { color: var(--ink-soft); max-width: 90ch; }
 .harness-scroll > * { flex: none; }
 .harness-scroll > .tools-note { margin: 0; max-width: 80ch; }
-.harness-scroll > .tools-note:not(:has(> svg.icon)) { padding-left: 0; text-indent: 0; }
-.tools-note-mode { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; text-indent: 0; }
-/* Cap auto-fit tracks at --tool-count (dom.ts withToolCount) so a full-width file panel (1 / -1) never adds an empty column in a wide window. */
-.harness-cards {
-  --card-min: max(300px, calc((100% - (var(--tool-count, 6) - 1) * 12px - 1px) / var(--tool-count, 6)));
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--card-min)), 1fr)); grid-auto-flow: row dense; gap: 12px;
+.harness-scroll:has(> .empty) > #harness-plugins-cowork { align-self: center; }
+.tools-note-mode { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; text-indent: 0; font-size: 12px; color: var(--ink-soft); }
+/* Tool strip (harnesspage.ts toolStrip): ordinary buttons showing full tool names; wraps cleanly onto a second line when narrow. */
+.harness-strip-bar { flex: none; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.harness-strip { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--control-line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.harness-seg { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 0 9px; margin: -1px 0 0 -1px; border: 0; border-top: 1px solid var(--line); border-left: 1px solid var(--line); box-shadow: 1px 0 0 var(--line); background: none; color: var(--ink-soft); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.harness-seg:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.harness-seg:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.harness-seg:disabled { opacity: 0.5; cursor: default; }
+.harness-seg-on { background: var(--current); color: var(--ink); font-weight: 500; }
+.harness-seg-out-mark, .harness-seg-warn { flex: none; margin-left: 1px; }
+@container content (width < 720px) {
+  .harness-seg { padding: 0 7px; font-size: 12px; gap: 4px; }
+  .harness-tab { padding: 7px 8px; gap: 4px; font-size: 12.5px; }
 }
-.harness-cards > .details-file-only { grid-column: 1 / -1; }
-.harness-cards > .details-file-only > .file-open-box { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); border-left: 3px solid var(--accent); }
-.harness-cards > .harness-chooser { grid-column: 1 / -1; margin: 0; border-radius: 10px; border: 1px solid color-mix(in oklab, var(--warning) 42%, var(--line)); }
-.harness-card { container-type: inline-size; display: flex; flex-direction: column; color: var(--ink); }
-.harness-card.file-anchored { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--accent), var(--lift); }
-.harness-card.chooser-anchored { border-color: color-mix(in oklab, var(--warning) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--warning), var(--lift); }
-.harness-card-main { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 8px; }
-.harness-card-links { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 8px 8px; margin-top: -4px; }
-.harness-card-missing { color: var(--ink-soft); }
-.harness-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-button.harness-card-head { align-self: flex-start; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-button.harness-card-head:hover:not(:disabled) .harness-card-name { text-decoration: underline; }
-button.harness-card-head:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
-.harness-card-name { font-size: 14px; line-height: 20px; font-weight: 600; }
-.harness-card-status { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.harness-counts { display: grid; grid-template-columns: max-content minmax(3ch, max-content) minmax(0, 1fr); column-gap: 6px; row-gap: 4px; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
-.harness-count, .harness-count-group { display: contents; }
-.harness-count-label { color: var(--ink-soft); font-size: 12px; }
-.harness-count-value { font-weight: 600; font-variant-numeric: tabular-nums; font-size: 12.5px; white-space: nowrap; justify-self: start; text-align: left; }
-.harness-count-dash { justify-content: flex-start; gap: 4px; width: auto; min-width: 20px; height: 20px; padding: 0 5px 0 4px; margin: -2px 0 -2px -4px; font: inherit; font-weight: 600; }
-/* Routine count notes stay softer than labels so unread warnings and attention links stand out cleanly in both themes. */
-.harness-count-note { color: color-mix(in oklab, var(--ink-soft) 78%, var(--ink-faint)); font-size: 11.5px; min-width: 0; overflow-wrap: anywhere; }
-.harness-count-warn { color: color-mix(in oklab, var(--warning) 84%, var(--ink-soft)); cursor: default; }
-.harness-count-note.harness-count-warn { font-weight: 500; }
-.harness-count-note-line { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 2px; min-width: 0; }
-.harness-count-note-line > .info-wrap { margin: -2px 0; }
-.harness-count-parts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; overflow-x: clip; }
-.harness-count-part { white-space: nowrap; }
-.harness-count-part:not(:first-child)::before { content: "·"; display: inline-block; width: 9px; margin-left: -9px; text-align: center; color: var(--ink-faint); }
-.harness-count-span { grid-column: 2 / -1; }
-.harness-count-link { all: unset; cursor: pointer; color: var(--accent-ink); font: inherit; overflow-wrap: anywhere; }
-.harness-count-link:hover:not(:disabled) { text-decoration: underline; }
-.harness-count-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
-.harness-count-link:disabled { opacity: 0.5; cursor: default; }
-.harness-card-attention { all: unset; box-sizing: border-box; display: inline-flex; align-items: flex-start; gap: 6px; max-width: 100%; min-width: 0; min-height: 24px; padding: 3px 6px; border-radius: 6px; font-size: 12px; line-height: 16px; color: var(--warning); cursor: pointer; }
-.harness-card-attention > svg { flex: none; margin-top: 2px; }
-.harness-card-attention-label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.harness-card-attention-tail { white-space: nowrap; }
-.harness-card-attention-tail > svg { display: inline-block; vertical-align: -2px; margin-left: 3px; }
-.harness-card-attention:hover:not(:disabled) { background: var(--hover); text-decoration: underline; }
-.harness-card-attention:hover:not(:disabled) .harness-card-attention-label { text-decoration: underline; }
-.harness-card-attention:disabled { opacity: 0.5; cursor: default; }
-.harness-card-attention:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.harness-card-path { display: flex; min-width: 0; font-size: 12px; color: var(--ink-soft); margin-top: auto; padding: 0 14px 10px; }
-.harness-card-path > .path-text { min-width: 0; max-width: 100%; }
-.harness-card-next { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-/* Compact footer: a tool's Manage switch (managecard.ts) and middle-cut config path share one row on managed cards so
-   switches stay level across a row; on a left-out card, or when its question opens beneath the switch, the footer wraps
-   so Manage and the path stay readable. */
-.harness-card-foot { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: auto 14px 0; padding: 8px 0 10px; border-top: 1px solid var(--line); }
-.harness-card-foot:has(.manage-question), .harness-card-out .harness-card-foot { flex-wrap: wrap; align-items: flex-start; }
+/* Tabs row and Managed switch (harnesspage.ts oneHarness, leftOutPage; managecard.ts manageRow). */
 .harness-manage { display: flex; flex-direction: column; gap: 6px; flex: none; min-width: 0; }
-.harness-card-out .harness-manage { flex: 0 1 auto; max-width: 100%; }
-.harness-manage:has(> .manage-question) { flex: 1 0 100%; }
-.harness-manage-head { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: 12.5px; font-weight: 600; }
-.harness-manage-head > .info-wrap { margin-left: -4px; flex: none; }
-.harness-manage-note { margin: 0; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.harness-card-foot > .harness-card-path { margin: 0 0 0 auto; padding: 0; flex: 0 1 auto; min-width: 0; line-height: 20px; }
-
-/* A harness's page: the window header carries "Harnesses / <harness>", its name a picker of the managed ones; below it, its tabs. */
-.page-title:has(.title-crumb) { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.title-crumb { flex: none; font-size: 16px; font-weight: 600; }
-.title-crumb:disabled { opacity: 0.5; cursor: default; }
-.title-harness, .harness-picker { flex: none; }
-/* The picker in the title's own type, framed only while hovered or focused; its chevrons say it opens. */
-.harness-picker select { field-sizing: content; height: 28px; max-width: 220px; margin-left: -4px; padding: 0 26px 0 4px; border-color: transparent; background: transparent; box-shadow: none; font: 600 16px/24px var(--sans); text-overflow: ellipsis; }
-.harness-picker select:hover:not(:disabled), .harness-picker select:focus-visible { border-color: var(--control-line); background: var(--hover); }
-.harness-picker select:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.title-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 400; color: var(--ink-soft); margin-left: 4px; }
-.harness-bar { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 0; border-bottom: 1px solid var(--line); min-height: 44px; }
-.harness-tabs { flex: 1; min-width: 0; display: flex; flex-wrap: nowrap; align-self: stretch; align-items: stretch; gap: 2px; padding: 0 0 0 16px; }
+.harness-manage-head { display: flex; align-items: center; gap: 8px; min-height: 20px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.harness-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 0 16px; border-bottom: 1px solid var(--line); min-height: 40px; }
+.harness-tabs { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-self: stretch; align-items: stretch; gap: 2px; padding: 0; }
+.harness-bar-end { flex: none; margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding-block: 6px; }
+.harness-bar > .harness-manage { flex: none; margin-left: auto; padding-block: 6px; }
+.harness-bar-problems { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 6px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--warning); white-space: nowrap; cursor: pointer; }
+.harness-bar-problems:hover:not(:disabled) { background: var(--hover); text-decoration: underline; }
+.harness-bar-problems:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.harness-bar-problems:disabled { opacity: 0.5; cursor: default; }
+@container content (width < 760px) {
+  .harness-bar:has(#harness-problems) { row-gap: 0; }
+  .harness-bar:has(#harness-problems) > .harness-tabs { flex-basis: 100%; margin-inline: -16px; padding-inline: 16px; border-bottom: 1px solid var(--line); }
+  .harness-bar:has(#harness-problems) > .harness-bar-end { flex-basis: 100%; justify-content: space-between; padding-block: 4px; }
+}
+.harness-bar-out { padding-block: 8px; }
+.harness-bar-out > .harness-manage { padding-block: 0; }
+.harness-out-text { flex: 1 1 280px; min-width: 0; font-size: 13px; color: var(--ink-soft); }
+.harness-out-ask { display: flex; flex-direction: column; gap: 8px; }
+.harness-out-ask.file-anchored > .manage-question { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); box-shadow: inset 3px 0 0 var(--accent); }
+.harness-out-ask > .details-file-only > .file-open-box { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); border-left: 3px solid var(--accent); }
 /* The tabs look like the marketplace tabs (shared rules above); each is inline-flex for its count and keeps its label on one line. */
 .harness-tab { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .harness-tab:hover:not(:disabled) { color: var(--ink); }
@@ -2918,6 +2872,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 /* Its two groups sit side by side from about 860px of pane, each growing to 640px and then staying beside the other; the card
    is as wide as its groups, so no empty frame runs on past them. */
 .harness-about { padding: 16px; display: flex; flex-wrap: wrap; gap: 16px 48px; width: fit-content; max-width: 100%; }
+.harness-out-about { width: 100%; }
 .harness-about-column { flex: 0 1 auto; display: flex; flex-direction: column; gap: 16px; min-width: 0; max-width: 640px; }
 /* A note after a path ("(empty; new skills go here)") wraps whole onto a line of its own rather than into stubs. */
 .harness-path { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; min-width: 0; }
@@ -2932,7 +2887,7 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-page .toolbar-end > .fold > summary { margin-left: 0; white-space: nowrap; }
 .harness-page .legend-band { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .harness-page .legend-band .legend { padding: 0; }
-.harness-page .row-file-btn { width: 28px; height: 28px; border-radius: 6px; }
+.harness-tab-body .row-file-btn { width: 28px; height: 28px; border-radius: 6px; }
 .section-jump { flex: none; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 5px 16px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: 12px; }
 .section-jump-lead { color: var(--ink-faint); }
 .section-jump-link { all: unset; display: inline-flex; align-items: baseline; color: var(--accent-ink); cursor: pointer; white-space: nowrap; }
@@ -2956,29 +2911,11 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .ins-go-base:hover:not(:disabled) { text-decoration: none; }
 .ins-go-base:hover:not(:disabled) .ins-go-label { text-decoration: underline; }
 .ins-go-wait { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid color-mix(in oklab, var(--warning, #d29922) 60%, transparent); border-radius: 999px; font-size: 11.5px; line-height: 18px; color: var(--warning); }
-/* A wide card lays its counts in two groups side by side: the three kinds, then its instruction file and plugins. Below 600px
-   (a 2×2 grid at 1280) one column keeps notes such as "2 managed · 3 unmanaged" on one line. */
-@container (min-width: 600px) {
-  .harness-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; align-items: start; }
-  .harness-count-group { display: grid; grid-template-columns: max-content minmax(3ch, max-content) minmax(0, 1fr); column-gap: 10px; row-gap: 4px; align-items: baseline; }
-}
-/* Two harnesses fit across from the minimum window, three at 1316 through 1728 (six as 3 × 2, never 4 + 2 or 5 + 1); four
-   sit 2 × 2, or four across once each card can be 310px wide; never three and one. */
-.harness-cards[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@container (min-width: 1300px) { .harness-cards[data-count="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@container (max-width: 600px) { .harness-cards[data-count="4"] { grid-template-columns: minmax(0, 1fr); } }
-/* The smallest window (860×560): the cards' padding, gaps and count rows a little tighter, so more of the grid shows; the gap
-   between columns stays the 12px --card-min counts on. After the rules above, so it wins; a taller window keeps them. The 18px
-   count row still holds the dash's 16px box. */
 @media (max-height: 680px) {
   .harness-scroll { padding-top: 8px; gap: 8px; }
-  .harness-cards { row-gap: 8px; }
-  .harness-card-main { gap: 6px; padding-top: 10px; padding-bottom: 10px; }
-  .harness-counts { row-gap: 2px; padding-top: 6px; line-height: 18px; }
-  .harness-card-links { padding-bottom: 6px; }
-  .harness-card-foot { padding: 6px 0 8px; }
 }
 @media (max-height: 600px) {
+  .harness-strip-bar { padding-block: 4px; }
   .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) { gap: 6px; padding-top: 8px; }
   .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tools-head { margin-bottom: -4px; }
   .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tool { padding-block: 5px; }
@@ -2988,7 +2925,6 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
   .harness-page:has(.harness-tab-body.ov-page) > .harness-bar .harness-tab { padding-block: 5px; }
   .harness-page:has(.harness-tab-body.ov-page) .section-jump { padding-block: 3px; }
 }
-@container (min-width: 960px) and (max-width: 1920px) { .harness-cards[data-count="6"] { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 /* "Not in <harness>" and Off: quieter headings than On and Not synced. */
 .ov-section-away .ov-section-label { flex-wrap: wrap; row-gap: 2px; }
 .ov-section-away .ov-section-label > strong { font-weight: 500; color: var(--ink-soft); }
@@ -2998,13 +2934,11 @@ button.harness-card-head:disabled { opacity: 0.5; cursor: default; }
 .harness-tab-none:not(.selected):hover { color: var(--ink); }
 .harness-page .empty-body { text-wrap: balance; }
 /* A tab's empty state starts under the tab bar, where every other tab's content starts, so switching tabs doesn't move the eye. */
-.harness-page .empty { justify-content: flex-start; padding-top: 48px; }
+.harness-page .empty { flex: none; min-height: 0; justify-content: flex-start; padding-top: 48px; }
 /* The separating dot before a section note: even space on both sides. */
 .ov-section-after { gap: 0; }
 .ov-section-label > .ov-section-after { margin-left: 0; }
 .ov-section-dot { margin: 0 8px 0 0; color: var(--ink-faint); }
-/* One or two harnesses don't stretch across a wide window: each card is at most about 560px wide. */
-.harness-cards[data-count="1"], .harness-cards[data-count="2"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 560px)); }
 .ov-section-after > .text-action { padding-left: 0; margin-left: 0; }
 
 /* Git repo: Library items and base instructions kept in a git repo, with Pull and Push. */

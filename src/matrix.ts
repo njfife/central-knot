@@ -41,7 +41,7 @@ import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHIN
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
-import { focusWhenDone, hasOrWaitsFocus, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
+import { focusWhenDone, hasOrWaitsFocus, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, harnessManaged, harnessPresent, harnessTabShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
 import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fold, h, icon, infoCardId, infoMark, middle,
   pathText, runAfterLayout, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
@@ -666,11 +666,6 @@ const newView = () => ({
 type View = ReturnType<typeof newView>;
 /** The views tables keep between draws: the Library's (its Files view's too), and each kind's for its tabs under Harnesses, apart from the Library's. */
 const views: Record<PageKind | 'library', View> = { library: newView(), skills: newView(), mcp: newView(), agents: newView() };
-/**
- * Opens a harness's page already narrowed, for a harness card's "different copies" link (harnesspage.ts goHarness): the first
- * draw there keeps this filter. The Library opens through openKind.
- */
-export const showFiltered = (which: PageKind, filter: Filter, harness: Tool) => { startFresh(views[which], harness); views[which].filter = filter; };
 /** A view drawn for another place (a tool's tab, or the Library) starts with no filter, From, Find text, open row or menu from the last one. */
 function startFresh(table: View, harness: Tool | undefined) {
   Object.assign(table, { filter: 'all', from: 'anywhere', comparing: undefined, openFile: undefined, shownFor: harness, unusedCounted: false, legendOpen: false, filterOpen: false, differRoom: 0 });
@@ -1124,7 +1119,18 @@ function copyQuote(skill: ItemRow, tool: Tool, others: Tool[]): Child[] | undefi
   return text ? [inMarks(text)] : undefined;
 }
 
-type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out' | 'harness';
+type CopySurface = 'card' | 'walk' | 'waiting' | 'taken-out';
+export const OPENCODE_SHARED_NOTE = 'OpenCode reads this skill from Claude Code’s skills folder.';
+/** Whether OpenCode has a verified, enabled shared-folder read route from Claude Code for `key` (said on Overview and tool-tab copy choices). */
+export function openCodeReadsFromClaude(home: HomeView | undefined, kind: PageKind, key: string): boolean {
+  if (!home || kind !== 'skills' || !harnessManaged(home, 'opencode-cli') || !harnessManaged(home, 'claude-cli')) return false;
+  if (!home.skills.tools.includes('opencode-cli') || !home.skills.tools.includes('claude-cli')) return false;
+  if (home.skills.unread.includes('opencode-cli') || home.skills.unread.includes('claude-cli')) return false;
+  const fact = home.skills.items.find(item => item.key === key), load = fact?.loads?.['opencode-cli'];
+  if (!fact || !load || load.in !== 'claude-cli' || fact.readsFrom?.['opencode-cli'] !== 'claude-cli') return false;
+  if (fact.copies['opencode-cli'] || fact.cannot['opencode-cli'] || fact.unseen?.['opencode-cli'] || fact.unseen?.['claude-cli']) return false;
+  return !load.switchedOff && !fact.switchedOff?.includes('opencode-cli') && !fact.switchProblem?.['opencode-cli'];
+}
 /** Each card's tool group in column order (same-hash copies grouped into one card, its first tool the representative). */
 const copyGroups = (t: Table, skill: ItemRow): Tool[][] => {
   const compared = toolsFor(t, skill.kind).filter(tool => skill.copies[tool] !== undefined && !skill.cannot?.[tool]);
@@ -1218,14 +1224,12 @@ function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => 
   const openOcc = page ? page.place.occurrenceId : open?.occurrenceId;
   const showing = !inFiles && !!open && open.id === id && !!openOcc?.startsWith(`${surface}-`);
   const panel = !page && showing ? filePanel(t, skill, open!, true) : null;
-  const ampList = (items: string[]) => (items.length < 2 ? items[0] ?? '' : `${items.slice(0, -1).join(', ')} & ${items.at(-1)}`);
-  const titleSpan = surface === 'harness'
-    ? h('span', {}, h('strong.item-name', {}, skill.name ?? skill.key), ' · ', ampList(compared.map(entry => names[entry])))
-    : h('span', {}, 'Which copy of ', surface === 'card' ? '' : `the ${lib.words.item} `, h('strong.item-name', {}, skill.name ?? skill.key), ` should ${compared.length + reached.size > 2 ? 'every tool' : 'both tools'} use?`);
+  const titleSpan = h('span', {}, 'Which copy of ', surface === 'card' ? '' : `the ${lib.words.item} `, h('strong.item-name', {}, skill.name ?? skill.key), ` should ${compared.length + reached.size > 2 ? 'every tool' : 'both tools'} use?`);
+  const sharedNote = t.tool && surface === 'card' && openCodeReadsFromClaude(state.home, skill.kind, skill.key) ? ` ${OPENCODE_SHARED_NOTE}` : '';
   return h('div.compare-block', {},
     h('p.compare-title', {}, icon('circle-question-mark', 14, 'tone-warning'), titleSpan),
     // The choice takes it into Central Knot: the copies it replaces become its versions, each of which can be made current later.
-    h('p.compare-note', {}, choiceSummary(receiving.map(entry => names[entry]))),
+    h('p.compare-note', {}, choiceSummary(receiving.map(entry => names[entry])), sharedNote),
     h(`div.compare-choices${inFiles ? '' : '.compare-marked'}${showing ? '.file-anchored' : ''}`, {}, groups.map(choice)),
     read, panel);
 }
@@ -1444,6 +1448,7 @@ export { brandMark };
  */
 function outcomeShown(outcome: Outcome, t: Table | undefined): boolean {
   if (outcome.page !== state.page) return false;
+  if (outcome.page === 'harnesses' && outcome.tool && state.harness !== outcome.tool) return false;
   const about = (id: string) => (outcome.rows ?? []).some(row => rowId(row.kind, row.key) === id);
   // A newer result (an Undo that brings the question back) is still said.
   const choosing = t?.view.comparing && (outcome.said ?? 0) <= t.view.openedAt && about(t.view.comparing) && rowsIn(t).some(skill => idOf(skill) === t.view.comparing && differs(skill));
@@ -1456,7 +1461,7 @@ function outcomeShown(outcome: Outcome, t: Table | undefined): boolean {
  * pages, Harnesses (but a tool's Instructions tab, whose result sits on its card) and Plugins (pluginspage.ts pluginsResult).
  */
 export const resultInHeader = () => state.page === 'library' || state.page === 'plugins'
-  || (state.page === 'harnesses' && !(state.harness && state.harnessTab === 'instructions'));
+  || (state.page === 'harnesses' && harnessTabShown() !== 'instructions');
 
 /** A Copy button (icon and title carry "Copy"; optional chip label); flashes check and announces on click. */
 export function reloadButton(item: { chip?: string; command: string; title: string }, id: string): HTMLElement {
@@ -1595,9 +1600,9 @@ function syncOffBand(t: Table): HTMLElement | null {
 }
 
 /**
- * What the background passes copied where it was missing, every kind's items, and where (model.ts caughtUpNames): shown on the
- * Harnesses list with the view that brought it (the next read brings only what passes did since), until dismissed; once
- * dismissed, it comes back only for a different catch-up (other items, or other tools). Null when there is none, or once dismissed.
+ * What the background passes copied where it was missing, every kind's items, and where (model.ts caughtUpNames): shown on
+ * Harnesses' selected tool page with the view that brought it (the next read brings only what passes did since), until dismissed;
+ * once dismissed, it comes back only for a different catch-up (other items, or other tools). Null when there is none, or once dismissed.
  */
 export function caughtUpBand(home: HomeView): HTMLElement | null {
   const { items, tools } = caughtUpNames(home);
@@ -2515,9 +2520,15 @@ const backWords = () => (filesFrom.tool ? { label: names[filesFrom.tool], name: 
 export function backFromFiles() {
   const { tool } = filesFrom;
   noteMove('back');
-  // Back to a tool's Skills tab as harnesspage.ts goHarness sets it (Harnesses opens on its list), its view as it was (Files
-  // draws the Library's), its open row counted as opened on this visit, so a copy question stays open.
-  if (tool) { showPage('harnesses'); Object.assign(state, { harness: tool, harnessTab: 'skills' }); views.skills.openedOn = state.visit; rerender(); } else leaveFiles();
+  // Exception to harnesspage.ts goHarness (documented in places.ts): shares installed/managed validity, returning to a managed
+  // tool's Skills tab without resetting its table so Find, filters and an open copy question survive Files Back.
+  if (tool) {
+    const home = state.home, present = !!home && harnessPresent(home, tool), isManaged = present && harnessManaged(home!, tool);
+    state.harness = present ? tool : undefined;
+    // Predict showPage's visit increment so tableOf's draw inside showPage keeps an opened differing row open.
+    if (isManaged) { state.harnessTab = 'skills'; views.skills.openedOn = state.visit + (state.page === 'harnesses' ? 0 : 1); }
+    showPage('harnesses', { keepTable: true });
+  } else leaveFiles();
 }
 
 /**

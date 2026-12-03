@@ -11,7 +11,7 @@ export const toolNames: Record<HarnessId, string> = { 'claude-cli': 'Claude Code
 /** Short column names for compact tool headers (Plugins table): drops "Code"/"CLI" where unambiguous, keeps single-word names whole. */
 export const toolShortNames: Record<HarnessId, string> = { 'claude-cli': 'Claude', 'copilot-cli': 'Copilot', 'codex-cli': 'Codex', 'pi-cli': 'Pi', 'opencode-cli': 'OpenCode', 'antigravity-cli': 'Antigravity' };
 
-/** What is said about Cowork where Claude desktop is here (presence.ts, hasCowork): on Claude Code's card, and on a plugin's page. */
+/** What is said about Cowork where Claude desktop is here (presence.ts, hasCowork): on Claude Code's Plugins tab, and on a plugin's page. */
 export const coworkWords = {
   card: 'uses the plugins in your Claude account',
   plugin: 'Cowork: add plugins in Claude desktop, under Customize › Plugins.',

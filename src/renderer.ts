@@ -18,7 +18,7 @@ import { autoAddName, kindNouns, pageNames } from './words.ts';
 import { rowCount } from './pluginrows.ts';
 import { libraryPage, notRead } from './pages.ts';
 import { overviewPage } from './overview.ts';
-import { harnessesPage, harnessTitle } from './harnesspage.ts';
+import { harnessesPage } from './harnesspage.ts';
 import { pluginsPage, pluginsResult } from './pluginspage.ts';
 import { pluginsResultPlace } from './pluginstate.ts';
 import { afterPluginPageDrawn } from './pluginpage.ts';
@@ -40,7 +40,7 @@ import { anyOn } from './itemrow.ts';
 import { followUpdates, sidebarEnd, statusEnd } from './updateview.ts';
 import { followPluginUpdates } from './pluginupdateview.ts';
 import { forgetHeldResult, heldBy, heldScreen } from './otherbuildview.ts';
-import { listenForTravel, offsetsNow, placeDrawn, putBack, recordDraw, restoring } from './places.ts';
+import { listenForTravel, offsetsNow, placeDrawn, putBack, recordDraw, restoring, syncHarnessPlace } from './places.ts';
 
 const region = (id: string) => document.getElementById(id)!;
 /** Each page's title, in the header and the sidebar: Instructions', hooks' and plugins' pages by their kind's title (words.ts kindNouns). */
@@ -176,7 +176,7 @@ function renderHeader(rail: boolean) {
         variant: 'ghost', icon: 'panel-left', name: rail ? 'Expand the sidebar' : 'Collapse the sidebar', id: 'sidebar-toggle',
         onclick: () => { state.sidebar = rail ? 'open' : 'rail'; rerender(); },
       }),
-      h('h1.page-title', {}, heldBy(state.home) ? 'One build at a time' : (state.page === 'harnesses' && harnessTitle()) || titles[state.page]),
+      h('h1.page-title', {}, heldBy(state.home) ? 'One build at a time' : titles[state.page]),
       ...bar,
       // The same Refresh on every page: it reads the home again, then the page's own data (on Plugins, every marketplace).
       h('div.header-end', {}, button({ icon: 'refresh-cw', label: 'Refresh', name: state.page === 'plugins' ? 'Read this home and every marketplace again, and put the rows back in order' : 'Read this home again, and put the rows back in order', id: 'header-refresh', disabled: acting() ?? !state.home,
@@ -354,6 +354,7 @@ function renderWindow() {
   const visitOffsets = offsetsNow(), kept = scrolledNow();
   const selected = keepSelection();
   const { rail } = applyLayout();
+  syncHarnessPlace();
   renderHeader(rail);
   drawPage(renderPage);
   // Select's mode and a plugin page's folds live only while their own page is drawn: a draw without them ends them.

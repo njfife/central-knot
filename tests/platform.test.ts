@@ -223,6 +223,7 @@ test('Windows desktop apps with no CLI make their tool App only (pi-gui) and app
     assert.equal(others.length, 1);
     assert.equal(others[0].name, 'T3 Code');
     assert.equal(others[0].version, '0.1.9-nightly.20261110.4478');
+    assert.equal(others[0].says, 'Runs your tools for you. A session it starts in this computer’s home uses what is set up here.');
 
     // A relocated LOCALAPPDATA (outside home) is honored for Claude desktop, ChatGPT desktop, pi-gui and T3 Code.
     const relocated = { LOCALAPPDATA: 'D:\\LocalData', ProgramFiles: 'D:\\Programs' };
