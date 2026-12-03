@@ -776,7 +776,7 @@ export const pluginBusy = (source: string, plugin: string) => !!app.busy || (cli
 
 /**
  * The latest list's rows are its news, true until the plugins change or are read again: they go at a new run, at any other
- * plugin action (act), at an item list's switch for a plugin's item (app.ts runSwitches), at the person's Refresh (app.ts
+ * plugin action (act), when the header fades (fadeRun), at an item list's switch for a plugin's item (app.ts runSwitches), at the person's Refresh (app.ts
  * readAgain) and with another home (resetMarket). A running list keeps them.
  */
 export function endListNews(place?: RunPlace): void {

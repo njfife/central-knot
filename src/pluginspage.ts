@@ -481,7 +481,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
           h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
             'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', `${TOOL_BOX_HELP} ${colsText}`)))],
     view.tools.map(tool => {
-      const role = takesPlugins(tool) ? 'Installs plugin' : 'Places items';
+      const role = takesPlugins(tool) ? 'Installs plugin' : 'Puts items in';
       const tip = `${names[tool]} · ${role}`;
       return h(`div.ov-cell.ov-tool-head${tool === firstItems ? '.plugin-col-items-start' : ''}`, { role: 'columnheader', tabindex: '0', title: tip, 'aria-label': names[tool], 'aria-description': role, 'data-tool-name': tip },
         brandMark(tool, 16), h('span.plugin-tool-short', { 'aria-hidden': 'true' }, shortNames[tool]));
@@ -694,7 +694,8 @@ function undoButton(alwaysName = false): HTMLElement | null {
 /** Status sentence when an Undo left something undone (retryable or held) or undid nothing at all. */
 function undoLeftNote(last: LastRun | undefined, lines: ResultLine[], hasUndo: boolean, problem?: string): string {
   if (!last?.undo || (!hasUndo && !lines.some(line => !line.ok) && !last.unreached?.length && !problem)) return '';
-  return lines.some(line => line.ok) ? 'Not everything was undone.' : 'Nothing was undone.';
+  return lines.some(line => line.ok) || last.done.some(step => step.report.changed) || !!last.recordLines?.length
+    ? 'Not everything was undone.' : 'Nothing was undone.';
 }
 
 const dismiss = (onclick: () => void, id?: string) => closeButton(() => { onclick(); rerender(); }, { id });
@@ -784,13 +785,15 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
     const sentence = elsewhere
       ? changed.length ? [last.undo ? 'Undone: ' : 'Last change: ', ...changed.flatMap((part, at) => [at ? ', ' : '', link(part, at)]), '.'] : []
       : parts.map((part, at) => (typeof part === 'string' ? part : link(part, at)));
+    const singleStep = last.done.length === 1 ? last.done[0] : undefined;
     const singleFail = !elsewhere && !last.undo && !parts.length && !problem && !last.notes?.length && !last.unreached?.length
-      && lines.length === 1 && !lines[0]!.ok && !lines[0]!.only && !!lines[0]!.tool && !takesPlugins(lines[0]!.tool) ? lines[0]! : undefined;
+      && lines.length === 1 && !lines[0]!.ok && !lines[0]!.only && !!lines[0]!.tool && !takesPlugins(lines[0]!.tool)
+      && (singleStep?.action === 'install-items' || singleStep?.action === 'remove-items') ? lines[0]! : undefined;
+    const prepNote = !elsewhere && isLibraryPrepTurn(last, true) && lines.every(line => line.source === last.turn!.source && line.plugin === last.turn!.plugin) ? 'Its items were saved in the Library.' : '';
     const singleText = singleFail
-      ? `${label(singleFail)} didn’t go into ${names[singleFail.tool!]}: ${singleFail.text.startsWith(`${names[singleFail.tool!]}: `) ? singleFail.text.slice(names[singleFail.tool!].length + 2) : singleFail.text}`
+      ? `${singleStep!.action === 'install-items' ? `${label(singleFail)} didn’t go into` : `Couldn’t take ${label(singleFail)}’s items out of`} ${names[singleFail.tool!]}: ${singleFail.text.startsWith(`${names[singleFail.tool!]}: `) ? singleFail.text.slice(names[singleFail.tool!].length + 2) : singleFail.text}${prepNote ? ` ${prepNote}` : ''}`
       : '';
-    const prepNote = !elsewhere && !singleFail && isLibraryPrepTurn(last, true) && lines.every(line => line.source === last.turn!.source && line.plugin === last.turn!.plugin) ? 'Saved its items in the Library. ' : '';
-    const lead = singleText || (failed.length ? `${failureLead(last, lines, short)} ${prepNote}` : '');
+    const lead = singleText || (failed.length && !last.undo ? `${failureLead(last, lines, short)}${prepNote ? ` ${prepNote}` : ''}${sentence.length ? ' ' : ''}` : '');
     const leftNote = undoLeftNote(last, lines, !!back, problem);
     const restNote = leftNote ? `${sentence.length ? ' ' : ''}${leftNote}` : '';
     const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${restNote}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${showProfile && last.profileLine ? ` ${last.profileLine}` : ''}`;

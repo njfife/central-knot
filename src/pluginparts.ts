@@ -8,7 +8,7 @@ import { button, h, icon, toggle } from './dom.ts';
 import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
-import { applyPluginOps, canUndo, clickOn, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pluginBusy, readAgainNow, runDisplay, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
+import { applyPluginOps, clickOn, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
 import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type ToolMark } from './pluginstatus.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
 import type { Components, HarnessId, MarketplaceView, NamedPart, PluginView, PluginsView } from './types.ts';
@@ -242,17 +242,18 @@ export function clickWords(click: PluginClick): { text: string; failed: boolean 
   return { text: `${body}${tails.length ? `, ${tails.join('; ')}` : '; not finished'}.`, failed: true };
 }
 
-/** True when the header already shows this single plugin's finished result with its Undo, so its row repeats nothing. */
+/** True when the header drawn on this page already shows this single plugin's finished result, so its row repeats nothing. */
 function headerCovers(click: PluginClick): boolean {
-  const { last, lines, elsewhere, shown } = runDisplay(click.place);
-  if (outcomeReplacesRun(app.outcome) || !last || last.undo || !shown || elsewhere || !canUndo(click.place)) return false;
-  const placeClicks = market.clicks.filter(each => each.place === click.place);
+  const here = pluginsResultPlace();
+  if (!here || here !== click.place || outcomeReplacesRun(app.outcome)) return false;
+  const { last, lines, elsewhere, shown } = runDisplay(here);
+  if (!last || last.undo || !shown || elsewhere) return false;
+  const placeClicks = market.clicks.filter(each => each.place === here);
   return placeClicks.length > 0 && placeClicks.every(each => each.state === 'ended' && each.source === click.source && each.plugin === click.plugin)
-    && lines.length > 0 && lines.every(line => line.source === click.source && line.plugin === click.plugin)
-    && last.turn?.source === click.source && last.turn?.plugin === click.plugin;
+    && lines.length > 0 && lines.every(line => line.source === click.source && line.plugin === click.plugin);
 }
 
-/** A plugin's latest click in the page's list: on its row (`onRow`), through its ended line unless the header already shows that one plugin with its Undo; on its page, only while waiting or running. */
+/** A plugin's latest click in the page's list: on its row (`onRow`), through its ended line unless the header drawn on this page already shows that one plugin; on its page, only while waiting or running. */
 export function clickNote(entry: MarketplaceView, plugin: string, onRow = false): HTMLElement | null {
   const click = clickOn(entry.source, plugin);
   if (!click || ((click.ran || click.state === 'ended') && (!onRow || headerCovers(click)))) return null;

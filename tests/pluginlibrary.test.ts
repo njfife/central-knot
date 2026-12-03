@@ -3587,3 +3587,27 @@ test('Undoing a Put only skill whose copy in Pi was edited since holds that reve
     assert.equal(await readFile(box.pi('skills/notes/SKILL.md'), 'utf8'), skill('notes', 'Edited by hand in Pi'));
   } finally { await box.cleanup(); }
 });
+
+test('Undoing two skills placed in Pi when one was edited since removes the untouched skill and reports held with changed: true', async () => {
+  const { itemsBack } = await import('../src/pluginlibrary.ts');
+  const box = await kitHome({ tools: ['pi-cli'] });
+  try {
+    await rm(join(box.kit, 'extra'), { recursive: true, force: true });
+    await put(join(box.kit, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'kit' }));
+    const placed = await box.turn('let-in', 'pi-cli');
+    assert.equal(placed.done.find(step => step.tool === 'pi-cli')?.report.outcome, 'installed');
+    assert.equal(await exists(box.pi('skills/notes/SKILL.md')), true);
+    assert.equal(await exists(box.pi('skills/review/SKILL.md')), true);
+    const id = (JSON.parse(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8')) as { plugins: { id: string }[] }).plugins[0]!.id;
+    const states = placed.back!.find(op => op.action === 'items-back')!.items!;
+    // User edits review on disk before Undo: notes is untouched and removed, review stays edited as his own copy.
+    await put(box.pi('skills/review/SKILL.md'), skill('review', 'Edited in Pi before Undo'));
+    const undone = await itemsBack(box.share, box.tools, id, states, { source: box.root, marketName: 'team', plugin: 'kit', action: 'items-back' }, ['pi-cli'], 'pi-cli');
+    const piStep = undone.done.find(step => step.tool === 'pi-cli');
+    assert.equal(await exists(box.pi('skills/notes/SKILL.md')), false, 'untouched skill is removed on Undo');
+    assert.equal(await readFile(box.pi('skills/review/SKILL.md'), 'utf8'), skill('review', 'Edited in Pi before Undo'), 'edited skill stays as his own copy');
+    assert.equal(piStep?.report.outcome, 'held', 'single-tool report is held when one skill stayed');
+    assert.equal(piStep?.report.changed, true, 'single-tool report records changed: true because the other skill was removed');
+    assert.deepEqual(notUndone(placed.back!, undone.done), [], 'held items-back leaves nothing retryable');
+  } finally { await box.cleanup(); }
+});

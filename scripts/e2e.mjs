@@ -2809,12 +2809,16 @@ const ROW_PIECES_CUT = `(() => {
     const box = head.getBoundingClientRect();
     const issues = [];
     if (head.scrollWidth > head.clientWidth + 1 || head.scrollHeight > head.clientHeight + 1) issues.push(label + '’s heading overflows its column');
+    const iconsOnly = getComputedStyle(head.closest('.plugin-table')).getPropertyValue('--icons-only').trim() === '1';
     const shorts = [...head.querySelectorAll('.plugin-tool-short')].filter(shown);
-    if (shorts.length !== 1) issues.push(label + '’s short label is missing or duplicated');
+    if (iconsOnly) {
+      const mark = head.querySelector('svg.brand-mark, .mono-mark'), mbox = mark?.getBoundingClientRect();
+      if (shorts.length !== 0) issues.push(label + '’s short label stayed visible in icons-only mode');
+      if (!mark || !shown(mark) || !mbox || mbox.width < 14 || mbox.height < 14 || !within(mbox, box)) issues.push(label + '’s icon is missing or clipped');
+    } else if (shorts.length !== 1) issues.push(label + '’s short label is missing or duplicated');
     else {
       const short = shorts[0], sbox = short.getBoundingClientRect();
-      const maxLines = getComputedStyle(short).whiteSpace === 'normal' ? 2 : 1;
-      if (sbox.width < 1 || sbox.height < 1 || !within(sbox, box) || !words(short).every(rect => within(rect, box)) || short.scrollWidth > short.clientWidth + 1 || short.scrollHeight > short.clientHeight + 1 || lines(short) > maxLines) {
+      if (sbox.width < 1 || sbox.height < 1 || !within(sbox, box) || !words(short).every(rect => within(rect, box)) || short.scrollWidth > short.clientWidth + 1 || short.scrollHeight > short.clientHeight + 1 || lines(short) > 1) {
         issues.push(label + '’s short label is clipped or wrapped');
       }
     }
@@ -9354,15 +9358,15 @@ async function pluginRowsFitFlow() {
   const expectedTools = {
     2: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin']],
     3: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin']],
-    4: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Places items']],
-    5: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Places items'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Places items']],
-    6: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Places items'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Places items'], ['Antigravity', 'Antigravity', 'Antigravity', 57, 'Places items']],
+    4: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Puts items in']],
+    5: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Puts items in'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Puts items in']],
+    6: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Puts items in'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Puts items in'], ['Antigravity', 'Antigravity', 'Antigravity', 57, 'Puts items in']],
   };
   const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
   const EVERY_CARD_BASE = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
   const everyCard = tools => `${EVERY_CARD_BASE} Columns: ${tools.map(([full]) => full).join(', ')}.`;
   const columnsCard = tools => `${TOOL_BOX_HELP} Columns: ${tools.map(([full]) => full).join(', ')}.`;
-  const readHeaders = (allowWrap = false) => a.run(`(() => {
+  const readHeaders = (iconsOnly = false) => a.run(`(() => {
     const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     return {
       nameWidth: Math.round(document.querySelector('.plugin-row-name').getBoundingClientRect().width),
@@ -9380,10 +9384,10 @@ async function pluginRowsFitFlow() {
         return {
           markOk: shown(mark) && !!mr && mr.width >= 14 && mr.height >= 14,
           short: shortVisible ? short.textContent.trim() : '',
-          shortFits: shortVisible && lineCount <= (${allowWrap} ? 2 : 1) && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
+          shortFits: ${iconsOnly} ? !shortVisible : (shortVisible && lineCount <= 1 && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
             && short.scrollWidth <= short.clientWidth + 1 && short.scrollHeight <= short.clientHeight + 1
             && sr.left >= r.left - 1 && sr.right <= r.right + 1 && sr.top >= r.top - 1 && sr.bottom <= r.bottom + 1
-            && range.every(rect => rect.left >= r.left - 1 && rect.right <= r.right + 1 && rect.top >= r.top - 1 && rect.bottom <= r.bottom + 1),
+            && range.every(rect => rect.left >= r.left - 1 && rect.right <= r.right + 1 && rect.top >= r.top - 1 && rect.bottom <= r.bottom + 1)),
           title: el.title,
           label: el.getAttribute('aria-label'),
           desc: el.getAttribute('aria-description'),
@@ -9407,19 +9411,20 @@ async function pluginRowsFitFlow() {
       if (width === 1280) same(`with ${tools} tools at 1280×800 the 45-character name has room for one line, and takes it`, await titleLines(), 1);
       // Item 1: 2, 3 and 4 tools keep ordinary names at 860 open; 5 and 6 tools use uniform compact tracks at 860 (6 tools also at 860 rail, 940, 1000 and 1190).
       if (open && height === 528 && [2, 3, 4, 5].includes(tools)) {
-        const compact = tools >= 5;
-        const { nameWidth, groups, heads } = await readHeaders(compact);
+        const iconsOnly = tools >= 5;
+        const { nameWidth, groups, heads } = await readHeaders(iconsOnly);
         const widths = heads.map(h => h.width);
         const equalTracks = Math.max(...widths) - Math.min(...widths) <= 2;
         const expectedGroups = tools < 4 ? [] : [{ text: 'Whole plugin', colspan: '3' }, { text: 'Plugin items', colspan: String(tools - 3) }];
-        console.log(`rows-fit ${tools} tools @ 860: nameWidth=${nameWidth}px widths=${JSON.stringify(widths)} (${compact ? 'compact' : 'names'})`);
-        same(`with ${tools} tools at 860×528, headers show ${compact ? 'uniform compact tracks' : 'short names'}, dynamic group spans, and name column keeps room`,
+        console.log(`rows-fit ${tools} tools @ 860: nameWidth=${nameWidth}px widths=${JSON.stringify(widths)} (${iconsOnly ? 'icons-only' : 'names'})`);
+        same(`with ${tools} tools at 860×528, headers show ${iconsOnly ? 'uniform icons-only tracks' : 'unbroken short names'}, dynamic group spans, and name column keeps room`,
           [nameWidth >= 280, equalTracks, groups, heads.map(({ markOk, short, shortFits, title, label, desc, tabIndex }) => ({ markOk, short, shortFits, title, label, desc, tabIndex }))],
-          [true, true, expectedGroups, expectedTools[tools].map(([full, wideShort, compactShort, , role]) => ({ markOk: true, short: compact ? compactShort : wideShort, shortFits: true, title: `${full} · ${role}`, label: full, desc: role, tabIndex: 0 }))]);
+          [true, true, expectedGroups, expectedTools[tools].map(([full, wideShort, , , role]) => ({ markOk: true, short: iconsOnly ? '' : wideShort, shortFits: true, title: `${full} · ${role}`, label: full, desc: role, tabIndex: 0 }))]);
         if (tools === 3) await a.shot('rows-fit-3-tools-860x528');
       }
       if (tools === 6 && height !== 600) {
         const compact = width < 1280;
+        const iconsOnly = open && width === 860;
         const measured = await a.run(`(() => {
           const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
           const headEls = [...document.querySelectorAll('.plugin-table .ov-tool-head')];
@@ -9437,10 +9442,10 @@ async function pluginRowsFitFlow() {
             return {
               markOk: shown(mark) && !!mr && mr.width >= 14 && mr.height >= 14,
               short: shortVisible ? short.textContent.trim() : '',
-              shortFits: shortVisible && lineCount <= (${compact} ? 2 : 1) && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
+              shortFits: ${iconsOnly} ? !shortVisible : (shortVisible && lineCount <= 1 && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
                 && short.scrollWidth <= short.clientWidth + 1 && short.scrollHeight <= short.clientHeight + 1
                 && sr.left >= r.left - 1 && sr.right <= r.right + 1 && sr.top >= r.top - 1 && sr.bottom <= r.bottom + 1
-                && range.every(rect => rect.left >= r.left - 1 && rect.right <= r.right + 1 && rect.top >= r.top - 1 && rect.bottom <= r.bottom + 1),
+                && range.every(rect => rect.left >= r.left - 1 && rect.right <= r.right + 1 && rect.top >= r.top - 1 && rect.bottom <= r.bottom + 1)),
               title: el.title,
               label: el.getAttribute('aria-label'),
               desc: el.getAttribute('aria-description'),
@@ -9558,7 +9563,7 @@ async function pluginRowsFitFlow() {
           equalCenters: true,
           groupsAligned: true,
           dividerOk: true,
-          heads: expectedTools[6].map(([full, wideShort, compactShort, , role]) => ({ markOk: true, short: compact ? compactShort : wideShort, shortFits: true, title: `${full} · ${role}`, label: full, desc: role, tabIndex: 0, okSize: true })),
+          heads: expectedTools[6].map(([full, wideShort, compactShort, , role]) => ({ markOk: true, short: iconsOnly ? '' : (compact ? compactShort : wideShort), shortFits: true, title: `${full} · ${role}`, label: full, desc: role, tabIndex: 0, okSize: true })),
           rows: [
             { about: true, holds: true, library: true, noOrphanSep: true },
             { about: true, holds: true, library: true, noOrphanSep: true },
@@ -9633,6 +9638,12 @@ async function pluginRowsFitFlow() {
       }
       // Mixed 6-tool table at 860×560: non-sticky two-row .ov-head wrapper and >= 4 complete rows visible after scrolling to row 1.
       await sizeTo(a, 860, 560); await sidebarOpen(false); await parkPointer();
+      if (canWriteRealHome && await a.exists('#plugin-switch-info')) {
+        await a.click('#plugin-switch-info');
+        const railCardText = await a.run(`document.getElementById('plugin-switch-info-card')?.innerText.trim()`);
+        await a.press('Escape');
+        same('at 860 rail where short tool names show on the heads, Plugin (?) omits the Columns list', railCardText, EVERY_CARD_BASE);
+      }
       const mixedFourRows = await a.run(`(() => {
         const box = document.getElementById('plugins-scroll'), head = document.querySelector('.plugin-table .ov-head');
         const first = document.querySelector('.plugin-row');
@@ -9806,11 +9817,11 @@ async function pluginRowsFitFlow() {
   await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
   const subset = await readHeaders(true);
   const subWidths = subset.heads.map(h => h.width);
-  same('non-prefix 5-tool subset with Antigravity uses uniform compact tracks, dynamic group spans (3 + 2), and zero clipping',
+  same('non-prefix 5-tool subset with Antigravity uses uniform icons-only tracks, dynamic group spans (3 + 2), and zero clipping',
     [subset.nameWidth >= 300, Math.max(...subWidths) - Math.min(...subWidths) <= 2, subset.groups, subset.heads.map(h => [h.short, h.shortFits]), await a.run(CUT_OFF)],
-    [true, true, [{ text: 'Whole plugin', colspan: '3' }, { text: 'Plugin items', colspan: '2' }], [['Claude', true], ['Copilot', true], ['Codex', true], ['OpenCode', true], ['Antigravity', true]], []]);
+    [true, true, [{ text: 'Whole plugin', colspan: '3' }, { text: 'Plugin items', colspan: '2' }], [['', true], ['', true], ['', true], ['', true], ['', true]], []]);
   await a.run(`document.querySelectorAll('.plugin-table .ov-tool-head')[4]?.focus()`);
-  same('focused Antigravity header surfaces its full name and role', await a.run(`(() => { const el = document.activeElement; return [el?.title, el?.getAttribute('aria-label'), el?.getAttribute('aria-description')]; })()`), ['Antigravity · Places items', 'Antigravity', 'Places items']);
+  same('focused Antigravity header surfaces its full name and role', await a.run(`(() => { const el = document.activeElement; return [el?.title, el?.getAttribute('aria-label'), el?.getAttribute('aria-description')]; })()`), ['Antigravity · Puts items in', 'Antigravity', 'Puts items in']);
   await fullSize(a);
   same('no page errors, the plugin rows', a.pageErrors, []);
   await a.quit();
@@ -12945,7 +12956,7 @@ esac
       return [!!mark && mr.width >= 14 && mr.height >= 14, short?.textContent.trim() ?? '', el.title, el.getAttribute('aria-label')];
     });
     return [nameHead?.innerText.trim(), nameHead?.getAttribute('aria-label'), !!head.querySelector('.plugin-head-every, .hint-long, .hint-short, .plugin-hint'), tools];
-  })()`), ['Plugin', 'Plugin', false, [[true, 'Claude', 'Claude Code · Installs plugin', 'Claude Code'], [true, 'Pi', 'Pi · Places items', 'Pi']]]);
+  })()`), ['Plugin', 'Plugin', false, [[true, 'Claude', 'Claude Code · Installs plugin', 'Claude Code'], [true, 'Pi', 'Pi · Puts items in', 'Pi']]]);
   if (await a.exists('#plugin-switch-info')) {
     await checkCard(a, 'plugin-switch-info', 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out. Columns: Claude Code, Pi.',
       'Plugin marketplaces’ Plugin (?) card explains On, Off, stripes, tool boxes and column order');
@@ -14066,13 +14077,15 @@ async function foundOwnCopyPage() {
   await openAndTick('kit-own', 'opencode-cli', 'pi-cli');
   const ownBtn = '#pclash-0-kit-own-pi-cli-skill-tdd';
   const ownHover = await a.run(`document.querySelector(${JSON.stringify(ownBtn)})?.title ?? ''`);
-  same('one of two tools: OpenCode has both items with no clash button; Pi keeps its own tdd, nothing of it under Pi’s box, and tdd’s row offers Use the plugin’s with kept-and-Undo hover',
+  same('one of two tools: OpenCode has both items with no clash button; Pi keeps its own tdd, nothing of it under Pi’s box, and tdd’s row offers Use the plugin’s with visible kept-version note and hover',
     [readNow(piTddPath), readNow(ocTddPath), readNow(join(home, '.pi/agent/skills/a/SKILL.md')),
       await stateOf('opencode-cli'), await buttonsOf('opencode-cli'),
-      await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(ownBtn), ownHover],
+      await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(ownBtn), ownHover,
+      await a.text('li[data-key="skill:tdd"] .plugin-part-note'), await a.exists('li[data-key="skill:a"] .plugin-part-note')],
     [piTddMine, pluginTdd, md('a', 'Plugin a.'), '2 of its 2 items are on', [],
       '1 of its 2 items is on. Untick to turn its items off here.', [], [], true,
-      'Replaces Pi’s tdd; Pi’s copy is kept as a version, and Undo puts it back.']);
+      'Replaces Pi’s tdd; Pi’s copy is kept as a version, and Undo puts it back.',
+      'Using the plugin’s copy keeps Pi’s as a version.', false]);
   if (shots) {
     for (const theme of ['light', 'dark']) {
       await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
@@ -14118,10 +14131,10 @@ async function foundOwnCopyPage() {
   const soloBtn = '#pclash-0-kit-only-pi-cli-skill-solo';
   const kitOnlySwitch = () => a.run(`(() => { const s = document.querySelector('#pswitch-page-0-kit-only'); return [s?.getAttribute('aria-checked'), s?.classList.contains('switch-partial'), s?.title ?? '']; })()`);
   const soloLibOn = () => a.run(`(async () => (await window.centralKnot.look()).skills.library['solo']?.on ?? null)()`);
-  same('solo own copy: box states kept-version consequence, band says the clash once with no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
+  same('solo own copy: box states kept-version consequence, band says the clash once with Library save and no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
     [readNow(piSoloPath), await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
       await a.text('#plugins-result .toolbar-result-text'), await a.exists('.plugin-problems'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
-    [piSoloMine, 'Pi has its own solo. Using the plugin’s keeps yours as a version.', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo.', false, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
+    [piSoloMine, 'Pi has its own solo. Using the plugin’s copy keeps Pi’s as a version.', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. Its items were saved in the Library.', false, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
   const clashFitsColumn = () => a.run(`(() => {
     const btn = document.querySelector(${JSON.stringify(soloBtn)});
     const slot = btn?.closest('.skill-switch');
@@ -14154,9 +14167,9 @@ async function foundOwnCopyPage() {
     [existsSync(ocSoloPath), await a.text('#plugins-undo')], [true, 'Undo']);
   await a.click('#pbox-0-kit-only-pi-cli');
   await done();
-  same('OpenCode placement followed by blocked Pi clash on same plugin never says Saved its items in the Library. and offers no bogus Undo',
+  same('OpenCode placement followed by blocked Pi clash on same plugin never says items were saved in the Library and offers no bogus Undo',
     [existsSync(ocSoloPath), readNow(piSoloPath),
-      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Saved its items in the Library.'),
+      /Saved its items in the Library\.|Its items were saved in the Library\./.test(await a.text('#plugins-result .toolbar-result-text') ?? ''),
       await a.exists('#plugins-undo')],
     [true, piSoloMine, false, false]);
   await a.click('#pswitch-page-0-kit-only');
@@ -32653,7 +32666,7 @@ async function pluginPageSaysLessFlow() {
       await a.run(`[...document.querySelectorAll('.plugin-tool[data-tool="codex-cli"] .plugin-tool-part')].map(el => el.textContent)`),
       await a.run(`document.getElementById('plugin-readme')?.open ?? null`),
       await openCard('plugin-agents-info')],
-    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false, [true, 'Claude Code loads plugin agents when installed in Whole plugin. Codex ignores plugin agents, so its column places a standalone copy there.']]);
+    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false, [true, 'Claude Code loads a plugin’s agents with the whole plugin. Codex ignores plugin agents, so its column places a standalone copy there.']]);
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.click('#plimit-0-agent-kit-codex-cli');
@@ -32962,7 +32975,7 @@ async function pluginItemSwitchesFlow() {
   // Plugins are re-read on refusal too, so Use the plugin's shows immediately in draft's cell.
   same('a switch over a copy of his that came behind the page is refused; his copy byte for byte; plugins re-read so Use the plugin’s shows at once',
     [await header(), readNow(join(home, '.pi/agent/skills/draft/SKILL.md')), await a.exists(sw('trio', 'pi-cli', 'skill', 'draft')), (await cell('skill', 'draft', 'Pi'))?.[0], await a.exists('#pclash-0-trio-pi-cli-skill-draft'), await words('skill', 'draft')],
-    ['draft changed since the page was read. Nothing was changed.', draftInPi, false, 'Use the plugin’s copy', true, '']);
+    ['draft changed since the page was read. Nothing was changed.', draftInPi, false, 'Use the plugin’s copy', true, 'Using the plugin’s copy keeps Pi’s as a version.']);
   // The Library's own row, by the same rule: polish kept out of Pi there and let into OpenCode, then a copy of his named polish comes
   // in the shared skills folder behind the page. The refused click leaves every tool's files (outside OpenCode's copy) as they were and makes no click entry.
   await openKind(a, 'skills');
@@ -33000,7 +33013,7 @@ async function pluginItemSwitchesFlow() {
       await a.run(`document.querySelector('[data-key="agent:checker"]').closest('.plugin-group').querySelector('.plugin-group-note')?.textContent ?? ''`),
       readNow(join(home, '.pi/agent/skills/mine/SKILL.md'))],
     [['claude-cli-skill-mine false', 'opencode-cli-skill-mine false', 'antigravity-cli-skill-mine false', `claude-cli-skill-${long} false`, `pi-cli-skill-${long} true`, `opencode-cli-skill-${long} false`, `antigravity-cli-skill-${long} false`, 'pi-cli-agent-checker true', 'opencode-cli-agent-checker false'].sort(),
-      ['Use the plugin’s copy', 'Replaces Pi’s mine; Pi’s copy is kept as a version, and Undo puts it back.'], '', true,
+      ['Use the plugin’s copy', 'Replaces Pi’s mine; Pi’s copy is kept as a version, and Undo puts it back.'], 'Using the plugin’s copy keeps Pi’s as a version.', true,
       'Not installed', 'Not supported', ['Claude Code', 'Pi', 'OpenCode', 'Antigravity'], '', mineInPi]);
   await sizeTo(a, ...SMALLEST);
   const railed = await a.run(`document.body.classList.contains('rail')`);
@@ -33212,10 +33225,10 @@ async function pluginItemSwitchesFlow() {
   await b.click(copNotes);
   await doneB();
   await untilB(() => b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked') === 'true'`));
-  same('clicking the globally-Off owned Copilot CLI switch re-enables it via rowClicks.onOnly in Copilot CLI only, leaves unrelated skill untouched, and restores focus',
-    [await libState(), existsSync(copFile), existsSync(join(home6, '.claude/skills/release-notes/SKILL.md')), readNow(unrelatedFile), await b.exists('#outcome-undo'),
+  same('clicking the globally-Off owned Copilot CLI switch re-enables it via rowClicks.onOnly in Copilot CLI only, says put in Copilot CLI, leaves unrelated skill untouched, and restores focus',
+    [await libState(), existsSync(copFile), existsSync(join(home6, '.claude/skills/release-notes/SKILL.md')), readNow(unrelatedFile), await b.text('#header [data-outcome] .band-text'), await b.exists('#outcome-undo'),
       await b.run(`document.activeElement?.id ?? null`)],
-    [{ on: true, copOut: false, claudeOut: true }, true, false, unrelatedText, true, 'pitem-0-release-helper-copilot-cli-skill-release-notes']);
+    [{ on: true, copOut: false, claudeOut: true }, true, false, unrelatedText, 'release-notes: put in Copilot CLI.', true, 'pitem-0-release-helper-copilot-cli-skill-release-notes']);
   await b.click('#outcome-undo');
   await doneB();
   await untilB(() => b.run(`document.querySelector(${JSON.stringify(copNotes)})?.getAttribute('aria-checked') === 'false'`));

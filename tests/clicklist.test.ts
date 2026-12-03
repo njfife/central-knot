@@ -2863,7 +2863,7 @@ test('On another plugin’s page (or after Refresh), the header omits "Last chan
   start();
   market.lastRun = { done: refused('alpha').done, undo: true, home: '/home', rest: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove' }] };
   market.nav = { source: '/market', tab: 'plugins', find: '', plugin: 'beta' };
-  assert.equal(resultText(), 'alpha didn’t go through in Claude Code. Nothing was undone.');
+  assert.equal(resultText(), 'Nothing was undone.');
 });
 
 /** Builds a History-page restore fixture with `notes` and `standup`, mocked restore/refresh replies, and profiles. */
@@ -5685,4 +5685,39 @@ test('Library row uninstall uses the header uninstall line for deleted saved opt
     back: [],
   });
   assert.equal(resultOn('claude-cli', baseAim.item)?.words, 'alpha: wasn’t installed in Claude Code.');
+});
+
+test('headerCovers checks only the header drawn on this page (never suppressing a marketplace row for a tool tab’s header) and hides single-plugin rows already shown without Undo', async () => {
+  const { clickNote } = await import('../src/pluginparts.ts');
+  const { closeRun } = await import('../src/pluginstate.ts');
+  start();
+
+  // 1. Act on Claude Code's Plugins tab (click.place === 'claude-cli'), then switch to Plugin marketplaces: the marketplace header has no result, so the row shows its result.
+  app.home!.sync.managed = ['claude-cli', 'pi-cli'];
+  app.page = 'harnesses';
+  app.harness = 'claude-cli';
+  app.harnessTab = 'plugins';
+  turnPlugin(entry, 'alpha', 'off', 'claude-cli');
+  assert.equal(clickOn('/market', 'alpha')?.place, 'claude-cli');
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-off', report: { tool: 'claude-cli', outcome: 'plugin-off', message: 'Turned off.', runs: [], changed: true } }],
+    before: alphaEntry,
+    back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-on' }],
+  });
+  app.page = 'plugins';
+  const crossPageNote = clickNote(entry, 'alpha', true);
+  assert.ok(crossPageNote, 'marketplace row does not hide behind another page’s header');
+  assert.equal(textOf(crossPageNote!), 'Turned off in Claude Code.');
+
+  // 2. Single-plugin failure on Plugin marketplaces with NO Undo: header shows it on this page, so the row does not repeat it.
+  closeRun();
+  turnPlugin(entry, 'gamma', 'let-in', 'claude-cli');
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'gamma', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', message: 'Refused install.', runs: [] } }],
+    before: null,
+    back: [],
+  });
+  assert.equal(clickNote(entry, 'gamma', true), null, 'single-plugin header result without Undo is not repeated on the row');
 });

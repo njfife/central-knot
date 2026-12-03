@@ -156,7 +156,7 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
     const inst = stateOf(entry, plugin.name, tool);
     const other = inst.state === 'installed' ? marketplaceVersionNote(inst.version, compareTo) : undefined;
     const withInfo = !box.held && !!box.line && !!box.off;
-    const boxText = box.line ? (ownClashes.length ? `${box.line} Using the plugin’s keeps yours as a version.` : box.line) : status(tool, mark);
+    const boxText = box.line ? (ownClashes.length ? `${box.line} Using the plugin’s copy keeps ${names[tool]}’s as a version.` : box.line) : status(tool, mark);
     const stateSpan = h('span.plugin-tool-state', { title: box.line ? (ownClashes.length ? boxText : box.off) : words }, boxText, !withInfo && other ? versionNote(other) : null);
     const state = why.length ? why.map(reason => h('span.plugin-tool-state.plugin-tool-why', {}, reason))
       : box.held && (yours.length || clashes.length) ? null
@@ -438,6 +438,21 @@ function matchGroup(kind: ItemKind, parts: FilePart[], detail: PluginDetail, plu
   return new Map(rows.map(row => [row.part, row]));
 }
 
+/** Consequence sentence on an item's row wherever Use the plugin's copy is rendered, so it stays visible even when Whole plugin has no clash line. */
+function ownClashNote(ctx: PageCtx, line: PluginItemLine, tools: HarnessId[], unified = false): string {
+  const { view, entry, plugin } = ctx;
+  const hit = tools.filter(tool => {
+    if (!holds(tool, line.kind)) return false;
+    if (takesPlugins(tool)) {
+      if (unified && (line.kind === 'mcp' || (line.kind === 'agent' && tool !== 'codex-cli') || ['held', 'not-known'].includes(stateOf(entry, plugin.name, tool).state))) return false;
+      const owned = ownedStandalone(view, entry, plugin.name, line, tool);
+      return !!owned && owned.item.on && owned.cell === 'own-copy' && hasNativeOwnClash(entry, plugin.name, tool, line, owned.row, owned.item);
+    }
+    return itemCells(entry, plugin.name, line, [tool])?.[0] === 'own-copy' && hasOwnClash(entry, plugin.name, tool, line);
+  });
+  return hit.length ? `Using the plugin’s copy keeps ${andList(hit.map(tool => `${names[tool]}’s`))} as a version.` : '';
+}
+
 /** One linked item's switch, Use the plugin's clash action, or quiet reason cell (shared by unified rows and the compact fallback). */
 function linkedCell(ctx: PageCtx, line: PluginItemLine, tool: HarnessId, cell: ToolSwitch | 'kind') {
   return cell === 'switch' ? itemSwitch(ctx.view, ctx.entry, ctx.plugin.name, line, tool, ctx.marketIndex)
@@ -471,7 +486,7 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
         h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, showLibraryActions(line)
           ? h('button.inline-link.plugin-part-link', { type: 'button', title: `Open ${line.name} in the Library`, onclick: () => openKind(pageOfPart[line.kind], { key: line.key }) }, h('code.plugin-name', {}, line.name))
           : h('code.plugin-name', {}, line.name), file?.mark),
-        h('span.plugin-outcome-what', {}, itemLineState(line, cells, itemTools)),
+        h('span.plugin-outcome-what', {}, [itemLineState(line, cells, itemTools), ownClashNote(ctx, line, tools)].filter(Boolean).join(' · ')),
         hasCells ? h('span.skill-switches', {}, tools.map(tool => (takesPlugins(tool)
           ? ownedNativeCell(ctx, line, tool, fallback) ?? quiet(tool, `${names[tool]} doesn’t hold ${line.name} alone.`)
           : cells ? linkedCell(ctx, line, tool, cells[itemTools.indexOf(tool)]!) : quiet(tool, `${names[tool]} can’t take ${line.name}.`)))) : null),
@@ -555,8 +570,9 @@ function turnAloneOn(drawnHome: string, entry: MarketplaceView, plugin: string, 
       return { page: app.page, item: line.name, warn: true, band: true, refused: true, text: `${line.name} changed since the page was read. Nothing was changed.` };
     }
     const said: Click['said'] = notIn => {
+      if (!notIn.includes(tool)) return `${line.name}: put in ${names[tool]}.`;
       const after = rowByKey(kind, line.key), afterItem = after && app.home ? ownItem(kindSource(app.home, kind).library, line.key) : undefined;
-      return libraryPages[kind].say.said.onOnly(line.name, tool, notIn.includes(tool), after, app.home?.[kind].tools ?? [], afterItem);
+      return libraryPages[kind].say.said.onOnly(line.name, tool, true, after, app.home?.[kind].tools ?? [], afterItem);
     };
     return { kind, items: [line.name], rows: [{ kind, key: line.key }], changes: [rowClicks.onOnly(owned.row, owned.item, tool)],
       focus: () => [switchId, fallbackId, 'plugin-items-info', 'plugin-back'].find(id => !!document.getElementById(id)) ?? fallbackId, said };
@@ -725,9 +741,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
     const bits: string[] = [];
     if (view.tools.includes('claude-cli')) {
       const off = copyOff(entry, plugin.name, 'claude-cli') ? ' (currently off in Whole plugin)' : '';
-      bits.push(installed(entry, plugin.name, 'claude-cli')
-        ? `Claude Code loads plugin agents while installed${off}; switch individual agents in the Library.`
-        : 'Claude Code loads plugin agents when installed in Whole plugin.');
+      bits.push(`Claude Code loads a plugin’s agents with the whole plugin${off}.`);
     }
     if (view.tools.includes('copilot-cli')) {
       const off = copyOff(entry, plugin.name, 'copilot-cli') ? ' (currently off in Whole plugin)' : '';
@@ -797,7 +811,8 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       const row = matched.get(part);
       const nativeNote = switchable.length ? [...new Set(switchable.map(tool => why(tool, part.name)).filter((reason): reason is string => !!reason && !columnWide.has(reason)))].join(' ') : '';
       const lineNote = row?.line ? itemLineState(row.line, itemCols.length ? itemCells(entry, plugin.name, row.line, itemCols) : undefined, allItemTools, updateBeside(row.line)) : '';
-      return [lineNote, nativeNote].filter(Boolean).join(' · ') || undefined;
+      const clashNote = row?.line ? ownClashNote(ctx, row.line, cols, true) : '';
+      return [lineNote, clashNote, nativeNote].filter(Boolean).join(' · ') || undefined;
     },
   };
 }
@@ -1071,7 +1086,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
       plugin.displayName ? h('code.plugin-id', {}, plugin.name) : null,
       plugin.description ? h('p.plugin-about', {}, plugin.description) : null,
       facts.length ? h('p.plugin-meta', {}, dotted(facts)) : null,
-      contents.jumps.length ? h('nav.plugin-jumps', { 'aria-label': 'Jump to section' }, dotted(contents.jumps.map(jump =>
+      contents.jumps.length > 1 ? h('nav.plugin-jumps', { 'aria-label': 'Jump to section' }, dotted(contents.jumps.map(jump =>
         h('button.plugin-jump-link', { type: 'button', id: `pjump-${jump.id}`, onclick: () => jumpToSection(jump.id) }, `${jump.label} (${jump.count})`)))) : null,
       library ? h('p.plugin-meta', {}, library) : null),
     installPanel(view, entry, plugin, marketIndex, compareTo, pageKey, ctx.updates, components),

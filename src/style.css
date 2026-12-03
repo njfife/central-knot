@@ -1883,16 +1883,25 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-row-update-btn > .icon,
 .plugin-page .plugin-panel-head > button[id^="pupdate-"] > .icon { color: var(--warning); }
 /* Compact per-tool column tracks where wide names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
-@container market (width < 480px) { .plugin-table { --icons-only: 1; } }
-@container market (width < 540px) { .plugin-table[data-tools="3"] { --icons-only: 1; } }
-@container market (width < 600px) { .plugin-table[data-tools="4"] { --icons-only: 1; } }
-@container market (width < 700px) { .plugin-table[data-tools="5"] { --icons-only: 1; } }
-@container market (width < 780px) { .plugin-table[data-tools="6"] { --icons-only: 1; } }
-@container style(--icons-only: 1) {
+@container market (width < 480px) { .plugin-table { --compact-cols: 1; } }
+@container market (width < 540px) { .plugin-table[data-tools="3"] { --compact-cols: 1; } }
+@container market (width < 600px) { .plugin-table[data-tools="4"] { --compact-cols: 1; } }
+@container market (width < 700px) { .plugin-table[data-tools="5"] { --compact-cols: 1; } }
+@container market (width < 780px) { .plugin-table[data-tools="6"] { --compact-cols: 1; } }
+/* Icons stand alone when compact tracks cannot hold the longest short name on one line (never break mid-word); Columns: … shows only then. */
+@container market (width < 460px) { .plugin-table { --icons-only: 1; } }
+@container market (width < 520px) { .plugin-table[data-tools="3"] { --icons-only: 1; } }
+@container market (width < 580px) { .plugin-table[data-tools="4"] { --icons-only: 1; } }
+@container market (width < 645px) { .plugin-table[data-tools="5"] { --icons-only: 1; } }
+@container market (width < 696px) { .plugin-table[data-tools="6"] { --icons-only: 1; } }
+@container style(--compact-cols: 1) {
   .plugin-table .ov-row { --chevron-width: 20px; --tool-width: clamp(42px, (100% - var(--switch-width) - var(--chevron-width) - 300px) / var(--tool-count, 3), 57px); }
   .plugin-table .ov-head { min-height: 40px; }
-  .plugin-table .plugin-tool-short { font-size: 9.5px; line-height: 11px; white-space: normal; overflow-wrap: anywhere; text-align: center; max-width: 100%; }
+  .plugin-table .plugin-tool-short { font-size: 9.5px; line-height: 11px; }
   .plugin-table .cell-button { width: 26px; }
+}
+@container style(--icons-only: 1) {
+  .plugin-table .plugin-tool-short { display: none; }
   .plugin-icons-only-note { display: inline; }
   .plugin-columns-only-icons { display: inline-flex; align-items: center; }
 }
