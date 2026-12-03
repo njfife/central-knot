@@ -549,10 +549,11 @@ export const theVersion = (from: Origin) => `the version ${from.how === 'was-in'
  * it as it is) or `held` (it can't be given the item; with `anotherWay`, it has the item another way: the header says which is
  * which), and `why` says it on the page. THE SHARED FOLDER:
  * `throughShared`, the other way is that folder, at its folder there; `sharedWay`, it had it so and that folder (`copy`) or its
- * link to it (`link`) was deleted by hand.
+ * link to it (`link`) was deleted by hand; `locked`, `true` on a held copy when the tool's own folder cannot be written, or that
+ * folder's reason on a present copy—read by the forecast (librarypass.ts joinCounts) only, ignored by passes.
  */
-export type HarnessCopy = { is: 'present'; hash: string; at?: number; anotherWay?: string; throughShared?: string }
-  | { is: 'absent'; sharedWay?: 'copy' | 'link' } | { is: 'unseen'; why: string } | { is: 'held'; why: string; anotherWay?: true; throughShared?: string };
+export type HarnessCopy = { is: 'present'; hash: string; at?: number; anotherWay?: string; throughShared?: string; locked?: string }
+  | { is: 'absent'; sharedWay?: 'copy' | 'link' } | { is: 'unseen'; why: string } | { is: 'held'; why: string; anotherWay?: true; throughShared?: string; locked?: true };
 
 /**
  * Whether the item should be in this harness's own folder: wanted there (wantedIn), and the harness doesn't have it another
@@ -631,6 +632,10 @@ export function planIn(made: Plan, harness: HarnessId): Plan {
     current: here(made.current), ownCopy: here(made.ownCopy) };
 }
 
+/** The item as a plan settles `takeIn` and `turnedOffBy`: what `plan` checks each harness against, and what `joinCounts` checks holds against. */
+export const planAfter = (item: LibraryItem, copies: Copies, { takeIn, turnedOffBy }: Pick<Plan, 'takeIn' | 'turnedOffBy'>): LibraryItem =>
+  ({ ...item, on: item.on && !turnedOffBy, hash: takeIn ? (copies[takeIn] as { hash: string }).hash : item.hash });
+
 /**
  * Applies the rule to every managed harness of one item (`copies`: what each holds now, in the harnesses' order).
  * Two things concern the whole item, so they are settled first: which edit becomes the current version (latestEdit), and
@@ -642,8 +647,8 @@ export function plan(item: LibraryItem, copies: Copies): Plan {
   const verdict = (state: LibraryItem, harness: HarnessId) => decide(wantedIn(state, harness), state.hash, copies[harness]!, state.applied[harness]);
   const { takeIn, orderProved } = latestEdit(item, copies, new Map(harnesses.map(harness => [harness, verdict(item, harness)])));
   const turnedOffBy = harnesses.find(harness => verdict(item, harness) === 'turn-off');
-  const taken = takeIn ? (copies[takeIn] as { hash: string }).hash : item.hash;
-  const after: LibraryItem = { ...item, on: item.on && !turnedOffBy, hash: taken };
+  const after = planAfter(item, copies, { takeIn, turnedOffBy });
+  const taken = after.hash;
   const made: Plan = { takeIn, orderProved, turnedOffBy, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] };
   const known = new Set(item.versions.map(version => version.hash));
   for (const harness of harnesses) {

@@ -2650,6 +2650,304 @@ async function manageFlow() {
   await shotAt(wl, 'history-locked-860-light', SMALLEST, 'light');
   same('no page errors, manage locked', wl.pageErrors, []);
   await wl.quit();
+
+  // Sync-on Manage rejoin: malformed MCP file (0 owed and 1 owed, Harnesses + History), kind stopped on its own record beside a write,
+  // and a read-only skills folder (question, unlock-before-confirm recheck, Harnesses + History results, and catch-up after unlock).
+  const truthHome = join(scratch, 'manage-truth-home'), dTruth = join(scratch, 'manage-truth-data');
+  for (const folder of ['.claude/skills', '.claude/agents', '.codex/skills', '.codex/agents']) mkdirSync(join(truthHome, folder), { recursive: true });
+  skill(join(truthHome, '.claude/skills'), 'notes', text('notes', 'Stored notes.'));
+  skill(join(truthHome, '.claude/skills'), 'standup', text('standup', 'Stored standup.'));
+  writeFileSync(join(truthHome, '.claude/agents/reviewer.md'), '---\nname: reviewer\ndescription: Reviews code.\n---\n\nReview code.\n');
+  writeFileSync(join(truthHome, '.claude.json'), JSON.stringify({ mcpServers: { docs: { command: 'docs-server', args: [] } } }));
+  writeFileSync(join(truthHome, '.codex/config.toml'), '');
+  mkdirSync(dTruth, { recursive: true });
+  writeFileSync(join(dTruth, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: truthHome } }));
+  const wt = await launch(dTruth);
+  const truthToml = join(truthHome, '.codex/config.toml'), truthSkills = join(truthHome, '.codex/skills');
+  await openKind(wt, 'skills');
+  await wt.click(`#${rowPart('add', 'skills', 'notes')}`);
+  await openKind(wt, 'mcp');
+  await wt.click(`#${rowPart('add', 'mcp', 'docs')}`);
+  await openKind(wt, 'agents');
+  await wt.click(`#${rowPart('add', 'agents', 'reviewer')}`);
+  await waitHistory(wt, () => readNow(truthToml).includes('docs-server') && existsSync(join(truthSkills, 'notes/SKILL.md')));
+  // 1. Malformed config.toml with 0 MCP items owed: result warns with parse error, never "No item there needed changing."
+  await wt.click('#nav-harnesses');
+  await wt.click('#manage-codex-cli');
+  const brokenToml = '[mcp_servers.docs\ncommand = "docs-server"\n';
+  writeFileSync(truthToml, brokenToml);
+  await wt.click('#manage-codex-cli');
+  await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+  check('malformed config.toml Manage question notes MCP couldn’t be read',
+    (await wt.text('#manage-codex-cli-text') ?? '').includes('Codex’s MCP servers couldn’t be read'), await wt.text('#manage-codex-cli-text'));
+  await wt.click('#manage-codex-cli-confirm');
+  await waitHistory(wt, () => wt.exists('#header .band-done'));
+  const zeroMcp = [await wt.text('#header .band-done .band-text'), await wt.exists('#header .band-done .tone-warning'), await wt.text('#header .problem-text'), readFileSync(truthToml, 'utf8') === brokenToml];
+  check('malformed config.toml with 0 owed items warns with the parse reason and never says No item there needed changing',
+    zeroMcp[0] === 'Central Knot manages Codex now.' && zeroMcp[1] === true && /config\.toml could not be read as TOML/.test(zeroMcp[2] ?? '') && zeroMcp[3] === true, zeroMcp);
+  // 2. Malformed config.toml with an On MCP server owed: Harnesses and History both name the item and parse reason.
+  await wt.click('#manage-codex-cli');
+  writeFileSync(join(truthHome, '.claude.json'), JSON.stringify({ mcpServers: { docs: { command: 'docs-server', args: [] }, relay: { command: 'relay-server', args: [] } } }));
+  await wt.click('#header-refresh');
+  await openKind(wt, 'mcp');
+  await wt.click(`#${rowPart('add', 'mcp', 'relay')}`);
+  await wt.click('#nav-harnesses');
+  await wt.click('#manage-codex-cli');
+  await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+  const owedMcpQ = await wt.text('#manage-codex-cli-text') ?? '';
+  check('malformed config.toml with an owed server names relay and gives the parse reason in the Manage question',
+    owedMcpQ.startsWith('relay will wait:') && /config\.toml could not be read as TOML/.test(owedMcpQ), owedMcpQ);
+  await wt.click('#manage-codex-cli-confirm');
+  await waitHistory(wt, () => wt.exists('#header .band-done'));
+  const owedMcp = [await wt.text('#header .band-done .band-text'), await wt.exists('#header .band-done .tone-warning'), await wt.text('#header .problem-text'), readFileSync(truthToml, 'utf8') === brokenToml];
+  check('malformed config.toml with an owed server warns on Harnesses with the item and parse reason, bytes untouched',
+    owedMcp[0] === 'Central Knot manages Codex now. relay wasn’t changed.' && owedMcp[1] === true && /config\.toml could not be read as TOML/.test(owedMcp[2] ?? '') && owedMcp[3] === true, owedMcp);
+  await wt.click('#manage-codex-cli');
+  await wt.click('#nav-history');
+  await waitHistory(wt, () => wt.run(`document.querySelector('.history-row[data-kind="managing"] .history-actions button')?.textContent === 'Manage Codex'`));
+  await wt.click('.history-row[data-kind="managing"] .history-actions button');
+  await waitHistory(wt, () => wt.exists('[id^="history-manage-confirm-"]'));
+  await wt.click('[id^="history-manage-confirm-"]');
+  await waitHistory(wt, () => wt.exists('.band-done'));
+  const histMcp = [await wt.text('.band-done .band-text'), await wt.exists('.band-done .tone-warning'), await wt.text('.band-done .band-reason'), readFileSync(truthToml, 'utf8') === brokenToml];
+  check('malformed config.toml with an owed server warns in History’s band-reason with no History note',
+    (histMcp[0] ?? '').startsWith('Central Knot manages Codex now. relay wasn’t changed.') && !(histMcp[0] ?? '').includes('Each change there is in History.') && histMcp[1] === true && /config\.toml could not be read as TOML/.test(histMcp[2] ?? '') && histMcp[3] === true, histMcp);
+  writeFileSync(truthToml, '');
+  await wt.click('#header-refresh');
+  await waitHistory(wt, () => readNow(truthToml).includes('relay-server'));
+  // 3. Kind stopped on its own record (agents.json damaged) while another kind writes (todo skill).
+  await wt.click('#nav-harnesses');
+  await wt.click('#manage-codex-cli');
+  skill(join(truthHome, '.claude/skills'), 'todo', text('todo', 'Stored todo.'));
+  await wt.click('#header-refresh');
+  await openKind(wt, 'skills');
+  await wt.click(`#${rowPart('add', 'skills', 'todo')}`);
+  const agentsRecordPath = join(truthHome, '.central-knot/agents.json'), savedAgents = readFileSync(agentsRecordPath, 'utf8');
+  writeFileSync(agentsRecordPath, '{ not json');
+  await wt.click('#nav-harnesses');
+  await wt.click('#manage-codex-cli');
+  await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+  const damagedQ = await wt.text('#manage-codex-cli-text') ?? '';
+  check('damaged agents.json Manage question names Central Knot’s agents record instead of blaming Codex',
+    damagedQ.includes('Central Knot’s agents record is damaged. Central Knot won’t change agents until the record is put back.') && !damagedQ.includes('Codex’s agents couldn’t be read'), damagedQ);
+  await shotAt(wt, 'manage-question-damaged-record-1316-dark', [1316, 819], 'dark');
+  await shotAt(wt, 'manage-question-damaged-record-860-light', SMALLEST, 'light');
+  await wt.click('#manage-codex-cli-confirm');
+  await waitHistory(wt, () => wt.exists('#header .band-done'));
+  const stoppedKind = [await wt.text('#header .band-done .band-text'), await wt.exists('#header .band-done .tone-warning'), await wt.text('#header .problem-text'), existsSync(join(truthSkills, 'todo/SKILL.md'))];
+  check('a kind stopped on its own record while another kind writes keeps the write, History note, warning and kind-scoped Central Knot record reason',
+    (stoppedKind[0] ?? '').includes('Central Knot manages Codex now: Central Knot’s todo is written there.') && (stoppedKind[0] ?? '').includes('Each change there is in History.') && stoppedKind[1] === true
+      && /Central Knot’s agents record is damaged\. No agents were changed\./.test(stoppedKind[2] ?? '') && !(stoppedKind[2] ?? '').includes('Nothing was written or deleted.') && stoppedKind[3] === true, stoppedKind);
+  writeFileSync(agentsRecordPath, savedAgents);
+  await wt.click('#header-refresh');
+  // 4. Read-only skills folder (POSIX non-root): question names waiting item and path, unlock-before-confirm rechecks, Harnesses + History results warn with reason, unlock + Refresh lands copy.
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    await wt.click('#nav-harnesses');
+    await wt.click('#manage-codex-cli');
+    await openKind(wt, 'skills');
+    await wt.click(`#${rowPart('add', 'skills', 'standup')}`);
+    await wt.click('#nav-harnesses');
+    chmodSync(truthSkills, 0o555);
+    try {
+      await wt.click('#manage-codex-cli');
+      await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+      const lockedQ = await wt.text('#manage-codex-cli-text') ?? '';
+      check('read-only skills folder Manage question names standup and the locked folder path, never Changes no item',
+        lockedQ.startsWith('standup will wait:') && lockedQ.includes(truthSkills) && !lockedQ.includes('Changes no item'), lockedQ);
+      await wt.click('#manage-codex-cli-text .row-file-btn');
+      await waitHistory(wt, () => wt.exists('#file-panel-harnesses'));
+      check('single waiting item in Manage question opens Central Knot’s version in one click',
+        (await wt.text('#file-panel-harnesses') ?? '').includes('Stored standup.'), await wt.text('#file-panel-harnesses'));
+      await wt.press('Escape');
+      await shotAt(wt, 'manage-question-waiting-1316-dark', [1316, 819], 'dark');
+      const reopenAndCheckVisible = async () => {
+        await wt.press('Escape');
+        await wt.click('#manage-codex-cli');
+        await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+        await wait(60);
+        return wt.run(`(() => {
+          const box = document.getElementById('harnesses-scroll')?.getBoundingClientRect();
+          const cancel = document.getElementById('manage-codex-cli-cancel')?.getBoundingClientRect();
+          const confirm = document.getElementById('manage-codex-cli-confirm')?.getBoundingClientRect();
+          return { ok: !!(box && cancel && confirm && cancel.top >= box.top && cancel.bottom <= box.bottom && confirm.top >= box.top && confirm.bottom <= box.bottom), box, cancel, confirm };
+        })()`);
+      };
+      await sizeTo(wt, ...SMALLEST);
+      const waitVis = await reopenAndCheckVisible();
+      check('opening Manage question at 860×560 scrolls its Cancel and Manage buttons completely into view', waitVis.ok === true, waitVis);
+      await fullSize(wt);
+      await shotAt(wt, 'manage-question-waiting-860-light', SMALLEST, 'light', async () => { await reopenAndCheckVisible(); });
+      // Unlocking between the question and confirm changes the question without writing anything.
+      chmodSync(truthSkills, 0o755);
+      await wt.click('#manage-codex-cli-confirm');
+      await waitHistory(wt, () => wt.run(`/Changed since this was read/.test(document.getElementById('manage-codex-cli-text')?.textContent ?? '')`));
+      same('unlocking between question and confirm updates the question before anything is written',
+        [await wt.text('#manage-codex-cli-text'), existsSync(join(truthSkills, 'standup/SKILL.md'))],
+        ['Changed since this was read; nothing was written. Writes Central Knot’s standup in Codex.', false]);
+      await wt.press('Escape');
+      chmodSync(truthSkills, 0o555);
+      await wt.click('#manage-codex-cli');
+      await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+      await wt.click('#manage-codex-cli-confirm');
+      await waitHistory(wt, () => wt.exists('#header .band-done'));
+      const lockedRes = [await wt.text('#header .band-done .band-text'), await wt.exists('#header .band-done .tone-warning'), await wt.text('#header .problem-text'), await wt.all('#header .band-done .band-text strong.item-name', 'e.textContent'), existsSync(join(truthSkills, 'standup/SKILL.md'))];
+      check('read-only skills folder Manage result warns on Harnesses with bolded item and folder path, copy absent',
+        lockedRes[0] === 'Central Knot manages Codex now. standup wasn’t changed.' && lockedRes[1] === true && (lockedRes[2] ?? '').includes(truthSkills) && lockedRes[3].includes('standup') && lockedRes[4] === false, lockedRes);
+      await shotAt(wt, 'manage-result-harnesses-1316-dark', [1316, 819], 'dark');
+      await shotAt(wt, 'manage-result-harnesses-860-light', SMALLEST, 'light');
+      await wt.click('#manage-codex-cli');
+      await wt.click('#nav-history');
+      await waitHistory(wt, () => wt.run(`document.querySelector('.history-row[data-kind="managing"] .history-actions button')?.textContent === 'Manage Codex'`));
+      await wt.click('.history-row[data-kind="managing"] .history-actions button');
+      await waitHistory(wt, () => wt.exists('[id^="history-manage-confirm-"]'));
+      const histQ = await wt.text('.manage-question .band-text') ?? '';
+      check('History Manage question names standup and locked folder path', histQ.startsWith('Managing Codex: standup will wait:') && histQ.includes(truthSkills), histQ);
+      await wt.click('[id^="history-manage-confirm-"]');
+      await waitHistory(wt, () => wt.exists('.band-done'));
+      const histLocked = [await wt.text('.band-done .band-text'), await wt.exists('.band-done .tone-warning'), await wt.text('.band-done .band-reason'), existsSync(join(truthSkills, 'standup/SKILL.md'))];
+      check('read-only skills folder Manage result warns in History’s band-reason with no History note',
+        (histLocked[0] ?? '').startsWith('Central Knot manages Codex now. standup wasn’t changed.') && !(histLocked[0] ?? '').includes('Each change there is in History.') && histLocked[1] === true && (histLocked[2] ?? '').includes(truthSkills) && histLocked[3] === false, histLocked);
+      await wt.click('.band-done .row-file-btn');
+      await waitHistory(wt, () => wt.exists('#file-panel-history'));
+      check('History Manage result band file mark opens standup’s text in one click',
+        (await wt.text('#file-panel-history') ?? '').includes('Stored standup.'), await wt.text('#file-panel-history'));
+      await wt.press('Escape');
+      await shotAt(wt, 'manage-result-history-1316-dark', [1316, 819], 'dark');
+      await shotAt(wt, 'manage-result-history-860-light', SMALLEST, 'light');
+    } finally { chmodSync(truthSkills, 0o755); }
+    await wt.click('#header-refresh');
+    await waitHistory(wt, () => existsSync(join(truthSkills, 'standup/SKILL.md')));
+    same('once unlocked and refreshed, standup lands in Codex', existsSync(join(truthSkills, 'standup/SKILL.md')), true);
+    // 4b. Three items waiting in read-only folder, mixed result (1 agent written, 2 skills waiting), and 4c. edited copy confirmed while still locked.
+    await wt.click('#nav-harnesses');
+    await wt.click('#manage-codex-cli');
+    skill(join(truthHome, '.claude/skills'), 'alpha', text('alpha', 'Stored alpha.'));
+    skill(join(truthHome, '.claude/skills'), 'beta', text('beta', 'Stored beta.'));
+    rmSync(join(truthSkills, 'standup'), { recursive: true, force: true });
+    await wt.click('#header-refresh');
+    await openKind(wt, 'skills');
+    await wt.click(`#${rowPart('add', 'skills', 'alpha')}`);
+    await wt.click(`#${rowPart('add', 'skills', 'beta')}`);
+    await wt.click('#nav-harnesses');
+    chmodSync(truthSkills, 0o555);
+    try {
+      await wt.click('#manage-codex-cli');
+      await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+      const threeQ = await wt.text('#manage-codex-cli-text') ?? '';
+      check('three waiting items in read-only folder are all named with tightened locked-folder sentence',
+        threeQ.startsWith('alpha, beta and standup will wait:') && threeQ.includes('can’t be written. Once the folder’s permissions let it, Codex catches up when sync runs.'), threeQ);
+      await shotAt(wt, 'manage-question-waiting-three-1316-dark', [1316, 819], 'dark');
+      await shotAt(wt, 'manage-question-waiting-three-860-light', SMALLEST, 'light');
+      await wt.press('Escape');
+    } finally { chmodSync(truthSkills, 0o755); }
+    await wt.click('#manage-codex-cli');
+    await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+    await wt.click('#manage-codex-cli-confirm');
+    await waitHistory(wt, () => existsSync(join(truthSkills, 'alpha/SKILL.md')) && existsSync(join(truthSkills, 'beta/SKILL.md')) && existsSync(join(truthSkills, 'standup/SKILL.md')));
+    // 4b-mixed: 1 agent (notes) written beside 2 waiting skills (notes, standup) in read-only skills folder.
+    await wt.click('#manage-codex-cli');
+    if (await wt.exists('#header .band-dismiss')) await wt.click('#header .band-dismiss');
+    writeFileSync(join(truthHome, '.claude/agents/notes.md'), '---\nname: notes\ndescription: Notes agent.\n---\n\nTake notes.\n');
+    rmSync(join(truthSkills, 'notes'), { recursive: true, force: true });
+    rmSync(join(truthSkills, 'standup'), { recursive: true, force: true });
+    await wt.click('#header-refresh');
+    await openKind(wt, 'agents');
+    await wt.click(`#${rowPart('add', 'agents', 'notes')}`);
+    await wt.click('#nav-harnesses');
+    chmodSync(truthSkills, 0o555);
+    try {
+      await wt.click('#manage-codex-cli');
+      await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+      const mixQ = await wt.text('#manage-codex-cli-text') ?? '';
+      check('mixed Manage question carries kind on both written notes (agent) and waiting notes (skill)',
+        mixQ.startsWith('Writes Central Knot’s notes (agent) in Codex. notes (skill) and standup will wait:'), mixQ);
+      await wt.click('#manage-codex-cli-confirm');
+      await waitHistory(wt, () => wt.exists('#header .band-done'));
+      const mixRes = [await wt.text('#header .band-done .band-text'), await wt.exists('#header .band-done .tone-warning'), await wt.text('#header .problem-text'), await wt.all('#header .band-done .band-text strong.item-name', 'e.textContent'), existsSync(join(truthHome, '.codex/agents/notes.toml'))];
+      check('mixed Manage result puts unchanged items in their own bolded sentence after the write and keeps History note',
+        (mixRes[0] ?? '').startsWith('Central Knot manages Codex now: Central Knot’s version written there for 1 item. notes (skill) and standup weren’t changed.')
+          && (mixRes[0] ?? '').includes('Each change there is in History.') && mixRes[1] === true && (mixRes[2] ?? '').includes(truthSkills)
+          && mixRes[3].includes('notes (skill)') && mixRes[3].includes('standup') && mixRes[4] === true, mixRes);
+      await shotAt(wt, 'manage-result-mixed-1316-dark', [1316, 819], 'dark');
+      await shotAt(wt, 'manage-result-mixed-860-light', SMALLEST, 'light');
+    } finally { chmodSync(truthSkills, 0o755); }
+    await wt.click('#header-refresh');
+    await waitHistory(wt, () => existsSync(join(truthSkills, 'notes/SKILL.md')) && existsSync(join(truthSkills, 'standup/SKILL.md')));
+    // 4c: Edited copy in a read-only folder: question names Central Knot's version, buttons scroll into view at 860x560, and confirming while still locked warns with bytes untouched.
+    await wt.click('#manage-codex-cli');
+    if (await wt.exists('#header .band-dismiss')) await wt.click('#header .band-dismiss');
+    const editedNotes = text('notes', 'Codex edited notes while left out.');
+    writeFileSync(join(truthSkills, 'notes/SKILL.md'), editedNotes);
+    chmodSync(truthSkills, 0o555);
+    try {
+      await wt.click('#manage-codex-cli');
+      await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+      const editedLockedQ = await wt.text('#manage-codex-cli-text') ?? '';
+      check('edited copy in a read-only folder says it saves a version and Central Knot’s version will wait',
+        editedLockedQ.startsWith('Saves Codex’s copy of notes as a version. Central Knot’s version will wait:') && editedLockedQ.includes(truthSkills) && !editedLockedQ.includes('replaces it'), editedLockedQ);
+      await shotAt(wt, 'manage-question-edited-locked-1316-dark', [1316, 819], 'dark');
+      const reopenEdited = async () => {
+        await wt.press('Escape');
+        await wt.click('#manage-codex-cli');
+        await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+        await wait(60);
+        return wt.run(`(() => {
+          const box = document.getElementById('harnesses-scroll')?.getBoundingClientRect();
+          const cancel = document.getElementById('manage-codex-cli-cancel')?.getBoundingClientRect();
+          const confirm = document.getElementById('manage-codex-cli-confirm')?.getBoundingClientRect();
+          return { ok: !!(box && cancel && confirm && cancel.top >= box.top && cancel.bottom <= box.bottom && confirm.top >= box.top && confirm.bottom <= box.bottom), box, cancel, confirm };
+        })()`);
+      };
+      await sizeTo(wt, ...SMALLEST);
+      const editedVis = await reopenEdited();
+      check('edited-locked Manage question at 860×560 scrolls its Cancel and Manage buttons completely into view', editedVis.ok === true, editedVis);
+      await fullSize(wt);
+      await shotAt(wt, 'manage-question-edited-locked-860-light', SMALLEST, 'light', async () => { await reopenEdited(); });
+      await wt.click('#manage-codex-cli-confirm');
+      await waitHistory(wt, () => wt.exists('#header .band-done'));
+      const editedLockedRes = [await wt.text('#header .band-done .band-text'), await wt.exists('#header .band-done .tone-warning'), await wt.text('#header .problem-text'), readFileSync(join(truthSkills, 'notes/SKILL.md'), 'utf8') === editedNotes];
+      check('confirming edited copy while still locked names notes as not changed with a reason and leaves file bytes untouched',
+        editedLockedRes[0] === 'Central Knot manages Codex now. notes wasn’t changed.' && editedLockedRes[1] === true && !!(editedLockedRes[2] ?? '').trim() && editedLockedRes[3] === true, editedLockedRes);
+    } finally { chmodSync(truthSkills, 0o755); }
+    await wt.click('#header-refresh');
+    await waitHistory(wt, () => readNow(join(truthSkills, 'notes/SKILL.md')).includes('Stored notes.'));
+  }
+  // 5. Auto-add on: Codex-only skill reports 1 added (never "No item there needed changing"), and a simultaneous Claude-only skill is not credited to Codex.
+  await wt.click('#nav-settings');
+  if (await wt.run(`document.querySelector('#sync-everything-on')?.getAttribute('aria-checked')`) !== 'true') await wt.click('#sync-everything-on');
+  await wt.click('#nav-harnesses');
+  await wt.click('#manage-codex-cli');
+  if (await wt.exists('#header .band-dismiss')) await wt.click('#header .band-dismiss');
+  const autoDir = skill(truthSkills, 'auto-only', text('auto-only', 'Only in Codex.'));
+  const oldAt = new Date(Date.now() - 9000);
+  utimesSync(autoDir, oldAt, oldAt);
+  utimesSync(join(autoDir, 'SKILL.md'), oldAt, oldAt);
+  await wt.click('#manage-codex-cli');
+  await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+  check('Manage question with auto-add on forecasts the addition from Codex',
+    (await wt.text('#manage-codex-cli-text') ?? '').includes('Adds 1 of Codex’s items to the Library because ‘Add found items automatically’ is on.'), await wt.text('#manage-codex-cli-text'));
+  await wt.click('#manage-codex-cli-confirm');
+  await waitHistory(wt, () => wt.exists('#header .band-done'));
+  const autoRes = [await wt.text('#header .band-done .band-text'), existsSync(join(truthHome, '.claude/skills/auto-only/SKILL.md'))];
+  check('Manage result with auto-add says 1 item was added to the Library instead of No item there needed changing',
+    (autoRes[0] ?? '').startsWith('Central Knot manages Codex now. Added 1 of Codex’s items to the Library because ‘Add found items automatically’ is on.') && autoRes[1] === true, autoRes);
+  await wt.click('#manage-codex-cli');
+  if (await wt.exists('#header .band-dismiss')) await wt.click('#header .band-dismiss');
+  const autoDir2 = skill(truthSkills, 'auto-only-two', text('auto-only-two', 'Second only in Codex.'));
+  utimesSync(autoDir2, oldAt, oldAt);
+  utimesSync(join(autoDir2, 'SKILL.md'), oldAt, oldAt);
+  await wt.click('#manage-codex-cli');
+  await waitHistory(wt, () => wt.exists('#manage-codex-cli-confirm'));
+  const claudeOnlyDir = skill(join(truthHome, '.claude/skills'), 'claude-only', text('claude-only', 'Only in Claude Code.'));
+  utimesSync(claudeOnlyDir, oldAt, oldAt);
+  utimesSync(join(claudeOnlyDir, 'SKILL.md'), oldAt, oldAt);
+  await wt.click('#manage-codex-cli-confirm');
+  await waitHistory(wt, () => wt.exists('#header .band-done'));
+  const mixedAuto = [await wt.text('#header .band-done .band-text'), existsSync(join(truthHome, '.claude/skills/auto-only-two/SKILL.md')), existsSync(join(truthSkills, 'claude-only/SKILL.md'))];
+  check('Manage result with auto-add counts only Codex’s 1 addition even when Claude Code also had a new skill taken in by the same pass',
+    (mixedAuto[0] ?? '').includes('Added 1 of Codex’s items to the Library because ‘Add found items automatically’ is on.') && !(mixedAuto[0] ?? '').includes('Added 2') && mixedAuto[1] === true && mixedAuto[2] === true, mixedAuto);
+  same('no page errors, manage truthful results', wt.pageErrors, []);
+  await wt.quit();
 }
 
 /**
@@ -3650,7 +3948,7 @@ async function practiceFlow() {
   try {
     await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
     same('On with a locked folder says which tool it is not in, and why', [await a.text('#header [data-outcome] .band-text'), await a.text('#header .problem-text')],
-      ['Didn’t go through in every tool: notes is on in Copilot CLI and Codex; not in Claude Code.', 'notes (Claude Code): Claude Code’s skills folder can’t be written, so Central Knot can’t change the skill there. Once the folder’s permissions let it, Claude Code catches up when sync runs.']);
+      ['Didn’t go through in every tool: notes is on in Copilot CLI and Codex; not in Claude Code.', `notes (Claude Code): Claude Code’s skills folder (${claudeSkills}) can’t be written. Once the folder’s permissions let it, Claude Code catches up when sync runs.`]);
     await a.click(`#${rowPart('version-current', 'skills', 'review', '1')}`);
     for (let tries = 0; tries < 30 && readNow(join(practice, '.codex/skills/review/SKILL.md')) !== reviewClaude; tries++) await wait(100);
     same('Make current writes the earlier version everywhere it can; Claude Code’s write waits, and its mark says it can’t take it yet', [readNow(join(practice, '.codex/skills/review/SKILL.md')), readNow(join(practice, '.claude/skills/review/SKILL.md')), await cellState(a, 'skills', 'review', 'claude-cli')], [reviewClaude, reviewCopilot, 'cannot']);
@@ -4023,7 +4321,7 @@ async function practiceFlow() {
       await clickHistory('off', 'standup');
       const partialText = await a.text('.band-done .band-text') ?? '';
       check('a partly done Undo that ends Incident keeps its warning and button and says so',
-        partialText.includes('Claude Code’s skills folder can’t be written') && partialText.endsWith(' Incident · changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed' && await a.exists('.band-done .tone-warning') && await a.exists('#outcome-undo'),
+        partialText.includes(`Claude Code’s skills folder (${claudeSkills}) can’t be written`) && partialText.endsWith(' Incident · changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed' && await a.exists('.band-done .tone-warning') && await a.exists('#outcome-undo'),
         [partialText, await a.text('#status-profile')]);
       if (shots) {
         await sizeTo(a, ...SMALLEST);
@@ -16586,6 +16884,56 @@ async function overviewFlow() {
   check('and its Plugins tab says what it has isn’t known: no count, no nought in its tooltip, never “No plugins”', tabUnread[0]?.trim() === 'Plugins' && !/\b0\b/.test(tabUnread[1]) && /isn’t known/.test(tabUnread[2] ?? '') && !/No plugins/.test(tabUnread[2] ?? ''), tabUnread);
   same('no page errors, the Overview’s truths', a.pageErrors, []);
   await a.quit();
+  // Unreadable skills folder (POSIX non-root): named on Overview, Library and Harnesses infoMark, and clears after unlock and Refresh.
+  if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+    const unreadHome = join(scratch, 'overview-unread-home'), unreadData = join(scratch, 'overview-unread-data');
+    standIns(unreadHome);
+    const unreadClaude = join(unreadHome, '.claude/skills'), unreadCodex = join(unreadHome, '.codex/skills');
+    skill(unreadClaude, 'notes');
+    skill(unreadCodex, 'notes');
+    mkdirSync(unreadData, { recursive: true });
+    writeFileSync(join(unreadData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: unreadHome } }));
+    chmodSync(unreadCodex, 0o000);
+    let u;
+    try {
+      u = await launch(unreadData, [], real);
+      await u.click('#header-refresh');
+      const ovProb = await u.text('#overview-skills-problem-0') ?? '';
+      const codexCell = await u.text('#overview-codex-cli-skills-unread');
+      const hasOpenLink = await u.exists('#overview-skills-problem-0-open');
+      check('unreadable skills folder appears on Overview naming its path without an Open Skills link and shows ? in Codex’s Skills cell',
+        ovProb.includes(unreadCodex) && ovProb.includes('could not be read') && !hasOpenLink && codexCell === '?', [ovProb, hasOpenLink, codexCell]);
+      await checkCard(u, 'overview-codex-cli-skills-unread',
+        `Codex’s skills folder ${unreadCodex} is there but could not be read. Nothing changes there until it reads again.`,
+        'Overview Codex Skills ? card names the unreadable folder path without repeating the tool');
+      await shotAt(u, 'overview-unread-skills-1316-dark', [1316, 819], 'dark');
+      await shotAt(u, 'overview-unread-skills-860-light', SMALLEST, 'light');
+      await u.click('#nav-library');
+      const libBands = await u.text('.bands') ?? '';
+      check('unreadable skills folder appears in Library’s warning bands naming its path',
+        libBands.includes(unreadCodex) && libBands.includes('could not be read'), libBands);
+      await shotAt(u, 'library-unread-skills-1316-dark', [1316, 819], 'dark');
+      await shotAt(u, 'library-unread-skills-860-light', SMALLEST, 'light');
+      await u.click('#nav-harnesses');
+      await checkCard(u, 'harness-codex-cli-skills-unread-reason',
+        `Codex’s skills folder ${unreadCodex} is there but could not be read. Nothing changes there until it reads again.`,
+        'Harnesses shows the skills unread-reason info button whose card names the unreadable folder path');
+      await shotAt(u, 'harnesses-unread-skills-1316-dark', [1316, 819], 'dark', async () => { await u.click('#harness-codex-cli-skills-unread-reason'); });
+      await u.press('Escape');
+      await shotAt(u, 'harnesses-unread-skills-860-light', SMALLEST, 'light', async () => { await u.click('#harness-codex-cli-skills-unread-reason'); });
+      await u.press('Escape');
+    } finally { chmodSync(unreadCodex, 0o755); }
+    await u.click('#header-refresh');
+    const clearedHarness = await u.exists('#harness-codex-cli-skills-unread-reason');
+    await u.click('#nav-library');
+    const clearedLib = (await u.text('.bands') ?? '').includes(unreadCodex);
+    await u.click('#nav-overview');
+    const clearedOv = [await u.exists('#overview-skills-problem-0'), !(await u.exists('#overview-codex-cli-skills-unread'))];
+    same('once the skills folder is readable again and refreshed, Overview, Library and Harnesses warnings clear',
+      [clearedHarness, clearedLib, ...clearedOv], [false, false, false, true]);
+    same('no page errors, unreadable skills folder', u.pageErrors, []);
+    await u.quit();
+  }
   // A most used name opens its row on the very first click, before its kind's page was ever drawn in this launch: an own skill, one
   // whose copies differ (its question open), an own MCP server; then, in another home opened meanwhile, a plugin's skill.
   // Claude Code's clash is sixty lines long, so its file scrolls in its box.
