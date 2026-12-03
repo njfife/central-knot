@@ -360,7 +360,7 @@ test('An added line’s Undo says what is out of Central Knot again, what went a
 });
 
 test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entry offers Restore while it can put an item back, passing over one touched since', () => {
-  assert.equal(everythingSentence(rule('on', true)).text, 'Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. Its Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.');
+  assert.equal(everythingSentence(rule('on', true)).text, 'Switched on.');
   assert.equal(everythingSentence(rule('off', false)).text, 'Switched off: what turns up in a tool waits in the Library for Add.');
   const deleted = entry({ id: 'gone', kind: 'deleted', gaveBack: ['claude-cli'], losers: [{ tool: 'codex-cli', hash: 'b' }] });
   // An Undo an earlier build recorded, which left in a server found in Claude Code (LeftIn `claude-code`), still says so.
@@ -380,8 +380,8 @@ test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entr
     'Turn off ‘Add found items automatically’ and take back the 2 items it took in since, each tool they were found in keeping its own');
   assert.deepEqual(everythingAction(undo, [deleted, undo], about(item({ deleted: { at } }))), { label: 'Restore', help: 'Turn ‘Add found items automatically’ back on and put back the 1 item this took out of Central Knot, which the switch-on’s Undo then takes back again' });
   assert.deepEqual(everythingAction(undo, [deleted, undo, rule('later-off', false)], about(item({ deleted: { at } }))), { label: 'Restore', help: 'Put back the 1 item this took out of Central Knot, which the switch-on’s Undo then takes back again' });
-  assert.equal(everythingDone(undo, [], 1, true), 'The Add found items automatically setting is back on. Restored 1 item; the switch-on’s Undo takes it back.');
-  assert.equal(everythingDone(undo, [], 2, true), 'The Add found items automatically setting is back on. Restored 2 items; the switch-on’s Undo takes them back.');
+  assert.equal(everythingDone(undo, [], 1, true), 'The ‘Add found items automatically’ setting is back on. Restored 1 item; the switch-on’s Undo takes it back.');
+  assert.equal(everythingDone(undo, [], 2, true), 'The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back.');
   assert.equal(everythingDone(undo, [], 1, false), 'Restored 1 item; the switch-on’s Undo takes it back.');
   assert.equal(librarySentence(ruleTook('took'), libraryWords.agents, tools)?.text, 'Found in Claude Code and added automatically to Central Knot; put in Codex.');
   assert.equal(librarySentence(ruleTook('took-only', { losers: [] }), libraryWords.agents, tools)?.text, 'Found in Claude Code and added automatically to Central Knot.');

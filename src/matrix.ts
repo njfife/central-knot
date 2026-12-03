@@ -3698,7 +3698,7 @@ function awayCard(t: Table): string {
 function foundCard(): string {
   const base = 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools.';
   if (state.home?.sync.syncEverything) {
-    return `${base} Central Knot skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.`;
+    return `${base} When adding automatically, Central Knot skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.`;
   }
   return base;
 }

@@ -160,7 +160,7 @@ function needsYou(home: HomeView, asked: Asked): HTMLElement | null {
   const asking = asksNow(home) === 'question';
   const syncOff = empty || whyReadOnly(home) || home.syncOn || offered ? null
     : line('overview-sync-off', 'circle-minus', 'tone-warning',
-      asking ? `Automatic sync is off. If you choose to ${autoAddName.toLowerCase()}, additions wait for Automatic sync or `
+      asking ? `Automatic sync is off. If you choose ‘${autoAddName}’, nothing is added until you turn on Automatic sync or press `
         : 'Automatic sync is off: edits wait until you turn it on or ',
       link('Sync once', 'overview-sync-now', () => void syncNow(), acting()), '.');
   const setup = empty ? null : setupLead(home);

@@ -733,7 +733,7 @@ test('Legacy Synchronize everything History entries display, label, filter, and 
     await restoreEvent('legacy-undo');
     const restoredOutcome = state.outcome as { item?: string; text?: string } | undefined;
     assert.equal(restoredOutcome?.item, 'Add found items automatically');
-    assert.equal(restoredOutcome?.text, 'The Add found items automatically setting is back on. Restored 1 item; the switch-on’s Undo takes it back.');
+    assert.equal(restoredOutcome?.text, 'The ‘Add found items automatically’ setting is back on. Restored 1 item; the switch-on’s Undo takes it back.');
     const withBand = draw();
     const band = findNode(withBand, el => el.attrs['data-outcome'] !== undefined);
     assert.ok(band, 'Restore with reload advice draws outcomeBand on History');

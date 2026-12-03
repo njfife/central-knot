@@ -502,9 +502,8 @@ export type LeftIn = { item: string; why: TakeInHeld | 'chosen' | 'claude-code' 
 
 /**
  * What a switch-on's one Undo covers (everythingPlan): the items it added, but those changed since (takeInHeld: edited, off,
- * deleted, kept or left out, taken over); and, where a copy may be chosen (`chosen`), that a chosen copy has its own Undo. Said,
- * each with its own subject, by first setup's (?) (firstsetup.ts), the band's Undo after a switch-on (app.ts
- * everythingSwitchedOn) and History's entry.
+ * deleted, kept or left out, taken over); and, where a copy may be chosen (`chosen`), that a chosen copy has its own Undo. Said
+ * by first setup's (?) (firstsetup.ts).
  */
 export const oneUndoCovers = (subject: string, chosen = true) => `${subject} takes back the items it added, but for any changed since${chosen ? '; a copy you choose has its own Undo' : ''}.`;
 
@@ -572,7 +571,7 @@ const keptSaid = (tools: HarnessId[]) => (tools.length === 1 ? `${toolName(tools
 /** What an Add found items automatically entry says: switched on, switched off, or a switch-on's Undo and what it did. */
 export function everythingSentence(event: HistoryEvent): { glyph: IconName; text: string } {
   const { ruleOn, undo } = event.everything ?? { ruleOn: false };
-  if (!undo) return ruleOn ? { glyph: 'refresh-cw', text: `Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. ${oneUndoCovers('Its Undo')}` }
+  if (!undo) return ruleOn ? { glyph: 'refresh-cw', text: 'Switched on.' }
     : { glyph: 'circle-minus', text: 'Switched off: what turns up in a tool waits in the Library for Add.' };
   const count = undo.itemUndos.length;
   const out = count ? `${itemsSaid(count)} ${count === 1 ? 'is' : 'are'} out of Central Knot${undo.giveBackFailed ? '' : `; ${keptOwn(count, true)}`}` : 'nothing was taken back';
@@ -588,7 +587,7 @@ export function everythingSentence(event: HistoryEvent): { glyph: IconName; text
 export function everythingDone(past: HistoryEvent, made: (HistoryEvent | undefined)[], restored: number, switchedOn: boolean): string {
   const undo = past.everything?.undo;
   if (!undo) return made[0] ? everythingSentence(made[0]).text : 'Undone.';
-  return `${switchedOn ? `The ${autoAddName} setting is back on. ` : ''}Restored ${itemsSaid(restored)}; the switch-on’s Undo takes ${restored === 1 ? 'it' : 'them'} back.`;
+  return `${switchedOn ? `The ‘${autoAddName}’ setting is back on. ` : ''}Restored ${itemsSaid(restored)}; the switch-on’s Undo takes ${restored === 1 ? 'it' : 'them'} back.`;
 }
 
 /**

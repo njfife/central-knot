@@ -111,7 +111,7 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
     assert.equal(findById(rendered, 'setup-question-info')?.attrs['aria-label'], 'About Add found items automatically');
     assert.equal(findById(rendered, 'setup-explanation'), undefined);
     assert.equal(textOf(findById(rendered, 'setup-breakdown')), '1 of 1 ready to add');
-    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose to add found items automatically, additions wait for Automatic sync or Sync once.');
+    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.');
     assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'New items are added too. You can undo this.');
     assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.');
     assert.equal(textOf(findById(rendered, 'overview-skills-usage')), '');
@@ -146,7 +146,7 @@ test('Yes with Automatic sync off: the band’s Sync once is the only one, and n
     state.home = await homeWithNotes(base);
     answered = await homeWithNotes(base, true);
     draw();
-    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose to add found items automatically, additions wait for Automatic sync or Sync once.');
+    assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.');
     findById(rendered, 'setup-yes')!.click();
     await idle();
     draw();

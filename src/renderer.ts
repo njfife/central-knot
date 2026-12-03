@@ -223,9 +223,9 @@ function syncSwitch(home: HomeView) {
   }
   const idle = home.syncOn && !anythingOn();
   const diff = `The ‘${autoAddName}’ setting controls whether new items found in tools are added.`;
-  const title = idle ? `Automatic sync is on: starts once ${home.sync.syncEverything ? 'something turns up in a tool' : 'you turn something on'}, keeping items in Central Knot in step across tools. ${diff} Click to turn it off.`
-    : home.syncOn ? `Automatic sync is on: keeps items already in Central Knot in step across tools on its own. ${diff} Click to turn it off.`
-    : `Automatic sync is off: edits to items in Central Knot wait until you turn it on or use Sync once. ${diff} Click to turn it on.`;
+  const title = idle ? `Automatic sync is on: starts once ${home.sync.syncEverything ? 'something turns up in a tool' : 'you turn something on'}, keeping items in Central Knot in step across tools. ${diff} Click to turn Automatic sync off.`
+    : home.syncOn ? `Automatic sync is on: keeps items already in Central Knot in step across tools on its own. ${diff} Click to turn Automatic sync off.`
+    : `Automatic sync is off: edits to items in Central Knot wait until you turn it on or use Sync once. ${diff} Click to turn Automatic sync on.`;
   return h('button.status-item.sync-switch', { type: 'button', id: 'sync-switch', role: 'switch', 'aria-checked': String(home.syncOn), 'aria-label': 'Automatic sync', 'aria-description': title, disabled: !!acting(), title, onclick: () => void setSync(!home.syncOn) },
     label, h(`span.sync-track${home.syncOn ? '.on' : ''}${idle ? '.idle' : ''}`, { 'aria-hidden': 'true' }, h('span.sync-knob')), h('span.sync-state', {}, home.syncOn ? 'On' : 'Off'));
 }

@@ -186,7 +186,7 @@ function joiningWords(home: HomeView, tool: HarnessId, { counts, plugins }: Fore
     !one && written ? `Writes Central Knot’s version of ${plural(written, 'item')} in ${n}.` : '',
     !one && removed ? `Removes ${n}’s ${removed === 1 ? 'copy of 1 item that is off' : `copies of ${removed} items that are off`}.` : '',
     any || unread.length ? '' : `Changes no item in ${n}.`,
-    takenIn ? `Takes ${takenIn} of ${n}’s items into the Library because ‘${autoAddName}’ is on.` : '',
+    takenIn ? `Adds ${takenIn} of ${n}’s items to the Library because ‘${autoAddName}’ is on.` : '',
     keeps.length ? `${n} keeps ${andList(keeps)} as its own.` : '',
     unread.length ? `${n}’s ${andList(unread.map(kind => kindNames[pageOfPart[kind]]))} couldn’t be read, so what it does to them isn’t known.` : '',
     plugins ? `${n} also gets each plugin that is on and not kept out of it.` : '', home.syncOn ? '' : SYNC_OFF,

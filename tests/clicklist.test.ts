@@ -3717,7 +3717,7 @@ const switchedOn = { id: 'on-1', at: '2026-11-27T09:00:00.000Z', key: 'home:ever
 const ruleAdded = { id: 'took-standup', at: '2026-11-27T09:00:01.000Z', key: 'standup', item: 'standup', kind: 'on', cause: 'sync-everything',
   winner: { tool: 'claude-cli', hash: 'b' }, losers: [{ tool: 'codex-cli', hash: '' }], tookFrom: [{ tool: 'claude-cli', hash: 'b' }], orderProved: true };
 /** The band's Undo after a switch-on: what it does, with no count that later passes would make untrue. */
-const undoSays = 'Turns off the ‘Add found items automatically’ setting. It takes back the items it added, but for any changed since.';
+const undoSays = 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.';
 
 test('First setup’s Yes is Settings’ switch, answering: on the Overview, what it added counted from History, the profile sentence once, and the switch-on’s own Undo', async t => {
   const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'] };

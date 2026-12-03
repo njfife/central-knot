@@ -1376,7 +1376,7 @@ async function harnessFlow() {
     await openKind(h, 'skills');
 
     const FOUND_OFF_CARD = 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools.';
-    const FOUND_ON_CARD = 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools. Central Knot skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.';
+    const FOUND_ON_CARD = 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools. When adding automatically, Central Knot skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.';
     const PLUGIN_CARD = 'Installed with their plugin, not copied. Open a row for the controls each tool has.';
     const OFF_CARD = 'Kept in Central Knot with its versions, switched off. Where a tool still has it, its row says so.';
     const rowTags = (kind, key) => h.all(`.ov-row[data-key="${rowPart('', kind, key)}"] .row-tag`);
@@ -6857,7 +6857,7 @@ async function practiceFlow() {
     await checkCard(a, id, pattern, label);
   }
   same('the status bar’s Automatic sync switch has a sized target, keeps its name, and tells itself apart from Add found items automatically for hover and keyboard',
-    await a.run(`(() => { const s = document.getElementById('sync-switch'), r = s?.getBoundingClientRect(); return [r ? r.width > 0 && r.height > 0 : false, s?.querySelector('.sync-label')?.textContent, s?.title === s?.getAttribute('aria-description'), /The ‘Add found items automatically’ setting controls whether new items found in tools are added\\./.test(s?.title ?? '')]; })()`),
+    await a.run(`(() => { const s = document.getElementById('sync-switch'), r = s?.getBoundingClientRect(); return [r ? r.width > 0 && r.height > 0 : false, s?.querySelector('.sync-label')?.textContent, s?.title === s?.getAttribute('aria-description'), /The ‘Add found items automatically’ setting controls whether new items found in tools are added\\. Click to turn Automatic sync off\\.$/.test(s?.title ?? '')]; })()`),
     [true, 'Automatic sync', true, true]);
   for (const [width, height] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, width, height, async () => {
@@ -10804,7 +10804,7 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 40 && !(await a.exists('[data-outcome] #outcome-undo')); tries++) await wait(100);
   same('the Settings band says Add found items automatically is on and offers History’s Undo with its help',
     await a.run(`(() => { const o = document.querySelector('[data-outcome]'), u = o?.querySelector('#outcome-undo'); return [o?.querySelector('.band-text')?.textContent, u?.textContent, u?.title, u?.getAttribute('aria-description')]; })()`),
-    ['The ‘Add found items automatically’ setting is on. Added 2 items.', 'Undo', 'Turns off the ‘Add found items automatically’ setting. It takes back the items it added, but for any changed since.', null]);
+    ['The ‘Add found items automatically’ setting is on. Added 2 items.', 'Undo', 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.', null]);
   same('the pass right after took in what was found: notes is in Codex now, byte for byte', readNow(join(codex, 'notes/SKILL.md')), text('notes', 'Take notes.'));
   same('and Settings puts what it added above what waits, a line per kind without repeating the title, with no Undo of its own while the band’s Undo covers it',
     [await a.all('.setting-added .setting-message', 'e.textContent'), await a.run(`(() => { const a = document.querySelector('#setting-sync-everything .setting-added'), w = document.getElementById('setting-waiting'); return !!a && !!w && !!(a.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)],
@@ -10978,7 +10978,7 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 30 && !(await b.exists('#sync-everything-on')); tries++) await wait(100);
   await b.click('#sync-everything-on');
   await waitBand('true', 'The ‘Add found items automatically’ setting is on');
-  const twoHelp = 'Turns off the ‘Add found items automatically’ setting. It takes back the items it added, but for any changed since.';
+  const twoHelp = 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.';
   same('Settings band after turning on with two kinds and a conflict: sentence, Undo, History help and reloads',
     [await uBand(), readNow(join(uCodex, 'notes/SKILL.md')), JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers?.files?.command],
     [['The ‘Add found items automatically’ setting is on. Added 2 items.', 'Undo', twoHelp, true, false], text('notes', 'Take notes.'), 'files-mcp']);
@@ -11815,7 +11815,7 @@ async function firstSetupFlow() {
   same('Yes stores the rule on, adds what it may (notes is in Codex now) and stays on the Overview: its band says what it added, with the switch-on’s own Undo, and under it the walkthrough opens in the line’s place at review, 1 of 2, the focus on its latest copy (Codex’s)',
     [record().syncEverything, readNow(join(codex, 'notes/SKILL.md')), await a.text('.page-title'), await a.text('[data-outcome] .band-text'), await a.all('[data-outcome] .band-actions button'), await a.exists('#setup-choosing'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
     [true, text('notes', 'Take notes.'), 'Overview', 'The ‘Add found items automatically’ setting is on. Added 2 items.', ['Undo'], false, ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
-  same('its Undo’s hover says what it does, with no count a later pass would make untrue', await a.run(`document.querySelector('#outcome-undo').title`), 'Turns off the ‘Add found items automatically’ setting. It takes back the items it added, but for any changed since.');
+  same('its Undo’s hover says what it does, with no count a later pass would make untrue', await a.run(`document.querySelector('#outcome-undo').title`), 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.');
   await fitsAtMinimum(a, 'the Overview after Yes');
   await shotAt(a, '03-after-yes-860-light', SMALLEST, 'light');
   same('the walkthrough is on the Overview at 1 of 2, review, its latest copy (Codex’s) the main button',
@@ -11881,7 +11881,7 @@ async function firstSetupFlow() {
   for (let tries = 0; tries < 30 && !(await a.exists('.history-row[data-kind="everything"]')); tries++) await wait(100);
   const ruleRow = '.history-row[data-kind="everything"]';
   same('History has the switch-on’s one entry, with its Undo', [await a.text(`${ruleRow} .history-about`), await a.text(`${ruleRow} .history-actions button`)],
-    ['Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. Its Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', 'Undo']);
+    ['Switched on.', 'Undo']);
   await a.click(`${ruleRow} .history-actions button`);
   for (let tries = 0; tries < 40 && existsSync(join(codex, 'notes')); tries++) await wait(100);
   same('its Undo takes notes back out of Codex, leaves review (chosen, with its own Undo) as it is, and stores the rule off',
@@ -11896,8 +11896,8 @@ async function firstSetupFlow() {
   same('History’s band after Restore matches next control for control, and the switch-on offers its Undo again',
     [await a.run(`document.querySelector('#announcement').dataset.text`), await a.all(`${ruleRow} .history-actions button`), await a.all(`${ruleRow} .history-done`),
       await a.run(`(() => { const o = document.querySelector('[data-outcome]'); return o ? [o.querySelector('.band-text')?.textContent, [...o.querySelectorAll('.band-actions button')].map(b => [b.id, b.textContent]), !!o.querySelector('#outcome-dismiss'), !!o.querySelector('#outcome-copy-claude-cli')] : null; })()`)],
-    ['The Add found items automatically setting is back on. Restored 2 items; the switch-on’s Undo takes them back. Restart Claude Code (claude --continue keeps the chat). Codex picks it up at the next turn; if not, start a new chat.', ['Undo'], ['Restored'],
-      ['The Add found items automatically setting is back on. Restored 2 items; the switch-on’s Undo takes them back.', [['outcome-history', 'Undo in History']], true, true]]);
+    ['The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back. Restart Claude Code (claude --continue keeps the chat). Codex picks it up at the next turn; if not, start a new chat.', ['Undo'], ['Restored'],
+      ['The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back.', [['outcome-history', 'Undo in History']], true, true]]);
   same('no page errors, first setup', a.pageErrors, []);
   await a.quit();
 
@@ -11945,7 +11945,7 @@ async function firstSetupFlow() {
   const thirdFound = Object.fromEntries(Object.entries(tree(other.home)).filter(([path]) => path.startsWith('.claude/skills/third')));
   for (let tries = 0; tries < 200 && !readNow(join(other.codex, 'third/SKILL.md')); tries++) await wait(100);
   same('a third skill added by a pass while the band stands: the hover still says what the Undo does', [readNow(join(other.codex, 'third/SKILL.md')), await c.run(`document.querySelector('#outcome-undo')?.title`)],
-    [text('third', 'Third one.'), 'Turns off the ‘Add found items automatically’ setting. It takes back the items it added, but for any changed since.']);
+    [text('third', 'Third one.'), 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.']);
   await c.click('#outcome-undo');
   for (let tries = 0; tries < 40 && existsSync(join(other.codex, 'third')); tries++) await wait(100);
   same('its Undo switches the rule off and takes back all three: every tool’s files are as before the click, with third only where it was found, byte for byte',
@@ -11963,10 +11963,15 @@ async function firstSetupFlow() {
   opened(third.home, thirdData);
   const d = await launch(thirdData, [], real);
   await d.click('#nav-overview');
+  const syncHoverOn = await d.run(`(() => { const s = document.getElementById('sync-switch'); return [s?.title, s?.getAttribute('aria-description')]; })()`);
   await d.click('#sync-switch');
+  const syncHoverOff = await d.run(`(() => { const s = document.getElementById('sync-switch'); return [s?.title, s?.getAttribute('aria-description')]; })()`);
+  same('the status bar’s Automatic sync hover names Automatic sync as what clicking turns off or on',
+    [syncHoverOn[0] === syncHoverOn[1], /Click to turn Automatic sync off\.$/.test(syncHoverOn[0] ?? ''), syncHoverOff[0] === syncHoverOff[1], /Click to turn Automatic sync on\.$/.test(syncHoverOff[0] ?? '')],
+    [true, true, true, true]);
   same('with Automatic sync off it is said once, by the Overview’s line with Sync once, not by the question',
     [await d.all('#setup-question .setup-text'), await d.text('#overview-sync-off'), await d.exists('#overview-sync-now')],
-    [[], 'Automatic sync is off. If you choose to add found items automatically, additions wait for Automatic sync or Sync once.', true]);
+    [[], 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.', true]);
   if (shots) { await d.click('#setup-question-info'); await shotAt(d, '05-card-open-nothing-on-860-light', SMALLEST, 'light'); await d.click('#setup-question-info'); }
   await d.click('#setup-yes');
   same('Yes with Automatic sync off: the band says when items are added and offers Sync once, the switch-on’s Undo beside it; nothing is written yet',

@@ -4220,3 +4220,24 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     else delete (globalThis as Record<string, unknown>).localStorage;
   }
 });
+
+test('Found heading (?) card qualifies skips as automatic adding while Add found items automatically is on', () => {
+  installFiveToolFixture();
+  const prevHome = app.home, prevPage = app.page, prevKind = app.libraryKind, prevView = app.libraryView;
+  try {
+    app.page = 'library';
+    app.libraryKind = 'skills';
+    app.libraryView = 'list';
+    app.home = { ...app.home!, sync: { ...app.home!.sync, syncEverything: false } };
+    assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'section-found-info-card')),
+      'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools.');
+    app.home = { ...app.home!, sync: { ...app.home!.sync, syncEverything: true } };
+    assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'section-found-info-card')),
+      'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools. When adding automatically, Central Knot skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.');
+  } finally {
+    app.home = prevHome;
+    app.page = prevPage;
+    app.libraryKind = prevKind;
+    app.libraryView = prevView;
+  }
+});
