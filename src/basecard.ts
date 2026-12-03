@@ -211,21 +211,23 @@ function draftedOwnEditors(files: InstructionFile[], edit: BaseEdit) {
 }
 
 /** A review's headline, its Save label, and the result sentence once saved (given the files written), for where the draft came from. */
-function reviewWords(edit: BaseEdit, writes: InstructionFile[], putBackFile: string) {
+function reviewWords(files: InstructionFile[], edit: BaseEdit, writes: InstructionFile[], putBackFile: string) {
   const before = state.base?.text ?? '';
   const { text: counts } = changeCounts(lineDiff(before, edit.text));
   const writesText = writes.length === 1 ? fileName(writes[0].path) : `${writes.length} files`;
+  const sourceFile = edit.source?.tool ? files.find(file => file.tool === edit.source!.tool) : undefined;
   const from = edit.source?.tool ? toolNames[edit.source.tool] : '';
+  const owner = sourceFile ? readerNames(sourceFile) : from;
   const saved = (lead: string) => (written: string) => `${lead}${written ? ` in ${written}` : ''}.`;
   const kind = edit.source?.kind;
   if (kind === 'putBack') return { title: `Put the base instructions back in ${putBackFile}.`, save: `Put the base back in ${putBackFile}`,
     // Said only when it was written; otherwise the note after it says why not.
     done: (written: string) => (written ? `The base instructions are back in ${putBackFile}. The edited copy is under ${from}’s Earlier versions.` : `${putBackFile} was not changed.`) };
-  if (kind === 'update') return { title: `Write the base instructions into ${writesText}.`, save: `Update ${writesText}`, done: (written: string) => `Updated ${written || 'nothing'} with the base instructions.` };
+  if (kind === 'update') return { title: '', save: `Update ${writesText}`, done: (written: string) => `Updated ${written || 'nothing'} with the base instructions.` };
   const save = writes.length ? `Save and update ${writesText}` : 'Save';
   if (kind === 'version') return { title: `Going back to earlier base instructions: ${counts || 'the same text'}.`, save, done: saved('The earlier base instructions are back') };
   if (kind === 'copy') return { title: `Using ${from}’s edited copy as the base instructions: ${counts}.`, save,
-    done: (written: string) => `${from}’s copy is now the base.${written ? ` ${written} updated.` : ''}` };
+    done: (written: string) => `${owner}’s copy is now the base.${written ? ` ${written} updated.` : ''}` };
   if (draftedBy(edit)) return { title: `${draftedBy(edit)}’s draft. Check it, then save.`, save, done: saved('Base instructions saved') };
   if (!edit.tools.length && state.base?.tools.length) return { title: 'Stop sharing the base with every tool. Each file below says what stays in it; the base is kept here for later.',
     save, done: (written: string) => `Stopped sharing the base instructions${written ? `; ${written} no longer ${written.includes(' and ') ? 'get' : 'gets'} them` : ''}. The base is kept here for later.` };
@@ -233,7 +235,7 @@ function reviewWords(edit: BaseEdit, writes: InstructionFile[], putBackFile: str
     : edit.text === before ? 'Review: the base instructions stay the same; the tools that get them change.'
     : `Review the base instructions: ${counts}.`;
   // Started from a tool's own text: the result says where that text went.
-  const source = kind === 'own' ? state.instructions.data?.find(file => file.tool === edit.source!.tool) : undefined;
+  const source = kind === 'own' ? sourceFile : undefined;
   return { title, save, done: (written: string) => saved('Base instructions saved')(written) + (source ? ` ${fileName(source.path)}’s instructions are now the base.` : '') };
 }
 
@@ -250,7 +252,8 @@ function baseLock(files: InstructionFile[]) {
   return { why, locked: !!acting() || !!why, attrs: lockAttrsFor(why) };
 }
 
-/** Update review draft shared by the review view and both Update openers. */
+/** Update review draft and hover shared by the review view and both Update openers. */
+const updateHover = 'Review the changes to these files';
 const updateDraft = (): BaseEdit | undefined => (state.base ? { text: state.base.text, hash: state.base.hash, tools: state.base.tools, stage: 'review', source: { kind: 'update' } } : undefined);
 /** Destination plans a review shows and writes, shared by reviewView and Update openers. */
 function reviewPlans(files: InstructionFile[], edit: BaseEdit) {
@@ -270,13 +273,13 @@ function reviewView(files: InstructionFile[], edit: BaseEdit, inPlaceTool?: Harn
   const kind = edit.source?.kind;
   const { writes, plans } = reviewPlans(files, edit);
   const putBackFile = kind === 'putBack' ? fileName(plans[0]?.file.path ?? '') : '';
-  const { title, save, done } = reviewWords(edit, writes.map(entry => entry.file), putBackFile);
+  const { title, save, done } = reviewWords(files, edit, writes.map(entry => entry.file), putBackFile);
   const lock = baseLock(files);
   const stale = draftStale(edit).files.length > 0 || draftStale(edit).base;
   const saveWhy = stale ? 'Something changed after this draft was written. Discard it and have it written again.' : lock.why;
   const saveDisabled = lock.locked || stale;
   const body = h('div.ins-editor', {},
-    h('p.ins-review-title', {}, title),
+    title ? h('p.ins-review-title', {}, title) : null,
     edit.conflict ? h('p.ins-note.ins-warn', {}, icon('triangle-alert', 13, 'tone-warning'), h('span', {}, `${edit.conflict} This review now shows things as they are.`)) : null,
     staleNote(edit),
     // A first base has nothing to compare with: it is shown as it is. A changed one shows what changes.
@@ -440,7 +443,7 @@ export function baseCard(files: InstructionFile[]) {
       actions: h('div.ins-actions', {},
         button({ variant: 'outline', size: 'small', label: 'Edit text or tools', id: 'base-edit', disabled: locked, attrs: lockAttrs, onclick: () => startBaseEdit({ text: base.text, tools: base.tools }) }),
         updates.length ? button({ variant: 'outline', size: 'small', label: `Update ${updates.length === 1 ? fileName(updates[0].path) : `${updates.length} files`}…`, id: 'base-update',
-          disabled: locked, attrs: lockAttrs ?? { title: 'Review writing the base instructions as they are now into these files' }, onclick: () => startBaseEdit(updateDraft()!) }) : null,
+          disabled: locked, attrs: lockAttrs ?? { title: updateHover }, onclick: () => startBaseEdit(updateDraft()!) }) : null,
         draftButton(),
         lockedWhy ? h('span.ins-locked', {}, lockedWhy) : null),
       body: [
@@ -512,14 +515,16 @@ export function baseStrip(file: InstructionFile, lockedWhy?: string) {
   const updates = base.chosen && (base.state === 'older' || base.state === 'missing') ? updateWrites(files) : [];
   const goTo = base.chosen && base.state !== 'same' ? (isEdited ? `base-diff-${row}` : 'base-update') : undefined;
   const reviewOpen = inPlace && inlineReviewOpen();
+  const baseEditBlocks = !!state.baseEdit && (!inPlace || baseDraftTyped());
   // The choice lives on the resting Base instructions card (or inline on Harnesses), which an open base edit or review replaces.
   const goWhy = !state.base ? (state.instructions.state === 'failed' ? 'Instruction files could not be read.' : 'Reading instruction files…')
     : reviewOpen ? 'Finish or cancel the review below first.'
-    : state.baseEdit ? 'Finish or cancel the base instructions edit first.' : (inPlace ? baseLock(files).why : lockedWhy);
+    : baseEditBlocks ? `Finish or cancel the base instructions ${state.baseEdit!.stage === 'review' ? 'review' : 'edit'} first.`
+    : (inPlace && draftFile() !== file ? baseLock(files).why : lockedWhy);
   const goDisabled = inPlace ? !!acting() || !!goWhy : !!goWhy;
   const chooseOpen = inPlace && isEdited && !!state.base && !reviewOpen && harnessInsUi.choose === file.tool;
   const goAttrs = { ...(inPlace && isEdited ? { 'aria-expanded': String(chooseOpen) } : {}),
-    ...(inPlace && !isEdited && updates.length > 1 ? { title: 'Review writing the base instructions as they are now into these files' } : {}), ...(lockAttrsFor(goWhy) ?? {}) };
+    ...(inPlace && !isEdited && updates.length > 1 ? { title: updateHover } : {}), ...(lockAttrsFor(goWhy) ?? {}) };
   const onGo = () => {
     if (inPlace) {
       if (!state.base) return;

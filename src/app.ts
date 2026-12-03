@@ -1,6 +1,7 @@
 // The page's state and most pages' actions (MAP.md, "The app's shell and Settings"): the open home's view and each page's own
-// state (`state`), the page shown (showPage), what is said after a click (tell, announce; profileEndedLine, via profilesBefore and
-// profileplan.ts endedProfiles, gives `Everyday · changed` (profileplan.ts profileNow) or words.ts profileLeftUse when an act ended every profile in use, called by withProfileEnded and pluginstate.ts) and when a result goes by itself
+// state (`state`), the page shown (showPage), what is said after a click (tell, tellAt and claimWaitingOutcome for base results
+// waiting at their place, announce; profileEndedLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
+// (profileplan.ts profileNow) or words.ts profileLeftUse when an act ended every profile in use, called by withProfileEnded and pluginstate.ts) and when a result goes by itself
 // (FADE_MS), the busy line (busy) and whether the page is acting (acting: busy, or a run of clicks: clicklist.ts); a click on an
 // item list sent to its kind's engine (carryOut, through kindPages), at once under busy (applyClick), one per kind as one
 // (applyByKind) or in its turn in the page's list (queueClick), its result kept for the page (lastResult), a run's said once
@@ -530,9 +531,10 @@ const couldNotFinish = () => (state.home ? `That could not finish. Still on ${st
 /**
  * One piece of work at a time: every mutating control is disabled while it runs. Its "Reading…" message gives way, when
  * the work said nothing of its own, to what the status bar said before. A background refresh that arrived meanwhile runs
- * once it is done. `work` is given the page it was started on: a result belongs to the place its click was made (home, page,
- * and Harnesses tool/tab); when it lands while another place is open, it is announced in the status bar and (where it carries
- * a band or Undo: `tellAt`) waits to show on return, matching item clicks (`sayRun`).
+ * once it is done. `work` is given the page it was started on: ordinary results (`tell`) show only on that page and go on
+ * leaving, item clicks (`sayRun`) announce in the status bar while elsewhere and never wait, and base acts (`applyBaseChange`,
+ * `undoBaseChange`) go through `tellAt`, which announces in the status bar while elsewhere and holds a band or Undo result
+ * (`waitingOutcome`) to show on return (`claimWaitingOutcome`).
  */
 export async function busy(message: string, work: (page: Page) => Promise<void>) {
   const focused = document.activeElement?.id, started = document.activeElement, page = state.page;
@@ -562,7 +564,7 @@ export async function busy(message: string, work: (page: Page) => Promise<void>)
   // Back on the control that had it without scrolling to it; a control the work put in its place is scrolled to.
   const movedEl = moved ? (moved.id ? document.getElementById(moved.id) : (moved as HTMLElement).isConnected ? moved as HTMLElement : null) : null;
   const afterIds = typeof focusAfterBusy === 'string' ? [focusAfterBusy] : focusAfterBusy ?? [];
-  const candidates = [...afterIds, ...(state.page === page ? [focused] : [])];
+  const candidates = [...afterIds, ...(skipDisabledAfterBusy && !afterIds.length ? [] : [focused])];
   const next = movedEl ?? (skipDisabledAfterBusy ? firstEnabled(...candidates) : candidates.map(id => (id ? document.getElementById(id) : null)).find(Boolean));
   if (next) giveFocus(next, next === movedEl || next.id === focused);
   focusAfterBusy = undefined;
@@ -1835,7 +1837,10 @@ export const draftFile = (): InstructionFile | undefined => {
   return edit && edit.from.home === state.home?.home ? state.instructions.data?.find(file => file.tool === edit.tool) : undefined;
 };
 
-/** Every draft that replaces the open one comes through here: one with unsaved changes stays, and the page says why. */
+/**
+ * Every draft that replaces the open one comes through here: one with unsaved changes stays and the page says why; accepting one
+ * drops `state.baseEdit` and Harnesses' inline base choice or review (`forgetHarnessInsUi`).
+ */
 function openDraft(file: InstructionFile, text: string, stage: InstructionDraft['stage'], restoring = false, takeOut = false): boolean {
   // A whole-file draft (an earlier version, a block taken out) starts from the whole file; an edit, from the tool's own text.
   const from = restoring ? file.text : ownText(file);
@@ -1847,8 +1852,9 @@ function openDraft(file: InstructionFile, text: string, stage: InstructionDraft[
 }
 
 /**
- * Once the files are read, a draft with nothing unsaved follows them: dropped when its file is gone (its tool left the home),
- * and moved on to the file as it is now when it changed outside, so it never offers to put the old text back.
+ * Once the files are read, drops a stale Harnesses edited-copy choice (`harnessInsUi.choose`) whose file is no longer edited,
+ * and lets a draft with nothing unsaved follow the files: dropped when its file is gone (its tool left the home), and moved on
+ * to the file as it is now when it changed outside, so it never offers to put the old text back.
  */
 const settleDraft = () => {
   if (harnessInsUi.choose && state.instructions.data?.find(file => file.tool === harnessInsUi.choose)?.base?.state !== 'edited') harnessInsUi.choose = undefined;
@@ -1925,10 +1931,10 @@ const undoInstruction = (file: InstructionFile, before: string) => busy('Undoing
 });
 
 /**
- * Focus in an editor once it is drawn (`id`: its text box, or a review's Save), with its card's head (`headId`, where its
- * actions are) and the box in view: when either is out of sight, the page scrolls the head to its top, and the box, sized to the
- * room under the head (editparts.ts), shows whole. With `caret` (where a click on the text landed) the caret goes there, and
- * the box scrolls within itself to show that line.
+ * Focus in an editor once it is drawn (`ids`: a single id or fallback list, such as a text box or a review's Save/Cancel,
+ * picking the first enabled match), with its card's head (`headId`, where its actions are) and the box in view: when either is
+ * out of sight, the page scrolls the head to its top, and the box, sized to the room under the head (editparts.ts), shows whole.
+ * With `caret` (where a click on the text landed) the caret goes there, and the box scrolls within itself to show that line.
  */
 function focusEditor(ids: string | readonly string[], headId: string, caret?: number) {
   const list = typeof ids === 'string' ? [ids] : ids;
@@ -2052,7 +2058,7 @@ function leftText(result: BaseResult, undoing = false) {
 export function startBaseEdit(draft: Omit<BaseEdit, 'hash' | 'stage'> & { stage?: BaseEdit['stage'] }, caret?: number) {
   if (askAboutOpenDraft()) return;
   if (state.outcome?.kind !== 'saved') state.outcome = undefined;
-  if (!toolDraftTyped()) state.instructionEdit = undefined;
+  if (!draftUnsaved()) state.instructionEdit = undefined;
   state.draftPick = undefined;
   if (state.page === 'harnesses') harnessInsUi.review = true;
   state.baseEdit = { stage: 'edit', ...draft, hash: state.base?.hash ?? '' };
@@ -2093,14 +2099,14 @@ export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (wri
   const source = state.baseEdit?.source;
   const ownBefore = source?.kind === 'own' && source.tool ? ownText(fileOf(source.tool)!) : undefined;
   const result = await api().applyBase({ ...request, expected: state.baseEdit?.hash ?? state.base?.hash ?? '' }, at.home!);
-  if (state.home?.home !== at.home) return;
+  if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
-  if (state.home?.home !== at.home) return;
+  if (state.home?.home !== at.home) { focusEnabled([]); return; }
   const here = atPlace(at);
   if (result.stopped) {
     // Changed since the review: the draft stays, now against the base and files as they are, and the review is shown again.
     if (state.baseEdit && result.changed) resyncDraft(state.baseEdit, result.stopped, ownBefore);
-    if (here) focusEnabled(state.baseEdit ? ['base-save', 'base-back'] : baseRestIds(at));
+    focusEnabled(here ? (state.baseEdit ? ['base-save', 'base-back'] : baseRestIds(at)) : []);
     tellAt(at, undefined, result.stopped);
     return;
   }
@@ -2108,7 +2114,7 @@ export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (wri
   forgetHarnessInsUi();
   // On Instructions, back to the base card's rows, which now show each file's state; focus goes to the result's Undo.
   if (here && at.page !== 'harnesses') scrollIntoBox(document.getElementById('base-card'));
-  if (here) focusEnabled(at.page === 'harnesses' && at.tool ? ['outcome-undo-base', `ins-edit-${at.tool}`, 'outcome-dismiss', 'harness-tab-instructions'] : ['outcome-undo-base']);
+  focusEnabled(here ? (at.page === 'harnesses' && at.tool ? ['outcome-undo-base', `ins-edit-${at.tool}`, 'outcome-dismiss', 'harness-tab-instructions'] : ['outcome-undo-base']) : []);
   const written = result.written.map(entry => entry.tool);
   const sessions = written.length ? ` Start a new ${written.length === 1 ? `${toolList(written)} session` : 'session in each'} for this to take effect.` : '';
   const created = result.written.filter(entry => entry.before === null).map(entry => entry.tool);
@@ -2122,19 +2128,20 @@ const undoBaseChange = (undo: BaseUndo) => busy('Undoing…', async () => {
   // Said for what this undo puts back: the base only if the save changed it (Put back and Update change files alone).
   const baseMoves = undo.text !== state.base?.text || undo.list.tools.join() !== state.base?.tools.join();
   const result = await api().undoBase(undo, at.home!);
-  if (state.home?.home !== at.home) return;
+  if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
-  if (state.home?.home !== at.home) return;
+  if (state.home?.home !== at.home) { focusEnabled([]); return; }
   // Focus rests on the originating control on Harnesses, or the base card's own button on Instructions.
-  if (atPlace(at)) focusEnabled(baseRestIds(at));
+  focusEnabled(atPlace(at) ? baseRestIds(at) : []);
   if (result.stopped) { tellAt(at, undefined, result.stopped); return; }
   const back = result.written.map(entry => entry.tool);
   if (!baseMoves && !back.length) { tellAt(at, outcomeAt(at, { text: `Nothing was undone.${leftText(result, true)}` })); return; }
   const what = baseMoves ? `The base instructions are back as they were${back.length ? `, and so ${back.length === 1 ? 'is' : 'are'} ${fileNames(back)}` : ''}`
     : `${fileNames(back)} ${back.length === 1 ? 'is' : 'are'} back as ${back.length === 1 ? 'it was' : 'they were'}`;
   const shelves = [...(baseMoves ? ['the Base instructions card'] : []), ...back.map(tool => `${namedTools[tool]}’s card`)];
-  const kept = at.page === 'harnesses' ? 'The replaced text is under Earlier versions.' : `What the undo replaced is under Earlier versions on ${andList(shelves)}.`;
-  tellAt(at, outcomeAt(at, { text: `${what}.${leftText(result, true)} ${kept}` }));
+  const kept = at.page === 'harnesses' ? (at.tool && back.includes(at.tool) ? ' The replaced text is under Earlier versions.' : '')
+    : ` What the undo replaced is under Earlier versions on ${andList(shelves)}.`;
+  tellAt(at, outcomeAt(at, { text: `${what}.${leftText(result, true)}${kept}` }));
 });
 
 /** Loads an earlier base into the editor, at the review: going back is an ordinary save. */

@@ -5,7 +5,7 @@
 // Cowork note on Claude Code), About, and Caught up (matrix.ts caughtUpBand). A left-out tool shows its own page (leftOutPage):
 // the left-out bar with Left out, its full-width Manage question and file panel, and This harness. Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
-import { absentKinds, claimWaitingOutcome, forgetHarnessInsUi, noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state,
+import { absentKinds, forgetHarnessInsUi, noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state,
   type HarnessTab, type PageKind } from './app.ts';
 import { baseReviewBox } from './basecard.ts';
 import { HARNESS_MANAGE, forgetManageQuestion, manageHarnessFile, manageQuestion, manageRow } from './managecard.ts';
@@ -150,7 +150,7 @@ export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab) {
   state.harness = next.tool;
   if (next.tab) state.harnessTab = next.tab;
   if (state.page !== 'harnesses') showPage('harnesses');
-  else { noteMove(); leaveResults(); claimWaitingOutcome(); rerender(); }
+  else { noteMove(); leaveResults(); rerender(); }
   if (!restoring) document.querySelectorAll<HTMLElement>('.harness-page .scroll').forEach(el => el.scrollTo(0, 0));
 }
 
