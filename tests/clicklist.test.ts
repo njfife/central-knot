@@ -230,12 +230,12 @@ test('A row says its click’s aim while it waits and runs, then its short row l
   assert.deepEqual([words('alpha'), words('beta'), words('gamma')], ['Turning on…', 'Waiting to turn off in Claude Code', 'Waiting to turn on in Claude Code']);
   assert.deepEqual(['alpha', 'beta', 'gamma'].map(name => !!clickNote(entry, name)), [true, true, true]);
   await main.answer(installed('alpha'));
-  assert.deepEqual([words('alpha'), words('beta')], ['Turned on in Claude Code', 'Turning off in Claude Code…']);
+  assert.deepEqual([words('alpha'), words('beta')], ['Installed in Claude Code.', 'Turning off in Claude Code…']);
   assert.deepEqual([clickNote(entry, 'alpha'), !!clickNote(entry, 'alpha', true), !!clickNote(entry, 'beta')], [null, true, true]);
   await main.answer({ stopped, done: [] });
   await main.answer(refused('gamma'));
   assert.deepEqual(['alpha', 'beta', 'gamma'].map(name => clickWords(clickOn('/market', name)!).failed), [false, true, true]);
-  assert.deepEqual(['alpha', 'beta', 'gamma'].map(name => clickWords(clickOn('/market', name)!).text), ['Turned on in Claude Code', 'Not done', 'Not turned on in Claude Code']);
+  assert.deepEqual(['alpha', 'beta', 'gamma'].map(name => clickWords(clickOn('/market', name)!).text), ['Installed in Claude Code.', 'Not done', 'Didn’t go through in Claude Code.']);
   assert.deepEqual(['alpha', 'beta', 'gamma'].map(name => clickNote(entry, name)), [null, null, null]);
   assert.deepEqual(['alpha', 'beta', 'gamma'].map(name => !!clickNote(entry, name, true)), [true, true, true]);
 });
@@ -2858,12 +2858,12 @@ test('On another plugin’s page (or after Refresh), the header omits "Last chan
     report: { tool: 'claude-cli', outcome: 'uninstalled', changed: true, message: 'Uninstalled.', runs: [] } };
   market.lastRun = { done: [undoneAlpha], undo: true, home: '/home', rest: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'remove' }] };
   market.nav = { source: '/market', tab: 'plugins', find: '', plugin: 'beta' };
-  assert.equal(resultText(), 'Undone: alpha.');
+  assert.equal(resultText(), 'Undone: alpha. Not everything was undone.');
   // An Undo where every tool refused, viewed on another plugin's page: no empty "Undone: .".
   start();
   market.lastRun = { done: refused('alpha').done, undo: true, home: '/home', rest: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove' }] };
   market.nav = { source: '/market', tab: 'plugins', find: '', plugin: 'beta' };
-  assert.equal(resultText(), 'alpha didn’t go through in Claude Code. ');
+  assert.equal(resultText(), 'Nothing was undone.');
 });
 
 /** Builds a History-page restore fixture with `notes` and `standup`, mocked restore/refresh replies, and profiles. */
@@ -4450,7 +4450,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   const visibleStatus = announcement.children.filter((kid: any) => !String(kid?.className ?? '').includes('visually-hidden')).map(textOf).join('');
   assert.doesNotMatch(visibleStatus, /stopped being the profile/);
   assert.doesNotMatch(String(announcement.title ?? ''), /stopped being the profile/);
-  assert.match(visibleStatus, /^Installed alpha in Copilot CLI\./);
+  assert.match(visibleStatus, /^alpha: installed in Copilot CLI\./);
 
   // Line off screen (header path): tell receives before, sets app.outcome.profileLine, and resultOn stays hidden while header shows it.
   app.home = viewWith(true);
@@ -5338,6 +5338,7 @@ test('Consequential uninstall/Undo shows irreversible completion without Undo qu
   };
   const failedUndo = findById(pluginsResult()[0], 'plugins-undo')!;
   assert.equal(textOf(failedUndo), 'Undo the rest');
+  assert.equal(failedUndo.attrs['aria-label'], undefined);
   assert.equal(failedUndo.title, 'Installs alpha again in Claude Code, from the marketplace, without its saved options.');
 });
 
@@ -5370,7 +5371,8 @@ test('Shared plugin titles name their marketplace in the result, Undo label, Und
   const both = pluginsResult();
   assert.match(textOf(findById(both[0], 'plugins-result')), /shared-kit \(alpha-market\) and shared-kit \(beta-market\): uninstalled from Claude Code\./);
   const undo = findById(both[0], 'plugins-undo')!;
-  assert.equal(textOf(undo), 'Undo shared-kit (beta-market)');
+  assert.equal(textOf(undo), 'Undo');
+  assert.equal(undo.attrs['aria-label'], 'Undo shared-kit (beta-market)');
   assert.equal(undo.title, 'Installs shared-kit (beta-market) again in Claude Code, from the marketplace.');
 
   const undoneCalls: [string, string][] = [];
@@ -5447,7 +5449,7 @@ test('Uninstall… on a tool’s line: main gets that tool’s uninstall; the li
   const back = [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, action: 'install' as const }];
   await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: alphaEntry, back });
   const said = resultOn('claude-cli', { kind: 'skill', name: 'triage' }, aim);
-  assert.equal(said?.words, 'Uninstalled alpha from Claude Code.');
+  assert.equal(said?.words, 'alpha: uninstalled from Claude Code.');
   said!.undo!();
   await settled();
   assert.deepEqual(undone[0]!.slice(1, 4), ['alpha', alphaEntry, back]);
@@ -5475,7 +5477,7 @@ test('Uninstall… whose turn gives nothing to put back (the plugin can’t be i
   turnFromLine(aim);
   await settled();
   await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: alphaEntry, back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install' }] });
-  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.id], ['library', 'Uninstalled alpha from Claude Code.', 'outcome-undo']);
+  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.id], ['library', 'alpha: uninstalled from Claude Code.', 'outcome-undo']);
 });
 
 test('Put only <item> here on Pi’s line: main gets Pi’s box ticked with that item alone, and the result names the item put there; the whole plugin’s placement keeps its own words', async t => {
@@ -5486,12 +5488,12 @@ test('Put only <item> here on Pi’s line: main gets Pi’s box ticked with that
   assert.equal(lineBusy('alpha', 'team', 'pi-cli'), 'Putting triage in Pi…');
   assert.deepEqual(sent[0]!.slice(2), ['let-in', 'pi-cli', '/home', { kind: 'skill', key: 'triage' }]);
   await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 items is on in Pi.')], before: alphaEntry, back: [] });
-  assert.equal(app.outcome?.text, 'Put triage in Pi.');
+  assert.equal(app.outcome?.text, 'triage: put in Pi.');
   turnFromLine(aim);
   await settled();
   assert.deepEqual(sent[1]!.slice(2), ['let-in', 'pi-cli', '/home', undefined]);
   await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '3 of its 3 items are on in Pi.')], before: alphaEntry, back: [] });
-  assert.equal(app.outcome?.text, 'Placed alpha: 3 of its 3 items are on in Pi.');
+  assert.equal(app.outcome?.text, 'alpha: 3 of its 3 items are on in Pi.');
   turnFromLine({ ...aim, only: { kind: 'skill', key: 'triage' } });
   await settled();
   await main.answer({ done: [step('pi-cli', 'install-items', 'held', 'triage: Pi has a skill of its own by that name.')], before: alphaEntry, back: [] });
@@ -5505,7 +5507,7 @@ test('A line’s result says every note and failure of its tool: an install whos
   await settled();
   const note = 'triage: Central Knot’s copy is still there. The next sync takes it out.';
   await main.answer({ done: [{ ...step('copilot-cli', 'remove', 'installed', 'Installed.'), action: 'install' as const, report: { ...step('copilot-cli', 'remove', 'installed', 'Installed.').report, notes: [note] } }], before: alphaEntry, back: [] });
-  assert.match(app.outcome?.text ?? '', /^Installed alpha in Copilot CLI\..* triage: Central Knot’s copy is still there\. The next sync takes it out\.$/);
+  assert.match(app.outcome?.text ?? '', /^alpha: installed in Copilot CLI\..* triage: Central Knot’s copy is still there\. The next sync takes it out\.$/);
   turnFromLine({ ...aim, act: 'place', only: { kind: 'skill', key: 'triage' } });
   await settled();
   await main.answer({ done: [step('copilot-cli', 'install-items', 'held', 'triage: Copilot CLI reads yours from the shared skills folder.'),
@@ -5532,4 +5534,190 @@ test('A line’s Undo that didn’t finish (an install’s Undo whose copy place
   said!.undo!();
   await settled();
   assert.deepEqual(undone[1]!.slice(1, 4), ['alpha', alphaEntry, back]);
+});
+
+test('Plugin click words, single-item lines, and Library plugin lines share one "<plugin>: <verb> ..." / "<item>: put in <Tool>." form while keeping failure and no-op wording', async t => {
+  const { resultSentence } = await import('../src/pluginplan.ts');
+  const { onScreen } = lineWorld(t);
+  onScreen.mock.mockImplementation(() => element());
+
+  // 1. clickWords on list row: verb and tools without repeating plugin name, and "<item>: put in <Tool>.", failures/no-ops preserved.
+  turnPlugin(entry, 'alpha', 'keep-out', 'claude-cli');
+  await settled();
+  await main.answer({ done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove', report: report('plugin-off', 'Turned off.') }], before: null, back: [] });
+  assert.equal(words('alpha'), 'Turned off in Claude Code.');
+
+  // 2. onlyLines through turnPlugin + lastLines/resultSentence: "<item>: put in <Tool>."
+  closeRun();
+  turnPlugin(entry, 'alpha', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'triage', name: 'triage' });
+  await settled();
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 items is on in Pi.')], before: null, back: [] });
+  assert.equal(words('alpha'), 'triage: put in Pi.');
+  assert.equal(resultSentence(lastLines(), false), 'triage: put in Pi.');
+
+  // 3. runLine: uninstall, keep-out (with also), place, only, install, while preserving failure and already wording.
+  const baseAim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, item: { kind: 'skill' as const, name: 'triage' }, page: 'library' as const };
+  turnFromLine({ ...baseAim, act: 'uninstall' });
+  await settled();
+  await main.answer({ done: [step('claude-cli', 'remove', 'uninstalled', 'Uninstalled.')], before: alphaEntry, back: [] });
+  assert.equal(resultOn('claude-cli', baseAim.item, baseAim)?.words, 'alpha: uninstalled from Claude Code.');
+
+  turnFromLine({ ...baseAim, act: 'keep-out' });
+  await settled();
+  await main.answer({ done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove', report: report('plugin-off', 'Turned off.') }], before: alphaEntry, back: [] });
+  assert.equal(resultOn('claude-cli', baseAim.item, baseAim)?.words, 'alpha: turned off in Claude Code.');
+
+  turnFromLine({ ...baseAim, tool: 'pi-cli', act: 'place', only: { kind: 'skill', key: 'triage' } });
+  await settled();
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 items is on in Pi.')], before: alphaEntry, back: [] });
+  assert.equal(resultOn('pi-cli', baseAim.item, baseAim)?.words, 'triage: put in Pi.');
+
+  turnFromLine({ ...baseAim, tool: 'pi-cli', act: 'place' });
+  await settled();
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '3 of its 3 items are on in Pi.')], before: alphaEntry, back: [] });
+  assert.equal(resultOn('pi-cli', baseAim.item, baseAim)?.words, 'alpha: 3 of its 3 items are on in Pi.');
+
+  turnFromLine({ ...baseAim, act: 'install' });
+  await settled();
+  await main.answer({ done: [{ ...step('claude-cli', 'remove', 'installed', 'Installed.'), action: 'install' as const }], before: alphaEntry, back: [] });
+  assert.equal(resultOn('claude-cli', baseAim.item, baseAim)?.words, 'alpha: installed in Claude Code.');
+
+  // Failure & already wording preserved.
+  turnFromLine({ ...baseAim, tool: 'pi-cli', act: 'place', only: { kind: 'skill', key: 'triage' } });
+  await settled();
+  await main.answer({ done: [step('pi-cli', 'install-items', 'held', 'Pi has its own triage.')], before: alphaEntry, back: [] });
+  assert.equal(resultOn('pi-cli', baseAim.item, baseAim)?.words, 'Not put in Pi: Pi has its own triage.');
+});
+
+test('Marketplace row click notes match header verbs, tools, no-ops and partial results without plugin name, and stay silent when header already shows that one plugin with Undo', async () => {
+  start();
+  // 1. Single plugin click in Pi with Undo: clickWords uses item verb without plugin name, and clickNote suppresses duplicate on the row.
+  turnPlugin(entry, 'alpha', 'let-in', 'pi-cli');
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', message: 'Its item is on in Pi.', runs: [], changed: true } }],
+    before: null,
+    back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }],
+  });
+  assert.deepEqual(clickWords(clickOn('/market', 'alpha')!), { text: 'Items put in Pi.', failed: false });
+  assert.equal(clickNote(entry, 'alpha', true), null, 'row repeats nothing while header already shows that single plugin with Undo');
+
+  // 2. Paired clicks on two plugins: both rows show their own exact outcome and verb without plugin name.
+  turnPlugin(entry, 'gamma', 'let-in', 'claude-cli');
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'gamma', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true } }],
+    before: null,
+    back: [{ source: '/market', marketName: 'team', plugin: 'gamma', tool: 'claude-cli', action: 'remove' }],
+  });
+  assert.equal(textOf(clickNote(entry, 'alpha', true)!), 'Items put in Pi.');
+  assert.equal(textOf(clickNote(entry, 'gamma', true)!), 'Installed in Claude Code.');
+
+  // 3. Partial whole-plugin On (Claude Code refuses, Pi & OpenCode succeed): names both tools (not "2 tools") and marks partial failure.
+  closeRun();
+  turnPlugin(entry, 'gamma', 'on');
+  await settled();
+  await main.answer({
+    done: [
+      { source: '/market', marketName: 'team', plugin: 'gamma', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', message: 'Refused.', runs: [] } },
+      { source: '/market', marketName: 'team', plugin: 'gamma', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', message: 'Put in Pi.', runs: [], changed: true } },
+      { source: '/market', marketName: 'team', plugin: 'gamma', tool: 'opencode-cli', action: 'install-items', report: { tool: 'opencode-cli', outcome: 'installed', message: 'Put in OpenCode.', runs: [], changed: true } },
+    ],
+    before: null,
+    back: [],
+  });
+  assert.deepEqual(clickWords(clickOn('/market', 'gamma')!), { text: 'Items put in Pi and OpenCode, not in Claude Code.', failed: true });
+
+  // 4. Unchanged report is reported as already so, not as a change.
+  closeRun();
+  turnPlugin(entry, 'alpha', 'let-in', 'claude-cli');
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', message: 'Already installed.', runs: [], changed: false } }],
+    before: null,
+    back: [],
+  });
+  assert.deepEqual(clickWords(clickOn('/market', 'alpha')!), { text: 'Already in Claude Code.', failed: false });
+
+  // 5. Same-tool success plus another step failing in that tool keeps the success alongside the problem.
+  closeRun();
+  turnPlugin(entry, 'alpha', 'on');
+  await settled();
+  await main.answer({
+    done: [
+      { source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true } },
+      { source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'skill-off', skill: 'triage', report: { tool: 'claude-cli', outcome: 'failed', message: 'Blocked.', runs: [] } },
+    ],
+    before: null,
+    back: [],
+  });
+  assert.deepEqual(clickWords(clickOn('/market', 'alpha')!), { text: 'Installed in Claude Code, with a problem in Claude Code.', failed: true });
+});
+
+test('Library row uninstall uses the header uninstall line for deleted saved options, unknown record state, and unchanged outcome', async t => {
+  const { onScreen } = lineWorld(t);
+  onScreen.mock.mockImplementation(() => element());
+  const baseAim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, item: { kind: 'skill' as const, name: 'triage' }, page: 'library' as const };
+
+  turnFromLine({ ...baseAim, act: 'uninstall' });
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove', deleted: true, report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Uninstalled.', runs: [], changed: true } }],
+    before: alphaEntry,
+    back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install', deleted: true }],
+  });
+  assert.equal(resultOn('claude-cli', baseAim.item, baseAim)?.words, 'alpha: uninstalled from Claude Code; its saved options were deleted.');
+
+  turnFromLine({ ...baseAim, act: 'uninstall' });
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove', deleted: 'unknown', report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Uninstalled.', runs: [], changed: true } }],
+    before: alphaEntry,
+    back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install', deleted: 'unknown' }],
+  });
+  assert.equal(resultOn('claude-cli', baseAim.item, baseAim)?.words, 'alpha: uninstalled from Claude Code; its record couldn’t be read, so it isn’t known whether its saved options are still there.');
+
+  turnFromLine({ ...baseAim, act: 'uninstall' });
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Not installed.', runs: [], changed: false } }],
+    before: alphaEntry,
+    back: [],
+  });
+  assert.equal(resultOn('claude-cli', baseAim.item, baseAim)?.words, 'alpha: wasn’t installed in Claude Code.');
+});
+
+test('headerCovers checks only the header drawn on this page (never suppressing a marketplace row for a tool tab’s header) and hides single-plugin rows already shown without Undo', async () => {
+  const { clickNote } = await import('../src/pluginparts.ts');
+  const { closeRun } = await import('../src/pluginstate.ts');
+  start();
+
+  // 1. Act on Claude Code's Plugins tab (click.place === 'claude-cli'), then switch to Plugin marketplaces: the marketplace header has no result, so the row shows its result.
+  app.home!.sync.managed = ['claude-cli', 'pi-cli'];
+  app.page = 'harnesses';
+  app.harness = 'claude-cli';
+  app.harnessTab = 'plugins';
+  turnPlugin(entry, 'alpha', 'off', 'claude-cli');
+  assert.equal(clickOn('/market', 'alpha')?.place, 'claude-cli');
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-off', report: { tool: 'claude-cli', outcome: 'plugin-off', message: 'Turned off.', runs: [], changed: true } }],
+    before: alphaEntry,
+    back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-on' }],
+  });
+  app.page = 'plugins';
+  const crossPageNote = clickNote(entry, 'alpha', true);
+  assert.ok(crossPageNote, 'marketplace row does not hide behind another page’s header');
+  assert.equal(textOf(crossPageNote!), 'Turned off in Claude Code.');
+
+  // 2. Single-plugin failure on Plugin marketplaces with NO Undo: header shows it on this page, so the row does not repeat it.
+  closeRun();
+  turnPlugin(entry, 'gamma', 'let-in', 'claude-cli');
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'gamma', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', message: 'Refused install.', runs: [] } }],
+    before: null,
+    back: [],
+  });
+  assert.equal(clickNote(entry, 'gamma', true), null, 'single-plugin header result without Undo is not repeated on the row');
 });

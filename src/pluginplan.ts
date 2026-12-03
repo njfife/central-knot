@@ -201,7 +201,7 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     const items = (outcome: ActionReport['outcome'], changed: boolean) => itemRuns(outcome, changed).map(entry => names[entry.tool]);
     // What putting its items in or taking them out also changed in a tool's own settings (pluginlibrary.ts reportIn's notes) follows.
     const noted = (outcome: ActionReport['outcome']) => itemRuns(outcome, true).flatMap(entry => entry.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
-    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} as they were in` : `${ITEMS} put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} as they were, out of` : `${ITEMS} taken out of`, noted('uninstalled')],
+    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} are back in` : `${ITEMS} put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} are out of` : `${ITEMS} taken out of`, `${undo ? ' again' : ''}${noted('uninstalled')}`],
       [items('updated', true), `${ITEMS} updated in`, noted('updated')], [items('installed', false), `${ITEMS} already in`], [items('uninstalled', false), `${ITEMS} already out of`], [items('updated', false), `${ITEMS} already up to date in`]];
     const turnedOff = mine.filter(entry => entry.action === 'remove' && entry.report.outcome === 'plugin-off' && !!entry.report.changed)
       .sort((first, second) => byToolOrder(first.tool, second.tool)).map(entry => names[entry.tool]);
@@ -259,42 +259,37 @@ function updatedGroups(mine: PluginDone[], warn = true): Group[] {
 }
 
 /**
- * The successful lines as one sentence, in pieces (`short`: tools counted, for the toolbar; `here`: the plugin whose page is
- * open, named by its breadcrumb, so its lines leave its name out where it is the only plugin named): "document-tools: installed in Codex." or, for an Undo, "Undone:
- * document-tools removed from Codex." Each plugin is its own piece so the page can link it. Empty when nothing succeeded.
+ * The successful lines as one sentence, in pieces (`short`: tools counted, for the toolbar): "document-tools: installed in Codex."
+ * or, for an Undo, "Undone: document-tools removed from Codex." Each plugin is its own piece so the page can link it. Empty when nothing succeeded.
  */
-export function resultParts(lines: ResultLine[], undo: boolean, { short = false, here, group = false }: { short?: boolean; here?: { plugin: string; source: string }; group?: boolean } = {}): (string | { plugin: string; source: string })[] {
+export function resultParts(lines: ResultLine[], undo: boolean, { short = false, group = false }: { short?: boolean; group?: boolean } = {}): (string | { plugin: string; source: string })[] {
   const ok = lines.filter(line => line.ok);
   if (!ok.length) return [];
   const parts: (string | { plugin: string; source: string })[] = undo ? ['Undone: '] : [];
-  // A sentence that names another plugin too names the open one as well, so each result is said once, by its plugin.
-  if (ok.some(line => line.plugin !== here?.plugin || line.source !== here.source)) here = undefined;
   // On a tool's own Plugins tab (`group`), plugins sharing the exact same outcome group ("A and B: uninstalled from Claude Code.") so both stay visible beside Undo.
   const grouped: ResultLine[][] = [];
   for (const line of ok) {
-    const match = group && !line.skill && !line.part ? grouped.find(each => !each[0]!.skill && !each[0]!.part && (short ? each[0]!.short === line.short : each[0]!.text === line.text)) : undefined;
+    const match = group && !line.skill && !line.part && !line.only ? grouped.find(each => !each[0]!.skill && !each[0]!.part && !each[0]!.only && (short ? each[0]!.short === line.short : each[0]!.text === line.text)) : undefined;
     if (match) match.push(line); else grouped.push([line]);
   }
   grouped.forEach((group, at) => {
     const first = group[0]!, text = short ? first.short : first.text;
     if (at) parts.push('; ');
-    // On the plugin's own page its name is already in the breadcrumb: "Installed in Codex." / "pdf-reader turned off in Codex."
-    // Only a line that starts the sentence takes a capital, and never a skill's name.
-    const opens = !at && !undo && !first.skill && !first.part;
-    if (group.length === 1 && here?.plugin === first.plugin && here.source === first.source) parts.push(opens ? capitalized(text) : text);
-    // "Undone: document-tools removed from Codex" reads on; a skill's line starts with the skill, and one of its items' groups with
-    // "its items", so the plugin takes a colon.
+    if (first.only && !undo && !first.part) parts.push(text);
+    // "Undone: document-tools removed from Codex" reads on; an item's Undo reads "kit’s items are …" for one plugin and
+    // "alpha and beta: their items are …" when grouped; a skill's line starts with the skill, so the plugin takes a colon.
     else {
       group.forEach((line, index) => {
         if (index) parts.push(index === group.length - 1 ? ' and ' : ', ');
         parts.push({ plugin: line.plugin, source: line.source });
       });
-      parts.push(`${undo && !first.skill && !first.part && !text.startsWith(ITEMS) ? ' ' : ': '}${text}`);
+      const body = undo && group.length > 1 ? text.replace(/\bits items\b/g, 'their items') : text;
+      if (undo && !first.skill && !first.part && group.length === 1 && text.startsWith(`${ITEMS} are `)) parts.push(`’s ${text.slice(4)}`);
+      else parts.push(`${undo && !first.skill && !first.part && !text.startsWith(ITEMS) ? ' ' : ': '}${body}`);
     }
   });
   return [...parts, '.'];
 }
-const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
  * The plugins a run left undone, counted by marketplace and name, of all it was asked for: a failed line (one that went through

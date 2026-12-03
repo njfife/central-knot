@@ -1121,6 +1121,71 @@ test('first-setup Choose items to add wraps openFoundItems so an event argument 
   }
 });
 
+test('Overview Most used names open that kind sorted by Most used (30 days) for that visit with updated hover and saved Sort untouched', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-most-used-visit-');
+  const origStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const bag = new Map<string, string>([['ck-items-by-last-updated', '1']]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => bag.get(k) ?? null,
+      setItem: (k: string, v: string) => { bag.set(k, String(v)); },
+      removeItem: (k: string) => { bag.delete(k); },
+    },
+  });
+  const drawCurrent = () => { rendered = (state.page === 'library' ? libraryPage() : overviewPage()) as unknown as FakeNode; };
+  try {
+    setRenderer(drawCurrent);
+    state.page = 'overview';
+    state.libraryKind = 'all';
+    const home = await homeWithNotes(base, true);
+    const nowAt = new Date().toISOString();
+    state.home = home;
+    state.usage = {
+      state: 'ready',
+      gen: 1,
+      data: {
+        at: nowAt,
+        tools: [{ tool: 'claude-cli', tells: { skill: 'sure' }, sessions: 4, recent: 4, used: [{ kind: 'skill', name: 'notes', last: nowAt, sessions: [0, 1, 2, 3] }], from: nowAt }],
+      },
+    };
+    drawCurrent();
+    const topBtn = findById(rendered, 'overview-skills-top-0')!;
+    assert.ok(topBtn, 'Overview renders #overview-skills-top-0');
+    assert.equal(topBtn.attrs.title, 'Opens notes’s row in the Library, sorted by most used');
+    topBtn.click();
+    assert.equal(state.page, 'library');
+    assert.equal(state.libraryKind, 'skills');
+    const orderSel = findById(rendered, 'item-order')!;
+    const selected = findNode(orderSel, el => el.tag === 'option' && 'selected' in el.attrs) as (FakeNode & { value?: string }) | undefined;
+    assert.equal(selected?.value, 'most-used');
+    assert.equal(textOf(selected), 'Most used (30 days)');
+    assert.equal(textOf(findById(rendered, 'item-order-visit')), 'This visit');
+    assert.equal(findNode(rendered, el => el.dataset?.key === 'skills-notes')?.attrs['aria-expanded'], 'true');
+    assert.equal(bag.get('ck-items-by-last-updated'), '1');
+    assert.equal(bag.get('ck-items-by-most-used'), undefined);
+
+    // A left-over Find matching the item is cleared on Most used name arrival so Most used (30 days) applies rather than Best match.
+    const findInput = findById(rendered, 'find') as FakeNode & { oninput?: (e: unknown) => void };
+    findInput.oninput?.({ target: { value: 'notes' } });
+    state.page = 'overview';
+    drawCurrent();
+    findById(rendered, 'overview-skills-top-0')!.click();
+    assert.equal((findById(rendered, 'find') as FakeNode & { value?: string })?.value, '');
+    const selectedAfterFind = findNode(findById(rendered, 'item-order'), el => el.tag === 'option' && 'selected' in el.attrs) as (FakeNode & { value?: string }) | undefined;
+    assert.equal(selectedAfterFind?.value, 'most-used');
+    assert.equal(textOf(findById(rendered, 'item-order-visit')), 'This visit');
+  } finally {
+    if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
+    else delete (globalThis as Record<string, unknown>).localStorage;
+    setRenderer(draw);
+    state.page = 'overview';
+    state.libraryKind = 'all';
+    state.usage = { state: 'reading', gen: 0 };
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 test('Your tools: count cells link to each tool tab with partsOf hovers, version tags show detectionLine, and amber read-problem button opens About', async () => {
   const base = await mkdtemp('/tmp/ck-overview-links-');
   try {

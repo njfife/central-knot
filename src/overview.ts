@@ -203,10 +203,10 @@ type TopRow = ReturnType<typeof topRows>[number];
 
 /**
  * What the usage reading says of a kind: how many were used (usedWords), with Most used at that line's end where there are any,
- * a link to the Library in that order (its kept Sort left as it was); then the three most used (`top`), each a link to its row,
- * its name cut at its end only where the count leaves no room, its hover saying where it goes, then its file mark (topRows: its
- * file opens under the card, cardFiles). Its four lines' room is held by style.css (.kind-card-usage), so the card is as high
- * before a reading lands as after.
+ * and then the three most used (`top`), each a link to its row; both Most used and the three names open that kind in Most used
+ * order for that visit without changing the saved Sort. Each name is cut at its end only where the count leaves no room, its
+ * hover saying where it goes, then its file mark (topRows: its file opens under the card, cardFiles). Its four lines' room is
+ * held by style.css (.kind-card-usage), so the card is as high before a reading lands as after.
  */
 function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, top: TopRow[]) {
   const used = usedWords(total, sum);
@@ -217,7 +217,7 @@ function cardUsage(kind: PageKind, total: number, sum: KindUsage | undefined, to
     top.map((each, at) => h('p.kind-card-top-row', {},
       h('span.kind-card-top-item', {},
         h('button.kind-card-link.kind-card-top-name', { type: 'button', id: `overview-${kind}-top-${at}`,
-          title: `${each.name}: open its row in the Library`, onclick: () => openKind(kind, { key: each.key }) }, each.name),
+          title: `Opens ${each.name}’s row in the Library, sorted by most used`, onclick: () => openKind(kind, { key: each.key, order: 'most-used' }) }, each.name),
         each.file?.mark),
       h('span.kind-card-top-sessions', {}, plural(each.sessions, 'session')))));
 }
