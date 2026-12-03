@@ -36,7 +36,7 @@ import { withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
 import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
-import { resultLines, resultSentence, reverse, runPlan, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp } from './pluginplan.ts';
+import { resultLines, resultSentence, reverse, runPlan, staleMarketplaceNotes, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp, type ResultLine } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import { nextDraft, unsaved, type InstructionDraft } from './drafts.ts';
 import { absentKindsIn, heldKinds, type HomeKind } from './presence.ts';
@@ -332,8 +332,8 @@ export function tell(outcome: Outcome | undefined, otherwise = '', options?: { c
 
 /** How each tool in the open home was found (CLI, desktop app, or both), for reload advice (reload.ts). */
 export const toolWays = () => waysFrom(state.home?.snapshots);
-/** A result as the status bar and screen readers say it: its sentence, reload advice, then its reasons. */
-const spoken = (outcome: Outcome) => [outcome.text, outcome.reloads ? reloadAdvice(outcome.reloads, toolWays()).text : '', ...(outcome.reasons ?? []).map(reason => (typeof reason === 'string' ? reason : reason.join('')))].filter(Boolean).join(' ');
+/** A result as the status bar and screen readers say it: its sentence, marketplace advice, reload advice, then its reasons. */
+const spoken = (outcome: Outcome) => [outcome.text, ...staleMarketplaceNotes(outcome.stale ?? []), outcome.reloads ? reloadAdvice(outcome.reloads, toolWays()).text : '', ...(outcome.reasons ?? []).map(reason => (typeof reason === 'string' ? reason : reason.join('')))].filter(Boolean).join(' ');
 /** One click's own result: where it left something undone it says so first, unless its sentence already names the shortfall (`namesShortfall`). */
 export const notDoneFirst = (outcome: Outcome): Outcome => (outcome.warn && !outcome.namesShortfall ? { ...outcome, text: `Didn’t go through in every tool: ${outcome.text}` } : outcome);
 
@@ -778,7 +778,7 @@ async function carryOut(click: Click, page: Page): Promise<Done> {
   const reloads = [...own, ...(plugged ? pluginReloads(plugged.done) : [])];
   return { kept, did: done, reloads, refused: done || !refusal ? undefined : refusal.message, changed, undo, along, beside, focus: click.focus?.(),
     outcome: withReloads({ page, items: click.items, rows: click.rows, warn: warned || !!click.also?.length || !!refusal, ...(namesShortfall ? { namesShortfall: true } : {}), band: true, fade: click.undoing && !warned,
-      text, reasons: [...(done && refusal ? [refusal.message] : []), ...switchReasons(plugged, click.also)], plugins: [...new Set([...back.map(pluginTag), ...turns.map(pluginTag)])], act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: () => void undoClick({ rows: changed, focus: click.focus, regroups: click.regroups, sentence: click.undoSentence }, [undo]) } }, reloads) };
+      text, reasons: [...(done && refusal ? [refusal.message] : []), ...switchReasons(plugged, click.also)], ...(plugged?.stale.length ? { stale: plugged.stale } : {}), plugins: [...new Set([...back.map(pluginTag), ...turns.map(pluginTag)])], act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: () => void undoClick({ rows: changed, focus: click.focus, regroups: click.regroups, sentence: click.undoSentence }, [undo]) } }, reloads) };
 }
 
 const pluginTag = (entry: { plugin: string; source?: string; marketName?: string }) => (entry.source || entry.marketName ? pluginTargetKey({ plugin: entry.plugin, source: entry.source ?? '', marketName: entry.marketName ?? '' }) : entry.plugin);
@@ -798,7 +798,7 @@ async function switchesOnly(click: Click, ops: PluginOp[], page: Page): Promise<
   const back = { kind: click.kind, items: click.items, rows: click.rows, changes: [], said: click.undone ?? '', undoing: true, pluginsOnly: true, plugins: { ops: ran.back, ...(ran.turns.length ? { turns: ran.turns } : {}) } };
   const reloads = pluginReloads(ran.done);
   return { did: ran.done.some(entry => succeeded(entry.report)), reloads, along: worked ? click.plugins?.said : undefined, undo,
-    outcome: withReloads({ page, items: click.items, rows: click.rows, text, reasons: switchReasons(ran, click.also), warn: !worked || !!click.also?.length, band: true, fade: click.undoing && worked,
+    outcome: withReloads({ page, items: click.items, rows: click.rows, text, reasons: switchReasons(ran, click.also), ...(ran.stale.length ? { stale: ran.stale } : {}), warn: !worked || !!click.also?.length, band: true, fade: click.undoing && worked,
       plugins: [...new Set([...ran.back.map(pluginTag), ...ran.turns.map(pluginTag)])], act: undo && { label: 'Undo', id: 'outcome-undo-plugin', title: 'Turn them back as they were', run: () => void applyClick(back) } }, reloads) };
 }
 
@@ -985,7 +985,7 @@ function runOutcome(turns: ItemTurn[]): Outcome {
   const lead = left.length ? notAllThrough(rowNames(once(left).map(named), among), once(each).length) : '';
   // A click refused whole gives its refusal as a reason; a click that failed is said by its problem lines, never "Nothing changed".
   return withReloads({ page: turns[0]!.page, items: rowNames(among), rows: turns.map(turn => turn.row), band: true, warn: left.length > 0,
-    reasons: each.flatMap((turn): Reason[] => [...(turn.done!.refused ? [turn.done!.refused] : []), ...turn.done!.outcome.reasons ?? []]),
+    reasons: each.flatMap((turn): Reason[] => [...(turn.done!.refused ? [turn.done!.refused] : []), ...turn.done!.outcome.reasons ?? []]), stale: each.flatMap(turn => turn.done!.outcome.stale ?? []),
     text: [lead, `${said || 'Nothing changed'}${toGo ? `; ${toGo} to go` : ''}.`, ...beside, ...along, ...stayed, waiting.length ? copiesDiffer(rowNames(waiting.map(named), among)) : ''].filter(Boolean).join(' '),
     act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything these clicks did', run: undo } }, ended.flatMap(turn => turn.done!.reloads));
 }
@@ -1121,7 +1121,7 @@ const undoClick = (about: UndoOf, parts: Undoable[]) => busy('Undoing…', async
   const singleMade = single && state.history.data?.find(each => each.id === state.history.data?.find(past => past.id === single.id)?.undoneBy);
   const singleView = singleKind ? state.home?.[singleKind] : undefined;
   const singleSaid = singleMade && singleKind && librarySentence(singleMade, libraryWords[singleKind], singleView?.tools ?? [], singleView?.library[libraryEntry(single!)!.key], true)?.text;
-  tellWritten({ page, items: all, rows: about.rows, warn: !undone, band: true, fade: undone, reasons,
+  tellWritten({ page, items: all, rows: about.rows, warn: !undone, band: true, fade: undone, reasons, ...(unswitched?.stale.length ? { stale: unswitched.stale } : {}),
     text: singleSaid ? `${single!.item}: ${singleSaid.replace(/^./, first => first.toLowerCase())}` : undone ? `Undone: ${are(all)}.` : left.length && !short.size ? leftText : short.size ? `Not all of it could be undone${several && asBefore.length ? `; ${are(asBefore)}` : ''}.` : `Not all of ${fewNames(failed.length ? failed : all)} could be put back.` }, reloads, anyDid);
   for (const row of about.rows) flashRow(row);
   if (about.regroups) unpin();
@@ -1184,7 +1184,7 @@ export async function runSwitches(ops: PluginOp[], undo = false, turnsIn: TurnUn
   const ran = (op: PluginOp) => done.some(entry => entry.tool === op.tool && entry.plugin === op.plugin && succeeded(entry.report));
   const failedIn = [...new Set([...done.filter(entry => !succeeded(entry.report)).map(entry => entry.tool), ...ops.filter(op => !ran(op)).map(op => op.tool)])];
   const ownBack = undo ? [] : reverse(done.filter(entry => !turned.has(`${entry.source}\0${entry.plugin}\0${entry.tool}\0${entry.action}`)));
-  return { done, lines, failed: lines.filter(line => !line.ok), failedIn, back: ownBack, turns: undo ? [] : [...turns].reverse(), stopped };
+  return { done, lines, failed: lines.filter(line => !line.ok), stale: lines.filter(line => line.staleMarketplace), failedIn, back: ownBack, turns: undo ? [] : [...turns].reverse(), stopped };
 }
 
 const readNothingChanged = (view: HomeView) => view.sync.managed.length > 0 && !caughtUpNames(view).items.length && ![view.skills.notices, view.mcp.notices, view.agents.notices].some(notices => notices.length > 0) && !noticesKept();
@@ -1701,6 +1701,7 @@ export interface Outcome {
   text: string;
   /** Why some of it wasn't done: each said once, as a problem line under `text` (matrix.ts listResult). */
   reasons?: Reason[];
+  /** Failed plugin installs whose tool's readable marketplace copy lacked the plugin (pluginplan.ts staleMarketplaceNotes). */ stale?: ResultLine[];
   /** Something was left undone: a warning icon, not a tick. */
   warn?: boolean;
   /** The sentence already names where a single Off click fell short (`<item> is off, but still in <Tool>.`): notDoneFirst adds no generic prefix, and matrix.ts listResult omits the repeated item/tool prefix on a lone refused problem. */

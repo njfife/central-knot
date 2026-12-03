@@ -7,7 +7,7 @@ import type { ItemKind } from './library.ts';
 import type { ItemState } from './pluginlibrary.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import type { ActionReport, HarnessId, PartRef, PluginActionResult } from './types.ts';
-import { andList, byToolOrder, leftOutSentence, toolNames as names } from './words.ts';
+import { andList, byToolOrder, leftOutSentence, sentence, toolNames as names } from './words.ts';
 
 /**
  * Install, update or uninstall a plugin, turn one of its skills (ENB-06: skill-off, skill-on) or one of its MCP servers or
@@ -66,6 +66,7 @@ export interface ResultLine {
   only?: OnlyRun;
   /** The tool that failed (or was stopped for), when known on a failed line (pluginspage.ts failureLead). */
   tool?: HarnessId;
+  /** Set on a failed install whose tool's readable marketplace copy lacked the plugin (`marketName`: marketplace title). */ staleMarketplace?: true; marketName?: string;
   ok: boolean;
   text: string;
   /** The same with three or more tools counted, not named ("installed in 3 tools"), for a narrow place; a skill's tools are always named. */
@@ -201,8 +202,8 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     const items = (outcome: ActionReport['outcome'], changed: boolean) => itemRuns(outcome, changed).map(entry => names[entry.tool]);
     // What putting its items in or taking them out also changed in a tool's own settings (pluginlibrary.ts reportIn's notes) follows.
     const noted = (outcome: ActionReport['outcome']) => itemRuns(outcome, true).flatMap(entry => entry.report.notes ?? []).map(note => `; ${note.replace(/\.$/, '')}`).join('');
-    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} are back in` : `${ITEMS} put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} are out of` : `${ITEMS} taken out of`, `${undo ? ' again' : ''}${noted('uninstalled')}`],
-      [items('updated', true), `${ITEMS} updated in`, noted('updated')], [items('installed', false), `${ITEMS} already in`], [items('uninstalled', false), `${ITEMS} already out of`], [items('updated', false), `${ITEMS} already up to date in`]];
+    const itemGroups: Group[] = [[items('installed', true), undo ? `${ITEMS} are back in` : `${ITEMS} were put in`, noted('installed')], [items('uninstalled', true), undo ? `${ITEMS} are out of` : `${ITEMS} were taken out of`, `${undo ? ' again' : ''}${noted('uninstalled')}`],
+      [items('updated', true), `${ITEMS} were updated in`, noted('updated')], [items('installed', false), `${ITEMS} are already in`], [items('uninstalled', false), `${ITEMS} are already out of`], [items('updated', false), `${ITEMS} are already up to date in`]];
     const turnedOff = mine.filter(entry => entry.action === 'remove' && entry.report.outcome === 'plugin-off' && !!entry.report.changed)
       .sort((first, second) => byToolOrder(first.tool, second.tool)).map(entry => names[entry.tool]);
     const offAgain = tools('plugin-off', true).filter(tool => !turnedOff.includes(tool));
@@ -224,7 +225,7 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     for (const entry of mine.filter(candidate => !succeeded(candidate.report))) {
       const text = entry.action === 'cleanup-items' ? entry.report.message
         : item ? `${names[entry.tool]}, ${item}: ${entry.report.message}` : toolSaid(entry.tool, entry.report.message);
-      lines.push({ source, plugin, ...named, ...(entry.action === 'cleanup-items' ? {} : { tool: entry.tool }), ok: false, text, short: text });
+      lines.push({ source, plugin, ...named, ...(entry.action === 'cleanup-items' ? {} : { tool: entry.tool }), ...(entry.report.staleMarketplace ? { staleMarketplace: true as const, marketName: entry.marketName } : {}), ok: false, text, short: text });
     }
     // A note on a step that worked (an update that couldn't turn a server off again, plugins.ts) needs reading, like a failure.
     for (const entry of mine.filter(candidate => succeeded(candidate.report) && candidate.report.notes?.length && !isItems(candidate.action))) {
@@ -258,11 +259,17 @@ function updatedGroups(mine: PluginDone[], warn = true): Group[] {
   });
 }
 
+/** One marketplace-update note per (tool, marketplace) whose failed install hit a stale copy, in tool order (plugins.ts install). */
+export const staleMarketplaceNotes = (entries: readonly { tool?: HarnessId; source: string; marketName?: string; staleMarketplace?: true }[]): string[] =>
+  [...new Map(entries.filter((e): e is { tool: HarnessId; source: string; marketName: string; staleMarketplace: true } => !!e.staleMarketplace && !!e.tool && !!e.marketName).map(e => [`${e.tool}\0${e.source}`, e])).values()]
+    .sort((a, b) => byToolOrder(a.tool, b.tool))
+    .map(e => `${names[e.tool]} uses its own copy of ${e.marketName}, which may be older than the one Central Knot reads: update it in ${names[e.tool]}, then try again.`);
+
 /**
- * The successful lines as one sentence, in pieces (`short`: tools counted, for the toolbar): "document-tools: installed in Codex."
- * or, for an Undo, "Undone: document-tools removed from Codex." Each plugin is its own piece so the page can link it. Empty when nothing succeeded.
+ * The successful lines as one sentence, in pieces (`short`: tools counted; `named`: plugins a lead already named in full, omitted when
+ * matching the single succeeded group): "document-tools: installed in Codex." or "Undone: document-tools removed from Codex." Empty when nothing succeeded.
  */
-export function resultParts(lines: ResultLine[], undo: boolean, { short = false, group = false }: { short?: boolean; group?: boolean } = {}): (string | { plugin: string; source: string })[] {
+export function resultParts(lines: ResultLine[], undo: boolean, { short = false, group = false, named }: { short?: boolean; group?: boolean; named?: readonly { source: string; plugin: string }[] } = {}): (string | { plugin: string; source: string })[] {
   const ok = lines.filter(line => line.ok);
   if (!ok.length) return [];
   const parts: (string | { plugin: string; source: string })[] = undo ? ['Undone: '] : [];
@@ -272,18 +279,21 @@ export function resultParts(lines: ResultLine[], undo: boolean, { short = false,
     const match = group && !line.skill && !line.part && !line.only ? grouped.find(each => !each[0]!.skill && !each[0]!.part && !each[0]!.only && (short ? each[0]!.short === line.short : each[0]!.text === line.text)) : undefined;
     if (match) match.push(line); else grouped.push([line]);
   }
+  const leadKeys = named?.length ? new Set(named.map(line => pluginKey(line.source, line.plugin))) : undefined;
+  const sameAsLead = !!leadKeys && !undo && grouped.length === 1 && new Set(grouped[0]!.map(line => pluginKey(line.source, line.plugin))).size === leadKeys.size
+    && grouped[0]!.every(line => leadKeys.has(pluginKey(line.source, line.plugin)));
   grouped.forEach((group, at) => {
     const first = group[0]!, text = short ? first.short : first.text;
     if (at) parts.push('; ');
     if (first.only && !undo && !first.part) parts.push(text);
-    // "Undone: document-tools removed from Codex" reads on; an item's Undo reads "kit’s items are …" for one plugin and
-    // "alpha and beta: their items are …" when grouped; a skill's line starts with the skill, so the plugin takes a colon.
+    // "Undone: document-tools removed from Codex" reads on; single "its items are" takes possessive ("kit’s items"); grouped take "their items"; drop names matching `named`.
     else {
+      const body = new Set(group.map(line => pluginKey(line.source, line.plugin))).size > 1 ? text.replace(/\bits items\b/g, 'their items') : text;
+      if (sameAsLead && !first.skill && !first.part) { parts.push(sentence(body)); return; }
       group.forEach((line, index) => {
         if (index) parts.push(index === group.length - 1 ? ' and ' : ', ');
         parts.push({ plugin: line.plugin, source: line.source });
       });
-      const body = undo && group.length > 1 ? text.replace(/\bits items\b/g, 'their items') : text;
       if (undo && !first.skill && !first.part && group.length === 1 && text.startsWith(`${ITEMS} are `)) parts.push(`’s ${text.slice(4)}`);
       else parts.push(`${undo && !first.skill && !first.part && !text.startsWith(ITEMS) ? ' ' : ': '}${body}`);
     }
@@ -292,20 +302,21 @@ export function resultParts(lines: ResultLine[], undo: boolean, { short = false,
 }
 
 /**
- * The plugins a run left undone, counted by marketplace and name, of all it was asked for: a failed line (one that went through
- * in another tool too) and, for a run that stopped, each plugin it never reached (LastRun unreached). What its result says first.
+ * The plugins a run left undone (`items`, by marketplace and name) and how many plugins it was asked for (`of`): failed lines
+ * (including any that succeeded in another tool) plus, for a stopped run, plugins never reached (LastRun unreached).
+ * Shared by pluginstate.ts runDisplay and pluginspage.ts failureLead so visibility and the lead use one rule.
  */
-export function shortOf(lines: ResultLine[], unreached: { source: string; plugin: string }[] = [], label = (part: { source: string; plugin: string }) => part.plugin) {
-  const byKey = (list: { source: string; plugin: string }[]) => new Map(list.map(line => [pluginKey(line.source, line.plugin), label(line)]));
-  return { names: [...byKey([...lines.filter(line => !line.ok), ...unreached]).values()], of: byKey([...lines, ...unreached]).size };
+export function shortOf(lines: ResultLine[], unreached: { source: string; plugin: string }[] = []) {
+  const byKey = (list: { source: string; plugin: string }[]) => new Map(list.map(line => [pluginKey(line.source, line.plugin), { source: line.source, plugin: line.plugin }]));
+  return { items: [...byKey([...lines.filter(line => !line.ok), ...unreached]).values()], of: byKey([...lines, ...unreached]).size };
 }
 
 /** The steps of a run that stopped before them: each operation, by plugin and tool, that left no report (LastRun unreached). */
 export const unreachedOps = (ops: PluginOp[], done: PluginDone[]) => ops.filter(op => !done.some(entry => opKey(entry) === opKey(op)));
 
 /** resultParts as plain text, for the screen reader and the tooltip. */
-export const resultSentence = (lines: ResultLine[], undo: boolean, label = (part: { source: string; plugin: string }) => part.plugin) =>
-  resultParts(lines, undo).map(part => (typeof part === 'string' ? part : label(part))).join('');
+export const resultSentence = (lines: ResultLine[], undo: boolean, label = (part: { source: string; plugin: string }) => part.plugin, opts?: Parameters<typeof resultParts>[2]) =>
+  resultParts(lines, undo, opts).map(part => (typeof part === 'string' ? part : label(part))).join('');
 
 /**
  * What each kind of step an Undo runs does, in Undo's hover, matching resultLines: a live Copilot CLI fresh install's `remove`
