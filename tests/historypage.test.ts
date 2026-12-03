@@ -19,7 +19,7 @@ installDom({
   onSettingsChanged: noop, onSyncChanged: noop, onSessionCostsChanged: noop, onSaid: noop,
 }, { byId: id => findById(rendered, id) ?? null });
 
-const { saidInStatusBar, setRenderer, state } = await import('../src/app.ts');
+const { restoreEvent, saidInStatusBar, setRenderer, state } = await import('../src/app.ts');
 const { loadSettings } = await import('../src/settingspage.ts');
 const { forgetHistoryFolds, historyPage } = await import('../src/historypage.ts');
 
@@ -667,4 +667,88 @@ test('History renders muted status on unmarked reversed whole-item switch rows o
   assert.equal(events.find(e => e.id === 'sup-off')!.undoneBy, undefined);
   assert.equal(events.find(e => e.id === 'sup-on')!.undoneBy, undefined);
   forgetHistoryFolds();
+});
+
+test('Legacy Synchronize everything History entries display, label, filter, and bold on Restore as Add found items automatically', async () => {
+  forgetHistoryFolds();
+  state.page = 'history';
+  state.outcome = undefined;
+  state.busy = undefined;
+  state.home = makeHome(['claude-cli', 'codex-cli'], ['claude-cli', 'codex-cli']);
+  state.home.skills.library.notes = {
+    key: 'notes', name: 'notes', on: false, hash: 'h1',
+    versions: [{ hash: 'h1', at, from: { how: 'found', harness: 'claude-cli' } }],
+    except: [], applied: {}, own: {}, deleted: { at },
+  };
+  const legacyOn: HistoryEvent = {
+    id: 'legacy-on', at, key: 'home:everything', item: 'Synchronize everything', kind: 'everything',
+    everything: { ruleOn: true }, losers: [], orderProved: true,
+  };
+  const deletedNote: HistoryEvent = {
+    id: 'del-note', at, key: 'notes', of: 'skill', item: 'notes', kind: 'deleted',
+    losers: [{ tool: 'codex-cli', hash: 'h1' }], orderProved: true,
+  };
+  const legacyUndo: HistoryEvent = {
+    id: 'legacy-undo', at: '2026-11-27T10:02:00.000Z', key: 'home:everything', item: 'Synchronize everything', kind: 'everything',
+    everything: { ruleOn: false, undo: { switchedOff: true, itemUndos: ['del-note'], left: [], keptIn: [] } }, losers: [], orderProved: true,
+  };
+  state.history.state = 'ready';
+  state.history.data = [legacyOn];
+
+  const page = draw();
+  const row = findById(page, 'history-row-legacy-on')!;
+  const strong = findNode(row, el => el.tag === 'strong')!;
+  const undoBtn = findById(row, 'history-legacy-on')!;
+  assert.equal(textOf(strong), 'Add found items automatically');
+  assert.equal(strong.attrs.title, 'Add found items automatically');
+  assert.equal(undoBtn.attrs['aria-label'], 'Undo Add found items automatically: Turn off ‘Add found items automatically’');
+
+  // Find matches the new display name and does not match the legacy stored string.
+  const typeFind = (value: string) => {
+    const input = findById(rendered, 'history-find') as unknown as { value: string; oninput?: (e: { target: { value: string } }) => void };
+    input.value = value;
+    input.oninput?.({ target: input });
+    return rendered!;
+  };
+  assert.ok(findById(typeFind('add found'), 'history-row-legacy-on'));
+  assert.equal(findById(typeFind('synchronize'), 'history-row-legacy-on'), undefined);
+  typeFind('');
+
+  // Restore on a legacy Undo entry passes the new name through sayEverything and bolds it in outcomeBand.
+  const restoredNote: HistoryEvent = {
+    id: 'rest-note', at: '2026-11-27T10:03:00.000Z', key: 'notes', of: 'skill', item: 'notes', kind: 'restored',
+    losers: [{ tool: 'codex-cli', hash: 'h1' }], orderProved: true,
+  };
+  state.history.data = [deletedNote, legacyUndo];
+  onRestore = () => {
+    state.history.data = [deletedNote, { ...legacyUndo, undoneBy: 'rest-note' }, restoredNote];
+    return {
+      results: [{ item: 'notes', harness: 'claude-cli', outcome: 'written', message: '' }],
+      harnessWrites: 1,
+      reloads: [{ tool: 'claude-cli', kind: 'mcp', on: true }],
+      made: ['rest-note'],
+    };
+  };
+  try {
+    await restoreEvent('legacy-undo');
+    const restoredOutcome = state.outcome as { item?: string; text?: string } | undefined;
+    assert.equal(restoredOutcome?.item, 'Add found items automatically');
+    assert.equal(restoredOutcome?.text, 'The ‘Add found items automatically’ setting is back on. Restored 1 item; the switch-on’s Undo takes it back.');
+    const withBand = draw();
+    const band = findNode(withBand, el => el.attrs['data-outcome'] !== undefined);
+    assert.ok(band, 'Restore with reload advice draws outcomeBand on History');
+    const bold = findNode(band, el => el.tag === 'strong' && el.classList.contains('item-name'));
+    assert.equal(textOf(bold), 'Add found items automatically');
+
+    // Refused Restore on a legacy entry also records the new name.
+    state.history.data = [deletedNote, legacyUndo];
+    onRestore = () => ({ stopped: 'The home is read-only.', results: [], harnessWrites: 0, reloads: [], made: [] });
+    await restoreEvent('legacy-undo');
+    const refusedOutcome = state.outcome as { item?: string } | undefined;
+    assert.equal(refusedOutcome?.item, 'Add found items automatically');
+  } finally {
+    onRestore = undefined;
+    state.outcome = undefined;
+    forgetHistoryFolds();
+  }
 });

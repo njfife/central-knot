@@ -1,7 +1,7 @@
 // History: what Central Knot did, by itself (sync) or on a click (a switch, a profile switch, a Pull, …), newest first, with
 // Undo or Restore where kept content allows (CON-02, DEL-03), a collapsible version list under the row when two or more kept
 // versions can be made current (each with its file mark and Use), and a top toolbar with Find by item name and Keep (settingspage.ts historyWindowControl).
-// Skills', MCP servers', agents' and Synchronize everything's entries are worded and decided by historyactions.ts; here are
+// Skills', MCP servers', agents' and Add found items automatically's entries are worded and decided by historyactions.ts; here are
 // profiles', base instructions', Manage switches' and pre-library entries, plus in-place folds for 3+ recorded tool lists (including all tools),
 // and the file mark after the name of an item Central Knot holds, its file opening under that row (historyFiles, fileMark: its
 // current version; of one it deleted, the last version kept; of a kept choice, versionFile; of a result band naming one to four items, bandMark, opening in .bands under the band, with its row tinted .history-band-row while the band stands). The name of one it no longer holds is muted and says so on its
@@ -9,7 +9,7 @@
 import { DAY_MS, plural, timesApart } from './model.ts';
 import { acting, homeTools, noToolManaged, rerender, restoreEvent, shownPath, state, touchedToolsPhrase } from './app.ts';
 import { noToolsState } from './pages.ts';
-import { andList, sameTools, toolName, touchedTools } from './words.ts';
+import { andList, autoAddName, sameTools, toolName, touchedTools } from './words.ts';
 import { changeWords, entryTurns, NO_PROFILE, undoOffered, undoWords, wholeCounts } from './profileplan.ts';
 import { changePanel, outcomeBand, seeChangeLink } from './matrix.ts';
 import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices, whoseVersion } from './historyactions.ts';
@@ -216,14 +216,16 @@ function managingRow(event: HistoryEvent): [HTMLElement | null, HTMLElement | nu
     id: `history-${event.id}`, disabled, onclick: () => void askManage(entry.tool, event.id) }), null];
 }
 
-/** What a Synchronize everything entry offers now (historyactions.ts everythingAction), from History and the libraries as the page read them. */
+/** What an Add found items automatically entry offers now (historyactions.ts everythingAction), from History and the libraries as the page read them. */
 const everythingOffer = (event: HistoryEvent) => (state.home && state.history.data ? everythingAction(event, state.history.data, entriesNow(state.home)) : undefined);
 
-/** Skills, MCP servers, agents, profile switches, tools' Manage switches and Synchronize everything share History; each row says which it is. */
+/** Skills, MCP servers, agents, profile switches, tools' Manage switches and Add found items automatically share History; each row says which it is. */
 const kindOf = (event: HistoryEvent) => {
   const of = entryKind(event);
   return of ? ({ skill: 'Skill', mcp: 'MCP server', agent: 'Agent' } as const)[of] : event.kind === 'profile' ? 'Profile' : event.kind === 'managing' ? 'Tool' : event.kind === 'everything' ? 'Setting' : 'Instructions';
 };
+/** Display name of an entry: older `kind: 'everything'` entries map from their stored label to `autoAddName`. */
+const entryName = (event: HistoryEvent) => (event.kind === 'everything' ? autoAddName : event.item);
 /** Rows are grouped by day (day headings); each row shows its time, every row in one form (model.ts timesApart). */
 const day = (iso: string) => {
   const date = new Date(iso);
@@ -231,7 +233,7 @@ const day = (iso: string) => {
   if (date.toDateString() === new Date(Date.now() - DAY_MS).toDateString()) return 'Yesterday';
   return date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 };
-/** What a profile's, the base instructions' or Synchronize everything's action will do, said before the click. */
+/** What a profile's, the base instructions' or Add found items automatically's action will do, said before the click. */
 const actionHelp = (event: HistoryEvent) => (event.kind === 'profile'
   ? `Undo: ${undoWords(event, state.home!)}, as each was before this; an item changed since stays as it is`
   : event.kind === 'everything' ? everythingOffer(event)?.help ?? ''
@@ -295,7 +297,7 @@ function actions(event: HistoryEvent, action?: string) {
   // A Pull's Undo says that it undoes the pull.
   const verb = action === 'Undo' && event.via === 'repo' ? 'Undo pull' : action;
   const label = event.kind === 'profile' ? `${action} switch` : `${verb} ${scope}`.trim();
-  const control = button({ variant: 'link', size: 'small', label, name: `${label} ${event.item}: ${actionHelp(event)}`, id: `history-${event.id}`, disabled: acting(), onclick: () => void restoreEvent(event.id) });
+  const control = button({ variant: 'link', size: 'small', label, name: `${label} ${entryName(event)}: ${actionHelp(event)}`, id: `history-${event.id}`, disabled: acting(), onclick: () => void restoreEvent(event.id) });
   control.title = actionHelp(event);
   return control;
 }
@@ -310,7 +312,7 @@ export function historyPage() {
   // Each row's marks (its name's and any shown kept versions'), and the one file open at one of them, are worked out before the list is drawn, an empty one too (placePanel).
   const ordered = [...events].reverse();
   const needle = find.trim().toLowerCase();
-  const listed = needle ? ordered.filter(event => event.item.toLowerCase().includes(needle)) : ordered;
+  const listed = needle ? ordered.filter(event => entryName(event).toLowerCase().includes(needle)) : ordered;
   const rows = listed.map(event => {
     const entry = libraryEntry(event);
     const raw = entry ? versionChoices(event, itemOf(event)) : [];
@@ -365,7 +367,7 @@ export function historyPage() {
       h('span.history-when', { title: new Date(event.at).toLocaleString() }, times[index]),
       // What changed, then what happened in the flexible column (its text capped at the reading measure); the actions keep a
       // steady column at the right, the same on every row. Narrow, what happened takes a line of its own beneath (style.css).
-      h('span.history-what', {}, icon(about.glyph, 14, 'tone-muted'), h('span.history-kind', {}, kindOf(event)), h(`strong${away ? '.history-gone' : ''}`, { title: away ? `${event.item}: no longer in Central Knot` : event.item }, event.item), itemMark?.mark),
+      h('span.history-what', {}, icon(about.glyph, 14, 'tone-muted'), h('span.history-kind', {}, kindOf(event)), h(`strong${away ? '.history-gone' : ''}`, { title: away ? `${entryName(event)}: no longer in Central Knot` : entryName(event) }, entryName(event)), itemMark?.mark),
       about.node,
       event.undoneBy ? h('span.history-actions', {}, h('span.history-done', {}, entry ? doneWords(event) : event.kind === 'removed' || event.everything?.undo ? 'Restored' : 'Undone'))
         : h('span.history-actions', {},
