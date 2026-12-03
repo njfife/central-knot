@@ -31,7 +31,7 @@ export interface FileCopy {
   text: string;
   marketplace: boolean;
   file?: string;
-  /** Installed copy of a skill or agent matched by name from a different folder than the marketplace listing. */
+  /** Installed copy of a skill or agent matched by name from another path than the marketplace listing. */
   moved?: true;
 }
 
@@ -135,13 +135,13 @@ export const differCopies = (part: FilePart, offeredRead: boolean, differs = dif
   return offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : [];
 };
 
-/** Under a closed row's description: which tools' copies differ, sit in another folder, or exist only in installed copies. */
+/** Under a closed row's description: which tools' copies differ, sit in another folder or at another path, or exist only in installed copies. */
 const differsNote = (kind: FileKind, differs: FileCopy[], copies: FileCopy[]) => {
   if (!copies.length) return null;
   const moved = copies.filter(copy => copy.moved);
   const parts: string[] = [];
   if (differs.length) parts.push(`${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy${moved.length ? '.' : ''}`);
-  if (moved.length) parts.push(`In ${holdersLine(moved)} this ${kind === 'agents' ? 'agent' : 'skill'} sits in another folder.`);
+  if (moved.length) parts.push(`In ${holdersLine(moved)} this ${kind === 'agents' ? 'agent sits at another path.' : 'skill sits in another folder.'}`);
   return versionNote(parts.length ? parts.join(' ') : `Only in ${holdersLine(copies)}`);
 };
 

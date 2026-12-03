@@ -35102,7 +35102,7 @@ async function pluginItemSwitchesFlow() {
       jump: 'Agents (1)',
       rowCount: 1,
       claudeCell: ['With plugin', 'with-plugin'],
-      note: 'In Claude Code (0.4.1) this agent sits in another folder.',
+      note: 'In Claude Code (0.4.1) this agent sits at another path.',
       hasOnlyIn: false,
     });
   if (shots) {
@@ -35153,7 +35153,7 @@ async function pluginItemSwitchesFlow() {
       title: '2 skills · 1 agent · 1 MCP server',
       headings: ['Skills (2)', 'Agents (1)', 'MCP servers (1)'],
       agentRows: 1,
-      note: 'In Claude Code (0.4.1) this agent sits in another folder.',
+      note: 'In Claude Code (0.4.1) this agent sits at another path.',
       hasOnlyIn: false,
     });
   await fullSize(b);

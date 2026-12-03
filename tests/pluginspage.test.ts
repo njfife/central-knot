@@ -2334,7 +2334,7 @@ test('Plugin marketplaces list folds a uniquely matched moved installed agent in
       { name: 'pdf-reader', description: 'Reads PDFs.', text: '# PDF', path: 'skills/pdf-reader' },
       { name: 'table-clean', description: 'Cleans tables.', text: '# Tables', path: 'skills/table-clean' },
     ],
-    agents: [{ name: 'sql-reviewer', description: 'Checks SQL.', text: '# SQL', path: 'agents/sql-reviewer.md' }],
+    agents: [{ name: 'sql-reviewer', description: 'Checks SQL.', text: '# SQL', path: 'agents/new.md' }],
     installed: {
       'claude-cli': {
         skills: [
@@ -2342,7 +2342,7 @@ test('Plugin marketplaces list folds a uniquely matched moved installed agent in
           { name: 'table-clean', description: 'Cleans tables.', text: '# Tables', path: 'skills/table-clean' },
         ],
         commands: [],
-        agents: [{ name: 'sql-reviewer', description: 'Checks SQL.', text: '# SQL', path: 'agents/old/sql-reviewer.md' }],
+        agents: [{ name: 'sql-reviewer', description: 'Checks SQL.', text: '# SQL', path: 'agents/old.md' }],
         instructions: [], version: '1.0.0',
       },
     },
@@ -2362,7 +2362,7 @@ test('Plugin marketplaces list folds a uniquely matched moved installed agent in
     assert.deepEqual(headings, ['Skills (2)', 'Agents (1)']);
     const agentRows = findAll(panel, el => el.tag === 'li' && textOf(el).includes('sql-reviewer'));
     assert.equal(agentRows.length, 1, 'inline fold lists moved sql-reviewer once');
-    assert.match(textOf(agentRows[0]!), /In Claude Code \(1\.0\.0\) this agent sits in another folder\./);
+    assert.match(textOf(agentRows[0]!), /In Claude Code \(1\.0\.0\) this agent sits at another path\./);
     assert.doesNotMatch(textOf(panel), /Only in Claude Code/);
   } finally {
     setRenderer(() => {});

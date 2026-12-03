@@ -115,7 +115,7 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   const r2Prev = cellLook(makeInput({ entry: entry1, view: baseView(entry1, { canWrite: false, reason: PREVIEW_ONLY }), tool: 'copilot-cli', pluginItems: [baseInstall('copilot-cli')] }));
   assert.equal(r2Prev.look, 'switch');
   assert.equal(r2Prev.disabled, PREVIEW_ONLY);
-  assert.equal(r2Prev.reasonForRow, PREVIEW_ONLY);
+  assert.equal(r2Prev.rowReason, PREVIEW_ONLY);
 
   // Structurally blocked installed skill (On -> With plugin; Off -> dash cannot).
   const entryBlocked = baseEntry({
@@ -282,7 +282,7 @@ test('cellLook handles moved and renamed skills, unreadable offers, conflicting 
   assert.equal(r15.act, 'linked');
   assert.equal(r15.state, 'on');
   assert.equal(r15.alert, 'Waits for sync.');
-  assert.equal(r15.reasonForRow, undefined);
+  assert.equal(r15.rowReason, undefined);
 
   // Globally-Off owned standalone native switch (enabled & disabled with busyReason).
   const aloneData: LinkedCellData = {
@@ -292,7 +292,7 @@ test('cellLook handles moved and renamed skills, unreadable offers, conflicting 
   assert.equal(r16.look, 'switch');
   assert.equal(r16.act, 'alone-off');
   assert.equal(r16.disabled, 'Waiting for another plugin change…');
-  assert.equal(r16.reasonForRow, 'Waiting for another plugin change…');
+  assert.equal(r16.rowReason, 'Waiting for another plugin change…');
 
   // Put-only placement (fresh wording + stale detail disable + unreadable offer reason preserved).
   const offer: NonNullable<CellInput['offer']> = {
@@ -472,7 +472,7 @@ test('cellLook says couldn’t be confirmed right now when home install record i
   assert.equal(rUnobsSkill.hover, 'Claude Code’s installed copy couldn’t be confirmed right now.');
 });
 
-test('cellLook says it sits in another folder when an installed copy holds the skill or agent on another row, while preserving unread and conflict guards', () => {
+test('cellLook says it sits in another folder (skill) or at another path (agent) when an installed copy holds it on another row, while preserving unread and conflict guards', () => {
   const v1Skill: FilePart = { key: 'skills/v1/pdf-reader', name: 'pdf-reader', description: 'V1.', copies: [{ who: 'Copilot CLI', text: '# V1', marketplace: false }] };
   const v2Skill: FilePart = { key: 'skills/v2/pdf-reader', name: 'pdf-reader', description: 'V2.', copies: [{ who: 'Codex', text: '# V2', marketplace: false }] };
   const twoSkillDetail: PluginDetail = {
@@ -524,20 +524,20 @@ test('cellLook says it sits in another folder when an installed copy holds the s
   assert.equal(skillDisagree.look, 'dash');
   assert.equal(skillDisagree.dataCell, 'not-known');
 
-  // Same two-path case for an unoffered agent (Claude Code vs Copilot CLI).
-  const v1Agent: FilePart = { key: 'agents/v1/reviewer.md', name: 'reviewer', description: 'V1.', copies: [{ who: 'Claude Code', text: '# V1', marketplace: false }] };
-  const v2Agent: FilePart = { key: 'agents/v2/reviewer.md', name: 'reviewer', description: 'V2.', copies: [{ who: 'Copilot CLI', text: '# V2', marketplace: false }] };
+  // Same-folder rename for an unoffered agent (agents/old.md in Claude Code, agents/new.md in Copilot CLI).
+  const oldAgent: FilePart = { key: 'agents/old.md', name: 'reviewer', description: 'V1.', copies: [{ who: 'Claude Code', text: '# V1', marketplace: false }] };
+  const newAgent: FilePart = { key: 'agents/new.md', name: 'reviewer', description: 'V2.', copies: [{ who: 'Copilot CLI', text: '# V2', marketplace: false }] };
   const twoAgentDetail: PluginDetail = {
     skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
     mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
     installed: {
-      'claude-cli': { skills: [], commands: [], agents: [{ name: 'reviewer', description: 'V1.', text: '# V1', path: 'agents/v1/reviewer.md' }], instructions: [], version: '1.0.0' },
-      'copilot-cli': { skills: [], commands: [], agents: [{ name: 'reviewer', description: 'V2.', text: '# V2', path: 'agents/v2/reviewer.md' }], instructions: [], version: '1.0.0' },
+      'claude-cli': { skills: [], commands: [], agents: [{ name: 'reviewer', description: 'V1.', text: '# V1', path: 'agents/old.md' }], instructions: [], version: '1.0.0' },
+      'copilot-cli': { skills: [], commands: [], agents: [{ name: 'reviewer', description: 'V2.', text: '# V2', path: 'agents/new.md' }], instructions: [], version: '1.0.0' },
     },
   };
   const agentInstalls: InstalledPlugin[] = [
-    baseInstall('claude-cli', { items: [{ kind: 'agent', name: 'reviewer', keyName: 'reviewer', description: '' }] }),
-    baseInstall('copilot-cli', { items: [{ kind: 'agent', name: 'reviewer', keyName: 'reviewer', description: '' }] }),
+    baseInstall('claude-cli', { items: [{ kind: 'agent', name: 'reviewer', keyName: 'old', description: '' }] }),
+    baseInstall('copilot-cli', { items: [{ kind: 'agent', name: 'reviewer', keyName: 'new', description: '' }] }),
   ];
   const agentEntry = baseEntry({
     states: {
@@ -547,29 +547,29 @@ test('cellLook says it sits in another folder when an installed copy holds the s
       },
     },
   });
-  const copilotAgentOnV1 = cellLook(makeInput({ entry: agentEntry, tool: 'copilot-cli', kind: 'agent', part: v1Agent, detail: twoAgentDetail, pluginItems: agentInstalls }));
-  assert.equal(copilotAgentOnV1.look, 'dash');
-  assert.equal(copilotAgentOnV1.dataCell, 'not-in-copy');
-  assert.equal(copilotAgentOnV1.hover, 'In Copilot CLI it sits in another folder.');
-  assert.deepEqual(rowReasons(['copilot-cli'], [copilotAgentOnV1]), ['Copilot CLI: sits in another folder.']);
+  const copilotAgentOnOld = cellLook(makeInput({ entry: agentEntry, tool: 'copilot-cli', kind: 'agent', part: oldAgent, detail: twoAgentDetail, pluginItems: agentInstalls }));
+  assert.equal(copilotAgentOnOld.look, 'dash');
+  assert.equal(copilotAgentOnOld.dataCell, 'not-in-copy');
+  assert.equal(copilotAgentOnOld.hover, 'In Copilot CLI it sits at another path.');
+  assert.deepEqual(rowReasons(['copilot-cli'], [copilotAgentOnOld]), ['Copilot CLI: sits at another path.']);
 
-  const claudeAgentOnV2 = cellLook(makeInput({ entry: agentEntry, tool: 'claude-cli', kind: 'agent', part: v2Agent, detail: twoAgentDetail, pluginItems: agentInstalls }));
-  assert.equal(claudeAgentOnV2.look, 'dash');
-  assert.equal(claudeAgentOnV2.dataCell, 'not-in-copy');
-  assert.equal(claudeAgentOnV2.hover, 'In Claude Code it sits in another folder.');
-  assert.deepEqual(rowReasons(['claude-cli'], [claudeAgentOnV2]), ['Claude Code: sits in another folder.']);
+  const claudeAgentOnNew = cellLook(makeInput({ entry: agentEntry, tool: 'claude-cli', kind: 'agent', part: newAgent, detail: twoAgentDetail, pluginItems: agentInstalls }));
+  assert.equal(claudeAgentOnNew.look, 'dash');
+  assert.equal(claudeAgentOnNew.dataCell, 'not-in-copy');
+  assert.equal(claudeAgentOnNew.hover, 'In Claude Code it sits at another path.');
+  assert.deepEqual(rowReasons(['claude-cli'], [claudeAgentOnNew]), ['Claude Code: sits at another path.']);
 
   // Agent kindUnread and detailCopy/install hasName disagreement both stay not-known.
   const unreadAgentDetail: PluginDetail = {
     ...twoAgentDetail,
     installed: { ...twoAgentDetail.installed, 'copilot-cli': { ...twoAgentDetail.installed!['copilot-cli']!, unread: ['agent'] } },
   };
-  const agentUnread = cellLook(makeInput({ entry: agentEntry, tool: 'copilot-cli', kind: 'agent', part: v1Agent, detail: unreadAgentDetail, pluginItems: agentInstalls }));
+  const agentUnread = cellLook(makeInput({ entry: agentEntry, tool: 'copilot-cli', kind: 'agent', part: oldAgent, detail: unreadAgentDetail, pluginItems: agentInstalls }));
   assert.equal(agentUnread.look, 'dash');
   assert.equal(agentUnread.dataCell, 'not-known');
 
   const agentDisagree = cellLook(makeInput({
-    entry: agentEntry, tool: 'copilot-cli', kind: 'agent', part: v1Agent, detail: twoAgentDetail,
+    entry: agentEntry, tool: 'copilot-cli', kind: 'agent', part: oldAgent, detail: twoAgentDetail,
     pluginItems: [baseInstall('copilot-cli', { items: [] })],
   }));
   assert.equal(agentDisagree.look, 'dash');
