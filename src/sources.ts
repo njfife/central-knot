@@ -15,7 +15,7 @@
 //   of it, is atlink.ts's (holdsAt, readOf: whether it was read whole is decided there);
 // - the clicks: Look (previewSource: what Add would do, name by name, before anything is kept, recording a sidecar `previews`
 //   manifest read before Add by lookItemFile), Add, Check now, a click on one name's line in its kind (rowClick: Add on one
-//   the library holds deleted; Replace, Merge and Keep mine on one whose version waits) and Remove; Compare on a line whose
+//   the library holds deleted; Replace, Merge and Keep mine on one whose version waits) and Remove (with Undo: restoreSource); Compare on a line whose
 //   version waits (compareItem: yours beside the source's, in one form, each kind's SourceKind `compare`); and whether Look hands a
 //   marketplace to the Plugins page (handOff: its button, words.ts toPluginsLabel, is the Plugins page's own add, marketplaces.ts add, which the page calls; no source is made, and nothing is kept here);
 // - the check once a day (checkDue: the rhythm is here, main.ts only calls it on its schedule's turn, with Automatic sync on);
@@ -23,16 +23,17 @@
 //   the Library (sourceFacts), both from the same answers the pass carries out, with the tools read now.
 // Kept elsewhere: the page (sourcespage.ts); the words of a source's History entries (historyactions.ts) and of its versions
 // (library.ts originWords); the Git repo's refusal of a source (gitrepo.ts connectRepo, through sourcestore.ts sourceAt), as
-// a source refuses that repo here (theGitRepo, at Look and at Add).
+// a source refuses that repo here (theGitRepo, at Look, Add and restoreSource).
 //
 // Each click's own refusals come first; then, where it writes, it enters the gate for library writes (share.ts libraryGate):
-// Add and Check now before they write the record and run the pass (which enters it too), Remove for Central Knot's own file
-// alone (`ownFile`); Look, which writes only its own folder, asks it for that; Add, Replace, Merge and Keep mine on a line write
+// Add and Check now before they write the record and run the pass (which enters it too), Remove and restoreSource (at commit,
+// after read-only pre-fetch checks) for Central Knot's own file alone (`ownFile`); Look asks it for its own folder; row clicks write
 // nothing themselves (their passes enter); Compare writes nothing at all.
 //
 // A fetch can take a while, so it runs outside the queue main.ts keeps for every change: Look writes only its own folder
-// (sources/.look-<token>); Check now fetches into a stage of its own and only in its turn (`turn`) swaps it in for the source's
-// copy and runs the pass, so a source removed meanwhile, or another check, never meets a half-swapped copy.
+// (sources/.look-<token>); Check now and restoreSource fetch into a stage (`withStage`, tracked in `activeStages`) and swap it in
+// their turn (`turn`), where any check or daily sweep begun before a source's Remove is dropped even if Undo puts its id back.
+// Add and restoreSource clear leftover `.stage-*` folders (`pruneStages`); `createSourceUndo` holds the open home's Remove-Undo receipt.
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -46,7 +47,7 @@ import { copiesOf, lookFor, type Kind, type PassOptions, type Seen } from './lib
 import { canonical, type NeutralServer } from './mcp.ts';
 import { copySource, gitFailure, runGit, sameSource } from './plugins.ts';
 import { itemId } from './profileplan.ts';
-import { exists, libraryGate, overShown, readTree, removeTree, shownText, writeAccess, writeDurably, type ShareContext, type Tree } from './share.ts';
+import { exists, libraryGate, overShown, plainError, readTree, removeTree, shownText, syncGate, writeAccess, writeDurably, type ShareContext, type Tree } from './share.ts';
 import { applyServers, serverKind } from './servers.ts';
 import { applySkills, readSkillFile, skillKind } from './skills.ts';
 import { readVersion as storedSkill, type SkillContent } from './skillstore.ts';
@@ -63,6 +64,12 @@ type Resolved = Pick<SourceRecord, 'link' | 'repository' | 'ref' | 'folder'>;
 /** The source a link resolves to already, if one does: one repository however it is spelt, one branch, one folder. */
 const twinOf = (sources: SourceRecord[], where: Resolved) =>
   sources.find(source => sameSource(source.repository, where.repository) && source.ref === where.ref && source.folder === where.folder);
+/** What removeSource hands main.ts for Undo (restoreSource): the removed record and its slot in sources.json. */
+export type RemovedSource = { source: SourceRecord; index: number };
+export const SOURCE_RESTORE_GONE = 'That source can no longer be added back from here. Paste that link in Add a source to add it again.';
+/** Counts each source's Remove per home so any check or sweep begun before Remove is dropped even after Undo puts the id back. */
+const removals = new Map<string, number>(), removalKey = (home: string, id: string) => `${home}\0${id}`;
+const removedGen = (home: string, id: string) => removals.get(removalKey(home, id)) ?? 0;
 
 // ---------- The kinds a source brings ----------
 
@@ -230,13 +237,17 @@ function handOff(where: Resolved, head: string | undefined, found: Holds): { toP
 
 /** Fetches a source's branch into `target` (made whole or not at all), and reads its head: the commit and its time. */
 async function fetchInto(where: Resolved, target: string): Promise<{ commit: string; commitAt: string } | { problem: string }> {
-  await mkdir(join(target, '..'), { recursive: true });
-  const problem = await copySource(where.repository, target, where.ref);
-  if (problem) return { problem };
-  const log = await runGit(['-C', target, 'log', '-1', '--format=%H%x00%cI'], 15_000);
-  const [commit, at] = log.code === 0 ? log.output.split('\0') : [];
-  if (!commit || !at) { await removeTree(target); return { problem: 'The repository has no commit to read on that branch yet.' }; }
-  return { commit, commitAt: new Date(at).toISOString() };
+  try {
+    await mkdir(join(target, '..'), { recursive: true });
+    const problem = await copySource(where.repository, target, where.ref);
+    if (problem) return { problem };
+    const log = await runGit(['-C', target, 'log', '-1', '--format=%H%x00%cI'], 15_000);
+    const [commit, at] = log.code === 0 ? log.output.split('\0') : [];
+    if (!commit || !at) { await removeTree(target); return { problem: 'The repository has no commit to read on that branch yet.' }; }
+    return { commit, commitAt: new Date(at).toISOString() };
+  } catch (error) {
+    return { problem: `Central Knot’s own folder couldn’t be written. ${plainError(error)}` };
+  }
 }
 
 // ---------- The clicks ----------
@@ -253,6 +264,22 @@ const realIn = async (root: string, path: string, dir = false) => {
 async function pruneLooks(home: string) {
   const dir = sourcesFolder(home);
   for (const name of await readdir(dir).catch(() => [] as string[])) if (name.startsWith('.look-')) await rm(join(dir, name), { recursive: true, force: true });
+}
+/** Stage folders held by in-flight Check now or Undo fetches, spared by `pruneStages`. */
+const activeStages = new Set<string>();
+/** Runs `work` with a fresh stage folder tracked in `activeStages` until it settles. */
+async function withStage<T>(home: string, work: (stage: string) => Promise<T>): Promise<T> {
+  const stage = stageOf(home, randomUUID());
+  activeStages.add(stage);
+  try { return await work(stage); } finally { activeStages.delete(stage); }
+}
+/** Removes leftover `.stage-*` folders in `sources/` not held by an active fetch (`activeStages`). */
+async function pruneStages(home: string) {
+  const dir = sourcesFolder(home);
+  for (const name of await readdir(dir).catch(() => [] as string[])) {
+    const path = join(dir, name);
+    if (name.startsWith('.stage-') && ![...activeStages].some(at => path === at || path.startsWith(`${at}.`))) await removeTree(path).catch(() => undefined);
+  }
 }
 
 /** Compact per-item preview manifest for a Look sidecar, picking the same first representative as namesOf. */
@@ -378,6 +405,7 @@ export async function addSource(context: ShareContext, tools: HarnessId[], token
   if (refused) return stop(refused);
   const gate = await libraryGate(context, { start: true });
   if ('refused' in gate) return stop(gate.refused);
+  await pruneStages(context.home);
   const now = new Date().toISOString();
   const source: SourceRecord = { id: randomUUID(), link: where.link, repository: where.repository, ref: where.ref, folder: where.folder, commit: where.commit, commitAt: where.commitAt, readAt: now, addedAt: now };
   await rename(look, copyOf(context.home, source.id));
@@ -390,32 +418,36 @@ export async function addSource(context: ShareContext, tools: HarnessId[], token
  * Check now: the source read again, then its table carried out by the pass. The fetch runs now, outside the queue; the rest in
  * the queue's `turn`: a source removed meanwhile drops the fetch; a fetch that failed keeps the last read and is said on the
  * source's row (`problem`); any read fetched takes the last one's place, whole or not, so its row says why it isn't.
+ * `gen`: the Remove count when the check began (`checkDue` passes the sweep's).
  */
-export async function checkSource(context: ShareContext, toolsNow: () => Promise<HarnessId[]>, id: string, turn: <T>(work: () => Promise<T>) => Promise<T>): Promise<SourceResult> {
+export async function checkSource(context: ShareContext, toolsNow: () => Promise<HarnessId[]>, id: string,
+  turn: <T>(work: () => Promise<T>) => Promise<T>, gen = removedGen(context.home, id)): Promise<SourceResult> {
   const stop = async (stopped: string) => answer(context, await toolsNow(), { stopped, reloads: [] });
   // Asked before the fetch, so a home that can't be written fetches nothing; entered in its turn, before anything is written.
   const asked = await libraryGate(context);
   if ('refused' in asked) return stop(asked.refused);
+  if (removedGen(context.home, id) !== gen) return stop('That source was removed meanwhile. Nothing was changed.');
   const before = (await readSources(context.home)).sources.find(source => source.id === id);
   if (!before) return stop('That source is no longer recorded. Nothing was changed.');
-  const stage = stageOf(context.home, randomUUID());
-  const fetched = await fetchInto(before, stage);
-  return turn(async () => {
-    const { sources, problem } = await readSources(context.home), source = sources.find(each => each.id === id);
-    if (problem || !source) { await removeTree(stage); return stop(problem ?? 'That source was removed meanwhile. Nothing was changed.'); }
-    const gate = await libraryGate(context, { start: true });
-    if ('refused' in gate) { await removeTree(stage); return stop(gate.refused); }
-    if ('problem' in fetched) {
-      await saveSources(context.home, sources.map(each => (each.id === id ? { ...each, problem: fetched.problem } : each)));
-      return stop(`Couldn’t read ${linkLabel(source.link)}. ${fetched.problem}`);
-    }
-    await removeTree(copyOf(context.home, id));
-    await rename(stage, copyOf(context.home, id));
-    const read: SourceRecord = { ...source, commit: fetched.commit, commitAt: fetched.commitAt, readAt: new Date().toISOString() };
-    delete read.problem;
-    const now = sources.map(each => (each.id === id ? read : each)), tools = await toolsNow();
-    await saveSources(context.home, now);
-    return answer(context, tools, await runSource(context, tools, read));
+  return withStage(context.home, async stage => {
+    const fetched = await fetchInto(before, stage);
+    return turn(async () => {
+      const { sources, problem } = await readSources(context.home), source = sources.find(each => each.id === id);
+      if (problem || !source || removedGen(context.home, id) !== gen) { await removeTree(stage); return stop(problem ?? 'That source was removed meanwhile. Nothing was changed.'); }
+      const gate = await libraryGate(context, { start: true });
+      if ('refused' in gate) { await removeTree(stage); return stop(gate.refused); }
+      if ('problem' in fetched) {
+        await saveSources(context.home, sources.map(each => (each.id === id ? { ...each, problem: fetched.problem } : each)));
+        return stop(`Couldn’t read ${linkLabel(source.link)}. ${fetched.problem}`);
+      }
+      await removeTree(copyOf(context.home, id));
+      await rename(stage, copyOf(context.home, id));
+      const read: SourceRecord = { ...source, commit: fetched.commit, commitAt: fetched.commitAt, readAt: new Date().toISOString() };
+      delete read.problem;
+      const now = sources.map(each => (each.id === id ? read : each)), tools = await toolsNow();
+      await saveSources(context.home, now);
+      return answer(context, tools, await runSource(context, tools, read));
+    });
   });
 }
 
@@ -445,16 +477,90 @@ export async function rowClick(context: ShareContext, tools: HarnessId[], id: st
 const ROW_CLICKS: readonly SourceRowClick[] = ['bringBack', 'replace', 'merge', 'keep'];
 
 /** Remove: the source is forgotten, with its last read. Each item it brought stays as it is, On or Off, with its versions, no longer linked. */
-export async function removeSource(context: ShareContext, tools: HarnessId[], id: string): Promise<SourceResult> {
+export async function removeSource(context: ShareContext, tools: HarnessId[], id: string): Promise<SourceResult & { removed?: RemovedSource }> {
   const stop = (stopped: string) => answer(context, tools, { stopped, reloads: [] });
   const { sources, problem } = await readSources(context.home);
   if (problem) return stop(problem);
-  if (!sources.some(source => source.id === id)) return stop('That source is no longer recorded. Nothing was changed.');
+  const index = sources.findIndex(source => source.id === id), removed = index >= 0 ? sources[index] : undefined;
+  if (!removed) return stop('That source is no longer recorded. Nothing was changed.');
   const gate = await libraryGate(context, { ownFile: true });
   if ('refused' in gate) return stop(gate.refused);
   await saveSources(context.home, sources.filter(source => source.id !== id));
+  const key = removalKey(context.home, id);
+  removals.set(key, (removals.get(key) ?? 0) + 1);
   await removeTree(copyOf(context.home, id));
-  return answer(context, tools, { reloads: [] }); // Forgets source; no tool files change.
+  return { ...(await answer(context, tools, { reloads: [] })), removed: { source: removed, index } };
+}
+
+/** Restores a removed source's record and cache by fetching its link and ref without running it or writing History. */
+export async function restoreSource(context: ShareContext, toolsNow: () => Promise<HarnessId[]>,
+  saved: RemovedSource, turn: <T>(work: () => Promise<T>) => Promise<T>, stillValid = () => true): Promise<SourceResult & { keepUndo?: true }> {
+  const label = linkLabel(saved.source.link);
+  const stop = (stopped: string, keepUndo?: true): SourceResult & { keepUndo?: true } => ({ stopped, reloads: [], view: null, ...(keepUndo ? { keepUndo } : {}) });
+  const checkRecord = async () => {
+    const { sources, problem } = await readSources(context.home);
+    if (problem) return { sources, refused: problem, keepUndo: true as const };
+    if (twinOf(sources, saved.source)) return { sources, refused: 'That link is a source already: its row is below.' };
+    if (sources.some(each => each.id === saved.source.id)) {
+      return { sources, refused: `Couldn’t add ${label} back. Another source is already recorded in its place. Paste that link in Add a source to add it again.` };
+    }
+    return { sources, refused: await theGitRepo(context, saved.source.repository) };
+  };
+  const access = await writeAccess(context), gateBefore = access.allowed ? await syncGate(context) : undefined;
+  const before = !access.allowed ? { refused: access.reason, keepUndo: true as const }
+    : gateBefore?.state === 'stopped' ? { refused: gateBefore.reason, keepUndo: true as const } : await checkRecord();
+  if (before.refused) return stop(before.refused, before.keepUndo);
+  return withStage(context.home, async stage => {
+    await pruneStages(context.home);
+    const fetched = await fetchInto(saved.source, stage);
+    if ('problem' in fetched) return stop(`Couldn’t add ${label} back. ${fetched.problem}`, true);
+    return turn(async () => {
+      const drop = (stopped: string, keepUndo?: true) => removeTree(stage).catch(() => undefined).then(() => stop(stopped, keepUndo));
+      const target = copyOf(context.home, saved.source.id);
+      let installed = false;
+      try {
+        if (!stillValid()) return await drop(`Couldn’t add ${label} back. ${SOURCE_RESTORE_GONE}`);
+        const { sources, refused, keepUndo } = await checkRecord();
+        if (refused) return await drop(refused, keepUndo);
+        const gate = await libraryGate(context, { ownFile: true });
+        if ('refused' in gate) return await drop(gate.refused, true);
+        await removeTree(target);
+        await rename(stage, target);
+        installed = true;
+        const { problem: _problem, ...kept } = saved.source;
+        const restored: SourceRecord = fetched.commit === saved.source.commit
+          ? kept : { ...kept, commit: fetched.commit, commitAt: fetched.commitAt, readAt: new Date().toISOString() };
+        const at = Math.min(Math.max(0, saved.index), sources.length);
+        await saveSources(context.home, [...sources.slice(0, at), restored, ...sources.slice(at)]);
+      } catch (error) {
+        await removeTree(stage).catch(() => undefined);
+        if (installed) await removeTree(target).catch(() => undefined);
+        return stop(`Couldn’t add ${label} back. Central Knot’s own folder couldn’t be written. ${plainError(error)}`, true);
+      }
+      return answer(context, await toolsNow(), { reloads: [] });
+    });
+  });
+}
+
+/** Holds the open home's pending Remove-Undo receipt: kept on retryable failures, consumed on success, permanent refusal or home change. */
+export function createSourceUndo() {
+  let saved: (RemovedSource & { token: string; home: string; busy?: boolean }) | undefined;
+  return {
+    clear: () => { saved = undefined; },
+    remember: (home: string, removed: RemovedSource) => (saved = { token: randomUUID(), home, ...removed }).token,
+    async restore(token: string, home: string, openHome: () => string | undefined,
+      run: (entry: RemovedSource, stillValid: () => boolean) => Promise<SourceResult & { keepUndo?: true }>): Promise<SourceResult> {
+      const entry = saved;
+      if (!entry || entry.token !== token || entry.home !== home || entry.busy) return { stopped: SOURCE_RESTORE_GONE, reloads: [], view: null };
+      entry.busy = true;
+      let keep = false;
+      try {
+        const { keepUndo, ...result } = await run(entry, () => openHome() === home && saved === entry);
+        keep = !!keepUndo && openHome() === home && saved === entry;
+        return keep ? { ...result, undoToken: entry.token } : result;
+      } finally { entry.busy = false; if (!keep && saved === entry) saved = undefined; }
+    },
+  };
 }
 
 // ---------- Compare ----------
@@ -589,13 +695,16 @@ const triedAt = new Map<string, number>();
  */
 export async function checkDue(context: ShareContext, toolsNow: () => Promise<HarnessId[]>, turn: <T>(work: () => Promise<T>) => Promise<T>,
   { syncOn, now = Date.now() }: { syncOn: boolean; now?: number }): Promise<{ link: string; done: SourceResult }[]> {
+  const started = new Map(removals);
   const { sources, problem } = syncOn ? await readSources(context.home) : { sources: [] };
   if (problem) return [];
   const due = sources.filter(source => now - Date.parse(source.readAt) >= SOURCE_CHECK_EVERY_MS && now - (triedAt.get(source.id) ?? -Infinity) >= TRY_AGAIN_MS);
   const checked: { link: string; done: SourceResult }[] = [];
   for (const source of due) {
+    const gen = started.get(removalKey(context.home, source.id)) ?? 0;
+    if (removedGen(context.home, source.id) !== gen) continue;
     triedAt.set(source.id, now);
-    checked.push({ link: source.link, done: await checkSource(context, toolsNow, source.id, turn) });
+    checked.push({ link: source.link, done: await checkSource(context, toolsNow, source.id, turn, gen) });
   }
   return checked;
 }

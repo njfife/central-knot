@@ -116,6 +116,7 @@ const api: DesktopApi = {
   checkSource: (id, home) => ipcRenderer.invoke('sources:check', id, home),
   rowClick: (id, kind, key, click, home) => ipcRenderer.invoke('sources:row', id, kind, key, click, home),
   removeSource: (id, home) => ipcRenderer.invoke('sources:remove', id, home),
+  restoreSource: (token, home) => ipcRenderer.invoke('sources:restore', token, home),
   saveProfile: (profile, home) => ipcRenderer.invoke('profiles:save', profile, home),
   deleteProfile: (id, home) => ipcRenderer.invoke('profiles:delete', id, home),
   switchProfile: (id, home) => ipcRenderer.invoke('profiles:switch', id, home),
