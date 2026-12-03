@@ -22,7 +22,7 @@
 // draw get one, the first's. A sentence naming several items (Settings' added line, a taken-in notice in the card) keeps each
 // name with its mark and the punctuation after it (namesMarked).
 import { rerender, saidInStatusBar, shownPath, state, type Page, type PageKind } from './app.ts';
-import { closeButton, fileBlocks, h, icon, pathText, type Child } from './dom.ts';
+import { afterLayout, closeButton, fileBlocks, h, icon, pathText, type Child } from './dom.ts';
 import { partId, rowId, type ItemRow, type Tool } from './itemrow.ts';
 import { itemKey } from './library.ts';
 import { asksWhichCopy, inLibrary, type SentencePart } from './libraryrow.ts';
@@ -570,12 +570,11 @@ function bandBoxRoom(box: HTMLElement): BoxRoom | undefined {
  * its row (a table's, just before it; a page's, .file-anchored; elsewhere, the top of what scrolls) is at the container's top,
  * never under eight lines of its last block's text (an agent's definition: its prompt; a custom BoxRoom or bandBoxRoom can cap
  * below that), and one with no text (a sentence: Reading…, a version no longer kept, a file that couldn't be read) never under
- * its own height. Called with `reveal = false` before scroll restoration so an open `<pre>` has its height when `kept` puts its
- * scroll back, then with `reveal = true` after scroll restoration so tightening scrolls stay in place (renderer.ts renderWindow).
- * A place's reveal (FilePlace) brings it into view.
+ * its own height. It is measured before the page puts its scroll back (renderer.ts renderWindow), so where it is then may not be
+ * where it is drawn. A place's reveal (FilePlace) brings it into view.
  */
 let lastFileBox: { key: string; height: number; width: number } | undefined;
-export function settleFileBox(reveal = true): void {
+export function settleFileBox(): void {
   const box = document.querySelector<HTMLElement>('.file-open-box');
   if (!box || box.classList?.contains('file-open-embedded')) { lastFileBox = undefined; return; }
   const custom = (box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined) ?? bandBoxRoom(box);
@@ -584,7 +583,7 @@ export function settleFileBox(reveal = true): void {
   const inNotices = !custom && scroller.id === 'notices-card';
   const band = !custom && !box.closest('.scroll') ? box.closest<HTMLElement>('.band-walk') : null;
   const sides = scroller.getBoundingClientRect(), before = box.parentElement?.previousElementSibling;
-  const row = before?.matches?.('.ov-row') ? before : box.closest?.('.pf-found-compare') ?? scroller.querySelector('.file-anchored');
+  const row = before?.matches('.ov-row') ? before : box.closest?.('.pf-found-compare') ?? scroller.querySelector('.file-anchored');
   const sticky = custom?.sticky ?? (inNotices ? (scroller.querySelector<HTMLElement>('.notices-head')?.offsetHeight ?? 0) + 8 : 0);
   // A page's panel leaves its scroll margin under it (style.css: a row's height); inside the walkthrough band, also leave its
   // bottom padding plus 1px bottom border so the panel stays inside .page, capping to `under` when at least 110px remain (header,
@@ -605,16 +604,35 @@ export function settleFileBox(reveal = true): void {
     box.style.maxHeight = `${Math.ceil(Math.max(floor, under >= floor ? Math.min(under, limit) : limit))}px`;
   };
   fit();
-  if (!reveal) return;
-  // When a resize, sidebar toggle or section-jump strip tightens the list around a standalone row or Profiles copy-question file panel, reveal it without pushing its anchor past its top clearance.
-  const anchor = before?.matches?.('.ov-row.ov-file-anchored') ? before : row?.matches?.('.pf-found-row.file-anchored, .pf-found-compare') ? row : null;
-  const key = anchor?.getAttribute?.('data-key') ?? anchor?.getAttribute?.('data-found') ?? anchor?.id ?? '';
+  // When a resize, sidebar toggle or section-jump strip tightens the list around a standalone row file panel, reveal it without pushing its row past its top margin.
+  const key = before?.getAttribute?.('data-key') ?? '';
   const tightened = !!key && lastFileBox?.key === key && (sides.height < lastFileBox.height - 1 || sides.width < lastFileBox.width - 1);
   lastFileBox = key ? { key, height: sides.height, width: sides.width } : undefined;
-  if (tightened && anchor && box.parentElement?.matches('.details.details-file-only')) {
+  if (tightened && before?.matches('.ov-row.ov-file-anchored') && box.parentElement?.matches('.details.details-file-only')) {
     const past = box.parentElement.getBoundingClientRect().bottom - sides.bottom;
-    const room = anchor.getBoundingClientRect().top - sides.top - (anchor === before ? parseFloat(getComputedStyle(anchor).scrollMarginTop) || 0 : sticky);
+    const room = before.getBoundingClientRect().top - sides.top - (parseFloat(getComputedStyle(before).scrollMarginTop) || 0);
     if (past > 0 && room > 0) { scroller.scrollTop += Math.min(past, room); fit(); }
-    else if (room < 0) { scroller.scrollTop = Math.max(0, scroller.scrollTop + room); fit(); }
+  }
+}
+afterLayout(settleFileBox);
+
+let lastFoundBox: { key: string; height: number; width: number } | undefined;
+/** Post-scroll-restore tightening for Profiles found-row and copy-chooser file panels only (renderer.ts renderWindow, ResizeObserver). */
+export function settleFoundFileBox(): void {
+  const box = document.querySelector<HTMLElement>('.pf-found-row.file-anchored .file-open-box, .pf-found-compare .file-open-box');
+  const anchor = box?.closest<HTMLElement>('.pf-found-row.file-anchored, .pf-found-compare');
+  if (!box || !anchor || box.classList?.contains('file-open-embedded')) { lastFoundBox = undefined; return; }
+  const custom = box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined;
+  const scroller = custom?.scroller ?? box.closest<HTMLElement>('.scroll, .page');
+  if (!scroller) return;
+  const sides = scroller.getBoundingClientRect();
+  const key = anchor.getAttribute('data-found') ?? anchor.id;
+  const tightened = !!key && lastFoundBox?.key === key && (sides.height < lastFoundBox.height - 1 || sides.width < lastFoundBox.width - 1);
+  lastFoundBox = key ? { key, height: sides.height, width: sides.width } : undefined;
+  if (tightened && box.parentElement?.matches('.details.details-file-only')) {
+    const past = box.parentElement.getBoundingClientRect().bottom - sides.bottom;
+    const room = anchor.getBoundingClientRect().top - sides.top - (custom?.sticky ?? 0);
+    if (past > 0 && room > 0) { scroller.scrollTop += Math.min(past, room); settleFileBox(); }
+    else if (room < 0 && anchor.matches('.pf-found-compare')) { scroller.scrollTop = Math.max(0, scroller.scrollTop + room); settleFileBox(); }
   }
 }

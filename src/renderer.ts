@@ -23,7 +23,7 @@ import { pluginsPage, pluginsResult } from './pluginspage.ts';
 import { pluginsResultPlace } from './pluginstate.ts';
 import { afterPluginPageDrawn } from './pluginpage.ts';
 import { backFromFiles, headerNotices, listResult, noticeKindsShown, resultInHeader, unseenNotices } from './matrix.ts';
-import { settleFileBox } from './filepanel.ts';
+import { settleFileBox, settleFoundFileBox } from './filepanel.ts';
 import { historyPage } from './historypage.ts';
 import { mcpSigninPage } from './mcpsigninpage.ts';
 import { neededInHome } from './mcpsignin.ts';
@@ -307,7 +307,7 @@ window.addEventListener('focus', () => { if (!document.activeElement?.matches('t
 
 // Laid out, and at each resize: show Show all only when lead text is cut, and refit the status-bar message.
 const cut = (text: Element) => text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight;
-/** Anchors #notices-card directly below #notices, clamped within #header's content width and above #status. */
+/** Anchors #notices-card directly below #notices, clamped within #header's content width and above #status, then re-sizes any open notice file box. */
 function placeNoticesCard(): void {
   const card = document.getElementById('notices-card'), btn = document.getElementById('notices'), header = document.getElementById('header');
   if (!card || !btn || !header) return;
@@ -324,6 +324,7 @@ function placeNoticesCard(): void {
     right: 'auto',
     maxHeight: `${Math.max(160, Math.floor(floor - cardTop - 8))}px`,
   });
+  settleFileBox();
 }
 afterLayout(() => {
   const header = region('header'), more = header.querySelector<HTMLElement>('[data-when-cut]');
@@ -366,8 +367,6 @@ function renderWindow() {
   renderStatus();
   fitBars();
   runAfterLayout();
-  // Size any open file box before scroll restoration so its `<pre>` keeps its scrolled place, then settle tightening scrolls after.
-  settleFileBox(false);
   // What was selected, then the scroll places, each where it was (scrolledNow), and over them the place of a visit Back or Forward
   // opened (places.ts putBack); keepingFocus puts the focus back after, without scrolling to it (dom.ts keepSelection neither
   // focuses nor scrolls).
@@ -377,7 +376,7 @@ function renderWindow() {
     if (node && fieldText(node) === text) Object.assign(node, { scrollTop: top, scrollLeft: left });
   }
   putBack();
-  settleFileBox();
+  settleFoundFileBox();
   syncInfoCard(true);
   if (state.home) document.body.dataset.ready = 'true';
 }
@@ -404,8 +403,8 @@ window.addEventListener('resize', () => {
 });
 
 // Bars refit whenever the content area changes width (a resize, the sidebar's shape) and once the fonts have loaded.
-new ResizeObserver(() => { fitBars(); runAfterLayout(); settleFileBox(); }).observe(document.getElementById('main')!);
-void document.fonts.ready.then(() => { fitBars(); runAfterLayout(); settleFileBox(); });
+new ResizeObserver(() => { fitBars(); runAfterLayout(); settleFoundFileBox(); }).observe(document.getElementById('main')!);
+void document.fonts.ready.then(() => { fitBars(); runAfterLayout(); });
 
 document.addEventListener('keydown', event => {
   const typing = event.target instanceof HTMLInputElement && event.target.type === 'text';

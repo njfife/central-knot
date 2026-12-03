@@ -1508,7 +1508,6 @@ export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTML
     onToggle: open => {
       reloadFoldOpen = open ? owner : undefined;
       runAfterLayout();
-      settleFileBox();
     },
     bodyClass: 'reload-fold-body',
   }, list);
@@ -4172,6 +4171,7 @@ function settleSectionJump(): void {
   const transient = (document.querySelector<HTMLElement>('#header .header-result')?.offsetHeight ?? 0)
     + (jump.parentElement?.querySelector<HTMLElement>(':scope > .legend-band, :scope > .legend-foot .legend-band')?.offsetHeight ?? 0);
   jump.hidden = table.offsetHeight - open - grown <= scroller.clientHeight + transient + 1;
+  if (!jump.hidden) settleFileBox();
 }
 afterLayout(settleSectionJump);
 

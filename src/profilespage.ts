@@ -578,7 +578,8 @@ function toolsStrip(profile: Profile, mode: ToolsMode, changed = false) {
 /** Why Add is refused for a `!canAdd` found item: `entry.facts.unseen` in tool order, excluding whole-folder `unread` lines of tools holding no copy. */
 function foundCantReasons(entry: FoundEntry, view: HomeView[PageKind]): string | string[] {
   const unseen = entry.facts.unseen ?? {};
-  const ownsCopy = (tool: HarnessId) => !!entry.facts.copies[tool] || !!entry.facts.namedIn?.includes(tool) || !!entry.facts.loads?.[tool];
+  const loadHolders = new Set(Object.values(entry.facts.loads ?? {}).flatMap(load => (load?.in ? [load.in] : [])));
+  const ownsCopy = (tool: HarnessId) => !!entry.facts.copies[tool] || !!entry.facts.namedIn?.includes(tool) || loadHolders.has(tool);
   const fromFolderOnly = (tool: HarnessId, line: string) =>
     !ownsCopy(tool) && (view.unread ?? []).includes(tool) && (!view.unreadReasons?.[tool] || line === view.unreadReasons[tool]);
   const order: HarnessId[] = [...view.tools, ...(Object.keys(unseen) as HarnessId[]).filter(tool => !view.tools.includes(tool))];
@@ -670,7 +671,7 @@ function findBar(shown: number, total: number, jumpKinds: readonly ItemKind[], c
   return h('div.toolbar.pf-find-bar', {},
     h('label.find', {}, icon('search', 16, 'find-glyph'), input,
       find ? button({ variant: 'ghost', size: 'micro', icon: 'x', name: 'Clear', id: 'profile-find-clear', onclick: () => { setFind(''); document.getElementById('profile-find')?.focus(); } }) : null),
-    find ? h('span.result-count', {}, `${shown} of ${total}${changes ? ' changes' : ''}`) : null,
+    find ? h('span.result-count', {}, `${shown} of ${total}${changes ? ' in Changes' : ''}`) : null,
     jump);
 }
 
@@ -793,7 +794,7 @@ function foundFold(entries: readonly FoundRowEntry[], allCount: number, isOpen: 
   const canWriteAny = addableEntries.some(entry => !whyKindReadOnly(state.home!, entry.page));
   const words = leftOutWords(entries, { find: find || undefined, total: allCount, addable: enabledCount, open: isOpen, readOnly })!;
   const note = isOpen && canWriteAny
-    ? [h('p.pf-found-note', {}, 'Add turns an item on at once in every managed tool that can take it. Tick it below, or this profile turns it off again.')] : [];
+    ? [h('p.pf-found-note', {}, 'Add turns an item on at once in every managed tool that can take it. This profile turns off items left unticked.')] : [];
   const rows = !isOpen ? [] : entries.flatMap((entry, at) => {
     const { row } = entry, tools = state.home![entry.page].tools, item = state.home![entry.page].library[entry.facts.key];
     const rid = `${entry.page}-${entry.facts.key}`, idKey = `${entry.page}:${entry.facts.key}`, mark = files.marks[at];

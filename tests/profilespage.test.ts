@@ -2533,7 +2533,7 @@ test('Profiles #pf-found: closed at rest, shared Add and gates, focus scope, and
     rendered = profilesPage() as unknown as FakeNode;
     toggleFold(true);
     assert.equal(textOf(findNode(rendered, el => el.classList.contains('pf-found-note'))),
-      'Add turns an item on at once in every managed tool that can take it. Tick it below, or this profile turns it off again.',
+      'Add turns an item on at once in every managed tool that can take it. This profile turns off items left unticked.',
       'open writable fold shows one soft note atop #pf-found-list');
     const extraRow = findNode(rendered, el => el.dataset?.found === 'skills:extra');
     assert.ok(extraRow && !extraRow.classList.contains('pf-row') && !extraRow.dataset?.item, 'found row uses .pf-found-row / data-found, not .pf-row / data-item');
@@ -2771,7 +2771,9 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
   };
   const sharedHold = {
     key: 'held-skill', name: 'held-skill', description: 'Held by shared folder.',
-    copies: { 'codex-cli': copy('codex-cli', 'h-held', 'Held body.') }, on: false, except: [], cannot: {},
+    copies: { 'codex-cli': copy('codex-cli', 'h-held', 'Held body.') },
+    loads: { 'pi-cli': { name: 'held-skill', path: '/h/.codex/skills/held-skill', switchedOff: false, in: 'codex-cli' as HarnessId } },
+    on: false, except: [], cannot: {},
     unseen: {
       'codex-cli': 'Codex waits for the shared skills folder to be back: nothing is written there until then.',
       'pi-cli': 'Pi’s skills folder could not be checked just now. Nothing changes there until it can.',
@@ -2786,6 +2788,16 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     },
     edited: [], takeInAnswers: { click: { leave: 'no-copy' as const }, rule: { leave: 'no-copy' as const } },
   };
+  const loadedHolderOnly = {
+    key: 'link-held', name: 'link-held', description: 'Loaded from another tool.', copies: {},
+    loads: { 'pi-cli': { name: 'link-held', path: '/h/.codex/skills/link-held', switchedOff: false, in: 'codex-cli' as HarnessId } },
+    on: false, except: [], cannot: {},
+    unseen: {
+      'codex-cli': 'Codex’s copy is a link outside its folder.',
+      'pi-cli': 'Pi’s skills folder could not be checked just now. Nothing changes there until it can.',
+    },
+    edited: [], takeInAnswers: { click: { leave: 'no-copy' as const }, rule: { leave: 'no-copy' as const } },
+  };
   const fallbackBad = {
     key: 'empty-why', name: 'empty-why', description: '', copies: {}, on: false, except: [], cannot: {}, edited: [],
     takeInAnswers: { click: { leave: 'no-copy' as const }, rule: { leave: 'no-copy' as const } },
@@ -2794,7 +2806,7 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     const el = findById(rendered, 'pf-found') as unknown as { ontoggle?: (e: { currentTarget: { open: boolean } }) => void };
     el.ontoggle?.({ currentTarget: { open } });
   };
-  const mkHome = ({ home = '/home-pf-found-3', skillItems = [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, differing, singleCopy, sharedHold, legacyPart, fallbackBad] as unknown[], skillLib = { notes: libItem('notes', true) } as Record<string, unknown>, skillGate = { state: 'ready' as const } as { state: 'ready' | 'stopped'; reason?: string } } = {}): HomeView => ({
+  const mkHome = ({ home = '/home-pf-found-3', skillItems = [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, differing, singleCopy, sharedHold, legacyPart, loadedHolderOnly, fallbackBad] as unknown[], skillLib = { notes: libItem('notes', true) } as Record<string, unknown>, skillGate = { state: 'ready' as const } as { state: 'ready' | 'stopped'; reason?: string } } = {}): HomeView => ({
     home, label: 'Home', mode: 'custom', syncOn: true,
     sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: [...tools, 'pi-cli'] },
     snapshots: tools.map(harness => ({
@@ -2900,7 +2912,7 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     const useClaude = findById(rendered, 'walk-use-skills-lint-claude-cli')!;
     const afterChoose = mkHome({
       skillLib: { notes: libItem('notes', true), lint: libItem('lint', true) },
-      skillItems: [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, { ...differing, on: true }, singleCopy, sharedHold, legacyPart, fallbackBad],
+      skillItems: [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, { ...differing, on: true }, singleCopy, sharedHold, legacyPart, loadedHolderOnly, fallbackBad],
     });
     applyReply = () => ({ results: [{ item: 'lint', harness: 'codex-cli', outcome: 'written', message: 'written' }], made: ['ev-lint'], writes: 1, reloads: [], notices: [] });
     refreshReply = () => afterChoose;
@@ -2919,7 +2931,7 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     };
     const homeLiveDiff = mkHome({
       skillLib: { notes: libItem('notes', true), lint: libItem('lint', true) },
-      skillItems: [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, { ...differing, on: true }, driftNowDiffers, sharedHold, legacyPart, fallbackBad],
+      skillItems: [{ key: 'notes', name: 'notes', description: '', copies: { 'claude-cli': copy('claude-cli', 'h-notes', 'Notes.') }, on: true, except: [], cannot: {}, edited: [] }, { ...differing, on: true }, driftNowDiffers, sharedHold, legacyPart, loadedHolderOnly, fallbackBad],
     });
     applyReply = () => ({ results: [{ item: 'drift', outcome: 'held', differs: true, message: 'drift has different copies.' }], made: [], writes: 0, reloads: [], notices: [] });
     refreshReply = () => homeLiveDiff;
@@ -2928,10 +2940,11 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
     assert.ok(findById(rendered, 'pf-found-choose-skills-drift'), 'live-detected differing copies switches row to Choose…');
     assert.equal((document.activeElement as FakeNode | null)?.id, 'pf-found-choose-skills-drift', 'focus moves to updated Choose… button');
 
-    // 3. !canAdd rows: no Add button, Can’t be added (?) reading only copy-holding tools' unseen lines (excluding destination-only cannot lines and whole-folder unread lines of tools with no copy).
+    // 3. !canAdd rows: no Add button, Can’t be added (?) reading only copy-holding tools' unseen lines (excluding destination-only cannot lines and whole-folder unread lines of tools with no copy, including readers that only load another tool's copy).
     for (const [id, expected, excluded] of [
       ['mcp-broken', ['Claude Code’s entry for it is not written in a form Central Knot edits, so it is left alone.'], ['Codex cannot hold this server.', 'Pi’s settings file could not be read']],
       ['skills-held-skill', ['Codex waits for the shared skills folder to be back: nothing is written there until then.'], ['Pi’s skills folder could not be checked just now']],
+      ['skills-link-held', ['Codex’s copy is a link outside its folder.'], ['Pi’s skills folder could not be checked just now']],
       ['skills-legacy', ['A plugin’s part of this name is waiting to be moved to the library, so nothing changes here until it is.'], []],
       ['skills-empty-why', ['Its copy in your tools couldn’t be read, so it can’t be added yet.'], []],
     ] as const) {
@@ -2941,7 +2954,7 @@ test('Profiles #pf-found: inline Choose…, Escape stack, and !canAdd unseen rea
       const cardText = textOf(findById(rendered, `pf-found-why-${id}-card`));
       assert.doesNotMatch(cardText, /its line in the opened row says why/i, `${id}: never uses Library opened-row wording`);
       for (const line of expected) assert.ok(cardText.includes(line), `${id}: card includes "${line}" (got "${cardText}")`);
-      for (const line of excluded) assert.equal(cardText.includes(line), false, `${id}: card omits destination-only cannot line "${line}"`);
+      for (const line of excluded) assert.equal(cardText.includes(line), false, `${id}: card omits non-holder/destination line "${line}"`);
     }
   } finally {
     applyReply = undefined;
@@ -3012,13 +3025,15 @@ test('Profiles #pf-found: visible in Changes, Find auto-open, hint cleanup, and 
           all(rendered, el => el.classList.contains('pf-found-row')).length,
           textOf(findNode(rendered, el => el.classList.contains('result-count'))),
           findNode(rendered, el => el.classList.contains('pf-none')) ? textOf(findNode(rendered, el => el.classList.contains('pf-none'))) : undefined,
-        ], [true, true, 1, '0 of 1 changes', undefined], 'Find matching a found item auto-opens #pf-found inside pinned Changes, says "0 of 1 changes", and omits "Nothing matches" while found items show');
+        ], [true, true, 1, '0 of 1 in Changes', undefined], 'Find matching a found item auto-opens #pf-found inside pinned Changes, says "0 of 1 in Changes", and omits "Nothing matches" while found items show');
+        setFind('draft');
+        assert.equal(textOf(findNode(rendered, el => el.classList.contains('result-count'))), '1 of 1 in Changes', 'Find matching a row in Changes says "1 of 1 in Changes"');
         setFind('zzz-nothing');
         assert.deepEqual([
           textOf(findNode(rendered, el => el.classList.contains('result-count'))),
           textOf(findNode(rendered, el => el.classList.contains('pf-none'))),
           findById(rendered, 'pf-found'),
-        ], ['0 of 1 changes', 'Nothing matches “zzz-nothing” in this profile.', undefined], 'Find matching nothing in Changes shows "Nothing matches" alongside the changes count');
+        ], ['0 of 1 in Changes', 'Nothing matches “zzz-nothing” in this profile.', undefined], 'Find matching nothing in Changes shows "Nothing matches" alongside the in Changes count');
       } finally {
         findById(rendered, 'profile-find-clear')?.click();
         findById(rendered, 'profile-all-items')?.click();

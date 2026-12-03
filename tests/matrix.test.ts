@@ -1885,6 +1885,56 @@ test('settleFileBox inside #notices-card clamps to a 160px minimum when a tall S
   }
 });
 
+test('settleFileBox leaves a Library standalone file panel’s scrollTop unchanged when its row is scrolled above the viewport and the window narrows with the footer already fitting', () => {
+  const doc = globalThis.document as unknown as { querySelector: (sel: string) => unknown };
+  const prevQuery = doc.querySelector, prevStyle = globalThis.getComputedStyle;
+  let listWidth = 1000;
+  const scroller = {
+    id: 'library-scroll',
+    scrollTop: 120,
+    getBoundingClientRect: () => ({ top: 48, bottom: 528, height: 480, width: listWidth }),
+    querySelector: () => null,
+  };
+  const before = {
+    getAttribute: (name: string) => (name === 'data-key' ? 'skills:alpha' : null),
+    matches: (sel: string) => sel.split(',').some(part => ['.ov-row', '.ov-row.ov-file-anchored'].includes(part.trim())),
+    getBoundingClientRect: () => ({ top: 80 - scroller.scrollTop, bottom: 120 - scroller.scrollTop, height: 40 }),
+  };
+  const pre = { offsetHeight: 160 };
+  const panel = {
+    id: '',
+    previousElementSibling: before,
+    matches: (sel: string) => sel === '.details.details-file-only',
+    getBoundingClientRect: () => ({ top: 120 - scroller.scrollTop, bottom: 380 - scroller.scrollTop, height: 260 }),
+  };
+  const box = {
+    style: {} as Record<string, string>,
+    offsetHeight: 240,
+    clientHeight: 240,
+    scrollHeight: 240,
+    parentElement: panel,
+    closest: (sel: string) => (sel.includes('.scroll') ? scroller : null),
+    getBoundingClientRect: () => ({ top: 128 - scroller.scrollTop, bottom: 368 - scroller.scrollTop, height: 240 }),
+    querySelectorAll: (sel: string) => (sel === 'pre.content' ? [pre] : []),
+  };
+  doc.querySelector = (sel: string) => (sel === '.file-open-box' ? box : null);
+  globalThis.getComputedStyle = ((el: unknown) => (el === pre
+    ? { lineHeight: '18px', paddingTop: '8px', paddingBottom: '8px' }
+    : el === before
+      ? { scrollMarginTop: '8px' }
+      : { paddingBottom: '8px', scrollMarginBottom: '0px', maxHeight: 'none' })) as unknown as typeof getComputedStyle;
+  try {
+    settleFileBox();
+    assert.equal(scroller.scrollTop, 120);
+    listWidth = 800;
+    settleFileBox();
+    assert.equal(scroller.scrollTop, 120, 'narrowing with parent row scrolled up and footer fitting leaves scrollTop unchanged');
+  } finally {
+    doc.querySelector = prevQuery;
+    globalThis.getComputedStyle = prevStyle;
+  }
+});
+
 test('An opened row’s versions fold while there is one (nothing to compare) and show while there are two; Where each copy is and an MCP server’s Settings files start folded and stay as he leaves them across redraws; an MCP tool line has no Show in folder of its own', () => {
   const { onSkill, library } = installFiveToolFixture();
   // beta: two versions, the current one first.

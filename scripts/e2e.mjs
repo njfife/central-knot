@@ -3981,13 +3981,13 @@ async function practiceFlow() {
     });
     await a.click('#profile-find-clear'); await a.settle();
   };
-  await checkFindAtMin('1 of 3 changes', 'Changes');
+  await checkFindAtMin('1 of 3 in Changes', 'Changes');
   same('pinned Changes keeps closed #pf-found visible above the list',
     [await a.exists('#pf-found'), await a.run(`!!document.getElementById('pf-found')?.open`)], [true, false]);
   await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'code-rev'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
-  same('Find matching a found item auto-opens #pf-found inside pinned Changes, says "0 of 3 changes", and omits "Nothing matches"',
+  same('Find matching a found item auto-opens #pf-found inside pinned Changes, says "0 of 3 in Changes", and omits "Nothing matches"',
     [await a.run(`!!document.getElementById('pf-found')?.open`), await a.all('.pf-found-row', 'e.dataset.found'), await a.text('.pf-find-bar .result-count'), await a.exists('.pf-none')],
-    [true, ['agents:code-reviewer'], '0 of 3 changes', false]);
+    [true, ['agents:code-reviewer'], '0 of 3 in Changes', false]);
   await a.click('#profile-find-clear'); await a.settle();
   await a.click('#profile-all-items');
   await checkFindAtMin('1 of 4', 'All');
@@ -4011,9 +4011,9 @@ async function practiceFlow() {
   });
   await sizeTo(a, 860, 560);
   await a.click('#pf-found-toggle');
-  same('open writable #pf-found shows the soft note explaining Add at once and ticking below',
+  same('open writable #pf-found shows the soft note explaining Add at once and unticked items',
     await a.text('.pf-found-note'),
-    'Add turns an item on at once in every managed tool that can take it. Tick it below, or this profile turns it off again.');
+    'Add turns an item on at once in every managed tool that can take it. This profile turns off items left unticked.');
   await a.click('[data-found="mcp:docs"] .row-file-btn');
   for (let i = 0; i < 40 && !(await a.text('.file-open-box pre.content') ?? '').includes('docs.example.test'); i++) await wait(50);
   await a.settle();
@@ -32186,6 +32186,23 @@ async function skillFileFlow() {
         };
       })()`),
       { parentOffscreen: true, itemText: 'code-review', tabText: 'SKILL.md', itemVisible: true, tabVisible: true });
+    // Narrowing the window while a standalone row file's parent row is scrolled above the viewport and the footer fits leaves scrollTop unchanged.
+    await sizeTo(a, 940, 560);
+    await a.settle();
+    const beforeNarrow = await a.run(`(() => {
+      const box = document.querySelector('.file-open-box'), list = box?.closest('.scroll');
+      if (!box || !list) return null;
+      list.scrollTop += Math.round(box.getBoundingClientRect().top - list.getBoundingClientRect().top);
+      const row = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]')?.getBoundingClientRect();
+      const foot = box.querySelector('.file-open-foot')?.getBoundingClientRect(), lr = list.getBoundingClientRect();
+      return { scrollTop: Math.round(list.scrollTop), rowAbove: !!(row && row.bottom <= lr.top + 1), footFits: !!(foot && foot.bottom <= lr.bottom + 1) };
+    })()`);
+    await sizeTo(a, ...SMALLEST);
+    await a.settle();
+    const afterNarrow = await a.run(`Math.round(document.querySelector('.file-open-box')?.closest('.scroll')?.scrollTop ?? -1)`);
+    same('narrowing Library with parent row scrolled above the viewport and footer fitting leaves scrollTop unchanged',
+      [beforeNarrow?.rowAbove, beforeNarrow?.footFits, afterNarrow],
+      [true, true, beforeNarrow?.scrollTop]);
     // Pictures (--shots, CK_SHOT_ONLY code-review-file): the list scrolled until the file's head is at its top, code-review's row above it out of sight.
     if (shots && (!shotOnly || shotOnly.has('code-review-file'))) {
       await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance('light')`);
