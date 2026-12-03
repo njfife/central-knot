@@ -1490,8 +1490,8 @@ async function harnessFlow() {
     await h.click('#header-refresh');
 
     // Tool tabs (Skills, MCP servers, Agents) while Synchronize everything is Off: keyboard marks on Found, Only through a plugin,
-    // Not in <tool> and Off, Off 4 stays quiet on Skills (rows carry their own tags), and open pinned Found 0 on Agents stays quiet too.
-    const AWAY_CLAUDE_CARD = 'A switch turns an item on in Claude Code alone. Add brings a found item into Central Knot and turns it on in eligible managed tools; Choose… lets you pick which differing copy to use.';
+    // Not in <tool> and Off, Off 4 stays quiet on Skills (rows carry their own tags), and pinned Found 0 on Agents stays quiet too.
+    const AWAY_CLAUDE_CARD = 'A switch turns an item on in Claude Code alone. Add brings a found item into Central Knot and turns it on in each tool that can take it; Choose… lets you pick which differing copy to use.';
     await h.click('#nav-harnesses');
     await h.click('button#harness-claude-cli.harness-card-head');
     for (const tab of ['skills', 'mcp', 'agents']) {
@@ -33971,10 +33971,10 @@ async function libraryToolbarFlow() {
   await a.click('#notices-close');
   await a.click('#sidebar-toggle');
   await letNoticesGo(a);
-  // 6b. Tool-tab Row-2 result keeps full `← Harnesses / Claude Code` breadcrumb intact at 860×560 (sidebar open); toggle holds with Now off/Now on and quiet heading (no heading pin notes), keyboard Space -> Tab keeps visible focus inside the scroll viewport, and Refresh regroups cleanly.
+  // 6b. Tool-tab Row-2 result keeps full `← Harnesses / Claude Code` breadcrumb intact at 860×560 (sidebar open); toggle holds with Now off/Now on (with hover/description) and quiet heading (no heading pin notes), keyboard Space -> Tab keeps visible focus inside the scroll viewport, and toolbar Put in order regroups cleanly while landing focus on an existing control.
   await withSidebarOpen(a, 860, 560, async () => {
     const sendKey = async (key, code, vk) => {
-      for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, text: key === ' ' && type === 'keyDown' ? ' ' : undefined });
+      for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, text: key === ' ' && type === 'keyDown' ? ' ' : key === 'Enter' && type === 'keyDown' ? '\r' : undefined });
       await a.settle();
     };
     const onHeadH = await a.run(`Math.round(document.querySelector('.ov-section[data-section="on"]').getBoundingClientRect().height)`);
@@ -33988,6 +33988,7 @@ async function libraryToolbarFlow() {
       const head = document.querySelector('.ov-section[data-section="on"]');
       const bar = document.querySelector('#header > .header-bar'), word = document.querySelector('#header .crumb-word'), name = document.querySelector('#header .title-harness, #header #harness-picker');
       const r = document.querySelector(${JSON.stringify(rowSel)}), pill = r?.querySelector('.ov-name-main .row-now');
+      const put = document.getElementById('put-in-order');
       const el = document.activeElement, box = el?.closest?.('.scroll'), er = el?.getBoundingClientRect?.(), v = box?.getBoundingClientRect?.();
       return {
         barH: bar?.offsetHeight ?? 0,
@@ -33999,11 +34000,15 @@ async function libraryToolbarFlow() {
         visible: !!er && !!v && er.top >= v.top && er.bottom <= v.bottom && er.height > 0,
         rowH: Math.round(r?.getBoundingClientRect().height ?? 0),
         pill: pill?.textContent?.trim() ?? null,
+        pillTitle: pill?.getAttribute('title') ?? null,
+        putTitle: put?.getAttribute('title') ?? null,
       };
     })()`);
-    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, full Harnesses / Claude Code crumb, quiet On heading at unchanged height, Now off pill at unchanged 40px row height, and visible switch focus inside the scroll viewport',
-      [tabPin.barH, tabPin.crumbWord, tabPin.crumbName, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.pill, await a.run(CUT_OFF)],
-      [48, true, true, onHeadH, false, rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, 'Now off', []]);
+    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, full Harnesses / Claude Code crumb, quiet On heading at unchanged height, Now off pill with hover at unchanged 40px row height, toolbar Put in order with hover, and visible switch focus inside the scroll viewport',
+      [tabPin.barH, tabPin.crumbWord, tabPin.crumbName, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.pill, tabPin.pillTitle, tabPin.putTitle, await a.run(CUT_OFF)],
+      [48, true, true, onHeadH, false, rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, 'Now off',
+        'Kept in place so the list doesn’t move under you. Put in order moves it under Not in Claude Code.',
+        'Moves the rows you just changed under their new headings.', []]);
     // Tab from the held row reaches the next row's switch cleanly inside the scroll viewport.
     let reached = '';
     for (let i = 0; i < 6; i++) {
@@ -34028,29 +34033,38 @@ async function libraryToolbarFlow() {
       await sizeTo(a, 860, 560);
     };
     await tabShots('tab-now-off');
-    // Refresh regroups workflow-01 into Not in Claude Code and clears Now off.
-    await a.click('#header-refresh');
+    // Keyboard Put in order in the tool-tab toolbar regroups workflow-01 into Not in Claude Code, clears Now off, and lands focus on an existing visible control.
+    await a.run(`document.getElementById('put-in-order').focus()`);
+    await sendKey('Enter', 'Enter', 13);
     await done(a);
-    const afterRefresh = await a.run(`(() => ({
-      putGone: !document.getElementById('put-in-order-on'),
-      pillGone: !document.querySelector(${JSON.stringify(rowSel)} + ' .row-now'),
-      inAway: [...document.querySelectorAll('.ov-section[data-section="away"] ~ .ov-row[data-key]')].some(n => n.dataset.key === ${JSON.stringify(rowPart('', 'skills', 'workflow-01'))}),
-    }))()`);
-    same('Refresh regroups workflow-01 into Not in Claude Code and clears Now off pill', afterRefresh, { putGone: true, pillGone: true, inAway: true });
-    // Turning it back on while under Not in Claude Code holds it there with Now on pill at unchanged 40px row height.
+    const afterPut = await a.run(`(() => {
+      const el = document.activeElement, r = el?.getBoundingClientRect?.();
+      return {
+        putGone: !document.getElementById('put-in-order'),
+        pillGone: !document.querySelector(${JSON.stringify(rowSel)} + ' .row-now'),
+        inAway: [...document.querySelectorAll('.ov-section[data-section="away"] ~ .ov-row[data-key]')].some(n => n.dataset.key === ${JSON.stringify(rowPart('', 'skills', 'workflow-01'))}),
+        focusThere: !!el && el !== document.body && el.isConnected && !el.disabled && !!r && r.width > 0 && r.height > 0,
+        focusedId: el?.id ?? null,
+      };
+    })()`);
+    same('keyboard Put in order on the tool tab regroups workflow-01 into Not in Claude Code, clears Now off, and keeps focus on an existing visible control',
+      afterPut, { putGone: true, pillGone: true, inAway: true, focusThere: true, focusedId: 'item-from' });
+    // Turning it back on while under Not in Claude Code holds it there with Now on pill and toolbar Put in order at unchanged 40px row height.
     await a.click(`#${rowPart('switch', 'skills', 'workflow-01')}`);
     await done(a);
-    same('turning workflow-01 back on while held under Not in Claude Code shows Now on pill at 40px height with nothing cut off',
+    same('turning workflow-01 back on while held under Not in Claude Code shows Now on pill with hover and toolbar Put in order at 40px height with nothing cut off',
       [await a.run(`document.querySelector(${JSON.stringify(rowSel)} + ' .ov-name-main .row-now')?.textContent?.trim() ?? null`),
+        await a.run(`document.querySelector(${JSON.stringify(rowSel)} + ' .ov-name-main .row-now')?.getAttribute('title') ?? null`),
+        await a.exists('#put-in-order'),
         await a.run(`Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().height)`),
         await a.run(CUT_OFF)],
-      ['Now on', beforeRowH, []]);
+      ['Now on', 'Kept in place so the list doesn’t move under you. Put in order moves it under On.', true, beforeRowH, []]);
     await tabShots('tab-now-on');
-    await a.click('#header-refresh');
+    await a.click('#put-in-order');
     await done(a);
-    same('Refresh regroups workflow-01 into On and clears Now on pill',
-      [await a.exists(`${rowSel} .row-now`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'workflow-01')}')?.getAttribute('aria-checked')`)],
-      [false, 'true']);
+    same('Put in order on the tool tab regroups workflow-01 into On and clears Now on pill',
+      [await a.exists('#put-in-order'), await a.exists(`${rowSel} .row-now`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'workflow-01')}')?.getAttribute('aria-checked')`)],
+      [false, false, 'true']);
   });
   await openKind(a, 'all');
   // 7. Long source name never pushes From anywhere out of sight at 860 or 1316: label elides with full hover title, clear stays whole (both standalone and combined empty band).

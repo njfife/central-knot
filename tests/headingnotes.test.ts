@@ -327,7 +327,7 @@ test('Claude Code Skills tab uses unified headings (Not in Claude Code, Off), pu
   const offCardEl = findAll(offHead, el => el.attrs?.id === 'section-off-info-card')[0]!;
   assert.equal(findAll(offHead, el => el.className.includes('ov-section-reader-note')).length, 0, 'Off heading omits visible OpenCode reader note');
   assert.equal(textOf(offHead).replace(textOf(offCardEl), '').includes('OpenCode'), false, 'Off heading outside (?) card omits OpenCode text');
-  assert.match(textOf(offCardEl), /If on, OpenCode reads them too\./, 'Off card holds plain OpenCode reader sentence');
+  assert.match(textOf(offCardEl), /If on, OpenCode reads some of them too\./, 'mixed Off card holds "some of them" OpenCode reader sentence');
   assert.equal(textOf(offCardEl).includes('eligible'), false, 'Off card omits unexplained "eligible"');
   const benchSwitch = findAll(tree, el => el.attrs?.id === `switch-${rowId('skills', 'bench-runner')}`)[0]!;
   assert.match(benchSwitch.attrs['aria-label'] ?? '', /OpenCode reads it from there too\./, 'row switch retains OpenCode forecast');

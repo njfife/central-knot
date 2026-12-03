@@ -67,7 +67,7 @@ export const isFolder = (source: string) => /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(s
 
 /** Git hosts whose repository paths ignore case (github.com/Owner/Repo is github.com/owner/repo). */
 const CASELESS_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org']);
-/** One spelling for one repository or folder, so the same marketplace is recognised however it was typed (MKT-07). */
+/** One spelling for one repository or folder, so the same repository is recognised however it was typed (MKT-07); a folder is compared as spelled unless `resolveFolder` is given. */
 export function sourceKey(value: string, resolveFolder?: (folder: string) => string): string {
   let text = value.trim();
   if (isFolder(text)) return resolveFolder ? resolveFolder(text) : text.replace(/[\\/]+$/, '') || text;
@@ -83,7 +83,7 @@ export function sourceKey(value: string, resolveFolder?: (folder: string) => str
     return `${host}${url.port ? `:${url.port}` : ''}/${CASELESS_HOSTS.has(host) ? path.toLowerCase() : path}`;
   } catch { return text; }
 }
-/** Whether two spellings name one repository or folder (sourceKey). */
+/** Whether two spellings name one repository or folder (sourceKey; folders are compared as spelled here, without resolving links). */
 export const sameSource = (first: string, second: string): boolean => sourceKey(first) === sourceKey(second);
 
 /** An agent's or command's name from its file's name: without `.md`, and without Copilot's `.agent.md` (`reviewer.agent.md` is `reviewer`). */

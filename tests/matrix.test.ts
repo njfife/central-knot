@@ -1241,6 +1241,13 @@ test('Library toolbar groups controls, keeps Put in order in words at held width
         ],
       },
       {
+        tag: 'span',
+        class: 'order-slot band-stack',
+        children: [
+          { tag: 'span', class: 'order-put-room band-unshown', attrs: { 'aria-hidden': 'true' }, children: ['Put in order'] },
+        ],
+      },
+      {
         tag: 'div',
         class: 'toolbar-end',
         children: [
@@ -3111,7 +3118,7 @@ test('W13: libraryHarnessSwitch hides contradictory Off switch for observed Open
   const offCardEl = findById(offHead, 'section-off-info-card')!;
   assert.equal(findAll(offHead, el => el.classList.contains('ov-section-reader-note')).length, 0, 'Off heading stays quiet without inline reader note');
   assert.equal(textOf(offHead).replace(textOf(offCardEl), '').includes('OpenCode'), false, 'Off heading outside (?) card omits OpenCode text');
-  assert.ok(textOf(offCardEl).includes('If on, OpenCode reads them too.'));
+  assert.ok(textOf(offCardEl).includes('If on, OpenCode reads some of them too.'), textOf(offCardEl));
   assert.deepEqual(findAll(sharedRow, el => el.classList.contains('row-tag')).map(textOf), []);
   assert.deepEqual(findAll(plainRow, el => el.classList.contains('row-tag')).map(textOf), []);
   assert.deepEqual(findAll(plugRow, el => el.classList.contains('row-tag')).map(textOf), ['from the plugin kit']);
@@ -3405,8 +3412,8 @@ test('W13: Not in <Tool> heading has (?) card qualifying folder readers, and Cho
   let codexTree = itemsTable('skills', 'codex-cli') as unknown as FakeNode;
   const codexCard = textOf(findById(codexTree, 'section-away-info-card'));
   assert.match(codexCard, /A switch turns an item on in Codex alone\./);
-  assert.match(codexCard, /Add brings a found item into Central Knot/);
-  assert.match(codexCard, /Choose… lets you pick which differing copy to use\./);
+  assert.match(codexCard, /Add brings a found item into Central Knot and turns it on in each tool that can take it; Choose… lets you pick which differing copy to use\./);
+  assert.equal(codexCard.includes('eligible managed tools'), false, 'Not in <Tool> card drops "eligible managed tools"');
 
   const chooseBtn = findById(codexTree, 'add-skills-style-check')!;
   const addBtn = findById(codexTree, 'add-skills-local-notes')!;
@@ -4194,7 +4201,7 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     assert.equal(textOf(findNode(mixedOffHead, el => el.classList.contains('ov-section-title'))!), 'Off');
     assert.equal(findAll(mixedOffHead, el => el.classList.contains('ov-section-reader-note')).length, 0);
     assert.equal(textOf(mixedOffHead).replace(textOf(mixedOffCard), '').includes('OpenCode'), false);
-    assert.ok(textOf(mixedOffCard).includes('If on, OpenCode reads them too.'));
+    assert.ok(textOf(mixedOffCard).includes('If on, OpenCode reads some of them too.'), textOf(mixedOffCard));
     const readRow = findAll(mixedTab, el => el.attrs['data-key'] === 'skills-off-read')[0]!;
     assert.deepEqual(findAll(readRow, el => el.classList.contains('row-tag')).map(textOf), [], 'per-row OpenCode tag stays off rows');
     assert.match(findById(readRow, 'switch-skills-off-read')!.attrs['aria-label'] ?? '', /OpenCode reads it from there too\./);
@@ -4204,12 +4211,12 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     const copilotOff = findAll(copilotTab, el => el.dataset.section === 'off')[0]!;
     assert.equal(textOf(findNode(copilotOff, el => el.classList.contains('ov-section-title'))!), 'Off');
 
-    // Two eligible Off skills with distinct reader sets (OpenCode vs Pi+OpenCode) keep qualified sentence in Off card and preserve per-switch forecasts.
+    // Two eligible Off skills with distinct reader sets (OpenCode vs Pi+OpenCode) say "some of them" in Off card and preserve per-switch forecasts.
     const offReadMulti: LibraryFacts = makeFact('off-read-multi', { readBy: { 'claude-cli': ['pi-cli', 'opencode-cli'] } });
     state.home = { ...baseHome, sync: { ...baseHome.sync, managed: six }, skills: { ...baseHome.skills, tools: six, items: [onSkill, offWithReader, offReadMulti], library: { ...baseHome.skills.library, 'off-read-multi': makeItem('off-read-multi', false) }, readsFrom: { 'opencode-cli': 'claude-cli' } } } as HomeView;
     const distinctTab = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
     const distinctCardText = textOf(findById(distinctTab, 'section-off-info-card')!);
-    assert.ok(distinctCardText.includes('If on, Pi and OpenCode read them too.'), distinctCardText);
+    assert.ok(distinctCardText.includes('If on, Pi and OpenCode read some of them too.'), distinctCardText);
     assert.equal(distinctCardText.includes('read it too'), false, 'distinct eligible reader sets must not emit unqualified union');
     assert.match(findById(distinctTab, 'switch-skills-off-read')!.attrs['aria-label'] ?? '', /OpenCode reads it from there too\./);
     assert.match(findById(distinctTab, 'switch-skills-off-read-multi')!.attrs['aria-label'] ?? '', /Pi and OpenCode read it from there too\./);
@@ -4413,13 +4420,19 @@ test('rows changed by their switch hold in place (closed, open details, or open 
     await settled();
     const heldClosed = drawLib();
     assert.equal(sectionOfRow(heldClosed, 'skills-off-one'), 'off', 'closed row holds under Off after its write lands');
-    assert.equal(textOf(findNode(findNode(heldClosed, el => el.attrs['data-key'] === 'skills-off-one'), el => el.classList.contains('row-now'))), 'Now on');
-    assert.ok(findById(heldClosed, 'put-in-order'), 'Library shows Put in order while closed row is held');
-    press(findById(heldClosed, 'put-in-order'));
+    const nowOnPill = findNode(findNode(heldClosed, el => el.attrs['data-key'] === 'skills-off-one'), el => el.classList.contains('row-now'))!;
+    assert.equal(textOf(nowOnPill), 'Now on');
+    assert.equal(nowOnPill.attrs.title, 'Kept in place so the list doesn’t move under you. Put in order moves it under On.');
+    assert.equal(nowOnPill.attrs['aria-description'], nowOnPill.attrs.title);
+    const libPut = findById(heldClosed, 'put-in-order')!;
+    assert.ok(libPut, 'Library shows Put in order while closed row is held');
+    assert.equal(libPut.attrs.title, 'Moves the rows you just changed under their new headings.');
+    assert.equal(libPut.attrs['aria-description'], libPut.attrs.title);
+    press(libPut);
     assert.equal(sectionOfRow(drawnTree!, 'skills-off-one'), 'on', 'Put in order regroups closed row under On');
     assert.equal(findById(drawnTree!, 'put-in-order'), undefined, 'Put in order clears once rows are in order');
 
-    // 2. Row open by its file alone also holds under its old heading (shared isOpenId predicate) until Put in order or leaving the page.
+    // 2. Row open by its file alone also holds under its old heading until Put in order or leaving the page.
     const withOn = app.home!;
     press(findById(drawLib(), 'file-skills-alpha'));
     await settled();
@@ -4429,15 +4442,18 @@ test('rows changed by their switch hold in place (closed, open details, or open 
     await settled();
     const heldFile = drawLib();
     assert.equal(sectionOfRow(heldFile, 'skills-alpha'), 'on', 'row open by its file alone holds under On with Now off');
-    assert.equal(textOf(findNode(findNode(heldFile, el => el.attrs['data-key'] === 'skills-alpha'), el => el.classList.contains('row-now'))), 'Now off');
+    const nowOffLib = findNode(findNode(heldFile, el => el.attrs['data-key'] === 'skills-alpha'), el => el.classList.contains('row-now'))!;
+    assert.equal(textOf(nowOffLib), 'Now off');
+    assert.equal(nowOffLib.attrs.title, 'Kept in place so the list doesn’t move under you. Put in order moves it under Off.');
+    assert.equal(nowOffLib.attrs['aria-description'], nowOffLib.attrs.title);
     assert.ok(findById(heldFile, 'put-in-order'), 'Library shows Put in order while file-open row is held');
     // Leaving the list for another page/tab releases pins; drawing Library again regroups alpha under Off.
     drawPage(() => {});
     assert.equal(sectionOfRow(drawLib(), 'skills-alpha'), 'off', 'leaving the page regroups held rows on return');
 
-    // 3. Tool tab closed row holds under On with Now off and NO heading pin note (#put-in-order-* / Just changed).
+    // 3. Tool tab closed row holds under On with Now off, NO heading pin note, and toolbar Put in order that regroups and keeps focus on an existing control.
     Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 225 });
-    setRenderer(() => { drawTab(); });
+    setRenderer(() => { keepingFocus(() => { drawTab(); }); });
     const tabBefore = app.home!;
     nextRefresh = async () => homeWithRow(tabBefore, 'off-one', { on: true, except: ['claude-cli'], copies: {},
       plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] } }, makeItem('off-one', true, ['claude-cli']));
@@ -4445,12 +4461,22 @@ test('rows changed by their switch hold in place (closed, open details, or open 
     await settled();
     const heldTab = drawTab();
     assert.equal(sectionOfRow(heldTab, 'skills-off-one'), 'on', 'tool tab closed row holds under On after its write lands');
-    assert.equal(textOf(findNode(findNode(heldTab, el => el.attrs['data-key'] === 'skills-off-one'), el => el.classList.contains('row-now'))), 'Now off');
+    const nowOffTab = findNode(findNode(heldTab, el => el.attrs['data-key'] === 'skills-off-one'), el => el.classList.contains('row-now'))!;
+    assert.equal(textOf(nowOffTab), 'Now off');
+    assert.equal(nowOffTab.attrs.title, 'Kept in place so the list doesn’t move under you. Put in order moves it under Not in Claude Code.');
+    assert.equal(nowOffTab.attrs['aria-description'], nowOffTab.attrs.title);
     const onHead = findNode(heldTab, el => el.dataset.section === 'on');
     assert.equal(findById(heldTab, 'put-in-order-on'), undefined, 'tool tab heading has no Put in order note');
     assert.doesNotMatch(textOf(onHead), /Just changed|Put in order/, 'tool tab heading stays quiet while a row is held');
-    unpin();
-    assert.equal(sectionOfRow(drawTab(), 'skills-off-one'), 'away', 'unpinning regroups the tool-tab row under Not in Claude Code');
+    const tabPut = findById(heldTab, 'put-in-order')!;
+    assert.ok(tabPut, 'tool tab toolbar shows Put in order while a row is held');
+    assert.equal(tabPut.attrs.title, 'Moves the rows you just changed under their new headings.');
+    assert.equal(tabPut.attrs['aria-description'], tabPut.attrs.title);
+    (document as { activeElement: FakeNode | null }).activeElement = tabPut;
+    press(tabPut);
+    assert.equal(sectionOfRow(drawnTree!, 'skills-off-one'), 'away', 'toolbar Put in order regroups the tool-tab row under Not in Claude Code');
+    assert.equal(findById(drawnTree!, 'put-in-order'), undefined, 'toolbar Put in order clears after regrouping');
+    assert.ok(findById(drawnTree!, (document.activeElement as FakeNode | null)?.attrs?.id ?? ''), 'focus lands on a control that is still drawn after Put in order');
 
     // 4. Usage hold (holdOrder) stays held until Put in order.
     Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 226 });

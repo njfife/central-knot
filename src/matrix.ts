@@ -160,6 +160,8 @@ export function lineFacts(kind: PartKind, plugin: string, marketName: string, to
 }
 /** A tool's line's facts as lineFacts reads them: with the listing's source a turn names, and the listing (`entry`) its Uninstall… acts on. */
 type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
+/** A plugin row's marketplace source from this tool's install or any other install on the row. */
+const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?.source ?? Object.values(row.installs).find(each => each?.source)?.source;
 
 /**
  * A tool's line on a plugin's item (pluginline.ts lineControl): its words and its controls, the item's switch or a button that
@@ -172,7 +174,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
   const readsFrom = facts.kind === 'skill' ? state.home?.skills.readsFrom ?? {} : {}, readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === facts.tool);
   const name = nameOf(row);
-  const target: PluginTarget = { plugin: facts.plugin, marketName: facts.marketName, source: facts.source ?? (isPluginRow(row) ? row.installs[facts.tool]?.source ?? Object.values(row.installs).find(each => each?.source)?.source : facts.through?.install.source) };
+  const target: PluginTarget = { plugin: facts.plugin, marketName: facts.marketName, source: facts.source ?? (isPluginRow(row) ? pluginRowSource(row, facts.tool) : facts.through?.install.source) };
   const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool, target);
   const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
     item: { kind: facts.kind, name }, ...(facts.yours?.length ? { yours: facts.yours } : {}), ...(only ? { only } : {}), page: 'library' });
@@ -323,7 +325,7 @@ function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
     const ans = answerFor(cur);
     const stale = !ans || findAnswer.state === 'reading' || (ans.readId !== undefined ? ans.readId < state.home.readId : ans.hits.has(from));
     if (searching(cur) && dest && picked(cur, dest) && stale) {
-      const target: PluginTarget = { plugin: row.plugin, marketName: row.marketName, source: row.installs[tool]?.source ?? Object.values(row.installs).find(each => each?.source)?.source };
+      const target: PluginTarget = { plugin: row.plugin, marketName: row.marketName, source: pluginRowSource(row, tool) };
       pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find };
     }
   };
@@ -1264,9 +1266,8 @@ function pluginDock(t: Table, row: PluginRow) {
  * them, and so does `id`'s own file, which would otherwise be drawn in its details' place.
  */
 function markOpen(view: View, id: string | undefined) {
-  const was = view.comparing;
   if (pendingOpen?.view === view) pendingOpen = undefined;
-  if (view.openFile && (view.openFile.id === id || fileInDetails(view, was))) view.openFile = undefined;
+  if (view.openFile && (view.openFile.id === id || fileInDetails(view, view.comparing))) view.openFile = undefined;
   Object.assign(view, { comparing: id, openedOn: state.visit, openedAt: state.said.seq });
 }
 /** Moves the table the least needed to show the box under `id`, never past the row's top (less its scroll margin), at once. */
@@ -1363,7 +1364,9 @@ function movedTag(t: Table, skill: ItemRow, heading: Role) {
   const live = sectionOf(t, skill);
   if (live === heading) return null;
   const text = live === 'on' ? 'Now on' : live === 'off' || live === 'away' ? 'Now off' : '';
-  return text ? h(`span.row-now${live === 'on' ? '.row-now-on' : '.row-now-off'}`, {}, text) : null;
+  const where = live === 'away' ? `Not in ${names[t.tool!]}` : live === 'on' ? 'On' : 'Off';
+  const tip = `Kept in place so the list doesn’t move under you. Put in order moves it under ${where}.`;
+  return text ? h(`span.row-now${live === 'on' ? '.row-now-on' : '.row-now-off'}`, { title: tip, 'aria-description': tip }, text) : null;
 }
 function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
   const id = idOf(skill), name = skill.name ?? skill.key, open = t.view.comparing === id && !fileInDetails(t.view, id);
@@ -2558,7 +2561,7 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   const legend = markLegend(t, tool ? shown : all, plugins);
   const findBox = h('div.find', {}, icon('search', 16, 'find-glyph'), find);
   const bar = tool
-    ? h('div.toolbar.fit-bar', {}, findBox, filterBar(t), fromChoice(t), h('div.toolbar-end', {}, toolbarState(t), legend?.toggle ?? null))
+    ? h('div.toolbar.fit-bar', {}, findBox, filterBar(t), fromChoice(t), orderPutSlot(t), h('div.toolbar-end', {}, toolbarState(t), legend?.toggle ?? null))
     : h('div.toolbar.library-toolbar.fit-bar', {}, h('div.toolbar-lead', {}, kindSwitch(t), findBox),
       h('div.toolbar-group.toolbar-end', {}, toolbarState(t), orderPutSlot(t), filterBar(t), filterControl(t), orderChoice(t), selectControl(t)));
   const unused = view.filter === 'unused' ? unusedBand(t, unusedShown) : null;
@@ -2869,7 +2872,7 @@ function pluginRowSwitch(t: Table, row: PluginRow) {
 const turningLabel = (name: string, on: boolean, where?: string, more = '') =>
   [`${name}${where ? ` in ${where}` : ''}: being turned ${on ? 'on' : 'off'}.`, more].filter(Boolean).join(' ');
 
-/** Holds a switched row in place under its old heading (or Find's order) until Put in order, Refresh, a filter/Sort/Find change, Select's batch, or leaving the page (app.ts pinnedRows). */
+/** Holds a switched row in place under its old heading (or the Library's Find order; a plugin row outside Find is not pinned) until Put in order, Refresh, a filter/Sort change, a new Library Find (a tool tab's Find keeps pins), Select's batch, or leaving the page (app.ts pinnedRows). */
 function pinRow(t: Table, row: ItemRow | PluginRow) {
   const pins = pinnedHere(t);
   if (searching(t)) holdFound(t);
@@ -2880,7 +2883,7 @@ function pinRow(t: Table, row: ItemRow | PluginRow) {
  * The switch's click: off everywhere, or on everywhere (a found item taken in, after a copy choice where its copies differ). It
  * joins the page's list (app.ts queueClick), its row drawn in its new state at once and worked out in its turn, from the view as
  * the clicks before it left it; a second click while it waits takes it back (clicklist.ts takeBack). Its row holds its place
- * until Put in order, Refresh, a filter/Sort/Find change, Select's batch, or leaving the page (pinRow, app.ts pinnedRows).
+ * until Put in order, Refresh, a filter/Sort change, a new Library Find, Select's batch, or leaving the page (pinRow, app.ts pinnedRows).
  */
 function flip(t: Table, skill: ItemRow, on: boolean) {
   const { kind, key } = skill;
@@ -3565,11 +3568,18 @@ export function holdOrder() {
 }
 /** Whether each row says when it was last updated: while the rows go by it (not while the Library's Find has text: they go by best match). */
 const dated = (t: Table) => chosenOrder(t) === 'updated' && !searching(t);
-/** Held-width slot for "Put in order" at the leading left edge of the Library's right toolbar group so its resting reserve blends into open whitespace with 0 px shift. */
+const PUT_IN_ORDER_TIP = 'Moves the rows you just changed under their new headings.';
+/** Held-width slot for "Put in order" in the Library's and tool tab's toolbar so its resting reserve blends into open whitespace with 0 px shift. */
 function orderPutSlot(t: Table) {
-  if (t.tool) return null;
   const put = rowsHeld(t)
-    ? h('button.inline-link.order-put', { type: 'button', id: 'put-in-order', onclick: () => { unpin(); rerender(); } }, 'Put in order')
+    ? h('button.inline-link.order-put', {
+      type: 'button', id: 'put-in-order', title: PUT_IN_ORDER_TIP, 'aria-description': PUT_IN_ORDER_TIP,
+      onclick: () => {
+        passFocus('put-in-order', t.tool ? ['item-from', 'find'] : searching(t) ? ['library-filter', 'find'] : ['item-order', 'library-filter', 'find']);
+        unpin();
+        rerender();
+      },
+    }, 'Put in order')
     : null;
   const room = h('span.order-put-room.band-unshown', { 'aria-hidden': 'true' }, 'Put in order');
   return h('span.order-slot.band-stack', {}, put, room);
@@ -3600,7 +3610,7 @@ const listedIds = (t: Table, pins: Pinned<Role>) => (searching(t) ? foundRows(t,
   inOrder(rowsIn(t).filter(skill => (picked(t, skill) || pins.rows.has(idOf(skill))) && placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins).map(idOf)));
 /**
  * Whether rows on this list are held where they were (a row's switch pinned it, pinRow, or a usage reading as it landed,
- * holdOrder), so that putting them in order would move one: the one place that says so. Put in order lets them go (orderPutSlot on the Library toolbar).
+ * holdOrder), so that putting them in order would move one: the one place that says so. Put in order lets them go (orderPutSlot in the Library's and tool tab's toolbar).
  */
 const rowsHeld = (t: Table) => pinnedHere(t).rows.size > 0 && listedIds(t, pinnedHere(t)).join('\n') !== listedIds(t, noPins()).join('\n');
 /** A row's time while the rows go by it: how long ago (itemrow.ts lastUpdated), the day and time in its tooltip; empty with none. */
@@ -3630,8 +3640,10 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   const matching = truly.filter(row => picked(t, row));
   const own = rows.every(skill => matching.includes(skill));
   const about = own ? matching : rows;
-  const offReaders = claudeSkills && role === 'off' ? [...new Set(rows.flatMap(skill => tabOffReaders(t, skill, 'off') ?? []))].sort(byToolOrder) : [];
-  const offReaderNote = offReaders.length ? `If on, ${andList(offReaders.map(each => names[each]))} ${offReaders.length === 1 ? 'reads' : 'read'} them too.` : '';
+  const offRows = matching.length ? matching : rows;
+  const offReaders = claudeSkills && role === 'off' ? [...new Set(offRows.flatMap(skill => tabOffReaders(t, skill, 'off') ?? []))].sort(byToolOrder) : [];
+  const allRead = offReaders.length > 0 && offReaders.every(each => offRows.every(skill => tabOffReaders(t, skill, 'off')?.includes(each)));
+  const offReaderNote = offReaders.length ? `If on, ${andList(offReaders.map(each => names[each]))} ${offReaders.length === 1 ? 'reads' : 'read'} ${allRead ? 'them' : 'some of them'} too.` : '';
   const card = role === 'found' ? foundCard() : role === 'off' ? offCard(offReaderNote) : role === 'away' ? awayCard(t) : '';
   const mark = card ? infoMark(`section-${role}-info`, label, card) : null;
   const note = role === 'found' ? foundNote(about) : '';
@@ -3679,7 +3691,7 @@ function awayCard(t: Table): string {
   const scope = readers.length
     ? `A switch turns an item on in ${where} (${andList(readers.map(each => names[each]))} also ${readers.length === 1 ? 'reads' : 'read'} ${where}’s skills folder).`
     : `A switch turns an item on in ${where} alone.`;
-  return `${scope} Add brings a found item into Central Knot and turns it on in eligible managed tools; Choose… lets you pick which differing copy to use.`;
+  return `${scope} Add brings a found item into Central Knot and turns it on in each tool that can take it; Choose… lets you pick which differing copy to use.`;
 }
 
 /** The card behind the Found heading's mark: what Add does, and (while Synchronize everything is on) what the rule skips. */

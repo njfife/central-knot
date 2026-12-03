@@ -63,9 +63,9 @@ function once<T>(context: PluginContext, key: string, read: () => Promise<T>): P
 
 // A folder may be named through a link (macOS: /var is /private/var), and tools record whichever spelling they saw.
 const resolveFolder = (folder: string) => { try { return realpathSync(folder); } catch { return resolve(folder); } };
-/** One spelling for one repository or folder, so the same marketplace is recognised however it was typed (MKT-07). */
+/** values.ts’s `sourceKey`, with folders resolved through links (`realpathSync`/`resolve`). */
 export const sourceKey = (value: string): string => pureSourceKey(value, resolveFolder);
-/** Whether two spellings name one repository or folder (sourceKey). */
+/** values.ts’s `sameSource`, with folders resolved through links (`sourceKey`). */
 export function sameSource(first: string, second: string): boolean { return sourceKey(first) === sourceKey(second); }
 
 /** The URL CK itself fetches; native commands get the text exactly as the person typed it. */
