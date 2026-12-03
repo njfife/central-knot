@@ -5574,7 +5574,7 @@ test('Plugin click words, single-item lines, and Library plugin lines share one 
 
   turnFromLine({ ...baseAim, tool: 'pi-cli', act: 'place' });
   await settled();
-  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '3 of its 3 items is on in Pi.')], before: alphaEntry, back: [] });
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '3 of its 3 items are on in Pi.')], before: alphaEntry, back: [] });
   assert.equal(resultOn('pi-cli', baseAim.item, baseAim)?.words, 'alpha: 3 of its 3 items are on in Pi.');
 
   turnFromLine({ ...baseAim, act: 'install' });

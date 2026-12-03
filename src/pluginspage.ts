@@ -793,7 +793,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
     const singleText = singleFail
       ? `${singleStep!.action === 'install-items' ? `${label(singleFail)} didn’t go into` : `Couldn’t take ${label(singleFail)}’s items out of`} ${names[singleFail.tool!]}: ${singleFail.text.startsWith(`${names[singleFail.tool!]}: `) ? singleFail.text.slice(names[singleFail.tool!].length + 2) : singleFail.text}${prepNote ? ` ${prepNote}` : ''}`
       : '';
-    const lead = singleText || (failed.length && !last.undo ? `${failureLead(last, lines, short)}${prepNote ? ` ${prepNote}` : ''}${sentence.length ? ' ' : ''}` : '');
+    const lead = singleText || (failed.length && !last.undo ? `${failureLead(last, lines, short)}${prepNote ? ` ${prepNote}` : ''}${parts.length || !prepNote ? ' ' : ''}` : '');
     const leftNote = undoLeftNote(last, lines, !!back, problem);
     const restNote = leftNote ? `${sentence.length ? ' ' : ''}${leftNote}` : '';
     const tail = `${elsewhere ? '' : noUndoNote(last, !!back)}${restNote}${!elsewhere && last.tail ? ` ${last.tail}` : ''}${showProfile && last.profileLine ? ` ${last.profileLine}` : ''}`;
