@@ -14554,7 +14554,11 @@ echo "$@" >> "$HOME/copilot.calls"
     return [canSwitch, document.getElementById('harness-codex-cli')?.getAttribute('aria-current') === 'true'];
   })()`);
   same('switching to Codex during Claude Code’s slow uninstall is allowed and selects the Codex segment', switchedToCodex, [true, true]);
-  for (let tries = 0; tries < 100 && JSON.parse(readFileSync(claudeInstalled, 'utf8')).plugins['solo-kit@alpha-market']; tries++) await wait(100);
+  for (let tries = 0; tries < 100; tries++) {
+    const plugins = jsonOrNothing(claudeInstalled)?.plugins;
+    if (plugins && !plugins['solo-kit@alpha-market']) break;
+    await wait(100);
+  }
   await done();
   rmSync(join(home, 'slow-uninstall'));
   same('Codex tab open during Claude Code’s irreversible uninstall stays on Codex and neither shows its result nor offers Undo',
