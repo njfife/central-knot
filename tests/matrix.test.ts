@@ -77,7 +77,7 @@ Object.assign(globalThis, {
 });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first, before matrix.ts.
 await import('../src/settingspage.ts');
-const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readHomeOnce, runSwitches, setRenderer, state, unpin } = await import('../src/app.ts');
+const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
@@ -5171,4 +5171,313 @@ test('Library Sort labels Most used with its 30-day span and widens the select r
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   const m = css.match(/\.library-toolbar \.order \.select select\s*\{[^}]*width:\s*calc\(([0-9.]+)em/);
   assert.ok(m && Number(m[1]) >= 11, `expected widened Sort select rule in style.css, got ${m?.[0] ?? 'none'}`);
+});
+
+test('visiting order from Most used names and arrow keeps saved Sort untouched, shows This visit, survives Refresh and Find, binds to home, and ends on exits', async () => {
+  const origStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const bag = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => bag.get(k) ?? null,
+      setItem: (k: string, v: string) => { bag.set(k, String(v)); },
+      removeItem: (k: string) => { bag.delete(k); },
+    },
+  });
+  const prevUsage = app.usage;
+  const makeUsageHome = (homePath: string) => {
+    const makeSkill = (key: string, at: string) => ({
+      fact: makeFact(key, {
+        on: true,
+        copies: { 'claude-cli': makeCopy(key) },
+        plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+      }),
+      item: {
+        ...makeItem(key, true, ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli']),
+        versions: [{ hash: `h-${key}`, at, from: { how: 'found' as const, harness: 'claude-cli' as const } }],
+      },
+    });
+    const alpha = makeSkill('alpha', '2026-09-01T00:00:00.000Z');
+    const echo = makeSkill('echo', '2026-09-02T00:00:00.000Z');
+    const charlie = makeSkill('charlie', '2026-09-03T00:00:00.000Z');
+    const home = makeFiveToolHome([alpha.fact, echo.fact, charlie.fact], { alpha: alpha.item, echo: echo.item, charlie: charlie.item });
+    return { ...home, home: homePath, readId: 401 } as HomeView;
+  };
+  const nowIso = new Date().toISOString();
+  const usageReady = {
+    state: 'ready' as const,
+    gen: 1,
+    data: {
+      at: nowIso,
+      tools: [{
+        tool: 'claude-cli' as const,
+        sessions: 10,
+        recent: 10,
+        from: OLD_AT,
+        tells: { skill: 'sure' as const, mcp: 'sure' as const, agent: 'sure' as const },
+        used: [
+          { kind: 'skill' as const, name: 'alpha', sessions: [0, 1, 2, 3], last: nowIso },
+          { kind: 'skill' as const, name: 'echo', sessions: [0, 1], last: nowIso },
+          { kind: 'skill' as const, name: 'charlie', sessions: [0], last: nowIso },
+        ],
+      }],
+    },
+  };
+  const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
+  const selectedOpt = (tree: FakeNode) => findNode(findById(tree, 'item-order'), el => el.tag === 'option' && 'selected' in el.attrs) as (FakeNode & { value?: string }) | undefined;
+  const orderBar = (tree: FakeNode) => findNode(tree, el => el.classList.contains('order'))!;
+  const rowKeys = (tree: FakeNode) => findAll(tree, el => el.classList.contains('ov-row')).map(el => el.dataset.key);
+  const expectedVisitNote = 'Most used (30 days) for this visit. Your saved Sort is Last updated.';
+  const expectedFindVisitTip = 'Best match while Find has text; Most used (30 days) for this visit comes back when Find is cleared';
+  const expectedFindSavedTip = 'Best match while Find has text; the Sort you chose comes back when Find is cleared';
+  const homeA = makeUsageHome('/visiting-order-home-a');
+  const homeB = makeUsageHome('/visiting-order-home-b');
+  try {
+    setRenderer(() => { if (app.page === 'library') drawLib(); });
+    app.home = homeA;
+    app.usage = usageReady;
+    bag.set('ck-items-by-last-updated', '1');
+    Object.assign(app, { page: 'overview', libraryKind: 'all', libraryView: 'list', visit: 300 });
+
+    // 1. Open via Most used item name: row expands, sorted by Most used (30 days), This visit shown, saved flag untouched.
+    openKind('skills', { key: 'echo', order: 'most-used' });
+    const tree1 = drawLib();
+    const sel1 = findById(tree1, 'item-order')!;
+    const visitCue1 = findById(tree1, 'item-order-visit')!;
+    assert.equal(selectedOpt(tree1)?.value, 'most-used');
+    assert.equal(textOf(selectedOpt(tree1)), 'Most used (30 days)');
+    assert.ok(findNode(tree1, el => el.classList.contains('order-visiting')), '.order-visiting present while visiting');
+    assert.equal(textOf(visitCue1), 'This visit');
+    assert.equal(orderBar(tree1).attrs.title, expectedVisitNote);
+    assert.equal(visitCue1.attrs.title, undefined, 'cue inherits parent .order title instead of duplicating it');
+    assert.equal(sel1.attrs.title, expectedVisitNote);
+    assert.equal(sel1.attrs['aria-description'], expectedVisitNote);
+    assert.equal(findNode(tree1, el => el.dataset.key === 'skills-echo')?.attrs['aria-expanded'], 'true');
+    assert.deepEqual(rowKeys(tree1), ['skills-alpha', 'skills-echo', 'skills-charlie']);
+    assert.equal(bag.get('ck-items-by-last-updated'), '1');
+    assert.equal(bag.get('ck-items-by-most-used'), undefined);
+
+    // 2. Refresh (readAgain) on the same visit keeps visiting order and This visit.
+    nextRefresh = async () => homeA;
+    await readAgain();
+    const afterRefresh = drawLib();
+    assert.equal(selectedOpt(afterRefresh)?.value, 'most-used');
+    assert.equal(textOf(findById(afterRefresh, 'item-order-visit')), 'This visit');
+    assert.ok(findNode(afterRefresh, el => el.classList.contains('order-visiting')));
+
+    // 3. Find suspends visiting order to disabled Best match with visiting tooltip and no This visit; clearing Find restores it.
+    nextSearch = async text => ({ ready: true, home: homeA.home, readId: homeA.readId, rows: text ? [{ id: 'skills-echo' }] : [] });
+    const findInput = findById(afterRefresh, 'find') as FakeNode & { oninput?: (e: unknown) => void };
+    findInput.oninput?.({ target: { value: 'echo' } });
+    await new Promise(resolve => setImmediate(resolve));
+    const whileFind = drawLib();
+    const findSel = findById(whileFind, 'item-order')!;
+    assert.equal(selectedOpt(whileFind)?.value, 'best');
+    assert.equal(textOf(selectedOpt(whileFind)), 'Best match');
+    assert.equal(findSel.disabled, true);
+    assert.equal(orderBar(whileFind).attrs.title, expectedFindVisitTip);
+    assert.equal(findSel.attrs.title, undefined);
+    assert.equal(findSel.attrs['aria-description'], undefined);
+    assert.equal(findById(whileFind, 'item-order-visit'), undefined);
+    assert.equal(findNode(whileFind, el => el.classList.contains('order-visiting')), undefined);
+    const findInput2 = findById(whileFind, 'find') as FakeNode & { oninput?: (e: unknown) => void };
+    findInput2.oninput?.({ target: { value: '' } });
+    const afterFindClear = drawLib();
+    assert.equal(selectedOpt(afterFindClear)?.value, 'most-used');
+    assert.equal(textOf(findById(afterFindClear, 'item-order-visit')), 'This visit');
+    assert.ok(findNode(afterFindClear, el => el.classList.contains('order-visiting')));
+
+    // 4. Exit 1 (another kind): clicking #library-kind-all restores saved Sort; returning to #library-kind-skills stays saved Sort.
+    findById(afterFindClear, 'library-kind-all')!.click();
+    const onAll = drawLib();
+    assert.equal(selectedOpt(onAll)?.value, 'updated');
+    assert.equal(findById(onAll, 'item-order-visit'), undefined);
+    assert.equal(findNode(onAll, el => el.classList.contains('order-visiting')), undefined);
+    assert.equal(orderBar(onAll).attrs.title, 'The order of the rows under each heading');
+    assert.equal(findById(onAll, 'item-order')?.attrs.title, 'Sort by');
+    assert.equal(findById(onAll, 'item-order')?.attrs['aria-description'], undefined);
+    findById(onAll, 'library-kind-skills')!.click();
+    const backToSkills = drawLib();
+    assert.equal(selectedOpt(backToSkills)?.value, 'updated');
+    assert.equal(findById(backToSkills, 'item-order-visit'), undefined);
+
+    // Non-visiting Find keeps the standard saved-Sort tooltip.
+    const findInputPlain = findById(backToSkills, 'find') as FakeNode & { oninput?: (e: unknown) => void };
+    findInputPlain.oninput?.({ target: { value: 'echo' } });
+    await new Promise(resolve => setImmediate(resolve));
+    const plainFind = drawLib();
+    assert.equal(orderBar(plainFind).attrs.title, expectedFindSavedTip);
+    const findInputPlainClear = findById(plainFind, 'find') as FakeNode & { oninput?: (e: unknown) => void };
+    findInputPlainClear.oninput?.({ target: { value: '' } });
+
+    // Same kind-switch exit after Most used -> link (openKind with order and no key).
+    showPage('overview');
+    openKind('skills', { order: 'most-used' });
+    const viaArrow = drawLib();
+    assert.equal(selectedOpt(viaArrow)?.value, 'most-used');
+    assert.equal(textOf(findById(viaArrow, 'item-order-visit')), 'This visit');
+    findById(viaArrow, 'library-kind-mcp')!.click();
+    const afterArrowSwitch = drawLib();
+    assert.equal(selectedOpt(afterArrowSwitch)?.value, 'updated');
+    assert.equal(findById(afterArrowSwitch, 'item-order-visit'), undefined);
+
+    // 5. Exit 2 (leave Library): navigate to Overview and back to Library drops visiting order.
+    showPage('overview');
+    openKind('skills', { key: 'echo', order: 'most-used' });
+    assert.equal(selectedOpt(drawLib())?.value, 'most-used');
+    showPage('overview');
+    showPage('library');
+    const afterLeave = drawLib();
+    assert.equal(selectedOpt(afterLeave)?.value, 'updated');
+    assert.equal(findById(afterLeave, 'item-order-visit'), undefined);
+
+    // 6. Exit 3 (openKind without order on same visit) drops visiting order.
+    showPage('overview');
+    openKind('skills', { key: 'echo', order: 'most-used' });
+    assert.equal(selectedOpt(drawLib())?.value, 'most-used');
+    openKind('skills');
+    const afterPlainOpen = drawLib();
+    assert.equal(selectedOpt(afterPlainOpen)?.value, 'updated');
+    assert.equal(findById(afterPlainOpen, 'item-order-visit'), undefined);
+
+    // 7. Exit 4 (user picks a Sort in #item-order): picking 'name' clears all three orderFlags and drops This visit.
+    showPage('overview');
+    openKind('skills', { key: 'echo', order: 'most-used' });
+    const beforePick = drawLib();
+    assert.equal(textOf(findById(beforePick, 'item-order-visit')), 'This visit');
+    const pickSel = findById(beforePick, 'item-order') as FakeNode & { value: string; onchange?: (e: unknown) => void };
+    pickSel.value = 'name';
+    pickSel.onchange?.({ target: pickSel });
+    const afterPick = drawLib();
+    assert.equal(selectedOpt(afterPick)?.value, 'name');
+    assert.equal(findById(afterPick, 'item-order-visit'), undefined);
+    assert.equal(findNode(afterPick, el => el.classList.contains('order-visiting')), undefined);
+    assert.deepEqual([bag.get('ck-items-by-most-used'), bag.get('ck-items-by-last-used'), bag.get('ck-items-by-last-updated')], [undefined, undefined, undefined]);
+
+    // 8. Already saved as Most used: no .order-visiting, no #item-order-visit, normal tooltips.
+    bag.set('ck-items-by-most-used', '1');
+    showPage('overview');
+    openKind('skills', { key: 'echo', order: 'most-used' });
+    const alreadyMost = drawLib();
+    assert.equal(selectedOpt(alreadyMost)?.value, 'most-used');
+    assert.equal(findById(alreadyMost, 'item-order-visit'), undefined);
+    assert.equal(findNode(alreadyMost, el => el.classList.contains('order-visiting')), undefined);
+    assert.equal(orderBar(alreadyMost).attrs.title, 'The order of the rows under each heading');
+    assert.equal(findById(alreadyMost, 'item-order')?.attrs.title, 'Sort by');
+    assert.equal(findById(alreadyMost, 'item-order')?.attrs['aria-description'], undefined);
+
+    // 9. Home binding:
+    // (a) Home A has askedOrder; switching to Home B on Library drops Home A's override.
+    bag.delete('ck-items-by-most-used');
+    bag.set('ck-items-by-last-updated', '1');
+    app.home = homeA;
+    showPage('overview');
+    openKind('skills', { key: 'echo', order: 'most-used' });
+    assert.equal(selectedOpt(drawLib())?.value, 'most-used');
+    app.home = homeB;
+    const onHomeB = drawLib();
+    assert.equal(selectedOpt(onHomeB)?.value, 'updated');
+    assert.equal(findById(onHomeB, 'item-order-visit'), undefined);
+
+    // (b) Home A was on Library, switch to Home B (Overview), click Most used name in Home B -> Home B's first Library draw keeps askedOrder.
+    app.home = homeA;
+    showPage('library');
+    drawLib();
+    app.home = homeB;
+    showPage('overview');
+    openKind('skills', { key: 'echo', order: 'most-used' });
+    const firstHomeBLib = drawLib();
+    assert.equal(selectedOpt(firstHomeBLib)?.value, 'most-used');
+    assert.equal(textOf(findById(firstHomeBLib, 'item-order-visit')), 'This visit');
+    assert.ok(findNode(firstHomeBLib, el => el.classList.contains('order-visiting')));
+  } finally {
+    nextRefresh = undefined;
+    nextSearch = undefined;
+    app.usage = prevUsage;
+    setRenderer(() => {});
+    if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
+    else delete (globalThis as Record<string, unknown>).localStorage;
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list' });
+  }
+});
+
+test('openKind with key and order clears left-over matching Find so visiting order applies, while openKind with key alone keeps matching Find', async () => {
+  const origStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const bag = new Map<string, string>([['ck-items-by-last-updated', '1']]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => bag.get(k) ?? null,
+      setItem: (k: string, v: string) => { bag.set(k, String(v)); },
+      removeItem: (k: string) => { bag.delete(k); },
+    },
+  });
+  const prevUsage = app.usage;
+  const nowIso = new Date().toISOString();
+  const makeSkill = (key: string, at: string) => ({
+    fact: makeFact(key, {
+      on: true,
+      copies: { 'claude-cli': makeCopy(key) },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+    }),
+    item: {
+      ...makeItem(key, true, ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli']),
+      versions: [{ hash: `h-${key}`, at, from: { how: 'found' as const, harness: 'claude-cli' as const } }],
+    },
+  });
+  const alpha = makeSkill('alpha', '2026-09-01T00:00:00.000Z');
+  const echo = makeSkill('echo', '2026-09-02T00:00:00.000Z');
+  const home = { ...makeFiveToolHome([alpha.fact, echo.fact], { alpha: alpha.item, echo: echo.item }), home: '/visiting-order-find-clear', readId: 402 } as HomeView;
+  const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
+  const selectedOpt = (tree: FakeNode) => findNode(findById(tree, 'item-order'), el => el.tag === 'option' && 'selected' in el.attrs) as (FakeNode & { value?: string }) | undefined;
+  try {
+    setRenderer(() => { if (app.page === 'library') drawLib(); });
+    app.home = home;
+    app.usage = {
+      state: 'ready',
+      gen: 1,
+      data: {
+        at: nowIso,
+        tools: [{
+          tool: 'claude-cli',
+          sessions: 5,
+          recent: 5,
+          from: OLD_AT,
+          tells: { skill: 'sure', mcp: 'sure', agent: 'sure' },
+          used: [
+            { kind: 'skill', name: 'alpha', sessions: [0, 1, 2], last: nowIso },
+            { kind: 'skill', name: 'echo', sessions: [0], last: nowIso },
+          ],
+        }],
+      },
+    };
+    nextSearch = async text => ({ ready: true, home: home.home, readId: home.readId, rows: text ? [{ id: 'skills-echo' }] : [] });
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 320 });
+    const startTree = drawLib();
+    const findEl = findById(startTree, 'find') as FakeNode & { oninput?: (e: unknown) => void };
+    findEl.oninput?.({ target: { value: 'echo' } });
+    await new Promise(resolve => setImmediate(resolve));
+
+    // Plain key link without order keeps matching Find.
+    showPage('overview');
+    openKind('skills', { key: 'echo' });
+    const plainTree = drawLib();
+    assert.equal((findById(plainTree, 'find') as FakeNode & { value?: string })?.value, 'echo');
+
+    // Key + order clears matching Find so Most used (30 days) applies rather than Best match.
+    showPage('overview');
+    openKind('skills', { key: 'echo', order: 'most-used' });
+    const orderedTree = drawLib();
+    assert.equal((findById(orderedTree, 'find') as FakeNode & { value?: string })?.value, '');
+    assert.equal(selectedOpt(orderedTree)?.value, 'most-used');
+    assert.equal(textOf(findById(orderedTree, 'item-order-visit')), 'This visit');
+    assert.equal(findNode(orderedTree, el => el.dataset.key === 'skills-echo')?.attrs['aria-expanded'], 'true');
+  } finally {
+    nextSearch = undefined;
+    app.usage = prevUsage;
+    setRenderer(() => {});
+    if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
+    else delete (globalThis as Record<string, unknown>).localStorage;
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list' });
+  }
 });

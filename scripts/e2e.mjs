@@ -19194,9 +19194,9 @@ async function usageFlow() {
   same('at 1316 and 860 Most used → ends the “Used in 30 days” line, at its right end, on no name’s line', [apart[1316].sorted, apart[860].sorted], [[true, true, true], [true, true, true]]);
   same('at 1316 with the sidebar open and at 860 with it a rail, the three kind cards stand side by side, their usage lines whole (style.css: from 780 px of content)',
     [apart[1316].rail, apart[1316].cardRows, apart[860].rail, apart[860].cardRows], [false, 1, true, 1]);
-  same('a most used name’s hover says it opens its row in the Library; its mark’s, its current version',
+  same('a most used name’s hover says it opens its row in the Library sorted by most used; its mark’s, its current version',
     [await a.all('#overview-skills-usage .kind-card-top-name', 'e.title'), await a.all('#overview-skills-usage .row-file-btn', 'e.title')],
-    [['alpha', 'echo', 'charlie'].map(name => `${name}: open its row in the Library`), ['Open the current version', 'Open the current version', 'Open the current version']]);
+    [['alpha', 'echo', 'charlie'].map(name => `Opens ${name}’s row in the Library, sorted by most used`), ['Open the current version', 'Open the current version', 'Open the current version']]);
   await a.click('#overview-unused');
   const allRows = await a.all('.ov-row[data-key]', 'e.dataset.key');
   const expectedUnused = [...['delta', ...extraUnusedSkills].map(key => rowPart('', 'skills', key)), ...extraUnusedAgents.map(key => rowPart('', 'agents', key))].sort();
@@ -19218,6 +19218,40 @@ async function usageFlow() {
   await a.click('#nav-overview');
   await a.click('#nav-library');
   same('the Library opened again from the sidebar is in his kept Sort, Last updated: the link changed nothing he saved', await a.run(`document.querySelector('#item-order')?.value`), 'updated');
+  // Clicking a Most used item name with saved Sort Last updated and a left-over matching Find clears Find, opens Skills with that row expanded, sorted by Most used (30 days), and shows "This visit".
+  await a.run(`(() => { const f = document.querySelector('#find'); f.value = 'echo'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await a.settle();
+  await a.click('#nav-overview');
+  await a.click('#overview-skills-top-1');
+  const expectedVisitTip = 'Most used (30 days) for this visit. Your saved Sort is Last updated.';
+  same('a Most used name clears left-over matching Find and opens Skills with its row expanded, sorted by Most used (30 days), with This visit and saved Sort flags untouched',
+    [await a.text('.page-title'), await a.run(`document.querySelector('#find')?.value`), await a.run(`document.querySelector('#library-kind-skills')?.getAttribute('aria-pressed')`),
+      await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'echo')}"]')?.getAttribute('aria-expanded')`),
+      (await a.all('.ov-row[data-key]', 'e.dataset.key')).slice(0, 3),
+      await a.run(`(s => [s.value, s.options[s.selectedIndex].textContent, s.title, s.getAttribute('aria-description')])(document.querySelector('#item-order'))`),
+      await a.exists('.select.order-visiting'),
+      await a.run(`(() => { const o = document.querySelector('.order'), v = document.querySelector('#item-order-visit'); return [v?.textContent?.trim(), v?.getAttribute('title'), o?.title]; })()`),
+      await a.run(`[localStorage.getItem('ck-items-by-last-updated'), localStorage.getItem('ck-items-by-most-used')]`)],
+    ['Library', '', 'true', 'true', ['alpha', 'echo', 'charlie'].map(key => rowPart('', 'skills', key)),
+      ['most-used', 'Most used (30 days)', expectedVisitTip, expectedVisitTip],
+      true, ['This visit', null, expectedVisitTip], ['1', null]]);
+  for (const [width, height] of [[860, 560], [1316, 822]]) {
+    await sizeTo(a, width, height);
+    same(`at ${width}×${height} This visit sits between Sort and its select inside the toolbar with nothing cut off`,
+      [await a.run(`(() => { const bar = document.querySelector('.library-toolbar'), w = document.querySelector('.order-word'), v = document.querySelector('#item-order-visit'), s = document.querySelector('#item-order'); if (!bar || !w || !v || !s) return [false, false, false]; const br = bar.getBoundingClientRect(), wr = w.getBoundingClientRect(), vr = v.getBoundingClientRect(), sr = s.getBoundingClientRect(); return [!bar.hasAttribute('data-overflows'), vr.width > 0 && vr.left >= br.left && vr.right <= br.right + 1, vr.left >= wr.right && vr.right <= sr.left]; })()`),
+        await a.run(CUT_OFF)],
+      [[true, true, true], []]);
+  }
+  await fullSize(a);
+  await a.click('#library-kind-all');
+  same('switching to All ends the visiting order and restores saved Sort Last updated without This visit',
+    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('.select.order-visiting'), await a.exists('#item-order-visit')],
+    ['updated', false, false]);
+  await a.click('#nav-overview');
+  await a.click('#nav-library');
+  same('leaving and reopening Library from the sidebar stays on saved Sort Last updated without This visit',
+    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('#item-order-visit')],
+    ['updated', false]);
   if (shots) {
     await a.click('#nav-overview');
     await a.click('#overview-skills-most-used');
