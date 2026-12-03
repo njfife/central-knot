@@ -159,10 +159,13 @@ const arrivalLines = (home: HomeView) => home.sync.arrived.map(arrival => {
  */
 function needsYou(home: HomeView, marks: OverviewMarks): HTMLElement | null {
   const empty = noToolManaged(), kinds = heldKinds(home), said = new Set<string>();
-  const problems = empty ? [] : kinds.flatMap(kind => problemsBesideStop(home[kind].problems, home.sync.gate)
-    .filter(problem => !said.has(problem) && said.add(problem))
-    .map((problem, at) => line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', `${problem} `,
-      link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind)))));
+  const problems = empty ? [] : kinds.flatMap(kind => {
+    const unread = Object.values(home[kind].unreadReasons ?? {}), suffix = ' could not be read.';
+    const whole = (text: string) => unread.some(why => why === text || (text.endsWith(suffix) && why.includes(text.slice(0, -suffix.length))));
+    return problemsBesideStop(home[kind].problems, home.sync.gate).filter(problem => !said.has(problem) && said.add(problem)).map((problem, at) =>
+      line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', whole(problem) ? problem : `${problem} `,
+        whole(problem) ? null : link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind))));
+  });
   // Drawn even with no tool managed (it draws nothing then), so an open walk ends.
   let copiesMark: FileMark | undefined;
   const copies = copiesLine(home, askedHere(home, marks), (kind, key) => (copiesMark = itemFile(cardFiles, kind, key, 'copies'))?.mark);
@@ -397,7 +400,9 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
     if (!counted.supported) return h('td.num.tone-faint', {}, dash(why(tool, kind, noun.title, kindNotUsed(tool, kind))));
     if (home[kind].unread.includes(tool)) {
       const reason = home[kind].unreadReasons?.[tool];
-      const text = reason ? `${toolNames[tool]}’s ${noun.many} couldn’t be read: ${reason}` : `${toolNames[tool]}’s ${noun.many} couldn’t be read.`;
+      const text = reason
+        ? (reason.startsWith(`${toolNames[tool]}’s `) ? reason : `${toolNames[tool]}’s ${noun.many} couldn’t be read: ${reason}`)
+        : `${toolNames[tool]}’s ${noun.many} couldn’t be read.`;
       return h('td.num', {}, unreadMark(`overview-${tool}-${kind}-unread`, `${toolNames[tool]} ${noun.title}`, `?, ${toolNames[tool]} ${noun.many} couldn’t be read`, text));
     }
     const parts = partsOf(counted);
