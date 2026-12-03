@@ -4146,8 +4146,8 @@ async function practiceFlow() {
   same('its Undo restores Incident with no profile sentence',
     [(await a.text('#status-profile'))?.trim(), /stopped being the profile|· changed/.test(await headerResultWords(a))],
     ['Incident', false]);
-  // A profile that can't be switched to (nothing left in it) is still the one last switched to: Incident emptied, in use while
-  // nothing is on, then ended by notes turned on. Its status-bar hover makes no promise of a switch. Then all as it was.
+  // A profile that can't be switched to (nothing left in it) is never in use, even when nothing is on, and remains the one last
+  // switched to (`Incident · changed`) with no apply promise in its status-bar hover. Then all as it was.
   const tickNotes = async () => {
     await a.click('#nav-profiles');
     await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Incident')).click()`); await a.settle();
@@ -4156,7 +4156,7 @@ async function practiceFlow() {
   };
   await tickNotes();
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
-  same('emptied, Incident is in use while nothing is on', (await a.text('#status-profile'))?.trim(), 'Incident');
+  same('emptied, Incident is not in use while nothing is on (stays Incident · changed)', (await a.text('#status-profile'))?.trim(), 'Incident · changed');
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
   same('notes on ends it: status bar says Incident · changed with no switch promise and no Row-2 profile strip',
     [!(await headerResultWords(a)).includes('Incident · changed'), (await a.text('#status-profile'))?.trim(),
@@ -5242,7 +5242,7 @@ async function practiceFlow() {
     { name: 'case-docs', enabled: true, serverName: 'Docs', command: 'plugin-docs-upper' },
     { name: 'later-docs', enabled: true, serverName: 'docs', command: 'plugin-docs-later' },
   ]);
-  await a.click('#nav-history');
+  await openHistory(a, '#nav-history', () => a.run(`[...document.querySelectorAll('li.history-row[data-kind="switched"]:not(.history-undone)')].some(r => r.textContent.includes('docs'))`));
   await a.click('li.history-row[data-kind="switched"]:not(.history-undone) .history-actions button');
   const histUndoBand = (await a.text('.band-done')) ?? '';
   same('History Undo puts exact docs back while preserving Docs, mid-flight unrelated settings edit and server definitions',
