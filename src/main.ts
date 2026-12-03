@@ -1844,7 +1844,7 @@ app.whenReady().then(async () => {
         return res;
       }
       // A tool's Manage switch has no Undo (History's row offers the reverse Manage act instead, not history:restore).
-      if (past?.kind === 'managing') return { stopped: 'Turning a tool’s Manage switch has no Undo: use the entry’s button or the switch on its Harnesses card.', results: [], harnessWrites: 0, reloads: [] };
+      if (past?.kind === 'managing') return { stopped: 'Manage changes have no Undo. Use the tool’s Manage switch if it’s still installed.', results: [], harnessWrites: 0, reloads: [] };
       // Add found items automatically switched on: its one Undo; that Undo's entry: its Restore (everything.ts).
       if (past?.kind === 'everything') return everythingEntryAction(context(), await toolsNow(), eventId);
       // A pull that changed only an agent's Claude Code settings has its own Undo (its earlier file, kept whole).

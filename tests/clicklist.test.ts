@@ -178,7 +178,7 @@ function start() {
   Object.assign(main, { sent: [], restored: [], reads: { plugins: 0, home: 0 }, followUps: { repo: 0, sources: 0 }, answers: [], duringHomeRead: undefined });
   (document as unknown as { hidden: boolean }).hidden = false;
   const none = { tools: [], items: [], notices: [], library: {} };
-  app.home = { home: '/home', sync: { managed: [], gate: { state: 'open' } }, skills: none, mcp: none, agents: none } as unknown as typeof app.home;
+  app.home = { home: '/home', sync: { present: [], managed: [], gate: { state: 'open' } }, skills: none, mcp: none, agents: none } as unknown as typeof app.home;
   Object.assign(app, { page: 'plugins', outcome: undefined, libraryKind: 'all' });
   market.read.data = view;
 }
@@ -764,7 +764,7 @@ function linkedHome(keys: string[], linked: string[]) {
     loads: Object.fromEntries(readers.map(tool => [tool, { folder: key, name: key, skillFile: `/home/.agents/skills/${key}/SKILL.md`, switchedOff: false }])) } : {});
   const draft = { key: 'draft', name: 'draft', copies: { 'claude-cli': { hash: 'x' }, 'codex-cli': { hash: 'y' } }, takeInAnswers: { click: { wait: 'copies-differ' }, rule: { wait: 'copies-differ' } } };
   const empty = { tools, items: [], notices: [], problems: [], unread: [], library: {} };
-  app.home = { home: '/home', label: 'Practice', sync: { managed: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+  app.home = { home: '/home', label: 'Practice', sync: { present: tools, managed: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: { ...empty, items: [...keys.map(key => ({ key, name: key, copies: {}, ...reads(key) })), draft], library: Object.fromEntries(keys.map(key => [key, newItem(key, key)])) }, mcp: empty, agents: empty } as unknown as HomeView;
 }
 /** draft's Add in its turn: its copies differ, so the pass waits for a choice (librarypass.ts addClicked). */
@@ -854,7 +854,7 @@ test('A closed removal failure stays closed while owed, clears once no longer ow
     };
     return {
       home: '/home', label: 'Practice', syncOn: true, snapshots: [],
-      sync: { managed: tools, caughtUp, access: { allowed: true }, gate: { state: 'ready' } },
+      sync: { present: tools, managed: tools, caughtUp, access: { allowed: true }, gate: { state: 'ready' } },
       skills, mcp: empty, agents: empty,
     } as unknown as HomeView;
   };
@@ -1037,7 +1037,7 @@ function homeWith(t: TestContext, items: { kind: PageKind; key: string; plugin?:
   const view = (kind: PageKind) => ({ tools: ['claude-cli', 'codex-cli'], items: facts(kind), notices: [], problems: [], unread: [], access: { allowed: true },
     gate: kind === stopped ? { state: 'stopped', reason: 'The MCP record is damaged. Nothing was written or deleted.' } : { state: 'ready' },
     library: Object.fromEntries(items.filter(item => item.kind === kind).map(item => [item.key, { ...newItem(item.key, item.key), on }])) });
-  app.home = { home: '/home', label: 'Practice', sync: { managed: ['claude-cli', 'codex-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+  app.home = { home: '/home', label: 'Practice', sync: { present: ['claude-cli', 'codex-cli'], managed: ['claude-cli', 'codex-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: view('skills'), mcp: view('mcp'), agents: view('agents'), profiles: { profiles: [] } } as unknown as HomeView;
   const events = items.map((item, at) => ({ id: `off-${item.kind}-${item.key}`, key: `${record[item.kind]}${item.key}`, kind: 'off', at: new Date(Date.UTC(2026, 10, 18, 9, 0, at)).toISOString() }));
   t.mock.method(api, 'history', async () => ({ events, days: 30 }));
@@ -1939,11 +1939,12 @@ test('× on an item list’s result closes what its click could not do too', () 
   assert.deepEqual([app.outcome, app.mcpResult], [undefined, undefined]);
 });
 
-test('a tool left out names the harness list even before the old selection clears', async () => {
+test('a tool left out keeps its own Harnesses place without a tab', async () => {
   start();
+  app.home = { home: '/home', sync: { present: ['claude-cli', 'codex-cli'], managed: ['claude-cli'] } } as unknown as HomeView;
   const { fullPlace } = await import('../src/places.ts');
   Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'skills' });
-  assert.deepEqual(fullPlace(), { page: 'harnesses' });
+  assert.deepEqual(fullPlace(), { page: 'harnesses', tool: 'codex-cli' });
 });
 
 /** Render just the history record and capture the window command listener on the stand-in page. */
@@ -1975,6 +1976,66 @@ test('Back returns to the MCP explanation tab of a tool absent from the MCP view
   await settled();
   navigate('browser-backward');
   assert.equal(app.harnessTab, 'mcp');
+});
+
+test('places.ts resolves Harnesses left-out, vanished and zero-tool visits deterministically on Back and Forward', async t => {
+  start();
+  homeWith(t, []);
+  app.home!.sync.present = ['claude-cli', 'codex-cli'];
+  app.home!.sync.managed = ['claude-cli'];
+  const { fullPlace } = await import('../src/places.ts');
+  const { goHarness } = await import('../src/harnesspage.ts');
+
+  // 1. Left-out installed tool keeps { page: 'harnesses', tool: 'codex-cli' } (no tab).
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'skills' });
+  assert.deepEqual(fullPlace(), { page: 'harnesses', tool: 'codex-cli' });
+
+  // 2. Default when state.harness is undefined picks first installed tool.
+  Object.assign(app, { page: 'harnesses', harness: undefined, harnessTab: 'skills' });
+  assert.deepEqual(fullPlace(), { page: 'harnesses', tool: 'claude-cli', tab: 'skills' });
+
+  // 3. Zero tools installed gives { page: 'harnesses' }.
+  app.home!.sync.present = [];
+  app.home!.sync.managed = [];
+  assert.deepEqual(fullPlace(), { page: 'harnesses' });
+
+  // 4. Real Back/Forward: vanished historical tool repairs deterministically to present[0] (independent of current state.harness), and left-out tabs collapse.
+  app.home!.sync.present = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  app.home!.sync.managed = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'about' });
+  const { navigate, recordDraw } = await watchTravel(t);
+  recordDraw();
+  await settled();
+  goHarness('codex-cli', 'skills');
+  await settled();
+  goHarness('copilot-cli', 'mcp');
+  await settled();
+  // Leave Codex out: Back from Copilot CLI collapses Codex's skills+about visits to one left-out Codex visit (no tab).
+  app.home!.sync.managed = ['claude-cli', 'copilot-cli'];
+  navigate('browser-backward');
+  assert.deepEqual(fullPlace(), { page: 'harnesses', tool: 'codex-cli' });
+  // Uninstall Codex while on Copilot CLI: Back from Copilot CLI resolves vanished Codex deterministically to present[0] ('claude-cli'), NOT current tool ('copilot-cli').
+  navigate('browser-forward');
+  assert.deepEqual(fullPlace(), { page: 'harnesses', tool: 'copilot-cli', tab: 'mcp' });
+  app.home!.sync.present = ['claude-cli', 'copilot-cli'];
+  navigate('browser-backward');
+  assert.equal(app.harness, 'claude-cli', 'vanished historical target resolves to present[0], independent of current tool');
+  // 5. Unchanged Harnesses visit preserves Place identity in leftAt so Back restores its scroll offset via putBack().
+  const scroller = { ...element(), id: 'table-skills-claude-cli', scrollTop: 0, scrollTo() {} };
+  const { recordDraw: recordWithScroll, putBack } = await import('../src/places.ts');
+  t.mock.method(document, 'getElementById', (id: string) => id === 'table-skills-claude-cli' ? scroller : id === 'announcement' ? announcement : { ...element(), scrollTo() {} });
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills' });
+  recordWithScroll(new Map());
+  await settled();
+  app.page = 'settings';
+  const { noteMove } = await import('../src/app.ts');
+  noteMove();
+  recordWithScroll(new Map([['table-skills-claude-cli', 420]]));
+  await settled();
+  scroller.scrollTop = 0;
+  navigate('browser-backward');
+  putBack();
+  assert.equal(scroller.scrollTop, 420, 'Back to unchanged Harnesses tab preserves Place identity and restores scrollTop');
 });
 
 for (const stale of [false, true]) test(`a plugin link left during a read returns by marketplace name (catalog ${stale ? 'stale' : 'unread'})`, async t => {
@@ -2499,7 +2560,7 @@ function differingPluginHome(t: TestContext) {
   };
   const pluginInstall = { tool: 'codex-cli' as const, plugin: 'kit', source: '/market', marketName: 'team', off: false, skillsOff: ['draft'], items: [{ kind: 'skill' as const, name: 'draft' }] };
   app.home = {
-    home: '/home', label: 'Practice', sync: { managed: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true },
+    home: '/home', label: 'Practice', sync: { present: tools, managed: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: true },
     skills: { ...empty, items: [draftFact], library: {} }, mcp: empty, agents: empty, pluginItems: [pluginInstall],
   } as unknown as HomeView;
   t.mock.method(api, 'refresh', async () => app.home);
@@ -4932,7 +4993,7 @@ test('Undo of a one-tool switch on a plugin-linked skill checks only that tool, 
   };
   app.home = {
     home: '/home', label: 'Practice',
-    sync: { managed: ['claude-cli', 'pi-cli', 'opencode-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+    sync: { present: ['claude-cli', 'pi-cli', 'opencode-cli'], managed: ['claude-cli', 'pi-cli', 'opencode-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [fact], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: { tdd: item } },
     mcp: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
     agents: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
@@ -4979,7 +5040,7 @@ test('Library row one-tool Undo keeps next wording (“Undone: notes is as befor
   const fact: any = { key: 'notes', name: 'notes', copies: {}, on: true, except: [] as HarnessId[] };
   app.home = {
     home: '/home', label: 'Practice',
-    sync: { managed: ['claude-cli', 'pi-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+    sync: { present: ['claude-cli', 'pi-cli'], managed: ['claude-cli', 'pi-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: { tools: ['claude-cli', 'pi-cli'], items: [fact], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: { notes: item } },
     mcp: { tools: ['claude-cli', 'pi-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
     agents: { tools: ['claude-cli', 'pi-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
@@ -5021,7 +5082,7 @@ test('Whole-item Undo still checks every managed tool while settling a plugin-he
   };
   app.home = {
     home: '/home', label: 'Practice',
-    sync: { managed: ['claude-cli', 'pi-cli', 'opencode-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+    sync: { present: ['claude-cli', 'pi-cli', 'opencode-cli'], managed: ['claude-cli', 'pi-cli', 'opencode-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [fact], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: { tdd: item } },
     mcp: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
     agents: { tools: ['claude-cli', 'pi-cli', 'opencode-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },

@@ -1,7 +1,7 @@
 // Which tools are in a home (presentTools) and which of them Central Knot manages (managedTools): every installed tool but
 // the ones whose Manage switch is off (share.ts SyncRecord leftOut, changed only by toolchoice.ts chooseTools). Central Knot
-// writes only in managed tools, and every page but Harnesses (a left-out tool's card and switch), Overview's tools table
-// (a left-out tool's dimmed row with Manage) and Sessions (whose costs are
+// writes only in managed tools, and every page but Harnesses (a left-out tool's own page and switch), Overview's tools table
+// (a left-out tool's row with Left out and Manage) and Sessions (whose costs are
 // read from every installed tool's history, managed or not: SESSION_TOOLS) shows only those as tools, so the rule lives here,
 // once, for the main process and the page alike. Not here: turning the switch (toolchoice.ts), each tool's definition
 // (harnesses.ts) and what is read of it in a home (discovery.ts).
@@ -21,17 +21,17 @@ export const isPresent = (snapshot: Snapshot): boolean =>
  * Whether Cowork is here: it comes with Claude desktop, found on this computer beside Claude Code. Cowork is no tool on
  * any page: the one Cowork session tried had only the account's plugins on offer, and not the one put in Cowork's folder
  * on the computer, though Claude desktop listed it (capability-data section 7), so Central Knot installs nothing there.
- * Where it is here, Claude Code's card and each plugin's page say so once (words.ts, coworkWords).
+ * Where it is here, Claude Code's Plugins tab and each plugin's page say so once (words.ts, coworkWords).
  */
 export const hasCowork = (snapshots: Snapshot[]): boolean => snapshots.some(snapshot => snapshot.harness === 'claude-cli' && !!snapshot.app);
 
-/** The tools installed in this home, in discovery order: Harnesses has a card for each, with its Manage switch, and noteTools watches them. */
+/** The tools installed in this home, in discovery order: Harnesses lists each in its strip, with its Manage switch, and noteTools watches them. */
 export const presentTools = (snapshots: Snapshot[]): HarnessId[] => snapshots.filter(isPresent).map(snapshot => snapshot.harness);
 
 /**
  * The tools Central Knot manages in this home, in discovery order: the installed ones the sync record doesn't leave out.
  * Skills, MCP servers, agents, plugins, plugin updates and instruction files all go by these, in the pass and on the pages,
- * so a tool left out is neither written nor shown anywhere but on its Harnesses card and dimmed in place in Overview's tools table. A tool installed later is managed by
+ * so a tool left out is neither written nor shown anywhere but on its Harnesses page and in place in Overview's tools table. A tool installed later is managed by
  * itself; one left out stays left out when it is uninstalled and installed again.
  */
 export const managedTools = (snapshots: Snapshot[], leftOut: readonly HarnessId[] = []): HarnessId[] => presentTools(snapshots).filter(tool => !leftOut.includes(tool));
