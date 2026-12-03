@@ -102,8 +102,8 @@ export const libraryWords = {
 
 // ---------- Where it stands, and each harness's mark ----------
 
-/** One piece of an opened row's tool line (sentences.detailLine): plain text, with an optional info-card text (`own`: icon-only focusable help). */
-export interface DetailPart { text: string; card?: string; own?: true }
+/** One piece of an opened row's tool line (sentences.detailLine): plain text, with an optional info-card text. */
+export interface DetailPart { text: string; card?: string }
 
 /** What the page knows of an item besides its library item (the kind's view gives it: types.ts LibraryFacts). */
 export interface LibraryRow {
@@ -145,18 +145,17 @@ const FOLLOWS_IN = 'In Pi, OpenCode and Antigravity';
 export const PLUGIN_FOLLOWS = `${FOLLOWS_IN} it follows the plugin; a change you make to it here makes it your own, no longer the plugin’s.`;
 /**
  * The card behind In each tool (?) when a plugin supplies the row: plugin-only (`shared` omitted) or plugin-linked (`shared` first),
- * naming item-only switches and update following only where offered.
+ * saying what switches here do, whether placed copies follow updates, that hooks and commands come only with the whole plugin, and any row notes.
  */
-export function pluginToolsCard(shared?: string, { itemOnly = false, follows }: { itemOnly?: boolean; follows?: string } = {}): string {
-  const switches = itemOnly ? 'Off switches here are for this item only.' : '';
-  const updates = follows ? `Copies placed here follow ${follows}’s updates` : '';
-  if (shared) {
-    return [shared, switches, updates ? `${updates}; a change you make to it here makes it your own.` : PLUGIN_FOLLOWS, 'Hooks and commands can’t.'].filter(Boolean).join(' ');
-  }
-  return [
-    itemOnly ? 'Tools that take plugins get the whole plugin; Off switches here are for this item only.' : 'Tools that take plugins get the whole plugin; switches here belong to the plugin.',
-    updates ? `${updates}; hooks and commands can’t.` : `${FOLLOWS_IN} its items follow the plugin; hooks and commands can’t.`,
-  ].join(' ');
+export function pluginToolsCard(shared?: string, opts: { itemOnly?: boolean; itemSwitch?: boolean; follows?: string; notes?: readonly string[] } = {}): string {
+  const { itemOnly = false, itemSwitch = false, follows, notes = [] } = opts;
+  const sw = itemOnly && itemSwitch ? 'A switch here switches or puts only this item in that tool'
+    : itemOnly ? 'A switch here puts only this item in that tool' : itemSwitch ? 'A switch here switches only this item in that tool.' : '';
+  const tail = follows ? `Copies placed here follow ${follows}’s updates${shared ? '; a change you make to it here makes it your own' : ''}.` : '';
+  const lead = itemOnly && follows
+    ? `${sw}; ${itemSwitch ? 'copies placed here follow' : 'the copy follows'} ${follows}’s updates${shared ? ', and a change you make to it here makes it your own' : ''}.`
+    : [sw ? (sw.endsWith('.') ? sw : `${sw}.`) : '', tail].filter(Boolean).join(' ');
+  return [shared, lead, 'Hooks and commands come only with the whole plugin.', ...notes].filter(Boolean).join(' ');
 }
 
 /**
@@ -559,7 +558,7 @@ export const ownCopies = (row: LibraryRow, item: LibraryItem | undefined, tools:
 /** Where turning an Off item On puts it back, given its kept-out tools, for statusLine and switchLabel. */
 function offOnWords(item: LibraryItem | undefined, tools: readonly string[], forSwitch: boolean, ownClause = ''): string {
   const back = tools.filter(tool => !item?.except.includes(tool as HarnessId));
-  if (back.length === tools.length) return forSwitch ? `Click to put it in every tool${ownClause}.` : 'On puts it in eligible managed tools.';
+  if (back.length === tools.length) return forSwitch ? `Click to put it in each tool below that can take it${ownClause}.` : 'On puts it in each tool below that can take it.';
   if (!back.length) return forSwitch ? 'Click to turn it on (kept out of every tool).' : 'Kept out of every tool; turn on in a tool below.';
   const place = back.length === 1 ? toolName(back[0]!) : `${back.length} of ${tools.length} tools`;
   return forSwitch ? `Click to put it back in ${place}${ownClause}.` : `On puts it back in ${place}${back.length === 1 ? ' only' : ''}.`;
@@ -570,7 +569,7 @@ function offOnWords(item: LibraryItem | undefined, tools: readonly string[], for
  * and where turning an Off item On puts it back (with any exceptional still-present or shared copies). Empty on every On row and on a found
  * row that can't be added (its tag and tool lines already say so).
  */
-export function statusLine(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], everything = false, _leftOut: readonly string[] = []): string {
+export function statusLine(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], everything = false): string {
   const where = (...states: HarnessIs[]) => harnessesWhere(row, item, tools, ...states);
   const place = placeOf(item);
   if (place === 'found') {
@@ -693,7 +692,7 @@ export function sentences(words: RowWords) {
    * facts as `harnessLine`, cutting standing filler while keeping action-needed and outside-copy lines whole.
    */
   function detailLine(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string,
-    own: readonly string[] = [], canClear = tool === 'copilot-cli' && row.hashes?.[tool] !== undefined): DetailPart[] {
+    own: readonly string[] = [], canClear = false): DetailPart[] {
     const inLib = inLibrary(item), has = row.hashes?.[tool] !== undefined, is = harnessIs(row, item, tool);
     const parts: DetailPart[] = [];
     // Reading another tool's copy, kept out or not: one short label; kept out, the whole kept-out sentence is its card.
@@ -720,7 +719,8 @@ export function sentences(words: RowWords) {
       parts.push({ text: `Off in ${where}’s settings`, ...(card ? { card } : {}) });
     }
     const ownText = own.length ? words.own(own) : '';
-    if (ownText) parts.push({ text: '', card: ownText, own: true });
+    const withCard = ownText ? [...parts].reverse().find(part => part.card) : undefined;
+    if (withCard) withCard.card = `${withCard.card} ${ownText}`;
     // The tools that read this tool's copy now (row.readsFrom), on its own line.
     const readers = (Object.keys(row.readsFrom ?? {}) as HarnessId[]).filter(reader => row.readsFrom![reader] === tool).sort(byToolOrder);
     if (readers.length) parts.push({ text: `${andList(readers.map(toolName))} ${readers.length === 1 ? 'reads' : 'read'} this copy too` });
@@ -737,7 +737,10 @@ export function sentences(words: RowWords) {
     switch (harnessIs(row, item, tool)) {
       // The way is said as written: it may start with a tool's name ("OpenCode reads Claude Code’s copy…").
       case 'another-way':
-        if (inLib?.on && !wantedIn(inLib, tool as HarnessId)) return `Kept out of this tool, but it still has it another way. ${other} Keeping it out stops only a ${copy} of Central Knot’s here.`;
+        if (inLib?.on && !wantedIn(inLib, tool as HarnessId)) {
+          const rest = row.readsFrom?.[tool as HarnessId] || readsFolderOf(row, tool) ? '' : `${other} `;
+          return `Kept out of this tool, but ${wayPhrase([tool], row).slice(2)}. ${rest}Keeping it out stops only a ${copy} of Central Knot’s here.`;
+        }
         return inLib?.on ? `${other} Nothing of Central Knot’s goes there while it does.` : `${inLib ? 'Off' : 'Not in Central Knot'} · ${other}`;
       case 'current': return 'Has the current version.';
       case 'gets-it': {
@@ -779,7 +782,8 @@ export function sentences(words: RowWords) {
    * (its tooltip) what that means. `tools`: the home's harnesses; `leftOut`: the installed tools left out (offPlace); `underOff`:
    * row sits under the Off heading, so a kept Off tag drops the leading "in Central Knot" (offExtra).
    */
-  function placeTag(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], leftOut: readonly string[] = [], underOff = false): { text: string; title: string; warn?: boolean } | undefined {
+  function placeTag(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[],
+    leftOut: readonly string[] = [], underOff = false, open = false): { text: string; title: string; warn?: boolean } | undefined {
     const place = placeOf(item);
     const unseen = stillIn(row, item, [], tools);
     const through = onThrough(row, tools), own = ownNamed(row, item, tools, through);
@@ -831,7 +835,7 @@ export function sentences(words: RowWords) {
         (notIn.length || loads.own.length || otherAnother.length) ? 'Its switch there, in the opened row, puts it in.' : '', readerNote].filter(Boolean).join(' ');
     // Partial: kept out of some of the tools by the person's choice (or by a take), and said as such, never as On everywhere.
     // With an unread capable tool, never claim exhaustive "… only" or "in no tool"; name only confirmed-absent tools.
-    const awayWords = notIn.length ? `${plugin ? 'not in' : 'kept out of'} ${andList(notIn.map(toolName))}` : '';
+    const awayWords = !open && notIn.length ? `${plugin ? 'not in' : 'kept out of'} ${andList(notIn.map(toolName))}` : '';
     const where = claudeAndOpenCode ? 'On in Claude Code · also read by OpenCode'
       : out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · ')
       : cannotMissing.length ? (unread || loading.length * 2 > tools.length ? (absent.length ? `not in ${andList(absent.map(toolName))}` : '') : !loading.length ? 'in no tool' : `${andList(loading.map(toolName))} only`) : '';

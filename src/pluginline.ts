@@ -1,14 +1,13 @@
 // A tool's line on a plugin's item opened in the Library, without the DOM: THE RULE for its control and visible line words, in
 // one place (lineControl), for both a plugin-only row and a library row a plugin also supplies. A switch where a click changes
-// only this item in that tool (pluginswitch.ts click, as before); a button that names the act where a click does more (Install
-// <plugin>, Put its <kinds> here, Turn the plugin on or off), with only what the button and tool name don't already say; where
-// the tool lacks the plugin, the item is known and the tool holds its kind, Put only <item> here first (putOnly: in Claude Code,
-// Copilot CLI and Codex too, library.ts A PLUGIN, PLACED ALONE; in Codex the one way an agent of a plugin goes in) and the whole
-// plugin's placement or Install whole plugin a second act (`alt`); a sentence alone where nothing can be done. A placement follows the
-// plugin (act `place`): that is said once, in the “In each tool” card (matrix.ts pluginDetails / details, from `follows`), never on
-// each line. Where the tool has the item, what a click turns is pluginswitch.ts's answer
-// (wholeTurn); where the tool lacks the plugin, whether it may go in is the plugin's box on its own page (pluginstatus.ts boxOf),
-// asked of the Plugins page's view (pluginstate.ts lineBox): no second set of rules here.
+// only this item in that tool (pluginswitch.ts click, as before); a button where a click acts on the whole plugin (Install
+// <plugin>, Put its <kinds> here, Turn the plugin on or off; matrix.ts pluginLine draws static On/Off beside a non-switch installed
+// line), with only what the button and tool name don't already say; where the tool lacks the plugin, the item is known and the tool
+// holds its kind, `place` with `only` (drawn as an Off switch for Put only <item> here in matrix.ts pluginLine) and Install whole
+// plugin or Put <plugin>'s eligible items here as a quiet second act (`alt`); a sentence alone where nothing can be done. A placement
+// follows the plugin (act `place`): said once in “In each tool” (matrix.ts pluginDetails / details, from `follows`), never on each line.
+// Where the tool has the item, what a click turns is pluginswitch.ts's answer (wholeTurn); where it lacks the plugin, whether it may go
+// in is the plugin's box on its own page (pluginstatus.ts boxOf), asked of the Plugins page's view (pluginstate.ts lineBox).
 // Elsewhere: the buttons' clicks (pluginstate.ts turnFromLine, a plugin's turn in main), and their result on the line that acted
 // (pluginstate.ts LineResult); the line drawn (matrix.ts pluginLine); Profiles' Turn on <plugin> in <Tool>, this rule's let-in asked
 // for a held profile's plugin off in a tool (profilespage.ts wayPast); which of a library row's lines are a plugin's (matrix.ts
@@ -27,9 +26,10 @@ import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind, Par
  */
 export type LineAct = 'install' | 'place' | 'keep-out' | 'let-in';
 /**
- * A line's control. A button's `only`: its placement puts that one item in (marketplaces.ts turn, pluginlibrary.ts ItemsAsk
- * `only`); its `alt`: a second act beside it, the whole plugin's, without `only`: Install <plugin> (its own `act`) in a tool that
- * takes plugins, else the placement (the same `act`).
+ * A line's control. A button's `only`: its placement puts that one item in (drawn as an Off switch by matrix.ts pluginLine;
+ * marketplaces.ts turn, pluginlibrary.ts ItemsAsk `only`); `alt`: a quiet second act beside it, without `only` (Install whole
+ * plugin in a tool that takes plugins, else Put <plugin>'s eligible items here); `uninstallTitle`: Claude Code's whole-plugin
+ * explanation placed on Uninstall… and in the row's In each tool (?) card (matrix.ts pluginLine).
  */
 export type LineControl = { control: 'switch'; sentence: string }
   | { control: 'button'; act: LineAct; label: string; sentence: string; title: string; uninstallTitle?: string; only?: Pick<YourName, 'kind' | 'key'>; alt?: LineAlt }
@@ -109,22 +109,21 @@ function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   // The switch: a click that turns this item alone, one that can't be written (said beside it), and a plugin that is this item alone.
   const held = cantSwitch(item), whole = wholeTurn(item);
   if (held) return { control: 'switch', sentence: held };
-  if (!whole) return { control: 'switch', sentence: item.tool === 'claude-cli' && item.kind === 'agent' ? 'Switches only this agent' : '' };
+  if (!whole) return { control: 'switch', sentence: '' };
   if (!bringsMore(item)) return { control: 'switch', sentence: 'Whole plugin' };
   if (box === 'unlisted') return none(marketName === DIRECTORY ? FROM_DIRECTORY : `${capital(unlisted(marketName))}, so it can’t be turned off from here.`);
   if (box === 'ambiguous') return none(`${twoNamed(marketName, plugin)}, so which one to turn off can’t be told here.`);
   if (box?.off) return none(box.off);
   if (!box) return none('');
-  const also = wholeAlso(item).words;
+  const also = wholeAlso(item).words, sentence = also ? `With the plugin · ${also}` : 'With the plugin';
   if (item.tool === 'claude-cli' && item.kind === 'skill') {
     const matches = facts.item && facts.offeredItems ? facts.offeredItems.filter(part => part.kind === item.kind && part.key === facts.item!.key) : [];
     const offered = matches.length === 1 ? matches[0] : undefined;
     const canPlace = !!facts.uninstallOffered && !!offered && !offered.unreadable && !offered.leftOut && !offered.cannot?.[item.tool] && !!putOnly(facts);
-    const sentence = also ? `With the plugin · ${also}` : 'With the plugin';
-    const uninstallTitle = canPlace ? 'Claude Code loads plugins whole — uninstall it to place just this skill here.' : 'Claude Code loads plugins whole.';
+    const uninstallTitle = canPlace ? 'Claude Code loads plugins whole: uninstall it to place just this skill here.' : 'Claude Code loads plugins whole.';
     return { ...button('keep-out', 'Turn the plugin off', sentence, `Turns ${whole}.`), uninstallTitle };
   }
-  return button('keep-out', 'Turn the plugin off', also ? `With ${also}` : 'Whole plugin', `Turns ${whole}.`);
+  return button('keep-out', 'Turn the plugin off', sentence, `Turns ${whole}.`);
 }
 
 function install(facts: LineFacts): LineControl {

@@ -871,7 +871,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-tool-says .details-tool-alt, .details-tool-says .plugin-uninstall { padding: 0; height: auto; font-size: 12px; color: var(--ink-soft); text-align: start; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink-soft) 45%, transparent); text-underline-offset: 3px; }
 .details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
 .details-tool-line .info-wrap { margin-left: 2px; vertical-align: middle; }
-.details-tool-line .info-wrap:first-child { margin-left: 0; }
+.details-tool-tail { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+.details-tool-tail > .details-usage-mark { flex: none; }
 .details-usage .info-mark, .details-tool-line .info-mark { width: 18px; height: 18px; }
 .details-tool-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; }
 .details-tool-actions .btn { height: 26px; font-size: 12px; }

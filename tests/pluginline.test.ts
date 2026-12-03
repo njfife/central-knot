@@ -48,13 +48,13 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     through('claude-cli', 'skill', 'handoff', { hooks: [{ declaredIn: 'hooks/hooks.json', event: 'SessionStart', at: 1 }] }),
     { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With the plugin · 2 other skills, 1 MCP server, 1 agent and 1 hook', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server, 1 agent and 1 hook.', uninstallTitle: 'Claude Code loads plugins whole.' }],
   ['an agent in Copilot CLI, which has no switch for one, the plugin on: Turn the plugin off (keep-out), with what goes with it', through('copilot-cli', 'agent', 'lead'),
-    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' }],
+    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With the plugin · 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' }],
   ['an agent in Copilot CLI, the plugin off without keptOff: Turn the plugin on (let-in)', { ...through('copilot-cli', 'agent', 'lead', { off: true }), box: { ticked: false } },
     { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Off, kept installed', title: 'Turns varo-risk on in Copilot CLI.' }],
   ['an agent in Copilot CLI that is all the plugin has: the switch, naming whole scope', through('copilot-cli', 'agent', 'lead', { items: [{ kind: 'agent', name: 'lead', description: '' }] }),
     { control: 'switch', sentence: 'Whole plugin' }],
   ['an agent of a plugin Copilot CLI loads live from a folder: Turn the plugin off (keep-out), as any other copy', through('copilot-cli', 'agent', 'lead', { live: true }),
-    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' }],
+    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With the plugin · 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' }],
   ['the same, kept off by the plugins record: Turn the plugin on, as its box ticked',
     { ...through('copilot-cli', 'agent', 'lead', { live: true, off: true, keptOff: true }), box: { ticked: false } },
     { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Off, kept installed', title: 'Turns varo-risk on in Copilot CLI.' }],
@@ -215,7 +215,7 @@ test('Claude Code whole-plugin skill line keeps installed sibling counts inline 
     control: 'button', act: 'keep-out', label: 'Turn the plugin off',
     sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent',
     title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.',
-    uninstallTitle: 'Claude Code loads plugins whole — uninstall it to place just this skill here.',
+    uninstallTitle: 'Claude Code loads plugins whole: uninstall it to place just this skill here.',
   });
 
   // Omit placement promise when uninstall arm is absent/disabled.
@@ -264,16 +264,16 @@ test('Claude Code whole-plugin skill line keeps installed sibling counts inline 
     { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Off, kept installed', title: 'Turns varo-risk on in Claude Code.' });
 });
 
-test('W14: writable on-plugin Claude Code agent says "Switches only this agent" while preserving off-plugin, held, skill, and Copilot agent rules', () => {
-  // Writable, on-plugin Claude Code agent (on or off by its own deny rule) names its single-agent scope.
-  assert.deepEqual(lineControl(through('claude-cli', 'agent', 'lead')), { control: 'switch', sentence: 'Switches only this agent' });
-  assert.deepEqual(lineControl(through('claude-cli', 'agent', 'lead', { agentsOff: ['lead'] })), { control: 'switch', sentence: 'Switches only this agent' });
+test('W16: writable on-plugin Claude Code agent drops inline scope text (card says it) and Copilot CLI whole-plugin agent uses unified "With the plugin · …"', () => {
+  // Writable, on-plugin Claude Code agent (on or off by its own deny rule) leaves the line blank (In each tool card says switches affect only this item).
+  assert.deepEqual(lineControl(through('claude-cli', 'agent', 'lead')), SWITCH);
+  assert.deepEqual(lineControl(through('claude-cli', 'agent', 'lead', { agentsOff: ['lead'] })), SWITCH);
   // Whole install off still uses Turn the plugin on (let-in).
   assert.deepEqual(lineControl({ ...through('claude-cli', 'agent', 'lead', { off: true }), box: { ticked: false } }),
     { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Off, kept installed', title: 'Turns varo-risk on in Claude Code.' });
-  // Non-agent / other tools keep their existing sentences.
+  // Non-agent / other tools keep their existing sentences; Copilot CLI whole-plugin agent uses unified "With the plugin · …".
   assert.deepEqual(lineControl(through('claude-cli', 'mcp', 'jira')), SWITCH);
   assert.deepEqual(lineControl(through('copilot-cli', 'skill', 'handoff')), SWITCH);
   assert.deepEqual(lineControl(through('copilot-cli', 'agent', 'lead')),
-    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' });
+    { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With the plugin · 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' });
 });

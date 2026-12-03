@@ -3604,11 +3604,14 @@ async function practiceFlow() {
   await opened('standup');
   await a.click(`#${rowPart('enable', 'skills', 'standup', 'codex-cli')}`);
   same('Codex’s switch takes Codex’s folder out, leaves the others, and marks Codex as kept out', [folders('standup').map(Boolean), await cellState(a, 'skills', 'standup', 'codex-cli')], [[true, true, false], 'kept-out']);
-  same('the row says where it is, and its switch shows it partial', [/in 2 of 3 tools · kept out of Codex/.test(await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'standup')}"]`) ?? ''), await a.exists(`#${rowPart('switch', 'skills', 'standup')}.switch-partial`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'standup')}').title`)],
-    [true, true, 'standup: on in 2 of 3 tools. Click to take it out of every tool; Central Knot keeps it.']);
+  same('the opened row head says in 2 of 3 tools (keeping full tooltip) and its switch shows it partial',
+    [await a.run(`(() => { const tag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'standup')}"] .row-tag'); return [tag?.textContent?.trim(), tag?.getAttribute('title') ?? '']; })()`),
+      await a.exists(`#${rowPart('switch', 'skills', 'standup')}.switch-partial`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'standup')}').title`)],
+    [['in 2 of 3 tools', 'Kept out of Codex. Its switch there, in the opened row, puts it back.'], true, 'standup: on in 2 of 3 tools. Click to take it out of every tool; Central Knot keeps it.']);
+  await opened('standup', false);
+  check('closing the row restores the full partial tag on the collapsed head', /in 2 of 3 tools · kept out of Codex/.test(await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'standup')}"]`) ?? ''));
   await a.click('#outcome-undo');
   same('its Undo puts Codex’s folder back as it was', folders('standup'), standupOn);
-  await opened('standup', false);
 
   // Profiles: a profile with only notes in it. Before the click the page says what switching turns off; the switch turns every
   // other skill Off (each one's own Off: its folders leave every tool, Central Knot keeps it) in one History step; the profile in
@@ -4025,7 +4028,7 @@ async function practiceFlow() {
   await openRow('standup', `#${rowPart('delete', 'skills', 'standup')}`);
   same('before the click, the opened row omits #profile-ends and the row switch forecasts Incident · changed on focus/hover',
     [await a.exists(`#${rowPart('profile-ends', 'skills', 'standup')}`), await a.run(`(sw => { sw.focus(); return [sw.getAttribute('aria-description'), sw.title]; })(document.querySelector(${JSON.stringify(standupSw)}))`)],
-    [false, ['The status bar will say Incident · changed.', 'standup: off, in Central Knot only. Click to put it in every tool. The status bar will say Incident · changed.']]);
+    [false, ['The status bar will say Incident · changed.', 'standup: off, in Central Knot only. Click to put it in each tool below that can take it. The status bar will say Incident · changed.']]);
   await fullSize(a);
   await a.click(standupSw);
   const rowEndsText = await headerResultWords(a);
@@ -5008,9 +5011,9 @@ async function practiceFlow() {
   const mcpOffShared = rowPart('copilot-off-shared', 'mcp', 'docs', 'copilot-cli');
   const mcpOwnMark = rowPart('own-info', 'mcp', 'docs', 'copilot-cli');
   const mcpClearBtn = `#${rowPart('clear-switch', 'mcp', 'docs', 'copilot-cli')}`;
-  same('its line says Off in Copilot CLI’s settings with card naming Let Copilot CLI load it (no History aside), puts own settings in focusable help, omits hand-edit note and Switched off word',
-    await a.run(`[document.querySelector('#${mcpOffMark}')?.closest('.details-tool-line')?.innerText?.replace(/\\s+/g, ' ').trim() ?? '', document.querySelector('#${mcpOffMark}-card')?.textContent?.trim() ?? '', document.querySelector('#${mcpOwnMark}')?.tagName ?? null, document.querySelector('#${mcpOwnMark}-card')?.textContent?.trim() ?? '', !!document.querySelector('#${mcpOffNote}'), !!document.querySelector('#${mcpOffMark}')?.closest('.details-tool')?.querySelector('.tool-switch-word-own')]`),
-    ['Off in Copilot CLI’s settings', 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings.', 'BUTTON', 'Keeps its own tools setting.', false, false]);
+  same('its line says Off in Copilot CLI’s settings with own settings appended to its card (no gear, no History aside, no hand-edit note, no Switched off word)',
+    await a.run(`[document.querySelector('#${mcpOffMark}')?.closest('.details-tool-line')?.innerText?.replace(/\\s+/g, ' ').trim() ?? '', document.querySelector('#${mcpOffMark}-card')?.textContent?.trim() ?? '', document.querySelector('#${mcpOwnMark}')?.tagName ?? null, !!document.querySelector('#${mcpOffNote}'), !!document.querySelector('#${mcpOffMark}')?.closest('.details-tool')?.querySelector('.tool-switch-word-own')]`),
+    ['Off in Copilot CLI’s settings', 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings. Keeps its own tools setting.', null, false, false]);
   const preClearScope = await a.run(`[document.querySelector(${JSON.stringify(mcpClearBtn)})?.textContent?.trim() ?? '', document.querySelector(${JSON.stringify(mcpClearBtn)})?.getAttribute('title') ?? '', document.querySelector('#${mcpOffShared}')?.textContent?.trim() ?? '', !!document.querySelector('#${rowPart('clear-switch', 'mcp', 'docs', 'claude-cli')}'), !!document.querySelector('#${rowPart('clear-switch', 'mcp', 'docs', 'codex-cli')}')]`);
   check('inline Let Copilot CLI load it names exact bare copy and enabled shared Copilot plugin (not case-differing or disabled plugins, nor other tools)',
     preClearScope[0] === 'Let Copilot CLI load it' && preClearScope[1].includes('“docs”') && preClearScope[1].includes('shared-docs') && !/case-docs|later-docs/.test(preClearScope[1])
@@ -5112,12 +5115,13 @@ async function practiceFlow() {
   same('Undo turns it on again: every harness’s file is back byte for byte', reviewerNow(), taken);
   await agentCopiesUnderTheList(a, practice);
   await agentInPi(a, practice);
-  // The opened row: each harness's line with what stays its own behind focusable help, and the agent's versions.
+  // The opened row: each harness's line with own settings in In each tool (?) (no gear), and the agent's versions.
   await a.click(`#${rowPart('open', 'agents', 'code-reviewer')}`);
   const agentOwnMark = rowPart('own-info', 'agents', 'code-reviewer', 'claude-cli');
-  same('the opened row puts Claude Code’s own settings behind a focusable help mark instead of inline prose',
-    await a.run(`[document.querySelector('#${agentOwnMark}')?.tagName ?? null, document.querySelector('#${agentOwnMark}-card')?.textContent?.trim() ?? '', /Own settings kept:/.test(document.querySelector('.details')?.innerText ?? '')]`),
-    ['BUTTON', 'Keeps its own tools and model settings.', false]);
+  const agentSharedCard = rowPart('shared', 'agents', 'code-reviewer');
+  same('the opened row drops the gear button and puts Claude Code’s own settings in In each tool (?) instead of inline prose',
+    await a.run(`[document.querySelector('#${agentOwnMark}')?.tagName ?? null, document.querySelector('#${agentSharedCard}-card')?.textContent?.trim() ?? '', /Own settings kept:/.test(document.querySelector('.details')?.innerText ?? '')]`),
+    [null, 'Name, description and prompt are shared; the rest stays in each tool’s file. Claude Code keeps its own tools and model settings.', false]);
   same('and lists its versions, the current one marked, each saying what it changed', await versionsShown(), ['found in Claude Codefirst versionCurrent']);
   check('the opened row shows the whole description, and Delete is a quiet button with no offer note',
     /Reviews a change for correctness and clarity before it is merged\./.test(await a.text('.details-description-whole') ?? '') && (await a.text(`#${rowPart('delete', 'agents', 'code-reviewer')}`))?.trim() === 'Delete…' && !(await a.exists('.delete-offer-note')), await a.text('.details'));
@@ -5156,8 +5160,10 @@ async function practiceFlow() {
   check('the result names the version and offers Undo', /code-reviewer: the version found in Claude Code, .* is current again, in all 3 tools/.test(await a.text('#header') ?? '') && await a.exists('#outcome-undo'), (await a.text('#header') ?? '').slice(0, 300));
   // A harness's own switch keeps the agent out of that harness alone; its Undo puts the same file back.
   await a.click(`#${rowPart('enable', 'agents', 'code-reviewer', 'codex-cli')}`);
-  same('Codex’s own switch takes Codex’s copy out, leaves the others, and marks Codex as kept out, on the closed row too',
-    [reviewerNow().map(text => text !== null), await cellState(a, 'agents', 'code-reviewer', 'codex-cli'), /kept out of Codex/.test(await agentRow('code-reviewer') ?? '')], [[true, true, false], 'kept-out', true]);
+  const openTagNow = await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'agents', 'code-reviewer')}"] .row-tag')?.textContent?.trim() ?? ''`);
+  await a.click(`#${rowPart('open', 'agents', 'code-reviewer')}`);
+  same('Codex’s own switch takes Codex’s copy out, leaves the others, keeps open head compact (in 2 of 3 tools), and marks Codex as kept out on the closed row too',
+    [reviewerNow().map(text => text !== null), await cellState(a, 'agents', 'code-reviewer', 'codex-cli'), openTagNow, /kept out of Codex/.test(await agentRow('code-reviewer') ?? '')], [[true, true, false], 'kept-out', 'in 2 of 3 tools', true]);
   await a.click('#outcome-undo');
   same('its Undo puts Codex’s file back as it was', reviewerNow(), taken);
   // Delete from Central Knot is the one real delete (main.ts passes the click's `deleted` through): out of every harness and
@@ -5772,14 +5778,19 @@ async function practiceFlow() {
   for (let tries = 0; tries < 60 && !(await a.run(`document.querySelector(${JSON.stringify(triageUninstall)})?.title ?? ''`)).includes('uninstall it to place just this skill here.'); tries++) await wait(100);
   const triageLine = await readTriageLine();
   const triageUninstallTitle = await a.run(`document.querySelector(${JSON.stringify(triageUninstall)})?.title ?? ''`);
+  const triageUninstallDesc = await a.run(`document.querySelector(${JSON.stringify(triageUninstall)})?.getAttribute('aria-description') ?? ''`);
+  const triageSharedCard = await a.run(`document.querySelector('.details .details-tools-head .info-card')?.textContent?.trim() ?? ''`);
   const triageOnWord = await a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.closest('.details-tool')?.querySelector('.tool-switch-word-own')?.textContent?.trim() ?? null`);
-  check('the opened row’s Claude Code line shows static On, short With the plugin · parts, keeps Uninstall’s whole-plugin explanation on title, and keeps Turn the plugin off title',
+  const claudeExplain = 'Claude Code loads plugins whole: uninstall it to place just this skill here.';
+  check('the opened row’s Claude Code line shows static On, short With the plugin · parts, puts whole-plugin explanation on Uninstall title/aria-description and In each tool card, and keeps Turn the plugin off title',
     triageLine === 'With the plugin · 1 MCP server'
     && triageOnWord === 'On'
     && await a.text(wholeButton) === 'Turn the plugin off'
     && await a.text(triageUninstall) === 'Uninstall issue-tracker…'
-    && triageUninstallTitle === 'Claude Code loads plugins whole — uninstall it to place just this skill here.'
-    && await a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.title`) === 'Turns the whole plugin issue-tracker off in Claude Code, with its 1 MCP server.', [triageLine, triageOnWord, await a.text(wholeButton), await a.text(triageUninstall), triageUninstallTitle]);
+    && triageUninstallTitle === claudeExplain
+    && triageUninstallDesc === claudeExplain
+    && triageSharedCard.includes(claudeExplain)
+    && await a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.title`) === 'Turns the whole plugin issue-tracker off in Claude Code, with its 1 MCP server.', [triageLine, triageOnWord, await a.text(wholeButton), await a.text(triageUninstall), triageUninstallTitle, triageUninstallDesc, triageSharedCard]);
   // A click on it goes through turnFromLine (keep-out), showing its result and Undo on Claude Code's line, and turns the plugin back on with Undo.
   const settingsAt = pluginSettingsNow() ?? '{}';
   const issueTrackerStub = `#!/bin/sh\ncase "$*" in\n  "plugin disable issue-tracker@ck-test-market --scope user") printf '{"enabledPlugins":{"issue-tracker@ck-test-market":false}}' > "$HOME/.claude/settings.json" ;;\n  "plugin enable issue-tracker@ck-test-market --scope user") printf '%s' '${settingsAt}' > "$HOME/.claude/settings.json" ;;\n  *) exit 9 ;;\nesac\n`;
@@ -18228,10 +18239,10 @@ async function usageFlow() {
     await a.all('.details-usage', 'e.textContent.trim()'), ['used 2 days ago · 13 sessions', 'used 5 days ago · 1 session']);
   await a.click(`#${rowPart('open', 'skills', 'notes')}`);
   await a.click(`#${rowPart('open', 'skills', 'standup')}`);
-  same('an opened row moves older zero-use and standing unknown use behind focusable sized clock help buttons (no inline text)',
+  same('an opened row draws a focusable sized clock button ONLY for older recorded use (no bare mark for standing unknown without a date)',
     [await a.all('.details-usage', 'e.innerText.trim()'),
       await a.run(`[...document.querySelectorAll('.details-usage .info-mark')].map(m => { const r = m.getBoundingClientRect(); const c = m.nextElementSibling; return [m.tagName, c?.textContent?.trim(), r.width > 0 && r.height > 0]; })`)],
-    [['', ''], [['BUTTON', 'No use seen in 30 days · last used 5 weeks ago.', true], ['BUTTON', 'Use unknown. It doesn’t always record which skill was used.', true]]]);
+    [[''], [['BUTTON', 'No use seen in 30 days · last used 5 weeks ago.', true]]]);
   await a.click(`#${rowPart('open', 'skills', 'standup')}`);
   await a.click(`#${rowPart('open', 'skills', 'idle')}`);
   same('and a use in a tool not managed here has its own line', (await a.text(`#${rowPart('usage', 'skills', 'idle', 'copilot-cli')}`))?.trim(), 'Copilot CLI, not managed here: used 3 days ago · 1 session');
@@ -18458,14 +18469,12 @@ async function usageFlow() {
     await a.click(byId(rowPart('open', 'skills', 'standup')));
     const agyId = rowPart('usage', 'skills', 'standup', 'antigravity-cli');
     const piId = rowPart('usage', 'skills', 'standup', 'pi-cli');
-    same('a tool whose history isn’t read yet (Antigravity) moves use unknown behind a sized focusable clock card',
-      await a.run(`(() => { const p = document.getElementById(${JSON.stringify(agyId)}); const m = p?.querySelector('.info-mark'); const r = m?.getBoundingClientRect(); return p ? [p.innerText.trim(), m?.tagName ?? null, m?.nextElementSibling?.textContent?.trim(), !!(r && r.width > 0 && r.height > 0)] : null; })()`),
-      ['', 'BUTTON', 'Use unknown. Antigravity’s session history isn’t read yet.', true]);
-    check('a tool whose records start within 30 days puts No use seen · records from <date> in its clock card, and the cell says no use seen with that date on hover',
-      /^No use seen · records from [A-Z][a-z]{2} \d+\.$/.test((await a.run(`document.getElementById(${JSON.stringify(piId)})?.querySelector('.info-card')?.textContent?.trim() ?? ''`)))
-      && (await a.run(`document.getElementById(${JSON.stringify(piId)})?.innerText?.trim() ?? null`)) === ''
+    same('a tool whose history isn’t read yet (Antigravity) draws no bare clock mark on the opened row',
+      await a.exists(byId(agyId)), false);
+    check('a tool whose records start within 30 days draws no bare clock mark on an unused line, while the row cell still says no use seen with that date on hover',
+      !(await a.exists(byId(piId)))
       && (await figures()).standup === 'no use seen' && /^No use seen · records from [A-Z][a-z]{2} \d+\./.test((await titles()).standup ?? ''),
-      [await a.text(byId(piId)), (await figures()).standup, (await titles()).standup]);
+      [await a.exists(byId(piId)), (await figures()).standup, (await titles()).standup]);
     await a.click(byId(rowPart('open', 'skills', 'standup')));
     // Also bring OpenCode into this Overview check so Pi, OpenCode, and Antigravity are all verified together in YOUR TOOLS.
     mkdirSync(join(openCodeDir, 'skills'), { recursive: true });
@@ -22617,7 +22626,7 @@ async function libraryFlow() {
       await o.exists('#header .band-profile'),
       (await o.text('#status-profile'))?.trim(),
       await o.exists(benchEnds)],
-    [true, true, 'On in Claude Code · also read by OpenCode', [false, null], null, 'Reads Claude Code’s copy', 'Kept out of this tool, but it still has it another way. OpenCode reads Claude Code’s copy, in Claude Code’s skills folder. Keeping it out stops only a folder of Central Knot’s here.',
+    [true, true, 'On in Claude Code · also read by OpenCode', [false, null], null, 'Reads Claude Code’s copy', 'Kept out of this tool, but OpenCode reads Claude Code’s copy. Keeping it out stops only a folder of Central Knot’s here.',
       '', true, 'bench-runner is on in Claude Code. OpenCode reads it too.', false, 'Everyday · changed', false]);
   const checkFitsAt860 = async (win, expected, shotName) => {
     await sizeTo(win, 860, 600);
@@ -29192,8 +29201,9 @@ async function libraryLinesFlow() {
   same('no line of the opened row sends him to the plugin’s page; strip names plugin/version/where/Its page without follows; In each tool card explains item-only switches and following',
     [await a.run(`[...document.querySelectorAll('.details .details-tool')].some(line => /plugin’s page|Plugin marketplaces/.test(line.textContent))`),
       await a.text('.details .plugin-strip'),
-      (await toolsCardText()).includes('Off switches here are for this item only.') && (await toolsCardText()).includes('Copies placed here follow varo-incident-response’s updates')],
-    [false, `varo-incident-response 1.10.0·in Claude Code·Its page`, true]);
+      await toolsCardText()],
+    [false, `varo-incident-response 1.10.0·in Claude Code·Its page`,
+      'A switch here switches or puts only this item in that tool; copies placed here follow varo-incident-response’s updates. Hooks and commands come only with the whole plugin.']);
   // Example 10: Codex reads its own manifest, which isn't read here, and loads no plugin's agents: nothing counted for it.
   same('Codex loads no plugin’s agents: its line on an agent puts it there alone via uniform Off switch, with no Install beside it and no repeated Will follow',
     [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('agents', lead, 'codex-cli'))}))`), await a.exists(allOf('agents', lead, 'codex-cli')), await lineOf('Codex')],
@@ -29230,7 +29240,7 @@ async function libraryLinesFlow() {
   const installedLine = await lineOf('Copilot CLI'), installedSaid = await resultOf('Copilot CLI');
   check('done: its result has a line of its own under Copilot CLI’s, counted without claiming on, with what Copilot CLI needs and Undo; the line names what goes with the plugin',
     /^Installed varo-incident-response in Copilot CLI: 1 skill, 1 MCP server and 1 agent\. In Copilot CLI, start a new session\.$/.test(installedSaid?.[0] ?? '') && installedSaid?.[1]
-    && installedLine === 'With 1 skill and 1 MCP server', [installedLine, installedSaid]);
+    && installedLine === 'With the plugin · 1 skill and 1 MCP server', [installedLine, installedSaid]);
   // Pictured at the smallest window (the rail, then the sidebar open) and the largest.
   const pictures = async name => { if (!shots) return; for (const [width, height, rail] of [[...SMALLEST, true], [...SMALLEST, false], [2560, 1440, false]]) {
     await sizeTo(a, width, height); if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle'); await a.shot(`${name}-${width}${rail ? '-rail' : ''}`); } await fullSize(a); };
@@ -29273,7 +29283,7 @@ async function libraryLinesFlow() {
   await until(() => a.exists(act('agents', lead, 'copilot-cli')));
   const copilotLineBefore = await lineOf('Copilot CLI');
   same('installed there, the agent’s Copilot CLI line turns the whole plugin off, saying what goes with it',
-    [await label(act('agents', lead, 'copilot-cli')), copilotLineBefore], ['Turn the plugin off', 'With 1 skill and 1 MCP server']);
+    [await label(act('agents', lead, 'copilot-cli')), copilotLineBefore], ['Turn the plugin off', 'With the plugin · 1 skill and 1 MCP server']);
   await a.click(act('agents', lead, 'copilot-cli'));
   await idle();
   const copilotEnabled = () => JSON.parse(readNow(join(home, '.copilot/config.json')) || '{"installedPlugins":[]}').installedPlugins.find(each => each.name === plugin)?.enabled;
@@ -29282,7 +29292,7 @@ async function libraryLinesFlow() {
   const skillSwitchState = (skillName, tool) => a.run(`(() => { const s = document.querySelector('#pskill-0-${plugin}-${skillName}-${tool}'); return s ? [s.getAttribute('aria-checked'), s.disabled, !!s.closest('.skill-switch')?.querySelector('.skill-switch-lock')] : null; })()`);
   same('off from Library line: Copilot CLI disabled, copilot-cli in record except, row switch partial, line offers Turn the plugin on, result names the same parts as the line',
     [copilotEnabled(), entryNow(plugin)?.except.includes('copilot-cli'), await rowSwitchState('agents', lead), await label(act('agents', lead, 'copilot-cli')),
-      ((await resultOf('Copilot CLI'))?.[0] ?? '').startsWith(`Turned off ${plugin} in Copilot CLI, with its ${copilotLineBefore.replace(/^With /, '')}.`)],
+      ((await resultOf('Copilot CLI'))?.[0] ?? '').startsWith(`Turned off ${plugin} in Copilot CLI, with its ${copilotLineBefore.replace(/^With the plugin · /, '')}.`)],
     [false, true, ['true', true], 'Turn the plugin on', true]);
   await a.click(byId(rowPart('line-undo', 'agents', lead, 'copilot-cli')));
   await idle();
@@ -29337,17 +29347,20 @@ async function libraryLinesFlow() {
   await open('skills', triage);
   await until(() => a.exists(act('skills', triage, 'pi-cli')));
   await until(async () => (await a.run(`document.querySelector(${JSON.stringify(uninstallOf('skills', triage, 'claude-cli'))})?.title ?? ''`)).includes('uninstall it to place just this skill here.'), 10000);
-  same('Claude Code’s line shows static On and compact With the plugin · parts with explanation on Uninstall title; Pi’s line puts the item alone as an Off switch without inline cue, Put <plugin>’s eligible items here beside it, and In each tool card holds follows/item-only',
+  same('Claude Code’s line shows static On and compact With the plugin · parts with explanation on Uninstall title/aria-description and In each tool card; Pi’s line puts the item alone as an Off switch without inline cue, Put <plugin>’s eligible items here beside it, and In each tool card explains switches/updates/hooks',
     [await lineOf('Claude Code'),
       await a.run(`document.querySelector(${JSON.stringify(uninstallOf('skills', triage, 'claude-cli'))})?.closest('.details-tool')?.querySelector('.tool-switch-word-own')?.textContent?.trim() ?? null`),
+      await a.run(`document.querySelector(${JSON.stringify(uninstallOf('skills', triage, 'claude-cli'))})?.getAttribute('aria-description') ?? ''`),
       await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label'), e.title] : null)(document.querySelector(${JSON.stringify(act('skills', triage, 'pi-cli'))}))`),
       await label(allOf('skills', triage, 'pi-cli')),
       await a.run(`document.querySelector(${JSON.stringify(allOf('skills', triage, 'pi-cli'))})?.title`), await lineOf('Pi'), await a.exists('.details .plugin-strip-follows'),
-      (await toolsCardText()).includes('Off switches here are for this item only.') && (await toolsCardText()).includes('Copies placed here follow varo-incident-response’s updates')],
+      await toolsCardText()],
     ['With the plugin · 1 other skill, 1 MCP server and 1 agent', 'On',
+      'Claude Code loads plugins whole: uninstall it to place just this skill here.',
       ['switch', 'false', 'Put only incident-triage here', 'Puts only incident-triage into Pi, following varo-incident-response.'],
       'Put varo-incident-response’s eligible items here',
-      'Puts varo-incident-response’s skills, agents and MCP servers into Pi, following the plugin.', '', false, true]);
+      'Puts varo-incident-response’s skills, agents and MCP servers into Pi, following the plugin.', '', false,
+      'A switch here switches or puts only this item in that tool; copies placed here follow varo-incident-response’s updates. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole: uninstall it to place just this skill here.']);
   const triageOpened = await openedRowStats(a, row('skills', triage));
   check('opened plugin skill stays within word cap', triageOpened.words <= 108, triageOpened);
   await sizeTo(a, ...SMALLEST);
@@ -29416,7 +29429,7 @@ async function libraryLinesFlow() {
   const mixedDetails = (await openedRowStats(a, row('skills', 'incident-triage'))).text;
   check('mixed row at 860 keeps from-the-plugin tag unclipped, sizes In each tool (?), moves following/detaching into the card, and drops the standing paragraph',
     mixedAt860.tagText === 'from the plugin varo-incident-response' && mixedAt860.tagVisible && mixedAt860.markSized
-    && /follow varo-incident-response’s updates.*hooks and commands can’t/i.test(mixedAt860.card) && !/From the plugin varo-incident-response\./.test(mixedDetails),
+    && /follow varo-incident-response’s updates.*Hooks and commands come only with the whole plugin\./.test(mixedAt860.card) && !/From the plugin varo-incident-response\./.test(mixedDetails),
     [mixedAt860, mixedDetails]);
   await fullSize(a);
   same('each placed item has its own switch in Pi, and the result is still in the header', [await a.exists(byId(rowPart('enable', 'skills', 'incident-triage', 'pi-cli'))), placedResult && await a.exists('#outcome-undo')], [true, true]);
@@ -29456,7 +29469,7 @@ async function libraryLinesFlow() {
   same('OpenCode’s line names his own that stays (without repeating Will follow), puts agent alone via uniform Off switch, and In each tool card states following once',
     [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('agents', 'incident-lead', 'opencode-cli'))}))`),
       await label(allOf('agents', 'incident-lead', 'opencode-cli')), await lineOf('OpenCode'), await a.exists('.details .plugin-strip-follows'),
-      (await toolsCardText()).includes('Copies placed here follow varo-incident-response’s updates')],
+      (await toolsCardText()).includes('A switch here switches or puts only this item in that tool; copies placed here follow varo-incident-response’s updates, and a change you make to it here makes it your own. Hooks and commands come only with the whole plugin.')],
     [['switch', 'false', 'Put only incident-lead here'], 'Put varo-incident-response’s eligible items here', 'Your own incident-triage stays as it is.', false, true]);
   await a.click(allOf('agents', 'incident-lead', 'opencode-cli'));
   await until(async () => /in OpenCode\./.test(await saidAnywhere('OpenCode')), 300);
@@ -29586,7 +29599,7 @@ async function libraryLinesFlow() {
   await until(() => a.exists(act('agents', 'incident-lead', 'copilot-cli')));
   const liveLineBefore = await lineOf('Copilot CLI');
   same('Copilot CLI loads it live: Turn the plugin off, as any other copy, with no removing wording', [await label(act('agents', 'incident-lead', 'copilot-cli')), liveLineBefore],
-    ['Turn the plugin off', 'With 1 skill and 1 MCP server']);
+    ['Turn the plugin off', 'With the plugin · 1 skill and 1 MCP server']);
   const liveOn = () => JSON.parse(readNow(copilotSettingsPath)).enabledPlugins?.[id];
   const liveCallsBefore = readNow(join(home, 'copilot-calls.txt'));
   await a.click(act('agents', 'incident-lead', 'copilot-cli'));
@@ -29595,7 +29608,7 @@ async function libraryLinesFlow() {
     [liveOn(), entryNow(plugin)?.except.includes('copilot-cli'), readNow(join(home, 'copilot-calls.txt')).slice(liveCallsBefore.length).trim(), await label(act('agents', 'incident-lead', 'copilot-cli')), (await resultOf('Copilot CLI'))?.[1]],
     [false, true, `plugin uninstall ${id}`, 'Turn the plugin on', true]);
   check('the line result names the plugin turned off in Copilot CLI and the same parts as the line before the click',
-    ((await resultOf('Copilot CLI'))?.[0] ?? '').startsWith(`Turned off varo-incident-response in Copilot CLI, with its ${liveLineBefore.replace(/^With /, '')}.`), await resultOf('Copilot CLI'));
+    ((await resultOf('Copilot CLI'))?.[0] ?? '').startsWith(`Turned off varo-incident-response in Copilot CLI, with its ${liveLineBefore.replace(/^With the plugin · /, '')}.`), await resultOf('Copilot CLI'));
   const liveCallsUndo = readNow(join(home, 'copilot-calls.txt'));
   await a.click(byId(rowPart('line-undo', 'agents', 'incident-lead', 'copilot-cli')));
   await idle();
@@ -29867,7 +29880,7 @@ async function libraryLinesFlow() {
     [await lineOf('Codex'),
       await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('agents', 'incident-lead', 'codex-cli'))}))`),
       await a.exists('.details .plugin-strip-follows'),
-      (await toolsCardText()).includes('Copies placed here follow varo-incident-response’s updates')],
+      (await toolsCardText()).includes('A switch here switches or puts only this item in that tool; copies placed here follow varo-incident-response’s updates, and a change you make to it here makes it your own. Hooks and commands come only with the whole plugin.')],
     ['', ['switch', 'false', 'Put only incident-lead here'], false, true]);
   await fitsAtMinimum(a, 'an agent of varo-incident-response opened, with six tools’ lines');
   for (const [width, height] of [[1280, 800], [1316, 819], [1728, 1117], [2560, 1440]]) { await sizeTo(a, width, height); same(`nothing cut off at ${width}×${height}: the plugin’s agent opened`, await a.run(CUT_OFF), []); await a.shot(`lines-agent-after-${width}`); }
@@ -29972,9 +29985,10 @@ async function pluginAloneFlow() {
     [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('skills', notes, 'copilot-cli'))}))`),
       await title(act('skills', notes, 'copilot-cli')), await lineOf('Copilot CLI'), await label(allOf('skills', notes, 'copilot-cli')),
       /^Comes whole/.test(await title(allOf('skills', notes, 'copilot-cli')) ?? ''), await a.exists('.details .plugin-strip-follows'),
-      (await aloneToolsCard()).includes('Off switches here are for this item only.') && (await aloneToolsCard()).includes('Copies placed here follow release-helper’s updates'),
+      await aloneToolsCard(),
       await a.run(`[...document.querySelectorAll('.details .details-tool-line')].filter(el => /follow/i.test(el.textContent ?? '')).length`)],
-    [['switch', 'false', 'Put only release-notes here'], 'Puts only release-notes into Copilot CLI, following release-helper.', '', 'Install whole plugin', true, false, true, 0]);
+    [['switch', 'false', 'Put only release-notes here'], 'Puts only release-notes into Copilot CLI, following release-helper.', '', 'Install whole plugin', true, false,
+      'A switch here puts only this item in that tool; the copy follows release-helper’s updates. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole: uninstall it to place just this skill here.', 0]);
   check('Install’s hover names what comes whole first', /^Comes whole, with 1 agent.*\. Installs release-helper in Copilot CLI\./.test(await title(allOf('skills', notes, 'copilot-cli')) ?? ''), await title(allOf('skills', notes, 'copilot-cli')));
   await sizeTo(a, ...SMALLEST);
   same('the opened row’s two acts on Copilot CLI’s line fit at 860', await a.run(CUT_OFF), []);
@@ -30040,7 +30054,23 @@ async function pluginAloneFlow() {
   same('clicking the line reload chip copies /skills reload and fits without clipping at 860',
     [copiedReload, await a.run(CUT_OFF)], ['/skills reload', []]);
   await a.run(`(() => { const i = document.querySelector('#find'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
   await a.settle();
+  const fitAfterPut860 = await a.run(`(() => {
+    const rowEl = document.querySelector('.ov-row.open[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}]');
+    rowEl?.scrollIntoView({ block: 'start' });
+    const tag = rowEl?.querySelector('.row-tag:not(.row-tag-source)')?.textContent?.trim() ?? null;
+    const list = rowEl?.closest('.scroll')?.getBoundingClientRect();
+    const lines = [...document.querySelectorAll('.details .details-tool')];
+    return {
+      tag,
+      count: lines.length,
+      allInView: !!list && lines.length === 6 && lines.every(el => { const r = el.getBoundingClientRect(); return r.top >= list.top - 1 && r.bottom <= list.bottom + 1; }),
+    };
+  })()`);
+  same('after Put only at 860×560, the opened row head says in 2 of 6 tools and all 6 tool lines stay in view', fitAfterPut860, { tag: 'in 2 of 6 tools', count: 6, allInView: true });
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await fullSize(a);
   same('line reload chip fits without clipping at 1316', await a.run(CUT_OFF), []);
   // W12 Deliverable 5: Pi, OpenCode and Antigravity keep their ordinary item switches AND quiet Put <plugin>’s eligible items here while unticked, with In each tool card noting update following once.
@@ -30048,7 +30078,7 @@ async function pluginAloneFlow() {
     [await Promise.all(['pi-cli', 'opencode-cli', 'antigravity-cli'].map(t => a.exists(byId(rowPart('enable', 'skills', 'release-notes', t))))),
       await Promise.all(['pi-cli', 'opencode-cli', 'antigravity-cli'].map(t => label(allOf('skills', 'release-notes', t)))),
       await a.exists('.details .plugin-strip-follows'),
-      (await aloneToolsCard()).includes('Copies placed here follow release-helper’s updates')],
+      (await aloneToolsCard()).includes('copies placed here follow release-helper’s updates')],
     [[true, true, true], ['Put release-helper’s eligible items here', 'Put release-helper’s eligible items here', 'Put release-helper’s eligible items here'], false, true]);
   await openedRowShots(a, 'alone-copilot-after');
   // Closed canonical row tag names ALL four confirmed-absent tools, including Codex (held by plugin, not in item.except), and stays visibly inside 40px bounds at 860×560 sidebar open (Deliverable 2).
