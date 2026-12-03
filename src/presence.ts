@@ -1,6 +1,7 @@
 // Which tools are in a home (presentTools) and which of them Central Knot manages (managedTools): every installed tool but
 // the ones whose Manage switch is off (share.ts SyncRecord leftOut, changed only by toolchoice.ts chooseTools). Central Knot
-// writes only in managed tools, and every page but Harnesses (a left-out tool's card and switch) and Sessions (whose costs are
+// writes only in managed tools, and every page but Harnesses (a left-out tool's card and switch), Overview's tools table
+// (a left-out tool's dimmed row with Manage) and Sessions (whose costs are
 // read from every installed tool's history, managed or not: SESSION_TOOLS) shows only those as tools, so the rule lives here,
 // once, for the main process and the page alike. Not here: turning the switch (toolchoice.ts), each tool's definition
 // (harnesses.ts) and what is read of it in a home (discovery.ts).
@@ -30,7 +31,7 @@ export const presentTools = (snapshots: Snapshot[]): HarnessId[] => snapshots.fi
 /**
  * The tools Central Knot manages in this home, in discovery order: the installed ones the sync record doesn't leave out.
  * Skills, MCP servers, agents, plugins, plugin updates and instruction files all go by these, in the pass and on the pages,
- * so a tool left out is neither written nor shown anywhere but on its Harnesses card. A tool installed later is managed by
+ * so a tool left out is neither written nor shown anywhere but on its Harnesses card and dimmed in place in Overview's tools table. A tool installed later is managed by
  * itself; one left out stays left out when it is uninstalled and installed again.
  */
 export const managedTools = (snapshots: Snapshot[], leftOut: readonly HarnessId[] = []): HarnessId[] => presentTools(snapshots).filter(tool => !leftOut.includes(tool));
