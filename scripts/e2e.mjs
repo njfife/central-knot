@@ -9613,7 +9613,7 @@ async function pluginRowsFitFlow() {
     6: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Puts items in'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Puts items in'], ['Antigravity', 'Antigravity', 'Antigravity', 57, 'Puts items in']],
   };
   const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
-  const EVERY_CARD_BASE = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
+  const EVERY_CARD_BASE = `On puts it in all tools that take it. Off turns it off in all tools; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
   const everyCard = tools => `${EVERY_CARD_BASE} Columns: ${tools.map(([full]) => full).join(', ')}.`;
   const columnsCard = tools => `${TOOL_BOX_HELP} Columns: ${tools.map(([full]) => full).join(', ')}.`;
   const readHeaders = (iconsOnly = false) => a.run(`(() => {
@@ -9934,6 +9934,14 @@ async function pluginRowsFitFlow() {
         same('at 860 compact, Plugin (?) visibly includes Columns in order', iconCardText, everyCard(expectedTools[6]));
         await checkCard(a, 'plugin-switch-info', everyCard(expectedTools[6]),
           'with 6 tools at 860×528, Plugin (?) opens its card clear of the status bar');
+        if (await a.run(`!!document.getElementById('plugins-select') && !document.getElementById('plugins-select').disabled`)) {
+          await a.click('#plugins-select');
+          same('in Select icons-only at 860×528, Tool columns (?) stays visible beside Plugin',
+            await a.run(`!!document.querySelector('.plugin-table .ov-head .ov-name .plugin-columns-only-icons #plugin-columns-info')?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`), true);
+          await checkCard(a, 'plugin-columns-info', columnsCard(expectedTools[6]),
+            'in Select icons-only at 860×528, Tool columns (?) names every tool column clear of the status bar');
+          await a.click('#plugins-select-done');
+        }
       } else check('with 6 tools at 860×528, Plugin (?) info mark exists', false);
     } else if (tools === 6) {
       await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
@@ -13221,7 +13229,7 @@ esac
     return [nameHead?.innerText.trim(), nameHead?.getAttribute('aria-label'), !!head.querySelector('.plugin-head-every, .hint-long, .hint-short, .plugin-hint'), tools];
   })()`), ['Plugin', 'Plugin', false, [[true, 'Claude', 'Claude Code · Installs plugin', 'Claude Code'], [true, 'Pi', 'Pi · Puts items in', 'Pi']]]);
   if (await a.exists('#plugin-switch-info')) {
-    await checkCard(a, 'plugin-switch-info', 'On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out. Columns: Claude Code, Pi.',
+    await checkCard(a, 'plugin-switch-info', 'On puts it in all tools that take it. Off turns it off in all tools; nothing is uninstalled. A striped switch: on, with a tool off or kept out. In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out. Columns: Claude Code, Pi.',
       'Plugin marketplaces’ Plugin (?) card explains On, Off, stripes, tool boxes and column order');
   } else check('Plugin marketplaces’ Plugin (?) info mark exists', false);
   const marks = (plugin = 'issue-tracker') => a.run(`[...document.querySelectorAll('[data-plugin="${plugin}"] .cell-button')].map(cell => cell.dataset.state)`);
@@ -13854,23 +13862,52 @@ esac
   await a.settle();
   const setRail = async rail => { if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle'); await a.settle(); };
 
-  // Left switch column visible name: All tools when table >= 820px (1316), All when narrower (860), no duplicate title hover.
+  // Left switch column visible name: All at every width (accessible All tools, no duplicate hover), fold aligned with plugin names at 1316, and instructions-only reason visible outside Select too.
   await sizeTo(a, 1316, 819); await setRail(false);
   const wideAll = await a.run(`(() => { const el = document.querySelector('.plugin-table .ov-head .plugin-head-all'); return el ? [el.innerText.trim(), el.getAttribute('aria-label'), el.getAttribute('aria-describedby'), el.hasAttribute('title'), el.scrollWidth <= el.clientWidth + 1] : null; })()`);
+  await a.click('#pparts-0-style-notes');
+  for (let tries = 0; tries < 40 && !(await a.exists('#pparts-panel-0-style-notes .plugin-group, #pparts-panel-0-style-notes .plugin-muted')); tries++) await wait(100);
+  await a.settle();
+  const foldAlign1316 = await a.run(`(() => {
+    const nameEl = document.querySelector('[data-plugin="style-notes"] .plugin-row-open');
+    const foldBody = document.querySelector('#pparts-panel-0-style-notes .plugin-group, #pparts-panel-0-style-notes .plugin-muted');
+    const cantEl = document.querySelector('[data-plugin="style-notes"] .plugin-row-cant-select');
+    return {
+      aligned: !!nameEl && !!foldBody && Math.abs(nameEl.getBoundingClientRect().left - foldBody.getBoundingClientRect().left) <= 1,
+      cantOutsideSelect: cantEl?.innerText.trim() ?? null,
+    };
+  })()`);
+  await a.click('#pparts-0-style-notes');
+  await a.settle();
+  same('at 1316×819 open, an open fold aligns directly with plugin names and style-notes shows its reason outside Select too',
+    foldAlign1316, { aligned: true, cantOutsideSelect: 'No tool reads these files by itself.' });
   await sizeTo(a, 860, 560); await setRail(false);
   const narrowAll = await a.run(`(() => { const el = document.querySelector('.plugin-table .ov-head .plugin-head-all'); return el ? [el.innerText.trim(), el.getAttribute('aria-label'), el.hasAttribute('title'), el.scrollWidth <= el.clientWidth + 1] : null; })()`);
-  same('left switch column reads All tools at 1316 and All at 860, keeps accessible context, and adds no duplicate hover',
-    [wideAll, narrowAll], [['All tools', 'Every tool', 'plugin-switch-info-card', false, true], ['All', 'Every tool', false, true]]);
+  same('left switch column reads All at both 1316 and 860, keeps All tools accessible context, and adds no duplicate hover',
+    [wideAll, narrowAll], [['All', 'All tools', 'plugin-switch-info-card', false, true], ['All', 'All tools', false, true]]);
 
-  // Enter Select with ordinary folded result band showing (from Undo above); verify sticky bounds, hit-testing, chevrons, and unselectable reason at 1316 & 860 (open & rail).
+  // Produce a real, non-fading ordinary result band with a 2-tool Reload steps fold (release-helper enables in Claude Code with commands -> /reload-plugins; extra-01 puts its skill in Pi -> /reload and fails in Claude Code so the band never auto-fades).
+  if (await switchIs('#pswitch-0-release-helper') !== 'false') {
+    await a.click('#pswitch-0-release-helper');
+    await done();
+  }
   await a.click('#plugins-select');
+  await a.click('#ptick-0-release-helper');
   await a.click('#ptick-0-extra-01');
+  await a.click('#plugins-select-on');
+  await done();
+
+  // Enter Select with ordinary folded result band showing; verify sticky bounds, hit-testing, chevrons, full-contrast unselectable reason, and Reload steps toggle at 1316 & 860.
+  await a.click('#plugins-select');
+  await a.click('#ptick-0-extra-02');
   const checkPinnedBoth = (label) => a.run(`(() => {
     const box = document.getElementById('plugins-scroll');
     const bar = document.getElementById('plugins-select-bar');
     const done = document.getElementById('plugins-select-done');
     const head = document.querySelector('.plugin-table .ov-head');
     const rows = [...document.querySelectorAll('.plugin-table .plugin-row')];
+    const resBand = document.querySelector('.header-result #plugins-result');
+    const hasResultBand = !!resBand && resBand.getBoundingClientRect().height > 15;
     box.scrollTop = 200;
     const br = box.getBoundingClientRect(), sr = bar.getBoundingClientRect(), hr = head.getBoundingClientRect();
     const dr = done?.getBoundingClientRect();
@@ -13884,9 +13921,13 @@ esac
     const cantEl = document.querySelector('[data-plugin="style-notes"] .plugin-row-cant-select');
     const cantRect = cantEl?.getBoundingClientRect();
     const cantVisible = !!cantEl && cantEl.innerText.trim() === 'No tool reads these files by itself.' && !!cantRect && cantRect.width > 20 && cantRect.height > 10 && cantEl.scrollWidth <= cantEl.clientWidth + 1;
-    const partsEnabled = !document.getElementById('pparts-0-style-notes')?.disabled;
+    const aboutEl = document.querySelector('[data-plugin="style-notes"] .plugin-row-about');
+    const fullContrast = !!aboutEl && getComputedStyle(aboutEl).opacity === '1';
+    const partsBtn = document.getElementById('pparts-0-style-notes');
+    const partsEnabled = !!partsBtn && !partsBtn.disabled;
     return {
       label: ${JSON.stringify(label)},
+      hasResultBand,
       scrolled: box.scrollTop >= 150,
       barFlush: Math.abs(sr.top - br.top) <= 1 && sr.height >= 30,
       seamFlush: Math.abs(hr.top - sr.bottom) <= 1 && hr.height >= 36,
@@ -13896,16 +13937,56 @@ esac
       doneButtons,
       chevrons,
       cantVisible,
+      fullContrast,
       partsEnabled,
     };
   })()`);
   for (const [w, h, rail] of [[1316, 819, false], [1316, 819, true], [860, 560, true], [860, 560, false]]) {
     await sizeTo(a, w, h); await setRail(rail);
     const tag = `${w}x${h}-${rail ? 'rail' : 'open'}`;
-    same(`in Select with ordinary result band at ${tag}, both bars stay pinned & hit-testable over scrolling rows, one Done shows, chevrons hide, and unselectable reason stays visible`,
+    same(`in Select with ordinary result band at ${tag}, both bars stay pinned & hit-testable over scrolling rows, one Done shows, chevrons hide, and unselectable reason stays full contrast`,
       await checkPinnedBoth(tag),
-      { label: tag, scrolled: true, barFlush: true, seamFlush: true, hitDone: true, hitHead: true, rowPassedUnder: true, doneButtons: 1, chevrons: 0, cantVisible: true, partsEnabled: true });
+      { label: tag, hasResultBand: true, scrolled: true, barFlush: true, seamFlush: true, hitDone: true, hitHead: true, rowPassedUnder: true, doneButtons: 1, chevrons: 0, cantVisible: true, fullContrast: true, partsEnabled: true });
   }
+
+  // Opening Reload steps near the one-row threshold unpins .ov-head without a redraw, and closing it pins .ov-head again.
+  await sizeTo(a, 860, 560); await setRail(true);
+  const reloadH = await a.run(`(() => {
+    const toggle = document.getElementById('outcome-reloads-toggle');
+    const box = document.getElementById('plugins-scroll'), bar = document.getElementById('plugins-select-bar');
+    const head = document.querySelector('.plugin-table .ov-head'), row = document.querySelector('.plugin-table .plugin-row');
+    if (!toggle || !box || !bar || !head || !row) return null;
+    const need = Math.floor(bar.getBoundingClientRect().height) + head.getBoundingClientRect().height + row.getBoundingClientRect().height;
+    return Math.max(320, Math.round(window.innerHeight - (box.clientHeight - need) + 15));
+  })()`);
+  check('ordinary multi-tool result carries a collapsible Reload steps fold', typeof reloadH === 'number', reloadH);
+  await sizeTo(a, 860, reloadH);
+  const headState = () => a.run(`(() => {
+    const page = document.querySelector('.market-page'), head = document.querySelector('.plugin-table .ov-head');
+    const bar = document.getElementById('plugins-select-bar'), box = document.getElementById('plugins-scroll');
+    box.scrollTop = 180;
+    const br = box.getBoundingClientRect(), sr = bar.getBoundingClientRect(), hr = head.getBoundingClientRect();
+    return {
+      unstick: page.classList.contains('plugin-head-unstick'),
+      headPos: getComputedStyle(head).position,
+      barFlush: Math.abs(sr.top - br.top) <= 1,
+      seamFlush: Math.abs(hr.top - sr.bottom) <= 1,
+    };
+  })()`);
+  const beforeReload = await headState();
+  await a.click('#outcome-reloads-toggle');
+  await a.settle();
+  const openReload = await headState();
+  await a.click('#outcome-reloads-toggle');
+  await a.settle();
+  const closedReload = await headState();
+  same('near the one-row threshold in Select, opening Reload steps lets .ov-head go while Select bar stays pinned, and closing it pins .ov-head again',
+    [beforeReload, openReload, closedReload],
+    [
+      { unstick: false, headPos: 'sticky', barFlush: true, seamFlush: true },
+      { unstick: true, headPos: 'static', barFlush: true, seamFlush: false },
+      { unstick: false, headPos: 'sticky', barFlush: true, seamFlush: true },
+    ]);
 
   // Table-end behavior & fold nearest branch while selecting at 860×560 rail.
   await sizeTo(a, 860, 560); await setRail(true);
@@ -13972,7 +14053,7 @@ esac
 
   // Tall expanded problem result at 860×560 (rail and open sidebar): tool head lets go first while Select bar stays pinned and hit-testable!
   await a.click('#plugins-select');
-  for (let i = 1; i <= 6; i++) await a.click(`#ptick-0-extra-0${i}`);
+  for (let i = 2; i <= 6; i++) await a.click(`#ptick-0-extra-0${i}`);
   await a.click('#plugins-select-on');
   await done();
   for (let tries = 0; tries < 50 && !(await a.exists('#problems-show-all')); tries++) await wait(100);
@@ -14000,6 +14081,11 @@ esac
     same(`with a tall expanded problem result at 860×560 (${rail ? 'rail' : 'open'}), the tool head lets go while Select’s bar stays pinned and hit-testable`,
       tallCheck, { unstickClass: true, headPos: 'static', headScrolledAway: true, barPos: 'sticky', barFlush: true, hitDone: true });
   }
+  // Collapsing the tall expanded problem result while Select is still active pins the tool head again.
+  await a.click('#problems-show-all');
+  await a.settle();
+  same('collapsing the tall problem result (Show less) while still in Select pins the tool head again flush under Select’s bar',
+    await headState(), { unstick: false, headPos: 'sticky', barFlush: true, seamFlush: true });
   await a.click('#plugins-select-done');
   await a.run(`document.getElementById('report-dismiss')?.click()`);
   await a.settle();

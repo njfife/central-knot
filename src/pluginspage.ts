@@ -269,7 +269,8 @@ function pluginRow(
   marketIndex: number,
   plugin: PluginView,
   fold?: PluginFold,
-  select?: { sel: PluginSelect; eligible: string[]; state: ReturnType<typeof bulkState> },
+  cant?: string,
+  select?: { sel: PluginSelect; eligible: string[] },
   firstItems?: HarnessId,
 ): (HTMLElement | null)[] {
   const key = pluginKey(entry.source, plugin.name);
@@ -294,9 +295,9 @@ function pluginRow(
   const differing = view.tools.filter(tool => copyStale(entry, plugin.name, tool, compareTo, detail)).map(tool => names[tool]);
   const behind = [others.length ? otherVersionsLine(others) : '', differing.length ? `${andList(differing)} ${differing.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : ''].filter(Boolean).join(', ');
   const open = () => browse({ plugin: plugin.name });
-  const ticked = !!select && select.state.selectable && select.sel.ticked.has(plugin.name);
+  const ticked = !!select && !cant && select.sel.ticked.has(plugin.name);
   const pick = (event: MouseEvent) => {
-    if (!select?.state.selectable) return;
+    if (!select || cant) return;
     tickRow(plugin.name, select.eligible, event.shiftKey, select.sel);
     rerender();
   };
@@ -317,7 +318,7 @@ function pluginRow(
     },
   }, disclosure.label, icon('chevron-down', 12, 'plugin-parts-chevron')) : null;
   const leadControl = select
-    ? (select.state.selectable ? h('button.row-tick', {
+    ? (!cant ? h('button.row-tick', {
       type: 'button',
       id: `ptick-${marketIndex}-${plugin.name}`,
       role: 'checkbox',
@@ -327,13 +328,13 @@ function pluginRow(
       onclick: (event: MouseEvent) => { event.stopPropagation(); pick(event); },
     }, icon(ticked ? 'square-check' : 'square', 16)) : null)
     : pluginSwitch(view, entry, plugin, `pswitch-${marketIndex}-${plugin.name}`);
-  const cantSelect = !!select && !select.state.selectable;
+  const cantSelect = !!select && !!cant;
   const row = h(`div.ov-row.plugin-row${foldOpen ? '.plugin-row-expanded' : ''}${ticked ? '.row-ticked' : ''}${cantSelect ? '.plugin-row-unselectable' : ''}`, { role: 'row', 'data-plugin': plugin.name, ...(cantSelect ? {} : { onclick: select ? pick : open }) },
-    h('div.ov-managed.plugin-row-switch', { role: 'cell', ...(cantSelect && select.state.cant ? { title: select.state.cant } : {}) }, leadControl),
+    h('div.ov-managed.plugin-row-switch', { role: 'cell' }, leadControl),
     h('div.ov-name.plugin-row-name', { role: 'cell' },
       h(cantSelect ? 'span.plugin-row-open.plugin-row-unselectable' : 'button.plugin-row-open',
         cantSelect
-          ? { id: `popen-${marketIndex}-${plugin.name}`, tabindex: '0', 'aria-label': pluginTitle(plugin), 'aria-description': select.state.cant, title: select.state.cant }
+          ? { id: `popen-${marketIndex}-${plugin.name}`, tabindex: '0', 'aria-label': pluginTitle(plugin), 'aria-description': cant }
           : { type: 'button', id: `popen-${marketIndex}-${plugin.name}`, 'aria-label': select ? pluginTitle(plugin) : `Open ${pluginTitle(plugin)}`, onclick: (event: MouseEvent) => { event.stopPropagation(); if (select) pick(event); else open(); } },
         // The category pill is left out while that category is the filter: every row would say the same.
         // Version and chips stay in one group so a category chip moves with its version rather than sitting alone.
@@ -347,7 +348,8 @@ function pluginRow(
       // The description (clamped to 2 lines) above the row's left-aligned parts/Library action strip, which a click's note ends.
       (() => {
         const click = clickNote(entry, plugin.name, true);
-        const meta = partsBtn || remoteFrom || left || library || click || cantSelect
+        const rowCant = cant && cant !== left ? cant : undefined;
+        const meta = partsBtn || remoteFrom || left || library || click || rowCant
           ? h('span.plugin-row-meta', {},
             partsBtn,
             remoteFrom ? h('span.plugin-row-holds', { title: remoteFrom }, remoteFrom) : null,
@@ -356,7 +358,7 @@ function pluginRow(
               h('button.text-action', { type: 'button', id: `pleft-${marketIndex}-${plugin.name}`, onclick: (event: Event) => { event.stopPropagation(); browse({ tab: 'about' }); } }, 'see why')) : null,
             library,
             click,
-            cantSelect ? h('span.plugin-row-cant-select', {}, select.state.cant) : null)
+            rowCant ? h('span.plugin-row-cant-select', {}, rowCant) : null)
           : null;
         return h('span.plugin-row-line', {}, about ? h('span.plugin-row-about', { title: about }, about) : null, meta);
       })(),
@@ -461,15 +463,15 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
 }
 
 const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
-const EVERY_TOOL_CARD = `On puts it in every tool that takes it. Off turns it off in every tool; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
+const ALL_TOOLS_CARD = `On puts it in all tools that take it. Off turns it off in all tools; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
 
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
   const shown = shownPlugins(entry);
   const fold = activeFold(entry);
   const sel = activeSelect(entry);
-  const states = sel ? new Map(shown.map(plugin => [plugin.name, bulkState(view, entry, plugin)])) : undefined;
-  const eligible = sel ? shown.filter(plugin => states!.get(plugin.name)!.selectable).map(plugin => plugin.name) : [];
+  const states = new Map(shown.map(plugin => [plugin.name, bulkState(view, entry, plugin)]));
+  const eligible = sel ? shown.filter(plugin => states.get(plugin.name)!.selectable).map(plugin => plugin.name) : [];
   // One hint line per tool that can't take this marketplace, in the words its boxes use (pluginstatus.blocked).
   // A tool that takes no plugins at all (Pi) explains itself in its own boxes and the key: it is no hint here.
   const pluginColumns = view.tools.filter(tool => takesPlugins(tool));
@@ -484,8 +486,9 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const firstItems = nativeCount && itemCount ? view.tools.find(tool => !takesPlugins(tool)) : undefined;
   const colsText = columnsInfo(view.tools);
   const allState = sel ? headingState(eligible, sel) : 'false';
-  const allHead = (label: string, describedBy?: string) =>
-    h('div.ov-managed.plugin-head-all', { role: 'columnheader', 'aria-label': label, 'aria-describedby': describedBy }, 'All', h('span.plugin-head-all-rest', {}, ' tools'));
+  const allHead = (label: string, describedBy?: string) => h('div.ov-managed.plugin-head-all', { role: 'columnheader', 'aria-label': label, 'aria-describedby': describedBy }, 'All');
+  const iconsHelp = () => h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
+    'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', `${TOOL_BOX_HELP} ${colsText}`)));
   const toolRow = h(`div.ov-row${firstItems ? '.plugin-head-row' : '.ov-head'}`, { role: 'row' },
     sel
       ? [
@@ -497,15 +500,13 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
             disabled: !eligible.length,
             onclick: () => { tickHeading(eligible, sel); rerender(); },
           }, icon(allState === 'true' ? 'square-check' : allState === 'mixed' ? 'square-minus' : 'square', 16))),
-        h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin' }, 'Plugin'),
+        iconsHelp(),
       ]
       : someCan
-        ? [allHead('Every tool', infoCardId('plugin-switch-info')),
+        ? [allHead('All tools', infoCardId('plugin-switch-info')),
           h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
-            'Plugin', infoMark('plugin-switch-info', 'Plugin', [EVERY_TOOL_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))]
-        : [allHead('On or off'),
-          h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
-            'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', `${TOOL_BOX_HELP} ${colsText}`)))],
+            'Plugin', infoMark('plugin-switch-info', 'Plugin', [ALL_TOOLS_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))]
+        : [allHead('On or off'), iconsHelp()],
     view.tools.map(tool => {
       const role = takesPlugins(tool) ? 'Installs plugin' : 'Puts items in';
       const tip = `${names[tool]} · ${role}`;
@@ -533,11 +534,13 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const updateAll = behind.length > 1 ? h('p.market-hint', {}, icon('refresh-cw', 13, 'tone-warning'), h('span', {}, `${behind.length} plugins have an update. `,
     button({ variant: 'link', size: 'micro', id: `market-update-all-${marketIndex}`, label: 'Update all', disabled: acting() || !!sel, attrs: { title: updateAllTitle(view, entry, behind, shown) },
       onclick: () => void applyPluginOps(behind.flatMap(plugin => updateOps(view, entry, plugin))) }))) : null;
+  const cantOf = (p: PluginView) => { const st = states.get(p.name)!; return !st.selectable && (sel || (someCan && !viewStopped(view) && !!entry.switches?.[p.name])) ? st.cant : undefined; };
   const table = shown.length
-    ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head, shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, sel ? { sel, eligible, state: states!.get(plugin.name)! } : undefined, firstItems))), view.tools.length)
+    ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head,
+      shown.flatMap(plugin => pluginRow(view, entry, marketIndex, plugin, fold, cantOf(plugin), sel ? { sel, eligible } : undefined, firstItems))), view.tools.length)
     : null;
   return [
-    sel ? selectBar(entry, shown, states!, sel) : null,
+    sel ? selectBar(entry, shown, states, sel) : null,
     reasons.length && someCan ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, `${reasons.join(' ')} `,
       button({ variant: 'link', size: 'micro', label: 'See Harnesses', id: `market-tools-${marketIndex}`, onclick: () => showPage('harnesses') }))) : null,
     view.switchProblem ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, view.switchProblem)) : null,
