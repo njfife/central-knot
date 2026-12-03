@@ -39,8 +39,14 @@ document.addEventListener('keydown', event => {
   const edit = state.instructionEdit;
   // Only where the editor is on screen: Instructions, or a harness's Instructions tab.
   const shown = state.page === 'instructions' || (harnessTabShown() === 'instructions' && edit?.tool === state.harness);
-  if (event.key !== 'Escape' || !shown || edit?.stage !== 'review') return;
+  if (event.key !== 'Escape' || event.defaultPrevented || !shown || edit?.stage !== 'review') return;
   event.preventDefault();
+  if (edit.confirmDiscard) {
+    edit.confirmDiscard = false;
+    rerender();
+    document.getElementById(`ins-save-${edit.tool}`)?.focus();
+    return;
+  }
   leaveReview(edit.tool);
 });
 

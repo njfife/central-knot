@@ -82,9 +82,29 @@ function forgetLostHarness() {
   if (state.harness && !harnessPresent(state.home, state.harness)) {
     const lost = state.harness;
     state.harness = undefined;
+    forgetHarnessInsUi();
     if (state.outcome?.page === 'harnesses' && state.outcome.tool === lost) state.outcome = undefined;
   }
 }
+/** Harnesses Instructions tab UI: open inline edited-copy choice and inline base review. */
+export const harnessInsUi: { choose?: HarnessId; review?: boolean } = {};
+/** Drops Harnesses Instructions tab UI and any untyped stored base proposal opened there; typed drafts stay. */
+export function forgetHarnessInsUi() {
+  const inline = !!harnessInsUi.review;
+  harnessInsUi.choose = undefined;
+  harnessInsUi.review = undefined;
+  if (inline && state.baseEdit && !baseDraftTyped()) state.baseEdit = undefined;
+}
+/** Place captured when a base act starts, so late completion never crosses into another home, page, tool or tab. */
+interface ActionPlace { home?: string; page: Page; visit: number; tool?: HarnessId; tab?: HarnessTab }
+const actionPlace = (): ActionPlace => ({
+  home: state.home?.home, page: state.page, visit: state.visit,
+  tool: state.page === 'harnesses' ? state.harness : undefined, tab: harnessTabShown(),
+});
+const atActionPlace = (at: ActionPlace) => state.home?.home === at.home && state.page === at.page && state.visit === at.visit
+  && (at.page !== 'harnesses' || (state.harness === at.tool && harnessTabShown() === at.tab));
+const outcomeAt = (at: ActionPlace, fields: Omit<Outcome, 'page' | 'tool' | 'tab'>): Outcome =>
+  ({ page: at.page, ...(at.page === 'harnesses' ? { tool: at.tool, tab: at.tab } : {}), ...fields });
 /** The tab of the harness page on screen, if one is: Harnesses with a harness open that this home still manages. */
 export const harnessTabShown = (): HarnessTab | undefined => (state.page === 'harnesses' && state.harness && state.home && harnessManaged(state.home, state.harness) ? state.harnessTab : undefined);
 /** The kind whose table is on screen on a harness's page, if one is. */
@@ -518,7 +538,8 @@ export async function busy(message: string, work: (page: Page) => Promise<void>)
   // Back on the control that had it without scrolling to it; a control the work put in its place is scrolled to.
   const movedEl = moved ? (moved.id ? document.getElementById(moved.id) : (moved as HTMLElement).isConnected ? moved as HTMLElement : null) : null;
   const afterIds = typeof focusAfterBusy === 'string' ? [focusAfterBusy] : focusAfterBusy ?? [];
-  const next = movedEl ?? [...afterIds, focused].map(id => (id ? document.getElementById(id) : null)).find(Boolean);
+  const candidates = [...afterIds, ...(state.page === page ? [focused] : [])];
+  const next = movedEl ?? candidates.map(id => (id ? document.getElementById(id) : null)).find(Boolean);
   if (next) giveFocus(next, next === movedEl || next.id === focused);
   focusAfterBusy = undefined;
   // Any change may change what differs from the git repo.
@@ -546,6 +567,7 @@ function accept(view: HomeView): HomeView {
   // The base and its editor belong to the home they were read in.
   state.base = undefined;
   state.baseEdit = undefined;
+  forgetHarnessInsUi();
   state.draftPick = undefined;
   resetPageData(state.instructions);
   resetPageData(state.history);
@@ -1384,6 +1406,7 @@ export function showPage(page: Page, { repair = false, keepTable = false } = {})
   if (page !== state.page) leaveResults(page);
   if (state.page === 'profiles' && page !== 'profiles' && profileState.fromMenu) { profileState.changes = undefined; profileState.fromMenu = undefined; }
   if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); if (page === 'harnesses' && !keepTable) resetTablesForHarness(); }
+  if (page !== state.page) forgetHarnessInsUi();
   // Settings opens fresh (what its rows said last visit belongs to that visit); every other page reads its own data.
   state.page = page;
   if (page === 'settings') openSettings();
@@ -1718,6 +1741,8 @@ export interface Outcome {
   /** A saved instruction goes on its card (instructionspage.ts). */
   kind?: 'saved';
   tool?: HarnessId;
+  /** Harnesses tab this result belongs to, so moving off it drops it (places.ts syncHarnessPlace). */
+  tab?: HarnessTab;
   /** Offers a History link in the band ("History" when `refused`, else "Undo in History") and keeps the result out of the status bar (matrix.ts outcomeBand). */
   history?: boolean;
   /** Nothing was done, its reason the text: History is offered as itself, not as where its Undo is (matrix.ts outcomeBand). */
@@ -1876,10 +1901,12 @@ const undoInstruction = (file: InstructionFile, before: string) => busy('Undoing
  * the box scrolls within itself to show that line.
  */
 function focusEditor(id: string, headId: string, caret?: number) {
-  const target = document.getElementById(id), head = document.getElementById(headId), page = target?.closest('.scroll')?.getBoundingClientRect();
+  const raw = document.getElementById(id);
+  const target = (raw as HTMLButtonElement | null)?.disabled && id === 'base-save' ? document.getElementById('base-back') ?? raw : raw;
+  const head = document.getElementById(headId), page = target?.closest('.scroll')?.getBoundingClientRect();
   if (!target || !head || !page) return;
   target.focus({ preventScroll: true });
-  const box = target instanceof HTMLTextAreaElement && caret !== undefined ? target : undefined;
+  const box = typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement && caret !== undefined ? target : undefined;
   // How far down the caret's line ends: the height of the text up to it in a one-row box, wrapped lines counted. Measured
   // before the page scrolls, since the box is briefly one row tall.
   let lineEnd = 0;
@@ -1891,7 +1918,8 @@ function focusEditor(id: string, headId: string, caret?: number) {
     box.setSelectionRange(caret!, caret!);
   }
   const shows = (element: Element) => { const edges = element.getBoundingClientRect(); return edges.top >= page.top - 1 && edges.bottom <= page.bottom + 1; };
-  if (!shows(head) || !shows(target)) scrollIntoBox(head);
+  const review = head.closest('.base-review-card');
+  if (!shows(head) || !shows(target) || (review && !shows(review))) scrollIntoBox(head);
   if (box) box.scrollTop = lineEnd > box.clientHeight ? lineEnd - box.clientHeight / 2 : 0;
 }
 
@@ -1902,6 +1930,7 @@ export function startInstructionEdit(file: InstructionFile, caret?: number) {
   // A save on another card keeps its Undo there; any other result belongs to the last task.
   if (!(state.outcome?.kind === 'saved' && state.outcome.tool !== file.tool)) state.outcome = undefined;
   if (!openDraft(file, ownText(file), 'edit')) { rerender(); return; }
+  forgetHarnessInsUi();
   state.baseEdit = undefined;
   rerender();
   focusEditor(`ins-text-${file.tool}`, `ins-head-${file.tool}`, caret);
@@ -1913,6 +1942,7 @@ export const loadInstructionVersion = (file: InstructionFile, id: string) => ask
   const text = await api().instructionVersion(file.tool, id);
   if (text === undefined) { announce('That version is no longer kept.'); return; }
   if (!openDraft(file, text, 'review', true)) return;
+  forgetHarnessInsUi();
   state.baseEdit = undefined;
   state.outcome = undefined;
   announce('Review going back to the earlier version, then save to put it back.', true);
@@ -1964,6 +1994,7 @@ export function startTakeOut(file: InstructionFile) {
   if (askAboutOpenDraft()) return;
   if (!openDraft(file, withoutBase(file.text), 'review', true, true)) { rerender(); return; }
   state.outcome = undefined;
+  forgetHarnessInsUi();
   state.baseEdit = undefined;
   rerender();
   document.getElementById(`ins-save-${file.tool}`)?.focus();
@@ -1999,6 +2030,8 @@ export function startBaseEdit(draft: Omit<BaseEdit, 'hash' | 'stage'> & { stage?
   if (state.outcome?.kind !== 'saved') state.outcome = undefined;
   if (!draftUnsaved()) state.instructionEdit = undefined;
   state.draftPick = undefined;
+  if (state.page === 'harnesses') harnessInsUi.review = true;
+  else forgetHarnessInsUi();
   state.baseEdit = { stage: 'edit', ...draft, hash: state.base?.hash ?? '' };
   rerender();
   focusEditor(state.baseEdit.stage === 'edit' ? 'base-text' : 'base-save', 'base-head', caret);
@@ -2019,51 +2052,84 @@ function resyncDraft(edit: BaseEdit, why: string, ownBefore: string | undefined)
   if (state.base && (kind === 'putBack' || kind === 'update')) Object.assign(edit, { text: state.base.text, tools: state.base.tools });
   if (kind === 'copy') {
     const held = tool && fileOf(tool)?.base;
-    if (held?.state === 'edited' && held.copy?.trim()) edit.text = held.copy; else state.baseEdit = undefined;
+    if (held?.state === 'edited' && held.copy?.trim()) edit.text = held.copy;
+    else {
+      state.baseEdit = undefined;
+      forgetHarnessInsUi();
+    }
   }
 }
+
+/** Whether base controls on Harnesses can currently be focused and clicked. */
+const canActBase = () => !savingOff() && !toolDraftTyped() && !baseDraftTyped();
+/** Resting focus after a base act finishes without an open review or Undo band. */
+const baseRestFocus = (at: ActionPlace) => (at.page === 'harnesses' && at.tool
+  ? (canActBase() ? [`ins-base-go-${at.tool}`, `ins-edit-${at.tool}`, 'harness-tab-instructions'] : ['harness-tab-instructions'])
+  : (state.base?.text.trim() ? 'base-edit' : 'base-write'));
 
 /**
  * Saves the base and its tools, then updates every chosen file (INS-03, INS-04). `done` says what was asked for, in the result.
  * Undo puts the base, its tools and every file it wrote back as they were.
  */
 export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (written: string) => string) => busy('Saving the base instructions…', async () => {
-  focusAfterBusy = 'outcome-undo-base';
+  const at = actionPlace();
   const source = state.baseEdit?.source;
   const ownBefore = source?.kind === 'own' && source.tool ? ownText(fileOf(source.tool)!) : undefined;
-  const result = await api().applyBase({ ...request, expected: state.baseEdit?.hash ?? state.base?.hash ?? '' }, state.home!.home);
+  const result = await api().applyBase({ ...request, expected: state.baseEdit?.hash ?? state.base?.hash ?? '' }, at.home!);
+  if (state.home?.home !== at.home) return;
   await rereadInstructions();
+  if (state.home?.home !== at.home) return;
+  const here = atActionPlace(at);
   if (result.stopped) {
-    tell(undefined, result.stopped);
     // Changed since the review: the draft stays, now against the base and files as they are, and the review is shown again.
     if (state.baseEdit && result.changed) resyncDraft(state.baseEdit, result.stopped, ownBefore);
+    if (!here) return;
+    if (state.baseEdit) {
+      const stale = draftStale(state.baseEdit);
+      focusAfterBusy = savingOff() || toolDraftTyped() || stale.files.length > 0 || stale.base ? ['base-back'] : ['base-save', 'base-back'];
+    } else focusAfterBusy = baseRestFocus(at);
+    tell(undefined, result.stopped);
     return;
   }
   state.baseEdit = undefined;
-  // Back to the base card's rows, which now show each file's state; focus goes to the result's Undo.
-  scrollIntoBox(document.getElementById('base-card'));
+  if (!here) return;
+  forgetHarnessInsUi();
+  // On Instructions, back to the base card's rows, which now show each file's state; focus goes to the result's Undo.
+  if (at.page !== 'harnesses') scrollIntoBox(document.getElementById('base-card'));
+  focusAfterBusy = at.page === 'harnesses' && at.tool
+    ? ['outcome-undo-base', ...(canActBase() ? [`ins-edit-${at.tool}`] : []), 'outcome-dismiss', 'harness-tab-instructions']
+    : 'outcome-undo-base';
   const written = result.written.map(entry => entry.tool);
   const sessions = written.length ? ` Start a new ${written.length === 1 ? `${toolList(written)} session` : 'session in each'} for this to take effect.` : '';
   const created = result.written.filter(entry => entry.before === null).map(entry => entry.tool);
   const undoTitle = `Put the base instructions back as they were${written.length ? `, and ${fileNames(written)} as ${written.length === 1 ? 'it was' : 'they were'}` : ''}${created.length ? ` (${fileNames(created)}, which this save created, goes again)` : ''}`;
-  tell({ page: 'instructions', text: `${done(written.length ? fileNames(written) : '')}${leftText(result)}${sessions}`,
-    act: result.undo ? { label: 'Undo', id: 'outcome-undo-base', title: undoTitle, run: () => void undoBaseChange(result.undo!) } : undefined });
+  tell(outcomeAt(at, { text: `${done(written.length ? fileNames(written) : '')}${leftText(result)}${sessions}`,
+    act: result.undo ? { label: 'Undo', id: 'outcome-undo-base', title: undoTitle, run: () => void undoBaseChange(result.undo!) } : undefined }));
 });
 
 const undoBaseChange = (undo: BaseUndo) => busy('Undoing…', async () => {
+  const at = actionPlace();
   // Said for what this undo puts back: the base only if the save changed it (Put back and Update change files alone).
   const baseMoves = undo.text !== state.base?.text || undo.list.tools.join() !== state.base?.tools.join();
-  const result = await api().undoBase(undo, state.home!.home);
+  const result = await api().undoBase(undo, at.home!);
+  if (state.home?.home !== at.home) return;
   await rereadInstructions();
-  // Focus rests on the base card's own button: Edit, or Write when the undo emptied the base.
-  focusAfterBusy = state.base?.text.trim() ? 'base-edit' : 'base-write';
+  if (state.home?.home !== at.home || !atActionPlace(at)) return;
+  // Focus rests on the originating control on Harnesses, or the base card's own button on Instructions.
+  focusAfterBusy = baseRestFocus(at);
   if (result.stopped) { tell(undefined, result.stopped); return; }
   const back = result.written.map(entry => entry.tool);
-  if (!baseMoves && !back.length) { tell({ page: 'instructions', text: `Nothing was undone.${leftText(result, true)}` }); return; }
+  if (!baseMoves && !back.length) {
+    tell(outcomeAt(at, { text: `Nothing was undone.${leftText(result, true)}` }));
+    return;
+  }
   const what = baseMoves ? `The base instructions are back as they were${back.length ? `, and so ${back.length === 1 ? 'is' : 'are'} ${fileNames(back)}` : ''}`
     : `${fileNames(back)} ${back.length === 1 ? 'is' : 'are'} back as ${back.length === 1 ? 'it was' : 'they were'}`;
-  const shelves = [...(baseMoves ? ['the Base instructions card'] : []), ...back.map(tool => `${namedTools[tool]}’s card`)];
-  tell({ page: 'instructions', text: `${what}.${leftText(result, true)} What the undo replaced is under Earlier versions on ${andList(shelves)}.` });
+  const shelves = at.page === 'harnesses'
+    ? [...(baseMoves ? ['Base instructions on the Instructions page'] : []), ...back.map(tool => (tool === at.tool ? 'this file' : `${namedTools[tool]}’s file`))]
+    : [...(baseMoves ? ['the Base instructions card'] : []), ...back.map(tool => `${namedTools[tool]}’s card`)];
+  const where = at.page === 'harnesses' ? `(${andList(shelves)})` : `on ${andList(shelves)}`;
+  tell(outcomeAt(at, { text: `${what}.${leftText(result, true)} What the undo replaced is under Earlier versions ${where}.` }));
 });
 
 /** Loads an earlier base into the editor, at the review: going back is an ordinary save. */

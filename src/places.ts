@@ -5,7 +5,8 @@
 // moves included; a move to a page that starts at its top resets the area itself (pluginstate.ts browse, harnesspage.ts goHarness,
 // app.ts selectItem), as does a choice of which rows an item list holds (matrix.ts listFromTop).
 // app.ts placeNow is narrower: it names the table where an action's result belongs.
-import { absentKinds, filesSkillAvailable, harnessManaged, harnessPresent, leaveFiles, takeMove, machine, noToolManaged, rerender, showPage, state, type HarnessTab } from './app.ts';
+import { absentKinds, filesSkillAvailable, forgetHarnessInsUi, harnessManaged, harnessPresent, leaveFiles, takeMove, machine, noToolManaged, rerender, showPage, state,
+  type HarnessTab } from './app.ts';
 import { goHarness } from './harnesspage.ts';
 import { forgetManageQuestion } from './managecard.ts';
 import { openFiles } from './matrix.ts';
@@ -35,6 +36,10 @@ export function syncHarnessPlace(): { tool?: HarnessId; tab?: HarnessTab } {
   if (state.page !== 'harnesses' || !state.home) return {};
   const prev = state.harness, next = resolveHarness(state.home, undefined, { last: prev, tab: state.harnessTab });
   if (prev && next.tool !== prev) { forgetManageQuestion(prev); if (state.outcome?.page === 'harnesses' && state.outcome.tool === prev) state.outcome = undefined; }
+  if (!next.tool || next.tool !== prev || next.tab !== 'instructions') {
+    forgetHarnessInsUi();
+    if (state.outcome?.page === 'harnesses' && state.outcome.tab === 'instructions') state.outcome = undefined;
+  }
   state.harness = next.tool;
   if (next.tab) state.harnessTab = next.tab;
   return next;
