@@ -1292,6 +1292,11 @@ test('Populated Suggested marketplaces fold inside open + Add marketplace (with 
     assert.doesNotMatch(css, /\.market-suggested-sidebar/, 'obsolete .market-suggested-sidebar CSS deleted');
     const narrowMedia = css.slice(css.indexOf('@container content (width < 880px)'));
     assert.doesNotMatch(narrowMedia.slice(0, 1500), /\.market-add-head\s*\{\s*display:\s*none;/, 'Close button no longer hidden below 880px');
+    assert.doesNotMatch(css, /\.plugins-page\s+#add-marketplace:disabled/, 'disabled Add button styling is shared across pages via .market-add');
+    assert.match(css, /\.market-add\s+#add-marketplace:disabled/, 'shared .market-add #add-marketplace:disabled rule exists');
+    const marketNarrow = css.slice(css.indexOf('.market-layout { grid-template-columns'), css.indexOf('.market-layout { grid-template-columns') + 1500);
+    assert.match(marketNarrow, /\.market-list\s*>\s*\.market-add\s*\{/, 'narrow horizontal .market-add rule is scoped to marketplace strip');
+    assert.match(marketNarrow, /\.market-list\s*>\s*\.market-add\s+\.market-add-label\s*\{/, 'narrow hidden .market-add-label rule is scoped to marketplace strip');
     assert.doesNotMatch(css, /@media\s*\(max-height:\s*600px\)\s*\{[\s\S]*?\.plugins-page\s+\.plugin-table\s+\.ov-head\s*\{\s*position:\s*static;/, 'short-height media query keeps marketplace table head sticky');
   } finally {
     setRenderer(() => {});

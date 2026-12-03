@@ -5,16 +5,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Components, HarnessId, MarketplaceView, PluginsView } from '../src/types.ts';
-import { findNode, installDom, type FakeNode } from './domstub.ts';
+import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
-installDom({}, { userAgent: 'Linux' });
+let renderedBox: FakeNode | null = null;
+const pickedFolders: (string | undefined)[] = [];
+const addedSources: string[] = [];
+const declinedSources: [string, boolean | undefined][] = [];
+installDom({
+  pickMarketplaceFolder: async () => pickedFolders.shift(),
+  addMarketplace: async (source: string) => { addedSources.push(source); return { source, view: market.view }; },
+  declineMarketplace: async (source: string, again?: boolean) => { declinedSources.push([source, again]); return market.view; },
+}, { userAgent: 'Linux', byId: id => (renderedBox ? findById(renderedBox, id) : undefined) });
 
-const { state: app } = await import('../src/app.ts');
+const { setRenderer, state: app } = await import('../src/app.ts');
 const { owedTo } = await import('../src/pluginrecord.ts');
 const { market, resetMarket } = await import('../src/pluginstate.ts');
 const { ONLY_INSTRUCTIONS, toolNow } = await import('../src/pluginstatus.ts');
 const { putPageData } = await import('../src/pagedata.ts');
-const { boxVerdict, markCell, pluginsForTool, toolBox } = await import('../src/pluginparts.ts');
+const { addBox, boxVerdict, markCell, pluginsForTool, suggestions, toolBox } = await import('../src/pluginparts.ts');
 
 const parts = (overrides: Partial<Components> = {}): Components => ({
   skills: 0, commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false,
@@ -255,4 +263,87 @@ test('pluginsForTool handles missing CLI, preview-only / switchProblem keeping a
   assert.equal(piUnknown.hasUnknown, true);
   assert.deepEqual(piUnknown.available, []);
   resetMarket();
+});
+
+test('shared addBox and suggestions render open/collapsed forms, restore focus on Escape and Close, stay enabled in preview-only homes, and hide empty suggestions', () => {
+  resetMarket();
+  app.busy = undefined;
+  market.draftSource = '';
+  market.addOpen = false;
+
+  const previewEmptyView = {
+    ...buildView(['claude-cli'], [], { canWrite: false, reason: 'Preview only: read-only home.' }),
+    suggested: [{ source: 'anthropics/claude-plugins-official', name: 'claude-plugins-official', tools: ['claude-cli'] as HarnessId[] }],
+  } as unknown as PluginsView;
+  putPageData(market.read, previewEmptyView);
+
+  // 1. Open first-marketplace form: input, Add, Folder…, Other links infoMark, no Close button; Folder… and Add enabled in preview-only once non-blank.
+  const firstBox = addBox(true) as unknown as FakeNode;
+  renderedBox = firstBox;
+  assert.ok(findById(firstBox, 'marketplace-source'));
+  assert.ok(findById(firstBox, 'add-marketplace'));
+  assert.ok(findById(firstBox, 'pick-marketplace-folder'));
+  assert.ok(findById(firstBox, 'market-add-sources-info'));
+  assert.equal(findById(firstBox, 'close-add-marketplace'), undefined);
+  assert.equal('disabled' in findById(firstBox, 'pick-marketplace-folder')!.attrs, false, 'Folder… stays enabled in preview-only home');
+  assert.equal('disabled' in findById(firstBox, 'add-marketplace')!.attrs, true, 'Add stays disabled while blank');
+
+  market.draftSource = '/tmp/market';
+  const typedFirst = addBox(true) as unknown as FakeNode;
+  renderedBox = typedFirst;
+  assert.equal('disabled' in findById(typedFirst, 'add-marketplace')!.attrs, false, 'Add enables in preview-only home once text is entered');
+
+  // 2. suggestions returns null when empty (item-only or bundled), and renders Add + Don’t suggest when populated.
+  const noOffersView = buildView(['pi-cli'], []);
+  assert.equal(suggestions(noOffersView, 'first'), null, 'empty suggested returns null');
+  const offersNode = suggestions(previewEmptyView, 'first') as unknown as FakeNode;
+  assert.ok(offersNode);
+  assert.ok(findById(offersNode, 'suggested-add-anthropics-claude-plugins-official'));
+  assert.ok(findById(offersNode, 'suggested-no-anthropics-claude-plugins-official'));
+  assert.equal('disabled' in findById(offersNode, 'suggested-add-anthropics-claude-plugins-official')!.attrs, false, 'Suggested Add stays enabled in preview-only');
+  assert.equal('disabled' in findById(offersNode, 'suggested-no-anthropics-claude-plugins-official')!.attrs, false, 'Suggested decline stays enabled in preview-only');
+
+  // 3. Collapsed foot form: opens on click, Escape keeps draftSource & focuses #open-add-marketplace, Close clears draftSource & focuses #open-add-marketplace.
+  market.draftSource = 'owner/repo';
+  market.addOpen = false;
+  const redraw = () => { renderedBox = addBox(false, suggestions(previewEmptyView, 'add')) as unknown as FakeNode; };
+  setRenderer(redraw);
+  try {
+    redraw();
+    assert.ok(findById(renderedBox!, 'open-add-marketplace'));
+    assert.equal(findById(renderedBox!, 'marketplace-source'), undefined);
+
+    findById(renderedBox!, 'open-add-marketplace')!.click();
+    assert.equal(market.addOpen, true);
+    assert.ok(findById(renderedBox!, 'marketplace-source'));
+    assert.ok(findById(renderedBox!, 'close-add-marketplace'));
+    assert.ok(findById(renderedBox!, 'suggested-add-anthropics-claude-plugins-official'));
+
+    // Escape closes panel, keeps draftSource, and restores focus to #open-add-marketplace.
+    let prevented = false, stopped = false;
+    (renderedBox as unknown as { onkeydown?: (e: unknown) => void }).onkeydown?.({
+      key: 'Escape', defaultPrevented: false,
+      preventDefault() { prevented = true; },
+      stopPropagation() { stopped = true; },
+    });
+    assert.equal(prevented, true);
+    assert.equal(stopped, true);
+    assert.equal(market.addOpen, false);
+    assert.equal(market.draftSource, 'owner/repo', 'Escape preserves draftSource');
+    assert.ok(findById(renderedBox!, 'open-add-marketplace')!.focused > 0, 'Escape focuses #open-add-marketplace');
+
+    // Re-open, then Close clears draftSource and restores focus to #open-add-marketplace.
+    findById(renderedBox!, 'open-add-marketplace')!.click();
+    assert.equal(market.addOpen, true);
+    findById(renderedBox!, 'close-add-marketplace')!.click();
+    assert.equal(market.addOpen, false);
+    assert.equal(market.draftSource, '', 'Close clears draftSource');
+    assert.ok(findById(renderedBox!, 'open-add-marketplace')!.focused > 0, 'Close focuses #open-add-marketplace');
+  } finally {
+    setRenderer(() => {});
+    renderedBox = null;
+    market.draftSource = '';
+    market.addOpen = false;
+    resetMarket();
+  }
 });

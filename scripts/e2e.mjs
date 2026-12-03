@@ -10133,10 +10133,13 @@ async function openCodeFlow() {
   for (let tries = 0; tries < 50 && /Reading marketplaces/.test(await a.text('#harness-body') ?? ''); tries++) await wait(100);
   await pictures(a, 'opencode-page-plugins');
   const ocPlugins = await a.text('#harness-body') ?? '';
-  check('its Plugins tab with no marketplaces says No plugin marketplaces yet. with a link to Plugin marketplaces and no tab-strip info mark',
-    ocPlugins.includes('No plugin marketplaces yet.')
-    && ocPlugins.includes('Plugins come from marketplaces. Add one on Plugin marketplaces.')
-    && (await a.exists('#harness-open-marketplaces'))
+  check('its Plugins tab with no marketplaces shows the open add box with no #harness-open-marketplaces link and no tab-strip info mark',
+    ocPlugins.includes('No marketplaces yet')
+    && ocPlugins.includes('A marketplace is a Git repository or folder that lists plugins. Adding one installs nothing.')
+    && (await a.exists('#marketplace-source'))
+    && (await a.exists('#add-marketplace'))
+    && (await a.exists('#pick-marketplace-folder'))
+    && !(await a.exists('#harness-open-marketplaces'))
     && !(await a.exists('#harness-plugins-about'))
     && !(await a.exists('#harness-browse-plugins')), [ocPlugins]);
   await a.click('#harness-tab-about');
@@ -14809,6 +14812,7 @@ esac
   await a.quit();
   await toolPluginsTabCases();
   await toolPluginsInPlaceCases();
+  await toolPluginsAddMarketplaceCases();
   await nameClashPage();
   await rootSkillPage();
 }
@@ -15363,7 +15367,7 @@ echo "$@" >> "$HOME/copilot.calls"
  * 2. All-clash and mixed-clash on Pi's Plugins tab (header reason + Undo Library changes; partial switch + itemsOnWords + (?) clash card).
  * 3. Undo while #harness-plugins-find hides the undone plugin (focus falls back to #harness-plugins-available-toggle / #harness-tab-plugins).
  * 4. Slow Install + switching tool/tab before completion (result/Undo stay off new tab, status bar announces, returns on Claude Code Plugins tab).
- * 5. Item-only home (Pi alone): 0 marketplaces shows No plugin marketplaces. explaining how Plugin marketplaces appears; with a marketplace in marketplaces.json loads without hanging,
+ * 5. Item-only home (Pi alone): 0 marketplaces shows the open add box directly (no Suggested, no dead link); with a marketplace in marketplaces.json loads without hanging,
  *    omits Its page and .result-link, puts items in, and undoes cleanly.
  */
 async function toolPluginsInPlaceCases() {
@@ -15638,7 +15642,7 @@ esac
   same('item-only Put in Pi parity: identical Pi files, Library records, and normalized History', hPiInstall, mPiInstall);
   same('item-only Undo parity: identical restored Pi files, Library records, and normalized History', hPiUndo, mPiUndo);
 
-  // 5. Item-only home (Pi alone, no native plugin tool): 0 marketplaces -> No plugin marketplaces. explaining how Plugin marketplaces appears; with marketplaces.json -> loads, omits Its page & .result-link, acts and undoes cleanly.
+  // 5. Item-only home (Pi alone, no native plugin tool): 0 marketplaces -> open add box directly (no Suggested, no dead link); with marketplaces.json -> loads, omits Its page & .result-link, acts and undoes cleanly.
   const piHome = join(scratch, 'home-3a-pi-only'), piData = join(scratch, 'data-3a-pi-only'), piTools = join(scratch, 'tools-3a-pi-only');
   mkdirSync(join(piHome, '.pi/agent'), { recursive: true });
   mkdirSync(join(piTools, '.local/bin'), { recursive: true });
@@ -15652,8 +15656,16 @@ esac
     await c.click('#harness-tab-plugins');
     for (let tries = 0; tries < 60 && /Reading marketplaces/.test(await c.text('#harness-body') ?? ''); tries++) await wait(100);
     const emptyPi = await c.text('#harness-body') ?? '';
-    check('item-only home with zero marketplaces loads cleanly and shows No plugin marketplaces. without yet or dead link',
-      !emptyPi.includes('Reading marketplaces') && emptyPi.includes('No plugin marketplaces.') && !emptyPi.includes('No plugin marketplaces yet.') && emptyPi.includes('A marketplace is added on Plugin marketplaces, which shows when a tool that takes plugins is managed.') && !(await c.exists('#harness-plugins-about')) && !(await c.exists('#harness-body button')),
+    check('item-only home with zero marketplaces loads cleanly and shows the open add box with no Suggested or dead link',
+      !emptyPi.includes('Reading marketplaces')
+      && emptyPi.includes('No marketplaces yet')
+      && emptyPi.includes('A marketplace is a Git repository or folder that lists plugins. Adding one installs nothing.')
+      && (await c.exists('#marketplace-source'))
+      && (await c.exists('#add-marketplace'))
+      && (await c.exists('#pick-marketplace-folder'))
+      && !(await c.exists('#harness-open-marketplaces'))
+      && !(await c.exists('.market-suggested'))
+      && !(await c.exists('#harness-plugins-about')),
       [emptyPi]);
 
     writeFileSync(join(piData, 'marketplaces.json'), JSON.stringify([market], null, 2));
@@ -15675,6 +15687,316 @@ esac
     same('no page errors in item-only Pi home', c.pageErrors, []);
   } finally {
     await c.quit();
+  }
+}
+
+/**
+ * Harnesses Plugins tab adding marketplaces in place:
+ * 1. Parity from identical made-up homes: adding on Plugin marketplaces vs Claude Code's Plugins tab produces identical
+ *    userData/marketplaces.json, normalized .central-knot/plugins.json, zero tool-file changes, zero new History entries,
+ *    and identical listed plugins (plus identical Remove from this list -> Add back parity).
+ * 2. Suggested offer decline + Undo on the tab, error band isolation + kept draft/focus, and 860×560 label/vertical layout.
+ * 3. Preview-only home: Folder… and Add stay enabled, adding a local marketplace opens Available plugins with disabled Install.
+ * 4. Item-only home (Pi alone): adding 1st marketplace from empty tab and 2nd marketplace from foot + Add marketplace, with Put in Pi + Undo.
+ */
+async function toolPluginsAddMarketplaceCases() {
+  const file = (root, rel, body) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), body); };
+  const market1 = join(scratch, 'market-3d-one'), market2 = join(scratch, 'market-3d-two');
+  file(market1, '.claude-plugin/marketplace.json', JSON.stringify({
+    name: 'team-alpha',
+    plugins: [
+      { name: 'audit-kit', description: 'Audit skill and MCP server.', version: '1.0.0', source: './plugins/audit-kit' },
+      { name: 'notes-kit', description: 'Notes skill.', version: '1.0.0', source: './plugins/notes-kit' },
+    ],
+  }, null, 2));
+  file(market1, 'plugins/audit-kit/skills/audit-check/SKILL.md', '---\nname: audit-check\ndescription: Audit skill.\n---\n\nAudit steps.\n');
+  file(market1, 'plugins/audit-kit/.mcp.json', JSON.stringify({ mcpServers: { 'audit-srv': { command: 'npx', args: ['-y', '@example/audit-mcp'] } } }, null, 2));
+  file(market1, 'plugins/notes-kit/skills/notes-sk/SKILL.md', '---\nname: notes-sk\ndescription: Notes skill.\n---\n\nNotes steps.\n');
+
+  file(market2, '.claude-plugin/marketplace.json', JSON.stringify({
+    name: 'team-beta',
+    plugins: [
+      { name: 'deploy-kit', description: 'Deploy skill.', version: '2.0.0', source: './plugins/deploy-kit' },
+    ],
+  }, null, 2));
+  file(market2, 'plugins/deploy-kit/skills/deploy-sk/SKILL.md', '---\nname: deploy-sk\ndescription: Deploy skill.\n---\n\nDeploy steps.\n');
+
+  const onlyEnv = { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' };
+  const installIdFor = (source, plugin) => harnessRowId('install', source, plugin);
+  const waitDone = async page => {
+    for (let tries = 0; tries < 80 && await page.run(`document.body.dataset.busy === 'true' || !!document.querySelector('[data-click="waiting"], [data-click="running"]')`); tries++) await wait(100);
+    await page.settle();
+  };
+  const typeSource = async (page, value) => {
+    await page.run(`(() => { const input = document.getElementById('marketplace-source'); input.focus(); input.value = ${JSON.stringify(value)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  };
+  const readJsonNorm = (path, home) => {
+    if (!existsSync(path)) return null;
+    const raw = readFileSync(path, 'utf8')
+      .replaceAll(home, '<HOME>')
+      .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '<TIME>');
+    return JSON.parse(raw);
+  };
+  const seedParity = name => {
+    const home = join(scratch, `home-3d-${name}`), data = join(scratch, `data-3d-${name}`), tools = join(scratch, `tools-3d-${name}`);
+    for (const dir of ['.claude/plugins', '.pi/agent']) mkdirSync(join(home, dir), { recursive: true });
+    writeFileSync(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: {} }, null, 2));
+    writeFileSync(join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: {} }, null, 2));
+    mkdirSync(join(tools, '.local/bin'), { recursive: true });
+    writeFileSync(join(tools, '.local/bin/claude'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0\nexit 9\n', { mode: 0o755 });
+    writeFileSync(join(tools, '.local/bin/pi'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.2" && exit 0\nexit 9\n', { mode: 0o755 });
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
+    return { home, data, tools };
+  };
+
+  // 1. Parity from identical made-up homes (Plugin marketplaces vs Claude Code Plugins tab, plus Remove -> Add back parity).
+  const sideA = seedParity('page'), sideB = seedParity('tab');
+  const toolTree = home => ({ claude: treeOf(join(home, '.claude')), pi: treeOf(join(home, '.pi')) });
+  const beforeA = toolTree(sideA.home), beforeB = toolTree(sideB.home);
+  let snapA, snapB, removedA, removedB, restoredA, restoredB;
+
+  const a = await launch(sideA.data, [], sideA.tools, onlyEnv);
+  try {
+    await a.click('#nav-plugins');
+    for (let tries = 0; tries < 60 && !(await a.exists('#marketplace-source')); tries++) await wait(100);
+    await typeSource(a, market1);
+    await a.click('#add-marketplace');
+    await waitDone(a);
+    for (let tries = 0; tries < 60 && !(await a.exists('[data-plugin="audit-kit"]')); tries++) await wait(100);
+    await a.click('#nav-harnesses');
+    await a.click('#harness-claude-cli');
+    await a.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && !(await a.exists(`#${installIdFor(market1, 'audit-kit')}`)); tries++) await wait(100);
+    snapA = {
+      markets: jsonOrNothing(join(sideA.data, 'marketplaces.json')),
+      pluginsRec: readJsonNorm(join(sideA.home, '.central-knot/plugins.json'), sideA.home),
+      historyCount: jsonOrNothing(join(sideA.home, '.central-knot/history.json'))?.events?.length ?? 0,
+      listed: await a.run(`[...document.querySelectorAll('.harness-plugin-avail strong')].map(e => e.firstChild?.textContent?.trim()).sort()`),
+      toolsUnchanged: JSON.stringify(toolTree(sideA.home)) === JSON.stringify(beforeA),
+    };
+    await a.click('#nav-plugins');
+    await a.click('#market-tab-about');
+    for (let tries = 0; tries < 60 && !(await a.exists('#forget-0')); tries++) await wait(100);
+    await a.click('#forget-0');
+    await waitDone(a);
+    for (let tries = 0; tries < 60 && !(await a.exists('#outcome-add-back')); tries++) await wait(100);
+    removedA = jsonOrNothing(join(sideA.data, 'marketplaces.json'));
+    await a.click('#outcome-add-back');
+    await waitDone(a);
+    for (let tries = 0; tries < 60 && !(await a.exists('[data-plugin="audit-kit"]')); tries++) await wait(100);
+    restoredA = {
+      markets: jsonOrNothing(join(sideA.data, 'marketplaces.json')),
+      listed: await a.run(`[...document.querySelectorAll('.plugin-row[data-plugin]')].map(e => e.dataset.plugin).sort()`),
+    };
+    same('no page errors on add-marketplace parity side A', a.pageErrors, []);
+  } finally {
+    await a.quit();
+  }
+
+  const b = await launch(sideB.data, [], sideB.tools, onlyEnv);
+  try {
+    await b.click('#nav-harnesses');
+    await b.click('#harness-claude-cli');
+    await b.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && !(await b.exists('#marketplace-source')); tries++) await wait(100);
+    same('empty Claude Code Plugins tab omits #harness-open-marketplaces and shows open add box',
+      [await b.exists('#harness-open-marketplaces'), await b.exists('#marketplace-source'), await b.exists('#add-marketplace'), await b.exists('#pick-marketplace-folder')],
+      [false, true, true, true]);
+    await typeSource(b, market1);
+    await b.click('#add-marketplace');
+    await waitDone(b);
+    for (let tries = 0; tries < 60 && !(await b.exists(`#${installIdFor(market1, 'audit-kit')}`)); tries++) await wait(100);
+    const afterAddB = await b.run(`({
+      availOpen: !!document.getElementById('harness-plugins-available')?.hasAttribute('open'),
+      focused: document.activeElement?.id,
+      status: document.getElementById('announcement')?.dataset.text ?? '',
+      hasFoot: !!document.getElementById('open-add-marketplace'),
+    })`);
+    check('adding on Claude Code Plugins tab opens Available plugins, focuses toggle, confirms in status bar, and shows foot button',
+      afterAddB.availOpen && afterAddB.focused === 'harness-plugins-available-toggle' && /Marketplace added: 2 plugins, nothing installed \(team-alpha\)\./.test(afterAddB.status) && afterAddB.hasFoot,
+      afterAddB);
+    snapB = {
+      markets: jsonOrNothing(join(sideB.data, 'marketplaces.json')),
+      pluginsRec: readJsonNorm(join(sideB.home, '.central-knot/plugins.json'), sideB.home),
+      historyCount: jsonOrNothing(join(sideB.home, '.central-knot/history.json'))?.events?.length ?? 0,
+      listed: await b.run(`[...document.querySelectorAll('.harness-plugin-avail strong')].map(e => e.firstChild?.textContent?.trim()).sort()`),
+      toolsUnchanged: JSON.stringify(toolTree(sideB.home)) === JSON.stringify(beforeB),
+    };
+    await b.click('#nav-plugins');
+    await b.click('#market-tab-about');
+    for (let tries = 0; tries < 60 && !(await b.exists('#forget-0')); tries++) await wait(100);
+    await b.click('#forget-0');
+    await waitDone(b);
+    for (let tries = 0; tries < 60 && !(await b.exists('#outcome-add-back')); tries++) await wait(100);
+    removedB = jsonOrNothing(join(sideB.data, 'marketplaces.json'));
+    await b.click('#outcome-add-back');
+    await waitDone(b);
+    for (let tries = 0; tries < 60 && !(await b.exists('[data-plugin="audit-kit"]')); tries++) await wait(100);
+    restoredB = {
+      markets: jsonOrNothing(join(sideB.data, 'marketplaces.json')),
+      listed: await b.run(`[...document.querySelectorAll('.plugin-row[data-plugin]')].map(e => e.dataset.plugin).sort()`),
+    };
+    same('no page errors on add-marketplace parity side B', b.pageErrors, []);
+  } finally {
+    await b.quit();
+  }
+  same('add-marketplace parity: identical marketplaces.json, normalized plugins.json, zero tool changes, zero History entries, identical listed plugins', snapB, snapA);
+  same('add-marketplace parity: zero tool changes and zero History entries confirmed', [snapB.toolsUnchanged, snapB.historyCount], [true, 0]);
+  same('Remove from this list -> Add back parity across both homes', [removedB, restoredB], [removedA, restoredA]);
+
+  // 2. Suggested offer decline + Undo, error band isolation + kept draft/focus, and 860×560 label/vertical layout.
+  const sugSide = seedParity('suggested');
+  const s = await launch(sugSide.data, flag('--electron') ? ['--as-released'] : [], sugSide.tools, onlyEnv);
+  try {
+    await s.click('#nav-harnesses');
+    await s.click('#harness-claude-cli');
+    await s.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && !(await s.exists('#suggested-no-anthropics-claude-plugins-official')); tries++) await wait(100);
+    // At 860×560, the shared empty add form keeps its "Add a marketplace" label visible and stacks vertically.
+    await sizeTo(s, 860, 560);
+    const narrowEmpty = await s.run(`(() => {
+      const box = document.querySelector('#harness-body .market-add');
+      const label = box?.querySelector('.market-add-label');
+      return { dir: box ? getComputedStyle(box).flexDirection : '', labelShown: !!label && label.checkVisibility({ visibilityProperty: true, opacityProperty: true }) };
+    })()`);
+    same('at 860×560 on Harnesses empty Plugins tab, add box stays vertical and keeps its label visible', narrowEmpty, { dir: 'column', labelShown: true });
+    await fullSize(s);
+
+    // Decline Suggested offer -> header Undo renders on tab and takes focus; Undo restores the offer.
+    await s.click('#suggested-no-anthropics-claude-plugins-official');
+    await waitDone(s);
+    for (let tries = 0; tries < 60 && !(await s.exists('#outcome-suggest-again')); tries++) await wait(100);
+    same('declining a Suggested offer on Harnesses Plugins tab shows header Undo, focuses Undo, and removes the offer',
+      [await s.exists('#suggested-no-anthropics-claude-plugins-official'), await s.exists('#outcome-suggest-again'), await s.run(`document.activeElement?.id`)],
+      [false, true, 'outcome-suggest-again']);
+    await s.click('#outcome-suggest-again');
+    await waitDone(s);
+    for (let tries = 0; tries < 60 && !(await s.exists('#suggested-add-anthropics-claude-plugins-official')); tries++) await wait(100);
+    same('Undo restores the Suggested offer on the tab', await s.exists('#suggested-add-anthropics-claude-plugins-official'), true);
+
+    // Invalid path on tab: alert band appears on tab, draft + focus stay on input, and Plugin marketplaces has no leaked alert band.
+    const badPath = join(scratch, 'no-such-market-3d');
+    await typeSource(s, badPath);
+    await s.click('#add-marketplace');
+    await waitDone(s);
+    for (let tries = 0; tries < 60 && !(await s.exists('#header .plugin-problems')); tries++) await wait(100);
+    same('invalid add on Harnesses Plugins tab shows header alert, keeps typed text, and never blurs input/button',
+      [await s.exists('#header .plugin-problems'), await s.run(`document.getElementById('marketplace-source')?.value`), await s.run(`['marketplace-source', 'add-marketplace'].includes(document.activeElement?.id)`)],
+      [true, badPath, true]);
+    await s.click('#nav-plugins');
+    for (let tries = 0; tries < 60 && !(await s.exists('#marketplace-source')); tries++) await wait(100);
+    same('tab add error does not leak onto Plugin marketplaces', await s.exists('#header .plugin-problems'), false);
+
+    // Adding a real marketplace from the tab opens Available plugins with its plugins.
+    await s.click('#nav-harnesses');
+    await s.click('#harness-claude-cli');
+    await s.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && !(await s.exists('#marketplace-source')); tries++) await wait(100);
+    await typeSource(s, market1);
+    await s.click('#add-marketplace');
+    await waitDone(s);
+    for (let tries = 0; tries < 60 && !(await s.exists(`#${installIdFor(market1, 'audit-kit')}`)); tries++) await wait(100);
+    same('after adding marketplace on tab, Available plugins opens with its plugins', await s.exists('#harness-plugins-available[open]'), true);
+    same('no page errors on suggested/error tab checks', s.pageErrors, []);
+  } finally {
+    await s.quit();
+  }
+
+  // 3. Preview-only home (custom folder === realHome -> writeAccess refused in both unpackaged and packaged builds).
+  const prevHome = join(scratch, 'home-3d-preview'), prevData = join(scratch, 'data-3d-preview');
+  mkdirSync(join(prevHome, '.claude/plugins'), { recursive: true });
+  mkdirSync(join(prevHome, '.local/bin'), { recursive: true });
+  writeFileSync(join(prevHome, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: {} }, null, 2));
+  writeFileSync(join(prevHome, '.claude/settings.json'), JSON.stringify({ enabledPlugins: {} }, null, 2));
+  writeFileSync(join(prevHome, '.local/bin/claude'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0\nexit 9\n', { mode: 0o755 });
+  mkdirSync(prevData, { recursive: true });
+  writeFileSync(join(prevData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: prevHome }, closeExplained: true }));
+  const p = await launch(prevData, [], prevHome, onlyEnv);
+  try {
+    await p.click('#nav-harnesses');
+    await p.click('#harness-claude-cli');
+    await p.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && !(await p.exists('#marketplace-source')); tries++) await wait(100);
+    await typeSource(p, market1);
+    same('preview-only home keeps Folder… and Add enabled on the Plugins tab',
+      await p.run(`[document.getElementById('pick-marketplace-folder')?.disabled, document.getElementById('add-marketplace')?.disabled]`),
+      [false, false]);
+    await p.click('#add-marketplace');
+    await waitDone(p);
+    for (let tries = 0; tries < 60 && !(await p.exists(`#${installIdFor(market1, 'audit-kit')}`)); tries++) await wait(100);
+    same('preview-only home opens Available plugins after add with #harness-plugins-stopped once and Install disabled',
+      await p.run(`({
+        availOpen: !!document.getElementById('harness-plugins-available')?.hasAttribute('open'),
+        stoppedCount: document.querySelectorAll('#harness-plugins-stopped').length,
+        installDisabled: !!document.getElementById(${JSON.stringify(installIdFor(market1, 'audit-kit'))})?.disabled,
+      })`),
+      { availOpen: true, stoppedCount: 1, installDisabled: true });
+    same('no page errors in preview-only add check', p.pageErrors, []);
+  } finally {
+    await p.quit();
+  }
+
+  // 4. Item-only home (Pi alone — no plugin-taking tool): add 1st marketplace from empty tab and 2nd from foot + Add marketplace.
+  const piHome = join(scratch, 'home-3d-pi'), piData = join(scratch, 'data-3d-pi'), piTools = join(scratch, 'tools-3d-pi');
+  mkdirSync(join(piHome, '.pi/agent'), { recursive: true });
+  mkdirSync(join(piTools, '.local/bin'), { recursive: true });
+  writeFileSync(join(piTools, '.local/bin/pi'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "1.5.2" && exit 0\nexit 9\n', { mode: 0o755 });
+  mkdirSync(piData, { recursive: true });
+  writeFileSync(join(piData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: piHome }, closeExplained: true }));
+  const pi = await launch(piData, [], piTools, onlyEnv);
+  try {
+    await pi.click('#nav-harnesses');
+    await pi.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 60 && !(await pi.exists('#marketplace-source')); tries++) await wait(100);
+    same('item-only Pi home omits #nav-plugins and Suggested, and shows open add box directly on tab',
+      [await pi.exists('#nav-plugins'), await pi.exists('.market-suggested'), await pi.exists('#marketplace-source'), await pi.exists('#pick-marketplace-folder')],
+      [false, false, true, true]);
+    await typeSource(pi, market1);
+    await pi.click('#add-marketplace');
+    await waitDone(pi);
+    for (let tries = 0; tries < 60 && !(await pi.exists(`#${installIdFor(market1, 'audit-kit')}`)); tries++) await wait(100);
+    same('item-only 1st add opens Available plugins with Put in Pi and shows quiet foot #open-add-marketplace',
+      [await pi.exists('#harness-plugins-available[open]'), await pi.text(`#${installIdFor(market1, 'audit-kit')}`), await pi.exists('#open-add-marketplace')],
+      [true, 'Put in Pi', true]);
+    await pi.click(`#${installIdFor(market1, 'audit-kit')}`);
+    await waitDone(pi);
+    same('Put in Pi after 1st add writes Pi skill file cleanly', existsSync(join(piHome, '.pi/agent/skills/audit-check/SKILL.md')), true);
+
+    // Click foot #open-add-marketplace (also check 860×560 label/vertical layout) and add 2nd marketplace.
+    await pi.click('#open-add-marketplace');
+    for (let tries = 0; tries < 60 && !(await pi.exists('#marketplace-source')); tries++) await wait(100);
+    await sizeTo(pi, 860, 560);
+    const narrowFoot = await pi.run(`(() => {
+      const box = document.querySelector('.harness-plugins-add .market-add');
+      const label = box?.querySelector('.market-add-label');
+      return { dir: box ? getComputedStyle(box).flexDirection : '', labelShown: !!label && label.checkVisibility({ visibilityProperty: true, opacityProperty: true }) };
+    })()`);
+    same('at 860×560, open foot add box on Harnesses stays vertical and keeps its label visible', narrowFoot, { dir: 'column', labelShown: true });
+    await fullSize(pi);
+
+    await typeSource(pi, market2);
+    await pi.click('#add-marketplace');
+    await waitDone(pi);
+    for (let tries = 0; tries < 60 && !(await pi.exists(`#${installIdFor(market2, 'deploy-kit')}`)); tries++) await wait(100);
+    const availAfterSecond = await pi.run(`({
+      open: !!document.getElementById('harness-plugins-available')?.hasAttribute('open'),
+      hasAlpha: (document.getElementById('harness-plugins-available')?.textContent ?? '').includes('team-alpha'),
+      hasBeta: (document.getElementById('harness-plugins-available')?.textContent ?? '').includes('team-beta'),
+    })`);
+    same('2nd add from foot opens Available plugins showing plugins from both marketplaces with marketplace labels',
+      availAfterSecond, { open: true, hasAlpha: true, hasBeta: true });
+    await pi.click(`#${installIdFor(market2, 'deploy-kit')}`);
+    await waitDone(pi);
+    same('Put in Pi on 2nd marketplace writes deploy-sk skill and offers #plugins-undo',
+      [existsSync(join(piHome, '.pi/agent/skills/deploy-sk/SKILL.md')), await pi.exists('#plugins-undo')],
+      [true, true]);
+    await pi.click('#plugins-undo');
+    await waitDone(pi);
+    same('Undo removes 2nd marketplace Pi skill cleanly', existsSync(join(piHome, '.pi/agent/skills/deploy-sk/SKILL.md')), false);
+    same('no page errors in item-only 1st+2nd marketplace flow', pi.pageErrors, []);
+  } finally {
+    await pi.quit();
   }
 }
 

@@ -35,7 +35,7 @@ import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } fr
 import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
-import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
+import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, market, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
 import { resultLines, resultSentence, reverse, runPlan, staleMarketplaceNotes, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp, type ResultLine } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -99,11 +99,11 @@ export function forgetHarnessInsUi() {
   if (state.instructionEdit) state.instructionEdit.confirmDiscard = false;
   if (state.baseEdit) state.baseEdit.confirmDiscard = false;
 }
-/** Place captured when a base or instruction save/undo act starts (home, page, Harnesses tool and tab), so a late result lands where its click was made. */
-interface ActionPlace { home?: string; page: Page; tool?: HarnessId; tab?: HarnessTab }
-const actionPlace = (): ActionPlace => ({ home: state.home?.home, page: state.page, tool: state.page === 'harnesses' ? state.harness : undefined, tab: harnessTabShown() });
+/** Place captured when a base, instruction, or marketplace act starts (home, page, Harnesses tool and tab), so a late result lands where its click was made. */
+export interface ActionPlace { home?: string; page: Page; tool?: HarnessId; tab?: HarnessTab }
+export const actionPlace = (): ActionPlace => ({ home: state.home?.home, page: state.page, tool: state.page === 'harnesses' ? state.harness : undefined, tab: harnessTabShown() });
 const atPlace = (at: ActionPlace) => state.home?.home === at.home && state.page === at.page && (at.page !== 'harnesses' || (state.harness === at.tool && harnessTabShown() === at.tab));
-const outcomeAt = (at: ActionPlace, fields: Omit<Outcome, 'page' | 'tab'>): Outcome =>
+export const outcomeAt = (at: ActionPlace, fields: Omit<Outcome, 'page' | 'tab'>): Outcome =>
   ({ page: at.page, ...(at.page === 'harnesses' ? { tool: at.tool, tab: at.tab } : {}), ...fields });
 /** Result waiting at its place after landing while another place was open; claimed on return. */
 let waitingOutcome: { at: ActionPlace; outcome: Outcome } | undefined;
@@ -117,7 +117,7 @@ export function claimWaitingOutcome() {
   tell(outcome, '', { checkProfile: false });
 }
 /** Publishes a result at `at`: immediately when still there, else announced in the status bar and held for return if it carries a band or Undo. */
-function tellAt(at: ActionPlace, outcome: Outcome | undefined, otherwise = '') {
+export function tellAt(at: ActionPlace, outcome: Outcome | undefined, otherwise = '') {
   if (atPlace(at)) { tell(outcome, otherwise); return; }
   const told = outcome && withProfileEnded(outcome);
   if (told && !saidInStatusBar(told)) waitingOutcome = { at, outcome: told };
@@ -1438,7 +1438,7 @@ export function showPage(page: Page, { repair = false, keepTable = false } = {})
   // A new page drops the last page’s result (plugin runs stay tied to their own place: pluginstate.ts pluginsResultPlace).
   if (page !== state.page) leaveResults(page);
   if (state.page === 'profiles' && page !== 'profiles' && profileState.fromMenu) { profileState.changes = undefined; profileState.fromMenu = undefined; }
-  if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); if (page === 'harnesses' && !keepTable) resetTablesForHarness(); }
+  if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); market.addOpen = false; if (page === 'harnesses' && !keepTable) resetTablesForHarness(); }
   if (state.page === 'harnesses' && page !== 'harnesses') forgetHarnessInsUi();
   // Settings opens fresh (what its rows said last visit belongs to that visit); every other page reads its own data.
   state.page = page;

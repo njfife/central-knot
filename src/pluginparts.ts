@@ -1,22 +1,82 @@
-// Pieces the marketplace, plugin and Harnesses Plugins pages draw: a plugin's switch and its click's line (clickNote), one box verdict
+// Pieces the marketplace, plugin and Harnesses Plugins pages draw: the add box and suggested offers (`addBox`, `suggestions`), a plugin's switch and its click's line (clickNote), one box verdict
 // (`boxVerdict`) and tool partition (`pluginsForTool`) shared by `markCell`, `toolBox` and Harnesses, Uninstall… beside a tool's copy
 // (uninstallControl, a tool's Plugins tab and a tool's line in the Library too, matrix.ts pluginLine), Update, the link
 // to its items in the Library (libraryLink), a README, and "a · b · c" lines. The switch's, a box's and Uninstall's click wait their
 // turn (pluginstate.ts turnPlugin); Update acts at once (applyPluginOps). What they say comes from pluginstatus.ts.
 import { acting, rerender, state as app } from './app.ts';
-import { button, h, icon, toggle } from './dom.ts';
+import { button, closeButton, h, icon, infoCardId, infoMark, toggle, whyOff } from './dom.ts';
 import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
-import { applyPluginOps, clickOn, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
+import { addMarketplace, applyPluginOps, clickOn, declineMarketplace, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
 import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
 import type { Components, HarnessId, MarketplaceView, NamedPart, PluginView, PluginsView } from './types.ts';
 import { takesPlugins } from './presence.ts';
 import { aloneTools } from './library.ts';
-import { andList, byToolOrder, toolNames as names } from './words.ts';
+import { andList, byToolOrder, pageNames, toolNames as names } from './words.ts';
 import { pluginFrom, pluginsHere } from './origins.ts';
 import { openKind } from './matrix.ts';
+
+/** The add box: open with no marketplaces yet, otherwise one "Add marketplace" button that opens it (with any populated Suggested offers inside). */
+export function addBox(first: boolean, offers: HTMLElement | null = null) {
+  if (!first && !market.addOpen) {
+    return h('div.market-add', {}, button({ variant: 'ghost', size: 'small', icon: 'plus', label: 'Add marketplace', id: 'open-add-marketplace', disabled: acting(),
+      onclick: () => { market.addOpen = true; rerender(); requestAnimationFrame(() => document.getElementById('marketplace-source')?.focus()); } }));
+  }
+  // One add at a time: Enter while one is being read does nothing (the box is disabled then too).
+  const add = () => { if (!acting() && market.draftSource.trim()) void addMarketplace(market.draftSource.trim()); };
+  const closePanel = (clear: boolean) => {
+    market.addOpen = false;
+    if (clear) market.draftSource = '';
+    rerender();
+    document.getElementById('open-add-marketplace')?.focus({ preventScroll: true });
+  };
+  const onPanelKey = !first ? (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closePanel(false);
+  } : undefined;
+  const input = h('input.market-add-input', { id: 'marketplace-source', type: 'text', disabled: !!acting(), ...whyOff(acting()), placeholder: 'owner/repo, Git URL or folder', 'aria-label': 'Marketplace to add', 'aria-describedby': infoCardId('market-add-sources-info'), spellcheck: 'false', value: market.draftSource,
+    oninput: (event: Event) => { market.draftSource = (event.target as HTMLInputElement).value; const go = document.getElementById('add-marketplace') as HTMLButtonElement | null; if (go) go.disabled = !!acting() || !market.draftSource.trim(); },
+    onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter') add(); } });
+  const close = first ? null : closeButton(() => closePanel(true), { id: 'close-add-marketplace', label: 'Close' });
+  const sourcesInfo = infoMark('market-add-sources-info', 'Other links', `Any other link, to a folder of skills, agents or MCP servers, or to one plugin, goes on ${pageNames.sources}.`);
+  return h(`div.market-add.market-add-open${first ? '.market-add-first' : ''}`, onPanelKey ? { onkeydown: onPanelKey } : {},
+    h('div.market-add-head', {}, h('label.market-add-label', { for: 'marketplace-source' }, 'Add a marketplace'), close),
+    h('div.market-add-field', { 'data-info-block': true }, input, sourcesInfo),
+    h('div.market-add-actions', {},
+      button({ variant: 'primary', size: 'small', label: 'Add', id: 'add-marketplace', disabled: acting() || !market.draftSource.trim(), onclick: add }),
+      button({ variant: 'outline', size: 'small', icon: 'folder-plus', label: 'Folder…', name: 'Choose a marketplace folder', id: 'pick-marketplace-folder', disabled: acting(), onclick: () => void pickMarketplaceFolder().then(folder => { if (folder) void addMarketplace(folder); }) })),
+    offers);
+}
+
+/**
+ * Marketplaces offered without being looked for (suggested.ts): each named with the tools here it is the default of, an
+ * Add button and a way to say no for good. Nothing is fetched or listed until Add. `place`: `'add'` (folded inside the
+ * open `+ Add marketplace` panel) or `'first'` (empty page).
+ */
+export function suggestions(view: PluginsView, place: 'add' | 'first' = 'add') {
+  const offers = view.suggested ?? [];
+  if (!offers.length) return null;
+  const id = (source: string) => source.replace(/[^A-Za-z0-9]+/g, '-');
+  // Off, like Add, while something else is being read or added: one piece of work on the page at a time.
+  const no = (offer: { source: string; name: string }) => {
+    const made = closeButton(() => void declineMarketplace(offer.source, offer.name), { id: `suggested-no-${id(offer.source)}`, label: `Don’t suggest ${offer.name}` });
+    if (acting()) { made.setAttribute('disabled', ''); made.title = acting()!; }
+    return made;
+  };
+  return h(`div.market-suggested.market-suggested-${place}`, { role: 'group', 'aria-label': 'Suggested marketplaces' },
+    h('h3.market-suggested-title', {}, 'Suggested'),
+    h('ul', {}, offers.map(offer => {
+      const forTools = `For ${andList(offer.tools.map(tool => names[tool]))}`;
+      return h('li.market-suggestion', { title: `${forTools}. ${offer.source}. Adding it lists its plugins here and installs nothing.` },
+        h('span.market-suggestion-text', {}, h('span.market-suggestion-name', {}, offer.name), h('span.market-suggestion-meta', {}, forTools)),
+        button({ variant: 'outline', size: 'small', label: 'Add', name: `Add ${offer.name}`, id: `suggested-add-${id(offer.source)}`, disabled: acting(), onclick: () => void addMarketplace(offer.source) }),
+        no(offer));
+    })));
+}
 
 /** The name a plugin is shown by: its display name when the catalog gives one. */
 export const pluginTitle = (plugin: PluginView) => plugin.displayName ?? plugin.name;

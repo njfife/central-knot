@@ -15,8 +15,8 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
   byId: id => (renderedRoot ? findById(renderedRoot, id) : undefined),
 });
 
-const { setRenderer, state, tell } = await import('../src/app.ts');
-const { activeSelect, catalogInstallState, closeRun, endListNews, fadeRun, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { busy, leaveResults, setRenderer, showPage, state, tell } = await import('../src/app.ts');
+const { activeSelect, addMarketplace, browse, catalogInstallState, clearNotice, closeRun, declineMarketplace, endListNews, fadeRun, forgetMarketplace, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, onOpenAvailable, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
 const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
 const { catalogDocs } = await import('../src/searchdocs.ts');
@@ -1858,6 +1858,282 @@ test('Harnesses Plugins tab runEnded focuses the acted same-name marketplace swi
     delete api.turnPlugin;
     delete api.refresh;
     delete api.plugins;
+    resetMarket();
+  }
+});
+
+test('addMarketplace routes errors, activity band, openAvailable, status-bar wording, nav guard, focus, and legacy blur by origin place', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+  const existing: MarketplaceView = {
+    source: '/markets/existing', origins: ['central-knot'], name: 'existing', kind: 'folder', sourceLabel: 'Folder: existing',
+    plugins: [{ name: 'old', description: 'Old.' }], states: { old: {} },
+  };
+  const addedMarket: MarketplaceView = {
+    source: '/markets/fresh', origins: ['central-knot'], name: 'fresh', kind: 'folder', sourceLabel: 'Folder: fresh',
+    plugins: [{ name: 'new-kit', description: 'New.' }], states: { 'new-kit': {} },
+  };
+  const baseView = setupWorld(existing, tools);
+  const afterView: PluginsView = { ...baseView, marketplaces: [existing, addedMarket] };
+  const setActive = (el: unknown) => { (document as unknown as { activeElement: unknown }).activeElement = el; };
+
+  const openedFor: HarnessId[] = [];
+  onOpenAvailable(tool => openedFor.push(tool));
+
+  const root = makeElement('div');
+  const inputEl = makeElement('input');
+  inputEl.attrs.id = 'marketplace-source';
+  const availToggle = makeElement('button');
+  availToggle.attrs.id = 'harness-plugins-available-toggle';
+  const openAddBtn = makeElement('button');
+  openAddBtn.attrs.id = 'open-add-marketplace';
+  const otherBtn = makeElement('button');
+  otherBtn.attrs.id = 'nav-overview';
+  root.append(inputEl, availToggle, openAddBtn, otherBtn);
+  renderedRoot = root;
+
+  const seenActivities: (string | undefined)[] = [];
+  setRenderer(() => { seenActivities.push(market.activity); });
+
+  let blurCount = 0;
+  inputEl.blur = () => { blurCount += 1; setActive(document.body); };
+  let otherBlurred = false;
+  otherBtn.blur = () => { otherBlurred = true; setActive(document.body); };
+
+  try {
+    // 1. Failure on Harnesses Plugins tab: sets problem on that tool only, keeps draftSource & addOpen, never blurs input, draws adding activity immediately.
+    state.page = 'harnesses';
+    state.harness = 'claude-cli';
+    state.harnessTab = 'plugins';
+    market.draftSource = '/bad/path';
+    market.addOpen = true;
+    market.nav = { source: '/markets/existing', tab: 'plugins', plugin: 'old', find: 'keep', category: undefined };
+    setActive(inputEl);
+    let releaseFail!: () => void;
+    api.addMarketplace = () => new Promise(resolve => {
+      releaseFail = () => resolve({ problem: 'Folder not found.', view: baseView });
+    });
+    seenActivities.length = 0;
+    const failRun = addMarketplace('/bad/path');
+    assert.equal(seenActivities.includes('adding'), true, 'act() redraws immediately after market.activity starts');
+    releaseFail();
+    await failRun;
+    assert.equal(market.problem, 'Folder not found.', 'problem stored on claude-cli');
+    assert.equal(market.draftSource, '/bad/path', 'draftSource kept on error');
+    assert.equal(market.addOpen, true, 'addOpen kept on error');
+    assert.equal(blurCount, 0, 'error never blurs focused input');
+    assert.ok(pluginsResult().some(n => textOf(n).includes('Folder not found.')), 'pluginsResult renders problem on claude-cli');
+    state.page = 'plugins';
+    assert.equal(market.problem, undefined, 'problem does not leak onto Plugin marketplaces');
+    assert.deepEqual(pluginsResult(), [], 'no leaked alert band on Plugin marketplaces');
+
+    // 2. Success on Harnesses Plugins tab: calls openAvailable(tool), preserves market.nav, uses "Marketplace already listed" on duplicate, focuses #harness-plugins-available-toggle.
+    state.page = 'harnesses';
+    state.harness = 'claude-cli';
+    state.harnessTab = 'plugins';
+    setActive(inputEl);
+    api.addMarketplace = async () => ({ source: '/markets/fresh', view: afterView, already: false });
+    await addMarketplace('/markets/fresh');
+    assert.deepEqual(openedFor, ['claude-cli'], 'openAvailable called for claude-cli');
+    assert.equal(market.nav.source, '/markets/existing', 'adding from Harnesses must not overwrite Plugin marketplaces nav');
+    assert.equal(market.nav.plugin, 'old', 'adding from Harnesses preserves open plugin on Plugin marketplaces');
+    assert.equal(market.draftSource, '');
+    assert.equal(market.addOpen, false);
+    assert.equal(state.outcome?.page, 'harnesses');
+    assert.equal(state.outcome?.tool, 'claude-cli');
+    assert.equal(state.outcome?.tab, 'plugins');
+    assert.match(state.outcome?.text ?? '', /^Marketplace added: 1 plugin, nothing installed \(fresh\)\.$/);
+    assert.equal(document.activeElement?.id, 'harness-plugins-available-toggle', 'focus moves to Available plugins toggle');
+
+    // Duplicate add on Harnesses uses "Marketplace already listed" (and falls back to #open-add-marketplace when toggle absent).
+    availToggle.attrs.id = 'removed-toggle';
+    setActive(inputEl);
+    api.addMarketplace = async () => ({ source: '/markets/fresh', view: afterView, already: true });
+    await addMarketplace('/markets/fresh');
+    assert.match(state.outcome?.text ?? '', /^Marketplace already listed:/);
+    assert.equal(document.activeElement?.id, 'open-add-marketplace', 'falls back to #open-add-marketplace when toggle absent');
+    availToggle.attrs.id = 'harness-plugins-available-toggle';
+
+    // 3. Navigating away mid-add on Harnesses: announces in status bar without overwriting new page's outcome or stealing focus.
+    state.page = 'harnesses';
+    state.harness = 'claude-cli';
+    state.harnessTab = 'plugins';
+    let releaseLate!: () => void;
+    api.addMarketplace = () => new Promise(resolve => {
+      releaseLate = () => resolve({ source: '/markets/fresh', view: afterView, already: false });
+    });
+    const lateAdd = addMarketplace('/markets/fresh');
+    state.page = 'overview';
+    state.outcome = { page: 'overview', text: 'Overview kept.' };
+    setActive(otherBtn);
+    releaseLate();
+    await lateAdd;
+    assert.equal(state.outcome?.text, 'Overview kept.', 'late add does not overwrite new page outcome');
+    assert.equal(document.activeElement?.id, 'nav-overview', 'late add does not steal focus');
+    assert.match(state.said.text, /^Marketplace added:/, 'late add announces in status bar');
+
+    // 4. Plugin marketplaces: uses "Marketplace already on this page", updates nav only when on plugins, preserves user-moved focus through legacy blur, and Add back lands on plugins.
+    state.page = 'plugins';
+    market.nav = { source: '/markets/existing', tab: 'plugins', plugin: undefined, find: '', category: undefined };
+    setActive(inputEl);
+    blurCount = 0;
+    otherBlurred = false;
+    let releasePlugins!: () => void;
+    api.addMarketplace = () => new Promise(resolve => {
+      releasePlugins = () => resolve({ source: '/markets/fresh', view: afterView, already: true });
+    });
+    const pluginsAdd = addMarketplace('/markets/fresh');
+    // User moves focus to #nav-overview while add runs.
+    setActive(otherBtn);
+    releasePlugins();
+    await pluginsAdd;
+    assert.equal(market.nav.source, '/markets/fresh', 'Plugin marketplaces selects added source');
+    assert.match(state.outcome?.text ?? '', /^Marketplace already on this page:/);
+    assert.equal(otherBlurred, false, 'legacy blur preserves user-moved focus');
+    assert.equal(document.activeElement?.id, 'nav-overview');
+
+    // When focus did not move on Plugin marketplaces, legacy blur still runs (including via forgetMarketplace -> Add back).
+    api.forgetMarketplace = async () => baseView;
+    await forgetMarketplace('/markets/fresh');
+    const addBackAct = state.outcome?.act;
+    assert.equal(addBackAct?.id, 'outcome-add-back');
+    setActive(inputEl);
+    blurCount = 0;
+    api.addMarketplace = async () => ({ source: '/markets/fresh', view: afterView, already: false });
+    addBackAct!.run();
+    for (let i = 0; i < 30 && !!state.busy; i++) await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 10));
+    assert.equal(state.outcome?.page, 'plugins');
+    assert.equal(blurCount, 1, 'unmoved focus blurs on Plugin marketplaces Add back');
+  } finally {
+    setRenderer(() => {});
+    renderedRoot = null;
+    setActive(null);
+    delete api.addMarketplace;
+    delete api.forgetMarketplace;
+    resetMarket();
+  }
+});
+
+test('declineMarketplace routes Undo via tellAt/runLine on Harnesses, preserves generic actions, restores focus, survives read-only Look, drops on write or departure, and clearNotice matches place', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+  const offer = { source: 'anthropics/claude-plugins-official', name: 'claude-plugins-official', tools: ['claude-cli'] as HarnessId[] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'kit', description: 'Kit.' }], states: { kit: {} },
+  };
+  const withOffer: PluginsView = { ...setupWorld(entry, tools), suggested: [offer] };
+  const withoutOffer: PluginsView = { ...withOffer, suggested: [] };
+  putPageData(market.read, withOffer);
+  const setActive = (el: unknown) => { (document as unknown as { activeElement: unknown }).activeElement = el; };
+
+  const root = makeElement('div');
+  const declineBtn = makeElement('button');
+  declineBtn.attrs.id = 'suggested-no-anthropics-claude-plugins-official';
+  const undoBtn = makeElement('button');
+  undoBtn.attrs.id = 'outcome-suggest-again';
+  const addOfferBtn = makeElement('button');
+  addOfferBtn.attrs.id = 'suggested-add-anthropics-claude-plugins-official';
+  const inputEl = makeElement('input');
+  inputEl.attrs.id = 'marketplace-source';
+  root.append(declineBtn, undoBtn, addOfferBtn, inputEl);
+  renderedRoot = root;
+  setRenderer(() => {});
+
+  api.plugins = async () => withOffer;
+  api.instructions = async () => [];
+  api.instructionBase = async () => ({ text: '', hash: 'h0', tools: [] });
+  api.sources = async () => ({ sources: [] });
+
+  try {
+    // 1. Decline on Claude Code Plugins tab renders #outcome-suggest-again in pluginsResult() and moves focus to #outcome-suggest-again.
+    state.page = 'harnesses';
+    state.harness = 'claude-cli';
+    state.harnessTab = 'plugins';
+    setActive(declineBtn);
+    api.declineMarketplace = async (_s, again) => (again ? withOffer : withoutOffer);
+    await declineMarketplace(offer.source, offer.name);
+    assert.equal(state.outcome?.page, 'harnesses');
+    assert.equal(state.outcome?.tool, 'claude-cli');
+    assert.equal(state.outcome?.tab, 'plugins');
+    const shown = pluginsResult();
+    assert.ok(shown.some(n => !!findById(n, 'outcome-suggest-again')), 'runLine renders suggestion Undo on Harnesses Plugins tab');
+    assert.equal(document.activeElement?.id, 'outcome-suggest-again', 'focus moves cleanly to Undo after × button disappears');
+
+    // Undo restores the suggestion and moves focus back cleanly.
+    const undo = state.outcome!.act!;
+    setActive(undoBtn);
+    undo.run();
+    for (let i = 0; i < 30 && !!state.busy; i++) await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 10));
+    assert.match(state.outcome?.text ?? '', /is suggested again\./);
+    assert.equal(document.activeElement?.id, 'suggested-add-anthropics-claude-plugins-official', 'Undo restores focus to restored suggestion');
+
+    // 2. Generic header action (e.g. carried home-switch outcome-go-back) on Harnesses Plugins tab is NOT hijacked by runLine.
+    tell({ page: 'harnesses', text: 'Opened Practice copy.', act: { label: 'Go back', id: 'outcome-go-back', run: () => {} } });
+    assert.deepEqual(pluginsResult(), [], 'generic non-suggestion action on Harnesses Plugins tab falls through to listResult()');
+    state.outcome = undefined;
+
+    // 3. Already-shown Undo clears on departure.
+    const outcomeNow = () => state.outcome;
+    await declineMarketplace(offer.source, offer.name);
+    assert.ok(outcomeNow()?.act?.id === 'outcome-suggest-again');
+    showPage('sources');
+    assert.equal(outcomeNow(), undefined, 'already-shown Undo clears on departure');
+    showPage('harnesses');
+    assert.equal(outcomeNow(), undefined, 'departed Undo is not resurrected on return');
+
+    // 4. Decline -> leave -> read-only Look (readsOnly: true) -> return claims header Undo!
+    let releaseDecline!: () => void;
+    api.declineMarketplace = () => new Promise(resolve => { releaseDecline = () => resolve(withoutOffer); });
+    const pendingDecline = declineMarketplace(offer.source, offer.name);
+    showPage('sources');
+    releaseDecline();
+    await pendingDecline;
+    assert.equal(outcomeNow(), undefined, 'pending decline does not paint on Sources');
+    await busy('Reading the link…', async () => {}, { readsOnly: true });
+    showPage('harnesses');
+    assert.equal(outcomeNow()?.act?.id, 'outcome-suggest-again', 'read-only Look preserves pending Undo and return claims it');
+    assert.ok(pluginsResult().some(n => !!findById(n, 'outcome-suggest-again')));
+
+    // 5. Decline -> leave -> write (readsOnly: false) -> return clears pending Undo!
+    state.outcome = undefined;
+    let releaseDecline2!: () => void;
+    api.declineMarketplace = () => new Promise(resolve => { releaseDecline2 = () => resolve(withoutOffer); });
+    const pendingDecline2 = declineMarketplace(offer.source, offer.name);
+    showPage('sources');
+    releaseDecline2();
+    await pendingDecline2;
+    await busy('Adding the source…', async () => {});
+    showPage('harnesses');
+    assert.equal(outcomeNow(), undefined, 'a writing action clears the pending Undo slot');
+
+    // 6. clearNotice matches active Harnesses tool/tab without dropping status-only clearing on active place.
+    state.page = 'harnesses';
+    state.harness = 'claude-cli';
+    state.harnessTab = 'plugins';
+    state.outcome = { page: 'harnesses', tool: 'codex-cli', tab: 'plugins', text: 'Codex status.' };
+    clearNotice();
+    assert.equal(state.outcome?.text, 'Codex status.', 'clearNotice on Claude does not drop Codex outcome');
+    state.outcome = { page: 'harnesses', tool: 'claude-cli', tab: 'instructions', text: 'Instructions status.' };
+    clearNotice();
+    assert.equal(state.outcome?.text, 'Instructions status.', 'clearNotice on Plugins tab does not drop Instructions tab outcome');
+    state.outcome = { page: 'harnesses', tool: 'claude-cli', tab: 'plugins', text: 'Marketplace added.' };
+    clearNotice();
+    assert.equal(state.outcome, undefined, 'clearNotice clears status-only outcome belonging to active tab');
+    state.page = 'plugins';
+    state.outcome = { page: 'plugins', text: 'Marketplace added.' };
+    browse({ tab: 'about' });
+    assert.equal(state.outcome, undefined, 'browse still clears status-only outcome on Plugin marketplaces');
+    leaveResults();
+  } finally {
+    setRenderer(() => {});
+    renderedRoot = null;
+    setActive(null);
+    delete api.declineMarketplace;
+    delete api.plugins;
+    delete api.instructions;
+    delete api.instructionBase;
+    delete api.sources;
     resetMarket();
   }
 });

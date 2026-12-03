@@ -23,7 +23,7 @@ installDom({
   whatJoiningDoes: async () => ({ counts: { written: 0, kept: 0, removed: 0, found: {}, takenIn: 0, unread: [], changing: [] }, plugins: false }),
 }, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
-const { setRenderer, showPage, state: app } = await import('../src/app.ts');
+const { actionPlace, outcomeAt, setRenderer, showPage, state: app, tellAt } = await import('../src/app.ts');
 const { detectionLine, goHarness, harnessesPage, partsOf, readProblems, tally } = await import('../src/harnesspage.ts');
 const { failPageData, putPageData } = await import('../src/pagedata.ts');
 const { clickList, drop } = await import('../src/clicklist.ts');
@@ -1037,14 +1037,18 @@ test('item-only tool (Pi & Antigravity) renders active partial switch with items
     assert.equal(findNode(res[0], el => el.classList.contains('result-link')), undefined, 'item-only home renders no .result-link to Plugin marketplaces');
     assert.match(textOf(res[0]), /avail-kit/);
 
-    // Item-only home with 0 marketplaces shows No plugin marketplaces. (without "yet"), explains how Plugin marketplaces appears, and renders no (?) mark.
+    // Item-only home with 0 marketplaces renders the open add box directly with no Suggested block, no dead link, and no (?) mark.
     putPageData(market.read, { ...piView, marketplaces: [] } as unknown as PluginsView);
     rendered = harnessesPage() as unknown as FakeNode;
     const noMktPi = textOf(findById(rendered, 'harness-body'));
-    assert.ok(noMktPi.includes('No plugin marketplaces.'), `expected No plugin marketplaces., got: ${noMktPi}`);
-    assert.equal(noMktPi.includes('No plugin marketplaces yet.'), false, 'must not promise "yet" without Plugin marketplaces');
-    assert.ok(noMktPi.includes('A marketplace is added on Plugin marketplaces, which shows when a tool that takes plugins is managed.'));
-    assert.equal(findById(rendered, 'harness-open-marketplaces'), undefined, 'item-only home omits unreachable Plugin marketplaces link');
+    assert.ok(noMktPi.includes('No marketplaces yet'), `expected No marketplaces yet, got: ${noMktPi}`);
+    assert.ok(noMktPi.includes('A marketplace is a Git repository or folder that lists plugins. Adding one installs nothing.'));
+    assert.equal(noMktPi.includes('Plugin marketplaces, which shows'), false, 'no dead detour sentence');
+    assert.equal(findById(rendered, 'harness-open-marketplaces'), undefined, 'no #harness-open-marketplaces button');
+    assert.ok(findById(rendered, 'marketplace-source'), 'item-only empty tab renders #marketplace-source');
+    assert.ok(findById(rendered, 'add-marketplace'), 'item-only empty tab renders #add-marketplace');
+    assert.ok(findById(rendered, 'pick-marketplace-folder'), 'item-only empty tab renders #pick-marketplace-folder');
+    assert.equal(findNode(rendered, el => el.classList.contains('market-suggested')), undefined, 'item-only home renders no Suggested block');
     assert.equal(findById(rendered, 'harness-plugins-about'), undefined, 'no info mark when 0 active');
 
     // Antigravity with 0 active shows its intro line (without agents), no (?) mark, and Put in Antigravity + Its page when native tool present.
@@ -1119,9 +1123,10 @@ test('Plugins tab handles cached reread in flight/failed, inline unsure retry, u
     app.home = makeHome({ managed: ['claude-cli'] });
     failPageData(market.read);
     rendered = harnessesPage() as unknown as FakeNode;
-    assert.equal(textOf(findById(rendered, 'harness-body')).includes('No plugin marketplaces yet'), false, 'failed reread never claims confirmed zero');
+    assert.equal(textOf(findById(rendered, 'harness-body')).includes('No marketplaces yet'), false, 'failed reread never claims confirmed zero');
     assert.equal(textOf(findById(rendered, 'harness-body')).includes('No plugins'), false);
     assert.ok(findById(findById(rendered, 'harness-body'), 'harness-plugins-retry'), 'failed reread with empty cache offers Try again in body');
+    assert.equal(findById(rendered, 'open-add-marketplace'), undefined, 'failed reread omits foot add box');
 
     // 3. Unsure note replaces Open Plugin marketplaces with inline Try again (#harness-plugins-unsure-retry) and fresh=true on unreadable marketplace.
     app.home = makeHome({
@@ -1154,14 +1159,22 @@ test('Plugins tab handles cached reread in flight/failed, inline unsure retry, u
     assert.equal('disabled' in roBtn.attrs, true);
     assert.equal(roBtn.attrs.title, 'Not installed in Claude Code. Preview only: read-only.');
 
-    // 5. Complete read with 0 marketplaces: "No plugin marketplaces yet." + "Plugins come from marketplaces. Add one on Plugin marketplaces." link.
-    putPageData(market.read, { home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true }, marketplaces: [] } as unknown as PluginsView);
+    // 5. Complete read with 0 marketplaces: open add box + Suggested offers directly on the tab, with no #harness-open-marketplaces link.
+    putPageData(market.read, {
+      home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
+      suggested: [{ source: 'anthropics/claude-plugins-official', name: 'claude-plugins-official', tools: ['claude-cli'] }],
+      marketplaces: [],
+    } as unknown as PluginsView);
     rendered = harnessesPage() as unknown as FakeNode;
     const noMktText = textOf(findById(rendered, 'harness-body'));
-    assert.ok(noMktText.includes('No plugin marketplaces yet.'));
-    assert.ok(noMktText.includes('Plugins come from marketplaces. Add one on Plugin marketplaces.'));
-    const openMktBtn = findById(rendered, 'harness-open-marketplaces')!;
-    assert.equal(textOf(openMktBtn), 'Plugin marketplaces');
+    assert.ok(noMktText.includes('No marketplaces yet'));
+    assert.ok(noMktText.includes('A marketplace is a Git repository or folder that lists plugins. Adding one installs nothing.'));
+    assert.equal(findById(rendered, 'harness-open-marketplaces'), undefined, '#harness-open-marketplaces removed');
+    assert.ok(findById(rendered, 'marketplace-source'));
+    assert.ok(findById(rendered, 'add-marketplace'));
+    assert.ok(findById(rendered, 'pick-marketplace-folder'));
+    assert.ok(findById(rendered, 'suggested-add-anthropics-claude-plugins-official'));
+    assert.ok(findById(rendered, 'suggested-no-anthropics-claude-plugins-official'));
 
     // 6. Complete read with marketplaces, 0 active, 0 available: missing CLI shows blocked() reason; otherwise honest empty sentence.
     putPageData(market.read, {
@@ -1393,4 +1406,134 @@ test('Last list item 3: active rows across same-named and hyphen-colliding marke
     assert.equal(new Set(uninstallIds).size, 2, `both Uninstall… buttons must have unique IDs, got ${JSON.stringify(uninstallIds)}`);
     assert.notEqual(harnessUninstallId('/m/east', 'beta'), harnessUninstallId('/m/west', 'beta'), 'same-named marketplaces also encode distinct Uninstall… IDs');
   } finally { resetMarket(); }
+});
+
+test('Plugins tab renders foot + Add marketplace across populated, unlisted, 0-eligible, and partial-warning states, omits it when unread/reading/warning-only, resets addOpen on goHarness/showPage, shows adding band, and keeps preview-only add enabled', () => {
+  resetMarket();
+  drop(() => true);
+  market.draftSource = '';
+  market.addOpen = false;
+  market.activity = undefined;
+  app.home = makeHome({ managed: ['claude-cli', 'codex-cli'] });
+  app.visit += 1;
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'plugins', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  const suggested = [{ source: 'anthropics/claude-plugins-official', name: 'claude-plugins-official', tools: ['claude-cli'] as HarnessId[] }];
+  const populatedView = {
+    home: '/home', canWrite: true, tools: ['claude-cli', 'codex-cli'], clis: { 'claude-cli': true, 'codex-cli': true }, suggested,
+    marketplaces: [mkMarket('/m1', 'team', [
+      { name: 'inst', description: 'Installed.' },
+      { name: 'avail', description: 'Available.' },
+    ], { inst: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p' } }, avail: {} },
+    mkAvailSwitches(['claude-cli', 'codex-cli'], ['inst', 'avail'], { inst: 'whole' }))],
+  } as unknown as PluginsView;
+  setRenderer(() => { if (app.page === 'harnesses') rendered = harnessesPage() as unknown as FakeNode; });
+  try {
+    // 1. Populated tab renders collapsed #open-add-marketplace at foot; clicking opens inline form with Suggested offers.
+    putPageData(market.read, populatedView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.ok(findById(rendered, 'open-add-marketplace'), 'populated tab renders collapsed foot button');
+    assert.equal(findById(rendered, 'marketplace-source'), undefined);
+    findById(rendered, 'open-add-marketplace')!.click();
+    assert.equal(market.addOpen, true);
+    assert.ok(findById(rendered, 'marketplace-source'));
+    assert.ok(findById(rendered, 'suggested-add-anthropics-claude-plugins-official'));
+
+    // 2. Switching tools or tabs via goHarness resets market.addOpen = false; leaving Harnesses via showPage also resets it.
+    goHarness('codex-cli', 'plugins');
+    assert.equal(market.addOpen, false, 'switching tools via goHarness resets market.addOpen');
+    market.addOpen = true;
+    goHarness('codex-cli', 'about');
+    assert.equal(market.addOpen, false, 'switching tabs via goHarness resets market.addOpen');
+    goHarness('claude-cli', 'plugins');
+    market.addOpen = true;
+    showPage('overview');
+    assert.equal(market.addOpen, false, 'leaving Harnesses via sidebar showPage resets market.addOpen');
+    goHarness('claude-cli', 'plugins');
+
+    // 3. Unlisted-only tab, 0-eligible-plugins tab, and known-row partial-warning tab all render #open-add-marketplace at foot.
+    app.home = makeHome({ managed: ['claude-cli'], pluginItems: [{ tool: 'claude-cli', plugin: 'ghost', marketName: 'off-list', listed: false, items: [] }] });
+    putPageData(market.read, { home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true }, suggested, marketplaces: [] } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.ok(findById(rendered, 'harness-plugins-unlisted'));
+    assert.ok(findById(rendered, 'open-add-marketplace'), 'unlisted-only tab renders foot #open-add-marketplace');
+
+    app.home = makeHome({ managed: ['claude-cli'] });
+    putPageData(market.read, {
+      home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true }, suggested,
+      marketplaces: [{ ...mkMarket('/m1', 'team', [{ name: 'codex-only-p', description: 'Codex.' }], { 'codex-only-p': {} }, { 'codex-only-p': { tools: { 'claude-cli': { wanted: false, has: 'none', takes: false, held: 'Only Codex.' } } } }), codexOnly: 'Only Codex.' }],
+    } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.ok(textOf(findById(rendered, 'harness-body')).includes('No plugins in Claude Code'));
+    assert.ok(findById(rendered, 'open-add-marketplace'), '0-eligible-plugins empty state renders foot #open-add-marketplace');
+
+    putPageData(market.read, {
+      home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
+      marketplaces: [
+        mkMarket('/m-ok', 'good-cat', [{ name: 'kit', description: 'Kit.' }], { kit: {} }, mkAvailSwitches(['claude-cli'], ['kit'])),
+        { source: '/m-bad', name: '', kind: 'folder', sourceLabel: 'Folder: broken-cat', origins: ['central-knot'], problem: 'Offline.', plugins: [], states: {} },
+      ],
+    } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.ok(findById(rendered, 'open-add-marketplace'), 'known rows with catalog warning still render foot #open-add-marketplace');
+
+    // 4. Unread/reading/warning-only retry branches omit the foot add box.
+    putPageData(market.read, { ...populatedView, listUnread: true } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'open-add-marketplace'), undefined, 'listUnread omits foot add box');
+
+    putPageData(market.read, populatedView);
+    market.read.state = 'reading';
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'open-add-marketplace'), undefined, 'in-flight reread omits foot add box');
+
+    putPageData(market.read, {
+      home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
+      marketplaces: [{ source: '/m-bad', name: 'bad-cat', kind: 'folder', sourceLabel: '/m-bad', origins: ['central-knot'], problem: 'Offline.', plugins: [], states: {} }],
+    } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'open-add-marketplace'), undefined, 'warning-only unreadable branch stays retry-only');
+
+    // 5. market.activity === 'adding' draws ACTIVITIES.adding.band in div.bands.
+    putPageData(market.read, populatedView);
+    market.activity = 'adding';
+    rendered = harnessesPage() as unknown as FakeNode;
+    const bands = findNode(rendered, el => el.classList.contains('bands'))!;
+    assert.ok(bands, 'bands container renders while adding');
+    assert.ok(textOf(bands).includes('Reading the marketplace… Nothing is installed by this.'));
+    market.activity = undefined;
+
+    // 6. Preview-only home keeps Folder… and Add enabled while #harness-plugins-stopped disables Install.
+    app.visit += 1;
+    market.draftSource = '/tmp/local-market';
+    putPageData(market.read, {
+      home: '/home', canWrite: false, reason: 'Preview only: read-only.', tools: ['claude-cli'], clis: { 'claude-cli': true },
+      marketplaces: [mkMarket('/m1', 'team', [{ name: 'avail', description: 'Avail.' }], { avail: {} }, mkAvailSwitches(['claude-cli'], ['avail']))],
+    } as unknown as PluginsView);
+    rendered = harnessesPage() as unknown as FakeNode;
+    findById(rendered, 'open-add-marketplace')!.click();
+    assert.equal('disabled' in findById(rendered, 'pick-marketplace-folder')!.attrs, false, 'Folder… stays enabled in preview-only');
+    assert.equal('disabled' in findById(rendered, 'add-marketplace')!.attrs, false, 'Add stays enabled in preview-only once typed');
+    assert.ok(findById(rendered, 'harness-plugins-stopped'));
+    assert.equal('disabled' in findById(rendered, harnessInstallId('/m1', 'avail'))!.attrs, true, 'Install stays disabled in preview-only');
+
+    // 7. Switching back to a Harnesses tab via goHarness claims a pending Undo result waiting at that tab.
+    app.home = makeHome({ managed: ['claude-cli', 'codex-cli'] });
+    goHarness('claude-cli', 'plugins');
+    const atClaudePlugins = actionPlace();
+    goHarness('codex-cli', 'about');
+    tellAt(atClaudePlugins, outcomeAt(atClaudePlugins, {
+      item: 'claude-plugins-official', text: 'claude-plugins-official won’t be suggested again.',
+      act: { label: 'Undo', id: 'outcome-suggest-again', run: () => {} },
+    }));
+    const outcomeNow = () => app.outcome;
+    assert.equal(outcomeNow(), undefined, 'waiting result stays off Codex About');
+    goHarness('claude-cli', 'plugins');
+    assert.equal(outcomeNow()?.act?.id, 'outcome-suggest-again', 'goHarness claims waiting Undo on return to Claude Code Plugins tab');
+  } finally {
+    setRenderer(() => {});
+    market.draftSource = '';
+    market.addOpen = false;
+    market.activity = undefined;
+    resetMarket();
+  }
 });
