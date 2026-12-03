@@ -335,24 +335,30 @@ export async function joinCounts<C, E extends Seen, D extends Disk<E>>(
   const counts: JoinCounts = { written: 0, kept: 0, removed: 0, found: {}, takenIn: 0, changing: [], unread: [] };
   if (!kind.harnesses([joining]).length) return counts;
   const { library, problem } = await kind.open(context);
-  if (problem) return { ...counts, unread: [kind.kind] };
+  if (problem) return { ...counts, stopped: [{ kind: kind.kind, reason: problem }] };
   const look = await lookAt(kind, context, kind.harnesses(tools), library);
   const items = Object.values(library.items);
   await guardFolders(look, items);
-  if (unreadIn(look.disk, [joining]).length) return { ...counts, unread: [kind.kind] };
+  const wholeUnread = unreadIn(look.disk, [joining]).length > 0;
+  if (wholeUnread) counts.unread.push(kind.kind);
   const leaving = new Set<string>(), held: JoinHeld[] = [];
   for (const item of items) {
-    const copies = copiesOf(look, item), made = plan(item, copies);
-    const kept = [...made.keep, ...(look.givingWay.get(item.key) ?? [])].filter(copy => copy.harness === joining).length;
+    const copies = copiesOf(look, item), made = plan(item, copies), copy = copies[joining];
+    const kept = [...made.keep, ...(look.givingWay.get(item.key) ?? [])].filter(entry => entry.harness === joining).length;
     counts.kept += kept;
-    const does = made.write.includes(joining) ? 'write' : made.remove.includes(joining) ? 'remove' : kept ? 'keep' : undefined;
-    if (does === 'write') counts.written++;
-    if (does === 'remove') { counts.removed++; leaving.add(item.key); }
-    if (does) counts.changing.push({ kind: kind.kind, key: item.key, name: item.name, does, saves: kept, ...(kept || copies[joining]?.is === 'present' ? { present: true as const } : {}) });
-    const reason = does === 'write' || does === 'remove' ? undefined : blockedReason(item, joining, copies[joining]);
+    const lockWhy = copy?.is === 'present' ? copy.locked : undefined;
+    const planned = made.write.includes(joining) ? 'write' : made.remove.includes(joining) ? 'remove' : undefined;
+    if (planned === 'remove') leaving.add(item.key);
+    const does = planned && !lockWhy ? planned : kept ? 'keep' : undefined;
+    if (does === 'write') counts.written++; else if (does === 'remove') counts.removed++;
+    if (does) counts.changing.push({ kind: kind.kind, key: item.key, name: item.name, does, saves: kept, ...(kept || copy?.is === 'present' ? { present: true as const } : {}) });
+    const after = made.takeIn || made.turnedOffBy
+      ? { ...item, on: item.on && !made.turnedOffBy, hash: made.takeIn ? (copies[made.takeIn] as { hash: string }).hash : item.hash } : item;
+    const reason = does === 'write' || does === 'remove' ? undefined : (planned && lockWhy) || blockedReason(item, joining, copy, after);
     if (reason) held.push({ kind: kind.kind, key: item.key, name: item.name, reason });
   }
   if (held.length) counts.held = held.sort((first, second) => first.key.localeCompare(second.key));
+  if (wholeUnread) return counts;
   // Found there: each key it has a copy of that can be taken in (its own, or one it has another way: foundCopies) with no live
   // item for it, but a deleted item's copy the pass removes there.
   for (const key of new Set([...look.disk.byKey.keys(), ...(look.disk.outside?.keys() ?? [])])) {
@@ -510,7 +516,7 @@ function copyRead(look: AnyLook, item: LibraryItem, tool: HarnessId, here: Seen 
   if (recordHold) return { is: 'unseen', why: recordHold };
   const unseen = unseenIn(look.disk, tool, item.key);
   if (unseen) return { is: 'unseen', why: unseen };
-  const wanted = wantedIn(item, tool), kindHeld = wanted ? look.disk.held(item, tool) : undefined;
+  const wanted = wantedIn(item, tool), kindHeld = wanted ? look.disk.held(item, tool) : undefined, locked = look.disk.locked.get(tool);
   if (here) {
     // A harness that won't load the current version keeps the copy it has: nothing is written over it (writeCopy asks the
     // same of what it writes, through Kind.refusesToLoad).
@@ -518,9 +524,8 @@ function copyRead(look: AnyLook, item: LibraryItem, tool: HarnessId, here: Seen 
     if (refused) return { is: 'held', why: refused };
     // A copy of its own where the harness has the item another way too: the table's last row (library.ts wantedHere).
     const { why: anotherWay, throughShared } = kindHeld?.anotherWay ? kindHeld : {};
-    return { is: 'present', hash: here.hash, at: here.at, ...(anotherWay ? { anotherWay } : {}), ...(throughShared ? { throughShared } : {}) };
+    return { is: 'present', hash: here.hash, at: here.at, ...(anotherWay ? { anotherWay } : {}), ...(throughShared ? { throughShared } : {}), ...(locked ? { locked: locked.why } : {}) };
   }
-  const locked = look.disk.locked.get(tool);
   const held = kindHeld ?? (wanted && locked ? { why: locked.why, locked: true as const } : undefined);
   if (held) return { is: 'held', ...held };
   const lost = wanted ? look.disk.lostShared?.(item, tool) : undefined;
@@ -528,9 +533,9 @@ function copyRead(look: AnyLook, item: LibraryItem, tool: HarnessId, here: Seen 
   return lost ? { is: 'absent', sharedWay: lost } : { is: 'absent' };
 }
 /** Why `harness` waits for a write or removal of `item`, from this pass's copy decision (copiesOf/copyRead): unseen or locked while still owed. */
-function blockedReason(item: LibraryItem, harness: HarnessId, copy: HarnessCopy | undefined): string | undefined {
+function blockedReason(item: LibraryItem, harness: HarnessId, copy: HarnessCopy | undefined, after = item): string | undefined {
   if (!copy || !(copy.is === 'unseen' || (copy.is === 'held' && copy.locked))) return undefined;
-  return item.applied[harness] !== (wantedIn(item, harness) ? item.hash : undefined) ? copy.why : undefined;
+  return item.applied[harness] !== (wantedIn(after, harness) ? after.hash : undefined) ? copy.why : undefined;
 }
 /** What a pass read of an item outside its scope (a click's or a source's) ends that item's absences, and starts or ages none. */
 function seenOutside(look: AnyLook, item: LibraryItem) {
@@ -799,7 +804,8 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const untouched = !pass.results.length && !pass.followed.size && pass.saved === saved;
   const done: PassResult = { results: pass.results, writes: pass.writes, reloads: destinationReloads(pass.results, kind.kind), notices: pass.notices, settling: settle.settling, made: pass.made,
     ...(pass.giveBackFailed ? { giveBackFailed: true as const } : {}),
-    ...(pass.unread ? { found: foundNow(pass), unread: pass.unread } : {}), ...(options.source ? { sourced: [...pass.sourced.values()] } : {}), ...(untouched ? { untouched: true as const } : {}) };
+    ...(options.background ? { found: foundNow(pass), unread: pass.unread } : {}),
+    ...(options.source ? { sourced: [...pass.sourced.values()] } : {}), ...(untouched ? { untouched: true as const } : {}) };
   if (untouched && asRead) context.kept?.set(kind.kind, { managed, disk: Object.assign(look.disk, { unseen: asRead }) });
   return done;
 }

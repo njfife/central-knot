@@ -2062,3 +2062,17 @@ test('An unreadable skills folder appears in problems, unread and unreadReasons 
     assert.deepEqual([after.unread, after.problems, after.unreadReasons], [[], [], undefined]);
   } finally { await box.cleanup(); }
 });
+
+test('An unreadable single skill folder says it could not be read, never that it has no SKILL.md', { skip: lockSkip }, async () => {
+  const box = await sandbox();
+  try {
+    await put(box, 'claude-cli');
+    await turnOn(box);
+    const codexSkill = folderOf(box, 'codex-cli');
+    await withLock(codexSkill, 'dir-unreadable', async () => {
+      const row = (await skillsView(box.context, box.tools)).items.find(item => item.key === 'notes');
+      assert.match(row?.unseen?.['codex-cli'] ?? '', /could not be read.*permission denied/i);
+      assert.doesNotMatch(row?.unseen?.['codex-cli'] ?? '', /has no SKILL\.md/);
+    });
+  } finally { await box.cleanup(); }
+});

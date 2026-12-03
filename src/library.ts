@@ -551,7 +551,7 @@ export const theVersion = (from: Origin) => `the version ${from.how === 'was-in'
  * `throughShared`, the other way is that folder, at its folder there; `sharedWay`, it had it so and that folder (`copy`) or its
  * link to it (`link`) was deleted by hand; `locked`, the tool's own folder cannot be written.
  */
-export type HarnessCopy = { is: 'present'; hash: string; at?: number; anotherWay?: string; throughShared?: string }
+export type HarnessCopy = { is: 'present'; hash: string; at?: number; anotherWay?: string; throughShared?: string; locked?: string }
   | { is: 'absent'; sharedWay?: 'copy' | 'link' } | { is: 'unseen'; why: string } | { is: 'held'; why: string; anotherWay?: true; throughShared?: string; locked?: true };
 
 /**

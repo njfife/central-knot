@@ -334,7 +334,9 @@ test('A kind that can’t be read, in the tool turned on or in Central Knot’s 
     await writeFile(join(b.home, CODEX.config), '[mcp_servers.docs\ncommand = "docs-server"\n');
     assert.deepEqual((await said()).unread, ['mcp'], 'Codex’s settings file, which holds its MCP servers, isn’t TOML');
     await writeFile(join(b.home, '.central-knot/agents.json'), '{ not json');
-    assert.deepEqual((await said()).unread, ['mcp', 'agent'], 'and Central Knot’s record of agents is damaged');
+    const both = await said();
+    assert.deepEqual([both.unread, both.stopped?.map(entry => entry.kind)], [['mcp'], ['agent']], 'and Central Knot’s record of agents is damaged (carried in stopped, not blamed on Codex)');
+    assert.match(both.stopped?.[0]?.reason ?? '', /The agents record is damaged/);
   } finally { await b.cleanup(); }
 });
 
@@ -732,11 +734,13 @@ test('Manage rejoin keeps malformed MCP bytes untouched, reports a kind stopped 
     const zeroView = await serversView(b.context, await b.managed());
     assert.deepEqual([zeroPass.servers?.unread, zeroView.unread, await b.read(CODEX.config)], [[], ['codex-cli'], brokenToml]);
     assert.match(zeroView.unreadReasons?.['codex-cli'] ?? '', /config\.toml could not be read as TOML/);
-    // Now add a new On MCP server while Codex is left out: pass.servers.unread carries it held.
+    // Now add a new On MCP server while Codex is left out: forecast names relay with the parse reason and pass.servers.unread carries it held.
     await chooseTools(b.context, 'codex-cli', false);
     await writeFile(join(b.home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { ...docs().mcpServers, relay: { type: 'local', command: 'relay-server', tools: ['*'] } } }));
     await applyServers(b.context, await b.managed(), [{ key: 'relay', on: true, except: [] }]);
-    assert.deepEqual((await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false)).unread, ['mcp']);
+    const brokenJoin = await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false);
+    assert.deepEqual([brokenJoin.unread, brokenJoin.held?.map(h => [h.kind, h.key, h.name])], [['mcp'], [['mcp', 'relay', 'relay']]]);
+    assert.match(brokenJoin.held?.[0]?.reason ?? '', /config\.toml could not be read as TOML/);
     await chooseTools(b.context, 'codex-cli', true);
     const owedPass = await b.pass();
     const heldRelay = owedPass.servers?.unread?.filter(result => result.harness === 'codex-cli');
@@ -757,7 +761,8 @@ test('Manage rejoin keeps malformed MCP bytes untouched, reports a kind stopped 
     const savedAgents = await readFile(join(c.home, '.central-knot/agents.json'), 'utf8');
     await writeFile(join(c.home, '.central-knot/agents.json'), '{ not json');
     const forecast = await whatJoiningDoes(c.context, await c.managed(), 'codex-cli', false);
-    assert.deepEqual([forecast.written, forecast.unread], [1, ['agent']]);
+    assert.deepEqual([forecast.written, forecast.unread, (forecast as { stopped?: { kind: string; reason: string }[] }).stopped?.map(s => s.kind)], [1, [], ['agent']]);
+    assert.match((forecast as { stopped?: { kind: string; reason: string }[] }).stopped?.[0]?.reason ?? '', /The agents record is damaged/);
     await chooseTools(c.context, 'codex-cli', true);
     const mixedStop = await c.pass();
     const aView = await agentsView(c.context, await c.managed());
@@ -821,4 +826,49 @@ test('Manage rejoin keeps malformed MCP bytes untouched, reports a kind stopped 
       assert.deepEqual(next.skills?.unread?.filter(r => r.harness === 'codex-cli').map(r => [r.item, r.outcome]), [['auto-held', 'held']]);
     });
   } finally { await e.cleanup(); }
+});
+
+test('Manage forecast reports an edited or Off copy waiting in a read-only folder, and catches an owed update behind an unreadable applied copy', { skip: lockSkip }, async () => {
+  // Read-only skills folder holding an edited copy (On) and an Off copy: forecast never promises a write or removal.
+  const a = await box();
+  try {
+    await a.turnOn();
+    await a.pass();
+    await chooseTools(a.context, 'codex-cli', false);
+    await writeFile(join(a.home, CODEX.skill), skillText('Codex’s edited copy while left out.'));
+    const codexSkills = join(a.home, '.codex/skills');
+    await withLock(codexSkills, 'dir-readonly', async () => {
+      const editJoin = await whatJoiningDoes(a.context, await a.managed(), 'codex-cli', false);
+      assert.deepEqual([editJoin.written, editJoin.kept, editJoin.changing.map(item => [item.key, item.does, item.saves]), editJoin.held?.map(h => [h.kind, h.key, h.name])],
+        [0, 1, [['notes', 'keep', 1]], [['skill', 'notes', 'notes']]]);
+      assert.ok(editJoin.held?.[0]?.reason.includes(codexSkills), editJoin.held?.[0]?.reason ?? '');
+    });
+    await applySkills(a.context, await a.managed(), [{ key: 'notes', on: false, except: [] }]);
+    await withLock(codexSkills, 'dir-readonly', async () => {
+      const offEdited = await whatJoiningDoes(a.context, await a.managed(), 'codex-cli', false);
+      assert.deepEqual([offEdited.removed, offEdited.kept, offEdited.changing.map(item => [item.key, item.does, item.saves]), offEdited.held?.map(h => [h.kind, h.key, h.name])],
+        [0, 1, [['notes', 'keep', 1]], [['skill', 'notes', 'notes']]]);
+    });
+    await writeFile(join(a.home, CODEX.skill), skillText());
+    await withLock(codexSkills, 'dir-readonly', async () => {
+      const offJoin = await whatJoiningDoes(a.context, await a.managed(), 'codex-cli', false);
+      assert.deepEqual([offJoin.removed, offJoin.changing, offJoin.held?.map(h => [h.kind, h.key, h.name])], [0, [], [['skill', 'notes', 'notes']]]);
+      assert.ok(offJoin.held?.[0]?.reason.includes(codexSkills), offJoin.held?.[0]?.reason ?? '');
+    });
+  } finally { await a.cleanup(); }
+
+  // Unreadable applied agent file in Codex while Claude Code holds a newer edit: forecast sees the owed update from plan's chosen hash.
+  const b = await box();
+  try {
+    await b.turnOn();
+    await b.pass();
+    await chooseTools(b.context, 'codex-cli', false);
+    await writeFile(join(b.home, '.claude/agents/reviewer.md'), '---\nname: reviewer\ndescription: Reviews code.\n---\n\nUpdated in Claude Code.\n');
+    const codexAgent = join(b.home, '.codex/agents/reviewer.toml');
+    await withLock(codexAgent, 'file-unreadable', async () => {
+      const staleJoin = await whatJoiningDoes(b.context, await b.managed(), 'codex-cli', false);
+      assert.deepEqual([staleJoin.written, staleJoin.held?.map(h => [h.kind, h.key, h.name])], [0, [['agent', 'reviewer', 'reviewer']]]);
+      assert.match(staleJoin.held?.[0]?.reason ?? '', /could not be read/);
+    });
+  } finally { await b.cleanup(); }
 });

@@ -1506,3 +1506,24 @@ test('Overview warning card gives each read problem its file mark or path with S
     await rm(base, { recursive: true, force: true });
   }
 });
+
+test('Overview omits Open <Kind> on a whole-folder unreadable warning while keeping it on a damaged record', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-unread-link-');
+  try {
+    const folderMsg = 'Codex’s skills folder /home/.codex/skills is there but could not be read. Nothing changes there until it reads again.';
+    const recordMsg = 'The skills record is damaged. Nothing was written or deleted. Put the record back, then try again.';
+    const view = await homeWithNotes(base, true);
+    state.page = 'overview';
+    state.visit += 1;
+    state.home = {
+      ...view,
+      skills: { ...view.skills, problems: [recordMsg, folderMsg], unread: ['codex-cli'], unreadReasons: { 'codex-cli': folderMsg } },
+    } as unknown as HomeView;
+    draw();
+    assert.equal(textOf(findById(rendered, 'overview-skills-problem-0-open')), 'Open Skills', 'damaged record keeps Open Skills');
+    assert.equal(findById(rendered, 'overview-skills-problem-1-open'), undefined, 'whole-folder unreadable warning omits Open Skills');
+    assert.equal(textOf(findById(rendered, 'overview-skills-problem-1')), folderMsg);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

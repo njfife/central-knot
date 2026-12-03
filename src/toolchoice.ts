@@ -76,9 +76,9 @@ const managingEntry = (context: ShareContext, tool: HarnessId, on: boolean): His
 export async function whatJoiningDoes(context: ShareContext, managed: readonly HarnessId[], tool: HarnessId, rule: boolean): Promise<JoinCounts> {
   const tools = harnessIds.filter(other => other === tool || managed.includes(other));
   const each = [await joinCounts(skillKind, context, tools, tool, rule), await joinCounts(serverKind, context, tools, tool, rule), await joinCounts(agentKind, context, tools, tool, rule)];
-  const held = each.flatMap(counts => counts.held ?? []);
+  const held = each.flatMap(counts => counts.held ?? []), stopped = each.flatMap(counts => counts.stopped ?? []);
   return { written: sum(each, 'written'), kept: sum(each, 'kept'), removed: sum(each, 'removed'), found: Object.assign({}, ...each.map(counts => counts.found)), takenIn: sum(each, 'takenIn'),
-    changing: each.flatMap(counts => counts.changing), unread: each.flatMap(counts => counts.unread), ...(held.length ? { held } : {}) };
+    changing: each.flatMap(counts => counts.changing), unread: each.flatMap(counts => counts.unread), ...(held.length ? { held } : {}), ...(stopped.length ? { stopped } : {}) };
 }
 const sum = (each: JoinCounts[], field: 'written' | 'kept' | 'removed' | 'takenIn') => each.reduce((total, counts) => total + counts[field], 0);
 /**
