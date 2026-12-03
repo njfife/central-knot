@@ -285,7 +285,7 @@ function pluginsTab(tool: HarnessId) {
   const plugins = pluginsIn(tool);
   const cowork = tool === 'claude-cli' && state.home && hasCowork(state.home.snapshots)
     ? h('p.tools-note', { id: 'harness-plugins-cowork' }, icon('info', 14, 'tone-muted'), `Cowork ${coworkWords.card}.`) : null;
-  const page = (...body: (Node | null)[]) => h('div.page', {}, h('div.scroll.harness-scroll', { id: 'harness-body' }, ...body, cowork));
+  const page = (...body: (Node | null)[]) => h('div.page', {}, h('div.scroll.harness-scroll', { id: 'harness-body' }, cowork, ...body));
   if (plugins.state === 'reading') return page(h('p.empty', {}, 'Reading marketplaces…'));
   if (plugins.state === 'failed') return page(emptyState('circle-alert', 'Marketplaces could not be read', 'Nothing changed.', button({ label: 'Try again', id: 'harness-plugins-retry', onclick: () => void loadPlugins(false, state.home?.readId) })));
   if (plugins.state === 'unsupported') {
@@ -309,8 +309,8 @@ function pluginsTab(tool: HarnessId) {
     button({ variant: 'outline', label: 'Browse plugins', id: 'harness-browse-plugins', onclick: () => showPage('plugins') })));
   const stopped = plugins.installed.length && market.view ? viewStopped(market.view) : undefined;
   const stoppedNote = stopped ? h('p.tools-note', { id: 'harness-plugins-stopped' }, icon(market.view?.canWrite ? 'circle-alert' : 'eye', 14, market.view?.canWrite ? 'tone-warning' : 'tone-muted'), stopped) : null;
-  return page(unread, unsureNote, unlistedNote, stoppedNote,
-    plugins.installed.length ? h('div.harness-plugins', { role: 'list' }, plugins.installed.map(item => pluginRow(item, tool))) : null);
+  return h('div.page', {}, h('div.scroll.harness-scroll', { id: 'harness-body' }, unread, unsureNote, unlistedNote, stoppedNote,
+    plugins.installed.length ? h('div.harness-plugins', { role: 'list' }, plugins.installed.map(item => pluginRow(item, tool))) : null, cowork));
 }
 
 /** Shared "This harness" facts (Found as, conditional Version, optional Read by, Config folder with Copy only). */
