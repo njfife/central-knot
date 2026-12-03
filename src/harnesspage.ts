@@ -2,14 +2,14 @@
 // harness's own page manages its items with the same tables as the Library, each row's switch that tool's alone (matrix.ts
 // tabSwitch), plus its instruction file and its plugins, under the header's breadcrumb, whose picker opens another managed harness
 // (harnessTitle). A tool left out has its card and switch here, and no other page shows
-// it as a tool (History's entries, and the Overview's line under its tools table, still name it). Nothing here has its own
+// it as a tool (History's entries, and the Overview's tools table, which keeps its row dimmed with Manage, still name it). Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
 import { noteMove, KINDS, harnessManaged as managed, leaveResults, realHomeName, thisMachine, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
 import { forgetManageQuestion, manageCardFile, manageLocked, manageRow } from './managecard.ts';
 import { pagePlace, placePanel } from './filepanel.ts';
 import { MARK_WORDS, installId, installsIn, marketTitle, pluginsInstalled, takenItems, takesItemsOnly, versionDiffers, versionToCompare, viewStopped, type InstalledMarketPlugin } from './pluginstatus.ts';
 import { pluginKey } from './pluginplan.ts';
-import { inTool, pluginItemCount, rowCount } from './pluginrows.ts';
+import { inTool, pluginItemCount, rowCount, throughPluginHere } from './pluginrows.ts';
 import { boxDoes, pluginTitle, uninstallControl, updateButton, updateOps } from './pluginparts.ts';
 import { button, emptyState, h, icon, infoMark, pathText, section, toggle, withToolCount, type Child } from './dom.ts';
 import { fullToolName, plural } from './model.ts';
@@ -20,7 +20,7 @@ import { shortBuild } from './values.ts';
 import type { DesktopApp, HarnessId, HomeView, InstructionFile, Snapshot } from './types.ts';
 import { caughtUpBand, resetTablesForHarness, itemsTable, emptyList, libraryCopyQuestion, showFiltered } from './matrix.ts';
 import { kindSource } from './itemrow.ts';
-import { asksWhichCopy } from './libraryrow.ts';
+import { asksWhichCopy, inLibrary } from './libraryrow.ts';
 import { aboutInstructions, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
 import { browse, clickOn, lineBox, loadPlugins, market, pluginBusy, shownDetail, titleShared, turnPlugin } from './pluginstate.ts';
 import { copyButton, fact, kindEmpty, noToolsState, notRead } from './pages.ts';
@@ -33,7 +33,7 @@ const tabLabel = (tab: HarnessTab) => (tab === 'about' ? 'About' : tab === 'plug
 const dirname = (path: string) => path.replace(/^[A-Za-z]:\\/.test(path) ? /[/\\][^/\\]*$/ : /\/[^/]*$/, '');
 
 /** What could not be read in this tool's folders (a missing skills folder is not a problem). */
-const readProblems = (snapshot: Snapshot) => (snapshot.discovery === 'missing' ? [] : snapshot.issues);
+export const readProblems = (snapshot: Snapshot) => (snapshot.discovery === 'missing' ? [] : snapshot.issues ?? []);
 
 /** The harnesses this home shows: this computer's home lists every tool, found or not; a folder only the ones it has. */
 const listed = (home: HomeView) => home.snapshots.filter(snapshot => home.mode === 'actual' || home.sync.present.includes(snapshot.harness));
@@ -43,9 +43,15 @@ const supports = (home: HomeView, kind: PageKind, tool: HarnessId) => kindSource
 export const kindNotUsed = (tool: HarnessId, kind: PageKind) => `Central Knot doesn’t handle ${kindNouns[kind].many} for ${names[tool]}.`;
 
 /**
- * What one tool has of one kind: its total, the synced subtotal (for skills, only copies managed there), and copies that
- * differ and need a choice (the same count as that tool's "Copies differ" chip). `supported`: the tool can hold this kind.
- * A tool's card here and the Overview's tools table count by it.
+ * What one tool has of one kind: `total` (copies + plugin items + loads), Harnesses card's synced count (`on`, skills only when
+ * applied; ignores `except` for servers/agents) and standalone plugin count (`plugins`), plus copies that differ (`differing`,
+ * `differingSingle`) and `supported`. For Overview's `partsOf` hover (exhaustive partition of `total`, never by subtraction):
+ * - `onHere`: own copies/loads On in the Library, not kept out of `tool` and not switched off in `tool`'s own settings;
+ * - `found`: own copies not in the Library and not switched off in `tool`'s own settings;
+ * - `offHere`: copies/loads switched off in `tool`'s own settings, Off in the Library, or kept out of `tool` via `except`;
+ * - `viaHere` / `viaHereFrom`: enabled skills read from another tool's skills folder (no own copy or plugin);
+ * - `via` / `viaFrom`: all skills read from another tool's skills folder (including switched-off ones, for Harnesses cards);
+ * - `fromPlugins`: standalone plugin rows (`plugins`) plus Library rows folded onto a plugin in `tool`.
  */
 export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
   const source = kindSource(home, kind);
@@ -57,13 +63,40 @@ export function tally(home: HomeView, kind: PageKind, tool: HarnessId) {
     const from = item.loads?.[tool]?.in;
     return !item.copies[tool] && !item.plugin?.[tool] && from && from !== tool ? from : undefined;
   };
+  const switchedOffHere = (item: typeof here[number]) => !!item.switchedOff?.includes(tool);
+  const folded = (item: typeof here[number]) => !!throughPluginHere(item, tool);
   const viaIn = kind === 'skills' ? here.map(viaOwner).filter((from): from is HarnessId => !!from) : [];
   const via = viaIn.length;
   const viaFrom = via > 0 && viaIn.every(from => from === viaIn[0]) ? viaIn[0] : undefined;
+  const activeVia = (item: typeof here[number]) => (kind === 'skills' && !switchedOffHere(item) ? viaOwner(item) : undefined);
+  const viaHereIn = here.map(activeVia).filter((from): from is HarnessId => !!from);
+  const viaHere = viaHereIn.length;
+  const viaHereFrom = viaHere > 0 && viaHereIn.every(from => from === viaHereIn[0]) ? viaHereIn[0] : undefined;
+  const foldedPlugins = here.filter(folded).length;
+  const ownHere = here.filter(item => !folded(item) && !activeVia(item));
+  const onHere = ownHere.filter(item => item.on && !item.except.includes(tool) && !switchedOffHere(item)).length;
+  const found = ownHere.filter(item => !item.on && !inLibrary(source.library[item.key]) && !switchedOffHere(item)).length;
+  const offHere = ownHere.filter(item => switchedOffHere(item) || (item.on ? item.except.includes(tool) : inLibrary(source.library[item.key]))).length;
   const differingItems = here.filter(asksWhichCopy);
   const only = differingItems.length === 1 ? differingItems[0]! : undefined;
   const differingSingle = only ? { key: only.key, name: only.name, via: viaOwner(only) } : undefined;
-  return { kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on, via, viaFrom, differing: differingItems.length, differingSingle };
+  return {
+    kind, supported: source.tools.includes(tool), total: here.length + plugins, plugins, on,
+    onHere, found, offHere, viaHere, viaHereFrom, fromPlugins: plugins + foldedPlugins, via, viaFrom,
+    differing: differingItems.length, differingSingle,
+  };
+}
+
+/** Hover breakdown for Overview's Your tools counts, derived directly from each row's facts. */
+export function partsOf({ total, onHere, found, offHere, viaHere, viaHereFrom, fromPlugins }: ReturnType<typeof tally>): string {
+  if (!total || onHere === total) return '';
+  return [
+    ...(onHere > 0 ? [`${onHere} on`] : []),
+    ...(found > 0 ? [`${found} found, not added`] : []),
+    ...(offHere > 0 ? [`${offHere} off or kept out`] : []),
+    ...(viaHere > 0 ? [viaHereFrom ? `${viaHere} read from ${names[viaHereFrom]}’s skills folder` : `${viaHere} read from other tools’ skills folders`] : []),
+    ...(fromPlugins > 0 ? [`${fromPlugins} from plugins`] : []),
+  ].join(' · ');
 }
 
 const instructionOf = (tool: HarnessId): InstructionFile | undefined => state.instructions.data?.find(file => file.tool === tool);
@@ -84,12 +117,13 @@ function pluginsIn(tool: HarnessId): PluginsHere {
  * How the tool was found, short: a sample or chosen folder is only a folder; on this computer, its CLI (with its version),
  * its desktop app with no CLI, or neither. Both found: both named, since the app is never the CLI.
  */
-const detectionLine = (snapshot: Snapshot, home: HomeView) => {
+export const detectionLine = (snapshot: Snapshot, home: HomeView) => {
   if (home.mode === 'fixture') return 'Sample folder';
   if (home.mode === 'custom') return 'Folder only';
   const app = snapshot.app ? appLine(snapshot.app) : '';
   if (snapshot.detection === 'Installed') return [snapshot.probe.version || 'Installed', app].filter(Boolean).join('; ');
   if (snapshot.detection === 'App only') return `${app} · no CLI found`;
+  if (snapshot.detection === 'Version unknown') return ['Version unknown', app].filter(Boolean).join('; ');
   // A folder with no tool beside it: the tool is not installed, and its folder (shown under this line) is all that is here.
   if (snapshot.detection === 'Config found but app not detected') return 'Not found · only its folder is here';
   return snapshot.detection;

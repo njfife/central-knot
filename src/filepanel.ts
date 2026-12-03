@@ -13,7 +13,7 @@
 // the Library's Files view (filesPanel: embedded with no close button, keeping multi-copy SKILL.md comparison when copies differ),
 // a header sync notice inside the Notices card (matrix.ts noticeFiles; closes with the card, Escape or a table file opening),
 // or a page that names items (a PagePlace: the Overview's cards, History's rows, Settings' added lines, the sources page's lines
-// and Add band (sourcespage.ts sourceFiles), Harnesses' Manage question, the Git repo's rows), in three calls: pagePlace once, for its place and its
+// and Add band (sourcespage.ts sourceFiles), Harnesses' and Overview's Manage question, the Git repo's rows), in three calls: pagePlace once, for its place and its
 // Escape; itemFile at each name, for the Library's mark there,
 // at that name's occurrence where the page names an item more than once (a name that may be of an item Central Knot deleted: `itemFile(…) ?? keptFile(…)`, its last version kept;
 // itemFile gives a deleted item nothing where the place opens no found rows; `versionFile` for a live item's kept version by hash and tool(s); `repoFile` for a Git repo row's; and `bandMark` for a result band naming one to four items); then placePanel with those marks, for the one
@@ -63,16 +63,19 @@ export type LeftOutTarget = { kind: 'left-out'; of: PartKind; key: string; name:
 export type RepoTarget = { kind: 'repo'; key: string; name: string; at: string };
 /** A looked-at source item before Add (sourcespage.ts, lookFile), read by main (sources.ts lookItemFile): no path footer. */
 export type LookTarget = { kind: 'look'; token: string; of: PartKind; key: string; name: string };
-export type FileTarget = ItemRow | PluginRow | CatalogTarget | KeptTarget | LeftOutTarget | RepoTarget | LookTarget;
+/** A skill whose SKILL.md couldn't be parsed (overview.ts warning card, issueFile), read by main (skills.ts skillFoundFile). */
+export type IssueTarget = { kind: 'issue'; key: string; name: string; tool: HarnessId; rootLabel: string; directory: string };
+export type FileTarget = ItemRow | PluginRow | CatalogTarget | KeptTarget | LeftOutTarget | RepoTarget | LookTarget | IssueTarget;
 const isCatalogHit = (target: FileTarget): target is CatalogTarget => target.kind === 'catalog';
 const isKept = (target?: FileTarget): target is KeptTarget => target?.kind === 'kept';
 const isLeftOut = (target?: FileTarget): target is LeftOutTarget => target?.kind === 'left-out';
 const isRepo = (target?: FileTarget): target is RepoTarget => target?.kind === 'repo';
 const isLook = (target?: FileTarget): target is LookTarget => target?.kind === 'look';
+const isIssue = (target?: FileTarget): target is IssueTarget => target?.kind === 'issue';
 /** A left-out copy of an agent or a server: one file, named as the read found it. */
 const leftOutDefinition = (target?: FileTarget) => isLeftOut(target) && target.of !== 'skill';
 /** A found item whose tools' copies differ (libraryrow.ts asksWhichCopy): no copy is a current version. */
-const isFoundDiffering = (target: FileTarget) => !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isRepo(target) && !isLook(target) && !isPluginRow(target) && asksWhichCopy(target);
+const isFoundDiffering = (target: FileTarget) => !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isRepo(target) && !isLook(target) && !isIssue(target) && !isPluginRow(target) && asksWhichCopy(target);
 /** A kept agent's or server's version: one file, its definition, under a label as a row's definition is. */
 const keptDefinition = (target?: FileTarget) => isKept(target) && target.of !== 'skills';
 /** An ordinary agent's row (in Central Knot or found). A Find hit (CatalogTarget) has no file mark. */
@@ -88,8 +91,9 @@ const fileTargetId = (target: FileTarget) => (isCatalogHit(target) ? target.hit.
   : isKept(target) ? partId('kept', rowId(target.of, target.key), target.hash)
   : isLeftOut(target) ? partId('left-out', rowId(pageOfPart[target.of], target.key), target.tool)
   : isRepo(target) ? partId('repo', target.key, target.at)
-  : isLook(target) ? partId('look', rowId(pageOfPart[target.of], target.key), target.token) : idOf(target));
-const fileTargetName = (target: FileTarget) => (isCatalogHit(target) ? target.hit.item!.name : isKept(target) || isLeftOut(target) || isRepo(target) || isLook(target) || isPluginRow(target) ? target.name : target.name ?? target.key);
+  : isLook(target) ? partId('look', rowId(pageOfPart[target.of], target.key), target.token)
+  : isIssue(target) ? partId('issue', target.tool, target.key) : idOf(target));
+const fileTargetName = (target: FileTarget) => (isCatalogHit(target) ? target.hit.item!.name : isKept(target) || isLeftOut(target) || isRepo(target) || isLook(target) || isIssue(target) || isPluginRow(target) ? target.name : target.name ?? target.key);
 /** An agent's or a server's current version as Central Knot holds it (storedOf): an agent's parts Read shows (readDefinition), a server's stored file. */
 const DEFINITION = 'Central Knot’s definition';
 /** Whether a library skill on a non-storedOnly place has a tool copy that differs from its stored version. */
@@ -107,6 +111,7 @@ interface FileCopy { tool: HarnessId; rootLabel?: string; directory?: string; re
 /** Every copy a target holds in column order (tab's tool first), before skill/plugin deduplication; used by fileCopies and pinned tool lookup. */
 function rawCopies(t: FilePlace, target: FileTarget): FileCopy[] {
   if (isLeftOut(target)) return [{ tool: target.tool }];
+  if (isIssue(target)) return [{ tool: target.tool, rootLabel: target.rootLabel, directory: target.directory }];
   if (t.storedOnly) return [];
   if (isAgentRow(target)) return (toolsFor(t, 'agents') as HarnessId[]).filter(tool => target.paths?.[tool]).map(tool => ({ tool }));
   if (isServerRow(target)) return (toolsFor(t, 'mcp') as HarnessId[]).filter(tool => entryTools(target).includes(tool)).map(tool => ({ tool }));
@@ -139,7 +144,7 @@ function fileCopies(t: FilePlace, target: FileTarget): FileCopy[] {
 /** Resolves a representative tool's copy before skill deduplication (preferring the tool's active path where several roots hold one key). */
 const copyForTool = (t: FilePlace, target: FileTarget, pinTool: HarnessId): FileCopy | undefined => {
   const raw = rawCopies(t, target).filter(copy => copy.tool === pinTool);
-  const dir = !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isRepo(target) && !isLook(target) && !isPluginRow(target) ? target.paths?.[pinTool] : undefined;
+  const dir = !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isRepo(target) && !isLook(target) && !isIssue(target) && !isPluginRow(target) ? target.paths?.[pinTool] : undefined;
   return (dir ? raw.find(copy => copy.directory === dir) : undefined) ?? raw[0];
 };
 /** Change token for a copy: its hash and real folder when hashed, else the home's readId so an unhashed or plugin copy reloads silently on every new view. */
@@ -217,7 +222,7 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { versi
     return { now: nothing ? [who] : [who, 'kept'], file: !nothing, open: `Read ${who}`, owner: who, unread: 'Central Knot no longer keeps this version.' };
   }
   if (isKept(target)) return { now: nothing ? ['out of Central Knot'] : ['out of Central Knot', 'last version kept'], glyph: 'trash-2', file: !nothing, open: 'Open the last version kept', owner: 'Central Knot’s last version kept', unread: 'Central Knot no longer keeps this version.' };
-  if (isLeftOut(target)) return { now: [copyName(target.tool)], file: true, open: `Open ${copyName(target.tool)}`, owner: copyName(target.tool), unread: 'Its file couldn’t be read.' };
+  if (isLeftOut(target) || isIssue(target)) return { now: [copyName(target.tool)], file: true, open: `Open ${copyName(target.tool)}`, owner: copyName(target.tool), unread: 'Its file couldn’t be read.' };
   if (isRepo(target)) return target.at === 'here' ? { now: ['this computer’s copy'], file: true, open: 'Open this computer’s copy', owner: 'This computer’s copy', unread: 'Its file couldn’t be read.' }
     : { now: ['the repo’s copy', target.at.slice(0, 7)], file: true, open: 'Open the repo’s copy', owner: 'The repo’s copy', unread: 'Its file couldn’t be read from the repo.' };
   if (isLook(target)) return { now: ['the source’s version, not in Central Knot yet'], file: true, open: 'Open the source’s version', owner: 'The source’s version', unread: 'Its file couldn’t be read from the source.' };
@@ -273,7 +278,7 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
     : isLeftOut(target) ? window.centralKnot.joiningFile(target.tool, state.home!.home, target.of, target.key, leftOutDefinition(target) ? undefined : file)
     : isPluginPart(target) ? window.centralKnot.pluginItemTexts(target.plugin, target.marketName, target.kind, target.name)
       .then(texts => { const hit = texts.find(each => each.tool === chosen!.tool); return hit ? { files: [file], text: hit.text } : null; })
-    : isPluginRow(target!) ? window.centralKnot.skillPluginFile({ marketName: target.marketName, plugin: target.plugin, part: chosen!.part!, from: chosen!.tool }, file)
+    : !isIssue(target) && isPluginRow(target!) ? window.centralKnot.skillPluginFile({ marketName: target.marketName, plugin: target.plugin, part: chosen!.part!, from: chosen!.tool }, file)
     : isAgentRow(target) ? window.centralKnot.agentFile(state.home!.home, target.key, chosen!.tool)
     : isServerRow(target) ? window.centralKnot.serverEntry(state.home!.home, target.key, chosen!.tool)
     : window.centralKnot.skillFoundFile(target!.key, chosen!.tool, chosen!.rootLabel, file);
@@ -427,26 +432,26 @@ export interface BoxRoom { scroller: HTMLElement; sticky?: number; padding?: num
  * visit that file belongs to (`on`: thisVisit); whether its names open a found copy's or a plugin's row too (`foundAndPlugins`);
  * the marks drawn since it last placed its panel (`drawn`: itemFile, placePanel).
  */
-export interface PagePlace extends FilePlace { page: Page; occurrenceId?: string; on?: string; foundAndPlugins?: boolean; drawn?: Set<string> }
+export interface PagePlace extends FilePlace { page: Page; panelId: string; occurrenceId?: string; on?: string; foundAndPlugins?: boolean; drawn?: Set<string> }
 /** A name's mark (itemFile): the name's occurrence, the row its file is read from, the mark. */
 export interface FileMark { occurrenceId?: string; target: FileTarget; mark: HTMLElement }
 /** A mark's id on a page: the item's own (`file-<row id>`, as a table's), then the name's occurrence where there is one. */
 const markId = (id: string, occurrenceId?: string) => partId('file', id, ...(occurrenceId === undefined ? [] : [occurrenceId]));
-const panelId = (page: Page) => `file-panel-${page}`;
 const boxRooms = new Map<string, (box: HTMLElement) => BoxRoom | undefined>();
 
 /**
  * A page's place, its Escape heard on the window: after every listener on the document (a confirmation's on Settings, Profiles
- * and History, History's Manage question and the Git repo's Disconnect question first; on Harnesses, managecard.ts leaves Escape
- * to this panel while it is open).
+ * and History, History's Manage question and the Git repo's Disconnect question first; on Harnesses and Overview, managecard.ts
+ * leaves Escape to this panel while it is open).
  */
-export function pagePlace(page: Page, options: Pick<PagePlace, 'foundAndPlugins' | 'storedOnly'> & { boxRoom?: (box: HTMLElement) => BoxRoom | undefined } = {}): PagePlace {
-  const { boxRoom, ...placeOptions } = options;
-  if (boxRoom) boxRooms.set(panelId(page), boxRoom);
-  const place: PagePlace = { page, ...placeOptions, view: {}, named: true, markOf: id => markId(id, place.occurrenceId),
+export function pagePlace(page: Page, options: Pick<PagePlace, 'foundAndPlugins' | 'storedOnly'> & { panelId?: string; boxRoom?: (box: HTMLElement) => BoxRoom | undefined } = {}): PagePlace {
+  const { boxRoom, panelId: customPanelId, ...placeOptions } = options;
+  const id = customPanelId ?? `file-panel-${page}`;
+  if (boxRoom) boxRooms.set(id, boxRoom);
+  const place: PagePlace = { page, panelId: id, ...placeOptions, view: {}, named: true, markOf: targetId => markId(targetId, place.occurrenceId),
     reveal: () => requestAnimationFrame(() => {
       // A direct child of .bands sits outside .scroll at the top of .page; scrollIntoView could only shift body (overflow: hidden) if a tall band overflows.
-      const el = document.getElementById(panelId(page));
+      const el = document.getElementById(id);
       if (el && !el.parentElement?.classList.contains('bands')) el.scrollIntoView({ block: 'nearest' });
     }) };
   window.addEventListener('keydown', event => {
@@ -478,9 +483,9 @@ export function versionFile(place: PagePlace, kind: PageKind, key: string, hash:
   return item && !item.deleted ? nameMark(place, { kind: 'kept', of: kind, key, hash, name: item.name, tool }, occurrenceId) : undefined;
 }
 /** The mark at a left-out tool's own copy of an item its Manage question names (managecard.ts): LeftOutTarget. */
-export function leftOutFile(place: PagePlace, of: PartKind, key: string, name: string, tool: HarnessId): FileMark | undefined {
+export function leftOutFile(place: PagePlace, of: PartKind, key: string, name: string, tool: HarnessId, occurrenceId?: string): FileMark | undefined {
   thisVisit(place);
-  return nameMark(place, { kind: 'left-out', of, key, name, tool });
+  return nameMark(place, { kind: 'left-out', of, key, name, tool }, occurrenceId);
 }
 /** The mark at a Git repo row (repopage.ts rowMark), at its side: the repo's copy at commit `at`, or this computer's base instructions ('here'): RepoTarget. */
 export function repoFile(place: PagePlace, key: string, name: string, at: string, occurrenceId?: string): FileMark | undefined {
@@ -492,6 +497,9 @@ export function lookFile(place: PagePlace, token: string, of: PartKind, key: str
   thisVisit(place);
   return nameMark(place, { kind: 'look', token, of, key, name }, occurrenceId);
 }
+/** The mark for a skill whose SKILL.md couldn't be parsed (overview.ts warning card): IssueTarget. */
+export const issueFile = (place: PagePlace, tool: HarnessId, folder: string, rootLabel: string, directory: string, occurrenceId?: string): FileMark | undefined =>
+  (thisVisit(place), nameMark(place, { kind: 'issue', key: itemKey(folder), name: folder, tool, rootLabel, directory }, occurrenceId));
 /** The file marks for a result band naming one to four items (matrix.ts outcomeBand): each item's current version, or last kept if deleted. */
 export function bandMark(place: PagePlace, shown = true): Map<string, FileMark> {
   const marks = new Map<string, FileMark>();
@@ -529,7 +537,7 @@ export function placePanel(place: PagePlace, shown: readonly (FileMark | undefin
   const mark = here.find(each => each.target === target);
   if (!mark) return undefined;
   const panel = filePanel(place, mark.target, place.view.openFile!, true);
-  panel.setAttribute('id', panelId(place.page));
+  panel.setAttribute('id', place.panelId);
   return { mark, panel };
 }
 /**

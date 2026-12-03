@@ -1322,8 +1322,9 @@ export const homeTools = (): HarnessId[] => state.home?.sync.managed ?? [];
 export const absentKinds = (): HomeKind[] => (state.home ? absentKindsIn(state.home) : []);
 
 /**
- * The open home has no tool Central Knot manages: none is installed, or every one is left out. Every page but Harnesses says
- * which (noToolManagedSentence) and offers the way on (pages.ts noToolsState). False before a home is read.
+ * The open home has no tool Central Knot manages: none is installed, or every one is left out. Every page but Harnesses (and
+ * Overview when tools are installed, which uses its own short lead above the tools table) says which (noToolManagedSentence)
+ * and offers the way on (pages.ts noToolsState). False before a home is read.
  */
 export const noToolManaged = (): boolean => !!state.home && !homeTools().length;
 

@@ -93,6 +93,8 @@ export interface Snapshot {
   discovery: 'ready' | 'empty' | 'missing' | 'restricted' | 'failed';
   skills: Skill[];
   issues: string[];
+  /** Same order as `issues`, where a problem names a path on disk (`directory`/`folder`/`rootLabel` when SKILL.md is readable). */
+  issueFiles?: ({ path: string; directory?: string; folder?: string; rootLabel?: string } | undefined)[];
 }
 
 export interface PlanTarget { harness: HarnessId; directory: string; limits: string[]; note?: string; skipped?: string }
@@ -346,6 +348,8 @@ export interface DesktopApi {
   rowClick(id: string, kind: ItemKind, key: string, click: SourceRowClick, home: string): Promise<SourceResult>;
   /** Forgets a source: its items stay as they are, On or Off, with their versions (sources.ts removeSource). */
   removeSource(id: string, home: string): Promise<SourceResult>;
+  /** Puts the last removed source back from its one-shot receipt (`token`), re-fetching its link and ref without running it (sources.ts restoreSource). */
+  restoreSource(token: string, home: string): Promise<SourceResult>;
   /** Adds or changes a profile's name and items (Central Knot's own file; no tool is written). */
   saveProfile(profile: ProfileEdit, home: string): Promise<{ problem?: string; id?: string; filled?: string[]; profiles?: ProfilesView }>;
   deleteProfile(id: string, home: string): Promise<{ problem?: string; profiles?: ProfilesView }>;
@@ -454,9 +458,9 @@ export interface SwitchRecord { tool: HarnessId; disabled: boolean; target?: Swi
  * skills, whether Central Knot may write here and who syncs it, and what the background passes did since the page last read.
  */
 export interface SyncView {
-  /** The tools Central Knot manages here (presence.ts managedTools): every page but Harnesses shows only these. */
+  /** The tools Central Knot manages here (presence.ts managedTools): every page but Harnesses and Overview's tools table shows only these. */
   managed: HarnessId[];
-  /** The tools installed here, managed or not (presence.ts presentTools): Harnesses has a card with a Manage switch for each. */
+  /** The tools installed here, managed or not (presence.ts presentTools): Harnesses has a card for each, and Overview's tools table shows left-out ones dimmed in place with Manage. */
   present: HarnessId[];
   /** Where each tool's skills folder is, which other apps read it too, and why Central Knot does not write there, if it does not. */
   writes: Partial<Record<HarnessId, { to: string; alsoReadBy: string[]; blocked?: string }>>;
@@ -1613,9 +1617,11 @@ export type SourcedItem = NonNullable<PassResult['sourced']>[number] & { kind: I
  * What a source's click did: each kind's pass's answers (SourcedItem, but a `wait` the source's row no longer says once the
  * passes are done: sources.ts answer), and their results; why it stopped; the kinds the source wasn't read whole for, in the
  * table's order (`notWhole`: the source turned nothing of those kinds off, though a pass may have, for a copy deleted by hand;
- * the source's row says why), absent when every kind was read whole; and the page's view after.
+ * the source's row says why), absent when every kind was read whole; `undoToken`, an opaque one-shot receipt returned by `sources:remove` on success; and the page's view after.
  */
-export interface SourceResult { stopped?: string; sourced?: SourcedItem[]; results?: DestinationResult[]; reloads: ReloadChange[]; notWhole?: ItemKind[]; view: SourcesView | null }
+export interface SourceResult {
+  stopped?: string; sourced?: SourcedItem[]; results?: DestinationResult[]; reloads: ReloadChange[]; notWhole?: ItemKind[]; undoToken?: string; view: SourcesView | null;
+}
 
 // ---------- Git repo ----------
 
