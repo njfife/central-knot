@@ -296,9 +296,10 @@ export async function discover(options: {
     root, detection: 'Not found', probe: { state: 'not-run', detail: `System probes run only when you select ${machineNames(process.platform).home}.` },
     discovery: 'missing', skills: [], issues: [],
   };
+  const noteIssue = (message: string, file?: NonNullable<Snapshot['issueFiles']>[number]) => { snapshot.issues.push(message); if (file) (snapshot.issueFiles ??= [])[snapshot.issues.length - 1] = file; };
   if (!isAbsolute(root)) {
     snapshot.discovery = 'failed';
-    snapshot.issues.push(`${definition.configEnv} is not absolute; root unknown. No default substituted.`);
+    noteIssue(`${definition.configEnv} is not absolute; root unknown. No default substituted.`);
     return snapshot;
   }
   let configExists = false;
@@ -307,7 +308,7 @@ export async function discover(options: {
   } catch (error) {
     if (errorCode(error) !== 'ENOENT') {
       snapshot.discovery = denied(error) ? 'restricted' : 'failed';
-      snapshot.issues.push('Configuration folder could not be read.');
+      noteIssue('Configuration folder could not be read.', { path: root });
       return snapshot;
     }
   }
@@ -337,7 +338,7 @@ export async function discover(options: {
     } catch (error) {
       const result = errorCode(error) === 'ENOENT' ? 'missing' : denied(error) ? 'restricted' : 'failed';
       rootResults.push(result);
-      if (result !== 'missing') snapshot.issues.push(`${skillRoot.label}: folder could not be read.`);
+      if (result !== 'missing') noteIssue(`${skillRoot.label}: folder could not be read.`, { path: skillRoot.path });
       continue;
     }
     rootResults.push('empty');
@@ -345,14 +346,16 @@ export async function discover(options: {
       if (!isSkillEntry(definition, entry)) continue;
       const directory = join(skillRoot.path, entry.name);
       const skillPath = join(directory, 'SKILL.md');
+      let readable = false;
       try {
         const info = await lstat(skillPath);
         if (!info.isFile() && !info.isSymbolicLink()) continue;
         // A link can lead to a pipe or device, and reading one of those never ends.
         const target = await stat(skillPath);
         if (target.isDirectory()) continue;
-        if (!target.isFile()) { snapshot.issues.push(`${entry.name}: SKILL.md is not a regular file.`); continue; }
+        if (!target.isFile()) { noteIssue(`${entry.name}: SKILL.md is not a regular file.`, { path: skillPath }); continue; }
         const content = await readFile(skillPath, 'utf8');
+        readable = !info.isSymbolicLink();
         const metadata = parseSkill(content, entry.name);
         if (entry.isSymbolicLink() || info.isSymbolicLink()) metadata.notes.push('Reached through a user link; read only.');
         if (metadata.name !== entry.name) metadata.notes.push(`Its metadata names it “${metadata.name}”.`);
@@ -365,7 +368,7 @@ export async function discover(options: {
       } catch (error) {
         if (errorCode(error) === 'ENOENT') continue;
         const reason = denied(error) ? 'Permission restricted.' : error instanceof Error && errorCode(error) === 'UNKNOWN' ? error.message : 'Could not read skill.';
-        snapshot.issues.push(`${entry.name}: ${reason}`);
+        noteIssue(`${entry.name}: ${reason}`, { path: skillPath, ...(readable ? { directory, folder: entry.name, rootLabel: skillRoot.label } : {}) });
       }
     }
   }
