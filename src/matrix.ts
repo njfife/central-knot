@@ -2198,8 +2198,8 @@ function tableOf(name: keyof typeof views, kinds: PageKind[], harness?: Tool, fi
   const { view } = t;
   if (!state.home || (!view.comparing && !view.confirmDelete && !view.openFile)) return t;
   const answer = answerFor(t);
-  // Wait while Find is still reading, or when search already published a newer readId ahead of the renderer's HomeView.
-  if (searching(t) && ((!answer && findAnswer.state === 'reading') || (answer?.readId !== undefined && answer.readId > state.home.readId))) return t;
+  // Wait while no usable Find answer is in hand and Find is still reading or ahead of the renderer's HomeView.
+  if (searching(t) && !answer && (findAnswer.state === 'reading' || aheadOfHome(findAnswer.data))) return t;
   const { shown, plugins } = drawnRows(t, pins), drawn = [...shown, ...plugins];
   const holds = (id: string) => drawn.some(row => idOf(row) === id);
   if (view.comparing && view.openedOn !== state.visit && rowsIn(t).some(skill => idOf(skill) === view.comparing && isDiffering(skill))) view.comparing = undefined;
@@ -2283,9 +2283,13 @@ const holdsFindText = (t: Table, row: ItemRow | PluginRow) => {
 interface FindAnswer { text: string; home: string; readId?: number; hits: Map<string, SearchHit>; catalog: SearchHit[] }
 /**
  * The answer in hand: the latest ask's (an older ask's answer is dropped, pagedata.ts), kept across reads and through a reply
- * that main has no index yet, until another is kept or another home is taken (findInHome). Used only for its text and home (hitsFor).
+ * that main has no index yet, until another is kept or another home is taken (findInHome). Used only for its text, home and a read no newer than it (answerFor).
  */
 const findAnswer = pageData<FindAnswer>();
+/** The last kept Find answer at or behind `state.home`, used while `findAnswer.data` is ahead of `state.home.readId` (answerFor). */
+let priorAnswer: FindAnswer | undefined;
+/** Whether a Find answer belongs to a newer HomeView readId than `state.home`. */
+const aheadOfHome = (answer?: FindAnswer) => answer?.readId !== undefined && state.home?.readId !== undefined && answer.readId > state.home.readId;
 /** Two answers alike: the same text and home, and the same rows in the same order, with the same excerpts. */
 const sameAnswer = (one?: FindAnswer, other?: FindAnswer) => !!one && !!other && JSON.stringify([one.text, one.home, [...one.hits.values()], one.catalog]) === JSON.stringify([other.text, other.home, [...other.hits.values()], other.catalog]);
 /**
@@ -2299,11 +2303,10 @@ async function askFind(text: string): Promise<'dropped' | 'same' | 'new'> {
   const read = await readPageData(findAnswer, async () => {
     const answer = await window.centralKnot.search(text, views.library.revealed);
     return answer.ready ? { text, home: answer.home, readId: answer.readId, hits: new Map(answer.rows.filter(hit => !hit.kind).map(hit => [hit.id, hit])), catalog: answer.rows.filter(hit => hit.kind) } : null;
-  });
+  }, next => { if (!aheadOfHome(next)) priorAnswer = undefined; else if (findAnswer.data && !aheadOfHome(findAnswer.data)) priorAnswer = findAnswer.data; });
   if (read === 'dropped') return 'dropped';
   if (read === 'ready' ? sameAnswer(before.data, findAnswer.data) : before.noIndex) return 'same';
-  const ahead = !!findAnswer.data?.readId && !!state.home?.readId && findAnswer.data.readId > state.home.readId;
-  if (read === 'ready' && !ahead) followHold();
+  if (read === 'ready' && !aheadOfHome(findAnswer.data)) followHold();
   return 'new';
 }
 /** The Library's Find asked again while it has text, wherever the person is (or for more of the group's rows); the Library is drawn again only for another answer. */
@@ -2312,7 +2315,7 @@ function askAgain() {
   if (!text.trim()) return;
   void askFind(text).then(came => {
     if (came === 'dropped') return;
-    if (findAnswer.data?.readId !== undefined && state.home?.readId !== undefined && findAnswer.data.readId > state.home.readId) return;
+    if (aheadOfHome(findAnswer.data)) return;
     const settled = settlePendingOpen();
     if (settled === 'none' && (came !== 'new' || state.page !== 'library')) return;
     if (state.page !== 'library') return;
@@ -2325,9 +2328,10 @@ function askAgain() {
 }
 // At each index main publishes (search.ts searchFollower, at every view), so the answer in hand is the newest on return.
 window.centralKnot.onSearchPublished(askAgain);
-/** Another home taken (app.ts accept): the answer in hand, and an ask on its way, let go unless it is that home's already; asked again. */
+/** Another home taken (app.ts accept): the answer in hand, prior answer, and an ask on its way, let go unless they are that home's already; asked again. */
 export function findInHome(home: string) {
   if (findAnswer.data?.home !== home) resetPageData(findAnswer);
+  if (priorAnswer?.home !== home) priorAnswer = undefined;
   askAgain();
 }
 /** Find given new text (typed, Escape, Clear Find, a link that lets it go, a view started afresh): an armed Delete disarms, the group's first rows only are drawn, and on the Library the rows held are let go. */
@@ -2347,8 +2351,12 @@ function findTyped(t: Table, text: string) {
 }
 /** The Library's list while its Find has text: one list of the rows Find finds (foundRows), under one heading, Sort at Best match. */
 const searching = (t: Table) => !t.tool && !filesView(t) && !!t.view.find.trim();
-/** The answer in hand, on the Library's list while its Find has text and the answer is for that text and the home on screen; else none. */
-const answerFor = (t: Table) => { const answer = findAnswer.data; return searching(t) && answer?.text === t.view.find && answer.home === state.home?.home ? answer : undefined; };
+/** The answer in hand for the Library's Find: matching text, home and readId <= state.home.readId, falling back to priorAnswer while findAnswer is ahead. */
+const answerFor = (t: Table) => {
+  if (!searching(t)) return undefined;
+  const answer = aheadOfHome(findAnswer.data) ? priorAnswer : findAnswer.data;
+  return answer?.text === t.view.find && answer.home === state.home?.home && !aheadOfHome(answer) ? answer : undefined;
+};
 /** The Library's own rows the answer in hand found (answerFor), by row id, best first. */
 const hitsFor = (t: Table) => answerFor(t)?.hits;
 /** Whether Find finds a row: in the answer in hand (hitsFor), else as holdsFindText says. */

@@ -20,7 +20,7 @@ import { resetPageData } from '../src/pagedata.ts';
 import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
 let nextRefresh: (() => Promise<HomeView | null>) | undefined;
-let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; readId?: number; rows: { id: string; kind?: 'skill' | 'mcp' | 'agent'; item?: { kind: 'skill' | 'mcp' | 'agent'; name: string; description: string; plugin: string; marketName: string; source: string } }[] }>) | undefined;
+let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; readId?: number; rows: { id: string; excerpt?: string; kind?: 'skill' | 'mcp' | 'agent'; item?: { kind: 'skill' | 'mcp' | 'agent'; name: string; description: string; plugin: string; marketName: string; source: string } }[] }>) | undefined;
 let searchPublished: (() => void) | undefined;
 let nextPlugins: ((fresh?: boolean, readId?: number) => Promise<unknown>) | undefined;
 let nextPluginDetail: ((source: string, plugin: string) => Promise<PluginDetail | null>) | undefined;
@@ -89,9 +89,9 @@ Object.assign(globalThis, {
 });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first, before matrix.ts.
 await import('../src/settingspage.ts');
-const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
+const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, rerender, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
-const { backFromFiles, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
+const { backFromFiles, findInHome, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
 const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
@@ -2024,7 +2024,12 @@ async function withLiveLibraryDom(body: () => Promise<void>): Promise<void> {
   const prevQuery = document.querySelector;
   (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
   (document as unknown as { querySelector: (sel: string) => FakeNode | null }).querySelector = (sel: string) => (drawnTree ? drawnTree.querySelector(sel) : null);
-  setRenderer(() => keepingFocus(() => { drawnTree = libraryTable() as unknown as FakeNode; }));
+  setRenderer(() => keepingFocus(() => {
+    drawnTree = libraryTable() as unknown as FakeNode;
+    if (document.activeElement && document.activeElement !== document.body && !drawnTree.contains(document.activeElement)) {
+      (document as unknown as { activeElement: unknown }).activeElement = document.body;
+    }
+  }));
   try { await body(); } finally {
     setRenderer(() => {});
     drawnTree = undefined;
@@ -2191,8 +2196,10 @@ test('Put only handoff survives a partial cleanup failure, defers across a stale
       nextRefresh = () => new Promise(done => { releaseRefresh = () => done(triagePutInCopilot(pluginItems, 75)); });
       press(putAhead);
       await settled();
-      // Even if a render happens while search (readId 75) is ahead of HomeView (readId 74), View.comparing is NOT cleared.
-      libraryTable();
+      // Even if an unrelated rerender() through keepingFocus lands while search (readId 75) is ahead of HomeView (readId 74),
+      // the open plugin row stays drawn and waitingFocus survives for the Put only handoff.
+      rerender();
+      const midTree = drawnTree!;
       releaseRefresh();
       await settled();
       const aheadTree = libraryTable() as unknown as FakeNode;
@@ -2200,6 +2207,10 @@ test('Put only handoff survives a partial cleanup failure, defers across a stale
       assert.equal(state.outcome, undefined, 'no duplicate header fallback on early search:published ordering');
       assert.equal(findById(aheadTree, 'line-copy-skills-triage-copilot-cli')?.attrs['data-copy'], '/skills reload');
       assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'line-undo-skills-triage-copilot-cli', 'keyboard focus moves to line Undo on early search:published ordering');
+      assert.equal(findAll(midTree, el => el.attrs['data-key'] === from)[0]?.attrs['aria-expanded'], 'true', 'intermediate redraw keeps open plugin row mounted');
+      assert.ok(findById(midTree, `line-${from}-copilot-cli`), 'intermediate redraw keeps Put only button mounted');
+      assert.equal(textOf(findNode(findAll(midTree, el => el.attrs['data-section'] === 'results')[0], el => el.className.split(/\s+/).includes('ov-section-count'))), '1', 'intermediate redraw keeps Results count');
+      assert.ok(!textOf(midTree).includes('Nothing matches'), 'intermediate redraw does not render Nothing matches');
 
       // Deferred Find handoff when destination is filtered out of refreshed Find: row stays closed and header fallback stays.
       pluginItems = kitOnlyInClaude(76);
@@ -2284,6 +2295,143 @@ test('Put only handoff survives a partial cleanup failure, defers across a stale
       state.libraryKind = 'skills';
       assert.equal(findAll(libraryTable() as unknown as FakeNode, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'false', 'segment switch during Put only prevents handoff');
     } finally { nextTurnPlugin = undefined; nextRefresh = undefined; nextSearch = undefined; pluginsView = null; }
+  });
+});
+
+test('Library Find keeps its prior answer while search is ahead of HomeView: body-text matches, repeated early publications, catch-up, brand-new Find text, and home switch', async () => {
+  await withLiveLibraryDom(async () => {
+    const from = 'skills-kit@team/triage';
+    const typeFind = async (text: string) => {
+      const box = findById(libraryTable() as unknown as FakeNode, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+      box.value = text;
+      box.oninput?.({ target: box });
+      await settled();
+    };
+    const resultsCount = (tree: FakeNode) => textOf(findNode(findAll(tree, el => el.attrs['data-section'] === 'results')[0], el => el.className.split(/\s+/).includes('ov-section-count')));
+    const putOk = {
+      done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'installed', changed: true, message: 'Put triage.', runs: [], reloads: [{ tool: 'copilot-cli', kind: 'skill', key: 'triage', on: true }] } }],
+      back: [{ source: '/market', marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'remove' }],
+    };
+    let releaseRefresh = () => {};
+    try {
+      // 1) Row matched only by file body text (not name/description): intermediate rerender() while search (readId 85) is ahead of HomeView (readId 84)
+      // keeps the open plugin row, its Put only button, its excerpt, and its Results count instead of showing "Nothing matches"; catch-up to 85 hands off immediately.
+      let pluginItems = kitOnlyInClaude(84);
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 84, outcome: undefined, busy: undefined });
+      openKind('skills');
+      let searchReadId = 84;
+      let searchRows: { id: string; excerpt?: string }[] = [{ id: from, excerpt: 'matched bodyonlyneedle in file' }];
+      nextSearch = async () => ({ ready: true, home: '/tool-page-unit', readId: searchReadId, rows: searchRows });
+      await typeFind('bodyonlyneedle');
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      const putBody = findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`)!;
+      putBody.focus();
+      nextTurnPlugin = async () => putOk;
+      nextRefresh = () => new Promise(done => { releaseRefresh = () => done(triagePutInCopilot(pluginItems, 85)); });
+      press(putBody);
+      await settled();
+      searchReadId = 85;
+      searchRows = [{ id: 'skills-triage', excerpt: 'matched bodyonlyneedle in file' }];
+      searchPublished?.();
+      await settled();
+      rerender();
+      assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === from)[0]?.attrs['aria-expanded'], 'true', 'body-text match keeps open plugin row while search is ahead');
+      assert.ok(findById(drawnTree!, `line-${from}-copilot-cli`)?.disabled, 'Put only button stays mounted and disabled while search is ahead');
+      assert.equal(resultsCount(drawnTree!), '1', 'Results count stays 1 while search is ahead');
+      assert.ok(textOf(drawnTree!).includes('matched bodyonlyneedle in file'), 'body-text excerpt comes from priorAnswer while search is ahead');
+      assert.ok(!textOf(drawnTree!).includes('Nothing matches'), 'Nothing matches is not drawn while search is ahead');
+      releaseRefresh();
+      await settled();
+      assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'true', 'once HomeView catches up to 85, answerFor serves 85 and expands canonical row');
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'line-undo-skills-triage-copilot-cli', 'focus moves to line Undo after body-text match catch-up');
+
+      // 2) Two early search:published updates (87 with identical rows -> 'same', then 88 with skills-triage) while HomeView is still 86
+      // keep priorAnswer (86) intact across both updates, then serve 88 immediately once HomeView catches up.
+      pluginItems = kitOnlyInClaude(86);
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 86, outcome: undefined, busy: undefined });
+      openKind('skills');
+      searchReadId = 86;
+      searchRows = [{ id: from, excerpt: 'secondneedle excerpt' }];
+      await typeFind('secondneedle');
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      const putTwice = findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`)!;
+      putTwice.focus();
+      releaseRefresh = () => {};
+      nextTurnPlugin = async () => putOk;
+      nextRefresh = () => new Promise(done => { releaseRefresh = () => done(triagePutInCopilot(pluginItems, 88)); });
+      press(putTwice);
+      await settled();
+      searchReadId = 87;
+      searchRows = [{ id: from, excerpt: 'secondneedle excerpt' }];
+      searchPublished?.();
+      await settled();
+      searchReadId = 88;
+      searchRows = [{ id: 'skills-triage', excerpt: 'secondneedle excerpt' }];
+      searchPublished?.();
+      await settled();
+      rerender();
+      assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === from)[0]?.attrs['aria-expanded'], 'true', 'second early search:published keeps priorAnswer (86) intact');
+      assert.ok(findById(drawnTree!, `line-${from}-copilot-cli`), 'Put only button survives two early search publications');
+      assert.equal(resultsCount(drawnTree!), '1', 'Results count survives two early search publications');
+      assert.ok(textOf(drawnTree!).includes('secondneedle excerpt'), 'priorAnswer excerpt survives two early search publications');
+      assert.ok(!textOf(drawnTree!).includes('Nothing matches'), 'Nothing matches does not appear after two early search publications');
+      releaseRefresh();
+      await settled();
+      assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'true', 'canonical row opens once HomeView catches up to 88');
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'line-undo-skills-triage-copilot-cli', 'focus moves to line Undo once HomeView catches up to 88');
+
+      // 3) Brand-new Find text typed while search is already ahead (priorAnswer has a different text) does not close an open row in tableOf.
+      kitOnlyInClaude(89);
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 89, outcome: undefined, busy: undefined });
+      openKind('skills');
+      searchReadId = 89;
+      searchRows = [{ id: from }];
+      await typeFind('triage');
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      searchReadId = 90;
+      searchRows = [{ id: 'skills-triage' }];
+      searchPublished?.();
+      await settled();
+      searchRows = [];
+      await typeFind('nomatchxyz');
+      rerender();
+      // Clearing Find shows whether tableOf kept View.comparing open while search (90) was ahead of HomeView (89).
+      findById(drawnTree!, 'find-clear')!.click();
+      await settled();
+      assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === from)[0]?.attrs['aria-expanded'], 'true', 'brand-new Find text typed while search is ahead does not close open row in tableOf');
+
+      // 4) When findAnswer is not ahead and a new Find gets no index ({ ready: false }), priorAnswer never resurrects an earlier text's answer.
+      searchReadId = 89;
+      searchRows = [{ id: from, excerpt: 'bodyonly match' }];
+      await typeFind('priorbody');
+      searchRows = [];
+      await typeFind('othertext');
+      nextSearch = async () => ({ ready: false, home: '', rows: [] });
+      await typeFind('priorbody');
+      rerender();
+      assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === from).length, 0, 'no-index reply does not resurrect an earlier text from priorAnswer when findAnswer is not ahead');
+
+      // 5) Home switch clears priorAnswer in findInHome.
+      nextSearch = async () => ({ ready: true, home: '/tool-page-unit', readId: searchReadId, rows: searchRows });
+      searchReadId = 89;
+      searchRows = [{ id: from }];
+      await typeFind('switchneedle');
+      searchReadId = 90;
+      searchRows = [];
+      searchPublished?.();
+      await settled();
+      nextSearch = async () => ({ ready: false, home: '', rows: [] });
+      findInHome('/other-home');
+      await settled();
+      rerender();
+      assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === from).length, 0, 'findInHome clears priorAnswer on home switch');
+    } finally { releaseRefresh(); await settled(); nextTurnPlugin = undefined; nextRefresh = undefined; nextSearch = undefined; pluginsView = null; }
   });
 });
 
