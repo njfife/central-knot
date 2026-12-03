@@ -34,7 +34,7 @@ import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } fr
 import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
-import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, overRun, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
+import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
 import { resultLines, resultSentence, reverse, runPlan, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -192,12 +192,13 @@ export const state = {
 
 /**
  * The rows pinned on the list on screen (itemrow.ts Pinned): the list asks for them each time it is drawn, by its own name; a
- * click on a row's own switch pins that row (itemrow.ts pin), a usage reading as it lands pins the rows it could move
- * (matrix.ts holdOrder), and MCP sign-in pins each row as it is first drawn (mcpsigninpage.ts inPlace). A draw lets them go that asks for another list or for none (another page, tab, view or plugin's
- * page, another Sort or chip: drawPage); so do Refresh (readAgain), Put in order (unpin, from matrix.ts rowsHeld) and a new text
- * in the Library's Find (matrix.ts newFind). A tool's tab's Find keeps them. Asked for outside a draw (a click, a reading
- * landing), they are the ones kept when the name is the list on screen's, else a set kept nowhere, so a pin there is lost. In
- * memory only. `Group`: what the list groups its rows by (matrix.ts its headings, pluginstate.ts a plugin's place).
+ * click on a row's own switch pins that row in place (matrix.ts pinRow), a usage reading as it lands pins the rows it could move
+ * (matrix.ts holdOrder), and MCP sign-in pins each row as it is first drawn (mcpsigninpage.ts inPlace). A draw lets them go that
+ * asks for another list or for none (another page, tab, view or plugin's page, another Sort or chip: drawPage); so do Refresh
+ * (readAgain), Put in order (unpin, from matrix.ts rowsHeld), Select's batch (applyByKind) and a new text in the Library's Find
+ * (matrix.ts newFind). A tool's tab's Find keeps them. Asked for outside a draw (a click, a reading landing), they are the ones
+ * kept when the name is the list on screen's, else a set kept nowhere, so a pin there is lost. In memory only. `Group`: what the
+ * list groups its rows by (matrix.ts its headings, pluginstate.ts a plugin's place).
  */
 let drawing = false, asked = false;
 export const pinnedRows = <Group extends string | number>(list: string): Pinned<Group> => {
@@ -767,8 +768,10 @@ async function carryOut(click: Click, page: Page): Promise<Done> {
   const reloads = [...own, ...(plugged ? pluginReloads(plugged.done) : [])];
   return { kept, did: done, reloads, refused: done || !refusal ? undefined : refusal.message, changed, undo, along, beside, focus: click.focus?.(),
     outcome: withReloads({ page, items: click.items, rows: click.rows, warn: warned || !!click.also?.length || !!refusal, ...(namesShortfall ? { namesShortfall: true } : {}), band: true, fade: click.undoing && !warned,
-      text, reasons: [...(done && refusal ? [refusal.message] : []), ...switchReasons(plugged, click.also)], plugins: [...new Set([...back.map(op => op.plugin), ...turns.map(turn => turn.plugin)])], act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: () => void undoClick({ rows: changed, focus: click.focus, regroups: click.regroups, sentence: click.undoSentence }, [undo]) } }, reloads) };
+      text, reasons: [...(done && refusal ? [refusal.message] : []), ...switchReasons(plugged, click.also)], plugins: [...new Set([...back.map(pluginTag), ...turns.map(pluginTag)])], act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: () => void undoClick({ rows: changed, focus: click.focus, regroups: click.regroups, sentence: click.undoSentence }, [undo]) } }, reloads) };
 }
+
+const pluginTag = (entry: { plugin: string; source?: string; marketName?: string }) => (entry.source || entry.marketName ? pluginTargetKey({ plugin: entry.plugin, source: entry.source ?? '', marketName: entry.marketName ?? '' }) : entry.plugin);
 
 /**
  * A click of `plugins` alone (a plugin's own row, a tool's switch for a plugin's item in an opened row): each tool's own switch,
@@ -786,7 +789,7 @@ async function switchesOnly(click: Click, ops: PluginOp[], page: Page): Promise<
   const reloads = pluginReloads(ran.done);
   return { did: ran.done.some(entry => succeeded(entry.report)), reloads, along: worked ? click.plugins?.said : undefined, undo,
     outcome: withReloads({ page, items: click.items, rows: click.rows, text, reasons: switchReasons(ran, click.also), warn: !worked || !!click.also?.length, band: true, fade: click.undoing && worked,
-      plugins: [...new Set([...ran.back.map(op => op.plugin), ...ran.turns.map(turn => turn.plugin)])], act: undo && { label: 'Undo', id: 'outcome-undo-plugin', title: 'Turn them back as they were', run: () => void applyClick(back) } }, reloads) };
+      plugins: [...new Set([...ran.back.map(pluginTag), ...ran.turns.map(pluginTag)])], act: undo && { label: 'Undo', id: 'outcome-undo-plugin', title: 'Turn them back as they were', run: () => void applyClick(back) } }, reloads) };
 }
 
 /** A click applied at once, under busy: one tool's control in an opened row, Delete, Make current, Resume, a copy chosen (Turn these off: applyByKind). */
@@ -1131,7 +1134,8 @@ export async function runSwitches(ops: PluginOp[], undo = false, turnsIn: TurnUn
   // A plugin changes here as it does on its own page: the Plugins list's rows from before are no longer true (pluginstate.ts), and
   // each plugin's earlier results and their Undo go (pluginstate.ts retire).
   endListNews();
-  for (const plugin of new Set([...ops.map(op => op.plugin), ...turnsIn.map(turn => turn.plugin)])) retire(plugin);
+  for (const op of ops) retire(op.plugin, { source: op.source, marketName: op.marketName });
+  for (const turn of turnsIn) retire(turn.plugin, { source: turn.source });
   const home = state.home!.home;
   const turns: TurnUndo[] = [], turned = new Set<string>();
   const setWhole = async (source: string, marketName: string, plugin: string, tool: HarnessId, on: boolean, at: string) => {
@@ -1720,7 +1724,7 @@ export interface Outcome {
   fade?: boolean;
   /** It stays in the header until closed or replaced, problems or none: a Delete of many's, whose Undo is many History Restores (fadeNow). */
   stays?: boolean;
-  /** The plugins whose acts its Undo turns back: an act on one of them, from any page, retires it (pluginstate.ts retire). */
+  /** The plugins whose acts its Undo turns back (`plugin@source` or `plugin@marketName` via pluginTargetKey, or bare plugin name when unlisted): an act on one of them, from any page, retires it (pluginstate.ts retire). */
   plugins?: string[];
   undo?: { id: string; label: string };
   act?: {
