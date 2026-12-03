@@ -3298,32 +3298,38 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     return findNode(li, n => n.className.split(/\s+/).includes('skill-switch') && n.attrs['data-tool'] === tool)!;
   };
 
-  await t.test('moved skill whose folder changed between versions keeps its live Copilot CLI and Codex switches on the listing row', () => {
+  await t.test('moved skill whose folder changed between versions folds into one row with one switch per tool and a moved-folder note', () => {
     setup(allTools);
     const detail: PluginDetail = {
-      skills: [{ name: 'moved', description: 'Moved skill.', text: '# Moved', path: 'skills/moved' }],
+      skills: [
+        { name: 'moved', description: 'Moved skill.', text: '# Moved', path: 'skills/moved', file: '/markets/team/plugins/suite/skills/moved/SKILL.md' },
+        { name: 'steady', description: 'Steady skill.', text: '# Steady', path: 'skills/steady' },
+      ],
       commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
       mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
-      offeredItems: [{ kind: 'skill', path: 'skills/moved', key: 'moved', name: 'moved' }],
+      offeredItems: [
+        { kind: 'skill', path: 'skills/moved', key: 'moved', name: 'moved' },
+        { kind: 'skill', path: 'skills/steady', key: 'steady', name: 'steady' },
+      ],
       installed: {
-        'copilot-cli': { skills: [{ name: 'moved', description: 'Old.', text: '# Old', path: 'skills/previous-location' }], commands: [], agents: [], instructions: [], version: '1.0.0' },
-        'codex-cli': { skills: [{ name: 'moved', description: 'Old.', text: '# Old', path: 'skills/previous-location' }], commands: [], agents: [], instructions: [], version: '1.0.0' },
+        'copilot-cli': { skills: [{ name: 'moved', description: 'Moved skill.', text: '# Moved', path: 'skills/previous-location', file: '/tmp/g/skills/previous-location/SKILL.md' }, { name: 'steady', description: 'Steady skill.', text: '# Steady', path: 'skills/steady' }], commands: [], agents: [], instructions: [], version: '1.2.0' },
+        'codex-cli': { skills: [{ name: 'moved', description: 'Moved skill.', text: '# Moved', path: 'skills/previous-location', file: '/tmp/x/skills/previous-location/SKILL.md' }, { name: 'steady', description: 'Steady skill.', text: '# Steady', path: 'skills/steady' }], commands: [], agents: [], instructions: [], version: '1.2.0' },
       },
     };
     state.home = {
       ...baseHome(allTools),
       pluginItems: [
-        { tool: 'copilot-cli', plugin: 'suite', marketName: 'team', version: '1.0.0', listed: true, items: [{ kind: 'skill', name: 'moved', path: 'skills/previous-location', keyName: 'previous-location', description: '' }] },
-        { tool: 'codex-cli', plugin: 'suite', marketName: 'team', version: '1.0.0', listed: true, items: [{ kind: 'skill', name: 'moved', path: 'skills/previous-location', keyName: 'previous-location', description: '' }] },
+        { tool: 'copilot-cli', plugin: 'suite', marketName: 'team', version: '1.2.0', listed: true, items: [{ kind: 'skill', name: 'moved', path: 'skills/previous-location', keyName: 'previous-location', description: '' }, { kind: 'skill', name: 'steady', path: 'skills/steady', keyName: 'steady', description: '' }] },
+        { tool: 'codex-cli', plugin: 'suite', marketName: 'team', version: '1.2.0', listed: true, items: [{ kind: 'skill', name: 'moved', path: 'skills/previous-location', keyName: 'previous-location', description: '' }, { kind: 'skill', name: 'steady', path: 'skills/steady', keyName: 'steady', description: '' }] },
       ],
     } as unknown as typeof state.home;
     const entry: MarketplaceView = {
       source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
-      plugins: [{ name: 'suite', version: '2.0.0', description: 'Suite.', folder: 'plugins/suite' }],
+      plugins: [{ name: 'suite', version: '1.2.0', description: 'Suite.', folder: 'plugins/suite' }],
       states: {
         suite: {
-          'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/g', skills: ['moved'] },
-          'codex-cli': { state: 'installed', version: '1.0.0', path: '/tmp/x', skills: ['moved'] },
+          'copilot-cli': { state: 'installed', version: '1.2.0', path: '/tmp/g', skills: ['moved', 'steady'] },
+          'codex-cli': { state: 'installed', version: '1.2.0', path: '/tmp/x', skills: ['moved', 'steady'] },
         },
       },
     };
@@ -3331,12 +3337,18 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const b = baseView(allTools, entry);
     const sw = withSwitches(b, entry, { on: true, except: [] });
     const page = renderPage({ ...b, marketplaces: [sw] }, sw);
+    const skillsHeading = findById(page, 'plugin-sec-skills')!;
+    assert.equal(textOf(skillsHeading), 'Skills (2)', 'moved skill does not double-count in Skills heading');
+    const copilotSwitches = findAll(page, n => n.attrs.id === 'pskill-0-suite-moved-copilot-cli');
+    const codexSwitches = findAll(page, n => n.attrs.id === 'pskill-0-suite-moved-codex-cli');
+    assert.equal(copilotSwitches.length, 1, 'moved skill draws exactly one Copilot CLI switch');
+    assert.equal(codexSwitches.length, 1, 'moved skill draws exactly one Codex switch');
     const row = findNode(page, n => n.tag === 'li' && n.attrs['data-key'] === 'skill:moved')!;
-    assert.ok(findById(row, 'pskill-0-suite-moved-copilot-cli'), 'moved skill keeps live Copilot CLI switch on listing row');
-    assert.ok(findById(row, 'pskill-0-suite-moved-codex-cli'), 'moved skill keeps live Codex switch on listing row');
+    assert.equal(textOf(findNode(row, n => n.className.split(/\s+/).includes('plugin-part-differs'))!),
+      'In Copilot CLI (1.2.0) and Codex (1.2.0) this skill sits in another folder.');
   });
 
-  await t.test('installed copy with unparseable .mcp.json or unreadable skill/agent file reports could not read instead of absent', async () => {
+  await t.test('installed copy with unparseable .mcp.json or unreadable skill/agent file names only the unread kind instead of absent or whole copy', async () => {
     setup(allTools);
     const dir = mkdtempSync(join(tmpdir(), 'ck-partial-read-'));
     try {
@@ -3391,13 +3403,19 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
         const b = baseView(allTools, entry);
         const sw = withSwitches(b, entry, { on: true, except: [] });
         const page = renderPage({ ...b, marketplaces: [sw] }, sw);
+        const mcpRow = findNode(page, n => n.tag === 'li' && n.attrs['data-key'] === 'mcp:relay')!;
         const mcpCell = cellOf(page, 'mcp:relay', 'claude-cli');
         assert.equal(mcpCell.attrs['data-cell'], 'not-known', 'unparseable .mcp.json reports not-known, never not-in-copy');
-        assert.match(mcpCell.attrs.title ?? '', /copy can’t be read/);
+        assert.equal(mcpCell.attrs.title, 'Claude Code’s installed copy of partial-kit: its MCP servers can’t be read.');
+        assert.match(textOf(findNode(mcpRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code: its installed MCP servers can’t be read\./);
         assert.equal(cellOf(page, 'skill:good', 'claude-cli').attrs['data-cell'], 'with-plugin', 'readable skill stays With plugin');
         if (withFsLock) {
-          assert.equal(cellOf(page, 'skill:locked', 'claude-cli').attrs['data-cell'], 'not-known', 'unreadable skill reports not-known, never not-in-copy');
-          assert.equal(cellOf(page, 'agent:locked-agent', 'claude-cli').attrs['data-cell'], 'not-known', 'unreadable agent reports not-known, never not-in-copy');
+          const lockedSkill = cellOf(page, 'skill:locked', 'claude-cli');
+          const lockedAgent = cellOf(page, 'agent:locked-agent', 'claude-cli');
+          assert.equal(lockedSkill.attrs['data-cell'], 'not-known', 'unreadable skill reports not-known, never not-in-copy');
+          assert.equal(lockedSkill.attrs.title, 'Claude Code’s installed copy of partial-kit: its skills can’t be read.');
+          assert.equal(lockedAgent.attrs['data-cell'], 'not-known', 'unreadable agent reports not-known, never not-in-copy');
+          assert.equal(lockedAgent.attrs.title, 'Claude Code’s installed copy of partial-kit: its agents can’t be read.');
         }
       };
 
@@ -3466,6 +3484,7 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     assert.deepEqual([textOf(piCell), piCell.attrs['data-cell']], ['Own copy', 'own-copy']);
     const gridHelp = textOf(findById(page, 'plugin-grid-info-card')!);
     assert.doesNotMatch(gridHelp, /–:\s*not active here/);
+    assert.match(gridHelp, /Own copy: this tool has its own item of that name\./);
     assert.match(gridHelp, /–:.*info mark/);
 
     // With zero tool columns, Items grid renders without an empty Items (?) help button or card.
@@ -3556,14 +3575,14 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const cmdPage = renderPage({ ...cmdB, marketplaces: [cmdSw] }, cmdSw);
     assert.match(textOf(findById(cmdPage, 'plugin-items-info-card')!), /The plugin’s own files are listed below\.$/);
 
-    // Fallback Its items with !detail and items.problem omits duplicate "Its files couldn't be read." and omits "listed below".
+    // Fallback Its items with !detail and items.problem omits duplicate unreadable text, uses Library-copies wording, keeps specific reasons, and omits "listed below".
     const fbEntry: MarketplaceView = {
       source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
       plugins: [{ name: 'broken-kit', version: '1.0.0', description: 'Broken.', folder: 'plugins/broken-kit' }],
       states: { 'broken-kit': {} },
       items: {
         'broken-kit': {
-          problem: 'Its files couldn’t be read.',
+          problem: 'Its files can’t be read.',
           on: { 'opencode-cli': 1 }, of: { 'opencode-cli': 1 },
           lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: true, except: [] }],
         },
@@ -3574,9 +3593,20 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const fbSw = withSwitches(fbB, fbEntry, { on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'antigravity-cli'] });
     const fbPage = renderPage({ ...fbB, marketplaces: [fbSw] }, fbSw);
     const mutedTexts = findAll(fbPage, el => el.className.split(/\s+/).includes('plugin-muted')).map(textOf);
-    assert.deepEqual(mutedTexts.filter(t => t.includes('couldn’t be read')), ['Its files couldn’t be read. Its items stay as they are.'],
-      'fallback with !detail and items.problem prints the unreadable message once');
+    assert.deepEqual(mutedTexts.filter(t => t.includes('be read')), ['The plugin’s files can’t be read. These are the copies saved in the Library.'],
+      'fallback with !detail and generic items.problem prints one truthful Library-copies message');
     assert.doesNotMatch(textOf(findById(fbPage, 'plugin-items-info-card')!), /listed below/,
       'fallback without files below does not promise files below');
+
+    const fbReasonEntry: MarketplaceView = {
+      ...fbEntry,
+      items: { 'broken-kit': { ...fbEntry.items!['broken-kit']!, problem: 'Its files couldn’t be read from github.com/acme/repo: offline.' } },
+    };
+    const fbRB = baseView(allTools, fbReasonEntry);
+    const fbRSw = withSwitches(fbRB, fbReasonEntry, { on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'antigravity-cli'] });
+    const fbRPage = renderPage({ ...fbRB, marketplaces: [fbRSw] }, fbRSw);
+    assert.deepEqual(findAll(fbRPage, el => el.className.split(/\s+/).includes('plugin-muted')).map(textOf),
+      ['The plugin’s files couldn’t be read from github.com/acme/repo: offline. These are the copies saved in the Library.'],
+      'fallback keeps specific unreadable reason ahead of Library-copies sentence');
   });
 });

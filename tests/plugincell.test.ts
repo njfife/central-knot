@@ -192,11 +192,12 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   assert.equal(r9McpOff.look, 'dash');
   assert.equal(r9McpOff.dataCell, 'switched-off');
 
-  // Partial read (`unread`) prevents claiming absence for unfound MCP/skill/agent while keeping readable items active.
+  // Partial read (`unread`) names only the unread kind (never claiming absence or whole copy unreadable).
   const rPartialMcp = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('claude-cli', { items: [], unread: ['mcp'] })] }));
   assert.equal(rPartialMcp.look, 'dash');
   assert.equal(rPartialMcp.dataCell, 'not-known');
-  assert.match(rPartialMcp.hover, /copy can’t be read/);
+  assert.equal(rPartialMcp.hover, 'Claude Code’s installed copy of rel: its MCP servers can’t be read.');
+  assert.deepEqual(rowReasons(['claude-cli'], [rPartialMcp]), ['Claude Code: its installed MCP servers can’t be read.']);
 
   // Codex agent while installed (On and Off) -> dash ignored.
   const entryCodex = baseEntry({ states: { rel: { 'codex-cli': { state: 'installed', path: '/tmp/x', off: true } } } });
@@ -377,15 +378,29 @@ test('rowReasons omits enabled switches and avoids repeating tool names; gridHel
     'Pi: Reading…',
   ]);
 
-  const card = gridHelpCard('rel', { skill: true, linked: true, placement: true, withPlugin: true, dash: true });
-  assert.equal(card.length, 5);
+  const card = gridHelpCard('rel', { skill: true, linked: true, placement: true, withPlugin: true, ownCopy: true, dash: true });
+  assert.equal(card.length, 6);
   assert.match(card[0]!, /installed skill/);
   assert.match(card[1]!, /already in the Library.*following rel’s updates/);
   assert.match(card[2]!, /isn’t installed in a tool.*puts only that item there, following rel’s updates/);
   assert.match(card[3]!, /^With plugin:/);
-  assert.equal(card[4], '–: hover a dash, or open the row’s info mark, to see why.');
+  assert.equal(card[4], 'Own copy: this tool has its own item of that name.');
+  assert.equal(card[5], '–: hover a dash, or open the row’s info mark, to see why.');
   assert.deepEqual(gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: true, dash: false }), [
     'With plugin: active here with the whole plugin.',
   ]);
   assert.deepEqual(gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: false, dash: false }), []);
+});
+
+test('cellLook reports not-known when home install read has an agent missing from detail read', () => {
+  const entryInst = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c' } } } });
+  const detailMissingAgent: PluginDetail = {
+    skills: [], commands: [], agents: [{ name: 'rev', description: '', text: '# Rev', path: 'agents/rev.md' }],
+    instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    installed: { 'claude-cli': { skills: [], commands: [], agents: [], instructions: [], version: '1.0.0' } },
+  };
+  const cell = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, detail: detailMissingAgent, pluginItems: [baseInstall('claude-cli')] }));
+  assert.equal(cell.look, 'dash');
+  assert.equal(cell.dataCell, 'not-known', 'agent present in home install read but missing in detail read reports not-known, never not-in-copy');
+  assert.equal(cell.hover, 'Claude Code’s installed copy couldn’t be confirmed right now.');
 });

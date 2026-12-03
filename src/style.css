@@ -2073,7 +2073,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Its items with switches: each line's places at its end, under the marks above the list (its border and padding: 13px); a long
    name shrinks, cut by .plugin-name's ellipsis (its button's title has it whole), before it pushes a switch out. */
 .plugin-items-list { overflow: clip; }
-.plugin-items-list .plugin-outcome-row { align-items: center; }
+.plugin-items-list .plugin-outcome-row { align-items: start; }
 .plugin-items-list .plugin-outcome-row.with-end { grid-template-columns: minmax(96px, max-content) minmax(0, 1fr) auto; }
 .plugin-items-list .plugin-outcome-row.with-end:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
 .plugin-items-list .plugin-outcome-row.file-anchored, .plugin-items-list .plugin-outcome-row.file-anchored:hover,

@@ -267,9 +267,9 @@ const hasNativeOwnClash = (entry: MarketplaceView, plugin: string, tool: Harness
   && row.hashes?.[tool] !== undefined && item.applied[tool] === undefined;
 
 /**
- * What stands in each of `tools`' place for a linked item line (on unified Skills/Agents/MCP rows or fallback Its items): where
- * the line is linked to the plugin and On, the Library's rule (libraryrow.ts toolSwitch), or `kind` in a tool that holds none of
- * its kind; none on any other line. Read by groupColumns/itemsSection and again by stillLinked before a click acts.
+ * What stands in each of `tools`' place for a linked item line: where the line is linked to the plugin and On, the
+ * Library's rule (libraryrow.ts toolSwitch), or `kind` in a tool that holds none of its kind; none on any other line.
+ * Read by pluginPage (for fallback Its items rows) and again by stillLinked before a click acts.
  */
 function itemCells(entry: MarketplaceView, plugin: string, line: PluginItemLine, tools: HarnessId[]): (ToolSwitch | 'kind')[] | undefined {
   const now = (line.state === 'linked' || line.state === 'update') && line.on !== false ? linkedOn(entry, plugin, line) : undefined;
@@ -559,7 +559,7 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
     onfocusin: (event: FocusEvent) => keepBelowGridHead(event.currentTarget as HTMLElement, event.target as HTMLElement | null),
   },
     gridHead('Its items', 'plugin-items-info', card, hasAnyCells ? tools : []),
-    items.problem ? h('p.plugin-muted', {}, `${items.problem} Its items stay as they are.`) : null,
+    items.problem ? h('p.plugin-muted', {}, `${items.problem.replace(/^Its files /, 'The plugin’s files ')}${residual.length ? ' These are the copies saved in the Library.' : ''}`) : null,
     residual.length ? h('ul.plugin-outcome-list.plugin-items-list', {}, residual.flatMap(({ line, hasCells, hasItemCells, file }) => {
       const panel = open && open.mark === file ? open.panel : null;
       const fallback = file?.mark.id ?? 'plugin-items-info';
@@ -636,7 +636,7 @@ const partList = (owner: string, parts: { name: string; text: string; mono?: boo
 const canUpdateCopies = (updates: PluginOp[], kind: FileKind, copies: FileCopy[]) =>
   kind !== 'instructions' && copies.some(copy => copy.tool && updates.some(op => op.action === 'update' && op.tool === copy.tool));
 
-interface GridSeen { skill: boolean; linked: boolean; placement: boolean; withPlugin: boolean; dash: boolean; skillTools: Set<HarnessId> }
+interface GridSeen { skill: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy: boolean; dash: boolean; skillTools: Set<HarnessId> }
 
 /**
  * Unified RowExtras for Skills, Agents, and MCP servers inside `.plugin-grid`: decides each cell once per tool per row
@@ -665,6 +665,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
           else seen.linked = true;
         } else if (look.look === 'quiet') {
           if (look.dataCell === 'with-plugin') seen.withPlugin = true;
+          if (look.dataCell === 'own-copy') seen.ownCopy = true;
         } else seen.dash = true;
       }
       const reasons = rowReasons(cols, resolved.map(cell => cell.look));
@@ -832,7 +833,7 @@ function settleFilePreview(id: string, opening: boolean, fromClose?: boolean): v
   if (!box || typeof btn.getBoundingClientRect !== 'function') return;
   const view = box.getBoundingClientRect(), top = btn.getBoundingClientRect().top, topBound = view.top + headH + 8;
   const li = btn.closest('li'), body = li?.querySelector('.plugin-file pre.content, .plugin-file .content-block')?.getBoundingClientRect();
-  const bottom = body ? Math.min(body.bottom, body.top + 56) : (li?.querySelector('.plugin-file-sticky') ?? btn).getBoundingClientRect().bottom;
+  const bottom = (body ?? (li?.querySelector('.plugin-file-sticky') ?? btn).getBoundingClientRect()).bottom;
   if (top < topBound) box.scrollTop += top - topBound;
   else if (bottom > view.bottom - 8) box.scrollTop += Math.min(bottom - (view.bottom - 8), Math.max(0, top - topBound));
 }
@@ -876,7 +877,7 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
   };
   const partsOf = (kind: typeof NAMED_FILE_KINDS[number]) => files.find(each => each.kind === kind)!.parts;
   const skillsParts = partsOf('skills'), agentsParts = partsOf('agents'), commandsParts = partsOf('commands'), instructionsParts = partsOf('instructions');
-  const seen: GridSeen = { skill: false, linked: false, placement: false, withPlugin: false, dash: false, skillTools: new Set() };
+  const seen: GridSeen = { skill: false, linked: false, placement: false, withPlugin: false, ownCopy: false, dash: false, skillTools: new Set() };
   const gridGroups = [
     fileGroup(idFor, 'skills', skillsParts, detail.offered, fileState, groupColumns(ctx, 'skill', matched.skill, openFile, seen)),
     fileGroup(idFor, 'agents', agentsParts, detail.offered, fileState, groupColumns(ctx, 'agent', matched.agent, openFile, seen)),
@@ -993,7 +994,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   const residual: ResidualRow[] = items && residualTools.length ? unmatched.map(line => {
     const file = libraryMark(line, false);
     const native = residualNative.some(tool => !!ownedStandalone(view, entry, plugin.name, line, tool));
-    const hasItemCells = itemTools.length > 0 && (line.state === 'linked' || line.state === 'update') && line.on !== false && !!linkedOn(entry, plugin.name, line);
+    const hasItemCells = itemTools.length > 0 && !!itemCells(entry, plugin.name, line, itemTools);
     return { line, hasCells: native || hasItemCells, hasItemCells, file };
   }) : [];
   const unifiedMarks = (['skill', 'agent', 'mcp'] as const).flatMap(kind => [...matched[kind].values()].map(row => row.file));

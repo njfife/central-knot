@@ -95,7 +95,7 @@ export const pathText = (text: string, full = text): HTMLElement => {
 /** A disabled control's reason, as its tooltip and its accessible description. */
 export const lockAttrs = (why: string | undefined) => (why ? { title: why, 'aria-description': why } : undefined);
 
-/** Scrolls only the enclosing `.scroll` area (never `body`/`html`) so `element` lands at its top, centre, or nearest edge (`topClear` reserves sticky-head height for `'nearest'`). */
+/** Scrolls only the enclosing `.scroll` area (never `body`/`html`) so `element` lands at its top, centre, or nearest edge. For `'nearest'`, `topClear` reserves sticky-head height and aligns tall targets to that top edge instead of scrolling to their bottom. */
 export function scrollIntoBox(element: Element | null | undefined, block: 'start' | 'center' | 'nearest' = 'start', pad = 12, topClear = 0): void {
   const box = element?.closest('.scroll');
   if (!element || !box) return;

@@ -6,7 +6,7 @@ import { inlineMarkdown } from './markdown.ts';
 import { reloadButton, showInFolder } from './matrix.ts';
 import { versionNote } from './pluginparts.ts';
 import { openLink } from './pluginstate.ts';
-import { comparableText, prettyJson } from './pluginstatus.ts';
+import { comparableText, prettyJson, samePart } from './pluginstatus.ts';
 import type { HarnessId, PluginDetail } from './types.ts';
 import { andList, toolNames as names } from './words.ts';
 
@@ -29,6 +29,8 @@ export interface FileCopy {
   text: string;
   marketplace: boolean;
   file?: string;
+  /** Installed copy of a skill matched by name from a different folder than the marketplace listing. */
+  moved?: true;
 }
 
 /**
@@ -71,25 +73,30 @@ const fileKinds: Record<FileKind, { title: string; file: string; suffix?: string
   mcp: { title: 'MCP servers', file: 'Entry', mono: true },
 };
 
-/** One kind of part across the marketplace's copy and each tool's installed copy, matched by place in the plugin, each copy with its version. */
+/** One kind of part across the marketplace's copy and each tool's installed copy, matched by place in the plugin (and unique same-name skill fold), each copy with its version. */
 export function filePartsOf(kind: NamedFileKind, detail: PluginDetail, offered: string | undefined): FilePart[] {
-  const sources = [
-    { who: 'Marketplace', version: offered, marketplace: true, parts: detail[kind] },
-    ...Object.entries(detail.installed ?? {}).map(([tool, copy]) => ({
-      who: names[tool as HarnessId],
-      tool: tool as HarnessId,
-      version: copy.version,
-      marketplace: false,
-      parts: copy[kind],
-    })),
-  ];
   const byKey = new Map<string, FilePart>();
-  for (const { parts, ...holder } of sources) {
-    for (const part of parts) {
-      if (!byKey.has(part.path)) {
-        byKey.set(part.path, { key: part.path, name: part.name, description: part.description, copies: [] });
+  const add = (key: string, part: { name: string; description: string; text: string; file?: string }, copy: Omit<FileCopy, 'text' | 'file'>) => {
+    if (!byKey.has(key)) byKey.set(key, { key, name: part.name, description: part.description, copies: [] });
+    byKey.get(key)!.copies.push({ ...copy, text: part.text, ...(part.file ? { file: part.file } : {}) });
+  };
+  for (const part of detail[kind]) add(part.path, part, { who: 'Marketplace', version: offered, marketplace: true });
+  const sameSkill = (a: string, b: string) => samePart({ kind: 'skill', name: a }, { kind: 'skill', name: b });
+  for (const [rawTool, copy] of Object.entries(detail.installed ?? {})) {
+    const tool = rawTool as HarnessId;
+    const holder = { who: names[tool], tool, version: copy.version, marketplace: false };
+    for (const part of copy[kind]) {
+      // Where a moved installed skill matches a unique marketplace skill by name (matching plugincell.ts matchPart), fold it into the listing's row.
+      let key = part.path;
+      let moved: true | undefined;
+      if (kind === 'skills' && detail.offered && !byKey.has(part.path) && copy.skills.filter(each => sameSkill(each.name, part.name)).length === 1) {
+        const hits = detail.skills.filter(each => sameSkill(each.name, part.name));
+        if (hits.length === 1 && !copy.skills.some(each => each.path === hits[0]!.path)) {
+          key = hits[0]!.path;
+          moved = true;
+        }
       }
-      byKey.get(part.path)!.copies.push({ ...holder, text: part.text, ...(part.file ? { file: part.file } : {}) });
+      add(key, part, moved ? { ...holder, moved } : holder);
     }
   }
   return [...byKey.values()].sort((first, second) => first.name.localeCompare(second.name) || first.key.localeCompare(second.key));
@@ -125,13 +132,22 @@ export function differsIn(part: FilePart): FileCopy[] {
 const fileCaption = (kind: FileKind, holders: FileCopy[], distinct: number) =>
   `${fileKinds[kind].file} · ${distinct === 1 && holders.length > 1 ? 'the same in ' : ''}${holdersLine(holders)}`;
 
-/** Copies that trigger a differing-copy or "Only in …" warning (shared with pluginpage.ts to suppress duplicate Update controls). */
-export const differCopies = (part: FilePart, offeredRead: boolean, differs = differsIn(part)): FileCopy[] =>
-  (differs.length ? differs : offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : []);
+/** Copies that trigger a differing-copy, moved-folder, or "Only in …" warning (shared with pluginpage.ts to suppress duplicate Update controls). */
+export const differCopies = (part: FilePart, offeredRead: boolean, differs = differsIn(part)): FileCopy[] => {
+  const moved = part.copies.filter(copy => copy.moved);
+  if (differs.length || moved.length) return [...new Set([...differs, ...moved])];
+  return offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : [];
+};
 
-/** Under a closed row's description: which tools' copies differ from the marketplace's, or "Only in …" when absent there. */
-const differsNote = (differs: FileCopy[], copies: FileCopy[]) =>
-  (!copies.length ? null : versionNote(differs.length ? `${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : `Only in ${holdersLine(copies)}`));
+/** Under a closed row's description: which tools' copies differ, sit in another folder, or exist only in installed copies. */
+const differsNote = (differs: FileCopy[], copies: FileCopy[]) => {
+  if (!copies.length) return null;
+  const moved = copies.filter(copy => copy.moved);
+  const parts: string[] = [];
+  if (differs.length) parts.push(`${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy${moved.length ? '.' : ''}`);
+  if (moved.length) parts.push(`In ${holdersLine(moved)} this skill sits in another folder.`);
+  return versionNote(parts.length ? parts.join(' ') : `Only in ${holdersLine(copies)}`);
+};
 
 /** Holder-labelled path footer with Show in folder and Copy path for each real local file sharing one text block. */
 function fileFooter(id: string, holders: FileCopy[], blockIndex: number): HTMLElement | null {

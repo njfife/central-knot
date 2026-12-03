@@ -33684,9 +33684,9 @@ async function pluginPageSaysLessFlow() {
       const btn = document.querySelector('.plugin-grid .plugin-file-toggle');
       const pre = document.querySelector('.plugin-grid .plugin-file pre.content');
       const br = btn?.getBoundingClientRect(), pr = pre?.getBoundingClientRect();
-      return { expanded: btn?.getAttribute('aria-expanded'), triggerClear: !!br && br.top >= sc.top + headH - 1, bodyFirstLineInView: !!pr && pr.top >= sc.top && pr.top + 16 <= sc.bottom + 1 };
+      return { expanded: btn?.getAttribute('aria-expanded'), triggerClear: !!br && br.top >= sc.top + headH - 1, bodyInView: !!pr && pr.top >= sc.top && Math.min(pr.bottom, pr.top + 140) <= sc.bottom + 1 };
     })()`),
-    { expanded: 'true', triggerClear: true, bodyFirstLineInView: true });
+    { expanded: 'true', triggerClear: true, bodyInView: true });
   await a.click('.plugin-grid .plugin-file-toggle');
   await a.settle();
   await a.click('#plimit-0-agent-kit-codex-cli');
