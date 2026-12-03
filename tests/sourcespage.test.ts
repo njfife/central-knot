@@ -134,6 +134,15 @@ const flush = async () => {
     await new Promise(resolve => setTimeout(resolve, 10));
   }
 };
+// flush waits only for state.busy and clickList.running; file and Compare reads set neither, so wait until the drawn panel no longer says Reading….
+const waitForPanel = async (panelId = 'file-panel-sources') => {
+  if (!findById(rendered, panelId)) assert.fail(`${panelId} is not drawn`);
+  const deadline = Date.now() + 15_000;
+  while (/Reading…/.test(textOf(findById(rendered, panelId)))) {
+    if (Date.now() >= deadline) assert.fail(`${panelId} timed out while Reading…`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+};
 
 const allNodes = (node: unknown, match: (el: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] => {
   if (!node || typeof node !== 'object') return out;
@@ -674,14 +683,14 @@ test('Look rows (coming in or differing) open the source’s version before Add;
     assert.ok(line('deslop', 'make') && line('notes', 'differs'));
     // Look marks open the source's version inline before Add for both `make` and `differs`.
     markIn('deslop', 'make')!.click();
-    await flush();
+    await waitForPanel();
     const deslopLookPanel = findById(line('deslop', 'make'), 'file-panel-sources');
     assert.match(textOf(deslopLookPanel), /the source’s version, not in Central Knot yet/);
     assert.match(textOf(deslopLookPanel), /Remove slop\./);
     assert.equal(findNode(deslopLookPanel, el => el.classList.contains('file-open-foot')), undefined, 'Look panel shows no path footer');
 
     markIn('notes', 'differs')!.click();
-    await flush();
+    await waitForPanel();
     const notesLookPanel = findById(line('notes', 'differs'), 'file-panel-sources');
     assert.match(textOf(notesLookPanel), /The source’s notes\./, 'differs Look row opens the source’s copy');
     assert.doesNotMatch(textOf(notesLookPanel), /My own notes\./, 'not Central Knot’s differing copy');
@@ -691,11 +700,11 @@ test('Look rows (coming in or differing) open the source’s version before Add;
     assert.equal(findById(rendered, 'file-panel-sources'), undefined, 'Add closes the Look panel');
     assert.equal(markIn('notes', 'differs'), undefined, 'saved source row for differing item still has no Central Knot mark');
     findById(rendered, 'file-skills-deslop-band')!.click();
-    await flush();
+    await waitForPanel();
     const bands = findNode(rendered, el => el.className.split(/\s+/).includes('bands'));
     assert.match(textOf(findById(bands, 'file-panel-sources')), /Remove slop\./, 'the band’s mark beside deslop opens its text under the band');
     markIn('deslop', 'nothing')!.click();
-    await flush();
+    await waitForPanel();
     assert.match(textOf(findById(line('deslop', 'nothing'), 'file-panel-sources')), /Remove slop\./, 'its line’s mark opens it inside that line');
 
     await applySkills(box.context, box.tools, [{ key: 'deslop', on: false, except: [], deleted: true }]);
@@ -718,7 +727,7 @@ test('A line’s mark opens Central Knot’s own version, not a tool’s copy th
     await writeFile(inClaude, (await readFile(inClaude, 'utf8')).replace('You review code.', 'You review code, my way.'));
     await openOnBox(box);
     findNode(findNode(rendered, el => el.tag === 'li' && el.dataset.key === 'reviewer'), el => el.className.split(/\s+/).includes('row-file-btn'))!.click();
-    await flush();
+    await waitForPanel();
     const panel = textOf(findById(rendered, 'file-panel-sources'));
     assert.match(panel, /You review code\./);
     assert.doesNotMatch(panel, /my way/, 'Claude Code’s edited copy is not what the source’s line opens');
@@ -765,10 +774,10 @@ test('Readable Look rows get a 1-click file mark and no .source-files fold; unre
       assert.equal(hasFiles(row), false, `${key} draws no .source-files line or disclosure`);
     }
     findNode(line('reviewer', 'make'), el => el.classList.contains('row-file-btn'))!.click();
-    await flush();
+    await waitForPanel();
     assert.match(textOf(findById(line('reviewer', 'make'), 'file-panel-sources')), /You review code\./);
     findNode(line('relay', 'make'), el => el.classList.contains('row-file-btn'))!.click();
-    await flush();
+    await waitForPanel();
     const relayPanel = findById(line('relay', 'make'), 'file-panel-sources');
     assert.match(textOf(relayPanel), /MCP entry/);
     assert.match(textOf(relayPanel), /relay-mcp/);
@@ -783,7 +792,7 @@ test('Readable Look rows get a 1-click file mark and no .source-files fold; unre
     assert.ok(lookMark, 'readable multi-file Look row gets a file mark');
     assert.equal(hasFiles(lookRow), false, 'readable multi-file Look row draws no 8 files fold');
     lookMark!.click();
-    await flush();
+    await waitForPanel();
     const openPanel = findById(line('deslop', 'make'), 'file-panel-sources');
     assert.match(textOf(openPanel), /Remove slop\./);
     const tabs = allNodes(openPanel, el => el.classList.contains('file-tab')).map(textOf);
@@ -846,7 +855,7 @@ test('Look lifecycle: Cancel/Add/replacement Look close only the Look panel, sup
     draw();
     const localLine = findNode(findById(rendered, 'source-preview'), el => el.tag === 'li' && el.dataset.key === 'local');
     findNode(localLine, el => el.classList.contains('row-file-btn'))!.click();
-    await flush();
+    await waitForPanel();
     assert.match(textOf(findById(rendered, 'file-panel-sources')), /\.\/bin\/run/);
 
     // Cancel clears the draft URL, focuses #source-link, closes the Look panel, and discards a late lookFile read.
@@ -867,7 +876,7 @@ test('Look lifecycle: Cancel/Add/replacement Look close only the Look panel, sup
 
     // Cancel leaves a saved source row's open file panel untouched!
     findNode(findNode(rendered, el => el.classList.contains('source-row')), el => el.classList.contains('row-file-btn'))!.click();
-    await flush();
+    await waitForPanel();
     assert.match(textOf(findById(rendered, 'file-panel-sources')), /Saved skill\./);
     sources.preview = nextLook;
     draw();
@@ -878,7 +887,7 @@ test('Look lifecycle: Cancel/Add/replacement Look close only the Look panel, sup
     sources.preview = nextLook;
     draw();
     findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn'))!.click();
-    await flush();
+    await waitForPanel();
     assert.match(textOf(findById(rendered, 'file-panel-sources')), /Next skill\./);
     let resolveAdd!: (res: SourceResult) => void;
     addSourceHook = () => new Promise(resolve => { resolveAdd = resolve; });
@@ -891,7 +900,7 @@ test('Look lifecycle: Cancel/Add/replacement Look close only the Look panel, sup
     const reopenMark = findNode(findById(rendered, 'source-preview'), el => el.classList.contains('row-file-btn'));
     assert.ok(reopenMark, 'failed Add restores Look mark for reopening');
     reopenMark!.click();
-    await flush();
+    await waitForPanel();
     assert.match(textOf(findById(rendered, 'file-panel-sources')), /Next skill\./, 'failed Add card stays reopenable');
 
     // Replacement Look closes the outgoing Look panel at start and suppresses outgoing marks while running.
@@ -1079,8 +1088,7 @@ test('Compare on an Update waiting line: first beside Merge, it opens yours agai
     assert.deepEqual([toggle().attrs['aria-expanded'], toggle().attrs['aria-controls']], ['false', panelId]);
 
     toggle().click();
-    // Main's answer is no click the page waits on (flush): it is waited for until the panel no longer says Reading….
-    for (let tries = 0; tries < 200 && /Reading…/.test(textOf(findById(rendered, panelId))); tries++) await new Promise(resolve => setTimeout(resolve, 10));
+    await waitForPanel(panelId);
     assert.deepEqual(open(), [true, 'true']);
     const panel = findById(line(), panelId)!;
     const mergeNote = findNode(panel, el => el.className.split(/\s+/).includes('source-compare-note'));
