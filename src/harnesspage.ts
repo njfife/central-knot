@@ -5,7 +5,7 @@
 // Cowork note on Claude Code), About, and Caught up (matrix.ts caughtUpBand). A left-out tool shows its own page (leftOutPage):
 // the left-out bar with Left out, its full-width Manage question and file panel, and This harness. Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
-import { forgetHarnessInsUi, noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state,
+import { baseDraftTyped, forgetHarnessInsUi, noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state,
   type HarnessTab, type PageKind } from './app.ts';
 import { baseReviewBox } from './basecard.ts';
 import { HARNESS_MANAGE, forgetManageQuestion, manageHarnessFile, manageQuestion, manageRow } from './managecard.ts';
@@ -24,7 +24,7 @@ import type { DesktopApp, HarnessId, HomeView, InstructionFile, Snapshot } from 
 import { caughtUpBand, resetTablesForHarness, itemsTable, emptyList } from './matrix.ts';
 import { kindSource } from './itemrow.ts';
 import { inLibrary } from './libraryrow.ts';
-import { aboutInstructions, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
+import { aboutInstructions, blockingDraft, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
 import { browse, clickOn, lineBox, loadPlugins, market, pluginBusy, shownDetail, titleShared, turnPlugin } from './pluginstate.ts';
 import { copyButton, fact, kindEmpty, noToolsState, notRead } from './pages.ts';
 
@@ -233,12 +233,16 @@ function kindTab(home: HomeView, kind: PageKind, tool: HarnessId) {
 /** This tool's instruction file, with the same card, bands and editor as the Instructions page. */
 function instructionsTab(tool: HarnessId) {
   const file = instructionOf(tool);
+  const blockingBase = baseDraftTyped();
+  const baseReview = file && state.instructions.data ? baseReviewBox(state.instructions.data, file) : null;
   const body = !state.instructions.data ? instructionsNotRead()
     : !file ? h('p.empty', {}, `${names[tool]} has no instruction file Central Knot reads.`)
       : [h('div.ins-about-line', {}, aboutInstructions([file], false),
         button({ variant: 'link', size: 'micro', label: 'Every tool’s file', id: 'harness-all-instructions', onclick: () => showPage('instructions') })),
-        instructionCard(file, { titled: false, goToOther: other => goHarness(other, 'instructions') }),
-        baseReviewBox(state.instructions.data, file)];
+        blockingDraft(file, other => goHarness(other, 'instructions')),
+        blockingBase ? baseReview : null,
+        instructionCard(file, { titled: false, blockingBar: true }),
+        blockingBase ? null : baseReview];
   return h('div.page', {}, instructionBands(), h('div.scroll.harness-scroll', { id: 'harness-body' }, body));
 }
 

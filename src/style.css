@@ -2401,6 +2401,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .base-strip-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12.5px; color: var(--ink-soft); }
 .base-strip-line > span { flex: 1 1 180px; min-width: 0; }
 .base-strip-line strong { color: var(--ink); font-weight: 600; }
+/* Compact blocking-draft bar on a tool's Instructions tab: wraps actions cleanly onto a second line when narrow. */
+.ins-blocking-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; min-width: 0; border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--warning) 38%, var(--line)); background: color-mix(in oklab, var(--warning) 6%, var(--surface)); font-size: 12.5px; line-height: 18px; }
+.ins-blocking-draft > svg { flex: none; }
+.ins-blocking-text { flex: 1 1 200px; min-width: 0; color: var(--ink); }
+.ins-blocking-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.ins-blocking-draft .ins-confirm { flex: 1 1 auto; }
 
 /*
  * Hook groups (hookspage.ts toolHooks, and pluginpage.ts sessionHookStrip): a group per origin with its mark, name and where

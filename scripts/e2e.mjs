@@ -6999,7 +6999,8 @@ async function practiceFlow() {
   renameSync(join(practice, '.codex'), join(practice, '.codex-away'));
   await a.click('#header-refresh');
   for (let tries = 0; tries < 30 && !(await a.exists('#ins-orphan')); tries++) await wait(100);
-  check('a draft whose tool left the home is offered to copy or discard', await a.exists('#ins-orphan-copy') && /Codex is no longer in this home/.test(await a.text('#ins-orphan') ?? '') && !(await a.exists('#ins-text-codex-cli')), await a.text('#ins-orphan'));
+  const orphanText = await a.text('#ins-orphan') ?? '';
+  check('a draft whose tool left the home is offered to copy or discard without naming the uninstalled tool', await a.exists('#ins-orphan-copy') && /its tool is no longer in this home/.test(orphanText) && !/Codex/.test(orphanText) && !(await a.exists('#ins-text-codex-cli')), orphanText);
   check('and no other edit can replace it', await a.run(`document.querySelector('#ins-edit-claude-cli').disabled`));
   await a.shot('instructions-orphan-draft');
   await a.click('#ins-orphan-discard');
@@ -7796,6 +7797,7 @@ async function practiceFlow() {
   main?.close();
   await a.quit();
   await baseParityChecks();
+  await blockingDraftParityChecks();
   // On a Linux desktop with no system tray there would be no icon to open it again from or quit from: a start at sign-in
   // (--hidden) shows the window, and closing the window quits.
   if (process.platform !== 'linux') return;
@@ -7940,6 +7942,196 @@ async function baseParityChecks() {
   const har = await runSide('harnesses', harDir);
   for (const act of ['useCopy', 'useCopyUndo', 'replace', 'replaceUndo', 'update', 'updateUndo']) {
     same(`Instructions vs Harnesses parity (${act}): base.md, base-tools.json, tool files, version shelves, and history match`, har[act], ins[act]);
+  }
+}
+
+/**
+ * End-to-end parity & edges for settling blocking drafts in place on Harnesses' Instructions tab:
+ * identical made-up homes compare own-tab/Instructions save+Undo+Discard vs another-tab inline review+Save+Undo+Discard,
+ * then exercise disk-change conflict, first creation, Escape layering, untyped base-review non-locking, and 4-layout fit.
+ */
+async function blockingDraftParityChecks() {
+  const hash = text => createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
+  const mark = text => `<!-- Central Knot base instructions: start (shared by your tools; edit them in Central Knot) -->\n${text}<!-- Central Knot base instructions: end -->\n`;
+  const baseText = '- Shared base line.\n';
+  const seed = name => {
+    const h = join(scratch, `parity-${name}`), d = join(scratch, `parity-${name}-data`), r = join(scratch, `parity-${name}-real`);
+    mkdirSync(join(h, '.local/bin'), { recursive: true });
+    for (const [bin, out] of [['claude', '2.1.309 (Claude Code)'], ['codex', 'codex-cli 0.42.0'], ['copilot', 'GitHub Copilot CLI 1.0.107.']]) {
+      writeFileSync(join(h, '.local/bin', bin), `#!/bin/sh\n[ "$1" = "--version" ] && echo "${out}" && exit 0\nexit 9\n`);
+      chmodSync(join(h, '.local/bin', bin), 0o755);
+    }
+    mkdirSync(join(h, '.claude'), { recursive: true });
+    mkdirSync(join(h, '.codex'), { recursive: true });
+    mkdirSync(join(h, '.copilot'), { recursive: true });
+    mkdirSync(join(h, '.central-knot/instructions'), { recursive: true });
+    writeFileSync(join(h, '.claude/CLAUDE.md'), `# Claude own\n\n${mark(baseText)}`);
+    writeFileSync(join(h, '.codex/AGENTS.md'), `# Codex own\n\n${mark(baseText)}`);
+    writeFileSync(join(h, '.central-knot/instructions/base.md'), baseText);
+    writeFileSync(join(h, '.central-knot/instructions/base-tools.json'), `${JSON.stringify({
+      tools: ['claude-cli', 'codex-cli'],
+      written: { 'claude-cli': hash(baseText), 'codex-cli': hash(baseText) },
+      leftPlain: {},
+    }, null, 2)}\n`);
+    mkdirSync(d, { recursive: true });
+    mkdirSync(r, { recursive: true });
+    writeFileSync(join(d, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: h } }));
+    return { home: h, data: d, real: r };
+  };
+  const readOpt = p => (existsSync(p) ? readFileSync(p, 'utf8') : null);
+  const snap = home => {
+    const shelves = {};
+    for (const slot of ['base', 'claude-cli', 'codex-cli', 'copilot-cli']) {
+      const dir = join(home, '.central-knot/instructions', slot);
+      shelves[slot] = existsSync(dir) ? readdirSync(dir).sort().map(name => readFileSync(join(dir, name), 'utf8')) : [];
+    }
+    const histRaw = readOpt(join(home, '.central-knot/history.json'));
+    const history = histRaw ? JSON.parse(histRaw).events.map(({ id: _id, at: _at, ...rest }) => JSON.parse(JSON.stringify(rest).replaceAll(home, '<HOME>'))) : [];
+    return {
+      base: readOpt(join(home, '.central-knot/instructions/base.md')),
+      tools: readOpt(join(home, '.central-knot/instructions/base-tools.json')),
+      claude: readOpt(join(home, '.claude/CLAUDE.md')),
+      codex: readOpt(join(home, '.codex/AGENTS.md')),
+      copilot: readOpt(join(home, '.copilot/copilot-instructions.md')),
+      shelves,
+      history,
+    };
+  };
+  const typeIn = (a, sel, text) => a.run(`(() => { const area = document.querySelector(${JSON.stringify(sel)}); area.value += ${JSON.stringify(text)}; area.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const fitAll = async (a, label) => {
+    for (const [w, h, rail] of [[860, 560, true], [860, 560, false], [1316, 819, false], [1316, 819, true]]) {
+      await sizeTo(a, w, h);
+      if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle');
+      same(`Harnesses blocking draft (${label}) fits at ${w}×${h} (${rail ? 'rail' : 'sidebar'})`,
+        [await a.run(`(() => { const sc = document.getElementById('harness-body'); return sc.scrollWidth <= sc.clientWidth + 1; })()`), await a.run(CUT_OFF)],
+        [true, []]);
+    }
+    await fullSize(a);
+  };
+  const runSide = async (side, dir) => {
+    const a = await launch(dir.data, [], dir.real);
+    try {
+      const out = {};
+      if (side === 'own') {
+        await a.click('#nav-harnesses'); await a.click('#harness-claude-cli'); await a.click('#harness-tab-instructions');
+        await a.click('#ins-edit-claude-cli'); await typeIn(a, '#ins-text-claude-cli', '- Parity own edit.\n');
+        await a.click('#ins-review-claude-cli'); await a.click('#ins-save-claude-cli'); out.otherSave = snap(dir.home);
+        await a.click('#outcome-undo-instruction'); out.otherUndo = snap(dir.home);
+        await a.click('#ins-edit-claude-cli'); await typeIn(a, '#ins-text-claude-cli', '- Discard own.\n');
+        await a.click('#ins-cancel-claude-cli'); await a.click('#ins-discard-claude-cli'); out.otherDiscard = snap(dir.home);
+        await a.click('#nav-instructions');
+        await a.click('#base-edit'); await typeIn(a, '#base-text', '- Parity base edit.\n');
+        await a.click('#base-review'); await a.click('#base-save'); out.baseSave = snap(dir.home);
+        await a.click('#outcome-undo-base'); out.baseUndo = snap(dir.home);
+        await a.click('#base-edit'); await typeIn(a, '#base-text', '- Discard base.\n');
+        await a.click('#base-cancel'); await a.click('#base-discard'); out.baseDiscard = snap(dir.home);
+      } else {
+        // 1. Other-tool draft Save, Undo, and Discard from Codex's tab.
+        await a.click('#nav-harnesses'); await a.click('#harness-claude-cli'); await a.click('#harness-tab-instructions');
+        await a.click('#ins-edit-claude-cli'); await typeIn(a, '#ins-text-claude-cli', '- Parity own edit.\n');
+        await a.click('#harness-codex-cli');
+        await a.click('#ins-other-review'); await a.click('#ins-save-claude-cli'); out.otherSave = snap(dir.home);
+        same('saving another tool’s draft from Codex’s tab unlocks Codex and focuses Undo',
+          [await a.run(`!document.querySelector('#ins-edit-codex-cli')?.disabled`), await a.run(`document.activeElement?.id`)],
+          [true, 'outcome-undo-instruction']);
+        await a.click('#outcome-undo-instruction'); out.otherUndo = snap(dir.home);
+        same('Undoing another tool’s save from Codex’s tab names Claude Code’s Earlier versions and focuses Codex Edit',
+          [await a.text('#announcement'), await a.run(`document.activeElement?.id`)],
+          ['CLAUDE.md is back as it was before your save. The text you saved is under Claude Code’s Earlier versions.', 'ins-edit-codex-cli']);
+        await a.click('#harness-claude-cli');
+        await a.click('#ins-edit-claude-cli'); await typeIn(a, '#ins-text-claude-cli', '- Discard own.\n');
+        await a.click('#harness-codex-cli');
+        await a.click('#ins-other-discard'); await a.click('#ins-other-discard-yes'); out.otherDiscard = snap(dir.home);
+        same('Discarding another tool’s draft from Codex’s bar leaves files untouched, unlocks Codex, and focuses Codex Edit',
+          [out.otherDiscard, await a.run(`!document.querySelector('#ins-edit-codex-cli')?.disabled`), await a.run(`document.activeElement?.id`)],
+          [out.otherUndo, true, 'ins-edit-codex-cli']);
+
+        // 2. Typed base draft Save, Undo, and Discard from Codex's tab.
+        await a.click('#nav-instructions');
+        await a.click('#base-edit'); await typeIn(a, '#base-text', '- Parity base edit.\n');
+        await a.click('#nav-harnesses'); await a.click('#harness-codex-cli'); await a.click('#harness-tab-instructions');
+        await a.click('#harness-base-draft-review'); await a.click('#base-save'); out.baseSave = snap(dir.home);
+        same('saving a typed base draft from Codex’s tab focuses Undo', await a.run(`document.activeElement?.id`), 'outcome-undo-base');
+        await a.click('#outcome-undo-base'); out.baseUndo = snap(dir.home);
+        await a.click('#nav-instructions');
+        await a.click('#base-edit'); await typeIn(a, '#base-text', '- Discard base.\n');
+        await a.click('#nav-harnesses'); await a.click('#harness-codex-cli'); await a.click('#harness-tab-instructions');
+        await a.click('#harness-base-draft-discard'); await a.click('#harness-base-discard-yes'); out.baseDiscard = snap(dir.home);
+        same('Discarding a typed base draft from Codex’s bar unlocks Codex and focuses Codex Edit',
+          [out.baseDiscard, await a.run(`!document.querySelector('#ins-edit-codex-cli')?.disabled`), await a.run(`document.activeElement?.id`)],
+          [out.baseUndo, true, 'ins-edit-codex-cli']);
+
+        // 3. Edges & 4-layout fit: Escape sequence, disk-change conflict, first creation, blocking base review fit, untyped base review non-lock.
+        await a.click('#harness-claude-cli');
+        await a.click('#ins-edit-claude-cli'); await typeIn(a, '#ins-text-claude-cli', '- Conflict edit.\n');
+        await a.click('#harness-codex-cli');
+        await fitAll(a, 'other-tool bar');
+        await a.click('#ins-other-discard');
+        await fitAll(a, 'other-tool bar discard confirm');
+        await a.press('Escape');
+        same('Escape on bar discard confirm answers Keep and focuses Discard…', [await a.exists('#ins-other-discard'), await a.run(`document.activeElement?.id`)], [true, 'ins-other-discard']);
+        await a.click('#ins-other-review');
+        same('inline other-tool review sits clear of pinned chrome and focuses Save',
+          [await a.run(`(() => { const sc = document.getElementById('harness-body').getBoundingClientRect(), head = document.getElementById('ins-head-claude-cli').getBoundingClientRect(); return head.top >= sc.top - 1; })()`), await a.run(`document.activeElement?.id`)],
+          [true, 'ins-save-claude-cli']);
+        await fitAll(a, 'other-tool inline review');
+        await a.click('#ins-review-discard-claude-cli');
+        await a.press('Escape');
+        same('first Escape on inline review discard confirm answers Keep', [await a.exists('#ins-blocking-review'), await a.run(`document.activeElement?.id`)], [true, 'ins-save-claude-cli']);
+        await a.press('Escape');
+        same('second Escape closes inline review keeping draft and focusing Review & save…', [await a.exists('#ins-blocking-review'), await a.exists('#ins-blocking-draft'), await a.run(`document.activeElement?.id`)], [false, true, 'ins-other-review']);
+        await a.click('#ins-other-review');
+        const claudeBefore = readFileSync(join(dir.home, '.claude/CLAUDE.md'), 'utf8');
+        const outsideClaude = claudeBefore.replace('# Claude own', '# Claude own (outside)');
+        writeFileSync(join(dir.home, '.claude/CLAUDE.md'), outsideClaude);
+        await a.click('#ins-save-claude-cli');
+        same('disk-change conflict saving another tool’s draft writes nothing, keeps review open with warning, and allows second Save',
+          [readFileSync(join(dir.home, '.claude/CLAUDE.md'), 'utf8') === outsideClaude, await a.exists('#ins-blocking-review'), /changed outside Central Knot/.test(await a.text('#ins-blocking-review') ?? '')],
+          [true, true, true]);
+        await a.click('#ins-save-claude-cli');
+        check('second Save after conflict writes the draft', readFileSync(join(dir.home, '.claude/CLAUDE.md'), 'utf8').includes('- Conflict edit.'));
+
+        // First creation (!other.exists: copilot-instructions.md created from Codex's tab).
+        await a.click('#harness-copilot-cli');
+        await a.click('#ins-edit-copilot-cli'); await typeIn(a, '#ins-text-copilot-cli', '# Copilot rules\n');
+        await a.click('#harness-codex-cli');
+        await a.click('#ins-other-review'); await a.click('#ins-save-copilot-cli');
+        same('creating another tool’s new file from Codex’s tab writes it with no Undo and focuses Codex Edit',
+          [readOpt(join(dir.home, '.copilot/copilot-instructions.md')), await a.exists('#outcome-undo-instruction'), await a.run(`document.activeElement?.id`)],
+          ['# Copilot rules\n', false, 'ins-edit-codex-cli']);
+
+        // Blocking typed base review fit & chrome clearance.
+        await a.click('#nav-instructions');
+        await a.click('#base-edit'); await typeIn(a, '#base-text', '- Fit base edit.\n');
+        await a.click('#nav-harnesses'); await a.click('#harness-codex-cli'); await a.click('#harness-tab-instructions');
+        await a.click('#harness-base-draft-review');
+        same('blocking base review sits above card, clear of pinned chrome, with Close review and Save focused',
+          [await a.run(`(() => { const sc = document.getElementById('harness-body').getBoundingClientRect(), head = document.getElementById('base-head').getBoundingClientRect(); return head.top >= sc.top - 1; })()`),
+            await a.text('#base-back'), await a.run(`document.activeElement?.id`)],
+          [true, 'Close review', 'base-save']);
+        await fitAll(a, 'blocking base review');
+        await a.click('#base-back');
+        await a.click('#harness-base-draft-discard'); await a.click('#harness-base-discard-yes');
+
+        // Untyped base review left open on Instructions does not lock #ins-base-go-codex-cli on Harnesses.
+        const codexDisk = readFileSync(join(dir.home, '.codex/AGENTS.md'), 'utf8');
+        writeFileSync(join(dir.home, '.codex/AGENTS.md'), codexDisk.replace('- Shared base line.', '- Edited outside Codex.'));
+        await a.click('#nav-instructions');
+        for (let tries = 0; tries < 40 && !(await a.exists('#base-usecopy-codex-cli')); tries++) await wait(100);
+        await a.click('#base-usecopy-codex-cli');
+        await a.click('#nav-harnesses'); await a.click('#harness-codex-cli'); await a.click('#harness-tab-instructions');
+        same('untyped base review left open on Instructions does not lock #ins-base-go-codex-cli on Harnesses',
+          await a.run(`!document.querySelector('#ins-base-go-codex-cli')?.disabled`), true);
+      }
+      same(`no page errors, blocking draft parity (${side})`, a.pageErrors, []);
+      return out;
+    } finally { await a.quit(); }
+  };
+  const ownDir = seed('own'), otherDir = seed('other');
+  const own = await runSide('own', ownDir);
+  const other = await runSide('other', otherDir);
+  for (const act of ['otherSave', 'otherUndo', 'otherDiscard', 'baseSave', 'baseUndo', 'baseDiscard']) {
+    same(`Own vs other-tab parity (${act}): base.md, base-tools.json, tool files, version shelves, and history match`, other[act], own[act]);
   }
 }
 

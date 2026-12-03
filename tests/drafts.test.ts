@@ -20,6 +20,15 @@ test('a draft with nothing unsaved gives way, and no draft is open after it', ()
   assert.equal(unsaved(clean), false);
 });
 
+test('a restoring review with differing text gives way to another draft, while a typed draft still refuses', () => {
+  const restoring: InstructionDraft = { ...draft('codex-cli', 'Earlier version.\n'), stage: 'review', restoring: true };
+  const typed = draft('codex-cli', 'Hand typed.\n');
+  const next = draft('claude-cli', 'Original.\n');
+  assert.equal(unsaved(restoring), true);
+  assert.deepEqual(nextDraft(restoring, next), { draft: next, refused: false });
+  assert.deepEqual(nextDraft(typed, next), { draft: typed, refused: true });
+});
+
 test('An edit keeps the file’s own line breaks: a line still as it was keeps its own, a new or changed one takes the file’s usual one', () => {
   const opened = 'One\r\nTwo\r\nThree\nFour\r\n';
   // What a text box gives back: every break a \n. Two is changed and Five added; One, Three and Four keep their breaks.

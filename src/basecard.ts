@@ -8,7 +8,7 @@
 // stays only in each tool's file, and the draft is reviewed and saved like any other base change, each file's own text included.
 // Its panel (draftPanel) opens under the base's text and says, before anything runs, which tool runs, on which model, and the
 // whole prompt it is sent; the text above stays as it is while the tool writes.
-import { acting, applyBaseChange, baseDraftTyped, baseSaveDoesSomething, closeDraftPick, draftFile, draftStale, draftable, focusFirst, harnessInsUi, harnessTabShown, loadBaseVersion,
+import { acting, applyBaseChange, baseDraftTyped, baseSaveDoesSomething, closeDraftPick, draftFile, draftStale, draftable, focusEditor, focusFirst, harnessInsUi, harnessTabShown, loadBaseVersion,
   openDraftPick, ownText, rerender, savingOff, showPage, shownPath, startBaseEdit, startDraft, startTakeOut, state, stopDraft, toolDraftTyped, type BaseEdit, type DraftPick } from './app.ts';
 import { baseAction, draftedOwn, fileWithBase, linesNotCarried, readersOfFile, sameBase, splitBase } from './basetext.ts';
 import { lineDiff } from './diff.ts';
@@ -22,8 +22,8 @@ import type { HarnessId, InstructionFile } from './types.ts';
 /** Tool rows whose difference or file change is open, and `'matching'` while the matching-tools fold is open. */
 const shown = new Set<string>();
 const toggle = (key: string) => { if (shown.has(key)) shown.delete(key); else shown.add(key); rerender(); };
-/** Whether an inline Harnesses base review is currently open. */
-const inlineReviewOpen = () => !!harnessInsUi.review && state.baseEdit?.stage === 'review' && !baseDraftTyped();
+/** Whether an inline Harnesses base review (stored choice/update or blocking typed base draft) is currently open. */
+export const inlineReviewOpen = () => harnessInsUi.review === 'base' && !!state.baseEdit && (baseDraftTyped() || state.baseEdit.stage === 'review');
 
 // Esc innermost-first: open discard confirm answers Keep, open review closes/steps back, and open choice on Harnesses closes.
 document.addEventListener('keydown', event => {
@@ -40,9 +40,15 @@ document.addEventListener('keydown', event => {
   }
   if (harnessTabShown() !== 'instructions' || !state.harness) return;
   const tool = state.harness;
-  // Let this tool's own open editor or review handle Escape first.
-  if (state.instructionEdit?.tool === tool) return;
-  if (inlineReviewOpen()) {
+  // Let this tool's own open editor/review and another tool's blocking draft/review handle Escape first.
+  if (state.instructionEdit?.tool === tool || (toolDraftTyped() && (state.instructionEdit!.confirmDiscard || harnessInsUi.review === 'draft'))) return;
+  if (edit?.confirmDiscard && (inlineReviewOpen() || baseDraftTyped())) {
+    event.preventDefault();
+    edit.confirmDiscard = false;
+    const review = inlineReviewOpen();
+    rerender();
+    focusFirst(review ? 'base-save' : 'harness-base-draft-discard', 'base-back', 'harness-base-draft-review');
+  } else if (inlineReviewOpen()) {
     event.preventDefault();
     closeOrBack(edit!, tool);
   } else if (harnessInsUi.choose === tool && state.instructions.data?.find(file => file.tool === tool)?.base?.state === 'edited') {
@@ -59,10 +65,17 @@ const restingFocus = () => (state.base?.text.trim() ? 'base-edit' : 'base-write'
  *  wrote opens as a review too, but it is the person's to change: going back from it opens the editor. */
 const startedInReview = (edit: BaseEdit) => !!edit.source && edit.source.kind !== 'own' && edit.source.kind !== 'draft';
 /** The tool that wrote the draft under review, by name; undefined for any other draft. */
-const draftedBy = (edit: BaseEdit) => (edit.source?.kind === 'draft' && edit.source.tool ? toolNames[edit.source.tool] : undefined);
+export const draftedBy = (edit: BaseEdit) => (edit.source?.kind === 'draft' && edit.source.tool ? toolNames[edit.source.tool] : undefined);
 
-/** Leaves the review: back to the editor, or closed when the review started on the card or inline on Harnesses. */
+/** Leaves the review: collapses a blocking typed base review on Harnesses keeping the draft intact, closes a stored review, or steps back to editing. */
 function closeOrBack(edit: BaseEdit, inPlaceTool?: HarnessId) {
+  if (inPlaceTool && baseDraftTyped()) {
+    harnessInsUi.review = undefined;
+    edit.confirmDiscard = false;
+    rerender();
+    focusFirst('harness-base-draft-review', 'harness-base-draft-discard', `ins-edit-${inPlaceTool}`, 'harness-tab-instructions');
+    return;
+  }
   const closes = !!inPlaceTool || startedInReview(edit);
   // Back from "Stop sharing": the ticks as they were before it.
   if (edit.ticksBeforeStop) Object.assign(edit, { tools: edit.ticksBeforeStop, ticksBeforeStop: undefined });
@@ -297,16 +310,19 @@ function reviewView(files: InstructionFile[], edit: BaseEdit, inPlaceTool?: Harn
         changes ? notCarried(file, edit) : null);
     })));
   // While the discard question is open it is the only decision on screen.
+  const discardFocus = inPlaceTool ? (savingOff() ? 'harness-tab-instructions' : `ins-edit-${inPlaceTool}`) : restingFocus();
+  const backLabel = startedInReview(edit) ? 'Cancel' : inPlaceTool && baseDraftTyped() ? 'Close review' : draftedBy(edit) ? 'Edit the draft' : 'Back to editing';
   const actions = edit.confirmDiscard
       ? h('div.ins-actions', {}, discardConfirm(draftedBy(edit) ? `${draftedBy(edit)}’s draft` : 'the base instructions', { discard: 'base-review-discard-yes', keep: 'base-review-keep' }, 'Keep reviewing',
-        { run: () => { state.baseEdit = undefined; }, focus: restingFocus() }, { run: () => { edit.confirmDiscard = false; }, focus: saveDisabled ? 'base-back' : 'base-save' }, !!draftedBy(edit)))
+        { run: () => { state.baseEdit = undefined; if (inPlaceTool) harnessInsUi.review = undefined; }, focus: discardFocus },
+        { run: () => { edit.confirmDiscard = false; }, focus: saveDisabled ? 'base-back' : 'base-save' }, !!draftedBy(edit)))
       : h('div.ins-actions', {},
         button({ variant: 'primary', size: 'small', label: save, id: 'base-save', disabled: saveDisabled, attrs: lockAttrsFor(saveWhy), onclick: () => {
           // Exactly the files listed above, as they were when listed: anything else changed since stops the save.
           const seen = Object.fromEntries(plans.map(({ file }) => [file.tool, { path: file.path, hash: file.hash }]));
           void applyBaseChange({ text: edit.text, tools: edit.text.trim() ? edit.tools : [], seen, ...requestOf(edit), ...(draftedBy(edit) ? { own: edit.own } : {}) }, done);
         } }),
-        button({ variant: 'ghost', size: 'small', label: startedInReview(edit) ? 'Cancel' : draftedBy(edit) ? 'Edit the draft' : 'Back to editing', id: 'base-back',
+        button({ variant: 'ghost', size: 'small', label: backLabel, id: 'base-back',
           onclick: () => closeOrBack(edit, inPlaceTool) }),
         startedInReview(edit) ? null : button({ variant: 'ghost', size: 'small', label: draftedBy(edit) ? 'Discard the draft' : 'Discard changes', id: 'base-review-discard', disabled: !!acting(),
           onclick: () => { edit.confirmDiscard = true; rerender(); document.getElementById('base-review-keep')?.focus(); } }));
@@ -486,7 +502,25 @@ export function baseCard(files: InstructionFile[]) {
     head, ...stage.body, pick ? draftPanel(pick) : null, versions);
 }
 
-/** Inline base-change review on a harness's Instructions tab (edited-copy choice or Update…), reusing reviewView. */
+/** Opens the blocking typed base draft's review inline on Harnesses without mutating `edit.stage`. */
+export function openBlockingBaseReview() {
+  const edit = state.baseEdit;
+  if (!edit || !baseDraftTyped()) return;
+  clearReviewShown();
+  harnessInsUi.review = 'base';
+  edit.confirmDiscard = false;
+  rerender();
+  focusEditor(['base-save', 'base-back'], 'base-head');
+}
+
+/** Leaves Harnesses for the Instructions page's Base instructions editor/review (optional convenience link). */
+export function editBaseOnInstructions() {
+  showPage('instructions');
+  scrollIntoBox(document.getElementById('base-card'));
+  focusFirst('base-text', 'base-back', 'base-save', 'base-card');
+}
+
+/** Inline base-change review on a harness's Instructions tab (edited-copy choice, Update…, or blocking typed base draft), reusing reviewView. */
 export function baseReviewBox(files: InstructionFile[], file: InstructionFile) {
   const edit = state.baseEdit;
   if (!edit) clearReviewShown();
@@ -518,7 +552,7 @@ export function baseStrip(file: InstructionFile, lockedWhy?: string) {
   const baseEditBlocks = !!state.baseEdit && (!inPlace || baseDraftTyped());
   // The choice lives on the resting Base instructions card (or inline on Harnesses), which an open base edit or review replaces.
   const goWhy = !state.base ? (state.instructions.state === 'failed' ? 'Instruction files could not be read.' : 'Reading instruction files…')
-    : reviewOpen ? 'Finish or cancel the review below first.'
+    : reviewOpen ? `Finish or cancel the review ${baseDraftTyped() ? 'above' : 'below'} first.`
     : baseEditBlocks ? `Finish or cancel the base instructions ${state.baseEdit!.stage === 'review' ? 'review' : 'edit'} first.`
     : (inPlace && draftFile() !== file ? baseLock(files).why : lockedWhy);
   const goDisabled = inPlace ? !!acting() || !!goWhy : !!goWhy;
