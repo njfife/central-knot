@@ -30385,6 +30385,7 @@ async function pluginAloneFlow() {
   const aloneToolsCard = () => a.run(`document.querySelector('.details .details-tools-head .info-card')?.textContent?.trim() ?? ''`);
   await open('skills', notes);
   await until(() => a.exists(act('skills', notes, 'copilot-cli')));
+  await until(async () => (await aloneToolsCard()).includes('uninstall it to place just this skill here.'));
   same('Copilot CLI’s line, kit not installed there: Put only release-notes here as an Off switch without inline cue; Install whole plugin beside it, saying on hover what comes whole; In each tool card states following/item-only once',
     [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('skills', notes, 'copilot-cli'))}))`),
       await title(act('skills', notes, 'copilot-cli')), await lineOf('Copilot CLI'), await label(allOf('skills', notes, 'copilot-cli')),
