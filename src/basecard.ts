@@ -8,7 +8,8 @@
 // stays only in each tool's file, and the draft is reviewed and saved like any other base change, each file's own text included.
 // Its panel (draftPanel) opens under the base's text and says, before anything runs, which tool runs, on which model, and the
 // whole prompt it is sent; the text above stays as it is while the tool writes.
-import { acting, applyBaseChange, closeDraftPick, draftFile, startDraft, draftStale, draftable, openDraftPick, savingOff, startTakeOut, stopDraft, baseDraftTyped, baseSaveDoesSomething, loadBaseVersion, ownText, rerender, showPage, toolDraftTyped, shownPath, startBaseEdit, state, type BaseEdit, type DraftPick } from './app.ts';
+import { acting, applyBaseChange, baseDraftTyped, baseSaveDoesSomething, closeDraftPick, draftFile, draftStale, draftable, focusFirst, harnessInsUi, harnessTabShown, loadBaseVersion,
+  openDraftPick, ownText, rerender, savingOff, showPage, shownPath, startBaseEdit, startDraft, startTakeOut, state, stopDraft, toolDraftTyped, type BaseEdit, type DraftPick } from './app.ts';
 import { baseAction, draftedOwn, fileWithBase, linesNotCarried, readersOfFile, sameBase, splitBase } from './basetext.ts';
 import { lineDiff } from './diff.ts';
 import { button, checkbox, h, icon, infoMark, lockAttrs as lockAttrsFor, pathText, scrollIntoBox } from './dom.ts';
@@ -21,12 +22,35 @@ import type { HarnessId, InstructionFile } from './types.ts';
 /** Tool rows whose difference or file change is open, and `'matching'` while the matching-tools fold is open. */
 const shown = new Set<string>();
 const toggle = (key: string) => { if (shown.has(key)) shown.delete(key); else shown.add(key); rerender(); };
-// In the review, Esc goes back to editing; a review that started there (an edited copy, an earlier version) closes.
+/** Whether an inline Harnesses base review is currently open. */
+const inlineReviewOpen = () => !!harnessInsUi.review && state.baseEdit?.stage === 'review' && !baseDraftTyped();
+
+// Esc innermost-first: open discard confirm answers Keep, open review closes/steps back, and open choice on Harnesses closes.
 document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented) return;
   const edit = state.baseEdit;
-  if (event.key !== 'Escape' || state.page !== 'instructions' || edit?.stage !== 'review') return;
-  event.preventDefault();
-  closeOrBack(edit);
+  if (state.page === 'instructions' && edit?.stage === 'review') {
+    event.preventDefault();
+    if (edit.confirmDiscard) {
+      edit.confirmDiscard = false;
+      rerender();
+      focusFirst('base-save', 'base-back');
+    } else closeOrBack(edit);
+    return;
+  }
+  if (harnessTabShown() !== 'instructions' || !state.harness) return;
+  const tool = state.harness;
+  // Let this tool's own open editor or review handle Escape first.
+  if (state.instructionEdit?.tool === tool) return;
+  if (inlineReviewOpen()) {
+    event.preventDefault();
+    closeOrBack(edit!, tool);
+  } else if (harnessInsUi.choose === tool && state.instructions.data?.find(file => file.tool === tool)?.base?.state === 'edited') {
+    event.preventDefault();
+    harnessInsUi.choose = undefined;
+    rerender();
+    focusFirst(`ins-base-go-${tool}`, `ins-edit-${tool}`, 'harness-tab-instructions');
+  }
 });
 
 /** The base card's own button, where focus rests once its editor closes. */
@@ -37,16 +61,19 @@ const startedInReview = (edit: BaseEdit) => !!edit.source && edit.source.kind !=
 /** The tool that wrote the draft under review, by name; undefined for any other draft. */
 const draftedBy = (edit: BaseEdit) => (edit.source?.kind === 'draft' && edit.source.tool ? toolNames[edit.source.tool] : undefined);
 
-/** Leaves the review: back to the editor, or closed when the review started on the card (an edited copy, an earlier version). */
-function closeOrBack(edit: BaseEdit) {
-  const closes = startedInReview(edit);
+/** Leaves the review: back to the editor, or closed when the review started on the card or inline on Harnesses. */
+function closeOrBack(edit: BaseEdit, inPlaceTool?: HarnessId) {
+  const closes = !!inPlaceTool || startedInReview(edit);
   // Back from "Stop sharing": the ticks as they were before it.
   if (edit.ticksBeforeStop) Object.assign(edit, { tools: edit.ticksBeforeStop, ticksBeforeStop: undefined });
+  if (inPlaceTool) harnessInsUi.review = undefined;
   if (closes) state.baseEdit = undefined; else Object.assign(edit, { stage: 'edit', conflict: undefined, confirmDiscard: false });
   rerender();
   const kind = edit.source?.kind;
-  const from = kind === 'copy' ? `base-usecopy-${edit.source!.tool}` : kind === 'putBack' ? `base-restore-${edit.source!.tool}` : kind === 'update' ? 'base-update' : 'base-edit';
-  document.getElementById(closes ? from : 'base-text')?.focus();
+  const from = kind === 'copy' ? `base-usecopy-${edit.source!.tool}` : kind === 'putBack' ? `base-restore-${edit.source!.tool}`
+    : kind === 'update' ? (inPlaceTool ? `ins-base-go-${inPlaceTool}` : 'base-update') : 'base-edit';
+  if (inPlaceTool) focusFirst(from, `ins-base-go-${inPlaceTool}`, `ins-edit-${inPlaceTool}`, 'harness-tab-instructions');
+  else document.getElementById(closes ? from : 'base-text')?.focus();
 }
 
 /** The adopt / put-back part of the save request this draft makes (the review previews with the same request). */
@@ -72,14 +99,16 @@ function planFor(file: InstructionFile, edit: BaseEdit): { next: string; says: s
   // A draft a tool wrote also says what stays only in this file: that becomes its own text.
   const drafted = chosen ? draftedOwn(readers(file), edit.own) : undefined;
   const planned = fileWithBase(file.text, edit.text, { chosen, held: file.base, action, own: drafted });
-  if ('left' in planned) return { next: file.text, says: chosen ? `Left as it is: its copy of the base was edited in ${name}. Choose what to do with it on this card after saving.` : `Left as it is, block included: its copy of the base was edited in ${name}, so Central Knot doesn’t take it out.` };
+  if ('left' in planned) return { next: file.text, says: chosen
+    ? `Edited copy left as it is. Choose what to do with ${name} after saving.`
+    : `Left as it is, block included: its copy of the base was edited in ${name}, so Central Knot doesn’t take it out.` };
   const { next } = planned;
   const says = (text: string) => ({ next, says: text });
   if (next === file.text) return says(chosen ? 'No change: it already has these base instructions.' : 'No change: the base isn’t in this file.');
   if (!chosen) return says(own.trim() ? 'Stops getting base updates: the base instructions come out, and its own instructions stay.'
-    : `Stops getting base updates. The text stays in ${name} as ${readerNames(file)}’s own instructions, since the file would otherwise be empty; delete it on its card if you don’t want it.`);
+    : `Stops getting base updates. The text stays in ${name} as ${readerNames(file)}’s own instructions, since the file would otherwise be empty; edit ${name} if you don’t want it.`);
   if (action === 'putBack') return says(`Its edited copy of the base is replaced by the base. The edited text is kept under ${toolNames[file.tool]}’s Earlier versions.`);
-  if (!file.exists) return says(`${name} is created, holding only the base instructions.`);
+  if (!file.exists) return says('Created, holding only the base instructions.');
   // A draft's row shows the lines the file keeps, so the sentence only counts them.
   if (drafted !== undefined) return { next, keeps: drafted, says: drafted.trim() ? `Its own instructions become ${plural(lineCount(drafted), 'line')}, then the base:` : `No instructions of its own: ${name} will hold only the base.` };
   if (copy === undefined && file.base?.leftPlain) return says('Its plain copy of the base goes back into the base block, so it isn’t there twice.');
@@ -88,8 +117,9 @@ function planFor(file: InstructionFile, edit: BaseEdit): { next: string; says: s
       ? `${name} will hold only the base: its ${plural(lineCount(own), 'line')} move into it with your edits, so lines you took out of the draft leave the file. The file as it was stays under Earlier versions.`
       : `Its ${plural(lineCount(own), 'line')} move into the base block, with what you added. The file as it was stays under Earlier versions.`);
   // Its own text already says what the base says (as when the base started from another tool with the same file): it stays, so
-  // the tool reads it twice until that own text is removed on its card.
-  if (copy === undefined && own.trim() && sameBase(own, edit.text)) return says(`Added after its own ${plural(lineCount(own), 'line')}, which already say the same, so ${toolNames[file.tool]} reads them twice. Remove its own copy on its card after saving if you don’t want that.`);
+  // the tool reads it twice until that own text is edited out.
+  if (copy === undefined && own.trim() && sameBase(own, edit.text))
+    return says(`Added after its own ${plural(lineCount(own), 'line')}, which already say the same, so ${toolNames[file.tool]} reads them twice. Edit ${name} after saving to remove the duplicate.`);
   if (copy === undefined) return says(own.trim() ? `Added after its own ${plural(lineCount(own), 'line')}.` : 'The base instructions are added.');
   return says(own.trim() ? 'Its copy of the base is updated. Its own instructions stay.' : 'Its copy of the base is updated.');
 }
@@ -181,20 +211,23 @@ function draftedOwnEditors(files: InstructionFile[], edit: BaseEdit) {
 }
 
 /** A review's headline, its Save label, and the result sentence once saved (given the files written), for where the draft came from. */
-function reviewWords(edit: BaseEdit, writes: InstructionFile[], putBackFile: string) {
+function reviewWords(files: InstructionFile[], edit: BaseEdit, writes: InstructionFile[], putBackFile: string) {
   const before = state.base?.text ?? '';
   const { text: counts } = changeCounts(lineDiff(before, edit.text));
   const writesText = writes.length === 1 ? fileName(writes[0].path) : `${writes.length} files`;
+  const sourceFile = edit.source?.tool ? files.find(file => file.tool === edit.source!.tool) : undefined;
   const from = edit.source?.tool ? toolNames[edit.source.tool] : '';
+  const owner = sourceFile ? readerNames(sourceFile) : from;
   const saved = (lead: string) => (written: string) => `${lead}${written ? ` in ${written}` : ''}.`;
   const kind = edit.source?.kind;
   if (kind === 'putBack') return { title: `Put the base instructions back in ${putBackFile}.`, save: `Put the base back in ${putBackFile}`,
     // Said only when it was written; otherwise the note after it says why not.
     done: (written: string) => (written ? `The base instructions are back in ${putBackFile}. The edited copy is under ${from}’s Earlier versions.` : `${putBackFile} was not changed.`) };
-  if (kind === 'update') return { title: `Write the base instructions into ${writesText}.`, save: `Update ${writesText}`, done: (written: string) => `Updated ${written || 'nothing'} with the base instructions.` };
+  if (kind === 'update') return { title: '', save: `Update ${writesText}`, done: (written: string) => `Updated ${written || 'nothing'} with the base instructions.` };
   const save = writes.length ? `Save and update ${writesText}` : 'Save';
   if (kind === 'version') return { title: `Going back to earlier base instructions: ${counts || 'the same text'}.`, save, done: saved('The earlier base instructions are back') };
-  if (kind === 'copy') return { title: `Using ${from}’s edited copy as the base instructions: ${counts}.`, save, done: saved('Base instructions saved') };
+  if (kind === 'copy') return { title: `Using ${from}’s edited copy as the base instructions: ${counts}.`, save,
+    done: (written: string) => `${owner}’s copy is now the base.${written ? ` ${written} updated.` : ''}` };
   if (draftedBy(edit)) return { title: `${draftedBy(edit)}’s draft. Check it, then save.`, save, done: saved('Base instructions saved') };
   if (!edit.tools.length && state.base?.tools.length) return { title: 'Stop sharing the base with every tool. Each file below says what stays in it; the base is kept here for later.',
     save, done: (written: string) => `Stopped sharing the base instructions${written ? `; ${written} no longer ${written.includes(' and ') ? 'get' : 'gets'} them` : ''}. The base is kept here for later.` };
@@ -202,29 +235,57 @@ function reviewWords(edit: BaseEdit, writes: InstructionFile[], putBackFile: str
     : edit.text === before ? 'Review: the base instructions stay the same; the tools that get them change.'
     : `Review the base instructions: ${counts}.`;
   // Started from a tool's own text: the result says where that text went.
-  const source = kind === 'own' ? state.instructions.data?.find(file => file.tool === edit.source!.tool) : undefined;
+  const source = kind === 'own' ? sourceFile : undefined;
   return { title, save, done: (written: string) => saved('Base instructions saved')(written) + (source ? ` ${fileName(source.path)}’s instructions are now the base.` : '') };
 }
 
-function reviewView(files: InstructionFile[], edit: BaseEdit): Stage {
+/** Clears per-review fold state so each newly opened review starts folded cleanly. */
+const clearReviewShown = () => { for (const key of [...shown]) if (key.startsWith('plan-') || key.startsWith('lost-')) shown.delete(key); };
+
+/** Why writing to the base is locked right now, shared by Base instructions, its review, and Harnesses' inline controls. */
+function baseLock(files: InstructionFile[]) {
+  const toolDraft = toolDraftTyped() ? state.instructionEdit : undefined;
+  const why = savingOff() ? 'Saving is off in this home.'
+    : !toolDraft ? undefined
+    : files.some(file => file.tool === toolDraft.tool) ? `Finish or cancel the ${fileName(toolDraft.from.path)} edit first.`
+    : 'Copy or discard the unsaved draft above first.';
+  return { why, locked: !!acting() || !!why, attrs: lockAttrsFor(why) };
+}
+
+/** Update review draft and hover shared by the review view and both Update openers. */
+const updateHover = 'Review the changes to these files';
+const updateDraft = (): BaseEdit | undefined => (state.base ? { text: state.base.text, hash: state.base.hash, tools: state.base.tools, stage: 'review', source: { kind: 'update' } } : undefined);
+/** Destination plans a review shows and writes, shared by reviewView and Update openers. */
+function reviewPlans(files: InstructionFile[], edit: BaseEdit) {
+  const kind = edit.source?.kind;
+  const all = files.filter(file => isFirstReader(file, files) && (kind !== 'putBack' || file.tool === edit.source!.tool))
+    .map(file => ({ file, plan: planFor(file, edit) })).filter(entry => entry.plan);
+  const writes = all.filter(entry => entry.plan!.next !== entry.file.text);
+  return { writes, plans: kind === 'update' ? writes : all };
+}
+/** Files an Update review writes (chosen files behind the base plus any unchosen file holding a removable base block). */
+const updateWrites = (files: InstructionFile[], edit = updateDraft()) => (edit ? reviewPlans(files, edit).writes.map(entry => entry.file) : []);
+
+function reviewView(files: InstructionFile[], edit: BaseEdit, inPlaceTool?: HarnessId): Stage {
   const before = state.base?.text ?? '';
   const diff = lineDiff(before, edit.text);
   // Putting the base back concerns one file, and an update only the files it writes; other reviews list each file involved.
   const kind = edit.source?.kind;
-  const all = files.filter(file => isFirstReader(file, files) && (kind !== 'putBack' || file.tool === edit.source!.tool)).map(file => ({ file, plan: planFor(file, edit) })).filter(entry => entry.plan);
-  const writes = all.filter(entry => entry.plan!.next !== entry.file.text);
-  const plans = kind === 'update' ? writes : all;
+  const { writes, plans } = reviewPlans(files, edit);
   const putBackFile = kind === 'putBack' ? fileName(plans[0]?.file.path ?? '') : '';
-  const { title, save, done } = reviewWords(edit, writes.map(entry => entry.file), putBackFile);
+  const { title, save, done } = reviewWords(files, edit, writes.map(entry => entry.file), putBackFile);
+  const lock = baseLock(files);
   const stale = draftStale(edit).files.length > 0 || draftStale(edit).base;
+  const saveWhy = stale ? 'Something changed after this draft was written. Discard it and have it written again.' : lock.why;
+  const saveDisabled = lock.locked || stale;
   const body = h('div.ins-editor', {},
-    h('p.ins-review-title', {}, title),
+    title ? h('p.ins-review-title', {}, title) : null,
     edit.conflict ? h('p.ins-note.ins-warn', {}, icon('triangle-alert', 13, 'tone-warning'), h('span', {}, `${edit.conflict} This review now shows things as they are.`)) : null,
     staleNote(edit),
     // A first base has nothing to compare with: it is shown as it is. A changed one shows what changes.
     edit.text === before ? null : before.trim() ? [legend('the base now', 'the base after saving'), diffView('base-changes', diff, !!edit.fullDiff, () => { edit.fullDiff = true; rerender(); }, 'Changes to the base instructions')]
       : [h('h3.base-subhead', {}, 'The base, for every tool'), ...previewBlock(edit.text, 'base-new', 'The base instructions', 'base-new-more')],
-    plans.length > 1 || (plans.length && edit.text !== before) ? h('h3.base-subhead', {}, 'Each file') : plans.length ? null : h('p.ins-empty', {}, 'No tool is chosen, so no file changes. The base instructions are kept here for later.'),
+    plans.length ? null : h('p.ins-empty', {}, 'No tool is chosen, so no file changes. The base instructions are kept here for later.'),
     h('ul.plain-list.base-plan', {}, plans.map(({ file, plan }) => {
       const key = `plan-${file.tool}`;
       const changes = plan!.next !== file.text;
@@ -238,15 +299,17 @@ function reviewView(files: InstructionFile[], edit: BaseEdit): Stage {
   // While the discard question is open it is the only decision on screen.
   const actions = edit.confirmDiscard
       ? h('div.ins-actions', {}, discardConfirm(draftedBy(edit) ? `${draftedBy(edit)}’s draft` : 'the base instructions', { discard: 'base-review-discard-yes', keep: 'base-review-keep' }, 'Keep reviewing',
-        { run: () => { state.baseEdit = undefined; }, focus: restingFocus() }, { run: () => { edit.confirmDiscard = false; }, focus: 'base-save' }, !!draftedBy(edit)))
+        { run: () => { state.baseEdit = undefined; }, focus: restingFocus() }, { run: () => { edit.confirmDiscard = false; }, focus: saveDisabled ? 'base-back' : 'base-save' }, !!draftedBy(edit)))
       : h('div.ins-actions', {},
-        button({ variant: 'primary', size: 'small', label: save, id: 'base-save', disabled: acting() || stale, attrs: lockAttrsFor(stale ? 'Something changed after this draft was written. Discard it and have it written again.' : undefined), onclick: () => {
+        button({ variant: 'primary', size: 'small', label: save, id: 'base-save', disabled: saveDisabled, attrs: lockAttrsFor(saveWhy), onclick: () => {
           // Exactly the files listed above, as they were when listed: anything else changed since stops the save.
           const seen = Object.fromEntries(plans.map(({ file }) => [file.tool, { path: file.path, hash: file.hash }]));
           void applyBaseChange({ text: edit.text, tools: edit.text.trim() ? edit.tools : [], seen, ...requestOf(edit), ...(draftedBy(edit) ? { own: edit.own } : {}) }, done);
         } }),
-        button({ variant: 'ghost', size: 'small', label: startedInReview(edit) ? 'Cancel' : draftedBy(edit) ? 'Edit the draft' : 'Back to editing', id: 'base-back', onclick: () => closeOrBack(edit) }),
-        startedInReview(edit) ? null : button({ variant: 'ghost', size: 'small', label: draftedBy(edit) ? 'Discard the draft' : 'Discard changes', id: 'base-review-discard', onclick: () => { edit.confirmDiscard = true; rerender(); document.getElementById('base-review-keep')?.focus(); } }));
+        button({ variant: 'ghost', size: 'small', label: startedInReview(edit) ? 'Cancel' : draftedBy(edit) ? 'Edit the draft' : 'Back to editing', id: 'base-back',
+          onclick: () => closeOrBack(edit, inPlaceTool) }),
+        startedInReview(edit) ? null : button({ variant: 'ghost', size: 'small', label: draftedBy(edit) ? 'Discard the draft' : 'Discard changes', id: 'base-review-discard', disabled: !!acting(),
+          onclick: () => { edit.confirmDiscard = true; rerender(); document.getElementById('base-review-keep')?.focus(); } }));
   return { actions, body: [body] };
 }
 
@@ -297,28 +360,38 @@ function draftPanel(pick: DraftPick): HTMLElement {
         button({ variant: 'ghost', size: 'small', label: 'Cancel', id: 'base-draft-cancel', onclick: closeDraftPick })]));
 }
 
+/** The choice for an edited base copy, shared by Base instructions' row and Harnesses' inline strip. */
+function editedChoice(file: InstructionFile, locked: boolean, lockAttrs: Record<string, string> | undefined) {
+  if (!state.base) return null;
+  const base = file.base!, name = fileName(file.path), owner = readerNames(file), key = `copy-${file.tool}`, open = shown.has(key);
+  return h('div.base-choice', {},
+    h('p.base-explain', {}, `Changed outside Central Knot, so ${name} was left as it is.`),
+    h('div.base-diff-bar', {},
+      button({ variant: 'link', size: 'micro', label: open ? 'Hide the difference' : 'See the difference',
+        id: `base-diff-${file.tool}`, attrs: { 'aria-expanded': String(open) }, onclick: () => toggle(key) }),
+      open ? legend('the base', `${name}’s copy`) : null),
+    open ? diffView(`base-copy-changes-${file.tool}`, lineDiff(state.base.text, base.copy ?? ''), true, () => {}, `${name}’s copy compared with the base`) : null,
+    h('div.ins-actions', {},
+      // An emptied copy can't be the base (an empty base shares nothing): only replacing it with the base is offered.
+      base.copy?.trim() ? button({ variant: 'outline', size: 'small', label: `Make ${owner}’s copy the base…`, id: `base-usecopy-${file.tool}`, disabled: locked,
+        attrs: lockAttrs ?? { title: `Review making ${owner}’s copy the base for every tool. Shows the change first, keeps the replaced text under Earlier versions, and can be undone.` },
+        onclick: () => startBaseEdit({ text: base.copy ?? '', tools: state.base!.tools, stage: 'review', source: { kind: 'copy', tool: file.tool } }) }) : null,
+      button({ variant: 'outline', size: 'small', label: `Replace ${owner}’s copy with the base…`, id: `base-restore-${file.tool}`, disabled: locked,
+        attrs: lockAttrs ?? { title: `Review replacing ${owner}’s edited copy in ${name} with the base. Shows the change first, keeps the replaced text under Earlier versions, and can be undone.` },
+        onclick: () => startBaseEdit({ text: state.base!.text, tools: state.base!.tools, stage: 'review', source: { kind: 'putBack', tool: file.tool } }) })));
+}
+
 /** One chosen tool on the resting card: whether its file has the base as it is now, and the choice when it was edited there. */
 function toolRow(file: InstructionFile, locked: boolean, lockAttrs: Record<string, string> | undefined) {
   const base = file.base!;
   const name = fileName(file.path);
   const owner = readerNames(file);
-  const key = `copy-${file.tool}`;
   const status = base.state === 'same' ? h('span.base-state', {}, icon('check', 13, 'tone-success'), 'Matches the base')
     : base.state === 'edited' ? h('span.base-state.base-edited', {}, icon('triangle-alert', 13, 'tone-warning'), `Edited in ${name}`)
     : h('span.base-state', {}, icon('circle-dashed', 13, 'tone-muted'), base.state === 'older' ? 'Has an older version' : file.exists ? 'Not in the file yet' : 'No file yet');
   return h('li.base-tool', {},
     h('div.base-tool-line', {}, readers(file).map(tool => brandMark(tool, 14)), h('strong', {}, owner), h('span.base-file', {}, name), status),
-    base.state !== 'edited' ? null : h('div.base-choice', {},
-      h('p.base-explain', {}, `Changed outside Central Knot, so ${name} was left as it is.`),
-      shown.has(key) ? [legend('the base', `${name}’s copy`),
-        diffView(`base-copy-changes-${file.tool}`, lineDiff(state.base!.text, base.copy ?? ''), true, () => {}, `${name}’s copy compared with the base`)] : null,
-      h('div.ins-actions', {},
-        button({ variant: 'link', size: 'micro', label: shown.has(key) ? 'Hide the difference' : 'See the difference', id: `base-diff-${file.tool}`, attrs: { 'aria-expanded': String(shown.has(key)) }, onclick: () => toggle(key) }),
-        // An emptied copy can't be the base (an empty base shares nothing): only replacing it with the base is offered.
-        base.copy?.trim() ? button({ variant: 'outline', size: 'small', label: `Make ${owner}’s copy the base…`, id: `base-usecopy-${file.tool}`, disabled: locked, attrs: lockAttrs ?? { title: `Review making ${owner}’s copy the base for every tool. Shows the change first, keeps the replaced text under Earlier versions, and can be undone.` },
-          onclick: () => startBaseEdit({ text: base.copy ?? '', tools: state.base!.tools, stage: 'review', source: { kind: 'copy', tool: file.tool } }) }) : null,
-        button({ variant: 'outline', size: 'small', label: `Replace ${owner}’s copy with the base…`, id: `base-restore-${file.tool}`, disabled: locked, attrs: lockAttrs ?? { title: `Review replacing ${owner}’s edited copy in ${name} with the base. Shows the change first, keeps the replaced text under Earlier versions, and can be undone.` },
-          onclick: () => startBaseEdit({ text: state.base!.text, tools: state.base!.tools, stage: 'review', source: { kind: 'putBack', tool: file.tool } }) }))));
+    base.state !== 'edited' ? null : editedChoice(file, locked, lockAttrs));
 }
 
 const baseStatus = (files: InstructionFile[]) => {
@@ -339,15 +412,10 @@ export function baseCard(files: InstructionFile[]) {
   if (!base) return null;
   const edit = state.baseEdit;
   // What was opened in one review (a file's changes, lines a draft didn't carry) starts closed in the next.
-  if (!edit) for (const key of [...shown]) { if (key.startsWith('plan-') || key.startsWith('lost-')) shown.delete(key); }
-  const readOnly = savingOff();
-  // A tool's typed draft locks the base too; one whose tool left this home (no card) waits in the band above to be copied or discarded.
-  const toolDraft = toolDraftTyped() ? state.instructionEdit : undefined;
-  const lockedWhy = readOnly ? 'Saving is off in this home.' : !toolDraft ? undefined
-    : files.some(file => file.tool === toolDraft.tool) ? `Finish or cancel the ${fileName(toolDraft.from.path)} edit first.` : 'Copy or discard the unsaved draft above first.';
-  const locked = !!acting() || !!lockedWhy;
-  const lockAttrs = lockAttrsFor(lockedWhy);
-  const { chosen, edited, behind } = baseStatus(files);
+  if (!edit) clearReviewShown();
+  const { why: lockedWhy, locked, attrs: lockAttrs } = baseLock(files);
+  const { chosen, edited } = baseStatus(files);
+  const updates = updateWrites(files);
   const chosenTools = toolCount(chosen);
   const matching = chosen.filter(file => file.base!.state === 'same');
   const matchingTools = toolCount(matching);
@@ -374,8 +442,8 @@ export function baseCard(files: InstructionFile[]) {
     } : {
       actions: h('div.ins-actions', {},
         button({ variant: 'outline', size: 'small', label: 'Edit text or tools', id: 'base-edit', disabled: locked, attrs: lockAttrs, onclick: () => startBaseEdit({ text: base.text, tools: base.tools }) }),
-        behind.length ? button({ variant: 'outline', size: 'small', label: `Update ${behind.length === 1 ? fileName(behind[0].path) : `${behind.length} files`}…`, id: 'base-update', disabled: locked, attrs: lockAttrs ?? { title: 'Review writing the base instructions as they are now into these files' },
-          onclick: () => startBaseEdit({ text: base.text, tools: base.tools, stage: 'review', source: { kind: 'update' } }) }) : null,
+        updates.length ? button({ variant: 'outline', size: 'small', label: `Update ${updates.length === 1 ? fileName(updates[0].path) : `${updates.length} files`}…`, id: 'base-update',
+          disabled: locked, attrs: lockAttrs ?? { title: updateHover }, onclick: () => startBaseEdit(updateDraft()!) }) : null,
         draftButton(),
         lockedWhy ? h('span.ins-locked', {}, lockedWhy) : null),
       body: [
@@ -418,29 +486,74 @@ export function baseCard(files: InstructionFile[]) {
     head, ...stage.body, pick ? draftPanel(pick) : null, versions);
 }
 
-/** On a tool's card, below its own instructions: the base block it holds, kept apart and shown on request. */
+/** Inline base-change review on a harness's Instructions tab (edited-copy choice or Update…), reusing reviewView. */
+export function baseReviewBox(files: InstructionFile[], file: InstructionFile) {
+  const edit = state.baseEdit;
+  if (!edit) clearReviewShown();
+  if (!inlineReviewOpen()) return null;
+  const stage = reviewView(files, edit!, file.tool);
+  return h('section.card.ins-card.base-review-card', { id: 'base-review-card', 'aria-label': 'Review base instructions' },
+    h('header.ins-head', { id: 'base-head' },
+      h('div.ins-title', {}, icon('layers', 18, 'tone-muted'), h('h2.tool-title', {}, 'Review base instructions')),
+      stage.actions),
+    ...stage.body);
+}
+
+/** On a tool's card: its base block (or missing chosen base on Harnesses, where `harnessTabShown() === 'instructions'` acts in place), shown on request. */
 export function baseStrip(file: InstructionFile, lockedWhy?: string) {
   const base = file.base;
-  if (!base || base.copy === undefined) return null;
+  const inPlace = harnessTabShown() === 'instructions';
+  const missingChosen = inPlace && !!base?.chosen && base.state === 'missing' && !!state.base?.text.trim();
+  if (!base || (base.copy === undefined && !missingChosen)) return null;
+  const files = state.instructions.data ?? [];
+  // Canonical first reader for symlinked files, matching toolRow / isFirstReader.
+  const firstFile = files.find(entry => entry.tool === file.tool || file.sameFile.includes(entry.tool)) ?? file;
+  const row = firstFile.tool, hasCopy = base.copy !== undefined, isEdited = base.state === 'edited';
   const key = `strip-${file.tool}`;
-  const lines = lineCount(base.copy);
-  const said = !base.chosen ? 'not on the base list; left as it is' : base.state === 'same' ? '' : base.state === 'edited' ? 'edited in this file' : 'an older version';
-  // Edited or behind: the choice is on the Base instructions card, on the row of the first tool reading this file; this goes there.
-  const row = (state.instructions.data ?? []).find(entry => entry.tool === file.tool || file.sameFile.includes(entry.tool))?.tool ?? file.tool;
-  const goTo = base.chosen && base.state !== 'same' ? (base.state === 'edited' ? `base-diff-${row}` : 'base-update') : undefined;
-  // The choice lives on the resting Base instructions card, which an open base editor replaces.
-  const goWhy = state.baseEdit ? 'Finish or cancel the base instructions edit first.' : lockedWhy;
+  const said = !base.chosen ? 'not on the base list; left as it is' : base.state === 'same' ? ''
+    : isEdited ? 'edited in this file' : base.state === 'older' ? 'an older version' : file.exists ? 'not in this file yet' : 'not added yet';
+  const updates = base.chosen && (base.state === 'older' || base.state === 'missing') ? updateWrites(files) : [];
+  const goTo = base.chosen && base.state !== 'same' ? (isEdited ? `base-diff-${row}` : 'base-update') : undefined;
+  const reviewOpen = inPlace && inlineReviewOpen();
+  const baseEditBlocks = !!state.baseEdit && (!inPlace || baseDraftTyped());
+  // The choice lives on the resting Base instructions card (or inline on Harnesses), which an open base edit or review replaces.
+  const goWhy = !state.base ? (state.instructions.state === 'failed' ? 'Instruction files could not be read.' : 'Reading instruction files…')
+    : reviewOpen ? 'Finish or cancel the review below first.'
+    : baseEditBlocks ? `Finish or cancel the base instructions ${state.baseEdit!.stage === 'review' ? 'review' : 'edit'} first.`
+    : (inPlace && draftFile() !== file ? baseLock(files).why : lockedWhy);
+  const goDisabled = inPlace ? !!acting() || !!goWhy : !!goWhy;
+  const chooseOpen = inPlace && isEdited && !!state.base && !reviewOpen && harnessInsUi.choose === file.tool;
+  const goAttrs = { ...(inPlace && isEdited ? { 'aria-expanded': String(chooseOpen) } : {}),
+    ...(inPlace && !isEdited && updates.length > 1 ? { title: updateHover } : {}), ...(lockAttrsFor(goWhy) ?? {}) };
+  const onGo = () => {
+    if (inPlace) {
+      if (!state.base) return;
+      if (isEdited) {
+        harnessInsUi.choose = chooseOpen ? undefined : file.tool;
+        rerender();
+        focusFirst(chooseOpen ? `ins-base-go-${file.tool}` : `base-diff-${row}`, `ins-base-go-${file.tool}`);
+      } else startBaseEdit(updateDraft()!);
+      return;
+    }
+    if (!document.getElementById(goTo!)) showPage('instructions');
+    const target = document.getElementById(goTo!);
+    scrollIntoBox(target, 'center');
+    target?.focus({ preventScroll: true });
+  };
+  const headLabel = !hasCopy ? 'Base instructions' : ownText(file).trim() || draftFile() === file ? 'Then the base instructions' : 'Only the base instructions';
+  const summary = !hasCopy ? ` · ${said}` : ` · ${plural(lineCount(base.copy!), 'line')}${said ? `, ${said}` : ''}`;
+  const previewText = hasCopy ? base.copy! : state.base?.text.trim() ? state.base.text : undefined;
   return h('div.base-strip', {},
     // After the tool's own text, or its editor; with neither, the base is all the file holds.
-    h('div.base-strip-line', {}, icon('layers', 13, 'tone-muted'), h('span', {}, h('strong', {}, ownText(file).trim() || draftFile() === file ? 'Then the base instructions' : 'Only the base instructions'), ` · ${plural(lines, 'line')}${said ? `, ${said}` : ''}`),
-      goTo ? button({ variant: 'link', size: 'micro', label: base.state === 'edited' ? 'Choose what to do…' : 'Update…', id: `ins-base-go-${file.tool}`, disabled: !!goWhy, attrs: lockAttrsFor(goWhy), onclick: () => {
-        // On a harness's Instructions tab the Base instructions card isn't on the page: the choice is made on Instructions.
-        if (!document.getElementById(goTo)) showPage('instructions');
-        const target = document.getElementById(goTo); scrollIntoBox(target, 'center'); target?.focus({ preventScroll: true });
-      } }) : null,
+    h('div.base-strip-line', {}, icon('layers', 13, 'tone-muted'), h('span', {}, h('strong', {}, headLabel), summary),
+      goTo ? button({ variant: 'link', size: 'micro', label: isEdited ? (chooseOpen ? 'Close' : 'Choose what to do…') : (inPlace && updates.length > 1 ? `Update ${updates.length} files…` : 'Update…'),
+        id: `ins-base-go-${file.tool}`, disabled: goDisabled, attrs: goAttrs, onclick: onGo }) : null,
       // Not on the list any more: its block (an edited copy the list change left) can be taken out here, after a review.
       // Hidden under its own open review, so that review is the one decision on screen.
       !base.chosen && !state.instructionEdit?.takeOut ? button({ variant: 'link', size: 'micro', label: 'Take the block out…', id: `ins-base-out-${file.tool}`, disabled: acting() || !!lockedWhy, attrs: lockAttrsFor(lockedWhy), onclick: () => startTakeOut(file) }) : null,
-      button({ variant: 'link', size: 'micro', label: shown.has(key) ? 'Hide' : 'Show', id: `ins-base-${file.tool}`, attrs: { 'aria-expanded': String(shown.has(key)) }, onclick: () => toggle(key) })),
-    shown.has(key) ? h('pre.ins-preview.base-copy', { tabindex: '0', 'aria-label': `Base instructions in ${fileName(file.path)}` }, base.copy.replace(/\n$/, '')) : null);
+      previewText !== undefined ? button({ variant: 'link', size: 'micro', label: shown.has(key) ? 'Hide' : 'Show',
+        id: `ins-base-${file.tool}`, attrs: { 'aria-expanded': String(shown.has(key)) }, onclick: () => toggle(key) }) : null),
+    chooseOpen ? editedChoice(firstFile, goDisabled, lockAttrsFor(goWhy)) : null,
+    previewText !== undefined && shown.has(key) ? h('pre.ins-preview.base-copy',
+      { tabindex: '0', 'aria-label': hasCopy ? `Base instructions in ${fileName(file.path)}` : `Base instructions to add to ${fileName(file.path)}` }, previewText.replace(/\n$/, '')) : null);
 }

@@ -5,7 +5,9 @@
 // Cowork note on Claude Code), About, and Caught up (matrix.ts caughtUpBand). A left-out tool shows its own page (leftOutPage):
 // the left-out bar with Left out, its full-width Manage question and file panel, and This harness. Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
-import { noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state, type HarnessTab, type PageKind } from './app.ts';
+import { forgetHarnessInsUi, noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state,
+  type HarnessTab, type PageKind } from './app.ts';
+import { baseReviewBox } from './basecard.ts';
 import { HARNESS_MANAGE, forgetManageQuestion, manageHarnessFile, manageQuestion, manageRow } from './managecard.ts';
 import { HARNESS_TABS, resolveHarness, restoring, syncHarnessPlace } from './places.ts';
 import { MARK_WORDS, installId, installsIn, marketTitle, pluginsInstalled, takenItems, takesItemsOnly, versionDiffers, versionToCompare, viewStopped, type InstalledMarketPlugin } from './pluginstatus.ts';
@@ -139,6 +141,7 @@ export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab) {
   if (state.page === 'harnesses' && next.tool === state.harness && (!next.tab || next.tab === state.harnessTab)) return;
   const from = state.harness;
   if (from && next.tool !== from) forgetManageQuestion(from);
+  forgetHarnessInsUi();
   if (state.page === 'harnesses' && next.tool !== from) resetTablesForHarness();
   state.harness = next.tool;
   if (next.tab) state.harnessTab = next.tab;
@@ -233,7 +236,9 @@ function instructionsTab(tool: HarnessId) {
   const body = !state.instructions.data ? instructionsNotRead()
     : !file ? h('p.empty', {}, `${names[tool]} has no instruction file Central Knot reads.`)
       : [h('div.ins-about-line', {}, aboutInstructions([file], false),
-        button({ variant: 'link', size: 'micro', label: 'Every tool’s file', id: 'harness-all-instructions', onclick: () => showPage('instructions') })), instructionCard(file, { titled: false, goToOther: other => goHarness(other, 'instructions') })];
+        button({ variant: 'link', size: 'micro', label: 'Every tool’s file', id: 'harness-all-instructions', onclick: () => showPage('instructions') })),
+        instructionCard(file, { titled: false, goToOther: other => goHarness(other, 'instructions') }),
+        baseReviewBox(state.instructions.data, file)];
   return h('div.page', {}, instructionBands(), h('div.scroll.harness-scroll', { id: 'harness-body' }, body));
 }
 
