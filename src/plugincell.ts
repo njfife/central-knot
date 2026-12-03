@@ -1,19 +1,20 @@
 // Pure cell decision for every item row on a plugin's page (unified Skills, Agents and MCP servers rows, plus
 // fallback Its items rows), without the DOM: decides whether each tool's cell is a live switch, quiet active text
 // (`With plugin`, `Own copy`, `Via <ShortTool>`, `Shared copy`, `Via link`, `Another way`), or an inactive dash (`–`),
-// alongside positive installed-copy evidence (`findInstalledPlugin`), row-end reason lines (`rowReasons`), and the dynamic
-// `Items (?)` help card (`gridHelpCard`). For a native tool where this plugin is installed, the cell reports this
-// plugin's installed copy's state. Not here: DOM drawing (`pluginpage.ts`), whole-plugin box state (`pluginstatus.ts`),
-// Library row lines (`pluginline.ts`), or clicking (`pluginstate.ts`, `matrix.ts`).
+// alongside per-tool part matching (`matchToolParts`, shared with `pluginfiles.ts filePartsOf`), installed-copy lookup
+// (`findInstalledPlugin`), row-end reason lines (`rowReasons`), and the dynamic `Items (?)` help card (`gridHelpCard`).
+// For a native tool where this plugin is installed, the cell reports this plugin's installed copy's state. Not here:
+// DOM drawing (`pluginpage.ts`), whole-plugin box state (`pluginstatus.ts`), Library row lines (`pluginline.ts`), or
+// clicking (`pluginstate.ts`, `matrix.ts`).
 import type { ItemRow } from './itemrow.ts';
 import { currentIndex, type ItemKind, type LibraryItem } from './library.ts';
 import { inHarnessDoes, TOOL_STATE_WORDS, type SwitchDrawn, type ToolSwitch } from './libraryrow.ts';
 import type { FilePart } from './pluginfiles.ts';
-import { cantSwitchSkill, NO_SKILL_SWITCH, notInCopy, pageOfPart, partWords, PREVIEW_ONLY, recordUnread, samePart, skillOff, stateOf, toolSaid, unavailable } from './pluginstatus.ts';
+import { cantSwitchSkill, NO_SKILL_SWITCH, pageOfPart, partWords, PREVIEW_ONLY, recordUnread, samePart, skillOff, stateOf, toolSaid, unavailable } from './pluginstatus.ts';
 import { hasOwnSwitch, onNow } from './pluginswitch.ts';
 import { holds, takesPlugins } from './presence.ts';
 import { pluginLink } from './sourcelink.ts';
-import type { HarnessId, HomeView, InstalledPlugin, InstallState, LibraryFacts, MarketplaceView, OfferedPart, PluginDetail, PluginItemLine, PluginView, PluginsView } from './types.ts';
+import type { HarnessId, HomeView, InstalledPlugin, InstallState, LibraryFacts, MarketplaceView, OfferedPart, PluginDetail, PluginItem, PluginItemLine, PluginView, PluginsView } from './types.ts';
 import { nameOfFile } from './values.ts';
 import { toolNames as names, toolShortNames as shortNames } from './words.ts';
 
@@ -23,10 +24,11 @@ export interface DrawnBox { canAct: boolean; reason?: string; boxBlocked?: boole
 export type SwitchAct = 'skill' | 'linked' | 'alone-off' | 'put-only';
 export type DashCell = 'plugin-off' | 'not-installed' | 'ignored' | 'not-supported' | 'own-copy' | 'switched-off' | 'not-in-copy' | 'held' | 'not-known' | 'cannot' | 'none';
 
+/** Drawn cell for one tool on an item row; `rowReason` is the card’s line without the tool’s name, built beside `hover` (absent on enabled switches; `quiet`/`dash` fall back to `hover`). */
 export type CellLook =
-  | { look: 'switch'; act: SwitchAct; state: 'on' | 'off'; id: string; label: string; disabled?: boolean | string; alert?: string; reasonForRow?: string }
-  | { look: 'quiet'; text: string; hover: string; dataCell: 'with-plugin' | 'another-way' | 'own-copy'; clash?: { disabled: boolean | string } }
-  | { look: 'dash'; hover: string; dataCell: DashCell };
+  | { look: 'switch'; act: SwitchAct; state: 'on' | 'off'; id: string; label: string; disabled?: boolean | string; alert?: string; rowReason?: string }
+  | { look: 'quiet'; text: string; hover: string; rowReason?: string; dataCell: 'with-plugin' | 'another-way' | 'own-copy'; clash?: { disabled: boolean | string } }
+  | { look: 'dash'; hover: string; rowReason?: string; dataCell: DashCell };
 
 /** Pre-resolved linked-On or owned-standalone Library route data. */
 export interface LinkedCellData {
@@ -54,21 +56,22 @@ const reasonText = (disabled: boolean | string, view: PluginsView, fallback = 'R
 /** Builds one switch cell with its accessible label, alert prefix, and disabled row reason. */
 function makeSwitch(act: SwitchAct, state: 'on' | 'off', id: string, name: string, tool: HarnessId, disabled: boolean | string, view: PluginsView, actBody: string, alert?: string): CellLook {
   const why = disabled ? reasonText(disabled, view) : undefined;
-  const reasonForRow = disabled ? [alert, why].filter(Boolean).join(' ') : undefined;
+  const rowReason = disabled ? [alert, why].filter(Boolean).join(' ') : undefined;
   return {
     look: 'switch',
     act,
     state,
     id,
     label: `${name} in ${names[tool]}: ${state}. ${alert ? `${alert} ` : ''}${why ?? actBody}`,
-    ...(disabled ? { disabled, reasonForRow } : {}),
+    ...(disabled ? { disabled, rowReason } : {}),
     ...(alert ? { alert } : {}),
   };
 }
 
-const quiet = (dataCell: 'with-plugin' | 'another-way' | 'own-copy', text: string, hover: string, clash?: { disabled: boolean | string }): CellLook =>
-  ({ look: 'quiet', dataCell, text, hover, ...(clash ? { clash } : {}) });
-const dash = (dataCell: DashCell, hover: string): CellLook => ({ look: 'dash', dataCell, hover });
+const quiet = (dataCell: 'with-plugin' | 'another-way' | 'own-copy', text: string, hover: string, clash?: { disabled: boolean | string }, rowReason?: string): CellLook =>
+  ({ look: 'quiet', dataCell, text, hover, ...(rowReason ? { rowReason } : {}), ...(clash ? { clash } : {}) });
+const dash = (dataCell: DashCell, hover: string, rowReason?: string): CellLook =>
+  ({ look: 'dash', dataCell, hover, ...(rowReason ? { rowReason } : {}) });
 
 /** Short label for an observed active load from another tool's folder, shared folder, or symlink. */
 export function anotherWayWord(row: Pick<LibraryFacts, 'takeOver' | 'anotherWay' | 'readsFrom'> | undefined, tool: HarnessId, short = true): string {
@@ -105,16 +108,16 @@ function anotherWayLook(facts: AnotherWayFacts | undefined, tool: HarnessId, nam
   return dash(offPlugin ? 'plugin-off' : 'cannot', way ?? `${where} doesn’t load ${name} right now.`);
 }
 
-/** Appends Whole plugin box advice only when the drawn box can act right now, without repeating the tool name. */
-function boxHover({ view, entry, plugin, kind, tool, drawnBox }: CellInput, lead: string, actPhrase: string, noSingle = false, fallbackUnavailable = false): string {
+/** Trailing suffix (leading space or `''`) advising Whole plugin when the box can act, or giving the box’s own reason when it can’t, without repeating the tool name. */
+function boxTail({ view, entry, plugin, kind, tool, drawnBox }: CellInput, actPhrase: string, noSingle = false, fallbackUnavailable = false): string {
   const single = noSingle ? `No switch for a single ${partWords[kind][0]} here` : '';
-  if (drawnBox.canAct) return `${lead} ${single ? `${single}; its` : 'Its'} box under Whole plugin ${actPhrase}`;
+  if (drawnBox.canAct) return ` ${single ? `${single}; its` : 'Its'} box under Whole plugin ${actPhrase}`;
   const why = (fallbackUnavailable ? unavailable(view, entry, plugin.name, tool) : undefined) ?? drawnBox.reason ?? '';
-  return `${lead}${single ? ` ${single}.` : ''}${why ? ` ${why}` : ''}`;
+  return `${single ? ` ${single}.` : ''}${why ? ` ${why}` : ''}`;
 }
 
 /** Per-tool result of matching installed skills or agents against a marketplace listing (path first, else unique same name). */
-export interface ToolPartMatch<T> {
+interface ToolPartMatch<T> {
   rowOf: (item: T) => { key: string; moved: boolean };
   forRow: (rowKey: string, rowName: string) => T | 'ambiguous' | undefined;
   hasName: (name: string) => boolean;
@@ -125,9 +128,9 @@ export interface ToolPartMatch<T> {
  * Matches one tool's installed items against the marketplace listing (`offered`, empty when the listing wasn't read)
  * for that tool alone: path first, then a unique same-name match (when both listing and installed copy have one item
  * of that name and neither path is already matched). Shared by `pluginfiles.ts filePartsOf` and `installedEvidence`
- * so files and switches always land on the same row.
+ * so files and cells always land on the same row.
  */
-export function matchToolParts<T extends { name: string; path?: string }>(
+export function matchToolParts<T extends { name: string; path: string }>(
   kind: 'skill' | 'agent',
   offered: readonly { path: string; name: string }[],
   installed: readonly T[],
@@ -135,16 +138,11 @@ export function matchToolParts<T extends { name: string; path?: string }>(
   const same = (a: string, b: string) => samePart({ kind, name: a }, { kind, name: b });
   const countIn = (list: readonly { name: string }[], name: string) => list.filter(each => same(each.name, name)).length;
   const offeredPaths = new Set(offered.map(each => each.path));
-  const installedPaths = new Set(installed.map(each => each.path).filter((p): p is string => !!p));
+  const installedPaths = new Set(installed.map(each => each.path));
   const rowMap = new Map<T, { key: string; moved: boolean }>();
   const byRow = new Map<string, T>();
-  const noPath: T[] = [];
 
   for (const item of installed) {
-    if (!item.path) {
-      noPath.push(item);
-      continue;
-    }
     let key = item.path;
     let moved = false;
     if (!offeredPaths.has(item.path) && countIn(installed, item.name) === 1) {
@@ -159,16 +157,11 @@ export function matchToolParts<T extends { name: string; path?: string }>(
   }
 
   return {
-    rowOf: item => rowMap.get(item) ?? { key: item.path ?? '', moved: false },
+    rowOf: item => rowMap.get(item) ?? { key: item.path, moved: false },
     forRow: (rowKey, rowName) => {
       const hit = byRow.get(rowKey);
       if (hit) return hit;
       if (offeredPaths.has(rowKey) && countIn(installed, rowName) > 1) return 'ambiguous';
-      if (noPath.length) {
-        const hits = noPath.filter(each => same(each.name, rowName));
-        if (hits.length > 1) return 'ambiguous';
-        if (hits.length === 1) return countIn(installed, rowName) > 1 ? 'ambiguous' : hits[0];
-      }
       return undefined;
     },
     hasName: name => countIn(installed, name) > 0,
@@ -183,8 +176,8 @@ const pluginRecordMissing = ({ entry, plugin, tool, home }: CellInput, st: Extra
 };
 
 type InstalledEvidence =
-  | { status: 'unknown'; reason: string }
-  | { status: 'absent'; reason: string }
+  | { status: 'unknown'; reason: string; rowReason?: string }
+  | { status: 'absent'; reason: string; rowReason?: string }
   | { status: 'off' }
   | { status: 'present'; installedName: string; active: boolean; exactName: boolean };
 
@@ -193,22 +186,29 @@ function installedEvidence(input: CellInput, part: FilePart, st: Extract<Install
   const { entry, plugin, kind, tool, detail, home } = input, where = names[tool];
   if (pluginRecordMissing(input, st, kind !== 'skill' || !!NO_SKILL_SWITCH[tool])) return { status: 'unknown', reason: recordUnread(tool) };
   const install = findInstalledPlugin(home?.pluginItems, tool, plugin.name, entry.name, st.directory), detailCopy = detail?.installed?.[tool];
-  const unknown = (reason: string): InstalledEvidence => ({ status: 'unknown', reason });
+  const unknown = (reason: string, rowReason?: string): InstalledEvidence => ({ status: 'unknown', reason, ...(rowReason ? { rowReason } : {}) });
   const copyUnread = `${where} has ${plugin.name} installed, but the copy can’t be read.`;
   const someKindRead = kind !== 'mcp' && ((detailCopy?.[kind === 'skill' ? 'skills' : 'agents'].length ?? 0) > 0 || !!install?.items.some(each => each.kind === kind));
-  const kindNotRead = someKindRead
-    ? `${where}’s installed copy of ${plugin.name}: not all its ${partWords[kind][1]} could be read.`
-    : `${where}’s installed copy of ${plugin.name}: its ${partWords[kind][1]} can’t be read.`;
+  const kindGap = (noun: string) => (someKindRead ? `not all ${noun} could be read.` : `${noun} can’t be read.`);
+  const kindNotRead = (): InstalledEvidence => unknown(
+    `${where}’s installed copy of ${plugin.name}: ${kindGap(`its ${partWords[kind][1]}`)}`,
+    kindGap(`its installed ${partWords[kind][1]}`),
+  );
   const copyConflict = `${where}’s installed copy couldn’t be confirmed right now.`;
+  const duplicateInCopy = (name: string) => `${where}’s installed copy has more than one ${partWords[kind][0]} named “${name}”.`;
   const kindUnread = !!install?.unread?.includes(kind) || !!detailCopy?.unread?.includes(kind);
-  const notFound = (): InstalledEvidence => (kindUnread ? unknown(kindNotRead)
-    : { status: 'absent', reason: kind === 'skill' ? notInCopy(tool, part.name) : `The copy ${where} has installed has no ${partWords[kind][0]} named “${part.name}”.` });
+  const conflict = () => (kindUnread ? kindNotRead() : unknown(copyConflict));
+  const missing = `has no ${partWords[kind][0]} named “${part.name}”.`;
+  const notFound = (): InstalledEvidence => (kindUnread ? kindNotRead()
+    : { status: 'absent', reason: `The copy ${where} has installed ${missing}`, rowReason: `installed copy ${missing}` });
+  const place = kind === 'agent' ? 'at another path' : 'in another folder';
+  const otherPlace: InstalledEvidence = { status: 'absent', reason: `In ${where} it sits ${place}.`, rowReason: `sits ${place}.` };
   if (st.off) return install && !install.problem && !install.off ? unknown(copyConflict) : { status: 'off' };
   if (install?.off) return unknown(copyConflict);
   if (install?.problem) return unknown(install.problemKind === 'missing' ? `${where} has ${plugin.name} installed, but its installed files are missing.` : copyUnread);
 
   if (kind === 'mcp') {
-    if (!install) return unknown(kindUnread ? kindNotRead : copyConflict);
+    if (!install) return conflict();
     const hit = install.items.find(each => each.kind === 'mcp' && each.name === part.name);
     return hit ? { status: 'present', installedName: hit.name, active: onNow({ kind: 'mcp', name: hit.name, tool, install }), exactName: true } : notFound();
   }
@@ -216,16 +216,19 @@ function installedEvidence(input: CellInput, part: FilePart, st: Extract<Install
     const offeredSkills = detail ? (detail.offered ? detail.skills : []) : [{ path: part.key, name: part.name }];
     const detailMatch = detailCopy ? matchToolParts('skill', offeredSkills, detailCopy.skills) : undefined;
     const detailHit = detailMatch?.forRow(part.key, part.name);
-    const installSkills = install?.items.filter(each => each.kind === 'skill');
+    const installSkills = install?.items.filter((each): each is PluginItem & { path: string } => each.kind === 'skill' && !!each.path);
     const installMatch = installSkills ? matchToolParts('skill', offeredSkills, installSkills) : undefined;
     const installHit = installMatch?.forRow(part.key, detailHit && detailHit !== 'ambiguous' ? detailHit.name : part.name);
-    if (detailHit === 'ambiguous' || installHit === 'ambiguous') return unknown(copyConflict);
-    if (detailCopy && install && (!!detailHit !== !!installHit || (detailHit && installHit && !samePart({ kind: 'skill', name: detailHit.name }, installHit)))) return unknown(kindUnread ? kindNotRead : copyConflict);
+    if (detailHit === 'ambiguous' || installHit === 'ambiguous') return unknown(duplicateInCopy(part.name));
+    if (detailCopy && install && (!!detailHit !== !!installHit || (detailHit && installHit && !samePart({ kind: 'skill', name: detailHit.name }, installHit)))) return conflict();
     if (detailCopy || install) {
       const found = installHit ?? detailHit;
-      const matchedElsewhere = !!(detailMatch?.hasName(part.name) || installMatch?.hasName(part.name));
-      if (!found) return !kindUnread && !matchedElsewhere && st.skills?.includes(part.name) ? unknown(copyConflict) : notFound();
-      if (!NO_SKILL_SWITCH[tool] && (detailMatch?.duplicateName(found.name) || installMatch?.duplicateName(found.name))) return unknown(copyConflict);
+      if (!found) {
+        if (detailCopy && install && detailMatch!.hasName(part.name) !== installMatch!.hasName(part.name)) return conflict();
+        if (detailMatch?.hasName(part.name) || installMatch?.hasName(part.name)) return kindUnread ? kindNotRead() : otherPlace;
+        return !kindUnread && st.skills?.includes(part.name) ? unknown(copyConflict) : notFound();
+      }
+      if (!NO_SKILL_SWITCH[tool] && (detailMatch?.duplicateName(found.name) || installMatch?.duplicateName(found.name))) return unknown(duplicateInCopy(found.name));
       if (st.skills && !st.skills.includes(found.name)) return unknown(copyConflict);
       const active = NO_SKILL_SWITCH[tool] ? (install ? onNow({ kind: 'skill', name: found.name, tool, install }) : true) : !skillOff(entry, plugin.name, tool, found.name);
       if (!NO_SKILL_SWITCH[tool] && install && onNow({ kind: 'skill', name: found.name, tool, install }) !== active) return unknown(copyConflict);
@@ -237,17 +240,20 @@ function installedEvidence(input: CellInput, part: FilePart, st: Extract<Install
   }
 
   const offeredAgents = detail ? (detail.offered ? detail.agents : []) : [{ path: part.key, name: part.name }];
-  const detailHit = detailCopy ? matchToolParts('agent', offeredAgents, detailCopy.agents).forRow(part.key, part.name) : undefined;
-  if (detailHit === 'ambiguous') return unknown(copyConflict);
+  const detailMatch = detailCopy ? matchToolParts('agent', offeredAgents, detailCopy.agents) : undefined;
+  const detailHit = detailMatch?.forRow(part.key, part.name);
+  if (detailHit === 'ambiguous') return unknown(duplicateInCopy(part.name));
   const installAgents = install?.items.filter(each => each.kind === 'agent');
   const leafKey = part.key === '.' ? plugin.name : nameOfFile(part.key.split('/').at(-1)!);
   const installHits = installAgents && !detailCopy ? installAgents.filter(each => each.keyName === leafKey || samePart(each, { kind: 'agent', name: part.name })) : undefined;
   if (installHits && installHits.length > 1) return unknown(copyConflict);
   const installHit = installAgents && detailHit ? installAgents.find(each => samePart(each, { kind: 'agent', name: detailHit.name })) : installHits?.[0];
-  if (detailCopy && install && (detailHit ? !installHit : installAgents!.some(each => samePart(each, { kind: 'agent', name: part.name })))) return unknown(kindUnread ? kindNotRead : copyConflict);
+  const agentConflict = !!detailCopy && !!install
+    && (detailHit ? !installHit : detailMatch!.hasName(part.name) !== installAgents!.some(each => samePart(each, { kind: 'agent', name: part.name })));
+  if (agentConflict) return conflict();
   if (!detailCopy && !install) return unknown(copyConflict);
   const found = detailCopy ? detailHit : installHit;
-  if (!found) return notFound();
+  if (!found) return !kindUnread && detailMatch?.hasName(part.name) ? otherPlace : notFound();
   if (hasOwnSwitch(tool, 'agent') && !install) return unknown(copyConflict);
   return { status: 'present', installedName: found.name, active: install ? onNow({ kind: 'agent', name: found.name, tool, install }) : true, exactName: found.name === part.name };
 }
@@ -281,7 +287,8 @@ function uninstalledNativeStatic(input: CellInput): CellLook {
   const { entry, plugin, tool, home } = input;
   const raw = entry.states[plugin.name]?.[tool], owed = entry.switches?.[plugin.name]?.tools[tool];
   if (raw?.state === 'not-installed' && !!owed && owed.has !== 'unknown' && !home?.pluginRecordsUnread?.includes(tool)) {
-    return dash('not-installed', boxHover(input, `Not installed in ${names[tool]}.`, `installs ${plugin.name}.`, false, true));
+    const tail = boxTail(input, `installs ${plugin.name}.`, false, true);
+    return dash('not-installed', `Not installed in ${names[tool]}.${tail}`, `not installed.${tail}`);
   }
   return dash('not-known', recordUnread(tool));
 }
@@ -349,54 +356,43 @@ export function cellLook(input: CellInput): CellLook {
       return dash('ignored', `Codex ignores a plugin’s agents while ${plugin.name} is installed there${offNote}.`);
     }
     const ev = installedEvidence(input, part!, st);
-    if (ev.status === 'unknown') return dash('not-known', ev.reason);
-    if (ev.status === 'off') return dash('plugin-off', boxHover(input, `${plugin.name} is off in ${where}.`, 'turns the plugin on.'));
-    if (ev.status === 'absent') return dash('not-in-copy', ev.reason);
+    if (ev.status === 'unknown') return dash('not-known', ev.reason, ev.rowReason);
+    if (ev.status === 'off') {
+      const tail = boxTail(input, 'turns the plugin on.');
+      return dash('plugin-off', `${plugin.name} is off in ${where}.${tail}`, `${plugin.name} is off.${tail}`);
+    }
+    if (ev.status === 'absent') return dash('not-in-copy', ev.reason, ev.rowReason);
+    const withPlugin = (rest: string) => quiet('with-plugin', 'With plugin', `On in ${where} with ${rest}`, undefined, `on with ${rest}`);
+    const ownOff = (extra = '') => dash('switched-off', `Off in ${where}’s own settings while ${plugin.name} is on${extra}.`, `off in its own settings while ${plugin.name} is on${extra}.`);
     if (kind === 'skill' && !NO_SKILL_SWITCH[tool]) {
       if (!ev.exactName) {
         return ev.active
-          ? quiet('with-plugin', 'With plugin', boxHover(input, `On in ${where} with ${plugin.name} (as “${ev.installedName}”).`, `turns ${plugin.name} off.`))
-          : dash('switched-off', `Off in ${where}’s own settings while ${plugin.name} is on (installed as “${ev.installedName}”).`);
+          ? withPlugin(`${plugin.name} (as “${ev.installedName}”).${boxTail(input, `turns ${plugin.name} off.`)}`)
+          : ownOff(` (installed as “${ev.installedName}”)`);
       }
       const why = cantSwitchSkill(view, entry, plugin.name, tool, part!.name);
       if (!why || why === PREVIEW_ONLY) {
         return makeSwitch('skill', ev.active ? 'on' : 'off', `pskill-${marketIndex}-${plugin.name}-${part!.name}-${tool}`, part!.name, tool,
           acting || (!view.canWrite ? view.reason ?? PREVIEW_ONLY : false), view, `Click to turn it ${ev.active ? 'off' : 'on'} now; Undo turns it back.`);
       }
-      if (ev.active) return quiet('with-plugin', 'With plugin', `On in ${where} with ${plugin.name}. ${why}`);
-      return dash('cannot', skillOff(entry, plugin.name, tool, part!.name)?.held ? why : `Off in ${where}. ${why}`);
+      if (ev.active) return withPlugin(`${plugin.name}. ${why}`);
+      return skillOff(entry, plugin.name, tool, part!.name)?.held ? dash('cannot', why) : dash('cannot', `Off in ${where}. ${why}`, `off. ${why}`);
     }
-    if (!ev.active) return dash('switched-off', `Off in ${where}’s own settings while ${plugin.name} is on.`);
+    if (!ev.active) return ownOff();
     const noSingle = kind === 'skill' ? !!NO_SKILL_SWITCH[tool] : !hasOwnSwitch(tool, kind);
-    return quiet('with-plugin', 'With plugin', boxHover(input, `On in ${where} with ${plugin.name}.`, `turns ${plugin.name} off.`, noSingle));
+    return withPlugin(`${plugin.name}.${boxTail(input, `turns ${plugin.name} off.`, noSingle)}`);
   }
   if (kind === 'mcp' || (kind === 'agent' && tool !== 'codex-cli')) return uninstalledNativeStatic(input);
   if (wholeBlock) return dash(wholeBlock.unread ? 'not-known' : 'cannot', wholeBlock.reason);
   return linked ? linkedLook(input, linked) : placementLook(input);
 }
 
-/** Formats one cell reason for the row's reasons card without repeating the tool name after the `Tool:` lead. */
-function reasonLine(tool: HarnessId, text: string): string {
-  const where = names[tool];
-  const copyLead = `${where}’s installed copy of `;
-  const short = text.startsWith(copyLead) && text.includes(': ')
-    ? text.slice(text.indexOf(': ') + 2).replace(/\bits /, 'its installed ')
-    : text
-      .replace(`On in ${where} with `, 'on with ')
-      .replace(`Off in ${where}’s own settings`, 'off in its own settings')
-      .replace(`Off in ${where}.`, 'off.')
-      .replace(`Not installed in ${where}.`, 'not installed.')
-      .replace(`The copy ${where} has installed has no `, 'installed copy has no ')
-      .replace(` is off in ${where}.`, ' is off.');
-  return toolSaid(tool, short);
-}
-
 /** One reason line per non-live-switch cell on a row (`quiet`, `dash`, or disabled `switch`); empty when all cells are enabled switches. */
 export function rowReasons(tools: readonly HarnessId[], looks: readonly CellLook[]): string[] {
   return tools.slice(0, looks.length).flatMap((tool, i) => {
     const cell = looks[i]!;
-    const raw = cell.look === 'switch' ? cell.reasonForRow : cell.hover;
-    return raw ? [reasonLine(tool, raw)] : [];
+    const raw = cell.rowReason ?? (cell.look === 'switch' ? undefined : cell.hover);
+    return raw ? [toolSaid(tool, raw)] : [];
   });
 }
 

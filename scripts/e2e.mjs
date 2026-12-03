@@ -35125,7 +35125,11 @@ async function pluginItemSwitchesFlow() {
       await b.run(`document.activeElement?.id ?? null`)],
     [userChangelog, false, 'pfile-0-skills-changelog-check']);
   // Stale Claude Code refusal: whole install appears behind the page -> refused, no standalone copy written.
-  writeClaudeInstall(home6, 'ck-six-market', 'release-helper', '0.4.1', { 'skills/release-notes/SKILL.md': readFileSync(notesPath, 'utf8') });
+  const reviewerPath = join(market6, 'plugins/release-helper/agents/release-reviewer.md');
+  writeClaudeInstall(home6, 'ck-six-market', 'release-helper', '0.4.1', {
+    'skills/release-notes/SKILL.md': readFileSync(notesPath, 'utf8'),
+    'agents/old/release-reviewer.md': readFileSync(reviewerPath, 'utf8'),
+  });
   await b.click(swB('release-helper', 'claude-cli', 'skill', 'release-notes'));
   await doneB();
   same('stale Claude Code skill switch after a whole install appears is refused and writes no standalone copy',
@@ -35277,7 +35281,82 @@ async function pluginItemSwitchesFlow() {
     ['sticky', true, 'static']);
   await b.run(`document.getElementById('header').style.minHeight = ''`);
   await b.click('#pfile-close-0-skills-release-notes');
+  if (await b.exists('#pfile-close-0-mcp-release-mcp')) await b.click('#pfile-close-0-mcp-release-mcp');
   await b.settle();
+  // Moved agent in Claude Code's installed copy folds onto the single listing row on the plugin page and in the Plugin marketplaces inline fold.
+  same('moved installed agent folds onto one release-reviewer row on the plugin page with With plugin cell and agent wording',
+    await b.run(`(() => {
+      const rows = [...(document.getElementById('plugin-sec-agents')?.closest('.plugin-group')?.querySelectorAll('ul.plugin-parts > li') ?? [])];
+      const row = document.querySelector('[data-key="agent:release-reviewer"]');
+      const cell = row?.querySelector('.item-cell-why[data-tool="claude-cli"]');
+      return {
+        heading: document.getElementById('plugin-sec-agents')?.textContent?.trim() ?? null,
+        jump: document.getElementById('pjump-plugin-sec-agents')?.textContent?.trim() ?? null,
+        rowCount: rows.length,
+        claudeCell: cell ? [cell.textContent.trim(), cell.dataset.cell] : null,
+        note: row?.querySelector('.plugin-part-differs')?.textContent?.trim() ?? null,
+        hasOnlyIn: (document.getElementById('plugins-scroll')?.textContent ?? '').includes('Only in Claude Code'),
+      };
+    })()`),
+    {
+      heading: 'Agents (1)',
+      jump: 'Agents (1)',
+      rowCount: 1,
+      claudeCell: ['With plugin', 'with-plugin'],
+      note: 'In Claude Code (0.4.1) this agent sits at another path.',
+      hasOnlyIn: false,
+    });
+  if (shots) {
+    const snapMoved = async (name, [width, height], theme) => {
+      await b.run(`window.centralKnot.setAppearance('${theme}')`);
+      await sizeTo(b, width, height);
+      await setRail(false);
+      await b.run(`(() => { const h = document.getElementById('plugin-sec-agents'); const box = document.getElementById('plugins-scroll'); const head = document.querySelector('.plugin-grid > .plugin-grid-head'); if (h && box && head) box.scrollTop += Math.round(h.getBoundingClientRect().top - head.getBoundingClientRect().bottom) - 12; })()`);
+      await b.settle();
+      await b.shot(name);
+    };
+    await snapMoved('moved-agent-1316-dark', [1316, 819], 'dark');
+    await snapMoved('moved-agent-860-light', [860, 560], 'light');
+    await b.run(`window.centralKnot.setAppearance('system')`);
+    await fullSize(b);
+    await setRail(false);
+  }
+  await b.click('#pfile-0-agents-release-reviewer-md');
+  await b.settle();
+  same('opened moved agent file preview shows both Marketplace and Claude Code moved file paths',
+    await b.run(`(() => {
+      const foots = [...document.querySelectorAll('[data-key="agent:release-reviewer"] > .plugin-file .plugin-file-foot')];
+      return foots.map(f => [f.querySelector('.plugin-file-who')?.textContent?.trim() ?? '', (f.querySelector('.path-text')?.title ?? '').replace(/\\\\/g, '/')]);
+    })()`).then(rows => rows.map(([who, p]) => [who, p.endsWith('agents/old/release-reviewer.md') ? 'agents/old/release-reviewer.md' : p.endsWith('agents/release-reviewer.md') ? 'agents/release-reviewer.md' : p])),
+    [['Marketplace (0.4.1)', 'agents/release-reviewer.md'], ['Claude Code (0.4.1)', 'agents/old/release-reviewer.md']]);
+  await b.click('#pfile-close-0-agents-release-reviewer-md');
+  await b.settle();
+  await b.click('#plugin-back');
+  await untilB(() => b.exists('#pparts-0-release-helper'));
+  await b.click('#pparts-0-release-helper');
+  await untilB(() => b.exists('#pparts-panel-0-release-helper .plugin-group'));
+  same('Plugin marketplaces inline fold keeps 4 parts, Agents (1), one moved release-reviewer row, and no Only in Claude Code',
+    await b.run(`(() => {
+      const btn = document.getElementById('pparts-0-release-helper');
+      const panel = document.getElementById('pparts-panel-0-release-helper');
+      const rows = [...(panel?.querySelectorAll('li') ?? [])].filter(li => li.textContent.includes('release-reviewer'));
+      return {
+        label: btn?.textContent?.trim() ?? null,
+        title: btn?.title ?? null,
+        headings: [...(panel?.querySelectorAll('h4') ?? [])].map(h => h.textContent.trim()),
+        agentRows: rows.length,
+        note: rows[0]?.querySelector('.plugin-part-differs')?.textContent?.trim() ?? null,
+        hasOnlyIn: (panel?.textContent ?? '').includes('Only in Claude Code'),
+      };
+    })()`),
+    {
+      label: '4 parts',
+      title: '2 skills · 1 agent · 1 MCP server',
+      headings: ['Skills (2)', 'Agents (1)', 'MCP servers (1)'],
+      agentRows: 1,
+      note: 'In Claude Code (0.4.1) this agent sits at another path.',
+      hasOnlyIn: false,
+    });
   await fullSize(b);
   same('no page errors, 6-tool native switches & viewer', b.pageErrors, []);
   await b.quit();
