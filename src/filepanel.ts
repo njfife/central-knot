@@ -74,8 +74,8 @@ const isLook = (target?: FileTarget): target is LookTarget => target?.kind === '
 const isIssue = (target?: FileTarget): target is IssueTarget => target?.kind === 'issue';
 /** A left-out copy of an agent or a server: one file, named as the read found it. */
 const leftOutDefinition = (target?: FileTarget) => isLeftOut(target) && target.of !== 'skill';
-/** A found item whose tools' copies differ (libraryrow.ts asksWhichCopy): no copy is a current version. */
-const isFoundDiffering = (target: FileTarget) => !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isRepo(target) && !isLook(target) && !isIssue(target) && !isPluginRow(target) && asksWhichCopy(target);
+/** A found item not yet in Central Knot (libraryrow.ts inLibrary): no copy is Central Knot's current version. */
+const isFoundRow = (target: FileTarget) => !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isRepo(target) && !isLook(target) && !isIssue(target) && !isPluginRow(target) && !inLibrary(itemOf(target));
 /** A kept agent's or server's version: one file, its definition, under a label as a row's definition is. */
 const keptDefinition = (target?: FileTarget) => isKept(target) && target.of !== 'skills';
 /** An ordinary agent's row (in Central Knot or found). A Find hit (CatalogTarget) has no file mark. */
@@ -209,7 +209,7 @@ const keptWho = (tool: HarnessId | readonly HarnessId[]) => (typeof tool === 'st
  * empty): a live item's kept version named by its tool(s) (`<Tool>’s version · kept`, or just `<Tool>’s version` where nothing
  * was read); a deleted item's last version kept (or, where its read brought nothing, only that it is out of Central Knot); on a `storedOnly`
  * place, Central Knot's version alone; for a plugin's part (skill, agent or server), the plugin and its version when one is shown;
- * for a found item whose copies differ, the copy shown (`shown`: e.g. `Claude Code’s copy`) with nothing about a version;
+ * for a found item not yet in Central Knot, the tool's copy (`shown`: e.g. `Claude Code’s copy`) with nothing about a version;
  * for a repo row, the repo's copy and its commit, or this computer's copy; elsewhere, the item's current version. Said by a page's panel's header (`now`: each part
  * before one of the header's dots, the first after `glyph`, the bin History's delete rows have; `file`: whether it names the file
  * shown), a page's mark's hover (`open`), the text's accessible name, a table's panel's too (`owner`), and the panel where the
@@ -228,7 +228,10 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { versi
   if (isLook(target)) return { now: ['the source’s version, not in Central Knot yet'], file: true, open: 'Open the source’s version', owner: 'The source’s version', unread: 'Its file couldn’t be read from the source.' };
   if (t.storedOnly) return { now: ['Central Knot’s version'], file: true, open: 'Open Central Knot’s version', owner: 'Central Knot’s version', unread: 'Its file couldn’t be read.' };
   if (!isCatalogHit(target) && isPluginRow(target)) return { now: [version ? `${target.plugin} ${version}` : target.plugin], file: true, open: `Open ${target.plugin}’s copy`, owner: `${target.plugin}’s copy`, unread: 'Its file couldn’t be read.' };
-  if (isFoundDiffering(target)) return { now: shown ? [shown] : [], file: true, open: shown ? `Open ${shown}` : 'Open copies', owner: shown ?? 'Tool’s copy', unread: 'Its file couldn’t be read.' };
+  if (isFoundRow(target)) {
+    const copies = !shown ? fileCopies(t, target) : [], named = shown ?? (copies.length === 1 ? copyName(copies[0]!.tool) : undefined);
+    return { now: named ? [named] : [], file: true, open: named ? `Open ${named}` : 'Open copies', owner: named ?? 'Tool’s copy', unread: 'Its file couldn’t be read.' };
+  }
   return { now: ['current version'], file: true, open: 'Open the current version', owner: 'Central Knot’s current version', unread: 'Its file couldn’t be read.' };
 };
 /**
@@ -393,7 +396,7 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const lookLabel = isLook(target) && (target.of === 'mcp' || (target.of === 'agent' && tabs.length < 2));
   const label = open.file ? h(`span.file-open-name${stored || isPluginPart(target) || (isLook(target) && target.of === 'mcp') ? '.file-open-definition' : ''}`, {}, open.file) : null;
   const where = open.loaded?.holder ? h('span.file-open-where', {}, `In ${open.loaded.holder}`) : null;
-  const lead = isServerRow(target) ? (open.pinned || chooser ? (where ? h('span.file-open-lead', {}, where) : null)
+  const lead = isServerRow(target) ? (open.pinned || chooser || (t.named && words.now.includes(open.file)) ? (where ? h('span.file-open-lead', {}, where) : null)
     : where || label ? h('span.file-open-lead', {}, where, where ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, label) : null) : null;
   // On a table with a chooser, an empty span holds column 1 of .file-open-head's two-column grid so the controls stay right.
   const shows = isAgentRow(target) || keptDefinition(target) || leftOutDefinition(target) || lookLabel || (isRepo(target) && tabs.length < 2) ? label
@@ -452,7 +455,13 @@ export function pagePlace(page: Page, options: Pick<PagePlace, 'foundAndPlugins'
     reveal: () => requestAnimationFrame(() => {
       // A direct child of .bands sits outside .scroll at the top of .page; scrollIntoView could only shift body (overflow: hidden) if a tall band overflows.
       const el = document.getElementById(id);
-      if (el && !el.parentElement?.classList.contains('bands')) el.scrollIntoView({ block: 'nearest' });
+      if (!el || el.parentElement?.classList.contains('bands')) return;
+      el.scrollIntoView({ block: 'nearest' });
+      const compare = el.closest<HTMLElement>('.pf-found-compare'), room = compare && boxRooms.get(id)?.(el.querySelector<HTMLElement>('.file-open-box') ?? el);
+      if (compare && room) {
+        const over = room.scroller.getBoundingClientRect().top + (room.sticky ?? 0) - compare.getBoundingClientRect().top;
+        if (over > 0) room.scroller.scrollTop = Math.max(0, room.scroller.scrollTop - over);
+      }
     }) };
   window.addEventListener('keydown', event => {
     if (event.key === 'Escape' && !event.defaultPrevented && state.page === page && place.view.openFile) setFile(place, undefined, undefined, true);
@@ -574,7 +583,7 @@ export function settleFileBox(): void {
   const inNotices = !custom && scroller.id === 'notices-card';
   const band = !custom && !box.closest('.scroll') ? box.closest<HTMLElement>('.band-walk') : null;
   const sides = scroller.getBoundingClientRect(), before = box.parentElement?.previousElementSibling;
-  const row = before?.matches('.ov-row') ? before : scroller.querySelector('.file-anchored');
+  const row = before?.matches('.ov-row') ? before : box.closest?.('.pf-found-compare') ?? scroller.querySelector('.file-anchored');
   const sticky = custom?.sticky ?? (inNotices ? (scroller.querySelector<HTMLElement>('.notices-head')?.offsetHeight ?? 0) + 8 : 0);
   // A page's panel leaves its scroll margin under it (style.css: a row's height); inside the walkthrough band, also leave its
   // bottom padding plus 1px bottom border so the panel stays inside .page, capping to `under` when at least 110px remain (header,
@@ -606,3 +615,24 @@ export function settleFileBox(): void {
   }
 }
 afterLayout(settleFileBox);
+
+let lastFoundBox: { key: string; height: number; width: number } | undefined;
+/** Post-scroll-restore tightening for Profiles found-row and copy-chooser file panels only (renderer.ts renderWindow, ResizeObserver). */
+export function settleFoundFileBox(): void {
+  const box = document.querySelector<HTMLElement>('.pf-found-row.file-anchored .file-open-box, .pf-found-compare .file-open-box');
+  const anchor = box?.closest<HTMLElement>('.pf-found-row.file-anchored, .pf-found-compare');
+  if (!box || !anchor || box.classList?.contains('file-open-embedded')) { lastFoundBox = undefined; return; }
+  const custom = box.parentElement?.id ? boxRooms.get(box.parentElement.id)?.(box) : undefined;
+  const scroller = custom?.scroller ?? box.closest<HTMLElement>('.scroll, .page');
+  if (!scroller) return;
+  const sides = scroller.getBoundingClientRect();
+  const key = anchor.getAttribute('data-found') ?? anchor.id;
+  const tightened = !!key && lastFoundBox?.key === key && (sides.height < lastFoundBox.height - 1 || sides.width < lastFoundBox.width - 1);
+  lastFoundBox = key ? { key, height: sides.height, width: sides.width } : undefined;
+  if (tightened && box.parentElement?.matches('.details.details-file-only')) {
+    const past = box.parentElement.getBoundingClientRect().bottom - sides.bottom;
+    const room = anchor.getBoundingClientRect().top - sides.top - (custom?.sticky ?? 0);
+    if (past > 0 && room > 0) { scroller.scrollTop += Math.min(past, room); settleFileBox(); }
+    else if (room < 0 && anchor.matches('.pf-found-compare')) { scroller.scrollTop = Math.max(0, scroller.scrollTop + room); settleFileBox(); }
+  }
+}

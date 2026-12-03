@@ -559,6 +559,6 @@ export function fold(
       options.onToggle(now);
     },
   },
-    h('summary.fold-head', { id: options.toggleId, title: options.title, 'aria-controls': options.controls }, options.label, icon('chevron-right', 12, 'tone-faint fold-chevron')),
+    h('summary.fold-head', { id: options.toggleId, 'aria-controls': options.controls, ...(options.title ? { title: options.title } : {}) }, options.label, icon('chevron-right', 12, 'tone-faint fold-chevron')),
     body.length ? h(`div.fold-body${options.bodyClass ? `.${options.bodyClass}` : ''}`, {}, ...body) : null);
 }

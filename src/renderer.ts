@@ -23,7 +23,7 @@ import { pluginsPage, pluginsResult } from './pluginspage.ts';
 import { pluginsResultPlace } from './pluginstate.ts';
 import { afterPluginPageDrawn } from './pluginpage.ts';
 import { backFromFiles, headerNotices, listResult, noticeKindsShown, resultInHeader, unseenNotices } from './matrix.ts';
-import { settleFileBox } from './filepanel.ts';
+import { settleFileBox, settleFoundFileBox } from './filepanel.ts';
 import { historyPage } from './historypage.ts';
 import { mcpSigninPage } from './mcpsigninpage.ts';
 import { neededInHome } from './mcpsignin.ts';
@@ -378,6 +378,7 @@ function renderWindow() {
     if (node && fieldText(node) === text) { Object.assign(node, { scrollTop: top, scrollLeft: left }); if (id === 'result-whole') markMore(node); }
   }
   putBack();
+  settleFoundFileBox();
   syncInfoCard(true);
   if (state.home) document.body.dataset.ready = 'true';
 }
@@ -404,7 +405,7 @@ window.addEventListener('resize', () => {
 });
 
 // Bars refit whenever the content area changes width (a resize, the sidebar's shape) and once the fonts have loaded.
-new ResizeObserver(() => { fitBars(); runAfterLayout(); }).observe(document.getElementById('main')!);
+new ResizeObserver(() => { fitBars(); runAfterLayout(); settleFoundFileBox(); }).observe(document.getElementById('main')!);
 void document.fonts.ready.then(() => { fitBars(); runAfterLayout(); });
 
 document.addEventListener('keydown', event => {
