@@ -1376,7 +1376,7 @@ async function harnessFlow() {
     await openKind(h, 'skills');
 
     const FOUND_OFF_CARD = 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools.';
-    const FOUND_ON_CARD = 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools. Synchronize everything skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.';
+    const FOUND_ON_CARD = 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools. When adding automatically, Central Knot skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.';
     const PLUGIN_CARD = 'Installed with their plugin, not copied. Open a row for the controls each tool has.';
     const OFF_CARD = 'Kept in Central Knot with its versions, switched off. Where a tool still has it, its row says so.';
     const rowTags = (kind, key) => h.all(`.ov-row[data-key="${rowPart('', kind, key)}"] .row-tag`);
@@ -1464,8 +1464,8 @@ async function harnessFlow() {
       [['still in Codex until sync runs'], ['not in Central Knot']]);
 
     // Library Skills: 4 Off rows with 1 pending Codex removal (tagged on its row), Off heading stays quiet with card closed; keyboard-focusable marks on Found, Only through a plugin and Off; stable heading heights.
-    same('Library Skills: no heading says Synchronize everything in Settings, On has no mark, and Off 4 stays quiet with card closed',
-      [(await h.all('.ov-section', 'e.textContent')).some(text => /Synchronize everything, in Settings/.test(text)),
+    same('Library Skills: no heading says Synchronize everything or Add found items automatically in Settings, On has no mark, and Off 4 stays quiet with card closed',
+      [(await h.all('.ov-section', 'e.textContent')).some(text => /(?:Synchronize everything|Add found items automatically), in Settings/.test(text)),
         await h.exists('.ov-section[data-section="on"] .info-mark'),
         await h.run(`!document.getElementById('section-off-info-card')?.matches(':popover-open')`),
         await headingSays(h, 'found'),
@@ -1496,7 +1496,7 @@ async function harnessFlow() {
     await h.click('button#harness-claude-cli.harness-card-head');
     for (const tab of ['skills', 'mcp', 'agents']) {
       await h.click(`#harness-tab-${tab}`);
-      const hasOldMsg = (await h.all('.ov-section', 'e.textContent')).some(text => /Synchronize everything, in Settings|only other tools have these/.test(text));
+      const hasOldMsg = (await h.all('.ov-section', 'e.textContent')).some(text => /(?:Synchronize everything|Add found items automatically), in Settings|only other tools have these/.test(text));
       same(`Claude Code’s ${tab} tab: no Settings redirect or only-other-tools note, and Not in Claude Code carries its (?) mark without a live note`,
         [hasOldMsg, await h.exists('.ov-section[data-section="away"]'), await h.exists('.ov-section[data-section="away"] .info-mark'), await h.exists('.ov-section[data-section="away"] .ov-section-after')],
         [false, true, true, false]);
@@ -6445,27 +6445,27 @@ async function practiceFlow() {
   await a.click('#appearance-system');
   check('System can be chosen again', await a.exists('#appearance-system[aria-checked="true"]'));
   await sizeTo(a, 1316, 822);
-  same('at 1316×822 with sidebar open, Settings sections fill the scrollport width, rows fill their section, controls align right, text starts 16px in, Appearance is compact, subtitle keeps a reading width and wraps cleanly, and full Log sits above fold at scrollTop 0', await a.run(`(() => {
+  same('at 1316×822 with sidebar open, Settings sections fill the scrollport width, rows fill their section, controls align right, text starts 16px in, Appearance is compact, writable Add found items automatically omits its hint, and full Log sits above fold at scrollTop 0', await a.run(`(() => {
     const page = document.querySelector('#settings-scroll'), row = document.querySelector('#setting-log'), sec = row.closest('.settings-section'), hint = document.getElementById('setting-sync-everything-hint');
     page.scrollTop = 0;
     const cs = getComputedStyle(page), inner = page.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const pb = page.getBoundingClientRect(), sb = sec.getBoundingClientRect(), box = row.getBoundingClientRect(), app = document.querySelector('.appearance-choices').getBoundingClientRect(), hb = hint?.getBoundingClientRect();
+    const pb = page.getBoundingClientRect(), sb = sec.getBoundingClientRect(), box = row.getBoundingClientRect(), app = document.querySelector('.appearance-choices').getBoundingClientRect();
     return [!document.body.classList.contains('rail'), Math.abs(sb.width - inner) <= 1 && sb.width > 950, Math.round(sb.width - box.width),
       Math.round(box.right - parseFloat(getComputedStyle(row).paddingRight) - document.querySelector('#open-log-folder').getBoundingClientRect().right),
       Math.round(document.querySelector('#setting-log-title').getBoundingClientRect().left - pb.left),
-      app.height <= 38, hint?.textContent === 'Adds new items found in your tools.' && !!hb && hb.height <= 42 && hb.width <= 600 && getComputedStyle(hint).maxWidth !== 'none' && hint.scrollWidth <= hint.clientWidth + 1, box.bottom <= pb.bottom + 1];
+      app.height <= 38, !hint, box.bottom <= pb.bottom + 1];
   })()`), [true, true, 0, 0, 16, true, true, true]);
-  // At 860×560 (both rail and open sidebar), both This home rows fit completely above the scrollport bottom at scrollTop 0, and the subtitle stays unclipped.
+  // At 860×560 (both rail and open sidebar), both This home rows fit completely above the scrollport bottom at scrollTop 0, and writable Add found items automatically omits its hint.
   for (const openSidebar of [false, true]) {
     await sizeTo(a, 860, 560);
     const railNow = await a.run(`document.body.classList.contains('rail')`);
     if (openSidebar ? railNow : !railNow) await a.click('#sidebar-toggle');
-    same(`at 860×560 (${openSidebar ? 'open sidebar' : 'rail'}), both This home rows sit completely above the fold at scrollTop 0 with an unclipped subtitle`, await a.run(`(() => {
+    same(`at 860×560 (${openSidebar ? 'open sidebar' : 'rail'}), both This home rows sit completely above the fold at scrollTop 0 with no writable hint`, await a.run(`(() => {
       const page = document.querySelector('#settings-scroll'), sync = document.getElementById('setting-sync-everything'), costs = document.getElementById('setting-session-costs'), hint = document.getElementById('setting-sync-everything-hint');
-      if (!page || !sync || !costs || !hint) return [false, false, false, false];
+      if (!page || !sync || !costs) return [false, false, false, false];
       page.scrollTop = 0;
-      const pb = page.getBoundingClientRect(), hb = hint.getBoundingClientRect();
-      return [document.body.classList.contains('rail') === ${!openSidebar}, hb.height <= 64 && hint.scrollWidth <= hint.clientWidth + 1, sync.getBoundingClientRect().bottom <= pb.bottom + 1, costs.getBoundingClientRect().bottom <= pb.bottom + 1];
+      const pb = page.getBoundingClientRect();
+      return [document.body.classList.contains('rail') === ${!openSidebar}, !hint, sync.getBoundingClientRect().bottom <= pb.bottom + 1, costs.getBoundingClientRect().bottom <= pb.bottom + 1];
     })()`), [true, true, true, true]);
     if (openSidebar ? railNow : !railNow) await a.click('#sidebar-toggle');
   }
@@ -6844,18 +6844,18 @@ async function practiceFlow() {
       gone.filter(phrase => text.includes(phrase)), dangling];
   })()`), [
     ['BUTTON', 'About Start at sign-in', false, 'setting-sign-in-info-card', 'tooltip', 'manual', signInCardText],
-    ['BUTTON', 'About Synchronize everything', false, 'setting-sync-everything-info-card', 'tooltip', 'manual', true],
+    ['BUTTON', 'About Add found items automatically', false, 'setting-sync-everything-info-card', 'tooltip', 'manual', true],
     ['BUTTON', 'About Update plugins automatically', false, 'setting-plugin-updates-info-card', 'tooltip', 'manual', true],
     ['BUTTON', 'About Read plugin items for Find', false, 'setting-plugin-text-info-card', 'tooltip', 'manual', true],
     ['BUTTON', 'About Log', false, 'setting-log-info-card', 'tooltip', 'manual', logCardText],
     false, false, false, null, 'Updates can’t be undone.', 'setting-log-info-card', 'setting-log-info-card', [], [],
   ]);
-  for (const [id, pattern, label] of [['setting-sync-everything-info', /every tool Central Knot manages/, 'Synchronize everything card'], ['setting-plugin-updates-info', /every four hours/, 'Update plugins automatically card'], ['setting-plugin-text-info', /names, descriptions and first lines/, 'Read plugin items for Find card']]) {
+  for (const [id, pattern, label] of [['setting-sync-everything-info', /every tool Central Knot manages/, 'Add found items automatically card'], ['setting-plugin-updates-info', /every four hours/, 'Update plugins automatically card'], ['setting-plugin-text-info', /names, descriptions and first lines/, 'Read plugin items for Find card']]) {
     await a.run(`document.getElementById(${JSON.stringify(id)}).scrollIntoView({ block: 'center' })`);
     await checkCard(a, id, pattern, label);
   }
-  same('the status bar’s Automatic sync switch has a sized target, keeps its name, and tells itself apart from Synchronize everything for hover and keyboard',
-    await a.run(`(() => { const s = document.getElementById('sync-switch'), r = s?.getBoundingClientRect(); return [r ? r.width > 0 && r.height > 0 : false, s?.querySelector('.sync-label')?.textContent, s?.title === s?.getAttribute('aria-description'), /Synchronize everything decides whether new items found in tools are added\\./.test(s?.title ?? '')]; })()`),
+  same('the status bar’s Automatic sync switch has a sized target, keeps its name, and tells itself apart from Add found items automatically for hover and keyboard',
+    await a.run(`(() => { const s = document.getElementById('sync-switch'), r = s?.getBoundingClientRect(); return [r ? r.width > 0 && r.height > 0 : false, s?.querySelector('.sync-label')?.textContent, s?.title === s?.getAttribute('aria-description'), /The ‘Add found items automatically’ setting controls whether new items found in tools are added\\. Click to turn Automatic sync off\\.$/.test(s?.title ?? '')]; })()`),
     [true, 'Automatic sync', true, true]);
   for (const [width, height] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, width, height, async () => {
@@ -10830,15 +10830,15 @@ async function syncEverythingFlow() {
   };
   await openKind(a, 'skills');
   same('off where it was never chosen: Found has no live line, its card says Add keeps an item in Central Knot and turns it on in managed tools, and no Settings redirect shows',
-    [await foundNote(), await a.text('#section-found-info-card'), /Synchronize everything, in Settings/.test(await a.text('.ov-section[data-section="found"]') ?? '')],
+    [await foundNote(), await a.text('#section-found-info-card'), /(?:Synchronize everything|Add found items automatically), in Settings/.test(await a.text('.ov-section[data-section="found"]') ?? '')],
     [null, 'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools.', false]);
   await a.click('#nav-settings');
   for (let tries = 0; tries < 30 && !(await a.exists('#setting-sync-everything')); tries++) await wait(100);
-  same('Settings › This home: Synchronize everything is off, shows its clearer subtitle, keeps live aria-describedby, says what it would add now, and lists waiting items in an action-led fold',
-    [await ruleOn(), await ruleSays(), await a.text('#setting-sync-everything-hint'), await a.text('#setting-waiting-toggle'), await a.run(`document.getElementById('setting-sync-everything-info')?.getAttribute('aria-label')`), await a.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`)],
-    ['false', '2 items ready to add.', 'Adds new items found in your tools.', 'Choose a copy for 1 found item', 'About Synchronize everything', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice']);
-  await checkCard(a, 'setting-sync-everything-info', /Automatic sync in the status bar keeps what’s already in Central Knot in step\./, 'Synchronize everything card');
-  await fitsAtMinimum(a, 'Settings with Synchronize everything off');
+  same('Settings › This home: Add found items automatically is off, omits the redundant writable subtitle, keeps live aria-describedby, says what it would add now, and lists waiting items in an action-led fold',
+    [await ruleOn(), await ruleSays(), await a.exists('#setting-sync-everything-hint'), await a.text('#setting-waiting-toggle'), await a.run(`document.getElementById('setting-sync-everything-info')?.getAttribute('aria-label')`), await a.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`), await a.text('#setting-sync-everything-title')],
+    ['false', '2 items ready to add.', false, 'Choose a copy for 1 found item', 'About Add found items automatically', 'setting-sync-everything-info-card setting-sync-everything-notice', 'Add found items automatically']);
+  await checkCard(a, 'setting-sync-everything-info', /Automatic sync in the status bar keeps what’s already in Central Knot in step\./, 'Add found items automatically card');
+  await fitsAtMinimum(a, 'Settings with Add found items automatically off');
   await a.shot('everything-off');
   await openAgainOnSettings('before switching on');
   // Still being saved, as a tool writes a new skill, as the switch's pass runs: left inside the settle window. Left still, a
@@ -10847,9 +10847,9 @@ async function syncEverythingFlow() {
   const record = JSON.parse(readFileSync(join(home, '.central-knot/sync.json'), 'utf8'));
   same('turned on, it is kept in the home’s sync record, and the waiting fold counts what still waits for a choice', [await ruleOn(), record.syncEverything, await a.exists('#setting-sync-everything-notice'), await a.text('#setting-waiting-toggle')], ['true', true, false, 'Choose a copy for 1 found item']);
   for (let tries = 0; tries < 40 && !(await a.exists('[data-outcome] #outcome-undo')); tries++) await wait(100);
-  same('the Settings band says Synchronize everything is on and offers History’s Undo with its help',
+  same('the Settings band says Add found items automatically is on and offers History’s Undo with its help',
     await a.run(`(() => { const o = document.querySelector('[data-outcome]'), u = o?.querySelector('#outcome-undo'); return [o?.querySelector('.band-text')?.textContent, u?.textContent, u?.title, u?.getAttribute('aria-description')]; })()`),
-    ['Synchronize everything is on: it added 2 items.', 'Undo', 'Switches Synchronize everything off. It takes back the items it added, but for any changed since.', null]);
+    ['The ‘Add found items automatically’ setting is on. Added 2 items.', 'Undo', 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.', null]);
   same('the pass right after took in what was found: notes is in Codex now, byte for byte', readNow(join(codex, 'notes/SKILL.md')), text('notes', 'Take notes.'));
   same('and Settings puts what it added above what waits, a line per kind without repeating the title, with no Undo of its own while the band’s Undo covers it',
     [await a.all('.setting-added .setting-message', 'e.textContent'), await a.run(`(() => { const a = document.querySelector('#setting-sync-everything .setting-added'), w = document.getElementById('setting-waiting'); return !!a && !!w && !!(a.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING); })()`)],
@@ -10912,7 +10912,7 @@ async function syncEverythingFlow() {
   const notice = '.sync-notice[data-kind="taken-in"] .notice-text';
   await openNotices(a);
   same('one notice per pass says how many it took in, where they were found, and their names, in the notices’ card', await a.all(`#notices-card ${notice}`, 'e.textContent.replace(/ · .*$/, "")'),
-    ['Synchronize everything took in 1 skill, found in Claude Code: fresh.', 'Synchronize everything took in 1 skill, found in Claude Code: notes.']);
+    ['Automatically added 1 skill found in Claude Code: fresh.', 'Automatically added 1 skill found in Claude Code: notes.']);
   await closeNotices(a);
   // In the card each name has its file mark and each notice its own Undo: at 860 notes's mark opens its text under its notice,
   // nothing cut off, and Escape folds both; fresh's Undo takes it back there, its result in the notice's place, whose Restore puts it back.
@@ -10955,14 +10955,14 @@ async function syncEverythingFlow() {
   same('on the Library’s MCP servers files, found in Codex, is On, and in Claude Code’s file too', [await sectionsNow(a, 'mcp'), claudeFiles], [[['on', ['files']]], 'files-mcp']);
   check('and its header notice, from the pass before the one that took fresh in, gives the count and Codex', /^Added 1 MCP server from Codex\./.test(await a.text(notice) ?? ''), await a.text('#header'));
   await openNotices(a);
-  check('and the notices’ card still names files and Codex', /^Synchronize everything took in 1 MCP server, found in Codex: files\./.test(await a.text(`#notices-card ${notice}`) ?? ''), await a.text('#notices-card'));
+  check('and the notices’ card still names files and Codex', /^Automatically added 1 MCP server found in Codex: files\./.test(await a.text(`#notices-card ${notice}`) ?? ''), await a.text('#notices-card'));
   await closeNotices(a);
   await a.click('#nav-history');
   for (let tries = 0; tries < 30 && !(await a.exists('.history-row')); tries++) await wait(100);
   // The skill notes's own row, by its name and kind (release-notes, an agent, has one too).
   const takenRow = `[...document.querySelectorAll('.history-row[data-kind="on"]')].find(row => row.querySelector('.history-what strong')?.textContent === 'notes' && row.querySelector('.history-kind')?.textContent === 'Skill')`;
-  same('History has Add’s entry for it, saying Synchronize everything took it in and from which tool, with Add’s Undo',
-    await a.run(`[${takenRow}.querySelector('.history-about').textContent, ${takenRow}.querySelector('.history-actions button').textContent]`), ['Found in Claude Code and taken into Central Knot by Synchronize everything; put in Codex.', 'Undo']);
+  same('History has Add’s entry for it, saying it was added automatically and from which tool, with Add’s Undo',
+    await a.run(`[${takenRow}.querySelector('.history-about').textContent, ${takenRow}.querySelector('.history-actions button').textContent]`), ['Found in Claude Code and added automatically to Central Knot; put in Codex.', 'Undo']);
   await fitsAtMinimum(a, 'History with what Synchronize everything took in');
   await a.shot('everything-history');
   await a.run(`${takenRow}.querySelector('.history-actions button').click()`); await a.settle();
@@ -11022,11 +11022,11 @@ async function syncEverythingFlow() {
   await b.click('#nav-settings');
   for (let tries = 0; tries < 30 && !(await b.exists('#sync-everything-on')); tries++) await wait(100);
   await b.click('#sync-everything-on');
-  await waitBand('true', 'Synchronize everything is on');
-  const twoHelp = 'Switches Synchronize everything off. It takes back the items it added, but for any changed since.';
+  await waitBand('true', 'The ‘Add found items automatically’ setting is on');
+  const twoHelp = 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.';
   same('Settings band after turning on with two kinds and a conflict: sentence, Undo, History help and reloads',
     [await uBand(), readNow(join(uCodex, 'notes/SKILL.md')), JSON.parse(readNow(join(uHome, '.claude.json'))).mcpServers?.files?.command],
-    [['Synchronize everything is on: it added 2 items.', 'Undo', twoHelp, true, false], text('notes', 'Take notes.'), 'files-mcp']);
+    [['The ‘Add found items automatically’ setting is on. Added 2 items.', 'Undo', twoHelp, true, false], text('notes', 'Take notes.'), 'files-mcp']);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   const twoUndone = 'Undone: switched off. 2 items are out of Central Knot; each tool they were found in keeps its own.';
@@ -11048,7 +11048,7 @@ async function syncEverythingFlow() {
   for (let tries = 0; tries < 30 && !(await b.exists('#sync-everything-on')); tries++) await wait(100);
   settleOld([skill(uClaude, 'later', text('later', 'Later skill.')), join(uClaude, 'later/SKILL.md')]);
   await b.click('#sync-everything-on');
-  await waitBand('true', 'Synchronize everything is on');
+  await waitBand('true', 'The ‘Add found items automatically’ setting is on');
   settleOld([skill(uClaude, 'edited', text('edited', 'Original.')), join(uClaude, 'edited/SKILL.md')]);
   for (let tries = 0; tries < 100 && (readNow(join(uCodex, 'edited/SKILL.md')) !== text('edited', 'Original.') || (await b.all('.setting-added .setting-message')).length < 3); tries++) await wait(100);
   writeFileSync(join(uClaude, 'edited/SKILL.md'), text('edited', 'Edited by hand.'));
@@ -11065,7 +11065,7 @@ async function syncEverythingFlow() {
     [false, false, false, false, text('edited', 'Edited by hand.'), 'Undone: switched off. 3 items are out of Central Knot; each tool they were found in keeps its own. Left in: edited (changed since).', [], false]);
   // Individual/added-line Undo (not aggregate switch-off Undo) still puts later, notes and files into Removed items (for the fold tests below).
   await b.click('#sync-everything-on');
-  await waitBand('true', 'Synchronize everything is on');
+  await waitBand('true', 'The ‘Add found items automatically’ setting is on');
   await b.click('#outcome-dismiss');
   for (let tries = 0; tries < 60 && (await b.all('.setting-added button[id$="-action"]')).length < 2; tries++) await wait(100);
   await b.run(`[...document.querySelectorAll('.setting-added .setting-message')].find(el => el.textContent.includes('later'))?.querySelector('button[id$="-action"]')?.click()`);
@@ -11082,10 +11082,10 @@ async function syncEverythingFlow() {
   await b.click('#sync-switch');
   for (let tries = 0; tries < 40 && await b.run(`document.querySelector('#sync-switch')?.getAttribute('aria-checked')`) !== 'false'; tries++) await wait(100);
   await b.click('#sync-everything-on');
-  await waitBand('true', 'Synchronize everything is on');
-  same('with Automatic sync off, the band shows its second sentence and Undo without reloads, the row keeps its subtitle beside the Paused notice, and no dead added line or Undo shows',
-    [await uBand(), await b.text('#setting-sync-everything-hint'), await b.text('#setting-sync-everything-notice .setting-message-text'), await b.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
-    [['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], 'Adds new items found in your tools.', 'Paused: Automatic sync is off.', 'setting-sync-everything-hint setting-sync-everything-info-card setting-sync-everything-notice', [], []]);
+  await waitBand('true', 'The ‘Add found items automatically’ setting is on');
+  same('with Automatic sync off, the band shows its second sentence and Undo without reloads, the row omits the writable hint beside the Paused notice, and no dead added line or Undo shows',
+    [await uBand(), await b.exists('#setting-sync-everything-hint'), await b.text('#setting-sync-everything-notice .setting-message-text'), await b.run(`document.getElementById('sync-everything-on')?.getAttribute('aria-describedby')`), await b.all('.setting-added .setting-message'), await b.all('.setting-added button[id$="-action"]')],
+    [['The ‘Add found items automatically’ setting is on. Nothing is added until you press Sync once or turn on Automatic sync.', 'Undo', twoHelp, false, false], false, 'Paused: Automatic sync is off.', 'setting-sync-everything-info-card setting-sync-everything-notice', [], []]);
   await b.click('#outcome-undo');
   await waitBand('false', 'Undone:');
   same('Undo with Automatic sync off turns the rule off and says nothing was taken back',
@@ -11094,10 +11094,10 @@ async function syncEverythingFlow() {
   const fromOther = await b.run(`window.centralKnot.setSyncEverything(true, ${JSON.stringify(uHome)})`);
   check('the other window’s switch-on returned its entry id while this window still reads off', typeof fromOther.event === 'string' && await uRuleOn() === 'false', [fromOther.event, await uRuleOn()]);
   await b.click('#sync-everything-on');
-  await waitBand('true', 'Synchronize everything is on');
+  await waitBand('true', 'The ‘Add found items automatically’ setting is on');
   same('turning it on again when already on shows no band Undo',
     [uRecord().syncEverything, await b.text('[data-outcome] .band-text'), await b.exists('#outcome-undo')],
-    [true, 'Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', false]);
+    [true, 'The ‘Add found items automatically’ setting is on. Nothing is added until you press Sync once or turn on Automatic sync.', false]);
   if (b.inspect) {
     for (const name of ['s1', 's2', 's3', 's4']) settleOld([skill(uCodex, name, text(name, `Skill ${name}.`)), join(uCodex, `${name}/SKILL.md`)]);
     const menu = await mainHelpers(b.inspect);
@@ -11747,7 +11747,7 @@ async function syncEverythingFlow() {
     await c.click('#nav-settings');
     await waitUntil('clean-undo: #sync-everything-on appeared', () => c.exists('#sync-everything-on'), 40);
     await c.click('#sync-everything-on');
-    await waitUntil('clean-undo switch-on: band reports added 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').includes('added 4 items'), 80);
+    await waitUntil('clean-undo switch-on: band reports Added 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').includes('Added 4 items'), 80);
     await c.settle();
     const repoAfterOn = await waitRepoSettled('clean-undo after switch-on: repo settled with outgoing changes', false);
     same('after switch-on: exact 4 seeded items added and propagated, Everyday becomes changed, and repo shows outgoing changes',
@@ -11771,7 +11771,7 @@ async function syncEverythingFlow() {
     await waitUntil('dirty-profile before switch-on: nav shows Everyday · changed', async () => await cNavProfile() === 'Everyday · changed', 40);
     same('dirty-profile before switch-on: Everyday · changed', await cNavProfile(), 'Everyday · changed');
     await c.click('#sync-everything-on');
-    await waitUntil('dirty-profile switch-on: band reports added 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').includes('added 4 items'), 80);
+    await waitUntil('dirty-profile switch-on: band reports Added 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').includes('Added 4 items'), 80);
     await c.settle();
     same('dirty-profile after switch-on: exact 4 seeded items added and propagated', [liveSeeded(), fourDisk()], [['f-agent', 'f-skill-a', 'f-skill-b', 'f_mcp'], allFourAdded]);
     await c.click('#outcome-undo');
@@ -11836,7 +11836,7 @@ async function firstSetupFlow() {
   await a.click('#walk-leave');
   same('Leave restores the inline Choose copies and focuses it', [await a.exists('#walkthrough'), await a.exists('#setup-choosing'), await a.text('#setup-breakdown'), await a.run('document.activeElement?.id')],
     [false, false, '2 of 4 ready to add · 2 need a copy choice Choose copies', 'setup-choose']);
-  same('Synchronize everything is the main button', await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), true);
+  same('Add found items automatically is the main button', [await a.run(`document.querySelector('#setup-yes')?.className.includes('primary')`), await a.text('#setup-yes')], [true, 'Add found items automatically']);
   await fitsAtMinimum(a, 'the Overview with first setup’s question');
   // The (?) opened at the smallest window: its card stays a margin clear of the scrollport edge (and scroll bar if shown), and covers neither the buttons nor You can undo this.
   await sizeTo(a, ...SMALLEST);
@@ -11859,8 +11859,8 @@ async function firstSetupFlow() {
   for (let tries = 0; tries < 40 && !(await a.exists('#walkthrough')); tries++) await wait(100);
   same('Yes stores the rule on, adds what it may (notes is in Codex now) and stays on the Overview: its band says what it added, with the switch-on’s own Undo, and under it the walkthrough opens in the line’s place at review, 1 of 2, the focus on its latest copy (Codex’s)',
     [record().syncEverything, readNow(join(codex, 'notes/SKILL.md')), await a.text('.page-title'), await a.text('[data-outcome] .band-text'), await a.all('[data-outcome] .band-actions button'), await a.exists('#setup-choosing'), await a.text('#walkthrough .walk-place'), await a.run('document.activeElement?.id')],
-    [true, text('notes', 'Take notes.'), 'Overview', 'Synchronize everything is on: it added 2 items.', ['Undo'], false, ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
-  same('its Undo’s hover says what it does, with no count a later pass would make untrue', await a.run(`document.querySelector('#outcome-undo').title`), 'Switches Synchronize everything off. It takes back the items it added, but for any changed since.');
+    [true, text('notes', 'Take notes.'), 'Overview', 'The ‘Add found items automatically’ setting is on. Added 2 items.', ['Undo'], false, ' · 1 of 2', rowPart('walk-use', 'skills', 'review', 'codex-cli')]);
+  same('its Undo’s hover says what it does, with no count a later pass would make untrue', await a.run(`document.querySelector('#outcome-undo').title`), 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.');
   await fitsAtMinimum(a, 'the Overview after Yes');
   await shotAt(a, '03-after-yes-860-light', SMALLEST, 'light');
   same('the walkthrough is on the Overview at 1 of 2, review, its latest copy (Codex’s) the main button',
@@ -11926,7 +11926,7 @@ async function firstSetupFlow() {
   for (let tries = 0; tries < 30 && !(await a.exists('.history-row[data-kind="everything"]')); tries++) await wait(100);
   const ruleRow = '.history-row[data-kind="everything"]';
   same('History has the switch-on’s one entry, with its Undo', [await a.text(`${ruleRow} .history-about`), await a.text(`${ruleRow} .history-actions button`)],
-    ['Switched on: a skill, MCP server or agent that turns up in a tool is taken into Central Knot by itself. Its Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.', 'Undo']);
+    ['Switched on.', 'Undo']);
   await a.click(`${ruleRow} .history-actions button`);
   for (let tries = 0; tries < 40 && existsSync(join(codex, 'notes')); tries++) await wait(100);
   same('its Undo takes notes back out of Codex, leaves review (chosen, with its own Undo) as it is, and stores the rule off',
@@ -11941,8 +11941,8 @@ async function firstSetupFlow() {
   same('History’s band after Restore matches next control for control, and the switch-on offers its Undo again',
     [await a.run(`document.querySelector('#announcement').dataset.text`), await a.all(`${ruleRow} .history-actions button`), await a.all(`${ruleRow} .history-done`),
       await a.run(`(() => { const o = document.querySelector('[data-outcome]'); return o ? [o.querySelector('.band-text')?.textContent, [...o.querySelectorAll('.band-actions button')].map(b => [b.id, b.textContent]), !!o.querySelector('#outcome-dismiss'), !!o.querySelector('#outcome-copy-claude-cli')] : null; })()`)],
-    ['Synchronize everything is on again. Restored 2 items; the switch-on’s Undo takes them back. Restart Claude Code (claude --continue keeps the chat). Codex picks it up at the next turn; if not, start a new chat.', ['Undo'], ['Restored'],
-      ['Synchronize everything is on again. Restored 2 items; the switch-on’s Undo takes them back.', [['outcome-history', 'Undo in History']], true, true]]);
+    ['The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back. Restart Claude Code (claude --continue keeps the chat). Codex picks it up at the next turn; if not, start a new chat.', ['Undo'], ['Restored'],
+      ['The ‘Add found items automatically’ setting is back on. Restored 2 items; the switch-on’s Undo takes them back.', [['outcome-history', 'Undo in History']], true, true]]);
   same('no page errors, first setup', a.pageErrors, []);
   await a.quit();
 
@@ -11978,19 +11978,19 @@ async function firstSetupFlow() {
     [false, Object.fromEntries(Object.entries(before).filter(([path]) => !path.startsWith('.central-knot'))), '2 skills · none synced', false]);
   same('its band names the setting, with Choose items to add first and Turn on second',
     [await c.text('[data-outcome] .band-text'), await c.all('[data-outcome] .band-actions button')],
-    ['Synchronize everything is off.', ['Choose items to add', 'Turn on']]);
+    ['The ‘Add found items automatically’ setting is off.', ['Choose items to add', 'Turn on']]);
   await shotAt(c, '04-after-no-860-light', SMALLEST, 'light');
   await c.click('#setup-turn-on');
   for (let tries = 0; tries < 40 && !readNow(join(other.codex, 'tidy/SKILL.md')); tries++) await wait(100);
   same('Turn on is the switch Yes is: tidy and plan go to the tool that lacks each, the question stays gone, and its band on the Overview is Yes’s, with its Undo',
     [JSON.parse(readNow(sync)).syncEverything, readNow(join(other.codex, 'tidy/SKILL.md')), readNow(join(other.claude, 'plan/SKILL.md')), await c.text('.page-title'), await c.exists('#setup-question'), await c.text('[data-outcome] .band-text'), await c.all('[data-outcome] .band-actions button')],
-    [true, text('tidy', 'Tidy up.'), text('plan', 'Plan ahead.'), 'Overview', false, 'Synchronize everything is on: it added 2 items.', ['Undo']]);
+    [true, text('tidy', 'Tidy up.'), text('plan', 'Plan ahead.'), 'Overview', false, 'The ‘Add found items automatically’ setting is on. Added 2 items.', ['Undo']]);
   // While the band stands, a third skill turns up in Claude Code and a pass adds it: the Undo's hover still says what the Undo does.
   saved(skill(other.claude, 'third', text('third', 'Third one.')), 5);
   const thirdFound = Object.fromEntries(Object.entries(tree(other.home)).filter(([path]) => path.startsWith('.claude/skills/third')));
   for (let tries = 0; tries < 200 && !readNow(join(other.codex, 'third/SKILL.md')); tries++) await wait(100);
   same('a third skill added by a pass while the band stands: the hover still says what the Undo does', [readNow(join(other.codex, 'third/SKILL.md')), await c.run(`document.querySelector('#outcome-undo')?.title`)],
-    [text('third', 'Third one.'), 'Switches Synchronize everything off. It takes back the items it added, but for any changed since.']);
+    [text('third', 'Third one.'), 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.']);
   await c.click('#outcome-undo');
   for (let tries = 0; tries < 40 && existsSync(join(other.codex, 'third')); tries++) await wait(100);
   same('its Undo switches the rule off and takes back all three: every tool’s files are as before the click, with third only where it was found, byte for byte',
@@ -12008,15 +12008,20 @@ async function firstSetupFlow() {
   opened(third.home, thirdData);
   const d = await launch(thirdData, [], real);
   await d.click('#nav-overview');
+  const syncHoverOn = await d.run(`(() => { const s = document.getElementById('sync-switch'); return [s?.title, s?.getAttribute('aria-description')]; })()`);
   await d.click('#sync-switch');
+  const syncHoverOff = await d.run(`(() => { const s = document.getElementById('sync-switch'); return [s?.title, s?.getAttribute('aria-description')]; })()`);
+  same('the status bar’s Automatic sync hover names Automatic sync as what clicking turns off or on',
+    [syncHoverOn[0] === syncHoverOn[1], /Click to turn Automatic sync off\.$/.test(syncHoverOn[0] ?? ''), syncHoverOff[0] === syncHoverOff[1], /Click to turn Automatic sync on\.$/.test(syncHoverOff[0] ?? '')],
+    [true, true, true, true]);
   same('with Automatic sync off it is said once, by the Overview’s line with Sync once, not by the question',
     [await d.all('#setup-question .setup-text'), await d.text('#overview-sync-off'), await d.exists('#overview-sync-now')],
-    [[], 'Automatic sync is off. If you choose Synchronize everything, additions wait for Automatic sync or Sync once.', true]);
+    [[], 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.', true]);
   if (shots) { await d.click('#setup-question-info'); await shotAt(d, '05-card-open-nothing-on-860-light', SMALLEST, 'light'); await d.click('#setup-question-info'); }
   await d.click('#setup-yes');
   same('Yes with Automatic sync off: the band says when items are added and offers Sync once, the switch-on’s Undo beside it; nothing is written yet',
     [await d.text('[data-outcome] .band-text'), await d.all('[data-outcome] .band-actions button', 'e.id + " " + e.textContent'), existsSync(join(third.codex, 'notes'))],
-    ['Synchronize everything is on. Nothing is added until you press Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
+    ['The ‘Add found items automatically’ setting is on. Nothing is added until you press Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
   await shotAt(d, '06-after-yes-sync-off-860-light', SMALLEST, 'light');
   // The Overview's result is a band above its cards, which stays until acted on or closed: past the header's 8 seconds.
   await wait(10000);
@@ -12317,18 +12322,18 @@ async function firstSetupFlow() {
           beforeCount],
         [false, true, shouldFold ? 3 : 2]);
       await f.click('#setup-yes');
-      for (let tries = 0; tries < 60 && !(await f.text('[data-outcome] .band-text') ?? '').includes('Synchronize everything is on'); tries++) await wait(100);
+      for (let tries = 0; tries < 60 && !(await f.text('[data-outcome] .band-text') ?? '').includes('The ‘Add found items automatically’ setting is on'); tries++) await wait(100);
       await f.settle();
       const afterCount = Number((await f.text('#nav-library .nav-count'))?.trim());
       const bandText = (await f.text('[data-outcome] .band-text'))?.trim();
       if (shouldFold) {
         same('confirmed plugin fold drops Library and Agents row counts by 1 and keeps the banner concise without a folded plugin-entry note',
           [beforeCount - afterCount, (await f.text('.kind-card:has(#overview-agents) .kind-card-summary > span:first-child'))?.trim(), bandText],
-          [1, '1 agent · 1 on · 1 from plugins', 'Synchronize everything is on: it added 2 items.']);
+          [1, '1 agent · 1 on · 1 from plugins', 'The ‘Add found items automatically’ setting is on. Added 2 items.']);
       } else {
         same('same-name plugin row that stays standalone keeps row count unchanged and omits the fold sentence',
           [beforeCount - afterCount, bandText],
-          [0, 'Synchronize everything is on: it added 1 item.']);
+          [0, 'The ‘Add found items automatically’ setting is on. Added 1 item.']);
       }
       same(`no page errors, first-setup fold (${shouldFold ? 'consolidates' : 'standalone'})`, f.pageErrors, []);
     } finally { await f.quit(); }

@@ -288,7 +288,7 @@ test('Pi under a pattern: a skill Synchronize everything takes in and puts in Pi
     const notice = (await applySkills(box.context, tools, [], { background: true })).notices?.find(each => each.kind === 'taken-in');
     assert.deepEqual(JSON.parse(await readFile(switchPath(box.context, 'pi-cli'), 'utf8')).skills, ['!*', '+skills/found-one/SKILL.md']);
     assert.equal(notice && notice.kind === 'taken-in' ? sentences(libraryWords.skills).takenInWords(notice) : '',
-      'Synchronize everything took in 1 skill, found in Claude Code: found-one. +skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.');
+      'Automatically added 1 skill found in Claude Code: found-one. +skills/found-one/SKILL.md added to Pi’s skills list (settings.json), where a pattern keeps skills out.');
   } finally { await box.cleanup(); }
 });
 
