@@ -1441,3 +1441,121 @@ test('Overview warning card gives each read problem its file mark or path with S
     await rm(base, { recursive: true, force: true });
   }
 });
+
+test('Overview makes left-out tool names clickable, clears stale tab filters on count landing, shows tools-mode-info and other-apps fold, keeps Caught up off Overview and routes Library folders link to About', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-step2-');
+  try {
+    const home = await homeWithNotes(base, true);
+    state.home = {
+      ...home,
+      mode: 'fixture',
+      sync: {
+        ...home.sync,
+        present: ['claude-cli', 'codex-cli'],
+        managed: ['claude-cli'],
+        caughtUp: [{ of: 'skills', item: 'notes', harness: 'claude-cli', outcome: 'written', message: '' }],
+      },
+      otherApps: [
+        { name: 'T3 Code', version: '0.1.9-nightly.20261110.4478', says: 'Runs your tools for you.' },
+        { name: 'VS Code', version: '1.99.0', says: 'Lists skills.' },
+      ],
+    } as unknown as HomeView;
+    state.page = 'overview';
+    state.harness = undefined;
+    draw();
+
+    // 1. Practice copy (?) sits beside YOUR TOOLS inside .tools-head; absent on actual.
+    const head = findNode(rendered, el => el.classList.contains('tools-head'));
+    assert.ok(head && findById(head, 'tools-mode-info'), 'tools-mode-info sits beside YOUR TOOLS');
+    // 2. Caught up band stays on Harnesses, NOT on Overview.
+    assert.equal(findById(rendered, 'caught-up-dismiss'), undefined, 'caughtUpBand must NOT render on Overview');
+    // 3. Left-out tool name is a clickable button opening Harnesses on that tool.
+    const outBtn = findById(rendered, 'overview-tool-codex-cli')!;
+    assert.equal(outBtn?.tag, 'button', 'left-out tool name is a button');
+    assert.equal(outBtn.attrs.title, 'Open Codex (left out)');
+    outBtn.click();
+    assert.deepEqual([state.page, state.harness], ['harnesses', 'codex-cli']);
+    state.page = 'overview';
+    draw();
+
+    // 4. Also on <thisMachine> closed fold below .tools-table, no bespoke tooltip, opens to versions + says, resets closed on home switch.
+    const foldEl = findById(rendered, 'other-apps')!;
+    const toggleEl = findById(rendered, 'other-apps-toggle')!;
+    assert.ok(foldEl && toggleEl, '#other-apps fold renders under tools table');
+    assert.match(textOf(toggleEl), /^Also on this (Mac|computer): T3 Code, VS Code$/);
+    assert.equal(toggleEl.attrs.title, undefined, 'no bespoke tooltip on other-apps fold');
+    assert.equal('open' in foldEl.attrs, false, 'starts closed');
+    (foldEl as FakeNode & { open?: boolean; ontoggle?: (e: unknown) => void }).open = true;
+    (foldEl as FakeNode & { ontoggle?: (e: unknown) => void }).ontoggle!({ currentTarget: foldEl });
+    assert.equal('open' in findById(rendered, 'other-apps')!.attrs, true, 'opens in place');
+    assert.match(textOf(findById(rendered, 'other-apps')), /T3 Code 0\.1\.9-nightlyRuns your tools for you\./);
+    state.home = { ...state.home, home: `${home.home}-other`, mode: 'actual', snapshots: home.snapshots.map(s => ({ ...s, probe: s.probe ?? { version: '1.0.0', detail: '' } })) } as unknown as HomeView;
+    draw();
+    assert.equal('open' in findById(rendered, 'other-apps')!.attrs, false, 'resets closed on home switch');
+    assert.equal(findById(rendered, 'tools-mode-info'), undefined, 'tools-mode-info absent on actual home');
+
+    // 5. Overview count click resets stale Find on the same tool's Skills tab.
+    const { itemsTable } = await import('../src/matrix.ts');
+    state.page = 'harnesses';
+    state.harness = 'claude-cli';
+    state.harnessTab = 'skills';
+    const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    const findBox = findById(tabTree, 'find') as FakeNode & { value?: string; oninput?: (e: unknown) => void };
+    findBox.value = 'stale-query';
+    findBox.oninput!({ target: findBox });
+    state.page = 'overview';
+    draw();
+    findById(rendered, 'overview-claude-cli-skills')!.click();
+    const afterLanding = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    assert.equal((findById(afterLanding, 'find') as FakeNode & { value?: string }).value ?? '', '', 'Overview count click clears stale same-tool Find');
+
+    // 6. Library's "See which folders were read" lands on managed tool's About tab.
+    state.home = { ...state.home, skills: { ...emptyKind, tools: ['claude-cli'] }, mcp: { ...emptyKind, tools: ['claude-cli'] }, agents: { ...emptyKind, tools: ['claude-cli'] } } as unknown as HomeView;
+    state.page = 'library';
+    const libTree = libraryPage() as unknown as FakeNode;
+    findById(libTree, 'library-empty-tools')!.click();
+    assert.deepEqual([state.page, state.harness, state.harnessTab], ['harnesses', 'claude-cli', 'about']);
+
+    // 7. Plugin marketplaces' "See Harnesses" diagnostic links (#market-tools-0 and #plugins-no-tools) land on the target tool's About tab.
+    const { pluginsPage } = await import('../src/pluginspage.ts');
+    const { market, resetMarket } = await import('../src/pluginstate.ts');
+    const { putPageData } = await import('../src/pagedata.ts');
+    const { syncHarnessPlace } = await import('../src/places.ts');
+    try {
+      state.home = { ...state.home, sync: { ...state.home.sync, present: ['claude-cli', 'copilot-cli'], managed: ['claude-cli', 'copilot-cli'] } } as unknown as HomeView;
+      putPageData(market.read, {
+        home: state.home.home, canWrite: true, tools: ['claude-cli', 'copilot-cli'], clis: { 'claude-cli': true, 'copilot-cli': false },
+        marketplaces: [{ source: '/m', name: 'team', kind: 'folder', sourceLabel: '/m', origins: ['central-knot'], readAt: '2026-11-26T00:00:00.000Z',
+          plugins: [{ name: 'alpha', description: 'Alpha.' }], states: { alpha: {} }, switches: {} }],
+      } as never);
+      state.page = 'plugins';
+      state.harness = 'claude-cli';
+      state.harnessTab = 'skills';
+      const pTree = pluginsPage() as unknown as FakeNode;
+      findById(pTree, 'market-tools-0')!.click();
+      assert.deepEqual([state.page, state.harness, state.harnessTab], ['harnesses', 'copilot-cli', 'about']);
+
+      putPageData(market.read, { home: state.home.home, canWrite: true, tools: [], clis: {}, marketplaces: [] } as never);
+      state.page = 'plugins';
+      state.harness = 'copilot-cli';
+      state.harnessTab = 'skills';
+      const noToolPlugins = pluginsPage() as unknown as FakeNode;
+      findById(noToolPlugins, 'plugins-no-tools')!.click();
+      assert.deepEqual([state.page, state.harness, state.harnessTab], ['harnesses', 'claude-cli', 'about']);
+
+      // 8. "Open Harnesses" when all tools are left out follows resolveHarness (remembered tool, else first installed left-out tool).
+      state.home = { ...state.home, sync: { ...state.home.sync, present: ['claude-cli', 'codex-cli'], managed: [], leftOut: ['claude-cli', 'codex-cli'] } } as unknown as HomeView;
+      state.page = 'library';
+      state.harness = 'codex-cli';
+      const allOutLib = libraryPage() as unknown as FakeNode;
+      findById(allOutLib, 'library-empty-open-harnesses')!.click();
+      assert.deepEqual([state.page, syncHarnessPlace()], ['harnesses', { tool: 'codex-cli' }]);
+      state.harness = undefined;
+      assert.deepEqual(syncHarnessPlace(), { tool: 'claude-cli' });
+    } finally {
+      resetMarket();
+    }
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});

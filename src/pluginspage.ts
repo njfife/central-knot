@@ -7,7 +7,8 @@
 // (pluginstate.ts turnPlugin), its row saying how it stands; Update, Update all and the switches under a plugin's Skills act at
 // once (pluginstate.ts applyPluginOps). Actionable tool boxes toggle that tool directly (held or disabled marks stay plain),
 // and Select mode turns several plugins on or off in one batch with one Undo.
-import { acting, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
+import { acting, harnessManaged, homeTools, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
+import { goHarness } from './harnesspage.ts';
 import { noToolsState } from './pages.ts';
 import { button, closeButton, emptyState, h, icon, infoCardId, infoMark, rereadBand, scrollIntoBox, whyOff, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
@@ -509,7 +510,12 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   return [
     sel ? selectBar(entry, shown, states!, sel) : null,
     reasons.length && someCan ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, `${reasons.join(' ')} `,
-      button({ variant: 'link', size: 'micro', label: 'See Harnesses', id: `market-tools-${marketIndex}`, onclick: () => showPage('harnesses') }))) : null,
+      button({ variant: 'link', size: 'micro', label: 'See Harnesses', id: `market-tools-${marketIndex}`, onclick: () => {
+        const target = pluginColumns.find(tool => !!blocked(view, entry, tool) && !!app.home && harnessManaged(app.home, tool))
+          ?? view.tools.find(tool => !!app.home && harnessManaged(app.home, tool))
+          ?? [...homeTools()].sort(byToolOrder)[0];
+        goHarness(target, 'about');
+      } }))) : null,
     view.switchProblem ? h('p.market-hint', {}, icon('circle-alert', 13, 'tone-warning'), h('span', {}, view.switchProblem)) : null,
     updateAll,
     table ?? h('p.market-empty', {}, entry.plugins.length ? 'No plugin matches.' : entry.problem ? '' : 'This marketplace lists no plugins.'),
@@ -844,7 +850,7 @@ export function pluginsPage() {
   if (noToolManaged()) return h('div.page', {}, noToolsState('plugins'));
   // Tools, but none that takes plugins (only Pi): the sidebar hides Plugins then, so this is a marketplace read that saw a plugin tool go before the home's read did.
   if (!view.tools.length) return h('div.page', {}, emptyState('puzzle', 'No tool in this home can install plugins', 'None of the tools found here takes plugins. Once one is installed, Central Knot finds it on its own, or at once with Refresh at the top.',
-    button({ variant: 'outline', label: 'See Harnesses', id: 'plugins-no-tools', onclick: () => showPage('harnesses') })));
+    button({ variant: 'outline', label: 'See Harnesses', id: 'plugins-no-tools', onclick: () => goHarness([...homeTools()].sort(byToolOrder)[0], 'about') })));
   const shown = current();
   // With no marketplaces, adding one is the only thing to do: its box sits in the middle of the page, with examples.
   const addedIn = view.tools.filter(takesPlugins);

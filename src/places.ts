@@ -1,24 +1,62 @@
 // Back and Forward in this window: the destination drawn, its visits, the existing page actions that reopen it, and each visit's
-// scroll place, put back once Back or Forward has drawn it. renderer.ts copies each scrolled element's offset by its id across
-// every draw (scrolledNow), to whichever page draws that id next, moves included; a move to a page that starts at its top resets
-// the area itself (pluginstate.ts browse, harnesspage.ts goHarness, app.ts selectItem), as does a choice of which rows an item list holds (matrix.ts listFromTop).
+// scroll place, put back once Back or Forward has drawn it. Also owns the one Harnesses selection rule (`resolveHarness` /
+// `syncHarnessPlace`), run before the header and body draw by every route into Harnesses (sidebar, Overview/Library/Plugins links,
+// Back/Forward, and first-read arrival). Exception: Files Back (`matrix.ts backFromFiles`) returns to its originating Skills tab
+// without resetting table state, sharing only the rule's installed/managed validity check (`app.ts harnessPresent`/`harnessManaged`).
+// renderer.ts copies each scrolled element's offset by its id across every draw (scrolledNow), to whichever page draws that id next,
+// moves included; a move to a page that starts at its top resets the area itself (pluginstate.ts browse, harnesspage.ts goHarness,
+// app.ts selectItem), as does a choice of which rows an item list holds (matrix.ts listFromTop).
 // app.ts placeNow is narrower: it names the table where an action's result belongs.
-import { absentKinds, filesSkillAvailable, harnessManaged, harnessTabShown, leaveFiles, takeMove, machine, noToolManaged, rerender, showPage, state } from './app.ts';
+import { absentKinds, filesSkillAvailable, harnessManaged, leaveFiles, takeMove, machine, noToolManaged, rerender, showPage, state, type HarnessTab } from './app.ts';
 import { goHarness } from './harnesspage.ts';
+import { forgetManageQuestion } from './managecard.ts';
 import { openFiles } from './matrix.ts';
 import { heldBy } from './otherbuildview.ts';
 import { heldKinds } from './presence.ts';
 import { browse, current, hasExplicitMarketTarget, listedMarket, market } from './pluginstate.ts';
+import type { HarnessId, HomeView } from './types.ts';
 import { emptyVisits, placeKey, recordPlace, travel, type Place } from './visits.ts';
+import { byToolOrder } from './words.ts';
+
+export const HARNESS_TABS: readonly HarnessTab[] = ['skills', 'mcp', 'agents', 'instructions', 'plugins', 'about'];
 
 /**
- * The place drawn: the page; under Harnesses the tool and its tab; on the plugins' page the marketplace, its tab and a plugin's
- * page; on the Library a skill's Files view. The Library's kind switch is not part of a place: changing the segment is no visit.
+ * The one rule for which tool and tab Harnesses shows: `asked` if installed, else `last` if installed, else the first installed
+ * tool in tool order; for a managed tool, `tab` if valid else its first tab (a left-out tool has no tab). Passing no `last`
+ * keeps historical visit repair deterministic regardless of which tool happens to be current.
+ */
+export function resolveHarness(home: HomeView, asked?: HarnessId, { last, tab }: { last?: HarnessId; tab?: HarnessTab } = {}): { tool?: HarnessId; tab?: HarnessTab } {
+  const present = [...(home.sync.present ?? home.sync.managed)].sort(byToolOrder);
+  const tool = (asked && present.includes(asked) ? asked : undefined)
+    ?? (last && present.includes(last) ? last : undefined)
+    ?? present[0];
+  if (!tool) return {};
+  if (!harnessManaged(home, tool)) return { tool };
+  return { tool, tab: tab && HARNESS_TABS.includes(tab) ? tab : HARNESS_TABS[0] };
+}
+
+/** Synchronizes `state.harness` and `state.harnessTab` before Harnesses' header and body draw, dropping Manage on a tool change. */
+export function syncHarnessPlace(): { tool?: HarnessId; tab?: HarnessTab } {
+  if (state.page !== 'harnesses' || !state.home) return {};
+  const prev = state.harness;
+  const next = resolveHarness(state.home, undefined, { last: state.harness, tab: state.harnessTab });
+  if (next.tool !== prev) forgetManageQuestion();
+  state.harness = next.tool;
+  state.harnessTab = next.tab ?? HARNESS_TABS[0];
+  return next;
+}
+
+/**
+ * The place drawn: the page; under Harnesses the resolved tool (and its tab when managed); on the plugins' page the marketplace,
+ * its tab and a plugin's page; on the Library a skill's Files view. The Library's kind switch is not part of a place.
  */
 export function fullPlace(): Place {
-  const { page, harness, libraryView, item } = state;
-  const tab = harnessTabShown();
-  if (tab) return { page, tool: harness, tab };
+  const { page, harness, harnessTab, libraryView, item } = state;
+  if (page === 'harnesses') {
+    if (!state.home) return { page };
+    const target = resolveHarness(state.home, undefined, { last: harness, tab: harnessTab });
+    return target.tool ? { page, tool: target.tool, ...(target.tab ? { tab: target.tab } : {}) } : { page };
+  }
   if (page === 'plugins') {
     const { source, marketName, tab, plugin } = market.nav;
     const entry = marketName ? undefined : current()?.entry;
@@ -102,7 +140,11 @@ function available(p: Place): Place {
   // A page no tool here holds (the Library with no kind held, the plugins' page with no tool that takes plugins), or Profiles with no tool managed.
   const gone = p.page === 'library' ? !heldKinds(home).length : absentKinds().some(kind => kind === p.page);
   if (gone || (p.page === 'profiles' && noToolManaged())) return { page: 'overview' };
-  if (p.tool && !harnessManaged(home, p.tool)) return { page: p.page };
+  if (p.page === 'harnesses') {
+    const target = resolveHarness(home, p.tool, { tab: p.tab });
+    if (target.tool === p.tool && target.tab === p.tab) return p;
+    return target.tool ? { page: p.page, tool: target.tool, ...(target.tab ? { tab: target.tab } : {}) } : { page: p.page };
+  }
   if (p.skill && !filesSkillAvailable(home, p.skill)) return { page: p.page };
   if (p.page === 'plugins' && market.view) {
     if (p.marketName && market.read.state !== 'ready') return p; // Let the fresh catalog resolve the link.
@@ -119,10 +161,9 @@ function available(p: Place): Place {
 
 function goToPlace(p: Place) {
   if (p.page === 'plugins') return browse({ source: p.source, marketName: p.marketName, tab: p.marketTab ?? 'plugins', plugin: p.plugin });
+  if (p.page === 'harnesses') { goHarness(p.tool, p.tab); return; }
   if (state.page !== p.page) showPage(p.page);
-  if (p.page === 'harnesses') {
-    if (p.tool !== state.harness || (p.tool && p.tab !== state.harnessTab)) goHarness(p.tool, p.tab);
-  } else if (p.skill) openFiles(p.skill, true);
+  if (p.skill) openFiles(p.skill, true);
   else if (state.libraryView === 'files') leaveFiles();
 }
 
@@ -132,7 +173,7 @@ function traverse(step: number) {
   const from = visits.entries[visits.cursor], next = travel(visits, step, available);
   if (next === visits) return;
   const p = next.entries[next.cursor]!;
-  if (state.busy && p.page === 'harnesses' && (state.harness !== p.tool || (p.tool && state.harnessTab !== p.tab))) return;
+  if (state.busy && p.page === 'harnesses' && (state.harness !== p.tool || (p.tool && p.tab && state.harnessTab !== p.tab))) return;
   visits = next;
   if (placeKey(fullPlace()) === placeKey(p)) { traverse(step); return; }
   if (from) leftAt.set(from, placeOnScreen(offsetsNow()));

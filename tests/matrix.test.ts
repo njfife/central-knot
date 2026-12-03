@@ -1,7 +1,13 @@
 // Library Used cell words by Sort (matrix.ts usedCellWords), reload step rendering (reloadLines), row-hiding rules (matrix.ts tableOf), tool-tab single mark, What the marks mean disclosure, section jump and docked description priority.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { applyAgents, agentsView } from '../src/agents.ts';
+import { applyServers, serversView } from '../src/servers.ts';
+import { applySkills, skillsView } from '../src/skills.ts';
+import type { ShareContext } from '../src/share.ts';
 import { dayWords, DAY_MS } from '../src/model.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
 import { pin, type RowOrder } from '../src/itemrow.ts';
@@ -20,6 +26,9 @@ let nextPlugins: ((fresh?: boolean, readId?: number) => Promise<unknown>) | unde
 let nextPluginDetail: ((source: string, plugin: string) => Promise<PluginDetail | null>) | undefined;
 let nextTurnPlugin: ((...args: unknown[]) => Promise<unknown>) | undefined;
 let nextUndoPluginTurn: ((...args: unknown[]) => Promise<unknown>) | undefined;
+let nextApplySkills: ((changes: Change[]) => Promise<unknown>) | undefined;
+let nextApplyServers: ((changes: Change[]) => Promise<unknown>) | undefined;
+let nextApplyAgents: ((changes: Change[]) => Promise<unknown>) | undefined;
 let drawnTree: FakeNode | undefined;
 let historyEvents: HistoryEvent[] = [];
 const undoCalls: unknown[][] = [];
@@ -35,10 +44,13 @@ const { dispatch } = installDom({
   // Each change goes through in Claude Code, as main says it: removed there once kept out, written there otherwise.
   applySkills: async (changes: Change[]) => {
     sentToMain.skills.push(changes);
+    if (nextApplySkills) return nextApplySkills(changes);
     await sentToMain.held;
     const results = changes.map(change => ({ item: change.key, harness: 'claude-cli', outcome: change.except.includes('claude-cli') ? 'removed' : 'written', message: '' }));
     return { results, writes: results.length, reloads: [] };
   },
+  applyServers: async (changes: Change[]) => (nextApplyServers ? nextApplyServers(changes) : { results: [], writes: 0, reloads: [] }),
+  applyAgents: async (changes: Change[]) => (nextApplyAgents ? nextApplyAgents(changes) : { results: [], writes: 0, reloads: [] }),
   turnPlugin: async (...call: unknown[]) => {
     turnCalls.push(call);
     const [source, plugin, what, tool, home] = call as [string, string, string, string | undefined, unknown];
@@ -79,7 +91,7 @@ Object.assign(globalThis, {
 await import('../src/settingspage.ts');
 const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readHomeOnce, runSwitches, setRenderer, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
-const { backFromFiles, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
+const { backFromFiles, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
 const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
@@ -4654,4 +4666,285 @@ test('Library Sort labels Most used with its 30-day span and widens the select r
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   const m = css.match(/\.library-toolbar \.order \.select select\s*\{[^}]*width:\s*calc\(([0-9.]+)em/);
   assert.ok(m && Number(m[1]) >= 11, `expected widened Sort select rule in style.css, got ${m?.[0] ?? 'none'}`);
+});
+
+test('Tool-tab Copies differ -> Choose… -> Use this copy drives real writes, files left, result and focus for Skills (with OpenCode via Claude Code, Find/From, 2nd differing item, and tool-first same-content group), MCP servers and Agents', async () => {
+  const base = await realpath(await mkdtemp('/tmp/ck-copy-gate-'));
+  const homeDir = join(base, 'home');
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli'];
+  const context: ShareContext = { home: homeDir, mode: 'custom', read: async () => [], build: 'test', settingsPath: join(base, 'settings.json'), realHome: join(base, 'real'), settleMs: 0 };
+  const skillMd = (name: string, body: string) => `---\nname: ${name}\ndescription: ${name} skill\n---\n\n${body}\n`;
+  const agentMd = (name: string, body: string) => `---\nname: ${name}\ndescription: ${name} agent\n---\n\n${body}\n`;
+  const agentToml = (name: string, body: string) => `name = "${name}"\ndescription = "${name} agent"\ndeveloper_instructions = """\n${body}\n"""\n`;
+  const write = async (rel: string, text: string) => {
+    const file = join(homeDir, rel);
+    await mkdir(join(file, '..'), { recursive: true });
+    await writeFile(file, text, 'utf8');
+  };
+  const readIf = async (rel: string) => {
+    try { return await readFile(join(homeDir, rel), 'utf8'); } catch { return null; }
+  };
+  // Skills:
+  // 1) style-check: Claude Code vs Copilot CLI (OpenCode reads Claude Code's folder, no own copy)
+  // 2) lint-check: 2nd differing skill (must stay untouched when style-check is chosen)
+  // 3) shared-guide: Claude Code & Codex have IDENTICAL content, Copilot CLI differs -> representative flips to Codex on Codex's tab
+  await write('.claude/skills/style-check/SKILL.md', skillMd('style-check', 'Claude style copy.'));
+  await write('.copilot/skills/style-check/SKILL.md', skillMd('style-check', 'Copilot style copy.'));
+  await write('.claude/skills/lint-check/SKILL.md', skillMd('lint-check', 'Claude lint copy.'));
+  await write('.copilot/skills/lint-check/SKILL.md', skillMd('lint-check', 'Copilot lint copy.'));
+  await write('.claude/skills/shared-guide/SKILL.md', skillMd('shared-guide', 'Shared guide v1.'));
+  await write('.codex/skills/shared-guide/SKILL.md', skillMd('shared-guide', 'Shared guide v1.'));
+  await write('.copilot/skills/shared-guide/SKILL.md', skillMd('shared-guide', 'Copilot guide v2.'));
+  await mkdir(join(homeDir, '.config/opencode/skills'), { recursive: true });
+  // MCP servers: docs-api (differing) + other-api (2nd differing, must stay untouched)
+  await write('.claude.json', JSON.stringify({
+    mcpServers: {
+      'docs-api': { command: 'npx', args: ['-y', 'claude-docs'] },
+      'other-api': { command: 'npx', args: ['-y', 'claude-other'] },
+    },
+  }, null, 2));
+  await write('.copilot/mcp-config.json', JSON.stringify({
+    mcpServers: {
+      'docs-api': { command: 'npx', args: ['-y', 'copilot-docs'] },
+      'other-api': { command: 'npx', args: ['-y', 'copilot-other'] },
+    },
+  }, null, 2));
+  // Agents: reviewer (differing) + triage (2nd differing, must stay untouched)
+  await write('.claude/agents/reviewer.md', agentMd('reviewer', 'Claude reviewer prompt.'));
+  await write('.codex/agents/reviewer.toml', agentToml('reviewer', 'Codex reviewer prompt.'));
+  await write('.claude/agents/triage.md', agentMd('triage', 'Claude triage prompt.'));
+  await write('.codex/agents/triage.toml', agentToml('triage', 'Codex triage prompt.'));
+
+  const buildHome = async (): Promise<HomeView> => {
+    const skills = await skillsView(context, tools);
+    return {
+      home: homeDir, mode: 'custom', label: 'Copy gate home', syncOn: true, readId: 1, practice: false,
+      snapshots: tools.map(harness => ({
+        harness, root: join(homeDir, `.${harness}`), discovery: 'found', detection: 'Installed', probe: { state: 'ok', version: '1.0.0', detail: '' },
+        skills: skills.items.flatMap(entry => {
+          const found = entry.copies[harness];
+          return found ? [{ folder: found.folder, name: entry.name, directory: found.directory, realDirectory: found.directory, rootLabel: found.rootLabel }] : [];
+        }),
+        issues: [],
+      })),
+      sync: { present: tools, managed: tools, writes: {}, caughtUp: [], arrived: [], access: { allowed: true }, gate: { state: 'ready' } },
+      skills,
+      mcp: await serversView(context, tools),
+      agents: await agentsView(context, tools),
+      pluginItems: [], pluginRecordsUnread: [], profiles: { profiles: [], plugins: [] }, otherApps: [],
+    } as unknown as HomeView;
+  };
+
+  let activeKind: 'skills' | 'mcp' | 'agents' = 'skills';
+  let activeTool: HarnessId = 'opencode-cli';
+  const drawTab = () => {
+    let tree!: FakeNode;
+    drawPage(() => { tree = itemsTable(activeKind, activeTool) as unknown as FakeNode; });
+    drawnTree = tree;
+    return tree;
+  };
+  const settled = async () => {
+    for (let i = 0; i < 60 && (app.busy || !app.outcome); i++) await new Promise(done => setTimeout(done, 10));
+    await new Promise(done => setTimeout(done, 10));
+  };
+  const press = (el: FakeNode | undefined) => { assert.ok(el, 'expected element to press'); el.focus(); el.click(); };
+  const origQS = document.querySelector;
+  const origCE = document.createElement;
+  document.querySelector = ((selector: string) => drawnTree?.querySelector(selector) ?? null) as typeof document.querySelector;
+  document.createElement = ((tag: string) => {
+    const el = origCE(tag) as unknown as FakeNode & { cloneNode?: () => FakeNode };
+    el.cloneNode = () => makeElement(tag);
+    return el as unknown as HTMLElement;
+  }) as typeof document.createElement;
+  setRenderer(() => { drawTab(); });
+  nextRefresh = buildHome;
+  nextApplySkills = changes => applySkills(context, tools, changes);
+  nextApplyServers = changes => applyServers(context, tools, changes);
+  nextApplyAgents = changes => applyAgents(context, tools, changes);
+  try {
+    app.home = await buildHome();
+    Object.assign(app, { page: 'harnesses', harness: 'opencode-cli', harnessTab: 'skills', visit: 300, outcome: undefined, busy: undefined });
+    // 1. Skills on OpenCode's tab (reads Claude Code's folder), with active Find & From and 2+ differing items on page.
+    let tree = drawTab();
+    assert.equal(textOf(findById(tree, 'chip-attention')), 'Copies differ3', 'all 3 differing skills visible to OpenCode before narrowing');
+    // Narrow with From='yours' and Find='style' -> chip stays visible showing 1; non-matching Find shows 0.
+    const fromSel = findById(tree, 'item-from') as FakeNode & { value?: string; onchange?: (e: unknown) => void };
+    fromSel.value = 'yours';
+    fromSel.onchange!({ target: fromSel });
+    const findEl = findById(drawnTree, 'find') as FakeNode & { value?: string; oninput?: (e: unknown) => void };
+    findEl.value = 'nomatch';
+    findEl.oninput!({ target: findEl });
+    assert.equal(textOf(findById(drawnTree, 'chip-attention')), 'Copies differ0', 'chip remains visible with 0 when Find hides differing rows');
+    const findEl2 = findById(drawnTree, 'find') as FakeNode & { value?: string; oninput?: (e: unknown) => void };
+    findEl2.value = 'style';
+    findEl2.oninput!({ target: findEl2 });
+    assert.equal(textOf(findById(drawnTree, 'chip-attention')), 'Copies differ1', 'chip counts matching differing row under Find + From');
+    press(findById(drawnTree, 'chip-attention'));
+    assert.equal(findById(drawnTree, 'chip-attention')?.attrs['aria-pressed'], 'true');
+    assert.ok(findById(drawnTree, 'add-skills-style-check'), 'style-check filtered into view');
+    assert.equal(findById(drawnTree, 'add-skills-lint-check'), undefined, 'second differing skill hidden by active Find');
+    // Clear Find while chip stays on -> both style-check and lint-check appear under Found.
+    const findEl3 = findById(drawnTree, 'find') as FakeNode & { value?: string; oninput?: (e: unknown) => void };
+    findEl3.value = '';
+    findEl3.oninput!({ target: findEl3 });
+    assert.ok(findById(drawnTree, 'add-skills-style-check') && findById(drawnTree, 'add-skills-lint-check'), 'both differing skills shown under chip');
+    press(findById(drawnTree, 'add-skills-style-check'));
+    assert.ok(findById(drawnTree, 'file-skills-style-check-card-claude-cli'), 'Claude Code file mark present');
+    assert.ok(findById(drawnTree, 'file-skills-style-check-card-copilot-cli'), 'Copilot CLI file mark present');
+    assert.equal(textOf(findById(drawnTree, 'diff-skills-style-check')), 'Read both copies');
+    press(findById(drawnTree, 'use-skills-style-check-claude-cli'));
+    await settled();
+    assert.match(await readIf('.copilot/skills/style-check/SKILL.md') ?? '', /Claude style copy\./, 'Copilot CLI got Claude Code copy');
+    assert.match(await readIf('.claude/skills/style-check/SKILL.md') ?? '', /Claude style copy\./, 'Claude Code kept its copy');
+    assert.equal(await readIf('.config/opencode/skills/style-check/SKILL.md'), null, 'OpenCode got no duplicate own copy (reads Claude Code folder)');
+    assert.match(await readIf('.copilot/skills/lint-check/SKILL.md') ?? '', /Copilot lint copy\./, '2nd differing skill untouched');
+    assert.match(app.outcome?.text ?? '', /style-check.*Claude Code/, 'result names chosen skill and source tool');
+    // OpenCode reads style-check via Claude Code's folder ("Another way"), so it has no tool switch of its own once taken in.
+    assert.equal(findById(drawnTree, 'switch-skills-style-check'), undefined);
+    assert.equal(textOf(findNode(drawnTree, el => el.classList.contains('tab-state'))), 'Another way');
+
+    // 2. Same-content group on Codex's tab: Codex comes first in tool order, becoming the group's representative.
+    activeKind = 'skills';
+    activeTool = 'codex-cli';
+    Object.assign(app, { harness: 'codex-cli', harnessTab: 'skills', outcome: undefined });
+    drawTab();
+    press(findById(drawnTree, 'chip-attention'));
+    press(findById(drawnTree, 'add-skills-shared-guide'));
+    const codexGroupBtn = findById(drawnTree, 'use-skills-shared-guide-codex-cli');
+    assert.ok(codexGroupBtn, 'Codex becomes representative of the Codex + Claude Code same-content group on Codex’s tab');
+    assert.equal(codexGroupBtn.attrs['aria-label'], 'Use Codex and Claude Code’s copy');
+    assert.ok(findById(drawnTree, 'file-skills-shared-guide-card-codex-cli'), 'file mark uses Codex representative');
+    assert.equal(findById(drawnTree, 'use-skills-shared-guide-claude-cli'), undefined, 'duplicate same-content tool has no separate button');
+    press(codexGroupBtn);
+    await settled();
+    assert.match(await readIf('.copilot/skills/shared-guide/SKILL.md') ?? '', /Shared guide v1\./, 'Copilot CLI got same-content group copy');
+    assert.match(await readIf('.codex/skills/shared-guide/SKILL.md') ?? '', /Shared guide v1\./, 'Codex kept its copy');
+    assert.match(await readIf('.claude/skills/shared-guide/SKILL.md') ?? '', /Shared guide v1\./, 'Claude Code kept its copy');
+    assert.match(app.outcome?.text ?? '', /shared-guide/, 'result names shared-guide');
+    assert.equal((document.activeElement as unknown as FakeNode | null)?.id, 'switch-skills-shared-guide', 'focus moves to shared-guide switch');
+
+    // 3. MCP servers on Copilot CLI's tab (with 2nd differing server untouched and no Read both copies).
+    activeKind = 'mcp';
+    activeTool = 'copilot-cli';
+    Object.assign(app, { harness: 'copilot-cli', harnessTab: 'mcp', outcome: undefined });
+    drawTab();
+    assert.equal(textOf(findById(drawnTree, 'chip-attention')), 'Copies differ2');
+    press(findById(drawnTree, 'chip-attention'));
+    press(findById(drawnTree, 'add-mcp-docs-api'));
+    assert.equal(findById(drawnTree, 'diff-mcp-docs-api'), undefined, 'Read both copies is Skills-only');
+    assert.ok(findById(drawnTree, 'file-mcp-docs-api-card-copilot-cli') && findById(drawnTree, 'file-mcp-docs-api-card-claude-cli'));
+    press(findById(drawnTree, 'use-mcp-docs-api-copilot-cli'));
+    await settled();
+    const claudeMcp = JSON.parse(await readIf('.claude.json') ?? '{}');
+    assert.deepEqual(claudeMcp.mcpServers['docs-api'].args, ['-y', 'copilot-docs'], 'Claude Code got Copilot CLI MCP copy');
+    assert.deepEqual(claudeMcp.mcpServers['other-api'].args, ['-y', 'claude-other'], '2nd differing MCP server untouched');
+    assert.match(app.outcome?.text ?? '', /docs-api.*Copilot CLI/, 'result names chosen MCP server');
+    assert.equal((document.activeElement as unknown as FakeNode | null)?.id, 'switch-mcp-docs-api', 'focus moves to docs-api switch');
+
+    // 4. Agents on Codex's tab (with 2nd differing agent untouched).
+    activeKind = 'agents';
+    activeTool = 'codex-cli';
+    Object.assign(app, { harness: 'codex-cli', harnessTab: 'agents', outcome: undefined });
+    drawTab();
+    assert.equal(textOf(findById(drawnTree, 'chip-attention')), 'Copies differ2');
+    press(findById(drawnTree, 'chip-attention'));
+    press(findById(drawnTree, 'add-agents-reviewer'));
+    assert.equal(findById(drawnTree, 'diff-agents-reviewer'), undefined, 'Read both copies is Skills-only');
+    assert.ok(findById(drawnTree, 'file-agents-reviewer-card-codex-cli') && findById(drawnTree, 'file-agents-reviewer-card-claude-cli'));
+    press(findById(drawnTree, 'use-agents-reviewer-codex-cli'));
+    await settled();
+    assert.match(await readIf('.claude/agents/reviewer.md') ?? '', /Codex reviewer prompt\./, 'Claude Code got Codex agent copy');
+    assert.match(await readIf('.claude/agents/triage.md') ?? '', /Claude triage prompt\./, '2nd differing agent untouched');
+    assert.match(app.outcome?.text ?? '', /reviewer.*Codex/, 'result names chosen agent');
+    assert.equal((document.activeElement as unknown as FakeNode | null)?.id, 'switch-agents-reviewer', 'focus moves to reviewer switch');
+  } finally {
+    document.querySelector = origQS;
+    document.createElement = origCE;
+    setRenderer(() => {});
+    nextRefresh = undefined;
+    nextApplySkills = undefined;
+    nextApplyServers = undefined;
+    nextApplyAgents = undefined;
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('tool-tab copy choice carries OpenCode shared-folder note, resultInHeader stays true when left out from Instructions, and backFromFiles validates stale tools', () => {
+  // 1. resultInHeader: left-out tool on instructions tab shows header result band; managed tool on instructions keeps false.
+  app.home = makeFiveToolHome([], {});
+  app.home.sync.present = ['claude-cli', 'codex-cli'];
+  app.home.sync.managed = ['codex-cli'];
+  Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'instructions' });
+  assert.equal(resultInHeader(), true, 'left-out tool on instructions tab keeps header result band');
+  app.home.sync.managed = ['claude-cli', 'codex-cli'];
+  assert.equal(resultInHeader(), false, 'managed tool on instructions tab keeps card-local band');
+
+  // 2. OpenCode shared-folder read note on tool tab's compareChoices (verified route + negative route guards).
+  const copy = (tool: HarnessId, hash: string): ToolCopy => ({
+    hash, directory: `/home/.${tool}/skills/style-check`, rootLabel: '', folder: 'style-check', lines: 5, modified: OLD_AT, summary: `Copy in ${tool}`, writable: true,
+  });
+  const baseLoad = { folder: 'style-check', name: 'style-check', skillFile: '/home/.claude/skills/style-check/SKILL.md', in: 'claude-cli' as HarnessId, switchedOff: false };
+  const mkSkill = (extra: Record<string, unknown> = {}): LibraryFacts => ({
+    key: 'style-check', name: 'style-check', description: 'Style check.', on: false, except: [], cannot: {}, edited: [],
+    copies: { 'claude-cli': copy('claude-cli', 'h-c'), 'copilot-cli': copy('copilot-cli', 'h-p') },
+    takeInAnswers: { click: { wait: 'choice', latest: 'h-c' }, rule: { wait: 'choice', latest: 'h-c' } },
+    choiceWrites: { 'h-c': ['copilot-cli', 'pi-cli'], 'h-p': ['claude-cli', 'pi-cli'] },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': baseLoad },
+    ...extra,
+  } as unknown as LibraryFacts);
+  const drawOpen = (skill: LibraryFacts, opts: { managed?: HarnessId[]; unread?: HarnessId[]; tool?: HarnessId } = {}) => {
+    const managed = opts.managed ?? ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli'];
+    const home = makeFiveToolHome([skill], {});
+    home.sync.present = managed;
+    home.sync.managed = managed;
+    home.skills.tools = managed;
+    home.skills.unread = opts.unread ?? [];
+    app.home = home;
+    const tool = opts.tool ?? 'opencode-cli';
+    Object.assign(app, { page: 'harnesses', harness: tool, harnessTab: 'skills', visit: 320 });
+    let tree!: FakeNode;
+    setRenderer(() => { drawPage(() => { tree = itemsTable('skills', tool) as unknown as FakeNode; }); drawnTree = tree; });
+    drawPage(() => { tree = itemsTable('skills', tool) as unknown as FakeNode; });
+    drawnTree = tree;
+    findById(drawnTree, 'add-skills-style-check')!.click();
+    return textOf(findNode(drawnTree, el => el.classList.contains('compare-note')));
+  };
+  try {
+    const verifiedNote = drawOpen(mkSkill());
+    assert.ok(verifiedNote.includes('OpenCode reads this skill from Claude Code’s skills folder.'), `expected OpenCode shared-folder note on tool tab, got: ${verifiedNote}`);
+    const claudeTabNote = drawOpen(mkSkill(), { tool: 'claude-cli' });
+    assert.ok(claudeTabNote.includes('OpenCode reads this skill from Claude Code’s skills folder.'), `expected OpenCode shared-folder note on Claude Code tab too, got: ${claudeTabNote}`);
+    // Negative guards: own copy, left-out OpenCode, unread OpenCode, unseen Claude, cannot, switchedOff, switchProblem, missing readsFrom -> omitted.
+    const negatives: [string, LibraryFacts, { managed?: HarnessId[]; unread?: HarnessId[]; tool?: HarnessId }?][] = [
+      ['own copy', mkSkill({ copies: { 'claude-cli': copy('claude-cli', 'h-c'), 'copilot-cli': copy('copilot-cli', 'h-p'), 'opencode-cli': copy('opencode-cli', 'h-o') } })],
+      ['left-out OpenCode', mkSkill(), { managed: ['claude-cli', 'copilot-cli', 'pi-cli'], tool: 'claude-cli' }],
+      ['unread OpenCode', mkSkill(), { unread: ['opencode-cli'], tool: 'claude-cli' }],
+      ['unseen Claude', mkSkill({ unseen: { 'claude-cli': 'Unreadable' } })],
+      ['cannot OpenCode', mkSkill({ cannot: { 'opencode-cli': 'Locked' } })],
+      ['load switchedOff', mkSkill({ loads: { 'opencode-cli': { ...baseLoad, switchedOff: true } } })],
+      ['fact switchedOff', mkSkill({ switchedOff: ['opencode-cli'] })],
+      ['switchProblem', mkSkill({ switchProblem: { 'opencode-cli': 'Bad config' } })],
+      ['missing readsFrom', mkSkill({ readsFrom: {} })],
+    ];
+    for (const [label, fact, opts] of negatives) {
+      assert.equal(drawOpen(fact, opts).includes('OpenCode reads this skill'), false, `${label}: must omit OpenCode note`);
+    }
+
+    // 3. backFromFiles clears stale uninstalled tool instead of landing on an absent harness.
+    const home = makeFiveToolHome([makeFact('alpha', { on: true, copies: { 'claude-cli': makeCopy('alpha'), 'codex-cli': makeCopy('alpha') } })], { alpha: makeItem('alpha', true) });
+    home.sync.present = ['claude-cli', 'codex-cli'];
+    home.sync.managed = ['claude-cli', 'codex-cli'];
+    app.home = home;
+    Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'skills' });
+    openFiles('alpha');
+    assert.equal(app.page, 'library');
+    // Uninstall Codex while in Files view, then press Back.
+    home.sync.present = ['claude-cli'];
+    home.sync.managed = ['claude-cli'];
+    backFromFiles();
+    assert.notEqual(app.harness, 'codex-cli', 'backFromFiles must not restore an uninstalled tool');
+  } finally {
+    setRenderer(() => {});
+  }
 });

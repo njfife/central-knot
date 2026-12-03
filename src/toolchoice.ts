@@ -1,10 +1,10 @@
 // A tool's Manage switch (Harnesses and History): the one place the tools Central Knot manages in a home change (chooseTools),
 // main's pre-check for a click that would change nothing (manageRefused), and what turning one on would do there (whatJoiningDoes),
-// which the question before that click says (managecard.ts askManage, on its card and on History alike), and the tool's own copy
+// which the question before that click says (managecard.ts askManage, on Harnesses, Overview and History alike), and the tool's own copy
 // of an item that question names, for its file mark (joiningFile). The choice is kept as
 // the tools left out (share.ts SyncRecord leftOut) and read by presence.ts managedTools. What a tool that leaves or comes back means for
 // each item is the model's (library.ts, "A HARNESS THAT LEAVES" and "A HARNESS MANAGED AGAIN"); main.ts runs the switch in its
-// queue and reads the home again after it, which is the pass that brings a tool turned on into line. The card, its switch and
+// queue and reads the home again after it, which is the pass that brings a tool turned on into line. The switch, question and
 // shared click are managecard.ts's; the switch's History entry and its in-row button are historypage.ts's.
 import { randomUUID } from 'node:crypto';
 import { agentFile, isAgentTool } from './agentfiles.ts';

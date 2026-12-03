@@ -1,7 +1,7 @@
-// The question asked before a tool left out is managed again (managecard.ts askManage, manageQuestion), on its Harnesses card:
-// read when the switch is pressed (main.ts `tools:joining`), answered by Manage <tool> with the counts it showed, asked again
-// with main's new counts when those changed, and the reason where the read failed; and the band after the click (doneWords).
-// A stand-in for main answers; nothing is written.
+// The question asked before a tool left out is managed again (managecard.ts askManage, manageQuestion), on Harnesses' left-out
+// tool page and Overview's tools table: read when the switch or button is pressed (main.ts `tools:joining`), answered by
+// Manage <tool> with the counts it showed, asked again with main's new counts when those changed, and the reason where the read
+// failed; and the band after the click (doneWords). A stand-in for main answers; nothing is written.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HarnessId, HomeView, JoinCounts, JoinItem } from '../src/types.ts';
@@ -19,8 +19,8 @@ const { dispatch } = installDom({
   skillVersionFile: async (...args: unknown[]) => { asked.push(['stored', ...args]); return { files: ['SKILL.md'], text: 'Central Knot’s standup.' }; },
 }, { byId: id => findById(rendered, id) ?? null });
 
-const { rerender, setRenderer, state: app } = await import('../src/app.ts');
-const { harnessesPage } = await import('../src/harnesspage.ts');
+const { rerender, setHome, setRenderer, state: app } = await import('../src/app.ts');
+const { goHarness, harnessesPage } = await import('../src/harnesspage.ts');
 const { overviewPage } = await import('../src/overview.ts');
 const { OVERVIEW_MANAGE, askManage, doneWords, manageQuestion, manageTool } = await import('../src/managecard.ts');
 setRenderer(() => { rendered = (app.page === 'overview' ? overviewPage() : harnessesPage()) as unknown as FakeNode; });
@@ -43,7 +43,7 @@ function open({ syncOn = true } = {}) {
     sync: { present, managed: ['claude-cli'], writes: {}, caughtUp: [], arrived: [], access: { allowed: true }, gate: { state: 'ready' } },
     skills: kind, mcp: kind, agents: kind, pluginItems: [], pluginRecordsUnread: [], profiles: { profiles: [] }, otherApps: [],
   } as unknown as HomeView;
-  Object.assign(app, { page: 'harnesses', harness: undefined, busy: undefined, outcome: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  Object.assign(app, { page: 'harnesses', harness: 'codex-cli', busy: undefined, outcome: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
   asked.length = 0;
   rerender();
 }
@@ -193,9 +193,9 @@ test('A single named library item gets a file mark opening Central Knot’s pane
     undefined,
   ]);
   mark.click();
-  const cards = (findNode(rendered, el => el.classList.contains('harness-cards'))?.children ?? []).map(el => (el as FakeNode).attrs?.id);
-  assert.deepEqual([cards, findById(rendered, 'harness-card-codex-cli')!.classList.contains('file-anchored'), findById(findById(rendered, 'harness-card-codex-cli'), 'file-panel-harnesses')],
-    [['harness-card-claude-cli', 'harness-card-codex-cli', 'file-panel-harnesses'], true, undefined]);
+  const askBox = findNode(rendered, el => el.classList.contains('harness-out-ask'))!;
+  assert.deepEqual([askBox.classList.contains('file-anchored'), (askBox.children as FakeNode[]).map(el => el.attrs?.id ?? el.className)],
+    [true, ['band manage-question', 'file-panel-harnesses']]);
   await ask({ kept: 1, changing: [item('standup', 'keep', 1)] });
   const keepGroup = findNode(rendered, el => el.classList.contains('manage-question'))!;
   assert.deepEqual([
@@ -496,4 +496,51 @@ test('Overview Manage question omits History restore clause, namespaces marks be
   assert.equal(heldRes.warn, true);
   assert.deepEqual((heldRes as { reasons?: unknown }).reasons, [['standup', ': Codex’s folder could not be written.']]);
   app.usage = { state: 'reading', gen: 0 };
+});
+
+test('Manage question belongs to the selected tool, closes open or in-flight forecasts on tool switch or disappearance, renders in .harness-out-ask and never consumes Escape while hidden', async () => {
+  open();
+  app.harness = 'codex-cli';
+  rerender();
+  // 1. In-flight forecast cancelled by segment switch cannot redraw on Claude Code or reappear on return to Codex.
+  let finishRead!: (value: unknown) => void;
+  const ck = (globalThis as unknown as { window: { centralKnot: { whatJoiningDoes: (...args: unknown[]) => Promise<unknown> } } }).window.centralKnot;
+  const origRead = ck.whatJoiningDoes;
+  ck.whatJoiningDoes = () => new Promise(resolve => { finishRead = resolve; });
+  try {
+    findById(rendered, 'manage-codex-cli')!.click();
+    assert.ok(findNode(rendered, el => el.classList.contains('harness-out-ask')), 'question sits in full-width .harness-out-ask');
+    assert.equal(question(), 'Reading Codex…');
+    goHarness('claude-cli');
+    finishRead({ counts: counts({ found: { skill: 1 } }), plugins: false });
+    await settle();
+    assert.equal(question(), undefined, 'late forecast does not draw on Claude Code');
+    // Escape while on Claude Code must NOT be consumed by a hidden Manage question.
+    const esc = { key: 'Escape', defaultPrevented: false, preventDefault() { esc.defaultPrevented = true; } };
+    dispatch('keydown', esc);
+    assert.equal(esc.defaultPrevented, false, 'Escape is not consumed when no Manage question is open');
+    // Returning to Codex does NOT bring the dropped question back.
+    goHarness('codex-cli');
+    assert.equal(question(), undefined, 'dropped forecast does not reappear on return');
+  } finally {
+    ck.whatJoiningDoes = origRead;
+  }
+
+  // 2. Hidden Manage question (e.g. home became locked while open) never consumes Escape.
+  answers.read = { counts: counts({ found: { skill: 1 } }), plugins: false };
+  await press('manage-codex-cli');
+  assert.ok(question());
+  app.home!.sync.access = { allowed: false, reason: 'Preview only' };
+  const hiddenEsc = { key: 'Escape', defaultPrevented: false, preventDefault() { hiddenEsc.defaultPrevented = true; } };
+  dispatch('keydown', hiddenEsc);
+  assert.equal(hiddenEsc.defaultPrevented, false, 'Escape is not consumed when Manage question is hidden by lock');
+  app.home!.sync.access = { allowed: true };
+
+  // 3. Disappearance of selected tool via setHome drops the open Manage question and file panel.
+  const withoutCodex = structuredClone(app.home!);
+  withoutCodex.sync.present = ['claude-cli'];
+  withoutCodex.snapshots = withoutCodex.snapshots.filter(s => s.harness === 'claude-cli');
+  setHome(withoutCodex, { reload: false });
+  rerender();
+  assert.equal(question(), undefined, 'tool disappearing via setHome closes its Manage question');
 });

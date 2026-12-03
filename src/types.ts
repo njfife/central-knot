@@ -458,7 +458,7 @@ export interface SwitchRecord { tool: HarnessId; disabled: boolean; target?: Swi
 export interface SyncView {
   /** The tools Central Knot manages here (presence.ts managedTools): every page but Harnesses and Overview's tools table shows only these. */
   managed: HarnessId[];
-  /** The tools installed here, managed or not (presence.ts presentTools): Harnesses has a card for each, and Overview's tools table shows left-out ones dimmed in place with Manage. */
+  /** The tools installed here, managed or not (presence.ts presentTools): Harnesses lists each in its strip, and Overview's tools table shows left-out ones dimmed in place with Manage. */
   present: HarnessId[];
   /** Where each tool's skills folder is, which other apps read it too, and why Central Knot does not write there, if it does not. */
   writes: Partial<Record<HarnessId, { to: string; alsoReadBy: string[]; blocked?: string }>>;

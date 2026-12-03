@@ -15,10 +15,10 @@
 // reading runs (matrix.ts firstReadingRuns) every place a reading fills is drawn at its final size, so nothing moves when it
 // lands. The Library opens through matrix.ts openKind. Not here: the empty states every page shares (pages.ts noToolsLead,
 // notRead, previewReason) and first setup's question (firstsetup.ts setupLead).
-import { absentKinds, clickResumes, collectUsage, homeTools, loadHome, noToolManaged, practiceNoteOpen, realHomeName, rerender, setPracticeNote, shownPath } from './app.ts';
+import { absentKinds, clickResumes, collectUsage, homeTools, loadHome, noToolManaged, practiceNoteOpen, realHomeName, rerender, setPracticeNote, shownPath, thisMachine } from './app.ts';
 import { acting, showPage, state, syncNow, whyReadOnly, type PageKind } from './app.ts';
 import { brandMark } from './brand.ts';
-import { button, closeInfoCard, h, icon, infoMark, pathText, type Child } from './dom.ts';
+import { button, closeInfoCard, fold, h, icon, infoMark, pathText, type Child } from './dom.ts';
 import { issueFile, itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { copiesLine, openFoundItems, setupLead } from './firstsetup.ts';
 import { detectionLine, goHarness, kindNotUsed, partsOf, readProblems, tally } from './harnesspage.ts';
@@ -37,7 +37,11 @@ import { updateLine } from './updateview.ts';
 import { asksNow } from './setupcounts.ts';
 import { settingsReset } from './settingspage.ts';
 import { USAGE_DAYS, type KindUsage, type ToolHistory } from './usagerow.ts';
+import { shortBuild } from './values.ts';
 import { andList, autoAddName, byToolOrder, kindNames, kindNouns, orList, toolNames } from './words.ts';
+
+/** Session-only fold state for "Also on this Mac/computer", reset when the home changes. */
+let otherAppsOpen = false, otherAppsHome = '';
 
 /** One line of the page: its mark, then words and links that wrap under themselves. */
 const line = (id: string, glyph: Parameters<typeof icon>[0], tone: string, ...rest: (Node | string | null)[]) => h('p.overview-line', { id }, icon(glyph, 14, tone), ...rest);
@@ -375,7 +379,7 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
   };
   const countLink = (tool: HarnessId, tab: PageKind | 'plugins', count: number, title: string, ariaLabel: string) => h('button.tools-count-link', {
     type: 'button', id: `overview-${tool}-${tab}`, disabled: !!state.busy, title, 'aria-label': ariaLabel,
-    onclick: () => { showPage('harnesses'); goHarness(tool, tab); },
+    onclick: () => goHarness(tool, tab, { fresh: true }),
   }, String(count));
   const problemsMark = (tool: HarnessId, snap: Snapshot, issues: readonly string[], onRow: () => HTMLElement) => {
     const files = snap.issueFiles;
@@ -386,7 +390,7 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
       return h('span.info-line', {}, issue, f?.path ? h('span.info-path', {}, pathText(shownPath(f.path), f.path), showInFolder(f.path)) : null);
     });
     const about = issues.some((_, at) => !files?.[at]) ? h('span.info-line', {}, h('button.inline-link', { type: 'button', id: `overview-${tool}-problems-about`, disabled: !!state.busy,
-      onclick: () => { closeInfoCard(); showPage('harnesses'); goHarness(tool, 'about'); } }, `${toolNames[tool]}’s About`)) : null;
+      onclick: () => { closeInfoCard(); goHarness(tool, 'about'); } }, `${toolNames[tool]}’s About`)) : null;
     const wrap = infoMark(`overview-${tool}-problems`, `${toolNames[tool]} read problems`, about ? [...lines, about] : lines, { face: icon('triangle-alert', 14, 'tone-warning'), look: 'tools-problem' });
     wrap.querySelector('button')?.setAttribute('aria-label', `${toolNames[tool]}: ${plural(issues.length, 'read problem')}`);
     return wrap;
@@ -430,7 +434,7 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
       row = h('tr', { 'data-tool': tool },
         h('th', { scope: 'row' },
           h('button.tools-tool', { type: 'button', id: `overview-tool-${tool}`, disabled: !!state.busy, title: `Open ${toolNames[tool]}`,
-            onclick: () => { showPage('harnesses'); goHarness(tool); } },
+            onclick: () => goHarness(tool) },
             brandMark(tool, 14), h('span.tools-tool-name', {}, toolNames[tool])),
           meta),
         ...kinds.map(kind => kindCell(tool, kind)),
@@ -441,7 +445,8 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
     const q = manageQuestion(home, tool, OVERVIEW_MANAGE, file.tool === tool ? file.marks : undefined);
     const outRow = h(`tr.tools-row-out${file.tool === tool && file.panel ? '.file-anchored' : ''}`, { 'data-tool': tool, 'data-left-out': 'true' },
       h('th', { scope: 'row' },
-        h('span.tools-tool.tools-tool-out', {}, brandMark(tool, 14), h('span.tools-tool-name', {}, toolNames[tool])),
+        h('button.tools-tool.tools-tool-out', { type: 'button', id: `overview-tool-${tool}`, disabled: !!state.busy, title: `Open ${toolNames[tool]} (left out)`,
+          onclick: () => goHarness(tool) }, brandMark(tool, 14), h('span.tools-tool-name', {}, toolNames[tool])),
         ver ? h('span.tools-version', { title: ver[1] }, ver[0]) : null),
       h('td.tools-out-cell', colCount > 2 ? { colspan: String(colCount - 1) } : {},
         h('div.tools-out-body', {},
@@ -454,9 +459,22 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
       h('td', { colspan: String(colCount) }, q, file.tool === tool ? file.panel ?? null : null)) : null;
     return manageSubRow ? [outRow, manageSubRow] : [outRow];
   });
+  if (home.home !== otherAppsHome) { otherAppsHome = home.home; otherAppsOpen = false; }
+  const modeMark = home.mode !== 'actual' ? h('span.tools-note-mode', { 'data-info-block': true }, home.mode === 'fixture' ? 'Practice copy' : 'A folder',
+    infoMark('tools-mode-info', home.mode === 'fixture' ? 'Practice copy' : 'Folder home', `Installed apps aren’t checked here. Switch to ${realHomeName} in the sidebar to see their versions.`)) : null;
+  const apps = home.otherApps ?? [];
+  const otherApps = apps.length ? fold({
+    id: 'other-apps', toggleId: 'other-apps-toggle',
+    label: `Also on ${thisMachine}: ${apps.map(app => app.name).join(', ')}`,
+    open: otherAppsOpen,
+    onToggle: open => { otherAppsOpen = open; rerender(); },
+  }, h('ul.other-apps-list', {}, apps.map(app => h('li.other-app', {},
+    h('strong.other-app-name', {}, app.name, app.version ? h('span.other-app-version', {}, ` ${shortBuild(app.version)}`) : null),
+    h('span.other-app-says', {}, app.says))))) : null;
   return h('section.overview-tools', { 'aria-labelledby': 'overview-tools-title' },
-    h('h2.eyebrow', { id: 'overview-tools-title' }, 'Your tools'),
-    h('table.tools-table', {}, h('thead', {}, head), h('tbody', {}, ...bodyRows)));
+    h('div.tools-head', {}, h('h2.eyebrow', { id: 'overview-tools-title' }, 'Your tools'), modeMark),
+    h('table.tools-table', {}, h('thead', {}, head), h('tbody', {}, ...bodyRows)),
+    otherApps);
 }
 
 // ---------- The page ----------
