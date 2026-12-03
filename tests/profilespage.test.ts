@@ -1758,7 +1758,7 @@ test('W15: Profiles save-vs-apply hint, preview (?) attached to final word with 
   }
 });
 
-test('Profiles moves save timing and configured tool omissions into Tools (?), hides profile-wide tool rows from page Changes/cells while keeping individual exclusions, restorations and menu See changes, moves Found (?) out of the Find bar while keeping it reachable on empty Find, and names the plugin in Claude Code companion notes', async () => {
+test('Profiles moves save timing and configured tool omissions into Tools (?), hides profile-wide tool rows from page Changes/cells while keeping individual exclusions, restorations and menu See changes, puts Found in #pf-found out of the Find bar and In profile head, and names the plugin in Claude Code companion notes', async () => {
   const { profileState, setRenderer } = await import('../src/app.ts');
   setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
   try {
