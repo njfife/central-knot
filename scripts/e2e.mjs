@@ -28132,7 +28132,7 @@ async function profilePluginsFlow() {
     [legacyPreview, 'Empty old (empty)', false, '400px', true, 'false']);
   if (b.inspect) {
     const menu = await mainHelpers(b.inspect);
-    try { check('the menu bar menu shows Empty old as (empty)', await menu.clickMenu('Empty old (empty)', true) >= 1); } finally { menu.close(); }
+    try { check('the menu bar menu shows Empty old as (empty) and unticked', await menu.clickMenu('Empty old (empty)', false) >= 1); } finally { menu.close(); }
   }
   await fullSize(b);
   // Pictures of the non-managing profile page and menu line at 860x528 and 1316x819 with the sidebar open, light and dark.
