@@ -1720,7 +1720,7 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   assert.deepEqual(undoCalls.at(-1)?.slice(0, 2), ['skills', names.slice(2).map(name => `h-${name}`)]);
   // workflow-02 stays: its words and its mark stay too, what the Undo did said under them with its Restore.
   assert.deepEqual([sentence(), !!findById(card(), 'file-skills-workflow-02-notice-take-group'), textOf(findById(card(), 'outcome-undo')), findById(card(), 'notice-undo-take-group')],
-    ['Synchronize everything took in 1 skill, found in Claude Code: workflow-02.', true, 'Restore', undefined]);
+    ['Automatically added 1 skill found in Claude Code: workflow-02.', true, 'Restore', undefined]);
   nextRefresh = undefined;
   state.outcome = undefined;
   if (!headerNotices(false)?.card) (headerNotices(false)!.control as unknown as FakeNode).click();
@@ -1734,7 +1734,7 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   await settle();
   const long = findNode(card(), el => el.classList.contains('band-name-mark'));
   assert.deepEqual([textOf(findById(card(), 'notice-undo-take-one')), textOf(long), sentence()],
-    ['Undo', 'summary.', 'Synchronize everything took in 1 skill, found in Claude Code: quarterly incident review summary.']);
+    ['Undo', 'summary.', 'Automatically added 1 skill found in Claude Code: quarterly incident review summary.']);
   // Folded, the line has neither Undo nor marks.
   state.shownWhole = undefined;
   const line = headerNotices(false)?.lines;
@@ -4241,6 +4241,27 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     state.usage = prevUsage;
     if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
     else delete (globalThis as Record<string, unknown>).localStorage;
+  }
+});
+
+test('Found heading (?) card qualifies skips as automatic adding while Add found items automatically is on', () => {
+  installFiveToolFixture();
+  const prevHome = app.home, prevPage = app.page, prevKind = app.libraryKind, prevView = app.libraryView;
+  try {
+    app.page = 'library';
+    app.libraryKind = 'skills';
+    app.libraryView = 'list';
+    app.home = { ...app.home!, sync: { ...app.home!.sync, syncEverything: false } };
+    assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'section-found-info-card')),
+      'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools.');
+    app.home = { ...app.home!, sync: { ...app.home!.sync, syncEverything: true } };
+    assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'section-found-info-card')),
+      'In a tool, not yet in Central Knot. Add keeps an item in Central Knot and turns it on in managed tools. When adding automatically, Central Knot skips items whose copies differ, can’t be read, were removed earlier, or are switched off in every tool that has them.');
+  } finally {
+    app.home = prevHome;
+    app.page = prevPage;
+    app.libraryKind = prevKind;
+    app.libraryView = prevView;
   }
 });
 

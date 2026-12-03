@@ -3717,7 +3717,7 @@ const switchedOn = { id: 'on-1', at: '2026-11-27T09:00:00.000Z', key: 'home:ever
 const ruleAdded = { id: 'took-standup', at: '2026-11-27T09:00:01.000Z', key: 'standup', item: 'standup', kind: 'on', cause: 'sync-everything',
   winner: { tool: 'claude-cli', hash: 'b' }, losers: [{ tool: 'codex-cli', hash: '' }], tookFrom: [{ tool: 'claude-cli', hash: 'b' }], orderProved: true };
 /** The band's Undo after a switch-on: what it does, with no count that later passes would make untrue. */
-const undoSays = 'Switches Synchronize everything off. It takes back the items it added, but for any changed since.';
+const undoSays = 'Turns off the ‘Add found items automatically’ setting. Also takes back the items the setting added, except any changed since.';
 
 test('First setup’s Yes is Settings’ switch, answering: on the Overview, what it added counted from History, the profile sentence once, and the switch-on’s own Undo', async t => {
   const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'] };
@@ -3748,7 +3748,7 @@ test('First setup’s Yes is Settings’ switch, answering: on the Overview, wha
   assert.deepEqual(set.mock.calls.map(call => call.arguments), [[true, '/home', true]]);
   // clash waits for a choice of copy, and Automatic sync is on: Yes opens the walkthrough at it, on the Overview.
   assert.deepEqual([app.page, app.outcome?.page, walkingAt()?.key], ['overview', 'overview', 'clash']);
-  assert.equal(app.outcome?.text, 'Synchronize everything is on: it added 1 item. Everyday stopped being the profile in use.');
+  assert.equal(app.outcome?.text, 'The ‘Add found items automatically’ setting is on. Added 1 item. Everyday stopped being the profile in use.');
   assert.equal(app.outcome?.profileLine, 'Everyday stopped being the profile in use.');
   assert.deepEqual([app.outcome?.act?.label, app.outcome?.act?.title], ['Undo', undoSays]);
   // Its click is History's restore of that entry (app.ts restoreEvent).
@@ -3861,7 +3861,7 @@ test('First setup’s No: its hover says what is on stays on only where somethin
   const setNoFound = t.mock.method(api, 'setSyncEverything', async () => ({ view: leftNoFound, reloads: [] }));
   findById(setupLead(app.home!)!, 'setup-no').onclick();
   await settled();
-  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.label, app.outcome?.next], ['overview', 'Synchronize everything is off.', 'Turn on', undefined]);
+  assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.label, app.outcome?.next], ['overview', 'The ‘Add found items automatically’ setting is off.', 'Turn on', undefined]);
   setNoFound.mock.restore();
 
   // With personal Found facts: Choose items to add comes FIRST (`act`), Turn on SECOND (`next`); Choose items to add opens Library All at Found with zero writes.
@@ -3877,7 +3877,7 @@ test('First setup’s No: its hover says what is on stays on only where somethin
   findById(setupLead(app.home!)!, 'setup-no').onclick();
   await settled();
   assert.deepEqual([app.outcome?.page, app.outcome?.text, app.outcome?.act?.id, app.outcome?.act?.label, app.outcome?.next?.id, app.outcome?.next?.label],
-    ['overview', 'Synchronize everything is off.', 'setup-choose-items', 'Choose items to add', 'setup-turn-on', 'Turn on']);
+    ['overview', 'The ‘Add found items automatically’ setting is off.', 'setup-choose-items', 'Choose items to add', 'setup-turn-on', 'Turn on']);
   const turnOnAct = app.outcome!.next!;
   app.outcome!.act!.run();
   assert.deepEqual([app.page, app.libraryKind, applySkillsSpy.mock.callCount()], ['library', 'all', 0], 'Choose items to add opens Library All with zero writes');
@@ -3889,7 +3889,7 @@ test('First setup’s No: its hover says what is on stays on only where somethin
   // The question was answered, so Turn on doesn't answer it (main refuses that once answered); its result is said where it was clicked.
   assert.deepEqual(set.mock.calls.map(call => call.arguments), [[false, '/home', true], [true, '/home', false]]);
   assert.deepEqual([app.page, app.outcome?.page, app.outcome?.text, app.outcome?.act?.label, app.outcome?.act?.title],
-    ['overview', 'overview', 'Synchronize everything is on: it added 1 item.', 'Undo', undoSays]);
+    ['overview', 'overview', 'The ‘Add found items automatically’ setting is on. Added 1 item.', 'Undo', undoSays]);
 });
 
 test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosure, all-plugin own-row wording, emptied kind and misses', async t => {

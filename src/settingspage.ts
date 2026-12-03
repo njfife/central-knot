@@ -1,7 +1,7 @@
 // Settings: Central Knot's own preferences, kept apart from the tools' settings. The main process stores them
 // (app-settings.json) and applies them; this page shows them, one full-width row each, and changes one at a time. History's
 // time control (historyWindowControl, openHistoryWindow) is shared with historypage.ts. Under "This
-// home" sit two per-home switches: Synchronize everything, kept in the home's sync record (share.ts SyncRecord syncEverything)
+// home" sit two per-home switches: Add found items automatically, kept in the home's sync record (share.ts SyncRecord syncEverything)
 // and switched through app.ts switchSyncEverything (its added lines, each with its own Undo, the items taken out earlier, and the
 // found items waiting for a choice of copy: syncEverythingRow; each item's file mark opens its text under its line, and a
 // result band naming one to four items opens in .bands under the band: settingsFiles → filepanel.ts), and Keep
@@ -24,7 +24,7 @@ import { libraryWords, sentences } from './libraryrow.ts';
 import { buildWords, otherAppOffer, releasesPage, tagWords, updateStatus } from './updates.ts';
 import { checkNow, settingUpdateButton, unsavedWork, updates } from './updateview.ts';
 import { checkPluginsNow, checkedWords, pluginUpdates } from './pluginupdateview.ts';
-import { kindNouns, pageNames } from './words.ts';
+import { autoAddName, kindNouns, pageNames } from './words.ts';
 
 /** Settings as a file panel's place (filepanel.ts pagePlace): an added item's file opens under its line; a band's opens in .bands under the band. */
 const settingsFiles = pagePlace('settings');
@@ -566,7 +566,7 @@ document.addEventListener('keydown', event => {
 
 type FoldRow = { kind: 'skills' | 'mcp' | 'agents'; key: string; name: string; differs: boolean; tag?: boolean };
 /**
- * One fold under Synchronize everything (removed items, or items waiting for a choice of copy): its count line, optional `head`,
+ * One fold under Add found items automatically (removed items, or items waiting for a choice of copy): its count line, optional `head`,
  * and each item's name with its file mark (`marks`, panel under the row: `file`), kind, and `Choose copy` (in Add's column,
  * opening the Library's copy question under the row, focus back on the toggle after an answer) or `Add`.
  */
@@ -615,10 +615,10 @@ function waitingFold(home: HomeView, waiting: Waiting[], marks: (FileMark | unde
 }
 
 /**
- * Synchronize everything, for the open home: its subtitle and card, and, while it is off, how many found items it would
+ * Add found items automatically, for the open home: its card, and, while it is off, how many found items it would
  * add now (counted by setupcounts.ts whatYesDoes). Under the row: what it added (a line per notice with its own Undo), the found
  * items waiting for a choice of copy (waitingFold, with firstsetup.ts useLatest), and the items taken out earlier (takenOutFold).
- * Unchangeable where a pass may not write (the reason replaces the subtitle in the hint slot).
+ * Unchangeable where a pass may not write (the reason shows in the hint slot).
  */
 function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel: HTMLElement | null } | null {
   const home = state.home;
@@ -664,9 +664,9 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
     const line = messageLine({ text, tone: 'done', action: undo }, { id: `setting-sync-everything-added-${kind}-${id}`, anchored: !!panel, outline: true });
     return panel ? [line, panel] : [line];
   });
-  const described = ['setting-sync-everything-hint', !cannot && infoCardId('setting-sync-everything-info'), notice && 'setting-sync-everything-notice'].filter(Boolean).join(' ');
-  const row = settingRow('sync-everything', 'Synchronize everything', cannot ?? 'Adds new items found in your tools.',
-    toggle({ on, label: 'Synchronize everything', onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
+  const described = [cannot && 'setting-sync-everything-hint', !cannot && infoCardId('setting-sync-everything-info'), notice && 'setting-sync-everything-notice'].filter(Boolean).join(' ');
+  const row = settingRow('sync-everything', autoAddName, cannot,
+    toggle({ on, label: autoAddName, onchange: chosen => void switchSyncEverything(chosen), disabled: cannot || acting(), id: 'sync-everything-on',
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file, openQuestion), takenOutFold(home, out, outMarks, file, openQuestion)],
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
