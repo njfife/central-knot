@@ -33094,8 +33094,8 @@ async function pluginPageSaysLessFlow() {
       await stateUnder('pi-cli'), await stateUnder('opencode-cli')],
     [true, true, true, true, '2 of its 2 items are on', '2 of its 2 items are on']);
 
-  // 3. Standing words are gone; Claude Code's whole-plugin rule is on Skills (2) (?).
-  const pageText = await a.text('.plugin-page') ?? '';
+  // 3. Standing words are gone; Claude Code's whole-plugin rule is on the cell hover and row-end info mark.
+  const pageText = await a.run(`document.querySelector('.plugin-page')?.innerText ?? ''`) ?? '';
   same('standing headings and tutorials are gone from the plugin page, and alpha and beta each appear once linked and on',
     [await a.run(`[...document.querySelectorAll('.plugin-page h3')].some(h => h.textContent === 'What it holds')`),
       await a.exists('.plugin-parts-about'),
@@ -33111,7 +33111,7 @@ async function pluginPageSaysLessFlow() {
       await openCard('plugin-grid-info'),
       await a.exists('#plugin-skills-info'),
       await a.text('.plugin-parts [data-key="skill:alpha"] .row-file-btn')],
-    [true, 'With plugin', [true, 'On a linked copy, a switch turns that item on or off in that tool; it follows plain-kit’s updates.On an unplaced item, an off switch puts only that item in that tool, following plain-kit’s updates.With plugin: active here with the whole plugin.'], false, 'Library copy']);
+    [true, 'With plugin', [true, 'On an installed skill, a switch uses that tool’s own setting to turn that skill on or off.\nOn a linked copy, a switch turns that item on or off in that tool; it follows plain-kit’s updates.\nWith plugin: active here with the whole plugin.'], false, 'Library copy']);
 
   // Leaving and reopening plain-kit resets folds to their initial closed state.
   await openPluginPage('plain-kit');
@@ -33172,7 +33172,7 @@ async function pluginPageSaysLessFlow() {
       await a.run(`document.getElementById('plugin-readme')?.open ?? null`),
       await a.exists('#plugin-agents-info'),
       await openCard('plugin-grid-info')],
-    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false, false, [true, 'On an unplaced item, an off switch puts only that item in that tool, following agent-kit’s updates.–: not active here. Hover a cell, or open the row’s info mark, to see why.']]);
+    [false, 'In each tool · limits in Codex', ['Not installed', 'Agents are ignored'], false, false, [true, 'On an unplaced item, an off switch puts only that item in that tool, following agent-kit’s updates.\n–: not active here. Hover a cell, or open the row’s info mark, to see why.']]);
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.click('#plimit-0-agent-kit-codex-cli');
@@ -33406,7 +33406,7 @@ async function pluginItemSwitchesFlow() {
   await done();
   await until(() => a.run(`document.querySelector('${sw('trio', 'pi-cli', 'skill', 'polish')}')?.getAttribute('aria-checked') === 'true'`));
   same('Pi’s box ticked: each item has a switch per tool under the tools’ marks, on in Pi, kept out of OpenCode and Antigravity, no duplicate Its items; its hover is the Library row’s',
-    [await a.exists('.plugin-items-section'), await a.all('.plugin-skills:first-of-type .skill-switch-head', 'e.title'), await switches('trio'), await a.all('.plugin-parts .plugin-part-note', 'e.textContent'), (await cell('skill', 'draft', 'Pi'))[1]],
+    [await a.exists('.plugin-items-section'), await a.all('.plugin-grid > .plugin-grid-head .skill-switch-head', 'e.title'), await switches('trio'), await a.all('.plugin-parts .plugin-part-note', 'e.textContent'), (await cell('skill', 'draft', 'Pi'))[1]],
     [false, ['Claude Code', 'Pi', 'OpenCode', 'Antigravity'], ['claude-cli-skill-draft false', 'pi-cli-skill-draft true', 'opencode-cli-skill-draft false', 'antigravity-cli-skill-draft false',
       'claude-cli-skill-polish false', 'pi-cli-skill-polish true', 'opencode-cli-skill-polish false', 'antigravity-cli-skill-polish false',
       'pi-cli-mcp-relay true', 'opencode-cli-mcp-relay false', 'antigravity-cli-mcp-relay false'], [],
