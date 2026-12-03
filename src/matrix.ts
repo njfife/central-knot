@@ -2290,10 +2290,14 @@ const holdsFindText = (t: Table, row: ItemRow | PluginRow) => {
 interface FindAnswer { text: string; home: string; readId?: number; hits: Map<string, SearchHit>; catalog: SearchHit[] }
 /**
  * The answer in hand: the latest ask's (an older ask's answer is dropped, pagedata.ts), kept across reads and through a reply
- * that main has no index yet, until another is kept or another home is taken (findInHome). Used only for its text, home and a read no newer than it (answerFor).
+ * that main has no index yet, until another is kept or another home is taken (findInHome). Used only while its text and home
+ * are those on screen and its read is no newer than the home's (answerFor).
  */
 const findAnswer = pageData<FindAnswer>();
-/** The last kept Find answer at or behind `state.home`, used while `findAnswer.data` is ahead of `state.home.readId` (answerFor). */
+/**
+ * Kept while `findAnswer.data` is ahead of `state.home.readId` (answerFor): set when an answer ahead of the home replaces one
+ * that is not (askFind), kept through later answers that are also ahead, and let go when an answer that is not ahead is kept or another home is taken (findInHome).
+ */
 let priorAnswer: FindAnswer | undefined;
 /** Whether a Find answer belongs to a newer HomeView readId than `state.home`. */
 const aheadOfHome = (answer?: FindAnswer) => answer?.readId !== undefined && state.home?.readId !== undefined && answer.readId > state.home.readId;

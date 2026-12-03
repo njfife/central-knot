@@ -2417,7 +2417,8 @@ test('Library Find keeps its prior answer while search is ahead of HomeView: bod
       rerender();
       assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === from).length, 0, 'no-index reply does not resurrect an earlier text from priorAnswer when findAnswer is not ahead');
 
-      // 5) Home switch clears priorAnswer in findInHome.
+      // 5) Switching to another home and back: if the first Find answer back on the first home arrives ahead of it, the old visit's kept answer is not shown.
+      const homeA = state.home!;
       nextSearch = async () => ({ ready: true, home: '/tool-page-unit', readId: searchReadId, rows: searchRows });
       searchReadId = 89;
       searchRows = [{ id: from }];
@@ -2426,11 +2427,17 @@ test('Library Find keeps its prior answer while search is ahead of HomeView: bod
       searchRows = [];
       searchPublished?.();
       await settled();
+      state.home = { ...homeA, home: '/other-home', readId: 1 };
       nextSearch = async () => ({ ready: false, home: '', rows: [] });
       findInHome('/other-home');
       await settled();
+      state.home = homeA;
+      nextSearch = async () => ({ ready: true, home: '/tool-page-unit', readId: 91, rows: [] });
+      findInHome('/tool-page-unit');
+      await settled();
       rerender();
-      assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === from).length, 0, 'findInHome clears priorAnswer on home switch');
+      assert.equal(findAll(drawnTree!, el => el.attrs['data-key'] === from).length, 0,
+        'switching to another home and back does not show stale matches from the earlier visit when the first Find answer arrives ahead of the home');
     } finally { releaseRefresh(); await settled(); nextTurnPlugin = undefined; nextRefresh = undefined; nextSearch = undefined; pluginsView = null; }
   });
 });
