@@ -724,7 +724,7 @@ const withAlso = (lines: ResultLine[], also?: string): ResultLine[] =>
   !also ? lines : lines.map(line => (line.ok && /^turned off in /.test(line.text) ? { ...line, text: `${line.text}, with its ${also}`, short: `${line.short}, with its ${also}` } : line));
 
 /** Formats item-specific ResultLines for a single-item placement (Put only) or its Undo, scoped to its one tool. */
-function onlyLines(done: PluginDone[], only: OnlyRun, undo: boolean): ResultLine[] {
+export function onlyLines(done: PluginDone[], only: OnlyRun, undo: boolean): ResultLine[] {
   const mine = done.filter(step => step.tool === only.tool);
   if (!mine.length) return [];
   const { source, plugin } = mine[0]!, where = toolNames[only.tool];
@@ -1168,6 +1168,9 @@ export function closeRun(): void { endRun(); clearRun(); }
  */
 export const overRun = (outcome: Outcome | undefined): boolean =>
   !!outcome && !!pluginsResultPlace() && outcome.page === app.page && !saidInStatusBar(outcome);
+/** Whether `outcome` renders in the header in place of `market.lastRun` (shared by pluginspage.ts and pluginparts.ts). */
+export const outcomeReplacesRun = (outcome: Outcome | undefined): boolean =>
+  overRun(outcome) && (!outcome!.act || !!outcome!.rows?.length || !!outcome!.band);
 const clearRun = (place: RunPlace = placeNow()) => { runs.delete(place); problems.delete(place); };
 /**
  * The run's result with no problem line goes by itself, as a list page's result in the header does (app.ts FADE_MS); its Undo with
@@ -1178,7 +1181,7 @@ export function fadeRun(): boolean {
   const here = pluginsResultPlace();
   const last = here ? runs.get(here) : undefined;
   const goes = !!here && !!last && !problems.get(here) && !last.notes?.length && lastLines(here).every(line => line.ok);
-  if (goes) clearRun(here);
+  if (goes) { endListNews(here); clearRun(here); }
   return goes;
 }
 
@@ -1386,7 +1389,8 @@ async function runLine(click: LineClick): Promise<void> {
     : problem ? `${words.not} ${where}: ${theirs}.`
     : aim.only ? `${aim.item.name}: put in ${where}.`
     : aim.act === 'place' ? `${aim.plugin}: ${mine[0]!.report.message}`
-    : `${aim.plugin}: ${words.done.toLowerCase()} ${aim.act === 'uninstall' ? 'from' : 'in'} ${where}${aim.act === 'install' ? installedNow(aim) : also ? `, with its ${also}` : ''}.${aim.yours?.length ? ` ${yoursStay(aim.yours)}` : ''}`;
+    : aim.act === 'uninstall' ? (resultSentence(resultLines(mine, false), false) || `${aim.plugin}: wasn’t installed in ${where}.`)
+    : `${aim.plugin}: ${words.done.toLowerCase()} in ${where}${aim.act === 'install' ? installedNow(aim) : also ? `, with its ${also}` : ''}.${aim.yours?.length ? ` ${yoursStay(aim.yours)}` : ''}`;
   // An Undo only where the turn gives steps to put back (an uninstall that can't be installed again gives none: its question says so),
   // or where a click that ran nothing changed the record.
   const back = result.back ?? [], undoes = back.length > 0 || (already && recordChanged);

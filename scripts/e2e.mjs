@@ -9525,7 +9525,7 @@ async function pluginRowsFitFlow() {
         await a.click('#plugin-switch-info');
         const namedCardText = await a.run(`document.getElementById('plugin-switch-info-card')?.innerText.trim()`);
         await a.press('Escape');
-        same('when tool names are visible at 1316, Every tool (?) omits the Columns list', namedCardText, EVERY_CARD_BASE);
+        same('when tool names are visible at 1316, Plugin (?) omits the Columns list', namedCardText, EVERY_CARD_BASE);
       }
     }
     if (tools === 6 && canWriteRealHome) {
@@ -9583,7 +9583,7 @@ async function pluginRowsFitFlow() {
         [mixedFourRows.pos, mixedFourRows.groupHeight > 0 && mixedFourRows.groupHeight <= 20, mixedFourRows.whole >= 4], ['static', true, true]);
       await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
       if (await a.exists('#plugin-switch-info')) {
-        // Tab from Every tool (?) reaches the first compact tool header and shows its full name via :focus-visible::after.
+        // Tab from Plugin (?) reaches the first compact tool header and shows its full name via :focus-visible::after.
         await a.run(`document.getElementById('plugin-switch-info').focus()`);
         await a.press('Tab');
         same('at 860 compact, Tab focuses a tool header and surfaces its full name and role visibly', await a.run(`(() => {
@@ -9595,10 +9595,10 @@ async function pluginRowsFitFlow() {
         await a.click('#plugin-switch-info');
         const iconCardText = await a.run(`document.getElementById('plugin-switch-info-card')?.innerText.trim()`);
         await a.press('Escape');
-        same('at 860 compact, Every tool (?) visibly includes Columns in order', iconCardText, everyCard(expectedTools[6]));
+        same('at 860 compact, Plugin (?) visibly includes Columns in order', iconCardText, everyCard(expectedTools[6]));
         await checkCard(a, 'plugin-switch-info', everyCard(expectedTools[6]),
-          'with 6 tools at 860×528, Every tool (?) opens its card clear of the status bar');
-      } else check('with 6 tools at 860×528, Every tool (?) info mark exists', false);
+          'with 6 tools at 860×528, Plugin (?) opens its card clear of the status bar');
+      } else check('with 6 tools at 860×528, Plugin (?) info mark exists', false);
     } else if (tools === 6) {
       await sizeTo(a, ...SMALLEST); await sidebarOpen(true); await parkPointer();
       if (await a.exists('#plugin-columns-info')) {
@@ -13762,11 +13762,11 @@ echo "$@" >> "$HOME/copilot.calls"
   writeFileSync(join(home, 'fail-install'), '');
   await a.click('#plugins-undo');
   await done();
-  same('failed reinstall on Undo keeps record as uninstall left it, keeps row absent, shows failure and partial-Undo context, and Undo keeps Undo the rest accessible name and accurate hover',
+  same('failed reinstall on Undo keeps record as uninstall left it, keeps row absent, says nothing was undone, and button visibly reads Undo the rest with accurate hover',
     [readFileSync(join(home, '.central-knot/plugins.json'), 'utf8') === recAfterUninstall, await a.exists('#harness-plugin-alpha-market-shared-kit'), await a.exists('#header .plugin-problems'),
-      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Not everything was undone.'),
+      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Nothing was undone.'),
       (await a.text('#plugins-undo'))?.trim() ?? '', await a.run(`document.getElementById('plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.getElementById('plugins-undo')?.title ?? ''`)],
-    [true, false, true, true, 'Undo', 'Undo the rest', 'Installs shared-kit (alpha-market) again in Claude Code, from the marketplace, off as it was.']);
+    [true, false, true, true, 'Undo the rest', '', 'Installs shared-kit (alpha-market) again in Claude Code, from the marketplace, off as it was.']);
   rmSync(join(home, 'fail-install'));
   await a.click('#plugins-undo');
   await done();
@@ -14024,9 +14024,9 @@ async function foundOwnCopyPage() {
   await a.click(ownBtn);
   await done();
   const afterOwnText = await a.text('#header [data-outcome] .band-text');
-  same('Use the plugin’s tdd lets Pi in, says History’s own wording, leaves OpenCode untouched, refreshes the box and offers Undo',
+  same('Use the plugin’s copy lets Pi in, uses put-in wording with kept-version note, leaves OpenCode untouched, refreshes the box and offers Undo',
     [readNow(piTddPath), readNow(ocTddPath), await stateOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists('#outcome-undo'), afterOwnText],
-    [pluginTdd, pluginTdd, '2 of its 2 items are on', [], true, 'tdd: turned on in Pi. Pi’s own copy was written over and kept as a version.']);
+    [pluginTdd, pluginTdd, '2 of its 2 items are on', [], true, 'tdd: put in Pi. Pi’s own copy is kept as a version.']);
   await a.click('#outcome-undo');
   await done();
   const afterUndo = await a.run(`({ text: document.querySelector('#header [data-outcome] .band-text')?.textContent ?? '', warn: !!document.querySelector('#header [data-outcome].band-warn'), problems: [...document.querySelectorAll('#header .problem-line')].map(e => e.textContent) })`);
@@ -14052,10 +14052,30 @@ async function foundOwnCopyPage() {
   const soloBtn = '#pclash-0-kit-only-pi-cli-skill-solo';
   const kitOnlySwitch = () => a.run(`(() => { const s = document.querySelector('#pswitch-page-0-kit-only'); return [s?.getAttribute('aria-checked'), s?.classList.contains('switch-partial'), s?.title ?? '']; })()`);
   const soloLibOn = () => a.run(`(async () => (await window.centralKnot.look()).skills.library['solo']?.on ?? null)()`);
-  same('solo own copy: said once, on solo’s row with Use the plugin’s copy, nothing of it under Pi’s box, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
-    [readNow(piSoloPath), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
-      (await a.text('#plugins-result .toolbar-result-text') ?? '').includes('Saved its items in the Library.'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
-    [piSoloMine, [], [], true, ['false', false], true, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
+  same('solo own copy: box states kept-version consequence, band says the clash once with no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
+    [readNow(piSoloPath), await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
+      await a.text('#plugins-result .toolbar-result-text'), await a.exists('.plugin-problems'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
+    [piSoloMine, 'Pi has its own solo. Using the plugin’s keeps yours as a version.', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo.', false, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
+  const clashFitsColumn = () => a.run(`(() => {
+    const btn = document.querySelector(${JSON.stringify(soloBtn)});
+    const slot = btn?.closest('.skill-switch');
+    const next = slot?.nextElementSibling;
+    const br = btn?.getBoundingClientRect(), sr = slot?.getBoundingClientRect(), nr = next?.getBoundingClientRect();
+    const cs = getComputedStyle(slot.closest('.plugin-skills'));
+    return { compact: cs.getPropertyValue('--compact').trim(), stack: cs.getPropertyValue('--stack').trim(), slotWidth: Math.round(sr?.width ?? 0), inside: !!br && !!sr && br.left >= sr.left - 1 && br.right <= sr.right + 1, clearNext: !nr || br.right <= nr.left + 1 };
+  })()`);
+  await sizeTo(a, 1316, 822);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  await a.settle();
+  const clashWide = await clashFitsColumn();
+  await sizeTo(a, 860, 560);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  await a.settle();
+  const clashCompact = await clashFitsColumn();
+  await fullSize(a);
+  same('Use the plugin’s copy wraps inside its column at 1316 and in compact layout without reaching the next tool’s switch',
+    [clashWide.inside, clashWide.clearNext, clashCompact.compact, clashCompact.stack, clashCompact.slotWidth <= 66, clashCompact.inside, clashCompact.clearNext],
+    [true, true, '1', '', true, true, true]);
   await a.click('#plugins-undo');
   await done();
   same('Undo Library changes reverses Library state back while keeping Pi’s bytes identical',
@@ -14083,9 +14103,9 @@ async function foundOwnCopyPage() {
   same('after Undo and re-tick, zero-placement Pi clash keeps Whole plugin switch Off and unstriped', (await kitOnlySwitch()).slice(0, 2), ['false', false]);
   await a.click(soloBtn);
   await done();
-  same('solo Use the plugin’s solo puts the plugin’s solo in Pi, uses singular count, turns Whole plugin switch On, and keeps ordinary Undo',
+  same('solo Use the plugin’s copy puts the plugin’s solo in Pi, uses put-in wording with kept-version note and singular count, turns Whole plugin switch On, and keeps ordinary Undo',
     [readNow(piSoloPath), await stateOf('pi-cli'), await buttonsOf('pi-cli'), (await kitOnlySwitch())[0], await a.text('#header [data-outcome] .band-text'), await a.text('#outcome-undo')],
-    [pluginSolo, 'Its item is on', [], 'true', 'solo: turned on in Pi. Pi’s own copy was written over and kept as a version.', 'Undo']);
+    [pluginSolo, 'Its item is on', [], 'true', 'solo: put in Pi. Pi’s own copy is kept as a version.', 'Undo']);
   await a.click('#outcome-undo');
   await done();
   same('solo Undo restores Pi’s solo copy byte for byte, turns Your tools switch Off, and shows the clash button again',
@@ -32295,13 +32315,13 @@ async function pluginPageSaysLessFlow() {
     [true, true, [['cannot', '–', 'SPAN', 'img'], ['cannot', '–', 'SPAN', 'img'], ['cannot', '–', 'SPAN', 'img'], ['cannot', '–', 'SPAN', 'img']]]);
   await openPluginPage('only-notes');
   await until(() => a.exists('#pfile-0-CLAUDE-md'));
-  same('instructions-only plugin keeps the plain advice with no link or button to Instructions and omits live install controls',
-    [await a.text('#plugin-only-instructions'),
-      await a.exists('#plugin-only-instructions button, #plugin-only-instructions a'),
-      await a.exists('#plugin-only-instructions-open'),
+  same('uninstalled instructions-only plugin omits the empty Whole plugin panel and states the fact in the instruction files heading',
+    [await a.exists('.plugin-panel'),
+      await a.exists('#plugin-only-instructions'),
       await a.exists('#pswitch-page-0-only-notes'),
-      await a.exists('.plugin-tool-rows')],
-    ['No tool reads these files by itself.', false, false, false, false]);
+      await a.exists('.plugin-tool-rows'),
+      await a.text('#plugin-sec-instructions')],
+    [false, false, false, false, 'Instruction files (1), not read by themselves']);
   await a.click('#pfile-0-CLAUDE-md');
   check('its instruction file opens right here on the plugin page', (await a.text('.plugin-file') ?? '').includes('Copy these conventions into your own instructions.'), await a.text('.plugin-page'));
 

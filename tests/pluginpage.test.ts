@@ -473,7 +473,7 @@ test('Instructions-only plugin hides live checkboxes when uninstalled, keeps off
     onlyInstructions: true, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
   };
 
-  // 1. Uninstalled instructions-only (from plugin.onlyInstructions, before detail even loads): heading + hint only, no master switch and no tool boxes.
+  // 1. Uninstalled instructions-only (from plugin.onlyInstructions, before detail even loads): empty Whole plugin panel omitted.
   setup(tools);
   const uninstalledEntry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
@@ -483,7 +483,7 @@ test('Instructions-only plugin hides live checkboxes when uninstalled, keeps off
   const base1 = baseView(tools, uninstalledEntry);
   const sw1 = withSwitches(base1, uninstalledEntry);
   const page1 = renderPage({ ...base1, marketplaces: [sw1] }, sw1);
-  assert.equal(textOf(findById(page1, 'plugin-only-instructions')), 'No tool reads these files by itself.');
+  assert.equal(findNode(page1, el => el.className.split(/\s+/).includes('plugin-panel')), undefined, 'empty Whole plugin panel omitted when uninstalled');
   assert.equal(findById(page1, 'pswitch-page-0-only-notes'), undefined, 'master switch omitted when uninstalled');
   assert.equal(findNode(page1, el => el.className.split(/\s+/).includes('plugin-tool-rows')), undefined, '.plugin-tool-rows omitted when uninstalled');
 
@@ -1592,7 +1592,7 @@ test('Plugin inline file viewer renders per-holder path, Show in folder, and Cop
     assert.match(css, /\.plugin-fold-cell\s+\.content\s*\{[^}]*max-height:/, 'marketplace fold keeps scroll cap');
     assert.match(css, /@container\s+plugin-col\s*\(width\s*<\s*920px\)\s*\{[^}]*data-cols="6"[^}]*--compact:\s*1/, '6-slot compacts below 920px');
     assert.match(css, /@container\s+plugin-col\s*\(width\s*<\s*760px\)\s*\{[^}]*data-cols="6"[^}]*--stack:\s*1/, '6-slot stacks below 760px');
-    assert.match(css, /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{[^}]*\.switch\.switch-partial\[aria-checked="true"\]\s*\{[^}]*#[0-9a-f]{6}/i, 'dark partial switch uses opaque high-contrast stripe');
+    assert.match(css, /@media\s*\(prefers-color-scheme:\s*dark\)\s*\{[^}]*\.switch\.switch-partial\[aria-checked="true"\][^{]*\{[^}]*#[0-9a-f]{6}/i, 'dark partial switch uses opaque high-contrast stripe');
   } finally {
     delete api.showFile;
   }
@@ -2560,4 +2560,133 @@ test('Plugin page item switch: toggling a linked item uses "<item>: taken out of
   } finally {
     delete api.look; delete api.plugins; delete api.applySkills; delete api.refresh;
   }
+});
+
+test('Clash box states kept-version consequence on the page, Use the plugin’s copy says "put in" after a clash, and item switch Undo uses History’s sentence', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  setup(tools);
+  const comp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit', components: comp }],
+    states: { 'audit-kit': {} },
+    items: {
+      'audit-kit': {
+        on: { 'pi-cli': 0, 'opencode-cli': 0 },
+        of: { 'pi-cli': 1, 'opencode-cli': 1 },
+        lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli'] }],
+        notIn: { 'pi-cli': { reasons: ['Pi has its own audit-check.'], tickHelps: false, nonClash: [] } },
+        clashes: [{ tool: 'pi-cli', kind: 'skill', key: 'audit-check', name: 'audit-check', clash: 'own' }],
+      },
+    },
+  };
+  const v0 = baseView(tools, entry);
+  const sw = withSwitches(v0, entry, { on: true, except: ['claude-cli', 'opencode-cli'] });
+  state.home = {
+    ...baseHome(tools),
+    readId: 1,
+    skills: {
+      tools,
+      items: [{ key: 'audit-check', name: 'audit-check', copies: { 'pi-cli': { hash: 'own-h', at: 1 } }, paths: { 'pi-cli': '/tmp/h/.pi/agent/skills/audit-check' }, cannot: {}, fromSource: { link: 'plugin:audit-kit@team', label: 'audit-kit' }, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['pi-cli'], current: [] } }],
+      notices: [],
+      library: { 'audit-check': { key: 'audit-check', name: 'audit-check', hash: 'plug-h', on: true, except: ['pi-cli', 'opencode-cli'], applied: {}, source: 'plugin-audit-kit', versions: [{ hash: 'plug-h', at: '2026-01-01T00:00:00Z' }] } },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+  const detail: PluginDetail = {
+    skills: [{ name: 'audit-check', description: 'Checks PRs.', text: '# Audit', path: 'skills/audit-check' }],
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+  };
+  market.details.set('/markets/team\u0000audit-kit', { reading: false, value: detail });
+  const v = { ...v0, marketplaces: [sw] };
+  const page = renderPage(v, sw, 0);
+  const piBox = findNode(page, el => el.attrs['data-tool'] === 'pi-cli' && el.className.includes('plugin-tool'))!;
+  assert.match(textOf(piBox), /Pi has its own audit-check\. Using the plugin’s keeps yours as a version\./, 'box states kept-version consequence on the page');
+  const clashBtn = findById(page, 'pclash-0-audit-kit-pi-cli-skill-audit-check')!;
+  assert.equal(clashBtn.attrs['aria-description'], 'Replaces Pi’s audit-check; Pi’s copy is kept as a version, and Undo puts it back.');
+
+  // Clicking Use the plugin’s copy says "audit-check: put in Pi. Pi’s own copy is kept as a version."
+  state.page = 'plugins';
+  state.outcome = undefined;
+  const readOutcome = () => state.outcome;
+  let historyEvents: Record<string, unknown>[] = [];
+  api.look = async () => state.home;
+  api.plugins = async () => v;
+  api.history = async () => ({ events: historyEvents, days: 30 });
+  api.applySkills = async () => {
+    historyEvents = [{
+      id: 'ev-clash', at: '2026-01-01T00:00:00Z', of: 'skill', key: 'audit-check', item: 'audit-check', kind: 'on', only: 'pi-cli',
+      losers: [{ tool: 'pi-cli', hash: 'own-h' }], tookFrom: [{ tool: 'pi-cli', hash: 'own-h' }],
+    }];
+    return { results: [{ item: 'audit-check', harness: 'pi-cli', outcome: 'written', message: 'Written.' }], writes: 1, reloads: [], made: ['ev-clash'] };
+  };
+  api.refresh = async () => state.home;
+  try {
+    clashBtn.click();
+    for (let i = 0; i < 40 && !readOutcome(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(readOutcome()?.text, 'audit-check: put in Pi. Pi’s own copy is kept as a version.');
+
+    // Item switch Undo says History's sentence (not "Undone: ... is as before.").
+    state.outcome = undefined;
+    const ocSwitch = findById(page, 'pitem-0-audit-kit-opencode-cli-skill-audit-check')!;
+    api.applySkills = async () => {
+      (state.home!.skills.library['audit-check'] as { except: HarnessId[] }).except = ['pi-cli'];
+      historyEvents = [{ id: 'ev-oc', at: '2026-01-01T00:00:00Z', of: 'skill', key: 'audit-check', item: 'audit-check', kind: 'on', only: 'opencode-cli', losers: [{ tool: 'opencode-cli' }] }];
+      return { results: [{ item: 'audit-check', harness: 'opencode-cli', outcome: 'written', message: 'Written.' }], writes: 1, reloads: [], made: ['ev-oc'] };
+    };
+    api.restore = async () => {
+      (state.home!.skills.library['audit-check'] as { except: HarnessId[] }).except = ['pi-cli', 'opencode-cli'];
+      historyEvents = [
+        { id: 'ev-oc', at: '2026-01-01T00:00:00Z', of: 'skill', key: 'audit-check', item: 'audit-check', kind: 'on', only: 'opencode-cli', losers: [{ tool: 'opencode-cli' }], undoneBy: 'ev-oc-undo' },
+        { id: 'ev-oc-undo', at: '2026-01-01T00:00:01Z', of: 'skill', key: 'audit-check', item: 'audit-check', kind: 'off', only: 'opencode-cli', losers: [{ tool: 'opencode-cli' }] },
+      ];
+      return { results: [{ item: 'audit-check', harness: 'opencode-cli', outcome: 'removed', message: 'Removed.' }], writes: 1, reloads: [], made: ['ev-oc-undo'] };
+    };
+    ocSwitch.click();
+    for (let i = 0; i < 40 && !readOutcome(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(readOutcome()?.text, 'audit-check: put in OpenCode.');
+    const undoAct = readOutcome()?.act;
+    assert.ok(undoAct, 'item switch offers Undo');
+    state.outcome = undefined;
+    undoAct!.run();
+    for (let i = 0; i < 40 && !readOutcome(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(readOutcome()?.text, 'audit-check: kept out of OpenCode: its copy there was removed. Central Knot keeps it.');
+  } finally {
+    delete api.look; delete api.plugins; delete api.history; delete api.applySkills; delete api.refresh; delete api.restore;
+  }
+});
+
+test('Uninstalled instructions-only plugin omits the empty Whole plugin panel while keeping it when installed', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  const uninstalledEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'style-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/style-notes', onlyInstructions: true }],
+    states: { 'style-notes': {} },
+  };
+  const v0 = baseView(tools, uninstalledEntry);
+  const sw = withSwitches(v0, uninstalledEntry);
+  market.details.set('/markets/team\u0000style-notes', {
+    reading: false,
+    value: { skills: [], commands: [], agents: [], instructions: [{ name: 'CLAUDE.md', description: '', text: 'Rules.', path: 'CLAUDE.md' }], onlyInstructions: true, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true },
+  });
+  const page = renderPage({ ...v0, marketplaces: [sw] }, sw, 0);
+  assert.equal(findNode(page, el => el.className.split(/\s+/).includes('plugin-panel')), undefined, 'empty Whole plugin panel is omitted when uninstalled');
+  assert.equal(textOf(findById(page, 'plugin-sec-instructions')), 'Instruction files (1), not read by themselves');
+});
+
+test('Shared differCopies helper and CSS column-wrapping and stripe-sharing rules hold', async () => {
+  const filesMod = await import('../src/pluginfiles.ts') as Record<string, unknown>;
+  assert.equal(typeof filesMod.differCopies, 'function', 'pluginfiles exports shared differCopies helper');
+  const differCopies = filesMod.differCopies as (part: { key: string; name: string; description: string; copies: { who: string; text: string; marketplace: boolean }[] }, offeredRead: boolean) => unknown[];
+  assert.equal(differCopies({ key: 'a', name: 'a', description: '', copies: [{ who: 'Marketplace', text: 'new', marketplace: true }, { who: 'Copilot CLI', text: 'old', marketplace: false }] }, true).length, 1);
+  assert.equal(differCopies({ key: 'a', name: 'a', description: '', copies: [{ who: 'Claude Code', text: 'old', marketplace: false }] }, true).length, 1);
+  assert.equal(differCopies({ key: 'a', name: 'a', description: '', copies: [{ who: 'Claude Code', text: 'old', marketplace: false }] }, false).length, 0);
+
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const microRule = css.match(/\.skill-switch\s+\.btn\.micro\s*\{[^}]+\}/)?.[0] ?? '';
+  assert.match(microRule, /max-width:\s*100%/, 'clash button caps width to its column');
+  assert.match(microRule, /flex:\s*0\s+1\s+auto|flex-shrink:\s*1/, 'clash button shrinks inside flex column');
+  assert.match(css, /\.switch\.switch-partial\[aria-checked="true"\],\s*\.plugin-legend-switch\s*\{/, 'legend stripe shares .switch-partial rule');
+  assert.equal((css.match(/repeating-linear-gradient\(135deg, var\(--switch-on\)/g) ?? []).length, 2, 'legend stripe shares light and dark gradients without duplication');
 });

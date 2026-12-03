@@ -776,11 +776,11 @@ test('A tool’s box clicked on the list: its result sits after the row’s part
   try {
     const page = setup(view);
     findById(page(), 'pcell-0-kit-pi-cli')!.onclick!({ stopPropagation() {} });
-    for (let tries = 0; tries < 50 && !/kit: turned on/.test(textOf(findNode(page(), el => el.className.includes('plugin-click')))); tries++) await flush();
+    for (let tries = 0; tries < 50 && !/Items put in Pi\./.test(textOf(findNode(page(), el => el.className.includes('plugin-click')))); tries++) await flush();
     const row = findNode(page(), el => el.attrs['data-plugin'] === 'kit')!;
     const meta = findNode(row, el => el.className.includes('plugin-row-meta'))!;
     const line = findNode(row, el => el.className.includes('plugin-row-line'))!;
-    assert.match(textOf(findNode(meta, el => el.className.includes('plugin-click'))), /kit: turned on in Pi\./, 'the result, in the strip');
+    assert.match(textOf(findNode(meta, el => el.className.includes('plugin-click'))), /Items put in Pi\./, 'the result, in the strip');
     assert.ok(findById(meta, 'pparts-0-kit'), 'beside the parts button');
     assert.deepEqual([textOf(findNode(line, el => el.className.includes('plugin-row-about'))), line.attrs.inert, line.attrs['aria-hidden'], findAll(row, el => el.className.includes('plugin-row-slot')).length],
       ['Main kit.', undefined, undefined, 0], 'the description stays, nothing hidden or inert');
@@ -1072,7 +1072,7 @@ test('Plugins header refusal lead names exact failed tool(s) for a single plugin
     };
     undoLast();
     for (let i = 0; i < 40 && !market.lastRun?.undo; i++) await flush();
-    assert.equal(resultText().text, 'audit-kit didn’t go through in Claude Code. Not everything was undone.');
+    assert.equal(resultText().text, 'audit-kit didn’t go through in Claude Code. Nothing was undone.');
   } finally {
     setRenderer(() => {});
     delete api.turnPlugin; delete api.plugins; delete api.refresh; delete api.updatePlugin; delete api.undoPluginTurn;
@@ -1377,7 +1377,8 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     assert.equal(undoLabel(), 'Undo Library changes', 'Library-prep blocked Pi clash uses plain-English Undo label');
     const prepNodes = pluginsResult();
     const prepText = textOf(prepNodes[0] as unknown as FakeNode);
-    assert.match(prepText, /Saved its items in the Library\./, 'result sentence states Library save in plain English');
+    assert.equal(prepNodes.length, 1, 'single-item-tool clash inlines the reason once with no duplicate problem band');
+    assert.match(prepText, /audit-kit didn’t go into Pi:/, 'single-item-tool clash states the reason once on line 1');
     const prepUndo = findById(prepNodes[0] as unknown as FakeNode, 'plugins-undo')!;
     assert.equal(textOf(prepUndo), 'Undo');
     assert.equal(prepUndo.attrs['aria-label'], 'Undo Library changes');
@@ -1638,7 +1639,7 @@ test('Plugin marketplaces list: Plugin header with (?) omits Add prose, group he
     const wholeGroup = groups.find(el => textOf(el) === 'Whole plugin')!;
     const itemsGroup = groups.find(el => textOf(el) === 'Plugin items')!;
     assert.equal(wholeGroup.attrs.title, 'Installs or turns the whole plugin on or off.');
-    assert.equal(itemsGroup.attrs.title, 'Puts its eligible items in or takes them out.');
+    assert.equal(itemsGroup.attrs.title, 'Puts its skills, agents and MCP servers in or takes them out.');
 
     // Legend keys visible striped switch outside Select; hides when filtered out or in Select.
     const legend1 = findNode(page(), el => el.className.includes('plugin-legend'))!;
@@ -1709,7 +1710,7 @@ test('Plugin Undo buttons visibly read "Undo" with accessible detail and visible
     assert.equal(undo1.attrs['aria-label'], 'Undo kit in Claude Code', 'accessible name preserves specific reversal');
     assert.ok((undo1.attrs['aria-description'] ?? '').length > 0, 'aria-description mirrors tooltip');
 
-    // 2. Partial Undo with both a succeeded step and a surviving step: visible text says "Not everything was undone.", button says "Undo", aria-label says "Undo the rest".
+    // 2. Partial Undo with both a succeeded step and a surviving step: visible text says "Not everything was undone.", button says "Undo the rest".
     market.lastRun = {
       home: '/tmp/h',
       place: 'plugins',
@@ -1723,16 +1724,152 @@ test('Plugin Undo buttons visibly read "Undo" with accessible detail and visible
     const res2 = pluginsResult()[0] as unknown as FakeNode;
     assert.match(textOf(findNode(res2, el => el.className.includes('toolbar-result-text'))), /Not everything was undone\./, 'visible partial-Undo context stays in toolbar result');
     const undo2 = findById(res2, 'plugins-undo')!;
-    assert.equal(textOf(undo2), 'Undo', 'partial Undo button visibly reads Undo');
-    assert.equal(undo2.attrs['aria-label'], 'Undo the rest', 'partial Undo keeps Undo the rest accessible name');
+    assert.equal(textOf(undo2), 'Undo the rest', 'partial Undo button visibly reads Undo the rest');
+    assert.equal(undo2.attrs['aria-label'], undefined, 'no redundant aria-label when visible text is already Undo the rest');
 
-    // 3. runBand() also keeps visible "Not everything was undone." and "Undo" button label.
+    // 3. runBand() also keeps visible "Not everything was undone." and "Undo the rest" button label.
     const band = runBand() as unknown as FakeNode;
     assert.match(textOf(findNode(band, el => el.className.includes('band-text'))), /Not everything was undone\./, 'runBand keeps visible partial-Undo context');
     const bandUndo = findById(band, 'plugins-undo')!;
-    assert.equal(textOf(bandUndo), 'Undo');
-    assert.equal(bandUndo.attrs['aria-label'], 'Undo the rest');
+    assert.equal(textOf(bandUndo), 'Undo the rest');
+    assert.equal(bandUndo.attrs['aria-label'], undefined);
 
+    closeRun();
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin; delete api.plugins; delete api.refresh;
+  }
+});
+
+test('Partial Undo visibly reads "Undo the rest", held reversals still state "Not everything was undone.", and empty/all-failed Undos say "Nothing was undone."', async () => {
+  const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
+  const { closeRun } = await import('../src/pluginstate.ts');
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'incident-response-and-release-triage', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit' }],
+    states: {},
+  };
+  const view = makeView([entry], ['claude-cli', 'pi-cli']);
+  try {
+    setup(view);
+    // 1. Retryable partial Undo: button visibly reads "Undo the rest" and text includes "Not everything was undone."
+    market.lastRun = {
+      home: '/tmp/h', place: 'plugins', undo: true,
+      done: [
+        { source: '/markets/team', marketName: 'team', plugin: 'incident-response-and-release-triage', tool: 'pi-cli', action: 'items-back', report: { tool: 'pi-cli', outcome: 'installed', changed: true, message: 'Back.', runs: [] } },
+        { source: '/markets/team', marketName: 'team', plugin: 'incident-response-and-release-triage', tool: 'claude-cli', action: 'plugin-on', report: { tool: 'claude-cli', outcome: 'failed', changed: false, message: 'Refused.', runs: [] } },
+      ],
+      rest: [{ source: '/markets/team', marketName: 'team', plugin: 'incident-response-and-release-triage', tool: 'claude-cli', action: 'plugin-on' }],
+    };
+    const res1 = pluginsResult()[0] as unknown as FakeNode;
+    assert.equal(textOf(findById(res1, 'plugins-undo')), 'Undo the rest');
+    assert.match(textOf(findNode(res1, el => el.className.includes('toolbar-result-text'))), /Not everything was undone\./);
+    const band1 = runBand() as unknown as FakeNode;
+    assert.equal(textOf(findById(band1, 'plugins-undo')), 'Undo the rest');
+    assert.match(textOf(findNode(band1, el => el.className.includes('band-text'))), /Not everything was undone\./);
+
+    // 2. Partial Undo where the leftover reversal was held (settled by notUndone, so no retry button): still says "Not everything was undone."
+    market.lastRun = {
+      home: '/tmp/h', place: 'plugins', undo: true,
+      done: [
+        { source: '/markets/team', marketName: 'team', plugin: 'incident-response-and-release-triage', tool: 'claude-cli', action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', changed: true, message: 'Removed.', runs: [] } },
+        { source: '/markets/team', marketName: 'team', plugin: 'incident-response-and-release-triage', tool: 'pi-cli', action: 'items-back', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'notes: changed in Pi since it was put there, so it stays there, yours now.', runs: [] } },
+      ],
+      rest: [],
+    };
+    const res2 = pluginsResult()[0] as unknown as FakeNode;
+    assert.equal(findById(res2, 'plugins-undo'), undefined, 'held reversal offers no retry button');
+    assert.match(textOf(findNode(res2, el => el.className.includes('toolbar-result-text'))), /Not everything was undone\./);
+    const band2 = runBand() as unknown as FakeNode;
+    assert.equal(findById(band2, 'plugins-undo'), undefined);
+    assert.match(textOf(findNode(band2, el => el.className.includes('band-text'))), /Not everything was undone\./);
+
+    // 3. Total-failure Undo (nothing succeeded): says "Nothing was undone." both with retry button and when held.
+    market.lastRun = {
+      home: '/tmp/h', place: 'plugins', undo: true,
+      done: [
+        { source: '/markets/team', marketName: 'team', plugin: 'incident-response-and-release-triage', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', changed: false, message: 'Refused.', runs: [] } },
+      ],
+      rest: [{ source: '/markets/team', marketName: 'team', plugin: 'incident-response-and-release-triage', tool: 'claude-cli', action: 'install' }],
+    };
+    const res3 = pluginsResult()[0] as unknown as FakeNode;
+    assert.match(textOf(findNode(res3, el => el.className.includes('toolbar-result-text'))), /Nothing was undone\./);
+    assert.doesNotMatch(textOf(findNode(res3, el => el.className.includes('toolbar-result-text'))), /Not everything was undone\./);
+    assert.equal(textOf(findById(res3, 'plugins-undo')), 'Undo the rest');
+    const band3 = runBand() as unknown as FakeNode;
+    assert.match(textOf(findNode(band3, el => el.className.includes('band-text'))), /Nothing was undone\./);
+
+    market.lastRun = {
+      home: '/tmp/h', place: 'plugins', undo: true,
+      done: [
+        { source: '/markets/team', marketName: 'team', plugin: 'incident-response-and-release-triage', tool: 'pi-cli', action: 'items-back', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'notes: changed in Pi since it was put there, so it stays there, yours now.', runs: [] } },
+      ],
+      rest: [],
+    };
+    const res4 = pluginsResult()[0] as unknown as FakeNode;
+    assert.match(textOf(findNode(res4, el => el.className.includes('toolbar-result-text'))), /Nothing was undone\./);
+    assert.equal(findById(res4, 'plugins-undo'), undefined);
+
+    // 4. Empty-done retryable Undo fallback also says "Nothing was undone."
+    market.lastRun = {
+      home: '/tmp/h', place: 'plugins', undo: true, done: [],
+      rest: [{ source: '/markets/team', marketName: 'team', plugin: 'incident-response-and-release-triage', tool: 'claude-cli', action: 'install' }],
+    };
+    const res5 = pluginsResult()[0] as unknown as FakeNode;
+    assert.equal(textOf(findNode(res5, el => el.className.includes('toolbar-result-text'))), 'Nothing was undone.');
+    closeRun();
+  } finally {
+    setRenderer(() => {});
+  }
+});
+
+test('Single-item-tool clash says the reason once in the header band without duplicating a problem line, Select unselectable rows are non-action focusable targets with reason, and Plugin items hover names skills, agents and MCP servers', async () => {
+  const { pluginsResult } = await import('../src/pluginspage.ts');
+  const { closeRun, turnPlugin } = await import('../src/pluginstate.ts');
+  const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit', components: skillComp },
+      { name: 'style-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/style-notes', onlyInstructions: true },
+    ],
+    states: { 'audit-kit': {}, 'style-notes': {} },
+  };
+  const view = makeView([entry], ['claude-cli', 'pi-cli']);
+  api.plugins = async () => view;
+  api.refresh = async () => state.home;
+  api.turnPlugin = async () => ({
+    done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Pi has its own audit-check.', runs: [] } }],
+    before: null,
+    back: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'items-back', items: [{ kind: 'skill', key: 'audit-check', on: false, except: ['pi-cli'], unplaced: true }], tools: ['pi-cli'] }],
+    recorded: true,
+  });
+  try {
+    const page = setup(view);
+    // Plugin items hover names skills, agents and MCP servers.
+    const groups = findAll(page(), el => el.className.split(/\s+/).includes('plugin-head-group'));
+    assert.equal(groups.find(el => textOf(el) === 'Plugin items')?.attrs.title, 'Puts its skills, agents and MCP servers in or takes them out.');
+
+    // Select mode: unselectable style-notes row name is not a button, has no click action, is keyboard-focusable, and carries reason as description and hover.
+    findById(page(), 'plugins-select')!.click();
+    const notesRow = findNode(page(), el => el.attrs['data-plugin'] === 'style-notes')!;
+    const notesName = findById(notesRow, 'popen-0-style-notes')!;
+    assert.notEqual(notesName.tag, 'button', 'unselectable row name is not an action button');
+    assert.equal(notesName.onclick, undefined, 'unselectable row name has no click handler');
+    assert.equal(notesRow.onclick, undefined, 'unselectable row has no row click handler');
+    assert.equal(notesName.attrs.tabindex, '0', 'keyboard focus can land on the unselectable row name');
+    assert.equal(notesName.attrs['aria-description'], 'No tool reads these files by itself.');
+    assert.equal(notesName.attrs.title, 'No tool reads these files by itself.');
+    findById(page(), 'plugins-select')!.click();
+
+    // Single-item-tool clash band: said once on line 1, no duplicate .plugin-problems band below.
+    turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
+    for (let i = 0; i < 40 && !market.lastRun; i++) await flush();
+    const bands = pluginsResult();
+    assert.equal(bands.length, 1, 'no duplicate .plugin-problems band below line 1');
+    assert.equal(textOf(findNode(bands[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text'))), 'audit-kit didn’t go into Pi: Pi has its own audit-check.');
+    assert.equal(textOf(findById(bands[0] as unknown as FakeNode, 'plugins-undo')), 'Undo');
+    assert.equal(findById(bands[0] as unknown as FakeNode, 'plugins-undo')?.attrs['aria-label'], 'Undo Library changes');
     closeRun();
   } finally {
     setRenderer(() => {});

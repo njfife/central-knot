@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { batches, consequentialRun, notUndone, resultLines, resultParts, resultSentence, reverse, runPlan, shortOf, undoTitle, unreachedOps, type PlanApi, type PluginDone, type PluginOp, type ResultLine } from '../src/pluginplan.ts';
 import type { ActionReport, HarnessId } from '../src/types.ts';
 
@@ -144,15 +145,12 @@ test('The toolbar counts three or more tools; the full sentence names them', () 
   const lines = resultLines(done);
   assert.equal(lines[0]!.text, 'installed in Claude Code, Copilot CLI and Codex');
   assert.deepEqual(resultParts(lines, false, { short: true }), [{ plugin: 'pdf', source: 'anthropics/skills' }, ': installed in 3 tools', '.']);
-  // On a plugin's own page its name is left out, but not where the sentence names another plugin too: each result said once, named.
-  const two = resultLines([{ ...done[0]!, plugin: 'docs' }, done[0]!]);
   const twoSame: ResultLine[] = [
     { source: '/m', plugin: 'alpha', ok: true, text: 'its items put in OpenCode', short: 'its items put in OpenCode' },
     { source: '/m', plugin: 'beta', ok: true, text: 'its items put in OpenCode', short: 'its items put in OpenCode' },
   ];
   assert.deepEqual(resultParts(twoSame, false, { short: true }), [{ plugin: 'alpha', source: '/m' }, ': its items put in OpenCode', '; ', { plugin: 'beta', source: '/m' }, ': its items put in OpenCode', '.']);
   assert.deepEqual(resultParts(twoSame, false, { short: true, group: true }), [{ plugin: 'alpha', source: '/m' }, ' and ', { plugin: 'beta', source: '/m' }, ': its items put in OpenCode', '.']);
-  assert.deepEqual(resultParts(two, false, { here: { plugin: 'pdf', source: 'anthropics/skills' } }).filter(part => typeof part !== 'string').map(part => (part as { plugin: string }).plugin), ['docs', 'pdf']);
 });
 
 test('A skill’s switch runs between installs and removals, its Undo turns it back, and the report names the skill', () => {
@@ -251,4 +249,7 @@ test('Item Undo results use possessive single-plugin grammar, plural grouped gra
   };
   assert.deepEqual(resultParts([onlyLine], false, { short: true, group: true }), ['release-notes: put in Pi', '.']);
   assert.equal(resultSentence([onlyLine], false), 'release-notes: put in Pi.');
+  const planSource = readFileSync(new URL('../src/pluginplan.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(planSource, /\bcapitalized\b/, 'dead capitalized helper removed with dead here option');
+  assert.doesNotMatch(planSource, /here\?:\s*\{/, 'dead here option removed from resultParts');
 });

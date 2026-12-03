@@ -3570,3 +3570,20 @@ test('Own-copy clash wording drops the "never written over" contradiction and re
     assert.equal(piStep?.report.message, 'Pi has its own notes.');
   } finally { await box.cleanup(); }
 });
+
+test('Undoing a Put only skill whose copy in Pi was edited since holds that reversal and leaves nothing retryable for notUndone', async () => {
+  const { notUndone } = await import('../src/pluginplan.ts');
+  const box = await notesOnly();
+  try {
+    const put1 = await box.only('notes');
+    assert.equal(put1.done.find(step => step.tool === 'pi-cli')?.report.outcome, 'installed');
+    // User edits Pi's copy on disk so it becomes his own copy.
+    await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'Edited by hand in Pi'));
+    const undone = await box.undo(put1);
+    const piStep = undone.done.find(step => step.tool === 'pi-cli');
+    assert.equal(piStep?.report.outcome, 'held', 'edited copy is held on Undo');
+    assert.match(piStep?.report.message ?? '', /changed in Pi since it was put there/);
+    assert.deepEqual(notUndone(put1.back!, undone.done), [], 'held items-back reversal is settled with nothing to retry');
+    assert.equal(await readFile(box.pi('skills/notes/SKILL.md'), 'utf8'), skill('notes', 'Edited by hand in Pi'));
+  } finally { await box.cleanup(); }
+});

@@ -772,9 +772,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* A switch that can't be used now (a found item with nothing to take in, a preview-only home): it looks unavailable. */
 .switch:disabled, .switch[aria-disabled="true"] { opacity: 0.4; cursor: not-allowed; }
 /* On in some tools only (kept out of others by the person, or switched off in a tool's own settings): on, its track striped, so it never reads as on everywhere nor as halfway. */
-.switch.switch-partial[aria-checked="true"] { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, color-mix(in oklab, var(--switch-on) 52%, var(--switch-off)) 4px 7px); }
+.switch.switch-partial[aria-checked="true"], .plugin-legend-switch { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, color-mix(in oklab, var(--switch-on) 52%, var(--switch-off)) 4px 7px); }
 @media (prefers-color-scheme: dark) {
-  .switch.switch-partial[aria-checked="true"] { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, #064e3b 4px 7px); }
+  .switch.switch-partial[aria-checked="true"], .plugin-legend-switch { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, #064e3b 4px 7px); }
 }
 /* Draw the focus ring outside the track so an off switch never looks filled in with the focus colour. */
 .switch:focus-visible { outline-offset: 2px; }
@@ -1842,6 +1842,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-row-name { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; padding: 8px 10px 8px 0; text-align: left; }
 .plugin-row-name > span { max-width: 100%; }
 .plugin-row-open { all: unset; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+.plugin-row.plugin-row-unselectable, .plugin-row-open.plugin-row-unselectable { cursor: default; }
 .plugin-row-title { font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .plugin-chip { padding: 0 7px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--ink-faint); }
 /*
@@ -1889,9 +1890,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .cannot-dash { font-weight: 700; line-height: 1; color: var(--ink-soft); }
 .plugin-add { border-color: color-mix(in oklab, var(--ink) 42%, transparent); color: var(--ink); }
 .plugin-legend { padding: 10px 16px 0; }
-.plugin-legend-switch { position: relative; display: inline-block; flex: none; width: 28px; height: 16px; border-radius: 999px; background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, color-mix(in oklab, var(--switch-on) 52%, var(--switch-off)) 4px 7px); }
+.plugin-legend-switch { position: relative; display: inline-block; flex: none; width: 28px; height: 16px; border-radius: 999px; }
 .plugin-legend-switch::after { content: ""; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 30%); }
-@media (prefers-color-scheme: dark) { .plugin-legend-switch { background: repeating-linear-gradient(135deg, var(--switch-on) 0 4px, #064e3b 4px 7px); } }
 /* The description repeated under About is for narrow content only, where the Plugins tab leaves it out. */
 .about-only-narrow { display: none; margin: 0 0 10px; }
 /* The key draws each mark as the list does: plain, with no box. */
@@ -2035,7 +2035,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .skill-switch-tool { gap: 3px; }
 }
 .skill-switch { position: relative; min-height: 22px; }
-.skill-switch .btn.micro { height: auto; min-height: 22px; padding: 2px 4px; white-space: normal; text-align: center; line-height: 1.2; }
+.skill-switch .btn.micro { flex: 0 1 auto; min-width: 0; max-width: 100%; height: auto; min-height: 22px; padding: 2px 4px; white-space: normal; overflow-wrap: break-word; text-align: center; line-height: 1.2; }
 /* Narrow group widths: tighten and stack columns uniformly across groups in a section so Pi and OpenCode stay aligned vertically. */
 .plugin-page .skill-switch-short { display: none; }
 @container plugin-col (width < 540px) { .plugin-skills { --stack: 1; } }

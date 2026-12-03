@@ -127,17 +127,13 @@ export function differsIn(part: FilePart): FileCopy[] {
 const fileCaption = (kind: FileKind, holders: FileCopy[], distinct: number) =>
   `${fileKinds[kind].file} · ${distinct === 1 && holders.length > 1 ? 'the same in ' : ''}${holdersLine(holders)}`;
 
-/**
- * Under a closed row's description: which tools' copies differ from the marketplace's; or, for a part the marketplace's
- * copy doesn't have while its files were read (`offeredRead`), which tools have it ("Only in Claude Code (0.9.0)", as when
- * a skill moved between releases). Nothing otherwise.
- */
-function differsNote(part: FilePart, differs: FileCopy[], offeredRead: boolean) {
-  if (differs.length) {
-    return versionNote(`${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy`);
-  }
-  return offeredRead && !part.copies.some(copy => copy.marketplace) ? versionNote(`Only in ${holdersLine(part.copies)}`) : null;
-}
+/** Copies that trigger a differing-copy or "Only in …" warning (shared with pluginpage.ts to suppress duplicate Update controls). */
+export const differCopies = (part: FilePart, offeredRead: boolean, differs = differsIn(part)): FileCopy[] =>
+  (differs.length ? differs : offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : []);
+
+/** Under a closed row's description: which tools' copies differ from the marketplace's, or "Only in …" when absent there. */
+const differsNote = (differs: FileCopy[], copies: FileCopy[]) =>
+  (!copies.length ? null : versionNote(differs.length ? `${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : `Only in ${holdersLine(copies)}`));
 
 /** Holder-labelled path footer with Show in folder and Copy path for each real local file sharing one text block. */
 function fileFooter(id: string, holders: FileCopy[], blockIndex: number): HTMLElement | null {
@@ -218,8 +214,8 @@ export function fileGroup(
           note && actions.length ? h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·') : null,
           actions.length ? h('span.plugin-part-actions', {}, actions) : null)
         : null;
-      const differ = differsNote(part, differs, offeredRead);
-      const differRow = differ ? h('div.plugin-part-differs', {}, differ, state.update?.(kind, part, differs.length ? differs : part.copies, id) ?? null) : null;
+      const copies = differCopies(part, offeredRead, differs), differ = differsNote(differs, copies);
+      const differRow = differ ? h('div.plugin-part-differs', {}, differ, state.update?.(kind, part, copies, id) ?? null) : null;
       return h(
         `li${open ? '.open' : ''}${end ? '.with-end' : ''}${panel ? '.file-anchored' : ''}${docPreview ? '.plugin-file-doc' : ''}`,
         rowKey ? { 'data-key': rowKey } : {},

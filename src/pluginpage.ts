@@ -15,13 +15,13 @@ import { acting, applyClick, focusWhenDone, rerender, setHome, state as app, why
 import { afterLayout, button, h, icon, infoMark, scrollIntoBox, toggle as switchToggle, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { itemFile, keptFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
-import { libraryEntry, librarySentence } from './historyactions.ts';
+import { libraryEntry } from './historyactions.ts';
 import { kindSource, type ItemRow } from './itemrow.ts';
 import { aloneIn, currentIndex, itemKey, type ItemKind, type LibraryItem } from './library.ts';
 import { libraryPages } from './librarypages.ts';
-import { harnessIs, inHarnessDoes, libraryWords, loadsFrom, rowClicks, switchDrawn, TOOL_STATE_WORDS, toolSwitch, type ToolSwitch } from './libraryrow.ts';
+import { harnessIs, inHarnessDoes, loadsFrom, rowClicks, switchDrawn, TOOL_STATE_WORDS, toolSwitch, type ToolSwitch } from './libraryrow.ts';
 import { groupBy } from './model.ts';
-import { differsIn, fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileCopy, type FileGroupState, type FileKind, type FilePart, type RowExtras } from './pluginfiles.ts';
+import { differCopies, fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileCopy, type FileGroupState, type FileKind, type FilePart, type RowExtras } from './pluginfiles.ts';
 import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHooksAbout } from './pluginoutcomes.ts';
 import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun, versionNote } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
@@ -132,10 +132,12 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
   const notIncluded = whyNotCarried(entry, plugin.name);
   // Parts of it from before the library wait to be moved: why, and what ends it, said once on the page, not only on hover.
   const waiting = waitsToMove(entry, plugin.name) ? view.tools.filter(tool => !takesPlugins(tool)) : [];
-  // Instructions-only plugin: suppress live install controls when nothing is installed; keep Your tools for turning off / uninstalling existing copies.
+  // Instructions-only plugin: omit the empty Whole plugin panel when nothing is installed or pending; keep it for turning off / uninstalling existing copies.
   const onlyIns = onlyInstructionsNow(entry, plugin);
   const anyInstalled = view.tools.some(tool => installed(entry, plugin.name, tool) || itemsIn(entry, plugin.name, tool)) || !!entry.switches?.[plugin.name]?.entry?.on;
   const suppressBoxes = onlyIns && !anyInstalled;
+  const note = clickNote(entry, plugin.name);
+  if (suppressBoxes && !updates.length && !note && !notIncluded && !waiting.length) return null;
   // Cowork has no box: with Claude desktop here, the Your tools card carries its route after the box help.
   const toolsCard = `In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.${hasCowork(app.home?.snapshots ?? []) ? ` ${coworkWords.plugin}` : ''}`;
   let ask: HTMLElement | null = null;
@@ -149,11 +151,13 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
     const notIn = items?.notIn?.[tool];
     const why = notIn?.nonClash ?? notIn?.reasons ?? [];
     const clashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'shared');
+    const ownClashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'own');
     const yours = items?.yours?.[tool] ?? [];
     const inst = stateOf(entry, plugin.name, tool);
     const other = inst.state === 'installed' ? marketplaceVersionNote(inst.version, compareTo) : undefined;
     const withInfo = !box.held && !!box.line && !!box.off;
-    const stateSpan = h('span.plugin-tool-state', { title: box.line ? box.off : words }, box.line ?? status(tool, mark), !withInfo && other ? versionNote(other) : null);
+    const boxText = box.line ? (ownClashes.length ? `${box.line} Using the plugin’s keeps yours as a version.` : box.line) : status(tool, mark);
+    const stateSpan = h('span.plugin-tool-state', { title: box.line ? (ownClashes.length ? boxText : box.off) : words }, boxText, !withInfo && other ? versionNote(other) : null);
     const state = why.length ? why.map(reason => h('span.plugin-tool-state.plugin-tool-why', {}, reason))
       : box.held && (yours.length || clashes.length) ? null
         : withInfo ? [h('span.plugin-tool-state-row', {}, stateSpan, infoMark(`pwhy-${marketIndex}-${plugin.name}-${tool}`, `${names[tool]}: ${box.line}`, box.off)), other ? h('span.plugin-tool-state', {}, versionNote(other)) : null]
@@ -178,7 +182,7 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
           h('h3', {}, 'Whole plugin'),
           suppressBoxes ? null : infoMark('plugin-tools-info', 'Whole plugin', toolsCard))),
       updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`) : null),
-    clickNote(entry, plugin.name),
+    note,
     // A plugin a bundled build doesn't include says why here, on the page, once for every tool.
     notIncluded ? h('p.plugin-panel-hint', { id: 'plugin-not-included' }, notIncluded) : null,
     waiting.length ? h('p.plugin-panel-hint', { id: 'plugin-parts-waiting' }, waitingWords(view, entry, plugin.name, waiting)) : null,
@@ -312,12 +316,13 @@ async function stillLinked(drawnHome: string, entry: MarketplaceView, plugin: st
   return ok;
 }
 
-/** Use the plugin's over his own copy says History's sentence for the entry it made, which names his copy kept as a version. */
+/** Use the plugin's over his own copy says the plugin-page "put in" sentence, noting his copy kept as a version when written over. */
 const historySaid = (kind: 'skills' | 'agents' | 'mcp', key: string, name: string, tool: HarnessId): Click['said'] => (notIn, _wrote, recorded) => {
   const same = recorded?.filter(each => { const hit = libraryEntry(each); return hit?.kind === kind && hit.key === key; }) ?? [];
   const recordedEvent = same.find(each => each.kind === 'on') ?? same[0], failed = notIn.includes(tool);
-  const sentence = !failed && recordedEvent && librarySentence(recordedEvent, libraryWords[kind], app.home?.[kind].tools ?? [], ownItem(app.home?.[kind].library, key))?.text;
-  return sentence ? `${name}: ${sentence.replace(/^./, first => first.toLowerCase())}` : libraryPages[kind].say.said.inHarness(name, tool, false, failed, true);
+  if (failed) return libraryPages[kind].say.said.inHarness(name, tool, false, true, true);
+  const took = recordedEvent?.tookFrom?.some(copy => copy.tool === tool && recordedEvent.losers.some(loser => loser.tool === tool));
+  return `${name}: put in ${names[tool]}.${took ? ` ${names[tool]}’s own copy is kept as a version.` : ''}`;
 };
 
 const cantChange = (view: PluginsView, kind: 'skills' | 'agents' | 'mcp') =>
@@ -488,6 +493,7 @@ function itemSwitch(view: PluginsView, entry: MarketplaceView, plugin: string, l
     switchToggle({ on, label, disabled: cantChange(view, kind) || !drawn, id, attrs: flipHere ? endsOnHover(label, () => [flipHere]) : undefined,
       onchange: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, {
         still: () => stillLinked(drawnHome, entry, plugin, line, tool, { switchId: id, fallbackId }),
+        // Passing said also sets undoSentence (matrix.ts flipInHarness), so this switch’s Undo announces History’s sentence.
         said: notIn => (notIn.includes(tool) ? libraryPages[kind].say.said.inHarness(line.name, tool, !drawn.out, true, true)
           : `${line.name}: ${drawn.out ? 'put in' : 'taken out of'} ${where}.`),
       }) }),
@@ -518,7 +524,7 @@ function useOverOwnCopy(view: PluginsView, entry: MarketplaceView, plugin: strin
   const id = `pclash-${marketIndex}-${plugin}-${tool}-${line.kind}-${line.key}`;
   const title = `Replaces ${where}’s ${line.name}; ${where}’s copy is kept as a version, and Undo puts it back.`;
   return h('span.skill-switch', { 'data-tool': tool, 'data-tool-label': where }, button({ variant: 'link', size: 'micro', label: 'Use the plugin’s copy', id, disabled: cantChange(view, kind) || !drawn,
-    attrs: { title, 'aria-label': `Use the plugin’s copy of ${line.name} in ${where}` },
+    attrs: { title, 'aria-label': `Use the plugin’s copy of ${line.name} in ${where}`, 'aria-description': title },
     onclick: () => drawn && flipInHarness(kind, line.key, line.name, tool, drawn, { still: () => stillLinked(drawnHome, entry, plugin, line, tool, { clash: true, switchId: id, fallbackId }), said: historySaid(kind, line.key, line.name, tool) }) }));
 }
 
@@ -777,8 +783,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       const row = matched.get(part);
       if (!row?.line) return null;
       // An item waiting for the plugin's Update has the page's own Update beside its words, unless its differing-copy warning already carries it.
-      const differs = differsIn(part), copies = differs.length ? differs : ctx.detail?.offered && !part.copies.some(copy => copy.marketplace) ? part.copies : [];
-      const update = updateBeside(row.line) && !canUpdateCopies(ctx.updates, kind === 'mcp' ? 'mcp' : `${kind}s`, copies)
+      const update = updateBeside(row.line) && !canUpdateCopies(ctx.updates, kind === 'mcp' ? 'mcp' : `${kind}s`, differCopies(part, !!ctx.detail?.offered))
         ? updateButton(ctx.updates, `pupdate-item-${marketIndex}-${plugin.name}-${row.line.kind}-${row.line.key}`, { row: true }) : null;
       const library = showLibraryActions(row.line) ? h('button.inline-link.plugin-part-link', {
         type: 'button', title: `Open ${row.line.name} in the Library`, 'aria-label': `Open ${row.line.name} in the Library`,

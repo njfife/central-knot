@@ -605,7 +605,7 @@ export const addWords = (plugin: string, tools: HarnessId[]) =>
 export type ItemOut = keyof typeof OUT | { cannot: string };
 /** "a skill", "an agent", or several: "MCP servers". */
 const kindWords = (kind: PartKind, several: boolean) => (several ? partWords[kind][1] : `${kind === 'skill' ? 'a' : 'an'} ${partWords[kind][0]}`);
-/** What each reason says of `list` (its names; `several`), one plain sentence with the way to have the plugin's there instead. */
+/** What each reason says of `list` (its names; `several`), one plain sentence (`own` states the clash alone; the plugin page states the consequence and carries the action). */
 const OUT = {
   own: (list: string, _several: boolean, _kind: PartKind, tool: string) => `${tool} has its own ${list}.`,
   shared: (list: string, several: boolean, _kind: PartKind, tool: string) => `${list}: ${tool} reads yours from the shared skills folder, which Central Knot never writes. Take ${several ? 'each' : 'it'} over on ${several ? 'their Library rows' : 'its Library row'} to use the plugin’s.`,
