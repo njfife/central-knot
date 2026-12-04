@@ -583,7 +583,7 @@ test('“N sign-ins needed” is a switch: pressed, only the rows with a sign-in
   const signedCell = findById(page, 'signin-cell-codex-cli-oauth');
   const zeroDone = findById(page, 'signin-needed-done');
   assert.deepEqual([idsIn(bodies(page)[0]), findNode(signedCell, el => el.classList.contains('signin-ok'))?.attrs['aria-label'], textOf(findNode(signedCell, el => el.classList.contains('signin-when'))), !!filter(),
-    textOf(zeroDone), zeroDone?.attrs.title, !!findById(page, 'signin-show-all')], [['oauth'], 'Signed in', timeOrDay('2026-11-27T10:05:00Z'), false, '0 left to sign in', 'No sign-ins are currently reported. Keeping the filtered servers in view. Choose Show all to see every server.', true]);
+    textOf(zeroDone), zeroDone?.attrs.title, !!findById(page, 'signin-show-all')], [['oauth'], 'Signed in', timeOrDay('2026-11-27T10:05:00Z'), false, '0 left to sign in', 'The filtered servers stay in view until Show all.', true]);
   // Show all: every row again; the count gone with what it counted, the focus goes to Check all.
   findById(page, 'signin-show-all')!.click();
   page = rendered!;
@@ -742,6 +742,25 @@ test('The count stays on the page while a cell needs a sign-in though no column 
   await new Promise(done => setImmediate(done));
 });
 
+test('Pressed, with no sign-in left, the head says “0 left to sign in” only once every column that can be checked here has answered; before that, “No sign-ins reported”', () => {
+  state.home = makeHome();
+  // Codex checked, Claude Code not; Codex's one sign-in made while only the needed rows show.
+  state.mcpSignin = checksOf(state.home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'no-sign-in' } } });
+  draw();
+  findById(rendered!, 'signin-needed-filter')!.click();
+  state.mcpSignin.signins = signedIn('oauth');
+  let page = draw();
+  const done = () => findById(page, 'signin-needed-done');
+  assert.deepEqual([textOf(done()), done()?.attrs.title, !!findById(page, 'signin-show-all')],
+    ['No sign-ins reported', 'Still to check Claude Code. The filtered servers stay in view until Show all.', true]);
+  // Claude Code checked too: none is left, and the head says so.
+  state.mcpSignin.columns = { ...state.mcpSignin.columns, ...checksOf(state.home, { 'claude-cli': { OAuth: { is: 'connected' }, plain: { is: 'connected' }, issues: { is: 'connected' } } }).columns };
+  page = draw();
+  assert.deepEqual([textOf(done()), done()?.attrs.title], ['0 left to sign in', 'The filtered servers stay in view until Show all.']);
+  findById(page, 'signin-show-all')!.click();
+  delete state.mcpSignin.signins;
+});
+
 test('Show all never leaves the focus on the page’s body: on the count, else Check all while it can be pressed, else Refresh, else the page’s row in the sidebar', () => {
   /** The page drawn as renderer.ts frames it: the header's Refresh (`refreshOff`: drawn disabled) and the sidebar's row for this page. */
   const inFrame = (refreshOff: boolean) => setRenderer(() => {
@@ -764,7 +783,7 @@ test('Show all never leaves the focus on the page’s body: on the count, else C
       applyCopilotFallback(state.mcpSignin, { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' }, '2026-11-29T10:01:00Z');
       rerender();
       assert.deepEqual([!!findById(rendered!, 'signin-check-all'), !!findById(rendered!, 'signin-needed-filter'), textOf(findById(rendered!, 'signin-needed-done')), findById(rendered!, 'signin-needed-done')?.attrs.title],
-        [false, false, '0 left to sign in', 'No sign-ins are currently reported. Keeping the filtered servers in view. Choose Show all to see every server.']);
+        [false, false, '0 left to sign in', 'The filtered servers stay in view until Show all.']);
       findById(rendered!, 'signin-show-all')!.click();
       assert.equal(focusedId(), expected, refreshOff ? 'Refresh off' : 'Refresh on');
     }

@@ -3288,7 +3288,7 @@ test('switchPreview returns a short header line, menu summary, native card, and 
   const alongProfile = profile('Writing', ['plugin:skill:writing-kit@team-tools/write']);
   const alongPlugs = pluginLive(alongHome), alongPlan = pluginPlan(alongProfile, alongPlugs);
   const brainItem = alongPlugs.find(item => item.name === 'brainstorm')!;
-  assert.deepEqual(keptOn(brainItem, alongPlan), { tools: ['claude-cli'], turnsOn: true }, 'keptOn treats Claude Code along like on for surviving tools and turnsOn');
+  assert.deepEqual(keptOn(brainItem, alongPlan), { tools: ['claude-cli'], how: 'plugin', turnsOn: true }, 'keptOn treats Claude Code along like on for surviving tools and turnsOn, through the installed plugin');
   const alongListed = listedChanges(alongProfile, homeItems(alongHome), alongPlugs);
   assert.deepEqual([alongListed.on.map(c => [c.id, c.said]), alongListed.off], [
     [['plugin:skill:writing-kit@team-tools/brainstorm', 'Turns on in Claude Code; turns off in Codex'],
@@ -3899,4 +3899,27 @@ test('stillLoadMap marks each turned-off item that keeps loading (via an install
   assert.equal(allItemsTipWords(12, 0, true, 3), '12 Library items (plugin items excluded). Found items counted separately.');
   assert.equal(allItemsTipWords(12, 0, false, 0), '12 items in Central Knot');
   assert.equal(allItemsTipWords(12, 0, false, 2), '12 items in Central Knot. Found items counted separately.');
+});
+
+test('A plugin’s item kept on only by a copy placed alone is never said to load via a plugin: the menu’s line, the drawer’s mark, its sentence and the note for four or more say the same', () => {
+  const keep: LiveItem = { id: 'skill:keep', kind: 'skill', key: 'keep', name: 'keep', on: true, except: [] };
+  const codexOnly: Profile = { ...profile('CodexOnly', ['skill:keep']), tools: ['codex-cli'] };
+  /** A plugin's skill placed alone in Codex and in Pi (on there unless `offInPi`). */
+  const placed = (name: string, offInPi = false): PluginLive => ({ id: `plugin:skill:issue-tracker@team/${name}`, kind: 'skill', name, plugin: 'issue-tracker', marketName: 'team',
+    copies: [
+      { tool: 'codex-cli', on: true, way: 'switch', target: { libraryKey: `${name}-codex` } },
+      { tool: 'pi-cli', on: !offInPi, way: 'switch', target: { libraryKey: `${name}-pi` } },
+    ] });
+  // One: the line under its name in the status bar's menu and the Profiles header agree with the drawer.
+  const one = [placed('triage')];
+  assert.deepEqual([switchPreview(codexOnly, [keep], one).line, stillLoadMap(codexOnly, [keep], one).get(one[0]!.id), stillLoadNote(codexOnly, [keep], one)],
+    ['Switching turns 1 off · 1 changes tools · 1 still loads elsewhere', { viaPlugin: false, text: 'triage still loads in Pi' }, 'triage still loads in Pi.']);
+  // Four: the note counts them where they stay on, never "through their plugins".
+  const four = ['triage', 'labels', 'dedupe', 'assign'].map(name => placed(name));
+  assert.deepEqual([switchPreview(codexOnly, [keep], four).line, stillLoadNote(codexOnly, [keep], four)],
+    ['Switching turns 4 off · 1 changes tools · 4 still load elsewhere', '4 stay on in Pi.']);
+  // One this switch turns on in Pi while it turns it off in Codex: on there, not still loading.
+  const turning = placed('triage', true);
+  const plugs = [{ id: turning.id, on: ['pi-cli' as const], off: ['codex-cli' as const], held: [] }];
+  assert.deepEqual(stillLoadMap(codexOnly, [keep], [turning], undefined, plugs).get(turning.id), { viaPlugin: false, text: 'triage is on in Pi' });
 });

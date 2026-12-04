@@ -146,8 +146,8 @@ test('opening Instruction hooks cold reads and does nothing else: parked base st
     assert.deepEqual(await treeHash(dataDir), dataBefore, 'opening Instruction hooks cold must not create or modify any file under dataDir');
     assert.deepEqual(started, [], 'opening Instruction hooks cold must start no process, fetch no catalog, and run no hook');
     assert.ok(findById(rendered, 'session-claude-cli'), 'Claude Code card is drawn');
-    assert.equal(findAll(rendered, n => n.tag === 'button' && textOf(n) === 'Turn off plugin in Claude Code' && !n.hasAttribute('disabled')).length, 1,
-      'Turn off plugin in Claude Code is enabled from the local read-only view');
+    assert.equal(findAll(rendered, n => n.tag === 'button' && textOf(n) === 'Turn off plugin' && n.attrs['aria-label'] === 'Turn off plugin alpha in Claude Code' && !n.hasAttribute('disabled')).length, 1,
+      'Turn off plugin (named for alpha in Claude Code) is enabled from the local read-only view');
   } finally {
     setRenderer(() => {});
     for (const key of Object.keys(apiHandlers)) delete apiHandlers[key];
@@ -639,7 +639,7 @@ test('Items 4, 5, 6, 7, 8, 9: Pi/OpenCode/unread View source, Codex hooks-off ga
       const markSummary = (root: FakeNode) => findAll(root, n => n.classList.contains('session-group')).map(group => {
         const mark = findAll(group, n => n.classList.contains('origin-mark'))[0]!;
         const svg = findAll(mark, n => n.tag === 'svg')[0] as (FakeNode & { innerHTML?: string }) | undefined;
-        const offBtn = findAll(group, n => n.tag === 'button' && textOf(n).startsWith('Turn off plugin in '))[0];
+        const offBtn = findAll(group, n => n.tag === 'button' && textOf(n) === 'Turn off plugin')[0];
         return {
           name: textOf(findAll(group, n => n.classList.contains('session-name'))[0]),
           markClass: mark?.className,

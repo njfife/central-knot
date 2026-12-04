@@ -20482,10 +20482,20 @@ process.stdin.on('data', chunk => {
   writeFileSync(join(said, 'codex.login'), 'accept');
   await a.click(await act('oauth'));
   await until(async () => (await codexCell('oauth'))[0].startsWith('Signed in'), 'Codex’s sign-in of oauth, only the needed rows showing');
-  same('its sign-in made: the row stays, signed in, the head saying 0 left to sign in (with qualified tooltip), with Show all; the sidebar counts none',
-    [await order(), await a.exists('#signin-needed-filter'), await a.text('#signin-needed-done'), await a.run(`document.getElementById('signin-needed-done')?.title ?? null`), await a.exists('#signin-show-all'), await badge()],
-    [['oauth'], false, '0 left to sign in', 'No sign-ins are currently reported. Keeping the filtered servers in view. Choose Show all to see every server.', true, [null, 'MCP sign-in', false]]);
+  const done = async () => [await a.text('#signin-needed-done'), await a.run(`document.getElementById('signin-needed-done')?.title ?? null`)];
+  same('its sign-in made, other columns not checked: the row stays, signed in, the head saying no sign-in is reported and its hover what is still to check, with Show all; the sidebar counts none',
+    [await order(), await a.exists('#signin-needed-filter'), ...await done(), await a.exists('#signin-show-all'), await badge()],
+    [['oauth'], false, 'No sign-ins reported', 'Still to check Claude Code, Pi and OpenCode. The filtered servers stay in view until Show all.', true, [null, 'MCP sign-in', false]]);
   await stateShots('needed-signed-in');
+  // Those columns checked, each answering that nothing needs a sign-in: now none is left, said so; their own answers put back after.
+  const noneNeeded = { claude: outputs.claude.replaceAll('! Needs authentication', '✔ Connected'), pi: outputs.pi.replaceAll('"needs-auth"', '"connected"'),
+    opencode: outputs.opencode.replace(/⚠ (\S+) \u001b\[90mneeds authentication/g, '✓ $1 \u001b[90mconnected') };
+  for (const [tool, text] of Object.entries(noneNeeded)) writeFileSync(join(said, tool), text);
+  for (const tool of ['claude-cli', 'pi-cli', 'opencode-cli']) { await a.click(`#signin-check-${tool}`); await checked(tool); }
+  same('every column that can be checked here answered, none needing a sign-in: the row still alone, the head says 0 left to sign in, with Show all',
+    [await order(), ...await done(), await a.exists('#signin-show-all')], [['oauth'], '0 left to sign in', 'The filtered servers stay in view until Show all.', true]);
+  await stateShots('needed-none-left');
+  for (const tool of Object.keys(noneNeeded)) writeFileSync(join(said, tool), outputs[tool]);
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
   same('Claude Code checked meanwhile: the count is back, still pressed, and the row it finds needing a sign-in joins', [(await needed())[0], await pressed(), (await order()).sort()],
@@ -30449,6 +30459,29 @@ async function profilePluginsFlow() {
     [await a.text(`${row(triageId)} .pf-state`), await a.run(`document.querySelector('${row(triageId)} .pf-state').title`), await a.all(`${row(triageId)} .pf-note`, 'e.textContent'), await a.text(`${row(issuesId)} .pf-state`), await a.text('.profile-header p'), await a.text('#profile-preview-info-card'), await a.run(`document.querySelector('${row(triageId)} .pf-tick')?.title?.includes('triage is on now.')`)],
     ['Turns off in Codex and Pi', '', [keptOnNote], '', 'Switching turns 1 off · 1 loads via a plugin', 'triage stays on in Claude Code through issue-tracker.', true]);
   await pictures('profile-plugin-rows');
+  // A profile for Codex alone leaves triage on in Claude Code (its plugin) and in Pi (a copy placed alone): the status bar's line,
+  // the drawer's mark, its hover and the note beneath all say it still loads, none "via a plugin". The profile is taken out after.
+  const profilesText = readNow(join(home, '.central-knot/profiles.json')), withCodexAlone = JSON.parse(profilesText);
+  // A profile's own tools are read from format 4 (profiles.ts profilesOf).
+  withCodexAlone.formatVersion = 4;
+  withCodexAlone.profiles.push({ id: 'codex-alone', name: 'Codex alone', items: [issuesId], tools: ['codex-cli'], switchesPluginItems: true });
+  writeFileSync(join(home, '.central-knot/profiles.json'), `${JSON.stringify(withCodexAlone, null, 2)}\n`);
+  await a.click('#header-refresh'); await done();
+  for (const [[width, height], theme, rail] of [[[860, 560], 'light', true], [[1316, 822], 'dark', false]]) {
+    await sizeTo(a, width, height); await a.run(`window.centralKnot.setAppearance('${theme}')`);
+    if (rail !== await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.settle(); await a.click('#status-profile'); await a.click('#status-profile-more-codex-alone');
+    same(`at ${width}×${height}, Codex alone: the line says still loads elsewhere, and the drawer marks triage · still loads with its sentence on its hover and beneath, nothing cut off`, [await a.run(`(() => {
+      const li = [...document.querySelectorAll('#status-profile-changes-codex-alone .pf-menu-change-item')].find(each => each.querySelector('.pf-menu-change-name')?.textContent === 'triage');
+      return [document.querySelector('#status-profile-codex-alone .pf-menu-preview')?.textContent ?? '', li?.querySelector('.pf-menu-change-kept')?.textContent ?? '', li?.title ?? '',
+        document.querySelector('#status-profile-changes-codex-alone .pf-menu-changes-note')?.textContent ?? ''];
+    })()`), await a.run(CUT_OFF)], [['Switching turns 1 off · 1 still loads elsewhere', ' · still loads', 'triage (issue-tracker) · triage still loads in Claude Code and Pi.', 'triage still loads in Claude Code and Pi.'], []]);
+    await a.shot(`w19d-01c-profiles-menu-placed-copy-${width}-${theme}`);
+    await a.press('Escape');
+  }
+  await a.run(`window.centralKnot.setAppearance('system')`); await fullSize(a);
+  writeFileSync(join(home, '.central-knot/profiles.json'), profilesText);
+  await a.click('#header-refresh'); await done();
 
   // The switch: Codex's own rule for triage alone, Pi's copy out, Claude Code untouched; one History entry, with Undo.
   await a.click('#profile-switch');

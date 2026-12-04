@@ -2456,9 +2456,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /*
  * Hook groups (hookspage.ts toolHooks, and pluginpage.ts sessionHookStrip): a group per origin with its mark, name and where
  * it is turned off on one line, what couldn't be read, and each hook beneath, when it runs and then its command, wrapped
- * whole. The marks (sessionhooks.ts originMark): small dots, a plugin's or an extension's colour one of eight by its name,
- * each at least 4.5:1 against the card in both themes; the person's own, fixed, in the text's colour. Hidden from a screen
- * reader: the name says it.
+ * whole. The marks (hookspage.ts toolHooks): a grey 12px icon of the group's kind, never of which plugin: a gear for the person's
+ * own hooks, boxes for a Pi package, a puzzle piece for a plugin. Hidden from a screen reader: the name says it. Turn off plugin
+ * (.session-plugin-off) sits quietly at the line's end.
  */
 .session-strip { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 /* Dedicated hooks page (.hooks-page) and instruction card head folds (.hooks-fold): scoped so pluginpage.ts stays unchanged. */
