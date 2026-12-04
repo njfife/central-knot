@@ -569,7 +569,8 @@ const signedIn = (row: string, tool: HarnessId = 'codex-cli') => {
 
 test('“N sign-ins needed” is a switch: pressed, only the rows with a sign-in to make, every column kept; one signed in meanwhile stays, with Show all, until it is let go', () => {
   state.home = makeHome();
-  state.mcpSignin = checksOf(state.home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' } }, 'claude-cli': { OAuth: { is: 'connected' }, plain: { is: 'connected' }, issues: { is: 'connected' } } });
+  state.mcpSignin = checksOf(state.home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'no-sign-in' } },
+    'claude-cli': { OAuth: { is: 'connected' }, plain: { is: 'connected' }, issues: { is: 'connected' }, 'plugin:tracker:issues': { is: 'connected' } } });
   let page = draw();
   const all = idsIn(bodies(page)[0]).sort();
   const filter = () => findById(page, 'signin-needed-filter');
@@ -742,7 +743,7 @@ test('The count stays on the page while a cell needs a sign-in though no column 
   await new Promise(done => setImmediate(done));
 });
 
-test('Pressed, with no sign-in left, the head says “0 left to sign in” only once every column that can be checked here has answered; before that, “No sign-ins reported”', () => {
+test('Pressed, with no sign-in left, the head says “0 left to sign in” only once every tool that has a server said whether it needs one; before that, “No sign-ins reported”, its hover saying what is unknown', () => {
   state.home = makeHome();
   // Codex checked, Claude Code not; Codex's one sign-in made while only the needed rows show.
   state.mcpSignin = checksOf(state.home, { 'codex-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'no-sign-in' } } });
@@ -753,8 +754,12 @@ test('Pressed, with no sign-in left, the head says “0 left to sign in” only 
   const done = () => findById(page, 'signin-needed-done');
   assert.deepEqual([textOf(done()), done()?.attrs.title, !!findById(page, 'signin-show-all')],
     ['No sign-ins reported', 'Still to check Claude Code. The filtered servers stay in view until Show all.', true]);
-  // Claude Code checked too: none is left, and the head says so.
-  state.mcpSignin.columns = { ...state.mcpSignin.columns, ...checksOf(state.home, { 'claude-cli': { OAuth: { is: 'connected' }, plain: { is: 'connected' }, issues: { is: 'connected' } } }).columns };
+  // Claude Code checked too, but it can't tell for one server: still not known, said on the hover.
+  state.mcpSignin.columns = { ...state.mcpSignin.columns, ...checksOf(state.home, { 'claude-cli': { OAuth: { is: 'connected' }, plain: { is: 'not-known' }, issues: { is: 'connected' } } }).columns };
+  page = draw();
+  assert.deepEqual([textOf(done()), done()?.attrs.title], ['No sign-ins reported', 'Claude Code couldn’t say for every server. The filtered servers stay in view until Show all.']);
+  // Every tool that has a server says whether it needs a sign-in (Claude Code the tracker plugin's too): none is left, and the head says so.
+  state.mcpSignin.columns = { ...state.mcpSignin.columns, ...checksOf(state.home, { 'claude-cli': { OAuth: { is: 'connected' }, plain: { is: 'connected' }, issues: { is: 'connected' }, 'plugin:tracker:issues': { is: 'connected' } } }).columns };
   page = draw();
   assert.deepEqual([textOf(done()), done()?.attrs.title], ['0 left to sign in', 'The filtered servers stay in view until Show all.']);
   findById(page, 'signin-show-all')!.click();
@@ -783,7 +788,7 @@ test('Show all never leaves the focus on the page’s body: on the count, else C
       applyCopilotFallback(state.mcpSignin, { fallback: true, reason: 'unsupported-protocol', version: '1.0.114' }, '2026-11-29T10:01:00Z');
       rerender();
       assert.deepEqual([!!findById(rendered!, 'signin-check-all'), !!findById(rendered!, 'signin-needed-filter'), textOf(findById(rendered!, 'signin-needed-done')), findById(rendered!, 'signin-needed-done')?.attrs.title],
-        [false, false, '0 left to sign in', 'The filtered servers stay in view until Show all.']);
+        [false, false, 'No sign-ins reported', 'Copilot CLI: sign in inside a session. The filtered servers stay in view until Show all.']);
       findById(rendered!, 'signin-show-all')!.click();
       assert.equal(focusedId(), expected, refreshOff ? 'Refresh off' : 'Refresh on');
     }

@@ -3276,7 +3276,7 @@ test('switchPreview returns a short header line, menu summary, native card, and 
   assert.deepEqual([bothListed.on, bothListed.off], [[{ id: 'plugin:mcp:document-tools@team-tools/issues', said: 'Turns on in Copilot CLI; turns off in Codex' }], []]);
   const bothCard = 'Switching turns 1 item on and 1 off; 1 is on in Copilot CLI, through its plugin';
   checkBoth(switchPreview(bothProfile, homeItems(bothWays), pluginLive(bothWays)),
-    'Switching turns 1 on · 1 loads via a plugin', bothCard, 'issues is on in Copilot CLI through document-tools.', bothCard);
+    'Switching turns 1 on', bothCard, 'issues is on in Copilot CLI through document-tools.', bothCard);
   const bothApply = switchPreview(bothProfile, homeItems(bothWays), pluginLive(bothWays), 'Applying');
   assert.equal(bothApply.menu, bothApply.card, 'Applying mixed-direction plugin turn preserves both directions on status-bar menu');
   assert.equal(bothApply.menu, 'Applying turns 1 item on and 1 off; 1 is on in Copilot CLI, through its plugin');
@@ -3295,8 +3295,14 @@ test('switchPreview returns a short header line, menu summary, native card, and 
       ['plugin:skill:writing-kit@team-tools/write', 'Turns on in Claude Code']], []]);
   const alongCard = 'Switching turns 1 item on and 1 off; 1 is on in Claude Code, through its plugin. Turns 1 plugin on in Claude Code';
   checkBoth(switchPreview(alongProfile, homeItems(alongHome), alongPlugs),
-    'Switching turns 2 on · 1 loads via a plugin', alongCard,
+    'Switching turns 2 on', alongCard,
     'brainstorm is on in Claude Code through writing-kit. Turns 1 plugin on in Claude Code.', alongCard);
+  // Beside it, a skill turned off in Codex that stays on in Pi by a copy placed alone: only that one still loads; brainstorm, which
+  // the switch turns on in Claude Code, is counted once, among those it turns on.
+  const placedTriage: PluginLive = { id: 'plugin:skill:issue-tracker@team/triage', kind: 'skill', name: 'triage', plugin: 'issue-tracker', marketName: 'team',
+    copies: [{ tool: 'codex-cli', on: true, way: 'switch', target: { libraryKey: 'triage-codex' } }, { tool: 'pi-cli', on: true, way: 'switch', target: { libraryKey: 'triage-pi' } }] };
+  const notPi: Profile = { ...alongProfile, tools: ['claude-cli', 'codex-cli'] };
+  assert.equal(switchPreview(notPi, homeItems(alongHome), [...alongPlugs, placedTriage]).line, 'Switching turns 2 on, 1 off · 1 still loads elsewhere');
   const alongApply = switchPreview(alongProfile, homeItems(alongHome), alongPlugs, 'Applying');
   assert.equal(alongApply.menu, alongApply.card, 'Applying Claude Code along mixed-direction turn preserves both directions on status-bar menu');
   assert.equal(alongApply.menu, 'Applying turns 1 item on and 1 off; 1 is on in Claude Code, through its plugin. Turns 1 plugin on in Claude Code');

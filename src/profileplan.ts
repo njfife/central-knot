@@ -1046,8 +1046,9 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
   const onlyWhole = [wholeCount.on && `${plural(wholeCount.on, 'plugin')} on`, wholeCount.off && `${plural(wholeCount.off, 'plugin')} off`].filter(Boolean);
   const unlisted = [counted.on.length && `${plural(counted.on.length, 'plugin item')} on`, counted.off.length && `${plural(counted.off.length, 'plugin item')} off`].filter(Boolean);
   const turned = listedParts.length ? listedParts : onlyWhole.length ? onlyWhole : unlisted;
-  const keptCount = ownKept.length + plugKept.length;
-  const loadClause = !keptCount ? '' : [...ownKept, ...plugKept].every(each => each.how === 'plugin')
+  // One the switch itself turns on somewhere is in its own count (`turned`), not counted again as still loading.
+  const stillKept = [...ownKept, ...plugKept].filter(each => !each.turnsOn), keptCount = stillKept.length;
+  const loadClause = !keptCount ? '' : stillKept.every(each => each.how === 'plugin')
     ? (keptCount === 1 ? '1 loads via a plugin' : `${keptCount} load via plugins`)
     : `${keptCount} still ${keptCount === 1 ? 'loads' : 'load'} elsewhere`;
   const retool = retoolWords(counted.retooled, 'line');

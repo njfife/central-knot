@@ -20485,16 +20485,18 @@ process.stdin.on('data', chunk => {
   const done = async () => [await a.text('#signin-needed-done'), await a.run(`document.getElementById('signin-needed-done')?.title ?? null`)];
   same('its sign-in made, other columns not checked: the row stays, signed in, the head saying no sign-in is reported and its hover what is still to check, with Show all; the sidebar counts none',
     [await order(), await a.exists('#signin-needed-filter'), ...await done(), await a.exists('#signin-show-all'), await badge()],
-    [['oauth'], false, 'No sign-ins reported', 'Still to check Claude Code, Pi and OpenCode. The filtered servers stay in view until Show all.', true, [null, 'MCP sign-in', false]]);
+    [['oauth'], false, 'No sign-ins reported', 'Still to check Claude Code, Pi and OpenCode. Copilot CLI and Antigravity: sign in inside a session. Codex couldn’t say for every server. The filtered servers stay in view until Show all.', true, [null, 'MCP sign-in', false]]);
   await stateShots('needed-signed-in');
-  // Those columns checked, each answering that nothing needs a sign-in: now none is left, said so; their own answers put back after.
+  // Those columns checked, none answering that a sign-in is needed: still not none left, as Copilot CLI's and Antigravity's show only
+  // in a session and some servers couldn't be reached (a true zero: tests/mcpsigninpage.test.ts); their own answers put back after.
   const noneNeeded = { claude: outputs.claude.replaceAll('! Needs authentication', '✔ Connected'), pi: outputs.pi.replaceAll('"needs-auth"', '"connected"'),
     opencode: outputs.opencode.replace(/⚠ (\S+) \u001b\[90mneeds authentication/g, '✓ $1 \u001b[90mconnected') };
   for (const [tool, text] of Object.entries(noneNeeded)) writeFileSync(join(said, tool), text);
   for (const tool of ['claude-cli', 'pi-cli', 'opencode-cli']) { await a.click(`#signin-check-${tool}`); await checked(tool); }
-  same('every column that can be checked here answered, none needing a sign-in: the row still alone, the head says 0 left to sign in, with Show all',
-    [await order(), ...await done(), await a.exists('#signin-show-all')], [['oauth'], '0 left to sign in', 'The filtered servers stay in view until Show all.', true]);
-  await stateShots('needed-none-left');
+  same('every column that can be checked here answered, none needing a sign-in: the head still says no sign-in is reported, its hover what is not known',
+    [await order(), ...await done(), await a.exists('#signin-show-all')], [['oauth'], 'No sign-ins reported',
+      'Copilot CLI and Antigravity: sign in inside a session. Claude Code, Codex, Pi and OpenCode couldn’t say for every server. The filtered servers stay in view until Show all.', true]);
+  await stateShots('needed-all-checked');
   for (const tool of Object.keys(noneNeeded)) writeFileSync(join(said, tool), outputs[tool]);
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
@@ -31338,7 +31340,7 @@ async function profilePluginsFlow() {
     [await b.all(`${row(issuesId)} .pf-note`, 'e.innerText'), await b.run(`document.querySelector('${row(issuesId)} .pf-state')?.dataset.state`),
       await b.text('.profile-header p'), await b.text('#profile-changes')],
     [['Turns on in Copilot CLI · same name'], 'Turns on in Copilot CLI; turns off in Claude Code and Codex',
-      'Switching turns 1 on · 1 loads via a plugin', 'Changes 1']);
+      'Switching turns 1 on', 'Changes 1']);
   await b.click('#profile-changes');
   same('Changes lists the both-ways row once under Turns on, keeping its per-tool cell words and omitting the head row',
     [await b.all('.pf-section strong', 'e.textContent'), await b.all('.pf-section-count', 'e.textContent'), await b.exists('.pf-head'),

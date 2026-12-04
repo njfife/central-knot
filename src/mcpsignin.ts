@@ -3,7 +3,8 @@
 // said of each server it was asked about (readAnswer), the page's rows and cells from the view the Library already has
 // (signinRows), the tools a row has a cell in (cellTools), the page's columns (signinColumns), those that need him first (grouped),
 // which rows have a sign-in in hand (rowNeedsSignin) and which run on this computer alone (isLocalRow), how many cells need a sign-in
-// now (signinsNeeded, from each cell's need: cellNow; the sidebar's, for a whole home: neededInHome; the columns still to check: columnsToCheck), which cells a check holds for as
+// now (signinsNeeded, from each cell's need: cellNow; the sidebar's, for a whole home: neededInHome; the columns still to check: columnsToCheck;
+// what keeps none needed from being none left: needsUnknown), which cells a check holds for as
 // views come (askedNow, followView, answerFor), compact per-home persisted check outcomes (SavedSignin, readSavedSignin,
 // readSavedSigninMap, mergeSavedSignin, syncSaved, createSigninKeeper, columnUnconfirmed), a cell's words (cellSays), a column's or
 // summary's timestamp (columnCheckedAt, summaryCheckedAt), the line saying what a check does on this computer (checkLine, for the tools whose check can run
@@ -272,13 +273,24 @@ export function signinsNeeded(rows: SigninRow[], checks: SigninChecks, checkable
 }
 /**
  * The columns whose check can run here (`checkable`) with an eligible cell that check hasn't answered (not checked since, or its
- * check failed): what a count is still "at least" for (signinsNeeded), and why the filter's head says "No sign-ins reported", not
- * "0 left to sign in" (mcpsigninpage.ts).
+ * check failed): what a count is still "at least" for (signinsNeeded), and the first of needsUnknown's reasons.
  */
 export function columnsToCheck(rows: SigninRow[], checks: SigninChecks, checkable: readonly HarnessId[], capable: readonly HarnessId[] = checkable): HarnessId[] {
   const unanswered = (tool: HarnessId, row: SigninRow) => { const answer = answerFor(checks, tool, row); return !answer || 'failed' in answer || 'unreadable' in answer; };
   return checkable.filter(tool => rows.some(row => cellTools(checks, row).includes(tool) && cellNow(checks, tool, row, false, capable.includes(tool)).need === undefined
     && (!row.cells[tool] || cellCheckable(tool, row)) && unanswered(tool, row)));
+}
+/**
+ * Why none needed isn't yet none left: the tools with a cell whose need isn't known (CellSays `need` absent), as `toCheck`
+ * (columnsToCheck), `inSession` (a column that can't check here: its sign-ins show only in a session) and `unsure` (an answer that
+ * can't tell, couldn't reach or didn't list a server). All empty: every tool that has a server said whether it needs a sign-in.
+ * Read by the filter's head once no sign-in is needed (mcpsigninpage.ts neededDone).
+ */
+export function needsUnknown(rows: SigninRow[], checks: SigninChecks, checkable: readonly HarnessId[], capable: readonly HarnessId[] = checkable) {
+  const toCheck = columnsToCheck(rows, checks, checkable, capable);
+  const unknown = new Set(rows.flatMap(row => cellTools(checks, row).filter(tool => cellNow(checks, tool, row, false, capable.includes(tool)).need === undefined)));
+  const inOrder = harnessIds.filter(tool => unknown.has(tool));
+  return { toCheck, inSession: inOrder.filter(tool => !capable.includes(tool)), unsure: inOrder.filter(tool => capable.includes(tool) && !toCheck.includes(tool)) };
 }
 /**
  * The page's count for a whole home (signinsNeeded of all its rows, in its columns: signinColumns), for the sidebar

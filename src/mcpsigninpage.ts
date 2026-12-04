@@ -20,8 +20,8 @@ import { brandMark } from './brand.ts';
 import { afterLayout, button, emptyState, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { pin } from './itemrow.ts';
-import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, columnsToCheck, columnUnconfirmed, connectedCard, grouped, IN_SESSION, inSessionWhy, isLocalRow, LOCAL_CARD, offersSignin,
-  rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, UNCONFIRMED, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
+import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, columnUnconfirmed, connectedCard, grouped, IN_SESSION, inSessionWhy, isLocalRow, LOCAL_CARD, offersSignin,
+  needsUnknown, rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, UNCONFIRMED, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { outcomeBand, pluginTag } from './matrix.ts';
 import { plural, timeOrDay } from './model.ts';
@@ -289,10 +289,13 @@ const neededFilter = (needed: NonNullable<ReturnType<typeof signinsNeeded>>, pre
     title: pressed ? 'Show every server' : 'Show only the servers with a sign-in to make' }, `Needs sign-in only (${plural(needed.count, 'tool sign-in')})`),
   needed.stillToCheck ? infoMark('signin-needed-mark', 'the columns still to check', needed.stillToCheck) : null);
 
-/** The filter's head once no sign-in is reported: "0 left to sign in" only when every column that can be checked here has answered (`toCheck` none). */
-const neededDone = (toCheck: HarnessId[]) => h('span.signin-need.tone-muted', { id: 'signin-needed-done',
-  title: `${toCheck.length ? `Still to check ${toolList(toCheck)}. ` : ''}The filtered servers stay in view until Show all.` },
-  toCheck.length ? 'No sign-ins reported' : '0 left to sign in');
+/** The filter's head once no sign-in is needed: "0 left to sign in" only when every tool that has a server said whether it needs one (needsUnknown), else what is still unknown on its hover. */
+const neededDone = ({ toCheck, inSession, unsure }: ReturnType<typeof needsUnknown>) => {
+  const unknown = [toCheck.length && `Still to check ${toolList(toCheck)}.`, inSession.length && `${toolList(inSession)}: sign in inside a session.`,
+    unsure.length && `${toolList(unsure)} couldn’t say for every server.`].filter(Boolean);
+  return h('span.signin-need.tone-muted', { id: 'signin-needed-done', title: [...unknown, 'The filtered servers stay in view until Show all.'].join(' ') },
+    unknown.length ? 'No sign-ins reported' : '0 left to sign in');
+};
 
 /** Local servers' bar, a body of its own in the table: its fold (its rows drawn in the next body while open) and Local's card. */
 const localFold = (count: number, columns: number, card: HTMLElement | null) => h('tbody.signin-local-group', {},
@@ -352,7 +355,7 @@ export function mcpSigninPage() {
       checkedLabel ? h('span.signin-when', { id: 'signin-checked' }, checkedLabel) : null,
       uncheckedNote,
       // While only the needed rows show and none is left to make: the rows stay, said so, until Show all.
-      needed ? neededFilter(needed, now.neededOnly) : now.neededOnly ? neededDone(columnsToCheck(rows, state.mcpSignin, runs, checked)) : null,
+      needed ? neededFilter(needed, now.neededOnly) : now.neededOnly ? neededDone(needsUnknown(rows, state.mcpSignin, runs, checked)) : null,
       now.neededOnly ? button({ variant: 'link', size: 'micro', label: 'Show all', name: 'Show all servers', id: 'signin-show-all', onclick: showAllRows }) : null) : null,
     h('table.signin-table', {},
       h('thead', {}, h('tr', {}, h('th.signin-name', { scope: 'col' }, 'MCP server'), ...tools.map(tool => columnHead(tool, checked.includes(tool), runs.includes(tool) ? checkLine(rows, [tool], openCode) : undefined)))),
