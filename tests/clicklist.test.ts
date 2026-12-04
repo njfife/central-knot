@@ -1633,22 +1633,22 @@ test('A switch’s result is said under that tool’s rows on the page or tab it
   assert.notEqual(focused.at(-1), offId, 'focus stays away from restored Turn off button when user moved focus');
 });
 
-test('pluginOffButton decides label, hover, hooksOff, wait/failed states, and wantView keeps lineBox cached while Instructions button waits', async t => {
+test('pluginOffButton decides label (short, its plugin and tool in its accessible name), hover, hooksOff, wait/failed states, and wantView keeps lineBox cached while Instructions button waits', async t => {
   const hook = { declaredIn: '/h/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo a' } };
   const install = { tool: 'claude-cli', plugin: 'alpha', marketName: 'team', source: '/market', listed: true, items: [{ kind: 'skill', name: 'one', description: '' }], hooks: [hook] } as unknown as InstalledPlugin;
   assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: true }, canWrite: true }),
-    { kind: 'button', label: 'Turn off plugin in Claude Code', also: '1 skill and 1 hook', title: 'Turns alpha off in Claude Code, with its 1 skill and 1 hook. Undo turns it on again.' });
+    { kind: 'button', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', also: '1 skill and 1 hook', title: 'Turns alpha off in Claude Code, with its 1 skill and 1 hook. Undo turns it on again.' });
   assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: true }, canWrite: true, hooksOff: true }),
-    { kind: 'button', label: 'Turn off plugin in Claude Code', also: '1 skill', title: 'Turns alpha off in Claude Code, with its 1 skill. Undo turns it on again.' });
+    { kind: 'button', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', also: '1 skill', title: 'Turns alpha off in Claude Code, with its 1 skill. Undo turns it on again.' });
   assert.deepEqual(pluginOffButton(install, { current: false, readState: 'reading' }),
-    { kind: 'wait', label: 'Turn off plugin in Claude Code', disabled: 'Reading marketplaces…', why: 'Reading…' });
+    { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Reading marketplaces…', why: 'Reading…' });
   assert.deepEqual(pluginOffButton(install, { current: false, readState: 'failed', box: { ticked: true } }),
-    { kind: 'wait', label: 'Turn off plugin in Claude Code', disabled: 'Marketplaces could not be read.', why: 'Marketplaces could not be read.' });
+    { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Marketplaces could not be read.', why: 'Marketplaces could not be read.' });
   const waitingClick = { state: 'waiting' as const, tool: 'claude-cli' as const, what: 'keep-out' as const, said: { waiting: 'Waiting to turn off in Claude Code', running: 'Turning off in Claude Code…' } };
   assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: true }, canWrite: true, click: waitingClick }),
-    { kind: 'wait', label: 'Turn off plugin in Claude Code', disabled: 'Waiting to turn off in Claude Code', why: 'Waiting to turn off in Claude Code' });
+    { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Waiting to turn off in Claude Code', why: 'Waiting to turn off in Claude Code' });
   assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: false }, canWrite: true, click: { ...waitingClick, state: 'ended' } }),
-    { kind: 'wait', label: 'Turn off plugin in Claude Code', disabled: 'Turning off in Claude Code…', why: 'Turning off in Claude Code…' });
+    { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Turning off in Claude Code…', why: 'Turning off in Claude Code…' });
   // Start from a ready, actionable view (readId 6), then bump readId to 7: lineBox keeps its cached box for other pages, while Instructions’ own button waits and never trusts a failed read.
   start();
   onPage('instructions');

@@ -1,5 +1,6 @@
 // The hooks page (hooksPage), the single drawing of one tool's hooks, packages or plugins that can add text (toolHooks:
-// groups, Turn off plugin in <Tool> via pluginOffButton, rows via hooksourceview.ts hookRow with kept results, and the plugin
+// groups, each led by a grey icon of its kind, Turn off plugin (its plugin and tool in its name) via pluginOffButton quietly at its line's end
+// (.session-plugin-off), rows via hooksourceview.ts hookRow with kept results, and the plugin
 // run band beneath them via runUnder), and the closed fold an instruction card carries in its head (hooksFold, drawn by
 // instructionspage.ts instructionCard on Instructions and a tool's Instructions tab). Opening the page reads only (no base
 // recovery, no plugins.json write, no catalog fetch, no hook run); entering loads kept results and Refresh rereads both own
@@ -45,9 +46,10 @@ const foldKey = (place: RunPlace, tool: HarnessId) => `${place}:${tool}`;
 const isFoldOpen = (place: RunPlace, tool: HarnessId) => { syncFoldHome(); return openFolds.has(foldKey(place, tool)); };
 onReopenFold((place, tool) => { syncFoldHome(); openFolds.add(foldKey(place, tool)); });
 
+/** `label` is what the button shows (`Turn off plugin`, short where a card already names the tool); `name`, its accessible name, says which plugin in which tool. */
 export type PluginOffControl =
-  | { kind: 'button'; label: string; title: string; also?: string }
-  | { kind: 'wait'; label: string; disabled: string; why: string }
+  | { kind: 'button'; label: string; name: string; title: string; also?: string }
+  | { kind: 'wait'; label: string; name: string; disabled: string; why: string }
   | { kind: 'none'; why: string; detail?: string; warn?: true };
 
 const turnOffInTool = ({ tool, plugin, marketName, live }: InstalledPlugin) =>
@@ -57,8 +59,8 @@ const turnOffInTool = ({ tool, plugin, marketName, live }: InstalledPlugin) =>
 
 /** Control kind, label, hover breakdown, and reason for a plugin group’s Turn off control on the hooks page and folds. */
 export function pluginOffButton(plugin: InstalledPlugin, info: { current: boolean; readState: PageDataState; box?: LineBox | 'unlisted' | 'ambiguous'; canWrite?: boolean; hasCli?: boolean; click?: Pick<PluginClick, 'state' | 'tool' | 'what' | 'said'>; hooksOff?: boolean }): PluginOffControl {
-  const tool = toolNames[plugin.tool], label = `Turn off plugin in ${tool}`;
-  const wait = (why: string, disabled = why): PluginOffControl => ({ kind: 'wait', label, disabled, why });
+  const tool = toolNames[plugin.tool], label = 'Turn off plugin', name = `Turn off plugin ${plugin.plugin} in ${tool}`;
+  const wait = (why: string, disabled = why): PluginOffControl => ({ kind: 'wait', label, name, disabled, why });
   const cant = (detail: string): PluginOffControl => ({ kind: 'none', why: 'Can’t be turned off here', detail });
   const dirWhy = 'It comes from the Anthropic Directory; turn it off in Claude Code (/plugin).';
   if (plugin.problem) return { kind: 'none', warn: true, why: plugin.problemKind === 'missing'
@@ -79,7 +81,7 @@ export function pluginOffButton(plugin: InstalledPlugin, info: { current: boolea
     return turning ? wait(turning) : wait('Reading…', 'Reading marketplaces…');
   }
   const also = installedImpact(plugin, undefined, info.hooksOff).words;
-  return { kind: 'button', label, also: also || undefined, title: `Turns ${plugin.plugin} off in ${tool}${also ? `, with its ${also}` : ''}. Undo turns it on again.` };
+  return { kind: 'button', label, name, also: also || undefined, title: `Turns ${plugin.plugin} off in ${tool}${also ? `, with its ${also}` : ''}. Undo turns it on again.` };
 }
 
 /** One drawing of a tool's hooks, packages or plugins, shared by hooksPage (`card: true`) and hooksFold (`card: false`). */
@@ -95,9 +97,10 @@ export function toolHooks(file: InstructionFile, strip: SessionStrip, head: Node
     const off = pluginOffButton(plugin, { current: viewCurrent(), readState: market.read.state, box, canWrite: savingOff() ? false : market.view?.canWrite, hasCli: market.view?.clis[file.tool], click: entry ? clickOn(entry.source, plugin.plugin) : undefined, hooksOff: hooksOff(file) });
     const id = sessionOffId(file.tool, source ?? plugin.source ?? plugin.marketName, plugin.plugin);
     if (off.kind === 'none') return { head: null, why: off.why, detail: off.detail, whyId: `${id}-why`, warn: off.warn };
-    const btn = button({ variant: 'link', size: 'micro', label: off.label, id,
+    const btn = button({ variant: 'link', size: 'micro', label: off.label, name: off.name, id,
       disabled: off.kind === 'wait' ? off.disabled : state.busy || false, attrs: off.kind === 'button' ? { title: off.title } : undefined,
       onclick: () => { if (off.kind === 'button' && entry && !pluginBusy(entry.source, plugin.plugin)) turnPlugin(entry, plugin.plugin, 'keep-out', file.tool, off.also); } });
+    btn.className = `${btn.className} session-plugin-off`;
     return { head: btn, why: off.kind === 'wait' ? off.why : undefined };
   };
   const warning = (words: string, path?: string) => h('p.session-warning.tone-warning', {}, icon('triangle-alert', 12), h('span', {}, words, path ? pathText(shownPath(path), path) : null));
@@ -109,7 +112,10 @@ export function toolHooks(file: InstructionFile, strip: SessionStrip, head: Node
     strip.groups.length ? h('ul.session-groups', {}, strip.groups.map((group, at) => {
       const { head: groupHead, why, detail, whyId, warn } = controlOf(group);
       const isOwn = (isHooks || group.unread.length > 0) && !!group.settings;
-      const headLine = h('p.session-head', {}, h(`span.origin-mark.${group.mark}`, { 'aria-hidden': 'true' }), h('strong.session-name', {}, isOwn ? `${group.name},` : group.name), groupHead);
+      // The group's kind, never which plugin: his own hooks (sessionhooks.ts's fixed mark), a Pi package, or a plugin.
+      const yours = group.mark === 'origin-yours';
+      const kindMark = h(`span.origin-mark.${yours ? 'origin-yours' : 'origin-plugin'}`, { 'aria-hidden': 'true' }, icon(yours ? 'settings' : strip.kind === 'packages' ? 'boxes' : 'puzzle', 12));
+      const headLine = h('p.session-head', {}, kindMark, h('strong.session-name', {}, isOwn ? `${group.name},` : group.name), groupHead);
       const extRow = !group.plugin && !isHooks && !group.unread.length && group.settings && (file.tool === 'pi-cli' || file.tool === 'opencode-cli')
         ? h('div.session-source-row', {}, headLine, hookSourceControls({ from: 'extension', tool: file.tool, name: group.name, at }, `hook-source-${state.page}-${file.tool}-ext-${at}`, false, !file.extensionFiles?.includes(group.name)))
         : headLine;
