@@ -13,7 +13,7 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import { allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, pageChanges, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
+import { allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pluginOnIn } from '../src/pluginrows.ts';
@@ -3406,24 +3406,21 @@ test('W12: inferred Everyday · changed stays retained on a held installed Off p
   assert.equal(profileNow({ profiles: [everyday], inferred: 'everyday' }, live, []).name, 'Everyday');
 });
 
-test('pageChanges hides rows covered only by profile-wide tool omissions while keeping individual exclusions, restorations, and unfiltered menu/preview readers', () => {
+test('listedChanges is the unified change projection covering both mixed and tool-only profile-wide tool omissions', () => {
   const library = libraryOf([['skill', 'dev', true], ['skill', 'pager', true], ['skill', 'solo', true], ['skill', 'notes', false], ['skill', 'old', true]]);
   library.skill.pager!.except = ['pi-cli'];
   const live = liveItems(library, new Set());
-  // Bulk untick of Codex: dev goes out of Codex only (covered by profile-wide omission -> hidden on page),
-  // solo also drops Pi individually (stays visible), pager restores Pi while dropping Codex (stays visible),
-  // notes turns on out of Codex (stays under on), old turns off (stays under off).
+  // Bulk untick of Codex: dev goes out of Codex (profile-wide), solo drops Codex + Pi, pager restores Pi while dropping Codex,
+  // notes turns on out of Codex, old turns off. Every affected row appears in listedChanges.
   const mixed: Profile = { ...profile('Focused', ['skill:dev', 'skill:pager', 'skill:solo', 'skill:notes']), tools: without('codex-cli'), out: { 'skill:solo': ['pi-cli'] } };
-  const page = pageChanges(mixed, live, []);
-  assert.deepEqual([page.on.map(r => r.id), page.off.map(r => r.id), page.retooled.map(r => r.id), page.byId.has('skill:dev')],
-    [['skill:notes'], ['skill:old'], ['skill:pager', 'skill:solo'], false]);
-  // Shared unfiltered listedChanges still includes dev (used by status menu & switchPreview).
   const shared = listedChanges(mixed, live, []);
-  assert.deepEqual(shared.retooled.map(r => r.id), ['skill:dev', 'skill:pager', 'skill:solo']);
-  // Tool-only bulk untick: page projection has 0 listed changes, while statusMenuRows still offers See changes… and switchPreview still counts the tool change.
+  assert.deepEqual([shared.on.map(r => r.id), shared.off.map(r => r.id), shared.retooled.map(r => r.id), shared.byId.get('skill:dev')?.said],
+    [['skill:notes'], ['skill:old'], ['skill:dev', 'skill:pager', 'skill:solo'], 'Out of Codex']);
+  // Tool-only bulk untick: listedChanges reports all 4 retooled rows, matching statusMenuRows and switchPreview.
   const toolOnly: Profile = { ...profile('Everyday', ['skill:dev', 'skill:pager', 'skill:solo', 'skill:old']), tools: without('codex-cli'), out: { 'skill:pager': ['pi-cli'] } };
-  const pageToolOnly = pageChanges(toolOnly, live, []);
-  assert.deepEqual([pageToolOnly.on, pageToolOnly.off, pageToolOnly.retooled], [[], [], []]);
+  const toolOnlyChanges = listedChanges(toolOnly, live, []);
+  assert.deepEqual([toolOnlyChanges.on, toolOnlyChanges.off, toolOnlyChanges.retooled.map(r => r.id)],
+    [[], [], ['skill:dev', 'skill:pager', 'skill:solo', 'skill:old']]);
   const now = profileNow({ profiles: [toolOnly], last: toolOnly.id }, live, []);
   assert.ok(statusMenuRows([toolOnly], now, live, [], true).some(row => row.kind === 'see-changes'), 'status menu still offers See changes… for a tool-only switch');
   assert.equal(switchPreview(toolOnly, live, []).line, 'Switching leaves 4 out of Codex');
