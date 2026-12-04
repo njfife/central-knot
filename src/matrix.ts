@@ -207,9 +207,11 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const singleItem = control.control === 'button' && control.act === 'place' && !!control.only;
   const activeSwitch = control.control === 'switch' && facts.through && !cantSwitch(facts.through) ? facts.through : undefined;
   const whole = activeSwitch ? wholeTurn(activeSwitch) : undefined;
-  const byName = !whole && !!activeSwitch && facts.tool === 'copilot-cli' && facts.kind === 'mcp';
-  const lead = busy ?? (control.sentence || (byName ? 'By name' : ''));
+  const byNameNote = !whole && activeSwitch && facts.tool === 'copilot-cli' && facts.kind === 'mcp'
+    ? copilotByName(activeSwitch.name, !itemOn(activeSwitch)) : undefined;
+  const lead = busy ?? (control.sentence || (byNameNote ? 'Same-name servers' : ''));
   const text = [lead, result ? '' : reload].filter(Boolean).join(' ');
+  const textTitle = !busy && !control.sentence ? byNameNote : undefined;
   const controls: (HTMLElement | null)[] = [];
   const links: HTMLElement[] = [];
   if (control.control === 'switch' && facts.through) controls.push(pluginItemSwitch(facts.through, row));
@@ -243,11 +245,11 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const shown = controls.filter(Boolean);
   const switchNote = whole
     ? `${names[facts.tool]}’s switch turns ${whole.replace(` in ${names[facts.tool]}`, '')}${facts.parts?.commands ? `, with its ${plural(facts.parts.commands, 'command')}` : ''}.`
-    : byName ? copilotByName(activeSwitch!.name, !itemOn(activeSwitch!)) : undefined;
+    : byNameNote;
   // A placement here follows its plugin: the "In each tool" card says so once for this row.
   const placed = follows(control) ? { plugin: facts.plugin, marketName: facts.marketName } : undefined;
   return {
-    text, result, question, alt, follows: placed, itemOnly: singleItem, itemSwitch: !!activeSwitch && !switchNote, switchNote, claudeNote,
+    text, textTitle, result, question, alt, follows: placed, itemOnly: singleItem, itemSwitch: !!activeSwitch && !switchNote, switchNote, claudeNote,
     control: shown.length ? h('span.details-tool-actions', {}, shown) : null,
   };
 }
@@ -436,7 +438,7 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
         follows: lines.find(({ line }) => line.follows)?.line.follows?.plugin, switchNotes, notes }), itemCol) : null,
     h(`div.details-tools${showItemColumn ? '.details-tools-plugin' : ''}`, {}, lines.map(({ tool, line }) => h('div.details-tool', {}, h('div.details-tool-head', {},
       h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
-      toolSays(h('span.details-tool-line', {}, line.text || null), line.alt, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.control), line.result, line.question))));
+      toolSays(h('span.details-tool-line', line.textTitle ? { title: line.textTitle } : {}, line.text || null), line.alt, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.control), line.result, line.question))));
 }
 
 /** A plugin item's row: its switch (each tool's switch for one item), its name with the plugin's mark, and a mark per tool. */
@@ -660,6 +662,8 @@ const newView = () => ({
   whereOpen: undefined as boolean | undefined,
   /** Whether the narrow (< 880px) Files view shows its full-height skills list instead of the focused reader. */
   filesListOpen: false,
+  /** Reader scroll position captured before narrow Files hides #detail-scroll under display: none, restored on return to that skill. */
+  filesReaderScroll: undefined as { key: string; top: number; left: number } | undefined,
   /** Whether the unused band's "What’s counted" disclosure is open. */
   unusedCounted: false,
   /** Whether the "What the marks mean" disclosure is open. */
@@ -677,7 +681,7 @@ type View = ReturnType<typeof newView>;
 const views: Record<PageKind | 'library', View> = { library: newView(), skills: newView(), mcp: newView(), agents: newView() };
 /** A view drawn for another place (a tool's tab, or the Library) starts with no filter, From, Find text, open row or menu from the last one. */
 function startFresh(table: View, harness: Tool | undefined) {
-  Object.assign(table, { filter: 'all', from: 'anywhere', comparing: undefined, openFile: undefined, shownFor: harness, filesListOpen: false, unusedCounted: false, legendOpen: false, filterOpen: false, differRoom: 0 });
+  Object.assign(table, { filter: 'all', from: 'anywhere', comparing: undefined, openFile: undefined, shownFor: harness, filesListOpen: false, filesReaderScroll: undefined, unusedCounted: false, legendOpen: false, filterOpen: false, differRoom: 0 });
   newFind(table, '');
 }
 /**
@@ -1020,6 +1024,7 @@ function wherePaths(t: Table, skill: ItemRow, entries: Node[] = [], inFiles = fa
     return fold({ id: elId('where-fold', skill), toggleId: elId('where-toggle', skill), label, open: t.view.whereFold === id, bodyClass: 'details-paths-body',
       onToggle: open => { t.view.whereFold = open ? id : undefined; rerender(); } }, shown.map(tool => pathLine(tool, skill.paths![tool]!)));
   }
+  // Hand-built <details class="fold"> instead of dom.ts fold: settleFilesColumns sets .open on resize, which fires ontoggle and would lock whereOpen.
   const paths = h('details.fold.details-paths', t.view.whereOpen === true ? { open: true } : {},
     h('summary.fold-head', { onclick: () => { t.view.whereOpen = !(paths as HTMLDetailsElement).open; } }, label, icon('chevron-right', 12, 'tone-faint fold-chevron')),
     entries);
@@ -2526,6 +2531,20 @@ const copiesDifferChipShown = (t: Table) => rowsIn(t).some(skill => needsChoice(
 
 /** The list a Files view was opened from: the Library's, or a tool's Skills tab (`tool`). */
 let filesFrom: { tool?: HarnessId } = {};
+/** Whether a Files skill row matches the Files view's Find query. */
+const matchesListFind = (skill: ItemRow, query: string) => {
+  const needle = query.trim().toLowerCase();
+  return !needle || skill.key.includes(needle) || (skill.name ?? '').toLowerCase().includes(needle) || skill.description.toLowerCase().includes(needle);
+};
+/** Clears the Files Find filter when it hides the selected skill (Back from a filtered pick, or reopening the narrow list). */
+function clearHiddenListFind(key: string | undefined) {
+  if (!views.library.listFind || !key) return;
+  const current = rowsIn(useFiles()).find(skill => skill.key === key);
+  if (current && !matchesListFind(current, views.library.listFind)) views.library.listFind = '';
+}
+/** Saved reader scroll while narrow (< 880px) Files hides #detail-scroll under display: none, so places.ts offsetsNow keeps A's position across a visit to B. */
+export const hiddenFilesReaderScroll = (): number | undefined =>
+  (views.library.filesReaderScroll && document.getElementById('detail-scroll')?.offsetParent === null ? views.library.filesReaderScroll.top : undefined);
 /**
  * A skill's files and contents: the Library's Files view, from wherever its details were opened. `placed`: by Back or Forward,
  * which put its list's scroll place back (places.ts), so the list is not moved to bring the skill into view (revealSelected), nor
@@ -2534,25 +2553,42 @@ let filesFrom: { tool?: HarnessId } = {};
 export function openFiles(key: string, placed = false) {
   noteMove();
   filesFrom = { tool: state.page === 'harnesses' ? state.harness : undefined };
-  if (placed) { revealed = key; listSize = ''; }
-  else views.library.filesListOpen = false;
+  clearHiddenListFind(key);
+  if (placed) {
+    revealed = key; listSize = '';
+    if (views.library.filesReaderScroll?.key !== key) views.library.filesReaderScroll = undefined;
+  } else {
+    views.library.filesListOpen = false;
+    views.library.filesReaderScroll = undefined;
+  }
   if (state.page !== 'library') showPage('library');
   state.libraryView = 'files';
   state.item = key;
   rerender();
 }
-/** Opens the narrow (< 880px) Files skills list, focuses Find synchronously, and reveals the selected row once laid out. */
+/** Opens the narrow (< 880px) Files skills list, preserves reader scroll, focuses Find synchronously, and reveals the selected row once laid out. */
 export function openFilesList() {
+  const detail = document.getElementById('detail-scroll');
+  if (detail && detail.offsetParent !== null && state.item) {
+    views.library.filesReaderScroll = { key: state.item, top: detail.scrollTop, left: detail.scrollLeft ?? 0 };
+  }
+  clearHiddenListFind(state.item);
   views.library.filesListOpen = true;
   rerender();
   document.getElementById('skills-find')?.focus({ preventScroll: true });
   requestAnimationFrame(() => { if (views.library.filesListOpen) revealSelected(); });
 }
-/** Closes the narrow (< 880px) Files skills list back to the reader and returns focus to #files-list-toggle; false when not active. */
+/** Closes the narrow (< 880px) Files skills list back to the reader, restores reader scroll, and returns focus to #files-list-toggle; false when not active. `force` skips the hidden-detail check (used by Show file). */
 export function closeFilesList(force = false): boolean {
   if (!views.library.filesListOpen || (!force && document.getElementById('skill-detail')?.offsetParent !== null)) return false;
+  const saved = views.library.filesReaderScroll;
   views.library.filesListOpen = false;
+  views.library.filesReaderScroll = undefined;
   rerender();
+  if (saved && saved.key === state.item) {
+    const detail = document.getElementById('detail-scroll');
+    if (detail) { detail.scrollTop = saved.top; detail.scrollLeft = saved.left; }
+  }
   document.getElementById('files-list-toggle')?.focus({ preventScroll: true });
   return true;
 }
@@ -2565,6 +2601,7 @@ const backWords = () => (filesFrom.tool ? { label: names[filesFrom.tool], name: 
 export function backFromFiles() {
   const { tool } = filesFrom;
   views.library.filesListOpen = false;
+  views.library.filesReaderScroll = undefined;
   noteMove('back');
   // Exception to harnesspage.ts goHarness (documented in places.ts): shares installed/managed validity, returning to a managed
   // tool's Skills tab without resetting its table so Find, filters and an open copy question survive Files Back.
@@ -3893,7 +3930,7 @@ function itemPluginTarget(skill: ItemRow, item: LibraryItem | undefined): Plugin
  * whose copy isn't read.
  */
 function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
-  text?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null;
+  text?: string; textTitle?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null;
   question?: HTMLElement | null; alt?: HTMLElement | null;
   follows?: { plugin: string; marketName: string }; itemOnly?: boolean; itemSwitch?: boolean; switchNote?: string; claudeNote?: string; ownNote?: string;
 } {
@@ -3906,8 +3943,7 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
   const parts = lib.say.detailLine(skill, item, tool, names[tool], own, canClear);
   const ownNote = own?.length && !parts.some(part => part.card) ? lib.words.own(own, names[tool]) || undefined : undefined;
   const whole = placeWholeAlt(skill, tool);
-  const unseen = harnessIs(skill, item, tool) === 'unseen';
-  const hasLibSwitch = !throughPluginHere(skill, tool) && !!item && !unseen && toolSwitch(skill, item, tool) === 'switch' && !isObservedOpenCodeReader(skill, item, tool);
+  const hasLibSwitch = !throughPluginHere(skill, tool) && !!item && toolSwitch(skill, item, tool) === 'switch' && !isObservedOpenCodeReader(skill, item, tool);
   const itemOnly = !!(whole && !whole.busy && hasLibSwitch && item.except.includes(tool as HarnessId)
     && !skill.switchedOff?.includes(tool) && harnessIs(skill, item, tool) === 'kept-out');
   if (whole?.busy) parts.push({ text: whole.busy });
@@ -3932,7 +3968,7 @@ export function flipInHarness(kind: PageKind, key: string, name: string, tool: s
     // Always run `still` (a plugin's page reads its plugins again) so own-copy clashes and box counts refresh even on a refusal.
     const still = more.still ? await more.still() : true;
     const row = rowByKey(kind, key), item = row && inLibrary(itemOf(row)), now = row && switchDrawn(row, item, tool), out = !drawn.out;
-    const stands = !!item?.on && !!state.home?.[kind].tools.includes(tool as HarnessId) && now?.is !== 'unseen' && now?.at === drawn.at && now.is === drawn.is && now.out === drawn.out && still;
+    const stands = !!item?.on && !!state.home?.[kind].tools.includes(tool as HarnessId) && now?.at === drawn.at && now.is === drawn.is && now.out === drawn.out && still;
     if (!row || !item || !stands) return { page: state.page, item: name, warn: true, band: true, refused: true, text: `${name} changed since the page was read. Nothing was changed.` };
     return { kind, items: [name], rows: [{ kind, key }], changes: [rowClicks.inHarness(row, item, tool, out)], ...(more.said ? { undoSentence: true } : {}),
       said: more.said ?? ((notIn: HarnessId[]) => libraryPages[kind].say.said.inHarness(name, tool, out, notIn.includes(tool as HarnessId), !!pluginOf(row.fromSource?.link ?? ''))) };
@@ -3946,7 +3982,7 @@ export function flipInHarness(kind: PageKind, key: string, name: string, tool: s
 function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: Tool) {
   const item = inLibrary(itemOf(skill)), own = lib.tool?.(skill, tool as HarnessId) ?? null, at = toolSwitch(skill, item, tool);
   // Found, a plugin-sourced Off row, a harness that can't take it, or an unreadable copy: no switch there, only what the kind offers on its line.
-  if (!item || at === 'none' || at === 'cannot' || harnessIs(skill, item, tool) === 'unseen') return own && h('span.details-tool-actions', {}, own);
+  if (!item || at === 'none' || at === 'cannot' || at === 'unseen') return own && h('span.details-tool-actions', {}, own);
   const name = nameOf(skill), out = item.except.includes(tool as HarnessId);
   // A state of the tool's own, where nothing of Central Knot's goes: its line already says how
   // (Off in <Tool>'s settings, Reads <Tool>'s copy, etc.), so the state slot stays empty beside any action of the kind's own.
@@ -4063,9 +4099,9 @@ function libraryVersions(t: Table, lib: LibraryPage, skill: ItemRow) {
 function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLElement {
   const inFiles = placement === 'files', lib = libraryPages[skill.kind], tools = toolsFor(t, skill.kind);
   const differs = isDiffering(skill);
-  const toolLine = (tool: Tool, parts: DetailPart[]) => {
+  const toolLine = (tool: Tool, parts: DetailPart[], title?: string) => {
     let shown = '';
-    return h('span.details-tool-line', { 'data-info-block': true }, parts.flatMap(part => {
+    return h('span.details-tool-line', { 'data-info-block': true, ...(title ? { title } : {}) }, parts.flatMap(part => {
       const sep = shown ? (/[.!?]$/.test(shown) ? ' ' : ' · ') : null;
       shown = part.text;
       return [sep, part.text, part.card ? infoMark(elId('line-info', skill, tool), part.text, part.card) : null];
@@ -4079,7 +4115,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
     return h('div.details-tool', {},
       h('div.details-tool-head', {},
         h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
-        toolSays(toolLine(tool, parts), line.alt ?? null, line.result ? null : usageLine(t, skill, tool, offEverywhere)),
+        toolSays(toolLine(tool, parts, line.textTitle), line.alt ?? null, line.result ? null : usageLine(t, skill, tool, offEverywhere)),
         line.control),
       lib.toolNote?.(skill, tool as HarnessId),
       line.result, line.question);
@@ -4241,6 +4277,12 @@ function settleFilesColumns(): void {
   pane.dataset.columns = wide ? '2' : '1';
   const where = pane.querySelector<HTMLDetailsElement>('.files-tail > details.details-paths');
   if (where && views.library.whereOpen === undefined) where.open = wide;
+  const saved = views.library.filesReaderScroll;
+  if (saved && saved.key === state.item && pane.offsetParent !== null) {
+    const detail = document.getElementById('detail-scroll');
+    if (detail) { detail.scrollTop = saved.top; detail.scrollLeft = saved.left; }
+    views.library.filesReaderScroll = undefined;
+  }
 }
 afterLayout(settleFilesColumns);
 
@@ -4251,8 +4293,7 @@ afterLayout(settleFilesColumns);
 export function skillsBrowser(more: (skill: ItemRow) => { where: Node[]; contents: (Node | null | false)[] }, select: (key: string | undefined) => void) {
   const t = useFiles(), view = t.view;
   const all = rowsIn(t);
-  const needle = view.listFind.trim().toLowerCase();
-  const matches = all.filter(skill => !needle || skill.key.includes(needle) || (skill.name ?? '').toLowerCase().includes(needle) || skill.description.toLowerCase().includes(needle));
+  const matches = all.filter(skill => matchesListFind(skill, view.listFind));
   // The table's headings, on, then found, then off (a row whose switch was clicked here under the one it was under), and its
   // order under each (inOrder's, which the stable sort keeps).
   const pins = pinnedHere(t), place = new Map(all.map(skill => [idOf(skill), (['on', 'found', 'off'] as Role[]).indexOf(placeIn(pins, idOf(skill), sectionOf(t, skill)))]));
@@ -4267,8 +4308,10 @@ export function skillsBrowser(more: (skill: ItemRow) => { where: Node[]; content
     'aria-label': `${skill.name ?? skill.key}, ${placeNames[standingOf(skill)].toLowerCase()}`,
     onclick: () => {
       const wasList = view.filesListOpen;
+      if (wasList && skill.key === state.item) { closeFilesList(true); return; }
       if (wasList) view.filesListOpen = false;
       select(skill.key);
+      view.filesReaderScroll = undefined;
       if (wasList && document.getElementById('skills-list')?.offsetParent === null) document.getElementById('files-list-toggle')?.focus({ preventScroll: true });
     },
   },

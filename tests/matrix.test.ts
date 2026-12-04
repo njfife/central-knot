@@ -10,7 +10,9 @@ import { applySkills, skillsView } from '../src/skills.ts';
 import type { ShareContext } from '../src/share.ts';
 import { dayWords, DAY_MS } from '../src/model.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
+import { switchDrawn } from '../src/libraryrow.ts';
 import { pin, type RowOrder } from '../src/itemrow.ts';
+import { copilotByName } from '../src/pluginswitch.ts';
 import { reloadAdvice } from '../src/reload.ts';
 import type { Outcome } from '../src/app.ts';
 import { icons } from '../src/icons.ts';
@@ -91,7 +93,8 @@ Object.assign(globalThis, {
 await import('../src/settingspage.ts');
 const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, rerender, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
 const { h, runAfterLayout } = await import('../src/dom.ts');
-const { backFromFiles, findInHome, flipInHarness, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
+const { backFromFiles, closeFilesList, findInHome, flipInHarness, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
+const { offsetsNow } = await import('../src/places.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
 const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
@@ -6123,14 +6126,16 @@ test('opened plugin and canonical plugin-linked rows show This <kind> switch col
     assert.equal(textOf(findNode(agentTree, el => el.classList.contains('details-tools-col-item'))!), 'This agent');
     assert.ok(findNode(agentTree, el => el.classList.contains('details-tools'))!.classList.contains('details-tools-plugin'));
 
-    // 3. Mixed MCP PluginRow: This MCP server heading + Copilot CLI bare-name switch visibly qualified as "By name" while card keeps full explanation.
+    // 3. Mixed MCP PluginRow: This MCP server heading + Copilot CLI bare-name switch visibly qualified as "Same-name servers" with full tooltip while card keeps full explanation.
     const mcpId = 'mcp-shared-docs@team/docs';
     findById(libraryTable() as unknown as FakeNode, `open-${mcpId}`)!.click();
     const mcpTree = libraryTable() as unknown as FakeNode;
     assert.equal(textOf(findNode(mcpTree, el => el.classList.contains('details-tools-col-item'))!), 'This MCP server');
     assert.ok(findNode(mcpTree, el => el.classList.contains('details-tools'))!.classList.contains('details-tools-plugin'));
     const copilotMcp = toolLineOf(mcpTree, 'Copilot CLI');
-    assert.equal(textOf(findNode(copilotMcp, el => el.classList.contains('details-tool-line'))!), 'By name', 'Copilot CLI MCP switch visibly qualifies bare-name scope under This MCP server');
+    const copilotLine = findNode(copilotMcp, el => el.classList.contains('details-tool-line'))!;
+    assert.equal(textOf(copilotLine), 'Same-name servers', 'Copilot CLI MCP switch visibly qualifies bare-name scope under This MCP server');
+    assert.equal(copilotLine.attrs.title, copilotByName('docs', false), 'Same-name servers carries full copilotByName tooltip');
     assert.ok(textOf(findById(mcpTree, `shared-${mcpId}-card`)!).includes('Copilot CLI goes by the name'));
 
     // 4. 1-item plugin mixed panel: Claude Code switch stays visibly qualified as "Whole plugin" under This skill.
@@ -6166,66 +6171,123 @@ test('opened plugin and canonical plugin-linked rows show This <kind> switch col
   }
 });
 
-test('skillsBrowser toggles narrow single-pane files list, preserves filesListOpen on placed restoration, and uses .fold.details-paths for Where each copy is', () => {
+test('skillsBrowser toggles narrow single-pane files list, preserves reader scroll and clears stale Find on Back, preserves filesListOpen on placed restoration, and uses .fold.details-paths for Where each copy is', () => {
   const alpha = makeFact('alpha', { on: true, copies: { 'claude-cli': makeCopy('alpha') } });
   const beta = makeFact('beta', { on: true, copies: { 'claude-cli': makeCopy('beta') } });
   state.home = makeFiveToolHome([alpha, beta], { alpha: makeItem('alpha', true), beta: makeItem('beta', true) });
   Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'files', item: 'alpha', visit: 302 });
-  openFiles('alpha', false);
-  const drawFiles = () => skillsBrowser(
-    () => ({ where: [h('p.copy-entry', {}, 'Claude Code copy')], contents: [h('pre.content', {}, 'Body')] }),
-    key => { state.item = key; },
-  ) as unknown as FakeNode;
+  let capturedOffsetsOnSelect: Map<string, number> | undefined;
+  const drawFiles = () => {
+    const tree = skillsBrowser(
+      () => ({ where: [h('p.copy-entry', {}, 'Claude Code copy')], contents: [h('pre.content', {}, 'Body')] }),
+      key => {
+        capturedOffsetsOnSelect = offsetsNow();
+        state.item = key;
+        syncDraw();
+      },
+    ) as unknown as FakeNode;
+    const isOpen = findNode(tree, el => el.classList.contains('files-split'))!.classList.contains('files-list-open');
+    const detailCol = findById(tree, 'skill-detail') as FakeNode & { offsetParent?: unknown };
+    const detailScroll = findById(tree, 'detail-scroll') as FakeNode & { offsetParent?: unknown; scrollLeft?: number };
+    const listEl = findById(tree, 'skills-list') as FakeNode & { offsetParent?: unknown };
+    detailCol.offsetParent = isOpen ? null : tree;
+    detailScroll.offsetParent = isOpen ? null : tree;
+    listEl.offsetParent = isOpen ? tree : null;
+    drawnTree = tree;
+    return tree;
+  };
+  const syncDraw = () => drawFiles();
+  setRenderer(() => { syncDraw(); });
+  try {
+    openFiles('alpha', false);
 
-  // Initial state: focused reader (.files-split without .files-list-open), button "All skills (2)", wherePaths uses .fold.details-paths.
-  const first = drawFiles();
-  const split = findNode(first, el => el.classList.contains('files-split'))!;
-  assert.ok(split, 'Files view marks .split with .files-split');
-  assert.equal(split.classList.contains('files-list-open'), false, 'narrow Files starts in focused reader mode');
-  const toggleBtn = findById(first, 'files-list-toggle')!;
-  assert.equal(textOf(toggleBtn), 'All skills (2)');
-  assert.equal(toggleBtn.attrs['aria-expanded'], 'false');
-  assert.equal(toggleBtn.attrs['aria-controls'], 'skills-list');
+    // Initial state: focused reader (.files-split without .files-list-open), button "All skills (2)", wherePaths uses .fold.details-paths.
+    const first = drawnTree!;
+    const split = findNode(first, el => el.classList.contains('files-split'))!;
+    assert.ok(split, 'Files view marks .split with .files-split');
+    assert.equal(split.classList.contains('files-list-open'), false, 'narrow Files starts in focused reader mode');
+    const toggleBtn = findById(first, 'files-list-toggle')!;
+    assert.equal(textOf(toggleBtn), 'All skills (2)');
+    assert.equal(toggleBtn.attrs['aria-expanded'], 'false');
+    assert.equal(toggleBtn.attrs['aria-controls'], 'skills-list');
 
-  // Where each copy is uses .fold.details-paths > summary.fold-head with label before .fold-chevron, preserving manual toggle across redraws.
-  const where = findNode(first, el => el.tag === 'details' && el.classList.contains('details-paths'))! as FakeNode & { open?: boolean };
-  assert.ok(where.classList.contains('fold'), 'Where each copy is uses .fold styling matching Versions');
-  const summary = findNode(where, el => el.tag === 'summary' && el.classList.contains('fold-head'))!;
-  assert.equal(textOf(summary), 'Where each copy is');
-  assert.equal(summary.children[0], 'Where each copy is', 'label precedes chevron');
-  assert.ok((summary.children[1] as FakeNode)?.classList.contains('fold-chevron'), 'chevron carries .fold-chevron');
-  where.open = false;
-  summary.click();
-  const afterOpen = drawFiles();
-  const whereAfter = findNode(afterOpen, el => el.tag === 'details' && el.classList.contains('details-paths'))!;
-  assert.equal('open' in whereAfter.attrs, true, 'manual open override survives redraw');
+    // Where each copy is uses .fold.details-paths > summary.fold-head with label before .fold-chevron, preserving manual toggle across redraws.
+    const where = findNode(first, el => el.tag === 'details' && el.classList.contains('details-paths'))! as FakeNode & { open?: boolean };
+    assert.ok(where.classList.contains('fold'), 'Where each copy is uses .fold styling matching Versions');
+    const summary = findNode(where, el => el.tag === 'summary' && el.classList.contains('fold-head'))!;
+    assert.equal(textOf(summary), 'Where each copy is');
+    assert.equal(summary.children[0], 'Where each copy is', 'label precedes chevron');
+    assert.ok((summary.children[1] as FakeNode)?.classList.contains('fold-chevron'), 'chevron carries .fold-chevron');
+    where.open = false;
+    summary.click();
+    const afterOpen = syncDraw();
+    const whereAfter = findNode(afterOpen, el => el.tag === 'details' && el.classList.contains('details-paths'))!;
+    assert.equal('open' in whereAfter.attrs, true, 'manual open override survives redraw');
 
-  // Clicking #files-list-toggle opens list mode and switches label to "Show file" with "Show file" in aria-label.
-  toggleBtn.click();
-  const opened = drawFiles();
-  assert.equal(findNode(opened, el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), true);
-  const showFileBtn = findById(opened, 'files-list-toggle')!;
-  assert.equal(textOf(showFileBtn), 'Show file');
-  assert.ok((showFileBtn.attrs['aria-label'] ?? '').includes('Show file') && (showFileBtn.attrs['aria-label'] ?? '').includes('alpha'));
-  assert.equal(showFileBtn.attrs['aria-expanded'], 'true');
+    // Scroll alpha reader to 240, toggle list open and return via Show file & Escape: scrollTop 240 is restored each time.
+    findById(drawnTree!, 'detail-scroll')!.scrollTop = 240;
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    const opened = drawnTree!;
+    assert.equal(findNode(opened, el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), true);
+    const showFileBtn = findById(opened, 'files-list-toggle')!;
+    assert.equal(textOf(showFileBtn), 'Show file');
+    assert.ok((showFileBtn.attrs['aria-label'] ?? '').includes('Show file') && (showFileBtn.attrs['aria-label'] ?? '').includes('alpha'));
+    assert.equal(showFileBtn.attrs['aria-expanded'], 'true');
+    assert.equal(findById(opened, 'detail-scroll')!.scrollTop, 0, 'hidden reader has DOM scrollTop 0 while list is open');
+    assert.equal(offsetsNow().get('detail-scroll'), 240, 'offsetsNow exposes saved hidden reader scrollTop for Back history');
 
-  // openFiles(key, true) (Back/Forward restoration) preserves filesListOpen, while openFiles(key, false) resets it.
-  openFiles('alpha', true);
-  assert.equal(findNode(drawFiles(), el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), true, 'placed restore preserves filesListOpen');
-  openFiles('alpha', false);
-  assert.equal(findNode(drawFiles(), el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), false, 'fresh openFiles resets filesListOpen');
+    // openFiles(key, true) (Back/Forward restoration) preserves filesListOpen, while openFiles(key, false) resets it.
+    openFiles('alpha', true);
+    assert.equal(findNode(drawnTree!, el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), true, 'placed restore preserves filesListOpen');
+    // Returning via Show file restores alpha's 240 scrollTop.
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    assert.equal(findNode(drawnTree!, el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), false, 'Show file returns to focused reader');
+    assert.equal(findById(drawnTree!, 'detail-scroll')!.scrollTop, 240, 'Show file restores narrow reader scrollTop');
 
-  // Clicking a list row selects the skill and returns to focused reader mode; Show file button also closes list mode.
-  findById(drawFiles(), 'files-list-toggle')!.click();
-  findById(drawFiles(), 'list-skills-beta')!.click();
-  assert.equal(state.item, 'beta');
-  assert.equal(findNode(drawFiles(), el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), false, 'picking a skill returns to focused reader');
+    // Returning via Escape (closeFilesList()) also restores scrollTop 240.
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    assert.equal(closeFilesList(), true);
+    assert.equal(findById(drawnTree!, 'detail-scroll')!.scrollTop, 240, 'Escape (closeFilesList) restores narrow reader scrollTop');
 
-  findById(drawFiles(), 'files-list-toggle')!.click();
-  assert.equal(findNode(drawFiles(), el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), true);
-  findById(drawFiles(), 'files-list-toggle')!.click();
-  assert.equal(findNode(drawFiles(), el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), false, 'Show file returns to focused reader');
-  backFromFiles();
+    // Fresh openFiles resets filesListOpen and clears saved scrollTop.
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    openFiles('alpha', false);
+    assert.equal(findNode(drawnTree!, el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), false, 'fresh openFiles resets filesListOpen');
+    assert.equal(findById(drawnTree!, 'detail-scroll')!.scrollTop, 0);
+
+    // Narrow A (scrolled 240) -> list -> Find "beta" -> pick B -> B opens at 0, offsetsNow recorded 240 for A, and Back (openFiles('alpha', true)) clears stale Find so reopening list shows alpha selected.
+    findById(drawnTree!, 'detail-scroll')!.scrollTop = 240;
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    const findBox = findById(drawnTree!, 'skills-find') as FakeNode & { oninput?: (e: unknown) => void };
+    findBox.oninput?.({ target: { value: 'beta' } });
+    assert.equal(findById(drawnTree!, 'list-skills-alpha'), undefined, 'Find "beta" hides alpha');
+    assert.ok(findById(drawnTree!, 'list-skills-beta'), 'Find "beta" shows beta');
+    capturedOffsetsOnSelect = undefined;
+    findById(drawnTree!, 'list-skills-beta')!.click();
+    const savedOnSelect = capturedOffsetsOnSelect as Map<string, number> | undefined;
+    assert.equal(state.item, 'beta');
+    assert.equal(savedOnSelect?.get('detail-scroll'), 240, 'choosing B captures A’s saved reader scrollTop for Back');
+    assert.equal(findById(drawnTree!, 'detail-scroll')!.scrollTop, 0, 'newly selected B starts at top');
+    assert.equal(findNode(drawnTree!, el => el.classList.contains('files-split'))!.classList.contains('files-list-open'), false, 'picking a skill returns to focused reader');
+
+    // Back to A clears stale Find ("beta") that hid alpha, so reopening narrow list shows alpha visible and selected.
+    openFiles('alpha', true);
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    assert.equal((findById(drawnTree!, 'skills-find') as FakeNode & { attrs: Record<string, string> }).attrs.value ?? '', '', 'Back to hidden skill clears stale Find');
+    const alphaRow = findById(drawnTree!, 'list-skills-alpha')!;
+    assert.ok(alphaRow, 'reopening narrow list after Back shows alpha');
+    assert.equal(alphaRow.classList.contains('selected'), true, 'alpha is selected in reopened narrow list');
+
+    // Typing a query that hides alpha, returning via Show file, and reopening All skills also clears stale Find hiding alpha.
+    (findById(drawnTree!, 'skills-find') as FakeNode & { oninput?: (e: unknown) => void }).oninput?.({ target: { value: 'beta' } });
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    assert.ok(findById(drawnTree!, 'list-skills-alpha')?.classList.contains('selected'), 'reopening narrow list clears stale Find hiding current selection');
+    backFromFiles();
+  } finally {
+    setRenderer(() => {});
+    drawnTree = undefined;
+  }
 });
 
 test('single-tool plain Off row keeps In each tool (?) with moved routine note, and usedCell separates Off-everywhere blank from On-untracked use unknown and Off-with-recent-use', () => {
@@ -6376,10 +6438,14 @@ test('opened unreadable MCP, Skills, and Agents rows omit ordinary per-tool swit
   assert.equal(findById(mcpTree, 'enable-mcp-relay-copilot-cli'), undefined, 'unseen MCP tool omits On/Off switch');
   assert.ok(findById(mcpTree, 'enable-mcp-relay-claude-cli'), 'readable MCP tool keeps switch');
 
-  // Harnesses tab: opening the same unreadable MCP row also hides the switch for the unseen tool.
+  // Harnesses tab: tabSwitch shows "Can’t read" with unseen hover and opening the row omits the unseen tool switch.
   Object.assign(state, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'mcp', visit: 305 });
   findById(itemsTable('mcp', 'copilot-cli') as unknown as FakeNode, 'open-mcp-relay')!.click();
   const tabMcpTree = itemsTable('mcp', 'copilot-cli') as unknown as FakeNode;
+  const tabState = findNode(tabMcpTree, el => el.classList.contains('tab-state'))!;
+  assert.ok(tabState, 'Harnesses tab renders .tab-state instead of a live switch when tool is unseen');
+  assert.equal(textOf(tabState), 'Can’t read');
+  assert.equal(tabState.attrs.title, 'mcp-config.json could not be read as JSON.');
   assert.equal(findById(tabMcpTree, 'enable-mcp-relay-copilot-cli'), undefined, 'Harnesses tab opened row omits unseen tool switch');
 
   // Library: Off skill and On agent with unseen tools also omit those tools' switches.
@@ -6401,18 +6467,32 @@ test('opened unreadable MCP, Skills, and Agents rows omit ordinary per-tool swit
   assert.ok(findById(pluggedTree, 'line-skills-plug-keep-claude-cli'), 'plugin control survives alongside unseen folder');
   assert.equal(findById(pluggedTree, 'enable-skills-plug-keep-codex-cli'), undefined, 'non-plugin unseen tool still omits switch');
 
-  // Stale flipInHarness click refuses when look() sees the tool is unseen.
+  // Stale flipInHarness click drawn while readable refuses when look() sees the tool became unseen.
   let applied = 0;
   const origApplyServers = window.centralKnot.applyServers;
   const origLook = window.centralKnot.look;
+  const readableRelay = makeFact('relay', {
+    on: true,
+    copies: { 'claude-cli': makeCopy('relay'), 'copilot-cli': makeCopy('relay') },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli', 'copilot-cli'], ownCopy: [] },
+  });
+  const drawnReadable = switchDrawn({ key: 'relay', hashes: { 'claude-cli': 'h-relay', 'copilot-cli': 'h-relay' }, plan: readableRelay.plan }, state.home!.mcp.library.relay, 'copilot-cli');
+  assert.deepEqual(drawnReadable, { at: 'switch', is: 'current', out: false }, 'drawn state starts as a readable switch');
   (window.centralKnot as { applyServers: unknown }).applyServers = async () => { applied++; return { results: [], reloads: [] }; };
   (window.centralKnot as { look: unknown }).look = async () => state.home!;
+  state.outcome = undefined;
+  let resolveDone!: () => void;
+  const done = new Promise<void>(resolve => { resolveDone = resolve; });
+  setRenderer(() => { if (state.outcome) resolveDone(); });
   try {
-    flipInHarness('mcp', 'relay', 'relay', 'copilot-cli', { at: 'switch', is: 'unseen', out: false });
-    await new Promise(done => setTimeout(done, 25));
-    assert.equal(applied, 0, 'flipInHarness refuses when tool is unseen');
-    assert.match(state.outcome?.text ?? '', /Nothing was changed\./);
+    flipInHarness('mcp', 'relay', 'relay', 'copilot-cli', drawnReadable);
+    await done;
+    const outcome = state.outcome as Outcome | undefined;
+    assert.equal(applied, 0, 'flipInHarness refuses when readable switch became unseen');
+    assert.equal(outcome?.refused, true);
+    assert.match(outcome?.text ?? '', /Nothing was changed\./);
   } finally {
+    setRenderer(() => {});
     (window.centralKnot as { applyServers: unknown }).applyServers = origApplyServers;
     (window.centralKnot as { look: unknown }).look = origLook;
   }

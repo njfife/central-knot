@@ -327,20 +327,21 @@ export const rowClicks = {
 
 /**
  * THE TOOL SWITCH: what stands in one tool's place for an item's own switch there, one rule for the Library's opened row (matrix.ts
- * libraryHarnessSwitch) and a plugin's page's item switches (pluginpage.ts itemCells), and found again by their one click (matrix.ts
- * flipInHarness, by switchDrawn) before it acts.
- * `none`: not in the library, or Off and from a plugin (but in a tool it is placed alone in: LibraryRow `aloneIn`). `cannot`: the tool can't take it (`row.cannot` says why). Where it isn't
+ * libraryHarnessSwitch), a tool's tab (tabToolSwitch / matrix.ts tabSwitch) and a plugin's page's item switches (pluginpage.ts itemCells),
+ * and found again by their one click (matrix.ts flipInHarness, by switchDrawn) before it acts.
+ * `none`: not in the library, or Off and from a plugin (but in a tool it is placed alone in: LibraryRow `aloneIn`). `cannot`: the tool can't take it (`row.cannot` says why). `unseen`: the tool's copy can't be read for sure (`row.unseen` says why), so nothing changes there. Where it isn't
  * kept out there, the tool's own state in its word: `switched-off` (its own settings keep it off) or `another-way`. `own-copy`:
  * kept out, and the tool loads a copy of his that Central Knot didn't write (its own folder, or one it reads such as the shared
  * skills folder): the Library's switch lets it in over his copy, kept as a version; a plugin's page leaves that to Use the
  * plugin's. `switch`: its switch.
  */
-export type ToolSwitch = 'none' | 'cannot' | 'switched-off' | 'another-way' | 'own-copy' | 'switch';
+export type ToolSwitch = 'none' | 'cannot' | 'unseen' | 'switched-off' | 'another-way' | 'own-copy' | 'switch';
 export function toolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool: string): ToolSwitch {
   const lib = inLibrary(item);
   if (!lib || (!lib.on && pluginOf(row.fromSource?.link ?? '') && !row.aloneIn?.includes(tool))) return 'none';
   const is = harnessIs(row, lib, tool);
   if (is === 'cannot') return 'cannot';
+  if (is === 'unseen') return 'unseen';
   if (!lib.on || !lib.except.includes(tool as HarnessId)) return row.switchedOff?.includes(tool) ? 'switched-off' : is === 'another-way' ? 'another-way' : 'switch';
   return is === 'own-copy' || loadsFrom(row, lib, tool) === 'elsewhere' ? 'own-copy' : 'switch';
 }
@@ -348,8 +349,8 @@ export function toolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool:
 export const switchDrawn = (row: LibraryRow, item: LibraryItem | undefined, tool: string) =>
   ({ at: toolSwitch(row, item, tool), is: harnessIs(row, item, tool), out: !!inLibrary(item)?.except.includes(tool as HarnessId) });
 export type SwitchDrawn = ReturnType<typeof switchDrawn>;
-/** A tool's own state in its word, where it stands in place of the switch (toolSwitch; `cannot` on a tool's tab: tabToolSwitch). */
-export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Its own copy', cannot: 'Can’t take it' } as const;
+/** A tool's own state in its word, where it stands in place of the switch (toolSwitch; `cannot` and `unseen` on a tool's tab: tabToolSwitch). */
+export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Its own copy', cannot: 'Can’t take it', unseen: 'Can’t read' } as const;
 /**
  * What stands in a row's switch place on one tool's own tab (matrix.ts tabSwitch): the tool switch, but where it would be a switch
  * for a tool that reads another tool's copy (`another-way`), that word: kept out there (rowClicks.onOnly leaves OpenCode so while it

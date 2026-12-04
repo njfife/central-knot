@@ -419,8 +419,8 @@ document.addEventListener('keydown', event => {
       else find.focus();
     }
   }
-  // Escape leaves the Files and contents view for the table (closing a narrow list first), except in a non-empty Find box,
-  // where it clears the box (matrix.ts); with a card open it only folds it (foldResult, above).
+  // Escape leaves the Files and contents view for the table (closing a narrow list first); inside Find, it clears a non-empty
+  // box (matrix.ts) or closes a narrow list when empty, without leaving wide Files; with a card open it only folds it (foldResult, above).
   if (event.key === 'Escape' && state.page === 'library' && state.libraryView === 'files' && !event.defaultPrevented) {
     if (!typing) { if (!closeFilesList()) backFromFiles(); }
     else if (target.id === 'skills-find') closeFilesList();

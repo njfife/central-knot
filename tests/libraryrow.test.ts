@@ -2,7 +2,7 @@
 // stands, what each harness's mark says, when its switch asks which copy, and the click each control sends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDED_VERSIONS, PLUGIN_FOLLOWS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, pluginToolsCard, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
+import { FOLDED_VERSIONS, PLUGIN_FOLLOWS, TOOL_STATE_WORDS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, pluginToolsCard, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
 import { readAgainst, wordDiff } from '../src/diff.ts';
 import { newItem, plan, takeInAnswer, type Copies, type FoundKey, type LibraryItem } from '../src/library.ts';
 import { anyOn, kindSource } from '../src/itemrow.ts';
@@ -109,9 +109,13 @@ test('What stands in a tool’s place for an item’s own switch, one rule for t
   assert.deepEqual(at(all, on), ['switch', 'switch', 'switch']);
   // Kept out of Codex: its switch puts it back; with a copy of his there, Codex has its own copy.
   assert.deepEqual([at({ 'claude-cli': 'b', 'copilot-cli': 'b' }, out)[2], at({ 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'x' }, out)[2]], ['switch', 'own-copy']);
-  // Codex's own settings keep it off; Codex has it another way; Codex can't take it.
+  // Codex's own settings keep it off; Codex has it another way; Codex can't take it; Codex's copy can't be read (unseen).
   assert.deepEqual([at(all, on, { switchedOff: ['codex-cli'] })[2], at({ 'claude-cli': 'b', 'copilot-cli': 'b' }, on, { anotherWay: { 'codex-cli': 'claude-cli' } })[2],
-    at(all, on, { cannot: { 'codex-cli': 'Codex can’t hold it.' } })[2]], ['switched-off', 'another-way', 'cannot']);
+    at(all, on, { cannot: { 'codex-cli': 'Codex can’t hold it.' } })[2],
+    at(all, on, { unseen: { 'codex-cli': 'Codex folder couldn’t be read.' } })[2],
+    at({}, item({ on: false, applied: {} }), { unseen: { 'codex-cli': 'Codex folder couldn’t be read.' } })[2]],
+  ['switched-off', 'another-way', 'cannot', 'unseen', 'unseen']);
+  assert.equal(TOOL_STATE_WORDS.unseen, 'Can’t read');
   // Not in Central Knot; Off and from a plugin; but where it is placed alone in Codex (library.ts A PLUGIN, PLACED ALONE), its switch there.
   const plugin = { fromSource: { link: 'plugin:kit@team' } as LibraryRow['fromSource'] };
   assert.deepEqual([at({ 'claude-cli': 'a' }, undefined), at({}, item({ on: false, applied: {} }), plugin), at({}, item({ on: false, applied: {} }), { ...plugin, aloneIn: ['codex-cli'] })],

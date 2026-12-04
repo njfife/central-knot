@@ -33942,6 +33942,8 @@ async function skillFileFlow() {
     same('Where each copy is closed override survives widening past 2-column breakpoint', await a.exists('#detail-scroll details.fold.details-paths[open]'), false);
     await sizeTo(a, ...SMALLEST);
     if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    // Scroll code-review reader before toggling narrow list so Show file, Escape, and Back all restore it while newly chosen commit-craft starts at 0.
+    const readerTop = await a.run(`(() => { const d = document.getElementById('detail-scroll'); d.scrollTop = 180; return d.scrollTop; })()`);
     // Toggle list mode via button: full-height unclipped list, Show file accessible name, focus in Find.
     await a.click('#files-list-toggle');
     const narrowList = await a.run(`(() => {
@@ -33959,39 +33961,54 @@ async function skillFileFlow() {
       };
     })()`);
     same('narrow list toggle shows full-height unclipped skills list with Show file button and focus in Find',
-      [narrowList.listShown, narrowList.detailHidden, narrowList.rowClearOfHead, narrowList.btnLabel, narrowList.btnAria?.includes('Show file'), narrowList.btnExpanded, narrowList.focused, await a.run(CUT_OFF)],
-      [true, true, true, 'Show file', true, 'true', 'skills-find', []]);
-    // Escape in non-empty #skills-find clears Find first; second Escape from empty #skills-find closes list and focuses #files-list-toggle.
+      [readerTop > 0, narrowList.listShown, narrowList.detailHidden, narrowList.rowClearOfHead, narrowList.btnLabel, narrowList.btnAria?.includes('Show file'), narrowList.btnExpanded, narrowList.focused, await a.run(CUT_OFF)],
+      [true, true, true, true, 'Show file', true, 'true', 'skills-find', []]);
+    // Show file closes narrow list and restores reader scroll position.
+    await a.click('#files-list-toggle');
+    same('Show file restores narrow reader scroll position and focuses #files-list-toggle',
+      [await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`), await a.run(`document.activeElement?.id`)],
+      [true, readerTop, 'files-list-toggle']);
+    // Escape in non-empty #skills-find clears Find first; second Escape from empty #skills-find closes list, restores reader scroll, and focuses #files-list-toggle.
+    await a.click('#files-list-toggle');
     await a.run(`(() => { const f = document.getElementById('skills-find'); f.focus(); f.value = 'commit'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     await a.settle();
     await a.press('Escape');
     same('Escape in non-empty narrow #skills-find clears Find while keeping list open',
       [await a.run(`document.getElementById('skills-find')?.value`), await a.run(`document.getElementById('skills-list')?.offsetParent !== null`)], ['', true]);
     await a.press('Escape');
-    same('Escape in empty narrow #skills-find closes list and focuses #files-list-toggle',
-      [await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.activeElement?.id`)], [true, 'files-list-toggle']);
-    // Slash opens narrow list and synchronously focuses #skills-find; choosing commit-craft via keyboard returns to narrow reader with focus on #files-list-toggle.
+    same('Escape in empty narrow #skills-find closes list, restores reader scroll, and focuses #files-list-toggle',
+      [await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`), await a.run(`document.activeElement?.id`)],
+      [true, readerTop, 'files-list-toggle']);
+    // Slash opens narrow list and synchronously focuses #skills-find; filtering to commit-craft and picking via Enter opens commit-craft at top (0).
     await a.press('/', 'Slash');
     same('pressing / in narrow Files reader opens list with focus on #skills-find',
       [await a.run(`document.getElementById('skills-list')?.offsetParent !== null`), await a.run(`document.activeElement?.id`)], [true, 'skills-find']);
+    await a.run(`(() => { const f = document.getElementById('skills-find'); f.focus(); f.value = 'commit'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await a.settle();
     await a.run(`document.getElementById(${JSON.stringify(rowPart('list', 'skills', 'commit-craft'))}).focus()`);
     for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
     await a.settle();
-    same('keyboard-picking a skill in narrow list returns to reader showing that skill with focus on #files-list-toggle',
-      [await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.activeElement?.id`)],
-      ['commit-craft', true, 'files-list-toggle']);
-    // Narrow A -> list -> B -> Back opens A in focused reader; reopening list reveals A.
+    same('keyboard-picking a filtered skill in narrow list returns to reader at top with focus on #files-list-toggle',
+      [await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`), await a.run(`document.activeElement?.id`)],
+      ['commit-craft', true, 0, 'files-list-toggle']);
+    // Narrow Back from filtered B to A opens A in focused reader at saved readerTop, and clears stale Find so reopening list shows A visible and selected.
     await a.run(`document.dispatchEvent(new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true }))`);
     await a.settle();
-    same('narrow Back from B to A opens A in focused reader',
-      [await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`)], ['code-review', true]);
-    // Escape from a non-input list control closes list first, and a second Escape leaves Files for Library.
+    same('narrow Back from B to A opens A in focused reader at saved scrollTop',
+      [await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`)],
+      ['code-review', true, readerTop]);
+    // Escape from a non-input list control closes list first (after confirming reopened list cleared stale Find and selected code-review), and a second Escape leaves Files for Library.
     await a.click('#files-list-toggle');
+    const reopenedAfterBack = await a.run(`(() => {
+      const f = document.getElementById('skills-find'), row = document.getElementById(${JSON.stringify(rowPart('list', 'skills', 'code-review'))});
+      return [f?.value ?? null, !!row && row.offsetParent !== null, !!row?.classList.contains('selected')];
+    })()`);
+    same('reopening narrow list after Back from filtered B clears stale Find and selects A', reopenedAfterBack, ['', true, true]);
     await a.run(`document.getElementById('files-list-toggle')?.focus()`);
     await a.press('Escape');
-    same('Escape from non-input narrow list control closes list first',
-      [await a.exists('.files-split'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.activeElement?.id`)],
-      [true, true, 'files-list-toggle']);
+    same('Escape from non-input narrow list control closes list first and restores reader scroll',
+      [await a.exists('.files-split'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`), await a.run(`document.activeElement?.id`)],
+      [true, true, readerTop, 'files-list-toggle']);
     await a.press('Escape');
     same('second Escape leaves narrow Files for expanded row on Library',
       [await a.exists('.files-split'), await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]')?.getAttribute('aria-expanded')`)],
