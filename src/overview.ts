@@ -25,7 +25,7 @@ import { detectionLine, goHarness, kindNotUsed, kindUnreadText, partsOf, plugins
 import { anyOn, kindSource } from './itemrow.ts';
 import { asksWhichCopy, inLibrary, waitsForSync } from './libraryrow.ts';
 import { OVERVIEW_MANAGE, askManage, closeQuestion, manageLocked, manageOverviewFile, manageQuestion, manageTool, pairOverviewFile, resumeWords } from './managecard.ts';
-import { OPENCODE_SHARED_NOTE, firstReadingRuns, kindGlyph, libraryCopyQuestion, openCodeReadsFromClaude, openKind, outcomeBand, problemsBesideStop, showInFolder, unusedCount, usageOnShow, usageSums } from './matrix.ts';
+import { OPENCODE_SHARED_NOTE, firstReadingRuns, kindGlyph, libraryCopyQuestion, openCodeReadsFromClaude, openKind, outcomeBand, problemNodes, problemsBesideStop, showInFolder, unusedCount, usageOnShow, usageSums } from './matrix.ts';
 import { dayAndTime, dayWords, plural } from './model.ts';
 import { noToolsLead, notRead, previewReason } from './pages.ts';
 import { rowCount } from './pluginrows.ts';
@@ -153,9 +153,11 @@ function needsYou(home: HomeView, marks: OverviewMarks): HTMLElement | null {
   const problems = empty ? [] : kinds.flatMap(kind => {
     const unread = Object.values(home[kind].unreadReasons ?? {}), suffix = ' could not be read.';
     const whole = (text: string) => unread.some(why => why === text || (text.endsWith(suffix) && why.includes(text.slice(0, -suffix.length))));
-    return problemsBesideStop(home[kind].problems, home.sync.gate).filter(problem => !said.has(problem) && said.add(problem)).map((problem, at) =>
-      line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', whole(problem) ? problem : `${problem} `,
-        whole(problem) ? null : link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind))));
+    return problemsBesideStop(home[kind].problems, home.sync.gate).filter(problem => !said.has(problem) && said.add(problem)).map((problem, at) => {
+      const body = problemNodes(problem, problem, home[kind].problemPaths?.[problem]);
+      return line(`overview-${kind}-problem-${at}`, 'triangle-alert', 'tone-warning', ...body,
+        ...(whole(problem) ? [] : [' ', link(`Open ${kindNouns[kind].title}`, `overview-${kind}-problem-${at}-open`, () => openKind(kind))]));
+    });
   });
   // Drawn even with no tool managed (it draws nothing then), so an open walk ends.
   let copiesMark: FileMark | undefined;
@@ -311,7 +313,7 @@ function usageStrip(kinds: readonly PageKind[]) {
 // ---------- A row per installed tool ----------
 
 /** A per-cell `?` (or `<N> ?`) info mark explaining an unread count, plugin record, or session history. */
-const unreadMark = (id: string, label: string, ariaLabel: string, text: string, face: Child | Child[] = '?', look = 'tools-dash.tools-unread') => {
+const unreadMark = (id: string, label: string, ariaLabel: string, text: string | Child[], face: Child | Child[] = '?', look = 'tools-dash.tools-unread') => {
   const wrap = infoMark(id, label, text, { face, look });
   wrap.querySelector('button')?.setAttribute('aria-label', ariaLabel);
   return wrap;
@@ -390,7 +392,9 @@ function toolsTable(home: HomeView, file: ReturnType<typeof manageOverviewFile>,
     const counted = tally(home, kind, tool), noun = kindNouns[kind];
     if (!counted.supported) return h('td.num.tone-faint', {}, dash(why(tool, kind, noun.title, kindNotUsed(tool, kind))));
     if (home[kind].unread.includes(tool)) {
-      return h('td.num', {}, unreadMark(`overview-${tool}-${kind}-unread`, `${toolNames[tool]} ${noun.title}`, `?, ${toolNames[tool]} ${noun.many} couldn’t be read`, kindUnreadText(home, kind, tool)));
+      const text = kindUnreadText(home, kind, tool), fullPath = home[kind].unreadPaths?.[tool];
+      return h('td.num', {}, unreadMark(`overview-${tool}-${kind}-unread`, `${toolNames[tool]} ${noun.title}`, `?, ${toolNames[tool]} ${noun.many} couldn’t be read`,
+        fullPath ? problemNodes(text, text, fullPath) : text));
     }
     const parts = partsOf(counted);
     const title = `${parts ? `${parts}. ` : ''}Opens ${toolNames[tool]}’s ${noun.title} tab.`;

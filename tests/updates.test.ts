@@ -235,14 +235,14 @@ test('an alpha is offered a newer beta, as another app', () => {
   const macView: UpdateView = { shown: true, version: '0.7.0', tag: 'v0.7.0-alpha.8', checking: false, available: macOffer };
   assert.equal(updateButton(macView), undefined);
   const macControl = updateIndicator(macView)!;
-  assert.deepEqual([macControl.look, macControl.glyph, macControl.label, macControl.does, macControl.busy], ['elsewhere', 'circle-arrow-down', 'Update available', 'page', false]);
+  assert.deepEqual([macControl.look, macControl.glyph, macControl.label, macControl.does, macControl.busy], ['elsewhere', 'circle-arrow-down', 'Beta available', 'page', false]);
   assert.equal(macControl.name, 'Central Knot Beta 0.8.0 beta 1 is available. Open its release page');
   assert.equal(macControl.title, 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app: download the disk image from its release page, quit Central Knot, open the disk image, drag Central Knot Beta into Applications, open it there, and choose Replace Central Knot if it offers that. Click to open its release page.');
   // Even on a Mac copy that can't update itself, another app's offer still opens its release page directly.
   assert.equal(updateIndicator({ ...macView, reason: { key: 'applications', text: 'Move Central Knot to the Applications folder first.' } })?.does, 'page');
   const linuxView: UpdateView = { shown: true, version: '0.7.0', tag: 'v0.7.0-alpha.8', checking: false, reason: whyNoUpdate({ platform: 'linux', packaged: true, tag: 'v0.7.0-alpha.8' }), available: linuxOffer };
   const linuxControl = updateIndicator(linuxView)!;
-  assert.deepEqual([linuxControl.look, linuxControl.glyph, linuxControl.label, linuxControl.does, linuxControl.busy], ['elsewhere', 'circle-arrow-down', 'Update available', 'settings', false]);
+  assert.deepEqual([linuxControl.look, linuxControl.glyph, linuxControl.label, linuxControl.does, linuxControl.busy], ['elsewhere', 'circle-arrow-down', 'Beta available', 'settings', false]);
   assert.equal(linuxControl.name, 'Central Knot Beta 0.8.0 beta 1 is available. Open Settings');
   assert.equal(linuxControl.title, 'Central Knot Beta 0.8.0 beta 1 is available as a separate AppImage. Before opening it: 1. in Settings, turn off Start at sign-in if it’s on, 2. quit Central Knot. Click to open Settings.');
   assert.deepEqual(updateStatus(macView), { text: 'Central Knot Beta 0.8.0 beta 1 is available. It’s a separate app: download its disk image from the release page and drag Central Knot Beta into Applications.', tone: 'info', page: macOffer!.page });
@@ -274,6 +274,11 @@ test('a beta is offered betas and finals, never an alpha', () => {
     page: 'https://github.com/njfife/central-knot/releases/tag/v1.0.0',
     otherApp: 'Central Knot',
   });
+  const macFinalControl = updateIndicator({ shown: true, version: '0.8.0', tag: 'v0.8.0-beta.1', checking: false, available: final1 })!;
+  assert.deepEqual([macFinalControl.look, macFinalControl.label, macFinalControl.does], ['elsewhere', 'Release available', 'page']);
+  const linuxFinalControl = updateIndicator({ shown: true, version: '0.8.0', tag: 'v0.8.0-beta.1', checking: false,
+    reason: whyNoUpdate({ platform: 'linux', packaged: true, tag: 'v0.8.0-beta.1' }), available: final1 })!;
+  assert.deepEqual([linuxFinalControl.look, linuxFinalControl.label, linuxFinalControl.does], ['elsewhere', 'Release available', 'settings']);
 });
 
 test('what the Update button says at each step', () => {

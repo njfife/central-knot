@@ -873,7 +873,7 @@ export type ThroughWhichPlugin = (item: { key: string; hash?: string }, tool: Ha
  * The part of an installed plugin a tool has an item through (librarypass.ts Disk.viaPlugin, of agents and servers), if it
  * has one: the part of the plugin the library's item is linked to (linkedToPlugin, as `items`, the pass's record, holds it when
  * asked), or a part of the same content as the item's current version (`hashOf`: the part hashed as the kind hashes a
- * version; a found item has none). That version is the item's as the caller holds it when it asks, not as the record was
+ * version; for a found item whose copies agree on one hash, that hash). That version is the item's as the caller holds it when it asks, not as the record was
  * read: a pass asks with the version a click's or a found item's take-in has just made current, so a tool whose plugin brings
  * that same content gets no copy beside it. An edit the plan takes in from a tool is answered from the next pass: the plan
  * asks before it takes it in. For every kind (skills: skills.ts pluginFor), a part holds the item turned off or not: the

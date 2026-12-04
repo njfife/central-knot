@@ -88,10 +88,18 @@ test('an MCP server or agent a tool has through a plugin is not claimed by its n
     await put(join(copy, 'agents/triager.md'), '---\nname: triager\ndescription: Sorts issues\n---\n\nSort new issues.\n');
     await put(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'issue-tracker@team': [{ scope: 'user', installPath: copy, version: '1.2.0' }] } }));
     const context: ShareContext = { home, mode: 'custom', read: async () => [], build: 'test', settingsPath: join(base, 'settings.json'), realHome: join(base, 'real') };
-    // A name alone could be another server or agent: nothing is claimed until the library's item is linked to that plugin
-    // (plugins.ts linkedToPlugin), which for a part from before the library is at its move.
+    // Identical-content found copies match Claude Code's plugin before setup; differing content (name alone) does not.
+    assert.equal((await serversView(context, tools)).items.find(item => item.key === 'issues')!.plugin?.['claude-cli']?.plugin, 'issue-tracker');
+    assert.equal((await agentsView(context, tools)).items.find(item => item.key === 'triager')!.plugin?.['claude-cli']?.plugin, 'issue-tracker');
+    await put(join(home, '.codex/config.toml'), '[mcp_servers.issues]\ncommand = "npx"\nargs = ["-y", "@example/other-issues-mcp"]\n');
+    await put(join(home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { issues: { type: 'local', command: 'npx', args: ['-y', '@example/other-issues-mcp'], tools: ['*'] } } }));
+    await put(join(home, '.codex/agents/triager.toml'), 'name = "triager"\ndescription = "Sorts issues"\ndeveloper_instructions = "Sort bugs another way."\n');
     assert.equal((await serversView(context, tools)).items.find(item => item.key === 'issues')!.plugin, undefined);
     assert.equal((await agentsView(context, tools)).items.find(item => item.key === 'triager')!.plugin, undefined);
+    // Restore identical copies before writing plugin-parts.json: while a part waits to be moved, hideParts marks copies unseen so plugin stays undefined.
+    await put(join(home, '.codex/config.toml'), '[mcp_servers.issues]\ncommand = "npx"\nargs = ["-y", "@example/issues-mcp"]\n');
+    await put(join(home, '.copilot/mcp-config.json'), JSON.stringify({ mcpServers: { issues: { type: 'local', command: 'npx', args: ['-y', '@example/issues-mcp'], tools: ['*'] } } }));
+    await put(join(home, '.codex/agents/triager.toml'), 'name = "triager"\ndescription = "Sorts issues"\ndeveloper_instructions = "Sort new issues."\n');
     await put(join(home, '.central-knot/plugin-parts.json'), JSON.stringify({ installs: [{ source: '/markets/team', marketName: 'team', plugin: 'issue-tracker', version: '1.2.0', tool: 'codex-cli', at: '2026-11-10T00:00:00.000Z', digest: 'd',
       items: [{ kind: 'mcp', name: 'issues', hash: 'h' }, { kind: 'agent', name: 'triager', hash: 'h' }] }] }));
 

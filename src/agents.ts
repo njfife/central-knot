@@ -25,7 +25,7 @@ import { libraryAction } from './historyactions.ts';
 import { itemKey, listed, noteAgainst, pendingEdits, plan } from './library.ts';
 import { libraryWords } from './libraryrow.ts';
 import type { LibraryItem, Version, VersionChange } from './library.ts';
-import { copiesOf, foundFacts, lookFor, problemPathsOf, restore, runPass, unreadIn, unreadReasons, unseenIn, type Disk, type Kind, type KindLibrary, type Look, type PassOptions, type Wanted } from './librarypass.ts';
+import { agreedFoundHash, copiesOf, foundFacts, lookFor, problemPathsOf, restore, runPass, unreadIn, unreadPathsOf, unreadReasons, unseenIn, type Disk, type Kind, type KindLibrary, type Look, type PassOptions, type Wanted } from './librarypass.ts';
 import { mergeAgent } from './merge.ts';
 import { partsHolding, pluginHolds, type ThroughWhichPlugin } from './plugins.ts';
 import { agentsKeptIn, type AgentTool } from './presence.ts';
@@ -55,7 +55,7 @@ type AgentLook = Look<SharedAgent, AgentEntry, AgentDisk>;
  */
 async function readDisk(context: ShareContext, managed: HarnessId[], library: KindLibrary): Promise<AgentDisk> {
   const disk: AgentDisk = {
-    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), viaPlugin: await agentsThroughPlugins(context, managed, library.items),
+    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), unreadPaths: new Map(), viaPlugin: await agentsThroughPlugins(context, managed, library.items),
     skills: await skillsLoaded(context, managed),
     // A plugin's item, in a tool that takes the plugin, is held by the plugin alone (plugins.ts pluginHolds); its can't-take
     // answer keeps a copy the tool has.
@@ -81,6 +81,7 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
     if (await exists(folder) && await folderAccess(context, folder, constants.W_OK).then(() => false, () => true)) disk.locked.set(tool, { why: locked });
     for (const [key, path] of read.unreadable) {
       const what = key === '*' ? `${agentsKeptIn[tool]} ${path}` : `file for this agent (${path})`;
+      if (key === '*') disk.unreadPaths!.set(tool, path);
       disk.unseen.set(`${tool}:${key}`, `${nameOf(tool)}’s ${what} is there but could not be read. Nothing changes there until it reads again.`);
     }
     for (const entry of read.entries) {
@@ -296,8 +297,8 @@ export async function agentsView(context: ShareContext, tools: HarnessId[], noti
   for (const key of keys) items.push(await rowFacts(look, key, live.find(item => item.key === key), fromSource.get(key)));
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
-  const reasons = unreadReasons(look.disk, managed), unread = unreadIn(look.disk, managed), problemPaths = problemPathsOf(look.disk);
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, ...(problemPaths ? { problemPaths } : {}), unread, ...(reasons ? { unreadReasons: reasons } : {}), notices };
+  const reasons = unreadReasons(look.disk, managed), unread = unreadIn(look.disk, managed), unreadPaths = unreadPathsOf(look.disk, managed), problemPaths = problemPathsOf(look.disk);
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, ...(problemPaths ? { problemPaths } : {}), unread, ...(reasons ? { unreadReasons: reasons } : {}), ...(unreadPaths ? { unreadPaths } : {}), notices };
 }
 
 /**
@@ -319,7 +320,9 @@ async function rowFacts(look: AgentLook, key: string, item: LibraryItem | undefi
     copies[tool] = { hash, directory: file, rootLabel: nameOf(tool), lines, modified: iso(at), summary, body, writable: true, folder, ownPart };
   }
   const cannot: LibraryFacts['cannot'] = {}, plugin: NonNullable<LibraryFacts['plugin']> = {}, unseen: NonNullable<LibraryFacts['unseen']> = {};
-  for (const tool of look.managed) { const given = item && look.disk.viaPlugin(item, tool); if (given && !slot[tool]) plugin[tool] = given; }
+  const foundHash = item ? undefined : agreedFoundHash(look.disk, look.managed, key);
+  const pluginMatch = item ?? (foundHash ? { key, hash: foundHash } : undefined);
+  for (const tool of look.managed) { const given = pluginMatch && look.disk.viaPlugin(pluginMatch, tool); if (given && !slot[tool]) plugin[tool] = given; }
   const copiesNow = item ? copiesOf(look, item) : undefined, made = item && copiesNow ? plan(item, copiesNow) : undefined;
   const tombstone = item ? undefined : look.library.items[key];
   for (const tool of look.managed) {

@@ -1233,6 +1233,8 @@ export interface LibraryView {
   unread: HarnessId[];
   /** Per-tool reasons for entries in `unread` (librarypass.ts unreadReasons). */
   unreadReasons?: Partial<Record<HarnessId, string>>;
+  /** Native disk path for each `unread` tool’s unreadable file or folder (librarypass.ts unreadPathsOf). */
+  unreadPaths?: Partial<Record<HarnessId, string>>;
   /** What a pass did on its own since the page last read. */
   notices: SyncNotice[];
   /** Skills: each managed tool that reads another managed tool's skills folder, by the tool it reads (skills.ts SkillDisk readsFrom). */

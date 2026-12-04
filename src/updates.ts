@@ -280,13 +280,14 @@ export function updateIndicator(view: UpdateView, { held, restarting = false, ch
   }
   if (view.available?.otherApp) {
     const offer = offeredTitle(view.available);
+    const label = releaseLine(view.available.tag) === 'beta' ? 'Beta available' : 'Release available';
     // Plain "Central Knot" below is on purpose: scripts/build.mjs:44-53 renames it to the running build's own name (e.g.
     // "Replace Central Knot Alpha" in a packaged alpha, checked by scripts/alpha-check.mjs:67).
     if (view.reason?.key === 'linux') {
-      return { look: 'elsewhere', glyph: 'circle-arrow-down', label: 'Update available', name: `${offer} is available. Open Settings`,
+      return { look: 'elsewhere', glyph: 'circle-arrow-down', label, name: `${offer} is available. Open Settings`,
         title: `${offer} is available as a separate AppImage. Before opening it: 1. in Settings, turn off Start at sign-in if it’s on, 2. quit Central Knot. Click to open Settings.`, busy: false, does: 'settings' };
     }
-    return { look: 'elsewhere', glyph: 'circle-arrow-down', label: 'Update available', name: `${offer} is available. Open its release page`,
+    return { look: 'elsewhere', glyph: 'circle-arrow-down', label, name: `${offer} is available. Open its release page`,
       title: `${offer} is available. It’s a separate app: download the disk image from its release page, quit Central Knot, open the disk image, drag ${view.available.otherApp} into Applications, open it there, and choose Replace Central Knot if it offers that. Click to open its release page.`, busy: false, does: 'page' };
   }
   if (view.available && view.reason) {

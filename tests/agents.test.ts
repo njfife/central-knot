@@ -19,14 +19,17 @@ import { clickResults } from '../src/clickplan.ts';
 import { librarySentence } from '../src/historyactions.ts';
 import { listed, originWords } from '../src/library.ts';
 import { readHistory } from '../src/history.ts';
-import { setSyncEverything } from '../src/everything.ts';
+import { setSyncEverything, everythingEntryAction } from '../src/everything.ts';
 import { homePass, passTells } from '../src/homepass.ts';
 import { forgetMissing } from '../src/librarypass.ts';
+import { readPluginItems } from '../src/pluginitems.ts';
 import { savePluginRecord } from '../src/pluginrecord.ts';
+import { cellWords, inTool, pageRows, pluginItemCount, rowCount } from '../src/pluginrows.ts';
+import { lineControl } from '../src/pluginline.ts';
 import { readRecord, syncGate, type ShareContext } from '../src/share.ts';
 import { readTomlTables } from '../src/textedit.ts';
 import { chooseTools } from '../src/toolchoice.ts';
-import type { HarnessId, PassResult } from '../src/types.ts';
+import type { HarnessId, HomeView, PassResult } from '../src/types.ts';
 import { choose, claudeAgent, claudeOwn, codexAgent, deleteIt, fileOf, files, filesOf, historyActions, historyOf, itemOf, keepOut, makeCurrent, pass, readOf, sandbox, seen, tools, trial, turnOff, turnOn, undo, write, type Box, type Tool } from './agentclicks.ts';
 
 const { harnessLine, noticeWords, said } = sentences(libraryWords.agents);
@@ -1156,6 +1159,127 @@ async function claudePluginWith(box: Box, text: string) {
   await writeFile(join(box.home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'review-kit@team': [{ scope: 'user', installPath: copy, version: '1.0.0' }] } }));
 }
 
+/** Copilot CLI with the plugin review-kit (from the marketplace team) installed, bringing an agent “reviewer” written as `text`. */
+async function copilotPluginWith(box: Box, text: string, version = '2.0.0') {
+  const copy = join(box.home, `.copilot/installed-plugins/team/review-kit-${version}`);
+  await mkdir(join(copy, '.claude-plugin'), { recursive: true });
+  await mkdir(join(copy, 'agents'), { recursive: true });
+  await writeFile(join(copy, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'review-kit', version }));
+  await writeFile(join(copy, 'agents/reviewer.md'), text);
+  await mkdir(join(box.home, '.copilot'), { recursive: true });
+  await writeFile(join(box.home, '.copilot/config.json'), JSON.stringify({
+    installedPlugins: [{ name: 'review-kit', marketplace: 'team', version, cache_path: copy, enabled: true }],
+  }));
+}
+
+async function agentsHome(box: Box): Promise<HomeView> {
+  const agents = await agentsView(box.context, box.tools);
+  const pluginItems = await readPluginItems({ home: box.home, dataDir: '', binaries: {} }, box.tools);
+  return { agents, pluginItems } as unknown as HomeView;
+}
+
+inBox('A found agent with identical content to an installed plugin folds before setup so rowCount stays 1 across Yes, while differing content, differing copies, and case clashes stay unfolded', async box => {
+  // 1. Matching content folds BEFORE setup (rowCount stays 1 before and after Yes).
+  await write(box, 'copilot-cli', claudeAgent());
+  await claudePluginWith(box, claudeAgent());
+  const before = await agentsHome(box);
+  assert.deepEqual(before.agents.items[0]?.plugin, { 'claude-cli': { plugin: 'review-kit', marketplace: 'team', version: '1.0.0', name: 'reviewer' } });
+  assert.deepEqual([pageRows(before, 'agents').rows.length, rowCount(before, 'agents')], [0, 1], 'matching found agent folds duplicate plugin row before setup');
+  // 2. Differing multi-copy found agent stays unfolded until chosen.
+  await write(box, 'codex-cli', codexAgent('You review code.\nBe fast.\n'));
+  const differing = await agentsHome(box);
+  assert.equal(differing.agents.items[0]?.plugin, undefined, 'differing multi-copy found agent leaves plugin undefined');
+  assert.deepEqual([pageRows(differing, 'agents').rows.length, rowCount(differing, 'agents')], [1, 2]);
+  await rm(fileOf(box, 'codex-cli'));
+  // 3. Differing plugin content stays unfolded.
+  await claudePluginWith(box, claudeAgent('You review code.\nBe thorough.\n'));
+  const diffPlugin = await agentsHome(box);
+  assert.equal(diffPlugin.agents.items[0]?.plugin, undefined, 'differing plugin content leaves plugin undefined');
+  assert.deepEqual([pageRows(diffPlugin, 'agents').rows.length, rowCount(diffPlugin, 'agents')], [1, 2]);
+  // 4. Case clash where last entry occupies the slot while marked unseen must NOT fold onto a matching plugin.
+  await claudePluginWith(box, claudeAgent());
+  const upperPath = join(box.home, '.copilot/agents/Reviewer.agent.md');
+  await writeFile(upperPath, claudeAgent());
+  const names = await readdir(join(box.home, '.copilot/agents'));
+  if (names.includes('Reviewer.agent.md') && names.includes('reviewer.agent.md')) {
+    const clash = await agentsHome(box);
+    assert.ok(clash.agents.items[0]?.unseen?.['copilot-cli'], 'case clash marks copilot-cli unseen');
+    assert.equal(clash.agents.items[0]?.plugin, undefined, 'case-clash found agent must not match plugin');
+  }
+  await rm(upperPath, { force: true });
+});
+
+inBox('A grouped plugin row with a matching copy in one tool and a differing copy in another keeps only the uncovered tool on its standalone row before setup, through Setup Yes (even with a personal copy in Copilot CLI), and after Undo', async box => {
+  await write(box, 'codex-cli', codexAgent());
+  await claudePluginWith(box, claudeAgent());
+  await copilotPluginWith(box, claudeAgent('You review code.\nDifferent in Copilot.\n'));
+  const claudeCount = (home: HomeView) => home.agents.items.filter(fact => inTool(fact, 'claude-cli')).length + pluginItemCount(home, 'agents', 'claude-cli');
+  const copilotCount = (home: HomeView) => home.agents.items.filter(fact => inTool(fact, 'copilot-cli')).length + pluginItemCount(home, 'agents', 'copilot-cli');
+
+  const before = await agentsHome(box);
+  const beforeFact = before.agents.items.find(item => item.key === 'reviewer')!;
+  const beforeRows = pageRows(before, 'agents');
+  assert.deepEqual([Object.keys(beforeFact.plugin ?? {}), beforeRows.rows.map(row => [row.key, Object.keys(row.copies)])],
+    [['claude-cli'], [['review-kit@team/reviewer', ['copilot-cli']]]], 'before setup, Claude folds onto reviewer and retained PluginRow keeps only Copilot CLI');
+  assert.deepEqual([claudeCount(before), copilotCount(before), rowCount(before, 'agents')], [1, 1, 2], 'Claude is not double-counted');
+  const standaloneBefore = beforeRows.rows[0]!;
+  assert.equal(cellWords(standaloneBefore, 'claude-cli'), 'Claude Code has review-kit installed; its copy is shown on the reviewer row',
+    'retained standalone PluginRow cellWords explains Claude Code’s copy is shown on the reviewer row, never that it lacks the agent');
+  assert.deepEqual(
+    lineControl({ tool: 'claude-cli', kind: 'agent', plugin: standaloneBefore.plugin, marketName: standaloneBefore.marketName, installed: standaloneBefore.installs['claude-cli'], shownOn: standaloneBefore.folded?.['claude-cli'] }),
+    { control: 'none', sentence: 'Claude Code has review-kit installed; its copy is shown on the reviewer row.' },
+    'lineControl on the retained standalone PluginRow explains Claude Code’s copy is shown on the reviewer row');
+
+  const switched = await setSyncEverything(box.context, true);
+  await pass(box);
+  const after = await agentsHome(box);
+  const afterFact = after.agents.items.find(item => item.key === 'reviewer')!;
+  const afterRows = pageRows(after, 'agents');
+  assert.ok(afterFact.copies['copilot-cli'], 'Setup Yes wrote a personal copy of A in Copilot CLI');
+  assert.deepEqual([Object.keys(afterFact.plugin ?? {}), afterRows.rows.map(row => [row.key, Object.keys(row.copies)])],
+    [['claude-cli'], [['review-kit@team/reviewer', ['copilot-cli']]]], 'personal copy A in Copilot CLI never hides Copilot CLI’s differing plugin copy B');
+  assert.deepEqual([claudeCount(after), copilotCount(after), rowCount(after, 'agents')], [1, 2, 2], 'Claude stays 1 and Copilot counts both personal A and differing plugin B');
+
+  assert.equal((await everythingEntryAction(box.context, box.tools, switched.event!)).stopped, undefined);
+  const undone = await agentsHome(box);
+  const undoneFact = undone.agents.items.find(item => item.key === 'reviewer')!;
+  const undoneRows = pageRows(undone, 'agents');
+  assert.equal(undoneFact.copies['copilot-cli'], undefined, 'Undo of Yes removes Copilot CLI’s personal copy');
+  assert.deepEqual([Object.keys(undoneFact.plugin ?? {}), undoneRows.rows.map(row => [row.key, Object.keys(row.copies)])],
+    [['claude-cli'], [['review-kit@team/reviewer', ['copilot-cli']]]], 'after Undo, Copilot CLI’s differing plugin copy stays visible and Claude stays folded');
+  assert.deepEqual([claudeCount(undone), copilotCount(undone), rowCount(undone, 'agents')], [1, 1, 2]);
+});
+
+inBox('Setup Yes leaves an off matching plugin switch alone', async box => {
+  // Off matching plugin stays off when Setup Yes runs.
+  await write(box, 'copilot-cli', claudeAgent());
+  await claudePluginWith(box, claudeAgent());
+  const claudeSettings = join(box.home, '.claude/settings.json');
+  await writeFile(claudeSettings, JSON.stringify({ enabledPlugins: { 'review-kit@team': false } }));
+  const beforeYes = await agentsView(box.context, box.tools);
+  assert.equal(beforeYes.items[0]?.plugin?.['claude-cli']?.off, true);
+  await setSyncEverything(box.context, true);
+  await pass(box);
+  assert.equal(JSON.parse(await readFile(claudeSettings, 'utf8')).enabledPlugins['review-kit@team'], false, 'Setup Yes leaves off plugin switch untouched');
+});
+
+inBox('Same-tool own agent file beside a matching plugin stays on first sync with its stored version, is removed on the second pass once covered by the plugin, and is restored by Undo of Yes', async box => {
+  await write(box, 'copilot-cli', claudeAgent());
+  await write(box, 'claude-cli', claudeAgent());
+  await claudePluginWith(box, claudeAgent());
+  const originalClaude = await readOf(box, 'claude-cli');
+  const originalCopilot = await readOf(box, 'copilot-cli');
+  const switched = await setSyncEverything(box.context, true);
+  await pass(box);
+  const itemAfterFirst = (await itemOf(box))!;
+  assert.equal(await readOf(box, 'claude-cli'), originalClaude);
+  assert.equal((await agentVersion(box.context, 'reviewer', itemAfterFirst.hash))?.prompt, 'You review code.\nBe brief.\n');
+  await pass(box);
+  assert.deepEqual([await readOf(box, 'claude-cli'), Object.keys((await seen(box)).fact?.plugin ?? {})], [undefined, ['claude-cli']]);
+  assert.equal((await everythingEntryAction(box.context, box.tools, switched.event!)).stopped, undefined);
+  assert.deepEqual([await readOf(box, 'claude-cli'), await readOf(box, 'copilot-cli'), await readOf(box, 'codex-cli')], [originalClaude, originalCopilot, undefined]);
+});
+
 inBox('A found agent taken in by Synchronize everything where Claude Code has the same agent through a plugin: no file of it goes in Claude Code’s agents folder, and its row says Claude Code has it through the plugin', async box => {
   await write(box, 'copilot-cli', claudeAgent());
   await claudePluginWith(box, claudeAgent());
@@ -1704,18 +1828,18 @@ inBox('Every click is one History entry, and its Undo is that entry’s own acti
   assert.ok(await readOf(box, 'copilot-cli'));
 });
 
-inBox('An unreadable agents folder appears in problems, problemPaths, unread and unreadReasons with its path, and clears once readable', async box => {
+inBox('An unreadable agents folder appears in problems, problemPaths, unread, unreadReasons and unreadPaths with its path, and clears once readable', async box => {
   await on(box);
   const codexAgents = join(box.home, '.codex/agents');
   const expectedReason = `Codex’s agents folder ${codexAgents} is there but could not be read. Nothing changes there until it reads again.`;
   const expectedProblem = `${codexAgents} could not be read.`;
   await withLock(codexAgents, 'dir-unreadable', async () => {
     const view = await agentsView(box.context, box.tools);
-    assert.deepEqual([view.unread, view.problems, view.unreadReasons, view.problemPaths],
-      [['codex-cli'], [expectedProblem], { 'codex-cli': expectedReason }, { [expectedProblem]: codexAgents }]);
+    assert.deepEqual([view.unread, view.problems, view.unreadReasons, view.unreadPaths, view.problemPaths],
+      [['codex-cli'], [expectedProblem], { 'codex-cli': expectedReason }, { 'codex-cli': codexAgents }, { [expectedProblem]: codexAgents }]);
   });
   const after = await agentsView(box.context, box.tools);
-  assert.deepEqual([after.unread, after.problems, after.unreadReasons, after.problemPaths], [[], [], undefined, undefined]);
+  assert.deepEqual([after.unread, after.problems, after.unreadReasons, after.unreadPaths, after.problemPaths], [[], [], undefined, undefined, undefined]);
 }, { skip: lockSkip });
 
 inBox('An unparseable agent file records its path in problemPaths and clears once restored', async box => {

@@ -115,6 +115,22 @@ test('Yes counts only the kinds whose records let the pass run', async () => {
   } finally { await box.cleanup(); }
 });
 
+test('whatYesDoes omits a tool that already provides a folded Found item through an installed plugin', async () => {
+  const box = await sandbox();
+  try {
+    await putServers(box, 'copilot-cli', { issues: { command: 'npx', args: ['-y', 'issues-mcp'] } });
+    const pluginPath = join(box.home, '.claude/plugins/cache/team/issue-kit/1.0.0');
+    await mkdir(join(pluginPath, '.claude-plugin'), { recursive: true });
+    await writeFile(join(pluginPath, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'issue-kit', version: '1.0.0' }));
+    await writeFile(join(pluginPath, '.mcp.json'), JSON.stringify({ mcpServers: { issues: { command: 'npx', args: ['-y', 'issues-mcp'] } } }));
+    await mkdir(join(box.home, '.claude/plugins'), { recursive: true });
+    await writeFile(join(box.home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'issue-kit@team': [{ scope: 'user', installPath: pluginPath, version: '1.0.0' }] } }));
+    const view = await homeView(box);
+    assert.equal(view.mcp.items.find(item => item.key === 'issues')?.plugin?.['claude-cli']?.plugin, 'issue-kit');
+    assert.deepEqual(whatYesDoes(view), { takes: 1, to: ['codex-cli'], choosing: 0 }, 'Claude Code already provides issues via plugin so only Codex receives a written copy');
+  } finally { await box.cleanup(); }
+});
+
 test('No stores the rule off with no History entry and changes no file; the home is not asked again, and Settings can still switch it on', async () => {
   const box = await sandbox();
   try {

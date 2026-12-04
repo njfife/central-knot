@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { setSyncEverything } from '../src/everything.ts';
+import { everythingEntryAction, setSyncEverything } from '../src/everything.ts';
 import { readHistory } from '../src/history.ts';
 import { entriesNow, libraryAction, librarySentence } from '../src/historyactions.ts';
 import { asItIs, libraryWords, sentences, statusLine, writtenEveryWay } from '../src/libraryrow.ts';
@@ -22,6 +22,8 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { discover } from '../src/discovery.ts';
 import { homePass, passTells, syncOnceReport } from '../src/homepass.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
+import { readPluginItems } from '../src/pluginitems.ts';
+import { pageRows, rowCount } from '../src/pluginrows.ts';
 import { applyServers, clearServerSwitch, restoreServer, serverEntry, serversView } from '../src/servers.ts';
 import { storedEntry } from '../src/serverstore.ts';
 import { libraryGate, sha256, writeAccess, type ShareContext } from '../src/share.ts';
@@ -145,17 +147,21 @@ async function ownBesidePlugin(box: Box, args: string[]) {
 }
 const backgroundPass = (box: Box) => applyServers(box.context, all, [], { background: true });
 
-test('A found server taken in where Claude Code has it through a plugin and an entry of its own with that content: the take-in puts the entry on record as Central Knot’s (a stop here leaves it so), and the next pass removes it, so Claude Code has it through the plugin alone', async () => {
+test('A found server taken in where Claude Code has it through a plugin and an entry of its own with that content: the take-in keeps the entry and stored version on record, the next pass removes the duplicate so Claude Code uses the plugin alone, and Undo of Yes restores Claude Code’s original entry', async () => {
   const box = await sandbox();
   try {
     await ownBesidePlugin(box, ['-y', 'issues-mcp']);
-    await setSyncEverything(box.context, true);
+    const switched = await setSyncEverything(box.context, true);
     await backgroundPass(box);
     const item = (await box.view()).library.issues;
     assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), item.applied['claude-cli']], [['-y', 'issues-mcp'], item.hash]);
+    assert.ok(await storedEntry(box.context, 'issues', item.hash), 'stored version kept in Central Knot');
     await backgroundPass(box);
     assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), Object.keys((await box.row('issues'))?.plugin ?? {})], [undefined, ['claude-cli']]);
     assert.equal((await backgroundPass(box)).writes, 0);
+    assert.equal((await everythingEntryAction(box.context, all, switched.event!)).stopped, undefined);
+    assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), await argsIn(box, 'copilot-cli', 'issues'), await commandIn(box, 'codex-cli', 'issues')],
+      [['-y', 'issues-mcp'], ['-y', 'issues-mcp'], undefined]);
   } finally { await box.cleanup(); }
 });
 
@@ -188,6 +194,67 @@ async function writtenIfChosen(box: Box, use: HarnessId) {
   const row = (await box.row('issues'))!, done = await box.send({ key: 'issues', on: true, except: [], seenOn: false, use, useHash: row.copies[use]!.hash });
   return done.results.flatMap(entry => (entry.outcome === 'written' && entry.harness && !row.copies[entry.harness] ? [entry.harness] : []));
 }
+
+test('A found server matching an installed plugin folds before setup without setting cannot, while differing content, differing copies, and mixed plugin installs stay unfolded', async () => {
+  const mcpHome = async (box: Box): Promise<HomeView> => ({
+    mcp: await box.view(),
+    pluginItems: await readPluginItems({ home: box.home, dataDir: '', binaries: {} }, all),
+  }) as unknown as HomeView;
+  const box = await sandbox();
+  try {
+    // 1. Matching content folds BEFORE setup with cannot['claude-cli'] undefined.
+    await claudePluginWith(box, { command: 'npx', args: ['-y', 'issues-mcp'] });
+    await writeFile(box.path('claude-cli'), '{\n  "numStartups": 7\n}\n');
+    await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { issues: { type: 'local', command: 'npx', args: ['-y', 'issues-mcp'], tools: ['*'] } } }));
+    const before = await mcpHome(box);
+    const found = before.mcp.items.find(item => item.key === 'issues')!;
+    assert.equal(found.plugin?.['claude-cli']?.plugin, 'issue-kit');
+    assert.equal(found.cannot['claude-cli'], undefined, 'matching found server must not set cannot[claude-cli]');
+    assert.deepEqual([pageRows(before, 'mcp').rows.length, rowCount(before, 'mcp')], [0, 1]);
+    // 2. Differing multi-copy found server stays unfolded until chosen.
+    await writeFile(box.path('codex-cli'), '[mcp_servers.issues]\ncommand = "npx"\nargs = ["-y", "my-issues-mcp"]\n');
+    const differing = await mcpHome(box);
+    assert.equal(differing.mcp.items.find(item => item.key === 'issues')?.plugin, undefined);
+    assert.deepEqual([pageRows(differing, 'mcp').rows.length, rowCount(differing, 'mcp')], [1, 2]);
+    // 3. Differing single-copy plugin content stays unfolded.
+    await writeFile(box.path('codex-cli'), '');
+    await claudePluginWith(box, { command: 'npx', args: ['-y', 'other-issues-mcp'] });
+    const diffPlugin = await mcpHome(box);
+    assert.equal(diffPlugin.mcp.items.find(item => item.key === 'issues')?.plugin, undefined);
+    assert.deepEqual([pageRows(diffPlugin, 'mcp').rows.length, rowCount(diffPlugin, 'mcp')], [1, 2]);
+  } finally { await box.cleanup(); }
+
+  // 4. Mixed-install guard: Codex has Found server A; Claude plugin issue-kit@team supplies A, Copilot plugin issue-kit@team supplies differing B.
+  const mixed = await sandbox();
+  try {
+    await claudePluginWith(mixed, { command: 'npx', args: ['-y', 'issues-mcp'] });
+    const copCopy = join(mixed.home, '.copilot/installed-plugins/team/issue-kit-2');
+    await mkdir(join(copCopy, '.claude-plugin'), { recursive: true });
+    await writeFile(join(copCopy, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'issue-kit', version: '2.0.0' }));
+    await writeFile(join(copCopy, '.mcp.json'), JSON.stringify({ mcpServers: { issues: { type: 'local', command: 'npx', args: ['-y', 'copilot-other-mcp'] } } }));
+    await writeFile(join(mixed.home, '.copilot/config.json'), JSON.stringify({
+      installedPlugins: [{ name: 'issue-kit', marketplace: 'team', version: '2.0.0', cache_path: copCopy, enabled: true }],
+    }));
+    await writeFile(mixed.path('codex-cli'), '[mcp_servers.issues]\ncommand = "npx"\nargs = ["-y", "issues-mcp"]\n');
+    const beforeMixed = await mcpHome(mixed);
+    const beforeFact = beforeMixed.mcp.items.find(item => item.key === 'issues')!;
+    assert.deepEqual([Object.keys(beforeFact.plugin ?? {}), pageRows(beforeMixed, 'mcp').rows.map(row => [row.key, Object.keys(row.copies), row.description])],
+      [['claude-cli'], [['issue-kit@team/issues', ['copilot-cli'], 'Command · npx -y copilot-other-mcp']]],
+      'before setup, Claude folds onto issues and retained PluginRow keeps only Copilot CLI’s differing server');
+    const switched = await setSyncEverything(mixed.context, true);
+    await backgroundPass(mixed);
+    const afterMixed = await mcpHome(mixed);
+    const afterFact = afterMixed.mcp.items.find(item => item.key === 'issues')!;
+    assert.ok(afterFact.copies['copilot-cli'], 'Setup Yes wrote Copilot CLI’s own entry for A');
+    assert.deepEqual([Object.keys(afterFact.plugin ?? {}), pageRows(afterMixed, 'mcp').rows.map(row => [row.key, Object.keys(row.copies)])],
+      [['claude-cli'], [['issue-kit@team/issues', ['copilot-cli']]]],
+      'after Setup Yes writes personal A in Copilot CLI, Copilot CLI’s differing plugin copy B still stays visible and Claude stays folded');
+    assert.equal((await everythingEntryAction(mixed.context, all, switched.event!)).stopped, undefined);
+    const undoneMixed = await mcpHome(mixed);
+    assert.deepEqual(pageRows(undoneMixed, 'mcp').rows.map(row => [row.key, Object.keys(row.copies)]),
+      [['issue-kit@team/issues', ['copilot-cli']]], 'after Undo of Yes, Copilot CLI’s differing plugin copy B remains visible');
+  } finally { await mixed.cleanup(); }
+});
 
 test('A found server whose copies differ, one of them the content Claude Code has through a plugin: Claude Code gets an entry only if the other copy is chosen, so the copy question names only Pi and OpenCode, which get it either way, as the pass then writes', async () => {
   const setUp = async (box: Box) => {
@@ -1020,7 +1087,7 @@ test('A server named in a tool’s settings but never taken in (not a server, wr
   assert.equal(await storedEntry(box.context, 'docs', 'no-such-version'), undefined);
 }));
 
-test('serversView populates per-tool unreadReasons and problemPaths for malformed or invalid MCP files and clears them once restored', () => inBox(async box => {
+test('serversView populates per-tool unreadReasons, unreadPaths and problemPaths for malformed or invalid MCP files and clears them once restored', () => inBox(async box => {
   await writeFile(box.path('copilot-cli'), '{ "mcpServers": { "broken": ');
   await writeFile(box.path('codex-cli'), '[mcp_servers.broken\ncommand = "x"\n');
   const broken = await box.view();
@@ -1029,18 +1096,21 @@ test('serversView populates per-tool unreadReasons and problemPaths for malforme
   assert.match(reasons?.['copilot-cli'] ?? '', /mcp-config\.json could not be read as JSON/);
   assert.match(reasons?.['codex-cli'] ?? '', /config\.toml could not be read as TOML/);
   assert.equal(reasons?.['claude-cli'], undefined);
+  assert.deepEqual(broken.unreadPaths, { 'copilot-cli': box.path('copilot-cli'), 'codex-cli': box.path('codex-cli') });
   assert.equal(broken.problemPaths?.[reasons!['copilot-cli']!], box.path('copilot-cli'));
   assert.equal(broken.problemPaths?.[reasons!['codex-cli']!], box.path('codex-cli'));
-  // Single invalid server entry also records its file path in problemPaths.
+  // Single invalid server entry also records its file path in problemPaths (and leaves unreadPaths undefined).
   await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { held: null } }));
   await writeFile(box.path('codex-cli'), '');
   const invalid = await box.view();
   const invalidMsg = `${box.path('copilot-cli')}: “held” is not written as a server entry Central Knot can edit, so it is left alone.`;
+  assert.equal(invalid.unreadPaths, undefined);
   assert.equal(invalid.problemPaths?.[invalidMsg], box.path('copilot-cli'));
   await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: {} }));
   const fixed = await box.view();
   assert.deepEqual(fixed.unread, []);
   assert.equal(fixed.unreadReasons, undefined);
+  assert.equal(fixed.unreadPaths, undefined);
   assert.equal(fixed.problemPaths, undefined);
 }));
 

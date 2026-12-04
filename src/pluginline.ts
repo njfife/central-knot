@@ -49,8 +49,10 @@ export interface LineFacts {
   marketName: string;
   /** The tool has the item through the plugin as installed there (pluginrows.ts itemThrough, a plugin row's copy). */
   through?: PluginItemAt;
-  /** The tool has the plugin installed, but its copy lacks the item. */
+  /** The tool has the plugin installed, but its copy lacks the item or folded onto an own row (`shownOn`). */
   installed?: InstalledPlugin;
+  /** When this tool's copy folded onto a personal row of that name (mixed-version retained PluginRow), that row's name. */
+  shownOn?: string;
   /**
    * The plugin's box for this tool on its page; undefined while the Plugins page's view is read, `unlisted` where no marketplace
    * here lists the plugin, `ambiguous` where more than one of that name does and the row can't tell which it comes from.
@@ -81,14 +83,15 @@ export const follows = (control: LineControl) => control.control === 'button' &&
 /** A tool's line: its control, and what its sentence says. */
 export function lineControl(facts: LineFacts): LineControl {
   if (facts.through) return hasIt(facts.through, facts);
-  if (facts.installed) return none(lacksIt(facts.installed, facts.kind));
+  if (facts.installed) return none(lacksIt(facts.installed, facts.kind, facts.shownOn));
   return takesPlugins(facts.tool) ? install(facts) : place(facts);
 }
 
-/** Why a tool that has the plugin installed has no copy of this item: its files unread, Codex and an agent, or another version. */
-export function lacksIt(install: InstalledPlugin, kind: PartKind): string {
+/** Why a tool that has the plugin installed has no copy on this row: unreadable files, folded onto an own row, Codex and an agent, or another version. */
+export function lacksIt(install: InstalledPlugin, kind: PartKind, shownOn?: string): string {
   const tool = names[install.tool];
   if (install.problem) return `${tool} has ${install.plugin} installed, but its files couldn’t be read.`;
+  if (shownOn) return `${tool} has ${install.plugin} installed; its copy is shown on the ${shownOn} row.`;
   if (!loadsKind(install.tool, kind)) return `${tool} has ${install.plugin} installed, but Codex doesn’t load a plugin’s agents.`;
   return `${tool} has ${install.plugin} installed, but its copy doesn’t have this ${partWords[kind][0]}.`;
 }
