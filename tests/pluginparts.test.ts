@@ -389,3 +389,76 @@ test('updateButton names whole-plugin targets truthfully alongside Library items
   assert.ok(findNode(working, el => el.className.split(/\s+/).includes('cell-working')));
   resetMarket();
 });
+
+test('markCell renders quiet On and Some text spans in Select mode while keeping icon-only status marks and accessible labels', () => {
+  resetMarket();
+  app.busy = undefined;
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const entry: MarketplaceView = {
+    source: '/m/a', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'team',
+    plugins: [
+      { name: 'kit', version: '2.0.0', description: 'Kit.', components: parts({ skills: 2 }) },
+      { name: 'off-kit', version: '1.0.0', description: 'Off.', components: parts({ skills: 1 }) },
+    ],
+    states: {
+      kit: {
+        'claude-cli': { state: 'installed', version: '2.0.0', path: '/p/c' },
+        'copilot-cli': { state: 'installed', version: '1.0.0', path: '/p/g' },
+        'codex-cli': { state: 'installed', version: '2.0.0', path: '/p/x', off: true },
+      },
+      'off-kit': {
+        'claude-cli': { state: 'installed', version: '1.0.0', path: '/p/c2' },
+      },
+    },
+    items: {
+      kit: { on: { 'pi-cli': 2, 'opencode-cli': 1, 'antigravity-cli': 1 }, of: { 'pi-cli': 2, 'opencode-cli': 2, 'antigravity-cli': 2 }, lines: [] },
+      'off-kit': { on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, lines: [] },
+    },
+  };
+  const view = buildView(tools, [entry], {
+    entries: {
+      kit: { on: true, except: ['antigravity-cli'] },
+      'off-kit': { on: false, except: [] },
+    },
+  });
+  const m = view.marketplaces[0]!;
+  putPageData(market.read, view);
+
+  const inspect = (pluginIndex: number, tool: HarnessId) => {
+    const cell = markCell(view, m, m.plugins[pluginIndex]!, tool, 0, m.plugins[pluginIndex]!.version, true) as unknown as FakeNode;
+    const mark = findNode(cell, el => el.className.split(/\s+/).includes('cell-button'))!;
+    const stateSpan = findNode(mark, el => el.className.split(/\s+/).includes('cell-select-state'));
+    const svg = findNode(mark, el => el.tag === 'svg');
+    return { mark, stateText: stateSpan ? textOf(stateSpan) : null, hasSvg: !!svg, state: mark.attrs['data-state'], title: mark.attrs.title };
+  };
+
+  // Active installed / outdated / full items -> quiet On span with zero SVG.
+  for (const [tool, expectedState] of [['claude-cli', 'installed'], ['copilot-cli', 'outdated'], ['pi-cli', 'items']] as const) {
+    const res = inspect(0, tool);
+    assert.equal(res.state, expectedState);
+    assert.equal(res.stateText, 'On', `${tool} (${expectedState}) renders quiet On text in Select`);
+    assert.equal(res.hasSvg, false, `${tool} (${expectedState}) renders zero SVG check in Select`);
+    assert.equal(res.mark.attrs.role, 'img');
+    assert.ok(res.mark.className.split(/\s+/).includes('cell-plain'));
+    assert.ok((res.title ?? '').length > 0);
+  }
+
+  // Partial items AND partial item-only stays -> quiet Some span with zero minus SVG.
+  for (const [tool, expectedState] of [['opencode-cli', 'items'], ['antigravity-cli', 'stays']] as const) {
+    const res = inspect(0, tool);
+    assert.equal(res.state, expectedState);
+    assert.equal(res.stateText, 'Some', `${tool} (${expectedState}) renders quiet Some text in Select`);
+    assert.equal(res.hasSvg, false, `${tool} (${expectedState}) renders zero SVG minus in Select`);
+  }
+
+  // Kept-off keeps unplug SVG and full stays keeps alert SVG (neither renders On/Some).
+  const keptOff = inspect(0, 'codex-cli');
+  assert.equal(keptOff.state, 'kept-off');
+  assert.equal(keptOff.stateText, null);
+  assert.equal(keptOff.hasSvg, true);
+  const fullStays = inspect(1, 'claude-cli');
+  assert.equal(fullStays.state, 'stays');
+  assert.equal(fullStays.stateText, null);
+  assert.equal(fullStays.hasSvg, true);
+  resetMarket();
+});

@@ -6,7 +6,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { nameAndDescription } from './discovery.ts';
 import { displayPath } from './machine.ts';
 import { harnessIds } from './harnesses.ts';
-import { holds, pluginTools, takesPlugins } from './presence.ts';
+import { holds, pluginTools } from './presence.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { DeclaredHook, HarnessId, NamedPart, OfferedPart, PluginContents, PluginDetail } from './types.ts';
 import { githubRepo, isFolder, isHttps, nameOfFile, record, strings, text } from './values.ts';
@@ -556,7 +556,7 @@ export async function projectOfferedItems(
     if (!agentPaths.has(path)) continue;
     out.push({ kind: 'agent', path, key: item.key, name: item.name ?? item.key, ...reason(item) });
   }
-  const mcpItemTools = harnessIds.filter(tool => !takesPlugins(tool) && holds(tool, 'mcp'));
+  const mcpItemTools = harnessIds.filter(tool => holds(tool, 'mcp'));
   for (const item of read.mcp.items) {
     const serverName = item.name ?? item.key;
     const cant: Partial<Record<HarnessId, string>> = {};

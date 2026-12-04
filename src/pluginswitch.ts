@@ -27,7 +27,8 @@ const where = (item: PluginItemAt) => ({ source: item.install.source ?? '', mark
  * rules, in a form not edited here; the skill is held off by a switch that isn't this plugin's own; or Copilot CLI's
  * command line can't take the skill's name.
  */
-const switchHeld = (install: InstalledPlugin, part: Part): string | undefined => (part.kind === 'mcp' ? install.serversHeld?.[part.name]
+const switchHeld = (install: InstalledPlugin, part: Part): string | undefined => (part.kind === 'mcp' ? install.partSwitchesHeld ?? install.serversHeld?.[part.name]
+  : part.kind === 'agent' ? (hasOwnSwitch(install.tool, 'agent') ? install.partSwitchesHeld : undefined)
   : part.kind === 'skill' ? install.switchesHeld ?? install.skillsHeld?.[part.name] ?? noSwitchReason(install.tool, undefined, part.name) : undefined);
 /** The plugin's items in that tool whose own switch can be written: those are held off when the plugin comes on for one item. */
 const switchable = (install: InstalledPlugin): Part[] => install.items.filter(entry => hasOwnSwitch(install.tool, entry.kind) && !switchHeld(install, entry));

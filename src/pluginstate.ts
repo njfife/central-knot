@@ -1,7 +1,7 @@
 // Plugins: the page's state and actions. Marketplaces, what the last run did, and where the person is browsing all live
 // here, apart from the other features; app.ts only routes to it and resets it when the home changes.
 // Clicks go by one of two routes: a single switch or tool box joins the page's click list through turnPlugin (main records first,
-// marketplaces.ts turn); Update, Update all, a skill's switch, Use the plugin's (usePlugins, whose Undo is a turn's), bulk
+// marketplaces.ts turn); Update, Update all, an installed item's switch, Use the plugin's (usePlugins, whose Undo is a turn's), bulk
 // Select turns (turnPluginsBulk) and their Undo (undoTurns / applyPluginOps) run sequentially under app.ts busy. Both set
 // market.lastRun, for the place they were made in (pluginsResultPlace), which the window's header says with one Undo
 // (pluginspage.ts pluginsResult), or on the hooks page and Instructions a band (pluginspage.ts runBand); a newer result said there in its place lets it go (overRun).
@@ -600,7 +600,7 @@ export const pickMarketplaceFolder = () => api().pickMarketplaceFolder();
 export const openLink = (url: string) => void api().openExternal(url);
 
 /**
- * One click's plugin steps (Update, Update all, a skill's switch), or the Undo of one, run at once
+ * One click's plugin steps (Update, Update all, or an installed skill’s, MCP server’s, or agent’s switch), or the Undo of one, run at once
  * through each tool's own command. The run replaces market.lastRun. A run that stops leaves the rest unrun; the page, read
  * again, still offers their buttons.
  */
@@ -608,7 +608,7 @@ export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace) =
   const home = app.home!.home, place = from ?? placeNow();
   for (const op of ops) retire(op.plugin, { source: op.source, marketName: op.marketName });
   setProblem(undefined, place);
-  const planApi = { install: api().installPlugin, update: api().updatePlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, items: api().pluginItems };
+  const planApi = { install: api().installPlugin, update: api().updatePlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, setPart: api().setPluginPart, items: api().pluginItems };
   let result: Awaited<ReturnType<typeof runPlan>> = { done: [] };
   try {
     result = await runPlan(ops, planApi, home, step => { market.working = { source: step.source, plugin: step.plugin, tools: step.tools }; rerender(); });
@@ -1008,6 +1008,21 @@ export const runReloads = (place: RunPlace = placeNow()): ReloadAdvice => {
   return reloadAdvice(settleReloads(pluginReloads(last && ran.length ? ran.flatMap(click => click.ran!.done) : last?.done ?? [])), toolWays());
 };
 
+/** Whether a result's `(source, plugin)` belongs to the open plugin page `(entry, openName)`, including Anthropic Directory bound aliases (`st.directory`). */
+export function matchesOpenPlugin(entry: MarketplaceView | undefined, openName: string, target: { source: string; plugin: string }): boolean {
+  if (target.plugin === openName && (!entry || target.source === entry.source)) return true;
+  const states = entry?.states[openName];
+  if (!states) return false;
+  return Object.entries(states).some(([tool, st]) => {
+    if (st?.state !== 'installed' || !st.directory) return false;
+    const at = st.directory.lastIndexOf('@');
+    if (at <= 0 || st.directory.slice(0, at) !== target.plugin) return false;
+    const boundMarket = st.directory.slice(at + 1);
+    const install = app.home?.pluginItems?.find(each => each.tool === tool && each.plugin === target.plugin && each.marketName === boundMarket);
+    return target.source === '' || (!!install?.source && sameSource(install.source, target.source));
+  });
+}
+
 /**
  * One rule for where a run's result shows (header on Plugins and a tool's Plugins tab, band on the hooks page and Instructions),
  * shared by pluginspage.ts and the status-bar quiet check so a result is never dropped from both.
@@ -1016,7 +1031,7 @@ export function runDisplay(place: RunPlace = placeNow()) {
   const last = runs.get(place), lines = last ? lastLines(place) : [];
   const openName = place === 'plugins' ? market.nav.plugin : undefined;
   const openEntry = openName ? current()?.entry : undefined;
-  const elsewhere = !!last && (last.reread || (!!openName && !lines.some(line => line.plugin === openName && (!openEntry || line.source === openEntry.source))));
+  const elsewhere = !!last && (last.reread || (!!openName && !lines.some(line => matchesOpenPlugin(openEntry, openName, line))));
   const advice = !last || elsewhere ? { text: '', items: [] } : runReloads(place);
   const hasUndo = canUndo(place), failed = last ? shortOf(lines, last.unreached).items.length > 0 : false, hasOk = lines.some(line => line.ok), hasNotes = !!last?.notes?.length;
   const shown = !!last && (onBand(place)
