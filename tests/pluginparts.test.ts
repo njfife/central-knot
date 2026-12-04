@@ -351,14 +351,20 @@ test('shared addBox and suggestions render open/collapsed forms, restore focus o
 test('updateButton names whole-plugin targets truthfully alongside Library items, and markCell renders read-only spans during Select', async () => {
   const { updateButton } = await import('../src/pluginparts.ts');
   const op = (tool: HarnessId, action: 'update' | 'update-items') => ({ source: '/m', marketName: 'team', plugin: 'kit', tool, action });
-  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')], 'u1', { row: true, itemRow: true })),
-    'Update plugin in Claude Code and Library items');
+  const mixed = updateButton([op('claude-cli', 'update'), op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')], 'u1', { row: true, itemRow: true });
+  assert.equal(textOf(mixed), 'Update whole plugin (Claude Code & Library)');
+  assert.equal((mixed as unknown as FakeNode).attrs.title,
+    'Updates it in Claude Code now. An update can’t be undone. Brings its items up to date from the plugin now, in Pi and OpenCode; History can undo each.');
+  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('pi-cli', 'update-items')], 'u1b', { row: true, itemRow: true })),
+    'Update whole plugin (Claude Code, Copilot CLI & Library)');
   assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update'), op('pi-cli', 'update-items')], 'u2', { row: true, itemRow: true })),
-    'Update plugin in 3 tools and Library items');
+    'Update whole plugin (3 tools & Library)');
   assert.equal(textOf(updateButton([op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')], 'u3', { row: true, itemRow: true })),
     'Update Library items');
   assert.equal(textOf(updateButton([op('claude-cli', 'update')], 'u4', { row: true, itemRow: true })),
-    'Update plugin in Claude Code');
+    'Update whole plugin (Claude Code)');
+  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('copilot-cli', 'update')], 'u4b', { row: true, itemRow: true })),
+    'Update whole plugin (Claude Code & Copilot CLI)');
   assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('pi-cli', 'update-items')], 'u5')),
     'Update in Claude Code and Pi');
 

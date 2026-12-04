@@ -553,10 +553,9 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
     ? 'Other items Central Knot keeps for this plugin that aren’t listed in its files below.'
     : `Central Knot’s copies of the plugin’s skills, agents and MCP servers, turned on one by one in tools that take no plugins.${hasFilesBelow ? ' The plugin’s own files are listed below.' : ''}`;
   const hasAnyCells = residual.some(row => row.hasCells);
-  return h('section.plugin-grid.plugin-items-section', {
+  return watchGridFocus(h('section.plugin-grid.plugin-items-section', {
     'aria-label': 'Its items',
     ...(hasAnyCells ? { 'data-cols': String(tools.length) } : {}),
-    onfocusin: (event: FocusEvent) => keepBelowGridHead(event.currentTarget as HTMLElement, event.target as HTMLElement | null),
   },
     gridHead('Its items', 'plugin-items-info', card, hasAnyCells ? tools : []),
     items.problem ? h('p.plugin-muted', {}, `${items.problem.replace(/^Its files /, 'The plugin’s files ')}${residual.length ? ' These are the copies saved in the Library.' : ''}`) : null,
@@ -578,7 +577,7 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
           ...resolved.map(cell => renderCell(ctx, line.kind, cell, fallback)),
           rowReasonsSlot(`pwhy-item-${marketIndex}-${plugin.name}-${line.kind}-${line.key}`, line.name, reasons)) : null),
         panel ? h('li.plugin-item-file', {}, panel) : null];
-    })) : null);
+    })) : null));
 }
 
 /** Reason a globally-Off owned standalone native row cannot silently re-enable (unseen/unread, another way, or local own copy). */
@@ -799,11 +798,25 @@ function gridHeadHeight(grid: Element | null | undefined): number {
   return Math.ceil(head.getBoundingClientRect().height);
 }
 
-/** Keeps any focused control inside `.plugin-grid` cleanly below its sticky `.plugin-grid-head`. */
+/** Scrolls a focused control inside `.plugin-grid` that its sticky `.plugin-grid-head` covers (or that is below the view) to 12px clear of it. */
 function keepBelowGridHead(grid: HTMLElement, target: HTMLElement | null): void {
   if (!target || target.closest('.plugin-grid-head')) return;
   const headH = gridHeadHeight(grid);
-  if (headH > 0) scrollIntoBox(target, 'nearest', 8, headH);
+  if (headH > 0) scrollIntoBox(target, 'nearest', 12, headH);
+}
+
+/**
+ * `grid` with keepBelowGridHead on a keyboard's move of the focus between controls (Tab, or a focus put on another control after a
+ * key). A focus from no control (a redraw putting it back on its control, whose old element is gone) leaves the scroll where the
+ * person had it, and a pointer's focus (not `:focus-visible`) stays under the pointer, so its press and release land on one
+ * control. Listened for with addEventListener: `h` sets `on…` keys as properties, and no browser has an `onfocusin` one.
+ */
+function watchGridFocus(grid: HTMLElement): HTMLElement {
+  grid.addEventListener('focusin', event => {
+    const target = event.target as HTMLElement | null;
+    if (event.relatedTarget && target?.matches(':focus-visible')) keepBelowGridHead(grid, target);
+  });
+  return grid;
 }
 
 type PreviewLayout = { btnOffset: number; headH: number; height: number };
@@ -941,16 +954,15 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
     : !detail.offered ? h('p.plugin-muted', {}, plugin.gone ? 'The marketplace no longer has its files, so its skills, commands, agents and instruction files are read from the tools that still have it.'
       : 'Its files live outside this marketplace, so its skills, commands, agents and instruction files are read from the tools that installed it.') : null;
   const untested = [...seen.skillTools].flatMap(tool => untestedBuild(tool, view.versions?.[tool]) ?? []).map(note => h('p.plugin-group-note', {}, ...inlineMarkdown(note, openLink)));
-  const grid = gridGroups.length ? h('section.plugin-grid', {
+  const grid = gridGroups.length ? watchGridFocus(h('section.plugin-grid', {
     'aria-label': 'Items',
     ...(view.tools.length ? { 'data-cols': String(view.tools.length) } : {}),
-    onfocusin: (event: FocusEvent) => keepBelowGridHead(event.currentTarget as HTMLElement, event.target as HTMLElement | null),
   },
     statusNote,
     // `seen` is populated while `gridGroups` are built above, so `gridHelpCard` must be called after them.
     gridHead('Items', 'plugin-grid-info', gridHelpCard(plugin.name, seen), view.tools),
     ...untested,
-    ...gridGroups) : null;
+    ...gridGroups)) : null;
   const restChildren = [
     !grid ? statusNote : null,
     empty && !detail.problem ? h('p.plugin-muted', {}, 'Nothing Central Knot recognizes: no skills, commands, agents, instruction files, hooks or servers.') : null,
