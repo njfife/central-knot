@@ -278,6 +278,19 @@ async function newProfile(a, name) {
 }
 
 /**
+ * Focuses `#<id>` with focus emulation enabled (blurring first so a fresh `focus` event fires even on an unfocused window in a
+ * grouped run) and returns `[aria-description, title]`.
+ */
+async function focusForecast(a, id) {
+  await a.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  try {
+    return await a.run(`(() => { const el = document.getElementById(${JSON.stringify(id)}); if (!el) throw new Error('No element: #' + ${JSON.stringify(id)}); document.activeElement?.blur?.(); el.focus(); return [el.getAttribute('aria-description') ?? '', el.title ?? '']; })()`);
+  } finally {
+    await a.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  }
+}
+
+/**
  * The main process's own debugger, for a development run launched with --inspect=port. A test uses it only to do what a
  * person does outside the window (click an item in the menu bar menu), or to make one request fail.
  */
@@ -9249,20 +9262,21 @@ async function updateFlow() {
     if (label.getBoundingClientRect().width > 0 && label.scrollWidth > label.clientWidth + 1) out.push('its words are cut: ' + label.textContent);
     return out;
   })()`);
+  /** Sends a key with virtual key code and optional text so native buttons and links activate on macOS too. */
+  const pressKey = async (app, key, code, vk, text) => {
+    for (const type of ['keyDown', 'keyUp']) {
+      await app.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && text ? { text } : {}) });
+    }
+    await app.settle();
+  };
   /** Tabs from #status-facts onto Message + mark and then Release notes inside the card, moves pointer off the card past the 200ms hover timer, and presses Enter to activate the link. */
   const checkNarrowCardLink = async (app, expectedUrl, browser) => {
-    const pressKey = async (key, code, vk, text) => {
-      for (const type of ['keyDown', 'keyUp']) {
-        await app.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && text ? { text } : {}) });
-      }
-      await app.settle();
-    };
     const roleAndLabel = await app.run(`(() => { const c = document.getElementById('message-mark-btn-card'); return [c?.getAttribute('role'), c?.getAttribute('aria-label')]; })()`);
     same('status card holding a link is a labelled region rather than a tooltip', roleAndLabel, ['region', 'Status message']);
     await app.run(`[...document.querySelectorAll('#status-facts button:not([disabled])')].at(-1)?.focus()`);
-    await pressKey('Tab', 'Tab', 9);
+    await pressKey(app, 'Tab', 'Tab', 9);
     const onMark = await app.run(`[document.activeElement?.id, !!document.getElementById('message-mark-btn-card')?.matches(':popover-open')]`);
-    await pressKey('Tab', 'Tab', 9);
+    await pressKey(app, 'Tab', 'Tab', 9);
     const onLink = await app.run(`[document.activeElement?.id, !!document.getElementById('message-mark-btn-card')?.matches(':popover-open'), document.getElementById('message-mark-link')?.textContent]`);
     const cardMid = await app.run(`(() => { const r = document.getElementById('message-mark-btn-card')?.getBoundingClientRect(); return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null; })()`);
     if (cardMid) {
@@ -9275,7 +9289,7 @@ async function updateFlow() {
     same('Tab onto Message then Release notes keeps the card open even after moving the pointer away past 200ms',
       [onMark, onLink, afterLeave], [['message-mark-btn', true], ['message-mark-link', true, 'Release notes'], ['message-mark-link', true]]);
     const beforeOpen = browser ? browser().length : 0;
-    await pressKey('Enter', 'Enter', 13, '\r');
+    await pressKey(app, 'Enter', 'Enter', 13, '\r');
     const closedAfterEnter = await app.run(`!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`);
     if (browser) {
       for (let i = 0; i < 40 && browser().length <= beforeOpen; i++) await wait(100);
@@ -9638,9 +9652,12 @@ async function updateFlow() {
       return found;
     })()`);
     a = await launch(narrowData, [], HOME, as('v0.5.0-preview.5'));
+    await openKind(a, 'skills');
+    await a.click(`#${rowPart('add', 'skills', 'notes')}`);
     await a.click('#nav-profiles');
     await newProfile(a, 'Incident response on call');
-    // Nothing is in Central Knot in this fresh home, so the empty profile is the one in use: the status bar names it.
+    await a.click('#profile-from-now');
+    // One live skill is on and in the profile, so it is the one in use: the status bar names it.
     await sizeTo(a, ...SMALLEST);
     /** In the rail, then open: the sidebar fits, and nothing in the status bar runs into its neighbour. */
     const fitsBothWays = async when => {
@@ -9662,14 +9679,24 @@ async function updateFlow() {
     same('nor while downloading', [await sidebarFit(), await crowding()], [[], []]);
     await reaches('held');
     same('nor with the restart held and its reason as a keyboard-readable mark', [await a.run(`getComputedStyle(document.getElementById('message-mark')).display !== 'none'`), await a.exists('#message-mark-btn'), await crowding()], [true, true, []]);
-    await a.run(`document.getElementById('message-mark-btn')?.focus()`);
-    await a.press('Enter');
-    same('Enter on #message-mark-btn opens the full status message popover above #status and Escape closes it',
-      [await a.run(`!!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`),
+    await a.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+    try {
+      await a.run(`(document.activeElement?.blur?.(), document.getElementById('message-mark-btn')?.focus(), true)`);
+      if (await a.run(`!!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`)) await pressKey(a, 'Escape', 'Escape', 27);
+      const beforeMark = await a.run(`[document.activeElement?.id, !document.getElementById('message-mark-btn-card')?.matches(':popover-open')]`);
+      await pressKey(a, 'Enter', 'Enter', 13, '\r');
+      const openedMark = [
+        await a.run(`!!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`),
         await a.run(`(() => { const c = document.getElementById('message-mark-btn-card')?.getBoundingClientRect(), s = document.getElementById('status')?.getBoundingClientRect(); return !!c && !!s && c.bottom <= s.top + 1; })()`),
-        (await a.text('#message-mark-btn-card') ?? '').length > 0],
-      [true, true, true]);
-    await a.press('Escape');
+        (await a.text('#message-mark-btn-card') ?? '').length > 0,
+      ];
+      await pressKey(a, 'Escape', 'Escape', 27);
+      const closedMark = await a.run(`!document.getElementById('message-mark-btn-card')?.matches(':popover-open')`);
+      same('Enter on #message-mark-btn opens the full status message popover above #status and Escape closes it',
+        [beforeMark, openedMark, closedMark], [['message-mark-btn', true], [true, true, true], true]);
+    } finally {
+      await a.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    }
     await fitsBothWays('Restart to update, held');
     await a.quit();
     writeFileSync(join(narrowData, 'app-settings.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(narrowData, 'app-settings.json'), 'utf8')), update: { tag: 'v0.5.0-preview.6', page: 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6', from: 'v0.5.0-preview.5' } }));
@@ -18005,13 +18032,17 @@ async function ownPartsFlow() {
   same('a file read only for matching files opens as the others do', (await opened('claude-cli', '.claude/rules/typescript.md')).slice(0, 4), ['Hide', 'true', 'content mono', 4]);
   // Typing in the card's own file, a part opened and folded leaves the editor as it is: the same box, the caret where it was.
   await a.click('#ins-edit-claude-cli');
-  // A redraw of the page's own (not a press's) can land just after the editor opens: wait until the editor stays the same box a moment.
-  const editor = `document.querySelector('#ins-text-claude-cli')`;
-  for (let tries = 0; tries < 10; tries++) { await a.run(`(${editor}.ckQuiet = true)`); await wait(700); if (await a.run(`${editor}.ckQuiet === true`)) break; }
-  await a.run(`(() => { const area = ${editor}; area.ckSame = true; area.focus(); area.setSelectionRange(10, 10); return true; })()`);
-  await a.click(press('claude-cli', '.claude/notes/deeper.md'));
-  await a.click(press('claude-cli', '.claude/notes/deeper.md'));
-  same('Show and Hide on a part leave the card’s editor as it was, the caret where it was', await a.run(`(() => { const area = document.querySelector('#ins-text-claude-cli'); return [area?.ckSame ?? false, area?.selectionStart]; })()`), [true, 10]);
+  const deeperBtn = press('claude-cli', '.claude/notes/deeper.md');
+  same('Show and Hide on a part leave the card’s editor as it was, the caret where it was', await a.run(`(() => {
+    const btn = () => document.querySelector(${JSON.stringify(deeperBtn)});
+    const state = () => { const b = btn(), area = document.querySelector('#ins-text-claude-cli'); return [b?.getAttribute('aria-expanded'), area?.ckSame ?? false, area?.selectionStart]; };
+    const area = document.querySelector('#ins-text-claude-cli');
+    area.ckSame = true; area.focus(); area.setSelectionRange(10, 10);
+    btn().click();
+    const shown = state();
+    btn().click();
+    return [shown, state()];
+  })()`), [['true', true, 10], ['false', true, 10]]);
   await a.click('#ins-cancel-claude-cli');
   await sizeTo(a, 860, 600);
   same('nothing cut off at 860×600 with a part open', await a.run(CUT_OFF), []);
@@ -21015,7 +21046,7 @@ async function usageFlow() {
   const filesOf = names => Object.fromEntries(names.flatMap(name => [claude, codex, shared].map(root => [join(root, name), readNow(join(root, name, 'SKILL.md'))])));
   const before = filesOf(['standup', 'spare']);
   same('before Turn these off, no visible #unused-profile span; focus/hover on #turn-unused-off forecasts Everyday · changed',
-    [await a.exists('#unused-profile'), await a.run(`(b => { b.focus(); return [b.getAttribute('aria-description'), b.title]; })(document.getElementById('turn-unused-off'))`)],
+    [await a.exists('#unused-profile'), await focusForecast(a, 'turn-unused-off')],
     [false, ['The status bar will say Everyday · changed.', 'The status bar will say Everyday · changed.']]);
   await a.click('#turn-unused-off');
   for (let tries = 0; tries < 50 && !(await a.exists('#outcome-undo')); tries++) await wait(100);
@@ -26403,7 +26434,7 @@ async function selectFlow() {
   const histCount0 = historyBefore();
   await a.click('#library-select');
   // delta and echo, Off, first: no visible #select-profile span; focus on Turn on forecasts Everyday · changed while Turn off has none.
-  const selectFocus = id => a.run(`(el => { el.focus(); return [el.getAttribute('aria-description') ?? '', el.title ?? '']; })(document.getElementById(${JSON.stringify(id)}))`);
+  const selectFocus = id => focusForecast(a, id);
   for (const name of ['delta', 'echo']) await a.click(tick(name));
   same('two Off rows ticked: no visible #select-profile; Turn on forecasts Everyday · changed on focus/hover',
     [await a.exists('#select-profile'), await selectFocus('select-turn-on'), await selectFocus('select-turn-off')],
