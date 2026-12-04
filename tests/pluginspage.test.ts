@@ -597,7 +597,7 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
     assert.equal(notesPi.attrs['data-state'], 'cannot');
 
     // Updated Every tool (?) card and legend copy.
-    assert.match(textOf(findById(page(), 'plugin-switch-info-card')), /In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on\. Untick to turn it off\. In Pi, OpenCode, and Antigravity, tick to put its items in\. Untick to take them out\./);
+    assert.match(textOf(findById(page(), 'plugin-switch-info-card')), /In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on\. Untick to turn it off \(a dotted unplug mark means off there, kept installed\)\. In Pi, OpenCode, and Antigravity, tick to put its items in\. Untick to take them out\./);
     assert.doesNotMatch(textOf(findById(page(), 'plugin-switch-info-card')), /Click a tool’s box for one tool|Open a row for one tool/);
     assert.match(textOf(findNode(page(), el => el.className.includes('plugin-legend'))), /click its box to add it/);
 
@@ -688,7 +688,10 @@ test('Marketplaces Select mode places #plugins-select in tab controls, supports 
     assert.match(textOf(findById(iconsHelpWrap!, 'plugin-columns-info-card')), /Columns: Claude Code, Copilot CLI\./);
     assert.equal(findById(page(), 'plugins-select-on')!.hasAttribute('disabled'), true, 'Turn on disabled with 0 selected');
     assert.equal(findById(page(), 'plugins-select-off')!.hasAttribute('disabled'), true, 'Turn off disabled with 0 selected');
-    assert.equal(findById(page(), 'pcell-0-beta-claude-cli')!.hasAttribute('disabled'), true, 'per-tool #pcell-* disabled while selecting');
+    const betaCell = findById(page(), 'pcell-0-beta-claude-cli')!;
+    assert.equal(betaCell.tag, 'span', 'per-tool #pcell-* renders as quiet read-only span while selecting');
+    assert.equal(betaCell.attrs.role, 'img');
+    assert.ok(betaCell.className.split(/\s+/).includes('cell-plain'));
     assert.equal(findById(page(), 'ptick-0-only-notes'), undefined, 'ineligible instructions-only row omits Select checkbox');
     // Legend omits "click its box to add it" while Select mode disables tool boxes.
     const selectLegend = textOf(findNode(page(), el => el.className.includes('plugin-legend')));
@@ -1096,7 +1099,7 @@ test('Marketplace tool headers show Whole plugin / Plugin items group row with d
     plugins: [{ name: 'kit', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit' }],
     states: { kit: {} },
   };
-  const help = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
+  const help = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off (a dotted unplug mark means off there, kept installed). In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
   const view = makeView([entry], allSix);
   const origCreate = document.createElement.bind(document);
   const propsByNode = new WeakMap<object, Record<string, string>>();
@@ -2475,4 +2478,59 @@ test('Automatic plugin updates note draws stale-marketplace advice straight afte
     pluginUpdates.view = undefined;
     pluginUpdates.all = { updated: false, failed: false };
   }
+});
+
+test('Plugin marketplaces documents the dotted unplug mark in Plugin (?) and Tool columns (?), and suppresses update controls and interactive tool boxes during Select', () => {
+  const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'alpha', version: '2.0.0', description: 'Alpha.', folder: 'plugins/alpha', components: skillComp },
+      { name: 'beta', version: '2.0.0', description: 'Beta.', folder: 'plugins/beta', components: skillComp },
+      { name: 'only-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/only-notes', onlyInstructions: true, components: { ...skillComp, skills: 0 } },
+    ],
+    states: {
+      alpha: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/a' } },
+      beta: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/b' } },
+      'only-notes': {},
+    },
+  };
+  const view = makeView([entry], ['claude-cli', 'copilot-cli', 'pi-cli']);
+  const page = setup(view);
+
+  // Plugin (?) documents the dotted unplug kept-off mark.
+  assert.match(textOf(findById(page(), 'plugin-switch-info-card')!), /Untick to turn it off \(a dotted unplug mark means off there, kept installed\)\./);
+
+  // Outside Select: Update all, per-row Update links, and interactive #pcell-* buttons are present.
+  assert.ok(findById(page(), 'market-update-all-0'), 'Update all shown outside Select');
+  assert.ok(findById(page(), 'pupdate-0-alpha'), 'per-row Update shown outside Select');
+  assert.ok(findById(page(), 'pupdate-0-beta'));
+  assert.equal(findById(page(), 'pcell-0-alpha-claude-cli')!.tag, 'button');
+
+  // Enter Select: Update all & per-row Update omitted, version warnings kept, Tool columns (?) carries dotted unplug copy, tool cells become read-only spans, clicking row ticks eligible only.
+  findById(page(), 'plugins-select')!.click();
+  assert.match(textOf(findById(page(), 'plugin-columns-info-card')!), /Untick to turn it off \(a dotted unplug mark means off there, kept installed\)\./);
+  assert.equal(findById(page(), 'market-update-all-0'), undefined, 'Update all omitted during Select');
+  assert.equal(findById(page(), 'pupdate-0-alpha'), undefined, 'per-row Update omitted during Select');
+  assert.equal(findById(page(), 'pupdate-0-beta'), undefined);
+  assert.match(textOf(findNode(page(), el => el.attrs['data-plugin'] === 'alpha')!), /Claude Code has\u00a01\.0\.0/, 'version warning kept during Select');
+  for (const id of ['pcell-0-alpha-claude-cli', 'pcell-0-alpha-copilot-cli', 'pcell-0-beta-pi-cli']) {
+    const cell = findById(page(), id)!;
+    assert.equal(cell.tag, 'span', `${id} renders as read-only span during Select`);
+    assert.equal(cell.attrs.role, 'img');
+    assert.ok(cell.className.split(/\s+/).includes('cell-plain'));
+    assert.doesNotMatch(cell.attrs.title ?? '', /Done ends selecting/);
+  }
+  // Clicking an eligible row ticks it; ineligible row has no onclick and stays unticked.
+  const alphaRow = findNode(page(), el => el.attrs['data-plugin'] === 'alpha')!;
+  alphaRow.onclick!({ shiftKey: false });
+  assert.equal(findById(page(), 'ptick-0-alpha')!.attrs['aria-checked'], 'true');
+  const notesRow = findNode(page(), el => el.attrs['data-plugin'] === 'only-notes')!;
+  assert.equal(notesRow.onclick, undefined, 'ineligible row stays non-clickable in Select');
+
+  // Exit Select via Done: Update all, per-row Update, and interactive tool buttons return.
+  findById(page(), 'plugins-select-done')!.click();
+  assert.ok(findById(page(), 'market-update-all-0'), 'Done restores Update all');
+  assert.ok(findById(page(), 'pupdate-0-alpha'), 'Done restores per-row Update');
+  assert.equal(findById(page(), 'pcell-0-alpha-claude-cli')!.tag, 'button', 'Done restores interactive tool button');
 });
