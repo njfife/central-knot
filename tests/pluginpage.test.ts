@@ -4509,3 +4509,37 @@ test('Hooks-only plugin page shows Hooks only wording in item-only tools across 
     assert.match(res['pi-cli'].text, /sprint-brief has no skill, agent or MCP server/);
   }
 });
+
+test('Plugin page renders a not-known dash (no live switch) for an On plugin-linked item when a tool is unreadable (resolveLinked -> toolSwitch -> linkedLook)', () => {
+  const tools: HarnessId[] = ['pi-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const fromPlugin = { link: 'plugin:trio@team', label: 'plugin trio', removed: false };
+  const draftOn = { key: 'draft', name: 'draft', hash: 'h-draft', on: true, except: [], applied: { 'pi-cli': 'h-draft' }, source: 'plugin-trio', versions: [{ hash: 'h-draft', at: '2026-11-28T00:00:00Z' }] };
+  const reason = 'Pi’s skills folder couldn’t be read just now.';
+  state.home = {
+    ...baseHome(tools),
+    readId: 20,
+    skills: {
+      tools,
+      items: [{ key: 'draft', name: 'draft', copies: {}, paths: {}, cannot: {}, unseen: { 'pi-cli': reason }, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] } }],
+      notices: [],
+      library: { draft: draftOn },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio', folder: 'plugins/trio' }],
+    states: { trio: {} },
+    items: { trio: { lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 } } },
+  };
+  const base = baseView(tools, entry);
+  const switched = withSwitches(base, entry, { on: true, except: [] });
+  const page = renderPage({ ...base, marketplaces: [switched] }, switched);
+  assert.equal(findById(page, 'pitem-0-trio-pi-cli-skill-draft'), undefined, 'unreadable linked tool renders no live switch');
+  const cell = findNode(page, n => n.attrs['data-tool'] === 'pi-cli' && n.attrs['data-cell'] === 'not-known')!;
+  assert.ok(cell, 'unreadable linked tool renders a not-known dash cell');
+  assert.equal(textOf(cell), '–');
+  assert.equal(cell.attrs.title, reason);
+});

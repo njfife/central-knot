@@ -9,7 +9,7 @@ import { absentKinds, claimWaitingOutcome, filesSkillAvailable, forgetHarnessIns
   type HarnessTab } from './app.ts';
 import { goHarness } from './harnesspage.ts';
 import { forgetManageQuestion } from './managecard.ts';
-import { openFiles } from './matrix.ts';
+import { hiddenFilesReaderScroll, openFiles } from './matrix.ts';
 import { heldBy } from './otherbuildview.ts';
 import { heldKinds } from './presence.ts';
 import { browse, current, hasExplicitMarketTarget, listedMarket, market } from './pluginstate.ts';
@@ -103,7 +103,12 @@ export function recordDraw(scrolled: Offsets) {
 
 /** Each of the page's scroll areas' offset (`.scroll[id]`), by its id: what a visit's place is made of. */
 export type Offsets = Map<string, number>;
-export const offsetsNow = (): Offsets => new Map([...document.querySelectorAll<HTMLElement>('.scroll[id]')].map(node => [node.id, node.scrollTop]));
+export const offsetsNow = (): Offsets => {
+  const offsets = new Map([...document.querySelectorAll<HTMLElement>('.scroll[id]')].map(node => [node.id, node.scrollTop]));
+  const readerTop = hiddenFilesReaderScroll();
+  if (readerTop !== undefined) offsets.set('detail-scroll', readerTop);
+  return offsets;
+};
 /** Each visit's scroll place as the person left it, by its entry: an entry the list drops takes its place with it. */
 const leftAt = new WeakMap<Place, Offsets>();
 /**

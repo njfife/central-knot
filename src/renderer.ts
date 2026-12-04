@@ -22,7 +22,7 @@ import { harnessesPage } from './harnesspage.ts';
 import { pluginsPage, pluginsResult } from './pluginspage.ts';
 import { pluginsResultPlace } from './pluginstate.ts';
 import { afterPluginPageDrawn } from './pluginpage.ts';
-import { backFromFiles, headerNotices, listResult, noticeKindsShown, resultInHeader, unseenNotices } from './matrix.ts';
+import { backFromFiles, closeFilesList, headerNotices, listResult, noticeKindsShown, openFilesList, resultInHeader, unseenNotices } from './matrix.ts';
 import { settleFileBox, settleFoundFileBox } from './filepanel.ts';
 import { historyPage } from './historypage.ts';
 import { mcpSigninPage } from './mcpsigninpage.ts';
@@ -409,14 +409,22 @@ new ResizeObserver(() => { fitBars(); runAfterLayout(); settleFoundFileBox(); })
 void document.fonts.ready.then(() => { fitBars(); runAfterLayout(); });
 
 document.addEventListener('keydown', event => {
-  const typing = event.target instanceof HTMLInputElement && event.target.type === 'text';
+  const target = event.target;
+  const typing = target instanceof HTMLInputElement && target.type === 'text';
   if (event.key === '/' && !typing && !event.metaKey && !event.ctrlKey) {
     const find = document.getElementById('find') ?? document.getElementById('skills-find');
-    if (find) { event.preventDefault(); find.focus(); }
+    if (find) {
+      event.preventDefault();
+      if (find.id === 'skills-find' && find.offsetParent === null) openFilesList();
+      else find.focus();
+    }
   }
-  // Escape leaves the Files and contents view for the table, except in a text box, where it clears the box (matrix.ts); with a
-  // card open it only folds it (foldResult, above).
-  if (event.key === 'Escape' && !typing && state.page === 'library' && state.libraryView === 'files') backFromFiles();
+  // Escape leaves the Files and contents view for the table (closing a narrow list first); inside Find, it clears a non-empty
+  // box (matrix.ts) or closes a narrow list when empty, without leaving wide Files; with a card open it only folds it (foldResult, above).
+  if (event.key === 'Escape' && state.page === 'library' && state.libraryView === 'files' && !event.defaultPrevented) {
+    if (!typing) { if (!closeFilesList()) backFromFiles(); }
+    else if (target.id === 'skills-find') closeFilesList();
+  }
 });
 
 // Updates are followed once the home is open, so what the opening said doesn't cover "now on the new version".

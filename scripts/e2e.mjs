@@ -880,7 +880,8 @@ async function backPlaceFlow() {
   await comeBack();
   same('a scroll by the person while the list waits for its rows wins: the list stays where they put it', [mine < end, await placeOf(library)], [true, mine]);
   // A skill's Files with its list scrolled to the end, past the skill shown; another skill chosen there; Back: the list where it was
-  // left, not moved to bring the skill shown into view (matrix.ts revealSelected).
+  // left, not moved to bring the skill shown into view (matrix.ts revealSelected) at wide side-by-side width.
+  await sizeTo(a, 1316, 819);
   await a.click(`#${rowPart('file', 'skills', 'sample-00')}`);
   await a.click(`#${rowPart('files', 'skills', 'sample-00')}`);
   const listEnd = await scrollTo('skills-list', 100000);
@@ -895,6 +896,20 @@ async function backPlaceFlow() {
   await a.settle();
   same('another skill chosen and Back before the next frame: the skill shown again, its list where it was left',
     [await a.text('#skill-detail h2'), await placeWhen('skills-list', listEnd)], ['sample-00', listEnd]);
+  // Narrow (< 880px) Files A -> list -> B -> Back: choosing B clears filesListOpen so Back to A opens A's focused reader, and reopening the list reveals A.
+  await sizeTo(a, 860, 600);
+  await a.click('#files-list-toggle');
+  await scrollTo('skills-list', 100000);
+  await a.click(`#${rowPart('list', 'skills', 'sample-41')}`);
+  await mouse('back');
+  const narrowBackReader = [await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`)];
+  await a.click('#files-list-toggle');
+  const narrowReopenedReveals = await a.run(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const list = document.getElementById('skills-list'), row = list?.querySelector('.list-row.selected'), area = list?.getBoundingClientRect(), box = row?.getBoundingClientRect();
+    done(!!(list && row && area && box && box.top >= area.top + (list.querySelector('.list-head')?.offsetHeight ?? 0) - 1 && box.bottom <= area.top + list.clientHeight + 1));
+  })))`);
+  same('narrow Files A → list → B → Back opens A in focused reader and reopening list reveals A',
+    [narrowBackReader, narrowReopenedReveals], [['sample-00', true], true]);
   // The skill's Files, its list scrolled past the skill shown, left for another page: Back to it, then Back to the Library and
   // Forward to it again. Its list is where it was left once the list's size has been watched again (matrix.ts listWatcher, which
   // watched the list leave the page), at both sizes.
@@ -903,6 +918,8 @@ async function backPlaceFlow() {
   for (const [width, height] of [[860, 600], [1316, 819]]) {
     size = `${width}×${height}`;
     await sizeTo(a, width, height);
+    // At narrow widths (< 880px), Files opens in focused single-pane reader mode; open the full-height list before scrolling it.
+    if (width < 880 && await a.run(`document.getElementById('skills-list')?.offsetParent === null`)) await a.click('#files-list-toggle');
     const left = await scrollTo('skills-list', 100000);
     await a.click('#nav-settings');
     await mouse('back');
@@ -916,8 +933,9 @@ async function backPlaceFlow() {
       [left > 0, await a.text('#skill-detail h2'), afterBack], [true, 'sample-00', left]);
     same(`at ${size}, and left for the Library by Back: Forward brings it back where it was`, [await a.text('#skill-detail h2'), await placeOf('skills-list')], ['sample-00', leftAgain]);
   }
-  // A real resize after that still brings the skill shown into view (here into the narrower window's rail layout).
+  // A real resize after that still brings the skill shown into view when the narrow list is shown.
   await sizeTo(a, 860, 600);
+  if (await a.run(`document.getElementById('skills-list')?.offsetParent === null`)) await a.click('#files-list-toggle');
   await watched();
   check('a resize after Back or Forward still brings the skill shown into view in its list', await a.run(`(() => { const list = document.getElementById('skills-list'), row = list.querySelector('.list-row.selected'), area = list.getBoundingClientRect(), box = row.getBoundingClientRect();
     return box.top >= area.top + list.querySelector('.list-head').offsetHeight - 1 && box.bottom <= area.top + list.clientHeight + 1; })()`), await placeOf('skills-list'));
@@ -1367,8 +1385,9 @@ async function harnessFlow() {
     await h.click('#harness-claude-cli');
     await h.click('#harness-tab-skills');
     same('Claude Code’s Skills tab drops routine Found/Off tags and marks an addable Found row under Not in Claude Code as Not in Central Knot',
-      [await rowTags('skills', 'found-only'), await rowTags('skills', 'off-a'), await rowTags('skills', 'other-only')],
-      [[], [], ['Not in Central Knot']]);
+      [await rowTags('skills', 'found-only'), await rowTags('skills', 'off-a'), await rowTags('skills', 'other-only'),
+        await h.run(`(() => { const p = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'other-only'))}] .row-tag-scope'); return p ? getComputedStyle(p, '::before').content : null; })()`)],
+      [[], [], ['Not in Central Knot'], 'none']);
 
     await openKind(h, 'skills');
     chmodSync(hCodex, 0o555);
@@ -5468,17 +5487,21 @@ async function practiceFlow() {
   await a.press('Escape');
   check('Escape leaves the Files view for the table, which agrees', !(await a.exists('.split')) && await a.exists(`.ov-row[data-key="${rowPart('', 'skills', 'standup')}"]`) && !(await switchOn(a, 'skills', 'standup')));
   await a.click(`#${rowPart('switch', 'skills', 'standup')}`);
-  // A later skill chosen in the side-by-side Files view stays in view when the window narrows into the stacked list.
+  // A later skill chosen in the side-by-side Files view stays selected in narrow reader mode, and opening the narrow list brings it into view.
   for (let n = 1; n <= 6; n++) { mkdirSync(join(practice, `.claude/skills/zz-${n}`), { recursive: true }); writeFileSync(join(practice, `.claude/skills/zz-${n}/SKILL.md`), text(`zz-${n}`)); }
   await a.click('#header-refresh');
   if (!(await a.exists(`#${rowPart('files', 'skills', 'standup')}`))) await a.click(`#${rowPart('file', 'skills', 'standup')}`);
   await a.click(`#${rowPart('files', 'skills', 'standup')}`);
   await a.click(`#${rowPart('list', 'skills', 'zz-6')}`);
   await sizeTo(a, ...SMALLEST);
-  // The list brings the row into view at the first frame after it is laid out at the new size (matrix.ts revealSelected).
-  const rowInView = () => a.run(`(() => { const list = document.querySelector('#skills-list'), row = document.querySelector('#${rowPart('list', 'skills', 'zz-6')}'), head = list.querySelector('.list-head'); const area = list.getBoundingClientRect(), box = row.getBoundingClientRect(); return box.top >= area.top + head.offsetHeight - 1 && box.bottom <= area.top + list.clientHeight + 1; })()`);
+  same('narrowing Files view keeps the chosen skill in focused reader mode with #skills-list hidden',
+    [await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`)], ['zz-6', true]);
+  await a.click('#files-list-toggle');
+  // Opening the narrow list brings the chosen row into view below sticky Skill (matrix.ts revealSelected).
+  const rowInView = () => a.run(`(() => { const list = document.querySelector('#skills-list'), row = document.querySelector('#${rowPart('list', 'skills', 'zz-6')}'), head = list.querySelector('.list-head'); const area = list.getBoundingClientRect(), box = row.getBoundingClientRect(); return list.clientHeight > 0 && box.top >= area.top + head.offsetHeight - 1 && box.bottom <= area.top + list.clientHeight + 1; })()`);
   for (let tries = 0; tries < 30 && !(await rowInView()); tries++) await wait(100);
-  check('the chosen row stays in view in the stacked list', await rowInView());
+  check('opening the narrow Files list brings the chosen row into view', await rowInView());
+  await a.press('Escape');
   await fullSize(a);
   await a.press('Escape');
   // A scrolled table keeps its place when the window crosses the dock's breakpoint (a redraw), both ways.
@@ -24223,13 +24246,22 @@ async function libraryFlow() {
   // "d": the start of a word in each of the five (differ, diff), so the list still scrolls.
   await find(c, 'd');
   await c.click('#chip-attention');
+  // Collapsed Library row under Find shows adjacent tags ("copies differ" + "not in Central Knot") separated by a CSS · pseudo-element.
+  const reviewBeforeOpenDot = await c.run(`(() => {
+    const row = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'review'))}]');
+    const libTag = row?.querySelector('.ov-name > .row-tag:not(.row-tag-scope)');
+    return [libTag?.textContent?.trim() ?? null, libTag ? getComputedStyle(libTag, '::before').content : null];
+  })()`);
+  same('collapsed Library row puts a · separator between copies differ and not in Central Knot', reviewBeforeOpenDot, ['not in Central Knot', '"·"']);
   await c.click(`#${rowPart('open', 'skills', 'review')}`);
   const top = () => c.run(`Math.round(document.querySelector('#table-library-all').scrollTop)`);
   check('the Library’s list comes to rest once review’s row has opened', await stillList(c, 'table-library-all', { queued: true }));
   await c.run(`document.querySelector('#table-library-all').scrollTop = 80`);
   const before = await top();
   await c.click(`#${rowPart('diff', 'skills', 'review')}`);
-  same('Read both copies shows the skill’s Files beside the list of skills, its back naming the Library', [await c.exists('#skills-list'), await c.text('#skill-detail h2'), await c.text('#files-back .btn-label')], [true, 'review', 'Library']);
+  same('Read both copies at 860×600 opens focused narrow Files reader (#skills-list hidden, toggle offered) with back naming the Library',
+    [await c.exists('#skills-list'), await c.run(`document.getElementById('skills-list')?.offsetParent === null`), /^All skills \(\d+\)$/.test(await c.text('#files-list-toggle') ?? ''), await c.text('#skill-detail h2'), await c.text('#files-back .btn-label')],
+    [true, true, true, 'review', 'Library']);
   await c.shot('library-files-860');
   await c.click('#files-back');
   same('Back from Files: the Library as it was, its segment, Find, chip, open row with its question, and scroll place',
@@ -25519,6 +25551,7 @@ async function libraryFlow() {
   skill(O.claude, 'bench-runner', text('bench-runner', ['Runs overnight throughput suites against local fixtures.', ...Array.from({ length: 40 }, (_, at) => `Step ${at + 1} of the run.`)].join('\n')));
   skill(O.claude, 'legacy-skill', text('legacy-skill', 'Legacy skill.'));
   skill(O.claude, 'own-test', text('own-test', 'Checks an independent copy kept in another tool.'));
+  skill(O.claude, 'plain-off', text('plain-off', 'Plain off skill with no keep-outs.'));
   agent(O.home, 'claude-cli', 'release-scribe', agentText('release-scribe', 'Drafts detailed post-release summaries.'));
   writeFileSync(join(O.home, '.claude.json'), `${JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example.test/mcp' } } }, null, 2)}\n`);
   writeClaudeInstall(O.home, 'ck-test-market', 'release-helper', '0.4.1', {
@@ -25547,6 +25580,9 @@ async function libraryFlow() {
   sJson.items['own-test'].on = false;
   sJson.items['own-test'].except = [];
   sJson.items['own-test'].applied = {};
+  sJson.items['plain-off'].on = false;
+  sJson.items['plain-off'].except = [];
+  sJson.items['plain-off'].applied = {};
   sJson.items['legacy-skill'].except = ['codex-cli'];
   delete sJson.items['legacy-skill'].applied['codex-cli'];
   // A plugin-sourced Off skill (linked to a plugin): must keep today's lines and draw no Off-row switch in no-plugin tools.
@@ -25566,6 +25602,7 @@ async function libraryFlow() {
   writeFileSync(oMcpRec, `${JSON.stringify(mJson, null, 2)}\n`);
   for (const rel of oSkillDirs) rmSync(join(O.home, rel, 'bench-runner'), { recursive: true, force: true });
   for (const rel of oSkillDirs) rmSync(join(O.home, rel, 'own-test'), { recursive: true, force: true });
+  for (const rel of oSkillDirs) rmSync(join(O.home, rel, 'plain-off'), { recursive: true, force: true });
   skill(join(O.home, '.copilot/skills'), 'own-test', text('own-test', 'Copilot CLI own copy.'));
   rmSync(join(O.home, '.codex/skills/legacy-skill'), { recursive: true, force: true });
   for (const rel of oAgentDirs) if (existsSync(join(O.home, rel))) for (const file of readdirSync(join(O.home, rel)).filter(f => f.startsWith('release-scribe'))) rmSync(join(O.home, rel, file), { force: true });
@@ -25605,6 +25642,9 @@ async function libraryFlow() {
   o = await launch(O.data, [], O.real);
   await openKind(o, 'all');
   same('Everyday is in use before the 14a click', (await o.text('#status-profile'))?.trim(), 'Everyday');
+  same('lone .row-tag on legacy-skill gets no leading · separator',
+    await o.run(`(() => { const t = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'legacy-skill'))}] .ov-name > .row-tag'); return t ? [t.textContent?.trim(), getComputedStyle(t, '::before').content] : null; })()`),
+    ['in 5 of 6 tools · kept out of Codex', 'none']);
   const skillsBefore = snapDirs(oSkillDirs);
   // Click 1: open Off skill bench-runner.
   await o.click(`#${rowPart('open', 'skills', 'bench-runner')}`);
@@ -26555,6 +26595,45 @@ async function libraryFlow() {
     [bar1316.oneRow, narrowed1316.oneRow, narrowed1316.countInline, empty1316.oneRow, empty1316.countInline, await o.run(CUT_OFF)],
     [true, true, true, true, true, []]);
   await o.click('#history-find-clear-empty');
+  // Plain Off row at 860×560 rail: description first (no standing forecast above it), Delete… wholly in view, moved forecast in In each tool (?),
+  // and blank .ov-used while Off transitioning directly to "no use seen" when turned On in Claude Code (never flipping from "use unknown").
+  const recentIso = new Date(Date.now() - 2 * 86400e3).toISOString();
+  mkdirSync(join(O.home, '.claude/projects/-work'), { recursive: true });
+  writeFileSync(join(O.home, '.claude/projects/-work/u0.jsonl'), `${[
+    JSON.stringify({ type: 'user', message: { content: 'hello' }, timestamp: recentIso }),
+    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'active-skill' } }] }, timestamp: recentIso }),
+  ].join('\n')}\n`);
+  await openKind(o, 'all');
+  await o.click('#collect-usage');
+  await until(async () => !(await o.run(`document.getElementById('collect-usage')?.disabled`)) && !((await o.text('#usage-when')) ?? '').includes('no sessions yet') && await o.exists('.ov-row .ov-used:not(.ov-used-pending)'));
+  if (await o.exists('#usage-line-close')) await o.click('#usage-line-close');
+  await sizeTo(o, 860, 560);
+  if (!(await o.run(`document.body.classList.contains('rail')`))) await o.click('#sidebar-toggle');
+  await o.click(`#${rowPart('open', 'skills', 'plain-off')}`);
+  const plainOffCheck = await o.run(`(() => {
+    const row = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'plain-off'))}]');
+    row.scrollIntoView({ block: 'start' });
+    const list = row.closest('.scroll').getBoundingClientRect();
+    const details = row.nextElementSibling;
+    const head = details.querySelector('.details-head');
+    const del = details.querySelector('#${rowPart('delete', 'skills', 'plain-off')}')?.getBoundingClientRect();
+    const used = row.querySelector('.ov-used');
+    return {
+      hasStatus: !!head.querySelector('.details-status'),
+      firstIsDesc: head.firstElementChild?.classList.contains('details-description') ?? false,
+      deleteInView: !!del && del.top >= list.top - 1 && del.bottom <= list.bottom + 1,
+      cardHasForecast: (details.querySelector('.details-tools-head .info-card')?.textContent ?? '').includes('On puts it in each tool below that can take it.'),
+      usedOff: [used?.textContent?.trim() ?? '', used?.getAttribute('title') ?? null],
+    };
+  })()`);
+  same('plain Off row at 860×560 puts description first, keeps Delete… in view, holds forecast in In each tool (?), and leaves .ov-used blank',
+    plainOffCheck, { hasStatus: false, firstIsDesc: true, deleteInView: true, cardHasForecast: true, usedOff: ['', null] });
+  await o.click(`#${rowPart('enable', 'skills', 'plain-off', 'claude-cli')}`);
+  await done(o);
+  same('turning plain-off On in Claude Code moves .ov-used cleanly from blank to no use seen',
+    await o.text(`.ov-row[data-key="${rowPart('', 'skills', 'plain-off')}"] .ov-used`), 'no use seen');
+  await o.click('#outcome-undo');
+  await done(o);
   await fullSize(o);
   same('no page errors, 14a Off row one-tool checks', o.pageErrors, []);
   await o.quit();
@@ -33450,7 +33529,44 @@ async function pluginAloneFlow() {
       'A switch here puts only this item in that tool; the copy follows release-helper’s updates. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole.', 0]);
   check('Install’s hover names what comes whole first', /^Comes whole, with 1 agent.*\. Installs release-helper in Copilot CLI\./.test(await title(allOf('skills', notes, 'copilot-cli')) ?? ''), await title(allOf('skills', notes, 'copilot-cli')));
   await sizeTo(a, ...SMALLEST);
+  const pluginColsCheck = async (label) => a.run(`(() => {
+    const details = document.querySelector('.details, .dock .details');
+    const col = details?.querySelector('.details-tools-col-item');
+    const tools = details?.querySelector('.details-tools');
+    const turnOff = details?.querySelector(${JSON.stringify(act('skills', notes, 'claude-cli'))});
+    const instWhole = details?.querySelector(${JSON.stringify(allOf('skills', notes, 'copilot-cli'))});
+    const actions = [...(tools?.querySelectorAll('.details-tool-actions') ?? [])];
+    const colRect = col?.getBoundingClientRect();
+    const actRects = actions.map(el => el.getBoundingClientRect());
+    const rightAligned = !!colRect && actRects.length > 0 && actRects.every(r => Math.abs(r.right - colRect.right) <= 4);
+    const borderWidths = actions.map(el => getComputedStyle(el).borderLeftWidth);
+    return {
+      heading: col?.textContent?.trim() ?? null,
+      pluginClass: !!tools?.classList.contains('details-tools-plugin'),
+      turnOffAct: !!turnOff?.classList.contains('details-tool-act'),
+      instWholeClass: !!instWhole?.classList.contains('details-tool-whole'),
+      rightAligned,
+      toolsWidth: Math.round(tools?.getBoundingClientRect().width ?? 0),
+      borders: [...new Set(borderWidths)],
+    };
+  })()`);
+  const cols860 = await pluginColsCheck('860');
+  same('at 860×560 opened plugin row shows This skill heading, vertical switch-column divider, and distinct act/whole classes',
+    [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.rightAligned, cols860.borders],
+    ['This skill', true, true, true, true, ['1px']]);
   same('the opened row’s two acts on Copilot CLI’s line fit at 860', await a.run(CUT_OFF), []);
+  await sizeTo(a, 1316, 822);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  const cols1316 = await pluginColsCheck('1316');
+  same('at 1316×822 sidebar open opened plugin row keeps This skill heading, aligned divider, and role classes',
+    [cols1316.heading, cols1316.pluginClass, cols1316.turnOffAct, cols1316.instWholeClass, cols1316.rightAligned, cols1316.borders],
+    ['This skill', true, true, true, true, ['1px']]);
+  // In the <= 440px narrow dock (1316×822 rail), border drops cleanly while right-edge alignment under This skill holds.
+  await a.click('#sidebar-toggle');
+  const colsDock = await pluginColsCheck('dock');
+  same('in <= 440px dock, plugin switch column drops vertical divider while keeping right alignment under This skill',
+    [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders], [true, 'This skill', true, ['0px']]);
+  await a.click('#sidebar-toggle');
   await fullSize(a);
   await openedRowShots(a, 'alone-copilot-before');
 
@@ -33538,18 +33654,25 @@ async function pluginAloneFlow() {
       await Promise.all(['pi-cli', 'opencode-cli', 'antigravity-cli'].map(t => label(allOf('skills', 'release-notes', t)))),
       await a.exists('.details .plugin-strip-follows'),
       (await aloneToolsCard()).includes('copies placed here follow release-helper’s updates'),
-      (await aloneToolsCard()).includes('Claude Code loads plugins whole: uninstall it to place just this skill here.')],
-    [[true, true, true], ['Put release-helper’s items here', 'Put release-helper’s items here', 'Put release-helper’s items here'], false, true, true]);
+      (await aloneToolsCard()).includes('Claude Code loads plugins whole: uninstall it to place just this skill here.'),
+      await a.text('.details .details-tools-col-item'),
+      await a.exists('.details .details-tools.details-tools-plugin'),
+      await a.run(`document.querySelector(${JSON.stringify(allOf('skills', 'release-notes', 'pi-cli'))})?.classList.contains('details-tool-whole')`),
+      // Unanchored open canonical row wraps without inserting a stray leading · on its source tag.
+      await a.run(`(() => { const s = document.querySelector('.ov-row.open[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}] .row-tag-source'); return s ? getComputedStyle(s, '::before').content : null; })()`)],
+    [[true, true, true], ['Put release-helper’s items here', 'Put release-helper’s items here', 'Put release-helper’s items here'], false, true, true, 'This skill', true, true, 'none']);
   await openedRowShots(a, 'alone-copilot-after');
-  // Closed canonical row tag names ALL four confirmed-absent tools, including Codex (held by plugin, not in item.except), and stays visibly inside 40px bounds at 860×560 sidebar open (Deliverable 2).
+  // Closed canonical row tag names ALL four confirmed-absent tools, including Codex (held by plugin, not in item.except), keeps a · separator before its source tag, and stays visibly inside 40px bounds at 860×560 sidebar open (Deliverable 2).
   await a.click(byId(rowPart('open', 'skills', 'release-notes')));
   const closedTag = await a.run(`(() => {
-    const tag = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}] .row-tag:not(.row-tag-source)');
-    return { text: tag?.textContent?.trim() ?? null, title: tag?.getAttribute('title') ?? null };
+    const row = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}]');
+    const tag = row?.querySelector('.row-tag:not(.row-tag-source)');
+    const src = row?.querySelector('.row-tag-source');
+    return { text: tag?.textContent?.trim() ?? null, title: tag?.getAttribute('title') ?? null, srcDot: src ? getComputedStyle(src, '::before').content : null };
   })()`);
-  same('closed release-notes row truthfully names Codex alongside Pi, OpenCode and Antigravity in both tag and tooltip',
-    [closedTag.text, closedTag.title?.includes('Codex gets it only with the plugin release-helper'), closedTag.title?.includes('Not in Codex, Pi, OpenCode and Antigravity.')],
-    ['in 2 of 6 tools · not in Codex, Pi, OpenCode and Antigravity', true, true]);
+  same('closed release-notes row truthfully names Codex alongside Pi, OpenCode and Antigravity in both tag and tooltip and puts · before its plugin source tag',
+    [closedTag.text, closedTag.title?.includes('Codex gets it only with the plugin release-helper'), closedTag.title?.includes('Not in Codex, Pi, OpenCode and Antigravity.'), closedTag.srcDot],
+    ['in 2 of 6 tools · not in Codex, Pi, OpenCode and Antigravity', true, true, '"·"']);
   await sizeTo(a, 860, 560);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.settle();
@@ -34259,10 +34382,146 @@ async function skillFileFlow() {
     await a.click(reviewBtn);
     await until(() => a.exists(`#${rowPart('files', 'skills', 'code-review')}`));
     same('expanded row file reader also offers Open in Files', await a.text(`#${rowPart('files', 'skills', 'code-review')}`), 'Open in Files');
+    // At 860×560 rail: scrolling the parent .ov-row off top still shows BOTH < Back to details AND the item name beside active SKILL.md tab.
+    await sizeTo(a, ...SMALLEST);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    const scrolledInline = await a.run(`(() => {
+      const row = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]');
+      const scroller = row.closest('.scroll');
+      scroller.scrollTop = row.offsetTop + row.offsetHeight + 4;
+      const area = scroller.getBoundingClientRect();
+      const rowBox = row.getBoundingClientRect();
+      const back = document.querySelector('#${rowPart('file-details', 'skills', 'code-review')}')?.getBoundingClientRect();
+      const item = document.querySelector('.file-open-box .file-open-item');
+      const itemBox = item?.getBoundingClientRect();
+      const tab = document.querySelector('.file-open-box .file-tab[aria-selected="true"]');
+      return {
+        parentOffTop: rowBox.bottom <= area.top + 2,
+        backVisible: !!back && back.top >= area.top - 1 && back.bottom <= area.bottom + 1,
+        itemName: item?.textContent?.trim() ?? null,
+        itemVisible: !!itemBox && itemBox.top >= area.top - 1 && itemBox.bottom <= area.bottom + 1,
+        activeTab: tab?.textContent?.trim() ?? null,
+      };
+    })()`);
+    same('at 860×560 rail, expanded inline reader keeps Back to details and code-review beside SKILL.md when parent row scrolls off top',
+      scrolledInline, { parentOffTop: true, backVisible: true, itemName: 'code-review', itemVisible: true, activeTab: 'SKILL.md' });
+
+    // Open in Files at 860×560 rail: focused single-pane reader, full-height list toggle, keyboard (/ and Escape and Enter), Where each copy is fold override, and narrow Back.
     await a.click(`#${rowPart('files', 'skills', 'code-review')}`);
-    same('Open in Files from expanded row opens full Files view', await a.text('#skill-detail h2'), 'code-review');
+    const narrowReader = await a.run(`(() => {
+      const pre = document.querySelector('#detail-scroll pre.content'), st = pre && getComputedStyle(pre);
+      const detail = document.getElementById('detail-scroll')?.getBoundingClientRect();
+      const preRect = pre?.getBoundingClientRect();
+      const visibleH = pre && detail ? Math.max(0, Math.min(preRect.bottom, detail.bottom) - Math.max(preRect.top, detail.top)) : 0;
+      const where = document.querySelector('#detail-scroll details.fold.details-paths > summary.fold-head');
+      return {
+        h2: document.querySelector('#skill-detail h2')?.textContent?.trim() ?? null,
+        listHidden: document.getElementById('skills-list')?.offsetParent === null,
+        detailShown: document.getElementById('skill-detail')?.offsetParent !== null,
+        backLabel: document.querySelector('#files-back .btn-label')?.textContent?.trim() ?? null,
+        toggleLabel: document.getElementById('files-list-toggle')?.textContent?.trim() ?? null,
+        toggleExpanded: document.getElementById('files-list-toggle')?.getAttribute('aria-expanded') ?? null,
+        visibleLines: st ? Math.floor(visibleH / parseFloat(st.lineHeight)) : 0,
+        whereFold: !!where && where.textContent.trim() === 'Where each copy is',
+      };
+    })()`);
+    same('Open in Files at 860×560 rail opens focused single-pane reader with >= 14 visible lines and .fold Where each copy is',
+      [narrowReader.h2, narrowReader.listHidden, narrowReader.detailShown, narrowReader.backLabel, /^All skills \(\d+\)$/.test(narrowReader.toggleLabel ?? ''), narrowReader.toggleExpanded, narrowReader.visibleLines >= 14, narrowReader.whereFold, await a.run(CUT_OFF)],
+      ['code-review', true, true, 'Library', true, 'false', true, true, []]);
+    // Where each copy is manual open override survives redraw and resize.
+    await a.click('#detail-scroll details.fold.details-paths > summary.fold-head');
+    await sizeTo(a, 1316, 822);
+    await sizeTo(a, ...SMALLEST);
+    same('Where each copy is open override survives resize', await a.exists('#detail-scroll details.fold.details-paths[open]'), true);
+    await a.click('#detail-scroll details.fold.details-paths > summary.fold-head');
+    await sizeTo(a, 1728, 1117);
+    same('Where each copy is closed override survives widening past 2-column breakpoint', await a.exists('#detail-scroll details.fold.details-paths[open]'), false);
+    await sizeTo(a, ...SMALLEST);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    // Scroll code-review reader before toggling narrow list so Show file, Escape, and Back all restore it while newly chosen commit-craft starts at 0.
+    const readerTop = await a.run(`(() => { const d = document.getElementById('detail-scroll'); d.scrollTop = 180; return d.scrollTop; })()`);
+    // Toggle list mode via button: full-height unclipped list, Show file accessible name, focus in Find.
+    await a.click('#files-list-toggle');
+    const narrowList = await a.run(`(() => {
+      const list = document.getElementById('skills-list'), head = list?.querySelector('.list-head')?.getBoundingClientRect();
+      const firstRow = list?.querySelector('.list-row')?.getBoundingClientRect();
+      const btn = document.getElementById('files-list-toggle');
+      return {
+        listShown: list?.offsetParent !== null,
+        detailHidden: document.getElementById('skill-detail')?.offsetParent === null,
+        rowClearOfHead: !!(head && firstRow && firstRow.top >= head.bottom - 1),
+        btnLabel: btn?.textContent?.trim() ?? null,
+        btnAria: btn?.getAttribute('aria-label') ?? null,
+        btnExpanded: btn?.getAttribute('aria-expanded') ?? null,
+        focused: document.activeElement?.id ?? null,
+      };
+    })()`);
+    same('narrow list toggle shows full-height unclipped skills list with Show file button and focus in Find',
+      [readerTop > 0, narrowList.listShown, narrowList.detailHidden, narrowList.rowClearOfHead, narrowList.btnLabel, narrowList.btnAria?.includes('Show file'), narrowList.btnExpanded, narrowList.focused, await a.run(CUT_OFF)],
+      [true, true, true, true, 'Show file', true, 'true', 'skills-find', []]);
+    // Show file closes narrow list and restores reader scroll position.
+    await a.click('#files-list-toggle');
+    same('Show file restores narrow reader scroll position and focuses #files-list-toggle',
+      [await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`), await a.run(`document.activeElement?.id`)],
+      [true, readerTop, 'files-list-toggle']);
+    // Escape in non-empty #skills-find clears Find first; second Escape from empty #skills-find closes list, restores reader scroll, and focuses #files-list-toggle.
+    await a.click('#files-list-toggle');
+    await a.run(`(() => { const f = document.getElementById('skills-find'); f.focus(); f.value = 'commit'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await a.settle();
+    await a.press('Escape');
+    same('Escape in non-empty narrow #skills-find clears Find while keeping list open',
+      [await a.run(`document.getElementById('skills-find')?.value`), await a.run(`document.getElementById('skills-list')?.offsetParent !== null`)], ['', true]);
+    await a.press('Escape');
+    same('Escape in empty narrow #skills-find closes list, restores reader scroll, and focuses #files-list-toggle',
+      [await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`), await a.run(`document.activeElement?.id`)],
+      [true, readerTop, 'files-list-toggle']);
+    // Slash opens narrow list and synchronously focuses #skills-find; filtering to commit-craft and picking via Enter opens commit-craft at top (0).
+    await a.press('/', 'Slash');
+    same('pressing / in narrow Files reader opens list with focus on #skills-find',
+      [await a.run(`document.getElementById('skills-list')?.offsetParent !== null`), await a.run(`document.activeElement?.id`)], [true, 'skills-find']);
+    await a.run(`(() => { const f = document.getElementById('skills-find'); f.focus(); f.value = 'commit'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await a.settle();
+    await a.run(`document.getElementById(${JSON.stringify(rowPart('list', 'skills', 'commit-craft'))}).focus()`);
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await a.settle();
+    same('keyboard-picking a filtered skill in narrow list returns to reader at top with focus on #files-list-toggle',
+      [await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`), await a.run(`document.activeElement?.id`)],
+      ['commit-craft', true, 0, 'files-list-toggle']);
+    // Narrow Back from filtered B to A opens A in focused reader at saved readerTop, and clears stale Find so reopening list shows A visible and selected.
+    await a.run(`document.dispatchEvent(new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true }))`);
+    await a.settle();
+    same('narrow Back from B to A opens A in focused reader at saved scrollTop',
+      [await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`)],
+      ['code-review', true, readerTop]);
+    // Escape from a non-input list control closes list first (after confirming reopened list cleared stale Find and selected code-review), and a second Escape leaves Files for Library.
+    await a.click('#files-list-toggle');
+    const reopenedAfterBack = await a.run(`(() => {
+      const f = document.getElementById('skills-find'), row = document.getElementById(${JSON.stringify(rowPart('list', 'skills', 'code-review'))});
+      return [f?.value ?? null, !!row && row.offsetParent !== null, !!row?.classList.contains('selected')];
+    })()`);
+    same('reopening narrow list after Back from filtered B clears stale Find and selects A', reopenedAfterBack, ['', true, true]);
+    await a.run(`document.getElementById('files-list-toggle')?.focus()`);
+    await a.press('Escape');
+    same('Escape from non-input narrow list control closes list first and restores reader scroll',
+      [await a.exists('.files-split'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`), await a.run(`document.activeElement?.id`)],
+      [true, true, readerTop, 'files-list-toggle']);
+    await a.press('Escape');
+    same('second Escape leaves narrow Files for expanded row on Library',
+      [await a.exists('.files-split'), await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]')?.getAttribute('aria-expanded')`)],
+      [false, 'true']);
+    // Fresh from Library: open long skill in narrow Files, scroll down, open All skills, click ← Library, then Forward restores reader scrollTop.
+    await a.click(`#${rowPart('files', 'skills', 'code-review')}`);
+    const forwardTop = await a.run(`(() => { const d = document.getElementById('detail-scroll'); d.scrollTop = 180; return d.scrollTop; })()`);
+    await a.click('#files-list-toggle');
     await a.click('#files-back');
-    same('Back from Files returns to expanded row', await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]')?.getAttribute('aria-expanded')`), 'true');
+    const leftViaBack = !(await a.exists('.files-split'));
+    await a.run(`document.dispatchEvent(new MouseEvent('mouseup', { button: 4, bubbles: true, cancelable: true }))`);
+    await a.settle();
+    same('Forward after ← Library from narrow All skills restores reader scroll position',
+      [forwardTop > 0, leftViaBack, await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`)],
+      [true, true, 'code-review', true, forwardTop]);
+    await a.press('Escape');
+    await fullSize(a);
     await a.click(`.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]`);
 
     // A file opened from an open row takes its details' place, under "‹ Back to details"; each way of closing it brings them back.
@@ -34350,9 +34609,11 @@ async function skillFileFlow() {
     await a.click(reviewChevron);
     await openFile();
     const docked = await shown();
+    const dockedNames = await a.run(`[document.querySelector('.dock-head h2')?.textContent?.trim() ?? null, document.querySelectorAll('.dock .file-open-box .file-open-item').length]`);
     await a.click(reviewBtn);
-    same('docked at 1728, the file from the open row is in the side panel with no × of its own, 8 lines or more with its foot in view; its icon brings the panel’s tool lines back',
-      [docked.inDock, docked.tools, docked.back, docked.close, docked.lines >= 8, docked.foot >= 0, await a.exists('.dock .details-tool')], [true, 0, 'Back to details', false, true, true, true]);
+    same('docked at 1728, the file from the open row is in the side panel with one name in .dock-head and no × of its own, 8 lines or more with its foot in view; its icon brings the panel’s tool lines back',
+      [docked.inDock, dockedNames, docked.tools, docked.back, docked.close, docked.lines >= 8, docked.foot >= 0, await a.exists('.dock .details-tool')],
+      [true, ['code-review', 0], 0, 'Back to details', false, true, true, true]);
     await openFile();
     await a.click('#dock-close');
     same('the side panel’s × closes the panel and the file in it', [await a.exists('.dock'), await a.exists('.file-open-box'), (await shown()).open], [false, false, 'false']);
