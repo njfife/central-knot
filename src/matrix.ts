@@ -2601,17 +2601,21 @@ const backWords = () => (filesFrom.tool ? { label: names[filesFrom.tool], name: 
 export function backFromFiles() {
   const { tool } = filesFrom;
   views.library.filesListOpen = false;
-  views.library.filesReaderScroll = undefined;
   noteMove('back');
-  // Exception to harnesspage.ts goHarness (documented in places.ts): shares installed/managed validity, returning to a managed
-  // tool's Skills tab without resetting its table so Find, filters and an open copy question survive Files Back.
-  if (tool) {
-    const home = state.home, present = !!home && harnessPresent(home, tool), isManaged = present && harnessManaged(home!, tool);
-    state.harness = present ? tool : undefined;
-    // Predict showPage's visit increment so tableOf's draw inside showPage keeps an opened differing row open.
-    if (isManaged) { state.harnessTab = 'skills'; views.skills.openedOn = state.visit + (state.page === 'harnesses' ? 0 : 1); }
-    showPage('harnesses', { keepTable: true });
-  } else leaveFiles();
+  // Keep filesReaderScroll through the departure redraw's offsetsNow() snapshot so Forward restores reader scroll, then clear it.
+  try {
+    // Exception to harnesspage.ts goHarness (documented in places.ts): shares installed/managed validity, returning to a managed
+    // tool's Skills tab without resetting its table so Find, filters and an open copy question survive Files Back.
+    if (tool) {
+      const home = state.home, present = !!home && harnessPresent(home, tool), isManaged = present && harnessManaged(home!, tool);
+      state.harness = present ? tool : undefined;
+      // Predict showPage's visit increment so tableOf's draw inside showPage keeps an opened differing row open.
+      if (isManaged) { state.harnessTab = 'skills'; views.skills.openedOn = state.visit + (state.page === 'harnesses' ? 0 : 1); }
+      showPage('harnesses', { keepTable: true });
+    } else leaveFiles();
+  } finally {
+    views.library.filesReaderScroll = undefined;
+  }
 }
 
 /**

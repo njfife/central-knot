@@ -34013,6 +34013,18 @@ async function skillFileFlow() {
     same('second Escape leaves narrow Files for expanded row on Library',
       [await a.exists('.files-split'), await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]')?.getAttribute('aria-expanded')`)],
       [false, 'true']);
+    // Fresh from Library: open long skill in narrow Files, scroll down, open All skills, click ← Library, then Forward restores reader scrollTop.
+    await a.click(`#${rowPart('files', 'skills', 'code-review')}`);
+    const forwardTop = await a.run(`(() => { const d = document.getElementById('detail-scroll'); d.scrollTop = 180; return d.scrollTop; })()`);
+    await a.click('#files-list-toggle');
+    await a.click('#files-back');
+    const leftViaBack = !(await a.exists('.files-split'));
+    await a.run(`document.dispatchEvent(new MouseEvent('mouseup', { button: 4, bubbles: true, cancelable: true }))`);
+    await a.settle();
+    same('Forward after ← Library from narrow All skills restores reader scroll position',
+      [forwardTop > 0, leftViaBack, await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`)],
+      [true, true, 'code-review', true, forwardTop]);
+    await a.press('Escape');
     await fullSize(a);
     await a.click(`.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]`);
 

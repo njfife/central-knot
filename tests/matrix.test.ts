@@ -6283,7 +6283,17 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
     findById(drawnTree!, 'files-list-toggle')!.click();
     findById(drawnTree!, 'files-list-toggle')!.click();
     assert.ok(findById(drawnTree!, 'list-skills-alpha')?.classList.contains('selected'), 'reopening narrow list clears stale Find hiding current selection');
+
+    // Leaving Files via backFromFiles while narrow list is open keeps saved reader scroll through departure offsetsNow(), then clears it.
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    findById(drawnTree!, 'detail-scroll')!.scrollTop = 240;
+    findById(drawnTree!, 'files-list-toggle')!.click();
+    let capturedOnBack: Map<string, number> | undefined;
+    setRenderer(() => { capturedOnBack = offsetsNow(); });
     backFromFiles();
+    const savedOnBack = capturedOnBack as Map<string, number> | undefined;
+    assert.equal(savedOnBack?.get('detail-scroll'), 240, 'backFromFiles preserves saved reader scroll through departure offsetsNow()');
+    assert.equal(offsetsNow().get('detail-scroll'), undefined, 'backFromFiles clears saved reader scroll right after departure');
   } finally {
     setRenderer(() => {});
     drawnTree = undefined;
