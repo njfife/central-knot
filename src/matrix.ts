@@ -240,7 +240,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   if (control.control === 'button') {
     const { act, only } = control;
     if (singleItem) {
-      controls.push(h('span.tool-switch', {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, 'Off'),
+      const tip = t && !t.tool ? (typeof off === 'string' ? off : control.title) : undefined;
+      controls.push(h('span.tool-switch', tip ? { title: tip } : {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, 'Off'),
         toggle({ on: false, label: control.label, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
           onchange: () => turnFromLine(aim(act, only), t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool) : undefined) })));
     } else {
@@ -790,7 +791,10 @@ function reveal(t: Table, row: ItemRow | PluginRow) {
 function openFromAway(view: View, id: string) {
   markOpen(view, id);
   rerender();
-  requestAnimationFrame(() => document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' }));
+  requestAnimationFrame(() => {
+    document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' });
+    settleAfterOwnScroll(id);
+  });
 }
 /** The Library's segment as drawn: the kind chosen (app.ts state.libraryKind), or All where no tool here can hold it. */
 export const segment = (): PageKind | 'all' => (state.home && state.libraryKind !== 'all' && heldKinds(state.home).includes(state.libraryKind) ? state.libraryKind : 'all');
@@ -1364,17 +1368,51 @@ function markOpen(view: View, id: string | undefined) {
   if (view.openFile && (view.openFile.id === id || fileInDetails(view, view.comparing))) view.openFile = undefined;
   Object.assign(view, { comparing: id, openedOn: state.visit, openedAt: state.said.seq });
 }
-/** Moves the table the least needed to show the box under `id`, never past the row's top (less its scroll margin), at once. */
+/** Moves `list` the least needed to show `under`, never past `rowEl`'s top less its scroll margin, and never up. */
+function revealInline(rowEl: Element, under: Element, list: Element) {
+  const box = list.getBoundingClientRect(), past = under.getBoundingClientRect().bottom - box.bottom;
+  const room = rowEl.getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0);
+  if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
+}
+/** On the next frame, shows the box under `id` (revealInline) if its row still has one there: not closed or docked meanwhile. */
 function revealUnderRow(id: string) {
   requestAnimationFrame(() => {
-    const rowEl = document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest('.scroll');
-    const under = rowEl?.nextElementSibling, box = list?.getBoundingClientRect();
-    if (!rowEl || !under || !list || !box) return;
-    const past = under.getBoundingClientRect().bottom - box.bottom;
-    const room = rowEl.getBoundingClientRect().top - box.top - parseFloat(getComputedStyle(rowEl).scrollMarginTop);
-    if (past > 0) list.scrollTop += Math.min(past, room);
+    const rowEl = document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest('.scroll'), under = rowEl?.nextElementSibling;
+    if (rowEl && list && under?.classList.contains('details')) revealInline(rowEl, under, list);
+    settleAfterOwnScroll(id);
   });
 }
+/**
+ * The Library's open plugin row as last settled (settleOpenRow): which opening it is (home, visit, segment, row), the window's
+ * box, the list's and the inline panel's heights, the listing it was drawn from, the list's offset, and whether the person moved it.
+ */
+let settledOpen: { key: string; box: string; height: number; underH: number; inline: boolean; view: typeof market.view; top: number; touched: boolean } | undefined;
+/**
+ * A frame after each layout pass, once a redraw has put its scroll places back: shows the whole panel of the Library's open plugin
+ * row again (revealInline), while some of its row is still in view, when the window shrank, the row left the dock, or the panel grew
+ * with a new marketplace view (any: a Refresh, a read again, the one an action returns). Never once the list's offset has moved
+ * since the row opened or the app last scrolled to it (the person scrolled), nor during Put only's handoff.
+ */
+function settleOpenRow() {
+  const id = views.library.comparing, key = `${state.home?.home}\0${state.visit}\0${segment()}\0${id}`, main = document.getElementById('main');
+  const list = id && !handoffReveal && state.page === 'library' && state.libraryView === 'list' ? document.getElementById(`table-library-${segment()}`) : null;
+  const rowEl = list?.querySelector(`.ov-row[data-key="${CSS.escape(id!)}"][aria-expanded="true"]`), under = rowEl?.nextElementSibling as HTMLElement | null | undefined;
+  const panel = under && (under.classList.contains('details-plugin') || under.querySelector('.details-tools-plugin')) ? under : undefined;
+  if (!list || !rowEl || (!panel && !docked())) { settledOpen = undefined; return; }
+  const prev = settledOpen?.key === key ? settledOpen : undefined, top = list.scrollTop;
+  const now = { key, box: `${main?.clientWidth}x${main?.clientHeight}`, height: list.clientHeight, underH: panel?.offsetHeight ?? 0, inline: !!panel,
+    view: market.view, top, touched: false };
+  if (prev && (prev.touched || Math.abs(top - prev.top) > 1)) { settledOpen = { ...now, touched: true }; return; }
+  const shrank = prev && now.box !== prev.box && now.height < prev.height - 1, grew = prev && now.view !== prev.view && now.underH > prev.underH + 1;
+  const lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect(), inView = rr.bottom > lr.top && rr.top < lr.bottom;
+  if (panel && prev && inView && (shrank || grew || !prev.inline)) revealInline(rowEl, panel, list);
+  settledOpen = { ...now, top: list.scrollTop };
+}
+/** After the app itself scrolled to row `id` (its opening, a link to it): if it is the Library's open row, its record starts there. */
+function settleAfterOwnScroll(id: string) {
+  if (id === views.library.comparing) { settledOpen = undefined; settleOpenRow(); }
+}
+afterLayout(() => requestAnimationFrame(settleOpenRow));
 /**
  * A table as a file panel's place (filepanel.ts FilePlace): opening a file here closes any open notice file (`clearNoticeFile`);
  * a row's own file mark closes an open copy question and opens the file alone; a card's mark (`occurrenceId`) keeps the question
@@ -1615,7 +1653,7 @@ export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Ma
     const bold = h('strong.item-name', {}, hit.name);
     const glyph = !marked.has(hit.name) ? mark?.get(hit.name)?.mark : undefined;
     const punct = glyph ? /^[,.;:]/.exec(raw.slice(end))?.[0] ?? '' : '';
-    text.push(raw.slice(cursor, hit.at), glyph ? h('span.band-name-mark', {}, bold, glyph, punct) : bold);
+    text.push(raw.slice(cursor, hit.at), glyph ? h(`span.band-name-mark${/^[,.;]/.test(punct) ? '.mark-with-punct' : ''}`, {}, bold, glyph, punct) : bold);
     if (glyph) marked.add(hit.name);
     cursor = end + punct.length;
   }
@@ -3631,7 +3669,7 @@ function unusedBand(t: Table, shown: ItemRow[]) {
   });
   const excluded = [
     fresh.length ? `${counted(fresh)} under ${USAGE_DAYS} days old` : '',
-    found.length ? `${counted(found)} found, not yet in Central Knot` : '',
+    found.length ? `${counted(found)} with no use seen, not yet in Central Knot` : '',
   ].filter(Boolean);
   const skippedRows = shown.filter(skippedByTurnOff), afterBulk = !!state.outcome?.unusedLeft?.some(left => shown.some(row => sameRow(left, row)));
   const sole = !off.length && shown.length === 1 ? unusedPluginSkip(shown[0]!) : undefined;

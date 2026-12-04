@@ -962,6 +962,9 @@ test('Synchronize everything marks added items Central Knot holds, opens the fil
   };
   assert.deepEqual(partsOf(kids()[1].querySelector('.setting-message-text')),
     ['Added 3 skills from Claude Code and Codex: ', '(Notes[file-skills-notes-take-2],)', ' ', '(lint[file-skills-lint-take-2])', ' and ', '(tidy[file-skills-tidy-take-2].)']);
+  const addedSpans = kids()[1].querySelectorAll('.setting-added-name');
+  assert.deepEqual(addedSpans.map(el => [textOf(el), el.classList.contains('mark-with-punct')]),
+    [['Notes,', true], ['lint', false], ['tidy.', true]]);
   findById(rendered, 'file-skills-notes-take-1')!.click();
   assert.deepEqual(kids().map(el => [el.attrs.id, el.classList.contains('file-anchored')]), [['setting-sync-everything-added-skills-take-1', true], ['file-panel-settings', false], ['setting-sync-everything-added-skills-take-2', false]]);
   findById(rendered, 'file-skills-notes-take-2')!.click();
