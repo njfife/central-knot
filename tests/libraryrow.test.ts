@@ -109,16 +109,20 @@ test('What stands in a tool’s place for an item’s own switch, one rule for t
   assert.deepEqual(at(all, on), ['switch', 'switch', 'switch']);
   // Kept out of Codex: its switch puts it back; with a copy of his there, Codex has its own copy.
   assert.deepEqual([at({ 'claude-cli': 'b', 'copilot-cli': 'b' }, out)[2], at({ 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'x' }, out)[2]], ['switch', 'own-copy']);
-  // Codex's own settings keep it off; Codex has it another way; Codex can't take it.
+  // Codex's own settings keep it off; Codex has it another way; Codex can't take it; Codex's copy can't be read (unseen).
   assert.deepEqual([at(all, on, { switchedOff: ['codex-cli'] })[2], at({ 'claude-cli': 'b', 'copilot-cli': 'b' }, on, { anotherWay: { 'codex-cli': 'claude-cli' } })[2],
-    at(all, on, { cannot: { 'codex-cli': 'Codex can’t hold it.' } })[2]], ['switched-off', 'another-way', 'cannot']);
+    at(all, on, { cannot: { 'codex-cli': 'Codex can’t hold it.' } })[2],
+    at(all, on, { unseen: { 'codex-cli': 'Codex folder couldn’t be read.' } })[2],
+    at({}, item({ on: false, applied: {} }), { unseen: { 'codex-cli': 'Codex folder couldn’t be read.' } })[2]],
+  ['switched-off', 'another-way', 'cannot', 'unseen', 'unseen']);
+  assert.equal(TOOL_STATE_WORDS.unseen, 'Can’t read');
   // Not in Central Knot; Off and from a plugin; but where it is placed alone in Codex (library.ts A PLUGIN, PLACED ALONE), its switch there.
   const plugin = { fromSource: { link: 'plugin:kit@team' } as LibraryRow['fromSource'] };
   assert.deepEqual([at({ 'claude-cli': 'a' }, undefined), at({}, item({ on: false, applied: {} }), plugin), at({}, item({ on: false, applied: {} }), { ...plugin, aloneIn: ['codex-cli'] })],
     [['none', 'none', 'none'], ['none', 'none', 'none'], ['none', 'none', 'switch']]);
 });
 
-test('On a tool’s own tab, tabToolSwitch answers unseen (Can’t read) for any library item whose copy can’t be read while keeping toolSwitch and found rows unchanged', () => {
+test('On a tool’s own tab and opened rows, tabToolSwitch and toolSwitch answer unseen (Can’t read) for any library item whose copy can’t be read while keeping found rows unchanged', () => {
   const unseen = { unseen: { 'copilot-cli': '/tmp/home/.copilot/mcp-config.json could not be read as JSON.' } };
   const onAll = item(), onOut = item({ except: ['copilot-cli'], applied: { 'claude-cli': 'b', 'codex-cli': 'b' } }), off = item({ on: false, applied: {} });
   const hashes = { 'claude-cli': 'b', 'codex-cli': 'b' };
@@ -134,7 +138,7 @@ test('On a tool’s own tab, tabToolSwitch answers unseen (Can’t read) for any
     toolSwitch(row(hashes, unseen, onAll), onAll, 'copilot-cli'),
     toolSwitch(row(hashes, unseen, onOut), onOut, 'copilot-cli'),
     toolSwitch(row({}, unseen, off), off, 'copilot-cli'),
-  ], ['switch', 'switch', 'switch']);
+  ], ['unseen', 'unseen', 'unseen']);
   assert.deepEqual([
     tabToolSwitch(row({ 'claude-cli': 'a' }, unseen), undefined, 'copilot-cli'),
     tabToolSwitch(row({}, plugin, off), off, 'copilot-cli'),

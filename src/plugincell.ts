@@ -279,6 +279,7 @@ function linkedLook({ view, plugin, marketIndex, tool, line, cantChange, busyRea
   if (cell === 'another-way') return anotherWayLook(row, tool, ref.name);
   if (cell === 'switched-off') return dash('switched-off', `${where}’s own settings keep ${ref.name} off.`);
   if (cell === 'cannot') return dash('cannot', row.cannot?.[tool] ?? `${where} can’t take ${ref.name}.`);
+  if (cell === 'unseen') return dash('not-known', row.unseen?.[tool] ?? `${where}’s ${partWords[ref.kind][1]} couldn’t be read just now.`);
   return dash('none', `${ref.name} isn’t in Central Knot.`);
 }
 

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { anotherWayWord, cellLook, findInstalledPlugin, gridHelpCard, rowReasons, type CellInput, type DrawnBox, type LinkedCellData } from '../src/plugincell.ts';
+import { switchDrawn, toolSwitch } from '../src/libraryrow.ts';
 import type { FilePart } from '../src/pluginfiles.ts';
 import { INLINE_SKILLS_CONFIG, offByBareName, PREVIEW_ONLY, UNSAFE_SKILL_NAME } from '../src/pluginstatus.ts';
 import type { ItemRow } from '../src/itemrow.ts';
@@ -696,4 +697,24 @@ test('rowReasons builds non-repeating lines directly across every cell kind', ()
   for (const [tool, cell, want] of cases) {
     assert.deepEqual(rowReasons([tool], [cell]), [want]);
   }
+});
+
+test('cellLook linkedLook renders an On plugin-linked item with an unreadable tool as a not-known dash with row.unseen instead of a live switch', () => {
+  const item = baseLibItem({ on: true, applied: { 'pi-cli': 'h1' } });
+  const unseenReason = 'Pi’s skills folder couldn’t be read right now.';
+  const row = baseRow({ unseen: { 'pi-cli': unseenReason } });
+  const cell = toolSwitch(row, item, 'pi-cli');
+  assert.equal(cell, 'unseen', 'toolSwitch returns unseen when row.unseen names the tool');
+  const look = cellLook(makeInput({
+    mode: 'unified', kind: 'skill', tool: 'pi-cli', part: SKILL_PART, line: baseLine(),
+    linked: { row, item, cell, drawn: switchDrawn(row, item, 'pi-cli'), copyWord: 'folder', clashEligible: false },
+  }));
+  assert.deepEqual(look, { look: 'dash', dataCell: 'not-known', hover: unseenReason });
+
+  // Fallback hover when linkedLook receives cell === 'unseen' without row.unseen[tool].
+  const fallback = cellLook(makeInput({
+    mode: 'unified', kind: 'skill', tool: 'pi-cli', part: SKILL_PART, line: baseLine(),
+    linked: { row: baseRow(), item, cell: 'unseen' as LinkedCellData['cell'], copyWord: 'folder', clashEligible: false },
+  }));
+  assert.deepEqual(fallback, { look: 'dash', dataCell: 'not-known', hover: 'Pi’s skills couldn’t be read just now.' });
 });
