@@ -17886,10 +17886,13 @@ esac
     [await heading(), await a.exists('[data-section="catalog"] #catalog-settings')], ['In plugins you don’t have28 matches·4 of 5 plugins read: more may show·Settings', true]);
   // His own results are what they would be with no plugin text: "repair" in one skill of his, "pipeline" in another, both in devkit's.
   await findText('repair pipeline');
-  same('"repair pipeline": both his skills still, and devkit’s, which holds both words, in the group', [(await own()).sort(), (await group()).map(([name]) => name)],
-    [[rowPart('', 'skills', 'deploy-runbook'), rowPart('', 'skills', 'restore-runbook')], ['changelog-writer', 'changelog-writer']]);
+  same('"repair pipeline": both his skills still, and devkit’s, which holds both words, in the group; heading reads In your Library beside catalog hits and kind tooltip scopes to your Library',
+    [(await own()).sort(), (await group()).map(([name]) => name), await a.text('[data-section="results"] strong'), await a.text('[data-section="results"] .ov-section-count'), await a.run(`document.getElementById('library-kind-all')?.title ?? null`)],
+    [[rowPart('', 'skills', 'deploy-runbook'), rowPart('', 'skills', 'restore-runbook')], ['changelog-writer', 'changelog-writer'], 'In your Library', '2', 'All: 2 in your Library']);
   await findText('spare');
-  same('a match of his alone: the group’s heading still says how much is read', [await groupCount(), (await group()).length, !!(await a.run(`document.querySelector('[data-section="catalog"] #catalog-coverage')?.textContent`))], ['0', 0, true]);
+  same('a match of his alone: heading stays Results (even with the 0-hit reading coverage heading), kind tooltip scopes to your Library, and the group’s heading still says how much is read',
+    [await a.text('[data-section="results"] strong'), await a.text('[data-section="results"] .ov-section-count'), await a.run(`document.getElementById('library-kind-all')?.title ?? null`), await groupCount(), (await group()).length, !!(await a.run(`document.querySelector('[data-section="catalog"] #catalog-coverage')?.textContent`))],
+    ['Results', '1', 'All: 1 in your Library', '0', 0, true]);
   const published = await a.run('window.ckPublished');
   await pictures('own-row-and-group');
   await findText('zzqx');
@@ -18016,8 +18019,8 @@ esac
   await pictures('only-catalog');
   await sizeTo(a, 860, 600);
   same('only catalog hits: no Results and no Nothing matches, the group: 28, ten rows, Show 10 more; the kind switch counts the Library’s rows alone',
-    [await own(), await a.exists('[data-section="results"]'), await a.text('.empty-title'), await groupCount(), (await group()).length, await a.text('#catalog-more'), await counts()],
-    [[], false, null, '28', 10, 'Show 10 more', { all: '0', skills: '0', mcp: '', agents: '' }]);
+    [await own(), await a.exists('[data-section="results"]'), await a.text('.empty-title'), await groupCount(), (await group()).length, await a.text('#catalog-more'), await counts(), await a.run(`document.getElementById('library-kind-all')?.title ?? null`)],
+    [[], false, null, '28', 10, 'Show 10 more', { all: '0', skills: '0', mcp: '', agents: '' }, 'All: 0 in your Library']);
   same('nothing of his matches: one line says so above the group', await a.text('.catalog-none'), 'Nothing in your Library matches');
   await a.click('#catalog-more');
   await until(async () => (await group()).length === 20);
@@ -24260,7 +24263,7 @@ async function libraryFlow() {
   const before = await top();
   await c.click(`#${rowPart('diff', 'skills', 'review')}`);
   same('Read both copies at 860×600 opens focused narrow Files reader (#skills-list hidden, toggle offered) with back naming the Library',
-    [await c.exists('#skills-list'), await c.run(`document.getElementById('skills-list')?.offsetParent === null`), /^All skills \(\d+\)$/.test(await c.text('#files-list-toggle') ?? ''), await c.text('#skill-detail h2'), await c.text('#files-back .btn-label')],
+    [await c.exists('#skills-list'), await c.run(`document.getElementById('skills-list')?.offsetParent === null`), /^Your skills \(\d+\)$/.test(await c.text('#files-list-toggle') ?? ''), await c.text('#skill-detail h2'), await c.text('#files-back .btn-label')],
     [true, true, true, 'review', 'Library']);
   await c.shot('library-files-860');
   await c.click('#files-back');
@@ -26637,6 +26640,114 @@ async function libraryFlow() {
   await fullSize(o);
   same('no page errors, 14a Off row one-tool checks', o.pageErrors, []);
   await o.quit();
+
+  // ---------- Compact 6-tool Library row geometry (< 840px table container) vs Harnesses tab & desktop controls ----------
+  const C6 = { home: join(scratch, 'compact-six-home'), data: join(scratch, 'compact-six-data') };
+  const c6Cli = (name, ver) => { const p = join(C6.home, '.local/bin', name); mkdirSync(join(p, '..'), { recursive: true }); writeFileSync(p, `#!/bin/sh\n[ "$1" = "--version" ] && echo "${ver}" && exit 0\nexit 9\n`, { mode: 0o755 }); };
+  for (const [name, ver] of [['claude', '2.1.330 (Claude Code)'], ['copilot', '1.0.114'], ['codex', 'codex-cli 0.171.0'], ['pi', 'pi 1.6.0'], ['opencode', '1.19.6'], ['agy', '1.5.14']]) c6Cli(name, ver);
+  for (const dir of ['.claude/skills', '.copilot/skills', '.codex/skills', '.pi/agent/skills', '.config/opencode/skills', '.gemini/config/skills']) {
+    skill(join(C6.home, dir), 'api-design', text('api-design', 'Designs REST and RPC endpoints with consistent naming and error shapes.'));
+    skill(join(C6.home, dir), 'benchmark-run', text('benchmark-run', 'Sets up repeatable micro-benchmarks with warmup and variance checks.'));
+  }
+  writeClaudeInstall(C6.home, 'local-market', 'kit', '1.0.0', { 'skills/zulu/SKILL.md': text('zulu', 'Normalises CSV and Markdown table headers, units, and totals cleanly.') });
+  mkdirSync(join(C6.home, '.claude/projects/-work'), { recursive: true });
+  writeFileSync(join(C6.home, '.claude/projects/-work/s1.jsonl'), `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Skill', input: { skill: 'api-design' } }] }, timestamp: ago(2).toISOString() })}\n`);
+  mkdirSync(C6.data, { recursive: true });
+  const c6 = await launch(C6.data, flag('--electron') ? ['--as-released'] : [], C6.home, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  try {
+    await c6.run(`window.centralKnot.applySkills([{ key: 'api-design', on: true, except: [] }, { key: 'benchmark-run', on: true, except: [] }], false, ${JSON.stringify(C6.home)})`);
+    await c6.click('#header-refresh');
+    await openKind(c6, 'all');
+    await until(() => c6.exists(`.ov-row[data-key="${rowPart('', 'skills', 'api-design')}"]`) && c6.exists(`.ov-plugin-row[data-key*="zulu"]`));
+
+    const rowBounds = () => c6.run(`(() => {
+      const list = document.querySelector('.scroll.matrix'), lr = list?.getBoundingClientRect();
+      const ord = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'api-design'))}]');
+      const plug = document.querySelector('.ov-plugin-row[data-key*="zulu"]');
+      const measureRow = r => {
+        if (!r || !lr) return null;
+        const rr = r.getBoundingClientRect();
+        const marksBox = r.querySelector('.tool-marks');
+        const marks = [...r.querySelectorAll('.tool-mark')];
+        const firstM = marks[0]?.getBoundingClientRect(), lastM = marks.at(-1)?.getBoundingClientRect();
+        const openBtn = r.querySelector('.row-open'), or = openBtn?.getBoundingClientRect();
+        const about = r.querySelector('.ov-name-about'), ar = about?.getBoundingClientRect();
+        return {
+          markCount: marks.length,
+          markSize: marks[0] ? [getComputedStyle(marks[0]).width, getComputedStyle(marks[0]).height] : null,
+          marksGap: marksBox ? getComputedStyle(marksBox).gap : null,
+          openSize: openBtn ? [Math.round(or.width), Math.round(or.height)] : null,
+          spinePad: getComputedStyle(r).paddingLeft,
+          marksLeft: firstM ? Math.round(firstM.left) : null,
+          openLeft: or ? Math.round(or.left) : null,
+          marksRightInRow: !!(lastM && lastM.right <= rr.right + 1 && lastM.right <= lr.right + 1),
+          openInRow: !!(or && or.right <= rr.right + 1 && or.right <= lr.right + 1),
+          aboutWidth: ar ? Math.round(ar.width) : 0,
+          noRowOverflow: r.scrollWidth <= r.clientWidth + 1,
+        };
+      };
+      return { ord: measureRow(ord), plug: measureRow(plug) };
+    })()`);
+
+    for (const rail of [true, false]) {
+      await sizeTo(c6, 860, 560);
+      if (await c6.run(`document.body.classList.contains('rail')`) !== rail) await c6.click('#sidebar-toggle');
+      await c6.settle();
+      const g860 = await rowBounds();
+      same(`at 860×560 (${rail ? 'rail' : 'sidebar open'}), 6-tool Library rows use 18px marks with 1px gap, preserve 24px chevron & 16px spine, align columns, keep bounds inside viewport, and give room to descriptions`,
+        [g860.ord.markCount, g860.ord.markSize, g860.ord.marksGap, g860.ord.openSize, g860.ord.spinePad,
+          g860.plug.markSize, g860.plug.marksGap, g860.ord.marksLeft === g860.plug.marksLeft, g860.ord.openLeft === g860.plug.openLeft,
+          g860.ord.marksRightInRow && g860.ord.openInRow && g860.ord.noRowOverflow,
+          g860.plug.marksRightInRow && g860.plug.openInRow && g860.plug.noRowOverflow,
+          g860.ord.aboutWidth > (rail ? 200 : 80), await c6.run(CUT_OFF)],
+        [6, ['18px', '18px'], '1px', [24, 24], '16px', ['18px', '18px'], '1px', true, true, true, true, true, []]);
+
+      // Opened row + date/usage sort rows stay compact and in bounds.
+      await c6.click(`#${rowPart('open', 'skills', 'api-design')}`);
+      const open860 = await rowBounds();
+      same(`at 860×560 (${rail ? 'rail' : 'sidebar open'}), opened 6-tool row keeps 18px marks and bounds inside viewport`,
+        [open860.ord.markSize, open860.ord.marksRightInRow, open860.ord.openInRow, open860.ord.noRowOverflow, await c6.run(CUT_OFF)],
+        [['18px', '18px'], true, true, true, []]);
+      await c6.click(`#${rowPart('open', 'skills', 'api-design')}`);
+      for (const order of ['updated', 'used']) {
+        await c6.run(`(() => { const s = document.getElementById('item-order'); s.value = ${JSON.stringify(order)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+        await c6.settle();
+        const sorted860 = await rowBounds();
+        same(`at 860×560 (${rail ? 'rail' : 'sidebar open'}) sorted by ${order}, 6-tool rows keep 18px marks and bounds inside viewport`,
+          [sorted860.ord.markSize, sorted860.ord.marksRightInRow, sorted860.ord.openInRow, sorted860.ord.noRowOverflow, await c6.run(CUT_OFF)],
+          [['18px', '18px'], true, true, true, []]);
+      }
+      await c6.run(`(() => { const s = document.getElementById('item-order'); s.value = 'name'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await c6.settle();
+    }
+
+    // Harnesses item tab control at 860×560 rail: .harness-tab-body is excluded so .tool-mark stays 22px with 2px gap.
+    await sizeTo(c6, 860, 560);
+    if (!(await c6.run(`document.body.classList.contains('rail')`))) await c6.click('#sidebar-toggle');
+    await c6.click('#nav-harnesses');
+    await c6.click('#harness-claude-cli');
+    await c6.click('#harness-tab-skills');
+    const harnessCtrl = await c6.run(`(() => {
+      const row = document.querySelector('.ov-row.ov-switch-row');
+      const m = row?.querySelector('.tool-mark'), box = row?.querySelector('.tool-marks');
+      return m && box ? [getComputedStyle(m).width, getComputedStyle(m).height, getComputedStyle(box).gap] : null;
+    })()`);
+    same('Harnesses item tab at 860×560 rail keeps 22px tool marks and 2px gap (excluded from Library compact rule)',
+      [harnessCtrl, await c6.run(CUT_OFF)], [['22px', '22px', '2px'], []]);
+
+    // Resting desktop control at 1316×822 sidebar open on Library: table >= 840px so .tool-mark stays 22px with 2px gap.
+    await openKind(c6, 'all');
+    await sizeTo(c6, 1316, 822);
+    if (await c6.run(`document.body.classList.contains('rail')`)) await c6.click('#sidebar-toggle');
+    await c6.settle();
+    const desktopCtrl = await rowBounds();
+    same('Library at 1316×822 sidebar open keeps 22px tool marks and 2px gap',
+      [desktopCtrl.ord.markSize, desktopCtrl.ord.marksGap, desktopCtrl.ord.marksRightInRow, desktopCtrl.ord.openInRow, await c6.run(CUT_OFF)],
+      [['22px', '22px'], '2px', true, true, []]);
+    same('no page errors, compact 6-tool Library geometry checks', c6.pageErrors, []);
+  } finally {
+    await c6.quit();
+  }
 }
 
 /**
@@ -32087,6 +32198,62 @@ async function sameNamePluginFlow() {
   const before = files();
   same('on the Library’s All, docs’s skill and server named issues are two rows, both on, and neither is off in any tool', [await switchOn(a, 'skills', key), await switchOn(a, 'mcp', key), offIn()], [true, true, bothOn]);
 
+  // Opened Copilot CLI MCP PluginRow: Same-name servers (?) opens its infoMark popover via click and keyboard (Enter), and Escape closes it with focus kept on the trigger, row still expanded, and switch unchanged.
+  const serverRowId = rowPart('', 'mcp', key);
+  const serverOpen = byId(rowPart('open', 'mcp', key));
+  const sameNameTriggerId = rowPart('line-info-plugin', 'mcp', key, 'copilot-cli');
+  const sameNameCardId = `${sameNameTriggerId}-card`;
+  await a.click(serverOpen);
+  const sameNameState = () => a.run(`(() => {
+    const row = document.querySelector('.ov-row[data-key=${JSON.stringify(serverRowId)}]');
+    const copilot = [...document.querySelectorAll('.details .details-tool')].find(t => t.querySelector('.details-tool-label strong')?.textContent === 'Copilot CLI');
+    const line = copilot?.querySelector('.details-tool-line');
+    const btn = document.getElementById(${JSON.stringify(sameNameTriggerId)});
+    const card = document.getElementById(${JSON.stringify(sameNameCardId)});
+    const visibleText = line ? [...line.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : null;
+    return {
+      expanded: row?.getAttribute('aria-expanded') ?? null,
+      visibleText,
+      lineTitle: line?.getAttribute('title') ?? null,
+      hasInfoBlock: !!line?.hasAttribute('data-info-block'),
+      hasTrigger: !!btn && btn.classList.contains('info-mark'),
+      cardOpen: !!card?.matches(':popover-open'),
+      cardHasNote: (card?.textContent ?? '').includes('Copilot CLI goes by the name'),
+      activeId: document.activeElement?.id ?? null,
+    };
+  })()`);
+  const beforeCard = await sameNameState();
+  same('opened MCP PluginRow shows Same-name servers with clickable (?) infoMark (line-info-plugin prefix, no hover-only title)',
+    [beforeCard.expanded, beforeCard.visibleText, beforeCard.lineTitle, beforeCard.hasInfoBlock, beforeCard.hasTrigger, beforeCard.cardOpen, beforeCard.cardHasNote],
+    ['true', 'Same-name servers', null, true, true, false, true]);
+  const triggerPt = await a.run(`(() => { const b = document.getElementById(${JSON.stringify(sameNameTriggerId)}); b.scrollIntoView({ block: 'nearest' }); const r = b.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+  await mouse(a, 'mouseMoved', triggerPt, 0);
+  await mouse(a, 'mousePressed', triggerPt, 1);
+  await mouse(a, 'mouseReleased', triggerPt, 0);
+  await a.settle();
+  const afterClickCard = await sameNameState();
+  same('clicking Same-name servers (?) opens its popover with zero cut-off, keeping row expanded and switch On',
+    [afterClickCard.cardOpen, afterClickCard.cardHasNote, afterClickCard.expanded, await switchOn(a, 'mcp', key), await a.run(CUT_OFF)],
+    [true, true, 'true', true, []]);
+  await a.press('Escape');
+  const afterClickEsc = await sameNameState();
+  same('Escape after click closes Same-name servers (?) card, keeping focus on trigger, row expanded, and switch On',
+    [afterClickEsc.cardOpen, afterClickEsc.activeId, afterClickEsc.expanded, await switchOn(a, 'mcp', key)],
+    [false, sameNameTriggerId, 'true', true]);
+  await a.run(`document.getElementById(${JSON.stringify(sameNameTriggerId)})?.focus()`);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await a.settle();
+  const afterKeyOpen = await sameNameState();
+  same('Enter on Same-name servers (?) opens its popover with zero cut-off',
+    [afterKeyOpen.cardOpen, afterKeyOpen.expanded, await switchOn(a, 'mcp', key), await a.run(CUT_OFF)],
+    [true, 'true', true, []]);
+  await a.press('Escape');
+  const afterKeyEsc = await sameNameState();
+  same('Escape after Enter closes popover, keeping focus on trigger, row expanded, and switch On',
+    [afterKeyEsc.cardOpen, afterKeyEsc.activeId, afterKeyEsc.expanded, await switchOn(a, 'mcp', key)],
+    [false, sameNameTriggerId, 'true', true]);
+  await a.click(serverOpen);
+
   // The server's switch: the server off in Codex and Copilot CLI, the skill on in both; the result is the server's row's; Undo.
   await a.click(serverSwitch); await done();
   same('a click on the server’s switch turns the server off in Codex and Copilot CLI, and leaves the skill on in both', [offIn(), await switchOn(a, 'mcp', key), await switchOn(a, 'skills', key)], [serverOff, false, true]);
@@ -33049,14 +33216,96 @@ async function libraryLinesFlow() {
   same('a turn, then the switch: the switch’s Undo puts back only the switch', [claudeDenied(), inCopilot()], [0, true]);
 
   // Uninstall… on Claude Code's line of a library item from the plugin, with Copilot CLI's copy beside it: its question under the
-  // line, which Escape closes alone (the row stays open, the focus back on Uninstall…); confirmed, Claude Code's own uninstall of
-  // that copy alone, said on its line with Undo, which installs it again.
+  // line, which Cancel and Escape close alone (the row stays open, the focus back on Uninstall…); at 860×560 rail with rows above
+  // and below it, .uninstall-ask renders in a compact horizontal row, stays anchored at the top without pulling unrelated rows back,
+  // reveals the question and sibling Copilot CLI from mid-list, and short-window 5px divider stretch stops cleanly above the question;
+  // confirmed, Claude Code's own uninstall of that copy alone, said on its line with Undo, which installs it again.
   const claudeHas = () => readNow(join(home, '.claude/plugins/installed_plugins.json')).includes(`"${id}"`);
+  const padSkills = ['aa-pad-01', 'aa-pad-02', 'aa-pad-03', 'aa-pad-04', 'aa-pad-05', 'aa-pad-06', 'aa-pad-07', 'aa-pad-08', 'zz-pad-01', 'zz-pad-02', 'zz-pad-03', 'zz-pad-04'];
+  for (const name of padSkills) skill(join(home, '.claude/skills'), name, text(name, `Padding skill ${name}.`));
+  try {
+    await a.click('#header-refresh');
+    await open('skills', 'incident-triage');
+    await until(() => a.exists(`${uninstallOf('skills', 'incident-triage', 'claude-cli')}:not([disabled])`));
+    same('Uninstall <plugin>… on the lines of the tools that have the plugin installed whole: Claude Code and Copilot CLI, not Pi, OpenCode or Codex',
+      await a.run(`['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'codex-cli'].map(tool => document.getElementById(${JSON.stringify(rowPart('uninstall', 'skills', 'incident-triage'))} + '-' + tool)?.textContent ?? null)`),
+      ['Uninstall varo-incident-response…', 'Uninstall varo-incident-response…', null, null, null]);
+
+    // Reproduce inline uninstall at 860×560 rail (before resizing): both anchored-at-top and mid-list checks, plus Cancel and Escape focus return.
+    await sizeTo(a, ...SMALLEST);
+    if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+    await a.settle();
+    const triageRowSel = `.ov-row[data-key="${row('skills', 'incident-triage')}"]`;
+    const cancelId = `${rowPart('uninstall', 'skills', 'incident-triage', 'claude-cli')}-cancel`;
+    const uninstallBtnId = rowPart('uninstall', 'skills', 'incident-triage', 'claude-cli');
+    const confirmSel = byId(`${uninstallBtnId}-confirm`);
+    const measureUninstall = () => a.run(`(() => {
+      const list = document.querySelector('.scroll.matrix');
+      const row = document.querySelector(${JSON.stringify(triageRowSel)});
+      const ask = document.querySelector('.details .details-tool > .uninstall-ask');
+      const cancel = document.getElementById(${JSON.stringify(cancelId)});
+      const claude = [...document.querySelectorAll('.details .details-tool')].find(t => t.querySelector('.details-tool-label strong')?.textContent === 'Claude Code');
+      const copilot = [...document.querySelectorAll('.details .details-tool')].find(t => t.querySelector('.details-tool-label strong')?.textContent === 'Copilot CLI');
+      const claudeAct = claude?.querySelector('.details-tool-head > .details-tool-actions');
+      const copilotAct = copilot?.querySelector('.details-tool-head > .details-tool-actions');
+      const lr = list?.getBoundingClientRect(), rr = row?.getBoundingClientRect(), ar = ask?.getBoundingClientRect(), cr = copilot?.getBoundingClientRect(), br = cancel?.getBoundingClientRect();
+      return {
+        scrollTop: list ? Math.round(list.scrollTop) : null,
+        rowRelTop: rr && lr ? Math.round(rr.top - lr.top) : null,
+        askFlex: ask ? getComputedStyle(ask).flexDirection : null,
+        askHeight: ar ? Math.round(ar.height) : null,
+        askInView: !!(ar && lr && ar.top >= lr.top - 1 && ar.bottom <= lr.bottom + 1),
+        cancelInView: !!(br && lr && br.top >= lr.top - 1 && br.bottom <= lr.bottom + 1),
+        copilotInView: !!(cr && lr && cr.top >= lr.top - 1 && cr.bottom <= lr.bottom + 1),
+        activeId: document.activeElement?.id ?? null,
+        claudeActMarginBottom: claudeAct ? getComputedStyle(claudeAct).marginBottom : null,
+        copilotActStretch: copilotAct ? [getComputedStyle(copilotAct).alignSelf, getComputedStyle(copilotAct).marginTop, getComputedStyle(copilotAct).marginBottom] : null,
+      };
+    })()`);
+
+    // 1. Anchored at top (relTop = 0, above scrollMarginTop = 8): clicking Uninstall… keeps anchor (never scrolls upward into negative room), keeps compact horizontal row, keeps Cancel focused and Copilot CLI visible.
+    await a.run(`(() => { const list = document.querySelector('.scroll.matrix'), row = document.querySelector(${JSON.stringify(triageRowSel)}); list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top; })()`);
+    await a.settle();
+    const anchoredBefore = await measureUninstall();
+    await a.click(uninstallOf('skills', 'incident-triage', 'claude-cli'));
+    await until(() => a.exists(`${confirmSel}:not([disabled])`));
+    await a.settle();
+    const anchoredAfter = await measureUninstall();
+    same('at 860×560 rail anchored at top, Uninstall… keeps compact horizontal row, preserves top anchor without pulling earlier rows back, keeps Cancel focused and Copilot CLI in view, and stretches divider cleanly at 5px short-window padding',
+      [anchoredAfter.askFlex, anchoredAfter.askHeight <= 46, anchoredAfter.rowRelTop <= anchoredBefore.rowRelTop + 2 && anchoredAfter.scrollTop >= anchoredBefore.scrollTop - 2,
+        anchoredAfter.askInView, anchoredAfter.cancelInView, anchoredAfter.copilotInView, anchoredAfter.activeId,
+        anchoredAfter.claudeActMarginBottom, anchoredAfter.copilotActStretch, await a.run(CUT_OFF)],
+      ['row', true, true, true, true, true, cancelId, '0px', ['stretch', '-5px', '-5px'], []]);
+    await a.click(byId(cancelId));
+    same('Cancel closes the question alone: row stays open and focus returns to Uninstall…',
+      [await a.exists('.details .details-tool > .uninstall-ask'), await a.exists(`.ov-row.open[data-key="${row('skills', 'incident-triage')}"]`), await a.run('document.activeElement?.id')],
+      [false, true, uninstallBtnId]);
+
+    // 2. Mid-list (relTop = 140, rows visible above): clicking Uninstall… scrolls list down so row moves toward top (never past scrollMarginTop), bringing both the ask and Copilot CLI into view.
+    await a.run(`(() => { const list = document.querySelector('.scroll.matrix'), row = document.querySelector(${JSON.stringify(triageRowSel)}); list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top - 140; })()`);
+    await a.settle();
+    const midBefore = await measureUninstall();
+    await a.click(uninstallOf('skills', 'incident-triage', 'claude-cli'));
+    await until(() => a.exists(`${confirmSel}:not([disabled])`));
+    await a.settle();
+    const midAfter = await measureUninstall();
+    same('at 860×560 rail from mid-list, Uninstall… reveals the question and sibling Copilot CLI without pushing the row header off the top',
+      [midBefore.rowRelTop >= 120, midAfter.scrollTop > midBefore.scrollTop, midAfter.rowRelTop >= 7, midAfter.rowRelTop < midBefore.rowRelTop,
+        midAfter.askInView, midAfter.cancelInView, midAfter.copilotInView, midAfter.activeId, await a.run(CUT_OFF)],
+      [true, true, true, true, true, true, true, cancelId, []]);
+    await a.press('Escape');
+    same('Escape closes the question alone at 860×560: the row stays open, focus returns to Uninstall…, nothing uninstalled',
+      [await a.exists('.details .details-tool > .uninstall-ask'), await a.exists(`.ov-row.open[data-key="${row('skills', 'incident-triage')}"]`), await a.run('document.activeElement?.id'), claudeHas()],
+      [false, true, uninstallBtnId, true]);
+    await fullSize(a);
+  } finally {
+    for (const name of padSkills) rmSync(join(home, '.claude/skills', name), { recursive: true, force: true });
+    await a.click('#header-refresh');
+    await idle();
+  }
+
   await open('skills', 'incident-triage');
   await until(() => a.exists(`${uninstallOf('skills', 'incident-triage', 'claude-cli')}:not([disabled])`));
-  same('Uninstall <plugin>… on the lines of the tools that have the plugin installed whole: Claude Code and Copilot CLI, not Pi, OpenCode or Codex',
-    await a.run(`['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'codex-cli'].map(tool => document.getElementById(${JSON.stringify(rowPart('uninstall', 'skills', 'incident-triage'))} + '-' + tool)?.textContent ?? null)`),
-    ['Uninstall varo-incident-response…', 'Uninstall varo-incident-response…', null, null, null]);
   await a.click(uninstallOf('skills', 'incident-triage', 'claude-cli'));
   const asked = () => a.run(`(() => { const ask = document.querySelector('.details .details-tool > .uninstall-ask'); return ask ? [ask.parentElement.querySelector('.details-tool-label strong')?.textContent, ask.querySelector('.band-text')?.textContent?.split('?')[0], document.activeElement?.id] : null; })()`);
   same('its question under Claude Code’s line names the plugin and the tool; Cancel has the focus', await asked(),
@@ -33078,6 +33327,14 @@ async function libraryLinesFlow() {
   const uninstalledSaid = await resultOf('Claude Code');
   same('confirmed: Claude Code’s copy alone is uninstalled, Copilot CLI’s kept; said on Claude Code’s line, with Undo',
     [claudeHas(), readNow(join(home, '.copilot/config.json')).includes(`"${plugin}"`), uninstalledSaid], [false, true, ['varo-incident-response: uninstalled from Claude Code.', true]]);
+  same('with a line result under Claude Code, its switch divider stops above the result while Copilot CLI keeps continuous 6px stretch',
+    await a.run(`(() => {
+      const tools = [...document.querySelectorAll('.details .details-tool')];
+      const act = name => tools.find(t => t.querySelector('.details-tool-label strong')?.textContent === name)?.querySelector('.details-tool-head > .details-tool-actions');
+      const ca = act('Claude Code'), pa = act('Copilot CLI');
+      return [ca && getComputedStyle(ca).marginBottom, pa && [getComputedStyle(pa).alignSelf, getComputedStyle(pa).marginTop, getComputedStyle(pa).marginBottom]];
+    })()`),
+    ['0px', ['stretch', '-6px', '-6px']]);
   await a.click(byId(rowPart('line-undo', 'skills', 'incident-triage', 'claude-cli')));
   await until(() => claudeHas(), 300);
   await idle();
@@ -34420,14 +34677,16 @@ async function skillFileFlow() {
         detailShown: document.getElementById('skill-detail')?.offsetParent !== null,
         backLabel: document.querySelector('#files-back .btn-label')?.textContent?.trim() ?? null,
         toggleLabel: document.getElementById('files-list-toggle')?.textContent?.trim() ?? null,
+        toggleTitle: document.getElementById('files-list-toggle')?.getAttribute('title') ?? null,
+        toggleAriaDesc: document.getElementById('files-list-toggle')?.getAttribute('aria-description') ?? null,
         toggleExpanded: document.getElementById('files-list-toggle')?.getAttribute('aria-expanded') ?? null,
         visibleLines: st ? Math.floor(visibleH / parseFloat(st.lineHeight)) : 0,
         whereFold: !!where && where.textContent.trim() === 'Where each copy is',
       };
     })()`);
-    same('Open in Files at 860×560 rail opens focused single-pane reader with >= 14 visible lines and .fold Where each copy is',
-      [narrowReader.h2, narrowReader.listHidden, narrowReader.detailShown, narrowReader.backLabel, /^All skills \(\d+\)$/.test(narrowReader.toggleLabel ?? ''), narrowReader.toggleExpanded, narrowReader.visibleLines >= 14, narrowReader.whereFold, await a.run(CUT_OFF)],
-      ['code-review', true, true, 'Library', true, 'false', true, true, []]);
+    same('Open in Files at 860×560 rail opens focused single-pane reader with Your skills (4), plugin-only tooltip/description, >= 14 visible lines and .fold Where each copy is',
+      [narrowReader.h2, narrowReader.listHidden, narrowReader.detailShown, narrowReader.backLabel, narrowReader.toggleLabel, narrowReader.toggleTitle, narrowReader.toggleAriaDesc, narrowReader.toggleExpanded, narrowReader.visibleLines >= 14, narrowReader.whereFold, await a.run(CUT_OFF)],
+      ['code-review', true, true, 'Library', 'Your skills (4)', 'Your 4 skills (1 plugin-only skill stays in the Library).', 'Your 4 skills (1 plugin-only skill stays in the Library).', 'false', true, true, []]);
     // Where each copy is manual open override survives redraw and resize.
     await a.click('#detail-scroll details.fold.details-paths > summary.fold-head');
     await sizeTo(a, 1316, 822);
@@ -34509,7 +34768,7 @@ async function skillFileFlow() {
     same('second Escape leaves narrow Files for expanded row on Library',
       [await a.exists('.files-split'), await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]')?.getAttribute('aria-expanded')`)],
       [false, 'true']);
-    // Fresh from Library: open long skill in narrow Files, scroll down, open All skills, click ← Library, then Forward restores reader scrollTop.
+    // Fresh from Library: open long skill in narrow Files, scroll down, open Your skills, click ← Library, then Forward restores reader scrollTop.
     await a.click(`#${rowPart('files', 'skills', 'code-review')}`);
     const forwardTop = await a.run(`(() => { const d = document.getElementById('detail-scroll'); d.scrollTop = 180; return d.scrollTop; })()`);
     await a.click('#files-list-toggle');
@@ -34517,7 +34776,7 @@ async function skillFileFlow() {
     const leftViaBack = !(await a.exists('.files-split'));
     await a.run(`document.dispatchEvent(new MouseEvent('mouseup', { button: 4, bubbles: true, cancelable: true }))`);
     await a.settle();
-    same('Forward after ← Library from narrow All skills restores reader scroll position',
+    same('Forward after ← Library from narrow Your skills restores reader scroll position',
       [forwardTop > 0, leftViaBack, await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`)],
       [true, true, 'code-review', true, forwardTop]);
     await a.press('Escape');
