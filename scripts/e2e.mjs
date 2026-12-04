@@ -34125,7 +34125,6 @@ async function pluginAloneFlow() {
   const manualAt = await a.run(`(() => {
     const l = document.querySelector('.scroll.matrix');
     l.scrollTop = 44;
-    l.dispatchEvent(new Event('scroll'));
     document.querySelector('#item-order')?.dispatchEvent(new Event('change'));
     return Math.round(document.querySelector('.scroll.matrix')?.scrollTop ?? -1);
   })()`);
@@ -34171,13 +34170,13 @@ async function pluginAloneFlow() {
     const borderWidths = actions.map(el => getComputedStyle(el).borderLeftWidth);
     const bgs = [...new Set(actions.map(el => getComputedStyle(el).backgroundColor))];
     const surfaceBg = tools ? getComputedStyle(tools.querySelector('.details-tool')).backgroundColor : null;
-    const wholeStyle = instWhole ? getComputedStyle(instWhole) : null;
+    const wholeStyle = instWhole ? getComputedStyle(instWhole) : null, alphaOf = c => +(/\/\s*([\d.]+)\)$/.exec(c) ?? /rgba\(.*,\s*([\d.]+)\)$/.exec(c) ?? [0, 1])[1];
     return {
       heading: col?.textContent?.trim() ?? null,
       pluginClass: !!tools?.classList.contains('details-tools-plugin'),
       turnOffAct: !!turnOff?.classList.contains('details-tool-act'),
       instWholeClass: !!instWhole?.classList.contains('details-tool-whole'),
-      wholeUnderlineCurrent: !!wholeStyle && wholeStyle.textDecorationColor === wholeStyle.color,
+      wholeUnderlineCalm: !!wholeStyle && alphaOf(wholeStyle.textDecorationColor) <= 0.25,
       interactiveWordWeight: copilotWord ? getComputedStyle(copilotWord).fontWeight : null,
       interactiveStrongerThanOwn: !!(copilotWord && claudeWord && getComputedStyle(copilotWord).color !== getComputedStyle(claudeWord).color),
       rightAligned,
@@ -34188,8 +34187,8 @@ async function pluginAloneFlow() {
     };
   })()`);
   const cols860 = await pluginColsCheck('860');
-  same('at 860×560 opened plugin row shows This skill heading, vertical switch-column divider + subtle tint, crisp interactive Off word, currentColor whole-plugin underline, and distinct act/whole classes',
-    [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.wholeUnderlineCurrent, cols860.interactiveWordWeight, cols860.interactiveStrongerThanOwn, cols860.rightAligned, cols860.borders, cols860.tinted],
+  same('at 860×560 opened plugin row shows This skill heading, vertical switch-column divider + subtle tint, crisp interactive Off word, a calmer whole-plugin underline, and distinct act/whole classes',
+    [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.wholeUnderlineCalm, cols860.interactiveWordWeight, cols860.interactiveStrongerThanOwn, cols860.rightAligned, cols860.borders, cols860.tinted],
     ['This skill', true, true, true, true, '500', true, true, ['1px'], true]);
   same('the opened row’s two acts on Copilot CLI’s line fit at 860', await a.run(CUT_OFF), []);
   // At 780×560 sidebar open (441–560px container width): single-control rows keep divider + tint.

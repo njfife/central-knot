@@ -894,7 +894,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-tool-says :is(.details-tool-alt, .plugin-uninstall) { padding: 0; height: auto; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
 .details-tool-says .details-tool-act { font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); }
 .details-tool-says .details-tool-whole { font-size: 11.5px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 30%, transparent); }
-.ov-page:not(.harness-tab-body) .details-tool-says .details-tool-whole { text-decoration-color: currentColor; }
+.ov-page:not(.harness-tab-body) .details-tool-says .details-tool-whole { text-decoration-color: color-mix(in oklab, var(--ink-soft) 24%, transparent); }
 .details-tool-says .plugin-uninstall { font-size: 12px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 35%, transparent); }
 .details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible:not(:disabled) { color: var(--accent-ink); text-decoration-color: currentColor; }
 .details-tool-says .plugin-uninstall:hover:not(:disabled), .details-tool-says .plugin-uninstall:focus-visible:not(:disabled) { color: var(--danger); text-decoration-color: currentColor; }
@@ -2335,7 +2335,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-added-name { white-space: nowrap; }
 .setting-added .row-file-btn, .setting-fold-row .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 4px; vertical-align: -5px; }
 .setting-added .row-file-btn { margin-left: 3px; }
-.mark-with-punct > .row-file-btn { margin-right: 0; border-bottom-right-radius: 2px; }
+/* A file mark with , . or ; after it (filepanel.ts namesMarked, matrix.ts outcomeBand): a tighter corner beside the punctuation. */
+.mark-with-punct > .row-file-btn { border-bottom-right-radius: 2px; }
 /* Marked lines use line-height 24px (20px marks) while a following (i) notice uses 16px, so keep the same gap as between lines. */
 .setting-added:has(> .setting-message:last-child .row-file-btn) + .setting-message { margin-top: -4px; }
 .setting-added > .details-file-only { min-width: 0; margin: -6px 0 8px; }

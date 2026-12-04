@@ -1343,73 +1343,49 @@ function pluginDock(t: Table, row: PluginRow) {
  */
 function markOpen(view: View, id: string | undefined) {
   if (pendingOpen?.view === view) pendingOpen = undefined;
-  if (view === views.library) { openScroll = undefined; openSettleSeq++; }
   if (view.openFile && (view.openFile.id === id || fileInDetails(view, view.comparing))) view.openFile = undefined;
   Object.assign(view, { comparing: id, openedOn: state.visit, openedAt: state.said.seq });
 }
-/** Moves `list` the least needed to show `under`, never past `rowEl`'s top less its scroll margin (clamped at 0). */
+/** Moves `list` the least needed to show `under`, never past `rowEl`'s top less its scroll margin, and never up. */
 function revealInline(rowEl: Element, under: Element, list: Element) {
-  const box = list.getBoundingClientRect();
-  const past = under.getBoundingClientRect().bottom - box.bottom;
-  const room = Math.max(0, rowEl.getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0));
+  const box = list.getBoundingClientRect(), past = under.getBoundingClientRect().bottom - box.bottom;
+  const room = rowEl.getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0);
   if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
 }
-const pluginPanel = (el: Element | null | undefined) => !!el && el.classList.contains('details')
-  && !el.classList.contains('details-file-only') && (el.classList.contains('details-plugin') || !!el.querySelector('.details-tools-plugin'));
-let openScroll: { key: string; tid: string; height: number; underH: number; hadUnder: boolean; scrollTop: number; box: string; marketView: typeof market.view; pending: string[]; scrolled: boolean } | undefined;
-let openSettleSeq = 0;
-/** Re-reveals an untouched Library plugin row after scroll restoration on shrink/wrap, undock, or listing/detail growth. */
-function settleOpenInline(reset = false) {
-  const id = views.library.comparing, tid = `table-library-${segment()}`;
-  const list = !handoffReveal && state.page === 'library' && state.libraryView === 'list' && id && !fileInDetails(views.library, id)
-    ? document.getElementById(tid) : null;
-  const rowEl = id && list?.classList.contains('matrix') && !list.closest('.harness-tab-body')
-    ? list.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(id)}"]`) : null;
-  const next = rowEl?.classList.contains('open') ? rowEl.nextElementSibling : null;
-  const under = pluginPanel(next) ? next as HTMLElement : null;
-  if (!list || !rowEl || (!under && (!docked() || !pluginPanel(document.getElementById('dock-scroll')?.querySelector('.details'))))) { openScroll = undefined; return; }
-  const main = document.getElementById('main'), bar = list.closest('.ov-page')?.querySelector<HTMLElement>('.library-toolbar');
-  const snap = {
-    key: `${state.home?.home ?? ''}\0${state.visit}\0${tid}\0${id}`, tid, height: list.clientHeight, underH: under?.offsetHeight ?? 0,
-    hadUnder: !!under, scrollTop: list.scrollTop, scrolled: false, marketView: market.view,
-    box: `${main?.clientWidth ?? window.innerWidth ?? 0}x${main?.clientHeight ?? window.innerHeight ?? 0}:${bar?.offsetHeight ?? 0}`,
-    pending: [...market.details].filter(([, read]) => read.reading).map(([key]) => key),
-  };
-  const prev = reset ? undefined : openScroll;
-  if (!prev || prev.key !== snap.key) { openScroll = snap; return; }
-  if (prev.scrolled || Math.abs(snap.scrollTop - prev.scrollTop) > 1) { openScroll = { ...snap, scrollTop: prev.scrollTop, scrolled: true }; return; }
-  if (under) {
-    const lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect();
-    const shrank = snap.box !== prev.box && snap.height < prev.height - 1;
-    const grew = prev.hadUnder && (snap.marketView !== prev.marketView || prev.pending.some(hasCurrentDetail)) && snap.underH > prev.underH + 1;
-    if (rr.bottom > lr.top && rr.top < lr.bottom && (shrank || !prev.hadUnder || grew)) revealInline(rowEl, under, list);
-  }
-  openScroll = { ...snap, scrollTop: list.scrollTop };
-}
-for (const type of ['wheel', 'scroll'] as const) document.addEventListener(type, event => {
-  if (!openScroll || openScroll.scrolled) return;
-  const raw = event.target as { id?: string; scrollTop?: number; closest?: (sel: string) => Element | null; parentElement?: Element | null } | null;
-  const list = raw?.id === openScroll.tid ? raw : (raw?.closest ? raw : raw?.parentElement)?.closest?.(`#${CSS.escape(openScroll.tid)}`);
-  if (list && (type === 'wheel' || Math.abs((list.scrollTop ?? 0) - openScroll.scrollTop) > 1)) openScroll.scrolled = true;
-}, { capture: true, passive: true });
-afterLayout(() => {
-  if (handoffReveal) { openScroll = undefined; openSettleSeq++; return; }
-  const seq = ++openSettleSeq;
-  requestAnimationFrame(() => { if (openSettleSeq === seq) settleOpenInline(); });
-});
-/** Moves the table the least needed to show the inline box under `id` if still current on the next frame. */
-function revealUnderRow(t: Table, id: string, file = false) {
-  const home = state.home?.home, visit = state.visit, tid = tableId(t);
+/** On the next frame, shows the box under `id` (revealInline) if its row still has one there: not closed or docked meanwhile. */
+function revealUnderRow(id: string) {
   requestAnimationFrame(() => {
-    const okView = state.home?.home === home && state.visit === visit && (file
-      ? t.view.openFile?.id === id && !t.view.openFile.occurrenceId && (t.view.comparing !== id || underRow(t, id))
-      : t.view.comparing === id && underRow(t, id) && !fileInDetails(t.view, id));
-    const list = okView ? document.getElementById(tid) : null, rowEl = list?.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`), under = rowEl?.nextElementSibling;
-    if (!list || !rowEl || !under || !under.classList.contains(file ? 'details-file-only' : 'details') || (!file && under.classList.contains('details-file-only'))) return;
-    revealInline(rowEl, under, list);
-    if (!file && !t.tool) settleOpenInline(true);
+    const rowEl = document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest('.scroll'), under = rowEl?.nextElementSibling;
+    if (rowEl && list && under?.classList.contains('details')) revealInline(rowEl, under, list);
+    settledOpen = undefined;
+    settleOpenRow();
   });
 }
+/**
+ * The Library's open plugin row as last settled (settleOpenRow): which opening it is (home, visit, segment, row), the window's
+ * box, the list's and the inline panel's heights, the listing it was drawn from, the list's offset, and whether the person moved it.
+ */
+let settledOpen: { key: string; box: string; height: number; underH: number; inline: boolean; view: typeof market.view; top: number; touched: boolean } | undefined;
+/**
+ * A frame after each layout pass, once a redraw has put its scroll places back: shows the whole panel of the Library's open plugin
+ * row again (revealInline) when the window shrank, the row left the dock, or the marketplace listing came and the panel grew. Never
+ * once the list's offset has moved since the row opened or was last revealed (the person scrolled), nor during Put only's handoff.
+ */
+function settleOpenRow() {
+  const id = views.library.comparing, key = `${state.home?.home}\0${state.visit}\0${segment()}\0${id}`, main = document.getElementById('main');
+  const list = id && !handoffReveal && state.page === 'library' && state.libraryView === 'list' ? document.getElementById(`table-library-${segment()}`) : null;
+  const rowEl = list?.querySelector(`.ov-row[data-key="${CSS.escape(id!)}"][aria-expanded="true"]`), under = rowEl?.nextElementSibling as HTMLElement | null | undefined;
+  const panel = under && (under.classList.contains('details-plugin') || under.querySelector('.details-tools-plugin')) ? under : undefined;
+  if (!list || !rowEl || (!panel && !docked())) { settledOpen = undefined; return; }
+  const prev = settledOpen?.key === key ? settledOpen : undefined, top = list.scrollTop;
+  const now = { key, box: `${main?.clientWidth}x${main?.clientHeight}`, height: list.clientHeight, underH: panel?.offsetHeight ?? 0, inline: !!panel,
+    view: market.view, top, touched: false };
+  if (prev && (prev.touched || Math.abs(top - prev.top) > 1)) { settledOpen = { ...now, touched: true }; return; }
+  const shrank = prev && now.box !== prev.box && now.height < prev.height - 1, grew = prev && now.view !== prev.view && now.underH > prev.underH + 1;
+  if (panel && prev && (shrank || grew || !prev.inline)) revealInline(rowEl, panel, list);
+  settledOpen = { ...now, top: list.scrollTop };
+}
+afterLayout(() => requestAnimationFrame(settleOpenRow));
 /**
  * A table as a file panel's place (filepanel.ts FilePlace): opening a file here closes any open notice file (`clearNoticeFile`);
  * a row's own file mark closes an open copy question and opens the file alone; a card's mark (`occurrenceId`) keeps the question
@@ -1422,7 +1398,7 @@ const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'reveal'> => ({
   },
   reveal: (id, occurrenceId) => {
     if (occurrenceId) requestAnimationFrame(() => document.querySelector(`.${occurrenceId.startsWith('walk-') ? 'band-walk' : 'details-differs'} .file-open-box`)?.scrollIntoView({ block: 'nearest' }));
-    else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(t, id, true);
+    else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(id);
   },
 });
 /** Opening a row's details brings them into view, so a choice below the fold is not missed. */
@@ -1430,7 +1406,7 @@ function openRow(t: Table, row: ItemRow | PluginRow) {
   const id = idOf(row), view = t.view;
   markOpen(view, view.comparing === id ? undefined : id);
   rerender();
-  if (view.comparing && underRow(t, id)) revealUnderRow(t, id, false);
+  if (view.comparing && underRow(t, id)) revealUnderRow(id);
 }
 
 const isClaudeSkills = (t: Table) => t.tool === 'claude-cli' && t.kinds[0] === 'skills';

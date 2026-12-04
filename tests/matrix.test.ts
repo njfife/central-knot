@@ -6992,7 +6992,7 @@ test('opened unreadable MCP, Skills, and Agents rows omit ordinary per-tool swit
   }
 });
 
-test('open-row reveal clamps negative room, guards stale frames, and settles Library plugin rows after redraw scroll restoration on shrink, undock, and listing/detail growth while yielding to manual scroll', async () => {
+test('an opened row is revealed never upward and not after it closed; an untouched Library plugin row is revealed again after a redraw on shrink, undock and the listing\'s arrival, never after the person scrolled', async () => {
   await withLiveLibraryDom(async () => {
     const prevRaf = globalThis.requestAnimationFrame;
     const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
@@ -7155,22 +7155,18 @@ test('open-row reveal clamps negative room, guards stale frames, and settles Lib
       market.read.data = makeMarket('0.4.2');
       market.read.state = 'ready';
       geom.underH = 250;
-      const detailKey = '/market\u0000release-helper';
-      market.details.set(detailKey, { reading: true });
       redrawLikeRenderer();
       flushFrames();
       assert.equal(listTop(), 118, 'marketplace listing settlement reveals newly grown panel lines');
-      // Separate detail read finishes with the SAME market.view and grows panel by 20px (underH: 250 -> 270) -> scrollTop moves 118 -> 138.
-      market.details.set(detailKey, { reading: false, value: { offered: true, offeredItems: { skills: ['release-notes'] } } as unknown as PluginDetail });
+      // The panel growing on a redraw with the same listing (a line's own result, say) leaves the list where it is.
       geom.underH = 270;
       redrawLikeRenderer();
       flushFrames();
-      assert.equal(listTop(), 138, 'plugin detail settlement with same market.view reveals newly grown lines');
+      assert.equal(listTop(), 118, 'growth without a new listing leaves scrollTop untouched');
 
-      // Manual scroll guard: user scrolls by +12px (leaving row visible), intervening ordinary redraw runs, then shrink + listing growth must NOT move scrollTop.
+      // Manual scroll guard: the person scrolls (leaving the row visible), an ordinary redraw puts that offset back, then shrink + listing growth must NOT move scrollTop.
       const scroller = drawnTree!.querySelector('.scroll')!;
       scroller.scrollTop = 150;
-      dispatch('wheel', { target: scroller });
       redrawLikeRenderer();
       flushFrames();
       assert.equal(listTop(), 150, 'ordinary redraw preserves manual scroll position');
