@@ -332,11 +332,12 @@ test('Claude Code Skills tab uses unified headings (Not in Claude Code, Off), pu
   const benchSwitch = findAll(tree, el => el.attrs?.id === `switch-${rowId('skills', 'bench-runner')}`)[0]!;
   assert.match(benchSwitch.attrs['aria-label'] ?? '', /OpenCode reads it from there too\./, 'row switch retains OpenCode forecast');
 
-  // Even when an open row is pinned across headings on a tool tab, the heading shows no Just changed / turned on / Put in order note.
+  // When a row is pinned across headings on a tool tab, the heading shows the quiet inline moved cue while omitting Just changed / heading Put in order.
   pin(app.pinned, rowId('skills', 'bench-runner'), 'off');
   app.home.skills.library['bench-runner'] = makeItem('bench-runner', true);
   app.home.skills.items = [claudeOn('steady-on'), onlyCodex('other-tool'), claudeOn('bench-runner'), makeFact('plain-off', { on: false })];
   const pinnedTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const pinnedOffHead = findAll(pinnedTree, el => el.attrs?.['data-section'] === 'off')[0]!;
   assert.equal(findAll(pinnedOffHead, el => el.className.includes('ov-section-after')).length, 0, 'tool tab heading omits Just changed / Put in order');
+  assert.deepEqual(findAll(pinnedOffHead, el => el.className.includes('ov-section-moved')).map(textOf), ['·1 now on'], 'tool tab Off heading shows quiet moved cue');
 });

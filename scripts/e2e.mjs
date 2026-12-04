@@ -1177,10 +1177,13 @@ async function harnessFlow() {
         stateText: state?.textContent?.trim() ?? null,
         stateTitle: state?.getAttribute('title') ?? '',
         markState: mark?.dataset.state ?? null,
+        inUnread: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="unread"]'),
         inAway: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="away"]'),
+        unreadTitle: document.querySelector('[data-section="unread"] .ov-section-title')?.textContent?.trim() ?? null,
+        unreadCard: document.getElementById('section-unread-info-card')?.textContent?.trim() ?? null,
       };
     })()`);
-    check('unreadable Copilot CLI MCP tab shortens warning path with Show in folder and shows Can’t read (no switch) on On library server under Not in Copilot CLI',
+    check('unreadable Copilot CLI MCP tab shortens warning path with Show in folder and shows Can’t read (no switch) on On library server under Couldn’t read (never Not in Copilot CLI)',
       !copMcpTabUnread.bandText.includes(sHome)
         && copMcpTabUnread.monoText === '~/.copilot/mcp-config.json'
         && copMcpTabUnread.monoTitle === copMcpPath
@@ -1190,17 +1193,59 @@ async function harnessFlow() {
         && copMcpTabUnread.stateText === 'Can’t read'
         && /mcp-config\.json could not be read as JSON/.test(copMcpTabUnread.stateTitle)
         && copMcpTabUnread.markState === 'unseen'
-        && copMcpTabUnread.inAway === true,
+        && copMcpTabUnread.inUnread === true
+        && copMcpTabUnread.inAway === false
+        && copMcpTabUnread.unreadTitle === 'Couldn’t read'
+        && copMcpTabUnread.unreadCard === 'Central Knot couldn’t confirm these copies in Copilot CLI. Their files or entries are left alone while they can’t be read.',
       copMcpTabUnread);
     same('unreadable Copilot CLI MCP tab has nothing cut off', await s.run(CUT_OFF), []);
     writeFileSync(join(sHome, '.copilot/mcp-config.json'), sMcp);
     await s.click('#header-refresh');
-    same('restoring Copilot CLI’s MCP file clears the unread badge/band and restores the live On switch on docs',
+    same('restoring Copilot CLI’s MCP file clears the unread badge/band/section and restores the live On switch on docs',
       [await s.text('#harness-tab-mcp .harness-tab-count'),
         await s.run(`document.getElementById('harness-tab-mcp')?.getAttribute('aria-description') ?? null`),
         await s.exists('.harness-tab-body .bands .details-path-show'),
+        await s.exists('[data-section="unread"]'),
         await s.run(`document.getElementById('${rowPart('switch', 'mcp', 'docs')}')?.getAttribute('aria-checked') ?? null`)],
-      ['1', null, false, 'true']);
+      ['1', null, false, false, 'true']);
+    // Overflowing unread list on Copilot CLI MCP tab: #jump-unread is visible beside #jump-plugins and clicking it scrolls & focuses [data-section="unread"].
+    const claudeJsonPath = join(sHome, '.claude.json'), prevClaudeJson = readFileSync(claudeJsonPath, 'utf8');
+    const copConfigPath = join(sHome, '.copilot/config.json'), hadCopConfig = existsSync(copConfigPath), prevCopConfig = hadCopConfig ? readFileSync(copConfigPath, 'utf8') : '';
+    const copPluginDir = join(sHome, '.copilot/installed-plugins/team/ops');
+    try {
+      const claudeParsed = JSON.parse(prevClaudeJson);
+      const manyServers = { ...(claudeParsed.mcpServers ?? {}) };
+      for (let i = 1; i <= 12; i++) manyServers[`extra-srv-${String(i).padStart(2, '0')}`] = { type: 'stdio', command: 'npx', args: ['-y', `srv-${i}`] };
+      writeFileSync(claudeJsonPath, JSON.stringify({ ...claudeParsed, mcpServers: manyServers }, null, 2));
+      mkdirSync(join(copPluginDir, '.claude-plugin'), { recursive: true });
+      writeFileSync(join(copPluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'ops', version: '1.0.0' }));
+      writeFileSync(join(copPluginDir, '.mcp.json'), JSON.stringify({ mcpServers: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`plug-srv-${i + 1}`, { type: 'local', command: 'npx', args: ['-y', `plug-${i + 1}`] }])) }));
+      writeFileSync(copConfigPath, JSON.stringify({ installedPlugins: [{ name: 'ops', marketplace: 'team', version: '1.0.0', cache_path: copPluginDir, enabled: true }] }));
+      writeFileSync(join(sHome, '.copilot/mcp-config.json'), '{ "mcpServers": { "broken": ');
+      await sizeTo(s, 860, 560);
+      await s.click('#header-refresh');
+      await s.settle();
+      const jumpBefore = await s.run(`(() => {
+        const nav = document.querySelector('.section-jump'), link = document.getElementById('jump-unread');
+        return { navHidden: nav?.hidden ?? true, linkText: link?.textContent?.trim() ?? null, links: [...document.querySelectorAll('.section-jump-link')].map(el => el.id) };
+      })()`);
+      same('overflowing unread Copilot CLI MCP tab shows Jump to: Couldn’t read beside Only through a plugin',
+        jumpBefore, { navHidden: false, linkText: 'Couldn’t read', links: ['jump-plugins', 'jump-unread'] });
+      await s.click('#jump-unread');
+      await s.settle();
+      const jumpAfter = await s.run(`(() => {
+        const head = document.querySelector('[data-section="unread"]'), list = head?.closest('.scroll');
+        const hr = head?.getBoundingClientRect(), lr = list?.getBoundingClientRect();
+        return { focused: document.activeElement === head, inView: !!(hr && lr && hr.top >= lr.top - 2 && hr.bottom <= lr.bottom + 2) };
+      })()`);
+      same('clicking #jump-unread scrolls to and focuses the Couldn’t read heading', jumpAfter, { focused: true, inView: true });
+    } finally {
+      writeFileSync(claudeJsonPath, prevClaudeJson);
+      writeFileSync(join(sHome, '.copilot/mcp-config.json'), sMcp);
+      if (hadCopConfig) writeFileSync(copConfigPath, prevCopConfig); else rmSync(copConfigPath, { force: true });
+      rmSync(join(sHome, '.copilot/installed-plugins'), { recursive: true, force: true });
+      await s.click('#header-refresh');
+    }
     await s.click('#harness-claude-cli');
     await shotAt(s, 'harnesses-860-light', [860, 560], 'light');
     await shotAt(s, 'harnesses-1316-dark', [1316, 822], 'dark');
@@ -1224,12 +1269,17 @@ async function harnessFlow() {
     const bench860 = await s.run(`(() => {
       const row = document.querySelector(${JSON.stringify(benchSel)}), draft = document.querySelector(${JSON.stringify(draftSel)});
       const cell = row?.querySelector('.ov-name'), tag = row?.querySelector('.ov-name > .row-tag'), pill = row?.querySelector('.ov-name-main .row-now'), fileBtn = row?.querySelector('.row-file-btn');
+      const offHead = row?.closest('[role="rowgroup"]')?.querySelector('[data-section="off"]');
+      const movedCue = offHead?.querySelector('.ov-section-moved');
       const rr = row?.getBoundingClientRect(), cr = cell?.getBoundingClientRect(), tr = tag?.getBoundingClientRect(), fr = fileBtn?.getBoundingClientRect();
       return {
         rowH: rr ? Math.round(rr.height) : 0,
         pillText: pill?.textContent?.trim() ?? null,
         hasPut: !!document.getElementById('put-in-order'),
-        inOffHeading: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="off"]'),
+        inOffHeading: !!offHead,
+        offHeadH: offHead ? Math.round(offHead.getBoundingClientRect().height) : 0,
+        movedCueText: movedCue?.textContent?.trim() ?? null,
+        movedCueTitle: movedCue?.getAttribute('title') ?? null,
         tagInBounds: !!(tr && rr && cr && tr.top >= rr.top - 1 && tr.bottom <= rr.bottom + 1 && tr.left >= cr.left - 1 && tr.right <= cr.right + 1),
         tagWide: !!(tr && tr.width > 80),
         tagTitleHasKeptOut: !!(tag?.getAttribute('title') ?? '').includes('On in Claude Code; OpenCode reads Claude Code’s copy. Kept out of Copilot CLI, Codex, Pi and Antigravity.'),
@@ -1238,14 +1288,17 @@ async function harnessFlow() {
         neighborAboutShown: (draft?.querySelector('.ov-name-about')?.offsetWidth ?? 0) > 0,
       };
     })()`);
-    same('at 860×560 sidebar open, long committed status on Harnesses omits Now on pill while keeping 40px height, Put in order, pinned Off heading, visible ellipsized tag (>80px) inside bounds with full title, file button, focus, and neighbor description',
-      [bench860, await s.run(CUT_OFF)],
-      [{ rowH: 40, pillText: null, hasPut: true, inOffHeading: true, tagInBounds: true, tagWide: true, tagTitleHasKeptOut: true, fileBtnIntact: true, focused: rowPart('switch', 'skills', 'bench-runner'), neighborAboutShown: true }, []]);
+    same('at 860×560 sidebar open, long committed status on Harnesses omits Now on pill while keeping 40px height, Put in order, pinned Off heading with quiet moved cue (<=34px), visible ellipsized tag (>80px) inside bounds with full title, file button, focus, and neighbor description',
+      [{ ...bench860, offHeadH: bench860.offHeadH <= 34 }, await s.run(CUT_OFF)],
+      [{ rowH: 40, pillText: null, hasPut: true, inOffHeading: true, offHeadH: true, movedCueText: '·1 now on', movedCueTitle: 'Kept in place so the list doesn’t move under you. Put in order moves it under On.', tagInBounds: true, tagWide: true, tagTitleHasKeptOut: true, fileBtnIntact: true, focused: rowPart('switch', 'skills', 'bench-runner'), neighborAboutShown: true }, []]);
     await sizeTo(s, 1316, 822);
     if (await s.run(`document.body.classList.contains('rail')`)) await s.click('#sidebar-toggle');
     await s.settle();
     same('at wide 1316×822 width, bench-runner description recovers beside the fitting status tag',
       await s.run(`(document.querySelector(${JSON.stringify(`${benchSel} .ov-name-about`)})?.offsetWidth ?? 0) > 0`), true);
+    await s.click('#put-in-order');
+    await s.settle();
+    same('clicking Put in order clears the tool-tab moved cue', await s.exists('.ov-section-moved'), false);
     same('no page errors, six-tool harnesses', s.pageErrors, []);
   } finally { await s.quit(); }
 
@@ -1447,9 +1500,9 @@ async function harnessFlow() {
       if (tab === 'agents') {
         const beforeH = await heightOf('.ov-section[data-section="found"]');
         await h.click(`#${rowPart('add', 'agents', 'found-agent')}`);
-        same('Claude Code’s Agents tab: pinned Found 0 keeps count 0 without Just changed / Put in order, card true, and same heading height',
+        same('Claude Code’s Agents tab: pinned Found 0 shows quiet ·1 now on cue without Just changed / Put in order, card true, and same heading height',
           [await headingSays(h, 'found'), await heightOf('.ov-section[data-section="found"]'), await keyboardCard('section-found-info')],
-          ['Found0', beforeH, { focused: 'section-found-info', opened: true, cardText: FOUND_OFF_CARD, closed: true, keptFocus: 'section-found-info' }]);
+          ['Found0·1 now on', beforeH, { focused: 'section-found-info', opened: true, cardText: FOUND_OFF_CARD, closed: true, keptFocus: 'section-found-info' }]);
       }
     }
 
@@ -9602,7 +9655,10 @@ async function updateFlow() {
     const openedBefore = browser().length;
     releases.splice(0, 1, { tag: 'v0.8.0-beta.1', zip, asset: 'Central-Knot-Beta-0.8.0-linux-x86_64.AppImage' });
     a = await launch(join(scratch, 'update-linux-beta'), ['--practice-copy'], HOME, { ...as('v0.7.0-alpha.8'), PATH: `${bin}:${join(scratch, 'bin')}:/usr/bin:/bin` });
-    same('an alpha offered a beta: the control becomes outlined Update available', await reaches('elsewhere'), 'elsewhere');
+    same('an alpha offered a beta: the control becomes outlined Beta available', await reaches('elsewhere'), 'elsewhere');
+    const betaNotice = await control();
+    same('the beta offer control shows Beta available and keeps its accessible name naming Central Knot Beta',
+      [betaNotice.label, betaNotice.name], ['Beta available', 'Central Knot Beta 0.8.0 beta 1 is available. Open Settings']);
     same('the beta offer control is outlined', await a.run(`getComputedStyle(document.getElementById('update-control')).boxShadow.includes('inset')`), true);
     same('the live announcement names Central Knot Beta', await a.text('#update-news'), 'Central Knot Beta 0.8.0 beta 1 is available.');
     await openKind(a, 'skills');
@@ -13502,20 +13558,25 @@ async function firstSetupFlow() {
     try {
       for (let tries = 0; tries < 40 && !(await f.exists('#setup-yes')); tries++) await wait(100);
       const beforeCount = Number((await f.text('#nav-library .nav-count'))?.trim());
-      same(`first-launch overlap (${shouldFold ? 'folds' : 'stays standalone'}) sits in #setup-question-info-card, not #setup-breakdown`,
+      const beforeAgentsSummary = shouldFold ? (await f.text('.kind-card:has(#overview-agents) .kind-card-summary > span:first-child'))?.trim() : null;
+      same(`first-launch overlap (${shouldFold ? 'folds before setup' : 'stays standalone'}) sits in #setup-question-info-card only when differing, with already-folded count`,
         [(await f.text('#setup-breakdown') ?? '').includes('shares a name with'),
           (await f.text('#setup-question-info-card') ?? '').includes('1 found item shares a name with a plugin item.'),
           beforeCount],
-        [false, true, shouldFold ? 3 : 2]);
+        [false, !shouldFold, 2]);
+      if (shouldFold) {
+        same('matching found + plugin agent already reads as 1 agent from plugins before Yes',
+          beforeAgentsSummary, '1 agent · none synced yet · 1 from plugins');
+      }
       await f.click('#setup-yes');
       for (let tries = 0; tries < 60 && !(await f.text('[data-outcome] .band-text') ?? '').includes('The ‘Add found items automatically’ setting is on'); tries++) await wait(100);
       await f.settle();
       const afterCount = Number((await f.text('#nav-library .nav-count'))?.trim());
       const bandText = (await f.text('[data-outcome] .band-text'))?.trim();
       if (shouldFold) {
-        same('confirmed plugin fold drops Library and Agents row counts by 1 and keeps the banner concise without a folded plugin-entry note',
+        same('matching found + plugin agent keeps zero count delta across Yes and updates Agents card cleanly',
           [beforeCount - afterCount, (await f.text('.kind-card:has(#overview-agents) .kind-card-summary > span:first-child'))?.trim(), bandText],
-          [1, '1 agent · 1 on · 1 from plugins', 'The ‘Add found items automatically’ setting is on. Added 2 items.']);
+          [0, '1 agent · 1 on · 1 from plugins', 'The ‘Add found items automatically’ setting is on. Added 2 items.']);
       } else {
         same('same-name plugin row that stays standalone keeps row count unchanged and omits the fold sentence',
           [beforeCount - afterCount, bandText],
@@ -18838,14 +18899,32 @@ async function overviewFlow() {
       await u.run(`window.centralKnot.applySkills([{ key: 'notes', on: true, except: [] }], false, ${JSON.stringify(unreadHome)})`);
       chmodSync(unreadCodex, 0o000);
       await u.click('#header-refresh');
-      const ovProb = await u.text('#overview-skills-problem-0') ?? '';
+      const ovProbInfo = await u.run(`(() => {
+        const line = document.getElementById('overview-skills-problem-0');
+        const mono = line?.querySelector('.mono'), show = line?.querySelector('.details-path-show');
+        const r = document.createRange();
+        if (show?.firstChild) r.selectNodeContents(show.firstChild);
+        const labelRect = show?.firstChild ? r.getBoundingClientRect() : null, showRect = show?.getBoundingClientRect() ?? null;
+        const labelInside = !!labelRect && !!showRect && labelRect.left >= showRect.left - 1;
+        return { text: line?.textContent?.trim() ?? '', monoText: mono?.textContent?.trim() ?? null, monoTitle: mono?.getAttribute('title') ?? null, showText: show?.textContent?.trim() ?? null, showIndent: show ? getComputedStyle(show).textIndent : null, labelInside };
+      })()`);
       const codexCell = await u.text('#overview-codex-cli-skills-unread');
       const hasOpenLink = await u.exists('#overview-skills-problem-0-open');
-      check('unreadable skills folder appears on Overview naming its path without an Open Skills link and shows ? in Codex’s Skills cell',
-        ovProb.includes(unreadCodex) && ovProb.includes('could not be read') && !hasOpenLink && codexCell === '?', [ovProb, hasOpenLink, codexCell]);
+      check('unreadable skills folder appears on Overview with shortened path, full-path title and Show in folder without an Open Skills link and shows ? in Codex’s Skills cell',
+        !ovProbInfo.text.includes(unreadCodex) && ovProbInfo.monoText === '…/.codex/skills' && ovProbInfo.monoTitle === unreadCodex
+          && ovProbInfo.showText === 'Show in folder' && ovProbInfo.showIndent === '0px' && ovProbInfo.labelInside
+          && ovProbInfo.text.includes('could not be read') && !hasOpenLink && codexCell === '?',
+        [ovProbInfo, hasOpenLink, codexCell]);
       await checkCard(u, 'overview-codex-cli-skills-unread',
-        `Codex’s skills folder ${unreadCodex} is there but could not be read. Nothing changes there until it reads again.`,
-        'Overview Codex Skills ? card names the unreadable folder path without repeating the tool');
+        'Codex’s skills folder …/.codex/skills is there but could not be read. Nothing changes there until it reads again. Show in folder',
+        'Overview Codex Skills ? card shortens the unreadable folder path with Show in folder without repeating the tool');
+      const ovCardDetails = await u.run(`(() => {
+        const card = document.getElementById('overview-codex-cli-skills-unread-card');
+        const mono = card?.querySelector('.mono'), show = card?.querySelector('.details-path-show');
+        return { role: card?.getAttribute('role') ?? null, monoText: mono?.textContent?.trim() ?? null, monoTitle: mono?.getAttribute('title') ?? null, showText: show?.textContent?.trim() ?? null };
+      })()`);
+      same('Overview Codex Skills ? card carries role="region", full-path title on .mono, and Show in folder button',
+        ovCardDetails, { role: 'region', monoText: '…/.codex/skills', monoTitle: unreadCodex, showText: 'Show in folder' });
       await shotAt(u, 'overview-unread-skills-1316-dark', [1316, 819], 'dark');
       await shotAt(u, 'overview-unread-skills-860-light', SMALLEST, 'light');
       await u.click('#nav-library');
@@ -18881,12 +18960,16 @@ async function overviewFlow() {
           hasSwitch: !!row?.querySelector('[role="switch"]'),
           stateText: state?.textContent?.trim() ?? null,
           stateTitle: state?.getAttribute('title') ?? null,
+          inUnread: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="unread"]'),
+          inAway: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="away"]'),
+          unreadTitle: document.querySelector('[data-section="unread"] .ov-section-title')?.textContent?.trim() ?? null,
         };
       })()`);
-      check('Harnesses Codex Skills tab omits count, shortens warning path with Show in folder, and shows Can’t read (no switch) on managed skill row',
+      check('Harnesses Codex Skills tab omits count, shortens warning path with Show in folder, and shows Can’t read (no switch) on managed skill row under Couldn’t read',
         harnessUnread.hasCount === false && harnessUnread.ariaDesc === expectedUnread && harnessUnread.title === expectedUnread
           && !harnessUnread.bandText.includes(unreadCodex) && harnessUnread.monoText === '…/.codex/skills' && harnessUnread.monoTitle === unreadCodex
-          && harnessUnread.showText === 'Show in folder' && harnessUnread.hasSwitch === false && harnessUnread.stateText === 'Can’t read' && harnessUnread.stateTitle === expectedUnread,
+          && harnessUnread.showText === 'Show in folder' && harnessUnread.hasSwitch === false && harnessUnread.stateText === 'Can’t read' && harnessUnread.stateTitle === expectedUnread
+          && harnessUnread.inUnread === true && harnessUnread.inAway === false && harnessUnread.unreadTitle === 'Couldn’t read',
         harnessUnread);
       await shotAt(u, 'harnesses-unread-skills-1316-dark', [1316, 819], 'dark');
       await shotAt(u, 'harnesses-unread-skills-860-light', SMALLEST, 'light');
@@ -18899,6 +18982,7 @@ async function overviewFlow() {
         hasAriaDesc: !!document.getElementById('harness-tab-skills')?.getAttribute('aria-description'),
         hasShortPath: (bands?.textContent ?? '').includes('…/.codex/skills'),
         hasShow: !!bands?.querySelector('.details-path-show'),
+        hasUnreadSection: !!document.querySelector('[data-section="unread"]'),
         switchOn: sw?.getAttribute('aria-checked') ?? null,
       };
     })()`);
@@ -18911,7 +18995,7 @@ async function overviewFlow() {
     const clearedOv = [await u.exists('#overview-skills-problem-0'), !(await u.exists('#overview-codex-cli-skills-unread'))];
     same('once the skills folder is readable again and refreshed, Overview, Library and Harnesses warnings and Show in folder clear and Codex skill switch returns',
       [afterUnlockHarness, afterUnlockLib, ...clearedOv],
-      [{ hasAriaDesc: false, hasShortPath: false, hasShow: false, switchOn: 'true' }, { hasShortPath: false, hasShow: false }, false, true]);
+      [{ hasAriaDesc: false, hasShortPath: false, hasShow: false, hasUnreadSection: false, switchOn: 'true' }, { hasShortPath: false, hasShow: false }, false, true]);
     same('no page errors, unreadable skills folder', u.pageErrors, []);
     await u.quit();
   }
@@ -37631,6 +37715,7 @@ async function libraryToolbarFlow() {
         stripShown: (strip?.offsetWidth ?? 0) > 0,
         headH: Math.round(head?.getBoundingClientRect().height ?? 0),
         hasHeadingPinNote: !!(head?.querySelector('#put-in-order-on') || (head?.textContent ?? '').includes('Just changed')),
+        movedCue: head?.querySelector('.ov-section-moved')?.textContent?.trim() ?? null,
         focused: el?.id ?? null,
         visible: !!er && !!v && er.top >= v.top && er.bottom <= v.bottom && er.height > 0,
         rowH: Math.round(r?.getBoundingClientRect().height ?? 0),
@@ -37640,9 +37725,9 @@ async function libraryToolbarFlow() {
         putTitle: put?.getAttribute('title') ?? null,
       };
     })()`);
-    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, Harnesses title and tool strip, quiet On heading at unchanged height, row held under On with no Now off pill at unchanged 40px row height, toolbar Put in order with hover, and visible switch focus inside the scroll viewport',
-      [tabPin.barH, tabPin.titleShown, tabPin.stripShown, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.inOn, tabPin.swOn, tabPin.pill, tabPin.putTitle, await a.run(CUT_OFF)],
-      [48, true, true, onHeadH, false, rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, true, 'false', null,
+    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, Harnesses title and tool strip, On heading with quiet moved cue at unchanged height, row held under On with no Now off pill at unchanged 40px row height, toolbar Put in order with hover, and visible switch focus inside the scroll viewport',
+      [tabPin.barH, tabPin.titleShown, tabPin.stripShown, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.movedCue, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.inOn, tabPin.swOn, tabPin.pill, tabPin.putTitle, await a.run(CUT_OFF)],
+      [48, true, true, onHeadH, false, '·1 not in Claude Code', rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, true, 'false', null,
         'Moves the rows you just changed under their new headings.', []]);
     // Tab from the held row reaches the next row's switch cleanly inside the scroll viewport.
     let reached = '';

@@ -121,6 +121,8 @@ export interface Disk<Entry extends Seen> {
   problems: string[];
   /** Native disk path for each path-bearing `problems` entry, keyed by the exact problem string. */
   problemPaths?: Map<string, string>;
+  /** Native disk path for each whole-kind unread tool (`harness:*`), keyed by harness. */
+  unreadPaths?: Map<HarnessId, string>;
   /**
    * Of the copies `unseen` names, those that hold a found key back (library.ts takeInAnswer: it waits, saying why), by
    * `harness:key`: a copy that may stand beside one that is away (skills: a reader's own while the shared folder is away).
@@ -383,6 +385,11 @@ export function unreadReasons(disk: Disk<Seen>, tools: readonly HarnessId[]): Pa
 /** Native disk paths for path-bearing `problems` entries, absent when empty (LibraryView problemPaths). */
 export const problemPathsOf = (disk: Disk<Seen>): Record<string, string> | undefined =>
   (disk.problemPaths?.size ? Object.fromEntries(disk.problemPaths) : undefined);
+/** Native disk paths for tools in `unreadIn(disk, tools)`, absent when empty (LibraryView unreadPaths). */
+export const unreadPathsOf = (disk: Disk<Seen>, tools: readonly HarnessId[]): Partial<Record<HarnessId, string>> | undefined => {
+  const entries = unreadIn(disk, tools).flatMap(tool => { const at = disk.unreadPaths?.get(tool); return at ? [[tool, at] as const] : []; });
+  return entries.length ? Object.fromEntries(entries) : undefined;
+};
 export const unseenIn = (disk: Disk<Seen>, tool: HarnessId, key: string) => disk.unseen.get(`${tool}:${key}`) ?? disk.unseen.get(`${tool}:*`);
 /**
  * The managed tools a plugin's name placed for the first time is kept out of for its own sake, so arriving On writes over nothing
@@ -597,6 +604,13 @@ export function foundCopies<E extends Seen>(look: Look<unknown, E, Disk<E>>, key
     const copy = slot[tool] ?? outside[tool];
     return copy && !except.includes(tool) && !unseenIn(look.disk, tool, key) ? [copy] : [];
   });
+}
+
+/** The single content hash all present slots of a found item agree on, or undefined if any present slot is unseen or hashes differ. */
+export function agreedFoundHash<E extends Seen>(disk: Disk<E>, managed: readonly HarnessId[], key: string): string | undefined {
+  const slot = disk.byKey.get(key) ?? {}, entries = managed.flatMap(tool => (slot[tool] ? [slot[tool]!] : []));
+  if (!entries.length || entries.some(entry => unseenIn(disk, entry.tool, key))) return undefined;
+  return entries.every(entry => entry.hash === entries[0]!.hash) ? entries[0]!.hash : undefined;
 }
 
 /**

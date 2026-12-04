@@ -608,10 +608,13 @@ export const itemOf = (skill: ItemRow) => (state.home ? kindSource(state.home, s
 const standingOf = (skill: ItemRow): 0 | 1 | 2 => ({ on: 0, found: 1, off: 2 } as const)[libraryPlace(itemOf(skill))];
 /** The headings, by place. */
 const placeNames = ['On', 'Found', 'Off'] as const;
-/** A heading of a table: On, Found, Off, (on a harness's page) Not in it, or (on the Library while its Find has text) its one heading, Results (foundSection). */
-type Role = 'on' | 'found' | 'off' | 'away' | 'results';
-/** The heading a row's own state puts it under: Off; else On or Found; or, on a harness's page, Not in it while that harness has no copy. */
-const sectionOf = (t: Table, skill: ItemRow): Role => (standingOf(skill) === 2 ? 'off' : !inTableTool(t, skill) ? 'away' : standingOf(skill) === 0 ? 'on' : 'found');
+/** A heading of a table: On, Found, Off, (on a harness's page) Couldn’t read or Not in it, or (on the Library while its Find has text) its one heading, Results (foundSection). */
+type Role = 'on' | 'found' | 'off' | 'away' | 'unread' | 'results';
+/** Whether presence in `t.tool` is unknown (unseen in that tool with no known personal copy, readable plugin part, or alternate skill load). */
+const unseenHere = (t: Table, skill: ItemRow) => !!t.tool && !!skill.unseen?.[t.tool] && !inTableTool(t, skill);
+/** The heading a row's own state puts it under: on a harness's page, Couldn’t read when presence is unknown; else Off, Not in it, On, or Found. */
+const sectionOf = (t: Table, skill: ItemRow): Role =>
+  (unseenHere(t, skill) ? 'unread' : standingOf(skill) === 2 ? 'off' : !inTableTool(t, skill) ? 'away' : standingOf(skill) === 0 ? 'on' : 'found');
 /** Whether its copies differ so that its Add must ask which copy every tool uses: a found item's only (libraryrow.ts asksWhichCopy). */
 const differs = (skill: ItemRow) => asksWhichCopy(skill);
 /** Copies differ and need a choice, among the items this page is about: on a harness's page, the ones it has. */
@@ -1414,7 +1417,7 @@ function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
   const id = idOf(skill), name = skill.name ?? skill.key, open = t.view.comparing === id && !fileInDetails(t.view, id);
   const closed = !isOpenId(t.view, id);
   const libTag = libraryTag(t, skill, heading, open);
-  const awayFound = heading === 'away' && drawnAsAdd(skill) && canAdd(skill);
+  const awayFound = (heading === 'away' || heading === 'unread') && drawnAsAdd(skill) && canAdd(skill);
   return h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell', title: skill.description ? `${name}: ${skill.description}` : name },
     h('span.ov-name-main', {}, kindMark(t, skill.kind),
       h('span.ov-name-text', {}, name), fileButton(t, skill), kindWord(t, skill.kind, name), movedTag(t, skill, heading),
@@ -1637,13 +1640,16 @@ export function caughtUpBand(home: HomeView): HTMLElement | null {
  */
 export const problemsBesideStop = (problems: string[], gate: SyncGate) => problems.filter(problem => gate.state !== 'stopped' || problem !== gate.reason);
 
-/** One unreadable-file/folder warning band: shortens its recorded native path inline with a full-path tooltip and Show in folder. */
-function problemBand(text: string, raw: string, fullPath?: string): HTMLElement {
+/** Formats a problem or unread-reason string with its recorded native path shortened inline (full path on hover) plus Show in folder. */
+export function problemNodes(text: string, raw: string, fullPath?: string): (Node | string)[] {
   const at = fullPath ? text.indexOf(fullPath, Math.max(0, text.length - raw.length)) : -1;
-  const body = fullPath && at >= 0
+  return fullPath && at >= 0
     ? [text.slice(0, at), h('span.mono', { title: fullPath }, shownPath(fullPath)), text.slice(at + fullPath.length), ' ', showInFolder(fullPath)]
     : fullPath ? [text, ' ', showInFolder(fullPath)] : [text];
-  return h('div.band', { role: 'status' }, icon('triangle-alert', 14, 'tone-warning'), h('span.band-text', {}, ...body));
+}
+/** One unreadable-file/folder warning band: shortens its recorded native path inline with a full-path tooltip and Show in folder. */
+function problemBand(text: string, raw: string, fullPath?: string): HTMLElement {
+  return h('div.band', { role: 'status' }, icon('triangle-alert', 14, 'tone-warning'), h('span.band-text', {}, ...problemNodes(text, raw, fullPath)));
 }
 
 /** The bands above a table, from its kind's view (listView). Its sync notices are the header's (headerNotices). */
@@ -2673,9 +2679,9 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   // stays under the heading it was under until Put in order, leaving the page, Refresh, a new Find, a filter or Sort change,
   // or Select's batch (app.ts pinnedRows). Under each, its rows in the chosen order (itemrow.ts inOrder), then the rows whose own heading it is.
   const under = (role: Role) => [inOrder(shown.filter(skill => placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins), shown.filter(skill => sectionOf(t, skill) === role)] as const;
-  const on = under('on'), foundHere = under('found'), away = under('away'), off = under('off');
+  const on = under('on'), foundHere = under('found'), unread = under('unread'), away = under('away'), off = under('off');
   // Every row drawn, in its order on screen, but the catalog's (pinned rows the chip dropped too): what Select's mode lists (selection.ts).
-  const rowsDrawn = found ?? [...on[0], ...foundHere[0], ...plugins, ...away[0], ...off[0]];
+  const rowsDrawn = found ?? [...on[0], ...foundHere[0], ...plugins, ...unread[0], ...away[0], ...off[0]];
   if (!tool) listDrawn();
   t.selectable = !tool && selecting() ? rowsDrawn.map(selectId) : undefined;
   const unusedShown = view.filter === 'unused' ? listedRows(t).filter((row): row is ItemRow => !isPluginRow(row)) : [];
@@ -2689,7 +2695,7 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
         foundSection(t, found),
         restCatalog!.length ? catalogGroup(t, restCatalog!, { section: 'catalog-more', title: 'More in plugins you don’t have', limit: Math.max(0, view.revealed - exactCatalog.length), left: Math.max(0, inPlugins!.length - view.revealed), showNone: false }) : null]
       : [foundSection(t, found), inPlugins && catalogGroup(t, inPlugins)]
-    : [section(t, 'on', ...on), section(t, 'found', ...foundHere), pluginSection(t, plugins), tool ? section(t, 'away', ...away) : null, section(t, 'off', ...off)];
+    : [section(t, 'on', ...on), section(t, 'found', ...foundHere), pluginSection(t, plugins), tool ? section(t, 'unread', ...unread) : null, tool ? section(t, 'away', ...away) : null, section(t, 'off', ...off)];
   // Nothing listed: none of the segment's kind here (Find empty), or nothing Find, From and the chip leave, whatever the segment.
   const nothing = shown.length || plugins.length || inPlugins?.length ? null : !view.find.trim() && !all.length && !plugged(t).rows.length && none ? none(t.kinds[0]!)
     : emptyState('search-x', 'Nothing matches', [view.find.trim() ? `“${view.find.trim()}”` : '', view.filter !== 'all' ? `Only: ${chipNames[view.filter]}` : '',
@@ -3765,7 +3771,7 @@ function orderChoice(t: Table) {
  * heading, in the order Sort names), as itemsTable draws them. On the Library while its Find has text, its one list (foundRows;
  * none pinned: best first).
  */
-const listedIds = (t: Table, pins: Pinned<Role>) => (searching(t) ? foundRows(t, pins).map(idOf) : (['on', 'found', 'away', 'off'] as Role[]).flatMap(role =>
+const listedIds = (t: Table, pins: Pinned<Role>) => (searching(t) ? foundRows(t, pins).map(idOf) : (['on', 'found', 'unread', 'away', 'off'] as Role[]).flatMap(role =>
   inOrder(rowsIn(t).filter(skill => (picked(t, skill) || pins.rows.has(idOf(skill))) && matchesFind(t, skill) && placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins).map(skill => `${role}:${idOf(skill)}`)));
 /**
  * Whether rows on this list are held where they were (a row's switch pinned it, pinRow, or a usage reading as it landed,
@@ -3786,16 +3792,31 @@ function offCard(readersNote = ''): string {
   return [`Kept in Central Knot with its versions, switched off. Where a tool still has it, its row says so${left}.`, readersNote].filter(Boolean).join(' ');
 }
 
+const roleLabel = (t: Table, role: Role) =>
+  (role === 'away' ? `Not in ${names[t.tool!]}` : role === 'unread' ? 'Couldn’t read' : placeNames[role === 'on' ? 0 : role === 'found' ? 1 : 2]);
+
+/** Quiet inline heading cue on a tool tab for committed rows pinned under a prior heading (never Library, never pending clicks). */
+function movedHeadingNote(t: Table, moved: ItemRow[]) {
+  const dests = [...new Set(moved.map(skill => sectionOf(t, skill)))];
+  const single = dests.length === 1 ? dests[0]! : undefined;
+  const word: Partial<Record<Role, string>> = { on: 'now on', off: 'now off', away: `not in ${names[t.tool!]}`, unread: 'couldn’t read', found: 'found' };
+  const text = `${moved.length} ${(single && word[single]) || 'changed'}`;
+  const tip = single
+    ? `Kept in place so the list doesn’t move under you. Put in order moves ${moved.length === 1 ? 'it' : 'them'} under ${roleLabel(t, single)}.`
+    : 'Kept in place so the list doesn’t move under you. Put in order moves them under their new headings.';
+  return h('span.ov-section-moved', { title: tip, 'aria-description': tip }, h('span.ov-section-dot', { 'aria-hidden': 'true' }, '·'), text);
+}
+
 /**
- * Rows under one heading: On, Found, Off, or (on a harness's page) Not in <Tool>. `rows`: the rows drawn under it, in their
- * order (drawTable); `truly`: the rows whose own heading it is, whose picked rows its count counts. They differ while a changed
- * row is held in place (pinRow). Standing words sit behind `infoMark`; the live Found note speaks only
- * while every drawn row is truly a matching row of this heading (otherwise its room stays hidden so no row below moves).
+ * Rows under one heading: On, Found, Off, or (on a harness's page) Couldn’t read / Not in <Tool>. `rows`: the rows drawn under it,
+ * in their order (drawTable); `truly`: the rows whose own heading it is, whose picked rows its count counts. They differ while a
+ * changed row is held in place (pinRow). Standing words sit behind `infoMark`; on a tool tab, displaced rows get a quiet inline
+ * `movedHeadingNote`; the live Found note speaks only while every drawn row is truly a matching row of this heading.
  */
 function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   if (!rows.length) return null;
   const claudeSkills = isClaudeSkills(t);
-  const label = role === 'away' ? `Not in ${names[t.tool!]}` : placeNames[role === 'on' ? 0 : role === 'found' ? 1 : 2];
+  const label = roleLabel(t, role);
   const matching = truly.filter(row => picked(t, row));
   const own = rows.every(skill => matching.includes(skill));
   const about = own ? matching : rows;
@@ -3803,11 +3824,13 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   const offReaders = claudeSkills && role === 'off' ? [...new Set(offRows.flatMap(skill => tabOffReaders(t, skill, 'off') ?? []))].sort(byToolOrder) : [];
   const allRead = offReaders.length > 0 && offReaders.every(each => offRows.every(skill => tabOffReaders(t, skill, 'off')?.includes(each)));
   const offReaderNote = offReaders.length ? `If on, ${andList(offReaders.map(each => names[each]))} ${offReaders.length === 1 ? 'reads' : 'read'} ${allRead ? 'them' : 'some of them'} too.` : '';
-  const card = role === 'found' ? foundCard() : role === 'off' ? offCard(offReaderNote) : role === 'away' ? awayCard(t) : '';
+  const card = role === 'found' ? foundCard() : role === 'off' ? offCard(offReaderNote) : role === 'away' ? awayCard(t) : role === 'unread' ? unreadCard(t) : '';
   const mark = card ? infoMark(`section-${role}-info`, label, card) : null;
   const note = role === 'found' ? foundNote(about) : '';
+  const moved = t.tool ? rows.filter(skill => !truly.includes(skill)) : [];
+  const movedNote = moved.length ? movedHeadingNote(t, moved) : null;
   return h('div', { role: 'rowgroup' },
-    h(`div.ov-section${role === 'off' || role === 'away' ? '.ov-section-away' : ''}`,
+    h(`div.ov-section${role === 'off' || role === 'away' || role === 'unread' ? '.ov-section-away' : ''}`,
       { role: 'row', 'data-section': role, ...(mark ? { 'data-info-block': true } : {}) },
       // Counts are of the rows that match (Find, From and the chip), as the kind switch's are: a pin keeps a row's place, not a count.
       h('div.ov-section-label', { role: 'cell' },
@@ -3815,7 +3838,7 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
         h('strong.ov-section-title', {}, label),
         h('span.ov-section-count', {}, String(matching.length)),
         mark,
-        note ? sectionNote(own, note) : null)),
+        movedNote ?? (note ? sectionNote(own, note) : null))),
     rows.flatMap(skill => row(t, skill, role)));
 }
 
@@ -3841,6 +3864,9 @@ function sectionJump(t: Table, sections: (HTMLElement | null | false | undefined
       },
     }, head.querySelector('.ov-section-title')?.textContent ?? '')));
 }
+
+/** The card behind a tool tab's Couldn’t read heading mark: narrowly about these unreadable copies in this tool. */
+const unreadCard = (t: Table) => `Central Knot couldn’t confirm these copies in ${names[t.tool!]}. Their files or entries are left alone while they can’t be read.`;
 
 /** The card behind a tool tab's Not in <Tool> heading mark: switch scope (qualifying folder readers), Add, and Choose…. */
 function awayCard(t: Table): string {

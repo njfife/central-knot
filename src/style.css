@@ -596,7 +596,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .band-quiet { color: var(--ink-soft); background: var(--chrome); }
 .band > svg { flex: none; }
 .band-text { flex: 0 1 auto; min-width: 0; color: var(--ink-soft); }
-.band-text > .mono { overflow-wrap: anywhere; }
+.band-text > .mono, .overview-line > .mono, .info-card > .mono { overflow-wrap: anywhere; }
+.overview-line > .inline-link { text-indent: 0; }
 .band .btn { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
 .band .text-action { flex: none; white-space: nowrap; }
 .band .text-action.text-danger { color: var(--ink-soft); }
@@ -3056,6 +3057,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ov-section-label > .ov-section-after { margin-left: 0; }
 .ov-section-dot { margin: 0 8px 0 0; color: var(--ink-faint); }
 .ov-section-after > .text-action { padding-left: 0; margin-left: 0; }
+.ov-section-moved { display: inline-flex; align-items: center; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 
 /* Git repo: Library items and base instructions kept in a git repo, with Pull and Push. */
 /* The state line wraps to a second row rather than clip; each part stays whole. */

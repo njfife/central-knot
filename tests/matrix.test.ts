@@ -2537,7 +2537,9 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
   };
   const before = app.home!;
   try {
-    // Tool tab: closed rows switched On / Off stay pinned under their old headings with Put in order, updated switches/tags, quiet headings, and zero .row-now pills.
+    // Tool tab: closed rows switched On / Off stay pinned under their old headings with Put in order, updated switches/tags, quiet inline moved cue, and zero .row-now pills.
+    const movedText = (tree: FakeNode, role: string) => findAll(findNode(tree, el => el.attrs['data-section'] === role)!, el => el.className.includes('ov-section-moved')).map(textOf);
+    const movedTip = (tree: FakeNode, role: string) => findNode(findNode(tree, el => el.attrs['data-section'] === role)!, el => el.className.includes('ov-section-moved'))?.attrs.title;
     const release = holdPass();
     press(findById(drawTab(), 'switch-skills-off-one'));
     press(findById(drawTab(), 'switch-skills-alpha'));
@@ -2546,6 +2548,7 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
     'alpha', OUT_OF_CLAUDE, makeItem('alpha', true, ['codex-cli', 'claude-cli']));
     const waiting = drawTab();
     assert.deepEqual([now(waiting, 'skills-off-one'), now(waiting, 'skills-alpha')], [null, null], 'while the clicks wait, no row claims a state the read hasn’t shown');
+    assert.deepEqual([movedText(waiting, 'off'), movedText(waiting, 'on')], [[], []], 'while the clicks wait, tool-tab headings show no moved cue');
     release();
     await settled();
     const moved = drawTab();
@@ -2557,9 +2560,61 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
     const onHead = findNode(moved, el => el.attrs['data-section'] === 'on')!;
     assert.deepEqual(findAll(offHead, el => el.className.includes('ov-section-after')).map(textOf), [], 'tool tab Off heading omits Just changed / Put in order');
     assert.deepEqual(findAll(onHead, el => el.className.includes('ov-section-after')).map(textOf), [], 'tool tab On heading omits Just changed / Put in order');
+    assert.equal(textOf(findNode(offHead, el => el.className.includes('ov-section-count'))!), '0', 'lone moved Off row leaves Off count at 0');
+    assert.deepEqual(movedText(moved, 'off'), ['·1 now on']);
+    assert.equal(movedTip(moved, 'off'), 'Kept in place so the list doesn’t move under you. Put in order moves it under On.');
+    assert.deepEqual(movedText(moved, 'on'), ['·1 not in Claude Code']);
+    assert.equal(movedTip(moved, 'on'), 'Kept in place so the list doesn’t move under you. Put in order moves it under Not in Claude Code.');
+    // Short-tab Find hides the pinned moved Off row and restores its moved cue once Find matches it again.
+    const tabFind = findById(moved, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+    tabFind.value = 'alpha';
+    tabFind.oninput?.({ target: tabFind });
+    const filteredTab = drawTab();
+    assert.equal(findNode(filteredTab, el => el.attrs['data-section'] === 'off'), undefined, 'Find hides the Off heading when its pinned moved row does not match');
+    assert.deepEqual(movedText(filteredTab, 'on'), ['·1 not in Claude Code'], 'matching pinned moved row keeps its cue under Find');
+    tabFind.value = '';
+    tabFind.oninput?.({ target: tabFind });
+    const restoredTab = drawTab();
+    assert.deepEqual(movedText(restoredTab, 'off'), ['·1 now on'], 'clearing Find restores the pinned moved Off row and its cue');
+    // Mixed destinations under On (one kept out -> away, one turned off -> off) collapse to "2 changed", while a filter-only pin in the same section emits no moved cue.
+    const secondOn = makeFact('beta', { on: true, except: [], copies: { 'claude-cli': makeCopy('beta') },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } });
+    app.home = {
+      ...app.home!,
+      skills: {
+        ...app.home!.skills,
+        items: [...app.home!.skills.items, { ...secondOn, on: false, copies: {}, plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] } }],
+        library: { ...app.home!.skills.library, beta: makeItem('beta', false, []) },
+      },
+    } as HomeView;
+    pin(pinnedRows(app.pinned.list), 'skills-beta', 'on');
+    const mixedTab = drawTab();
+    assert.deepEqual(movedText(mixedTab, 'on'), ['·2 changed']);
+    assert.equal(movedTip(mixedTab, 'on'), 'Kept in place so the list doesn’t move under you. Put in order moves them under their new headings.');
+    // Found heading with syncEverything on prefers the moved cue over the hidden Found live note when a Found row moves to On.
+    app.home = {
+      ...app.home!,
+      sync: { ...app.home!.sync, syncEverything: true },
+      skills: {
+        ...app.home!.skills,
+        items: app.home!.skills.items.map(each => (each.key === 'found-one'
+          ? { ...each, on: true, copies: { 'claude-cli': makeCopy('found-one') }, plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } }
+          : each)),
+        library: { ...app.home!.skills.library, 'found-one': makeItem('found-one', true, []) },
+      },
+    } as HomeView;
+    pin(pinnedRows(app.pinned.list), 'skills-found-one', 'found');
+    const foundMovedTab = drawTab();
+    assert.deepEqual(movedText(foundMovedTab, 'found'), ['·1 now on']);
+    assert.equal(findAll(findNode(foundMovedTab, el => el.attrs['data-section'] === 'found')!, el => el.className.includes('ov-section-after')).length, 0, 'moved cue replaces hidden Found note');
     unpin();
     const ordered = drawTab();
     assert.deepEqual([now(ordered, 'skills-off-one'), now(ordered, 'skills-alpha')], [null, null]);
+    assert.equal(findAll(ordered, el => el.className.includes('ov-section-moved')).length, 0, 'Put in order clears all tool-tab moved cues');
+    // A row pinned under its own live section (e.g. still On, pinned only because a filter changed) never triggers .ov-section-moved.
+    pin(pinnedRows(app.pinned.list), 'skills-found-one', 'on');
+    assert.equal(findAll(drawTab(), el => el.className.includes('ov-section-moved')).length, 0, 'same-section pin never renders .ov-section-moved');
+    unpin();
 
     // Library: displaced pinned rows also show Now on / Now off beside their names (distinct from .row-tag), clear on Put in order, and never draw under Library Find Results.
     installFiveToolFixture();
@@ -2579,6 +2634,7 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
     await settled();
     const libMoved = drawLib();
     assert.deepEqual([now(libMoved, 'skills-off-one'), now(libMoved, 'skills-alpha'), now(libMoved, 'skills-found-one')], ['Now on', 'Now off', null]);
+    assert.equal(findAll(libMoved, el => el.className.includes('ov-section-moved')).length, 0, 'Library keeps .row-now and never renders .ov-section-moved');
     assert.equal(findAll(libMoved, el => el.className.split(/\s+/).includes('row-now') && el.className.split(/\s+/).includes('row-tag')).length, 0, '.row-now stays distinct from .row-tag');
     press(findById(libMoved, 'put-in-order'));
     const libOrdered = drawLib();
@@ -6048,19 +6104,30 @@ test('unreadable kind rows on a tool tab show Can’t read (never a live switch)
     unseen: { 'copilot-cli': copProblem },
     plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] },
   });
+  const foldedMcpFact = makeFact('folded-mcp', {
+    on: true, except: [], copies: { 'claude-cli': makeCopy('folded-mcp') },
+    plugin: { 'copilot-cli': { plugin: 'ops', marketplace: 'team', name: 'folded-mcp' } },
+    unseen: { 'copilot-cli': copProblem },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const foundMcpFact = makeFact('found-mcp', {
+    on: false, except: [], copies: { 'claude-cli': makeCopy('found-mcp') },
+    unseen: { 'copilot-cli': copProblem },
+    takeInAnswers: { click: { take: { harness: 'claude-cli', hash: 'h' }, chosen: false }, rule: { take: { harness: 'claude-cli', hash: 'h' }, chosen: false } },
+  });
   const sharedSkillFact = makeFact('shared-one', {
     on: true, except: [], copies: { 'claude-cli': makeCopy('shared-one') },
     unseen: { 'codex-cli': sharedHoldReason },
     plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
   });
   const recordHeldSkillFact = makeFact('record-held', {
-    on: true, except: [], copies: { 'claude-cli': makeCopy('record-held') },
+    on: true, except: [], copies: { 'claude-cli': makeCopy('record-held'), 'codex-cli': makeCopy('record-held') },
     unseen: { 'codex-cli': pluginRecordHoldReason },
-    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli', 'codex-cli'], ownCopy: [] },
   });
   const pluginItems: HomeView['pluginItems'] = [
     { tool: 'copilot-cli', plugin: 'ops', source: '/market', marketName: 'team', off: false, listed: true,
-      items: [{ kind: 'mcp', name: 'tracker-api', description: 'Tracks issues.' }] },
+      items: [{ kind: 'mcp', name: 'tracker-api', description: 'Tracks issues.' }, { kind: 'mcp', name: 'folded-mcp', description: 'Folded server.' }] },
   ];
   const makeUnreadableHome = (mode: 'actual' | 'custom', withStop = false): HomeView => {
     const base = makeFiveToolHome([sharedSkillFact, recordHeldSkillFact], { 'shared-one': makeItem('shared-one', true, []), 'record-held': makeItem('record-held', true, []) }, pluginItems);
@@ -6070,8 +6137,8 @@ test('unreadable kind rows on a tool tab show Can’t read (never a live switch)
       mode,
       mcp: {
         ...base.mcp,
-        items: [docsFact, draftFact],
-        library: { docs: makeItem('docs', true, []), draft: makeItem('draft', false, []) },
+        items: [docsFact, draftFact, foldedMcpFact, foundMcpFact],
+        library: { docs: makeItem('docs', true, []), draft: makeItem('draft', false, []), 'folded-mcp': makeItem('folded-mcp', true, []) },
         gate: withStop ? { state: 'stopped' as const, reason: mcpStop } : { state: 'ready' as const },
         problems: withStop ? [mcpStop, copProblem, codexMcpProblem] : [copProblem, codexMcpProblem],
         problemPaths: { [copProblem]: copMcpFile, [codexMcpProblem]: codexMcpFile },
@@ -6093,12 +6160,26 @@ test('unreadable kind rows on a tool tab show Can’t read (never a live switch)
     drawnTree = tree;
     return tree;
   };
+  const sectionOfRow = (tree: FakeNode, key: string) => findAll(tree, el => el.attrs.role === 'rowgroup')
+    .find(group => findNode(group, el => el.attrs['data-key'] === key))
+    ?.children.find(el => (el as FakeNode).classList?.contains('ov-section')) as FakeNode | undefined;
   try {
-    // 1. Actual home on Copilot CLI MCP tab: On & Off library rows render Can't read (no switch), plugin server keeps live switch, warning shortens to ~/ and Show in folder invokes showFile.
+    // 1. Actual home on Copilot CLI MCP tab: On, Off & Found rows with unknown presence sit under Couldn't read (no Not in Copilot CLI heading),
+    // readable standalone and folded plugin servers keep live switches under Only through a plugin / On, and warning shortens to ~/ with Show in folder.
     app.home = makeUnreadableHome('actual');
     Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'mcp', visit: 340 });
     const actualTab = drawTab('mcp', 'copilot-cli');
+    const unreadHead = findNode(actualTab, el => el.attrs['data-section'] === 'unread')!;
+    assert.ok(unreadHead, 'unreadable Copilot CLI rows sit under data-section="unread"');
+    assert.equal(textOf(findNode(unreadHead, el => el.className.includes('ov-section-title'))!), 'Couldn’t read');
+    assert.equal(textOf(findNode(unreadHead, el => el.className.includes('ov-section-count'))!), '3');
+    assert.equal(textOf(findById(actualTab, 'section-unread-info-card')!),
+      'Central Knot couldn’t confirm these copies in Copilot CLI. Their files or entries are left alone while they can’t be read.');
+    assert.equal(findNode(actualTab, el => el.attrs['data-section'] === 'away'), undefined, 'no Not in Copilot CLI heading renders when every unseen row is unread');
+    assert.deepEqual(findAll(actualTab, el => el.className.includes('section-jump-link')).map(el => [el.attrs.id, textOf(el)]),
+      [['jump-on', 'On'], ['jump-plugins', 'Only through a plugin'], ['jump-unread', 'Couldn’t read']]);
     for (const key of ['docs', 'draft']) {
+      assert.equal(sectionOfRow(actualTab, `mcp-${key}`)?.attrs['data-section'], 'unread', `${key} groups under Couldn’t read`);
       assert.equal(findById(actualTab, `switch-mcp-${key}`), undefined, `${key} has no live switch when Copilot CLI MCP is unreadable`);
       const row = findNode(actualTab, el => el.attrs['data-key'] === `mcp-${key}`)!;
       const stateEl = findNode(row, el => el.classList.contains('tab-state'))!;
@@ -6106,7 +6187,14 @@ test('unreadable kind rows on a tool tab show Can’t read (never a live switch)
       assert.equal(stateEl.attrs.title, copProblem);
       assert.equal(findNode(row, el => el.classList.contains('tool-mark'))?.dataset.state, 'unseen');
     }
+    const foundRow = findNode(actualTab, el => el.attrs['data-key'] === 'mcp-found-mcp')!;
+    assert.equal(sectionOfRow(actualTab, 'mcp-found-mcp')?.attrs['data-section'], 'unread', 'addable Found server groups under Couldn’t read');
+    assert.ok(findAll(foundRow, el => el.classList.contains('row-tag-scope')).some(el => textOf(el) === 'Not in Central Knot'), 'Found row under Couldn’t read carries Not in Central Knot pill');
+    assert.ok(findById(actualTab, 'add-mcp-found-mcp'), 'Found row under Couldn’t read keeps Add button');
+    assert.equal(sectionOfRow(actualTab, 'mcp-folded-mcp')?.attrs['data-section'], 'on', 'folded readable-plugin row stays under On');
+    assert.equal(findById(actualTab, 'switch-mcp-folded-mcp')?.attrs['aria-checked'], 'true', 'folded readable-plugin row keeps its live plugin switch');
     const pluginRow = findNode(actualTab, el => el.classList.contains('ov-plugin-row') && textOf(el).includes('tracker-api'))!;
+    assert.equal(findNode(findAll(actualTab, el => el.attrs.role === 'rowgroup').find(group => group.children.includes(pluginRow))!, el => el.classList.contains('ov-section'))?.attrs['data-section'], 'plugins');
     const pluginSwitch = findNode(pluginRow, el => el.attrs.role === 'switch')!;
     assert.equal(pluginSwitch.attrs['aria-checked'], 'true', 'readable plugin server keeps its live On switch');
     const copBand = findAll(actualTab, el => el.classList.contains('band')).find(el => textOf(el).includes('mcp-config.json'))!;
@@ -6120,9 +6208,12 @@ test('unreadable kind rows on a tool tab show Can’t read (never a live switch)
     press(copShow);
     assert.deepEqual(shownFiles, [copMcpFile]);
 
-    // 2. Non-file unseen causes (shared-skills hold and plugin-record hold) on Codex Skills tab keep their exact tooltips on Can't read.
+    // 2. Non-file unseen causes (shared-skills hold and plugin-record hold) on Codex Skills tab:
+    // read-but-record-held row (copies present) stays under On; shared-hold row (copies absent) groups under Couldn't read; both keep exact Can't read tooltips.
     Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'skills', visit: 341 });
     const codexSkillsTab = drawTab('skills', 'codex-cli');
+    assert.equal(sectionOfRow(codexSkillsTab, 'skills-shared-one')?.attrs['data-section'], 'unread', 'shared-hold row with no copy sits under Couldn’t read');
+    assert.equal(sectionOfRow(codexSkillsTab, 'skills-record-held')?.attrs['data-section'], 'on', 'read-but-record-held row stays under On');
     assert.equal(findNode(findNode(codexSkillsTab, el => el.attrs['data-key'] === 'skills-shared-one')!, el => el.classList.contains('tab-state'))?.attrs.title, sharedHoldReason);
     assert.equal(findNode(findNode(codexSkillsTab, el => el.attrs['data-key'] === 'skills-record-held')!, el => el.classList.contains('tab-state'))?.attrs.title, pluginRecordHoldReason);
 

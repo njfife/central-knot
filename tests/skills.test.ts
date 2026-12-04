@@ -2047,7 +2047,7 @@ test('Library lists an earlier version whose stored bytes are missing while ~/.a
   } finally { await box.cleanup(); }
 });
 
-test('An unreadable skills folder appears in problems, problemPaths, unread and unreadReasons with its path, and clears once readable', { skip: lockSkip }, async () => {
+test('An unreadable skills folder appears in problems, problemPaths, unread, unreadReasons and unreadPaths with its path, and clears once readable', { skip: lockSkip }, async () => {
   const box = await sandbox();
   try {
     await put(box, 'claude-cli');
@@ -2056,10 +2056,11 @@ test('An unreadable skills folder appears in problems, problemPaths, unread and 
     const expected = `Codex’s skills folder ${codexRoot} is there but could not be read. Nothing changes there until it reads again.`;
     await withLock(codexRoot, 'dir-unreadable', async () => {
       const view = await skillsView(box.context, box.tools);
-      assert.deepEqual([view.unread, view.problems, view.unreadReasons, view.problemPaths], [['codex-cli'], [expected], { 'codex-cli': expected }, { [expected]: codexRoot }]);
+      assert.deepEqual([view.unread, view.problems, view.unreadReasons, view.unreadPaths, view.problemPaths],
+        [['codex-cli'], [expected], { 'codex-cli': expected }, { 'codex-cli': codexRoot }, { [expected]: codexRoot }]);
     });
     const after = await skillsView(box.context, box.tools);
-    assert.deepEqual([after.unread, after.problems, after.unreadReasons, after.problemPaths], [[], [], undefined, undefined]);
+    assert.deepEqual([after.unread, after.problems, after.unreadReasons, after.unreadPaths, after.problemPaths], [[], [], undefined, undefined, undefined]);
   } finally { await box.cleanup(); }
 });
 

@@ -69,7 +69,7 @@ export function whatYesDoes(home: HomeView) {
     const { facts, tools } = kindSource(home, kind);
     return facts.filter(fact => fact.takeInAnswers && 'take' in fact.takeInAnswers.rule).map(fact => ({ fact, tools }));
   });
-  const gets = (fact: (typeof takes)[number]['fact'], tools: HarnessId[]) => tools.filter(tool => !fact.copies[tool] && !fact.cannot[tool] && !fact.anotherWay?.[tool]);
+  const gets = (fact: (typeof takes)[number]['fact'], tools: HarnessId[]) => tools.filter(tool => !fact.copies[tool] && !fact.plugin?.[tool] && !fact.cannot[tool] && !fact.anotherWay?.[tool]);
   const to = home.sync.managed.filter(tool => takes.some(({ fact, tools }) => gets(fact, tools).includes(tool)));
   return { takes: takes.length, to, choosing: waitingForChoice(home).length };
 }

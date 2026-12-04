@@ -122,10 +122,15 @@ export function pageRows(home: Pick<HomeView, 'pluginItems' | Page>, page: Page)
   }
   // Every tool with the plugin, so a copy without this item (Codex and an agent, another version) says so in its cell.
   for (const row of byKey.values()) for (const install of home.pluginItems ?? []) if (install.plugin === row.plugin && install.marketName === row.marketName) row.installs[install.tool] = install;
-  // One row, not two: an item that is already a row of the person's own stays that row's.
+  // One row, not two: an item that is already a row of the person's own stays that row's,
+  // unless any tool carrying a copy in this grouped plugin row has neither its own copy nor a matching fact.plugin entry (so a differing copy stays reachable).
+  const covers = (fact: LibraryFacts, row: PluginRow) => onOwnRow(fact, row)
+    && (fact.fromSource?.link === pluginLink(row.plugin, row.marketName)
+      || (Object.keys(row.copies) as HarnessId[]).every(tool =>
+        fact.copies[tool] !== undefined || (fact.plugin?.[tool]?.plugin === row.plugin && fact.plugin?.[tool]?.marketplace === row.marketName)));
   const folded = new Map<string, PluginRow[]>();
   const rows = [...byKey.values()].filter(row => {
-    const own = facts.find(fact => onOwnRow(fact, row));
+    const own = facts.find(fact => covers(fact, row));
     if (own) folded.set(own.key, [...(folded.get(own.key) ?? []), row]);
     return !own;
   }).sort((first, second) => first.name.localeCompare(second.name));

@@ -33,7 +33,7 @@ import { appendHistory, readHistory, replaceHistory } from './history.ts';
 import { isClearedSwitch, libraryAction, libraryKey } from './historyactions.ts';
 import { listed, noteAgainst, pendingEdits, plan, wantedIn } from './library.ts';
 import type { LibraryItem, Version, VersionChange } from './library.ts';
-import { copiesOf, foundFacts, lookFor, problemPathsOf, restore, runPass, sharedFileAt, unreadIn, unreadReasons } from './librarypass.ts';
+import { agreedFoundHash, copiesOf, foundFacts, lookFor, problemPathsOf, restore, runPass, sharedFileAt, unreadIn, unreadPathsOf, unreadReasons } from './librarypass.ts';
 import type { Disk, Kind, KindLibrary, Look, PassOptions, Wanted } from './librarypass.ts';
 import { libraryWords } from './libraryrow.ts';
 import { mergeServer } from './merge.ts';
@@ -79,7 +79,7 @@ type ServerLook = Look<NeutralServer, McpEntry, ServerDisk>;
 /** Reads each managed tool's settings file; `library`: the pass's record, which says what a plugin's server is linked to. */
 async function readDisk(context: ShareContext, managed: HarnessId[], library: KindLibrary): Promise<ServerDisk> {
   const disk: ServerDisk = {
-    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), shapes: new Map(), unseenNames: new Map(), namedIn: new Map(), switchedOff: new Map(),
+    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), unreadPaths: new Map(), shapes: new Map(), unseenNames: new Map(), namedIn: new Map(), switchedOff: new Map(),
     viaPlugin: await serversThroughPlugins(context, managed, library.items), switches: await readMcpSwitches(context, managed), linked: await pluginHolds(context, managed, 'mcp'),
     held: (item, tool) => {
       const linked = disk.linked(item, tool);
@@ -95,7 +95,7 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
   };
   for (const tool of managed) {
     const read = await readTool(context, tool), file = mcpFile(context, tool);
-    if (read.problem) { disk.unseen.set(`${tool}:*`, read.problem); disk.problems.push(read.problem); disk.problemPaths!.set(read.problem, file); continue; }
+    if (read.problem) { disk.unseen.set(`${tool}:*`, read.problem); disk.unreadPaths!.set(tool, file); disk.problems.push(read.problem); disk.problemPaths!.set(read.problem, file); continue; }
     const notTaken = (name: string, why: string) => {
       disk.unseen.set(`${tool}:${itemKey(name)}`, why); disk.unseenNames.set(itemKey(name), name);
       disk.namedIn.set(itemKey(name), (disk.namedIn.get(itemKey(name)) ?? new Set<HarnessId>()).add(tool));
@@ -416,8 +416,8 @@ export async function serversView(context: ShareContext, tools: HarnessId[], not
   for (const key of keys) items.push(await rowFacts(look, key, live.find(item => item.key === key), fromSource.get(key)));
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
-  const unread = unreadIn(look.disk, managed), reasons = unreadReasons(look.disk, managed), problemPaths = problemPathsOf(look.disk);
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, ...(problemPaths ? { problemPaths } : {}), unread, ...(reasons ? { unreadReasons: reasons } : {}), notices };
+  const unread = unreadIn(look.disk, managed), reasons = unreadReasons(look.disk, managed), unreadPaths = unreadPathsOf(look.disk, managed), problemPaths = problemPathsOf(look.disk);
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, ...(problemPaths ? { problemPaths } : {}), unread, ...(reasons ? { unreadReasons: reasons } : {}), ...(unreadPaths ? { unreadPaths } : {}), notices };
 }
 
 /** One entry as the page shows it (types.ts ToolCopy): the copy question quotes its summary; `ownPart` names its own fields. */
@@ -442,8 +442,10 @@ async function rowFacts(look: ServerLook, key: string, item: LibraryItem | undef
   const cannot: LibraryFacts['cannot'] = {}, plugin: NonNullable<LibraryFacts['plugin']> = {}, unseen: NonNullable<LibraryFacts['unseen']> = {};
   // A found server is asked about as taking it in would leave it: On everywhere, nothing applied yet.
   const asIf: Wanted = item ?? { key, name, on: true, except: [], applied: {} };
+  const foundHash = item ? undefined : agreedFoundHash(disk, look.managed, key);
+  const pluginMatch = item ?? (foundHash ? { key, hash: foundHash } : undefined);
   for (const tool of look.managed) {
-    const given = item && disk.viaPlugin(item, tool);
+    const given = pluginMatch && disk.viaPlugin(pluginMatch, tool);
     if (given && !slot[tool]) plugin[tool] = given;
     const copy = copiesNow?.[tool], hidden = copy?.is === 'unseen' ? copy.why : !copiesNow ? disk.unseen.get(`${tool}:${key}`) ?? disk.unseen.get(`${tool}:*`) : undefined;
     if (hidden) unseen[tool] = hidden;
