@@ -4258,6 +4258,11 @@ const makeUnlistedHome = ({ claudeOff = false, copilotOff = false, allowed = tru
       tool: 'copilot-cli', plugin: 'vers-kit', marketName: 'vers-mkt', version: '0.2.0', off: false, listed: false,
       items: [{ kind: 'skill', name: 'vers-b', description: 'Vers B.' }],
     },
+    // A plugin that is one skill alone, from a marketplace Claude Code registers, listed.
+    {
+      tool: 'claude-cli', plugin: 'solo-kit', source: '/listed-mkt', marketName: 'listed-mkt', version: '1.0.0', off: false, listed: true,
+      items: [{ kind: 'skill', name: 'solo-a', description: 'Solo A.' }],
+    },
     // Installed from the Anthropic Directory (no marketplace source).
     {
       tool: 'claude-cli', plugin: 'dir-kit', marketName: 'anthropic-plugin-directory', version: '1.0.0', off: false, listed: false,
@@ -4305,8 +4310,8 @@ const listedMarketView: PluginsView = {
     },
     {
       source: '/listed-mkt', name: 'listed-mkt', kind: 'folder', sourceLabel: '/listed-mkt', origins: ['central-knot'], readAt: OLD_AT,
-      plugins: [{ name: 'listed-kit', description: 'Listed.' }],
-      states: { 'listed-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p3' } } },
+      plugins: [{ name: 'listed-kit', description: 'Listed.' }, { name: 'solo-kit', description: 'Solo.' }],
+      states: { 'listed-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p3' } }, 'solo-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p6' } } },
       switches: { 'listed-kit': { entry: { id: 'e1', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } },
     },
   ],
@@ -4507,6 +4512,19 @@ test('a plugin its registered marketplace dropped (the listing’s gone mark): C
     assert.equal(textOf(findById(tab, `line-${goneKey}-claude-cli`)!), 'Turn the plugin off', 'Claude Code turns its copy by its own setting, listed or not');
     assert.equal(findNode(findNode(tab, el => el.attrs['data-key'] === goneKey)!, el => el.classList.contains('tab-state'))?.attrs.title,
       'Claude Code has no switch for a single skill of a plugin (on with gone-kit). Open this row for plugin controls.');
+  });
+});
+
+test('on a tool’s tab a plugin that is one item alone keeps its Whole plugin switch, and its click is that tool’s own setting too, never the plugins record’s turn', async () => {
+  await wholePluginTab(async drawTab => {
+    const soloKey = 'skills-solo-kit@listed-mkt/solo-a';
+    press(findById(drawTab('skills', 'claude-cli'), `open-${soloKey}`));
+    const solo = findById(drawTab('skills', 'claude-cli'), `enable-${soloKey}-claude-cli`)!;
+    assert.equal(solo.attrs.role, 'switch');
+    nextRefresh = async () => app.home!;
+    press(solo);
+    await settled();
+    assert.deepEqual([sentToMain.plugins, turnCalls], [['solo-kit whole-off claude-cli /listed-mkt'], []]);
   });
 });
 
