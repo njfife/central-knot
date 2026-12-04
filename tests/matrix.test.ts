@@ -5063,9 +5063,11 @@ test('Find promotes exact uninstalled catalog hits above Results (outside counts
   };
   nextSearch = async text => ({
     ready: true, home: home.home,
-    rows: text === 'alpha'
-      ? [{ id: 'skills-alpha' }, { ...hitA, item: { ...hitA.item, name: 'alpha' } }]
-      : [{ id: 'skills-alpha' }, hitA, hitB],
+    rows: text === 'only-lib'
+      ? [{ id: 'skills-alpha' }]
+      : text === 'alpha'
+        ? [{ id: 'skills-alpha' }, { ...hitA, item: { ...hitA.item, name: 'alpha' } }]
+        : [{ id: 'skills-alpha' }, hitA, hitB],
   });
   nextPlugins = async () => mockView;
   setRenderer(() => { libraryTable(); });
@@ -5079,9 +5081,23 @@ test('Find promotes exact uninstalled catalog hits above Results (outside counts
 
     const tree = libraryTable() as unknown as FakeNode;
     const sectionOrder = findAll(tree, el => el.classList.contains('ov-section')).map(el => el.dataset.section);
-    assert.deepEqual(sectionOrder, ['catalog', 'results'], 'exact uninstalled catalog hits sit above Results with no empty catalog group below');
-    assert.equal(textOf(findNode(tree, el => el.attrs.id === 'library-kind-all')!), 'All1', 'Library count excludes promoted catalog hits');
-    assert.equal(textOf(findNode(tree, el => el.dataset.section === 'results')!), 'Results1', 'Results count excludes promoted catalog hits');
+    assert.deepEqual(sectionOrder, ['catalog', 'results'], 'exact uninstalled catalog hits sit above Library results with no empty catalog group below');
+    const allSeg = findNode(tree, el => el.attrs.id === 'library-kind-all')!;
+    const skillsSeg = findNode(tree, el => el.attrs.id === 'library-kind-skills')!;
+    assert.equal(textOf(allSeg), 'All1', 'Library count excludes promoted catalog hits');
+    assert.equal(allSeg.attrs.title, 'All: 1 in your Library', 'Find kind segment tooltip scopes count to your Library');
+    assert.equal(skillsSeg.attrs.title, 'Skills: 1 in your Library');
+    const resultsSec = findNode(tree, el => el.dataset.section === 'results')!;
+    assert.equal(textOf(findNode(resultsSec, el => el.tag === 'strong')!), 'In your Library', 'Library section reads In your Library beside catalog hits');
+    assert.equal(textOf(findNode(resultsSec, el => el.classList.contains('ov-section-count'))!), '1', 'Library results count excludes promoted catalog hits');
+    assert.equal(textOf(resultsSec), 'In your Library1', 'In your Library count excludes promoted catalog hits');
+
+    // Unread warning title keeps precedence over Find's in-your-Library scope tooltip.
+    const prevUnread = home.skills.unread;
+    home.skills.unread = ['claude-cli'];
+    const unreadTree = libraryTable() as unknown as FakeNode;
+    assert.equal(findNode(unreadTree, el => el.attrs.id === 'library-kind-skills')!.attrs.title, 'Skills: 1 known; some couldn’t be read');
+    home.skills.unread = prevUnread;
 
     // Enabled catalog Install omits visible .ov-catalog-scope while preserving hover/accessible description.
     const catRows = findAll(tree, el => el.classList.contains('ov-catalog-row'));
@@ -5105,12 +5121,23 @@ test('Find promotes exact uninstalled catalog hits above Results (outside counts
     const disRow = findAll(libraryTable() as unknown as FakeNode, el => el.classList.contains('ov-catalog-row'))[0]!;
     assert.equal(textOf(findNode(disRow, el => el.classList.contains('ov-catalog-scope'))), 'This home is preview only.');
 
-    // When the Library itself has an exact match ("alpha"), Results stays first.
+    // When the Library itself has an exact match ("alpha"), In your Library stays first alongside catalog hits.
     const find2 = findById(libraryTable() as unknown as FakeNode, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
     find2.value = 'alpha';
     find2.oninput?.({ target: find2 });
     await new Promise(resolve => setTimeout(resolve, 25));
-    assert.deepEqual(findAll(libraryTable() as unknown as FakeNode, el => el.classList.contains('ov-section')).map(el => el.dataset.section), ['results', 'catalog']);
+    const alphaTree = libraryTable() as unknown as FakeNode;
+    assert.deepEqual(findAll(alphaTree, el => el.classList.contains('ov-section')).map(el => el.dataset.section), ['results', 'catalog']);
+    assert.equal(textOf(findNode(findNode(alphaTree, el => el.dataset.section === 'results')!, el => el.tag === 'strong')!), 'In your Library');
+
+    // When catalogHits is empty, the heading stays Results while kindSwitch keeps its Library scope hover.
+    const find3 = findById(libraryTable() as unknown as FakeNode, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+    find3.value = 'only-lib';
+    find3.oninput?.({ target: find3 });
+    await new Promise(resolve => setTimeout(resolve, 25));
+    const onlyLibTree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findNode(findNode(onlyLibTree, el => el.dataset.section === 'results')!, el => el.tag === 'strong')!), 'Results');
+    assert.equal(findNode(onlyLibTree, el => el.attrs.id === 'library-kind-all')!.attrs.title, 'All: 1 in your Library');
 
     // Same-name plugin items from two marketplaces never share a line result or Undo.
     nextTurnPlugin = async () => ({ done: [{ tool: 'codex-cli', plugin: 'audit-kit', report: { tool: 'codex-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }], back: [{ source: '/market-a', marketName: 'market-a', plugin: 'audit-kit', tool: 'codex-cli', action: 'uninstall' }] });
@@ -6270,7 +6297,10 @@ test('opened plugin and canonical plugin-linked rows show This <kind> switch col
     },
     {
       tool: 'copilot-cli', plugin: 'shared-docs', source: '/market', marketName: 'team', version: '1.0.0', off: false, listed: true,
-      items: [{ kind: 'mcp', name: 'docs', description: 'Command · npx docs', path: '.mcp.json', keyName: 'docs' }],
+      items: [
+        { kind: 'mcp', name: 'docs', description: 'Command · npx docs', path: '.mcp.json', keyName: 'docs' },
+        { kind: 'mcp', name: 'folded-docs', description: 'Command · npx folded-docs', path: '.mcp.json', keyName: 'folded-docs' },
+      ],
     },
   ];
   const personalFact = makeFact('code-review', { on: true, copies: { 'claude-cli': makeCopy('code-review') }, plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } });
@@ -6282,6 +6312,14 @@ test('opened plugin and canonical plugin-linked rows show This <kind> switch col
     plugin: { 'claude-cli': { plugin: 'release-helper', marketplace: 'team', name: 'linked-skill' } },
     plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['copilot-cli'], ownCopy: [] },
   });
+  const foldedMcpFact = makeFact('folded-docs', {
+    on: true,
+    except: ['codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'],
+    copies: { 'claude-cli': makeCopy('folded-docs') },
+    fromSource: { link: 'plugin:shared-docs@team' },
+    plugin: { 'copilot-cli': { plugin: 'shared-docs', marketplace: 'team', name: 'folded-docs' } },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
   const baseHome = makeFiveToolHome([personalFact, canonicalFact], {
     'code-review': makeItem('code-review', true),
     'linked-skill': { ...makeItem('linked-skill', true, ['codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']), source: 'rh-id' },
@@ -6291,7 +6329,7 @@ test('opened plugin and canonical plugin-linked rows show This <kind> switch col
     readId: 301,
     sync: { ...baseHome.sync, managed: six, present: six },
     skills: { ...baseHome.skills, tools: six },
-    mcp: { ...baseHome.mcp, tools: six },
+    mcp: { ...baseHome.mcp, tools: six, items: [foldedMcpFact], library: { ...baseHome.mcp.library, 'folded-docs': { ...makeItem('folded-docs', true, ['codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']), source: 'sd-id' } } },
     agents: { ...baseHome.agents, tools: six },
   } as HomeView;
   pluginsView = {
@@ -6357,7 +6395,7 @@ test('opened plugin and canonical plugin-linked rows show This <kind> switch col
     assert.equal(textOf(findNode(agentTree, el => el.classList.contains('details-tools-col-item'))!), 'This agent');
     assert.ok(findNode(agentTree, el => el.classList.contains('details-tools'))!.classList.contains('details-tools-plugin'));
 
-    // 3. Mixed MCP PluginRow: This MCP server heading + Copilot CLI bare-name switch visibly qualified as "Same-name servers" with full tooltip while card keeps full explanation.
+    // 3. Mixed MCP PluginRow: This MCP server heading + Copilot CLI bare-name switch visibly qualified as "Same-name servers" with clickable (?) infoMark (distinct line-info-plugin prefix, no hover-only title) while In each tool card keeps full explanation.
     const mcpId = 'mcp-shared-docs@team/docs';
     findById(libraryTable() as unknown as FakeNode, `open-${mcpId}`)!.click();
     const mcpTree = libraryTable() as unknown as FakeNode;
@@ -6365,16 +6403,35 @@ test('opened plugin and canonical plugin-linked rows show This <kind> switch col
     assert.ok(findNode(mcpTree, el => el.classList.contains('details-tools'))!.classList.contains('details-tools-plugin'));
     const copilotMcp = toolLineOf(mcpTree, 'Copilot CLI');
     const copilotLine = findNode(copilotMcp, el => el.classList.contains('details-tool-line'))!;
-    assert.equal(textOf(copilotLine), 'Same-name servers', 'Copilot CLI MCP switch visibly qualifies bare-name scope under This MCP server');
-    assert.equal(copilotLine.attrs.title, copilotByName('docs', false), 'Same-name servers carries full copilotByName tooltip');
+    assert.ok('data-info-block' in copilotLine.attrs, 'Same-name servers line marks data-info-block for infoMark placement');
+    assert.equal(copilotLine.children.filter((c): c is string => typeof c === 'string').join(''), 'Same-name servers', 'Copilot CLI MCP switch visibly qualifies bare-name scope under This MCP server');
+    assert.equal(copilotLine.attrs.title, undefined, 'Same-name servers uses infoMark card instead of competing hover-only title');
+    const pluginMark = findById(copilotLine, `line-info-plugin-${mcpId}-copilot-cli`)!;
+    assert.ok(pluginMark && pluginMark.classList.contains('info-mark'), 'PluginRow Same-name servers renders clickable infoMark with line-info-plugin prefix');
+    assert.equal(pluginMark.attrs['aria-label'], 'About Same-name servers');
+    assert.equal(pluginMark.attrs['aria-describedby'], `line-info-plugin-${mcpId}-copilot-cli-card`);
+    assert.equal(textOf(findById(copilotLine, `line-info-plugin-${mcpId}-copilot-cli-card`)!), copilotByName('docs', false), 'infoMark card carries full copilotByName explanation');
     assert.ok(textOf(findById(mcpTree, `shared-${mcpId}-card`)!).includes('Copilot CLI goes by the name'));
 
-    // 4. 1-item plugin mixed panel: Claude Code switch stays visibly qualified as "Whole plugin" under This skill.
+    // 3b. Folded canonical MCP ItemRow on Copilot CLI: Same-name servers (?) keeps canonical line-info prefix (distinct from line-info-plugin).
+    findById(libraryTable() as unknown as FakeNode, 'open-mcp-folded-docs')!.click();
+    const foldedMcpTree = libraryTable() as unknown as FakeNode;
+    const foldedCopilotLine = findNode(toolLineOf(foldedMcpTree, 'Copilot CLI'), el => el.classList.contains('details-tool-line'))!;
+    assert.equal(foldedCopilotLine.children.filter((c): c is string => typeof c === 'string').join(''), 'Same-name servers');
+    assert.equal(foldedCopilotLine.attrs.title, undefined);
+    const canonicalMark = findById(foldedCopilotLine, 'line-info-mcp-folded-docs-copilot-cli')!;
+    assert.ok(canonicalMark && canonicalMark.classList.contains('info-mark'), 'folded canonical ItemRow keeps line-info prefix');
+    assert.equal(findById(foldedCopilotLine, 'line-info-plugin-mcp-folded-docs-copilot-cli'), undefined);
+    assert.equal(textOf(findById(foldedCopilotLine, 'line-info-mcp-folded-docs-copilot-cli-card')!), copilotByName('folded-docs', false));
+
+    // 4. 1-item plugin mixed panel: Claude Code switch stays visibly qualified as plain "Whole plugin" under This skill (no spurious (?) mark).
     const soloId = 'skills-solo-kit@team/solo-skill';
     findById(libraryTable() as unknown as FakeNode, `open-${soloId}`)!.click();
     const soloTree = libraryTable() as unknown as FakeNode;
     assert.equal(textOf(findNode(soloTree, el => el.classList.contains('details-tools-col-item'))!), 'This skill');
-    assert.equal(textOf(findNode(toolLineOf(soloTree, 'Claude Code'), el => el.classList.contains('details-tool-line'))!), 'Whole plugin');
+    const soloLine = findNode(toolLineOf(soloTree, 'Claude Code'), el => el.classList.contains('details-tool-line'))!;
+    assert.equal(textOf(soloLine), 'Whole plugin');
+    assert.equal(findNode(soloLine, el => el.classList.contains('info-mark')), undefined);
 
     // 5. Canonical plugin-linked ItemRow: This skill heading, .details-tools-plugin, and placeWholeAlt carries .details-tool-whole.
     findById(libraryTable() as unknown as FakeNode, 'open-skills-linked-skill')!.click();
@@ -6432,15 +6489,47 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
   try {
     openFiles('alpha', false);
 
-    // Initial state: focused reader (.files-split without .files-list-open), button "All skills (2)", wherePaths uses .fold.details-paths.
+    // Initial state: focused reader (.files-split without .files-list-open), button "Your skills (2)" with no plugin-only tooltip, wherePaths uses .fold.details-paths.
     const first = drawnTree!;
     const split = findNode(first, el => el.classList.contains('files-split'))!;
     assert.ok(split, 'Files view marks .split with .files-split');
     assert.equal(split.classList.contains('files-list-open'), false, 'narrow Files starts in focused reader mode');
     const toggleBtn = findById(first, 'files-list-toggle')!;
-    assert.equal(textOf(toggleBtn), 'All skills (2)');
+    assert.equal(textOf(toggleBtn), 'Your skills (2)');
     assert.equal(toggleBtn.attrs['aria-expanded'], 'false');
     assert.equal(toggleBtn.attrs['aria-controls'], 'skills-list');
+    assert.equal(toggleBtn.attrs.title, undefined, 'no plugin-only tooltip when 0 plugin-only skills exist');
+    assert.equal(toggleBtn.attrs['aria-description'], undefined);
+
+    // With 1 and 2 standalone plugin-only skills, toggle keeps Your skills (2) and exposes matching title + aria-description (singular and plural).
+    const prevPluginItems = state.home!.pluginItems;
+    state.home = {
+      ...state.home!,
+      pluginItems: [{
+        tool: 'claude-cli', plugin: 'issue-tracker', source: '/market', marketName: 'team', version: '1.0.0', off: false, listed: true,
+        items: [{ kind: 'skill', name: 'triage', description: 'Triage.', path: 'skills/triage', keyName: 'triage' }],
+      }],
+    } as HomeView;
+    const onePluginBtn = findById(syncDraw(), 'files-list-toggle')!;
+    assert.equal(textOf(onePluginBtn), 'Your skills (2)');
+    assert.equal(onePluginBtn.attrs.title, 'Your 2 skills (1 plugin-only skill stays in the Library).');
+    assert.equal(onePluginBtn.attrs['aria-description'], onePluginBtn.attrs.title);
+    state.home = {
+      ...state.home!,
+      pluginItems: [{
+        tool: 'claude-cli', plugin: 'issue-tracker', source: '/market', marketName: 'team', version: '1.0.0', off: false, listed: true,
+        items: [
+          { kind: 'skill', name: 'triage', description: 'Triage.', path: 'skills/triage', keyName: 'triage' },
+          { kind: 'skill', name: 'release-notes', description: 'Notes.', path: 'skills/release-notes', keyName: 'release-notes' },
+        ],
+      }],
+    } as HomeView;
+    const twoPluginBtn = findById(syncDraw(), 'files-list-toggle')!;
+    assert.equal(textOf(twoPluginBtn), 'Your skills (2)');
+    assert.equal(twoPluginBtn.attrs.title, 'Your 2 skills (2 plugin-only skills stay in the Library).');
+    assert.equal(twoPluginBtn.attrs['aria-description'], twoPluginBtn.attrs.title);
+    state.home = { ...state.home!, pluginItems: prevPluginItems } as HomeView;
+    syncDraw();
 
     // Where each copy is uses .fold.details-paths > summary.fold-head with label before .fold-chevron, preserving manual toggle across redraws.
     const where = findNode(first, el => el.tag === 'details' && el.classList.contains('details-paths'))! as FakeNode & { open?: boolean };
@@ -6509,7 +6598,7 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
     assert.ok(alphaRow, 'reopening narrow list after Back shows alpha');
     assert.equal(alphaRow.classList.contains('selected'), true, 'alpha is selected in reopened narrow list');
 
-    // Typing a query that hides alpha, returning via Show file, and reopening All skills also clears stale Find hiding alpha.
+    // Typing a query that hides alpha, returning via Show file, and reopening Your skills also clears stale Find hiding alpha.
     (findById(drawnTree!, 'skills-find') as FakeNode & { oninput?: (e: unknown) => void }).oninput?.({ target: { value: 'beta' } });
     findById(drawnTree!, 'files-list-toggle')!.click();
     findById(drawnTree!, 'files-list-toggle')!.click();
