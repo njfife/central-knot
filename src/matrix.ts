@@ -96,13 +96,17 @@ const plugged = (t: Table) => {
 };
 
 
-/** Turns a plugin's item on or off in its tool at once, with its own switch or the whole plugin's (pluginswitch.ts). */
-function switchPluginItem(item: PluginItemAt, row: ItemRow | PluginRow) {
+/**
+ * Turns a plugin's item on or off in its tool at once, with its own switch or the whole plugin's (pluginswitch.ts). `byTool`: on a
+ * tool's tab, the whole plugin's turn and its Undo by that tool's own setting alone (app.ts runSwitches), never the plugins record's.
+ */
+function switchPluginItem(item: PluginItemAt, row: ItemRow | PluginRow, byTool = false) {
   const draft: PluginDraft = new Map();
   const on = !itemOn(item);
   clickPluginItem(draft, item);
   const ops = [...draft.values()];
-  void applyClick({ kind: kindOf(row), items: [item.name], rows: [rowKey(row)], changes: [], said: itemSaid(item, on, ops), pluginsOnly: true, plugins: { ops }, undone: undoneWords(item.name, on, names[item.tool]) });
+  void applyClick({ kind: kindOf(row), items: [item.name], rows: [rowKey(row)], changes: [], said: itemSaid(item, on, ops), pluginsOnly: true,
+    plugins: { ops, ...(byTool ? { byTool } : {}) }, undone: undoneWords(item.name, on, names[item.tool]) });
 }
 
 /** Why an item a tool has through a plugin can't be switched on this page now, if it can't: the switch itself (pluginswitch.cantSwitch), or a home that can't be written. */
@@ -111,15 +115,15 @@ const cantSwitchHere = (item: PluginItemAt) => cantSwitch(item) ?? (state.home ?
 /**
  * The item's switch in one tool, in an opened row, where a click changes only this item there (pluginline.ts): on or off, applied
  * at once, with the tool's own switch for one item or (a skill in Claude Code) the whole plugin's, which its line says first.
- * `row`: the row it is drawn in, whose kind, key and ids it takes.
+ * `row`: the row it is drawn in, whose kind, key and ids it takes; `byTool`: as switchPluginItem's.
  */
-function pluginItemSwitch(item: PluginItemAt, row: ItemRow | PluginRow) {
+function pluginItemSwitch(item: PluginItemAt, row: ItemRow | PluginRow, byTool = false) {
   const id = elId('enable', row, item.tool);
   const on = itemOn(item);
   const why = cantSwitchHere(item);
   return h('span.tool-switch', {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, on ? 'On' : 'Off'),
     // A plugin item's own switch writes no kind's record: the home's gate (cantSwitchHere asks it too).
-    toggle({ on, label: pluginItemLabel(item), disabled: why ?? writeOff(homeStops()), onchange: () => switchPluginItem(item, row), id }));
+    toggle({ on, label: pluginItemLabel(item), disabled: why ?? writeOff(homeStops()), onchange: () => switchPluginItem(item, row, byTool), id }));
 }
 /**
  * A plugin's item's switch in its tool, in words: its state there, then what a click does (pluginswitch.ts clickWords) or why it
@@ -130,14 +134,14 @@ const pluginItemLabel = (item: PluginItemAt) => `${item.name} in ${names[item.to
 /**
  * The plugin an opened row's item comes with, in one line: "varo-risk 1.10.0 · in Claude Code and Copilot CLI · Its page" (a link,
  * to look: each act is on its tool's line), each tool's version where they differ; where no marketplace here lists it, `handled`
- * says where it is installed and how the tools handle it instead (pluginrows.ts handledWhere).
+ * says it instead, given the tools as this strip names them, each with its version where they differ (pluginrows.ts handledWhere).
  */
-function pluginStrip(plugin: string, marketName: string, installs: InstalledPlugin[], id: string, handled?: string) {
+function pluginStrip(plugin: string, marketName: string, installs: InstalledPlugin[], id: string, handled?: (installedIn: string) => string) {
   const versions = new Set(installs.map(install => install.version)), one = versions.size === 1 ? [...versions][0] : undefined;
   const tools = installs.sort((first, second) => byToolOrder(first.tool, second.tool)).map(install => `${names[install.tool]}${!one && install.version ? ` ${install.version}` : ''}`);
   const source = installs.find(install => install.listed)?.source, listed = installs.some(install => install.listed) || !!listingOf(plugin, marketName, source);
   const page = listed ? [h('button.inline-link', { type: 'button', id, onclick: (event: Event) => { event.stopPropagation(); openPlugin({ source, plugin, marketplace: marketName }); } }, 'Its page')] : [];
-  const where = !listed && handled ? handled : tools.length ? `in ${andList(tools)}` : 'installed in no tool here';
+  const where = !listed && handled ? handled(andList(tools)) : tools.length ? `in ${andList(tools)}` : 'installed in no tool here';
   const parts: Child[] = [`${plugin}${one ? ` ${one}` : ''}`, where, ...page];
   return h('p.details-limits.details-note.details-part.plugin-strip', {}, icon('puzzle', 12, 'tone-muted'),
     h('span', {}, ...parts.flatMap((part, at) => (at ? [h('span.meta-dot', { 'aria-hidden': 'true' }, '·'), part] : [part]))));
@@ -156,7 +160,8 @@ export function lineFacts(kind: PartKind, plugin: string, marketName: string, to
     ? knownSource ?? undefined
     : through?.install.source ?? installed?.source ?? state.home?.pluginItems?.find(install => install.plugin === plugin && install.marketName === marketName && install.source)?.source;
   const box = lineBox(plugin, marketName, known, tool), yours = withYours && state.home ? yoursIn(state.home, plugin, marketName, tool, takesPlugins(tool) ? undefined : box.parts?.skillNames) : undefined;
-  return { tool, kind, plugin, marketName, through, installed, box: box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}) };
+  const dropped = !!box.entry && cantInstallAgain(box.entry, plugin) === 'gone';
+  return { tool, kind, plugin, marketName, through, installed, box: box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}), ...(dropped ? { dropped } : {}) };
 }
 /** A tool's line's facts as lineFacts reads them: with the listing's source a turn names, and the listing (`entry`) its Uninstall… acts on. */
 type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
@@ -169,7 +174,8 @@ const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?
  * beside Put only <item> here, the whole plugin's placement as a quiet second act after its words (`alt`); while its click waits or
  * runs, what it is doing, then its result with its Undo (resultLine: pluginstate.ts LineResult). Every button waits its turn in the
  * page's list (turnFromLine), but for a `turn` (on a tool's own tab, `asSwitch`: Turn the plugin off / on of an item it loads whole),
- * applied at once as the item's switch is (switchPluginItem). `t`: the table a plugin's row is drawn in, whose details Put only keeps open (keepOpenAcross).
+ * applied at once by that tool's own setting alone, as a whole-plugin switch there is (switchPluginItem `byTool`). `t`: the table a
+ * plugin's row is drawn in, whose details Put only keeps open (keepOpenAcross).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t?: Table) {
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
@@ -221,11 +227,11 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const links: HTMLElement[] = [];
   if (control.control === 'turn' && facts.through) {
     const item = facts.through, why = busy || (cantSwitchHere(item) ?? writeOff(homeStops()));
-    const link = smallAction(control.label, elId('line', row, facts.tool), () => switchPluginItem(item, row), '.details-tool-alt.details-tool-act', why);
+    const link = smallAction(control.label, elId('line', row, facts.tool), () => switchPluginItem(item, row, true), '.details-tool-alt.details-tool-act', why);
     if (!why) link.title = control.title;
     links.push(link);
   }
-  if (control.control === 'switch' && facts.through) controls.push(pluginItemSwitch(facts.through, row));
+  if (control.control === 'switch' && facts.through) controls.push(pluginItemSwitch(facts.through, row, t?.tool === facts.tool && !ownSwitch(facts.through)));
   if (facts.through && control.control !== 'switch') {
     controls.push(h('span.tool-switch', {}, h('span.tool-switch-word.tool-switch-word-own', {}, facts.through.install.off ? 'Off' : 'On')));
   }
@@ -471,7 +477,8 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
       row.kind === 'mcp' && row.description ? h('dl.details-definition', {}, h('dt', {}, 'Type'), h('dd', {}, type === 'Command' ? 'Command (stdio)' : type), h('dt', {}, type === 'Command' ? 'Command' : 'URL'), h('dd.mono', {}, rest.join(' · ')))
         : row.description ? h('p.details-description.details-description-whole', {}, row.description) : null,
       excerptLine(t, row),
-      pluginStrip(row.plugin, row.marketName, Object.values(row.installs).filter(install => !!install), elId('open-whole', row), handledWhere(row, lines.some(({ line }) => line.turns)))),
+      pluginStrip(row.plugin, row.marketName, Object.values(row.installs).filter(install => !!install), elId('open-whole', row),
+        installedIn => handledWhere(row, installedIn, lines.some(({ line }) => line.turns)))),
     tools.length ? toolsHead(elId('shared', row),
       pluginToolsCard(undefined, { itemOnly: lines.some(({ line }) => line.itemOnly), itemSwitch: lines.some(({ line }) => line.itemSwitch),
         follows: lines.find(({ line }) => line.follows)?.line.follows?.plugin, switchNotes, notes }), itemCol) : null,
@@ -3015,13 +3022,11 @@ const undoneWords = (name: string, on: boolean, where: string) => (on ? `Undone:
 
 /**
  * Static state in a tool-tab row's switch column when that tool loads the plugin whole (no per-item switch: Claude Code skills,
- * Copilot CLI agents). Its hover sends to the opened row for controls where its line has one (pluginline.ts hasIt, asked as that
- * line asks it, with the listing as read so far), else for details.
+ * Copilot CLI agents). Its opened line always turns the plugin there (pluginline.ts hasIt `asSwitch`), which its hover sends to.
  */
 function tabWholePluginState(item: PluginItemAt) {
-  const { plugin, marketName, source } = item.install, on = itemOn(item);
-  const line = lineControl({ tool: item.tool, kind: item.kind, plugin, marketName, through: item, box: lineBox(plugin, marketName, source, item.tool).box, asSwitch: true });
-  const title = `${noSingleSwitch(item.tool, item.kind)} (${on ? `on with ${plugin}` : `${plugin} is off`}). Open this row for ${line.control === 'none' ? 'details' : 'plugin controls'}.`;
+  const on = itemOn(item), plugin = item.install.plugin;
+  const title = `${noSingleSwitch(item.tool, item.kind)} (${on ? `on with ${plugin}` : `${plugin} is off`}). Open this row for plugin controls.`;
   return h('span.tab-state', { title }, on ? 'With plugin' : 'Plugin off');
 }
 

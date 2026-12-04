@@ -3,7 +3,7 @@
 // only this item in that tool (pluginswitch.ts click, as before); a button where a click acts on the whole plugin (Install
 // <plugin>, Put its <kinds> here, Turn the plugin on or off; matrix.ts pluginLine draws static On/Off beside a non-switch installed
 // line), with only what the button and tool name don't already say; on a tool's own tab, an item that tool loads only whole gets its
-// switch's click as a button instead (`turn`, the row drawing no switch: hasIt); where the tool lacks the plugin, the item is known and the tool
+// switch's click as a button instead (`turn`, the row drawing no switch: hasIt), by that tool's own setting alone; where the tool lacks the plugin, the item is known and the tool
 // holds its kind, `place` with `only` (drawn as an Off switch for Put only <item> here in matrix.ts pluginLine) and Install whole
 // plugin or Put <plugin>'s items here as a quiet second act (`alt`); a sentence alone where nothing can be done. A placement
 // follows the plugin (act `place`): said once in “In each tool” (matrix.ts pluginDetails / details, from `follows`), never on each line.
@@ -34,7 +34,7 @@ export type LineAct = 'install' | 'place' | 'keep-out' | 'let-in';
  */
 export type LineControl = ({ control: 'switch'; sentence: string }
   | { control: 'button'; act: LineAct; label: string; sentence: string; title: string; only?: Pick<YourName, 'kind' | 'key'>; alt?: LineAlt }
-  /** The whole plugin's turn by the item's own switch's click (pluginswitch.ts click: the tool's own setting, there only), on a tool's tab. */
+  /** On a tool's tab, the whole plugin's turn by the item's switch's click (pluginswitch.ts click), by that tool's own setting alone (matrix.ts switchPluginItem `byTool`). */
   | { control: 'turn'; label: string; sentence: string; title: string }
   /** `title`: the reason behind a short `sentence`, on its hover. */
   | { control: 'none'; sentence: string; title?: string }) & { uninstallTitle?: string };
@@ -78,6 +78,8 @@ export interface LineFacts {
   offeredItems?: OfferedPart[];
   /** The line is on the tool's own tab, where the row of an item it loads only whole draws no switch: its line turns the plugin (hasIt). */
   asSwitch?: boolean;
+  /** The listing's catalog was read and no longer lists the plugin, which a tool still has (pluginstatus.ts cantInstallAgain `gone`). */
+  dropped?: boolean;
 }
 
 const button = (act: LineAct, label: string, sentence: string, title: string): Extract<LineControl, { control: 'button' }> => ({ control: 'button', act, label, sentence, title });
@@ -103,8 +105,8 @@ export function lacksIt(install: InstalledPlugin, kind: PartKind, shownOn?: stri
 }
 
 const unlisted = (marketName: string) => `its marketplace “${marketName}” isn’t added in Central Knot or in any tool here`;
-/** Why no listing has a plugin the tool has installed: its marketplace isn't added, or (registered there, a source) no longer lists it. */
-const notListed = (item: PluginItemAt, marketName: string) => (item.install.source ? `its marketplace “${marketName}” no longer lists ${item.install.plugin}` : unlisted(marketName));
+/** Why it can't go into a tool from here: its marketplace's catalog no longer lists it (`dropped`, its evidence), or no listing here has it. */
+const missing = ({ dropped, marketName, plugin }: LineFacts) => (dropped ? `its marketplace “${marketName}” no longer lists ${plugin}` : unlisted(marketName));
 /** The line's words beside Turn the plugin off: what else of the plugin turns with this item there. */
 const withPlugin = (item: PluginItemAt) => { const also = wholeAlso(item).words; return also ? `With the plugin · ${also}` : 'With the plugin'; };
 /** Whether the plugin brings anything in its tool besides this item: another item, or hooks. */
@@ -123,19 +125,18 @@ function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   const tool = names[item.tool], plugin = item.install.plugin, note = claudeSkillNote(item, facts);
   const reply = <T extends LineControl>(ctrl: T): T => (note ? { ...ctrl, uninstallTitle: note } : ctrl);
   // On the tool's own tab, an item it loads only whole has no switch on its row: this line turns the plugin as that switch did, by
-  // its click (the tool's own setting, there only), wherever that can run. Without a source the tool turns it by its installed id,
-  // whatever lists it; with one the plugins record turns it, which needs its listing, open (app.ts runSwitches).
-  const asSwitch = !!facts.asSwitch && !ownSwitch(item) && (!item.install.source || (typeof box === 'object' && !box.off));
+  // that tool's own setting for its installed id alone (matrix.ts switchPluginItem `byTool`), whatever lists it.
+  const asSwitch = !!facts.asSwitch && !ownSwitch(item);
   const whole = wholeTurn(item);
   const turn = (label: string, sentence: string): LineControl => ({ control: 'turn', label, sentence, title: `Turns ${whole}.` });
   // Installed whole and off: shown one way, whoever turned it off; one click ticks its box (marketplaces.ts turn let-in).
   if (item.install.off) {
-    if (asSwitch) return reply(turn('Turn the plugin on', 'Kept installed'));
-    if (box === 'unlisted') return reply(none(marketName === DIRECTORY ? FROM_DIRECTORY : `Off in ${tool}. ${capital(notListed(item, marketName))}, so it can’t be turned on from here.`));
+    if (asSwitch) return reply(turn('Turn the plugin on', 'Installed'));
+    if (box === 'unlisted') return reply(none(marketName === DIRECTORY ? FROM_DIRECTORY : `Off in ${tool}. ${capital(unlisted(marketName))}, so it can’t be turned on from here.`));
     if (box === 'ambiguous') return reply(none(`Off in ${tool}. ${twoNamed(marketName, plugin)}, so which one to turn on can’t be told here.`));
     if (box?.off) return reply(none(box.off));
     if (!box) return reply(none(`Off in ${tool}.`));
-    return reply(button('let-in', 'Turn the plugin on', 'Kept installed', `Turns ${plugin} on in ${tool}.`));
+    return reply(button('let-in', 'Turn the plugin on', 'Installed', `Turns ${plugin} on in ${tool}.`));
   }
   // The switch: a click that turns this item alone, one that can't be written (said beside it), and a plugin that is this item alone.
   const held = cantSwitch(item);
@@ -143,7 +144,7 @@ function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   if (!whole) return reply({ control: 'switch', sentence: '' });
   if (!bringsMore(item)) return reply({ control: 'switch', sentence: 'Whole plugin' });
   if (asSwitch) return reply(turn('Turn the plugin off', withPlugin(item)));
-  if (box === 'unlisted') return reply(none(marketName === DIRECTORY ? FROM_DIRECTORY : `${capital(notListed(item, marketName))}, so it can’t be turned off from here.`));
+  if (box === 'unlisted') return reply(none(marketName === DIRECTORY ? FROM_DIRECTORY : `${capital(unlisted(marketName))}, so it can’t be turned off from here.`));
   if (box === 'ambiguous') return reply(none(`${twoNamed(marketName, plugin)}, so which one to turn off can’t be told here.`));
   if (box?.off) return reply(none(box.off));
   if (!box) return reply(none(''));
@@ -157,8 +158,8 @@ function install(facts: LineFacts): LineControl {
   // is off only for installing (installOnly).
   const placeable = typeof box === 'object' && !box.ticked && (!box.off || !!box.installOnly);
   if (!loadsKind(tool, kind)) return (placeable && putOnly(facts)) || none(`${where} doesn’t load a plugin’s ${partWords[kind][1]}.`);
-  // No listing: the opened row's strip says why once (matrix.ts pluginStrip), each line its short status, the reason on its hover.
-  if (box === 'unlisted') return none('Can’t install here', `Not installed in ${where}. ${marketName === DIRECTORY ? 'It comes from the Anthropic Directory, which only Claude Code installs from.' : `${capital(unlisted(marketName))}, so it can’t be installed from here.`}`);
+  // No listing, or its catalog dropped it: each line its short status, the reason on its hover (the strip says it once where unlisted).
+  if (box === 'unlisted' || facts.dropped) return none('Can’t install here', `Not installed in ${where}. ${marketName === DIRECTORY && !facts.dropped ? 'It comes from the Anthropic Directory, which only Claude Code installs from.' : `${capital(missing(facts))}, so it can’t be installed from here.`}`);
   if (box === 'ambiguous') return none(`Not installed in ${where}. ${twoNamed(marketName, plugin)}, so which one to install it from can’t be told here.`);
   if (box?.off) return (placeable && putOnly(facts)) || none(box.off);
   if (!box || box.ticked) return none(`Not installed in ${where}.`);
@@ -218,7 +219,7 @@ export function placeWhole(facts: LineFacts): { label: string; alt: LineAlt; tit
 function place(facts: LineFacts): LineControl {
   const { tool, plugin, marketName, box, yours = [] } = facts;
   const where = names[tool];
-  if (box === 'unlisted') return none('Can’t put here', `${where} takes no plugins, and ${unlisted(marketName)}, so its items can’t be put there.`);
+  if (box === 'unlisted' || facts.dropped) return none('Can’t put its items here', `${where} takes no plugins, and ${missing(facts)}, so its items can’t be put there.`);
   if (box === 'ambiguous') return none(`${where} takes no plugins, and ${twoNamed(marketName, plugin).replace(/^M/, 'm')}, so which one to put its items from can’t be told here.`);
   if (box?.off) return none(box.off);
   if (!box) return none(`${where} takes no plugins.`);

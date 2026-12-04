@@ -34511,6 +34511,70 @@ async function pluginAloneFlow() {
 }
 
 /**
+ * On a tool's tab, Turn the plugin off / on of an item that tool loads only whole is that tool's own switch for the plugin and
+ * nothing else (pluginline.ts hasIt's `turn`, app.ts runSwitches by each tool's own setting): release-helper installed in Claude
+ * Code from a marketplace it registers, its only whole install, and release-notes put alone in Codex. Turn the plugin off on
+ * Claude Code's Skills tab turns Claude Code's setting alone; Codex's copy, Central Knot's records and History stay as they were,
+ * through the click and through its Undo.
+ */
+async function tabWholeTurnFlow() {
+  const market = join(scratch, 'market-tab-turn'), tools = join(scratch, 'tools-tab-turn'), home = join(scratch, 'home-tab-turn'), data = join(scratch, 'tab-turn-data');
+  const plugin = 'release-helper', inPlugin = path => join(market, 'plugins', plugin, path), skills = ['release-notes', 'changelog-check'];
+  writeMarket(market, 'ck-test-market');
+  for (const name of skills) { mkdirSync(inPlugin(`skills/${name}`), { recursive: true }); writeFileSync(inPlugin(`skills/${name}/SKILL.md`), text(name)); }
+  writeClaudeInstall(home, 'ck-test-market', plugin, '0.4.1', Object.fromEntries(skills.map(name => [`skills/${name}/SKILL.md`, text(name)])));
+  writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'ck-test-market': { source: { source: 'git', url: market } } }));
+  for (const folder of ['.copilot', '.codex', '.pi/agent', '.config/opencode', '.gemini/config', '.central-knot']) mkdirSync(join(home, folder), { recursive: true });
+  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  writeFileSync(join(home, '.central-knot/plugins.json'), `${JSON.stringify({ formatVersion: 1, tools: six, knows: six, plugins: [{ id: 'seeded-release', source: market, marketName: 'ck-test-market', plugin, on: true, except: six.slice(1) }] }, null, 2)}\n`);
+  writePluginStandIns(tools, market);
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
+  writeFileSync(join(data, 'marketplaces.json'), JSON.stringify([market]));
+  const a = await launch(data, [], tools, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  const until = async (test, tries = 150) => { for (let at = 0; at < tries && !(await test()); at++) await wait(100); };
+  const idle = async () => { await until(() => a.run(`document.body.dataset.busy !== 'true' && !/(Waiting to|Installing|Putting|Removing|Turning) /.test(document.querySelector('.details')?.textContent ?? '')`), 300); await a.settle(); };
+  const notes = `${plugin}@ck-test-market/release-notes`, codexCopy = join(home, '.codex/skills/release-notes/SKILL.md'), id = `${plugin}@ck-test-market`;
+  const enabledInClaude = () => { const settings = join(home, '.claude/settings.json'); return existsSync(settings) ? JSON.parse(readNow(settings)).enabledPlugins?.[id] : undefined; };
+  // What the turn must leave as it was: Codex's copy, Central Knot's records of plugins and skills, and History.
+  const kept = () => [readNow(codexCopy), ...['plugins.json', 'skills.json', 'history.json'].map(file => { const path = join(home, '.central-knot', file); return existsSync(path) ? readNow(path) : null; })];
+  // release-notes alone in Codex, by its line in the Library.
+  await openKind(a, 'skills');
+  await until(() => a.exists(byId(rowPart('open', 'skills', notes))));
+  await a.click(byId(rowPart('open', 'skills', notes)));
+  await until(() => a.exists(byId(rowPart('line', 'skills', notes, 'codex-cli'))));
+  await a.click(byId(rowPart('line', 'skills', notes, 'codex-cli')));
+  await until(() => existsSync(codexCopy));
+  await idle();
+  same('release-notes put alone in Codex, release-helper on in Claude Code', [existsSync(codexCopy), enabledInClaude() !== false], [true, true]);
+  // On Claude Code's Skills tab: the row says With plugin; its line turns the plugin there.
+  await a.click('#nav-harnesses');
+  await a.click('#harness-claude-cli');
+  await a.click('#harness-tab-skills');
+  await until(() => a.exists(byId(rowPart('open', 'skills', 'release-notes'))));
+  await a.click(byId(rowPart('open', 'skills', 'release-notes')));
+  const turn = byId(rowPart('line', 'skills', 'release-notes', 'claude-cli'));
+  await until(() => a.exists(`${turn}:not([disabled])`));
+  same('its line on Claude Code’s tab offers Turn the plugin off', await a.text(turn), 'Turn the plugin off');
+  const before = kept(), callsBefore = readNow(join(home, 'claude-calls.txt'));
+  await a.click(turn);
+  await until(() => enabledInClaude() === false);
+  await idle();
+  const said = (await a.text('#header [data-outcome] .band-text')) ?? '';
+  same('Turn the plugin off turns Claude Code’s own setting alone: Codex’s copy, the records and History as they were, one disable run, said for Claude Code',
+    [enabledInClaude(), kept(), readNow(join(home, 'claude-calls.txt')).slice(callsBefore.length), /off in Claude Code/.test(said), /Codex/.test(said)],
+    [false, before, `plugin disable ${id} --scope user\n`, true, false]);
+  await a.click('#outcome-undo-plugin');
+  await until(() => enabledInClaude() === true);
+  await idle();
+  same('its Undo turns it back on in Claude Code alone: Codex’s copy, the records and History still as they were',
+    [enabledInClaude(), kept(), readNow(join(home, 'claude-calls.txt')).slice(callsBefore.length)],
+    [true, before, `plugin disable ${id} --scope user\nplugin enable ${id} --scope user\n`]);
+  same('no page errors, a tool tab’s whole-plugin turn', a.pageErrors, []);
+  await a.quit();
+}
+
+/**
  * Step 15a: one-click Open file on closed skill rows (Library list and a tool's Skills tab), with every file of the skill's
  * folder as wrapping tabs, text/binary/cap states, real path footer (or Stored in Central Knot when Off), Escape/close mark,
  * and tasks 3 and 7 one click from the closed row without opening the row's details.
@@ -38556,7 +38620,7 @@ const groups = [
   [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
-  [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
+  [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.
 const runs = flow => flow !== crashFlow || (canWriteRealHome && crashRounds > 0);
