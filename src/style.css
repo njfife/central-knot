@@ -2618,7 +2618,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details.details-grid .details-tool-head { grid-template-columns: 124px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
 .details-tool-head > .details-tool-actions { display: inline-flex; align-items: center; gap: 12px; justify-self: end; }
 .details-tools-plugin .details-tool-head > .details-tool-actions { --tool-pad-y: 6px; align-self: stretch; min-width: 108px; margin: calc(0px - var(--tool-pad-y)) 0; padding: var(--tool-pad-y) 0 var(--tool-pad-y) 12px; border-left: 1px solid var(--line); justify-content: flex-end; }
-.ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head > .details-tool-actions { background: color-mix(in oklab, var(--ink) 2.5%, var(--surface)); }
+/* The Library's switch column, tinted; its shadow carries the tint over the line's 12px end padding to the card's edge. */
+.ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head > .details-tool-actions { --column-tint: color-mix(in oklab, var(--ink) 2.5%, var(--surface)); background: var(--column-tint); box-shadow: 12px 0 0 var(--column-tint); }
 @media (max-height: 600px) { .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tools-plugin .details-tool-head > .details-tool-actions { --tool-pad-y: 5px; } }
 .details-tools-plugin .details-tool:has(> :nth-child(2)) > .details-tool-head > .details-tool-actions { margin-bottom: 0; padding-bottom: 0; }
 .details-tools { container-type: inline-size; }
@@ -2630,14 +2631,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
   .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { align-self: center; min-width: 0; margin-block: 0; padding-block: 0; padding-left: 0; border-left: 0; }
-  .ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { background: none; }
+  .ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { background: none; box-shadow: none; }
 }
 @container (max-width: 440px) {
   .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
   .details-tools-plugin .details-tool-head > .details-tool-actions { align-self: center; min-width: 0; margin-block: 0; padding-block: 0; padding-left: 0; border-left: 0; }
-  .ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head > .details-tool-actions { background: none; }
+  .ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head > .details-tool-actions { background: none; box-shadow: none; }
 }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 5px 8px; }

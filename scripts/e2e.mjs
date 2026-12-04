@@ -34183,13 +34183,14 @@ async function pluginAloneFlow() {
       toolsWidth: Math.round(tools?.getBoundingClientRect().width ?? 0),
       borders: [...new Set(borderWidths)],
       tinted: bgs.length === 1 && bgs[0] !== 'rgba(0, 0, 0, 0)' && bgs[0] !== surfaceBg,
+      tintToEdge: actions.length > 0 && actions.every(el => { const st = getComputedStyle(el); return st.boxShadow.includes(st.backgroundColor) && st.boxShadow.includes('12px 0px 0px'); }),
       clearBg: bgs.length === 1 && bgs[0] === 'rgba(0, 0, 0, 0)',
     };
   })()`);
   const cols860 = await pluginColsCheck('860');
-  same('at 860×560 opened plugin row shows This skill heading, vertical switch-column divider + subtle tint, crisp interactive Off word, a calmer whole-plugin underline, and distinct act/whole classes',
-    [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.wholeUnderlineCalm, cols860.interactiveWordWeight, cols860.interactiveStrongerThanOwn, cols860.rightAligned, cols860.borders, cols860.tinted],
-    ['This skill', true, true, true, true, '500', true, true, ['1px'], true]);
+  same('at 860×560 opened plugin row shows This skill heading, vertical switch-column divider + subtle tint to the card’s edge, crisp interactive Off word, a calmer whole-plugin underline, and distinct act/whole classes',
+    [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.wholeUnderlineCalm, cols860.interactiveWordWeight, cols860.interactiveStrongerThanOwn, cols860.rightAligned, cols860.borders, cols860.tinted, cols860.tintToEdge],
+    ['This skill', true, true, true, true, '500', true, true, ['1px'], true, true]);
   same('the opened row’s two acts on Copilot CLI’s line fit at 860', await a.run(CUT_OFF), []);
   // At 780×560 sidebar open (441–560px container width): single-control rows keep divider + tint.
   await sizeTo(a, 780, 560);
