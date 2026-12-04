@@ -1620,3 +1620,13 @@ test('Remove result band offers Undo using api().look() (never refresh), focuses
     await box.cleanup();
   }
 });
+
+test('Library sources CSS keeps synced item switches inline in a top-aligned two-column grid at every width without gating on 900px', async () => {
+  const css = await readFile(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /@container\s+content\s*\(\s*width\s*>=\s*900px\s*\)\s*\{[^}]*\.source-name-main/,
+    '.source-name-main is not gated behind @container content (width >= 900px)');
+  assert.match(css, /\.source-name-main:has\(>\s*\.source-name-state\s*>\s*\.switch\)\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto[^}]*align-items:\s*start/,
+    'synced switch rows use a top-aligned two-column grid');
+  assert.match(css, /\.source-name-state:has\(>\s*\.switch\)\s*\{[^}]*justify-self:\s*end[^}]*white-space:\s*nowrap/,
+    'switch state stays flush-right and single-line');
+});

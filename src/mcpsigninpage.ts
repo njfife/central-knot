@@ -10,16 +10,17 @@
 // and sign-in said lives in app.ts state.mcpSignin for the home it was made in, with compact per-copy outcomes persisted in
 // userData/app-settings.json (skipped for Practice; never under `.central-knot/`). The rows keep the places they had when he came to the page (inPlace). The rows, the
 // columns, which cells a check holds for, the cells' words, which cells a row has (cellTools), which rows are local or have a
-// sign-in in hand, the count, each column's tooltip time and the page summary's time (columnCheckedAt, summaryCheckedAt), the
-// line, the cards and the commands are mcpsignin.ts's; what the page shows of its rows (rowsShown), the controls', `MCP server`,
-// a head's `In a session`, Local under an unfolded name, `Local servers`, `Showing needed`, the marks' labels, a check's refusal band and
-// the empty state are this file's. The sidebar's count is the page's (mcpsignin.ts neededInHome).
+// sign-in in hand, the count, each column's tooltip time and unconfirmed-session state (columnCheckedAt, columnUnconfirmed,
+// summaryCheckedAt), the line, the cards and the commands are mcpsignin.ts's; what the page shows of its rows (rowsShown), the
+// controls', `MCP server`, a head's `In a session`, Local under an unfolded name, `Local servers`, `Showing needed`, the marks'
+// labels (including pairing `okMark` with `whyMark` when a signed-in cell carries `why`), a check's refusal band and the empty state
+// are this file's. The sidebar's count is the page's (mcpsignin.ts neededInHome).
 import { pinnedRows, rerender, state } from './app.ts';
 import { brandMark } from './brand.ts';
 import { afterLayout, button, emptyState, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { pin } from './itemrow.ts';
-import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, connectedCard, grouped, IN_SESSION, inSessionWhy, isLocalRow, LOCAL_CARD, offersSignin,
+import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, checkedNames, checkLine, columnCheckedAt, columnUnconfirmed, connectedCard, grouped, IN_SESSION, inSessionWhy, isLocalRow, LOCAL_CARD, offersSignin,
   rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, UNCONFIRMED, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { outcomeBand, pluginTag } from './matrix.ts';
@@ -214,7 +215,7 @@ function columnHead(tool: HarnessId, checkable: boolean, does: string | undefine
   const title = [checked ? `Checked ${timeOrDay(checked)}` : '', does ?? ''].filter(Boolean).join('\n') || undefined;
   const home = state.home, why = home && inSessionWhy(tool, { home, platform: pagePlatform(navigator.userAgent), checks: state.mcpSignin });
   const session = IN_SESSION[tool] && [why, IN_SESSION[tool]!.card].filter(Boolean).join(' ');
-  const answer = state.mcpSignin.columns[tool]?.answer, unconfirmed = !!answer && !('fallback' in answer) && answer.unconfirmed;
+  const unconfirmed = checkable && columnUnconfirmed(state.mcpSignin, tool);
   return h('th.signin-head', { scope: 'col', 'data-tool': tool },
     h('span.signin-head-box', {},
       h('span.signin-tool', {}, brandMark(tool, 14),
@@ -261,17 +262,21 @@ function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: b
   // opens below the words (dom.ts infoMark data-info-block), a reason's below the whole cell, clear of its Try again.
   const block = { 'data-info-block': '' }, plain = !says.why && !says.act;
   const unchecked = plain && says.words === 'Not checked', session = plain && says.words === '—';
-  const local = plain && says.words === 'Local', ok = plain && (Object.values(SAID).includes(says.words) || local);
+  const local = plain && says.words === 'Local';
+  const ok = !says.act && (Object.values(SAID).includes(says.words) || local);
   if (unchecked) onUnchecked?.();
   const okWord = local ? 'Local server' : says.words;
   const okMark = ok ? infoMark(`signin-ok-${id}`, okWord, okWord, { face: icon('check', 14), look: 'signin-ok' }) : null;
   if (okMark) { const btn = okMark.querySelector('.info-mark')!; btn.setAttribute('aria-label', okWord); btn.removeAttribute('aria-describedby'); btn.setAttribute('title', ''); }
+  const whyMark = says.why ? infoMark(`signin-why-${id}`, ok ? `${toolNames[tool]}’s sign-in` : `what ${toolNames[tool]} said`, says.why) : null;
+  if (ok && whyMark) whyMark.querySelector('.info-mark')!.setAttribute('title', '');
+  const face = unchecked ? h('span.signin-unchecked', { role: 'img', 'aria-label': 'Not checked' }, '•')
+    : session ? h('span.signin-session-mark', { role: 'img', 'aria-label': says.title ?? `In ${toolNames[tool]}` }, '—')
+      : okMark ? (whyMark ? h('span.signin-keep', {}, okMark, whyMark) : okMark)
+        : keep(says.words, whyMark);
   return h(`td.signin-cell${says.tone ? `.tone-${says.tone}` : ''}`, { id: `signin-cell-${id}`, title: says.title ?? (unchecked || ok ? okWord : undefined), ...(says.why ? block : {}) },
-    h('span.signin-words', says.why ? {} : block,
-      unchecked ? h('span.signin-unchecked', { role: 'img', 'aria-label': 'Not checked' }, '•')
-        : session ? h('span.signin-session-mark', { role: 'img', 'aria-label': says.title ?? `In ${toolNames[tool]}` }, '—')
-          : okMark ?? keep(says.words, says.why ? infoMark(`signin-why-${id}`, `what ${toolNames[tool]} said`, says.why) : null),
-    says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
+    h('span.signin-words', says.why ? {} : block, face,
+      says.when ? [' ', h('span.signin-when', {}, says.when)] : null, says.act ? null : copy),
     says.act ? h('span.signin-acts', {}, says.note ? h('span.signin-when', {}, says.note) : null, actButton(tool, row, says.act, `signin-act-${id}`), copy) : null,
     shown ? h('code.signin-command', {}, shown) : null);
 }

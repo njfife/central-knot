@@ -9032,6 +9032,82 @@ async function sourcesFlow() {
     (await a.text('.source-confirm') ?? '').includes('Remove this source? Its skills, agents and MCP servers stay in Central Knot as they are')
     && await a.exists(`#source-${kitId} #source-sync-info-${kitId}`), await a.text('.source-rows'));
   await a.click(`#source-remove-cancel-${id}`);
+  const setRail = async rail => { if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle'); };
+  const sourcesShot = async (name, [width, height], theme, rail, ready = async () => {}) => {
+    if (!shots) return;
+    await sizeTo(a, width, height);
+    await setRail(rail);
+    await ready();
+    await a.run(`window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+    await wait(80);
+    await a.shot(name);
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await wait(80);
+    await fullSize(a);
+  };
+  const sourcesSwitchFit = async (label, switchSelectors, { waitingSelector, expectWrap = false } = {}) => {
+    for (const rail of [false, true]) {
+      await sizeTo(a, ...SMALLEST);
+      await setRail(rail);
+      const how = rail ? 'rail' : 'open';
+      const problems = await a.run(`(() => {
+        const out = [];
+        const textRects = el => { const r = document.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter(b => b.width > 0 && b.height > 0); };
+        for (const sel of ${JSON.stringify(switchSelectors)}) {
+          const row = document.querySelector(sel);
+          if (!row) { out.push('missing switch row: ' + sel); continue; }
+          const main = row.querySelector('.source-name-main'), line = row.querySelector('.source-name-line'), state = row.querySelector('.source-name-state'), text = row.querySelector('.source-name-text'), where = row.querySelector('.source-name-where');
+          if (!main || !line || !state || !text || !state.querySelector(':scope > .switch')) { out.push('missing switch structure: ' + sel); continue; }
+          const mr = main.getBoundingClientRect(), lr = line.getBoundingClientRect(), sr = state.getBoundingClientRect();
+          const tRects = textRects(text), first = tRects[0];
+          if (!first) { out.push('empty text rect: ' + sel); continue; }
+          const lineCount = new Set(tRects.map(r => Math.round(r.top))).size;
+          if (${expectWrap} && lineCount < 2) out.push('expected wrapped name (>=2 lines), got ' + lineCount + ': ' + sel);
+          const firstMid = (first.top + first.bottom) / 2, stateMid = (sr.top + sr.bottom) / 2;
+          if (!(sr.top < first.bottom && sr.bottom > first.top && Math.abs(stateMid - firstMid) <= 4)) out.push('switch not top-aligned to first line (' + Math.round(stateMid - firstMid) + 'px): ' + sel);
+          if (sr.left < lr.right - 1) out.push('switch overlaps or sits left of name line: ' + sel);
+          if (Math.abs(mr.right - sr.right) > 2) out.push('switch not flush right (' + Math.round(mr.right - sr.right) + 'px): ' + sel);
+          for (const box of [...tRects, ...(where ? textRects(where) : [])]) {
+            if (box.left < mr.left - 1 || box.right > sr.left + 1 || box.right > mr.right + 1) out.push('text rect out of bounds: ' + sel);
+          }
+          if (row.scrollWidth > row.clientWidth + 1) out.push('switch row overflows horizontally: ' + sel);
+        }
+        const waitSel = ${JSON.stringify(waitingSelector ?? null)};
+        if (waitSel) {
+          const row = document.querySelector(waitSel);
+          if (!row) out.push('missing waiting row: ' + waitSel);
+          else {
+            const main = row.querySelector('.source-name-main'), text = row.querySelector('.source-name-text'), actions = row.querySelector('.source-name-actions');
+            const mr = main?.getBoundingClientRect();
+            if (!row.querySelector('.source-compare .ins-diff')) out.push('compare diff not open: ' + waitSel);
+            if (!mr || !text || !actions) out.push('missing waiting row parts: ' + waitSel);
+            else {
+              for (const box of textRects(text)) if (box.left < mr.left - 1 || box.right > mr.right + 1) out.push('waiting text out of bounds: ' + waitSel);
+              const btns = [...actions.querySelectorAll('button')];
+              if (btns.length < 4) out.push('expected 4 waiting actions, got ' + btns.length);
+              for (const btn of btns) {
+                const br = btn.getBoundingClientRect();
+                if (br.width < 2 || br.height < 2 || br.left < mr.left - 1 || br.right > mr.right + 1) out.push('waiting action out of bounds: ' + btn.textContent.trim());
+              }
+            }
+            if (row.scrollWidth > row.clientWidth + 1) out.push('waiting row overflows horizontally: ' + waitSel);
+          }
+        }
+        return out;
+      })()`);
+      same(`${label}: switches top-aligned inline right at 860×560 (${how})`, [...problems, ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], []);
+    }
+    await fullSize(a);
+  };
+  await sourcesSwitchFit('two sources synced switch rows', [
+    `.source-row[data-source="${id}"] .source-name[data-key="unslop"]`,
+    `.source-row[data-source="${kitId}"] .source-name[data-key="notes"]`,
+    `.source-row[data-source="${kitId}"] .source-name[data-key="reviewer"]`,
+    `.source-row[data-source="${kitId}"] .source-name[data-key="relay"]`,
+  ]);
+  await sourcesShot('w17-sources-switches-860-open-light', SMALLEST, 'light', false);
+  await sourcesShot('w17-sources-switches-860-rail-light', SMALLEST, 'light', true);
+  await sourcesShot('w17-sources-switches-1316-dark', [1316, 819], 'dark', false);
   for (const [w, h] of [[860, 560], [1316, 819]]) {
     await withSidebarOpen(a, w, h, async () => { same(`two sources fit at ${w}×${h} with sidebar open`, await a.run(CUT_OFF), []); });
   }
@@ -9058,6 +9134,15 @@ async function sourcesFlow() {
   await until(async () => await a.exists(`#source-merge-${kitId}-agent-reviewer`));
   check('changed both here and at the source, the agent’s line waits with Update waiting, Merge, Replace mine and Keep mine', await a.exists(`#source-replace-${kitId}-agent-reviewer`) && await a.exists(`#source-keep-${kitId}-agent-reviewer`)
     && /Update waiting/.test(await a.text(`.source-row[data-source="${kitId}"] .source-name[data-kind="agent"]`) ?? ''), await a.text(`.source-row[data-source="${kitId}"]`));
+  await a.click(`#source-compare-${kitId}-agent-reviewer`);
+  await until(() => a.exists(`#source-diff-${kitId}-agent-reviewer .ins-diff`));
+  await sourcesSwitchFit('kit with Compare open on reviewer beside notes and relay switches', [
+    `.source-row[data-source="${kitId}"] .source-name[data-key="notes"]`,
+    `.source-row[data-source="${kitId}"] .source-name[data-key="relay"]`,
+  ], { waitingSelector: `.source-row[data-source="${kitId}"] .source-name[data-kind="agent"]` });
+  await sourcesShot('w17-sources-compare-open-860-rail-light', SMALLEST, 'light', true, inView(`.source-row[data-source="${kitId}"]`));
+  await a.press('Escape');
+  same('Escape closes reviewer Compare before Merge', await a.exists(`#source-diff-${kitId}-agent-reviewer`), false);
   await a.shot('sources-agent-waiting');
   await until(() => a.run(`document.body.dataset.busy !== 'true' && document.querySelector('#source-merge-${kitId}-agent-reviewer')?.disabled === false`));
   await a.click(`#source-merge-${kitId}-agent-reviewer`);
@@ -9222,6 +9307,18 @@ async function sourcesFlow() {
   } finally {
     if (movedAway) renameSync(`${deslop}.away`, deslop);
   }
+  // Long wrapping item name: switch stays pinned to the first text line on the right at 860×560 (open and rail).
+  const longSkill = 'comprehensive-architecture-review-and-documentation-guidelines-for-cross-platform-distributed-systems-and-observability-engineering';
+  const longRepo = join(hosts, 'github.com/team/long-source.git');
+  mkdirSync(longRepo, { recursive: true });
+  spawnSync('git', ['init', '--quiet', '--initial-branch=main', longRepo]);
+  commit(longRepo, { [`skills/${longSkill}/SKILL.md`]: `---\nname: ${longSkill}\ndescription: Guidelines.\n---\n\nFollow the guidelines.\n` });
+  await type('https://github.com/team/long-source');
+  await a.click('#source-look');
+  await until(() => a.exists('#source-preview #source-add'));
+  await a.click('#source-add');
+  await until(() => a.exists(`.source-row .source-name[data-key="${longSkill}"] .switch`));
+  await sourcesSwitchFit('long wrapping item name pins switch to first text line', [`.source-row .source-name[data-key="${longSkill}"]`], { expectWrap: true });
   same('no page errors on Sources', a.pageErrors, []);
   await a.quit();
 }
@@ -19081,6 +19178,7 @@ process.stdin.on('data', chunk => {
   }
   const called = () => readNow(calls).split('\n').filter(Boolean).map(line => line.split('|'));
   const started = () => called().filter(([what]) => what === 'start');
+  const copilotSpawns = () => readNow(copilotRpcLog).split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(e => e.kind === 'spawn').length;
   // A check's limit of 4 s here (main.ts CK_SIGNIN_LIMIT_MS), so "Didn’t answer" comes without waiting 70 s; a sign-in's of 6 s
   // (CK_SIGNIN_START_LIMIT_MS), so "Not finished in 3 minutes" comes without waiting three minutes. Explicit PATH keeps fake xdg-open first and excludes any real copilot.
   const a = await launch(join(scratch, 'signin-data'), [], home, {
@@ -19094,7 +19192,7 @@ process.stdin.on('data', chunk => {
   await a.click('#home-actual');
   /** The page as drawn: the tools' columns, and each row's name, plugin and cells' words (a mark and a Copy's label aside). */
   /** A cell's words, as the page's own expression: its text, quiet unchecked/ok mark's accessible name, session bullet, a kept answer's and its time (a mark and a Copy's label aside). */
-  const cellWords = `cell => [...(cell?.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-unchecked') ? node.getAttribute('aria-label') : node.matches('.info-wrap') ? (node.querySelector('.signin-ok')?.getAttribute('aria-label') ?? '') : node.matches('.signin-session-mark') ? node.textContent : node.matches('.signin-keep') ? (node.firstChild.nodeType === 1 ? node.firstChild.getAttribute('aria-label') : node.firstChild.textContent) : node.matches('.signin-when') ? node.textContent : '')).join('')`;
+  const cellWords = `cell => [...(cell?.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-unchecked') ? node.getAttribute('aria-label') : node.matches('.info-wrap') ? (node.querySelector('.signin-ok')?.getAttribute('aria-label') ?? '') : node.matches('.signin-session-mark') ? node.textContent : node.matches('.signin-keep') ? (node.querySelector('.signin-ok')?.getAttribute('aria-label') ?? (node.firstChild.nodeType === 1 ? node.firstChild.getAttribute('aria-label') : node.firstChild.textContent)) : node.matches('.signin-when') ? node.textContent : '')).join('')`;
   const ROW = `row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(${cellWords})]`;
   const page = async () => {
     const tools = await a.all('.signin-head', 'e.dataset.tool');
@@ -19254,11 +19352,26 @@ process.stdin.on('data', chunk => {
   same('Local servers fold carries Local’s (?) and its rows omit the repeated Local sublabel',
     [await a.all('.signin-local', '[e.closest("tr").querySelector(".signin-server").textContent, e.firstChild.textContent]'), await a.all('.signin-name .info-mark', 'e.closest("tr").querySelector(".signin-server").textContent'), await a.exists(`tr[data-row="${await rowIdOf('broken (tracker)')}"] .signin-local`), await a.exists('.signin-local-head > #signin-local-fold + .info-wrap > #signin-local-mark')],
     [[], [], false, true]);
-  same('each session-only column has its own (?) with its instruction and what • and blank stand for, Copilot CLI’s first saying why its Check can’t run',
+  same('each session-only column has its own (?) with its instruction and what —, ✓ and blank stand for, Copilot CLI’s first saying why its Check can’t run',
     [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
     [['copilot-cli', 'antigravity-cli'],
-      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.',
-      'Sign-in shows only inside a session. — means the tool has the server; blank means it doesn’t.']);
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.',
+      'Sign-in shows only inside a session. — means the tool has the server; ✓ means a local server; blank means it doesn’t.']);
+  same('unchecked Local servers row shows the quiet Local server tick on Antigravity',
+    await a.run(`(() => { const b = document.getElementById('signin-ok-antigravity-cli-notes'); return [b?.getAttribute('aria-label') ?? null, document.getElementById('signin-ok-antigravity-cli-notes-card')?.textContent ?? null]; })()`),
+    ['Local server', 'Local server']);
+  if (shots) {
+    await sizeTo(a, 1316, 819); await shape(false);
+    await a.run(`document.getElementById('signin-local-rows')?.scrollIntoView({ block: 'end' })`);
+    await a.click('#signin-session-antigravity-cli');
+    await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await wait(300);
+    same('Antigravity (?) card beside Local servers ticks fits at 1316×819 dark', await a.run(CUT_OFF), []);
+    await a.shot('w17-signin-antigravity-local-card-1316-dark');
+    if (await a.run(`!!document.getElementById('signin-session-antigravity-cli-card')?.matches(':popover-open')`)) await a.click('#signin-session-antigravity-cli');
+    await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+    await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
+    await fullSize(a);
+  }
   same('Local’s card says where the server runs and nothing more', await card('signin-local-mark', 'local-card'), 'Runs on this computer.');
   // Local servers opens and closes from the keyboard as from the pointer (Space, Enter on its summary), the focus kept on it.
   const key = async (name, code, keyCode, text) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: name, code, windowsVirtualKeyCode: keyCode, ...(type === 'keyDown' ? { text } : {}) }); await a.settle(); };
@@ -20243,7 +20356,7 @@ process.stdin.on('data', chunk => {
       [false, true, '—', '—', '—', 'Off in Copilot CLI', false, false, true, false]);
     same('after the fallback, Copilot CLI’s (?) says first why, with no Refresh that would only fall back again, then its in-session words',
       await card('signin-session-copilot-cli', 'copilot-fallback-card'),
-      'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.');
+      'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.');
     await copilotShot('s5b-copilot-fallback-860-light', SMALLEST, 'light');
     // Check all after fallback omits a second Copilot spawn, and Connected card stops naming Copilot CLI.
     const rpcBeforeAll = copilotRpc().length, allCallsBefore = called().length;
@@ -20331,6 +20444,50 @@ process.stdin.on('data', chunk => {
     await until(async () => (await copilotCell('github'))[0] === 'Stopped', 'Copilot CLI sign-in stopped on github, as on a Mac');
     await a.send('Emulation.setUserAgentOverride', { userAgent: linuxAgent });
 
+    // Unconfirmed Copilot CLI Sign in (deleteRefused: true, loginMode: 'accept'): renders paired ✓ (?) inside .signin-keep with Signed in hover.
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-unconfirmed', listServers: [{ name: 'oauth', status: 'needs-auth' }], loginMode: 'accept', deleteRefused: true }));
+    rmSync(copilotOpenedLog, { force: true });
+    rmSync(copilotCallbackFile, { force: true });
+    rmSync(copilotStartedLog, { force: true });
+    await a.click(await copilotAct('oauth'));
+    await until(async () => (await copilotCell('oauth'))[0].startsWith('Signed in'), 'unconfirmed Copilot CLI sign-in on oauth');
+    const [uncPortStr, uncPidStr] = readNow(copilotCallbackFile).trim().split(' ');
+    await until(async () => !alive(Number(uncPidStr)) && (await portFree(Number(uncPortStr))), 'unconfirmed Copilot CLI sign-in cleanup');
+    const oauthUncId = await cellId('copilot-cli', 'oauth'), oauthRowId = await rowIdOf('oauth');
+    same('unconfirmed Copilot Sign in renders paired ✓ (?) inside .signin-keep with Signed in hover and no header (?)',
+      await a.run(`(() => {
+        const td = document.getElementById(${JSON.stringify(oauthUncId)});
+        const words = td?.querySelector('.signin-words'), keep = words?.querySelector(':scope > .signin-keep');
+        const ok = keep?.querySelector('#signin-ok-copilot-cli-${oauthRowId}'), why = keep?.querySelector('#signin-why-copilot-cli-${oauthRowId}');
+        const plain = [...(words?.childNodes ?? [])].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+        return [td?.title ?? null, plain, !!ok?.classList.contains('signin-ok'), ok?.getAttribute('aria-label') ?? null, ok?.getAttribute('title'),
+          document.getElementById('signin-ok-copilot-cli-${oauthRowId}-card')?.textContent ?? null,
+          why?.getAttribute('aria-label') ?? null, why?.getAttribute('title'),
+          document.getElementById('signin-why-copilot-cli-${oauthRowId}-card')?.textContent ?? null,
+          !!document.getElementById('signin-unconfirmed-copilot-cli')];
+      })()`),
+      ['Signed in', '', true, 'Signed in', '', 'Signed in', 'About Copilot CLI’s sign-in', '',
+        'To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.', false]);
+    for (const [[w, h], theme, rail, shotName] of [
+      [[1316, 819], 'dark', false, 'w17-signin-copilot-ok-why-1316-dark'],
+      [SMALLEST, 'light', false, null],
+      [SMALLEST, 'light', true, 'w17-signin-copilot-ok-why-860-light'],
+    ]) {
+      await sizeTo(a, w, h); await shape(rail);
+      await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
+      same(`unconfirmed Copilot ✓ (?) fits at ${w}×${h} (${rail ? 'rail' : 'open'})`, [...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT), ...await a.run(KEPT)], []);
+      if (shots && shotName) {
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] }); await wait(300);
+        await a.shot(shotName);
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+      }
+    }
+    await shape(false); await fullSize(a);
+    // Clean confirmed Check retries and clears sid-e2e-login-unconfirmed and puts oauth back to Needs sign-in for the normal Sign in check below.
+    writeFileSync(copilotScenarioFile, JSON.stringify(p4Scenario));
+    await a.click('#signin-check-copilot-cli');
+    await checked('copilot-cli');
+
     // End-to-end Sign in success: fake xdg-open records loopback URL -> fake emits live connected -> cell becomes Signed in.
     writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-login-ok', listServers: [{ name: 'oauth', status: 'needs-auth' }], loginMode: 'accept' }));
     rmSync(copilotOpenedLog, { force: true });
@@ -20403,7 +20560,7 @@ process.stdin.on('data', chunk => {
     await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI plugin fallback');
     same('a plugin that brings MCP servers: Can’t check here, its card says why and nothing about Refresh',
       [await card('signin-session-copilot-cli', 'copilot-plugin-card'), copilotRpc().length - rpcBeforeScope],
-      ['A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.', 0]);
+      ['A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.', 0]);
     await copilotPictures('cant-check-plugin', 'signin-session-copilot-cli');
     rmSync(join(home, copilotConfigPath), { force: true });
     await a.click('#header-refresh');
@@ -20412,7 +20569,7 @@ process.stdin.on('data', chunk => {
     await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI too-old fallback');
     same('a Copilot CLI too old at Check: Can’t check here, its card names both versions and says to update, then Refresh',
       await card('signin-session-copilot-cli', 'copilot-old-card'),
-      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.');
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.');
     await copilotPictures('cant-check-too-old', 'signin-session-copilot-cli');
 
     // Restore baseline Copilot 1.0.104 and files for the remaining flow checks.
@@ -20460,9 +20617,21 @@ process.stdin.on('data', chunk => {
   write('.claude.json', claudeFile());
   // A sign-in waits on the browser meanwhile (Codex's, with its helper that ignores TERM): Quit stops it as Stop does.
   write('.codex/config.toml', codexConfig);
+  if (process.platform !== 'win32') {
+    writeFileSync(join(said, 'copilot.version'), 'GitHub Copilot CLI 1.0.114.\n');
+    write(copilotPath, JSON.stringify({ mcpServers: { plain: { type: 'http', url: P(47201), tools: ['*'] } } }));
+  }
   await a.click('#header-refresh');
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
+  if (process.platform !== 'win32') {
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-relaunch-kept', listServers: [{ name: 'plain', status: 'connected' }], deleteRefused: true }));
+    await a.click('#signin-check-copilot-cli');
+    await checked('copilot-cli');
+    same('Copilot CLI unconfirmed check before Quit sets header (?) with connected plain',
+      [await a.exists('#signin-unconfirmed-copilot-cli'), (await column('copilot-cli')).plain], [true, 'Connected']);
+    await until(() => /"unconfirmed"\s*:\s*true/.test(readNow(join(scratch, 'signin-data', 'app-settings.json'))), 'unconfirmed Copilot record saved before Quit');
+  }
   writeFileSync(join(said, 'codex.login'), 'helper');
   const browsersAtQuit = browserPids().length;
   await a.click(await act('oauth'));
@@ -20489,7 +20658,7 @@ process.stdin.on('data', chunk => {
     [...quitLogins.map(([, pid]) => alive(pid)), ...await Promise.all(quitLogins.map(([port]) => portFree(port))), lives(quitBrowser)], [false, false, true, true, true]);
   // Same-userData relaunch disk persistence: relaunching on the same signin-data and home hydrates Codex's saved check
   // with 0 tool commands spawned, shows the persisted sidebar badge + rail dot + dated tooltip on Overview, and keeps .central-knot/ untouched.
-  const relaunchFrom = started().length;
+  const relaunchFrom = started().length, relaunchCopilotFrom = copilotSpawns();
   const keptBeforeRelaunch = tree(join(home, '.central-knot'));
   const relaunched = await launch(join(scratch, 'signin-data'), [], home, {
     CK_TEST_HOME_ONLY: Object.keys(versions).join(','),
@@ -20508,9 +20677,49 @@ process.stdin.on('data', chunk => {
   const relaunchRow = await relaunched.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'oauth' && !row.querySelector('.signin-name > .row-tag'))?.dataset.row`);
   const relaunchCodexOauth = await relaunched.run(`document.getElementById(${JSON.stringify(`signin-cell-codex-cli-${relaunchRow}`)})?.querySelector('.signin-words')?.textContent ?? null`);
   same('same-userData relaunch hydrates persisted Codex results with 0 spawns, visible dashed numeric rail badge + dated tooltip, Last checked summary, and untouched .central-knot/',
-    [started().length - relaunchFrom, relaunchBadge, railSavedBadge, relaunchSummary?.startsWith('Last checked '), relaunchCodexOauth, tree(join(home, '.central-knot'))],
-    [0, ['1', true, false], ['flex', 'dashed', '1'], true, 'Needs sign-in', keptBeforeRelaunch]);
+    [started().length - relaunchFrom, copilotSpawns() - relaunchCopilotFrom, relaunchBadge, railSavedBadge, relaunchSummary?.startsWith('Last checked '), relaunchCodexOauth, tree(join(home, '.central-knot'))],
+    [0, 0, ['1', true, false], ['flex', 'dashed', '1'], true, 'Needs sign-in', keptBeforeRelaunch]);
+  if (process.platform !== 'win32') {
+    const relaunchPlainRow = await relaunched.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'plain' && !row.querySelector('.signin-name > .row-tag'))?.dataset.row`);
+    same('same-userData relaunch hydrates Copilot CLI (?) column header with UNCONFIRMED card and Connected plain cell',
+      [await relaunched.exists('#signin-unconfirmed-copilot-cli'), await relaunched.text('#signin-unconfirmed-copilot-cli-card'),
+        await relaunched.run(`document.getElementById('signin-ok-copilot-cli-${relaunchPlainRow}')?.getAttribute('aria-label') ?? null`),
+        await relaunched.exists(`#signin-why-copilot-cli-${relaunchPlainRow}`)],
+      [true, 'To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.', 'Connected', false]);
+    await sizeTo(relaunched, 1316, 819);
+    if (await relaunched.run(`document.body.classList.contains('rail')`)) await relaunched.click('#sidebar-toggle');
+    await relaunched.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await wait(300);
+    same('relaunch hydrated Copilot CLI (?) fits cleanly at 1316×819 dark', [...await relaunched.run(CUT_OFF), ...await relaunched.run(SIDEBAR_CUT), ...await relaunched.run(KEPT)], []);
+    if (shots) await relaunched.shot('w17-signin-relaunch-unconfirmed-1316-dark');
+    await relaunched.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+    await fullSize(relaunched);
+    // Confirmed Check clears the persisted header (?) on screen and on disk, staying gone across a second reopen with 0 spawns.
+    const spawnsBeforeClear = copilotSpawns();
+    writeFileSync(copilotScenarioFile, JSON.stringify({ protocolVersion: 4, sessionId: 'sid-e2e-relaunch-clear', listServers: [{ name: 'plain', status: 'connected' }] }));
+    await relaunched.click('#signin-check-copilot-cli');
+    await until(async () => copilotSpawns() > spawnsBeforeClear && !(await relaunched.run(`document.querySelector('.signin-head[data-tool="copilot-cli"]')?.innerText ?? 'Checking…'`)).includes('Checking…'), 'confirmed Copilot check after relaunch');
+    same('confirmed Check after relaunch clears Copilot CLI (?) header', await relaunched.exists('#signin-unconfirmed-copilot-cli'), false);
+    await until(() => !/"unconfirmed"\s*:\s*true/.test(readNow(join(scratch, 'signin-data', 'app-settings.json'))), 'cleared Copilot unconfirmed written to app-settings.json');
+  }
   await relaunched.quit();
+  if (process.platform !== 'win32') {
+    const reopenFrom = started().length, reopenCopilotFrom = copilotSpawns();
+    const reopened = await launch(join(scratch, 'signin-data'), [], home, {
+      CK_TEST_HOME_ONLY: Object.keys(versions).join(','),
+      COPILOT_HOME: join(home, copilotDir),
+      PATH: `${copilotOpenerDir}:${join(scratch, 'bin')}:/usr/bin:/bin`,
+      BROWSER: 'ck-browser',
+    });
+    await reopened.click('#home-actual');
+    await reopened.click('#nav-mcpsignin');
+    const reopenPlainRow = await reopened.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === 'plain' && !row.querySelector('.signin-name > .row-tag'))?.dataset.row`);
+    same('second reopen after confirmed Check keeps Copilot CLI (?) cleared with 0 spawns and Connected plain hydrated',
+      [started().length - reopenFrom, copilotSpawns() - reopenCopilotFrom, await reopened.exists('#signin-unconfirmed-copilot-cli'),
+        (await reopened.text('#signin-checked'))?.startsWith('Last checked '),
+        await reopened.run(`document.getElementById('signin-ok-copilot-cli-${reopenPlainRow}')?.getAttribute('aria-label') ?? null`)],
+      [0, 0, false, true, 'Connected']);
+    await reopened.quit();
+  }
   // A home Central Knot may only preview (here Pi's folder variable is not an absolute path: share.ts writeAccess): Codex's cell
   // keeps its Copy, and main refuses a sign-in sent all the same, running nothing.
   const preview = await launch(join(scratch, 'signin-data-preview'), [], home, { CK_TEST_HOME_ONLY: Object.keys(versions).join(','), BROWSER: 'ck-browser', PI_CODING_AGENT_DIR: 'relative/pi' });
