@@ -1632,7 +1632,7 @@ test('Outdated detail toolBox uses normal green cell-synced check visual while h
 
   // boxDoes item-only Off branch says "turn <name>’s items off" without claiming an untrue count; tick-on and native Off stay intact.
   assert.equal(boxDoes(view, switched, 'issue-tracker', 'pi-cli', 'items', true), 'Click to turn issue-tracker’s items off in Pi. Undo restores what was on.');
-  assert.equal(boxDoes(view, switched, 'issue-tracker', 'pi-cli', 'absent', false), 'Click to put all of issue-tracker’s items in Pi. Undo takes it out again.');
+  assert.equal(boxDoes(view, switched, 'issue-tracker', 'pi-cli', 'absent', false), 'Click to put all of issue-tracker’s items in Pi. Undo takes them out again.');
   assert.match(boxDoes(view, switched, 'issue-tracker', 'claude-cli', 'outdated', true), /kept installed/);
 });
 

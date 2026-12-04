@@ -28,7 +28,8 @@
 // The marketplaces list's single open inline parts fold lives on `market.fold` (`PluginFold`), checked and cleared in one place
 // (`activeFold`) across visit/page/marketplace/tab/row changes, toggled by `togglePluginFold`, and read through `readPluginDetail`
 // and `hasCurrentDetail`.
-import { acting, harnessTabShown, noteMove, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
+import { acting, actionPlace, harnessTabShown, noteMove, outcomeAt, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, tellAt, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
+import { scrollIntoBox } from './dom.ts';
 import { pluginReloads, reloadAdvice, settleReloads, type ReloadAdvice, type ReloadChange, type ReloadItem } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Turn } from './clicklist.ts';
 import { pin, placeIn } from './itemrow.ts';
@@ -53,11 +54,12 @@ export type MarketTab = 'plugins' | 'about';
  * The action the page is running, so it can say so; set by each action, cleared when it ends. Reading the marketplaces
  * is not an action: it is the page's data (market.read), and a read never clears an action's activity.
  */
-export type MarketActivity = 'adding' | 'removing' | 'applying' | 'undoing' | 'listing' | 'checking';
+export type MarketActivity = 'adding' | 'removing' | 'restoring' | 'applying' | 'undoing' | 'listing' | 'checking';
 /** Each activity's short label (the app's busy line) and what the page's band says while it runs. */
 export const ACTIVITIES: Record<MarketActivity, { label: string; band: string }> = {
   adding: { label: 'Reading the marketplace…', band: 'Reading the marketplace… Nothing is installed by this.' },
   removing: { label: 'Removing from the list…', band: 'Removing from the list…' },
+  restoring: { label: 'Restoring suggestion…', band: 'Restoring suggestion…' },
   applying: { label: 'Applying…', band: 'Applying… Each change runs that tool’s own command. An update can take a minute or more.' },
   undoing: { label: 'Undoing…', band: 'Undoing… Each change runs that tool’s own command and can take a few seconds.' },
   checking: { label: 'Checking for newer plugins…', band: 'Checking for newer plugins… Nothing is installed by this.' },
@@ -173,8 +175,22 @@ const onBand = (place: RunPlace) => place === 'hooks' || place === 'instructions
 let reopenFold: ((place: RunPlace, tool: HarnessId) => void) | undefined;
 /** Registers hookspage.ts' fold-reopen callback so a successful Undo from a closed fold reopens it before refocusing. */
 export const onReopenFold = (fn: (place: RunPlace, tool: HarnessId) => void): void => { reopenFold = fn; };
+let openAvailable: ((tool: HarnessId) => void) | undefined;
+/** Registers harnesspage.ts' callback so adding a marketplace on a tool's Plugins tab opens Available plugins with Find cleared. */
+export const onOpenAvailable = (fn: (tool: HarnessId) => void): void => { openAvailable = fn; };
+const pluginDomKey = (source: string, plugin: string) =>
+  [source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0)!.toString(16)}_`)).join('-');
 /** Stable id of a listed plugin group’s Turn off button on the hooks page and Instructions folds, surviving redraws for focus after Undo. */
-export const sessionOffId = (tool: HarnessId, source: string, plugin: string) => `session-off-${tool}-${[source, plugin].map(part => part.replace(/[^a-zA-Z0-9]/g, ch => `_${ch.codePointAt(0)!.toString(16)}_`)).join('-')}`;
+export const sessionOffId = (tool: HarnessId, source: string, plugin: string) => `session-off-${tool}-${pluginDomKey(source, plugin)}`;
+/** Stable id of an Available row’s Install / Put button on a tool’s Plugins tab, surviving redraws and catalog order changes. */
+export const harnessInstallId = (source: string, plugin: string) => `harness-plugin-install-${pluginDomKey(source, plugin)}`;
+/** Stable id of an Active row’s switch, Its page link, or Uninstall… button on a tool’s Plugins tab, keeping same-named marketplaces and hyphenated names distinct. */
+export const harnessSwitchId = (source: string, plugin: string) => `harness-plugin-switch-${pluginDomKey(source, plugin)}`;
+export const harnessPageId = (source: string, plugin: string) => `harness-plugin-${pluginDomKey(source, plugin)}`;
+export const harnessUninstallId = (source: string, plugin: string) => `harness-plugin-uninstall-${pluginDomKey(source, plugin)}`;
+const isHarnessPlugins = (place: RunPlace): place is HarnessId => place !== 'plugins' && !onBand(place);
+const harnessFocusIds = (source: string, plugin: string): string[] =>
+  [harnessSwitchId(source, plugin), harnessInstallId(source, plugin), 'harness-plugins-available-toggle', 'harness-tab-plugins'];
 const showsPluginsResult = (place?: RunPlace) => {
   const here = pluginsResultPlace();
   return place !== undefined ? here === place : !!here;
@@ -188,9 +204,13 @@ const setRun = (run: LastRun | undefined, place: RunPlace = run?.place ?? placeN
   else runs.delete(place);
 };
 
+const outcomeAtPlace = (outcome: Outcome | undefined): boolean =>
+  !!outcome && !!pluginsResultPlace() && outcome.page === app.page
+  && (outcome.page !== 'harnesses' || ((!outcome.tool || outcome.tool === app.harness) && (!outcome.tab || outcome.tab === harnessTabShown())));
+
 /** The toolbar's notice ("… added", "… refreshed") has done its job once the person moves on. */
 export function clearNotice(): void {
-  if (pluginsResultPlace() && app.outcome?.page === app.page) app.outcome = undefined;
+  if (outcomeAtPlace(app.outcome)) app.outcome = undefined;
 }
 
 /** How many of a marketplace's plugins kept elsewhere are read ahead (each is a small Git copy), so a large catalog stays cheap. */
@@ -469,6 +489,7 @@ function act(activity: MarketActivity, work: () => Promise<string | void>) {
   endListNews(started);
   return busy(ACTIVITIES[activity].label, async () => {
     market.activity = activity;
+    rerender();
     try {
       const said = await work();
       if (said === undefined) return;
@@ -481,23 +502,37 @@ function act(activity: MarketActivity, work: () => Promise<string | void>) {
   });
 }
 
-export const addMarketplace = (source: string) => act('adding', async () => {
-  const result = await api().addMarketplace(source);
-  setProblem(result.problem, 'plugins');
-  if (result.problem) { showView(result.view); announce(result.problem); return; }
-  const added = result.view?.marketplaces.find(entry => entry.source === result.source);
-  market.draftSource = '';
-  market.addOpen = false;
-  if (added && app.page === 'plugins') noteMove();
-  market.nav = { ...startNav(), source: added?.source };
-  showView(result.view);
-  // The outcome first, the name last, so a narrow status bar that shortens the message cuts the name, not the news. What is
-  // installed is counted as its row counts it: one a tool has already, the add didn't install.
-  const what = result.already ? 'Marketplace already on this page' : 'Marketplace added', some = added && result.view ? installedFrom(result.view, added) : 0;
-  const text = added ? `${what}: ${plural(added.plugins.length, 'plugin')}, ${some ? `${some} installed` : 'nothing installed'} (${marketTitle(added)}).` : `${what}. Nothing was installed.`;
-  tell({ page: 'plugins', item: added?.name || undefined, text });
-  // Once added, focus leaves the add box (now gone), so the next key press doesn't land in an input that isn't there.
-}).then(() => { if (!problems.get('plugins')) (document.activeElement as HTMLElement | null)?.blur(); });
+export const addMarketplace = (source: string) => {
+  const place = placeNow(), at = actionPlace(), startedFocus = document.activeElement, startedId = startedFocus?.id;
+  return act('adding', async () => {
+    const result = await api().addMarketplace(source);
+    setProblem(result.problem, place);
+    if (result.problem) { showView(result.view); announce(result.problem); return; }
+    const added = result.view?.marketplaces.find(entry => entry.source === result.source);
+    market.draftSource = '';
+    market.addOpen = false;
+    if (place === 'plugins' && app.page === 'plugins') {
+      if (added) noteMove();
+      market.nav = { ...startNav(), source: added?.source };
+    }
+    showView(result.view);
+    if (isHarnessPlugins(place) && app.home?.home === at.home) openAvailable?.(place);
+    // The outcome first, the name last, so a narrow status bar that shortens the message cuts the name, not the news. What is
+    // installed is counted as its row counts it: one a tool has already, the add didn't install.
+    const what = result.already ? (place === 'plugins' ? 'Marketplace already on this page' : 'Marketplace already listed') : 'Marketplace added';
+    const some = added && result.view ? installedFrom(result.view, added) : 0;
+    const text = added ? `${what}: ${plural(added.plugins.length, 'plugin')}, ${some ? `${some} installed` : 'nothing installed'} (${marketTitle(added)}).` : `${what}. Nothing was installed.`;
+    tellAt(at, outcomeAt(at, { item: added?.name || undefined, text }));
+    if (isHarnessPlugins(place) && showsPluginsResult(place) && app.home?.home === at.home) {
+      focusWhenDone(['harness-plugins-available-toggle', 'open-add-marketplace', 'harness-tab-plugins']);
+    }
+    // Once added on the plugins page, focus leaves the add box (now gone) unless the person moved focus elsewhere while it ran.
+  }).then(() => {
+    const active = document.activeElement;
+    const moved = !!active && active !== document.body && active !== document.documentElement && active !== startedFocus && (!startedId || active.id !== startedId);
+    if (place === 'plugins' && showsPluginsResult('plugins') && app.home?.home === at.home && !problems.get('plugins') && !moved) (active as HTMLElement | null)?.blur();
+  });
+};
 
 /** Forgets what was read for one marketplace (its README, its plugins' contents), so it is read again when shown. */
 function dropReads(source: string): void {
@@ -520,13 +555,23 @@ export const forgetMarketplace = (source: string) => act('removing', async () =>
  * Stops offering a suggested marketplace: it leaves the page and is not offered again, unless its Undo is pressed. Both run
  * as the page's other marketplace actions do, so the page is drawn again and a failure is said.
  */
-export const declineMarketplace = (source: string, name: string) => act('removing', async () => {
-  showView(await api().declineMarketplace(source));
-  tell({ page: 'plugins', item: name, text: `${name} won’t be suggested again.`, act: { label: 'Undo', id: 'outcome-suggest-again', run: () => void act('adding', async () => {
-    showView(await api().declineMarketplace(source, true));
-    tell({ page: 'plugins', item: name, text: `${name} is suggested again.` });
-  }) } });
-});
+export const declineMarketplace = (source: string, name: string) => {
+  const place = placeNow(), at = actionPlace();
+  return act('removing', async () => {
+    showView(await api().declineMarketplace(source));
+    tellAt(at, outcomeAt(at, { item: name, text: `${name} won’t be suggested again.`, act: { label: 'Undo', id: 'outcome-suggest-again', run: () => {
+      const undoPlace = placeNow(), undoAt = actionPlace();
+      void act('restoring', async () => {
+        showView(await api().declineMarketplace(source, true));
+        tellAt(undoAt, outcomeAt(undoAt, { item: name, text: `${name} is suggested again.` }));
+        if (showsPluginsResult(undoPlace) && app.home?.home === undoAt.home) {
+          focusWhenDone([`suggested-add-${source.replace(/[^A-Za-z0-9]+/g, '-')}`, 'marketplace-source', 'open-add-marketplace']);
+        }
+      });
+    } } }));
+    if (showsPluginsResult(place) && app.home?.home === at.home) focusWhenDone(['outcome-suggest-again', 'marketplace-source', 'open-add-marketplace']);
+  });
+};
 
 /** Looks now at a bundled build's feed for newer plugins (its About tab's "Check now"), then reads the marketplace again and says what that came to. */
 export const checkCarriedFeed = (entry: MarketplaceView) => act('checking', async () => {
@@ -800,12 +845,14 @@ export function turnPlugin(entry: MarketplaceView, plugin: string, what: PluginT
   // The control clicked waits until it is read back; Add gives way to the switch then. The focus goes back to it at the
   // list's end if nothing else took it; after Uninstall…, whose control goes with the copy, to the result's Undo (pluginspage.ts undoButton).
   clickedLast = what === 'uninstall' || onBand(place)
-    ? { id: 'plugins-undo' }
-    : { id: onlyRun?.switchId ?? document.activeElement?.id?.replace(/^padd/, 'pswitch'), fallbackId: onlyRun?.fallbackId, plugin: onlyRun ? { source: entry.source, plugin } : undefined };
+    ? { place, id: 'plugins-undo' }
+    : isHarnessPlugins(place)
+      ? { place, harness: { source: entry.source, plugin } }
+      : { place, id: onlyRun?.switchId ?? document.activeElement?.id?.replace(/^padd/, 'pswitch'), fallbackId: onlyRun?.fallbackId, plugin: onlyRun ? { source: entry.source, plugin } : undefined };
   join(click);
   rerender();
 }
-let clickedLast: { id?: string; fallbackId?: string; plugin?: { source: string; plugin: string } } | undefined;
+let clickedLast: { place: RunPlace; id?: string; fallbackId?: string; plugin?: { source: string; plugin: string }; harness?: { source: string; plugin: string } } | undefined;
 
 /** What a row says of its click while it waits and while it runs: a tool's box names its tool ("Waiting to install in Codex"). */
 function aimWords(what: PluginTurn, tool?: HarnessId, only?: OnlyRun): PluginClick['said'] {
@@ -866,15 +913,18 @@ function runEnded(): void {
   // a multi-click run with an unchanged click stays visible too, showing only the unchanged sentence when the header already holds the rest.
   const quiet = here && !(note && elsewhere) && (one ? !!one.stopped || !!oneFailed || shown : !lines.some(line => !line.ok) && !unchanged.length && shown);
   announce(full, quiet, undefined, undefined, !quiet && headerShows && unchangedText && !(note && elsewhere) ? unchangedText : undefined);
-  const target = clickedLast;
-  clickedLast = undefined;
+  const target = clickedLast?.place === place ? clickedLast : undefined;
+  if (target) clickedLast = undefined;
   const samePlugin = !target?.plugin || (current()?.entry.source === target.plugin.source && market.nav.plugin === target.plugin.plugin);
   const focusLost = !document.activeElement || document.activeElement === document.body;
-  if (here && samePlugin && focusLost && target?.id) {
-    // Undo or a newly placed item switch was off while the list ran; draw unlocked first so focus lands cleanly.
-    if (target.id === 'plugins-undo' || target.plugin) rerender();
+  if (here && target && samePlugin && focusLost && (target.id || target.harness)) {
+    // Undo, a newly placed item switch, or a Harnesses Plugins tab row was off while the list ran; draw unlocked first so focus lands cleanly.
+    if (target.id === 'plugins-undo' || target.plugin || target.harness) rerender();
     const usable = (id?: string) => { const el = id ? document.getElementById(id) : null; return el && !el.hasAttribute?.('disabled') && !(el as { disabled?: boolean }).disabled ? el : null; };
-    (usable(target.id) ?? usable(target.fallbackId) ?? (target.id === 'plugins-undo' ? document.getElementById('plugins-result') : null))?.focus({ preventScroll: true });
+    const ids = target.harness ? harnessFocusIds(target.harness.source, target.harness.plugin) : [target.id, target.fallbackId];
+    const focusEl = ids.map(usable).find(Boolean) ?? (target.id === 'plugins-undo' ? document.getElementById('plugins-result') : null);
+    focusEl?.focus({ preventScroll: true });
+    if (target.harness && focusEl && typeof focusEl.closest === 'function') scrollIntoBox(focusEl.closest('.harness-plugin') ?? focusEl, 'nearest');
   }
 }
 
@@ -882,14 +932,12 @@ function runEnded(): void {
  * One click, in its turn, through main (marketplaces.ts turn: recorded first, then what its table owes): its row says it runs,
  * then what main returned; then the view is read back, so its switch and marks are true and it is free again, and the home owes
  * a read at the run's end. The last reversible click to end holds the one Undo (a refused click with no change and no reversal
- * preserves an earlier surviving Undo). A click another home dropped (resetMarket) is passed over.
+ * preserves an earlier surviving Undo across places). A click another home dropped (resetMarket) is passed over.
  */
 async function runClick(click: PluginClick, home: string): Promise<void> {
   if (!clickList.turns.includes(click)) return;
   const before = profilesBefore();
   click.run.before ??= before;
-  const prev = runs.get(click.place);
-  retire(click.plugin, { source: click.source });
   const view = market.view;
   market.working = { source: click.source, plugin: click.plugin, tools: click.tool ? [click.tool] : view?.tools ?? [] };
   rerender();
@@ -907,6 +955,9 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   const refused = !!result.stopped || result.done.some(step => !succeeded(step.report));
   const hasBack = !!result.back?.length, recorded = !!result.recorded;
   const hasTurn = only ? hasBack : hasBack || recorded || (!!result.back && changed);
+  const prev = runs.get(click.place);
+  // Retire earlier results for this plugin only once this act actually changed something; a refusal leaves other places' Undo intact.
+  if (changed || hasBack || recorded) retire(click.plugin, { source: click.source });
   const keptTurn = !changed && !hasBack && !recorded && (refused || !!only) && prev && !prev.undo && prev.home === home && prev.turn?.back.length ? prev.turn : undefined;
   const madeTurn = !keptTurn && hasTurn ? { source: click.source, plugin: click.plugin, before: result.before ?? null, back: result.back!, ...(only ? { only } : {}) } : undefined;
   if (madeTurn) turnMeta.set(madeTurn, { click, tool: click.tool, libPrep: !only && hasLibPrepOnly(result.done, result.back!), madeDone: result.done });
@@ -1091,9 +1142,10 @@ const undoTurns = (last: LastRun, sourceEntries: PluginTurnUndo[], single = fals
         const moved = !!active && active !== document.body && active !== document.documentElement && active !== startedFocus && (!startedId || active.id !== startedId);
         if (!moved && !homeStop && !remaining.length && done.every(step => succeeded(step.report)) && place !== 'hooks') reopenFold?.(place, tool);
         focusWhenDone([sessionOffId(tool, last.turn.source, last.turn.plugin), 'plugins-undo', 'plugins-result']);
+      } else if (isHarnessPlugins(place)) {
+        focusWhenDone(harnessFocusIds(last.turn.source, last.turn.plugin));
       } else {
-        focusWhenDone(place !== 'plugins' && entry ? `harness-plugin-switch-${entry.name}-${last.turn.plugin}`
-          : `${entry && foundIn(market.view!, entry, last.turn.plugin).length ? 'padd' : 'pswitch'}-${market.nav.plugin ? 'page-' : ''}${at}-${last.turn.plugin}`);
+        focusWhenDone(`${entry && foundIn(market.view!, entry, last.turn.plugin).length ? 'padd' : 'pswitch'}-${market.nav.plugin ? 'page-' : ''}${at}-${last.turn.plugin}`);
       }
     }
   } else if (showsPluginsResult(place) && place === 'plugins') {
@@ -1113,11 +1165,19 @@ export function titleShared(source: string, plugin: string, extra: { source: str
     || extra.some(other => other.source !== source && other.plugin === plugin);
 }
 
+/** A marketplace’s label: its title, with its short source (or full source) when another listed marketplace shares that title. */
+export function marketWhere(entry: MarketplaceView): string {
+  const title = marketTitle(entry), same = (market.view?.marketplaces ?? []).filter(other => other.source !== entry.source && marketTitle(other).toLowerCase() === title.toLowerCase());
+  if (!same.length) return title;
+  const tag = entry.sourceLabel && entry.sourceLabel !== title && !same.some(other => other.sourceLabel === entry.sourceLabel) ? entry.sourceLabel : entry.source;
+  return tag && tag !== title ? `${title} · ${tag}` : title;
+}
+
 /** A plugin's name in a result or Undo, with its marketplace in parentheses when another marketplace shares its title or name. */
 export function pluginLabel(source: string, plugin: string, extra: { source: string; plugin: string; marketName?: string }[] = []): string {
   if (!titleShared(source, plugin, extra)) return plugin;
   const entry = market.view?.marketplaces.find(each => each.source === source);
-  const where = entry ? marketTitle(entry) : extra.find(each => each.source === source && each.marketName)?.marketName;
+  const where = entry ? marketWhere(entry) : extra.find(each => each.source === source && each.marketName)?.marketName;
   return where ? `${plugin} (${where})` : plugin;
 }
 
@@ -1181,8 +1241,7 @@ export function closeRun(): void { endRun(); clearRun(); }
  * such result, with an action of its own (Add back) or none, in the header or in a band, so the run's goes (app.ts tell) and one
  * result stands in a place at a time. How the header draws it is pluginspage.ts pluginsResult's.
  */
-export const overRun = (outcome: Outcome | undefined): boolean =>
-  !!outcome && !!pluginsResultPlace() && outcome.page === app.page && !saidInStatusBar(outcome);
+export const overRun = (outcome: Outcome | undefined): boolean => outcomeAtPlace(outcome) && !saidInStatusBar(outcome!);
 /** Whether `outcome` renders in the header in place of `market.lastRun` (shared by pluginspage.ts and pluginparts.ts). */
 export const outcomeReplacesRun = (outcome: Outcome | undefined): boolean =>
   overRun(outcome) && (!outcome!.act || !!outcome!.rows?.length || !!outcome!.band);
@@ -1331,9 +1390,11 @@ export function closeLineResult(result: LineResult): void {
 /** He pressed Refresh (app.ts readAgain): every line's result goes. */
 export const forgetResults = () => { results = []; };
 /**
- * An act on a plugin starts, from any page (a line's, a box's or a switch's, the item lists' plugin switches: app.ts runSwitches):
- * that plugin's earlier results and their Undo go, on its line, in the header (an Outcome naming it in `plugins`), and the Plugins
- * page's last run where it was that plugin's. Only that plugin's (and only that marketplace's when `from` names one).
+ * Clears a plugin's earlier results and their Undo on its line, in the header (an Outcome naming it in `plugins`), and in the
+ * Plugins page's last run where it was that plugin's — only that plugin's (and only that marketplace's when `from` names one).
+ * A box's or switch's click (`runClick`) retires once it has changed something; a Library line's click (`runLine`), Update
+ * (`applyPluginOps`), the bulk switch (`turnPluginsBulk`), a catalog install (`installCatalogPlugin`), and the item lists'
+ * plugin switches (`app.ts runSwitches`) retire as they start.
  */
 export function retire(plugin: string, from?: { source?: string; marketName?: string }): void {
   const qualified = !!(from?.source || from?.marketName);

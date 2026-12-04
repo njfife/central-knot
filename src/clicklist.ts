@@ -14,7 +14,7 @@
 // on the row is drawn from it or takes it back, never the Library's switch of the same row, nor another tool's. Each route keeps its
 // own work, its row while its click waits (the item lists draw the new state; Plugins say "Waiting to…": pluginparts.ts clickNote)
 // and its result with its Undo (app.ts sayRun; pluginstate.ts market.lastRun).
-import { afterActing, FADE_MS, homeReadOwed, readHomeOnce, rerender, showActing, type PageKind, type ProfilesBefore } from './app.ts';
+import { afterActing, clearWaitingOutcome, FADE_MS, homeReadOwed, readHomeOnce, rerender, showActing, type PageKind, type ProfilesBefore } from './app.ts';
 import type { RowKey, Tool } from './itemrow.ts';
 
 /**
@@ -97,6 +97,7 @@ async function runList(): Promise<void> {
     if (next && (!ran.length || ran.at(-1)!.run === next.run)) {
       // Not drawn: a row looks the same while its click waits and while it runs (Plugins' runClick draws its own row's words).
       next.state = 'running';
+      clearWaitingOutcome();
       ran.push(next);
       await next.work().catch(() => undefined);
       next.state = 'ended';

@@ -113,7 +113,7 @@ export function installsIn(view: PluginsView, tool: HarnessId): { installed: Ins
   return {
     installed,
     unknown: each.flatMap(({ entry, plugin, install }) => (install.state === 'not-known' ? [{ entry, plugin, reason: install.reason }] : [])),
-    unreadable: view.marketplaces.filter(entry => entry.problem && !entry.plugins.length).map(entry => entry.name),
+    unreadable: view.marketplaces.filter(entry => entry.problem && !entry.plugins.length).map(entry => marketTitle(entry) || entry.source),
   };
 }
 
@@ -525,7 +525,9 @@ export function toolMark(view: PluginsView, entry: MarketplaceView, plugin: stri
   // A tool that can't take it says why, kept out of it or not.
   const why = unavailable(view, entry, plugin, tool);
   if (why && !owed.takes) return { mark: 'cannot', words: toolSaid(tool, why) };
-  return { mark: 'absent', words: kept ? `Not installed in ${name}, and kept out of it: nothing puts it there by itself.` : `Not installed in ${name}.` };
+  return { mark: 'absent', words: !takesPlugins(tool)
+    ? (kept ? `None of its items are in ${name}, and kept out of it: nothing puts them there by itself.` : `None of its items are in ${name}.`)
+    : (kept ? `Not installed in ${name}, and kept out of it: nothing puts it there by itself.` : `Not installed in ${name}.`) };
 }
 
 /**

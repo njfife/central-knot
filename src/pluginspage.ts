@@ -7,81 +7,25 @@
 // (pluginstate.ts turnPlugin), its row saying how it stands; Update, Update all and the switches under a plugin's Skills act at
 // once (pluginstate.ts applyPluginOps). Actionable tool boxes toggle that tool directly (held or disabled marks stay plain),
 // and Select mode turns several plugins on or off in one batch with one Undo.
-import { acting, harnessManaged, homeTools, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
+import { absentKinds, acting, harnessManaged, homeTools, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
 import { goHarness } from './harnesspage.ts';
 import { noToolsState } from './pages.ts';
-import { afterLayout, button, closeButton, emptyState, h, icon, infoCardId, infoMark, rereadBand, scrollIntoBox, whyOff, withToolCount } from './dom.ts';
+import { afterLayout, button, closeButton, emptyState, h, icon, infoCardId, infoMark, rereadBand, scrollIntoBox, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
 import { pluginPage } from './pluginpage.ts';
-import { clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, updateButton, updateOps, versionNote } from './pluginparts.ts';
+import { addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateButton, updateOps, versionNote } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
-import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, addMarketplace, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, declineMarketplace, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, onlyInstructionsNow, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
+import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, onlyInstructionsNow, openLink, outcomeReplacesRun, overRun, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { listResult, problemLines, reloadLines, wholeToggle } from './matrix.ts';
 import { hookEventLabel } from './pluginoutcomes.ts';
 import { pluginUpdateNotes } from './pluginupdateview.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginView, PluginsView } from './types.ts';
-import { andList, andParts, byToolOrder, CHANGED, orList, pageNames, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
-
-/** The add box: open with no marketplaces yet, otherwise one "Add marketplace" button that opens it (with any populated Suggested offers inside). */
-function addBox(first: boolean, offers: HTMLElement | null = null) {
-  if (!first && !market.addOpen) {
-    return h('div.market-add', {}, button({ variant: 'ghost', size: 'small', icon: 'plus', label: 'Add marketplace', id: 'open-add-marketplace', disabled: acting(),
-      onclick: () => { market.addOpen = true; rerender(); requestAnimationFrame(() => document.getElementById('marketplace-source')?.focus()); } }));
-  }
-  // One add at a time: Enter while one is being read does nothing (the box is disabled then too).
-  const add = () => { if (!acting() && market.draftSource.trim()) void addMarketplace(market.draftSource.trim()); };
-  const onPanelKey = !first ? (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
-    event.preventDefault();
-    event.stopPropagation();
-    market.addOpen = false;
-    rerender();
-    document.getElementById('open-add-marketplace')?.focus({ preventScroll: true });
-  } : undefined;
-  const input = h('input.market-add-input', { id: 'marketplace-source', type: 'text', disabled: !!acting(), ...whyOff(acting()), placeholder: 'owner/repo, Git URL or folder', 'aria-label': 'Marketplace to add', 'aria-describedby': infoCardId('market-add-sources-info'), spellcheck: 'false', value: market.draftSource,
-    oninput: (event: Event) => { market.draftSource = (event.target as HTMLInputElement).value; const go = document.getElementById('add-marketplace') as HTMLButtonElement | null; if (go) go.disabled = !!acting() || !market.draftSource.trim(); },
-    onkeydown: (event: KeyboardEvent) => { if (event.key === 'Enter') add(); } });
-  const close = first ? null : closeButton(() => { market.addOpen = false; market.draftSource = ''; rerender(); }, { id: 'close-add-marketplace', label: 'Close' });
-  const sourcesInfo = infoMark('market-add-sources-info', 'Other links', `Any other link, to a folder of skills, agents or MCP servers, or to one plugin, goes on ${pageNames.sources}.`);
-  return h(`div.market-add.market-add-open${first ? '.market-add-first' : ''}`, onPanelKey ? { onkeydown: onPanelKey } : {},
-    h('div.market-add-head', {}, h('label.market-add-label', { for: 'marketplace-source' }, 'Add a marketplace'), close),
-    h('div.market-add-field', { 'data-info-block': true }, input, sourcesInfo),
-    h('div.market-add-actions', {},
-      button({ variant: 'primary', size: 'small', label: 'Add', id: 'add-marketplace', disabled: acting() || !market.draftSource.trim(), onclick: add }),
-      button({ variant: 'outline', size: 'small', icon: 'folder-plus', label: 'Folder…', name: 'Choose a marketplace folder', id: 'pick-marketplace-folder', disabled: acting(), onclick: () => void pickMarketplaceFolder().then(folder => { if (folder) void addMarketplace(folder); }) })),
-    offers);
-}
-
-/**
- * Marketplaces offered without being looked for (suggested.ts): each named with the tools here it is the default of, an
- * Add button and a way to say no for good. Nothing is fetched or listed until Add. `place`: `'add'` (folded inside the
- * open `+ Add marketplace` panel) or `'first'` (empty page).
- */
-function suggestions(view: PluginsView, place: 'add' | 'first' = 'add') {
-  const offers = view.suggested ?? [];
-  if (!offers.length) return null;
-  const id = (source: string) => source.replace(/[^A-Za-z0-9]+/g, '-');
-  // Off, like Add, while something else is being read or added: one piece of work on the page at a time.
-  const no = (offer: { source: string; name: string }) => {
-    const made = closeButton(() => void declineMarketplace(offer.source, offer.name), { id: `suggested-no-${id(offer.source)}`, label: `Don’t suggest ${offer.name}` });
-    if (acting()) { made.setAttribute('disabled', ''); made.title = acting()!; }
-    return made;
-  };
-  return h(`div.market-suggested.market-suggested-${place}`, { role: 'group', 'aria-label': 'Suggested marketplaces' },
-    h('h3.market-suggested-title', {}, 'Suggested'),
-    h('ul', {}, offers.map(offer => {
-      const forTools = `For ${andList(offer.tools.map(tool => names[tool]))}`;
-      return h('li.market-suggestion', { title: `${forTools}. ${offer.source}. Adding it lists its plugins here and installs nothing.` },
-        h('span.market-suggestion-text', {}, h('span.market-suggestion-name', {}, offer.name), h('span.market-suggestion-meta', {}, forTools)),
-        button({ variant: 'outline', size: 'small', label: 'Add', name: `Add ${offer.name}`, id: `suggested-add-${id(offer.source)}`, disabled: acting(), onclick: () => void addMarketplace(offer.source) }),
-        no(offer));
-    })));
-}
+import { andList, andParts, byToolOrder, CHANGED, orList, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
 
 /** The picture a bundled build gave its marketplace, drawn small before its name; nothing for any other marketplace. */
 const marketLogo = (entry: MarketplaceView) => (entry.bundled?.logo ? h('img.market-logo', { src: entry.bundled.logo, alt: '', 'aria-hidden': 'true' }) : null);
@@ -809,9 +753,10 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
   const parts = last ? resultParts(lines, last.undo, { short: true, group, named }) : [];
   if (last && (parts.length || leadInfo.count) && shown) {
     let linkAt = 0;
+    const noPluginsPage = absentKinds().includes('plugins');
     const link = (part: { plugin: string; source: string }) => {
       const text = label(part);
-      return here && part.plugin === here.plugin && part.source === here.source ? text
+      return noPluginsPage || (here && part.plugin === here.plugin && part.source === here.source) ? text
         : h('button.result-link', { type: 'button', id: `result-plugin-${linkAt++}`, title: `Open ${text}`, onclick: () => browse({ source: part.source, plugin: part.plugin, tab: 'plugins' }) }, text);
     };
     const changed = [...new Map(lines.filter(line => line.ok).map(line => [pluginKey(line.source, line.plugin), { plugin: line.plugin, source: line.source }])).values()];
@@ -837,7 +782,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
   }
   // An Undo that undid nothing still offers its way back here, whether or not its failures are still shown.
   if (last && back) return { warned: false, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result' }, h('span.toolbar-result-text', {}, undoLeftNote(last, lines, true, problem) || 'Not everything was undone.'), back, toggle, dismiss(closeRun, 'report-dismiss')) };
-  const outcome = place === 'plugins' && app.outcome?.page === 'plugins' && app.outcome.act ? app.outcome : undefined;
+  const outcome = overRun(app.outcome) && app.outcome!.act && (place === 'plugins' || app.outcome!.act.id === 'outcome-suggest-again') ? app.outcome : undefined;
   if (!outcome?.act) return null;
   const action = button({ variant: 'outline', size: 'small', label: outcome.act.label, id: outcome.act.id, disabled: acting(), onclick: () => outcome.act!.run() });
   return { warned: false, el: h('div.toolbar-result', { role: 'status', id: 'plugins-result', 'data-outcome': '' }, icon('check', 14, 'tone-success'), h('span.toolbar-result-text', { title: outcome.text }, outcome.text), action, toggle, dismiss(clearNotice, 'report-dismiss')) };

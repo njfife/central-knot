@@ -1388,7 +1388,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* On a tool's card, keep resting Edit right-aligned on the header row and wrap actions cleanly when editing or narrow. */
 .ins-card:not(.base-card) > .ins-head { flex-direction: row; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 12px; }
 .ins-card:not(.base-card) > .ins-head > .ins-title { flex: 1 1 200px; }
-.ins-card:not(.base-card) > .ins-head > .ins-actions { margin-inline-start: auto; }
+.ins-card:not(.base-card, .base-review-card) > .ins-head > .ins-actions { margin-inline-start: auto; }
 .ins-head > .ins-actions { margin-top: 0; }
 .ins-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .ins-title > :not(svg, [hidden], .ins-missing) { flex-shrink: 0; height: 24px; display: inline-flex; align-items: center; }
@@ -1745,15 +1745,19 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .market-add.market-add-first { margin-top: 0; padding-top: 0; border-top: 0; }
 .market-add-head { display: flex; align-items: center; justify-content: space-between; }
 .market-add-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
-.plugins-page #add-marketplace:disabled { opacity: 1; background: transparent; border: 1px solid var(--control-line); color: var(--ink-faint); }
+.market-add #add-marketplace:disabled { opacity: 1; background: transparent; border: 1px solid var(--control-line); color: var(--ink-faint); }
 .market-add-field { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; }
 .market-add-field > .market-add-input { flex: 1 1 auto; min-width: 0; }
 .market-add-input, .market-find { box-sizing: border-box; width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--control-line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: 12.5px; }
 .market-add-input:focus, .market-find:focus { outline: 2px solid var(--focus); outline-offset: -1px; }
 .market-add-actions { display: flex; gap: 6px; }
 .empty-title > .info-wrap { margin-left: 4px; vertical-align: -3px; }
-.market-empty-add { display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.market-empty-add .market-add { width: 360px; max-width: 100%; text-align: left; }
+.market-empty-add { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 4px; }
+.empty .market-empty-add .btn { margin-top: 0; }
+.market-empty-add .market-add { width: 360px; max-width: 100%; text-align: left; margin-top: 0; padding-top: 0; border-top: 0; }
+.market-empty-add .market-add:not(.market-add-open) { width: auto; align-items: center; }
+.market-empty-add .market-add:not(.market-add-open) > .btn { align-self: center; }
+.market-empty-add .market-add-open { padding-left: 0; padding-right: 0; }
 /* Suggested marketplaces: under the list (and under the add box on the empty page), each a name, whose default it is, Add and a way to say no. */
 .market-suggested { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding: 10px 0 0; border-top: 1px solid var(--line); }
 .market-suggested-title { margin: 0 6px 2px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-soft); }
@@ -1762,8 +1766,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A name wraps in the list's narrow column rather than being cut short; in the strip and on the empty page it has the room. */
 .market-suggestion-name { font-size: 13px; font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 .market-suggestion-meta { font-size: 11.5px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: break-word; }
-.market-suggested-first { width: 360px; max-width: 100%; margin: 4px 0 10px; text-align: left; }
+.market-suggested-first { width: 360px; max-width: 100%; margin: 4px 0 0; text-align: left; }
+.market-suggested-first .market-suggested-title { margin-left: 0; }
+.market-suggested-first .market-suggestion { padding-left: 0; padding-right: 0; }
 .market-suggested-add { margin-top: 6px; padding-top: 8px; }
+.market-suggested-add .market-suggested-title { margin-left: 0; }
 .market-suggested-add .market-suggestion { padding: 4px 0; }
 .market-empty { color: var(--ink-soft); font-size: 13px; }
 .empty-aside { margin: 10px 0 0; font-size: 12px; color: var(--ink-soft); }
@@ -2210,8 +2217,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .market-list-title { display: none; }
   .market-list ul { flex-direction: row; }
   .market-item { flex-direction: row; align-items: baseline; gap: 8px; width: auto; max-width: 320px; padding: 4px 10px; }
-  .market-add { flex-direction: row; align-items: center; margin: 0; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); }
-  .market-add .market-add-label { display: none; }
+  .market-list > .market-add { flex-direction: row; align-items: center; margin: 0; padding: 0 0 0 8px; border-top: 0; border-left: 1px solid var(--line); }
+  .market-list > .market-add .market-add-label { display: none; }
   /* The open add box takes a full line under the strip, keeping Close visible beside actions and placing Suggested offers on a full-width line below. */
   .market-list:has(> .market-add-open) { flex-wrap: wrap; row-gap: 6px; }
   .market-list > .market-add-open { order: 2; flex: 1 0 100%; flex-wrap: wrap; row-gap: 6px; border-left: 0; padding: 0; }
@@ -2401,6 +2408,17 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .base-strip-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; font-size: 12.5px; color: var(--ink-soft); }
 .base-strip-line > span { flex: 1 1 180px; min-width: 0; }
 .base-strip-line strong { color: var(--ink); font-weight: 600; }
+/* Compact blocking-draft bar on a tool's Instructions tab: wraps actions cleanly onto a second line when narrow. */
+.ins-blocking-draft { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; min-width: 0; border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--warning) 38%, var(--line)); background: color-mix(in oklab, var(--warning) 6%, var(--surface)); font-size: 12.5px; line-height: 18px; }
+.ins-blocking-draft > svg { flex: none; }
+/* The sentence keeps room for a line or two, so narrow bars put their actions under it rather than squeeze it beside them. */
+.ins-blocking-text { flex: 1 1 440px; min-width: 0; color: var(--ink); }
+.ins-blocking-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
+.ins-blocking-draft .ins-confirm { flex: 1 1 auto; }
+.ins-orphan { flex-wrap: wrap; row-gap: 6px; }
+.ins-orphan > .band-text { flex: 1 1 440px; }
+.ins-orphan > .ins-preview { flex: 1 1 100%; max-height: min(220px, 32vh); }
 
 /*
  * Hook groups (hookspage.ts toolHooks, and pluginpage.ts sessionHookStrip): a group per origin with its mark, name and where
@@ -2843,6 +2861,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .other-app-version { font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .other-app-says { color: var(--ink-soft); max-width: 90ch; }
 .harness-scroll > * { flex: none; }
+.harness-scroll > .empty { padding-top: 12px; padding-bottom: 12px; }
 .harness-scroll > .tools-note { margin: 0; max-width: 80ch; }
 .harness-scroll:has(> .empty) > #harness-plugins-cowork { align-self: center; }
 .tools-note-mode { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; text-indent: 0; font-size: 12px; color: var(--ink-soft); }
@@ -2900,6 +2919,21 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-plugin-version { font-variant-numeric: tabular-nums; }
 .harness-plugin-state { font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .harness-plugin-state-line { display: inline-flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.harness-plugins-head { display: flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 500; color: var(--ink-soft); }
+/* Available plugins fold on a tool's Plugins tab (harnesspage.ts availableFold / availablePluginRow). */
+.harness-plugins-avail { display: flex; flex-direction: column; min-width: 0; }
+.harness-plugins-avail > summary { align-self: flex-start; font-weight: 500; }
+.harness-plugins-avail-body { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; min-width: 0; }
+.harness-plugins-find { flex: none; width: min(320px, 100%); max-width: 100%; }
+.harness-plugin-avail { min-height: 48px; }
+.harness-plugin-avail > .harness-plugin-text { flex: 1 1 200px; }
+.harness-plugin-desc { font-size: 12px; color: var(--ink-soft); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.harness-plugin-avail:focus-within .harness-plugin-desc,
+.harness-plugin-avail:not(:has(button:not(:disabled))) .harness-plugin-desc { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.harness-plugins-none { margin: 0; font-size: 12.5px; color: var(--ink-soft); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
+.harness-plugins-add { border-top: 1px solid var(--line); padding-top: 10px; }
+.harness-plugins-add > .market-add { margin-top: 0; padding-top: 0; border-top: 0; width: min(380px, 100%); max-width: 100%; }
+.harness-plugins-add > .market-add.market-add-open { padding-left: 0; padding-right: 0; }
 /* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and below the
    tool rows on a plugin's page; its words, then its two buttons side by side. */
 .harness-plugin > .uninstall-ask { flex-basis: 100%; }

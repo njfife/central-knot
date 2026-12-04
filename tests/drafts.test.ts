@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { keepLineBreaks, nextDraft, unsaved, type InstructionDraft } from '../src/drafts.ts';
+import { keepLineBreaks, nextDraft, typedDraft, unsaved, type InstructionDraft } from '../src/drafts.ts';
 
 const draft = (tool: InstructionDraft['tool'], text: string, opened = 'Original.\n'): InstructionDraft =>
   ({ tool, from: { home: '/home', path: `/home/${tool}.md`, text: opened }, text, hash: 'h', stage: 'edit' });
@@ -18,6 +18,18 @@ test('a draft with nothing unsaved gives way, and no draft is open after it', ()
   assert.deepEqual(nextDraft(clean, next), { draft: next, refused: false });
   assert.deepEqual(nextDraft(undefined, next), { draft: next, refused: false });
   assert.equal(unsaved(clean), false);
+});
+
+test('a restoring review with differing text gives way to another draft, while a typed draft still refuses', () => {
+  const restoring: InstructionDraft = { ...draft('codex-cli', 'Earlier version.\n'), stage: 'review', restoring: true };
+  const typed = draft('codex-cli', 'Hand typed.\n');
+  const next = draft('claude-cli', 'Original.\n');
+  assert.equal(unsaved(restoring), true);
+  assert.equal(typedDraft(restoring), false);
+  assert.equal(typedDraft(typed), true);
+  assert.equal(typedDraft(undefined), false);
+  assert.deepEqual(nextDraft(restoring, next), { draft: next, refused: false });
+  assert.deepEqual(nextDraft(typed, next), { draft: typed, refused: true });
 });
 
 test('An edit keeps the file’s own line breaks: a line still as it was keeps its own, a new or changed one takes the file’s usual one', () => {
