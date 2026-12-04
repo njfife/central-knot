@@ -40,7 +40,9 @@ const turnCalls: unknown[][] = [];
  * switched (`plugin/skill on|off tool`); `held`, while set, keeps a skills pass from ending, so the clicks after it wait their turn.
  */
 const sentToMain = { skills: [] as Change[][], plugins: [] as string[], held: undefined as Promise<void> | undefined };
+const shownFiles: string[] = [];
 const { dispatch } = installDom({
+  showFile: (path: string) => { shownFiles.push(path); },
   // Each change goes through in Claude Code, as main says it: removed there once kept out, written there otherwise.
   applySkills: async (changes: Change[]) => {
     sentToMain.skills.push(changes);
@@ -91,7 +93,7 @@ Object.assign(globalThis, {
 await import('../src/settingspage.ts');
 const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, rerender, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
 const { runAfterLayout } = await import('../src/dom.ts');
-const { backFromFiles, findInHome, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
+const { backFromFiles, emptyList, findInHome, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { settleFileBox } = await import('../src/filepanel.ts');
 const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
@@ -2518,7 +2520,7 @@ test('An opened plugin’s row says once, in its In each tool card, that copies 
   findById(tree, `open-${from}`)!.click();
 });
 
-test('a row its own switch moved across headings on a tool’s tab or the Library says Now on or Now off beside its name once a read has it so, never while its click waits or under Library Find; Put in order or unpinning takes it away', async () => {
+test('a displaced pinned row shows Now on or Now off beside its name on the Library (never while its click waits or under Find) and omits the redundant pill on a tool’s tab while staying pinned until Put in order', async () => {
   installFiveToolFixture();
   noClicks();
   sentToMain.skills.length = 0;
@@ -2532,7 +2534,7 @@ test('a row its own switch moved across headings on a tool’s tab or the Librar
   };
   const before = app.home!;
   try {
-    // Tool tab: closed rows switched On / Off stay under their old headings with Now on / Now off and quiet headings (no Just changed / Put in order), clearing once unpinned.
+    // Tool tab: closed rows switched On / Off stay pinned under their old headings with Put in order, updated switches/tags, quiet headings, and zero .row-now pills.
     const release = holdPass();
     press(findById(drawTab(), 'switch-skills-off-one'));
     press(findById(drawTab(), 'switch-skills-alpha'));
@@ -2544,7 +2546,10 @@ test('a row its own switch moved across headings on a tool’s tab or the Librar
     release();
     await settled();
     const moved = drawTab();
-    assert.deepEqual([now(moved, 'skills-off-one'), now(moved, 'skills-alpha'), now(moved, 'skills-found-one')], ['Now on', 'Now off', null]);
+    assert.deepEqual([now(moved, 'skills-off-one'), now(moved, 'skills-alpha'), now(moved, 'skills-found-one')], [null, null, null], 'tool tab rows never render redundant Now on / Now off pills');
+    assert.ok(findById(moved, 'put-in-order'), 'tool tab toolbar still offers Put in order while rows are held');
+    assert.equal(findById(moved, 'switch-skills-off-one')?.attrs['aria-checked'], 'true');
+    assert.equal(findById(moved, 'switch-skills-alpha')?.attrs['aria-checked'], 'false');
     const offHead = findNode(moved, el => el.attrs['data-section'] === 'off')!;
     const onHead = findNode(moved, el => el.attrs['data-section'] === 'on')!;
     assert.deepEqual(findAll(offHead, el => el.className.includes('ov-section-after')).map(textOf), [], 'tool tab Off heading omits Just changed / Put in order');
@@ -5207,7 +5212,7 @@ test('rows changed by their switch hold in place (closed, open details, or open 
     drawPage(() => {});
     assert.equal(sectionOfRow(drawLib(), 'skills-alpha'), 'off', 'leaving the page regroups held rows on return');
 
-    // 3. Tool tab closed row holds under On with Now off, NO heading pin note, and toolbar Put in order that regroups and keeps focus on an existing control.
+    // 3. Tool tab closed row holds under On with NO .row-now pill, NO heading pin note, and toolbar Put in order that regroups and keeps focus on an existing control.
     Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 225 });
     setRenderer(() => { keepingFocus(() => { drawTab(); }); });
     const tabBefore = app.home!;
@@ -5217,10 +5222,7 @@ test('rows changed by their switch hold in place (closed, open details, or open 
     await settled();
     const heldTab = drawTab();
     assert.equal(sectionOfRow(heldTab, 'skills-off-one'), 'on', 'tool tab closed row holds under On after its write lands');
-    const nowOffTab = findNode(findNode(heldTab, el => el.attrs['data-key'] === 'skills-off-one'), el => el.classList.contains('row-now'))!;
-    assert.equal(textOf(nowOffTab), 'Now off');
-    assert.equal(nowOffTab.attrs.title, 'Kept in place so the list doesn’t move under you. Put in order moves it under Not in Claude Code.');
-    assert.equal(nowOffTab.attrs['aria-description'], nowOffTab.attrs.title);
+    assert.equal(findNode(findNode(heldTab, el => el.attrs['data-key'] === 'skills-off-one'), el => el.classList.contains('row-now')), undefined, 'tool tab closed row omits redundant Now off pill');
     const onHead = findNode(heldTab, el => el.dataset.section === 'on');
     assert.equal(findById(heldTab, 'put-in-order-on'), undefined, 'tool tab heading has no Put in order note');
     assert.doesNotMatch(textOf(onHead), /Just changed|Put in order/, 'tool tab heading stays quiet while a row is held');
@@ -5995,6 +5997,235 @@ test('openKind with key and order clears left-over matching Find so visiting ord
     setRenderer(() => {});
     if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
     else delete (globalThis as Record<string, unknown>).localStorage;
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list' });
+  }
+});
+
+test('unreadable kind rows on a tool tab show Can’t read (never a live switch) while readable plugin rows keep their switch, and warning bands shorten paths with Show in folder across tabs, empty lists and Library All', () => {
+  noClicks();
+  shownFiles.length = 0;
+  const homeDir = '/tmp/my home';
+  const copMcpFile = `${homeDir}/.copilot/mcp-config.json`;
+  const codexMcpFile = `${homeDir}/.codex/config.toml`;
+  const codexSkillsDir = `${homeDir}/.codex/skills`;
+  const copProblem = `${copMcpFile} could not be read as JSON, so its servers are not offered and it is never written.`;
+  const codexMcpProblem = `${codexMcpFile} could not be read as TOML, so its servers are not offered and it is never written.`;
+  const codexSkillsProblem = `Codex’s skills folder ${codexSkillsDir} is there but could not be read. Nothing changes there until it reads again.`;
+  const sharedTextOnly = 'The shared skills folder …/.agents/skills is not available just now.';
+  const sharedHoldReason = 'Codex waits for the shared skills folder to be available again.';
+  const pluginRecordHoldReason = 'Central Knot’s plugins record could not be read, so items linked to plugins are left as they are.';
+  const mcpStop = 'The MCP record is damaged.';
+  const docsFact = makeFact('docs', {
+    on: true, except: [], copies: { 'claude-cli': makeCopy('docs') },
+    unseen: { 'copilot-cli': copProblem },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const draftFact = makeFact('draft', {
+    on: false, except: [], copies: {}, switchedOff: ['copilot-cli'],
+    unseen: { 'copilot-cli': copProblem },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] },
+  });
+  const sharedSkillFact = makeFact('shared-one', {
+    on: true, except: [], copies: { 'claude-cli': makeCopy('shared-one') },
+    unseen: { 'codex-cli': sharedHoldReason },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const recordHeldSkillFact = makeFact('record-held', {
+    on: true, except: [], copies: { 'claude-cli': makeCopy('record-held') },
+    unseen: { 'codex-cli': pluginRecordHoldReason },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const pluginItems: HomeView['pluginItems'] = [
+    { tool: 'copilot-cli', plugin: 'ops', source: '/market', marketName: 'team', off: false, listed: true,
+      items: [{ kind: 'mcp', name: 'tracker-api', description: 'Tracks issues.' }] },
+  ];
+  const makeUnreadableHome = (mode: 'actual' | 'custom', withStop = false): HomeView => {
+    const base = makeFiveToolHome([sharedSkillFact, recordHeldSkillFact], { 'shared-one': makeItem('shared-one', true, []), 'record-held': makeItem('record-held', true, []) }, pluginItems);
+    return {
+      ...base,
+      home: homeDir,
+      mode,
+      mcp: {
+        ...base.mcp,
+        items: [docsFact, draftFact],
+        library: { docs: makeItem('docs', true, []), draft: makeItem('draft', false, []) },
+        gate: withStop ? { state: 'stopped' as const, reason: mcpStop } : { state: 'ready' as const },
+        problems: withStop ? [mcpStop, copProblem, codexMcpProblem] : [copProblem, codexMcpProblem],
+        problemPaths: { [copProblem]: copMcpFile, [codexMcpProblem]: codexMcpFile },
+        unread: ['copilot-cli', 'codex-cli'],
+        unreadReasons: { 'copilot-cli': copProblem, 'codex-cli': codexMcpProblem },
+      },
+      skills: {
+        ...base.skills,
+        problems: [codexSkillsProblem, sharedTextOnly],
+        problemPaths: { [codexSkillsProblem]: codexSkillsDir },
+        unread: ['codex-cli'],
+        unreadReasons: { 'codex-cli': codexSkillsProblem },
+      },
+    } as unknown as HomeView;
+  };
+  const drawTab = (kind: 'mcp' | 'skills', tool: HarnessId) => {
+    let tree!: FakeNode;
+    drawPage(() => { tree = itemsTable(kind, tool) as unknown as FakeNode; });
+    drawnTree = tree;
+    return tree;
+  };
+  try {
+    // 1. Actual home on Copilot CLI MCP tab: On & Off library rows render Can't read (no switch), plugin server keeps live switch, warning shortens to ~/ and Show in folder invokes showFile.
+    app.home = makeUnreadableHome('actual');
+    Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'mcp', visit: 340 });
+    const actualTab = drawTab('mcp', 'copilot-cli');
+    for (const key of ['docs', 'draft']) {
+      assert.equal(findById(actualTab, `switch-mcp-${key}`), undefined, `${key} has no live switch when Copilot CLI MCP is unreadable`);
+      const row = findNode(actualTab, el => el.attrs['data-key'] === `mcp-${key}`)!;
+      const stateEl = findNode(row, el => el.classList.contains('tab-state'))!;
+      assert.equal(textOf(stateEl), 'Can’t read');
+      assert.equal(stateEl.attrs.title, copProblem);
+      assert.equal(findNode(row, el => el.classList.contains('tool-mark'))?.dataset.state, 'unseen');
+    }
+    const pluginRow = findNode(actualTab, el => el.classList.contains('ov-plugin-row') && textOf(el).includes('tracker-api'))!;
+    const pluginSwitch = findNode(pluginRow, el => el.attrs.role === 'switch')!;
+    assert.equal(pluginSwitch.attrs['aria-checked'], 'true', 'readable plugin server keeps its live On switch');
+    const copBand = findAll(actualTab, el => el.classList.contains('band')).find(el => textOf(el).includes('mcp-config.json'))!;
+    assert.ok(textOf(copBand).includes('~/.copilot/mcp-config.json'), 'actual home shortens warning path to ~/');
+    assert.ok(!textOf(copBand).includes(homeDir), 'raw home path does not appear in visible warning band text');
+    const copMono = findNode(copBand, el => el.classList.contains('mono'))!;
+    assert.equal(textOf(copMono), '~/.copilot/mcp-config.json');
+    assert.equal(copMono.attrs.title, copMcpFile);
+    const copShow = findNode(copBand, el => el.classList.contains('details-path-show'))!;
+    assert.equal(textOf(copShow), 'Show in folder');
+    press(copShow);
+    assert.deepEqual(shownFiles, [copMcpFile]);
+
+    // 2. Non-file unseen causes (shared-skills hold and plugin-record hold) on Codex Skills tab keep their exact tooltips on Can't read.
+    Object.assign(app, { page: 'harnesses', harness: 'codex-cli', harnessTab: 'skills', visit: 341 });
+    const codexSkillsTab = drawTab('skills', 'codex-cli');
+    assert.equal(findNode(findNode(codexSkillsTab, el => el.attrs['data-key'] === 'skills-shared-one')!, el => el.classList.contains('tab-state'))?.attrs.title, sharedHoldReason);
+    assert.equal(findNode(findNode(codexSkillsTab, el => el.attrs['data-key'] === 'skills-record-held')!, el => el.classList.contains('tab-state'))?.attrs.title, pluginRecordHoldReason);
+
+    // 3. Custom home shortens to …/ and emptyList also renders shortened path + Show in folder.
+    app.home = makeUnreadableHome('custom');
+    Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'mcp', visit: 342 });
+    const customTab = drawTab('mcp', 'copilot-cli');
+    const customCopBand = findAll(customTab, el => el.classList.contains('band')).find(el => textOf(el).includes('mcp-config.json'))!;
+    assert.equal(textOf(findNode(customCopBand, el => el.classList.contains('mono'))!), '…/.copilot/mcp-config.json');
+    assert.ok(!textOf(customCopBand).includes(homeDir));
+    const emptyTree = emptyList(document.createElement('p') as unknown as HTMLElement, { kind: 'mcp', tool: 'copilot-cli' }) as unknown as FakeNode;
+    const emptyBand = findAll(emptyTree, el => el.classList.contains('band')).find(el => textOf(el).includes('mcp-config.json'))!;
+    assert.equal(textOf(findNode(emptyBand, el => el.classList.contains('mono'))!), '…/.copilot/mcp-config.json');
+    assert.ok(findNode(emptyBand, el => el.classList.contains('details-path-show')));
+
+    // 4. Library All (several === true): preserves kind prefixes, multiple tools, deduplication, gate suppression, Show in folder for path-bearing warnings, and plain text for text-only warnings.
+    shownFiles.length = 0;
+    const sharedAcrossKinds = `${homeDir}/.pi/agent/skills could not be read.`;
+    const multiHome = makeUnreadableHome('custom', true);
+    multiHome.skills.problems.push(sharedAcrossKinds);
+    multiHome.skills.problemPaths = { ...multiHome.skills.problemPaths, [sharedAcrossKinds]: `${homeDir}/.pi/agent/skills` };
+    multiHome.agents.problems = [sharedAcrossKinds];
+    multiHome.agents.problemPaths = { [sharedAcrossKinds]: `${homeDir}/.pi/agent/skills` };
+    app.home = multiHome;
+    Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 343 });
+    let libTree!: FakeNode;
+    drawPage(() => { libTree = libraryTable() as unknown as FakeNode; });
+    drawnTree = libTree;
+    const bandsWrap = findNode(libTree, el => el.classList.contains('bands'))!;
+    const dangerBands = findAll(bandsWrap, el => el.classList.contains('band-danger'));
+    assert.equal(dangerBands.length, 1);
+    assert.ok(textOf(dangerBands[0]).includes(`MCP servers: ${mcpStop}`), 'gate stop renders in danger band with kind prefix');
+    const warnBands = findAll(bandsWrap, el => el.classList.contains('band') && !el.classList.contains('band-danger'));
+    // mcpStop is suppressed from warning bands; 5 distinct warnings remain (3 skills, 2 mcp, with the shared skills+agents warning deduplicated once).
+    assert.equal(warnBands.length, 5, 'gate stop is omitted from warning bands and shared warning is deduplicated once');
+    const byText = (part: string) => warnBands.find(el => textOf(el).includes(part))!;
+    assert.ok(textOf(byText('mcp-config.json')).startsWith('MCP servers: …/.copilot/mcp-config.json'));
+    assert.ok(textOf(byText('config.toml')).startsWith('MCP servers: …/.codex/config.toml'));
+    assert.ok(textOf(byText('.codex/skills')).startsWith('Skills: Codex’s skills folder …/.codex/skills'));
+    assert.ok(textOf(byText('.pi/agent/skills')).startsWith('Skills and agents: …/.pi/agent/skills'));
+    const textOnlyBand = byText(sharedTextOnly);
+    assert.equal(textOf(textOnlyBand), `Skills: ${sharedTextOnly}`);
+    assert.equal(findNode(textOnlyBand, el => el.classList.contains('mono')), undefined, 'text-only warning renders no mono path span');
+    assert.equal(findNode(textOnlyBand, el => el.classList.contains('details-path-show')), undefined, 'text-only warning renders no Show in folder button');
+    press(findNode(byText('mcp-config.json'), el => el.classList.contains('details-path-show'))!);
+    press(findNode(byText('.pi/agent/skills'), el => el.classList.contains('details-path-show'))!);
+    assert.deepEqual(shownFiles, [copMcpFile, `${homeDir}/.pi/agent/skills`]);
+  } finally {
+    drawnTree = undefined;
+    shownFiles.length = 0;
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list' });
+  }
+});
+
+test('Put in order stays available on a tool tab when a lone visible row (or a Find-filtered row) changes heading without changing flattened row ID order', async () => {
+  noClicks();
+  const soloOn = makeFact('solo', {
+    on: true, except: [], copies: { 'claude-cli': makeCopy('solo') },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const betaOff = makeFact('beta', {
+    on: false, except: [], copies: {},
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] },
+  });
+  const drawTab = () => { let tree!: FakeNode; drawPage(() => { tree = itemsTable('skills', 'claude-cli') as unknown as FakeNode; }); drawnTree = tree; return tree; };
+  const sectionOfRow = (tree: FakeNode, key: string) => {
+    for (const group of findAll(tree, el => el.attrs.role === 'rowgroup')) {
+      const sec = findNode(group, el => typeof el.attrs['data-section'] === 'string')?.attrs['data-section'];
+      if (findNode(group, el => el.attrs['data-key'] === key)) return sec;
+    }
+    return undefined;
+  };
+  try {
+    // 1. Single row on tool tab moved from On -> Not in Claude Code keeps Put in order even though flattened ID list is ['skills-solo'] either way.
+    app.home = makeFiveToolHome([soloOn], { solo: makeItem('solo', true, []) });
+    unpin();
+    Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 350 });
+    setRenderer(() => { drawTab(); });
+    const startSolo = app.home!;
+    nextRefresh = async () => homeWithRow(startSolo, 'solo', {
+      on: true, except: ['claude-cli'], copies: {},
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] },
+    }, makeItem('solo', true, ['claude-cli']));
+    press(findById(drawTab(), 'switch-skills-solo'));
+    await settled();
+    const heldSolo = drawTab();
+    assert.equal(sectionOfRow(heldSolo, 'skills-solo'), 'on', 'lone row holds under On until Put in order');
+    const soloPut = findById(heldSolo, 'put-in-order');
+    assert.ok(soloPut, 'Put in order is shown for a lone visible row whose heading changed');
+    assert.equal(findAll(heldSolo, el => el.classList.contains('row-now')).length, 0, 'no .row-now pill on tool tab');
+    press(soloPut);
+    assert.equal(sectionOfRow(drawnTree!, 'skills-solo'), 'away', 'Put in order moves lone row under Not in Claude Code');
+    assert.equal(findById(drawnTree!, 'put-in-order'), undefined, 'Put in order clears once lone row is in order');
+
+    // 2. Two-row list (alpha On, beta Off) where alpha moves to Off preserves alphabetical ID order [alpha, beta] yet changes alpha's heading, and Find narrowing to alpha also keeps Put in order until toggled back.
+    const alphaOn = makeFact('alpha', {
+      on: true, except: [], copies: { 'claude-cli': makeCopy('alpha') },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+    });
+    app.home = makeFiveToolHome([alphaOn, betaOff], { alpha: makeItem('alpha', true, []), beta: makeItem('beta', false, []) });
+    unpin();
+    Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 351 });
+    const startTwo = app.home!;
+    const findEl = findById(drawTab(), 'find') as FakeNode & { value: string; oninput?: (e: unknown) => void };
+    findEl.value = 'alpha';
+    findEl.oninput?.({ target: findEl });
+    nextRefresh = async () => homeWithRow(startTwo, 'alpha', {
+      on: true, except: ['claude-cli'], copies: {},
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [] },
+    }, makeItem('alpha', true, ['claude-cli']));
+    press(findById(drawTab(), 'switch-skills-alpha'));
+    await settled();
+    const heldFiltered = drawTab();
+    assert.equal(sectionOfRow(heldFiltered, 'skills-alpha'), 'on');
+    assert.ok(findById(heldFiltered, 'put-in-order'), 'Find-filtered lone visible row shows Put in order when its heading changed');
+    // Toggling back to On restores the pinned heading, so Put in order disappears cleanly without clicking it.
+    nextRefresh = async () => startTwo;
+    press(findById(heldFiltered, 'switch-skills-alpha'));
+    await settled();
+    assert.equal(findById(drawTab(), 'put-in-order'), undefined, 'Put in order clears when row returns to its pinned heading');
+    findEl.value = '';
+    findEl.oninput?.({ target: findEl });
+  } finally {
+    nextRefresh = undefined;
+    drawnTree = undefined;
+    setRenderer(() => {});
     Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list' });
   }
 });

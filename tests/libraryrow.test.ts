@@ -2,7 +2,7 @@
 // stands, what each harness's mark says, when its switch asks which copy, and the click each control sends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDED_VERSIONS, PLUGIN_FOLLOWS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, pluginToolsCard, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
+import { FOLDED_VERSIONS, PLUGIN_FOLLOWS, TOOL_STATE_WORDS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, pluginToolsCard, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, tabToolSwitch, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
 import { readAgainst, wordDiff } from '../src/diff.ts';
 import { newItem, plan, takeInAnswer, type Copies, type FoundKey, type LibraryItem } from '../src/library.ts';
 import { anyOn, kindSource } from '../src/itemrow.ts';
@@ -116,6 +116,30 @@ test('What stands in a tool’s place for an item’s own switch, one rule for t
   const plugin = { fromSource: { link: 'plugin:kit@team' } as LibraryRow['fromSource'] };
   assert.deepEqual([at({ 'claude-cli': 'a' }, undefined), at({}, item({ on: false, applied: {} }), plugin), at({}, item({ on: false, applied: {} }), { ...plugin, aloneIn: ['codex-cli'] })],
     [['none', 'none', 'none'], ['none', 'none', 'none'], ['none', 'none', 'switch']]);
+});
+
+test('On a tool’s own tab, tabToolSwitch answers unseen (Can’t read) for any library item whose copy can’t be read while keeping toolSwitch and found rows unchanged', () => {
+  const unseen = { unseen: { 'copilot-cli': '/tmp/home/.copilot/mcp-config.json could not be read as JSON.' } };
+  const onAll = item(), onOut = item({ except: ['copilot-cli'], applied: { 'claude-cli': 'b', 'codex-cli': 'b' } }), off = item({ on: false, applied: {} });
+  const hashes = { 'claude-cli': 'b', 'codex-cli': 'b' };
+  const plugin = { ...unseen, fromSource: { link: 'plugin:kit@team' } as LibraryRow['fromSource'] };
+  assert.equal(TOOL_STATE_WORDS.unseen, 'Can’t read');
+  assert.deepEqual([
+    tabToolSwitch(row(hashes, unseen, onAll), onAll, 'copilot-cli'),
+    tabToolSwitch(row(hashes, unseen, onOut), onOut, 'copilot-cli'),
+    tabToolSwitch(row({}, unseen, off), off, 'copilot-cli'),
+    tabToolSwitch(row(hashes, { ...unseen, switchedOff: ['copilot-cli'] }, onAll), onAll, 'copilot-cli'),
+  ], ['unseen', 'unseen', 'unseen', 'unseen']);
+  assert.deepEqual([
+    toolSwitch(row(hashes, unseen, onAll), onAll, 'copilot-cli'),
+    toolSwitch(row(hashes, unseen, onOut), onOut, 'copilot-cli'),
+    toolSwitch(row({}, unseen, off), off, 'copilot-cli'),
+  ], ['switch', 'switch', 'switch']);
+  assert.deepEqual([
+    tabToolSwitch(row({ 'claude-cli': 'a' }, unseen), undefined, 'copilot-cli'),
+    tabToolSwitch(row({}, plugin, off), off, 'copilot-cli'),
+    tabToolSwitch(row({}, { ...plugin, aloneIn: ['copilot-cli'] }, off), off, 'copilot-cli'),
+  ], ['none', 'none', 'unseen']);
 });
 
 test('An Off agent has no copy anywhere; one that turns up is its harness’s own; a found agent’s copies are just there', () => {

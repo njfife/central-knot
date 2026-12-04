@@ -1704,15 +1704,41 @@ inBox('Every click is one History entry, and its Undo is that entry’s own acti
   assert.ok(await readOf(box, 'copilot-cli'));
 });
 
-inBox('An unreadable agents folder appears in problems, unread and unreadReasons with its path, and clears once readable', async box => {
+inBox('An unreadable agents folder appears in problems, problemPaths, unread and unreadReasons with its path, and clears once readable', async box => {
   await on(box);
   const codexAgents = join(box.home, '.codex/agents');
   const expectedReason = `Codex’s agents folder ${codexAgents} is there but could not be read. Nothing changes there until it reads again.`;
+  const expectedProblem = `${codexAgents} could not be read.`;
   await withLock(codexAgents, 'dir-unreadable', async () => {
     const view = await agentsView(box.context, box.tools);
-    assert.deepEqual([view.unread, view.problems, view.unreadReasons], [['codex-cli'], [`${codexAgents} could not be read.`], { 'codex-cli': expectedReason }]);
+    assert.deepEqual([view.unread, view.problems, view.unreadReasons, view.problemPaths],
+      [['codex-cli'], [expectedProblem], { 'codex-cli': expectedReason }, { [expectedProblem]: codexAgents }]);
   });
   const after = await agentsView(box.context, box.tools);
-  assert.deepEqual([after.unread, after.problems, after.unreadReasons], [[], [], undefined]);
+  assert.deepEqual([after.unread, after.problems, after.unreadReasons, after.problemPaths], [[], [], undefined, undefined]);
+}, { skip: lockSkip });
+
+inBox('An unparseable agent file records its path in problemPaths and clears once restored', async box => {
+  await on(box);
+  const brokenPath = join(box.home, '.codex/agents/broken.toml');
+  await writeFile(brokenPath, '[broken\nname = "unclosed');
+  const expectedProblem = `${brokenPath} could not be read as an agent, so it is left alone.`;
+  const view = await agentsView(box.context, box.tools);
+  assert.equal(view.problemPaths?.[expectedProblem], brokenPath);
+  await rm(brokenPath);
+  const after = await agentsView(box.context, box.tools);
+  assert.equal(after.problemPaths, undefined);
+});
+
+inBox('An unreadable single agent file records its path in problemPaths and clears once readable', async box => {
+  await on(box);
+  const agentPath = fileOf(box, 'codex-cli');
+  const expectedProblem = `${agentPath} could not be read.`;
+  await withLock(agentPath, 'file-unreadable', async () => {
+    const view = await agentsView(box.context, box.tools);
+    assert.equal(view.problemPaths?.[expectedProblem], agentPath);
+  });
+  const after = await agentsView(box.context, box.tools);
+  assert.equal(after.problemPaths, undefined);
 }, { skip: lockSkip });
 

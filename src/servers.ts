@@ -33,7 +33,7 @@ import { appendHistory, readHistory, replaceHistory } from './history.ts';
 import { isClearedSwitch, libraryAction, libraryKey } from './historyactions.ts';
 import { listed, noteAgainst, pendingEdits, plan, wantedIn } from './library.ts';
 import type { LibraryItem, Version, VersionChange } from './library.ts';
-import { copiesOf, foundFacts, lookFor, restore, runPass, sharedFileAt, unreadIn, unreadReasons } from './librarypass.ts';
+import { copiesOf, foundFacts, lookFor, problemPathsOf, restore, runPass, sharedFileAt, unreadIn, unreadReasons } from './librarypass.ts';
 import type { Disk, Kind, KindLibrary, Look, PassOptions, Wanted } from './librarypass.ts';
 import { libraryWords } from './libraryrow.ts';
 import { mergeServer } from './merge.ts';
@@ -79,7 +79,7 @@ type ServerLook = Look<NeutralServer, McpEntry, ServerDisk>;
 /** Reads each managed tool's settings file; `library`: the pass's record, which says what a plugin's server is linked to. */
 async function readDisk(context: ShareContext, managed: HarnessId[], library: KindLibrary): Promise<ServerDisk> {
   const disk: ServerDisk = {
-    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], shapes: new Map(), unseenNames: new Map(), namedIn: new Map(), switchedOff: new Map(),
+    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), shapes: new Map(), unseenNames: new Map(), namedIn: new Map(), switchedOff: new Map(),
     viaPlugin: await serversThroughPlugins(context, managed, library.items), switches: await readMcpSwitches(context, managed), linked: await pluginHolds(context, managed, 'mcp'),
     held: (item, tool) => {
       const linked = disk.linked(item, tool);
@@ -95,14 +95,15 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
   };
   for (const tool of managed) {
     const read = await readTool(context, tool), file = mcpFile(context, tool);
-    if (read.problem) { disk.unseen.set(`${tool}:*`, read.problem); disk.problems.push(read.problem); continue; }
+    if (read.problem) { disk.unseen.set(`${tool}:*`, read.problem); disk.problems.push(read.problem); disk.problemPaths!.set(read.problem, file); continue; }
     const notTaken = (name: string, why: string) => {
       disk.unseen.set(`${tool}:${itemKey(name)}`, why); disk.unseenNames.set(itemKey(name), name);
       disk.namedIn.set(itemKey(name), (disk.namedIn.get(itemKey(name)) ?? new Set<HarnessId>()).add(tool));
     };
     for (const name of read.invalid ?? []) {
       notTaken(name, `${toolName(tool)}’s entry for it is not written in a form Central Knot edits, so it is left alone.`);
-      disk.problems.push(`${file}: “${name}” is not written as a server entry Central Knot can edit, so it is left alone.`);
+      const msg = `${file}: “${name}” is not written as a server entry Central Knot can edit, so it is left alone.`;
+      disk.problems.push(msg); disk.problemPaths!.set(msg, file);
     }
     const twice = `Two servers whose names differ only by case are in ${toolName(tool)}’s settings. Rename one so Central Knot can tell them apart.`;
     const seen = new Map<string, McpEntry>();
@@ -415,8 +416,8 @@ export async function serversView(context: ShareContext, tools: HarnessId[], not
   for (const key of keys) items.push(await rowFacts(look, key, live.find(item => item.key === key), fromSource.get(key)));
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
-  const unread = unreadIn(look.disk, managed), reasons = unreadReasons(look.disk, managed);
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread, ...(reasons ? { unreadReasons: reasons } : {}), notices };
+  const unread = unreadIn(look.disk, managed), reasons = unreadReasons(look.disk, managed), problemPaths = problemPathsOf(look.disk);
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, ...(problemPaths ? { problemPaths } : {}), unread, ...(reasons ? { unreadReasons: reasons } : {}), notices };
 }
 
 /** One entry as the page shows it (types.ts ToolCopy): the copy question quotes its summary; `ownPart` names its own fields. */

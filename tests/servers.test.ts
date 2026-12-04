@@ -1020,7 +1020,7 @@ test('A server named in a tool’s settings but never taken in (not a server, wr
   assert.equal(await storedEntry(box.context, 'docs', 'no-such-version'), undefined);
 }));
 
-test('serversView populates per-tool unreadReasons beside unread for malformed MCP files and clears them once restored', () => inBox(async box => {
+test('serversView populates per-tool unreadReasons and problemPaths for malformed or invalid MCP files and clears them once restored', () => inBox(async box => {
   await writeFile(box.path('copilot-cli'), '{ "mcpServers": { "broken": ');
   await writeFile(box.path('codex-cli'), '[mcp_servers.broken\ncommand = "x"\n');
   const broken = await box.view();
@@ -1029,11 +1029,19 @@ test('serversView populates per-tool unreadReasons beside unread for malformed M
   assert.match(reasons?.['copilot-cli'] ?? '', /mcp-config\.json could not be read as JSON/);
   assert.match(reasons?.['codex-cli'] ?? '', /config\.toml could not be read as TOML/);
   assert.equal(reasons?.['claude-cli'], undefined);
-  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: {} }));
+  assert.equal(broken.problemPaths?.[reasons!['copilot-cli']!], box.path('copilot-cli'));
+  assert.equal(broken.problemPaths?.[reasons!['codex-cli']!], box.path('codex-cli'));
+  // Single invalid server entry also records its file path in problemPaths.
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { held: null } }));
   await writeFile(box.path('codex-cli'), '');
+  const invalid = await box.view();
+  const invalidMsg = `${box.path('copilot-cli')}: “held” is not written as a server entry Central Knot can edit, so it is left alone.`;
+  assert.equal(invalid.problemPaths?.[invalidMsg], box.path('copilot-cli'));
+  await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: {} }));
   const fixed = await box.view();
   assert.deepEqual(fixed.unread, []);
   assert.equal(fixed.unreadReasons, undefined);
+  assert.equal(fixed.problemPaths, undefined);
 }));
 
 // ---------- Copilot CLI inline MCP switch clear & rule-only Undo (W15-COPILOT-MCP-ENABLE) ----------

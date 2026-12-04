@@ -119,6 +119,8 @@ export interface Disk<Entry extends Seen> {
   locked: Map<HarnessId, { why: string }>;
   /** What could not be read, in words for the page. */
   problems: string[];
+  /** Native disk path for each path-bearing `problems` entry, keyed by the exact problem string. */
+  problemPaths?: Map<string, string>;
   /**
    * Of the copies `unseen` names, those that hold a found key back (library.ts takeInAnswer: it waits, saying why), by
    * `harness:key`: a copy that may stand beside one that is away (skills: a reader's own while the shared folder is away).
@@ -378,6 +380,9 @@ export function unreadReasons(disk: Disk<Seen>, tools: readonly HarnessId[]): Pa
   const entries = unreadIn(disk, tools).flatMap(tool => { const why = disk.unseen.get(`${tool}:*`); return why ? [[tool, why] as const] : []; });
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
+/** Native disk paths for path-bearing `problems` entries, absent when empty (LibraryView problemPaths). */
+export const problemPathsOf = (disk: Disk<Seen>): Record<string, string> | undefined =>
+  (disk.problemPaths?.size ? Object.fromEntries(disk.problemPaths) : undefined);
 export const unseenIn = (disk: Disk<Seen>, tool: HarnessId, key: string) => disk.unseen.get(`${tool}:${key}`) ?? disk.unseen.get(`${tool}:*`);
 /**
  * The managed tools a plugin's name placed for the first time is kept out of for its own sake, so arriving On writes over nothing
