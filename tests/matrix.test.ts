@@ -95,9 +95,9 @@ Object.assign(globalThis, {
 await import('../src/settingspage.ts');
 const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, rerender, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
 const { h, runAfterLayout } = await import('../src/dom.ts');
-const { backFromFiles, closeFilesList, emptyList, findInHome, flipInHarness, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
+const { backFromFiles, closeFilesList, emptyList, findInHome, flipInHarness, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, showRow, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { offsetsNow } = await import('../src/places.ts');
-const { settleFileBox } = await import('../src/filepanel.ts');
+const { namesMarked, settleFileBox } = await import('../src/filepanel.ts');
 const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
 const { selecting, startSelecting, stopSelecting } = await import('../src/selection.ts');
@@ -1056,7 +1056,9 @@ test('Library header result for a single item keeps its bold name with no file m
     const band = outcomeBand(undefined, false, new Map([['alpha', { mark: markEl }]])) as unknown as FakeNode;
     assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'alpha: alpha is now current.');
     assert.equal(findAll(band, el => el.classList.contains('row-file-btn')).length, 1);
-    assert.equal(textOf(findNode(band, el => el.classList.contains('band-name-mark'))), 'alpha:');
+    const alphaSpan = findNode(band, el => el.classList.contains('band-name-mark'))!;
+    assert.equal(textOf(alphaSpan), 'alpha:');
+    assert.equal(alphaSpan.classList.contains('mark-with-punct'), false, 'colon after mark does not get .mark-with-punct');
     // Passing a map of marks attaches each name's mark once in order, keeping trailing commas inside .band-name-mark.
     app.page = 'settings';
     app.outcome = { page: 'settings', items: ['draft', 'polish', 'triage'], rows: [{ kind: 'skills', key: 'draft' }, { kind: 'skills', key: 'polish' }, { kind: 'skills', key: 'triage' }], band: true, settingsBand: true,
@@ -1064,7 +1066,8 @@ test('Library header result for a single item keeps its bold name with no file m
     const mk = (id: string) => { const el = document.createElement('button') as unknown as HTMLElement; el.className = 'row-file-btn'; el.setAttribute('id', id); return { mark: el }; };
     const multi = outcomeBand(undefined, false, new Map([['draft', mk('m-draft')], ['polish', mk('m-polish')], ['triage', mk('m-triage')]])) as unknown as FakeNode;
     assert.deepEqual(findAll(multi, el => el.classList.contains('row-file-btn')).map(el => el.attrs.id), ['m-draft', 'm-polish', 'm-triage']);
-    assert.deepEqual(findAll(multi, el => el.classList.contains('band-name-mark')).map(textOf), ['draft,', 'polish', 'triage']);
+    assert.deepEqual(findAll(multi, el => el.classList.contains('band-name-mark')).map(el => [textOf(el), el.classList.contains('mark-with-punct')]),
+      [['draft,', true], ['polish', false], ['triage', false]]);
   } finally {
     app.page = prevPage;
     app.outcome = prevOutcome;
@@ -1683,6 +1686,14 @@ test('A taken-in notice gives only a count in the header line and lists every na
   state.shownWhole = undefined;
 });
 
+test('a file mark with a comma, period or semicolon after it tightens beside it; one before a colon or a word does not', () => {
+  const mark = () => document.createElement('button') as unknown as HTMLElement;
+  const parts = namesMarked([{ index: 0, name: 'alpha' }, ': ', { index: 1, name: 'beta' }, ', ', { index: 2, name: 'gamma' }, '; ', { index: 3, name: 'delta' }, ' and ', { index: 4, name: 'eps' }, '.'], mark, 'span.band-name-mark');
+  const spans = parts.filter(part => !!part && typeof part === 'object') as unknown as FakeNode[];
+  assert.deepEqual(spans.map(span => [textOf(span), span.classList.contains('mark-with-punct')]),
+    [['alpha:', false], ['beta,', true], ['gamma;', true], ['delta', false], ['eps.', true]]);
+});
+
 test('A taken-in notice in the notices card has its own Undo of what it still names and a file mark after each name, opening its file in the card', async () => {
   const settle = async () => { for (let round = 0; round < 3; round++) await new Promise(resolve => setImmediate(resolve)); };
   const names = Array.from({ length: 14 }, (_, i) => `workflow-${String(i + 1).padStart(2, '0')}`);
@@ -1713,7 +1724,8 @@ test('A taken-in notice in the notices card has its own Undo of what it still na
   const marks = findAll(card(), el => el.classList.contains('row-file-btn'));
   assert.deepEqual(marks.map(mark => mark.attrs.id), names.map(name => `file-skills-${name}-notice-take-group`));
   const kept = findAll(card(), el => el.classList.contains('band-name-mark'));
-  assert.deepEqual([kept.length, textOf(kept[0]), textOf(kept.at(-1))], [14, 'workflow-01,', 'workflow-14.']);
+  assert.deepEqual([kept.length, textOf(kept[0]), kept[0]!.classList.contains('mark-with-punct'), textOf(kept.at(-2)), kept.at(-2)!.classList.contains('mark-with-punct'), textOf(kept.at(-1)), kept.at(-1)!.classList.contains('mark-with-punct')],
+    [14, 'workflow-01,', true, 'workflow-13', false, 'workflow-14.', true]);
   // A mark's press opens that item's file under the notice, in the card, and a redraw keeps it.
   findById(card(), 'file-skills-workflow-03-notice-take-group')!.click();
   await settle();
@@ -4285,17 +4297,28 @@ test('opened plugin skill and agent render uniform Off switches for single-item 
     assert.equal(copilotCtrl.attrs['aria-label'], 'Put only release-notes here');
     assert.equal(copilotCtrl.attrs.title, 'Puts only release-notes into Copilot CLI, following release-helper.');
     assert.equal(copilotCtrl.attrs['aria-description'], 'Puts only release-notes into Copilot CLI, following release-helper.');
+    assert.equal(copilotCtrl.parent?.attrs.title, 'Puts only release-notes into Copilot CLI, following release-helper.', 'Library single-item span.tool-switch carries placement title so hovering Off shows tooltip');
     const copilotLine = findAll(tree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
     assert.equal(textOf(findNode(copilotLine, el => el.classList.contains('details-tool-line'))!), '');
     assert.equal(textOf(findById(copilotLine, `line-all-${skillRowId}-copilot-cli`)!), 'Install whole plugin');
 
-    // Select mode preserves the disabled reason on the placement switch.
+    // Select mode preserves the disabled reason on the placement switch and its span.tool-switch wrapper.
     startSelecting();
     const selSwitch = findById(libraryTable() as unknown as FakeNode, `line-${skillRowId}-copilot-cli`)!;
     assert.equal(selSwitch.hasAttribute('disabled'), true);
     assert.equal(selSwitch.attrs['aria-label'], 'Put only release-notes here');
     assert.equal(selSwitch.attrs.title, 'Done ends selecting');
+    assert.equal(selSwitch.parent?.attrs.title, 'Done ends selecting', 'disabled Library span.tool-switch follows whyOff override');
     stopSelecting();
+
+    // Harnesses item tab does not attach the Library-only wrapper title on span.tool-switch.
+    Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 202 });
+    findById(itemsTable('skills', 'claude-cli') as unknown as FakeNode, `open-${skillRowId}`)!.click();
+    const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    const tabCopilotCtrl = findById(tabTree, `line-${skillRowId}-copilot-cli`)!;
+    assert.equal(tabCopilotCtrl.attrs.title, 'Puts only release-notes into Copilot CLI, following release-helper.');
+    assert.equal(tabCopilotCtrl.parent?.attrs.title, undefined, 'Harnesses tab keeps span.tool-switch free of Library-only title');
+    Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 201 });
 
     // Claude Code enabled whole-only line names parent plugin via pluginTitle, groups Turn the plugin off + Uninstall inside .details-tool-says, and shows static On at its right end.
     const claudeLine = findAll(tree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Claude Code')!;
@@ -6975,4 +6998,254 @@ test('opened unreadable MCP, Skills, and Agents rows omit ordinary per-tool swit
   } finally {
     pluginsView = null;
   }
+});
+
+test('an opened row is revealed never upward and not after it closed; an untouched Library plugin row is revealed again after a redraw on shrink, undock and the listing\'s arrival, never after the person scrolled', async () => {
+  await withLiveLibraryDom(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const prevGetById = document.getElementById;
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '8px', marginTop: '0px', marginBottom: '0px' });
+
+    const pluginItems: HomeView['pluginItems'] = [{
+      tool: 'claude-cli', plugin: 'release-helper', source: '/market', marketName: 'team', version: '0.4.1', off: false, listed: true,
+      // release-tidy only puts a row after release-notes, for a reveal that must not measure it once release-notes closed.
+      items: [{ kind: 'skill', name: 'release-notes', description: 'Drafts release notes.', path: 'skills/release-notes', keyName: 'release-notes' },
+        { kind: 'skill', name: 'release-tidy', description: 'Tidies.', path: 'skills/release-tidy', keyName: 'release-tidy' }],
+    }];
+    const makeMarket = (ver: string) => ({
+      home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+      marketplaces: [{
+        source: '/market', name: 'team', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder',
+        plugins: [{ name: 'release-helper', displayName: 'Release Helper', description: '', components: { skills: 1, skillNames: ['release-notes'], commands: 0, agents: 0, mcp: 0, mcpRootVariable: false, bin: false, hooks: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] } }],
+        states: { 'release-helper': { 'claude-cli': { state: 'installed', path: '/home/.claude/plugins/release-helper', version: ver } } },
+        switches: { 'release-helper': { entry: { id: 'rh-id', source: '/market', marketName: 'team', plugin: 'release-helper', on: true, except: ['copilot-cli'] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true }, 'copilot-cli': { wanted: false, has: 'none', takes: true } } } },
+      }],
+    }) as unknown as PluginsView;
+
+    const mainNode = makeElement('main') as FakeNode & { clientWidth: number; clientHeight: number };
+    mainNode.id = 'main';
+    const geom = { listTop: 100, listH: 600, rowTop: 220, rowH: 40, underH: 300, mainW: 1084, mainH: 760, savedScroll: 0 };
+    const wireSiblings = (node: FakeNode) => {
+      const els = node.children.filter((c): c is FakeNode => !!c && typeof c === 'object' && 'tag' in c);
+      for (let i = 0; i < els.length; i++) {
+        (els[i] as FakeNode & { nextElementSibling: FakeNode | null }).nextElementSibling = els[i + 1] ?? null;
+        wireSiblings(els[i]!);
+      }
+    };
+    const applyLayout = (tree: FakeNode, initialScroll: number) => {
+      wireSiblings(tree);
+      mainNode.clientWidth = geom.mainW;
+      mainNode.clientHeight = geom.mainH;
+      const list = tree.querySelector('.scroll') as (FakeNode & { clientHeight: number; offsetHeight: number }) | null;
+      if (list) {
+        list.clientHeight = geom.listH;
+        list.offsetHeight = geom.listH;
+        list.rect = { top: geom.listTop, bottom: geom.listTop + geom.listH, height: geom.listH };
+        list.scrollTop = initialScroll;
+      }
+      const row = tree.querySelector('.ov-row[data-key="skills-release-helper@team/release-notes"]') as (FakeNode & { nextElementSibling?: FakeNode | null; offsetHeight: number }) | null;
+      if (row) {
+        const y = geom.listTop + geom.rowTop - (list?.scrollTop ?? 0);
+        row.offsetHeight = geom.rowH;
+        row.rect = { top: y, bottom: y + geom.rowH, height: geom.rowH };
+        // Whatever follows the row reaches underH below it: its details box, or once the row closed, the next row.
+        const under = row.nextElementSibling as (FakeNode & { offsetHeight: number }) | null;
+        if (under) {
+          under.offsetHeight = geom.underH;
+          under.rect = { top: y + geom.rowH, bottom: y + geom.rowH + geom.underH, height: geom.underH };
+        }
+      }
+    };
+    // Mimic renderer.ts: replace page tree, runAfterLayout() while new scroller is at 0, then restore saved scrollTop.
+    const redrawLikeRenderer = (overrideScroll?: number) => {
+      const prevList = drawnTree?.querySelector('.scroll');
+      geom.savedScroll = overrideScroll !== undefined ? overrideScroll : (prevList ? prevList.scrollTop : geom.savedScroll);
+      drawnTree = libraryTable() as unknown as FakeNode;
+      applyLayout(drawnTree, 0);
+      runAfterLayout();
+      const nextList = drawnTree.querySelector('.scroll');
+      if (nextList) {
+        nextList.scrollTop = geom.savedScroll;
+        applyLayout(drawnTree, geom.savedScroll);
+      }
+    };
+    const flushFrames = () => {
+      for (const fn of frames.splice(0)) fn();
+      if (drawnTree) applyLayout(drawnTree, drawnTree.querySelector('.scroll')?.scrollTop ?? geom.savedScroll);
+    };
+    const listTop = () => drawnTree!.querySelector('.scroll')!.scrollTop;
+
+    document.getElementById = (id: string) => (id === 'main' ? (mainNode as unknown as HTMLElement) : prevGetById(id));
+    state.home = { ...makeFiveToolHome([makeFact('alpha', { on: true })], { alpha: makeItem('alpha', true) }, pluginItems), readId: 401 } as HomeView;
+    const prevUsage = state.usage;
+    state.usage = { state: 'failed', gen: 1 };
+    pluginsView = makeMarket('0.4.1');
+    market.read.data = pluginsView;
+    market.read.state = 'ready';
+    market.details.clear();
+    market.previous.clear();
+    setRenderer(() => redrawLikeRenderer());
+
+    try {
+      const id = 'skills-release-helper@team/release-notes';
+      Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 401, outcome: undefined, busy: undefined, wide: false });
+      openKind('all');
+
+      // 1. Clamped initial reveal: row already anchored at relTop = 0 (< scrollMarginTop 8) must NOT scroll upward by -8px.
+      geom.rowTop = 40; // relTop = 40 - 40 = 0 < 8
+      geom.listH = 260; // past > 0 so revealInline runs
+      redrawLikeRenderer(40);
+      findById(drawnTree!, `open-${id}`)!.click();
+      flushFrames();
+      assert.equal(listTop(), 40, 'clamped room keeps top-anchored row at scrollTop 40 instead of scrolling upward to 32');
+
+      // 2. Stale frame guard: closing the row before the initial reveal rAF runs must not measure the next row (release-tidy) or scroll.
+      findById(drawnTree!, `open-${id}`)!.click(); // close
+      flushFrames();
+      geom.rowTop = 200;
+      geom.listH = 350;
+      redrawLikeRenderer(0);
+      findById(drawnTree!, `open-${id}`)!.click(); // open (queues rAF)
+      findById(drawnTree!, `open-${id}`)!.click(); // close before rAF fires
+      const closedRow = drawnTree!.querySelector(`.ov-row[data-key="${id}"]`) as (FakeNode & { nextElementSibling?: FakeNode | null }) | null;
+      assert.equal(closedRow?.nextElementSibling?.attrs['data-key'], 'skills-release-helper@team/release-tidy');
+      flushFrames();
+      assert.equal(listTop(), 0, 'stale initial reveal frame after close leaves scrollTop untouched');
+
+      // 3. Inline-to-inline shrink (1316 -> 860), temporary band immunity, and ordinary redraw stability.
+      geom.listH = 600; geom.rowTop = 220; geom.underH = 300; geom.mainW = 1084; geom.mainH = 760;
+      redrawLikeRenderer(0);
+      findById(drawnTree!, `open-${id}`)!.click();
+      flushFrames();
+      assert.equal(listTop(), 0, 'fits at 1316×822 sidebar open without scrolling');
+      // Temporarily taller band shrinks list height without changing #main or toolbar height -> must NOT scroll.
+      geom.listH = 460;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 0, 'temporarily taller band without resize/wrap leaves scrollTop untouched');
+      // Actual viewport shrink + toolbar wrap -> scrolls past = (220+40+300) - 352 = 208 (clamped by room = 220-8 = 212).
+      geom.mainW = 804; geom.mainH = 500; geom.listH = 352;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 208, 'viewport shrink after scroll restoration reveals all 6 tools (past=208 <= room=212)');
+      // Ordinary same-height redraw keeps scrollTop exact.
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 208, 'ordinary redraw leaves settled scrollTop untouched');
+
+      // 4. Opening the sidebar moves the open row from the dock to under its row, the list as tall as before (a brand-new list, saved offset 60).
+      findById(drawnTree!, `open-${id}`)!.click(); // close
+      flushFrames();
+      state.wide = true;
+      geom.listH = 560; geom.rowTop = 260; geom.underH = 400; geom.mainW = 1260; geom.mainH = 760;
+      redrawLikeRenderer(60);
+      findById(drawnTree!, `open-${id}`)!.click(); // open docked
+      flushFrames();
+      assert.equal(listTop(), 60, 'opening while docked does not touch list scrollTop');
+      // relTop = 260 - 60 = 200, room = 192, past = (100 + 200 + 40 + 400) - (100 + 560) = 80 -> scrollTop = 60 + 80 = 140.
+      state.wide = false;
+      geom.mainW = 1084;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 140, 'leaving the dock at the same list height reveals the panel under the row');
+
+      // 4b. A docked row that a shrink leaves wholly below the list stays out of view when it comes back under its row: the row starts
+      // at 100 + 400 = 500, past the list's end at 100 + 352 = 452, where past = 388 and room = 392 would otherwise pull it up.
+      findById(drawnTree!, `open-${id}`)!.click(); // close
+      flushFrames();
+      state.wide = true;
+      geom.listH = 560; geom.rowTop = 400; geom.underH = 300; geom.mainW = 1260; geom.mainH = 760;
+      redrawLikeRenderer(0);
+      findById(drawnTree!, `open-${id}`)!.click(); // open docked, the row in view
+      flushFrames();
+      state.wide = false;
+      geom.mainW = 804; geom.mainH = 500; geom.listH = 352;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 0, 'a row wholly below the list after it leaves the dock is not pulled back into view');
+
+      // 4c. A link opens the row (a notice's name: showRow) and the app scrolls it up a frame later (here to 100); that scroll is the
+      // app's, not the person's, so a later shrink still reveals the panel.
+      findById(drawnTree!, `open-${id}`)!.click(); // close
+      flushFrames();
+      geom.listH = 600; geom.rowTop = 240; geom.underH = 300; geom.mainW = 1084; geom.mainH = 760;
+      redrawLikeRenderer(0);
+      showRow('skills', 'release-helper@team/release-notes');
+      const linked = drawnTree!.querySelector(`.ov-row[data-key="${id}"]`)!;
+      linked.scrollIntoView = () => { drawnTree!.querySelector('.scroll')!.scrollTop = 100; applyLayout(drawnTree!, 100); };
+      flushFrames();
+      assert.equal(listTop(), 100, 'the link scrolls its row up the list');
+      geom.mainW = 804; geom.mainH = 500; geom.listH = 352;
+      redrawLikeRenderer();
+      flushFrames();
+      // The row starts at 100 + 240 - 100 = 240: past = (240 + 40 + 300) - 452 = 128, room = 240 - 100 - 8 = 132 -> 100 + 128 = 228.
+      assert.equal(listTop(), 228, 'a shrink after a link opened the row reveals its panel');
+
+      // 5. A listing that arrives after the row opened, at a nonzero saved scrollTop; growth with the same listing; then the person's scroll.
+      findById(drawnTree!, `open-${id}`)!.click(); // close
+      flushFrames();
+      market.read.data = undefined;
+      market.read.state = 'reading';
+      geom.listH = 352; geom.rowTop = 180; geom.underH = 220; geom.mainW = 804; geom.mainH = 500;
+      redrawLikeRenderer(80);
+      findById(drawnTree!, `open-${id}`)!.click(); // relTop = 100, bottom = 100+40+220 = 360, past = 8 -> initial reveal moves scrollTop to 88
+      flushFrames();
+      assert.equal(listTop(), 88, 'initial reveal aligns pre-listing height at nonzero scroll');
+      // Listing arrives and grows panel by 30px (underH: 220 -> 250, past = 30, room = 84) -> scrollTop moves 88 -> 118.
+      market.read.data = makeMarket('0.4.2');
+      market.read.state = 'ready';
+      geom.underH = 250;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 118, 'marketplace listing settlement reveals newly grown panel lines');
+      // The panel growing on a redraw with the same listing (a line's own result, say) leaves the list where it is.
+      geom.underH = 270;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 118, 'growth without a new listing leaves scrollTop untouched');
+
+      // Manual scroll guard: the person scrolls (leaving the row visible), an ordinary redraw puts that offset back, then shrink + listing growth must NOT move scrollTop.
+      const scroller = drawnTree!.querySelector('.scroll')!;
+      scroller.scrollTop = 150;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 150, 'ordinary redraw preserves manual scroll position');
+      // A file opened under another row (alpha's own mark) is revealed under alpha; the person's scroll of the plugin row still holds.
+      findById(drawnTree!, 'file-skills-alpha')!.click();
+      await settled();
+      flushFrames();
+      assert.equal(listTop(), 150, 'opening another row’s file leaves the list where the person put it');
+      market.read.data = makeMarket('0.4.3');
+      geom.mainW = 760; geom.mainH = 440; geom.listH = 300; geom.underH = 290;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 150, 'after manual scroll and another row’s file, neither shrink nor a new listing moves scrollTop while the open row remains visible');
+
+      // Ordinary non-plugin row is excluded from automatic shrink settle.
+      findById(drawnTree!, `open-${id}`)!.click(); // close plugin row
+      flushFrames();
+      geom.listH = 600; geom.mainW = 1084; geom.mainH = 760;
+      redrawLikeRenderer(0);
+      findById(drawnTree!, 'open-skills-alpha')!.click();
+      flushFrames();
+      geom.mainW = 804; geom.mainH = 500; geom.listH = 200;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 0, 'ordinary non-plugin row does not auto-scroll on shrink');
+    } finally {
+      state.wide = false;
+      state.usage = prevUsage;
+      pluginsView = null;
+      market.read.data = undefined;
+      market.details.clear();
+      market.previous.clear();
+      document.getElementById = prevGetById;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
 });

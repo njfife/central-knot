@@ -321,12 +321,12 @@ export function fileButton(t: FilePlace, target: FileTarget, occurrenceId?: stri
  * wrapping leaves none alone; the words before it wrap as the sentence does, so a long name never pushes its mark out of sight.
  */
 export function namesMarked(parts: readonly SentencePart[], markAt: (index: number) => HTMLElement | null | undefined, look: string): Child[] {
-  const LEADING_PUNCT = /^[,.;:]/;
+  const LEADING_PUNCT = /^[,.;:]/, BASELINE_PUNCT = /^[,.;]/;
   return parts.flatMap<Child>((part, at) => {
     if (typeof part !== 'string') {
       const next = parts[at + 1], punct = typeof next === 'string' && LEADING_PUNCT.test(next) ? next[0] : '';
       const mark = markAt(part.index), cut = part.name.lastIndexOf(' ') + 1;
-      return mark ? [part.name.slice(0, cut) || null, h(look, {}, part.name.slice(cut), mark, punct)] : `${part.name}${punct}`;
+      return mark ? [part.name.slice(0, cut) || null, h(`${look}${BASELINE_PUNCT.test(punct) ? '.mark-with-punct' : ''}`, {}, part.name.slice(cut), mark, punct)] : `${part.name}${punct}`;
     }
     const prev = parts[at - 1];
     return prev && typeof prev !== 'string' && LEADING_PUNCT.test(part) ? part.slice(1) : part;

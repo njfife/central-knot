@@ -12446,14 +12446,29 @@ async function syncEverythingFlow() {
       const twelveBase = twelveBody.getBoundingClientRect().top;
       const twelveRows = new Set(twelveParts.map(el => { const r = el.getBoundingClientRect(); return Math.floor((r.top + r.height / 2 - twelveBase) / 24); })).size;
       const twoLineH = Math.round(lines.find(el => el.textContent.startsWith('Added 2 skills'))?.getBoundingClientRect().height ?? 0);
+      const punctSpans = [...twelveLine.querySelectorAll('.setting-added-name.mark-with-punct')];
+      const plainSpans = [...twelveLine.querySelectorAll('.setting-added-name:not(.mark-with-punct)')];
+      const punctBtn = punctSpans[0]?.querySelector('.row-file-btn'), plainBtn = plainSpans[0]?.querySelector('.row-file-btn');
+      const punctStyle = punctBtn ? getComputedStyle(punctBtn) : null, plainStyle = plainBtn ? getComputedStyle(plainBtn) : null;
+      const punctZeroOverlap = punctSpans.length > 0 && punctSpans.every(span => {
+        const btn = span.querySelector('.row-file-btn'), last = span.lastChild;
+        if (!btn || !last || last.nodeType !== 3) return false;
+        const r = document.createRange(); r.selectNodeContents(last);
+        const pr = r.getBoundingClientRect();
+        return pr.left >= btn.getBoundingClientRect().right - 0.5;
+      });
       return {
         marks: marks.length, markStarts, punctStarts, undoBefore, undos, allMicro, anyChangedSince,
         thirdMark: marks[2]?.id, twelveWidth: Math.round(twelveBody.getBoundingClientRect().width), twelveRows, twoLineH,
+        punctCount: punctSpans.length, plainCount: plainSpans.length,
+        punctBox: punctStyle ? [punctStyle.marginLeft, punctStyle.marginRight, punctStyle.borderBottomRightRadius] : null,
+        plainRadius: plainStyle?.borderBottomRightRadius ?? null, punctZeroOverlap,
       };
     })()`);
-    same('at 860 with sidebar open, added lines have no changed since, style Undo as flush 24px micro outline buttons, start no wrapped line with a mark or punctuation, and fit uncut',
-      [wrapped.marks, wrapped.markStarts, wrapped.punctStarts, wrapped.undoBefore, wrapped.undos, wrapped.allMicro, wrapped.twoLineH, wrapped.anyChangedSince, await b.run(CUT_OFF)],
-      [12, 0, 0, 0, ['Undo tidy', 'Undo all 12'], true, 24, false, []]);
+    same('at 860 with sidebar open, added lines have no changed since, style Undo as flush 24px micro outline buttons, tighten punctuated file marks with zero overlap, start no wrapped line with a mark or punctuation, and fit uncut',
+      [wrapped.marks, wrapped.markStarts, wrapped.punctStarts, wrapped.undoBefore, wrapped.undos, wrapped.allMicro, wrapped.twoLineH, wrapped.anyChangedSince,
+        wrapped.punctCount > 0, wrapped.plainCount > 0, wrapped.punctBox, wrapped.plainRadius, wrapped.punctZeroOverlap, await b.run(CUT_OFF)],
+      [12, 0, 0, 0, ['Undo tidy', 'Undo all 12'], true, 24, false, true, true, ['3px', '0px', '2px'], '5px', true, []]);
   });
   await openAdded(b, wrapped.thirdMark, 'Skill code-review.');
   await b.shot('settings-added-several-open-860-light');
@@ -22349,7 +22364,7 @@ async function usageFlow() {
       ['true', 'unused-counted-toggle', [
         'History read: Claude Code, 30 days or more; Copilot CLI, no sessions found; Codex, only since <day>.',
         'Not seen from here: uses on another computer or in tools not read; Codex doesn’t always record skills or agents.',
-        'Not counted: 1 skill under 30 days old; 1 skill found, not yet in Central Knot.',
+        'Not counted: 1 skill under 30 days old; 1 skill with no use seen, not yet in Central Knot.',
       ], beforeDisclose]);
     await captureUx1a('band-open');
     if (await a.exists('#unused-counted-toggle')) {
@@ -34231,6 +34246,20 @@ async function pluginAloneFlow() {
   writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'ck-test-market': { source: { source: 'git', url: market } } }));
   // Six tools, as his: three that take plugins, and Pi, OpenCode and Antigravity, which take none (a Put only keeps it out of those).
   for (const folder of ['.copilot', '.codex', '.pi/agent', '.config/opencode', '.gemini/config', '.central-knot']) mkdirSync(join(home, folder), { recursive: true });
+  // Seed scrollable rows above (Found in Claude Code) and below (Off in Central Knot) release-notes without touching Copilot/Codex/Pi/OpenCode/Antigravity.
+  for (let i = 1; i <= 4; i++) {
+    const slug = `audit-0${i}`;
+    mkdirSync(join(home, `.claude/skills/${slug}`), { recursive: true });
+    writeFileSync(join(home, `.claude/skills/${slug}/SKILL.md`), text(slug));
+  }
+  // Each Off item has its one version on record as the app keeps it: items/skills/<key>/versions/<hash of the folder>.
+  const offSkills = {};
+  for (let i = 1; i <= 8; i++) {
+    const slug = `zz-0${i}`, versions = join(home, '.central-knot/items/skills', slug, 'versions'), { hash } = await readTree(skill(versions, '_seed', text(slug)));
+    renameSync(join(versions, '_seed'), join(versions, hash));
+    offSkills[slug] = { key: slug, name: slug, on: false, hash, versions: [{ hash, at: '2026-01-01T00:00:00.000Z', from: { how: 'found', harness: 'claude-cli' } }], except: [], applied: {}, own: {} };
+  }
+  writeFileSync(join(home, '.central-knot/skills.json'), `${JSON.stringify({ formatVersion: 1, items: offSkills, folders: {} }, null, 2)}\n`);
   const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], record = join(home, '.central-knot/plugins.json');
   writeFileSync(record, `${JSON.stringify({ formatVersion: 1, tools: six, knows: six, plugins: [{ id: 'seeded-release', source: market, marketName: 'ck-test-market', plugin, on: true, except: six.slice(1) }] }, null, 2)}\n`);
   writePluginStandIns(tools, market);
@@ -34253,16 +34282,100 @@ async function pluginAloneFlow() {
   const copilotSwitch = byId(rowPart('enable', 'skills', 'release-notes', 'copilot-cli'));
 
   const aloneToolsCard = () => a.run(`document.querySelector('.details .details-tools-head .info-card')?.textContent?.trim() ?? ''`);
+  // Unfiltered Library All: open release-notes at 1316×822 (inline sidebar open, then docked rail), resize to 860×560 rail, and verify auto-reveal + manual scroll guard + This skill column polish.
+  const measureOpenRowFit = () => a.run(`(() => {
+    const key = ${JSON.stringify(rowPart('', 'skills', notes))};
+    const row = document.querySelector('.ov-row.open[data-key=' + JSON.stringify(key) + ']');
+    const list = row?.closest('.scroll.matrix');
+    const lr = list?.getBoundingClientRect(), rr = row?.getBoundingClientRect();
+    const lines = [...document.querySelectorAll('.details .details-tool')];
+    const last = lines.at(-1)?.getBoundingClientRect();
+    const docked = !!document.getElementById('dock-scroll');
+    return {
+      docked,
+      scrollTop: Math.round(list?.scrollTop ?? -1),
+      rowInView: !!(lr && rr && rr.top >= lr.top - 1 && rr.bottom <= lr.bottom + 1),
+      count: lines.length,
+      allInView: !!(lr && lines.length === 6 && lines.every(el => { const r = el.getBoundingClientRect(); return r.top >= lr.top - 1 && r.bottom <= lr.bottom + 1; })),
+      lastPast: lr && last ? Math.round(last.bottom - lr.bottom) : null,
+    };
+  })()`);
+  await sizeTo(a, 1316, 822);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  await openKind(a, 'all');
+  await until(() => a.exists(byId(rowPart('open', 'skills', notes))));
+  await a.click(byId(rowPart('open', 'skills', notes)));
+  await until(() => a.exists(act('skills', notes, 'copilot-cli')));
+  await until(async () => (await aloneToolsCard()).includes('Claude Code loads plugins whole.'));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const beforeShrink = await measureOpenRowFit();
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await a.settle();
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const afterInlineShrink = await measureOpenRowFit();
+  same('unfiltered Library inline-to-inline shrink (1316×822 sidebar open → 860×560 rail) reveals release-notes and all 6 tools including Antigravity',
+    [beforeShrink.docked, afterInlineShrink.docked, afterInlineShrink.rowInView, afterInlineShrink.count, afterInlineShrink.allInView, await a.run(CUT_OFF)],
+    [false, false, true, 6, true, []]);
+
+  // Dock-to-inline undock (1316×822 rail → 860×560 rail): open while docked, then narrow to 860×560 rail.
+  await a.click(byId(rowPart('open', 'skills', notes))); // close
+  await sizeTo(a, 1316, 822);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await a.run(`(() => { const l = document.querySelector('.scroll.matrix'); if (l) l.scrollTop = 0; })()`);
+  await a.settle();
+  await a.click(byId(rowPart('open', 'skills', notes))); // open docked
+  await a.settle();
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const whileDocked = await measureOpenRowFit();
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await a.settle();
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const afterUndock = await measureOpenRowFit();
+  same('unfiltered Library dock-to-inline undock (1316×822 rail → 860×560 rail) does not scroll while docked and reveals all 6 tools after undocking',
+    [whileDocked.docked, whileDocked.scrollTop, afterUndock.docked, afterUndock.rowInView, afterUndock.count, afterUndock.allInView, await a.run(CUT_OFF)],
+    [true, 0, false, true, 6, true, []]);
+
+  // Manual scroll guard: after scrolling manually with row still visible and an ordinary redraw, shrinking does NOT override the user's scroll position.
+  await a.click(byId(rowPart('open', 'skills', notes))); // close
+  await sizeTo(a, 1316, 822);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  await a.run(`(() => { const l = document.querySelector('.scroll.matrix'); if (l) l.scrollTop = 0; })()`);
+  await a.settle();
+  await a.click(byId(rowPart('open', 'skills', notes)));
+  await a.settle();
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const manualAt = await a.run(`(() => {
+    const l = document.querySelector('.scroll.matrix');
+    l.scrollTop = 44;
+    document.querySelector('#item-order')?.dispatchEvent(new Event('change'));
+    return Math.round(document.querySelector('.scroll.matrix')?.scrollTop ?? -1);
+  })()`);
+  await a.settle();
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await a.settle();
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const afterManualResize = await measureOpenRowFit();
+  same('manual scroll with open row still visible + ordinary redraw disables auto-reveal on subsequent shrink',
+    [manualAt, afterManualResize.scrollTop, afterManualResize.rowInView], [44, 44, true]);
+  await a.click(byId(rowPart('open', 'skills', notes))); // close before continuing Skills checks
+  await fullSize(a);
+
   await open('skills', notes);
   await until(() => a.exists(act('skills', notes, 'copilot-cli')));
   await until(async () => (await aloneToolsCard()).includes('Claude Code loads plugins whole.'));
   same('Copilot CLI’s line, kit not installed there: Put only release-notes here as an Off switch without inline cue; Install whole plugin beside it, saying on hover what comes whole; sole-supplier Claude Code row omits uninstall-to-place invitation',
     [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('skills', notes, 'copilot-cli'))}))`),
-      await title(act('skills', notes, 'copilot-cli')), await lineOf('Copilot CLI'), await label(allOf('skills', notes, 'copilot-cli')),
+      await title(act('skills', notes, 'copilot-cli')),
+      await a.run(`document.querySelector(${JSON.stringify(act('skills', notes, 'copilot-cli'))})?.closest('.tool-switch')?.title ?? null`),
+      await lineOf('Copilot CLI'), await label(allOf('skills', notes, 'copilot-cli')),
       /^Comes whole/.test(await title(allOf('skills', notes, 'copilot-cli')) ?? ''), await a.exists('.details .plugin-strip-follows'),
       await aloneToolsCard(),
       await a.run(`[...document.querySelectorAll('.details .details-tool-line')].filter(el => /follow/i.test(el.textContent ?? '')).length`)],
-    [['switch', 'false', 'Put only release-notes here'], 'Puts only release-notes into Copilot CLI, following release-helper.', '', 'Install whole plugin', true, false,
+    [['switch', 'false', 'Put only release-notes here'], 'Puts only release-notes into Copilot CLI, following release-helper.', 'Puts only release-notes into Copilot CLI, following release-helper.', '', 'Install whole plugin', true, false,
       'A switch here puts only this item in that tool; the copy follows release-helper’s updates. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole.', 0]);
   check('Install’s hover names what comes whole first', /^Comes whole, with 1 agent.*\. Installs release-helper in Copilot CLI\./.test(await title(allOf('skills', notes, 'copilot-cli')) ?? ''), await title(allOf('skills', notes, 'copilot-cli')));
   await sizeTo(a, ...SMALLEST);
@@ -34272,37 +34385,56 @@ async function pluginAloneFlow() {
     const tools = details?.querySelector('.details-tools');
     const turnOff = details?.querySelector(${JSON.stringify(act('skills', notes, 'claude-cli'))});
     const instWhole = details?.querySelector(${JSON.stringify(allOf('skills', notes, 'copilot-cli'))});
+    const copilotWord = details?.querySelector(${JSON.stringify(act('skills', notes, 'copilot-cli'))})?.closest('.tool-switch')?.querySelector('.tool-switch-word');
+    const claudeWord = details?.querySelector('.tool-switch-word-own');
     const actions = [...(tools?.querySelectorAll('.details-tool-actions') ?? [])];
     const colRect = col?.getBoundingClientRect();
     const actRects = actions.map(el => el.getBoundingClientRect());
     const rightAligned = !!colRect && actRects.length > 0 && actRects.every(r => Math.abs(r.right - colRect.right) <= 4);
     const borderWidths = actions.map(el => getComputedStyle(el).borderLeftWidth);
+    const bgs = [...new Set(actions.map(el => getComputedStyle(el).backgroundColor))];
+    const surfaceBg = tools ? getComputedStyle(tools.querySelector('.details-tool')).backgroundColor : null;
+    const wholeStyle = instWhole ? getComputedStyle(instWhole) : null, alphaOf = c => +(/\\/\\s*([\\d.]+)\\)$/.exec(c) ?? /rgba\\(.*,\\s*([\\d.]+)\\)$/.exec(c) ?? [0, 1])[1];
     return {
       heading: col?.textContent?.trim() ?? null,
       pluginClass: !!tools?.classList.contains('details-tools-plugin'),
       turnOffAct: !!turnOff?.classList.contains('details-tool-act'),
       instWholeClass: !!instWhole?.classList.contains('details-tool-whole'),
+      wholeUnderlineCalm: !!wholeStyle && alphaOf(wholeStyle.textDecorationColor) <= 0.25,
+      interactiveWordWeight: copilotWord ? getComputedStyle(copilotWord).fontWeight : null,
+      interactiveStrongerThanOwn: !!(copilotWord && claudeWord && getComputedStyle(copilotWord).color !== getComputedStyle(claudeWord).color),
       rightAligned,
       toolsWidth: Math.round(tools?.getBoundingClientRect().width ?? 0),
       borders: [...new Set(borderWidths)],
+      tinted: bgs.length === 1 && bgs[0] !== 'rgba(0, 0, 0, 0)' && bgs[0] !== surfaceBg,
+      tintToEdge: actions.length > 0 && actions.every(el => { const st = getComputedStyle(el); return st.boxShadow.includes(st.backgroundColor) && st.boxShadow.includes('12px 0px 0px'); }),
+      clearBg: bgs.length === 1 && bgs[0] === 'rgba(0, 0, 0, 0)',
     };
   })()`);
   const cols860 = await pluginColsCheck('860');
-  same('at 860×560 opened plugin row shows This skill heading, vertical switch-column divider, and distinct act/whole classes',
-    [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.rightAligned, cols860.borders],
-    ['This skill', true, true, true, true, ['1px']]);
+  same('at 860×560 opened plugin row shows This skill heading, vertical switch-column divider + subtle tint to the card’s edge, crisp interactive Off word, a calmer whole-plugin underline, and distinct act/whole classes',
+    [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.wholeUnderlineCalm, cols860.interactiveWordWeight, cols860.interactiveStrongerThanOwn, cols860.rightAligned, cols860.borders, cols860.tinted, cols860.tintToEdge],
+    ['This skill', true, true, true, true, '500', true, true, ['1px'], true, true]);
   same('the opened row’s two acts on Copilot CLI’s line fit at 860', await a.run(CUT_OFF), []);
+  // At 780×560 sidebar open (441–560px container width): single-control rows keep divider + tint.
+  await sizeTo(a, 780, 560);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+  await a.settle();
+  const colsMid = await pluginColsCheck('mid');
+  same('at 441–560px container width, single-control rows keep 1px divider and column tint without clipping',
+    [colsMid.toolsWidth > 440 && colsMid.toolsWidth <= 560, colsMid.borders, colsMid.tinted, await a.run(CUT_OFF)],
+    [true, ['1px'], true, []]);
   await sizeTo(a, 1316, 822);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   const cols1316 = await pluginColsCheck('1316');
-  same('at 1316×822 sidebar open opened plugin row keeps This skill heading, aligned divider, and role classes',
-    [cols1316.heading, cols1316.pluginClass, cols1316.turnOffAct, cols1316.instWholeClass, cols1316.rightAligned, cols1316.borders],
-    ['This skill', true, true, true, true, ['1px']]);
-  // In the <= 440px narrow dock (1316×822 rail), border drops cleanly while right-edge alignment under This skill holds.
+  same('at 1316×822 sidebar open opened plugin row keeps This skill heading, aligned divider + tint, and role classes',
+    [cols1316.heading, cols1316.pluginClass, cols1316.turnOffAct, cols1316.instWholeClass, cols1316.rightAligned, cols1316.borders, cols1316.tinted],
+    ['This skill', true, true, true, true, ['1px'], true]);
+  // In the <= 440px narrow dock (1316×822 rail), border and tint both drop cleanly while right-edge alignment under This skill holds.
   await a.click('#sidebar-toggle');
   const colsDock = await pluginColsCheck('dock');
-  same('in <= 440px dock, plugin switch column drops vertical divider while keeping right alignment under This skill',
-    [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders], [true, 'This skill', true, ['0px']]);
+  same('in <= 440px dock, plugin switch column drops vertical divider and tint while keeping right alignment under This skill',
+    [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders, colsDock.clearBg], [true, 'This skill', true, ['0px'], true]);
   await a.click('#sidebar-toggle');
   await fullSize(a);
   await openedRowShots(a, 'alone-copilot-before');
@@ -38001,15 +38133,26 @@ async function libraryToolbarFlow() {
       const rects = node => { const range = document.createRange(); range.selectNodeContents(node); return [...range.getClientRects()]; };
       const beside = span => { const name = rects(span.firstChild).at(-1), mark = span.querySelector('.row-file-btn').getBoundingClientRect(); return Math.abs(mark.top + mark.height / 2 - (name.top + name.height / 2)) < 8 && mark.left >= name.right - 1; };
       const spans = [...document.querySelectorAll('${taken} .band-name-mark')], each = spans.every(beside);
+      const punctSpans = spans.filter(s => s.classList.contains('mark-with-punct'));
+      const plainSpans = spans.filter(s => !s.classList.contains('mark-with-punct'));
+      const pb = punctSpans[0]?.querySelector('.row-file-btn'), ub = plainSpans[0]?.querySelector('.row-file-btn');
+      const ps = pb ? getComputedStyle(pb) : null, us = ub ? getComputedStyle(ub) : null;
+      const zeroOverlap = punctSpans.length > 0 && punctSpans.every(s => {
+        const b = s.querySelector('.row-file-btn'), t = s.lastChild;
+        if (!b || !t || t.nodeType !== 3) return false;
+        const r = document.createRange(); r.selectNodeContents(t);
+        return r.getBoundingClientRect().left >= b.getBoundingClientRect().right - 0.5;
+      });
       const span = spans[0], word = span.firstChild, was = word.textContent, head = document.createTextNode('quarterly incident review summary for the leadership team and every on call ');
       span.before(head);
       word.textContent = 'rotation';
       const lines = new Set(rects(head).map(rect => Math.round(rect.top))).size, mark = span.querySelector('.row-file-btn').getBoundingClientRect();
-      const out = [each, lines > 1, beside(span), mark.right <= span.closest('.notice-text').getBoundingClientRect().right + 1];
+      const out = [each, lines > 1, beside(span), mark.right <= span.closest('.notice-text').getBoundingClientRect().right + 1,
+        punctSpans.length === 13, plainSpans.length === 1, ps ? [ps.marginLeft, ps.marginRight, ps.borderBottomRightRadius] : null, us?.borderBottomRightRadius ?? null, zeroOverlap];
       head.remove();
       word.textContent = was;
       return out;
-    })()`), [true, true, true, true]);
+    })()`), [true, true, true, true, true, true, ['3px', '0px', '2px'], '5px', true]);
     await a.shot('notices-taken-in-860-light');
     await closeNotices(a);
   });
@@ -38092,11 +38235,29 @@ async function libraryToolbarFlow() {
   // Library Jump to: visible on long multi-section Library list, really jumps to headings, stays stable when details/file open, and hides during Library Find.
   await withSidebarOpen(a, 860, 560, async () => {
     const libJump = await a.run(`(() => {
+      const bar = document.querySelector('.ov-page .library-toolbar');
+      const find = bar?.querySelector('.find')?.getBoundingClientRect();
+      const kinds = bar?.querySelector('.kind-switch')?.getBoundingClientRect();
       const nav = document.querySelector('.ov-page .section-jump');
-      return { shown: !!nav && !nav.hidden, inFitBar: !!nav?.closest('.fit-bar'), links: [...(nav?.querySelectorAll('.section-jump-link') ?? [])].map(e => e.textContent.trim()) };
+      const ns = nav ? getComputedStyle(nav) : null;
+      const markOn = document.querySelector('.ov-page .ov-marks .tool-mark.mark-on');
+      const markNoneChild = document.querySelector('.ov-page .ov-marks .tool-mark.mark-none > *');
+      const onStyle = markOn ? getComputedStyle(markOn) : null;
+      return {
+        shown: !!nav && !nav.hidden, inFitBar: !!nav?.closest('.fit-bar'),
+        links: [...(nav?.querySelectorAll('.section-jump-link') ?? [])].map(e => e.textContent.trim()),
+        findH: find ? Math.round(find.height) : 0, kindsH: kinds ? Math.round(kinds.height) : 0,
+        findTopAligned: !!(find && kinds && Math.abs(find.top - kinds.top) <= 1),
+        barH: bar ? Math.round(bar.getBoundingClientRect().height) : 0,
+        barRowGap: bar ? getComputedStyle(bar).rowGap : null,
+        jumpPad: ns ? [ns.paddingTop, ns.paddingBottom] : null,
+        markOnTile: !!(onStyle && onStyle.backgroundColor !== 'rgba(0, 0, 0, 0)' && onStyle.borderRadius === '5px'),
+        markNoneOpacity: markNoneChild ? parseFloat(getComputedStyle(markNoneChild).opacity) : 1,
+      };
     })()`);
-    same('Library All shows Jump to: strip outside .fit-bar with drawn section headings',
-      libJump, { shown: true, inFitBar: false, links: ['On', 'Found', 'Only through a plugin'] });
+    same('Library All at 860×560 aligns 28px Find with kind tabs, keeps wrapped toolbar <= 66px with 4px row-gap, compacts Jump to to 3px, tiles active marks & softens inactive marks',
+      [libJump.shown, libJump.inFitBar, libJump.links, libJump.findH, libJump.kindsH, libJump.findTopAligned, libJump.barH <= 66, libJump.barRowGap, libJump.jumpPad, libJump.markOnTile, libJump.markNoneOpacity <= 0.25, await a.run(CUT_OFF)],
+      [true, false, ['On', 'Found', 'Only through a plugin'], 28, 28, true, true, '4px', ['3px', '3px'], true, true, []]);
     // Keyboard Enter on Jump to: focuses the jumped section heading so Tab enters that section directly without scrolling back to top.
     await a.run(`document.querySelector('#jump-plugins')?.focus()`);
     for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });

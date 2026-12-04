@@ -344,7 +344,7 @@ ul { list-style: none; }
 .header-notice > .sync-notice { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
 .header-notice .notice-text { max-width: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .sync-notice .notice-text:has(.row-file-btn) { line-height: 19px; }
-.sync-notice .row-file-btn { width: 18px; height: 18px; margin: 0 0 0 4px; vertical-align: -4px; }
+.sync-notice .row-file-btn { width: 18px; height: 18px; margin: 0 0 0 3px; vertical-align: -4px; }
 /* An item's file under its notice, set in from the notice's mark as See change is (.change-panel). */
 .sync-notice > .details-file-only { flex: 1 0 calc(100% - 22px); min-width: 0; max-width: calc(100% - 22px); margin: 6px 0 2px 22px; }
 .notice-source { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-weight: 500; }
@@ -549,6 +549,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* Library toolbar (matrix.ts drawTable, filterControl, orderChoice): two intact groups, never icon-only or captionless. */
 .toolbar-lead { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; }
 .toolbar-group { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 1 0 auto; }
+.library-toolbar .find { height: 28px; }
 .library-toolbar:not(.bar-wrap) .find { width: 240px; }
 .library-toolbar .toolbar-end { margin-left: 0; border-left: 0; padding-left: 0; gap: 6px; }
 .library-toolbar .order { gap: 5px; }
@@ -560,10 +561,12 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .library-toolbar.bar-short .toolbar-end { gap: 4px; }
 .library-toolbar.bar-short .kind-seg { padding: 0 6px; gap: 4px; }
 .library-toolbar.bar-short .btn.small { padding: 0 5px; }
+.library-toolbar.bar-wrap { padding-block: 2px; row-gap: 4px; }
 .library-toolbar.bar-wrap > :is(.toolbar-lead, .toolbar-group) { flex: 1 0 100%; }
 .library-toolbar :is(.chip, .chip-room) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; white-space: nowrap; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); box-shadow: var(--lift); color: var(--ink); font: inherit; font-size: 12.5px; }
 .library-toolbar.bar-short :is(.chip, .chip-room) { padding: 0 6px; gap: 4px; }
 .library-toolbar .chip:hover { background: var(--press); }
+@media (max-height: 600px) { .ov-page:not(.harness-tab-body) .section-jump { padding-block: 3px; } }
 .library-toolbar .chip.chip-on, .btn.outline.filter-on { background: var(--picked); border-color: color-mix(in oklab, var(--accent) 48%, transparent); color: var(--accent-ink); }
 .library-toolbar .chip.chip-on:hover, .btn.outline.filter-on:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); }
 .order-slot { justify-items: end; align-items: center; font-size: 12.5px; }
@@ -614,7 +617,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* A single item's file mark after its bold name in a result band (matrix.ts outcomeBand): kept with its name and punctuation, no taller than the band's buttons. */
 .band-name-mark { white-space: nowrap; }
 .band-name-mark > .item-name { white-space: normal; overflow-wrap: anywhere; }
-.band-done .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 4px; vertical-align: -5px; }
+.band-done .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 3px; vertical-align: -5px; }
 .band-actions { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .band-actions:empty { display: none; }
 /* A result with two buttons in a narrow window: the buttons take their own line under the words, which keep the width. */
@@ -891,6 +894,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-tool-says :is(.details-tool-alt, .plugin-uninstall) { padding: 0; height: auto; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
 .details-tool-says .details-tool-act { font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); }
 .details-tool-says .details-tool-whole { font-size: 11.5px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 30%, transparent); }
+.ov-page:not(.harness-tab-body) .details-tool-says .details-tool-whole { text-decoration-color: color-mix(in oklab, var(--ink-soft) 24%, transparent); }
 .details-tool-says .plugin-uninstall { font-size: 12px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 35%, transparent); }
 .details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible:not(:disabled) { color: var(--accent-ink); text-decoration-color: currentColor; }
 .details-tool-says .plugin-uninstall:hover:not(:disabled), .details-tool-says .plugin-uninstall:focus-visible:not(:disabled) { color: var(--danger); text-decoration-color: currentColor; }
@@ -2355,6 +2359,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .setting-added > .setting-message.file-anchored { color: var(--ink); }
 .setting-added-name { white-space: nowrap; }
 .setting-added .row-file-btn, .setting-fold-row .row-file-btn { width: 20px; height: 20px; margin: 0 0 0 4px; vertical-align: -5px; }
+.setting-added .row-file-btn { margin-left: 3px; }
+/* A file mark with , . or ; after it (filepanel.ts namesMarked, matrix.ts outcomeBand): a tighter corner beside the punctuation. */
+.mark-with-punct > .row-file-btn { border-bottom-right-radius: 2px; }
 /* Marked lines use line-height 24px (20px marks) while a following (i) notice uses 16px, so keep the same gap as between lines. */
 .setting-added:has(> .setting-message:last-child .row-file-btn) + .setting-message { margin-top: -4px; }
 .setting-added > .details-file-only { min-width: 0; margin: -6px 0 8px; }
@@ -2619,6 +2626,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details.details-grid .details-tool-head { grid-template-columns: 124px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
 .details-tool-head > .details-tool-actions { display: inline-flex; align-items: center; gap: 12px; justify-self: end; }
 .details-tools-plugin .details-tool-head > .details-tool-actions { --tool-pad-y: 6px; align-self: stretch; min-width: 108px; margin: calc(0px - var(--tool-pad-y)) 0; padding: var(--tool-pad-y) 0 var(--tool-pad-y) 12px; border-left: 1px solid var(--line); justify-content: flex-end; }
+/* The Library's switch column, tinted; its shadow carries the tint over the line's 12px end padding to the card's edge. */
+.ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head > .details-tool-actions { --column-tint: color-mix(in oklab, var(--ink) 2.5%, var(--surface)); background: var(--column-tint); box-shadow: 12px 0 0 var(--column-tint); }
 @media (max-height: 600px) { .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tools-plugin .details-tool-head > .details-tool-actions { --tool-pad-y: 5px; } }
 .details-tools-plugin .details-tool:has(> :nth-child(2)) > .details-tool-head > .details-tool-actions { margin-bottom: 0; padding-bottom: 0; }
 .details-tools { container-type: inline-size; }
@@ -2630,12 +2639,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
   .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { align-self: center; min-width: 0; margin-block: 0; padding-block: 0; padding-left: 0; border-left: 0; }
+  .ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { background: none; box-shadow: none; }
 }
 @container (max-width: 440px) {
   .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
   .details-tools-plugin .details-tool-head > .details-tool-actions { align-self: center; min-width: 0; margin-block: 0; padding-block: 0; padding-left: 0; border-left: 0; }
+  .ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head > .details-tool-actions { background: none; box-shadow: none; }
 }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 5px 8px; }
@@ -2661,6 +2672,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-outside .details-note { overflow-wrap: anywhere; }
 .details-outside > .details-actions { margin-top: 0; }
 .tool-switch-word { min-width: 56px; text-align: right; }
+.ov-page:not(.harness-tab-body) .details-tools-plugin .tool-switch > .tool-switch-word:not(.tool-switch-word-own) { color: var(--ink); font-weight: 500; }
 /* Beside Uninstall… its word takes no more room than it needs, so the two sit as close as Uninstall… and a button do. */
 .details-tool-actions > .plugin-uninstall + .tool-switch > .tool-switch-word { min-width: 0; }
 .ov-page:has(#select-bar) .tool-switch:has(> .switch:disabled) .tool-switch-word { opacity: 0.4; }
@@ -3344,11 +3356,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Muted, but one step plainer in the light appearance and at 100% zoom, where thin marks fade most. */
 .tool-mark.mark-off > * { opacity: 0.62; }
 .tool-mark.mark-none > * { opacity: 0.34; }
+.ov-page:not(.harness-tab-body) :is(.ov-marks, .legend-foot .legend) .tool-mark.mark-on { border-radius: 5px; background: color-mix(in oklab, var(--ink) 5.5%, transparent); }
+.ov-page:not(.harness-tab-body) :is(.ov-marks, .legend-foot .legend) .tool-mark.mark-none > * { opacity: 0.24; }
 /* A library item's state of that tool's own (kept out, switched off in its own settings, can't take it): its glyph, quiet, not struck. */
 .tool-mark.mark-held > * { opacity: 0.8; }
 @media (prefers-color-scheme: dark) and (min-resolution: 1.5dppx) {
   .tool-mark.mark-off > * { opacity: 0.5; }
   .tool-mark.mark-none > * { opacity: 0.22; }
+  .ov-page:not(.harness-tab-body) :is(.ov-marks, .legend-foot .legend) .tool-mark.mark-none > * { opacity: 0.2; }
 }
 .tool-mark.mark-off::after { content: ""; position: absolute; left: 3px; right: 3px; top: calc(50% - 0.75px); height: 1.5px; border-radius: 1px; background: var(--ink-soft); transform: rotate(-40deg); }
 .tool-mark.mark-differs, .tool-mark.mark-waits { color: var(--warning); }
