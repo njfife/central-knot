@@ -24,7 +24,7 @@ installDom({
 }, { userAgent: 'Macintosh', byId: id => findById(rendered, id) ?? null });
 
 const { actionPlace, outcomeAt, setRenderer, showPage, state: app, tellAt } = await import('../src/app.ts');
-const { detectionLine, goHarness, harnessesPage, partsOf, readProblems, tally } = await import('../src/harnesspage.ts');
+const { detectionLine, goHarness, harnessesPage, kindUnreadText, partsOf, readProblems, tally } = await import('../src/harnesspage.ts');
 const { failPageData, putPageData } = await import('../src/pagedata.ts');
 const { clickList, drop } = await import('../src/clicklist.ts');
 const { pluginKey } = await import('../src/pluginplan.ts');
@@ -142,8 +142,52 @@ test('an unread kind omits its tab count even when a plugin supplies an item of 
 
   const mcpTab = findById(rendered, 'harness-tab-mcp')!;
   assert.equal(findNode(mcpTab, el => el.classList.contains('harness-tab-count')), undefined);
+  const unreadMark = findNode(mcpTab, el => el.classList.contains('harness-tab-unread'))!;
+  assert.ok(unreadMark, 'unread kind tab renders amber ? badge');
+  assert.equal(textOf(unreadMark), '?');
+  assert.equal(unreadMark.attrs['aria-hidden'], 'true');
   assert.equal(mcpTab.attrs.title, 'Codex’s MCP servers couldn’t be read.');
   assert.equal(mcpTab.attrs['aria-description'], 'Codex’s MCP servers couldn’t be read.');
+});
+
+test('unread Harnesses tab shortens recorded unreadPaths in actual/custom modes and preserves literal $ sequences while kindUnreadText keeps the raw path for Overview', () => {
+  const baseHome = makeHome({ managed: ['copilot-cli'], mcpUnread: ['copilot-cli'] });
+  const rawPath = '/tmp/h/.copilot/mcp-config.json';
+  const rawReason = `${rawPath} could not be read as JSON.`;
+  const withUnread = (mode: 'actual' | 'custom', homePath = '/tmp/h', path = rawPath, reason = rawReason): HomeView => ({
+    ...baseHome,
+    home: homePath,
+    mode,
+    mcp: { ...baseHome.mcp, unread: ['copilot-cli'], unreadReasons: { 'copilot-cli': reason }, unreadPaths: { 'copilot-cli': path } },
+  } as unknown as HomeView);
+
+  app.home = withUnread('actual');
+  Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'skills', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  rendered = harnessesPage() as unknown as FakeNode;
+  const actualTab = findById(rendered, 'harness-tab-mcp')!;
+  assert.equal(findNode(actualTab, el => el.classList.contains('harness-tab-count')), undefined);
+  const actualBadge = findNode(actualTab, el => el.classList.contains('harness-tab-unread'))!;
+  assert.equal(textOf(actualBadge), '?');
+  assert.equal(actualBadge.attrs['aria-hidden'], 'true');
+  assert.equal(actualTab.attrs.title, 'Copilot CLI’s MCP servers couldn’t be read: ~/.copilot/mcp-config.json could not be read as JSON.');
+  assert.equal(actualTab.attrs['aria-description'], actualTab.attrs.title);
+  assert.equal(actualTab.attrs.title?.includes('/tmp/h'), false);
+  // Overview's problemNodes relies on kindUnreadText keeping the raw native path intact.
+  assert.equal(kindUnreadText(app.home, 'mcp', 'copilot-cli'), `Copilot CLI’s MCP servers couldn’t be read: ${rawReason}`);
+
+  app.home = withUnread('custom');
+  rendered = harnessesPage() as unknown as FakeNode;
+  const customTab = findById(rendered, 'harness-tab-mcp')!;
+  assert.equal(customTab.attrs.title, 'Copilot CLI’s MCP servers couldn’t be read: …/.copilot/mcp-config.json could not be read as JSON.');
+  assert.equal(customTab.attrs['aria-description'], customTab.attrs.title);
+  assert.equal(customTab.attrs.title?.includes('/tmp/h'), false);
+
+  // Literal dollar sequence in a display path stays literal (replaceAll uses a function replacement).
+  const dollarPath = '/tmp/h/.copilot/$&/mcp-config.json';
+  app.home = withUnread('actual', '/tmp/h', dollarPath, `${dollarPath} could not be read as JSON.`);
+  rendered = harnessesPage() as unknown as FakeNode;
+  const dollarTab = findById(rendered, 'harness-tab-mcp')!;
+  assert.equal(dollarTab.attrs.title, 'Copilot CLI’s MCP servers couldn’t be read: ~/.copilot/$&/mcp-config.json could not be read as JSON.');
 });
 
 test('Plugins tab matches boxOf disabled rule, shows box.line on locked rows, and says whole-view stop reasons once above the list', () => {
@@ -695,8 +739,15 @@ test('Harnesses opens the first installed tool with a strip of installed buttons
     assert.equal(skillsTab.attrs.title, '2 in Claude Code · 1 on · 1 found, not added', 'no "only in other tools" figure');
     const mcpTab = findById(bar, 'harness-tab-mcp')!;
     assert.equal(findNode(mcpTab, el => el.classList.contains('harness-tab-count')), undefined, 'unread kind tab omits count badge');
+    const mcpUnread = findNode(mcpTab, el => el.classList.contains('harness-tab-unread'))!;
+    assert.equal(textOf(mcpUnread), '?', 'unread kind tab renders ? badge');
+    assert.equal(mcpUnread.attrs['aria-hidden'], 'true');
     assert.match(mcpTab.attrs['aria-description'] ?? '', /Claude Code’s MCP servers couldn’t be read: Invalid JSON/);
     const pluginsTab = findById(bar, 'harness-tab-plugins')!;
+    assert.equal(findNode(pluginsTab, el => el.classList.contains('harness-tab-count')), undefined, 'unread Plugins tab omits count badge');
+    const pluginsUnread = findNode(pluginsTab, el => el.classList.contains('harness-tab-unread'))!;
+    assert.equal(textOf(pluginsUnread), '?', 'unread Plugins tab renders ? badge');
+    assert.equal(pluginsUnread.attrs['aria-hidden'], 'true');
     assert.match(pluginsTab.attrs['aria-description'] ?? '', /record of its plugins couldn’t be read/);
     assert.ok(findById(rendered, 'caught-up-dismiss'), 'Caught up band stays on selected tool page');
 

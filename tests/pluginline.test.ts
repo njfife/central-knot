@@ -31,17 +31,17 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     through('codex-cli', 'skill', 'handoff', { switchesHeld: 'Codex’s config.toml writes skills.config as a value.' }),
     { control: 'switch', sentence: 'Codex’s config.toml writes skills.config as a value.' }],
   ['its own switch, the plugin off there without keptOff: Turn the plugin on as its box ticked (let-in)', { ...through('codex-cli', 'skill', 'handoff', { off: true }), box: { ticked: false } },
-    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Codex.' }],
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Codex.' }],
   ['its own switch, the plugin off there, and it is all the plugin has: Turn the plugin on as its box ticked (let-in)', { ...through('codex-cli', 'skill', 'handoff', { off: true, items: [{ kind: 'skill', name: 'handoff', description: '' }] }), box: { ticked: false } },
-    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Codex.' }],
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Codex.' }],
   ['the plugin kept off there by the plugins record (its box unticked): Turn the plugin on, as its box ticked, never the item’s switch', { ...through('codex-cli', 'skill', 'handoff', { off: true, keptOff: true }), box: { ticked: false } },
-    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Codex.' }],
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Codex.' }],
   ['off there, its box held (a home that can’t be written): why, and no control', { ...through('codex-cli', 'skill', 'handoff', { off: true, keptOff: true }), box: { ticked: false, off: 'Preview only.' } },
     { control: 'none', sentence: 'Preview only.' }],
   ['off there without keptOff, its box held (Anthropic Directory): why, and no control', { ...through('claude-cli', 'skill', 'handoff', { off: true }), box: { ticked: false, off: FROM_DIRECTORY } },
     { control: 'none', sentence: FROM_DIRECTORY, uninstallTitle: 'Claude Code loads plugins whole.' }],
   ['Copilot CLI’s MCP server, the plugin off there: Turn the plugin on as its box ticked (let-in)', { ...through('copilot-cli', 'mcp', 'jira', { off: true }), box: { ticked: false } },
-    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Copilot CLI.' }],
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Copilot CLI.' }],
   ['a skill in Claude Code, which has no switch for one: Turn the plugin off (keep-out), with what goes with it and whole-plugin hover on Uninstall when standalone placement isn’t proven', through('claude-cli', 'skill', 'handoff'),
     { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.', uninstallTitle: 'Claude Code loads plugins whole.' }],
   ['a skill in Claude Code whose installed copy has hooks too: line and hover both name the hooks',
@@ -50,16 +50,52 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
   ['an agent in Copilot CLI, which has no switch for one, the plugin on: Turn the plugin off (keep-out), with what goes with it', through('copilot-cli', 'agent', 'lead'),
     { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With the plugin · 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' }],
   ['an agent in Copilot CLI, the plugin off without keptOff: Turn the plugin on (let-in)', { ...through('copilot-cli', 'agent', 'lead', { off: true }), box: { ticked: false } },
-    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Copilot CLI.' }],
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Copilot CLI.' }],
   ['an agent in Copilot CLI that is all the plugin has: the switch, naming whole scope', through('copilot-cli', 'agent', 'lead', { items: [{ kind: 'agent', name: 'lead', description: '' }] }),
     { control: 'switch', sentence: 'Whole plugin' }],
   ['an agent of a plugin Copilot CLI loads live from a folder: Turn the plugin off (keep-out), as any other copy', through('copilot-cli', 'agent', 'lead', { live: true }),
     { control: 'button', act: 'keep-out', label: 'Turn the plugin off', sentence: 'With the plugin · 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' }],
   ['the same, kept off by the plugins record: Turn the plugin on, as its box ticked',
     { ...through('copilot-cli', 'agent', 'lead', { live: true, off: true, keptOff: true }), box: { ticked: false } },
-    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Copilot CLI.' }],
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Copilot CLI.' }],
   ['the same, off in Copilot CLI’s own settings without keptOff: Turn the plugin on (let-in)', { ...through('copilot-cli', 'agent', 'lead', { live: true, off: true }), box: { ticked: false } },
-    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Copilot CLI.' }],
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Copilot CLI.' }],
+
+  // On the tool's own tab (`tab: 'own'`), an item it loads only whole: its line turns the plugin as the row's switch did (`turn`), by the
+  // tool's own setting for its installed id, whatever lists it or however its box stands.
+  ['on its tab, a skill in Claude Code from a marketplace it registers, listed: the turn, with what goes with it', { ...through('claude-cli', 'skill', 'handoff'), tab: 'own' },
+    { control: 'turn', label: 'Turn the plugin off', sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on its tab, the same off: the turn on', { ...through('claude-cli', 'skill', 'handoff', { off: true }), box: { ticked: false }, tab: 'own' },
+    { control: 'turn', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns the whole plugin varo-risk on in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on its tab, from a marketplace Claude Code doesn’t register (no source) that two listings of its name have: the turn all the same, by its installed id',
+    { ...through('claude-cli', 'skill', 'handoff', { source: undefined, listed: false }), box: 'ambiguous', tab: 'own' },
+    { control: 'turn', label: 'Turn the plugin off', sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on its tab, from a registered marketplace no listing here has: the turn all the same', { ...through('claude-cli', 'skill', 'handoff'), box: 'unlisted', tab: 'own' },
+    { control: 'turn', label: 'Turn the plugin off', sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on its tab, its box held: the turn all the same (a home that can’t be written dims it where it is drawn)', { ...through('copilot-cli', 'agent', 'lead'), box: { ticked: true, off: 'Preview only.' }, tab: 'own' },
+    { control: 'turn', label: 'Turn the plugin off', sentence: 'With the plugin · 3 skills and 1 MCP server', title: 'Turns the whole plugin varo-risk off in Copilot CLI, with its 3 skills and 1 MCP server.' }],
+  ['in the Library, from a marketplace its tool registers that no listing here has (no catalog says it dropped it): why, and no turn', { ...through('claude-cli', 'skill', 'handoff'), box: 'unlisted' },
+    { control: 'none', sentence: 'Its marketplace “varo” isn’t added in Central Knot or in any tool here, so it can’t be turned off from here.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on its tab, an item with its own switch: the switch, as before', { ...through('copilot-cli', 'skill', 'handoff'), tab: 'own' }, SWITCH],
+  ['on its tab, the plugin off where its items have switches of their own: no Turn the plugin on (the plugins record’s let-in), its state and where it is turned',
+    { ...through('copilot-cli', 'skill', 'handoff', { off: true }), box: { ticked: false }, tab: 'own' },
+    { control: 'none', sentence: 'Installed', title: 'Turn the plugin on in the Library.' }],
+  // On another tool's tab (`tab: 'other'`) no control: its state, and where it is turned.
+  ['on another tool’s tab, an item Claude Code loads whole: its state, no turn', { ...through('claude-cli', 'skill', 'handoff'), tab: 'other' },
+    { control: 'none', sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent', title: 'Turned on or off on Claude Code’s tab or in the Library.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on another tool’s tab, an item with its own switch: no switch', { ...through('copilot-cli', 'skill', 'handoff'), tab: 'other' },
+    { control: 'none', sentence: '', title: 'Turned on or off on Copilot CLI’s tab or in the Library.' }],
+  ['on another tool’s tab, a switch that can’t be written there: its reason, and no hover saying where it is turned',
+    { ...through('codex-cli', 'skill', 'handoff', { switchesHeld: 'Codex’s config.toml writes skills.config as a value.' }), tab: 'other' },
+    { control: 'none', sentence: 'Codex’s config.toml writes skills.config as a value.' }],
+  ['on another tool’s tab, a plugin that is this item alone: no Whole plugin switch', { ...through('copilot-cli', 'agent', 'lead', { items: [{ kind: 'agent', name: 'lead', description: '' }] }), tab: 'other' },
+    { control: 'none', sentence: 'Whole plugin', title: 'Turned on or off on Copilot CLI’s tab or in the Library.' }],
+  ['on another tool’s tab, a tool that lacks it: no Install', { ...lacks('claude-cli', 'agent', { ticked: false }), tab: 'other' },
+    { control: 'none', sentence: 'Not installed', title: 'Install it in the Library.' }],
+  ['on another tool’s tab, a tool that takes no plugins: no placement', { ...lacks('pi-cli', 'skill', { ticked: false }), tab: 'other' },
+    { control: 'none', sentence: 'Not put here', title: 'Put its items there in the Library.' }],
+  ['in the Library, from a marketplace no tool here registers (no source), no listing: why, and no turn', { ...through('claude-cli', 'skill', 'handoff', { source: undefined, listed: false }), box: 'unlisted' },
+    { control: 'none', sentence: 'Its marketplace “varo” isn’t added in Central Knot or in any tool here, so it can’t be turned off from here.', uninstallTitle: 'Claude Code loads plugins whole.' }],
 
   // The tool has the plugin, but its copy lacks this item.
   ['its copy can’t be read', lacks('copilot-cli', 'agent', { ticked: true }, { installed: installed('copilot-cli', { problem: 'unreadable', items: [] }) }),
@@ -132,9 +168,15 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     { control: 'none', sentence: 'Copilot CLI has a different marketplace named “varo” (/other). Central Knot leaves it alone.' }],
   ['the plugins’ page is still being read: what it is, and no button yet', lacks('copilot-cli', 'agent', undefined), { control: 'none', sentence: 'Not installed in Copilot CLI.' }],
   ['no marketplace here lists it: no button, and why', lacks('copilot-cli', 'agent', 'unlisted'),
-    { control: 'none', sentence: 'Not installed in Copilot CLI. Its marketplace “varo” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.' }],
+    { control: 'none', sentence: 'Can’t install here', title: 'Not installed in Copilot CLI. Its marketplace “varo” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.' }],
+  ['its marketplace’s catalog dropped it (the listing’s gone mark): no button, and that it no longer lists it',
+    lacks('copilot-cli', 'agent', { ticked: false, off: 'Copilot CLI: it is no longer offered in this marketplace.' }, { dropped: true }),
+    { control: 'none', sentence: 'Can’t install here', title: 'Not installed in Copilot CLI. Its marketplace “varo” no longer lists varo-risk, so it can’t be installed from here.' }],
+  ['the same where what Copilot CLI has installed isn’t known (its record unread): the reason, without saying it isn’t installed',
+    lacks('copilot-cli', 'agent', { ticked: false, off: 'Copilot CLI’s record of its plugins can’t be read now, so nothing is changed there.' }, { dropped: true, unknownHere: true }),
+    { control: 'none', sentence: 'Can’t install here', title: 'Its marketplace “varo” no longer lists varo-risk, so it can’t be installed from here.' }],
   ['from the Anthropic Directory: no button, and why', lacks('copilot-cli', 'skill', 'unlisted', { marketName: DIRECTORY }),
-    { control: 'none', sentence: 'Not installed in Copilot CLI. It comes from the Anthropic Directory, which only Claude Code installs from.' }],
+    { control: 'none', sentence: 'Can’t install here', title: 'Not installed in Copilot CLI. It comes from the Anthropic Directory, which only Claude Code installs from.' }],
 
   // Pi, OpenCode or Antigravity, which take no plugins, lack it (an item only through a plugin).
   ['its box can be ticked: Put its <kinds> here, its line blank (the plugin’s strip says once that what is put follows it), full explanation on hover', lacks('pi-cli', 'skill', { ticked: false }),
@@ -167,8 +209,10 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     lacks('pi-cli', 'skill', { ticked: false, off: 'Parts of it from an earlier version wait to be moved to the library, so nothing changes there until they are.' }),
     { control: 'none', sentence: 'Parts of it from an earlier version wait to be moved to the library, so nothing changes there until they are.' }],
   ['the plugins’ page is still being read', lacks('pi-cli', 'skill', undefined), { control: 'none', sentence: 'Pi takes no plugins.' }],
+  ['its marketplace’s catalog dropped it (the listing’s gone mark)', lacks('pi-cli', 'skill', { ticked: false, off: 'Pi: it is no longer offered in this marketplace.' }, { dropped: true }),
+    { control: 'none', sentence: 'Can’t put its items here', title: 'Pi takes no plugins, and its marketplace “varo” no longer lists varo-risk, so its items can’t be put there.' }],
   ['no marketplace here lists it', lacks('pi-cli', 'skill', 'unlisted'),
-    { control: 'none', sentence: 'Pi takes no plugins, and its marketplace “varo” isn’t added in Central Knot or in any tool here, so its items can’t be put there.' }],
+    { control: 'none', sentence: 'Can’t put its items here', title: 'Pi takes no plugins, and its marketplace “varo” isn’t added in Central Knot or in any tool here, so its items can’t be put there.' }],
 ];
 
 for (const [name, facts, expected] of cases) test(`a tool’s line: ${name}`, () => assert.deepEqual(lineControl(facts), expected));
@@ -257,11 +301,11 @@ test('Claude Code whole-plugin skill line keeps installed sibling counts inline 
   assert.deepEqual(uninstallOf({ ...base, yours: [{ kind: 'skill', name: 'Handoff' }], uninstallOffered: true }),
     ['With the plugin · 2 other skills, 1 MCP server and 1 agent', 'Claude Code loads plugins whole.']);
 
-  // Preserve "Whole plugin" for single-item plugin and "Kept installed" for Off install (both derive uninstallTitle via the same rule).
+  // Preserve "Whole plugin" for single-item plugin and "Installed" for Off install (both derive uninstallTitle via the same rule).
   assert.deepEqual(lineControl({ ...through('claude-cli', 'skill', 'handoff', { items: [{ kind: 'skill', name: 'handoff', description: '' }] }), parts: offeredParts, offeredItems, item: { name: 'handoff', key: 'handoff' }, uninstallOffered: true }),
     { control: 'switch', sentence: 'Whole plugin', uninstallTitle: 'Claude Code loads plugins whole.' });
   assert.deepEqual(lineControl({ ...through('claude-cli', 'skill', 'handoff', { off: true }), box: { ticked: false }, parts: offeredParts, offeredItems, item: { name: 'handoff', key: 'handoff' }, uninstallOffered: true }),
-    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Claude Code.', uninstallTitle: 'Claude Code loads plugins whole.' });
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Claude Code.', uninstallTitle: 'Claude Code loads plugins whole.' });
 });
 
 test('W16: writable on-plugin Claude Code agent drops inline scope text (card says it) and Copilot CLI whole-plugin agent uses unified "With the plugin · …"', () => {
@@ -270,7 +314,7 @@ test('W16: writable on-plugin Claude Code agent drops inline scope text (card sa
   assert.deepEqual(lineControl(through('claude-cli', 'agent', 'lead', { agentsOff: ['lead'] })), SWITCH);
   // Whole install off still uses Turn the plugin on (let-in).
   assert.deepEqual(lineControl({ ...through('claude-cli', 'agent', 'lead', { off: true }), box: { ticked: false } }),
-    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Claude Code.' });
+    { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Claude Code.' });
   // Non-agent / other tools keep their existing sentences; Copilot CLI whole-plugin agent uses unified "With the plugin · …".
   assert.deepEqual(lineControl(through('claude-cli', 'mcp', 'jira')), SWITCH);
   assert.deepEqual(lineControl(through('copilot-cli', 'skill', 'handoff')), SWITCH);

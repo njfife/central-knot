@@ -339,5 +339,6 @@ test('Claude Code Skills tab uses unified headings (Not in Claude Code, Off), pu
   const pinnedTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   const pinnedOffHead = findAll(pinnedTree, el => el.attrs?.['data-section'] === 'off')[0]!;
   assert.equal(findAll(pinnedOffHead, el => el.className.includes('ov-section-after')).length, 0, 'tool tab heading omits Just changed / Put in order');
-  assert.deepEqual(findAll(pinnedOffHead, el => el.className.includes('ov-section-moved')).map(textOf), ['·1 now on'], 'tool tab Off heading shows quiet moved cue');
+  assert.deepEqual(findAll(pinnedOffHead, el => el.classList.contains('ov-section-moved')).map(textOf), ['·1 now on'], 'tool tab Off heading shows quiet moved cue');
+  assert.deepEqual(findAll(pinnedOffHead, el => el.classList.contains('ov-section-moved-on')).map(textOf), ['1 now on'], 'tool tab Off heading highlights now on cue');
 });

@@ -121,7 +121,13 @@ test('Where one press can’t clear it, the header says why in view, with the li
   assert.deepEqual(off({ clis: { 'codex-cli': false } }), ['Can’t switch · No Codex command-line tool here', 'profile-open-plugin: Open alpha']);
   assert.deepEqual(off({ canWrite: false, reason: 'Preview only.' }), ['Can’t switch · this home can only be previewed', 'profile-open-plugin: Open alpha']);
   assert.deepEqual(off({ marketplaces: [] }), ['Can’t switch · alpha’s marketplace isn’t added here', 'profile-open-plugin: Open alpha']);
+  // No listing has alpha (no catalog says it dropped it): the short line and its hover give one reason (pluginline.ts hasIt).
   assert.equal(findById(rendered, 'profile-open-plugin')?.attrs.title, 'Off in Codex. Its marketplace “team” isn’t added in Central Knot or in any tool here, so it can’t be turned on from here.');
+  // Its catalog read and no longer listing it (gone), Codex still turns its copy on: one press, and no word that its marketplace isn't added.
+  const dropped = viewWith(['codex-cli']);
+  Object.assign(dropped.marketplaces[0]!, { fetchedAt: '2026-11-20T00:00:00.000Z', plugins: [{ name: 'alpha', description: 'Stays installed as it is until you uninstall it.', gone: true }] });
+  putPageData(market.read, dropped);
+  assert.deepEqual(drawn().slice(0, 2), ['Can’t switch · alpha is off in Codex', 'profile-turn-on: Turn on alpha in Codex']);
   // Off in Codex and in Copilot CLI: the header's press is for the first its line names; Copilot CLI's row has its own.
   app.home = homeWith([['copilot-cli', { off: true }], ['codex-cli', { off: true }]]);
   putPageData(market.read, viewWith(['copilot-cli', 'codex-cli']));

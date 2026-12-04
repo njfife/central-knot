@@ -2998,6 +2998,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-tab:disabled { opacity: 0.5; cursor: default; }
 .harness-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
 .harness-tab-count { font-size: 12px; font-weight: 500; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.harness-tab-unread { font-size: 12px; font-weight: 600; color: var(--warning); }
 .harness-page .harness-tab-body { flex: 1; min-height: 0; }
 .harness-plugins { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
 .harness-plugin { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); min-height: 52px; }
@@ -3114,6 +3115,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ov-section-after > .text-action { padding-left: 0; margin-left: 0; }
 .ov-section-moved { display: inline-flex; align-items: center; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .ov-section-moved > .ov-section-dot:not(:first-child) { margin-left: 8px; }
+.ov-section-moved-on { color: var(--success); font-weight: 500; }
+.harness-tab-body .ov-row-moved:not(.open):not(.ov-file-anchored) { box-shadow: inset 3px 0 0 var(--ink-faint), inset 0 -1px 0 var(--line); }
+.harness-tab-body .ov-row-moved.ov-row-moved-on:not(.open):not(.ov-file-anchored) { box-shadow: inset 3px 0 0 var(--success), inset 0 -1px 0 var(--line); }
 [data-section="unread"] .ov-section-count { color: var(--ink-soft); }
 [role="rowgroup"]:has(> [data-section="unread"]) .tab-state { color: color-mix(in oklab, var(--ink) 50%, var(--ink-soft)); }
 [role="rowgroup"]:has(> [data-section="unread"]) .ov-row:is(:hover, .open, .ov-file-anchored) .tab-state { color: var(--ink); }

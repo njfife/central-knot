@@ -711,9 +711,10 @@ export interface Click {
    * Its part in the tools that have the item through a plugin (pluginswitch.ts turnEvery): run once the copies' part went
    * through, never beside a click refused as a whole; or, with no `changes`, all of it (a plugin's own row, a tool's switch for a
    * plugin's item: carryOut). `said`: what that part brought with it, said when it all worked. `note`: appended from completed
-   * steps in switchesOnly even when another tool's step failed (not on Undo).
+   * steps in switchesOnly even when another tool's step failed (not on Undo). `byTool`: its whole-plugin turns go by each tool's own
+   * setting (runSwitches), never the plugins record's turn: a tool's tab's Turn the plugin off / on (matrix.ts switchPluginItem).
    */
-  plugins?: { ops: PluginOp[]; turns?: TurnUndo[]; said?: string; note?: (done: PluginDone[]) => string };
+  plugins?: { ops: PluginOp[]; turns?: TurnUndo[]; said?: string; note?: (done: PluginDone[]) => string; byTool?: true };
   /** A click of its `plugins` part alone, with no change of the person's own (a plugin's own row, a tool's switch for a plugin's
    * item): carryOut runs only those switches (switchesOnly); `undone` is what its Undo says once done ("Undone: triage is back on in Codex."). */
   pluginsOnly?: boolean;
@@ -847,7 +848,7 @@ const pluginTag = (entry: { plugin: string; source?: string; marketName?: string
  * `undone`.
  */
 async function switchesOnly(click: Click, ops: PluginOp[], page: Page): Promise<Done> {
-  const ran = await runSwitches(ops, click.undoing, click.plugins?.turns);
+  const ran = await runSwitches(ops, click.undoing, click.plugins?.turns, click.plugins?.byTool);
   setHome(await api().refresh());
   const worked = !ran.failed.length && !ran.stopped, said = typeof click.said === 'string' ? click.said : click.said([], []);
   const base = worked && said ? [said, click.plugins?.said].filter(Boolean).join(' ') : resultSentence(ran.lines, !!click.undoing);
@@ -1194,11 +1195,12 @@ export const problemKey = (entry: DestinationResult) => `problem:${entry.of ?? '
 
 /**
  * Runs plugin switch choices (pluginswitch.ts): whole-plugin turns for listed plugins go through `turn` (`plugins:turn`, writing
- * the plugins record and undoing through `undoTurn`), while per-item switches and unlisted plugins use each tool's own switch. A
+ * the plugins record and undoing through `undoTurn`), while per-item switches, unlisted plugins, every Undo and a click `byTool`
+ * (a tool's tab's turn: that tool's setting alone, by the copy's source and installed id) use each tool's own switch. A
  * plugin that failed to come on leaves no item switched off for it: those written before it are put back. Returns what ran, in
  * lines, the tools where something didn't, and the choices and turns that turn it all back.
  */
-export async function runSwitches(ops: PluginOp[], undo = false, turnsIn: TurnUndo[] = []) {
+export async function runSwitches(ops: PluginOp[], undo = false, turnsIn: TurnUndo[] = [], byTool = false) {
   // A plugin changes here as it does on its own page: the Plugins list's rows from before are no longer true (pluginstate.ts), and
   // each plugin's earlier results and their Undo go (pluginstate.ts retire).
   endListNews();
@@ -1207,7 +1209,7 @@ export async function runSwitches(ops: PluginOp[], undo = false, turnsIn: TurnUn
   const home = state.home!.home;
   const turns: TurnUndo[] = [], turned = new Set<string>();
   const setWhole = async (source: string, marketName: string, plugin: string, tool: HarnessId, on: boolean, at: string) => {
-    if (undo || !source) return api().setPluginOn(source, marketName, plugin, tool, on, at);
+    if (undo || !source || byTool) return api().setPluginOn(source, marketName, plugin, tool, on, at);
     const res = await api().turnPlugin(source, plugin, on ? 'let-in' : 'keep-out', tool, at);
     if (res.stopped) return { reports: [], stopped: res.stopped };
     const mine = res.done.filter(step => step.tool === tool), back = res.back ?? [];
