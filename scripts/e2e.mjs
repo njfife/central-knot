@@ -3882,18 +3882,44 @@ async function practiceFlow() {
   await sizeTo(a, ...SMALLEST);
   same('in a narrow window, where Profiles scrolls as one, it stays where it was through Refresh', await placeThroughRedraw(a, '.profiles-split', () => a.click('#header-refresh')), [true, 40]);
   await fullSize(a);
+  const clickMore = async id => { await a.click('#profile-more'); await a.click(id); };
   const stateShown = key => a.text(`.pf-row[data-item="skill:${key}"] .pf-state`);
   const wordCount = text => (text ?? '').trim().split(/\s+/).filter(token => /[\p{L}\p{N}]/u.test(token)).length;
   const previewLine = await a.text('.profile-header p');
-  same('before the click the page shows a short header line with no redundant (?) or title, no standing edit hint, blank unchanged rows, Turns off, description after the name and on hover, Delete… ellipsis, and no retired #profile-save-info',
+  same('before the click the page shows a short header line with no redundant (?) or title, no standing edit hint, blank unchanged rows, Turns off, description after the name and on hover, compact More button (folding Rename/Delete…), folded Tools toggle, and no retired #profile-save-info',
     [await stateShown('notes'), await stateShown('standup'), previewLine, wordCount(previewLine) <= 10,
       await a.exists('.pf-edit-hint'),
       await a.exists('#profile-preview-info'), await a.run(`document.querySelector('#profile-preview')?.getAttribute('title')`),
       await a.exists('.pf-save-note'), await a.text('.pf-row[data-item="skill:notes"] .pf-desc'),
-      await a.exists('#profile-save-info'), await a.text('#profile-delete'),
+      await a.exists('#profile-save-info'), await a.text('#profile-more'), await a.exists('#profile-delete'), await a.exists('#pf-tools-panel'), await a.text('#profile-tools-toggle'),
       await a.run(`document.querySelector('.pf-row[data-item="skill:notes"] .pf-name-text')?.title`),
       await a.run(`document.querySelector('.pf-row[data-item="skill:notes"] .pf-tick')?.title?.includes('notes is on now.')`)],
-    ['', 'Turns off', 'Switching turns 3 off', true, false, false, null, false, 'Turn rough notes into a short, useful handoff.', false, 'Delete…', 'Turn rough notes into a short, useful handoff.', true]);
+    ['', 'Turns off', 'Switching turns 3 off', true, false, false, null, false, 'Turn rough notes into a short, useful handoff.', false, 'More', false, false, 'Tools (all 3)', 'Turn rough notes into a short, useful handoff.', true]);
+  // Verify #profile-more menu opens with clean geometry below trigger, cycles keys, closes on Escape (focus back to #profile-more), and closes cleanly on Tab / Shift+Tab.
+  await a.click('#profile-more');
+  const moreOpened = [await a.exists('#profile-actions-menu'), await a.text('#profile-rename'), await a.text('#profile-delete'), await a.run(`document.activeElement?.id`),
+    await a.run(`(() => {
+      const btn = document.getElementById('profile-more'), menu = document.getElementById('profile-actions-menu');
+      if (!btn || !menu) return false;
+      const br = btn.getBoundingClientRect(), mr = menu.getBoundingClientRect();
+      return mr.height >= 64 && mr.width >= 140 && mr.top >= br.bottom && mr.right <= window.innerWidth + 1 && mr.left >= 0;
+    })()`)];
+  await a.press('ArrowDown');
+  const afterMoreDown = await a.run(`document.activeElement?.id`);
+  await a.press('Escape');
+  const afterMoreEsc = [await a.exists('#profile-actions-menu'), await a.run(`document.activeElement?.id`)];
+  await a.click('#profile-more');
+  await a.press('Tab');
+  await wait(30);
+  const afterMoreTab = [await a.exists('#profile-actions-menu'), await a.run(`document.activeElement?.id !== 'profile-rename' && document.activeElement?.id !== 'profile-delete'`)];
+  await a.click('#profile-more');
+  await a.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+  await a.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: 8 });
+  await wait(30);
+  const afterMoreShiftTab = [await a.exists('#profile-actions-menu'), await a.run(`document.activeElement?.id`)];
+  same('#profile-more menu opens cleanly below trigger on Rename, steps via ArrowDown, closes on Escape to #profile-more, and exits cleanly via Tab and Shift+Tab',
+    [moreOpened, afterMoreDown, afterMoreEsc, afterMoreTab, afterMoreShiftTab],
+    [[true, 'Rename', 'Delete…', 'profile-rename', true], 'profile-delete', [false, 'profile-more'], [false, true], [false, 'profile-more']]);
   await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'handoff'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
   same('Find finds a row by the words of its description', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:notes']);
   await a.click('#profile-find-clear'); await a.settle();
@@ -3999,8 +4025,8 @@ async function practiceFlow() {
     await a.click('#profile-find-clear'); await a.settle();
   };
   await checkFindAtMin('1 of 3 in Changes', 'Changes');
-  same('pinned Changes keeps closed #pf-found visible above the list',
-    [await a.exists('#pf-found'), await a.run(`!!document.getElementById('pf-found')?.open`)], [true, false]);
+  same('unfiltered pinned Changes omits #pf-found so changes lead immediately',
+    await a.exists('#pf-found'), false);
   await a.run(`(() => { const i = document.querySelector('#profile-find'); i.value = 'code-rev'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
   same('Find matching a found item auto-opens #pf-found inside pinned Changes, says "0 of 3 in Changes", and omits "Nothing matches"',
     [await a.run(`!!document.getElementById('pf-found')?.open`), await a.all('.pf-found-row', 'e.dataset.found'), await a.text('.pf-find-bar .result-count'), await a.exists('.pf-none')],
@@ -4219,13 +4245,16 @@ async function practiceFlow() {
     await a.settle();
     await a.press('Escape');
     const findEsc = [await a.run(`document.querySelector('#profile-find')?.value`), (await pfFile()).boxes];
-    await a.click('#profile-delete');
+    await a.click('#profile-more');
+    await a.press('Escape');
+    const moreEsc = [await a.exists('#profile-actions-menu'), (await pfFile()).boxes, await a.run(`document.activeElement?.id`)];
+    await clickMore('#profile-delete');
     await a.press('Escape');
     const delEsc = [await a.exists('#profile-delete-confirm'), (await pfFile()).boxes, await a.run(`document.activeElement?.id`)];
     await a.press('Escape');
-    same('status bar menu, Find and Delete confirmation claim Escape while the file stays open; next Escape closes it and refocuses its mark',
-      [menuEsc, findEsc, delEsc, (await pfFile()).boxes, await a.run(`document.activeElement === document.querySelector(${JSON.stringify(pfMark('skill:standup'))})`)],
-      [[false, 1], ['', 1], [false, 1, 'profile-delete'], 0, true]);
+    same('status bar menu, Find, More menu and Delete confirmation claim Escape while the file stays open; next Escape closes it and refocuses its mark',
+      [menuEsc, findEsc, moreEsc, delEsc, (await pfFile()).boxes, await a.run(`document.activeElement === document.querySelector(${JSON.stringify(pfMark('skill:standup'))})`)],
+      [[false, 1], ['', 1], [false, 1, 'profile-more'], [false, 1, 'profile-more'], 0, true]);
   });
   await withSidebarOpen(a, 1316, 819, async () => {
     if (shots) { await a.run(`document.activeElement?.blur?.()`); await a.run(`window.centralKnot.setAppearance('dark')`); await wait(80); await a.shot('profiles-file-marks-1316-dark'); await a.run(`window.centralKnot.setAppearance('system')`); await wait(80); }
@@ -4245,7 +4274,7 @@ async function practiceFlow() {
   });
   await fullSize(a);
   await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Focus')).click()`); await a.settle();
-  await a.click('#profile-delete');
+  await clickMore('#profile-delete');
   await a.click('#profile-delete-confirm');
   await openHistory(a, '#nav-history', () => a.exists('.history-row[data-kind="profile"] .history-actions button'));
   await a.run(`document.querySelector('.history-row[data-kind="profile"] .history-actions button').click()`); await a.settle();
@@ -4425,7 +4454,7 @@ async function practiceFlow() {
   await a.click('#nav-profiles');
   await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Backup')).click()`);
   await a.settle();
-  await a.click('#profile-delete');
+  await clickMore('#profile-delete');
   await a.click('#profile-delete-confirm');
   // Undoing the profile’s own switch from History while Incident is in use adds no profile sentence.
   await openHistory(a, '#nav-history', () => a.exists('.history-row[data-kind="profile"] .history-actions button'));
@@ -4538,7 +4567,7 @@ async function practiceFlow() {
   await a.click('#nav-profiles');
   await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('WithStandup')).click()`);
   await a.settle();
-  await a.click('#profile-delete');
+  await clickMore('#profile-delete');
   await a.click('#profile-delete-confirm');
   await openKind(a, 'skills');
   // At 860 with sidebar open: (1) sentence beside a problem line and reload chips, (2) 35-letter profile name, (3) two 35-letter profiles.
@@ -4569,7 +4598,7 @@ async function practiceFlow() {
   const longOne = 'QuarterlyWorkspaceManagementReviews', longTwo = 'ProductionWorkspaceDeploymentGuides';
   const openNamed = async name => { await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes(${JSON.stringify(name)})).click()`); await a.settle(); };
   const renameOpen = async name => {
-    await a.click('#profile-rename');
+    await clickMore('#profile-rename');
     await a.run(`(() => { const input = document.querySelector('#profile-name'); input.value = ${JSON.stringify(name)}; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
     await a.settle();
   };
@@ -4605,7 +4634,7 @@ async function practiceFlow() {
   await a.click('#outcome-undo');
   await a.click('#nav-profiles');
   await openNamed(longTwo);
-  await a.click('#profile-delete');
+  await clickMore('#profile-delete');
   await a.click('#profile-delete-confirm');
   await openNamed(longOne);
   await renameOpen('Incident');
@@ -4621,35 +4650,21 @@ async function practiceFlow() {
   same('the status bar’s hover says what Incident · changed means', await a.run(`document.getElementById('status-profile')?.title`), `Profile: Incident · changed. ${changedCard} Click to apply or switch profiles.`);
   // Status bar menu under Incident · changed: heading (non-interactive), Apply Incident to my tools (with consequence), See changes…, keys step over heading, and Apply → Undo.
   await a.click('#status-profile');
-  same('the status bar’s menu shows Incident · changed as a heading with Apply Incident to my tools and See changes… under it',
-    [await a.all('.pf-menu-head', 'e.textContent'), await a.all('.pf-menu-item .pf-menu-name', 'e.textContent'), await a.text('#status-profile-switch-back .pf-menu-preview'), await a.exists('.pf-menu-item[aria-checked="true"]')],
-    [['Incident · changed'], ['Apply Incident to my tools', 'See changes…', 'Edit profiles…'], 'Applying turns 1 item off', false]);
+  same('the status bar’s menu shows Incident · changed as a heading with direct Apply Incident to my tools (no disclosure chevron) and See changes… under it',
+    [await a.all('.pf-menu-head', 'e.textContent'), await a.all('.pf-menu-item .pf-menu-name', 'e.textContent'), await a.text('#status-profile-switch-back .pf-menu-preview'), await a.exists('.pf-menu-item[aria-checked="true"]'),
+      await a.exists('.pf-menu-more'), await a.run(`document.getElementById('status-profile-switch-back')?.nextElementSibling?.id`)],
+    [['Incident · changed'], ['Apply Incident to my tools', 'See changes…', 'Edit profiles…'], 'Applying turns 1 item off', false, false, 'status-profile-see-changes']);
   const keyIds = [await a.run('document.activeElement?.id')];
   for (const key of ['ArrowDown', 'End', 'Home', 'ArrowUp']) { await a.press(key); keyIds.push(await a.run('document.activeElement?.id')); }
-  // ArrowRight expands the focused Apply row in place; ArrowDown/ArrowUp from inside .pf-menu-changes stay anchored to Apply; ArrowLeft collapses cleanly.
+  // ArrowRight on direct Apply expands nothing; Escape returns focus to #status-profile.
   await a.press('Home');
   await a.press('ArrowRight');
-  const expandedMenu = [
-    await a.all('.pf-menu-changes-head', 'e.textContent'),
-    await a.all('.pf-menu-change-item', 'e.textContent'),
-    await a.all('.pf-menu-changes-actions button', 'e.textContent'),
-    await a.exists('#status-profile-edit'),
-  ];
-  await a.run(`document.querySelector('.pf-menu-changes-actions button')?.focus()`);
-  await a.press('ArrowDown');
-  const afterPanelDown = await a.run('document.activeElement?.id');
-  await a.run(`document.querySelector('.pf-menu-changes-actions button')?.focus()`);
-  await a.press('ArrowUp');
-  const afterPanelUp = await a.run('document.activeElement?.id');
-  await a.run(`document.querySelector('.pf-menu-changes-actions button')?.focus()`);
-  await a.press('ArrowLeft');
-  const afterCollapse = [await a.exists('.pf-menu-changes'), await a.exists('#status-profile-edit'), await a.run('document.activeElement?.id')];
+  const afterApplyRight = [await a.exists('.pf-menu-changes'), await a.exists('#status-profile-edit'), await a.run('document.activeElement?.id')];
   await a.press('Escape');
-  same('menu keys start on Apply, step over the heading on Home and ArrowUp, expand/collapse via ArrowRight/ArrowLeft omitting Edit profiles… while expanded and restoring it on collapse, and Escape returns focus to the status bar',
-    [keyIds, expandedMenu, afterPanelDown, afterPanelUp, afterCollapse, await a.exists('.pf-menu'), await a.run('document.activeElement?.id')],
+  same('menu keys start on Apply, step over the heading on Home and ArrowUp, ignore ArrowRight on direct Apply, and Escape returns focus to the status bar',
+    [keyIds, afterApplyRight, await a.exists('.pf-menu'), await a.run('document.activeElement?.id')],
     [['status-profile-switch-back', 'status-profile-see-changes', 'status-profile-edit', 'status-profile-switch-back', 'status-profile-edit'],
-      [['Turns off 1'], ['standup'], ['Apply to my tools', 'Open in Profiles…'], false],
-      'status-profile-see-changes', 'status-profile-see-changes', [false, true, 'status-profile-switch-back'], false, 'status-profile']);
+      [false, true, 'status-profile-switch-back'], false, 'status-profile']);
   await shotOpen('pc2-menu-860-light', SMALLEST, 'light', () => a.click('#status-profile'));
   if (shots) await a.press('Escape');
   await shotOpen('pc2-menu-1316-dark', [1316, 819], 'dark', () => a.click('#status-profile'));
@@ -4685,7 +4700,7 @@ async function practiceFlow() {
     for (const name of ['Everyday', 'Focus']) {
       await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes(${JSON.stringify(name)})).click()`);
       await a.settle();
-      await a.click('#profile-delete');
+      await clickMore('#profile-delete');
       await a.click('#profile-delete-confirm');
     }
     await openKind(a, 'skills');
@@ -4776,7 +4791,7 @@ async function practiceFlow() {
     for (const name of [oneName, twoName]) {
       await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes(${JSON.stringify(name)})).click()`);
       await a.settle();
-      await a.click('#profile-delete');
+      await clickMore('#profile-delete');
       await a.click('#profile-delete-confirm');
     }
     await openKind(a, 'skills');
@@ -4788,21 +4803,26 @@ async function practiceFlow() {
   // folders as they were; Undo switch puts it back.
   await a.click('#nav-profiles');
   const toolsBefore = allFolders();
-  same('Incident’s strip, Tools for this profile, ticks each managed tool with no exclusion summary',
-    [await a.run(`document.querySelector('.pf-tools')?.getAttribute('aria-label')`),
-      await a.run(`document.querySelector('.pf-tools-label')?.firstChild?.textContent`),
-      await a.run(`document.getElementById('profile-tools-info')?.getAttribute('aria-label')`),
+  same('Incident starts with profile-wide Tools folded showing Tools (all 3) and always-reachable Tools (?)',
+    [await a.exists('#pf-tools-panel'), await a.text('#profile-tools-toggle'), await a.run(`document.getElementById('profile-tools-info')?.getAttribute('aria-label')`)],
+    [false, 'Tools (all 3)', 'About Tools for this profile']);
+  await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.', 'Tools (?) says, before expanding or clicking, when a tick takes effect');
+  await a.click('#profile-tools-toggle');
+  same('expanding #profile-tools-toggle shows Tools for this profile with all 3 managed tools ticked and no inline exclusion summary',
+    [await a.run(`document.querySelector('#pf-tools-panel')?.getAttribute('aria-label')`),
+      await a.text('.pf-tools-label'),
       await a.exists('.pf-tools-summary'),
-      await a.all('.pf-tools input', 'e.checked')],
-    ['Tools for Incident', 'Tools for this profile', 'About Tools for this profile', false, [true, true, true]]);
-  await checkCard(a, 'profile-tools-info', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.', 'the strip says, before a click, when a tick takes effect');
+      await a.all('#pf-tools-panel input', 'e.checked')],
+    ['Tools for Incident', 'Tools for this profile', false, [true, true, true]]);
   await a.click('#pf-tool-copilot-cli');
-  same('unticking Copilot CLI saves at once and changes no tool; the header’s clause counts the change of tools once while Tools (?) lists the omission, row state stays blank, and the list says 2 tools',
-    [await a.all('.pf-tools input', 'e.checked'), allFolders(), await a.exists('.pf-tools-summary'), await a.text('#profile-tools-info-card'), await a.text('.profile-header p'), await stateShown('notes'), await a.text('.profile-row.selected .list-fraction')],
-    [[true, false, true], toolsBefore, false, 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 left out of Copilot CLI', '', '1 item · 2 tools']);
+  same('unticking Copilot CLI saves at once and changes no tool; toggle summary, Tools (?), header, Changes 4, row state Out of Copilot CLI, and list fraction all stay truthful',
+    [await a.all('#pf-tools-panel input', 'e.checked'), allFolders(), await a.text('#profile-tools-toggle'), await a.text('#profile-tools-info-card'),
+      await a.text('.profile-header p'), await stateShown('notes'), await a.text('#profile-changes'), await a.text('.profile-row.selected .list-fraction')],
+    [[true, false, true], toolsBefore, 'Tools (2 of 3 · Copilot CLI left out)', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 left out of Copilot CLI', 'Out of Copilot CLI', 'Changes 4', '1 item · 2 tools']);
   await a.click('#profile-changes');
-  same('Changes omits profile-wide Copilot CLI rows and lists only the 3 items turning off', [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
-    [['Turns off'], ['', '', ''], 'Changes 3']);
+  same('Changes truthfully lists Turns off (3) and Changes tools (1: notes Out of Copilot CLI)',
+    [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
+    [['Turns off', 'Changes tools'], ['', '', '', 'Out of Copilot CLI'], 'Changes 4']);
   await a.click('#profile-all-items');
   await a.click('#profile-switch');
   same('the switch takes notes out of Copilot CLI alone, and the three others out of every tool; while in use Tools (?) keeps configured omission',
@@ -4811,15 +4831,19 @@ async function practiceFlow() {
   check('the result names the tool it left', /^Switched to Incident: 3 items turned off\. 1 item now out of Copilot CLI\./.test(await a.text('.band-done') ?? ''), await a.text('.bands'));
   await a.click('#outcome-undo');
   same('Undo switch puts every folder back, notes in Copilot CLI too', allFolders(), toolsBefore);
+  if (!(await a.exists('#pf-tools-panel'))) await a.click('#profile-tools-toggle');
   await a.click('#pf-tool-copilot-cli');
-  same('ticking Copilot CLI again puts it back in Incident and clears the omission in Tools (?)', [await a.all('.pf-tools input', 'e.checked'), (await a.text('#profile-tools-info-card'))?.includes('Leaves out'), await a.text('.profile-header p')], [[true, true, true], false, 'Switching turns 3 off']);
-  // Per-item tool selection: open notes’ own tools, leave out Codex (saves profile alone, no files written), Switch removes Codex alone, Undo puts it back;
+  same('ticking Copilot CLI again puts it back in Incident and clears the omission in toggle summary and Tools (?)',
+    [await a.all('#pf-tools-panel input', 'e.checked'), await a.text('#profile-tools-toggle'), (await a.text('#profile-tools-info-card'))?.includes('Leaves out'), await a.text('.profile-header p')],
+    [[true, true, true], 'Tools (all 3)', false, 'Switching turns 3 off']);
+  // Per-item tool selection: opening notes’ own tools folds profile-wide Tools (mutual exclusion), leaving out Codex saves profile alone, Switch removes Codex alone, Undo puts it back;
   // unticking the last checked tool leaves notes out of the profile while retaining its previous keep-outs and focusing its membership box.
   await a.click('#pf-tools-skill\\:notes');
-  same('open per-item tools panel leads with a visible "Tools for notes" label matching its group name',
-    [await a.run(`document.getElementById('pf-tools-list-skill:notes')?.getAttribute('aria-label')`),
+  same('opening per-item tools folds profile-wide #pf-tools-panel and leads with visible "Tools for notes" label matching its group name',
+    [await a.exists('#pf-tools-panel'),
+      await a.run(`document.getElementById('pf-tools-list-skill:notes')?.getAttribute('aria-label')`),
       await a.text('#pf-tools-list-skill\\:notes .pf-item-tools-label')],
-    ['Tools for notes', 'Tools for notes']);
+    [false, 'Tools for notes', 'Tools for notes']);
   await a.click('#pf-tool-skill\\:notes-codex-cli');
   same('unticking Codex on notes alone saves without touching files, marks Not in Codex and Out of Codex',
     [allFolders(), (await a.text('#pf-tools-skill\\:notes'))?.trim(), await stateShown('notes'), await a.text('.profile-header p')],
@@ -4901,10 +4925,10 @@ async function practiceFlow() {
     same('Undo of first inferred Apply restores tool files byte-for-byte and returns status bar to Inferred · changed',
       [allFolders(), (await a.text('#status-profile'))?.trim(), await a.text('#profile-switch')],
       [inferredBefore, 'Inferred · changed', 'Apply to my tools']);
-    await a.click('#profile-delete');
+    await clickMore('#profile-delete');
     await a.click('#profile-delete-confirm');
 
-    // 2. Switched-to Incident in use: edit -> Apply to my tools (page + status bar menu without undo-2 glyph) -> History Undo & band Undo.
+    // 2. Switched-to Incident in use: edit -> Apply to my tools (page + status bar menu without undo-2 glyph or disclosure chevron) -> History Undo & band Undo.
     await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes('Incident')).click()`); await a.settle();
     await a.click('#profile-switch');
     const incidentBefore = allFolders(), incidentRecords = libraryRecords();
@@ -4916,9 +4940,10 @@ async function practiceFlow() {
     same('Changes lists the exact edited skill', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:standup']);
     await a.click('#profile-all-items');
     await a.click('#status-profile');
-    same('status bar menu offers Apply Incident to my tools with no undo-2 icon',
-      [await a.text('#status-profile-switch-back .pf-menu-name'), await a.exists('#status-profile-switch-back .pf-menu-tick svg')],
-      ['Apply Incident to my tools', false]);
+    same('status bar menu offers direct Apply Incident to my tools with no undo-2 icon, no disclosure chevron, and See changes… directly underneath',
+      [await a.text('#status-profile-switch-back .pf-menu-name'), await a.exists('#status-profile-switch-back .pf-menu-tick svg'),
+        await a.exists('.pf-menu-more'), await a.run(`document.getElementById('status-profile-switch-back')?.nextElementSibling?.id`)],
+      ['Apply Incident to my tools', false, false, 'status-profile-see-changes']);
     await a.press('Escape');
     await a.click('#profile-switch');
     same('clicking Apply to my tools updates tools, returns Incident to In use, and shows Applied profile with Undo',
@@ -4962,7 +4987,7 @@ async function practiceFlow() {
     same('Undo of Apply after earlier Everyday and Incident switches restores Everyday · changed (not Incident · changed)',
       [(await a.text('#status-profile'))?.trim(), await a.text('#profile-switch')], ['Everyday · changed', 'Apply to my tools']);
     // Sequence B (reverse): Apply Fresh (inferred, turns review on) -> Switch to Later (keeps review, adds release-notes) -> Undo older Apply Fresh on History: Later stays Later · changed.
-    await a.click('#profile-delete');
+    await clickMore('#profile-delete');
     await a.click('#profile-delete-confirm');
     await newProfile(a, 'Fresh');
     await a.click('#profile-from-now');
@@ -4982,7 +5007,7 @@ async function practiceFlow() {
     await a.click('#nav-profiles');
     for (const name of ['Fresh', 'Later']) {
       await a.run(`[...document.querySelectorAll('.profile-row')].find(row => row.textContent.includes(${JSON.stringify(name)})).click()`); await a.settle();
-      await a.click('#profile-delete');
+      await clickMore('#profile-delete');
       await a.click('#profile-delete-confirm');
     }
     await a.run(`window.centralKnot.applySkills([{ key: 'review', on: true, except: [] }], false, ${JSON.stringify(practice)})`);
@@ -30449,7 +30474,7 @@ async function profilePluginsFlow() {
   same('Start from what’s on now on an empty old profile ticks personal items only and stays non-managing',
     [await b.exists('#profile-choose-plugins'), JSON.parse(readNow(oldProfilesFile)).profiles.find(p => p.id === 'empty-old')],
     [true, { id: 'empty-old', name: 'Empty old', items: ['skill:notes'], switchesPluginItems: false }]);
-  await b.click('#profile-delete'); await b.click('#profile-delete-confirm'); await bDone();
+  await b.click('#profile-more'); await b.click('#profile-delete'); await b.click('#profile-delete-confirm'); await bDone();
   await b.click('#outcome-undo-delete-profile'); await bDone();
   same('Delete -> Undo of a non-managing profile preserves switchesPluginItems: false through the save IPC',
     [await b.exists('#profile-choose-plugins'), JSON.parse(readNow(oldProfilesFile)).profiles.find(p => p.id === 'empty-old')],
@@ -31245,9 +31270,12 @@ async function stillLoadsFlow() {
   await bDone();
   same('its Undo puts Codex’s folder back, and the header and its (?) card say what they said before the switch', [codexTriage(), await b.text('.profile-header p'), await b.text('#profile-preview-info-card')], [true, 'Switching turns 1 off · 1 loads via a plugin', kitHeader]);
   // Combined headline (both load clause and "left out of" keep-out clause) in Changes at real minimum 860×528 (rail & sidebar open),
-  // verifying title/headline text bounds, grouped tabs/actions, button hierarchy (outline Rename, neutral Delete…), and help card opening.
+  // verifying visually-hidden duplicate h2 (accessible name kept), #profile-more beside primary action, folded #profile-tools-toggle, and help card opening.
+  const openProfileTools = async () => { if (!(await b.exists('#pf-tools-panel'))) await b.click('#profile-tools-toggle'); };
+  await openProfileTools();
   await b.click('#pf-tool-codex-cli');
   await bDone();
+  await b.click('#profile-tools-toggle');
   await b.click('#profile-changes');
   const combinedLine = 'Switching turns 1 off · 1 loads via a plugin · 1 left out of Codex';
   const combinedCard = kitHeader;
@@ -31255,11 +31283,12 @@ async function stillLoadsFlow() {
     const geom = await b.run(`(() => {
       const hdr = document.querySelector('.profile-header'), h2 = hdr?.querySelector('h2'), p = document.getElementById('profile-preview');
       const sw = document.querySelector('.pf-view-switch'), acts = document.querySelector('.profile-actions');
-      const ren = document.getElementById('profile-rename'), del = document.getElementById('profile-delete');
+      const more = document.getElementById('profile-more'), toolsChip = document.getElementById('profile-tools-toggle');
+      const picker = document.getElementById('profile-picker');
       const mark = document.getElementById('profile-preview-info'), hint = hdr?.querySelector('.pf-edit-hint');
-      if (!hdr || !h2 || !p || !sw || !acts || !ren || !del || !mark) return { ok: false };
+      if (!hdr || !h2 || !p || !sw || !acts || !more || !toolsChip || !picker || !mark) return { ok: false };
       const hr = hdr.getBoundingClientRect(), h2r = h2.getBoundingClientRect(), pr = p.getBoundingClientRect();
-      const swr = sw.getBoundingClientRect(), ar = acts.getBoundingClientRect(), mr = mark.getBoundingClientRect();
+      const swr = sw.getBoundingClientRect(), ar = acts.getBoundingClientRect(), mr = mark.getBoundingClientRect(), tr = toolsChip.getBoundingClientRect();
       const inside = r => r.width > 0 && r.height > 0 && r.left >= hr.left - 1 && r.right <= Math.min(hr.right, window.innerWidth) + 1 && r.top >= hr.top - 1 && r.bottom <= hr.bottom + 1;
       const overlap = (x, y) => x.left < y.right - 0.5 && x.right > y.left + 0.5 && x.top < y.bottom - 0.5 && x.bottom > y.top + 0.5;
       const wordNode = mark.closest('.pf-mark-keep')?.firstChild;
@@ -31267,19 +31296,22 @@ async function stillLoadsFlow() {
       if (wordNode) range.selectNodeContents(wordNode);
       const wr = wordNode ? range.getBoundingClientRect() : null;
       const markWithWord = !!(wr && Math.abs((mr.top + mr.bottom) / 2 - (wr.top + wr.bottom) / 2) <= 4 && mr.left >= wr.right - 1);
-      return { ok: true, text: p.textContent, h2Fits: inside(h2r) && h2.scrollWidth <= h2.clientWidth + 1,
-        pFits: inside(pr) && p.scrollWidth <= p.clientWidth + 1, swFits: inside(swr), actsFits: inside(ar),
+      return { ok: true, text: p.textContent,
+        h2VisuallyHidden: h2r.width <= 1 && h2r.height <= 1 && h2.textContent.trim() === 'Quiet',
+        pickerNamed: picker.selectedOptions[0]?.textContent?.includes('Quiet') ?? false,
+        pFits: inside(pr) && p.scrollWidth <= p.clientWidth + 1, swFits: inside(swr), toolsFits: inside(tr), actsFits: inside(ar),
         noHint: !hint,
+        noBareButtons: !document.getElementById('profile-rename') && !document.getElementById('profile-delete'),
         markWithWord,
-        noOverlap: !overlap(pr, ar) && !overlap(swr, ar),
-        renameOutline: ren.classList.contains('outline') && !ren.classList.contains('ghost'),
-        deleteCalm: del.classList.contains('ghost') && !del.classList.contains('text-danger') };
+        noOverlap: !overlap(pr, ar) && !overlap(swr, ar) && !overlap(tr, ar) && !overlap(swr, tr),
+        moreOutline: more.classList.contains('outline') && more.classList.contains('small') };
     })()`);
-    same('combined Changes headline, attached (?), no standing edit hint, tabs, and outline Rename / neutral Delete… fit without overlap at 860×528', geom,
-      { ok: true, text: combinedLine, h2Fits: true, pFits: true, swFits: true, actsFits: true, noHint: true, markWithWord: true, noOverlap: true, renameOutline: true, deleteCalm: true });
+    same('combined Changes headline, attached (?), visually-hidden duplicate h2, folded tools chip, and compact More fit without overlap at 860×528', geom,
+      { ok: true, text: combinedLine, h2VisuallyHidden: true, pickerNamed: true, pFits: true, swFits: true, toolsFits: true, actsFits: true, noHint: true, noBareButtons: true, markWithWord: true, noOverlap: true, moreOutline: true });
     await checkCard(b, 'profile-preview-info', combinedCard, 'combined Changes headline (?) card opens cleanly at 860×528');
   });
   await b.click('#profile-all-items');
+  await openProfileTools();
   await b.click('#pf-tool-codex-cli');
   await bDone();
   // Switched again, his row in the Library says where it still is (libraryrow.ts offWhere): on through the plugin, in Claude Code alone.
@@ -31288,7 +31320,7 @@ async function stillLoadsFlow() {
   await openKind(b, 'skills');
   same('switched again, his triage’s row in the Library says it is on in Claude Code only, through its plugin',
     await b.all(`.ov-row[data-key="${rowPart('', 'skills', 'triage')}"] .row-tag`), ['on in Claude Code only, through its plugin']);
-  // 6-tool `Tools for code-review` disclosure on a state-free row in a mixed table (triage turns off): 1 line at 1316×822, clean wrap at 860×528.
+  // 6-tool `Tools for code-review` disclosure on a state-free row in a mixed table (triage turns off): 1 line at 1316×822, clean wrap at 860×528, and closes profile-wide Tools panel.
   for (const folder of ['.copilot', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(kit, folder), { recursive: true });
   writeFileSync(join(kitTools, '.local/bin/copilot'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.107." && exit 0\nexit 9\n', { mode: 0o755 });
   skill(join(kit, '.claude/skills'), 'code-review', '---\nname: code-review\ndescription: Structured code review focused on correctness and edge cases.\n---\n\nReview code.\n');
@@ -31300,7 +31332,9 @@ async function stillLoadsFlow() {
   await bDone();
   await b.click(byId('pf-skill:code-review'));
   await bDone();
+  await openProfileTools();
   await b.click(byId('pf-tools-skill:code-review'));
+  same('opening per-item Tools for code-review closes profile-wide #pf-tools-panel', await b.exists('#pf-tools-panel'), false);
   await withSidebarOpen(b, 1316, 822, async () => {
     const wideTools = await b.run(`(() => {
       const table = document.querySelector('.pf-table'), row = document.querySelector('.pf-row[data-item="skill:code-review"]');
@@ -31348,15 +31382,61 @@ async function stillLoadsFlow() {
   await bDone();
   await b.click(byId('pf-skill:bench-runner'));
   await bDone();
-  // Compare ordinary Tools v right edges across stateful (bench-runner: Turns on) and state-free (code-review) rows at 1316×822 and 860×528.
-  const toolsAligned = () => b.run(`(() => {
+  // Tick pad-01 and leave out 4 of 6 tools so we exercise the `2 of 6 tools` pill beside a direct state with (?) (`Out of 4 tools`),
+  // alongside stateful `.pf-tail` (bench-runner: Turns on + Tools v; pad-02: Turns off + —), state-free `code-review`, and `.pf-head` (`Switching`).
+  await b.click(byId('pf-skill:pad-01'));
+  await bDone();
+  await b.click(byId('pf-tools-skill:pad-01'));
+  for (const tool of ['codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']) {
+    await b.click(byId(`pf-tool-skill:pad-01-${tool}`));
+    await bDone();
+  }
+  await b.click(byId('pf-tools-skill:pad-01'));
+  // Compare Switching column header and state-cell content right edges (subtracting paddingRight + checking Range on header text) plus ordinary Tools v alignment across 860×560, 1316×819, and 2560×1440.
+  const stateAndToolsAligned = () => b.run(`(() => {
+    const head = document.querySelector('.pf-head .pf-state');
+    const benchRow = document.querySelector('.pf-row[data-item="skill:bench-runner"]');
+    const pad01Row = document.querySelector('.pf-row[data-item="skill:pad-01"]');
+    const pad02Row = document.querySelector('.pf-row[data-item="skill:pad-02"]');
+    const benchState = benchRow?.querySelector('.pf-tail > .pf-state');
+    const pad01State = pad01Row?.querySelector(':scope > .pf-state');
+    const pad02State = pad02Row?.querySelector('.pf-tail > .pf-state');
     const a = document.getElementById('pf-tools-skill:bench-runner'), c = document.getElementById('pf-tools-skill:code-review');
-    if (!a || !c) return { ok: false };
+    const pill = document.getElementById('pf-tools-skill:pad-01');
+    if (!head || !benchState || !pad01State || !pad02State || !a || !c || !pill) return { ok: false };
+    const contentRight = el => el.getBoundingClientRect().right - (parseFloat(getComputedStyle(el).paddingRight) || 0);
+    const range = document.createRange();
+    range.selectNodeContents(head);
+    const headTextRight = range.getBoundingClientRect().right;
+    const headRight = contentRight(head), tailBtnRight = contentRight(benchState), tailDashRight = contentRight(pad02State), directInfoRight = contentRight(pad01State);
     const ar = a.getBoundingClientRect(), cr = c.getBoundingClientRect();
-    return { ok: true, aligned: Math.abs(ar.right - cr.right) <= 1, statefulState: document.querySelector('.pf-row[data-item="skill:bench-runner"] .pf-state')?.textContent ?? '' };
+    return {
+      ok: true,
+      headMatchesText: Math.abs(headRight - headTextRight) <= 2,
+      headMatchesTailBtn: Math.abs(headRight - tailBtnRight) <= 2,
+      headMatchesTailDash: Math.abs(headRight - tailDashRight) <= 2,
+      headMatchesDirectInfo: Math.abs(headRight - directInfoRight) <= 2,
+      headLeftOfTools: headRight < ar.left,
+      toolsAligned: Math.abs(ar.right - cr.right) <= 1,
+      statefulState: benchState.textContent ?? '',
+      pillText: pill.textContent?.trim() ?? '',
+      directInfoText: pad01State.textContent?.trim() ?? '',
+      directHasMark: !!pad01State.querySelector('.info-mark'),
+      directNoOverflow: pad01State.scrollWidth <= pad01State.clientWidth + 1,
+    };
   })()`);
+  const expectedAlign = {
+    ok: true, headMatchesText: true, headMatchesTailBtn: true, headMatchesTailDash: true, headMatchesDirectInfo: true,
+    headLeftOfTools: true, toolsAligned: true, statefulState: 'Turns on', pillText: '2 of 6 tools',
+    directInfoText: 'Out of 4 tools', directHasMark: true, directNoOverflow: true,
+  };
+  for (const [w, h] of [[860, 560], [1316, 819], [2560, 1440]]) {
+    await withSidebarOpen(b, w, h, async () => {
+      same(`at ${w}×${h}, Switching header aligns with tail and direct-(?) state labels strictly left of Tools v, while Tools v aligns across stateful and state-free rows`,
+        await stateAndToolsAligned(), expectedAlign);
+    });
+  }
   await withSidebarOpen(b, 1316, 822, async () => {
-    same('at 1316×822, ordinary Tools v aligns across stateful and state-free rows', await toolsAligned(), { ok: true, aligned: true, statefulState: 'Turns on' });
     await b.click(byId('pf-tools-skill:bench-runner'));
     const benchTools = await b.run(`(() => {
       const row = document.querySelector('.pf-row[data-item="skill:bench-runner"]'), toggle = document.getElementById('pf-tools-skill:bench-runner');
@@ -31373,15 +31453,50 @@ async function stillLoadsFlow() {
       { ok: true, expanded: 'true', controls: 'pf-tools-list-skill:bench-runner', groupRole: 'group', cellRole: 'cell', colspan: '2', detailRowRole: 'row', followsRow: true, noBareGroupInRow: true, fullWidth: true });
     await b.click(byId('pf-tools-skill:bench-runner'));
   });
-  await fitsAtMinimum(b, 'Profiles ordinary Tools v alignment + 6 ticks + long keep-out preview row visibility', async () => {
-    same('at 860×528, ordinary Tools v aligns across stateful and state-free rows', await toolsAligned(), { ok: true, aligned: true, statefulState: 'Turns on' });
+  await fitsAtMinimum(b, 'Profiles ordinary Tools v alignment at 860×528', async () => {
+    same('at 860×528, Switching header and ordinary Tools v stay aligned', await stateAndToolsAligned(), expectedAlign);
   });
-  // Add a differing-copy found-only skill beside the 6 tools (so Add found items automatically leaves it in Found) to prove closed #pf-found keeps the first data row visible at 860×528.
+  // Restore pad-01 before Found + Changes row-density checks.
+  await b.click(byId('pf-skill:pad-01'));
+  await bDone();
+  // Add a differing-copy found-only skill beside the 6 tools (so Add found items automatically leaves it in Found) to prove:
+  // (a) unfiltered Changes at 860×560 fits 6+ fully visible data rows with both Tools folds closed, zero #pf-found, and visually-hidden duplicate h2;
+  // (b) All at 860×528 with profile-wide Tools expanded + Codex unticked + closed #pf-found still keeps the first data row visible.
   skill(join(kit, '.claude/skills'), 'found-check', '---\nname: found-check\ndescription: Found-only skill for first-row check.\n---\n\nFound in Claude.\n');
   skill(join(kit, '.codex/skills'), 'found-check', '---\nname: found-check\ndescription: Found-only skill for first-row check.\n---\n\nFound in Codex.\n');
   await b.click('#header-refresh');
   await bDone();
+  await b.click('#profile-changes');
+  await withSidebarOpen(b, 860, 560, async () => {
+    const changesRows = await b.run(`(() => {
+      const split = document.getElementById('profiles-split');
+      const sc = split && getComputedStyle(split).overflowY === 'auto' ? split : document.getElementById('profile-scroll');
+      if (sc) sc.scrollTop = 0;
+      const hdr = sc?.id === 'profiles-split' ? sc.querySelector('.profile-header') : null;
+      const h2r = document.querySelector('.profile-header h2')?.getBoundingClientRect();
+      const status = document.getElementById('status');
+      const scr = sc?.getBoundingClientRect(), sr = status?.getBoundingClientRect();
+      const floor = Math.min(scr?.bottom ?? Infinity, sr?.top ?? Infinity);
+      const topBound = Math.max(scr?.top ?? 0, hdr?.getBoundingClientRect().bottom ?? 0);
+      const visibleRows = [...document.querySelectorAll('.pf-row[data-item]')].filter(row => {
+        const r = row.getBoundingClientRect();
+        return r.height > 0 && r.top >= topBound - 1 && r.bottom <= floor + 1;
+      }).length;
+      return {
+        noFound: !document.getElementById('pf-found'),
+        noProfileTools: !document.getElementById('pf-tools-panel'),
+        noItemTools: !document.querySelector('.pf-item-tools'),
+        h2Hidden: !!(h2r && h2r.width <= 1 && h2r.height <= 1),
+        visibleRows,
+      };
+    })()`);
+    same('at 860×560 in unfiltered Changes (folds closed), zero #pf-found/expanded tools/duplicate h2 and at least 6 data rows fit above #status',
+      [changesRows.noFound, changesRows.noProfileTools, changesRows.noItemTools, changesRows.h2Hidden, changesRows.visibleRows >= 6],
+      [true, true, true, true, true]);
+  });
+  await b.click('#profile-all-items');
   // Untick Codex profile-wide so 6 profile tool ticks + long keep-out preview appear together with closed #pf-found at 860×528, and verify first data row's tick and name are usable inside the active scroller below sticky headings and above status bar.
+  await openProfileTools();
   await b.click('#pf-tool-codex-cli');
   await bDone();
   await fitsAtMinimum(b, 'Profiles 6 tool ticks + long keep-out preview + Found fold first row visible', async () => {
@@ -31403,8 +31518,10 @@ async function stillLoadsFlow() {
     })()`);
     same('at 860×528 with 6 tool ticks, long keep-out preview and closed #pf-found, first data row tick and name stay visible below sticky headings and above status bar', firstRowVis, { ticks: 6, hasClosedFold: true, hasKeepOut: true, tickVisible: true, nameVisible: true });
   });
+  await openProfileTools();
   await b.click('#pf-tool-codex-cli');
   await bDone();
+  await b.click('#profile-tools-toggle');
   // All kind jumps at 1316×822: jump to MCP servers, scroll so Skills heading is stuck while its first rows are above viewport, jump BACK to Skills, verify first row visible below column head + focus + Find preserved.
   await withSidebarOpen(b, 1316, 822, async () => {
     same('All kind jumps list present kinds (Skills, MCP servers)', await b.all('.pf-kind-jump button', 'e.id'), ['pf-jump-skill', 'pf-jump-mcp']);
