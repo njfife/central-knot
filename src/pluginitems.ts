@@ -31,7 +31,7 @@ export async function readPluginItems(context: PluginContext, tools: HarnessId[]
   const { record } = await readPluginRecord(context.home);
   const perTool = await Promise.all(tools.filter(takesPlugins).map(async tool => {
     const [plugins, markets] = await Promise.all([installedCopies(read, tool).catch(() => []), registeredMarketplaces(read, tool).catch(() => [])]);
-    return Promise.all(plugins.map(async ({ plugin, marketplace, state, off, contents, serversOff, agentsOff, serversHeld }): Promise<InstalledPlugin> => {
+    return Promise.all(plugins.map(async ({ plugin, marketplace, state, off, contents, serversOff, agentsOff, serversHeld, partSwitchesHeld }): Promise<InstalledPlugin> => {
       const source = markets.find(market => market.name === marketplace)?.source;
       const kept = keptOff(source ? entryOf(record, source, plugin) : undefined, tool, off);
       const base: InstalledPlugin = { tool, plugin, marketName: marketplace, ...(off ? { off } : {}), ...(kept ? { keptOff: true as const } : {}), items: [], listed: !!source, ...(source ? { source } : {}) };
@@ -51,7 +51,7 @@ export async function readPluginItems(context: PluginContext, tools: HarnessId[]
       const skillsOff = (state.skillsOff ?? []).map(entry => entry.skill);
       const skillsHeld = Object.fromEntries((state.skillsOff ?? []).flatMap(entry => (entry.held ? [[entry.skill, entry.held]] : [])));
       return { ...base, version: state.version, items, ...(contents.hooks.length ? { hooks: contents.hooks } : {}), ...(contents.hooksUnread ? { hooksUnread: contents.hooksUnread } : {}), ...(contents.unread ? { unread: contents.unread } : {}), ...(skillsOff.length ? { skillsOff } : {}), ...(serversOff?.length ? { serversOff } : {}), ...(agentsOff?.length ? { agentsOff } : {}),
-        ...(state.switchesHeld ? { switchesHeld: state.switchesHeld } : {}), ...(serversHeld ? { serversHeld } : {}), ...(state.live ? { live: true } : {}), ...(Object.keys(skillsHeld).length ? { skillsHeld } : {}) };
+        ...(state.switchesHeld ? { switchesHeld: state.switchesHeld } : {}), ...(serversHeld ? { serversHeld } : {}), ...(partSwitchesHeld ? { partSwitchesHeld } : {}), ...(state.live ? { live: true } : {}), ...(Object.keys(skillsHeld).length ? { skillsHeld } : {}) };
     }));
   }));
   return perTool.flat();

@@ -877,7 +877,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-status, .details-limits, .details-note { max-width: var(--measure); }
 .details-tools-head { display: flex; align-items: center; gap: 4px; margin-bottom: -6px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
 .details-tools-head-cols { width: 100%; }
-.details-tools-col-item { margin-left: auto; margin-right: 13px; font-size: 11.5px; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
+.details-tools-col-item { margin-left: auto; margin-right: 13px; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 .details-tools { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .details-tool { display: flex; flex-direction: column; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .details-tool:last-child { border-bottom: 0; }
@@ -890,7 +890,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-tool-links { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .details-tool-says :is(.details-tool-alt, .plugin-uninstall) { padding: 0; height: auto; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
 .details-tool-says .details-tool-act { font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); }
-.details-tool-says .details-tool-whole { font-size: 11.5px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 40%, transparent); }
+.details-tool-says .details-tool-whole { font-size: 11.5px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 30%, transparent); }
 .details-tool-says .plugin-uninstall { font-size: 12px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 35%, transparent); }
 .details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible:not(:disabled) { color: var(--accent-ink); text-decoration-color: currentColor; }
 .details-tool-says .plugin-uninstall:hover:not(:disabled), .details-tool-says .plugin-uninstall:focus-visible:not(:disabled) { color: var(--danger); text-decoration-color: currentColor; }
@@ -1904,11 +1904,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 }
 .plugin-tool-short { font-size: 10px; line-height: 12px; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
 .plugin-icons-only-note, .plugin-columns-only-icons { display: none; }
+.plugin-icons-only-note > .info-line { margin-top: 5px; }
 .market-hint > span { max-width: 110ch; }
 .plugin-row { cursor: pointer; }
 /* A plugin's one switch heads its row; actionable tool boxes act for that tool, while held or off marks stay plain with no box. */
 .plugin-row-switch { justify-content: flex-start; padding-left: 8px; }
 .cell-button.cell-plain, .cell-button.cell-plain:hover { cursor: inherit; border-color: transparent; background: transparent; filter: none; }
+.cell-button.cell-plain:has(> .cell-select-state) { width: auto; min-width: 26px; }
+.cell-select-state { font-size: 11px; font-weight: 500; line-height: 1; letter-spacing: 0.01em; white-space: nowrap; }
+.cell-button.cell-plain.cell-synced .cell-select-state { color: var(--ink-soft); }
 .cell-not-brought { color: var(--ink-soft); border-style: dotted; }
 /* A tool's box on a plugin's page that can't act now keeps its outline, faded: its tooltip says why. */
 .cell-button.cell-box:disabled { border-color: var(--cell-line); opacity: .6; }
@@ -2096,6 +2100,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-part-note code { white-space: nowrap; }
 .plugin-parts li.with-end { grid-template-columns: minmax(100px, max-content) minmax(0, 1fr) auto; min-height: 28px; align-items: start; }
 .plugin-parts li.with-end > .skill-switches { grid-column: 3; grid-row: 1; }
+.plugin-parts li.with-end > :is(.plugin-part-differs, .plugin-part-meta) { grid-column: 2 / -1; margin-left: 0; }
 .skill-switches { display: inline-flex; align-items: center; align-self: start; }
 /* Its items with switches: each line's places at its end, under the marks above the list (its border and padding: 13px); a long
    name shrinks, cut by .plugin-name's ellipsis (its button's title has it whole), before it pushes a switch out. */
@@ -2134,7 +2139,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container plugin (width < 840px) { .plugin-grid:is([data-cols="4"], [data-cols="5"]) { --compact: 1; } }
 @container plugin (width < 920px) { .plugin-grid[data-cols="6"] { --compact: 1; } }
 @container style(--compact: 1) {
-  .plugin-grid > * { --slot-width: 64px; }
+  .plugin-grid > * { --slot-width: 68px; }
   .plugin-grid :is(.skill-switch, .skill-switch-head, .skill-switch-spacer) { width: var(--slot-width); }
   .plugin-grid .skill-switch-full { display: none; }
   .plugin-grid .skill-switch-short { display: inline; font-size: 10px; line-height: 12px; font-weight: 500; color: var(--ink-soft); }
@@ -2148,11 +2153,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 0; }
   .plugin-skills .plugin-parts li.with-end > .plugin-part-differs { grid-column: 1 / 2; margin-left: 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-part-differs { margin-left: 0; }
+  .plugin-skills .plugin-parts li.with-end > .plugin-part-meta { grid-column: 1 / -1; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 2; }
   .plugin-grid .plugin-items-list > li.with-end { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
   .plugin-grid .plugin-items-list > li.with-end > .plugin-outcome-what { grid-column: 1 / 2; }
   .plugin-grid .plugin-items-list > li.with-end > .skill-switches { grid-column: 2; grid-row: 1 / span 2; }
-  .plugin-grid .item-cell-why { box-sizing: border-box; padding-inline: 2px; font-size: 10.5px; }
+  .plugin-grid .item-cell-why { box-sizing: border-box; padding-inline: 5px; font-size: 10.5px; }
 }
 @container style(--stack: 1) {
   .plugin-grid > .plugin-grid-head { position: static; }
@@ -2191,13 +2197,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts li.plugin-file-doc > :is(.plugin-part-meta, .plugin-file) { margin-left: 0; }
 .plugin-file { grid-column: 1 / -1; margin: 6px 0 4px 17px; min-width: 0; }
 .plugin-file-sticky { display: none; }
-.plugin-page .plugin-file-sticky { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 2; margin: 0 0 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.plugin-page .plugin-file-sticky { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; position: sticky; top: 0; z-index: 2; margin: 0 0 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .plugin-grid .plugin-file-sticky { top: var(--plugin-grid-head, 0px); }
 .plugin-page .plugin-file-sticky.plugin-file-unstick { position: static; }
 .plugin-file-sticky-title { min-width: 0; font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.plugin-file-sticky-controls { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.plugin-file-sticky-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
+.plugin-file-sticky-controls > .file-copy-select { min-width: 0; max-width: 100%; }
+.plugin-file-sticky-controls > .file-copy-select select { height: 22px; max-width: 100%; font-size: 11.5px; }
 .plugin-file-sticky-controls > .band-dismiss { margin-left: 0; }
-.plugin-file-copy-select select { height: 22px; font-size: 11.5px; }
 .plugin-page .plugin-file pre.content { max-width: none; }
 .plugin-file .content-block:has(> .plugin-file-paths) > pre.content { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .plugin-file-paths { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; background: var(--chrome); overflow: hidden; }
@@ -2265,13 +2272,19 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .market-item-name { flex: 0 1 auto; min-width: 0; }
   .market-item-meta { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-/* Short windows (e.g. 860×560): modestly tighten marketplace spacing and row padding. */
+/* Short windows (e.g. 860×560): modestly tighten marketplace and plugin page spacing. */
 @media (max-height: 600px) {
-  .plugins-page .market-page { padding-top: 6px; }
+  .plugins-page .market-page, .plugins-page .plugin-page { padding-top: 6px; }
   .plugins-page .market-tabs { margin: 4px 0 4px; }
   .plugins-page .plugin-row-name { padding: 5px 10px 5px 0; }
   .plugins-page .plugin-row-line { gap: 2px; line-height: 17px; }
   .plugins-page .plugin-row-about { line-height: 17px; }
+  .plugin-page :is(.plugin-about, .plugin-meta, .plugin-jumps) { margin-top: 2px; }
+  .plugin-page .plugin-panel { margin-top: 10px; padding: 8px 12px; }
+  .plugin-page .plugin-panel-head { height: 24px; margin-bottom: 6px; }
+  .plugin-page .plugin-tool-rows { row-gap: 6px; }
+  .plugin-page .plugin-grid { margin-top: 10px; }
+  .plugin-page .plugin-grid > .plugin-group:first-of-type { margin-top: 4px; }
 }
 
 /* README text: a reading measure inside a page that spans the window. */
@@ -2597,7 +2610,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Every kind's and a plugin's items: every tool's row has the same three columns (tool, what it says, its own controls), so the controls line up. */
 .details.details-grid .details-tool-head { grid-template-columns: 124px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
 .details-tool-head > .details-tool-actions { display: inline-flex; align-items: center; gap: 12px; justify-self: end; }
-.details-tools-plugin .details-tool-head > .details-tool-actions { min-width: 108px; margin-left: 0; padding-left: 12px; border-left: 1px solid var(--line); justify-content: flex-end; }
+.details-tools-plugin .details-tool-head > .details-tool-actions { --tool-pad-y: 6px; align-self: stretch; min-width: 108px; margin: calc(0px - var(--tool-pad-y)) 0; padding: var(--tool-pad-y) 0 var(--tool-pad-y) 12px; border-left: 1px solid var(--line); justify-content: flex-end; }
+@media (max-height: 600px) { .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tools-plugin .details-tool-head > .details-tool-actions { --tool-pad-y: 5px; } }
+.details-tools-plugin .details-tool:has(> :nth-child(2)) > .details-tool-head > .details-tool-actions { margin-bottom: 0; padding-bottom: 0; }
 .details-tools { container-type: inline-size; }
 /* In a narrow pane (the dock, the Files view's details), a tool with two controls or more, and below 440px every tool, has its name and
    its controls on the first line and what it says, if anything, under them; a tool with one control keeps the three columns until then,
@@ -2606,16 +2621,19 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
-  .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { min-width: 0; padding-left: 0; border-left: 0; }
+  .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { align-self: center; min-width: 0; margin-block: 0; padding-block: 0; padding-left: 0; border-left: 0; }
 }
 @container (max-width: 440px) {
   .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
-  .details-tools-plugin .details-tool-head > .details-tool-actions { min-width: 0; padding-left: 0; border-left: 0; }
+  .details-tools-plugin .details-tool-head > .details-tool-actions { align-self: center; min-width: 0; margin-block: 0; padding-block: 0; padding-left: 0; border-left: 0; }
 }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
-.details-tool > .uninstall-ask { margin: 2px 0 0; }
+.details-tool > .uninstall-ask { margin: 2px 0 0; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 5px 8px; }
+.details-tool > .uninstall-ask > .band-text { flex: 1 1 280px; overflow-wrap: anywhere; }
+.details-tool > .uninstall-ask > .uninstall-ask-actions { flex-wrap: wrap; }
+.details-tool > .uninstall-ask .btn { padding: 0 8px; }
 .tool-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
 /* The app's switch, at its own size (the row's action-button height doesn't apply to it). */
 .details-tool-actions .tool-switch .switch { height: 18px; }
@@ -2807,6 +2825,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-state { padding: 6px calc(20px + var(--pf-tools-col)) 6px 16px; max-width: clamp(208px, 42cqi, 360px); font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
 .pf-state > .info-wrap { margin-left: 2px; vertical-align: middle; }
 .pf-state-moves { color: var(--ink); font-weight: 500; }
+.pf-state-retool { color: var(--ink-soft); font-weight: 400; }
+.pf-row.file-anchored .pf-state-retool { color: var(--ink); }
 .pf-section { display: flex; align-items: center; height: 33px; padding: 0 16px; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); position: sticky; top: 40px; z-index: 1; }
 /* Changes has no head row (profilespage.ts table): its sections stick at the top */
 .pf-table.pf-changes .pf-section { top: 0; }
@@ -2884,13 +2904,25 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-changes-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; display: flex; flex-direction: column; gap: 6px; }
 .pf-menu-changes-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pf-menu-changes-head { font-size: 11px; line-height: 15px; font-weight: 600; color: var(--ink-soft); }
-.pf-menu-changes-count { font-weight: 400; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.pf-menu-changes-count { font-weight: 400; color: inherit; font-variant-numeric: tabular-nums; }
 .pf-menu-changes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+#status-profile-menu:has(.pf-menu-changes-cols) { width: min(384px, calc(100vw - 24px)); }
+.pf-menu-changes-list.pf-menu-changes-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 12px; }
+.pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item { display: flex; align-items: baseline; }
+.pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pf-menu-change-kind { flex: none; white-space: pre; }
 .pf-menu-change-item { min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
 .pf-menu-changes-more { font-size: 11.5px; color: var(--ink-soft); }
+.pf-menu-changes-note { margin: 0; font-size: 11px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .pf-menu-changes-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
 .pf-menu-changes-actions .btn { max-width: 100%; }
 .pf-menu-changes-actions .btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-height: 600px) {
+  #status-profile-menu .pf-menu-item { min-height: 28px; padding: 4px 8px; }
+  #status-profile-menu .pf-menu-more { min-height: 28px; }
+  #status-profile-menu .pf-menu-changes { padding: 5px 8px; gap: 4px; }
+  #status-profile-menu .pf-menu-changes-scroll { gap: 4px; }
+}
 
 /* ---------- Harnesses ---------- */
 .harness-scroll { container-type: inline-size; padding: 12px var(--pad-end) 16px 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -3243,6 +3275,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ov-name-fit.ov-name-bare { padding: 0; }
 @container table (width < 840px) {
   .ov-row.ov-switch-row { column-gap: 8px; padding-right: 6px; }
+  .ov-page:not(.harness-tab-body) .ov-row.ov-switch-row .tool-marks { gap: 1px; }
+  .ov-page:not(.harness-tab-body) .ov-row.ov-switch-row .tool-mark { width: 18px; height: 18px; }
+  .ov-page:not(.harness-tab-body) .ov-row.ov-switch-row .tool-mark.mark-off::after { left: 1px; right: 1px; }
   .ov-row .row-tag-short .row-tag-long { display: none; }
   .ov-usage:not(.ov-dated):has(> .ov-used:not(:empty)):has(.row-tag-short) .ov-name-about { padding-right: 0; }
 }

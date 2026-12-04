@@ -178,7 +178,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
     item: { kind: facts.kind, name }, ...(facts.yours?.length ? { yours: facts.yours } : {}), ...(only ? { only } : {}), page: 'library' });
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
-  const [uninstall, question] = lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall')));
+  const [uninstall, question] = lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall')), t);
   const entry = facts.entry, listedPlugin = entry?.plugins.find(each => each.name === facts.plugin);
   const toolState = entry && stateOf(entry, facts.plugin, facts.tool);
   const exactListing = viewCurrent() && !!entry && !!listedPlugin && !entry.stale && !entry.problem
@@ -209,9 +209,10 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const whole = activeSwitch ? wholeTurn(activeSwitch) : undefined;
   const byNameNote = !whole && activeSwitch && facts.tool === 'copilot-cli' && facts.kind === 'mcp'
     ? copilotByName(activeSwitch.name, !itemOn(activeSwitch)) : undefined;
+  const parts: DetailPart[] | undefined = !busy && !control.sentence && byNameNote
+    ? [{ text: 'Same-name servers', card: byNameNote }, ...(!result && reload ? [{ text: reload }] : [])] : undefined;
   const lead = busy ?? (control.sentence || (byNameNote ? 'Same-name servers' : ''));
   const text = [lead, result ? '' : reload].filter(Boolean).join(' ');
-  const textTitle = !busy && !control.sentence ? byNameNote : undefined;
   const controls: (HTMLElement | null)[] = [];
   const links: HTMLElement[] = [];
   if (control.control === 'switch' && facts.through) controls.push(pluginItemSwitch(facts.through, row));
@@ -249,7 +250,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   // A placement here follows its plugin: the "In each tool" card says so once for this row.
   const placed = follows(control) ? { plugin: facts.plugin, marketName: facts.marketName } : undefined;
   return {
-    text, textTitle, result, question, alt, follows: placed, itemOnly: singleItem, itemSwitch: !!activeSwitch && !switchNote, switchNote, claudeNote,
+    text, ...(parts ? { parts } : {}), result, question, alt, follows: placed, itemOnly: singleItem, itemSwitch: !!activeSwitch && !switchNote, switchNote, claudeNote,
     control: shown.length ? h('span.details-tool-actions', {}, shown) : null,
   };
 }
@@ -352,11 +353,28 @@ function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
  * has the item through it, or its copy lacks the item) and its box offers it; its confirm is the line's own click (`confirm`), so its
  * result is said on the line, and the line's own state turns it off (`off`).
  */
-function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, confirm: () => void): [HTMLElement | null, HTMLElement | null] {
+function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, confirm: () => void, t?: Table): [HTMLElement | null, HTMLElement | null] {
   const plugin = facts.entry?.plugins.find(each => each.name === facts.plugin);
   if (!plugin || (!facts.through && !facts.installed) || !takesPlugins(facts.tool) || typeof facts.box !== 'object') return [null, null];
   const [arm, question] = uninstallControl(facts.entry!, plugin, facts.tool, elId('uninstall', row, facts.tool), facts.box, false, { confirm, off });
-  if (arm) arm.textContent = `Uninstall ${pluginTitle(plugin)}…`;
+  if (arm) {
+    arm.textContent = `Uninstall ${pluginTitle(plugin)}…`;
+    const prior = arm.onclick;
+    arm.onclick = event => {
+      const id = idOf(row), inline = !!t && t.view.comparing === id && underRow(t, id) && (!!t.tool || state.libraryView === 'list');
+      const savedTop = inline ? arm.closest?.('.scroll')?.scrollTop : undefined;
+      prior?.call(arm, event);
+      if (inline) requestAnimationFrame(() => {
+        const rowEl = document.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest<HTMLElement>('.scroll');
+        const under = rowEl?.nextElementSibling, box = list?.getBoundingClientRect();
+        if (!rowEl || !under || !list || !box) return;
+        if (savedTop !== undefined) list.scrollTop = savedTop;
+        const past = under.getBoundingClientRect().bottom - box.bottom, room = Math.max(0, rowEl.getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0));
+        if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
+        scrollIntoBox(document.getElementById(`${arm.id}-cancel`)?.closest('.uninstall-ask'), 'nearest', 4);
+      });
+    };
+  }
   return [arm, question];
 }
 
@@ -411,6 +429,17 @@ const elId = (part: string, row: ItemRow | PluginRow, ...within: string[]) => pa
 const toolsHead = (id: string, card: string, itemCol?: string) => h(`p.details-tools-head${itemCol ? '.details-tools-head-cols' : ''}`, { 'data-info-block': true },
   'In each tool', infoMark(id, 'In each tool', card), itemCol ? h('span.details-tools-col-item', {}, itemCol) : null);
 
+/** A tool's status line inside an opened row: short labels with optional clickable (?) infoMark cards (shared by details and pluginDetails). */
+function toolLineEl(row: ItemRow | PluginRow, tool: Tool, parts: DetailPart[]) {
+  let shown = '';
+  const prefix = isPluginRow(row) ? 'line-info-plugin' : 'line-info';
+  return h('span.details-tool-line', { 'data-info-block': true }, parts.flatMap(part => {
+    const sep = shown ? (/[.!?]$/.test(shown) ? ' ' : ' · ') : null;
+    shown = part.text;
+    return [sep, part.text, part.card ? infoMark(elId(prefix, row, tool), part.text, part.card) : null];
+  }));
+}
+
 /** A plugin item's details: what it is, where it comes from and is handled, and each tool's copy. */
 function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'row') {
   const [type, ...rest] = row.description.split(' · '), tools = toolsFor(t, kindOf(row));
@@ -438,7 +467,7 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
         follows: lines.find(({ line }) => line.follows)?.line.follows?.plugin, switchNotes, notes }), itemCol) : null,
     h(`div.details-tools${showItemColumn ? '.details-tools-plugin' : ''}`, {}, lines.map(({ tool, line }) => h('div.details-tool', {}, h('div.details-tool-head', {},
       h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
-      toolSays(h('span.details-tool-line', line.textTitle ? { title: line.textTitle } : {}, line.text || null), line.alt, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.control), line.result, line.question))));
+      toolSays(toolLineEl(row, tool, line.parts ?? (line.text ? [{ text: line.text }] : [])), line.alt, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.control), line.result, line.question))));
 }
 
 /** A plugin item's row: its switch (each tool's switch for one item), its name with the plugin's mark, and a mark per tool. */
@@ -482,11 +511,12 @@ function pluginSection(t: Table, list: PluginRow[]) {
     list.flatMap(row => pluginRowEl(t, row)));
 }
 
-/** The Library's one heading while its Find has text, over its rows (foundRows); rows keep their routine place tags because Results does not name Found or Off. Its count is listedRows'. */
+/** The Library's one heading while its Find has text, over its rows (foundRows); rows keep their routine place tags because Results / In your Library does not name Found or Off. Its count is listedRows'. */
 function foundSection(t: Table, rows: (ItemRow | PluginRow)[]) {
   if (!rows.length) return null;
+  const label = (catalogHits(t)?.length ?? 0) > 0 ? 'In your Library' : 'Results';
   return h('div', { role: 'rowgroup' },
-    h('div.ov-section', { role: 'row', 'data-section': 'results' }, h('div.ov-section-label', { role: 'cell' }, headingTick(t, 'results', 'Results', rows), h('strong', {}, 'Results'), h('span.ov-section-count', {}, String(listedRows(t).length)))),
+    h('div.ov-section', { role: 'row', 'data-section': 'results' }, h('div.ov-section-label', { role: 'cell' }, headingTick(t, 'results', label, rows), h('strong', {}, label), h('span.ov-section-count', {}, String(listedRows(t).length)))),
     rows.flatMap(each => (isPluginRow(each) ? pluginRowEl(t, each, 'results') : row(t, each, 'results'))));
 }
 
@@ -935,7 +965,7 @@ function kindSwitch(t: Table) {
   const choice = (id: PageKind | 'all', label: string, glyph: IconName, counted: number, most: number, unsure: boolean) => {
     const empty = id !== 'all' && !most && !unsure;
     return h(`button.kind-seg${segment() === id ? '.kind-seg-on' : ''}${empty ? '.kind-seg-empty' : ''}`, {
-      type: 'button', id: `library-kind-${id}`, 'aria-pressed': String(segment() === id), title: unsure ? `${label}: ${counted} known; some couldn’t be read` : news(id) ? `${label}: an automatic change to see` : undefined,
+      type: 'button', id: `library-kind-${id}`, 'aria-pressed': String(segment() === id), title: unsure ? `${label}: ${counted} known; some couldn’t be read` : news(id) ? `${label}: an automatic change to see` : searching(t) ? `${label}: ${counted} in your Library` : undefined,
       onclick: pickSegment(id) }, icon(glyph, 13, 'tone-muted'), h('span.kind-seg-label', {}, label),
       empty ? null : heldCount('span.kind-seg-count', `${counted}${unsure ? '?' : ''}`, most), news(id) ? h('span.kind-seg-news') : null);
   };
@@ -3994,14 +4024,14 @@ function itemPluginTarget(skill: ItemRow, item: LibraryItem | undefined): Plugin
  * whose copy isn't read.
  */
 function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
-  text?: string; textTitle?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null;
+  text?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null;
   question?: HTMLElement | null; alt?: HTMLElement | null;
   follows?: { plugin: string; marketName: string }; itemOnly?: boolean; itemSwitch?: boolean; switchNote?: string; claudeNote?: string; ownNote?: string;
 } {
   const plugged = rowPluginFacts(skill, tool), through = plugged?.through;
   const reload = state.outcome && outcomeShown(state.outcome, useTableShown())
     ? rowReload(state.outcome.reloads, toItemKind(skill.kind), through ? itemKey(through.name) : skill.key, tool as HarnessId, through ? `${through.install.plugin}@${through.install.marketName}` : undefined, toolWays()) : '';
-  if (plugged) return pluginLine(skill, plugged, reload);
+  if (plugged) return pluginLine(skill, plugged, reload, t);
   const lib = libraryPages[skill.kind], own = skill.ownPart?.[tool], item = inLibrary(itemOf(skill));
   const canClear = tool === 'copilot-cli' && !throughPluginHere(skill, tool) && !!copilotClearName(skill);
   const parts = lib.say.detailLine(skill, item, tool, names[tool], own, canClear);
@@ -4163,14 +4193,6 @@ function libraryVersions(t: Table, lib: LibraryPage, skill: ItemRow) {
 function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLElement {
   const inFiles = placement === 'files', lib = libraryPages[skill.kind], tools = toolsFor(t, skill.kind);
   const differs = isDiffering(skill);
-  const toolLine = (tool: Tool, parts: DetailPart[], title?: string) => {
-    let shown = '';
-    return h('span.details-tool-line', { 'data-info-block': true, ...(title ? { title } : {}) }, parts.flatMap(part => {
-      const sep = shown ? (/[.!?]$/.test(shown) ? ' ' : ' · ') : null;
-      shown = part.text;
-      return [sep, part.text, part.card ? infoMark(elId('line-info', skill, tool), part.text, part.card) : null];
-    }));
-  };
   const item = inLibrary(itemOf(skill));
   const offEverywhere = libraryPlace(item) === 'off' && !loadingIn(skill, item, tools).loading.length;
   const toolRow = (tool: Tool, line: ReturnType<typeof detailToolLine>, suppressOpenCodeMirror: boolean) => {
@@ -4179,7 +4201,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
     return h('div.details-tool', {},
       h('div.details-tool-head', {},
         h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
-        toolSays(toolLine(tool, parts, line.textTitle), line.alt ?? null, line.result ? null : usageLine(t, skill, tool, offEverywhere)),
+        toolSays(toolLineEl(skill, tool, parts), line.alt ?? null, line.result ? null : usageLine(t, skill, tool, offEverywhere)),
         line.control),
       lib.toolNote?.(skill, tool as HarnessId),
       line.result, line.question);
@@ -4398,9 +4420,11 @@ export function skillsBrowser(more: (skill: ItemRow) => { where: Node[]; content
   const layout = filesLayout(t, skill, where);
   // Its whole text on hover too, for a pane too narrow to show it.
   const paneStatus = switchStatus(t, skill);
+  const pluginOnly = plugged(t).rows.length;
+  const listTitle = pluginOnly ? `Your ${plural(all.length, 'skill')} (${plural(pluginOnly, 'plugin-only skill')} ${pluginOnly === 1 ? 'stays' : 'stay'} in the Library).` : undefined;
   const listToggle = view.filesListOpen
     ? button({ variant: 'outline', size: 'small', icon: 'file-text', label: 'Show file', name: `Show file: ${skill.name ?? skill.key}`, id: 'files-list-toggle', attrs: { 'aria-expanded': 'true', 'aria-controls': 'skills-list' }, onclick: () => closeFilesList(true) })
-    : button({ variant: 'outline', size: 'small', icon: 'list', label: `All skills (${all.length})`, id: 'files-list-toggle', attrs: { 'aria-expanded': 'false', 'aria-controls': 'skills-list' }, onclick: openFilesList });
+    : button({ variant: 'outline', size: 'small', icon: 'list', label: `Your skills (${all.length})`, id: 'files-list-toggle', attrs: { 'aria-expanded': 'false', 'aria-controls': 'skills-list', ...(listTitle ? { title: listTitle, 'aria-description': listTitle } : {}) }, onclick: openFilesList });
   // The result and its Undo are in the window's header, as on the table; the list and the skill's pane below it.
   return h('div.page', {}, bands(t), h(`div.split.files-split${view.filesListOpen ? '.files-list-open' : ''}`, {},
     h('div.list-column', {},

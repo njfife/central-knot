@@ -193,7 +193,7 @@ function waitingCell(entry: MarketplaceView, plugin: PluginView, tool: HarnessId
 /**
  * One tool's box for one plugin on the list: actionable cells render as native checkbox buttons that stop click propagation
  * and toggle that single tool, preserving list glyphs (`missing`, `waits`, `kept-off`, `not-brought`) and mixed `minus`;
- * held, disabled, or bulk-Select (`selecting`) settled cells stay quiet non-interactive read-only marks (`span.cell-plain`).
+ * held, disabled, or bulk-Select (`selecting`) settled cells stay quiet read-only marks (`span.cell-plain`; Select renders active cells as `On`/`Some`).
  */
 export function markCell(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined, selecting = false) {
   const id = `pcell-${marketIndex}-${plugin.name}-${tool}`;
@@ -206,7 +206,9 @@ export function markCell(view: PluginsView, entry: MarketplaceView, plugin: Plug
     : MARK_LOOKS[mark];
   if (box.held || off || selecting) {
     const label = box.held ? words : off ? `${words} ${off}` : words;
-    return h('div.ov-cell', { role: 'cell' }, h(`span.cell-button.cell-mark.cell-plain.${look}`, { id, role: 'img', title: label, 'aria-label': label, 'data-state': mark }, glyph()));
+    const selectWord = selecting ? (some ? 'Some' : mark === 'installed' || mark === 'outdated' || mark === 'items' ? 'On' : undefined) : undefined;
+    return h('div.ov-cell', { role: 'cell' }, h(`span.cell-button.cell-mark.cell-plain.${look}`, { id, role: 'img', title: label, 'aria-label': label, 'data-state': mark },
+      selectWord ? h('span.cell-select-state', { 'aria-hidden': 'true' }, selectWord) : glyph()));
   }
   const label = `${words} ${boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`;
   const busy = pluginBusy(entry.source, plugin.name);

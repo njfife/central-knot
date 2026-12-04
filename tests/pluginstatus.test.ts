@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DIRECTORY, FROM_DIRECTORY, WAITS_TO_MOVE, pluginsInstalled, blocked, cantSwitchSkill, cantUninstall, comparableText, copiesToCompare, copyStale, foundIn, installsIn, limitNote, markWords, offeredVersion, pluginPlace, otherVersions, otherVersionsLine, boxOf, itemsOnWords, switchPartial, switchWords, toolMark, toolNow, unavailable, uninstallAsk, uninstallFacts, updateTools } from '../src/pluginstatus.ts';
+import { DIRECTORY, FROM_DIRECTORY, WAITS_TO_MOVE, pluginsInstalled, blocked, cantSwitchSkill, cantUninstall, comparableText, copiesToCompare, copyStale, foundIn, installsIn, limitNote, markWords, offeredVersion, pluginPlace, otherVersions, otherVersionsLine, boxOf, itemsOnWords, switchPartial, switchWords, toolMark, toolNow, unavailable, uninstallAsk, uninstallFacts, updateTools, validPartTarget } from '../src/pluginstatus.ts';
 import { clickRuns, owedTo } from '../src/pluginrecord.ts';
 import { readInTurn, readInto, type Read } from '../src/reads.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
@@ -458,4 +458,34 @@ test('Hooks-only plugins say Hooks only in item-only tools across Off, kept-out,
   const agMark = toolMark(v, mkEntry, 'agent-only', 'antigravity-cli', agOwed);
   assert.equal(agMark.mark, 'cannot');
   assert.match(agMark.words, /^Antigravity: agent-only has no skill or MCP server.*\(1 agent\)/);
+});
+
+test('switchWords returns concise on and off tooltips preserving scope, kept-installed qualification, kept-out qualifier, and Undo', () => {
+  const onAll = withStates({ 'claude-cli': onCopy, 'copilot-cli': onCopy, 'codex-cli': onCopy }, { on: true, except: [] });
+  assert.equal(
+    switchWords(view, onAll, 'p'),
+    'p: on. Click to turn it off in tools that can switch it (kept installed where supported); Undo turns it back on.',
+  );
+  const offPlain = withStates({}, { on: false, except: [] });
+  assert.equal(
+    switchWords(view, offPlain, 'p'),
+    'p: off. Click to turn it on in every eligible tool; Undo reverses what it changed.',
+  );
+  const offExcept = withStates({}, { on: false, except: ['codex-cli'] });
+  assert.equal(
+    switchWords(view, offExcept, 'p'),
+    'p: off. Click to turn it on in every eligible tool not kept out; Undo reverses what it changed.',
+  );
+});
+
+test('validPartTarget enforces the shared plugins:part IPC contract', () => {
+  assert.equal(validPartTarget('', 'team', 'rel', { kind: 'agent', name: 'rev' }), true);
+  assert.equal(validPartTarget('/markets/team', 'team', 'rel', { kind: 'mcp', name: 'a'.repeat(200) }), true);
+  assert.equal(validPartTarget('/markets/team', 'team', 'rel', { kind: 'mcp', name: 'a'.repeat(201) }), false);
+  assert.equal(validPartTarget('/markets/team', 'team', 'rel', { kind: 'agent', name: '   ' }), false);
+  assert.equal(validPartTarget('/markets/team', 'team', 'rel', { kind: 'skill', name: 'notes' }), false);
+  assert.equal(validPartTarget('   ', 'team', 'rel', { kind: 'mcp', name: 'tracker' }), false);
+  assert.equal(validPartTarget('x'.repeat(2001), 'team', 'rel', { kind: 'mcp', name: 'tracker' }), false);
+  assert.equal(validPartTarget('/markets/team', '-bad', 'rel', { kind: 'mcp', name: 'tracker' }), false);
+  assert.equal(validPartTarget('/markets/team', 'team', '../bad', { kind: 'mcp', name: 'tracker' }), false);
 });

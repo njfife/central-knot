@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { inside, installedContents, marketplacePage, pluginContents, pluginFiles, projectOfferedItems, readHooks, readmeIn, remoteOf, sourceOf } from '../src/catalogdetail.ts';
+import { cannotHold } from '../src/mcp.ts';
 import { componentsFrom, limitsIn, outcomes, sessionHooksAbout, sessionTextNote } from '../src/pluginoutcomes.ts';
 import { limitNote, summaryOf } from '../src/pluginstatus.ts';
 import { hookLine } from '../src/sessionhooks.ts';
@@ -502,5 +503,42 @@ test('Malformed plugin manifests mark every kind unread in pluginContents, insta
     assert.deepEqual((await installedContents('codex-cli', plug)).unread, ['skill', 'agent', 'mcp']);
     assert.equal((await pluginContents(plug, {}, root)).unread, undefined);
     assert.deepEqual((await pluginFiles(plug, {}, root)).unread, { skills: [], agents: [], servers: false, manifest: false });
+  } finally { await cleanup(); }
+});
+
+test('projectOfferedItems evaluates native MCP tools and records Codex SSE refusal via cannotHold', async () => {
+  const { root, cleanup } = await box();
+  try {
+    const plug = join(root, 'plugins/mcp-kit');
+    await put(join(plug, '.mcp.json'), JSON.stringify({
+      mcpServers: {
+        stream: { type: 'sse', url: 'https://events.example/sse' },
+        api: { type: 'http', url: 'https://api.example/mcp' },
+      },
+    }));
+    const files = await pluginFiles(plug, {}, root);
+    const seenMcpTools = new Set<HarnessId>();
+    const projected = await projectOfferedItems(files, {
+      skill: { items: [] },
+      agent: { items: [] },
+      mcp: {
+        items: [
+          { folder: '', folderName: 'stream', key: 'stream', name: 'stream', files: [], content: { transport: 'sse', url: 'https://events.example/sse' } },
+          { folder: '', folderName: 'api', key: 'api', name: 'api', files: [], content: { transport: 'http', url: 'https://api.example/mcp' } },
+        ],
+      },
+    }, {
+      mcp: (tool, server) => {
+        seenMcpTools.add(tool);
+        return cannotHold(tool, server);
+      },
+    });
+    for (const tool of ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] as HarnessId[]) {
+      assert.ok(seenMcpTools.has(tool), `expected ${tool} in projectOfferedItems MCP tools`);
+    }
+    const stream = projected.find(item => item.key === 'stream');
+    const apiItem = projected.find(item => item.key === 'api');
+    assert.equal(stream?.cannot?.['codex-cli'], 'Codex has no SSE transport.');
+    assert.equal(apiItem?.cannot?.['codex-cli'], undefined);
   } finally { await cleanup(); }
 });

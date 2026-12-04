@@ -772,7 +772,7 @@ export async function installedPlugins(context: PluginContext, tool: PluginTool)
 export const installedOnce = (context: PluginContext, tool: PluginTool): Promise<ToolPlugin[]> => once(context, `installed-plugins:${tool}`, () => installedPlugins(context, tool));
 
 /** One installed plugin with what its copy holds, as that tool reads it; `contents` is missing where the copy isn't there or can't be read. */
-export type InstalledCopyOf = ToolPlugin & { contents?: PluginContents; /** Its MCP servers and agents the tool has turned off one by one (partswitch.ts). */ serversOff?: string[]; agentsOff?: string[]; /** Its MCP servers whose switch can't be written here, each with why (Codex's settings in a form not edited). */ serversHeld?: Record<string, string> };
+export type InstalledCopyOf = ToolPlugin & { contents?: PluginContents; /** Its MCP servers and agents the tool has turned off one by one (partswitch.ts). */ serversOff?: string[]; agentsOff?: string[]; /** Its MCP servers whose switch can't be written here, each with why (Codex's settings in a form not edited). */ serversHeld?: Record<string, string>; /** Why this tool's MCP server and agent switches couldn't be read from its settings file (`partswitch.ts`), if so. */ partSwitchesHeld?: string };
 
 /** The file that holds a tool's switches for one item of a plugin: settings.json, or Codex's config.toml. */
 const switchFileOf = (context: PluginContext, tool: PluginTool) => join(configRootOf(context, tool), tool === 'codex-cli' ? 'config.toml' : 'settings.json');
@@ -787,13 +787,21 @@ function partsOffIn(tool: PluginTool, text: string, plugin: string, marketplace:
  * Library's "Through a plugin" boxes and their "Only through a plugin" rows both ask.
  */
 export const installedCopies = (context: PluginContext, tool: PluginTool): Promise<InstalledCopyOf[]> => once(context, `installed-copies:${tool}`, async () => {
-  const switches = (await readOrNull(switchFileOf(context, tool))) ?? '';
+  const switchPath = switchFileOf(context, tool);
+  let switches = '', partSwitchesHeld: string | undefined;
+  try {
+    switches = await readFile(switchPath, 'utf8');
+    // Probe with the same strict part-switch parser (`partswitch.ts`) so commented JSONC or malformed files never read as all-On.
+    partOff(tool, switches, { plugin: '', marketplace: '', kind: 'mcp', name: '' });
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') partSwitchesHeld = `${toolNames[tool]}’s ${basename(switchPath)} couldn’t be read, so its item switches can’t be read or changed here.`;
+  }
   return Promise.all((await installedOnce(context, tool)).map(async (found): Promise<InstalledCopyOf> => {
     const contents = found.state.state === 'installed' ? await installedContents(tool, found.state.path, found.entry, found.atMarketplaceRoot).catch(() => undefined) : undefined;
-    const serversOff = partsOffIn(tool, switches, found.plugin, found.marketplace, 'mcp', (contents?.mcpServers ?? []).map(server => server.name));
-    const agentsOff = partsOffIn(tool, switches, found.plugin, found.marketplace, 'agent', (contents?.agents ?? []).map(agent => agent.name));
-    const serversHeld = Object.fromEntries(tool !== 'codex-cli' ? [] : (contents?.mcpServers ?? []).flatMap(({ name }) => { const why = serverHeld(switches, { plugin: found.plugin, marketplace: found.marketplace, kind: 'mcp', name }); return why ? [[name, why]] : []; }));
-    return { ...found, contents, ...(serversOff.length ? { serversOff } : {}), ...(agentsOff.length ? { agentsOff } : {}), ...(Object.keys(serversHeld).length ? { serversHeld } : {}) };
+    const serversOff = partSwitchesHeld ? [] : partsOffIn(tool, switches, found.plugin, found.marketplace, 'mcp', (contents?.mcpServers ?? []).map(server => server.name));
+    const agentsOff = partSwitchesHeld ? [] : partsOffIn(tool, switches, found.plugin, found.marketplace, 'agent', (contents?.agents ?? []).map(agent => agent.name));
+    const serversHeld = partSwitchesHeld || tool !== 'codex-cli' ? {} : Object.fromEntries((contents?.mcpServers ?? []).flatMap(({ name }) => { const why = serverHeld(switches, { plugin: found.plugin, marketplace: found.marketplace, kind: 'mcp', name }); return why ? [[name, why]] : []; }));
+    return { ...found, contents, ...(serversOff.length ? { serversOff } : {}), ...(agentsOff.length ? { agentsOff } : {}), ...(Object.keys(serversHeld).length ? { serversHeld } : {}), ...(partSwitchesHeld ? { partSwitchesHeld } : {}) };
   }));
 });
 
