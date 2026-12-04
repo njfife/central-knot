@@ -124,6 +124,8 @@ export function sessionHooksAbout(components: Pick<Components, 'sessionTextHooks
  */
 export const componentsFrom = (contents: PluginContents): Components => ({
   skills: contents.skills.length, commands: contents.commands.length, agents: contents.agents.length, hooks: contents.hooks.length > 0,
+  ...(contents.hooks.length > 0 && !contents.skills.length && !contents.commands.length && !contents.agents.length && !contents.mcpServers.length && !contents.bin
+    && !contents.lspServers.length && !contents.instructions.length && !contents.hooksUnread?.length && !contents.unread?.length ? { hooksOnly: true } : {}),
   mcp: contents.mcpServers.length, mcpRootVariable: contents.mcpUsesPluginRoot, bin: contents.bin,
   hooksIn: pluginTools.filter(tool => contents.hooksByTool[tool]?.length),
   startHooksIn: pluginTools.filter(tool => contents.hooksByTool[tool]?.some(hook => knownToRun(tool, hook) === START)),

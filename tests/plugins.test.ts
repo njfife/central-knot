@@ -11,7 +11,9 @@ import { lockSkip, withLock } from './fslock.ts';
 import { slashPath } from './wincompat.ts';
 import { tomlValue } from '../src/textedit.ts';
 import { compareVersions } from '../src/values.ts';
-import { INLINE_SKILLS_CONFIG } from '../src/pluginstatus.ts';
+import { INLINE_SKILLS_CONFIG, boxOf, toolMark, toolNow } from '../src/pluginstatus.ts';
+import { owedTo } from '../src/pluginrecord.ts';
+import type { HarnessId, MarketplaceView, PluginsView } from '../src/types.ts';
 import { cachedCatalog, checkAccess, copySource, forgetRefusals, fromDirectory, gitFailure, gitPrefix, readRemotePlugin, refusedBy, repositoryKey, whyGitFailed, install, installedPlugins, installState, parseCatalog, readCatalog, registeredMarketplaces, sameSource, setSkill, setWhole, uninstall, update, type PluginContext } from '../src/plugins.ts';
 
 const noPosix = process.platform === 'win32';
@@ -99,6 +101,71 @@ test('parseCatalog copies onlyInstructions onto local CatalogPlugin entries alon
     assert.equal(catalog.plugins.find(plugin => plugin.name === 'with-skill')!.onlyInstructions, undefined);
     const noCounts = await parseCatalog(root, root, 'folder', { counts: false });
     assert.equal(noCounts.plugins.find(plugin => plugin.name === 'only-notes')!.onlyInstructions, undefined);
+  } finally { await box.cleanup(); }
+});
+
+test('parseCatalog records truthful components.hooksOnly before detail loads so item-only tools label pure hooks-only plugins without over-claiming hooks + LSP/instructions/unread', async () => {
+  const box = await sandbox();
+  try {
+    const root = join(box.base, 'market');
+    await put(join(root, '.claude-plugin/marketplace.json'), JSON.stringify({
+      name: 'hooks-market',
+      plugins: [
+        { name: 'pure-hooks', source: './plugins/pure-hooks', description: 'Only hooks' },
+        { name: 'hooks-and-lsp', source: './plugins/hooks-and-lsp', description: 'Hooks and LSP' },
+        { name: 'hooks-and-notes', source: './plugins/hooks-and-notes', description: 'Hooks and instructions' },
+        { name: 'hooks-and-unread', source: './plugins/hooks-and-unread', description: 'Hooks and unread manifest' },
+      ],
+    }));
+    const hookJson = JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo hi' }] }] } });
+    for (const name of ['pure-hooks', 'hooks-and-lsp', 'hooks-and-notes', 'hooks-and-unread']) {
+      await put(join(root, `plugins/${name}/hooks/hooks.json`), hookJson);
+    }
+    await put(join(root, 'plugins/hooks-and-lsp/.lsp.json'), JSON.stringify({ pyright: { command: 'pyright-langserver' } }));
+    await put(join(root, 'plugins/hooks-and-notes/CLAUDE.md'), '# Notes\n');
+    await put(join(root, 'plugins/hooks-and-unread/.claude-plugin/plugin.json'), '{not valid json');
+
+    const catalog = await parseCatalog(root, root, 'folder');
+    const byName = (name: string) => catalog.plugins.find(plugin => plugin.name === name)!;
+    assert.equal(byName('pure-hooks').components?.hooksOnly, true);
+    assert.equal(byName('hooks-and-lsp').components?.hooksOnly, undefined);
+    assert.equal(byName('hooks-and-notes').components?.hooksOnly, undefined);
+    assert.equal(byName('hooks-and-unread').components?.hooksOnly, undefined);
+
+    const itemTools: HarnessId[] = ['pi-cli', 'opencode-cli', 'antigravity-cli'];
+    const tools: HarnessId[] = ['claude-cli', ...itemTools];
+    const entry: MarketplaceView = {
+      source: root, origins: ['central-knot'], name: catalog.name, kind: 'folder', sourceLabel: 'Folder: market',
+      plugins: catalog.plugins.map(({ entry: _e, contents: _c, ...rest }) => rest),
+      states: Object.fromEntries(catalog.plugins.map(plugin => [plugin.name, {}])),
+    };
+    const view: PluginsView = { home: box.home, tools, clis: Object.fromEntries(tools.map(tool => [tool, true])), canWrite: true, marketplaces: [entry] };
+
+    for (const tool of itemTools) {
+      const label = tool === 'pi-cli' ? 'Pi' : tool === 'opencode-cli' ? 'OpenCode' : 'Antigravity';
+      const want = `Hooks only; ${label} takes no plugins.`;
+      const pureNow = toolNow(view, entry, 'pure-hooks', tool, byName('pure-hooks').components, false);
+      const pureOwed = owedTo(undefined, tool, pureNow, tools);
+      const pureMark = toolMark(view, entry, 'pure-hooks', tool, pureOwed);
+      const pureBox = boxOf(view, entry, 'pure-hooks', tool, pureMark);
+      assert.deepEqual(pureNow.route, { cannot: want });
+      assert.deepEqual(pureMark, { mark: 'cannot', words: want });
+      assert.equal(pureBox.line, want);
+
+      for (const nonPure of ['hooks-and-lsp', 'hooks-and-notes', 'hooks-and-unread']) {
+        const comp = byName(nonPure).components;
+        const now = toolNow(view, entry, nonPure, tool, comp, false);
+        const owed = owedTo(undefined, tool, now, tools);
+        const mark = toolMark(view, entry, nonPure, tool, owed);
+        const b = boxOf(view, entry, nonPure, tool, mark);
+        assert.ok(typeof now.route === 'object' && 'cannot' in now.route, `${nonPure} is still cannot in ${tool}`);
+        assert.doesNotMatch(now.route.cannot, /Hooks only/, `${nonPure} must not over-claim Hooks only in ${tool}`);
+        assert.doesNotMatch(now.route.cannot, /\(hooks\)/, `${nonPure} must not say (hooks) alone in ${tool}`);
+        assert.match(now.route.cannot, new RegExp(`^${nonPure} has no skill`));
+        assert.doesNotMatch(mark.words, /Hooks only/);
+        assert.doesNotMatch(b.line ?? '', /Hooks only/);
+      }
+    }
   } finally { await box.cleanup(); }
 });
 

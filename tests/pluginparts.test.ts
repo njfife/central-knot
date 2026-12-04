@@ -347,3 +347,45 @@ test('shared addBox and suggestions render open/collapsed forms, restore focus o
     resetMarket();
   }
 });
+
+test('updateButton names whole-plugin targets truthfully alongside Library items, and markCell renders read-only spans during Select', async () => {
+  const { updateButton } = await import('../src/pluginparts.ts');
+  const op = (tool: HarnessId, action: 'update' | 'update-items') => ({ source: '/m', marketName: 'team', plugin: 'kit', tool, action });
+  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')], 'u1', { row: true, itemRow: true })),
+    'Update plugin in Claude Code and Library items');
+  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update'), op('pi-cli', 'update-items')], 'u2', { row: true, itemRow: true })),
+    'Update plugin in 3 tools and Library items');
+  assert.equal(textOf(updateButton([op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')], 'u3', { row: true, itemRow: true })),
+    'Update Library items');
+  assert.equal(textOf(updateButton([op('claude-cli', 'update')], 'u4', { row: true, itemRow: true })),
+    'Update plugin in Claude Code');
+  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('pi-cli', 'update-items')], 'u5')),
+    'Update in Claude Code and Pi');
+
+  resetMarket();
+  app.busy = undefined;
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli'];
+  const entry: MarketplaceView = {
+    source: '/m/a', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'team',
+    plugins: [{ name: 'kit', description: 'Kit.', components: parts({ skills: 1 }) }],
+    states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p/i' } } },
+  };
+  const view = buildView(tools, [entry], { entries: { kit: { on: true, except: [] } } });
+  const m = view.marketplaces[0]!;
+  putPageData(market.read, view);
+
+  // Settled cells render as quiet read-only spans during Select (never disabled buttons or "Done ends selecting").
+  for (const tool of tools) {
+    const cell = markCell(view, m, m.plugins[0]!, tool, 0, undefined, true) as unknown as FakeNode;
+    const mark = findNode(cell, el => el.className.split(/\s+/).includes('cell-button'))!;
+    assert.equal(mark.tag, 'span', `${tool} renders quiet span during Select`);
+    assert.equal(mark.attrs.role, 'img');
+    assert.ok(mark.className.split(/\s+/).includes('cell-plain'));
+    assert.doesNotMatch(mark.attrs.title ?? '', /Done ends selecting/);
+  }
+  // Working cell still stays working and stops click propagation during Select.
+  market.working = { source: '/m/a', plugin: 'kit', tools: ['claude-cli'] };
+  const working = markCell(view, m, m.plugins[0]!, 'claude-cli', 0, undefined, true) as unknown as FakeNode;
+  assert.ok(findNode(working, el => el.className.split(/\s+/).includes('cell-working')));
+  resetMarket();
+});

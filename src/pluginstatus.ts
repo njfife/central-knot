@@ -144,6 +144,28 @@ export const waitsToMove = (entry: MarketplaceView, plugin: string) => !!entry.w
 /** Why nothing changes in Pi or OpenCode for a plugin whose parts wait to be moved (waitsToMove). */
 export const WAITS_TO_MOVE = 'Parts of it from an earlier version wait to be moved to the library, so nothing changes there until they are.';
 
+/** Whether an item-only tool takes any part kind this plugin holds (`components`). */
+const hasItemKinds = (tool: HarnessId, c: Components) => !!(c.skills || (c.agents && holds(tool, 'agent')) || (c.mcp && holds(tool, 'mcp')));
+
+/** Why an item-only tool can't take this plugin (`selfNamed`: already names the tool without needing a `<Tool>:` prefix). */
+function itemToolCannot(entry: MarketplaceView, plugin: string, tool: HarnessId, components?: Components): { text: string; selfNamed?: true } {
+  const c = components ?? entry.plugins.find(each => each.name === plugin)?.components;
+  if (c?.hooksOnly) return { text: `Hooks only; ${names[tool]} takes no plugins.`, selfNamed: true };
+  if (c && !hasItemKinds(tool, c)) {
+    // When hooks are present without hooksOnly, other unread or non-summary parts exist (e.g. LSP/instructions), so don't claim "(hooks)" alone.
+    const brings = c.hooks && !c.commands && !c.agents && !c.bin ? undefined : andList(summaryOf(c).split(' · ').filter(Boolean));
+    return { text: notInWhy(tool, plugin, [], brings)[0]! };
+  }
+  return { text: whyNoneIn(entry, plugin, tool).join(' ') || `${names[tool]} gets none of its items: Its items, below, says why each isn’t brought in.` };
+}
+
+/** Final unavailability reason for `tool`, replacing an item-only tool's generic `blocked` text with `itemToolCannot` while keeping `unavailable === blocked` intact. */
+function cannotOf(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId, components?: Components): { text: string; selfNamed?: true } | undefined {
+  const why = unavailable(view, entry, plugin, tool);
+  if (!why) return undefined;
+  return !takesPlugins(tool) && why === blocked(view, entry, tool) ? itemToolCannot(entry, plugin, tool, components) : { text: why };
+}
+
 /**
  * What one managed tool has of a plugin now, and how it could take it in or out, from the view: the table's input
  * (pluginrecord.ts ToolNow). `unknown`: the tool's record of its plugins, or the record of parts from before the library, can't
@@ -156,13 +178,13 @@ export function toolNow(view: PluginsView, entry: MarketplaceView, plugin: strin
   const why = unavailable(view, entry, plugin, tool);
   // A tool with no installer (Pi) is held back only by what it can't hold of the plugin, unless the plugin can go nowhere new at all.
   const elsewhere = takesPlugins(tool) || why !== blocked(view, entry, tool) ? why : undefined;
-  const items = !takesPlugins(tool) && (!components || !!(components.skills || (components.agents && holds(tool, 'agent')) || (components.mcp && holds(tool, 'mcp'))));
+  const items = !takesPlugins(tool) && (!components || hasItemKinds(tool, components));
   // Read, and every name it has is his own, another source's, removed or unreadable, or (On) none a tick can bring in: why.
   const notIn = entry.items?.[plugin]?.notIn?.[tool];
   const brings = (entry.items?.[plugin]?.lines.some(line => line.state !== 'not-brought' && line.state !== 'removed') ?? true) && (notIn?.tickHelps ?? true);
   const route: ToolNow['route'] = takesPlugins(tool) && !why ? 'whole'
     : items && !elsewhere && brings ? 'items'
-    : { cannot: elsewhere ?? (items ? whyNoneIn(entry, plugin, tool).join(' ') || `${names[tool]} gets none of its items: Its items, below, says why each isn’t brought in.` : notInWhy(tool, plugin, [], components && andList(summaryOf(components).split(' · ').filter(Boolean)))[0]!) };
+    : { cannot: elsewhere ?? itemToolCannot(entry, plugin, tool, components).text };
   // What is installed whole is known from the tool's own record; items only once the record of parts from before is read.
   if (unknown && !(whole && takesPlugins(tool))) return { has: 'unknown', route };
   const kept = state.state === 'installed' && state.off ? { off: true as const } : {};
@@ -488,9 +510,10 @@ export const inUseIn = (entry: MarketplaceView, plugin: string, tool: HarnessId)
  * (pluginstatus.updateTools); `auto`: plugins change by themselves now (the automatic updates on, Automatic sync on), so an
  * install owed to the check is made at its next turn.
  */
-export function toolMark(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId, owed: Owed | undefined, { outdated = false, auto = false, stale = false } = {}): { mark: ToolMark; words: string } {
+export function toolMark(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId, owed: Owed | undefined, { outdated = false, auto = false, stale = false, components }: { outdated?: boolean; auto?: boolean; stale?: boolean; components?: Components } = {}): { mark: ToolMark; words: string } {
   const name = names[tool], state = stateOf(entry, plugin, tool);
   const recorded = !!entry.switches?.[plugin]?.entry;
+  const c = components ?? entry.plugins.find(each => each.name === plugin)?.components;
   if (!owed || owed.has === 'unknown') return { mark: 'unknown', words: recordUnread(tool) };
   if (!takesPlugins(tool) && waitsToMove(entry, plugin)) return { mark: 'parts-waiting', words: waitingWords(view, entry, plugin, [tool]) };
   const kept = entry.switches?.[plugin]?.entry?.except.includes(tool);
@@ -513,8 +536,10 @@ export function toolMark(view: PluginsView, entry: MarketplaceView, plugin: stri
     const words = `${name}: ${itemsOnWords(entry, plugin, tool, ' there')}, as items of Central Knot’s that follow the plugin.${ready}`;
     return unwanted ? { mark: 'stays', words: `${words}${unwanted}` } : { mark: 'items', words };
   }
-  if (owed.wanted && owed.held) return { mark: 'cannot', words: toolSaid(tool, owed.held) };
-  if (owed.wanted && owed.act) {
+  const cannot = cannotOf(view, entry, plugin, tool, c);
+  if (owed.wanted && owed.held) return { mark: 'cannot', words: cannot?.selfNamed ? cannot.text : toolSaid(tool, owed.held) };
+  const takes = owed.takes && (takesPlugins(tool) || !c || hasItemKinds(tool, c));
+  if (owed.wanted && owed.act && takes) {
     const [what, goes] = owed.act === 'install' ? ['it', 'goes'] : ['its items', 'go'];
     const when = auto ? 'at the next automatic check' : 'once plugins update by themselves again (Settings, and Automatic sync)';
     if (owed.background) return { mark: 'waits', words: `Not in ${name} yet: ${what} ${goes} in ${when}.` };
@@ -523,8 +548,7 @@ export function toolMark(view: PluginsView, entry: MarketplaceView, plugin: stri
     return { mark: 'missing', words: [`Not in ${name}, though the plugin is on.`, ...whyNoneIn(entry, plugin, tool)].join(' ') };
   }
   // A tool that can't take it says why, kept out of it or not.
-  const why = unavailable(view, entry, plugin, tool);
-  if (why && !owed.takes) return { mark: 'cannot', words: toolSaid(tool, why) };
+  if (cannot && !takes) return { mark: 'cannot', words: cannot.selfNamed ? cannot.text : toolSaid(tool, cannot.text) };
   return { mark: 'absent', words: !takesPlugins(tool)
     ? (kept ? `None of its items are in ${name}, and kept out of it: nothing puts them there by itself.` : `None of its items are in ${name}.`)
     : (kept ? `Not installed in ${name}, and kept out of it: nothing puts it there by itself.` : `Not installed in ${name}.`) };
@@ -681,7 +705,7 @@ function toolTurnIn(view: PluginsView, entry: MarketplaceView, plugin: string, t
   }
   if (owed.has !== 'none') return { already: true, takes: owed.takes };
   if (owed.takes) return { act: 'install' };
-  return { why: owed.held ?? unavailable(view, entry, plugin, tool) };
+  return { why: owed.held ?? cannotOf(view, entry, plugin, tool)?.text };
 }
 
 /**
@@ -777,14 +801,17 @@ export function catalogInstallPlan(view: PluginsView, entry: MarketplaceView, pl
  * `installOnly`: off only because the tool can't install the plugin here (blocked: no command-line tool, or it refused this
  * marketplace), so an item of it can still be put there alone (pluginline.ts install).
  */
-export function boxOf(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId, { mark, words }: { mark: ToolMark; words: string }): { ticked: boolean; held?: true; off?: string; line?: string; installOnly?: true } {
+export function boxOf(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId, { mark, words }: { mark: ToolMark; words: string }, components?: Components): { ticked: boolean; held?: true; off?: string; line?: string; installOnly?: true } {
   const name = names[tool], ticked = TICKED.includes(mark), held = HELD.includes(mark), recorded = entry.switches?.[plugin];
   const kept = !!recorded?.entry?.on && recorded.entry.except.includes(tool);
+  const c = components ?? entry.plugins.find(each => each.name === plugin)?.components;
   const stuck = (ticked || mark === 'kept-off') && takesPlugins(tool) && view.canWrite ? cantUninstall(view, entry, plugin, tool) : undefined;
   const off = held ? words : stuck ? `${stuck}${ticked && kept ? ` It is kept out of ${name}: uninstall it in ${name} itself, then tick to put it back.` : ''}` : viewStopped(view);
+  const cannot = mark === 'cannot' ? cannotOf(view, entry, plugin, tool, c) : undefined;
   const line = !held && !stuck ? undefined
     : takesPlugins(tool) && !view.clis[tool] ? `No ${name} command-line tool here` : entry.refusedBy?.[tool] ? `${name} refused this marketplace`
-    : stuck ? (ticked ? 'Can’t be turned off here' : `${MARK_WORDS['kept-off']} · can’t be changed here`) : mark === 'cannot' ? recorded?.tools[tool]?.held ?? unavailable(view, entry, plugin, tool) : undefined;
+    : stuck ? (ticked ? 'Can’t be turned off here' : `${MARK_WORDS['kept-off']} · can’t be changed here`)
+    : mark === 'cannot' ? (cannot?.selfNamed ? cannot.text : recorded?.tools[tool]?.held ?? cannot?.text) : undefined;
   const installOnly = mark === 'cannot' && takesPlugins(tool) && !viewStopped(view) && !!blocked(view, entry, tool) && unavailable(view, entry, plugin, tool) === blocked(view, entry, tool);
   return { ticked, ...(held ? { held: true as const } : {}), ...(off ? { off } : {}), ...(line ? { line } : {}), ...(installOnly ? { installOnly: true as const } : {}) };
 }

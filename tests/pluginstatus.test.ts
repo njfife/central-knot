@@ -400,3 +400,62 @@ test('A box off only because the tool can’t install here (no command-line tool
   assert.equal(box(on(), 'codex-cli').installOnly, undefined, 'Codex holds another marketplace of this name');
   assert.equal(box(on(), 'copilot-cli', { ...view, clis: {}, canWrite: false }).installOnly, undefined, 'a home that can’t change');
 });
+
+test('Hooks-only plugins say Hooks only in item-only tools across Off, kept-out, unrecorded, On-wanted and bulk check without duplicating the tool name, while preserving blocked equality and non-hook paths', async () => {
+  const { bulkPluginCheck } = await import('../src/pluginstatus.ts');
+  const itemTools: HarnessId[] = ['pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const allTools: HarnessId[] = ['claude-cli', ...itemTools];
+  const baseComp = { skills: 0, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: ['claude-cli' as HarnessId], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const hooksComp = { ...baseComp, hooks: true, hooksOnly: true };
+  const cmdsComp = { ...baseComp, commands: 2 };
+  const agentsComp = { ...baseComp, agents: 1 };
+  const mkEntry: MarketplaceView = {
+    source: 'a/b', origins: ['central-knot'], name: 'm', kind: 'git', sourceLabel: 'GitHub: a/b',
+    plugins: [
+      { name: 'sprint-brief', description: 'Hooks only.', components: hooksComp },
+      { name: 'cmd-only', description: 'Commands only.', components: cmdsComp },
+      { name: 'agent-only', description: 'Agent only.', components: agentsComp },
+    ],
+    states: { 'sprint-brief': {}, 'cmd-only': {}, 'agent-only': {} },
+  };
+  const v: PluginsView = { home: '/h', tools: allTools, clis: Object.fromEntries(allTools.map(t => [t, true])), canWrite: true, marketplaces: [mkEntry] };
+
+  // Identity unavailable === blocked stays intact for item-only tools.
+  for (const tool of itemTools) assert.equal(unavailable(v, mkEntry, 'sprint-brief', tool), blocked(v, mkEntry, tool));
+
+  // Hooks-only plugin across Off, kept-out, unrecorded, and On-wanted.
+  for (const swEntry of [undefined, { on: false, except: [] as HarnessId[] }, { on: true, except: [...itemTools] }, { on: true, except: [] as HarnessId[] }]) {
+    for (const tool of itemTools) {
+      const now = toolNow(v, mkEntry, 'sprint-brief', tool, hooksComp, false);
+      const owed = owedTo(swEntry, tool, now, allTools);
+      const swMarket: MarketplaceView = { ...mkEntry, switches: { 'sprint-brief': { ...(swEntry ? { entry: swEntry } : {}), tools: { [tool]: owed } } } };
+      const label = tool === 'pi-cli' ? 'Pi' : tool === 'opencode-cli' ? 'OpenCode' : 'Antigravity';
+      const want = `Hooks only; ${label} takes no plugins.`;
+      assert.deepEqual(now.route, { cannot: want });
+      const mark = toolMark(v, swMarket, 'sprint-brief', tool, owed);
+      assert.deepEqual(mark, { mark: 'cannot', words: want }, 'toolMark never duplicates <Tool>: prefix for hooks-only');
+      const box = boxOf(v, swMarket, 'sprint-brief', tool, mark);
+      assert.equal(box.line, want);
+      assert.equal(box.off, want);
+    }
+  }
+
+  // toolTurnIn (via bulkPluginCheck on an item-only home) reports the hooks-only reason rather than "doesn’t take Claude plugins".
+  const itemOnlyView: PluginsView = { ...v, tools: ['pi-cli'] };
+  const piOwed = owedTo(undefined, 'pi-cli', toolNow(itemOnlyView, mkEntry, 'sprint-brief', 'pi-cli', hooksComp, false), ['pi-cli']);
+  const itemOnlyEntry: MarketplaceView = { ...mkEntry, switches: { 'sprint-brief': { tools: { 'pi-cli': piOwed } } } };
+  assert.deepEqual(bulkPluginCheck(itemOnlyView, itemOnlyEntry, mkEntry.plugins[0]!, true, false), { takes: false, cant: 'Hooks only; Pi takes no plugins.' });
+
+  // Commands-only and Antigravity agents-only keep their notInWhy sentences with normal toolSaid prefix.
+  const cmdNow = toolNow(v, mkEntry, 'cmd-only', 'pi-cli', cmdsComp, false);
+  const cmdOwed = owedTo(undefined, 'pi-cli', cmdNow, allTools);
+  const cmdMark = toolMark(v, mkEntry, 'cmd-only', 'pi-cli', cmdOwed);
+  assert.equal(cmdMark.mark, 'cannot');
+  assert.match(cmdMark.words, /^Pi: cmd-only has no skill, agent or MCP server.*\(2 commands\)/);
+
+  const agNow = toolNow(v, mkEntry, 'agent-only', 'antigravity-cli', agentsComp, false);
+  const agOwed = owedTo(undefined, 'antigravity-cli', agNow, allTools);
+  const agMark = toolMark(v, mkEntry, 'agent-only', 'antigravity-cli', agOwed);
+  assert.equal(agMark.mark, 'cannot');
+  assert.match(agMark.words, /^Antigravity: agent-only has no skill or MCP server.*\(1 agent\)/);
+});

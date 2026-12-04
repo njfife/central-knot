@@ -817,19 +817,23 @@ test('Unified post-install view omits duplicate .plugin-items-section when all l
     let page = redraw();
     assert.equal(findNode(page, el => el.className.includes('plugin-items-section')), undefined, 'no duplicate .plugin-items-section when every line matches');
 
-    // Sibling controls (never nested button inside button).
+    // Sibling controls (never nested button inside button) and single [📄] file trigger per unified row.
     const draftRow = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!;
     const fileToggle = findNode(draftRow, el => el.className.includes('plugin-file-toggle'))!;
     const libLink = findNode(draftRow, el => el.className.includes('plugin-part-link'))!;
-    const libMark = findById(draftRow, 'file-skills-draft')!;
-    assert.ok(fileToggle && libLink && libMark);
+    assert.ok(fileToggle && libLink);
+    assert.equal(findById(draftRow, 'file-skills-draft'), undefined, 'unified row folds Library copy into the single [📄] reader');
     assert.equal(findNode(fileToggle, el => el.tag === 'button' && el !== fileToggle), undefined, 'no nested button inside file toggle');
 
     // Partial-fill: Off linked sibling, undone pre-install (`once`) sibling, and readable new sibling remain actionable via pitem switches, while deleted stays without a switch.
     assert.equal(findById(page, 'pitem-0-trio-pi-cli-skill-off-skill')?.attrs['aria-checked'], 'false');
     assert.equal(findById(page, 'pitem-0-trio-pi-cli-skill-fresh-new')?.attrs['aria-checked'], 'false');
     assert.equal(findById(page, 'pitem-0-trio-pi-cli-skill-del-skill'), undefined);
-    assert.ok(findById(page, 'file-kept-skills-del-skill-h-del'), 'deleted row retains kept-file mark');
+    assert.equal(findById(page, 'file-kept-skills-del-skill-h-del'), undefined, 'deleted unified row exposes kept copy inside single reader');
+    findById(page, 'pfile-0-skills-del-skill')!.click();
+    assert.deepEqual(findAll(findById(renderedRoot!, 'pfile-copy-0-skills-del-skill')!, el => el.tag === 'option').map(textOf),
+      ['Plugin copy', 'Last kept Library copy'], 'deleted unified row offers Last kept Library copy inside reader');
+    findById(renderedRoot!, 'pfile-close-0-skills-del-skill')!.click();
 
     // Undone pre-install placement (`once`): plugin entry removed (fromSource undefined) while Library retains Off item whose current version came from this plugin -> still actionable!
     const onceHome = {
@@ -848,21 +852,23 @@ test('Unified post-install view omits duplicate .plugin-items-section when all l
     state.home = savedHome;
     page = redraw();
 
-    // Single visible file body per row: open offered file, then open Library file -> offered file closes; Escape closes Library panel & restores focus.
+    // Single inline reader per unified row: open offered file, switch selector to Library copy inside .plugin-file; Escape returns to Plugin copy & focuses selector.
     const hasFileBody = (el: FakeNode) => el.className.split(/\s+/).includes('plugin-file');
-    fileToggle.click();
+    findById(page, 'pfile-0-skills-draft')!.click();
     page = renderedRoot!;
     assert.ok(findNode(findNode(page, el => el.attrs['data-key'] === 'skill:draft')!, hasFileBody));
-    findById(page, 'file-skills-draft')!.click();
+    const draftCopySelect = findById(page, 'pfile-copy-0-skills-draft')! as FakeNode & { onchange?: (e: { target: { value: string } }) => void };
+    draftCopySelect.onchange!({ target: { value: 'library' } });
     await new Promise(resolve => setTimeout(resolve, 0));
     page = renderedRoot!;
     const draftNow = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!;
-    assert.equal(findNode(draftNow, hasFileBody), undefined, 'opening Library panel closes offered preview on the same row');
+    assert.ok(findNode(draftNow, hasFileBody), 'Library copy renders inside the single .plugin-file reader');
     assert.ok(findById(draftNow, 'file-panel-plugins'));
     dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false });
     page = renderedRoot!;
     assert.equal(findById(page, 'file-panel-plugins'), undefined);
-    assert.ok(findById(page, 'file-skills-draft')!.focused > 0);
+    assert.ok(findById(page, 'pfile-copy-0-skills-draft')!.focused > 0);
+    findById(page, 'pfile-close-0-skills-draft')!.click();
 
     // Unmatched removed line keeps compact fallback .plugin-items-section containing ONLY the residual line.
     const withRemoved = {
@@ -1013,8 +1019,8 @@ test('A waiting item’s row carries the page’s own Update beside its words, n
     const page = renderPage({ ...base, marketplaces: [switched] }, switched);
     const draft = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!, polish = findNode(page, el => el.attrs['data-key'] === 'skill:polish')!;
     const inline = findById(draft, 'pupdate-item-0-trio-skill-draft')!;
-    assert.deepEqual([textOf(inline), textOf(findById(page, 'pupdate-0-trio')), inline.attrs.title, textOf(findNode(draft, el => el.className.includes('plugin-part-note')))],
-      ['Update plugin items in Pi and OpenCode', 'Update in Pi and OpenCode', findById(page, 'pupdate-0-trio')!.attrs.title, 'An update is ready']);
+    assert.deepEqual([textOf(inline), textOf(findById(page, 'pupdate-0-trio')), inline.attrs.title, findNode(draft, el => el.className.includes('plugin-part-note'))],
+      ['Update Library items', 'Update in Pi and OpenCode', findById(page, 'pupdate-0-trio')!.attrs.title, undefined]);
     assert.ok(findNode(draft, el => el.className.includes('plugin-part-actions') && !!findById(el, 'pupdate-item-0-trio-skill-draft')), 'among the row’s actions, outside its file toggle');
     assert.equal(findNode(polish, el => (el.id ?? '').startsWith('pupdate-item-')), undefined);
     const readOnly = renderPage({ ...base, canWrite: false, marketplaces: [switched] }, switched);
@@ -1725,18 +1731,22 @@ test('Unified plugin rows hide Open in the Library and Library [file] mark only 
   // Staged sibling with an update: Update-only, no Library controls, no inner separator.
   assert.deepEqual(actionSummary('staged-upd'), { hasLink: false, hasFileBtn: false, hasUpdate: true, innerSeps: [], order: ['update'] });
 
-  // Identically kept-out previously used / legacy item: Library-only, both controls, no leading dot.
-  assert.deepEqual(actionSummary('used-kept'), { hasLink: true, hasFileBtn: true, hasUpdate: false, innerSeps: [], order: ['library', 'file'] });
+  // Identically kept-out previously used / legacy item: Library link only (Library copy folded into single reader), no leading dot.
+  assert.deepEqual(actionSummary('used-kept'), { hasLink: true, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: ['library'] });
 
-  // Genuine standalone item even when globally Off: Library-only, both controls, no leading dot.
-  assert.deepEqual(actionSummary('alone-off'), { hasLink: true, hasFileBtn: true, hasUpdate: false, innerSeps: [], order: ['library', 'file'] });
+  // Genuine standalone item even when globally Off: Library link only, no leading dot.
+  assert.deepEqual(actionSummary('alone-off'), { hasLink: true, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: ['library'] });
 
-  // Co-present Update + Library: exact order Update, ·, Open in the Library, [file].
-  assert.deepEqual(actionSummary('live-upd'), { hasLink: true, hasFileBtn: true, hasUpdate: true, innerSeps: [['true', '·']], order: ['update', 'sep', 'library', 'file'] });
+  // Co-present Update + Library: exact order Update, ·, Open in the Library (Library copy folded into single reader).
+  assert.deepEqual(actionSummary('live-upd'), { hasLink: true, hasFileBtn: false, hasUpdate: true, innerSeps: [['true', '·']], order: ['update', 'sep', 'library'] });
 
-  // Deleted item: kept-file button stays accessible, no Open in the Library, no inner dot.
-  assert.deepEqual(actionSummary('del-sib'), { hasLink: false, hasFileBtn: true, hasUpdate: false, innerSeps: [], order: ['file'] });
-  assert.ok(findById(rowOf('del-sib'), 'file-kept-skills-del-sib-h-del-sib'), 'deleted row keeps kept-file button');
+  // Deleted item: no separate row-file-btn on unified row; kept Library copy stays accessible inside the opened single reader.
+  assert.deepEqual(actionSummary('del-sib'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  market.opened.add('/markets/team\u0000kit\u0000skills\u0000skills/del-sib');
+  const delOpenPage = renderPage({ ...base, marketplaces: [switched] }, switched);
+  assert.deepEqual(findAll(findById(delOpenPage, 'pfile-copy-0-skills-del-sib')!, el => el.tag === 'option').map(textOf),
+    ['Plugin copy', 'Last kept Library copy'], 'deleted unified row keeps kept-file access inside reader');
+  market.opened.delete('/markets/team\u0000kit\u0000skills\u0000skills/del-sib');
 
   // New item with Update: Update-only, no inner dot.
   assert.deepEqual(actionSummary('brand-new'), { hasLink: false, hasFileBtn: false, hasUpdate: true, innerSeps: [], order: ['update'] });
@@ -1964,6 +1974,11 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   const switched = withSwitches(base, entry, { on: true, except: [] });
   const view = { ...base, marketplaces: [switched] };
   const page = renderPage(view, switched);
+  market.opened.add('/markets/team\u0000audit-kit\u0000skills\u0000skills/audit-check');
+  const linkedOpen = renderPage(view, switched);
+  assert.deepEqual(findAll(findById(linkedOpen, 'pfile-copy-0-skills-audit-check')!, el => el.tag === 'option').map(textOf),
+    ['Plugin copy', 'Library copy'], 'opened linked skill exposes Plugin copy / Library copy selector in sticky header');
+  market.opened.delete('/markets/team\u0000audit-kit\u0000skills\u0000skills/audit-check');
 
   // 1. Whole plugin panel heading & (?) card clarifies whole-plugin tools vs item tools.
   const panel = findNode(page, n => n.className.split(/\s+/).includes('plugin-panel'))!;
@@ -2065,14 +2080,15 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   assert.equal(findNode(skillToggle, n => n.className.split(/\s+/).includes('row-file-btn')), undefined, 'offered mark does not reuse Library .row-file-btn selector');
   const stickyTitles = findAll(openSkillPage, n => n.className.split(/\s+/).includes('plugin-file-sticky'));
   assert.equal(stickyTitles.length, 2, 'both skill and agent open previews render sticky title');
-  assert.equal(textOf(stickyTitles[0]!), 'audit-check: SKILL.md');
+  assert.equal(textOf(findNode(stickyTitles[0]!, n => n.className.split(/\s+/).includes('plugin-file-sticky-title'))!), 'audit-check: SKILL.md');
   assert.equal(findById(stickyTitles[0]!, 'pfile-close-0-skills-audit-check')?.attrs['aria-label'], 'Close audit-check file');
-  assert.equal(textOf(stickyTitles[1]!), 'reviewer: Agent file');
+  assert.equal(findById(stickyTitles[0]!, 'pfile-copy-0-skills-audit-check'), undefined, 'unlinked native skill omits copy selector');
+  assert.equal(textOf(findNode(stickyTitles[1]!, n => n.className.split(/\s+/).includes('plugin-file-sticky-title'))!), 'reviewer: Agent file');
   assert.equal(findById(stickyTitles[1]!, 'pfile-close-0-agents-reviewer-md')?.attrs['aria-label'], 'Close reviewer file');
   market.opened.delete('/markets/team\u0000audit-kit\u0000skills\u0000skills/audit-check');
   market.opened.delete('/markets/team\u0000audit-kit\u0000agents\u0000agents/reviewer.md');
   const cssW14 = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  assert.match(cssW14, /\.plugin-part-actions\s*>\s*\.plugin-part-link\s*\{[^}]*color:\s*var\(--accent-ink\)[^}]*white-space:\s*nowrap/, 'Open in the Library uses accent ink and nowrap');
+  assert.match(cssW14, /\.plugin-part-actions\s*>\s*\.plugin-part-link\s*\{[^}]*color:\s*var\(--ink-soft\)[^}]*white-space:\s*nowrap/, 'Open in the Library uses muted secondary ink and nowrap');
   assert.match(cssW14, /\.plugin-page\s+\.plugin-file-sticky\s*\{[^}]*display:\s*flex[^}]*position:\s*sticky/, 'sticky preview title with close is visible at all heights');
   assert.match(cssW14, /\.plugin-parts\s+li\.open:not\(\.plugin-file-doc\)\s+\.plugin-part-what/, 'detail skill/agent preview keeps row description clamped so sticky bar stays in view');
   const shortMedia = cssW14.slice(cssW14.indexOf('@media (max-height: 600px)'));
@@ -2086,12 +2102,9 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   const twoItemsEntry: MarketplaceView = { ...switched, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } } };
   assert.equal(itemsOnWords(twoItemsEntry, 'audit-kit', 'pi-cli'), '1 of its 2 items is on (Pi’s own settings keep 1 out)');
 
-  // 6. Unified .row-file-btn carries visible "Library copy" label in place without breaking child order.
+  // 6. Unified row has no separate .row-file-btn (Library copy lives inside the single [📄] reader).
   const skillRow = findNode(page, el => el.attrs['data-key'] === 'skill:audit-check')!;
-  const fileBtn = findNode(skillRow, el => el.className.split(/\s+/).includes('row-file-btn'))!;
-  assert.equal(textOf(fileBtn).trim(), 'Library copy');
-  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  assert.match(css, /\.plugin-part-actions\s*>\s*\.row-file-btn\s*\{[^}]*width:\s*auto;/, 'unified .row-file-btn sized locally for text label');
+  assert.equal(findNode(skillRow, el => el.className.split(/\s+/).includes('row-file-btn')), undefined);
 
   // 7. boxDoes on unticked item-tool cell of an Off plugin uses honest placement wording, retaining alone condition.
   const offEntry: MarketplaceView = { ...entry, states: { 'audit-kit': {} }, items: undefined };
@@ -2517,7 +2530,7 @@ test('Plugin page file rows: differing-copy warning sits outside file toggle bes
   assert.ok(differsWrap, 'sibling .plugin-part-differs exists on row');
   assert.match(textOf(differsWrap), /Copilot CLI \(2\.0\.0\) differs from the marketplace’s copy/);
   const differsUpdate = findById(differsWrap, 'pfile-0-skills-triage-update')!;
-  assert.equal(textOf(differsUpdate), 'Update from plugin', 'mixed whole + items plan labels item-row Update as Update from plugin');
+  assert.equal(textOf(differsUpdate), 'Update plugin in Claude Code and Copilot CLI and Library items', 'mixed whole + items plan labels item-row Update truthfully');
   assert.match(differsUpdate.attrs.title ?? '', /An update can’t be undone\./);
 
   // 2. Row with both differs AND line.state === 'update' (UPDATE_DOES): no duplicate Update button in .plugin-part-actions!
@@ -2721,7 +2734,7 @@ test('Shared differCopies helper and CSS column-wrapping and stripe-sharing rule
   assert.equal(differCopies({ key: 'a', name: 'a', description: '', copies: [{ who: 'Claude Code', text: 'old', marketplace: false }] }, false).length, 0);
 
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  assert.match(css, /\.plugin-part-actions\s*>\s*\.btn\s*\{[^}]*white-space:\s*nowrap/, 'row-line clash and update links sit cleanly in .plugin-part-actions');
+  assert.match(css, /\.plugin-part-actions\s*>\s*\.btn\s*\{[^}]*white-space:\s*normal/, 'row-line clash and update links wrap cleanly inside .plugin-part-actions');
   assert.match(css, /\.plugin-grid-head\s*\{[^}]*position:\s*sticky/, 'grid head stays sticky');
   assert.match(css, /\.switch\.switch-partial\[aria-checked="true"\],\s*\.plugin-legend-switch\s*\{/, 'legend stripe shares .switch-partial rule');
   assert.equal((css.match(/repeating-linear-gradient\(135deg, var\(--switch-on\)/g) ?? []).length, 2, 'legend stripe shares light and dark gradients without duplication');
@@ -3221,8 +3234,8 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     const wholeOp = { source: '/m', marketName: 'team', plugin: 'clash-kit', tool: 'claude-cli' as const, action: 'update' as const };
     const itemOp = { source: '/m', marketName: 'team', plugin: 'clash-kit', tool: 'pi-cli' as const, action: 'update-items' as const };
     assert.equal(textOf(updateButton([wholeOp], 'u1', { row: true, itemRow: true }) as unknown as FakeNode), 'Update plugin in Claude Code');
-    assert.equal(textOf(updateButton([itemOp], 'u2', { row: true, itemRow: true }) as unknown as FakeNode), 'Update plugin items in Pi');
-    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true, itemRow: true }) as unknown as FakeNode), 'Update from plugin');
+    assert.equal(textOf(updateButton([itemOp], 'u2', { row: true, itemRow: true }) as unknown as FakeNode), 'Update Library items');
+    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true, itemRow: true }) as unknown as FakeNode), 'Update plugin in Claude Code and Library items');
     assert.equal(textOf(updateButton([wholeOp], 'u4') as unknown as FakeNode), 'Update in Claude Code');
     // Disabled clash buttons remain in strip with real reason.
     const roPage = renderPage({ ...b, canWrite: false, reason: 'Preview only', marketplaces: [sw] }, sw);
@@ -3961,4 +3974,538 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     assert.equal(dupCell.attrs.title, 'Claude Code’s installed copy has more than one agent named “reviewer”.');
     assert.match(textOf(findNode(listingRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code’s installed copy has more than one agent named “reviewer”\./);
   });
+});
+
+test('Opening a plugin file preview settles on direct open and viewport tighten without yanking deep scroll', async () => {
+  const { runAfterLayout } = await import('../src/dom.ts');
+  const { makeElement } = await import('./domstub.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'release-helper', version: '1.0.0', description: 'Helper.', folder: 'plugins/release-helper' }],
+    states: { 'release-helper': {} },
+  };
+  market.details.set('/markets/team\u0000release-helper', {
+    reading: false,
+    value: {
+      skills: [{ name: 'release-notes', description: 'Notes.', text: '# Release notes\nLine 2\nLine 3\nLine 4', path: 'skills/release-notes' }],
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: [{ kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' }],
+    } as unknown as PluginDetail,
+  });
+  const base = baseView(tools, entry);
+  const sw = withSwitches(base, entry);
+  const view = { ...base, marketplaces: [sw] };
+  const scroller = makeElement('div');
+  scroller.id = 'plugins-scroll';
+  scroller.className = 'scroll';
+  let viewHeight = 700, viewWidth = 1000, headHeight = 36, btnDocTop = 360, fileDocBottom = 860;
+  const bindRects = (root: FakeNode) => {
+    scroller.replaceChildren(root);
+    renderedRoot = scroller;
+    (scroller as unknown as { clientHeight: number }).clientHeight = viewHeight;
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: viewHeight, height: viewHeight, width: viewWidth } as { top: number; bottom: number; height: number });
+    const grid = findNode(root, el => el.className.split(/\s+/).includes('plugin-grid'));
+    const head = findNode(root, el => el.className.split(/\s+/).includes('plugin-grid-head'));
+    if (grid && head) {
+      const origQ = grid.querySelector.bind(grid);
+      grid.querySelector = sel => (sel === ':scope > .plugin-grid-head' ? head : origQ(sel));
+      head.getBoundingClientRect = () => ({ top: 0, bottom: headHeight, height: headHeight });
+    }
+    const btn = findById(root, 'pfile-0-skills-release-notes');
+    if (btn) btn.getBoundingClientRect = () => ({ top: btnDocTop - scroller.scrollTop, bottom: btnDocTop + 40 - scroller.scrollTop, height: 40 });
+    const file = findNode(root, el => el.className.split(/\s+/).includes('plugin-file'));
+    if (file) file.getBoundingClientRect = () => ({ top: btnDocTop + 44 - scroller.scrollTop, bottom: fileDocBottom - scroller.scrollTop, height: fileDocBottom - btnDocTop - 44 });
+  };
+  const redraw = () => { const p = pluginPage(view, sw, 0, sw.plugins[0]!) as unknown as FakeNode; bindRects(p); return p; };
+  const origQuerySelector = document.querySelector;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origComputed = (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+  let rafSeq = 0;
+  const rafs = new Map<number, () => void>();
+  (document as unknown as { querySelector: (sel: string) => unknown }).querySelector = (sel: string) =>
+    (sel === '.plugin-page' ? findNode(scroller, el => el.className.split(/\s+/).includes('plugin-page')) ?? null : null);
+  (globalThis as unknown as { requestAnimationFrame: (fn: () => void) => number }).requestAnimationFrame = fn => { const id = ++rafSeq; rafs.set(id, fn); return id; };
+  (globalThis as unknown as { cancelAnimationFrame: (id: number) => void }).cancelAnimationFrame = id => { rafs.delete(id); };
+  (globalThis as unknown as { getComputedStyle: (el: FakeNode) => { position: string } }).getComputedStyle = el =>
+    ({ position: el.className.split(/\s+/).includes('plugin-grid-head') ? 'sticky' : 'static' });
+  const flushRafs = () => { for (const [id, fn] of [...rafs.entries()]) { rafs.delete(id); fn(); } };
+  setRenderer(redraw);
+  try {
+    redraw();
+    scroller.scrollTop = 100;
+    // Open at tall viewport (height 700): file bottom 860 - 100 = 760 > 692, btn top = 260 > topBound 44 -> scrolls down by 68 to 168.
+    findById(scroller, 'pfile-0-skills-release-notes')!.click();
+    assert.equal(scroller.scrollTop, 168, 'initial open scrolls minimally to reveal full .plugin-file');
+    runAfterLayout();
+    flushRafs();
+    assert.equal(scroller.scrollTop, 168, 'no redundant jump when viewport size has not tightened');
+
+    // Tighten viewport from 700 to 440 (e.g. 1316×822 -> 860×560): deferred rAF settles scroll down to keep btn >= topBound and reveal preview.
+    viewHeight = 440;
+    runAfterLayout();
+    assert.ok(rafs.size > 0, 'viewport tighten schedules deferred settle after scroll restoration');
+    flushRafs();
+    const topBound = headHeight + 8;
+    const btnTopAfterTighten = btnDocTop - scroller.scrollTop;
+    assert.equal(btnTopAfterTighten, topBound, 'tighten scrolls preview up cleanly to sticky head bound');
+    assert.equal(scroller.scrollTop, btnDocTop - topBound);
+
+    // User scrolls deep inside preview (btn top < topBound), then viewport tightens further: scrollTop must NOT jump upward.
+    scroller.scrollTop = 520;
+    viewHeight = 360;
+    runAfterLayout();
+    flushRafs();
+    assert.equal(scroller.scrollTop, 520, 'deep-scrolled preview is never yanked back up on viewport tighten');
+
+    // Direct open while trigger is tucked under sticky head scrolls upward cleanly.
+    findById(scroller, 'pfile-close-0-skills-release-notes')!.click();
+    viewHeight = 440;
+    scroller.scrollTop = 340; // btn top = 20 < topBound 44
+    findById(scroller, 'pfile-0-skills-release-notes')!.click();
+    assert.equal(btnDocTop - scroller.scrollTop, topBound, 'direct open recovers a trigger tucked under sticky head');
+
+    // Open reader scrolled completely below the viewport (user scrolled back up to Whole plugin): tightening viewport preserves scrollTop.
+    btnDocTop = 900; fileDocBottom = 1400;
+    viewHeight = 700; viewWidth = 1000;
+    scroller.scrollTop = 0;
+    runAfterLayout();
+    flushRafs();
+    assert.equal(scroller.scrollTop, 0, 'baseline at Whole plugin before resize');
+    viewHeight = 440; viewWidth = 860;
+    runAfterLayout();
+    flushRafs();
+    assert.equal(scroller.scrollTop, 0, 'tightening viewport leaves scrollTop untouched when open reader is completely below viewport');
+
+    // Open reader scrolled completely above the viewport: tightening viewport preserves scrollTop too.
+    scroller.scrollTop = 1500;
+    runAfterLayout();
+    flushRafs();
+    viewHeight = 360; viewWidth = 760;
+    runAfterLayout();
+    flushRafs();
+    assert.equal(scroller.scrollTop, 1500, 'tightening viewport leaves scrollTop untouched when open reader is completely above viewport');
+  } finally {
+    setRenderer(() => {});
+    (document as unknown as { querySelector: typeof origQuerySelector }).querySelector = origQuerySelector;
+    (globalThis as unknown as { requestAnimationFrame: typeof origRaf }).requestAnimationFrame = origRaf;
+    (globalThis as unknown as { cancelAnimationFrame: typeof origCancelRaf }).cancelAnimationFrame = origCancelRaf;
+    if (origComputed === undefined) delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+    else (globalThis as { getComputedStyle?: unknown }).getComputedStyle = origComputed;
+    afterPluginPageDrawn();
+  }
+});
+
+test('Switching copy selector on an earlier open preview updates which reader viewport tightening tracks', async () => {
+  const { runAfterLayout } = await import('../src/dom.ts');
+  const { makeElement } = await import('./domstub.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const fromPlugin = { link: 'plugin:rel@team', label: 'plugin rel', removed: false };
+  const makeLib = (key: string) => ({
+    key, name: key, hash: `h-${key}`, on: true, except: [], applied: { 'pi-cli': `h-${key}` }, source: 'plugin-rel',
+    versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }],
+  });
+  const makeRow = (key: string) => ({
+    key, name: key, copies: { 'pi-cli': { hash: `h-${key}`, at: 1 } },
+    paths: { 'pi-cli': `/tmp/h/.pi/agent/skills/${key}` }, hashes: { 'pi-cli': `h-${key}` },
+    cannot: {}, fromSource: fromPlugin,
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli'] },
+  });
+  state.home = {
+    ...baseHome(tools), readId: 31,
+    skills: { tools, items: [makeRow('first-skill'), makeRow('second-skill')], notices: [], library: { 'first-skill': makeLib('first-skill'), 'second-skill': makeLib('second-skill') }, gate: { state: 'open' } },
+  } as unknown as typeof state.home;
+  api.skillVersionFile = async (key: unknown) => ({ files: ['SKILL.md'], text: `Library body for ${String(key)}` });
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'rel', version: '1.0.0', description: 'Rel.', folder: 'plugins/rel' }],
+    states: { rel: {} },
+    items: {
+      rel: {
+        lines: [
+          { kind: 'skill', key: 'first-skill', name: 'first-skill', state: 'linked', on: true, except: [] },
+          { kind: 'skill', key: 'second-skill', name: 'second-skill', state: 'linked', on: true, except: [] },
+        ],
+        on: { 'pi-cli': 2 }, of: { 'pi-cli': 2 },
+      },
+    },
+  };
+  market.details.set('/markets/team\u0000rel', {
+    reading: false,
+    value: {
+      skills: [
+        { name: 'first-skill', description: 'First.', text: '# First', path: 'skills/first-skill' },
+        { name: 'second-skill', description: 'Second.', text: '# Second', path: 'skills/second-skill' },
+      ],
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: ['first-skill', 'second-skill'].map(k => ({ kind: 'skill', path: `skills/${k}`, key: k, name: k })),
+    } as unknown as PluginDetail,
+  });
+  const base = baseView(tools, entry);
+  const sw = withSwitches(base, entry, { on: true, except: [] });
+  const view = { ...base, marketplaces: [sw] };
+  const scroller = makeElement('div');
+  scroller.id = 'plugins-scroll';
+  scroller.className = 'scroll';
+  let viewHeight = 700, viewWidth = 1000;
+  const headHeight = 36;
+  const geom: Record<string, { btn: number; bottom: number }> = {
+    'pfile-0-skills-first-skill': { btn: 260, bottom: 700 },
+    'pfile-0-skills-second-skill': { btn: 900, bottom: 1360 },
+  };
+  const bindRects = (root: FakeNode) => {
+    scroller.replaceChildren(root);
+    renderedRoot = scroller;
+    (scroller as unknown as { clientHeight: number }).clientHeight = viewHeight;
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: viewHeight, height: viewHeight, width: viewWidth } as { top: number; bottom: number; height: number });
+    const grid = findNode(root, el => el.className.split(/\s+/).includes('plugin-grid'));
+    const head = findNode(root, el => el.className.split(/\s+/).includes('plugin-grid-head'));
+    if (grid && head) {
+      const origQ = grid.querySelector.bind(grid);
+      grid.querySelector = sel => (sel === ':scope > .plugin-grid-head' ? head : origQ(sel));
+      head.getBoundingClientRect = () => ({ top: 0, bottom: headHeight, height: headHeight });
+    }
+    for (const [id, box] of Object.entries(geom)) {
+      const btn = findById(root, id);
+      if (btn) {
+        btn.getBoundingClientRect = () => ({ top: box.btn - scroller.scrollTop, bottom: box.btn + 40 - scroller.scrollTop, height: 40 });
+        const file = findById(root, id.replace('pfile-', 'pfile-preview-'));
+        if (file) file.getBoundingClientRect = () => ({ top: box.btn + 44 - scroller.scrollTop, bottom: box.bottom - scroller.scrollTop, height: box.bottom - box.btn - 44 });
+      }
+    }
+  };
+  const redraw = () => { const p = pluginPage(view, sw, 0, sw.plugins[0]!) as unknown as FakeNode; bindRects(p); return p; };
+  const origQuerySelector = document.querySelector;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origComputed = (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+  let rafSeq = 0;
+  const rafs = new Map<number, () => void>();
+  (document as unknown as { querySelector: (sel: string) => unknown }).querySelector = (sel: string) =>
+    (sel === '.plugin-page' ? findNode(scroller, el => el.className.split(/\s+/).includes('plugin-page')) ?? null : null);
+  (globalThis as unknown as { requestAnimationFrame: (fn: () => void) => number }).requestAnimationFrame = fn => { const id = ++rafSeq; rafs.set(id, fn); return id; };
+  (globalThis as unknown as { cancelAnimationFrame: (id: number) => void }).cancelAnimationFrame = id => { rafs.delete(id); };
+  (globalThis as unknown as { getComputedStyle: (el: FakeNode) => { position: string } }).getComputedStyle = el =>
+    ({ position: el.className.split(/\s+/).includes('plugin-grid-head') ? 'sticky' : 'static' });
+  const flushRafs = () => { for (const [id, fn] of [...rafs.entries()]) { rafs.delete(id); fn(); } };
+  setRenderer(redraw);
+  try {
+    redraw();
+    // Open first-skill, then second-skill (second-skill becomes lastOpenedFileId).
+    findById(scroller, 'pfile-0-skills-first-skill')!.click();
+    findById(scroller, 'pfile-0-skills-second-skill')!.click();
+    // Scroll back up so first-skill is visible (260..700 -> in view at scrollTop 100: 160..600) while second-skill is offscreen below.
+    scroller.scrollTop = 100;
+    runAfterLayout();
+    flushRafs();
+    // Switch copy selector on first-skill to Library copy -> resize must now track first-skill!
+    const sel = findById(scroller, 'pfile-copy-0-skills-first-skill')!;
+    (sel as unknown as { onchange?: (e: { target: { value: string } }) => void }).onchange!({ target: { value: 'library' } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    scroller.scrollTop = 100;
+    runAfterLayout();
+    flushRafs();
+    viewHeight = 440;
+    runAfterLayout();
+    flushRafs();
+    const topBound = headHeight + 8;
+    assert.equal(geom['pfile-0-skills-first-skill']!.btn - scroller.scrollTop, topBound, 'copy-selector interaction updates resize tracking to the interacted reader');
+  } finally {
+    setRenderer(() => {});
+    delete api.skillVersionFile;
+    (document as unknown as { querySelector: typeof origQuerySelector }).querySelector = origQuerySelector;
+    (globalThis as unknown as { requestAnimationFrame: typeof origRaf }).requestAnimationFrame = origRaf;
+    (globalThis as unknown as { cancelAnimationFrame: typeof origCancelRaf }).cancelAnimationFrame = origCancelRaf;
+    if (origComputed === undefined) delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+    else (globalThis as { getComputedStyle?: unknown }).getComputedStyle = origComputed;
+    afterPluginPageDrawn();
+  }
+});
+
+test('Update-waiting unified rows omit redundant waiting note when Library update is beside them, fold Library copy into the single file reader with one Escape owner, and keep fallback Its items independent', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const fromPlugin = { link: 'plugin:rel@team', label: 'plugin rel', removed: false };
+  const makeLib = (key: string, extra: Record<string, unknown> = {}) => ({
+    key, name: key, hash: `h-${key}`, on: true, except: [], applied: { 'pi-cli': `h-${key}`, 'opencode-cli': `h-${key}` }, source: 'plugin-rel',
+    versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }], ...extra,
+  });
+  const makeRow = (key: string, extra: Record<string, unknown> = {}) => ({
+    key, name: key, copies: { 'pi-cli': { hash: `h-${key}`, at: 1 }, 'opencode-cli': { hash: `h-${key}`, at: 1 } },
+    paths: { 'pi-cli': `/tmp/h/.pi/agent/skills/${key}`, 'opencode-cli': `/tmp/h/.config/opencode/skills/${key}` },
+    hashes: { 'pi-cli': `h-${key}`, 'opencode-cli': `h-${key}` },
+    cannot: {}, fromSource: fromPlugin,
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli', 'opencode-cli'] },
+    ...extra,
+  });
+  state.home = {
+    ...baseHome(tools),
+    readId: 21,
+    snapshots: [
+      { harness: 'claude-cli', detection: 'Installed', probe: { version: '1.0.0' }, root: '/tmp/h/.claude', skills: [], issues: [] },
+      { harness: 'pi-cli', detection: 'Installed', probe: { version: '1.0.0' }, root: '/tmp/h/.pi', skills: [{ folder: 'release-notes', directory: '/tmp/h/.pi/agent/skills/release-notes', realDirectory: '/tmp/h/.pi/agent/skills/release-notes' }], issues: [] },
+      { harness: 'opencode-cli', detection: 'Installed', probe: { version: '1.0.0' }, root: '/tmp/h/.config/opencode', skills: [], issues: [] },
+    ],
+    skills: {
+      tools,
+      items: [
+        makeRow('release-notes', { edited: ['pi-cli'], hashes: { 'pi-cli': 'h-edited-pi', 'opencode-cli': 'h-release-notes' } }),
+        makeRow('single-copy'),
+        makeRow('staged-only'),
+        makeRow('off-waiting'),
+        makeRow('residual-gone'),
+      ],
+      notices: [],
+      library: {
+        'release-notes': makeLib('release-notes'),
+        'single-copy': makeLib('single-copy'),
+        'staged-only': makeLib('staged-only', { stagedByPutOnly: true }),
+        'off-waiting': makeLib('off-waiting', { on: false }),
+        'del-skill': { ...makeLib('del-skill'), on: false, deleted: true },
+        'residual-gone': { ...makeLib('residual-gone'), on: false, source: undefined },
+      },
+      gate: { state: 'open' },
+    },
+  } as unknown as typeof state.home;
+  api.skillVersionFile = async (key: unknown) => ({ files: ['SKILL.md', 'extra.md'], text: `Library body for ${String(key)}` });
+  api.skillFoundFile = async (key: unknown) => ({ files: ['SKILL.md', 'extra.md'], text: `Edited Pi body for ${String(key)}`, directory: `/tmp/h/.pi/agent/skills/${String(key)}` });
+
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'rel', version: '2.0.0', description: 'Rel.', folder: 'plugins/rel' }],
+    states: { rel: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+    items: {
+      rel: {
+        lines: [
+          { kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'update', on: true, except: [] },
+          { kind: 'skill', key: 'single-copy', name: 'single-copy', state: 'linked', on: true, except: [] },
+          { kind: 'skill', key: 'staged-only', name: 'staged-only', state: 'linked', on: true, except: [], stagedByPutOnly: true },
+          { kind: 'skill', key: 'off-waiting', name: 'off-waiting', state: 'update', on: false, except: [] },
+          { kind: 'skill', key: 'del-skill', name: 'del-skill', state: 'deleted' },
+          { kind: 'skill', key: 'residual-gone', name: 'residual-gone', state: 'removed' },
+        ],
+        on: { 'pi-cli': 2, 'opencode-cli': 2 }, of: { 'pi-cli': 2, 'opencode-cli': 2 }, ready: true,
+      },
+    },
+  };
+  market.details.set('/markets/team\u0000rel', {
+    reading: false,
+    value: {
+      skills: [
+        { name: 'release-notes', description: 'Notes.', text: '# Notes v2', path: 'skills/release-notes' },
+        { name: 'single-copy', description: 'Single.', text: '# Single', path: 'skills/single-copy' },
+        { name: 'staged-only', description: 'Staged.', text: '# Staged', path: 'skills/staged-only' },
+        { name: 'off-waiting', description: 'Off.', text: '# Off v2', path: 'skills/off-waiting' },
+        { name: 'del-skill', description: 'Del.', text: '# Del', path: 'skills/del-skill' },
+        { name: 'unlinked-skill', description: 'Unlinked.', text: '# Unlinked', path: 'skills/unlinked-skill' },
+      ],
+      installed: {
+        'claude-cli': {
+          version: '1.0.0',
+          skills: [{ name: 'release-notes', description: 'Notes.', text: '# Notes v1', path: 'skills/release-notes' }],
+          commands: [], agents: [], instructions: [],
+        },
+      },
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '2.0.0', offered: true,
+      offeredItems: ['release-notes', 'single-copy', 'staged-only', 'off-waiting', 'del-skill', 'unlinked-skill'].map(k => ({ kind: 'skill', path: `skills/${k}`, key: k, name: k })),
+    } as unknown as PluginDetail,
+  });
+  const base = baseView(tools, entry);
+  const sw = withSwitches(base, entry, { on: true, except: [] });
+  const view = { ...base, marketplaces: [sw] };
+  const redraw = () => renderPage(view, sw);
+  setRenderer(redraw);
+  try {
+    let page = redraw();
+    const rowOf = (k: string) => findNode(page, el => el.attrs['data-key'] === `skill:${k}`)!;
+
+    // Mixed update on release-notes: no "An update is ready" note, truthful named button, zero .row-file-btn on unified row.
+    const rnRow = rowOf('release-notes');
+    assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('plugin-part-note')), undefined, 'update-waiting row omits redundant An update is ready when Library update is beside it');
+    assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('row-file-btn')), undefined, 'unified row has zero .row-file-btn controls');
+    assert.equal(textOf(findById(rnRow, 'pfile-0-skills-release-notes-update')!), 'Update plugin in Claude Code and Library items');
+
+    // Off update-waiting row keeps "Off" alone (omitting redundant "An update is ready").
+    const offRow = rowOf('off-waiting');
+    assert.equal(textOf(findNode(offRow, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'Off');
+    assert.equal(textOf(findById(offRow, 'pupdate-item-0-rel-skill-off-waiting')!), 'Update plugin in Claude Code and Library items');
+
+    // Whole-only plan (items.ready = false) MUST keep "An update is ready: Update brings it in" because no adjacent button updates Library items!
+    const wholeOnlyEntry: MarketplaceView = { ...sw, items: { rel: { ...sw.items!.rel!, ready: undefined } } };
+    const wholeOnlyPage = renderPage({ ...base, marketplaces: [wholeOnlyEntry] }, wholeOnlyEntry);
+    const wholeOnlyRn = findNode(wholeOnlyPage, el => el.attrs['data-key'] === 'skill:release-notes')!;
+    assert.equal(textOf(findNode(wholeOnlyRn, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'An update is ready: Update brings it in');
+
+    // Open single [📄] reader on release-notes (2 plugin copies -> "Plugin copies" + "Library copy", includes chevron icon).
+    page = redraw();
+    findById(page, 'pfile-0-skills-release-notes')!.click();
+    page = renderedRoot!;
+    const stickyTitleOf = (root: FakeNode, previewId: string) =>
+      textOf(findNode(findById(root, previewId)!, el => el.className.split(/\s+/).includes('plugin-file-sticky-title'))!);
+    assert.equal(stickyTitleOf(page, 'pfile-preview-0-skills-release-notes'), 'release-notes: SKILL.md', 'Plugin copy sticky header includes filename');
+    const selectWrap = findNode(page, el => el.className.split(/\s+/).includes('plugin-file-copy-select'))!;
+    assert.ok(selectWrap, 'opened linked unified reader shows copy selector');
+    assert.ok(findNode(selectWrap, el => el.tag === 'svg' && el.className.includes('icon')), 'custom select includes chevron icon');
+    const selectEl = findById(selectWrap, 'pfile-copy-0-skills-release-notes')!;
+    assert.deepEqual(findAll(selectEl, el => el.tag === 'option').map(o => [(o as unknown as { value?: string }).value, textOf(o), 'selected' in o.attrs]),
+      [['plugin', 'Plugin copies', true], ['library', 'Library copy', false]]);
+
+    // Switch selector to Library copy: embedded filePanel renders inside #pfile-preview-*, no inner close button, distinct nested holder chooser aria-label, and outer sticky title drops SKILL.md so tab switches never contradict it.
+    (selectEl as unknown as { onchange?: (e: { target: { value: string } }) => void }).onchange!({ target: { value: 'library' } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    page = renderedRoot!;
+    const preview = findById(page, 'pfile-preview-0-skills-release-notes')!;
+    assert.equal(stickyTitleOf(page, 'pfile-preview-0-skills-release-notes'), 'release-notes', 'Library copy sticky title shows only skill name');
+    const panel = findById(preview, 'file-panel-plugins')!;
+    assert.ok(panel, 'Library copy renders inside #pfile-preview-*');
+    assert.equal(findNode(panel, el => (el.attrs.id ?? '').startsWith('file-close-')), undefined, 'embedded Library panel has no inner close button');
+    const nestedChooser = findNode(panel, el => el.tag === 'select');
+    assert.ok(nestedChooser, 'differing live copy preserves nested holder chooser');
+    assert.notEqual(nestedChooser!.attrs['aria-label'], findById(preview, 'pfile-copy-0-skills-release-notes')!.attrs['aria-label'], 'nested chooser uses distinct accessible name');
+    const tabs = findAll(preview, el => el.attrs.role === 'tab');
+    assert.equal(tabs.length, 2, 'multi-file skill tabs preserved inside embedded panel');
+    tabs[1]!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    page = renderedRoot!;
+    assert.equal(stickyTitleOf(page, 'pfile-preview-0-skills-release-notes'), 'release-notes', 'selecting second file tab in Library copy never contradicts outer sticky title');
+
+    // Escape returns from Library copy to Plugin copy and focuses the copy selector, restoring "<skill>: SKILL.md".
+    dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false });
+    page = renderedRoot!;
+    assert.equal(findById(page, 'file-panel-plugins'), undefined, 'Escape exits Library copy back to Plugin copy');
+    assert.ok(findById(page, 'pfile-preview-0-skills-release-notes'), 'Escape keeps the outer preview open on Plugin copy');
+    assert.equal(stickyTitleOf(page, 'pfile-preview-0-skills-release-notes'), 'release-notes: SKILL.md', 'returning to Plugin copy restores filename in sticky title');
+    assert.ok(findById(page, 'pfile-copy-0-skills-release-notes')!.focused > 0, 'Escape focuses the copy selector');
+
+    // Switch back to Library copy, then close via outer × -> clears Library file state and returns focus to pfile-*, reopening starts on Plugin copy.
+    (findById(page, 'pfile-copy-0-skills-release-notes') as unknown as { onchange?: (e: { target: { value: string } }) => void }).onchange!({ target: { value: 'library' } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    page = renderedRoot!;
+    assert.ok(findById(page, 'file-panel-plugins'));
+    findById(page, 'pfile-close-0-skills-release-notes')!.click();
+    page = renderedRoot!;
+    assert.equal(findById(page, 'pfile-preview-0-skills-release-notes'), undefined);
+    assert.equal(findById(page, 'file-panel-plugins'), undefined);
+    assert.ok(findById(page, 'pfile-0-skills-release-notes')!.focused > 0, 'outer × returns focus to row trigger');
+    findById(page, 'pfile-0-skills-release-notes')!.click();
+    page = renderedRoot!;
+    assert.equal(findById(page, 'file-panel-plugins'), undefined, 'reopening starts cleanly on Plugin copy');
+    findById(page, 'pfile-close-0-skills-release-notes')!.click();
+
+    // 1 plugin copy -> "Plugin copy"; deleted -> "Last kept Library copy"; staged-only & unlinked -> no copy selector.
+    for (const [key, expected] of [
+      ['single-copy', ['Plugin copy', 'Library copy']],
+      ['del-skill', ['Plugin copy', 'Last kept Library copy']],
+      ['staged-only', null],
+      ['unlinked-skill', null],
+    ] as const) {
+      findById(renderedRoot!, `pfile-0-skills-${key}`)!.click();
+      const sel = findById(renderedRoot!, `pfile-copy-0-skills-${key}`);
+      assert.deepEqual(sel ? findAll(sel, el => el.tag === 'option').map(textOf) : null, expected, `copy selector options for ${key}`);
+      findById(renderedRoot!, `pfile-close-0-skills-${key}`)!.click();
+    }
+
+    // Residual fallback Its items row still keeps its own .row-file-btn and non-embedded close button.
+    const fallback = findNode(renderedRoot!, el => el.className.includes('plugin-items-section'))!;
+    const residualBtn = findById(fallback, 'file-skills-residual-gone')!;
+    assert.ok(residualBtn, 'residual fallback row keeps its own .row-file-btn');
+    residualBtn.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const residualPanel = findById(renderedRoot!, 'file-panel-plugins')!;
+    assert.ok(findById(residualPanel, 'file-close-skills-residual-gone'), 'residual fallback panel keeps its own close button');
+    dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false });
+
+    // CSS assertions: muted Open in the Library link + wrapping track-constrained row Update buttons.
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.plugin-part-actions\s*>\s*\.plugin-part-link\s*\{[^}]*color:\s*var\(--ink-soft\)[^}]*white-space:\s*nowrap/);
+    assert.match(css, /\.plugin-part-actions\s*>\s*\.btn\s*\{[^}]*white-space:\s*normal/);
+    assert.match(css, /\.plugin-parts\s+li\s*>\s*\.plugin-part-differs\s*>\s*\.btn\s*(?:,\s*\.plugin-part-actions\s*>\s*\.btn\s*)?\{[^}]*white-space:\s*normal/);
+  } finally {
+    setRenderer(() => {});
+    delete api.skillVersionFile;
+    delete api.skillFoundFile;
+    afterPluginPageDrawn();
+  }
+});
+
+test('Hooks-only plugin page shows Hooks only wording in item-only tools across Off, kept-out, unrecorded, projected notIn, and loaded remote detail, while non-exclusive plugins keep truthful wording', async () => {
+  const { notInWhy } = await import('../src/pluginstatus.ts');
+  const { componentsFrom } = await import('../src/pluginoutcomes.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const hooksComp = { skills: 0, commands: 0, agents: 0, hooks: true, hooksOnly: true, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: ['claude-cli' as HarnessId], startHooksIn: ['claude-cli' as HarnessId], promptHooksIn: [], sessionTextHooks: ['claude-cli' as HarnessId] };
+  const hook = { declaredIn: '/m/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo hi' } };
+  const renderState = (opts: { swEntry?: { on: boolean; except: HarnessId[] }; withCatalogComp?: boolean; catalogComp?: typeof hooksComp | ReturnType<typeof componentsFrom>; detail?: PluginDetail; notIn?: MarketplaceView['items'] }) => {
+    setup(tools);
+    const catalogComp = opts.withCatalogComp === false ? undefined : (opts.catalogComp ?? hooksComp);
+    const entry: MarketplaceView = {
+      source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'sprint-brief', version: '1.0.0', description: 'Brief.', folder: opts.withCatalogComp === false ? undefined : 'plugins/sprint-brief', ...(catalogComp ? { components: catalogComp } : {}) }],
+      states: { 'sprint-brief': {} },
+      ...(opts.notIn ? { items: opts.notIn } : {}),
+    };
+    if (opts.detail) market.details.set('/markets/team\u0000sprint-brief', { reading: false, value: opts.detail });
+    const base = baseView(tools, entry);
+    const sw: MarketplaceView = {
+      ...entry,
+      switches: {
+        'sprint-brief': {
+          ...(opts.swEntry ? { entry: opts.swEntry } : {}),
+          tools: Object.fromEntries(tools.map(tool => [tool, owedTo(opts.swEntry, tool, toolNow(base, entry, 'sprint-brief', tool, catalogComp, false), tools)])),
+        },
+      },
+    };
+    const page = renderPage({ ...base, marketplaces: [sw] }, sw);
+    return Object.fromEntries((['pi-cli', 'opencode-cli', 'antigravity-cli'] as const).map(tool => {
+      const box = findNode(page, el => el.className.split(/\s+/).includes('plugin-tool') && el.attrs['data-tool'] === tool)!;
+      const stateEl = findNode(box, el => el.className.split(/\s+/).includes('plugin-tool-state'))!;
+      const boxBtn = findById(box, `pbox-0-sprint-brief-${tool}`)!;
+      return [tool, { text: textOf(stateEl), tip: boxBtn.attrs.title }];
+    }));
+  };
+  const expected = {
+    'pi-cli': { text: 'Hooks only; Pi takes no plugins.', tip: 'Hooks only; Pi takes no plugins.' },
+    'opencode-cli': { text: 'Hooks only; OpenCode takes no plugins.', tip: 'Hooks only; OpenCode takes no plugins.' },
+    'antigravity-cli': { text: 'Hooks only; Antigravity takes no plugins.', tip: 'Hooks only; Antigravity takes no plugins.' },
+  };
+  const pureDetail: PluginDetail = {
+    skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [hook],
+    hooksByTool: { 'claude-cli': [hook] }, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+  };
+
+  assert.deepEqual(renderState({ swEntry: { on: false, except: [] } }), expected, 'Off hooks-only plugin');
+  assert.deepEqual(renderState({ swEntry: { on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'] } }), expected, 'kept-out hooks-only plugin');
+  assert.deepEqual(renderState({}), expected, 'unrecorded hooks-only plugin');
+  assert.deepEqual(renderState({
+    swEntry: { on: true, except: [] },
+    notIn: {
+      'sprint-brief': {
+        lines: [], on: { 'pi-cli': 0, 'opencode-cli': 0, 'antigravity-cli': 0 }, of: { 'pi-cli': 0, 'opencode-cli': 0, 'antigravity-cli': 0 },
+        notIn: {
+          'pi-cli': { reasons: notInWhy('pi-cli', 'sprint-brief', []), tickHelps: false },
+          'opencode-cli': { reasons: notInWhy('opencode-cli', 'sprint-brief', []), tickHelps: false },
+          'antigravity-cli': { reasons: notInWhy('antigravity-cli', 'sprint-brief', []), tickHelps: false },
+        },
+      },
+    },
+  }), expected, 'recorded wanted hooks-only plugin with projected generic notIn');
+  assert.deepEqual(renderState({ withCatalogComp: false, detail: pureDetail }), expected, 'remote hooks-only plugin once detail loads');
+
+  // Hooks + language server must NOT over-claim "Hooks only" either from remote detail or from catalog components pre-detail.
+  const lspDetail: PluginDetail = { ...pureDetail, lspServers: ['pyright'] };
+  for (const [label, res] of [
+    ['remote detail', renderState({ withCatalogComp: false, detail: lspDetail })],
+    ['catalog components pre-detail', renderState({ catalogComp: componentsFrom(lspDetail) })],
+  ] as const) {
+    assert.doesNotMatch(res['pi-cli'].text, /^Hooks only;/, `${label}: hooks + language server does not over-claim Hooks only`);
+    assert.doesNotMatch(res['pi-cli'].text, /\(hooks\)/, `${label}: hooks + language server does not say (hooks) alone`);
+    assert.match(res['pi-cli'].text, /sprint-brief has no skill, agent or MCP server/);
+  }
 });

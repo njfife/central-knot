@@ -307,10 +307,10 @@ function pluginRow(
           : null;
         return h('span.plugin-row-line', {}, about ? h('span.plugin-row-about', { title: about }, about) : null, meta);
       })(),
-      // A tool on another version or with another copy, on its own line under that, with Update for every tool that is behind.
-      behind || updates.length ? h('span.plugin-row-update', {},
+      // A tool on another version or with another copy, on its own line under that, with Update for every tool that is behind (omitted while selecting).
+      behind || (!select && updates.length) ? h('span.plugin-row-update', {},
         behind ? versionNote(h('span', {}, behind.charAt(0).toUpperCase() + behind.slice(1)), '.plugin-row-warning') : null,
-        updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`, { row: true, disabled: !!select, icon: true }) : null) : null),
+        !select && updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`, { row: true, icon: true }) : null) : null),
     view.tools.map(tool => {
       const cell = markCell(view, entry, plugin, tool, marketIndex, compareTo, !!select);
       if (tool === firstItems) cell.className = `${cell.className} plugin-col-items-start`.trim();
@@ -407,7 +407,7 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
   return parts.length ? h('div.market-filter', {}, parts) : null;
 }
 
-const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off. In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
+const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off (a dotted unplug mark means off there, kept installed). In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
 const ALL_TOOLS_CARD = `On puts it in all tools that take it. Off turns it off in all tools; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
 
@@ -476,8 +476,8 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     : toolRow;
   // With more than one plugin behind, one button runs every update in this marketplace at once, those the filter hides too.
   const behind = view.canWrite ? entry.plugins.filter(plugin => updateOps(view, entry, plugin).length) : [];
-  const updateAll = behind.length > 1 ? h('p.market-hint', {}, icon('refresh-cw', 13, 'tone-warning'), h('span', {}, `${behind.length} plugins have an update. `,
-    button({ variant: 'link', size: 'micro', id: `market-update-all-${marketIndex}`, label: 'Update all', disabled: acting() || !!sel, attrs: { title: updateAllTitle(view, entry, behind, shown) },
+  const updateAll = !sel && behind.length > 1 ? h('p.market-hint', {}, icon('refresh-cw', 13, 'tone-warning'), h('span', {}, `${behind.length} plugins have an update. `,
+    button({ variant: 'link', size: 'micro', id: `market-update-all-${marketIndex}`, label: 'Update all', disabled: acting(), attrs: { title: updateAllTitle(view, entry, behind, shown) },
       onclick: () => void applyPluginOps(behind.flatMap(plugin => updateOps(view, entry, plugin))) }))) : null;
   const cantOf = (p: PluginView) => { const st = states.get(p.name)!; return !st.selectable && (sel || (someCan && !viewStopped(view) && !!entry.switches?.[p.name])) ? st.cant : undefined; };
   const table = shown.length

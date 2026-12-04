@@ -125,7 +125,7 @@ export const updatesRun = () => !!pluginUpdates.view?.on && !pluginUpdates.view.
 export function markOf(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, offered: string | undefined) {
   const detail = shownDetail(pluginKey(entry.source, plugin.name));
   return toolMark(view, entry, plugin.name, tool, entry.switches?.[plugin.name]?.tools[tool],
-    { outdated: outdated(entry, plugin.name, tool, offered, detail) && !cantUninstall(view, entry, plugin.name, tool), stale: copyStale(entry, plugin.name, tool, offered, detail), auto: updatesRun() });
+    { outdated: outdated(entry, plugin.name, tool, offered, detail) && !cantUninstall(view, entry, plugin.name, tool), stale: copyStale(entry, plugin.name, tool, offered, detail), auto: updatesRun(), components: componentsOf(entry, plugin) });
 }
 
 /** One tool's effective mark on the marketplace list: converts confirmed instructions-only `absent` cells to `cannot` across all tools, shared by markCell and legend. */
@@ -137,7 +137,7 @@ export function gridMarkOf(view: PluginsView, entry: MarketplaceView, plugin: Pl
 /** One tool's box verdict for a plugin, shared by markCell (`grid = true`), toolBox (`grid = false`), and Harnesses' Plugins tab. */
 export function boxVerdict(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, offered: string | undefined, grid = false) {
   const { mark, words } = (grid ? gridMarkOf : markOf)(view, entry, plugin, tool, offered);
-  const box = boxOf(view, entry, plugin.name, tool, { mark, words });
+  const box = boxOf(view, entry, plugin.name, tool, { mark, words }, componentsOf(entry, plugin));
   const onlyIns = onlyInstructionsNow(entry, plugin) && !box.ticked && (!grid || mark !== 'kept-off');
   const off = box.off ?? (onlyIns ? ONLY_INSTRUCTIONS : undefined);
   const canLetIn = !box.ticked && !box.held && mark !== 'kept-off' && !onlyIns;
@@ -193,8 +193,7 @@ function waitingCell(entry: MarketplaceView, plugin: PluginView, tool: HarnessId
 /**
  * One tool's box for one plugin on the list: actionable cells render as native checkbox buttons that stop click propagation
  * and toggle that single tool, preserving list glyphs (`missing`, `waits`, `kept-off`, `not-brought`) and mixed `minus`;
- * held or disabled cells (`cannot`, `unknown`, `not-known`, `parts-waiting`, preview-only, stuck, instructions-only `let-in`)
- * stay quiet and non-interactive. `selecting` disables per-tool boxes while bulk Select mode is active.
+ * held, disabled, or bulk-Select (`selecting`) settled cells stay quiet non-interactive read-only marks (`span.cell-plain`).
  */
 export function markCell(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined, selecting = false) {
   const id = `pcell-${marketIndex}-${plugin.name}-${tool}`;
@@ -205,17 +204,17 @@ export function markCell(view: PluginsView, entry: MarketplaceView, plugin: Plug
   const { look, glyph } = some
     ? { ...(mark === 'stays' ? MARK_LOOKS.stays : MARK_LOOKS.items), glyph: () => icon('minus', 16) }
     : MARK_LOOKS[mark];
-  if (box.held || off) {
-    const label = box.held ? words : `${words} ${off}`;
+  if (box.held || off || selecting) {
+    const label = box.held ? words : off ? `${words} ${off}` : words;
     return h('div.ov-cell', { role: 'cell' }, h(`span.cell-button.cell-mark.cell-plain.${look}`, { id, role: 'img', title: label, 'aria-label': label, 'data-state': mark }, glyph()));
   }
   const label = `${words} ${boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`;
   const busy = pluginBusy(entry.source, plugin.name);
   return h('div.ov-cell', { role: 'cell' }, h(`button.cell-button.cell-box.${look}`, {
     type: 'button', id, role: 'checkbox', 'aria-checked': some ? 'mixed' : String(box.ticked),
-    'aria-label': label, title: selecting ? 'Done ends selecting' : label, 'data-state': mark,
-    disabled: selecting || busy,
-    onclick: (event: Event) => { event.stopPropagation(); if (!selecting && !busy) turnPlugin(entry, plugin.name, box.ticked ? 'keep-out' : 'let-in', tool); },
+    'aria-label': label, title: label, 'data-state': mark,
+    disabled: busy,
+    onclick: (event: Event) => { event.stopPropagation(); if (!busy) turnPlugin(entry, plugin.name, box.ticked ? 'keep-out' : 'let-in', tool); },
   }, glyph()));
 }
 
@@ -383,11 +382,13 @@ export function updateButton(ops: PluginOp[], id: string, { row = false, itemRow
   const whole = named('update'), items = named('update-items');
   const title = [whole && `Updates it in ${whole} now. An update can’t be undone.`,
     items && `Brings its items up to date from the plugin now, in ${items}; History can undo each.`];
-  const where = tools.length > 2 ? `${tools.length} tools` : andList(tools.map(tool => names[tool]));
+  const wholeTools = [...new Set(ops.filter(op => op.action === 'update').map(op => op.tool))];
+  const whereTools = (list: HarnessId[]) => (list.length > 2 ? `${list.length} tools` : andList(list.map(tool => names[tool])));
+  const where = whereTools(tools);
   const label = !itemRow ? `Update in ${where}`
-    : whole && items ? 'Update from plugin'
-    : whole ? `Update plugin in ${where}`
-    : `Update plugin items in ${where}`;
+    : whole && items ? `Update plugin in ${whereTools(wholeTools)} and Library items`
+    : whole ? `Update plugin in ${whereTools(wholeTools)}`
+    : 'Update Library items';
   // On a list row it is a link, so the row keeps its height, and a click on it doesn't open the plugin.
   const control = button({ variant: row ? 'link' : 'outline', size: row ? 'micro' : 'small', icon: showIcon ? 'refresh-cw' : undefined, id, disabled: disabled || acting(),
     label, attrs: { title: title.filter(Boolean).join(' ') },
