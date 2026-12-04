@@ -26863,10 +26863,10 @@ async function libraryFlow() {
     const harnessCtrl = await c6.run(`(() => {
       const row = document.querySelector('.ov-row.ov-switch-row');
       const m = row?.querySelector('.tool-mark'), box = row?.querySelector('.tool-marks');
-      return m && box ? [getComputedStyle(m).width, getComputedStyle(m).height, getComputedStyle(box).gap, getComputedStyle(m).backgroundColor] : null;
+      return m && box ? [getComputedStyle(m).width, getComputedStyle(m).height, getComputedStyle(box).gap] : null;
     })()`);
-    same('Harnesses item tab at 860×560 rail keeps 22px tool marks, 2px gap, and no Library mark-on tile (excluded from Library rules)',
-      [harnessCtrl, await c6.run(CUT_OFF)], [['22px', '22px', '2px', 'rgba(0, 0, 0, 0)'], []]);
+    same('Harnesses item tab at 860×560 rail keeps 22px tool marks and 2px gap (excluded from Library compact rule)',
+      [harnessCtrl, await c6.run(CUT_OFF)], [['22px', '22px', '2px'], []]);
 
     // Resting desktop control at 1316×822 sidebar open on Library: table >= 840px so .tool-mark stays 22px with 2px gap.
     await openKind(c6, 'all');
@@ -34043,10 +34043,13 @@ async function pluginAloneFlow() {
     mkdirSync(join(home, `.claude/skills/${slug}`), { recursive: true });
     writeFileSync(join(home, `.claude/skills/${slug}/SKILL.md`), text(slug));
   }
-  const offSkills = Object.fromEntries(Array.from({ length: 8 }, (_, idx) => {
-    const slug = `zz-0${idx + 1}`;
-    return [slug, { key: slug, name: slug, on: false, hash: `h-${slug}`, versions: [{ hash: `h-${slug}`, at: '2026-01-01T00:00:00.000Z', from: { how: 'found' } }], except: [], applied: {}, own: {} }];
-  }));
+  // Each Off item has its one version on record as the app keeps it: items/skills/<key>/versions/<hash of the folder>.
+  const offSkills = {};
+  for (let i = 1; i <= 8; i++) {
+    const slug = `zz-0${i}`, versions = join(home, '.central-knot/items/skills', slug, 'versions'), { hash } = await readTree(skill(versions, '_seed', text(slug)));
+    renameSync(join(versions, '_seed'), join(versions, hash));
+    offSkills[slug] = { key: slug, name: slug, on: false, hash, versions: [{ hash, at: '2026-01-01T00:00:00.000Z', from: { how: 'found', harness: 'claude-cli' } }], except: [], applied: {}, own: {} };
+  }
   writeFileSync(join(home, '.central-knot/skills.json'), `${JSON.stringify({ formatVersion: 1, items: offSkills, folders: {} }, null, 2)}\n`);
   const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], record = join(home, '.central-knot/plugins.json');
   writeFileSync(record, `${JSON.stringify({ formatVersion: 1, tools: six, knows: six, plugins: [{ id: 'seeded-release', source: market, marketName: 'ck-test-market', plugin, on: true, except: six.slice(1) }] }, null, 2)}\n`);

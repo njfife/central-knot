@@ -772,7 +772,10 @@ function reveal(t: Table, row: ItemRow | PluginRow) {
 function openFromAway(view: View, id: string) {
   markOpen(view, id);
   rerender();
-  requestAnimationFrame(() => document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' }));
+  requestAnimationFrame(() => {
+    document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' });
+    settleAfterOwnScroll(id);
+  });
 }
 /** The Library's segment as drawn: the kind chosen (app.ts state.libraryKind), or All where no tool here can hold it. */
 export const segment = (): PageKind | 'all' => (state.home && state.libraryKind !== 'all' && heldKinds(state.home).includes(state.libraryKind) ? state.libraryKind : 'all');
@@ -1357,8 +1360,7 @@ function revealUnderRow(id: string) {
   requestAnimationFrame(() => {
     const rowEl = document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest('.scroll'), under = rowEl?.nextElementSibling;
     if (rowEl && list && under?.classList.contains('details')) revealInline(rowEl, under, list);
-    settledOpen = undefined;
-    settleOpenRow();
+    settleAfterOwnScroll(id);
   });
 }
 /**
@@ -1368,8 +1370,9 @@ function revealUnderRow(id: string) {
 let settledOpen: { key: string; box: string; height: number; underH: number; inline: boolean; view: typeof market.view; top: number; touched: boolean } | undefined;
 /**
  * A frame after each layout pass, once a redraw has put its scroll places back: shows the whole panel of the Library's open plugin
- * row again (revealInline) when the window shrank, the row left the dock, or the marketplace listing came and the panel grew. Never
- * once the list's offset has moved since the row opened or was last revealed (the person scrolled), nor during Put only's handoff.
+ * row again (revealInline), while some of its row is still in view, when the window shrank, the row left the dock, or the panel grew
+ * with a new marketplace view (any: a Refresh, a read again, the one an action returns). Never once the list's offset has moved
+ * since the row opened or the app last scrolled to it (the person scrolled), nor during Put only's handoff.
  */
 function settleOpenRow() {
   const id = views.library.comparing, key = `${state.home?.home}\0${state.visit}\0${segment()}\0${id}`, main = document.getElementById('main');
@@ -1382,8 +1385,13 @@ function settleOpenRow() {
     view: market.view, top, touched: false };
   if (prev && (prev.touched || Math.abs(top - prev.top) > 1)) { settledOpen = { ...now, touched: true }; return; }
   const shrank = prev && now.box !== prev.box && now.height < prev.height - 1, grew = prev && now.view !== prev.view && now.underH > prev.underH + 1;
-  if (panel && prev && (shrank || grew || !prev.inline)) revealInline(rowEl, panel, list);
+  const lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect(), inView = rr.bottom > lr.top && rr.top < lr.bottom;
+  if (panel && prev && inView && (shrank || grew || !prev.inline)) revealInline(rowEl, panel, list);
   settledOpen = { ...now, top: list.scrollTop };
+}
+/** After the app itself scrolled to row `id` (its opening, a link to it): if it is the Library's open row, its record starts there. */
+function settleAfterOwnScroll(id: string) {
+  if (id === views.library.comparing) { settledOpen = undefined; settleOpenRow(); }
 }
 afterLayout(() => requestAnimationFrame(settleOpenRow));
 /**

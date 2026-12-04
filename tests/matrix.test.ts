@@ -95,7 +95,7 @@ Object.assign(globalThis, {
 await import('../src/settingspage.ts');
 const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, rerender, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
 const { h, runAfterLayout } = await import('../src/dom.ts');
-const { backFromFiles, closeFilesList, emptyList, findInHome, flipInHarness, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
+const { backFromFiles, closeFilesList, emptyList, findInHome, flipInHarness, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, showRow, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { offsetsNow } = await import('../src/places.ts');
 const { namesMarked, settleFileBox } = await import('../src/filepanel.ts');
 const { drop, endRun } = await import('../src/clicklist.ts');
@@ -7152,7 +7152,39 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       flushFrames();
       assert.equal(listTop(), 140, 'leaving the dock at the same list height reveals the panel under the row');
 
-      // 5. Delayed listing settlement AND detail-read settlement with nonzero saved scrollTop, then manual scroll guard.
+      // 4b. A docked row that a shrink leaves wholly below the list stays out of view when it comes back under its row: the row starts
+      // at 100 + 400 = 500, past the list's end at 100 + 352 = 452, where past = 388 and room = 392 would otherwise pull it up.
+      findById(drawnTree!, `open-${id}`)!.click(); // close
+      flushFrames();
+      state.wide = true;
+      geom.listH = 560; geom.rowTop = 400; geom.underH = 300; geom.mainW = 1260; geom.mainH = 760;
+      redrawLikeRenderer(0);
+      findById(drawnTree!, `open-${id}`)!.click(); // open docked, the row in view
+      flushFrames();
+      state.wide = false;
+      geom.mainW = 804; geom.mainH = 500; geom.listH = 352;
+      redrawLikeRenderer();
+      flushFrames();
+      assert.equal(listTop(), 0, 'a row wholly below the list after it leaves the dock is not pulled back into view');
+
+      // 4c. A link opens the row (a notice's name: showRow) and the app scrolls it up a frame later (here to 100); that scroll is the
+      // app's, not the person's, so a later shrink still reveals the panel.
+      findById(drawnTree!, `open-${id}`)!.click(); // close
+      flushFrames();
+      geom.listH = 600; geom.rowTop = 240; geom.underH = 300; geom.mainW = 1084; geom.mainH = 760;
+      redrawLikeRenderer(0);
+      showRow('skills', 'release-helper@team/release-notes');
+      const linked = drawnTree!.querySelector(`.ov-row[data-key="${id}"]`)!;
+      linked.scrollIntoView = () => { drawnTree!.querySelector('.scroll')!.scrollTop = 100; applyLayout(drawnTree!, 100); };
+      flushFrames();
+      assert.equal(listTop(), 100, 'the link scrolls its row up the list');
+      geom.mainW = 804; geom.mainH = 500; geom.listH = 352;
+      redrawLikeRenderer();
+      flushFrames();
+      // The row starts at 100 + 240 - 100 = 240: past = (240 + 40 + 300) - 452 = 128, room = 240 - 100 - 8 = 132 -> 100 + 128 = 228.
+      assert.equal(listTop(), 228, 'a shrink after a link opened the row reveals its panel');
+
+      // 5. A listing that arrives after the row opened, at a nonzero saved scrollTop; growth with the same listing; then the person's scroll.
       findById(drawnTree!, `open-${id}`)!.click(); // close
       flushFrames();
       market.read.data = undefined;
@@ -7181,11 +7213,16 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       redrawLikeRenderer();
       flushFrames();
       assert.equal(listTop(), 150, 'ordinary redraw preserves manual scroll position');
+      // A file opened under another row (alpha's own mark) is revealed under alpha; the person's scroll of the plugin row still holds.
+      findById(drawnTree!, 'file-skills-alpha')!.click();
+      await settled();
+      flushFrames();
+      assert.equal(listTop(), 150, 'opening another row’s file leaves the list where the person put it');
       market.read.data = makeMarket('0.4.3');
       geom.mainW = 760; geom.mainH = 440; geom.listH = 300; geom.underH = 290;
       redrawLikeRenderer();
       flushFrames();
-      assert.equal(listTop(), 150, 'after manual scroll, neither shrink nor listing growth moves scrollTop even while open row remains visible');
+      assert.equal(listTop(), 150, 'after manual scroll and another row’s file, neither shrink nor a new listing moves scrollTop while the open row remains visible');
 
       // Ordinary non-plugin row is excluded from automatic shrink settle.
       findById(drawnTree!, `open-${id}`)!.click(); // close plugin row
