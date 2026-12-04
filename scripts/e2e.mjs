@@ -3920,6 +3920,34 @@ async function practiceFlow() {
   same('#profile-more menu opens cleanly below trigger on Rename, steps via ArrowDown, closes on Escape to #profile-more, and exits cleanly via Tab and Shift+Tab',
     [moreOpened, afterMoreDown, afterMoreEsc, afterMoreTab, afterMoreShiftTab],
     [[true, 'Rename', 'Delete…', 'profile-rename', true], 'profile-delete', [false, 'profile-more'], [false, true], [false, 'profile-more']]);
+  // Real pointer click on an item checkbox while #profile-actions-menu is open must close the menu AND save the checkbox edit once to profiles.json.
+  await a.click('#profile-more');
+  await a.run(`(() => {
+    window.__ckStandupChanges = 0;
+    const onChange = ev => { if (ev.target?.id === 'pf-skill:standup') window.__ckStandupChanges++; };
+    window.__ckStopStandupCount = () => document.removeEventListener('change', onChange, true);
+    document.addEventListener('change', onChange, true);
+  })()`);
+  const standupBox = await a.run(`(() => {
+    const r = document.querySelector('.pf-row[data-item="skill:standup"] .pf-tick')?.getBoundingClientRect();
+    return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null;
+  })()`);
+  for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+    await a.send('Input.dispatchMouseEvent', { type, x: standupBox?.x ?? 0, y: standupBox?.y ?? 0, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+  }
+  await wait(120);
+  await a.settle();
+  const standupChangeCount = await a.run(`(() => { window.__ckStopStandupCount?.(); return window.__ckStandupChanges; })()`);
+  const savedAfterOutsideClick = JSON.parse(readFileSync(join(practice, '.central-knot/profiles.json'), 'utf8'))
+    .profiles.find(p => p.name === 'Incident')?.items ?? [];
+  same('real pointer click on an item checkbox while #profile-actions-menu is open closes the menu and saves the checkbox edit once to profiles.json',
+    [await a.exists('#profile-actions-menu'), await a.run(`!!document.getElementById('pf-skill:standup')?.checked`), standupChangeCount, savedAfterOutsideClick],
+    [false, true, 1, ['skill:notes', 'skill:standup']]);
+  // Restore Incident to notes-only for the rest of practiceFlow.
+  if (await a.run(`!!document.getElementById('pf-skill:standup')?.checked`)) {
+    await a.click('#pf-skill\\:standup');
+    await a.settle();
+  }
   await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'handoff'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
   same('Find finds a row by the words of its description', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:notes']);
   await a.click('#profile-find-clear'); await a.settle();
@@ -4818,7 +4846,7 @@ async function practiceFlow() {
   same('unticking Copilot CLI saves at once and changes no tool; toggle summary, Tools (?), header, Changes 4, row state Out of Copilot CLI, and list fraction all stay truthful',
     [await a.all('#pf-tools-panel input', 'e.checked'), allFolders(), await a.text('#profile-tools-toggle'), await a.text('#profile-tools-info-card'),
       await a.text('.profile-header p'), await stateShown('notes'), await a.text('#profile-changes'), await a.text('.profile-row.selected .list-fraction')],
-    [[true, false, true], toolsBefore, 'Tools (2 of 3 · Copilot CLI left out)', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 left out of Copilot CLI', 'Out of Copilot CLI', 'Changes 4', '1 item · 2 tools']);
+    [[true, false, true], toolsBefore, 'Tools (2 of 3 · no Copilot CLI)', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 left out of Copilot CLI', 'Out of Copilot CLI', 'Changes 4', '1 item · 2 tools']);
   await a.click('#profile-changes');
   same('Changes truthfully lists Turns off (3) and Changes tools (1: notes Out of Copilot CLI)',
     [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
@@ -31303,11 +31331,12 @@ async function stillLoadsFlow() {
         noHint: !hint,
         noBareButtons: !document.getElementById('profile-rename') && !document.getElementById('profile-delete'),
         markWithWord,
+        controlsOneRow: Math.abs(swr.top - tr.top) <= 4 && swr.top >= pr.bottom - 1,
         noOverlap: !overlap(pr, ar) && !overlap(swr, ar) && !overlap(tr, ar) && !overlap(swr, tr),
         moreOutline: more.classList.contains('outline') && more.classList.contains('small') };
     })()`);
-    same('combined Changes headline, attached (?), visually-hidden duplicate h2, folded tools chip, and compact More fit without overlap at 860×528', geom,
-      { ok: true, text: combinedLine, h2VisuallyHidden: true, pickerNamed: true, pFits: true, swFits: true, toolsFits: true, actsFits: true, noHint: true, noBareButtons: true, markWithWord: true, noOverlap: true, moreOutline: true });
+    same('combined Changes headline, attached (?), visually-hidden duplicate h2, single-row controls with folded tools chip, and compact More fit without overlap at 860×528', geom,
+      { ok: true, text: combinedLine, h2VisuallyHidden: true, pickerNamed: true, pFits: true, swFits: true, toolsFits: true, actsFits: true, noHint: true, noBareButtons: true, markWithWord: true, controlsOneRow: true, noOverlap: true, moreOutline: true });
     await checkCard(b, 'profile-preview-info', combinedCard, 'combined Changes headline (?) card opens cleanly at 860×528');
   });
   await b.click('#profile-all-items');
@@ -31420,7 +31449,7 @@ async function stillLoadsFlow() {
       toolsAligned: Math.abs(ar.right - cr.right) <= 1,
       statefulState: benchState.textContent ?? '',
       pillText: pill.textContent?.trim() ?? '',
-      directInfoText: pad01State.textContent?.trim() ?? '',
+      directInfoText: [...pad01State.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim(),
       directHasMark: !!pad01State.querySelector('.info-mark'),
       directNoOverflow: pad01State.scrollWidth <= pad01State.clientWidth + 1,
     };
@@ -31473,7 +31502,7 @@ async function stillLoadsFlow() {
       const sc = split && getComputedStyle(split).overflowY === 'auto' ? split : document.getElementById('profile-scroll');
       if (sc) sc.scrollTop = 0;
       const hdr = sc?.id === 'profiles-split' ? sc.querySelector('.profile-header') : null;
-      const h2r = document.querySelector('.profile-header h2')?.getBoundingClientRect();
+      const h2 = document.querySelector('.profile-header h2'), h2r = h2?.getBoundingClientRect();
       const status = document.getElementById('status');
       const scr = sc?.getBoundingClientRect(), sr = status?.getBoundingClientRect();
       const floor = Math.min(scr?.bottom ?? Infinity, sr?.top ?? Infinity);
@@ -31486,13 +31515,49 @@ async function stillLoadsFlow() {
         noFound: !document.getElementById('pf-found'),
         noProfileTools: !document.getElementById('pf-tools-panel'),
         noItemTools: !document.querySelector('.pf-item-tools'),
-        h2Hidden: !!(h2r && h2r.width <= 1 && h2r.height <= 1),
+        h2ChangedVisible: !!(h2r && h2r.width > 40 && h2?.querySelector('.profile-changed-word')),
         visibleRows,
       };
     })()`);
-    same('at 860×560 in unfiltered Changes (folds closed), zero #pf-found/expanded tools/duplicate h2 and at least 6 data rows fit above #status',
-      [changesRows.noFound, changesRows.noProfileTools, changesRows.noItemTools, changesRows.h2Hidden, changesRows.visibleRows >= 6],
+    same('at 860×560 in unfiltered Changes (folds closed), zero #pf-found/expanded tools, changed h2 visible, and at least 6 data rows fit above #status',
+      [changesRows.noFound, changesRows.noProfileTools, changesRows.noItemTools, changesRows.h2ChangedVisible, changesRows.visibleRows >= 6],
       [true, true, true, true, true]);
+    // Scroll several screens down Changes with Tools closed, then expand #profile-tools-toggle:
+    // #pf-tools-panel and #pf-tool-codex-cli must be immediately visible & clickable inside the sticky header without scrolling back up.
+    await b.run(`(() => { const s = document.getElementById('profiles-split'); if (s) s.scrollTop = 360; })()`);
+    await b.click('#profile-tools-toggle');
+    const scrolledTools = await b.run(`(() => {
+      const s = document.getElementById('profiles-split'), hdr = document.querySelector('.profile-header');
+      const panel = document.getElementById('pf-tools-panel'), input = document.getElementById('pf-tool-codex-cli');
+      const tick = input?.closest('.tick'), status = document.getElementById('status');
+      if (!s || !hdr || !panel || !input || !tick || !status) return { ok: false };
+      const pr = panel.getBoundingClientRect(), tr = tick.getBoundingClientRect(), sr = status.getBoundingClientRect();
+      const cx = Math.round((tr.left + tr.right) / 2), cy = Math.round((tr.top + tr.bottom) / 2);
+      const hit = document.elementFromPoint(cx, cy);
+      return {
+        ok: true,
+        stayedScrolled: s.scrollTop >= 300,
+        insideHeader: hdr.contains(panel),
+        panelVisible: pr.height > 0 && pr.top >= 0 && pr.bottom <= sr.top + 1,
+        codexVisible: tr.height > 0 && tr.top >= 0 && tr.bottom <= sr.top + 1 && tr.left >= 0 && tr.right <= window.innerWidth + 1,
+        codexClickable: !!(hit && (hit === tick || tick.contains(hit))),
+        cx, cy,
+      };
+    })()`);
+    same('scrolling down Changes at 860×560 and opening Tools keeps #pf-tools-panel and #pf-tool-codex-cli immediately visible and clickable without scrolling',
+      [scrolledTools.ok, scrolledTools.stayedScrolled, scrolledTools.insideHeader, scrolledTools.panelVisible, scrolledTools.codexVisible, scrolledTools.codexClickable],
+      [true, true, true, true, true, true]);
+    if (scrolledTools.codexClickable) {
+      for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) {
+        await b.send('Input.dispatchMouseEvent', { type, x: scrolledTools.cx, y: scrolledTools.cy, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+      }
+      await bDone();
+      same('clicking #pf-tool-codex-cli from the scrolled sticky header toggles Codex off cleanly',
+        await b.run(`!!document.getElementById('pf-tool-codex-cli')?.checked`), false);
+      await b.click('#pf-tool-codex-cli');
+      await bDone();
+    }
+    await b.click('#profile-tools-toggle');
   });
   await b.click('#profile-all-items');
   // Untick Codex profile-wide so 6 profile tool ticks + long keep-out preview appear together with closed #pf-found at 860×528, and verify first data row's tick and name are usable inside the active scroller below sticky headings and above status bar.

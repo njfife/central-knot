@@ -2,8 +2,8 @@
 // shows each profile, `· N tools` where it applies to fewer than every managed tool, and which are in use, or while none is, the
 // one in use by match before (while Apply or recovery can act on it) else the one last switched to, `Changed` (profileplan.ts profileNow: it is titled, picked and named in the status bar `Everyday ·
 // changed`, and opened by default) (folding to a one-line picker under 880 px); the open profile shows a short header line with its full preview behind `(?)` when the card adds a
-// clause, a `Changes N / All M` switch and folded `Tools (…)` summary toggle with its `(?)` (expanding `#pf-tools-panel` below the header, mutually exclusive with per-item `ownTools`),
-// a `More` actions menu (`Rename`, `Delete…`), defaulting not-in-use profiles to a pinned Changes view grouped `Turns on`, `Turns off`, then `Changes tools` (unified `listedChanges`, appending newly changing rows on Refresh for ordinary previews, reconciling profile-wide tool edits, and syncing live while keeping hand-reverted rows in place reading "No change" once Apply is offered), Find with kind jumps, a closed fold (`#pf-found`, shown in All and during active Find) of items found in tools not in Central Knot yet (with a soft note while open and writable, file marks, shared Add/Choose…, inline `libraryCopyQuestion` surface `'profiles'`, and `unseen` refusal reasons), and every item it can tick under its kind, each with its description after its name, muted and cut where
+// clause, a `Changes N / All M` switch and folded `Tools (…)` summary toggle with its `(?)` on one controls row (expanding `#pf-tools-panel` inside the sticky header, mutually exclusive with per-item `ownTools`),
+// a `More` actions menu (`Rename`, `Delete…`), defaulting not-in-use profiles to a pinned Changes view grouped `Turns on`, `Turns off`, then `Changes tools` (unified `listedChanges`, appending newly changing rows on Refresh for ordinary previews, reconciling profile-wide tool edits via `reconcileToolsPin`, and syncing live while keeping hand-reverted rows in place reading "No change" once Apply is offered), Find with kind jumps, a closed fold (`#pf-found`, shown in All and during active Find) of items found in tools not in Central Knot yet (with a soft note while open and writable, file marks, shared Add/Choose…, inline `libraryCopyQuestion` surface `'profiles'`, and `unseen` refusal reasons), and every item it can tick under its kind, each with its description after its name, muted and cut where
 // room runs out (whole on the name's hover): the library's items, each ticked one with its own tools behind a button that says
 // where it isn't (ownTools: one row open at a time), and when `switchesPluginItems` is true each plugin's item
 // some tool has, from its plugin, with under its name each tool that doesn't switch it (copyNote, shared-name detail behind
@@ -134,7 +134,7 @@ const pinChanges = (profile: Profile, { on, off, retooled }: Plan['changes'], li
 const markTouched = (id: string) => {
   if (profileState.changes?.live && !profileState.changes.touched?.includes(id)) profileState.changes.touched = [...profileState.changes.touched ?? [], id];
 };
-/** Syncs an open Changes pin to `live`: ordinary previews append newly changing rows; live (`changed`) pins drop reverted tool/Library rows, move changed-direction rows, and keep hand-reverted `touched` rows in place. */
+/** Syncs an open Changes pin to `live` during render: ordinary previews append newly changing rows (profile-wide tool saves reconcile through `reconcileToolsPin`); live (`changed`) pins drop reverted tool/Library rows, move changed-direction rows, and keep hand-reverted `touched` rows in place. */
 function syncPin(pin: NonNullable<typeof profileState.changes>, live: Plan['changes'], promote = false) {
   if (!pin.live && !promote) {
     const seen = new Set([...pin.on, ...pin.off, ...pin.retooled]);
@@ -246,14 +246,14 @@ function nameTitle(label: string, title: string, mark?: HTMLElement, kindWord?: 
 let toolsOpen: string | undefined;
 let profileToolsOpen: string | undefined;
 /** Open `#profile-actions-menu` scope (`home`, `visit`, `profileId`), cleared on scope change, outside click, Escape, Tab, or read-only. */
-let actionsScope: FoundScope | undefined;
+let actionsScope: VisitScope | undefined;
 /** Found-items fold state scoped by home, visit and open profile (never persisted): open override, open copy chooser (`page:key`), and current scope. */
 let foundOpen: boolean | undefined;
 let choosingFound: string | undefined;
-interface FoundScope { home: string; visit: number; profileId: string }
-let foundScope: FoundScope | undefined;
-const scopeMatches = (a: FoundScope | undefined, b: FoundScope) => !!a && a.home === b.home && a.visit === b.visit && a.profileId === b.profileId;
-const sameScope = (scope: FoundScope) => state.page === 'profiles' && state.home?.home === scope.home && state.visit === scope.visit && openProfile()?.id === scope.profileId;
+interface VisitScope { home: string; visit: number; profileId: string }
+let foundScope: VisitScope | undefined;
+const scopeMatches = (a: VisitScope | undefined, b: VisitScope) => !!a && a.home === b.home && a.visit === b.visit && a.profileId === b.profileId;
+const sameScope = (scope: VisitScope) => state.page === 'profiles' && state.home?.home === scope.home && state.visit === scope.visit && openProfile()?.id === scope.profileId;
 const chooserOpen = () => !!choosingFound && !!document.getElementById(`pf-found-compare-${choosingFound.replace(':', '-')}`);
 const foundMatches = (list: readonly FoundEntry[]) => (find ? list.filter(({ facts }) => matches(`${facts.name} ${facts.description}`)) : [...list]);
 const matchItem = (item: LiveItem) => matches(`${item.name} ${descriptionOf(item)}`);
@@ -559,30 +559,32 @@ const toolsCard = (profile: Profile, mode: ToolsMode, omitted: HarnessId[]) => {
   const verb = mode === 'other' ? 'Switching' : 'Applying';
   return `Profile and item ticks save to ${profile.name} at once and leave your tools as they are${until}. ${verb} writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.${omitted.length ? ` Leaves out ${andList(omitted.map(tool => toolNames[tool]))}.` : ''}`;
 };
-/** Concise summary label for `#profile-tools-toggle` in `.profile-subtitle`. */
+/** Concise summary label for `#profile-tools-toggle` on `.profile-controls` (names a single omitted tool; keeps 2+ omissions short with full names in `title`/`aria-label`). */
 function profileToolsLabel(tools: readonly HarnessId[], ticked: readonly HarnessId[]) {
   if (!tools.length) return 'Tools (none)';
   const omitted = tools.filter(tool => !ticked.includes(tool));
   if (!omitted.length) return tools.length === 1 ? `Tools (${toolNames[tools[0]!]})` : `Tools (all ${tools.length})`;
   if (!ticked.length) return `Tools (0 of ${tools.length})`;
-  if (omitted.length <= 2) return `Tools (${ticked.length} of ${tools.length} · ${andList(omitted.map(tool => toolNames[tool]))} left out)`;
-  return `Tools (${ticked.length} of ${tools.length} · ${omitted.length} left out)`;
+  if (omitted.length === 1) return `Tools (${ticked.length} of ${tools.length} · no ${toolNames[omitted[0]!]})`;
+  return `Tools (${ticked.length} of ${tools.length})`;
 }
-/** Compact profile-wide Tools disclosure toggle + always-reachable `(?)` in `.profile-subtitle`. */
+/** Compact profile-wide Tools disclosure toggle + always-reachable `(?)` on `.profile-controls`. */
 function profileToolsControl(profile: Profile, mode: ToolsMode) {
   const tools = managed(), ticked = toolsOf(profile, tools), omitted = tools.filter(tool => !ticked.includes(tool));
   const key = profileToolsKey(profile), open = profileToolsOpen === key, summary = profileToolsLabel(tools, ticked);
+  const omittedNames = omitted.length ? andList(omitted.map(tool => toolNames[tool])) : '';
+  const ariaSummary = omitted.length > 1 && ticked.length ? `${summary} (${omittedNames} left out)` : summary;
   return h('span.pf-tools-control', {},
     h(`button.pf-tools-chip${omitted.length ? '.pf-tools-chip-partial' : ''}`, {
       type: 'button', id: 'profile-tools-toggle', 'aria-expanded': String(open),
-      'aria-controls': open ? 'pf-tools-panel' : undefined, 'aria-label': `Tools for ${profile.name}: ${summary}`,
-      title: `${open ? 'Hide' : 'Choose'} which tools ${profile.name} applies to`,
+      'aria-controls': open ? 'pf-tools-panel' : undefined, 'aria-label': `Tools for ${profile.name}: ${ariaSummary}`,
+      title: `${open ? 'Hide' : 'Choose'} which tools ${profile.name} applies to${omittedNames ? ` (leaves out ${omittedNames})` : ''}`,
       onclick: () => { if (open) profileToolsOpen = undefined; else { profileToolsOpen = key; toolsOpen = undefined; } rerender(); },
     }, summary, icon(open ? 'chevron-up' : 'chevron-down', 12)),
     infoMark('profile-tools-info', 'Tools for this profile', toolsCard(profile, mode, omitted)));
 }
-/** Reconciles an ordinary (`!live`) Changes pin after a saved profile-wide tool edit: moves group-changing/dropped rows and removes reverted tool-only rows while keeping hand-pinned on/off rows. */
-function reconcileToolsPin(before: Profile, scope: FoundScope, dropped: ReadonlySet<string>) {
+/** Reconciles an ordinary (`!live`) Changes pin after a saved profile-wide tool edit: moves group-changing rows, drops rows whose change disappeared because their eligible tool(s) were excluded or dropped, and keeps hand-edited membership rows in place. */
+function reconcileToolsPin(before: Profile, scope: VisitScope) {
   const pin = profileState.changes;
   if (!sameScope(scope) || !pin || pin.live || pin.home !== scope.home || pin.profileId !== scope.profileId) return;
   const saved = profiles().profiles.find(each => each.id === before.id);
@@ -592,26 +594,26 @@ function reconcileToolsPin(before: Profile, scope: FoundScope, dropped: Readonly
     && saved.items.length === before.items.length && saved.items.every((id, at) => id === before.items[at])) return;
   const allNow = items(), pluggedNow = plugins(), visibleNow = listedPlugins(saved, pluggedNow);
   const changedNow = saved.id === now().changed?.id, plan = planOf(saved, allNow, pluggedNow), live = plan.changes;
+  const wasInBefore = planOf(before, allNow, pluggedNow).changes.byId;
   const inOn = new Set(live.on.map(e => e.id)), inOff = new Set(live.off.map(e => e.id)), inRetooled = new Set(live.retooled.map(e => e.id));
-  const gone = new Set([...dropped].filter(id => !saved.items.includes(id)));
   const merge = (had: string[], target: { id: string }[], keep: (id: string) => boolean) => {
     const kept = had.filter(keep);
     return [...kept, ...target.map(e => e.id).filter(id => !kept.includes(id))];
   };
   const reconciled = {
     ...pin,
-    on: merge(pin.on, live.on, id => !inOff.has(id) && !inRetooled.has(id) && (!gone.has(id) || inOn.has(id))),
-    off: merge(pin.off, live.off, id => !inOn.has(id) && !inRetooled.has(id) && (!gone.has(id) || inOff.has(id))),
+    on: merge(pin.on, live.on, id => !inOff.has(id) && !inRetooled.has(id) && (inOn.has(id) || !wasInBefore.has(id))),
+    off: merge(pin.off, live.off, id => !inOn.has(id) && !inRetooled.has(id) && (inOff.has(id) || !wasInBefore.has(id))),
     retooled: merge(pin.retooled, live.retooled, id => inRetooled.has(id)),
   };
   profileState.changes = pinActive(reconciled, allNow, visibleNow, plan, changedNow)?.synced;
   rerender();
 }
 /**
- * The tools the profile applies to, one box a managed tool (profileplan.ts withTool), shown while `#profile-tools-toggle` is open
+ * The tools the profile applies to, one box a managed tool (profileplan.ts withTool), shown inside `.profile-header` while `#profile-tools-toggle` is open
  * (kept mounted across its save so the edited checkbox regains focus after busy).
  */
-function toolsStrip(profile: Profile, scope: FoundScope, changed = false) {
+function toolsStrip(profile: Profile, scope: VisitScope, changed = false) {
   if (profileToolsOpen !== profileToolsKey(profile)) return null;
   const tools = managed(), ticked = toolsOf(profile, tools);
   const act = changed ? `Applying ${profile.name}` : `Switching to ${profile.name}`;
@@ -625,9 +627,8 @@ function toolsStrip(profile: Profile, scope: FoundScope, changed = false) {
         onchange: () => {
           const edit = toolsEdit(profile, items(), tool, !on);
           if (edit.items) closeDroppedTools(profile, edit.items);
-          const dropped = new Set(edit.items ? profile.items.filter(id => !edit.items!.includes(id)) : []);
           const hadOrdinaryPin = !!profileState.changes && !profileState.changes.live && profileState.changes.home === scope.home && profileState.changes.profileId === scope.profileId;
-          void saveProfileDef({ id: profile.id, ...edit }).then(() => { if (hadOrdinaryPin) reconcileToolsPin(profile, scope, dropped); });
+          void saveProfileDef({ id: profile.id, ...edit }).then(() => { if (hadOrdinaryPin) reconcileToolsPin(profile, scope); });
         } }, brandMark(tool, 14), name);
     }) : h('span.tone-muted', {}, 'No managed tools yet.'));
 }
@@ -660,7 +661,7 @@ function pinActive(pin: NonNullable<typeof profileState.changes>, all: LiveItem[
 }
 
 /** Scoped `focus` hook shared by Profiles' direct `Add`, inline `Use this copy`, and their `Undo`; leaves Changes for All when an already-ticked item would vanish from Changes, and reopens `#pf-found` when Undo returns the item to Found. */
-function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: FoundScope): Pick<Click, 'focus'> {
+function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: VisitScope): Pick<Click, 'focus'> {
   return {
     focus: () => {
       if (!sameScope(scope)) return '';
@@ -690,7 +691,7 @@ function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: FoundSco
 }
 
 /** Adds a found item in place via Library's `turnOnRow` + `applyClick` (skipping Library's clickList so Profiles stays busy-gated on one item at a time), pinning the open profile so Add never switches away from a default-opened profile. */
-async function addFound(page: PageKind, kind: ItemKind, key: string, scope: FoundScope) {
+async function addFound(page: PageKind, kind: ItemKind, key: string, scope: VisitScope) {
   profileState.open = scope.profileId;
   const base = turnOnRow(page, key, false);
   if (!base) {
@@ -834,7 +835,7 @@ function switchButton(profile: Profile, plan: Plan, all: LiveItem[], plugged: Pl
 }
 
 /** Compact More actions popup holding Rename and Delete…, reusing status-menu styling and arrow-key navigation with one Tab stop. */
-function profileMoreMenu(profile: Profile, scope: FoundScope) {
+function profileMoreMenu(profile: Profile, scope: VisitScope) {
   const open = scopeMatches(actionsScope, scope) && canEditProfiles();
   const menu = !open ? null : h('div.pf-menu.pf-more-menu', {
     id: 'profile-actions-menu', role: 'menu', 'aria-label': 'Profile actions',
@@ -859,7 +860,7 @@ function profileMoreMenu(profile: Profile, scope: FoundScope) {
 }
 
 /** The header's actions: Delete's confirmation while it is asked, a hint while renaming, else Switch/Apply and More (Rename, Delete…). */
-function headerActions(profile: Profile, primary: HTMLElement | null, scope: FoundScope): (Node | null)[] {
+function headerActions(profile: Profile, primary: HTMLElement | null, scope: VisitScope): (Node | null)[] {
   if (profileState.confirmDelete === profile.id) return deleteActions(profile);
   if (profileState.renaming === profile.id) return [h('span.profile-confirm.tone-muted', {}, 'Enter to save · Esc to cancel')];
   return [primary, profileMoreMenu(profile, scope)];
@@ -875,7 +876,7 @@ function changedWord(profile: Profile, canSwitchBack: boolean, inferred: boolean
 
 type FoundRowEntry = FoundEntry & { row: ReturnType<typeof rowByKey> };
 /** The Found-items fold (`#pf-found`): one calm closed line; when open, its writable note, rows, file panels and inline copy question. */
-function foundFold(entries: readonly FoundRowEntry[], allCount: number, isOpen: boolean, scope: FoundScope,
+function foundFold(entries: readonly FoundRowEntry[], allCount: number, isOpen: boolean, scope: VisitScope,
   files: { marks: readonly (FileMark | undefined)[]; chosen?: FoundRowEntry; question: ReturnType<typeof libraryCopyQuestion>; panel: ReturnType<typeof placePanel> }): HTMLElement | null {
   if (!entries.length) return null;
   const addableEntries = entries.filter(entry => !!entry.row && canAdd(entry.row));
@@ -910,7 +911,7 @@ function foundFold(entries: readonly FoundRowEntry[], allCount: number, isOpen: 
   return el;
 }
 
-/** The open profile: its header (short line with `(?)` when the card adds a clause and `Changes N / All M` switch, Rename, Delete…), setup step when empty, Find, and the items. */
+/** The open profile: its header (short line with `(?)` when the card adds a clause, `Changes N / All M` and folded `Tools (…)` controls row, primary action and `More` menu, plus `#pf-tools-panel` inside the header when expanded), setup step when empty, Find, and the items. */
 function profileDetail(profile: Profile) {
   const all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged);
   if (profileState.changes && (profileState.changes.profileId !== profile.id || profileState.changes.home !== state.home!.home)) profileState.changes = undefined;
@@ -948,7 +949,7 @@ function profileDetail(profile: Profile) {
     h(`button.pf-view-seg${!pinned ? '.pf-view-on' : ''}`, { type: 'button', id: 'profile-all-items', 'aria-pressed': String(!pinned),
       onclick: () => { if (pinned) { profileState.open = profile.id; profileState.changes = undefined; rerender(); } } },
       'All ', h('span.chip-count', {}, String(allCount)))) : null;
-  const scope: FoundScope = { home: state.home!.home, visit: state.visit, profileId: profile.id };
+  const scope: VisitScope = { home: state.home!.home, visit: state.visit, profileId: profile.id };
   if (!scopeMatches(foundScope, scope)) { foundScope = scope; foundOpen = undefined; choosingFound = undefined; }
   if (actionsScope && (!scopeMatches(actionsScope, scope) || !canEditProfiles() || profileState.renaming === profile.id || profileState.confirmDelete === profile.id)) actionsScope = undefined;
   const showFound = !pinned || !!find;
@@ -989,12 +990,13 @@ function profileDetail(profile: Profile) {
   };
   const foundEl = showFound ? foundFold(foundEntries, allFound.length, isOpen, scope, { marks: foundMarks, chosen: chosenEntry, question: openQuestion, panel: file }) : null;
   return h(`div.detail-column${pinned ? '.pf-changes-view' : ''}`, {},
-    // The title's (?) card opens below the whole header, clear of Switch/Apply, which it speaks of.
+    // The title's (?) card opens below the whole header, clear of Switch/Apply, which it speaks of; #pf-tools-panel mounts inside .profile-header so it stays visible when sticky under 880 px.
     h('div.pane-header.profile-header', { 'data-info-block': true }, icon('sliders-horizontal', 16, 'tone-muted'),
       h('div.pane-title', {}, title,
-        h('div.profile-subtitle', { 'data-info-block': true }, previewNode, previewCard, viewToggle, profileToolsControl(profile, toolsMode))),
-      h('div.detail-actions.profile-actions', {}, ...headerActions(profile, primary, scope))),
-    toolsStrip(profile, scope, applyVerb),
+        h('div.profile-subtitle', { 'data-info-block': true }, previewNode, previewCard,
+          h('div.profile-controls', {}, viewToggle, profileToolsControl(profile, toolsMode)))),
+      h('div.detail-actions.profile-actions', {}, ...headerActions(profile, primary, scope)),
+      toolsStrip(profile, scope, applyVerb)),
     !switchable(profile, all, plugged) ? h('div.band.band-help', { role: 'note' }, icon('info', 14, 'tone-muted'), h('span.band-text', {}, `Nothing is in ${profile.name} yet. Tick at least one item to ${changed ? 'apply' : 'switch to'} it, or start from what is on now.`),
       button({ variant: 'primary', size: 'small', label: 'Start from what’s on now', id: 'profile-from-now', disabled: !canEditProfiles(),
         attrs: { title: profile.switchesPluginItems ? 'Tick every skill, MCP server and agent that is on now' : 'Tick every skill, MCP server and agent of yours that is on now' },
@@ -1171,7 +1173,7 @@ function wrapExpandable(profile: Profile, itemBtn: HTMLElement, changes: ReturnT
  */
 function menuChoice(profile: Profile, isInUse: boolean, name: string, all: LiveItem[], plugged: PluginLive[]) {
   const empty = !switchable(profile, all, plugged), preview = empty ? '' : switchPreview(profile, all, plugged).card;
-  return h('button.pf-menu-item', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(isInUse), id: `status-profile-${profile.id}`, disabled: !canEditProfiles() || empty,
+  return h('button.pf-menu-item', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(isInUse), id: `status-profile-${profile.id}`, 'data-profile-id': profile.id, disabled: !canEditProfiles() || empty,
     title: empty ? `${profile.name} has nothing in it yet. Tick what it should have on, on the Profiles page.` : `${profile.name} · ${preview}`,
     onclick: (event: MouseEvent) => switchFromBar(event, profile.id, isInUse) },
     h('span.pf-menu-tick', {}, isInUse ? icon('check', 14) : null),
@@ -1295,11 +1297,12 @@ export function profileStatus(): HTMLElement | null {
       icon('chevron-up', 12, 'status-profile-chevron')),
     menu);
 }
-// A click outside `#profile-actions-menu` (capture phase so info/file marks that stop bubbling still close it) lets the click land before redrawing.
+// A click outside `#profile-actions-menu` (capture phase so info/file marks that stop bubbling still close it) defers redraw to a macrotask so native checkbox toggles and change handlers fire on live DOM before closing.
 document.addEventListener('click', event => {
   if (!actionsScope || (event.target as Element | null)?.closest?.('.pf-more-wrap')) return;
+  const scope = actionsScope;
   actionsScope = undefined;
-  queueMicrotask(() => { if (!actionsScope && document.getElementById('profile-actions-menu')) rerender(); });
+  setTimeout(() => { if (!actionsScope && sameScope(scope) && document.getElementById('profile-actions-menu')) rerender(); }, 0);
 }, true);
 // A click anywhere else closes the status bar's profile menu.
 document.addEventListener('click', event => { if (menuOpen && !(event.target as Element).closest?.('.status-profile-wrap')) { closeMenu(); rerender(); } });

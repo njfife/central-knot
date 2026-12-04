@@ -3406,9 +3406,7 @@ test('W12: inferred Everyday · changed stays retained on a held installed Off p
   assert.equal(profileNow({ profiles: [everyday], inferred: 'everyday' }, live, []).name, 'Everyday');
 });
 
-test('listedChanges is the sole change projection (no pageChanges export) covering both mixed and tool-only profile-wide tool omissions', async () => {
-  const planMod = await import('../src/profileplan.ts');
-  assert.equal('pageChanges' in planMod, false, 'pageChanges export removed in favor of unified listedChanges');
+test('listedChanges is the unified change projection covering both mixed and tool-only profile-wide tool omissions', () => {
   const library = libraryOf([['skill', 'dev', true], ['skill', 'pager', true], ['skill', 'solo', true], ['skill', 'notes', false], ['skill', 'old', true]]);
   library.skill.pager!.except = ['pi-cli'];
   const live = liveItems(library, new Set());

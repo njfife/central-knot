@@ -2642,7 +2642,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Their pane header and toolbars span the pane (the Skills files view caps its own) */
 .profiles-split .detail-column .pane-header, .profiles-split .detail-column > .bands { max-width: none; }
 .profiles-split .toolbar-end { border-left: 0; padding-left: 0; gap: 8px; }
-.profile-subtitle { display: flex; align-items: center; gap: 4px 6px; min-width: 0; flex-wrap: wrap; }
+/* Summary prose sits on its own line; [Changes | All] and [Tools (…) (?)] stay paired on one controls row beneath it */
+.profile-subtitle { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.profile-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; max-width: 100%; }
 .profile-subtitle .pf-mark-keep > .info-wrap { margin-left: 2px; vertical-align: middle; }
 .profile-subtitle .info-mark { width: 18px; height: 16px; }
 /* Profiles Find toolbar: input stays usable while the result count and kind jumps share the line or wrap cleanly */
@@ -2677,8 +2679,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) { flex-wrap: wrap; align-items: flex-start; row-gap: 6px; }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) > svg { margin-top: 1px; }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) > .band-text { max-width: calc(100% - 20px); }
-/* A profile's Tools strip: one tick box a managed tool, wrapping onto a second line in a narrow window */
-.pf-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+/* A profile's Tools strip inside .profile-header: spans edge to edge below the controls row so it stays visible when sticky under 880 px */
+.pf-tools { flex: 1 0 calc(100% + 32px); margin: 0 -16px -12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
 .pf-tools-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
 :is(.pf-tools, .pf-item-tools) .tick { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; cursor: pointer; }
 :is(.pf-tools, .pf-item-tools) .tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -2702,11 +2704,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .profiles-split .profile-header > .icon { display: none; }
   .profiles-split .profile-header .pane-title > h2:not(:has(.profile-changed-word)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
   .profiles-split .pf-head, .profiles-split .pf-section { position: static; }
-  .profiles-split .pf-tools { padding-block: 4px; }
+  .profiles-split .pf-tools { margin-bottom: -6px; padding-block: 4px; }
 }
 
 /* Profiles table: each library item with its box, and what a switch does to it */
 .pf-scroll { display: flex; flex-direction: column; container-type: inline-size; }
+/* 60px reserves the right-aligned per-row Tools button / quiet dash slot so .pf-state cells and the Switching column header line up cleanly across stateful and state-free rows */
 .pf-table { --pf-tools-col: 60px; display: flex; flex-direction: column; }
 .pf-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 37px; box-shadow: inset 0 -1px 0 var(--control-line); }
 .pf-row, .pf-row .hidden-input, .pf-found-fold > summary, .pf-found-row, .pf-found-row button { scroll-margin-top: 88px; scroll-margin-bottom: 12px; }
@@ -2777,6 +2780,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pf-included .pf-tick { color: var(--ink); }
 /* What a switch does to the row: blank where nothing changes, the ink's own weight where it turns on or off (the blue is a link's);
+   right padding reserves .pf-tail's 12px right padding + 8px gap (20px) + --pf-tools-col so direct .pf-state cells and .pf-head align with .pf-tail > .pf-state;
    wide enough at 1316 with the sidebar open for "Turns off in Codex and Pi" on one line, wrapping only past that */
 .pf-state { padding: 6px calc(20px + var(--pf-tools-col)) 6px 16px; max-width: clamp(208px, 42cqi, 360px); font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
 .pf-state > .info-wrap { margin-left: 2px; vertical-align: middle; }
