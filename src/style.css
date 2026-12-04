@@ -1626,8 +1626,9 @@ span.ins-confirm { margin-top: 0; }
 .signin-cell .signin-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
 .signin-words .btn { flex: none; }
 .signin-words .btn.ghost { color: var(--accent-ink); }
-/* Quiet check button for Connected, No sign-in needed, Signed in and Local server (mcpsigninpage.ts cellView), reachable by hover/focus. */
+/* Quiet check button for Connected, No sign-in needed and Signed in, and the quiet word Local for a local server (mcpsigninpage.ts cellView), reachable by hover/focus. */
 .info-mark.signin-ok { height: 18px; color: var(--ink-soft); }
+.info-mark.signin-local-cell { width: auto; height: 18px; padding: 0 2px; font: inherit; font-size: 11.5px; line-height: 16px; color: var(--ink-soft); }
 /* A sign-in's button and its Copy, stacked on one edge under the words; each wraps within the column (a word too, where one is wider), its icon left out, so a failed cell never widens its column. */
 .signin-acts { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 4px; }
 .signin-acts .btn { height: auto; max-width: 100%; padding: 2px 4px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
@@ -2486,9 +2487,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /*
  * Hook groups (hookspage.ts toolHooks, and pluginpage.ts sessionHookStrip): a group per origin with its mark, name and where
  * it is turned off on one line, what couldn't be read, and each hook beneath, when it runs and then its command, wrapped
- * whole. The marks (sessionhooks.ts originMark): small dots, a plugin's or an extension's colour one of eight by its name,
- * each at least 4.5:1 against the card in both themes; the person's own, fixed, in the text's colour. Hidden from a screen
- * reader: the name says it.
+ * whole. The marks (hookspage.ts toolHooks): a grey 12px icon of the group's kind, never of which plugin: a gear for the person's
+ * own hooks, boxes for a Pi package, a puzzle piece for a plugin. Hidden from a screen reader: the name says it. Turn off plugin
+ * (.session-plugin-off) sits quietly at the line's end.
  */
 .session-strip { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
 /* Dedicated hooks page (.hooks-page) and instruction card head folds (.hooks-fold): scoped so pluginpage.ts stays unchanged. */
@@ -2520,22 +2521,24 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-page .session-cant-run { color: var(--ink-soft); font-weight: 400; }
 .session-groups { display: flex; flex-direction: column; gap: 8px; }
 .session-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.session-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding-left: 16px; min-width: 0; font-size: 12.5px; color: var(--ink-soft); }
-.session-head > .origin-mark { margin-left: -16px; }
+.session-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding-left: 18px; min-width: 0; font-size: 12.5px; color: var(--ink-soft); }
+.session-head > .origin-mark { margin-left: -18px; }
 .session-in, .session-warning > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; min-width: 0; max-width: 100%; }
 .session-in > .path-text, .session-warning .path-text { min-width: 0; max-width: 100%; }
-/* Quiet link weight matching View source and See what it adds; wraps cleanly beside long plugin names. */
-.session-head > .btn.link { max-width: 100%; height: auto; padding: 0; white-space: normal; text-align: left; }
+/* A group's Turn off plugin in <Tool> (hookspage.ts toolHooks): wraps beside a long plugin name; quiet, at the line's end, so the hooks' own See what it adds and View source lead. */
+.session-head > .btn.link { max-width: 100%; height: auto; padding: 0; white-space: normal; }
 .session-head > .btn.link:focus-visible { outline-offset: 2px; border-radius: 4px; }
-.session-why { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding-left: 16px; font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.session-head > .session-plugin-off { margin-left: auto; justify-content: flex-end; text-align: right; font-size: 11.5px; font-weight: 400; color: var(--ink-soft); text-decoration: none; }
+.session-head > .session-plugin-off:hover:not(:disabled), .session-head > .session-plugin-off:focus-visible { color: var(--ink); text-decoration: underline; }
+.session-why { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding-left: 18px; font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .session-name { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
-.session-warning { display: flex; align-items: flex-start; gap: 4px; padding-left: 16px; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
-.session-hooks { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 2px 16px; }
+.session-warning { display: flex; align-items: flex-start; gap: 4px; padding-left: 18px; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
+.session-hooks { display: flex; flex-direction: column; gap: 4px; padding: 2px 4px 2px 18px; }
 .session-hooks.plugin-session-hooks { padding-left: 4px; }
 /* On a tool's card, drop the right list inset so hook actions and open result/source panels align flush with the strip edge. */
 .ins-card .session-hooks { padding-right: 0; }
 .session-hook, .session-source-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 8px; min-width: 0; }
-.session-source-row > .hook-source { padding-left: 16px; }
+.session-source-row > .hook-source { padding-left: 18px; }
 .session-lead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .session-when { font-size: 12px; color: var(--ink-soft); }
 .session-command { min-width: 0; font-family: var(--mono); font-size: 12px; line-height: 18px; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
@@ -2562,26 +2565,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .hook-source-note { margin: 0; font-size: 12px; color: var(--ink-soft); }
 .plugin-parts li.with-source { grid-template-columns: minmax(120px, max-content) minmax(0, 1fr) auto; align-items: start; }
 .plugin-parts li.with-source > .hook-source { margin-left: 17px; }
-.origin-mark { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--mark); }
-.origin-0 { --mark: #dc2626; }
-.origin-1 { --mark: #c2410c; }
-.origin-2 { --mark: #a16207; }
-.origin-3 { --mark: #15803d; }
-.origin-4 { --mark: #0f766e; }
-.origin-5 { --mark: #0369a1; }
-.origin-6 { --mark: #7c3aed; }
-.origin-7 { --mark: #be185d; }
-.origin-yours { --mark: var(--ink); }
-@media (prefers-color-scheme: dark) {
-  .origin-0 { --mark: #f87171; }
-  .origin-1 { --mark: #fb923c; }
-  .origin-2 { --mark: #facc15; }
-  .origin-3 { --mark: #4ade80; }
-  .origin-4 { --mark: #2dd4bf; }
-  .origin-5 { --mark: #38bdf8; }
-  .origin-6 { --mark: #a78bfa; }
-  .origin-7 { --mark: #f472b6; }
-}
+.origin-mark { flex: none; width: 12px; height: 12px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-soft); }
 .base-copy { background: transparent; border-style: dashed; }
 /* The other files a tool reads with its own (instructionspage.ts otherFiles): one line each, the path shortened in its middle. */
 .ins-parts { display: flex; flex-direction: column; gap: 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; }
@@ -2947,7 +2931,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item { display: flex; align-items: baseline; }
 .pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .pf-menu-change-kind { flex: none; white-space: pre; }
-.pf-menu-change-item { min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
+.pf-menu-change-kept { flex: none; white-space: pre; font-size: 10.5px; }
+.pf-menu-change-item { min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--ink); }
 .pf-menu-changes-more { font-size: 11.5px; color: var(--ink-soft); }
 .pf-menu-changes-note { margin: 0; font-size: 11px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .pf-menu-changes-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }

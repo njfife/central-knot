@@ -19509,7 +19509,7 @@ process.stdin.on('data', chunk => {
   await a.click('#home-actual');
   /** The page as drawn: the tools' columns, and each row's name, plugin and cells' words (a mark and a Copy's label aside). */
   /** A cell's words, as the page's own expression: its text, quiet unchecked/ok mark's accessible name, session bullet, a kept answer's and its time (a mark and a Copy's label aside). */
-  const cellWords = `cell => [...(cell?.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-unchecked') ? node.getAttribute('aria-label') : node.matches('.info-wrap') ? (node.querySelector('.signin-ok')?.getAttribute('aria-label') ?? '') : node.matches('.signin-session-mark') ? node.textContent : node.matches('.signin-keep') ? (node.querySelector('.signin-ok')?.getAttribute('aria-label') ?? (node.firstChild.nodeType === 1 ? node.firstChild.getAttribute('aria-label') : node.firstChild.textContent)) : node.matches('.signin-when') ? node.textContent : '')).join('')`;
+  const cellWords = `cell => [...(cell?.querySelector('.signin-words')?.childNodes ?? [])].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-unchecked') ? node.getAttribute('aria-label') : node.matches('.info-wrap') ? (node.querySelector('.signin-ok, .signin-local-cell')?.getAttribute('aria-label') ?? '') : node.matches('.signin-session-mark') ? node.textContent : node.matches('.signin-keep') ? (node.querySelector('.signin-ok, .signin-local-cell')?.getAttribute('aria-label') ?? (node.firstChild.nodeType === 1 ? node.firstChild.getAttribute('aria-label') : node.firstChild.textContent)) : node.matches('.signin-when') ? node.textContent : '')).join('')`;
   const ROW = `row => [row.querySelector('.signin-server').textContent, row.querySelector('.signin-name > .row-tag')?.textContent ?? '', ...[...row.querySelectorAll('td')].map(${cellWords})]`;
   const page = async () => {
     const tools = await a.all('.signin-head', 'e.dataset.tool');
@@ -19543,7 +19543,7 @@ process.stdin.on('data', chunk => {
    */
   const KEPT = `[...document.querySelectorAll('#mcpsignin-scroll .info-mark')].flatMap(mark => {
     const own = mark.getBoundingClientRect(), cell = mark.closest('th, td, .signin-top').getBoundingClientRect();
-    if (mark.classList.contains('signin-ok')) return own.left >= cell.left - 0.5 && own.right <= cell.right + 0.5 ? [] : [mark.id];
+    if (mark.classList.contains('signin-ok') || mark.classList.contains('signin-local-cell')) return own.left >= cell.left - 0.5 && own.right <= cell.right + 0.5 ? [] : [mark.id];
     const wrap = mark.closest('.info-wrap'), word = [...wrap.parentElement.childNodes].filter(node => node.nodeType === 3 && node.textContent.trim()).at(-1);
     const range = document.createRange();
     if (word) range.selectNodeContents(word); else range.selectNode(wrap.previousElementSibling);
@@ -19669,20 +19669,35 @@ process.stdin.on('data', chunk => {
   same('Local servers fold carries Local’s (?) and its rows omit the repeated Local sublabel',
     [await a.all('.signin-local', '[e.closest("tr").querySelector(".signin-server").textContent, e.firstChild.textContent]'), await a.all('.signin-name .info-mark', 'e.closest("tr").querySelector(".signin-server").textContent'), await a.exists(`tr[data-row="${await rowIdOf('broken (tracker)')}"] .signin-local`), await a.exists('.signin-local-head > #signin-local-fold + .info-wrap > #signin-local-mark')],
     [[], [], false, true]);
-  same('each session-only column has its own (?) with its instruction and what —, ✓ and blank stand for, Copilot CLI’s first saying why its Check can’t run',
+  same('each session-only column has its own (?) with its instruction and what —, Local and blank stand for, Copilot CLI’s first saying why its Check can’t run',
     [await a.all('.signin-head .info-mark', 'e.closest("th").dataset.tool'), await card('signin-session-copilot-cli', 'session-card'), await card('signin-session-antigravity-cli', 'antigravity-card')],
     [['copilot-cli', 'antigravity-cli'],
-      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.',
-      'Sign-in shows only inside a session. — means the tool has the server; ✓ means a local server; blank means it doesn’t.']);
-  same('unchecked Local servers row shows the quiet Local server tick on Antigravity',
-    await a.run(`(() => { const b = document.getElementById('signin-ok-antigravity-cli-notes'); return [b?.getAttribute('aria-label') ?? null, document.getElementById('signin-ok-antigravity-cli-notes-card')?.textContent ?? null]; })()`),
-    ['Local server', 'Local server']);
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; Local means a local server; blank means it doesn’t.',
+      'Sign-in shows only inside a session. — means the tool has the server; Local means a local server; blank means it doesn’t.']);
+  same('unchecked Local servers row shows the quiet Local button on Antigravity (zero SVGs, no #signin-ok-*, keyboard-openable card)',
+    await a.run(`(() => { const b = document.getElementById('signin-local-antigravity-cli-notes'); return [b?.textContent ?? null, !!b?.classList.contains('signin-local-cell'), b?.getAttribute('aria-label') ?? null, b?.querySelectorAll('svg').length ?? -1, document.getElementById('signin-local-antigravity-cli-notes-card')?.textContent ?? null, !!document.getElementById('signin-ok-antigravity-cli-notes'), document.getElementById('signin-cell-antigravity-cli-notes')?.title ?? null]; })()`),
+    ['Local', true, 'Local server', 0, 'In Antigravity. Local server.', false, 'In Antigravity. Local server.']);
+  // Enter on the focused mark, as a keyboard sends it (its key code and carriage return), opens its card.
+  await a.run(`document.getElementById('signin-local-antigravity-cli-notes')?.focus()`);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await a.settle();
+  const agyLocalCardOpen = await a.run(`document.activeElement?.id === 'signin-local-antigravity-cli-notes' && !!document.getElementById('signin-local-antigravity-cli-notes-card')?.matches(':popover-open')`);
+  await a.press('Escape');
+  const agyLocalCardClosed = await a.run(`!!document.getElementById('signin-local-antigravity-cli-notes-card')?.matches(':popover-open')`);
+  await sizeTo(a, 860, 560); await shape(false);
+  same('unchecked Antigravity Local button opens card via keyboard and fits with Local fold open at 860×560',
+    [agyLocalCardOpen, agyLocalCardClosed, ...await a.run(KEPT), ...await a.run(CUT_OFF)], [true, false]);
+  if (shots) {
+    await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); await wait(300);
+    await a.run(`document.getElementById('signin-local-rows')?.scrollIntoView({ block: 'end' })`); await a.shot('w19d-03-mcpsignin-local-unchecked-860-light');
+  }
+  await fullSize(a);
   if (shots) {
     await sizeTo(a, 1316, 819); await shape(false);
     await a.run(`document.getElementById('signin-local-rows')?.scrollIntoView({ block: 'end' })`);
     await a.click('#signin-session-antigravity-cli');
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await wait(300);
-    same('Antigravity (?) card beside Local servers ticks fits at 1316×819 dark', await a.run(CUT_OFF), []);
+    same('Antigravity (?) card beside Local servers’ Local marks fits at 1316×819 dark', await a.run(CUT_OFF), []);
     await a.shot('w17-signin-antigravity-local-card-1316-dark');
     if (await a.run(`!!document.getElementById('signin-session-antigravity-cli-card')?.matches(':popover-open')`)) await a.click('#signin-session-antigravity-cli');
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
@@ -20350,17 +20365,17 @@ process.stdin.on('data', chunk => {
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
   same('Claude Code checked: one sign-in needed, “At least 1: still to check …” behind its (?); its server it couldn’t reach not counted',
-    [...await needed(), (await column('claude-cli')).down], ['Needs sign-in only (1)', 'At least 1: still to check Codex, Pi and OpenCode', 'Couldn’t reach']);
+    [...await needed(), (await column('claude-cli')).down], ['Needs sign-in only (1 tool sign-in)', 'At least 1: still to check Codex, Pi and OpenCode', 'Couldn’t reach']);
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
   same('Codex checked too: oauth needs a sign-in in both, two sign-ins needed with still-to-check behind (?)', [...await needed(), (await column('claude-cli')).oauth, (await codexCell('oauth'))[0]],
-    ['Needs sign-in only (2)', 'At least 2: still to check Pi and OpenCode', 'Needs sign-in', 'Needs sign-in']);
+    ['Needs sign-in only (2 tool sign-ins)', 'At least 2: still to check Pi and OpenCode', 'Needs sign-in', 'Needs sign-in']);
   same('… its (?) is a button of its own after the words', await a.run(`document.querySelector('#signin-needed .info-mark')?.id ?? null`), 'signin-needed-mark');
   const pageFrom = started().length;
   await a.click('#nav-library');
   await a.click('#nav-mcpsignin');
   await wait(500);
-  same('another page and back: the same count, and opening the page started nothing', [(await needed())[0], started().length - pageFrom, existsSync(marker)], ['Needs sign-in only (2)', 0, false]);
+  same('another page and back: the same count, and opening the page started nothing', [(await needed())[0], started().length - pageFrom, existsSync(marker)], ['Needs sign-in only (2 tool sign-ins)', 0, false]);
   await sizeTo(a, ...SMALLEST); await shape(false);
   await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
   same('the rows it counts come first, then the faults; at 860 a counted cell is in sight under the head', [(await order()).slice(0, 2), await a.run(`(() => {
@@ -20381,9 +20396,9 @@ process.stdin.on('data', chunk => {
   writeFileSync(join(said, 'codex.login'), 'accept');
   await a.click(await act('oauth'));
   await until(async () => (await codexCell('oauth'))[0].startsWith('Signed in'), 'Codex’s sign-in of oauth');
-  same('one sign-in made in the same minute as a single-tool check: Needs sign-in only (1), and Signed in keeps its time because per-tool time is tooltip-only',
+  same('one sign-in made in the same minute as a single-tool check: Needs sign-in only (1 tool sign-in), and Signed in keeps its time because per-tool time is tooltip-only',
     [(await needed())[0], (await codexCell('oauth'))[0].startsWith('Signed in '), await a.exists(`${byId(await cellId('codex-cli', 'oauth'))} .signin-when`), (await column('claude-cli')).oauth],
-    ['Needs sign-in only (1)', true, true, 'Needs sign-in']);
+    ['Needs sign-in only (1 tool sign-in)', true, true, 'Needs sign-in']);
   await headShot('one', SMALLEST, 'light');
   await setBack(0);
   // Pi checked, and OpenCode, whose answer can't be read: still to check. OpenCode's read: every column that can be checked here has
@@ -20392,11 +20407,12 @@ process.stdin.on('data', chunk => {
   await checked('pi-cli');
   await a.click('#signin-check-opencode-cli');
   await checked('opencode-cli');
-  same('a column whose check failed is still to check', await needed(), ['Needs sign-in only (3)', 'At least 3: still to check OpenCode']);
+  same('a column whose check failed is still to check', await needed(), ['Needs sign-in only (3 tool sign-ins)', 'At least 3: still to check OpenCode']);
   writeFileSync(join(said, 'opencode'), outputs.opencode);
   await a.click('#signin-check-opencode-cli');
   await checked('opencode-cli');
-  same('every column that can be checked here answered: the count alone, with no hover', await needed(), ['Needs sign-in only (5)', null]);
+  same('every column that can be checked here answered: the count alone, with no hover', await needed(), ['Needs sign-in only (5 tool sign-ins)', null]);
+  await headShot('five', [1316, 822], 'dark'); await headShot('five', [860, 560], 'light');
   await setBack(1);
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
@@ -20441,22 +20457,22 @@ process.stdin.on('data', chunk => {
   same('this home opened again keeps surviving saved counts with dated dashed sidebar badge (no .nav-alert-dot), never revives removed Codex entries, and starts nothing',
     [(await needed())[0], await a.text('#signin-checked'), (await column('codex-cli')).oauth, await a.run(`document.getElementById('nav-mcpsignin')?.title`),
       await a.exists('#nav-mcpsignin .nav-count-saved'), await a.exists('#nav-mcpsignin .nav-alert-dot'), started().length - switchFrom],
-    ['Needs sign-in only (5)', 'Last checked yesterday', 'Not checked', 'MCP sign-in: 5 sign-ins needed · checked yesterday', true, false, 0]);
+    ['Needs sign-in only (5 tool sign-ins)', 'Last checked yesterday', 'Not checked', 'MCP sign-in: 5 sign-ins needed · checked yesterday', true, false, 0]);
   await resetSignin();
   writeFileSync(join(said, 'claude'), outputs.claude);
   rmSync(ports);
 
   // The sidebar counts the sign-ins needed, the page's own count, on every page: in amber with the sidebar open, as a compact
-  // numeric badge at the plug's top right on the rail, in words on its hover. "Needs sign-in only (N)" carries no sliders icon,
+  // numeric badge at the plug's top right on the rail, in words on its hover. "Needs sign-in only (N tool sign-in[s])" carries no sliders icon,
   // shows only rows with a sign-in in hand when pressed, and restores alphabetical order on Show all and second press.
   const badge = () => a.run(`(row => [row.querySelector('.nav-count-warn')?.textContent ?? null, row.title, !!row.querySelector('.nav-alert-dot')])(document.getElementById('nav-mcpsignin'))`);
   const pressed = () => a.run(`document.getElementById('signin-needed-filter')?.getAttribute('aria-pressed') ?? null`);
   same('nothing checked: the sidebar counts no sign-in', await badge(), [null, 'MCP sign-in', false]);
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
-  same('Codex checked: the sidebar counts the sign-in it needs, in words on its hover, and filter pill says Needs sign-in only (1) with no sliders icon',
+  same('Codex checked: the sidebar counts the sign-in it needs, in words on its hover, and filter pill says Needs sign-in only (1 tool sign-in) with no sliders icon',
     [await badge(), await a.exists('#signin-needed-filter svg.icon'), await a.text('#signin-needed-filter')],
-    [['1', 'MCP sign-in: 1 sign-in needed', false], false, 'Needs sign-in only (1)']);
+    [['1', 'MCP sign-in: 1 sign-in needed', false], false, 'Needs sign-in only (1 tool sign-in)']);
   await a.click('#nav-library');
   same('… on another page too', await badge(), ['1', 'MCP sign-in: 1 sign-in needed', false]);
   await a.click('#nav-mcpsignin');
@@ -20486,17 +20502,33 @@ process.stdin.on('data', chunk => {
   await a.click('#signin-needed-filter');
   same('pressed: only the row with a sign-in to make, every column kept, no Local servers, and Show all beside it',
     [await order(), (await page()).tools, await a.exists('#signin-local-fold'), await pressed(), await a.text('#signin-show-all')], [['oauth'], opened.tools, false, 'true', 'Show all']);
+  await sizeTo(a, 860, 560); await shape(false);
+  same('at 860×560 pressed filter pill with unit fits beside Show all with no CUT_OFF or KEPT faults',
+    [...await a.run(CUT_OFF), ...await a.run(KEPT)], []);
+  await fullSize(a);
   writeFileSync(join(said, 'codex.login'), 'accept');
   await a.click(await act('oauth'));
   await until(async () => (await codexCell('oauth'))[0].startsWith('Signed in'), 'Codex’s sign-in of oauth, only the needed rows showing');
-  same('its sign-in made: the row stays, signed in, the head saying none is left, with Show all; the sidebar counts none',
-    [await order(), await a.exists('#signin-needed-filter'), await a.text('#signin-needed-done'), await a.exists('#signin-show-all'), await badge()],
-    [['oauth'], false, 'Showing needed · 0 left', true, [null, 'MCP sign-in', false]]);
+  const done = async () => [await a.text('#signin-needed-done'), await a.run(`document.getElementById('signin-needed-done')?.title ?? null`)];
+  same('its sign-in made, other columns not checked: the row stays, signed in, the head saying no sign-in is reported and its hover what is still to check, with Show all; the sidebar counts none',
+    [await order(), await a.exists('#signin-needed-filter'), ...await done(), await a.exists('#signin-show-all'), await badge()],
+    [['oauth'], false, 'No sign-ins reported', 'Still to check Claude Code, Pi and OpenCode. Copilot CLI and Antigravity: sign in inside a session. Codex couldn’t say for every server. The filtered servers stay in view until Show all.', true, [null, 'MCP sign-in', false]]);
   await stateShots('needed-signed-in');
+  // Those columns checked, none answering that a sign-in is needed: still not none left, as Copilot CLI's and Antigravity's show only
+  // in a session and some servers couldn't be reached (a true zero: tests/mcpsigninpage.test.ts); their own answers put back after.
+  const noneNeeded = { claude: outputs.claude.replaceAll('! Needs authentication', '✔ Connected'), pi: outputs.pi.replaceAll('"needs-auth"', '"connected"'),
+    opencode: outputs.opencode.replace(/⚠ (\S+) \u001b\[90mneeds authentication/g, '✓ $1 \u001b[90mconnected') };
+  for (const [tool, text] of Object.entries(noneNeeded)) writeFileSync(join(said, tool), text);
+  for (const tool of ['claude-cli', 'pi-cli', 'opencode-cli']) { await a.click(`#signin-check-${tool}`); await checked(tool); }
+  same('every column that can be checked here answered, none needing a sign-in: the head still says no sign-in is reported, its hover what is not known',
+    [await order(), ...await done(), await a.exists('#signin-show-all')], [['oauth'], 'No sign-ins reported',
+      'Copilot CLI and Antigravity: sign in inside a session. Claude Code, Codex, Pi and OpenCode couldn’t say for every server. The filtered servers stay in view until Show all.', true]);
+  await stateShots('needed-all-checked');
+  for (const tool of Object.keys(noneNeeded)) writeFileSync(join(said, tool), outputs[tool]);
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
   same('Claude Code checked meanwhile: the count is back, still pressed, and the row it finds needing a sign-in joins', [(await needed())[0], await pressed(), (await order()).sort()],
-    ['Needs sign-in only (2)', 'true', ['issues (tracker)', 'oauth']]);
+    ['Needs sign-in only (2 tool sign-ins)', 'true', ['issues (tracker)', 'oauth']]);
   await a.click('#signin-show-all');
   same('Show all: every row back in alphabetical order, Local servers folded under them, the focus back on the count',
     [(await groups()).map(rows => rows.length), await order(), await a.text('#signin-local-toggle'), await pressed(), await a.run(`document.activeElement?.id`)],
@@ -20512,7 +20544,7 @@ process.stdin.on('data', chunk => {
   await until(async () => (await codexCell('oauth'))[0] === 'Sign-in didn’t finish', 'the refused sign-in, every row showing');
   await a.click('#header-refresh');
   await a.click('#signin-needed-filter');
-  same('pressed again: the rows with a sign-in to make, Local servers not drawn', [(await order()).sort(), (await needed())[0], await a.exists('#signin-local-fold')], [['issues (tracker)', 'oauth'], 'Needs sign-in only (3)', false]);
+  same('pressed again: the rows with a sign-in to make, Local servers not drawn', [(await order()).sort(), (await needed())[0], await a.exists('#signin-local-fold')], [['issues (tracker)', 'oauth'], 'Needs sign-in only (3 tool sign-ins)', false]);
   await sizeTo(a, ...SMALLEST); await shape(false);
   same('at 860 with the sidebar open “Needs sign-in” never breaks at its hyphen, and nothing is cut off', [await a.run(`(() => {
     const kept = [...document.querySelectorAll('.signin-cell')].filter(cell => (${cellWords})(cell) === 'Needs sign-in').map(cell => cell.querySelector('.signin-words > .signin-keep'));
@@ -20613,14 +20645,14 @@ process.stdin.on('data', chunk => {
     await a.click('#signin-check-copilot-cli');
     await checked('copilot-cli');
     const copilotP4 = await column('copilot-cli');
-    same('Copilot protocol-4 reports Connected, Needs sign-in and Sign-in expired while keeping stdio Local server check and Off untouched',
+    same('Copilot protocol-4 reports Connected, Needs sign-in and Sign-in expired while keeping stdio Local button and Off untouched',
       [copilotP4.plain, copilotP4.calendar, copilotP4.oauth, copilotP4.github, copilotP4.notes, copilotP4['off-remote']],
       ['Connected', 'Connected', 'Needs sign-in', 'Sign-in expired', 'Local server', 'Off in Copilot CLI']);
-    same('Copilot Needs sign-in and Sign-in expired are warning tone, counted in Needs sign-in only (N), and Check all (?) Connected note names Copilot CLI',
+    same('Copilot Needs sign-in and Sign-in expired are warning tone, counted in Needs sign-in only (N tool sign-ins), and Check all (?) Connected note names Copilot CLI',
       [await a.run(`document.getElementById(${JSON.stringify(await cellId('copilot-cli', 'github'))}).classList.contains('tone-warning')`),
         await a.run(`document.getElementById(${JSON.stringify(await cellId('copilot-cli', 'oauth'))}).classList.contains('tone-warning')`),
         await needed(), (await card('signin-line-mark', 'copilot-connected-card'))?.split('\n')[1]],
-      [true, true, ['Needs sign-in only (2)', 'At least 2: still to check Claude Code, Codex, Pi and OpenCode'],
+      [true, true, ['Needs sign-in only (2 tool sign-ins)', 'At least 2: still to check Claude Code, Codex, Pi and OpenCode'],
         'Connected: The server answered. Claude Code, Copilot CLI, Pi and OpenCode don’t say whether it needed a sign-in.']);
     const p4Rpc = copilotRpc(), p4Create = p4Rpc.find(e => e.method === 'session.create')?.params ?? {};
     const p4Disabled = p4Create.mcp?.disabledServers ?? [];
@@ -20646,9 +20678,15 @@ process.stdin.on('data', chunk => {
     await copilotShot('s5b-copilot-checked-1316-dark', [1316, 819], 'dark');
     // Checked, Copilot CLI's local copy says Local and its built-in one In a session, each with its hover; pictured with Local
     // servers' summary focused (its ring inside the cell).
-    same('in a checked Copilot CLI column a local copy shows quiet Local server tick and one its check can’t ask about a quiet dash, each with its hover',
-      [copilotP4.notes, copilotP4['github-mcp-server'], await hover('copilot-cli', 'notes'), await hover('copilot-cli', 'github-mcp-server')],
-      ['Local server', '—', 'In Copilot CLI. Local server.', 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server']);
+    same('in a checked Copilot CLI column a local copy shows quiet Local button (zero SVGs) and one its check can’t ask about a quiet dash, each with its hover',
+      [copilotP4.notes, copilotP4['github-mcp-server'], await hover('copilot-cli', 'notes'), await hover('copilot-cli', 'github-mcp-server'),
+        await a.run(`(() => { const b = document.getElementById('signin-local-copilot-cli-notes'); return [b?.textContent ?? null, !!b?.classList.contains('signin-local-cell'), b?.getAttribute('aria-label') ?? null, b?.querySelectorAll('svg').length ?? -1, document.getElementById('signin-local-copilot-cli-notes-card')?.textContent ?? null, !!document.getElementById('signin-ok-copilot-cli-notes')]; })()`)],
+      ['Local server', '—', 'In Copilot CLI. Local server.', 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server',
+        ['Local', true, 'Local server', 0, 'In Copilot CLI. Local server.', false]]);
+    await sizeTo(a, 860, 560); await shape(false);
+    same('checked Copilot CLI Local button fits with Local fold open at 860×560 (zero KEPT and CUT_OFF)',
+      [...await a.run(KEPT), ...await a.run(CUT_OFF)], []);
+    await fullSize(a);
     for (const [[width, height], theme, row] of [[[1316, 822], 'dark', 'notes'], [SMALLEST, 'light', 'github-mcp-server'], [SMALLEST, 'light', 'notes']]) {
       if (!shots) break;
       await sizeTo(a, width, height); await shape(false);
@@ -20673,7 +20711,7 @@ process.stdin.on('data', chunk => {
       [false, true, '—', '—', '—', 'Off in Copilot CLI', false, false, true, false]);
     same('after the fallback, Copilot CLI’s (?) says first why, with no Refresh that would only fall back again, then its in-session words',
       await card('signin-session-copilot-cli', 'copilot-fallback-card'),
-      'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.');
+      'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. — means the tool has the server; Local means a local server; blank means it doesn’t.');
     await copilotShot('s5b-copilot-fallback-860-light', SMALLEST, 'light');
     // Check all after fallback omits a second Copilot spawn, and Connected card stops naming Copilot CLI.
     const rpcBeforeAll = copilotRpc().length, allCallsBefore = called().length;
@@ -20877,7 +20915,7 @@ process.stdin.on('data', chunk => {
     await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI plugin fallback');
     same('a plugin that brings MCP servers: Can’t check here, its card says why and nothing about Refresh',
       [await card('signin-session-copilot-cli', 'copilot-plugin-card'), copilotRpc().length - rpcBeforeScope],
-      ['A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.', 0]);
+      ['A Copilot CLI plugin brings its own MCP servers, or one couldn’t be read, so Central Knot can’t check or sign in here. After removing or fixing the plugin, Refresh, then Check again. Sign in inside a session with /mcp auth <name>. — means the tool has the server; Local means a local server; blank means it doesn’t.', 0]);
     await copilotPictures('cant-check-plugin', 'signin-session-copilot-cli');
     rmSync(join(home, copilotConfigPath), { force: true });
     await a.click('#header-refresh');
@@ -20886,7 +20924,7 @@ process.stdin.on('data', chunk => {
     await until(async () => (await head('copilot-cli')) === 'Copilot CLI\nCan’t check here', 'Copilot CLI too-old fallback');
     same('a Copilot CLI too old at Check: Can’t check here, its card names both versions and says to update, then Refresh',
       await card('signin-session-copilot-cli', 'copilot-old-card'),
-      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.');
+      'Central Knot needs Copilot CLI 1.0.105 or later; this one is 1.0.104. Update Copilot CLI, then Refresh. Sign in inside a session with /mcp auth <name>. — means the tool has the server; Local means a local server; blank means it doesn’t.');
     await copilotPictures('cant-check-too-old', 'signin-session-copilot-cli');
 
     // Restore baseline Copilot 1.0.104 and files for the remaining flow checks.
@@ -21150,7 +21188,7 @@ then(() => { if (mode === 'accept') { console.log('\\nAuthenticated with "' + na
   const rowId = name => a.run(`[...document.querySelectorAll('.signin-table tbody tr[data-row]')].find(row => row.querySelector('.signin-server').textContent === ${JSON.stringify(name)})?.dataset.row`);
   const id = async (part, tool, name) => byId(`signin-${part}-${tool}-${await rowId(name)}`);
   /** A cell as drawn: its words (a mark aside), then each of its buttons' labels and the line under it. */
-  const cell = async (tool, name) => a.run(`(cell => [[...cell.querySelector('.signin-words').childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-unchecked') ? node.getAttribute('aria-label') : node.matches('.info-wrap') ? (node.querySelector('.signin-ok')?.getAttribute('aria-label') ?? '') : node.matches('.signin-session-mark') ? node.textContent : node.matches('.signin-keep') ? (node.firstChild.nodeType === 1 ? node.firstChild.getAttribute('aria-label') : node.firstChild.textContent) : node.matches('.signin-when') ? node.textContent : '')).join(''),
+  const cell = async (tool, name) => a.run(`(cell => [[...cell.querySelector('.signin-words').childNodes].map(node => (node.nodeType === 3 ? node.textContent : node.matches('.signin-unchecked') ? node.getAttribute('aria-label') : node.matches('.info-wrap') ? (node.querySelector('.signin-ok, .signin-local-cell')?.getAttribute('aria-label') ?? '') : node.matches('.signin-session-mark') ? node.textContent : node.matches('.signin-keep') ? (node.firstChild.nodeType === 1 ? node.firstChild.getAttribute('aria-label') : node.firstChild.textContent) : node.matches('.signin-when') ? node.textContent : '')).join(''),
     ...[...cell.querySelectorAll('.btn')].filter(button => !button.closest('.info-wrap')).map(button => button.textContent), cell.querySelector('.signin-command')?.textContent ?? null])(document.querySelector(${JSON.stringify(await id('cell', tool, name))}))`);
   const checkColumn = async tool => {
     await a.click(`#signin-check-${tool}`);
@@ -27795,8 +27833,19 @@ esac
   await a.click('#hooks-fold-claude-cli');
   await a.click('#nav-hooks');
   await showStrips();
-  same('one plugin has one mark in every tool, a dot hidden from a screen reader', await a.run(`(() => { const marks = [...document.querySelectorAll('.session-group')].filter(group => group.querySelector('.session-name').textContent === 'release-helper')
-    .map(group => group.querySelector('.origin-mark')); return [marks.length, new Set(marks.map(mark => mark.className)).size, marks.every(mark => mark.getAttribute('aria-hidden') === 'true' && getComputedStyle(mark).borderRadius === '50%')]; })()`), [2, 1, true]);
+  same('one plugin has one neutral icon mark in every tool, hidden from a screen reader, with zero rainbow origin-0..7 classes', await a.run(`(() => {
+    const marks = [...document.querySelectorAll('.session-group')].filter(group => group.querySelector('.session-name').textContent === 'release-helper')
+      .map(group => group.querySelector('.origin-mark'));
+    const allMarks = [...document.querySelectorAll('#hooks-scroll .origin-mark')];
+    const ownMark = [...document.querySelectorAll('#session-claude-cli .session-group')].find(g => g.querySelector('.session-name')?.textContent === 'yours,')?.querySelector('.origin-mark');
+    const piMark = document.querySelector('#session-pi-cli .origin-mark'), ocMark = document.querySelector('#session-opencode-cli .origin-mark');
+    const hasSvg12 = m => !!m && m.getAttribute('aria-hidden') === 'true' && m.querySelectorAll('svg').length === 1 && m.querySelector('svg').getAttribute('width') === '12';
+    return [marks.length, [...new Set(marks.map(mark => mark.className))], marks.every(hasSvg12),
+      allMarks.some(m => /\borigin-[0-7]\b/.test(m.className)),
+      ownMark?.className ?? null, hasSvg12(ownMark),
+      piMark?.className ?? null, hasSvg12(piMark),
+      ocMark?.className ?? null, hasSvg12(ocMark)];
+  })()`), [2, ['origin-mark origin-plugin'], true, false, 'origin-mark origin-yours', true, 'origin-mark origin-plugin', true, 'origin-mark origin-plugin', true]);
   // Examples 1, 4, 6 and 11: View source on Instructions (own hook with keyboard/Escape/wrapping/scroll, installed plugin copies, cat script, missing script).
   const openSource = async (btnId, panelSelector) => {
     await a.click(byId(btnId));
@@ -27972,6 +28021,68 @@ esac
   await a.click('#nav-hooks');
   await showStrips();
   same('Instruction hooks keeps the same cards on return', [await a.run(`document.querySelector('.nav-row[aria-current=page]')?.id`), (await names('claude-cli')).length, (await names('codex-cli')).length], ['nav-hooks', 16, 1]);
+  // Verify demoted right-aligned .session-plugin-off geometry, contrast (light & dark >= 4.5), and long-name wrap on BOTH Instruction hooks and expanded Instructions fold at 860×560 and 1316×822.
+  const checkHooksHierarchy = async (whereLabel, slug) => {
+    for (const tries of Array.from({ length: 100 }, (_, i) => i)) {
+      if ((await headBtn('session-claude-cli', 'release-helper'))?.disabled === false) break;
+      await wait(100);
+    }
+    const measurePluginOff = () => a.run(`(() => {
+      const strip = document.getElementById('session-claude-cli');
+      const card = strip?.closest('.card') ?? strip;
+      const g = [...(strip?.querySelectorAll('.session-group') ?? [])].find(x => x.querySelector('.session-name')?.textContent === 'release-helper');
+      const head = g?.querySelector('.session-head'), iconEl = head?.querySelector('.origin-mark'), nameEl = head?.querySelector('.session-name');
+      const btn = head?.querySelector('.session-plugin-off'), srcBtn = g?.querySelector('button[data-hook-source]');
+      if (!head || !iconEl || !nameEl || !btn || !srcBtn || !card) return null;
+      head.scrollIntoView({ block: 'center' });
+      const parseRgb = s => { const m = s.match(/rgba?\\((\\d+),\\s*(\\d+),\\s*(\\d+)/); return m ? [+m[1], +m[2], +m[3]] : null; };
+      const lum = ([r, g, b]) => { const f = v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+      const contrast = (c1, c2) => { const a = lum(c1), b = lum(c2); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+      const hr = head.getBoundingClientRect(), br = btn.getBoundingClientRect(), ir = iconEl.getBoundingClientRect(), nr = nameEl.getBoundingClientRect(), cr = card.getBoundingClientRect();
+      const bs = getComputedStyle(btn), ss = getComputedStyle(srcBtn), cs = getComputedStyle(card);
+      const unwrapped = br.height <= 22 && Math.abs(br.top - nr.top) <= 6;
+      const fg = parseRgb(bs.color), bg = parseRgb(cs.backgroundColor);
+      const ratio = fg && bg ? contrast(fg, bg) : 0;
+      const origName = nameEl.textContent;
+      nameEl.textContent = 'very-long-enterprise-workflow-automation-release-helper-plugin-name-for-wrap';
+      const whr = head.getBoundingClientRect(), wbr = btn.getBoundingClientRect(), wir = iconEl.getBoundingClientRect(), wnr = nameEl.getBoundingClientRect();
+      const wrapOk = wir.left >= cr.left - 1 && wnr.right <= cr.right + 1 && wbr.right >= whr.right - 2 && wbr.right <= whr.right + 1 && wbr.right <= cr.right + 1;
+      nameEl.textContent = origName;
+      return {
+        enabled: !btn.disabled,
+        unwrapped,
+        rightAligned: br.right >= hr.right - 2 && br.right <= hr.right + 1 && br.right <= cr.right + 1,
+        textAlign: bs.textAlign,
+        fontSize: bs.fontSize,
+        quieterThanLink: bs.color !== ss.color,
+        contrastOk: ratio >= 4.5,
+        wrapOk,
+      };
+    })()`);
+    for (const [width, height] of [[860, 560], [1316, 822]]) {
+      await sizeTo(a, width, height);
+      await a.settle();
+      for (const theme of ['light', 'dark']) {
+        await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+        await wait(150);
+        same(`${whereLabel} at ${width}×${height} (${theme}): Turn off plugin is quiet, right-aligned, AA contrast, wraps cleanly on long name, zero CUT_OFF`,
+          [await measurePluginOff(), await a.run(CUT_OFF)],
+          [{ enabled: true, unwrapped: true, rightAligned: true, textAlign: 'right', fontSize: '11.5px', quieterThanLink: true, contrastOk: true, wrapOk: true }, []]);
+        await a.shot(`w19d-${slug}-${width}-${theme}`);
+      }
+    }
+    await a.send('Emulation.setEmulatedMedia', { features: [] });
+    await fullSize(a);
+  };
+  await checkHooksHierarchy('Instruction hooks', '04-hooks-page');
+  // With --shots, the strips' own heads too: Claude Code's (his own hooks' gear first) and Pi's (packages' boxes).
+  if (shots) {
+    await sizeTo(a, 1316, 822); await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] }); await wait(150);
+    for (const [part, at] of [['claude', '#session-claude-cli'], ['pi', '#session-pi-cli']]) {
+      await a.run(`document.querySelector('${at}')?.scrollIntoView({ block: 'start' })`); await a.shot(`w19d-04-hooks-page-${part}-1316-dark`);
+    }
+    await a.send('Emulation.setEmulatedMedia', { features: [] }); await fullSize(a);
+  }
   // Turn off release-helper in Claude Code right from its group while scrolled down: band with parts and Undo appears under Claude Code's remaining rows (focused) without jumping the scroller, Codex keeps its group; leaving and returning keeps Undo; Undo brings it back and restores focus.
   const helperOffId = (await headBtn('session-claude-cli', 'release-helper'))?.id;
   await a.run(`document.getElementById(${JSON.stringify(helperOffId)})?.closest('.session-group')?.scrollIntoView({ block: 'start' })`);
@@ -28007,13 +28118,20 @@ esac
     // An automatic read of the home reads the marketplaces again: the button is drawn disabled meanwhile, and has the focus again after.
     if (a.inspect) {
       const main = await mainHelpers(a.inspect);
-      await a.run(`(window.ckOffDisabled = false, window.ckOffWatch = new MutationObserver(() => { if (${offNow}?.disabled) window.ckOffDisabled = true; }),
+      await a.run(`(window.ckOffDisabled = false, window.ckOffWaitOk = false, window.ckOffWatch = new MutationObserver(() => {
+        const b = ${offNow};
+        if (b?.disabled) {
+          window.ckOffDisabled = true;
+          const hr = b.closest('.session-head')?.getBoundingClientRect(), br = b.getBoundingClientRect();
+          if (hr && br.right >= hr.right - 2 && parseFloat(getComputedStyle(b).opacity) < 0.6) window.ckOffWaitOk = true;
+        }
+      }),
         window.ckOffWatch.observe(document.body, { subtree: true, childList: true, attributes: true }), true)`);
       await main.tellPage('sync:changed');
       for (let tries = 0; tries < 100 && !(await a.run(`window.ckOffDisabled && !${offNow}?.disabled`)); tries++) await wait(100);
       await a.settle();
-      same('an automatic read after Undo draws its button disabled while the marketplaces are read, then gives it the focus back',
-        [await a.run(`(window.ckOffWatch.disconnect(), window.ckOffDisabled)`), await a.run(`document.activeElement?.id`)], [true, helperOffId]);
+      same('an automatic read after Undo draws its button disabled (right-aligned, dimmed) while the marketplaces are read, then gives it the focus back',
+        [await a.run(`(window.ckOffWatch.disconnect(), [window.ckOffDisabled, window.ckOffWaitOk])`), await a.run(`document.activeElement?.id`)], [[true, true], helperOffId]);
       main.close();
     } else console.log('No main-process inspector: skipping the automatic read after Instruction hooks’ Undo.');
     // On Instructions, turning off from Claude Code's opened fold puts the band under its rows in the fold; closing the fold moves it to the top; Undo reopens the fold and restores focus; Plugin marketplaces shows nothing of it.
@@ -28021,6 +28139,7 @@ esac
     for (let tries = 0; tries < 100 && !(await a.exists('#hooks-fold-claude-cli')); tries++) await wait(100);
     await a.click('#hooks-fold-claude-cli');
     for (let tries = 0; tries < 100 && (await headBtn('session-claude-cli', 'release-helper'))?.disabled !== false; tries++) await wait(100);
+    await checkHooksHierarchy('Instructions expanded hooks fold', '05-instructions-hooks-fold');
     await a.click(byId(helperOffId));
     for (let tries = 0; tries < 300 && (await a.run(`document.body.dataset.busy === 'true'`) || (await names('claude-cli')).includes('release-helper') || !(await a.exists('#plugins-undo'))); tries++) await wait(100);
     await a.settle();
@@ -30369,6 +30488,29 @@ async function profilePluginsFlow() {
     [await a.text(`${row(triageId)} .pf-state`), await a.run(`document.querySelector('${row(triageId)} .pf-state').title`), await a.all(`${row(triageId)} .pf-note`, 'e.textContent'), await a.text(`${row(issuesId)} .pf-state`), await a.text('.profile-header p'), await a.text('#profile-preview-info-card'), await a.run(`document.querySelector('${row(triageId)} .pf-tick')?.title?.includes('triage is on now.')`)],
     ['Turns off in Codex and Pi', '', [keptOnNote], '', 'Switching turns 1 off · 1 loads via a plugin', 'triage stays on in Claude Code through issue-tracker.', true]);
   await pictures('profile-plugin-rows');
+  // A profile for Codex alone leaves triage on in Claude Code (its plugin) and in Pi (a copy placed alone): the status bar's line,
+  // the drawer's mark, its hover and the note beneath all say it still loads, none "via a plugin". The profile is taken out after.
+  const profilesText = readNow(join(home, '.central-knot/profiles.json')), withCodexAlone = JSON.parse(profilesText);
+  // A profile's own tools are read from format 4 (profiles.ts profilesOf).
+  withCodexAlone.formatVersion = 4;
+  withCodexAlone.profiles.push({ id: 'codex-alone', name: 'Codex alone', items: [issuesId], tools: ['codex-cli'], switchesPluginItems: true });
+  writeFileSync(join(home, '.central-knot/profiles.json'), `${JSON.stringify(withCodexAlone, null, 2)}\n`);
+  await a.click('#header-refresh'); await done();
+  for (const [[width, height], theme, rail] of [[[860, 560], 'light', true], [[1316, 822], 'dark', false]]) {
+    await sizeTo(a, width, height); await a.run(`window.centralKnot.setAppearance('${theme}')`);
+    if (rail !== await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.settle(); await a.click('#status-profile'); await a.click('#status-profile-more-codex-alone');
+    same(`at ${width}×${height}, Codex alone: the line says still loads elsewhere, and the drawer marks triage · still loads with its sentence on its hover and beneath, nothing cut off`, [await a.run(`(() => {
+      const li = [...document.querySelectorAll('#status-profile-changes-codex-alone .pf-menu-change-item')].find(each => each.querySelector('.pf-menu-change-name')?.textContent === 'triage');
+      return [document.querySelector('#status-profile-codex-alone .pf-menu-preview')?.textContent ?? '', li?.querySelector('.pf-menu-change-kept')?.textContent ?? '', li?.title ?? '',
+        document.querySelector('#status-profile-changes-codex-alone .pf-menu-changes-note')?.textContent ?? ''];
+    })()`), await a.run(CUT_OFF)], [['Switching turns 1 off · 1 still loads elsewhere', ' · still loads', 'triage (issue-tracker) · triage still loads in Claude Code and Pi.', 'triage still loads in Claude Code and Pi.'], []]);
+    await a.shot(`w19d-01c-profiles-menu-placed-copy-${width}-${theme}`);
+    await a.press('Escape');
+  }
+  await a.run(`window.centralKnot.setAppearance('system')`); await fullSize(a);
+  writeFileSync(join(home, '.central-knot/profiles.json'), profilesText);
+  await a.click('#header-refresh'); await done();
 
   // The switch: Codex's own rule for triage alone, Pi's copy out, Claude Code untouched; one History entry, with Undo.
   await a.click('#profile-switch');
@@ -31225,7 +31367,7 @@ async function profilePluginsFlow() {
     [await b.all(`${row(issuesId)} .pf-note`, 'e.innerText'), await b.run(`document.querySelector('${row(issuesId)} .pf-state')?.dataset.state`),
       await b.text('.profile-header p'), await b.text('#profile-changes')],
     [['Turns on in Copilot CLI · same name'], 'Turns on in Copilot CLI; turns off in Claude Code and Codex',
-      'Switching turns 1 on · 1 loads via a plugin', 'Changes 1']);
+      'Switching turns 1 on', 'Changes 1']);
   await b.click('#profile-changes');
   same('Changes lists the both-ways row once under Turns on, keeping its per-tool cell words and omitting the head row',
     [await b.all('.pf-section strong', 'e.textContent'), await b.all('.pf-section-count', 'e.textContent'), await b.exists('.pf-head'),
@@ -31577,6 +31719,8 @@ async function profilePluginsFlow() {
         const sw = document.getElementById('status-profile-changes-switch-focused')?.getBoundingClientRect();
         const open = document.getElementById('status-profile-changes-open-focused')?.getBoundingClientRect();
         const inView = box => !!box && box.top >= m.top - 1 && box.bottom <= m.bottom + 1 && box.bottom <= window.innerHeight;
+        const triageRow = items.find(li => li.querySelector('.pf-menu-change-name')?.textContent === 'triage');
+        const keptRows = items.filter(li => li.querySelector('.pf-menu-change-kept'));
         return {
           everydayLines: lineCount(evPrev),
           focusedLines: lineCount(fcPrev),
@@ -31590,16 +31734,23 @@ async function profilePluginsFlow() {
           footerVisible: inView(sw) && inView(open),
           itemCount: items.length,
           allNamesWhole: items.every(li => { const el = li.querySelector('.pf-menu-change-name') ?? li; return el.scrollWidth <= el.clientWidth + 1; }),
+          keptCount: keptRows.length,
+          triageKeptText: triageRow?.querySelector('.pf-menu-change-kept')?.textContent ?? '',
+          triageTitle: triageRow?.title ?? '',
         };
       })()`);
-      same(`at ${width}×${height} light rail, 2-profile 22-change expanded menu has 1-line subtitles, 2-col Turns off, plugin-load note, zero inner/outer scroll, whole names, and no CUT_OFF`,
+      same(`at ${width}×${height} light rail, 2-profile 22-change expanded menu has 1-line subtitles, 2-col Turns off, inline via plugin tag on triage only, plugin-load note, zero inner/outer scroll, whole names, and no CUT_OFF`,
         [compact, await b.run(CUT_OFF)],
         [{
           everydayLines: 1, focusedLines: 1,
           focusedPreview: 'Switching turns 1 on, 21 off · 1 loads via a plugin',
           noteText: 'triage stays on in Claude Code through issue-tracker.',
           onSingleCol: true, offTwoCol: true, noInnerScroll: true, noOuterScroll: true, menuWidthOk: true, footerVisible: true, itemCount: 22, allNamesWhole: true,
+          keptCount: 1,
+          triageKeptText: ' · via plugin',
+          triageTitle: 'triage (issue-tracker) · triage stays on in Claude Code through issue-tracker.',
         }, []]);
+      if (height === 560) await b.shot('w19d-01-profiles-menu-changes-860-light');
       await b.press('Escape');
       // Keyboard navigation round-trip: ArrowDown to Focused coding -> ArrowRight expands -> Tab through Switch & Open -> ArrowLeft collapses -> Escape back to #status-profile.
       await b.click('#status-profile');
@@ -31619,10 +31770,44 @@ async function profilePluginsFlow() {
         [onFocused, expanded, tab1, tab2, afterLeft, afterEsc],
         ['status-profile-focused', true, 'status-profile-changes-switch-focused', 'status-profile-changes-open-focused', [false, 'status-profile-focused'], [false, 'status-profile']]);
     }
-    // Duplicate long-name check: two long same-name items (skill + agent) in 2-col grid truncate names with ellipsis while keeping distinct visible kinds and distinct titles at 860×560 and 860×528.
+    if (shots) {
+      await sizeTo(b, 1316, 822); await b.run(`window.centralKnot.setAppearance('dark')`);
+      if (await b.run(`document.body.classList.contains('rail')`)) await b.click('#sidebar-toggle');
+      await b.settle(); await b.click('#status-profile'); await b.click('#status-profile-more-focused');
+      await b.shot('w19d-01-profiles-menu-changes-1316-dark');
+      await b.press('Escape'); await b.run(`window.centralKnot.setAppearance('light')`);
+    }
+    // Verify #profile-all-items carries the exact personal + plugin subtotal breakdown title (matching the fixture's actual row counts).
+    await b.click('#nav-profiles');
+    await b.run(`[...document.querySelectorAll('.profile-row')].find(r => r.textContent.includes('Focused coding'))?.click()`);
+    await b.settle();
+    const allItemsInfo = await b.run(`(() => {
+      const btn = document.getElementById('profile-all-items');
+      const allText = btn?.textContent?.trim() ?? '';
+      const allTitle = btn?.title ?? '';
+      btn?.click();
+      return { allText, allTitle };
+    })()`);
+    await b.settle();
+    const allRowSubtotals = await b.run(`(() => {
+      const rows = [...document.querySelectorAll('.pf-row[data-item]')];
+      const plugs = rows.filter(r => r.dataset.item.startsWith('plugin:')).length;
+      const own = rows.length - plugs;
+      const hasFound = !!document.getElementById('pf-found');
+      return { own, plugs, hasFound };
+    })()`);
+    const expectedAllTip = `${allRowSubtotals.own} Library ${allRowSubtotals.own === 1 ? 'item' : 'items'} and ${allRowSubtotals.plugs} plugin ${allRowSubtotals.plugs === 1 ? 'item' : 'items'}${allRowSubtotals.hasFound ? '. Found items counted separately.' : ''}`;
+    same('#profile-all-items carries exact subtotal breakdown tooltip matching the fixture’s personal and plugin rows',
+      [allItemsInfo.allText, allItemsInfo.allTitle],
+      [`All ${allRowSubtotals.own + allRowSubtotals.plugs}`, expectedAllTip]);
+    await b.click('#nav-overview');
+    // Duplicate long-name check (including one kept duplicate): two long same-name items (skill + agent), where skill ALSO loads from the shared skills folder in Codex,
+    // truncate names with ellipsis while keeping both distinct visible kind and kept suffixes single-line inside the row and distinct titles at 860×560 and 860×528.
     const longItem = 'very-long-workspace-deployment-checklist-name-for-ellipsis';
     mkdirSync(join(oldHome, `.claude/skills/${longItem}`), { recursive: true });
     writeFileSync(join(oldHome, `.claude/skills/${longItem}/SKILL.md`), md(longItem, 'Long skill name for ellipsis check.'));
+    mkdirSync(join(oldHome, `.agents/skills/${longItem}`), { recursive: true });
+    writeFileSync(join(oldHome, `.agents/skills/${longItem}/SKILL.md`), md(longItem, 'Long skill name for ellipsis check.'));
     mkdirSync(join(oldHome, '.claude/agents'), { recursive: true });
     writeFileSync(join(oldHome, `.claude/agents/${longItem}.md`), md(longItem, 'Long agent name for ellipsis check.'));
     await b.click('#header-refresh');
@@ -31633,6 +31818,7 @@ async function profilePluginsFlow() {
       profiles: [
         { id: 'everyday', name: 'Everyday', items: [...everydayItems, `skill:${longItem}`, `agent:${longItem}`], switchesPluginItems: true },
         { id: 'focused', name: 'Focused coding', items: focusedItems, switchesPluginItems: true },
+        { id: 'short-dup', name: 'Short dup', items: [...everydayItems], switchesPluginItems: true },
       ],
     }, null, 2)}\n`);
     await b.click('#header-refresh');
@@ -31648,20 +31834,43 @@ async function profilePluginsFlow() {
         .map(li => {
           const nameEl = li.querySelector('.pf-menu-change-name');
           const kindEl = li.querySelector('.pf-menu-change-kind');
-          const liBox = li.getBoundingClientRect(), kindBox = kindEl?.getBoundingClientRect();
+          const keptEl = li.querySelector('.pf-menu-change-kept');
+          const liBox = li.getBoundingClientRect(), nameBox = nameEl?.getBoundingClientRect(), kindBox = kindEl?.getBoundingClientRect(), keptBox = keptEl?.getBoundingClientRect();
           return {
             title: li.title,
+            namePositive: !!nameBox && nameBox.width > 0,
             nameTruncated: !!nameEl && nameEl.scrollWidth > nameEl.clientWidth + 1,
             nameEllipsis: !!nameEl && getComputedStyle(nameEl).textOverflow === 'ellipsis',
             kindText: kindEl?.textContent ?? '',
-            kindVisible: !!kindEl && !!kindBox && kindBox.width > 0 && kindBox.right <= liBox.right + 1 && kindEl.scrollWidth <= kindEl.clientWidth + 1,
+            kindVisible: !!kindEl && !!kindBox && kindBox.width > 0 && kindBox.height <= 20 && kindBox.right <= liBox.right + 1 && kindEl.scrollWidth <= kindEl.clientWidth + 1,
+            keptText: keptEl?.textContent ?? '',
+            keptVisible: keptEl ? (!!keptBox && keptBox.width > 0 && keptBox.height <= 20 && keptBox.right <= liBox.right + 1 && keptEl.scrollWidth <= keptEl.clientWidth + 1) : null,
           };
         }))()`);
-      same(`at ${width}×${height}, duplicate long same-name skill and agent in 2-col expanded list keep distinct visible kinds and distinct titles while truncating names`,
+      same(`at ${width}×${height}, duplicate long same-name skill (also kept) and agent in 2-col expanded list keep both suffixes single-line inside the row while truncating names with positive width`,
         dupMetrics, [
-          { title: `${longItem} · skill`, nameTruncated: true, nameEllipsis: true, kindText: ' · skill', kindVisible: true },
-          { title: `${longItem} · agent`, nameTruncated: true, nameEllipsis: true, kindText: ' · agent', kindVisible: true },
+          { title: `${longItem} · skill · ${longItem} still loads from the shared skills folder, in Copilot CLI and Codex.`, namePositive: true, nameTruncated: true, nameEllipsis: true, kindText: ' · skill', kindVisible: true, keptText: ' · still loads', keptVisible: true },
+          { title: `${longItem} · agent`, namePositive: true, nameTruncated: true, nameEllipsis: true, kindText: ' · agent', kindVisible: true, keptText: '', keptVisible: null },
         ]);
+      // 1-column expanded list (< 6 turning-off items) with the same long kept duplicate stays readable and contained with zero CUT_OFF.
+      await b.click('#status-profile-more-short-dup');
+      const oneCol = await b.run(`(() => {
+        const drawer = document.getElementById('status-profile-changes-short-dup');
+        const list = drawer?.querySelector('.pf-menu-changes-list');
+        const scroll = drawer?.querySelector('.pf-menu-changes-scroll');
+        const li = [...(drawer?.querySelectorAll('.pf-menu-change-item') ?? [])].find(el => el.title.startsWith(${JSON.stringify(`${longItem} · skill`)}));
+        const liBox = li?.getBoundingClientRect(), scrollBox = scroll?.getBoundingClientRect();
+        return {
+          singleCol: !!list && !list.classList.contains('pf-menu-changes-cols'),
+          noHorizOverflow: !!scroll && scroll.scrollWidth <= scroll.clientWidth + 1,
+          contained: !!liBox && !!scrollBox && liBox.right <= scrollBox.right + 1,
+          kindText: li?.querySelector('.pf-menu-change-kind')?.textContent ?? '',
+          keptText: li?.querySelector('.pf-menu-change-kept')?.textContent ?? '',
+        };
+      })()`);
+      same(`at ${width}×${height}, 1-column expanded list keeps long kept duplicate readable and contained without overflow`,
+        [oneCol, await b.run(CUT_OFF)],
+        [{ singleCol: true, noHorizOverflow: true, contained: true, kindText: ' · skill', keptText: ' · still loads' }, []]);
       await b.press('Escape');
     }
     await b.run(`window.centralKnot.setAppearance('system')`);

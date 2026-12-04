@@ -4181,3 +4181,184 @@ test('Explicitly switched wholly-held profile shows See changes… right after r
     resetMarket();
   }
 });
+
+test('Expanded status-bar menu marks turning-off items that keep loading inline (via plugin vs still loads, duplicate kept item, partial scope) and #profile-all-items carries subtotal tooltip', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
+  setRenderer(() => { drawStatus(); });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'];
+    const libItem = (key: string, on: boolean) => ({ key, name: key, description: '', on, hash: 'h', versions: [], except: [], applied: {}, own: {} });
+    const sharedFact = (key: string) => ({
+      key, name: key, description: '', on: true, except: [], cannot: {}, edited: [],
+      copies: {},
+      loads: { 'codex-cli': { root: '~/.agents/skills' } },
+      takeOver: { 'codex-cli': { kind: 'shared', path: `~/.agents/skills/${key}` } },
+    });
+    const pluginBackedAgentFact = (key: string) => ({
+      key, name: key, description: '', on: true, except: [], cannot: {}, edited: [],
+      copies: { 'claude-cli': { folder: key, hash: 'h' } },
+      plugin: { 'copilot-cli': { plugin: 'doc-kit', marketplace: 'team', name: key } },
+    });
+    const kitClaude: InstalledPlugin = {
+      tool: 'claude-cli', plugin: 'issue-tracker', marketName: 'team', listed: true,
+      items: [{ kind: 'skill', name: 'triage', description: '' }, { kind: 'mcp', name: 'tracker-api', description: '' }],
+    };
+    const kitCodex: InstalledPlugin = {
+      tool: 'codex-cli', plugin: 'issue-tracker', marketName: 'team', listed: true,
+      items: [{ kind: 'skill', name: 'triage', description: '' }],
+    };
+    const docCopilot: InstalledPlugin = {
+      tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'team', listed: true,
+      items: [{ kind: 'agent', name: 'sql-reviewer', description: '' }],
+    };
+    const longDup = 'very-long-workspace-deployment-checklist-name-for-kept-dup';
+    const skillsLib: Record<string, unknown> = {
+      keep: libItem('keep', true),
+      ordinary: libItem('ordinary', true),
+      'shared-skill': libItem('shared-skill', true),
+      [longDup]: libItem(longDup, true),
+    };
+    for (let i = 1; i <= 4; i++) skillsLib[`s${i}`] = libItem(`s${i}`, true);
+    const home: HomeView = {
+      home: '/home-menu-inline-kept', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: {
+        tools,
+        items: [
+          sharedFact('shared-skill'),
+          sharedFact(longDup),
+          { key: 'found-one', name: 'found-one', description: '', on: false, except: [], cannot: {}, edited: [], copies: { 'claude-cli': { folder: 'found-one', hash: 'f1' } } },
+        ],
+        library: skillsLib, gate: { state: 'ready' }, notices: [],
+      },
+      mcp: { tools, items: [], library: {}, gate: { state: 'ready' }, notices: [] },
+      agents: {
+        tools,
+        items: [pluginBackedAgentFact('sql-reviewer')],
+        library: { 'sql-reviewer': { ...libItem('sql-reviewer', true), applied: { 'claude-cli': 'h' } }, [longDup]: libItem(longDup, true) },
+        gate: { state: 'ready' }, notices: [],
+      },
+      pluginItems: [kitClaude, kitCodex, docCopilot],
+      profiles: {
+        profiles: [
+          { id: 'everyday', name: 'Everyday', items: [...Object.keys(skillsLib).map(k => `skill:${k}`), 'agent:sql-reviewer', `agent:${longDup}`, 'plugin:skill:issue-tracker@team/triage', 'plugin:mcp:issue-tracker@team/tracker-api', 'plugin:agent:doc-kit@team/sql-reviewer'], switchesPluginItems: true },
+          { id: 'focused', name: 'Focused coding', items: ['skill:keep', 'plugin:mcp:issue-tracker@team/tracker-api', 'plugin:agent:doc-kit@team/sql-reviewer'], switchesPluginItems: true },
+          { id: 'legacy', name: 'Legacy', items: ['skill:keep'], switchesPluginItems: false },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    app.home = home;
+
+    // 1. #profile-all-items carries accurate personal + plugin subtotals + Found note when found items exist, and excluded-plugins branch when switchesPluginItems is false.
+    profileState.open = 'focused';
+    profileState.changes = undefined;
+    let page = profilesPage() as unknown as FakeNode;
+    assert.equal(findById(page, 'profile-all-items')?.attrs.title, '10 Library items and 3 plugin items. Found items counted separately.');
+    profileState.open = 'legacy';
+    page = profilesPage() as unknown as FakeNode;
+    assert.equal(findById(page, 'profile-all-items')?.attrs.title, '10 Library items (plugin items excluded). Found items counted separately.');
+    // Remove found item -> omits "Found items counted separately."
+    const noFoundHome: HomeView = { ...home, skills: { ...home.skills, items: home.skills.items.filter(r => r.key !== 'found-one') } } as unknown as HomeView;
+    app.home = noFoundHome;
+    profileState.open = 'focused';
+    page = profilesPage() as unknown as FakeNode;
+    assert.equal(findById(page, 'profile-all-items')?.attrs.title, '10 Library items and 3 plugin items');
+    // Zero-plugin home -> "<N> items in Central Knot"
+    const zeroPlugHome: HomeView = { ...noFoundHome, pluginItems: [] } as unknown as HomeView;
+    app.home = zeroPlugHome;
+    page = profilesPage() as unknown as FakeNode;
+    assert.equal(findById(page, 'profile-all-items')?.attrs.title, '10 items in Central Knot');
+
+    // 2. Expanded status-bar menu inline kept tags & titles: sql-reviewer (via plugin), triage (via plugin), shared-skill (still loads), ordinary (no kept tag), and longDup skill (both · skill and · still loads).
+    app.home = home;
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    findById(statusNode, 'status-profile-more-focused')!.click();
+    const drawer = findById(statusNode, 'status-profile-changes-focused')!;
+    const rows = all(drawer, el => el.classList.contains('pf-menu-change-item'));
+    const rowInfo = (pred: (li: FakeNode) => boolean) => {
+      const li = rows.find(pred)!;
+      return {
+        title: li?.attrs.title,
+        name: textOf(findNode(li, el => el.classList.contains('pf-menu-change-name'))),
+        kind: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kind'))),
+        kept: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kept'))),
+      };
+    };
+    assert.deepEqual(rowInfo(li => li.attrs.title?.startsWith('sql-reviewer')), {
+      title: 'sql-reviewer · sql-reviewer still loads through doc-kit in Copilot CLI.',
+      name: 'sql-reviewer', kind: '', kept: ' · via plugin',
+    });
+    assert.deepEqual(rowInfo(li => li.attrs.title?.startsWith('triage')), {
+      title: 'triage (issue-tracker) · triage stays on in Claude Code through issue-tracker.',
+      name: 'triage', kind: '', kept: ' · via plugin',
+    });
+    assert.deepEqual(rowInfo(li => li.attrs.title?.startsWith('shared-skill')), {
+      title: 'shared-skill · shared-skill still loads from the shared skills folder, in Codex.',
+      name: 'shared-skill', kind: '', kept: ' · still loads',
+    });
+    assert.deepEqual(rowInfo(li => li.attrs.title === 'ordinary'), {
+      title: 'ordinary', name: 'ordinary', kind: '', kept: '',
+    });
+    assert.deepEqual(rowInfo(li => li.attrs.title?.startsWith(`${longDup} · skill`)), {
+      title: `${longDup} · skill · ${longDup} still loads from the shared skills folder, in Codex.`,
+      name: longDup, kind: ' · skill', kept: ' · still loads',
+    });
+    assert.deepEqual(rowInfo(li => li.attrs.title === `${longDup} · agent`), {
+      title: `${longDup} · agent`, name: longDup, kind: ' · agent', kept: '',
+    });
+    findById(statusNode, 'status-profile')!.click();
+
+    // 3. Partial-scope profile with a plugin-sourced item staying on via a placed-alone copy in Pi: inline tag says " · still loads" and title agrees.
+    const placedPlugEntry = { id: 'p-tracker', plugin: 'issue-tracker', marketName: 'team', source: '/m/team', on: true };
+    const placedHome: HomeView = {
+      home: '/home-menu-partial-placed', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: ['codex-cli', 'pi-cli'] },
+      skills: {
+        tools: ['codex-cli', 'pi-cli'],
+        items: [],
+        library: {
+          keep: libItem('keep', true),
+          triage: { ...libItem('triage', true), source: 'p-tracker' },
+        },
+        gate: { state: 'ready' }, notices: [],
+      },
+      mcp: { tools: ['codex-cli', 'pi-cli'], items: [], library: {}, gate: { state: 'ready' }, notices: [] },
+      agents: { tools: ['codex-cli', 'pi-cli'], items: [], library: {}, gate: { state: 'ready' }, notices: [] },
+      pluginItems: [kitCodex],
+      profiles: {
+        profiles: [
+          { id: 'codex-only', name: 'Codex only', items: ['skill:keep'], tools: ['codex-cli'], switchesPluginItems: true },
+        ],
+        plugins: [placedPlugEntry],
+      },
+    } as unknown as HomeView;
+    app.home = placedHome;
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    findById(statusNode, 'status-profile-more-codex-only')!.click();
+    const partialDrawer = findById(statusNode, 'status-profile-changes-codex-only')!;
+    const partialRow = all(partialDrawer, el => el.classList.contains('pf-menu-change-item'))[0]!;
+    assert.deepEqual({
+      title: partialRow.attrs.title,
+      kept: textOf(findNode(partialRow, el => el.classList.contains('pf-menu-change-kept'))),
+      note: textOf(findNode(partialDrawer, el => el.classList.contains('pf-menu-changes-note'))),
+    }, {
+      title: 'triage (issue-tracker) · triage still loads in Pi.',
+      kept: ' · still loads',
+      note: 'triage still loads in Pi.',
+    });
+    findById(statusNode, 'status-profile')!.click();
+
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.pf-menu-change-kept\s*\{[^}]*flex:\s*none[^}]*white-space:\s*pre[^}]*font-size:\s*10\.5px/);
+  } finally {
+    profileState.open = undefined;
+    profileState.changes = undefined;
+    setRenderer(() => {});
+  }
+});

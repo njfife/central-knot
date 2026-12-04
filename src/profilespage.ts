@@ -16,8 +16,8 @@
 // opening its file under that row in one `placePanel` call (profilesFiles, rowKey → filepanel.ts).
 // A profile held by a plugin off in a tool offers in Switch's place, and on each row held in another plugin or tool, the Library
 // line's own press to turn it on there, its result and Undo in this page's band, else the link to its page, the header saying why (wayPast, turnOnControl).
-// Every rule and preview is profileplan.ts's (listedChanges, listedChangeCount, changesTipWords, switchPlan, pluginPlan, inUse, switchSaid,
-// switchOffer, statusMenuRows, switchPreview, stillLoadNote, keptOn, leftOutItems, leftOutWords, toolsOf, itemTools, outWithTool), as profiles.ts carries it out.
+// Every rule and preview is profileplan.ts's (listedChanges, listedChangeCount, changesTipWords, allItemsTipWords, switchPlan, pluginPlan, inUse, switchSaid,
+// switchOffer, statusMenuRows, switchPreview, stillLoadNote, stillLoadMap, keptOn, leftOutItems, leftOutWords, toolsOf, itemTools, outWithTool), as profiles.ts carries it out.
 import { acting, applyClick, deleteProfileDef, focusWhenDone, machine, profileState, rerender, saveProfileDef, showPage, state, switchToProfile, tell, whyKindReadOnly, whyReadOnly, type Click, type PageKind } from './app.ts';
 import { brandMark, foundAddButton, kindGlyph, libraryCopyQuestion, lineFacts, openPlugin, outcomeBand, pluginTag, problemsBand, rowByKey, turnOnRow } from './matrix.ts';
 import { lineControl } from './pluginline.ts';
@@ -26,7 +26,7 @@ import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './plu
 import { button, checkbox, emptyState, findInput, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { asksWhichCopy, canAdd, inLibrary } from './libraryrow.ts';
-import { appliesIn, changesTipWords, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOutItems, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, retools, retoolWords, statusMenuRows, stillLoadNote, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
+import { allItemsTipWords, appliesIn, changesTipWords, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOutItems, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, retools, retoolWords, statusMenuRows, stillLoadMap, stillLoadNote, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
 import { DIRECTORY, noSingleSwitch, pageOfPart, partOfPage, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, changedName, sameTools, toolList, toolNames } from './words.ts';
@@ -948,19 +948,21 @@ function profileDetail(profile: Profile) {
   const changesTip = liveIds
     ? changesTipWords({ on: pinned!.on.filter(id => liveIds.has(id)).length, off: pinned!.off.filter(id => liveIds.has(id)).length, retooled: pinned!.retooled.filter(id => liveIds.has(id)).length })
     : changesTipWords({ on: plan.changes.on.length, off: plan.changes.off.length, retooled: plan.changes.retooled.length }, plan.retoolLine);
+  const allFound = leftOutItems(state.home!);
   const viewToggle = showChanges ? h('span.pf-view-switch', { role: 'group', 'aria-label': 'Rows shown' },
     h(`button.pf-view-seg${pinned ? '.pf-view-on' : ''}`, { type: 'button', id: 'profile-changes', 'aria-pressed': String(!!pinned),
       title: changesTip || undefined,
       onclick: () => { if (!pinned) { profileState.open = profile.id; profileState.changes = pinChanges(profile, plan.changes, changed); rerender(); } } },
       'Changes ', h('span.chip-count', {}, String(pinned && !pinned.live ? totalCount : changeCount))),
     h(`button.pf-view-seg${!pinned ? '.pf-view-on' : ''}`, { type: 'button', id: 'profile-all-items', 'aria-pressed': String(!pinned),
+      title: allItemsTipWords(all.length, visiblePlugins.length, !profile.switchesPluginItems && plugged.length > 0, allFound.length),
       onclick: () => { if (pinned) { profileState.open = profile.id; profileState.changes = undefined; rerender(); } } },
       'All ', h('span.chip-count', {}, String(allCount)))) : null;
   const scope: VisitScope = { home: state.home!.home, visit: state.visit, profileId: profile.id };
   if (!scopeMatches(foundScope, scope)) { foundScope = scope; foundOpen = undefined; choosingFound = undefined; }
   if (actionsScope && (!scopeMatches(actionsScope, scope) || !canEditProfiles() || profileState.renaming === profile.id || profileState.confirmDelete === profile.id)) actionsScope = undefined;
   const showFound = !pinned || !!find;
-  const allFound = showFound ? leftOutItems(state.home!) : [], foundShown = showFound ? foundMatches(allFound) : [];
+  const foundShown = showFound ? foundMatches(allFound) : [];
   const isOpen = showFound && foundShown.length > 0 && (foundOpen ?? (!!find && shownCount === 0));
   const byId = new Map<string, LiveItem | PluginLive>([...shown, ...pluggedShown].map(item => [item.id, item]));
   const visible = !shownCount ? [] : pinned ? [...pinned.on, ...pinned.off, ...pinned.retooled].flatMap(id => (byId.has(id) ? [byId.get(id)!] : [])) : [...shown, ...pluggedShown];
@@ -1131,30 +1133,34 @@ function switchFromBar(event: MouseEvent, id: string, isInUse = false, apply = f
 function menuChanges(profile: Profile, changes: ReturnType<typeof listedChanges>, all: LiveItem[], plugged: PluginLive[]) {
   const byId = new Map<string, LiveItem | PluginLive>([...all, ...listedPlugins(profile, plugged)].map(item => [item.id, item]));
   const groups = CHANGE_GROUPS.map(([key, label]) => ({
-    label,
+    key, label,
     items: changes[key].flatMap(({ id }) => (byId.has(id) ? [byId.get(id)!] : [])),
   })).filter(group => group.items.length > 0);
   const allChanging = groups.flatMap(group => group.items);
   const dupNames = new Set(allChanging.map(item => item.name).filter((name, at, names) => names.indexOf(name) !== at));
   let remaining = MENU_CHANGES_CAP;
-  const shownGroups = groups.flatMap(({ label, items: list }) => {
+  const shownGroups = groups.flatMap(({ key, label, items: list }) => {
     if (remaining <= 0) return [];
     const slice = list.slice(0, remaining);
     remaining -= slice.length;
-    return [{ label, items: slice, total: list.length }];
+    return [{ key, label, items: slice, total: list.length }];
   });
   const hidden = allChanging.length - (MENU_CHANGES_CAP - remaining);
-  const loadNote = stillLoadNote(profile, all, plugged);
+  const turns = switchPlan(profile, all), plugs = pluginPlan(profile, plugged);
+  const loadNote = stillLoadNote(profile, all, plugged, turns, plugs), kept = stillLoadMap(profile, all, plugged, turns, plugs);
   return h('div.pf-menu-changes', { id: `status-profile-changes-${profile.id}` },
     h(`div.pf-menu-changes-scroll${allChanging.length >= 6 ? '.pf-menu-changes-tall' : ''}`, { id: `status-profile-changes-list-${profile.id}` },
-      shownGroups.map(({ label, items: list, total }) => h('div.pf-menu-changes-group', {},
+      shownGroups.map(({ key, label, items: list, total }) => h('div.pf-menu-changes-group', {},
         h('div.pf-menu-changes-head', {}, label, ' ', h('span.pf-menu-changes-count', {}, String(total))),
         h(`ul.pf-menu-changes-list${list.length >= 6 ? '.pf-menu-changes-cols' : ''}`, {}, list.map(item => {
           const dup = dupNames.has(item.name), kind = kindWords[item.kind].one;
           const baseTitle = 'copies' in item ? `${item.name} (${item.plugin})` : item.name;
-          return h('li.pf-menu-change-item', { title: dup ? `${baseTitle} · ${kind}` : baseTitle },
+          const stays = key === 'off' ? kept.get(item.id) : undefined;
+          const title = [dup ? `${baseTitle} · ${kind}` : baseTitle, stays ? `${stays.text}.` : ''].filter(Boolean).join(' · ');
+          return h('li.pf-menu-change-item', { title },
             h('span.pf-menu-change-name', {}, item.name),
-            dup ? h('span.tone-muted.pf-menu-change-kind', {}, ` · ${kind}`) : null);
+            dup ? h('span.tone-muted.pf-menu-change-kind', {}, ` · ${kind}`) : null,
+            stays ? h('span.tone-muted.pf-menu-change-kept', {}, stays.viaPlugin ? ' · via plugin' : ' · still loads') : null);
         })))),
       hidden > 0 ? h('div.pf-menu-changes-more', {}, `and ${hidden} more · `,
         h('button.inline-link', { type: 'button', id: `status-profile-changes-more-${profile.id}`, onclick: () => seeChanges(profile, changes) }, 'See changes…')) : null,
