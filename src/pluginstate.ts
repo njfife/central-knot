@@ -1,7 +1,7 @@
 // Plugins: the page's state and actions. Marketplaces, what the last run did, and where the person is browsing all live
 // here, apart from the other features; app.ts only routes to it and resets it when the home changes.
 // Clicks go by one of two routes: a single switch or tool box joins the page's click list through turnPlugin (main records first,
-// marketplaces.ts turn); Update, Update all, a skill's switch, Use the plugin's (usePlugins, whose Undo is a turn's), bulk
+// marketplaces.ts turn); Update, Update all, an installed item's switch, Use the plugin's (usePlugins, whose Undo is a turn's), bulk
 // Select turns (turnPluginsBulk) and their Undo (undoTurns / applyPluginOps) run sequentially under app.ts busy. Both set
 // market.lastRun, for the place they were made in (pluginsResultPlace), which the window's header says with one Undo
 // (pluginspage.ts pluginsResult), or on the hooks page and Instructions a band (pluginspage.ts runBand); a newer result said there in its place lets it go (overRun).
@@ -600,7 +600,7 @@ export const pickMarketplaceFolder = () => api().pickMarketplaceFolder();
 export const openLink = (url: string) => void api().openExternal(url);
 
 /**
- * One click's plugin steps (Update, Update all, a skill's switch), or the Undo of one, run at once
+ * One click's plugin steps (Update, Update all, or an installed skill’s, MCP server’s, or agent’s switch), or the Undo of one, run at once
  * through each tool's own command. The run replaces market.lastRun. A run that stops leaves the rest unrun; the page, read
  * again, still offers their buttons.
  */
@@ -608,7 +608,7 @@ export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace) =
   const home = app.home!.home, place = from ?? placeNow();
   for (const op of ops) retire(op.plugin, { source: op.source, marketName: op.marketName });
   setProblem(undefined, place);
-  const planApi = { install: api().installPlugin, update: api().updatePlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, items: api().pluginItems };
+  const planApi = { install: api().installPlugin, update: api().updatePlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, setPart: api().setPluginPart, items: api().pluginItems };
   let result: Awaited<ReturnType<typeof runPlan>> = { done: [] };
   try {
     result = await runPlan(ops, planApi, home, step => { market.working = { source: step.source, plugin: step.plugin, tools: step.tools }; rerender(); });

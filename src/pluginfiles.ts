@@ -232,6 +232,25 @@ export function fileGroup(
           onchange: (event: Event) => libCopy.select((event.target as HTMLSelectElement).value === 'library') },
         h('option', { value: 'plugin', selected: !libCopy.active }, pluginCopy), h('option', { value: 'library', selected: libCopy.active }, libCopy.label)),
         icon('chevrons-up-down', 14)) : null;
+      let stickyTitle = libCopy?.active ? part.name : label;
+      let liftedTabs: HTMLElement | null = null;
+      let liftedLead: HTMLElement | null = null;
+      let liftedHolder: HTMLElement | null = null;
+      if (docPreview && open && libCopy?.active && libCopy.panel) {
+        const head = libCopy.panel.querySelector<HTMLElement>('.file-open-head');
+        const holder = head?.querySelector<HTMLElement>('.file-copy-select') ?? null;
+        const tabList = head?.querySelector<HTMLElement>('.file-open-tabs') ?? null;
+        const multiTabs = !!tabList && tabList.querySelectorAll('[role="tab"]').length > 1;
+        const lead = head?.querySelector<HTMLElement>('.file-open-lead') ?? null;
+        const singleFile = !multiTabs && !lead
+          ? (tabList?.querySelector('[role="tab"]')?.textContent?.trim() || head?.querySelector('.file-open-name')?.textContent?.trim() || '')
+          : '';
+        stickyTitle = singleFile ? `${part.name}: ${singleFile}` : part.name;
+        if (holder) { holder.remove(); liftedHolder = holder; }
+        if (multiTabs) { tabList!.remove(); liftedTabs = tabList; }
+        if (lead) { lead.remove(); liftedLead = lead; }
+        head?.remove();
+      }
       return h(
         `li${open ? '.open' : ''}${end ? '.with-end' : ''}${docPreview ? '.plugin-file-doc' : ''}`,
         rowKey ? { 'data-key': rowKey } : {},
@@ -262,8 +281,11 @@ export function fileGroup(
           ? h('div.plugin-file', { id: previewId },
             docPreview
               ? h('div.plugin-file-sticky', {},
-                h('span.plugin-file-sticky-title', {}, libCopy?.active ? part.name : label),
+                h('span.plugin-file-sticky-title', {}, stickyTitle),
+                liftedTabs,
+                liftedLead,
                 h('span.plugin-file-sticky-controls', {},
+                  liftedHolder,
                   copySelect,
                   closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, { id: closeId, label: closeLabel, title: closeLabel })))
               : null,

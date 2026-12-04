@@ -4,8 +4,8 @@
 // language servers and programs), and its In each tool and Readme folds (both shut at open). The switch and each tool's box
 // wait their turn in the page's list (pluginstate.ts turnPlugin), and the panel says how its click stands while waiting or
 // running (pluginparts.ts clickNote); once it ends, a result with something to act on is said once in the header and one with
-// nothing to act on goes to the status bar (pluginspage.ts runLine, app.ts saidInStatusBar); Update and native skill switches
-// under Skills act at once (pluginstate.ts applyPluginOps). Skills, Agents and MCP servers share one full-width sticky item
+// nothing to act on goes to the status bar (pluginspage.ts runLine, app.ts saidInStatusBar); Update and native item switches
+// under Items act at once (pluginstate.ts applyPluginOps). Skills, Agents and MCP servers share one full-width sticky item
 // grid (.plugin-grid; plugincell.ts cellLook decides every cell), with Its items (itemsSection) as the compact fallback when
 // detail is unavailable or residual lines aren't matched below: a linked item's switch and Use the plugin's copy on the row's
 // line are the Library row's own act (matrix.ts flipInHarness → libraryrow.ts rowClicks.inHarness), checked again by stillLinked
@@ -468,17 +468,20 @@ function decideCell(ctx: PageCtx, mode: 'unified' | 'fallback', kind: ItemKind, 
 }
 type ResolvedCell = ReturnType<typeof decideCell>;
 
-/** Renders one item cell in strictly one of three looks: live switch, quiet active text, or inactive dash (`–`). */
+/** Renders one item cell in strictly one of three looks: live switch, quiet text, or inactive dash (`–`). */
 function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, look, linked, offer, line, part }: ResolvedCell, fallbackId: string): HTMLElement {
   const where = names[tool], pageKind = pageOfPart[kind];
   if (look.look !== 'switch') {
-    return h(`span.skill-switch.item-cell-why${look.look === 'quiet' ? '.skill-switch-active' : ''}`, { title: look.hover, 'aria-label': look.hover, 'data-cell': look.dataCell, 'data-tool': tool, 'data-tool-label': where }, look.look === 'quiet' ? look.text : '–');
+    const cls = look.look === 'quiet' ? (look.dataCell === 'plugin-off' ? '.item-cell-muted' : '.skill-switch-active') : '';
+    return h(`span.skill-switch.item-cell-why${cls}`, { title: look.hover, 'aria-label': look.hover, 'data-cell': look.dataCell, 'data-tool': tool, 'data-tool-label': where }, look.look === 'quiet' ? look.text : '–');
   }
   const drawnHome = app.home?.home === view.home ? view.home : '', disabled = !!look.disabled;
   let attrs: Record<string, unknown> | undefined;
   let onchange: () => void;
   if (look.act === 'skill') {
     onchange = () => void applyPluginOps([{ source: entry.source, marketName: entry.name, plugin: plugin.name, tool, skill: part!.name, action: look.state === 'on' ? 'skill-off' : 'skill-on' }]);
+  } else if (look.act === 'part') {
+    onchange = () => void applyPluginOps([{ ...look.target, tool, action: look.state === 'on' ? 'part-off' : 'part-on' }]);
   } else if (look.act === 'linked') {
     const drawn = linked!.drawn;
     attrs = drawn && !disabled ? endsOnHover(look.label, () => [{ kind: pageKind, changes: [rowClicks.inHarness(linked!.row, linked!.item, tool, !drawn.out)] }]) : undefined;
@@ -633,7 +636,7 @@ const partList = (owner: string, parts: { name: string; text: string; mono?: boo
 const canUpdateCopies = (updates: PluginOp[], kind: FileKind, copies: FileCopy[]) =>
   kind !== 'instructions' && copies.some(copy => copy.tool && updates.some(op => op.action === 'update' && op.tool === copy.tool));
 
-interface GridSeen { skill: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy: boolean; dash: boolean; skillTools: Set<HarnessId> }
+interface GridSeen { skill: boolean; part: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy: boolean; pluginOff: boolean; dash: boolean; skillTools: Set<HarnessId> }
 
 /**
  * Unified RowExtras for Skills, Agents, and MCP servers inside `.plugin-grid`: decides each cell once per tool per row
@@ -667,11 +670,13 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       for (const { tool, look } of resolved) {
         if (look.look === 'switch') {
           if (look.act === 'skill') { seen.skill = true; if (!look.disabled) seen.skillTools.add(tool); }
+          else if (look.act === 'part') seen.part = true;
           else if (look.act === 'put-only') seen.placement = true;
           else seen.linked = true;
         } else if (look.look === 'quiet') {
           if (look.dataCell === 'with-plugin') seen.withPlugin = true;
           if (look.dataCell === 'own-copy') seen.ownCopy = true;
+          if (look.dataCell === 'plugin-off') seen.pluginOff = true;
         } else seen.dash = true;
       }
       const reasons = rowReasons(cols, resolved.map(cell => cell.look));
@@ -801,21 +806,23 @@ function keepBelowGridHead(grid: HTMLElement, target: HTMLElement | null): void 
   if (headH > 0) scrollIntoBox(target, 'nearest', 8, headH);
 }
 
+type PreviewLayout = { btnOffset: number; headH: number; height: number };
 let lastOpenedFileId: string | undefined;
-let lastPreviewBox: { id: string; width: number; height: number } | undefined;
-let previewRaf: { handle: number; tighten: boolean } | undefined;
+let lastPreviewBox: ({ id: string; width: number } & PreviewLayout) | undefined;
+let previewRaf: { handle: number; tighten: boolean; prev?: PreviewLayout } | undefined;
 const hasOpenPreview = (btn: Element | null) => { const li = btn?.closest('li'); return !!li?.classList.contains('open') && !!li.querySelector('.plugin-file'); };
 const cancelPreviewRaf = () => { if (previewRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(previewRaf.handle); previewRaf = undefined; };
 const resetPreview = () => { lastOpenedFileId = lastPreviewBox = undefined; cancelPreviewRaf(); };
 
 /** Schedules one coalesced post-scroll-restore preview reveal for the current plugin visit. */
-function schedulePreviewSettle(id: string, tightenOnly: boolean): void {
+function schedulePreviewSettle(id: string, tightenOnly: boolean, prev?: PreviewLayout): void {
   const visitKey = shownFolds?.key, tighten = previewRaf ? previewRaf.tighten && tightenOnly : tightenOnly;
+  const keptPrev = previewRaf?.prev ?? prev;
   cancelPreviewRaf();
-  if (typeof requestAnimationFrame !== 'function') { if (shownFolds?.key === visitKey) settleFilePreview(id, true, false, tighten); return; }
-  previewRaf = { tighten, handle: requestAnimationFrame(() => {
+  if (typeof requestAnimationFrame !== 'function') { if (shownFolds?.key === visitKey) settleFilePreview(id, true, false, tighten, keptPrev); return; }
+  previewRaf = { tighten, prev: keptPrev, handle: requestAnimationFrame(() => {
     previewRaf = undefined;
-    if (shownFolds?.key === visitKey && hasOpenPreview(document.getElementById(id))) settleFilePreview(id, true, false, tighten);
+    if (shownFolds?.key === visitKey && hasOpenPreview(document.getElementById(id))) settleFilePreview(id, true, false, tighten, keptPrev);
   }) };
 }
 
@@ -832,10 +839,15 @@ function measurePluginGrid(): void {
   const keptBtn = lastOpenedFileId ? document.getElementById(lastOpenedFileId) : null;
   const activeId = keptBtn && page.contains(keptBtn) && hasOpenPreview(keptBtn) ? lastOpenedFileId
     : [...page.querySelectorAll<HTMLElement>('li')].find(li => li.classList.contains('open') && li.querySelector('.plugin-file'))?.querySelector<HTMLElement>('.plugin-file-toggle')?.id;
-  if (!activeId || !scroller || typeof scroller.getBoundingClientRect !== 'function') { lastPreviewBox = undefined; cancelPreviewRaf(); return; }
+  const activeBtn = activeId ? document.getElementById(activeId) : null;
+  if (!activeId || !activeBtn || !scroller || typeof scroller.getBoundingClientRect !== 'function' || typeof activeBtn.getBoundingClientRect !== 'function') { lastPreviewBox = undefined; cancelPreviewRaf(); return; }
   const rect = scroller.getBoundingClientRect(), width = rect.width ?? 0, height = rect.height ?? 0, prev = lastPreviewBox;
-  lastPreviewBox = { id: activeId, width, height };
-  if (prev?.id === activeId && (height < prev.height - 1 || width < prev.width - 1)) schedulePreviewSettle(activeId, true);
+  const headH = gridHeadHeight(activeBtn.closest('.plugin-grid'));
+  const btnOffset = activeBtn.getBoundingClientRect().top - (rect.top ?? 0) + (scroller.scrollTop ?? 0);
+  lastPreviewBox = { id: activeId, width, height, btnOffset, headH };
+  if (prev?.id === activeId && (height < prev.height - 1 || width < prev.width - 1 || btnOffset < prev.btnOffset - 1)) {
+    schedulePreviewSettle(activeId, true, { btnOffset: prev.btnOffset, headH: prev.headH, height: prev.height });
+  }
 }
 
 // What depends on width/height, once the page is drawn and whenever the content changes size: clamped lines and sticky heads.
@@ -851,8 +863,8 @@ function jumpToSection(id: string): void {
   target.focus({ preventScroll: true });
 }
 
-/** After redraw + scroll restoration: reveals the row trigger through `.plugin-file` on open or deliberate copy switch, scrolls down minimally on tighten only while the open reader is in view (preserving scrollTop when scrolled away or deep inside), or restores trigger visibility + focus below any sticky head on × close. */
-function settleFilePreview(id: string, opening: boolean, fromClose?: boolean, tightenOnly = false): void {
+/** After redraw + scroll restoration: reveals the row trigger through `.plugin-file` on open or deliberate copy switch, scrolls down minimally on tighten only while the open reader is in view (preserving scrollTop when scrolled away or deep inside, while keeping a previously visible trigger below sticky head if layout above shrinks), or restores trigger visibility + focus below any sticky head on × close. */
+function settleFilePreview(id: string, opening: boolean, fromClose?: boolean, tightenOnly = false, prevLayout?: PreviewLayout): void {
   const btn = document.getElementById(id);
   if (!btn) return;
   const headH = gridHeadHeight(btn.closest('.plugin-grid'));
@@ -863,14 +875,17 @@ function settleFilePreview(id: string, opening: boolean, fromClose?: boolean, ti
   const box = btn.closest<HTMLElement>('.scroll');
   if (!box || typeof btn.getBoundingClientRect !== 'function') return;
   const view = box.getBoundingClientRect(), topBound = view.top + headH + 8;
-  lastPreviewBox = { id, width: view.width ?? 0, height: view.height ?? 0 };
   const btnRect = btn.getBoundingClientRect();
+  const btnOffset = btnRect.top - (view.top ?? 0) + (box.scrollTop ?? 0);
+  lastPreviewBox = { id, width: view.width ?? 0, height: view.height ?? 0, btnOffset, headH };
   const fileRect = btn.closest('li')?.querySelector<HTMLElement>('.plugin-file')?.getBoundingClientRect();
   const top = btnRect.top;
   const readerTop = fileRect ? Math.min(top, fileRect.top) : top;
   const bottom = fileRect ? Math.max(btnRect.bottom, fileRect.bottom) : btnRect.bottom;
-  if (tightenOnly && (bottom <= topBound || readerTop >= view.bottom)) return;
-  if (!tightenOnly && top < topBound) box.scrollTop += top - topBound;
+  const prevTop = prevLayout ? prevLayout.btnOffset - (box.scrollTop ?? 0) : -1;
+  const keepTrigger = !!prevLayout && btnOffset < prevLayout.btnOffset - 1 && prevTop >= prevLayout.headH - 1 && prevTop < prevLayout.height;
+  if (tightenOnly && !keepTrigger && (bottom <= topBound || readerTop >= view.bottom)) return;
+  if ((!tightenOnly || keepTrigger) && top < topBound) box.scrollTop += top - topBound;
   else if (bottom > view.bottom - 8 && top > topBound) box.scrollTop += Math.min(bottom - (view.bottom - 8), top - topBound);
 }
 
@@ -916,7 +931,7 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
   };
   const partsOf = (kind: typeof NAMED_FILE_KINDS[number]) => files.find(each => each.kind === kind)!.parts;
   const skillsParts = partsOf('skills'), agentsParts = partsOf('agents'), commandsParts = partsOf('commands'), instructionsParts = partsOf('instructions');
-  const seen: GridSeen = { skill: false, linked: false, placement: false, withPlugin: false, ownCopy: false, dash: false, skillTools: new Set() };
+  const seen: GridSeen = { skill: false, part: false, linked: false, placement: false, withPlugin: false, ownCopy: false, pluginOff: false, dash: false, skillTools: new Set() };
   const gridGroups = [
     fileGroup(idFor, 'skills', skillsParts, detail.offered, fileState, groupColumns(ctx, 'skill', matched.skill, openFile, seen)),
     fileGroup(idFor, 'agents', agentsParts, detail.offered, fileState, groupColumns(ctx, 'agent', matched.agent, openFile, seen)),
@@ -970,6 +985,7 @@ export function afterPluginPageDrawn(): void {
     resetPreview();
     unifiedCopyToggle.clear();
     pluginFiles.embedded = false;
+    pluginFiles.named = true;
     placePanel(pluginFiles, []);
   }
   drawnPlugin = undefined;
@@ -1043,6 +1059,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
     [...matched[kind].values()].flatMap(row => (row.file && market.opened.has(`${owner}\u0000${kind === 'mcp' ? 'mcp' : `${kind}s`}\u0000${row.part.key}`) ? [row.file] : [])));
   // Reconcile the single Library file panel across open unified disclosures (embedded) and residual fallback rows (standalone).
   pluginFiles.embedded = !!pluginFiles.view.openFile && unifiedMarks.some(mark => mark.mark.id.slice(5) === pluginFiles.view.openFile!.id);
+  pluginFiles.named = !pluginFiles.embedded;
   const openFile = placePanel(pluginFiles, [...unifiedMarks, ...residual.map(row => row.file)]);
   const nested = pluginFiles.embedded && openFile ? openFile.panel.querySelector('.file-copy-select')?.querySelector('select') : null;
   const target = openFile?.mark.target;

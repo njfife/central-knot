@@ -618,9 +618,9 @@ export function switchWords(view: PluginsView, entry: MarketplaceView, plugin: s
     const off = out.filter(tool => copyOff(entry, plugin, tool));
     const kept = out.filter(tool => !copyOff(entry, plugin, tool));
     const parts = [off.length ? `off in ${andList(off.map(tool => names[tool]))}` : '', kept.length ? `kept out of ${andList(kept.map(tool => names[tool]))}` : ''].filter(Boolean);
-    return `${plugin}: on${parts.length ? `, ${parts.join(', ')}` : ''}. Click to turn it off in each tool here that Central Knot can turn it off in, kept installed where the tool can keep it; Undo turns it on again.`;
+    return `${plugin}: on${parts.length ? `, ${parts.join(', ')}` : ''}. Click to turn it off in tools that can switch it (kept installed where supported); Undo turns it back on.`;
   }
-  return `${plugin}: off. Click to turn it on: it goes into every tool here that takes it${sw?.entry?.except.length ? ' and that it isn’t kept out of' : ''}, and the result says where it went; Undo takes out what it put in and turns off what it turned on.`;
+  return `${plugin}: off. Click to turn it on in every eligible tool${sw?.entry?.except.length ? ' not kept out' : ''}; Undo reverses what it changed.`;
 }
 
 /** Add's words for a plugin found in some tools with no entry here. */

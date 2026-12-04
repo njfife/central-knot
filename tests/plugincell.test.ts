@@ -181,17 +181,19 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   assert.match(r7Working.hover, /Running that tool’s own command…/);
   assert.doesNotMatch(r7Working.hover, /turns rel off/);
 
-  // Claude agent & MCP active (With plugin) vs individually off (!onNow -> dash switched-off).
+  // Claude agent & MCP active/off and Copilot MCP off -> live part switches (on/off).
   const r8Mcp = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('claude-cli')] }));
-  assert.equal(r8Mcp.look, 'quiet');
-  assert.equal(r8Mcp.text, 'With plugin');
-  assert.doesNotMatch(r8Mcp.hover, /No switch for a single/);
+  assert.equal(r8Mcp.look, 'switch');
+  assert.equal(r8Mcp.act, 'part');
+  assert.equal(r8Mcp.state, 'on');
   const r9AgentOff = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli', { agentsOff: ['rev'] })] }));
-  assert.equal(r9AgentOff.look, 'dash');
-  assert.equal(r9AgentOff.dataCell, 'switched-off');
+  assert.equal(r9AgentOff.look, 'switch');
+  assert.equal(r9AgentOff.act, 'part');
+  assert.equal(r9AgentOff.state, 'off');
   const r9McpOff = cellLook(makeInput({ entry: entryInst, tool: 'copilot-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('copilot-cli', { serversOff: ['tracker'] })] }));
-  assert.equal(r9McpOff.look, 'dash');
-  assert.equal(r9McpOff.dataCell, 'switched-off');
+  assert.equal(r9McpOff.look, 'switch');
+  assert.equal(r9McpOff.act, 'part');
+  assert.equal(r9McpOff.state, 'off');
 
   // Partial read (`unread`) names only the unread kind (never claiming absence or whole copy unreadable).
   const rPartialMcp = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('claude-cli', { items: [], unread: ['mcp'] })] }));
@@ -207,11 +209,12 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   assert.equal(r10.dataCell, 'ignored');
   assert.match(r10.hover, /currently off under Whole plugin/);
 
-  // Installed & Off -> dash plugin-off, boxTail respects drawnBox.canAct; conflicting st.off vs !install.off -> not-known.
+  // Installed & Off -> quiet Plugin off, boxTail respects drawnBox.canAct; conflicting st.off vs !install.off -> not-known.
   const entryOff = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true } } } });
   const r11 = cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: true })], drawnBox: OFF_BOX }));
-  assert.equal(r11.look, 'dash');
+  assert.equal(r11.look, 'quiet');
   assert.equal(r11.dataCell, 'plugin-off');
+  assert.equal(r11.text, 'Plugin off');
   assert.equal(r11.hover, 'rel is off in Claude Code. Its box under Whole plugin turns the plugin on.');
   const r11Conflict = cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: undefined })], drawnBox: OFF_BOX }));
   assert.equal(r11Conflict.look, 'dash');
@@ -336,8 +339,9 @@ test('cellLook handles moved and renamed skills, unreadable offers, conflicting 
   assert.equal(anotherWayWord(viaRow, 'opencode-cli', false), 'Via Claude Code');
   const offHoldRow = baseRow({ anotherWay: { 'pi-cli': 'Pi has it with the plugin other, turned off there, so no separate copy is placed there.' }, plugin: { 'pi-cli': { plugin: 'other', marketplace: 'team', off: true } } });
   const r20OffHold = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: { ...linkedSw, row: offHoldRow, cell: 'another-way' } }));
-  assert.equal(r20OffHold.look, 'dash');
+  assert.equal(r20OffHold.look, 'quiet');
   assert.equal(r20OffHold.dataCell, 'plugin-off');
+  assert.equal(r20OffHold.text, 'Plugin off');
   const swOffWayRow = baseRow({ anotherWay: { 'pi-cli': 'Switched off.' }, loads: { 'pi-cli': { folder: 'notes', name: 'notes', skillFile: '/a', switchedOff: true } } });
   const r20SwOff = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: { ...linkedSw, row: swOffWayRow, cell: 'another-way' } }));
   assert.equal(r20SwOff.look, 'dash');
@@ -674,7 +678,7 @@ test('rowReasons builds non-repeating lines directly across every cell kind', ()
       `Codex: on with rel. ${INLINE_SKILLS_CONFIG}`],
     ['claude-cli', cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: true })] })),
       'Claude Code: rel is off. Its box under Whole plugin turns the plugin on.'],
-    ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli', { agentsOff: ['rev'] })] })),
+    ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli', { agentsOff: ['rev'], unread: ['agent'] })] })),
       'Claude Code: off in its own settings while rel is on.'],
     ['codex-cli', cellLook(makeInput({ entry: entryRenOff, tool: 'codex-cli', kind: 'skill', part: pdfPart, pluginItems: [baseInstall('codex-cli', { items: [{ kind: 'skill', name: 'pdf-tool', path: 'skills/pdf', description: '' }], skillsOff: ['pdf-tool'] })] })),
       'Codex: off in its own settings while rel is on (installed as “pdf-tool”).'],
@@ -717,4 +721,202 @@ test('cellLook linkedLook renders an On plugin-linked item with an unreadable to
     linked: { row: baseRow(), item, cell: 'unseen' as LinkedCellData['cell'], copyWord: 'folder', clashEligible: false },
   }));
   assert.deepEqual(fallback, { look: 'dash', dataCell: 'not-known', hover: 'Pi’s skills couldn’t be read just now.' });
+});
+
+test('cellLook handles uninstalled native Own copy, put-only placement, linked switches, SSE cannot, wholeBlock, and absent-offer fallback', () => {
+  const entryAbsent = baseEntry({ states: { rel: { 'claude-cli': { state: 'not-installed' }, 'copilot-cli': { state: 'not-installed' }, 'codex-cli': { state: 'not-installed' } } } });
+  const emptyKind = { items: [], library: {}, unread: [] };
+
+  // Uninstalled Claude Code agent where user already has their own active copy -> quiet Own copy (not not-installed dash).
+  const sqlPart: FilePart = { key: 'agents/sql-reviewer.md', name: 'sql-reviewer', description: '', copies: [{ who: 'Marketplace', text: '# SQL', marketplace: true }] };
+  const sqlOffer: NonNullable<CellInput['offer']> = {
+    offered: { kind: 'agent', path: 'agents/sql-reviewer.md', key: 'sql-reviewer', name: 'sql-reviewer' },
+    isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: true,
+  };
+  const ownAgentHome = {
+    skills: emptyKind,
+    mcp: emptyKind,
+    agents: {
+      items: [{
+        key: 'sql-reviewer', name: 'sql-reviewer', description: '', on: false, except: [], edited: [], cannot: {},
+        copies: { 'claude-cli': { hash: 'h-own', summary: '', writable: true, folder: 'sql-reviewer', directory: '/tmp/h/.claude/agents', rootLabel: 'Claude Code', lines: 1, modified: '2026-01-01T00:00:00Z' } },
+      }],
+      library: {},
+      unread: [],
+    },
+  };
+  const rOwnClaude = cellLook(makeInput({ entry: entryAbsent, tool: 'claude-cli', kind: 'agent', part: sqlPart, offer: sqlOffer, home: ownAgentHome }));
+  assert.equal(rOwnClaude.look, 'quiet');
+  assert.deepEqual([rOwnClaude.dataCell, rOwnClaude.text], ['own-copy', 'Own copy']);
+  assert.match(rOwnClaude.hover, /Claude Code has its own copy of sql-reviewer/);
+
+  // Uninstalled offered stdio/http MCP in Codex -> live Off put-only switch; linked -> live linked switch; SSE cannot -> dash cannot.
+  const mcpOffer: NonNullable<CellInput['offer']> = {
+    offered: { kind: 'mcp', path: 'mcp/tracker', key: 'tracker', name: 'tracker' },
+    isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: true,
+  };
+  const rCodexMcp = cellLook(makeInput({ entry: entryAbsent, tool: 'codex-cli', kind: 'mcp', part: MCP_PART, offer: mcpOffer }));
+  assert.equal(rCodexMcp.look, 'switch');
+  assert.equal(rCodexMcp.act, 'put-only');
+  assert.equal(rCodexMcp.state, 'off');
+  assert.equal(rCodexMcp.id, 'pitem-0-rel-codex-cli-mcp-tracker');
+  const linkedMcp: LinkedCellData = {
+    row: baseRow({ kind: 'mcp', key: 'tracker', name: 'tracker', copies: { 'codex-cli': 'h1' }, hashes: { 'codex-cli': 'h1' } }),
+    item: baseLibItem({ key: 'tracker', name: 'tracker', applied: { 'codex-cli': 'h1' } }),
+    cell: 'switch', drawn: { at: 'switch', out: false, is: 'current' }, copyWord: 'entry', clashEligible: false,
+  };
+  const rCodexLinked = cellLook(makeInput({ entry: entryAbsent, tool: 'codex-cli', kind: 'mcp', part: MCP_PART, line: baseLine({ kind: 'mcp', key: 'tracker', name: 'tracker' }), linked: linkedMcp }));
+  assert.equal(rCodexLinked.look, 'switch');
+  assert.equal(rCodexLinked.act, 'linked');
+  assert.equal(rCodexLinked.state, 'on');
+  const sseOffer: NonNullable<CellInput['offer']> = {
+    offered: { kind: 'mcp', path: 'mcp/tracker', key: 'tracker', name: 'tracker', cannot: { 'codex-cli': 'Codex has no SSE transport.' } },
+    isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: true,
+  };
+  const rCodexSse = cellLook(makeInput({ entry: entryAbsent, tool: 'codex-cli', kind: 'mcp', part: MCP_PART, offer: sseOffer }));
+  assert.equal(rCodexSse.look, 'dash');
+  assert.deepEqual([rCodexSse.dataCell, rCodexSse.hover], ['cannot', 'Codex has no SSE transport.']);
+
+  // Uninstalled offered agent in Copilot CLI -> live Off put-only switch.
+  const agentOffer: NonNullable<CellInput['offer']> = {
+    offered: { kind: 'agent', path: 'agents/rev.md', key: 'rev', name: 'rev' },
+    isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: true,
+  };
+  const rCopAgent = cellLook(makeInput({ entry: entryAbsent, tool: 'copilot-cli', kind: 'agent', part: AGENT_PART, offer: agentOffer }));
+  assert.equal(rCopAgent.look, 'switch');
+  assert.equal(rCopAgent.act, 'put-only');
+  assert.equal(rCopAgent.id, 'pitem-0-rel-copilot-cli-agent-rev');
+
+  // wholeBlock stays ahead of both uninstalled-native linked and placement routes.
+  const rBlocked = cellLook(makeInput({
+    entry: entryAbsent, tool: 'codex-cli', kind: 'mcp', part: MCP_PART, offer: mcpOffer,
+    wholeBlock: { reason: 'Codex’s plugin record couldn’t be read.', unread: true },
+  }));
+  assert.equal(rBlocked.look, 'dash');
+  assert.deepEqual([rBlocked.dataCell, rBlocked.hover], ['not-known', 'Codex’s plugin record couldn’t be read.']);
+});
+
+test('cellLook draws live part switches for installed MCP servers and Claude Code agents with safety guards, bound targets, and Copilot by-name warnings', () => {
+  const entryInst = baseEntry({
+    states: {
+      rel: {
+        'claude-cli': { state: 'installed', path: '/tmp/c' },
+        'copilot-cli': { state: 'installed', path: '/tmp/g' },
+        'codex-cli': { state: 'installed', path: '/tmp/x' },
+      },
+    },
+  });
+
+  // Active & switched-off installed MCP in Claude Code, Copilot CLI, Codex -> live part switch with typed target.
+  for (const tool of ['claude-cli', 'copilot-cli', 'codex-cli'] as HarnessId[]) {
+    const onCell = cellLook(makeInput({ entry: entryInst, tool, kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall(tool, { source: '/markets/team' })] }));
+    assert.equal(onCell.look, 'switch');
+    assert.equal(onCell.act, 'part');
+    assert.equal(onCell.state, 'on');
+    assert.equal(onCell.id, `ppart-0-rel-mcp-tracker-${tool}`);
+    assert.deepEqual((onCell as { target?: unknown }).target, { source: '/markets/team', marketName: 'team', plugin: 'rel', part: { kind: 'mcp', name: 'tracker' } });
+    const offCell = cellLook(makeInput({ entry: entryInst, tool, kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall(tool, { source: '/markets/team', serversOff: ['tracker'] })] }));
+    assert.equal(offCell.look, 'switch');
+    assert.equal(offCell.act, 'part');
+    assert.equal(offCell.state, 'off');
+    if (tool === 'copilot-cli') {
+      assert.match(onCell.label, /Copilot CLI goes by the name.*goes off too/);
+      assert.match(offCell.label, /Copilot CLI goes by the name.*goes on too/);
+      const disCell = cellLook(makeInput({ entry: entryInst, view: baseView(entryInst, { canWrite: false, reason: PREVIEW_ONLY }), tool, kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall(tool)] }));
+      assert.equal(disCell.look, 'switch');
+      assert.match(disCell.label, /Copilot CLI goes by the name.*goes off too/);
+    }
+  }
+
+  // Installed Claude Code agent (on & off) -> live part switch; Copilot CLI agent stays static With plugin (noSingle).
+  const claudeAgentOn = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli')] }));
+  assert.equal(claudeAgentOn.look, 'switch');
+  assert.equal(claudeAgentOn.act, 'part');
+  assert.equal(claudeAgentOn.state, 'on');
+  assert.equal(claudeAgentOn.id, 'ppart-0-rel-agent-rev-claude-cli');
+  const claudeAgentOff = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli', { agentsOff: ['rev'] })] }));
+  assert.equal(claudeAgentOff.look, 'switch');
+  assert.equal(claudeAgentOff.act, 'part');
+  assert.equal(claudeAgentOff.state, 'off');
+  const copilotAgent = cellLook(makeInput({ entry: entryInst, tool: 'copilot-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('copilot-cli')] }));
+  assert.equal(copilotAgent.look, 'quiet');
+  assert.equal(copilotAgent.text, 'With plugin');
+  assert.match(copilotAgent.hover, /No switch for a single agent here/);
+
+  // Codex serversHeld -> static With plugin (active) or dash cannot (off).
+  const heldReason = 'Codex’s config.toml sets this plugin’s MCP servers in a form Central Knot doesn’t edit.';
+  const codexHeldOn = cellLook(makeInput({ entry: entryInst, tool: 'codex-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('codex-cli', { serversHeld: { tracker: heldReason } })] }));
+  assert.equal(codexHeldOn.look, 'quiet');
+  assert.equal(codexHeldOn.text, 'With plugin');
+  assert.match(codexHeldOn.hover, /doesn’t edit/);
+  const codexHeldOff = cellLook(makeInput({ entry: entryInst, tool: 'codex-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('codex-cli', { serversOff: ['tracker'], serversHeld: { tracker: heldReason } })] }));
+  assert.equal(codexHeldOff.look, 'dash');
+  assert.equal(codexHeldOff.dataCell, 'cannot');
+  assert.match(codexHeldOff.hover, /doesn’t edit/);
+
+  // Renamed installed agent (!exactName) -> static With plugin / switched-off.
+  const renDetail: PluginDetail = {
+    skills: [], commands: [], agents: [{ name: 'rev', description: '', text: '# Rev', path: 'agents/rev.md' }],
+    instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    installed: { 'claude-cli': { skills: [], commands: [], agents: [{ name: 'rev-local', description: '', text: '# Local', path: 'agents/rev.md' }], instructions: [] } },
+  };
+  const renAgentOn = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, detail: renDetail, pluginItems: [baseInstall('claude-cli', { items: [{ kind: 'agent', name: 'rev-local', keyName: 'rev', description: '' }] })] }));
+  assert.equal(renAgentOn.look, 'quiet');
+  assert.match(renAgentOn.hover, /\(as “rev-local”\)/);
+  const renAgentOff = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, detail: renDetail, pluginItems: [baseInstall('claude-cli', { items: [{ kind: 'agent', name: 'rev-local', keyName: 'rev', description: '' }], agentsOff: ['rev-local'] })] }));
+  assert.equal(renAgentOff.look, 'dash');
+  assert.equal(renAgentOff.dataCell, 'switched-off');
+  assert.match(renAgentOff.hover, /installed as “rev-local”/);
+
+  // Duplicate MCP keys (exact) and duplicate agents (samePart case-insensitive) -> dash not-known duplicateInCopy.
+  const dupMcp = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('claude-cli', { items: [{ kind: 'mcp', name: 'tracker', description: '' }, { kind: 'mcp', name: 'tracker', description: '' }] })] }));
+  assert.equal(dupMcp.look, 'dash');
+  assert.equal(dupMcp.dataCell, 'not-known');
+  assert.match(dupMcp.hover, /more than one MCP server named “tracker”/);
+  const dupAgentCase = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli', { items: [{ kind: 'agent', name: 'rev', keyName: 'a', description: '' }, { kind: 'agent', name: 'REV', keyName: 'b', description: '' }] })] }));
+  assert.equal(dupAgentCase.look, 'dash');
+  assert.equal(dupAgentCase.dataCell, 'not-known');
+  assert.match(dupAgentCase.hover, /more than one agent named “rev”/);
+
+  // Partial installed agent listing (unread includes 'agent' even though rev was read) stays static rather than drawing an actionable switch.
+  const partialAgent = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli', { unread: ['agent'] })] }));
+  assert.equal(partialAgent.look, 'quiet');
+  assert.equal(partialAgent.text, 'With plugin');
+
+  // Overlong (>200 chars) or blank installed part name stays static rather than drawing a guaranteed-refusal switch.
+  const longName = 'a'.repeat(201);
+  const longPart: FilePart = { key: `mcp/${longName}`, name: longName, description: '', copies: [{ who: 'Marketplace', text: '{}', marketplace: true }] };
+  const overlongMcp = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: longPart, pluginItems: [baseInstall('claude-cli', { items: [{ kind: 'mcp', name: longName, description: '' }] })] }));
+  assert.equal(overlongMcp.look, 'quiet');
+  assert.equal(overlongMcp.text, 'With plugin');
+
+  // Anthropic Directory alias supplies bound marketName, plugin, and source ('' when unlisted) in target.
+  const dirEntry = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/dir', directory: 'bound-alias@anthropic-plugin-directory' } } } });
+  const dirInstall = baseInstall('claude-cli', { plugin: 'bound-alias', marketName: 'anthropic-plugin-directory', listed: false });
+  const dirCell = cellLook(makeInput({ entry: dirEntry, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [dirInstall] }));
+  assert.equal(dirCell.look, 'switch');
+  assert.equal(dirCell.act, 'part');
+  assert.deepEqual((dirCell as { target?: unknown }).target, { source: '', marketName: 'anthropic-plugin-directory', plugin: 'bound-alias', part: { kind: 'agent', name: 'rev' } });
+});
+
+test('cellLook returns quiet Plugin off cells for off plugins and gridHelpCard adapts to part switches and Plugin off', () => {
+  const entryOff = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true } } } });
+  const offCell = cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: true })], drawnBox: OFF_BOX }));
+  assert.equal(offCell.look, 'quiet');
+  assert.equal(offCell.dataCell, 'plugin-off');
+  assert.equal(offCell.text, 'Plugin off');
+  assert.equal(offCell.hover, 'rel is off in Claude Code. Its box under Whole plugin turns the plugin on.');
+
+  const offHoldRow = baseRow({ anotherWay: { 'pi-cli': 'Pi has it with the plugin other, turned off there, so no separate copy is placed there.' }, plugin: { 'pi-cli': { plugin: 'other', marketplace: 'team', off: true } } });
+  const linkedSw: LinkedCellData = { row: offHoldRow, item: baseLibItem(), cell: 'another-way', copyWord: 'folder', clashEligible: false };
+  const offHold = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: linkedSw }));
+  assert.equal(offHold.look, 'quiet');
+  assert.equal(offHold.dataCell, 'plugin-off');
+  assert.equal(offHold.text, 'Plugin off');
+
+  const helpWithPart = gridHelpCard('rel', { skill: true, part: true, linked: false, placement: false, withPlugin: false, pluginOff: true, dash: false } as Parameters<typeof gridHelpCard>[1]);
+  assert.deepEqual(helpWithPart, [
+    'On an installed item, a switch uses that tool’s own setting to turn it on or off.',
+    'Plugin off: a plugin that provides this item is turned off in this tool.',
+  ]);
 });

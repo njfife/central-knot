@@ -4,7 +4,7 @@
 // (pluginpage.ts). Each row's `<N> parts ›` disclosure button (`partsDisclosure`, `detailPartsOf`) expands a full-width sibling
 // panel row (`partsRow`) directly beneath it using shared part rendering (`pluginfiles.ts`) and a bubble-phase Escape listener
 // that closes an open part file first, then the fold, restoring focus. A switch's click waits its turn in the page's list
-// (pluginstate.ts turnPlugin), its row saying how it stands; Update, Update all and the switches under a plugin's Skills act at
+// (pluginstate.ts turnPlugin), its row saying how it stands; Update, Update all and installed item switches under Items act at
 // once (pluginstate.ts applyPluginOps). Actionable tool boxes toggle that tool directly (held or disabled marks stay plain),
 // and Select mode turns several plugins on or off in one batch with one Undo.
 import { absentKinds, acting, harnessManaged, homeTools, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
@@ -18,6 +18,7 @@ import { pluginPage } from './pluginpage.ts';
 import { addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateButton, updateOps, versionNote } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
+import { counted } from './pluginswitch.ts';
 import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, onlyInstructionsNow, openLink, outcomeReplacesRun, overRun, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
 import { takesPlugins } from './presence.ts';
@@ -407,8 +408,14 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
   return parts.length ? h('div.market-filter', {}, parts) : null;
 }
 
-const TOOL_BOX_HELP = 'In Claude Code, Copilot CLI, and Codex, tick to install or turn the plugin on. Untick to turn it off (a dotted unplug mark means off there, kept installed). In Pi, OpenCode, and Antigravity, tick to put its items in. Untick to take them out.';
-const ALL_TOOLS_CARD = `On puts it in all tools that take it. Off turns it off in all tools; nothing is uninstalled. A striped switch: on, with a tool off or kept out. ${TOOL_BOX_HELP}`;
+const TOOL_BOX_LINES = [
+  'Whole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported (dotted unplug).',
+  'Plugin items (item-only tools): tick to put items in; untick to take them out.',
+];
+const ALL_TOOLS_LINES = [
+  'Switch: On adds to eligible tools; Off turns it off in tools that can switch it (striped: some tools off or kept out).',
+  ...TOOL_BOX_LINES,
+];
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
 
 function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: number) {
@@ -433,7 +440,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const allState = sel ? headingState(eligible, sel) : 'false';
   const allHead = (label: string, describedBy?: string) => h('div.ov-managed.plugin-head-all', { role: 'columnheader', 'aria-label': label, 'aria-describedby': describedBy }, 'All');
   const iconsHelp = () => h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
-    'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', `${TOOL_BOX_HELP} ${colsText}`)));
+    'Plugin', h('span.plugin-columns-only-icons', {}, infoMark('plugin-columns-info', 'Tool columns', [...TOOL_BOX_LINES, colsText])));
   const toolRow = h(`div.ov-row${firstItems ? '.plugin-head-row' : '.ov-head'}`, { role: 'row' },
     sel
       ? [
@@ -450,7 +457,10 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
       : someCan
         ? [allHead('All tools', infoCardId('plugin-switch-info')),
           h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
-            'Plugin', infoMark('plugin-switch-info', 'Plugin', [ALL_TOOLS_CARD, h('span.plugin-icons-only-note', {}, ` ${colsText}`)]))]
+            'Plugin', infoMark('plugin-switch-info', 'Plugin', [
+              ...ALL_TOOLS_LINES.flatMap((line, at) => (at ? ['\n', h('span.info-line', {}, line)] : [h('span.info-line', {}, line)])),
+              h('span.plugin-icons-only-note', {}, '\n', h('span.info-line', {}, colsText)),
+            ]))]
         : [allHead('On or off'), iconsHelp()],
     view.tools.map(tool => {
       const role = takesPlugins(tool) ? 'Installs plugin' : 'Puts items in';
@@ -743,6 +753,24 @@ function failureLead(last: LastRun, lines: ResultLine[]): { parts: (string | { p
   return { parts: [`${items.length} of ${of} didn’t go through in every tool: `, ...listed, '.'], named: !abbreviated && !last.unreached?.length ? items : undefined, count: items.length };
 }
 
+/** Truthful post-action Library-prep note built from deduplicated `items-back` entries (covers both updated existing entries and new copies). */
+function libraryPrepNote(last: LastRun): string {
+  const items = [...new Map(
+    last.turn!.back
+      .filter(op => op.action === 'items-back')
+      .flatMap(op => op.items ?? [])
+      .map(item => [`${item.kind}\0${item.key}`, item] as const),
+  ).values()];
+  if (!items.length) return 'Updated the Library.';
+  if (items.length === 1) {
+    const only = items[0]!;
+    const lineName = market.view?.marketplaces.find(m => m.source === last.turn!.source)?.items?.[last.turn!.plugin]?.lines
+      .find(line => line.kind === only.kind && line.key === only.key)?.name;
+    return `Updated the Library for ${lineName ?? only.key}.`;
+  }
+  return `Updated the Library for ${counted(items.map(each => ({ kind: each.kind, name: each.key })))}.`;
+}
+
 /** What just happened (each plugin named a link to its page, with Undo), or else the last notice ("… added"), with whether it carries a warning icon or inlined its sole failure. */
 function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[], shown: boolean, elsewhere: boolean, showProfile = false, problem?: string, toggle: HTMLElement | null = null): { el: HTMLElement; warned: boolean; inlined?: boolean } | null {
   // Visibility follows pluginstate.ts runDisplay so the header and status-bar quiet check always agree.
@@ -764,7 +792,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
     const singleFail = !elsewhere && !last.undo && !parts.length && !problem && !last.notes?.length && !last.unreached?.length
       && lines.length === 1 && !lines[0]!.ok && !lines[0]!.only && !!lines[0]!.tool && !takesPlugins(lines[0]!.tool)
       && (singleStep?.action === 'install-items' || singleStep?.action === 'remove-items') ? lines[0]! : undefined;
-    const prepNote = !elsewhere && isLibraryPrepTurn(last, true) && lines.every(line => line.source === last.turn!.source && line.plugin === last.turn!.plugin) ? 'Its items were saved in the Library.' : '';
+    const prepNote = !elsewhere && isLibraryPrepTurn(last, true) && lines.every(line => line.source === last.turn!.source && line.plugin === last.turn!.plugin) ? libraryPrepNote(last) : '';
     const singleText = singleFail
       ? `${singleStep!.action === 'install-items' ? `${label(singleFail)} didn’t go into` : `Couldn’t take ${label(singleFail)}’s items out of`} ${names[singleFail.tool!]}: ${singleFail.text.startsWith(`${names[singleFail.tool!]}: `) ? singleFail.text.slice(names[singleFail.tool!].length + 2) : singleFail.text}${prepNote ? ` ${prepNote}` : ''}`
       : '';

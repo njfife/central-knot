@@ -459,3 +459,21 @@ test('Hooks-only plugins say Hooks only in item-only tools across Off, kept-out,
   assert.equal(agMark.mark, 'cannot');
   assert.match(agMark.words, /^Antigravity: agent-only has no skill or MCP server.*\(1 agent\)/);
 });
+
+test('switchWords returns concise on and off tooltips preserving scope, kept-installed qualification, kept-out qualifier, and Undo', () => {
+  const onAll = withStates({ 'claude-cli': onCopy, 'copilot-cli': onCopy, 'codex-cli': onCopy }, { on: true, except: [] });
+  assert.equal(
+    switchWords(view, onAll, 'p'),
+    'p: on. Click to turn it off in tools that can switch it (kept installed where supported); Undo turns it back on.',
+  );
+  const offPlain = withStates({}, { on: false, except: [] });
+  assert.equal(
+    switchWords(view, offPlain, 'p'),
+    'p: off. Click to turn it on in every eligible tool; Undo reverses what it changed.',
+  );
+  const offExcept = withStates({}, { on: false, except: ['codex-cli'] });
+  assert.equal(
+    switchWords(view, offExcept, 'p'),
+    'p: off. Click to turn it on in every eligible tool not kept out; Undo reverses what it changed.',
+  );
+});

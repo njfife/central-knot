@@ -1901,11 +1901,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 }
 .plugin-tool-short { font-size: 10px; line-height: 12px; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
 .plugin-icons-only-note, .plugin-columns-only-icons { display: none; }
+.plugin-icons-only-note > .info-line { margin-top: 5px; }
 .market-hint > span { max-width: 110ch; }
 .plugin-row { cursor: pointer; }
 /* A plugin's one switch heads its row; actionable tool boxes act for that tool, while held or off marks stay plain with no box. */
 .plugin-row-switch { justify-content: flex-start; padding-left: 8px; }
 .cell-button.cell-plain, .cell-button.cell-plain:hover { cursor: inherit; border-color: transparent; background: transparent; filter: none; }
+.cell-button.cell-plain:has(> .cell-select-state) { width: auto; min-width: 26px; }
+.cell-select-state { font-size: 11px; font-weight: 500; line-height: 1; letter-spacing: 0.01em; white-space: nowrap; }
+.cell-button.cell-plain.cell-synced .cell-select-state { color: var(--ink-soft); }
 .cell-not-brought { color: var(--ink-soft); border-style: dotted; }
 /* A tool's box on a plugin's page that can't act now keeps its outline, faded: its tooltip says why. */
 .cell-button.cell-box:disabled { border-color: var(--cell-line); opacity: .6; }
@@ -2093,6 +2097,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-part-note code { white-space: nowrap; }
 .plugin-parts li.with-end { grid-template-columns: minmax(100px, max-content) minmax(0, 1fr) auto; min-height: 28px; align-items: start; }
 .plugin-parts li.with-end > .skill-switches { grid-column: 3; grid-row: 1; }
+.plugin-parts li.with-end > :is(.plugin-part-differs, .plugin-part-meta) { grid-column: 2 / -1; margin-left: 0; }
 .skill-switches { display: inline-flex; align-items: center; align-self: start; }
 /* Its items with switches: each line's places at its end, under the marks above the list (its border and padding: 13px); a long
    name shrinks, cut by .plugin-name's ellipsis (its button's title has it whole), before it pushes a switch out. */
@@ -2112,6 +2117,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A switch's click target 24px tall, its drawing as it is. */
 .plugin-items-list .switch::after, .plugin-skills .switch::after { content: ''; position: absolute; inset: -3px -2px; }
 .item-cell-why { height: auto; min-height: 22px; font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); text-align: center; cursor: default; }
+.item-cell-muted { color: var(--ink-soft); }
 .skill-switch, .skill-switch-head, .skill-switch-spacer { width: 96px; display: inline-flex; justify-content: center; align-items: center; }
 .skill-switch-head { flex-direction: column; font-size: 11.5px; color: var(--ink); white-space: nowrap; }
 .skill-switch-tool { display: inline-flex; align-items: center; gap: 5px; }
@@ -2131,7 +2137,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container plugin (width < 840px) { .plugin-grid:is([data-cols="4"], [data-cols="5"]) { --compact: 1; } }
 @container plugin (width < 920px) { .plugin-grid[data-cols="6"] { --compact: 1; } }
 @container style(--compact: 1) {
-  .plugin-grid > * { --slot-width: 64px; }
+  .plugin-grid > * { --slot-width: 68px; }
   .plugin-grid :is(.skill-switch, .skill-switch-head, .skill-switch-spacer) { width: var(--slot-width); }
   .plugin-grid .skill-switch-full { display: none; }
   .plugin-grid .skill-switch-short { display: inline; font-size: 10px; line-height: 12px; font-weight: 500; color: var(--ink-soft); }
@@ -2145,11 +2151,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 0; }
   .plugin-skills .plugin-parts li.with-end > .plugin-part-differs { grid-column: 1 / 2; margin-left: 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-part-differs { margin-left: 0; }
+  .plugin-skills .plugin-parts li.with-end > .plugin-part-meta { grid-column: 1 / -1; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 2; }
   .plugin-grid .plugin-items-list > li.with-end { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
   .plugin-grid .plugin-items-list > li.with-end > .plugin-outcome-what { grid-column: 1 / 2; }
   .plugin-grid .plugin-items-list > li.with-end > .skill-switches { grid-column: 2; grid-row: 1 / span 2; }
-  .plugin-grid .item-cell-why { box-sizing: border-box; padding-inline: 2px; font-size: 10.5px; }
+  .plugin-grid .item-cell-why { box-sizing: border-box; padding-inline: 5px; font-size: 10.5px; }
 }
 @container style(--stack: 1) {
   .plugin-grid > .plugin-grid-head { position: static; }
@@ -2188,13 +2195,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts li.plugin-file-doc > :is(.plugin-part-meta, .plugin-file) { margin-left: 0; }
 .plugin-file { grid-column: 1 / -1; margin: 6px 0 4px 17px; min-width: 0; }
 .plugin-file-sticky { display: none; }
-.plugin-page .plugin-file-sticky { display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 2; margin: 0 0 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.plugin-page .plugin-file-sticky { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; position: sticky; top: 0; z-index: 2; margin: 0 0 6px; padding: 4px 6px 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .plugin-grid .plugin-file-sticky { top: var(--plugin-grid-head, 0px); }
 .plugin-page .plugin-file-sticky.plugin-file-unstick { position: static; }
 .plugin-file-sticky-title { min-width: 0; font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.plugin-file-sticky-controls { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.plugin-file-sticky-controls { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
+.plugin-file-sticky-controls > .file-copy-select { min-width: 0; max-width: 100%; }
+.plugin-file-sticky-controls > .file-copy-select select { height: 22px; max-width: 100%; font-size: 11.5px; }
 .plugin-file-sticky-controls > .band-dismiss { margin-left: 0; }
-.plugin-file-copy-select select { height: 22px; font-size: 11.5px; }
 .plugin-page .plugin-file pre.content { max-width: none; }
 .plugin-file .content-block:has(> .plugin-file-paths) > pre.content { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .plugin-file-paths { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; background: var(--chrome); overflow: hidden; }
@@ -2262,13 +2270,19 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .market-item-name { flex: 0 1 auto; min-width: 0; }
   .market-item-meta { flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
-/* Short windows (e.g. 860×560): modestly tighten marketplace spacing and row padding. */
+/* Short windows (e.g. 860×560): modestly tighten marketplace and plugin page spacing. */
 @media (max-height: 600px) {
-  .plugins-page .market-page { padding-top: 6px; }
+  .plugins-page .market-page, .plugins-page .plugin-page { padding-top: 6px; }
   .plugins-page .market-tabs { margin: 4px 0 4px; }
   .plugins-page .plugin-row-name { padding: 5px 10px 5px 0; }
   .plugins-page .plugin-row-line { gap: 2px; line-height: 17px; }
   .plugins-page .plugin-row-about { line-height: 17px; }
+  .plugin-page :is(.plugin-about, .plugin-meta, .plugin-jumps) { margin-top: 2px; }
+  .plugin-page .plugin-panel { margin-top: 10px; padding: 8px 12px; }
+  .plugin-page .plugin-panel-head { height: 24px; margin-bottom: 6px; }
+  .plugin-page .plugin-tool-rows { row-gap: 6px; }
+  .plugin-page .plugin-grid { margin-top: 10px; }
+  .plugin-page .plugin-grid > .plugin-group:first-of-type { margin-top: 4px; }
 }
 
 /* README text: a reading measure inside a page that spans the window. */
