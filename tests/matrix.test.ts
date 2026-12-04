@@ -7110,7 +7110,8 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       redrawLikeRenderer(0);
       findById(drawnTree!, `open-${id}`)!.click(); // open (queues rAF)
       findById(drawnTree!, `open-${id}`)!.click(); // close before rAF fires
-      assert.equal(drawnTree!.querySelector(`.ov-row[data-key="${id}"]`)?.nextElementSibling?.attrs['data-key'], 'skills-release-helper@team/release-tidy');
+      const closedRow = drawnTree!.querySelector(`.ov-row[data-key="${id}"]`) as (FakeNode & { nextElementSibling?: FakeNode | null }) | null;
+      assert.equal(closedRow?.nextElementSibling?.attrs['data-key'], 'skills-release-helper@team/release-tidy');
       flushFrames();
       assert.equal(listTop(), 0, 'stale initial reveal frame after close leaves scrollTop untouched');
 
