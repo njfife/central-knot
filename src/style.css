@@ -2080,10 +2080,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Full-width item grid (Skills, Agents, MCP servers, and fallback Its items) with one sticky tool-name head. */
 .plugin-grid { margin: 18px 0 0; }
 .plugin-grid > .plugin-group:first-of-type { margin-top: 8px; }
-.plugin-grid-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.plugin-grid-head {
+  position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 4px; background: var(--surface); border-bottom: 1px solid var(--line);
+  box-shadow: 0 2px 6px -4px color-mix(in oklab, var(--ink) 26%, transparent);
+}
 .plugin-grid-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
 .plugin-grid-head .skill-switch-short { white-space: nowrap; }
-.plugin-grid .plugin-group h4 { scroll-margin-top: calc(var(--plugin-grid-head, 0px) + 8px); }
+.plugin-grid :is(.plugin-group h4, .plugin-group-head, .plugin-parts > li, .plugin-items-list > li) { scroll-margin-top: calc(var(--plugin-grid-head, 40px) + 12px); }
 .plugin-row-why-slot { flex: none; width: 22px; display: inline-flex; justify-content: center; align-items: center; }
 .plugin-row-why { width: 20px; height: 20px; }
 /* With switches, each skill is a table row: a hairline and a hover tint carry the eye from the name to its switches on a wide window. */
@@ -2096,6 +2100,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts li > .plugin-part-differs > .btn, .plugin-part-actions > .btn { height: auto; min-height: 20px; flex: 0 1 auto; min-width: 0; max-width: 100%; padding-inline: 0; white-space: normal; text-align: left; }
 .plugin-parts li > .plugin-part-differs > .btn > .icon, .plugin-part-actions > .btn > .icon { flex: none; align-self: flex-start; margin-top: 2px; }
 .plugin-parts li > .plugin-part-differs > .btn > .btn-label, .plugin-part-actions > .btn > .btn-label { min-width: 0; }
+.plugin-page .plugin-parts li > .plugin-part-differs { font-size: 11.5px; line-height: 1.35; }
+.plugin-page .plugin-parts li > .plugin-part-differs > .btn { font-size: 11.5px; }
 .plugin-parts li > .plugin-part-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 1px 0 0 17px; min-width: 0; line-height: 1.3; }
 .plugin-part-sep { font-size: 11.5px; color: var(--ink-faint); }
 .plugin-part-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; max-width: 100%; }
@@ -2155,7 +2161,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: none; }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 0; }
-  .plugin-skills .plugin-parts li.with-end > .plugin-part-differs { grid-column: 1 / 2; margin-left: 17px; }
+  .plugin-skills .plugin-parts li.with-end > .plugin-part-differs { grid-column: 1 / -1; margin-left: 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-part-differs { margin-left: 0; }
   .plugin-skills .plugin-parts li.with-end > .plugin-part-meta { grid-column: 1 / -1; }
   .plugin-skills .plugin-parts li.with-end > .skill-switches { grid-column: 2; }
@@ -2165,7 +2171,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-grid .item-cell-why { box-sizing: border-box; padding-inline: 5px; font-size: 10.5px; }
 }
 @container style(--stack: 1) {
-  .plugin-grid > .plugin-grid-head { position: static; }
+  .plugin-grid > .plugin-grid-head { position: static; box-shadow: none; }
   .plugin-grid > .plugin-grid-head > .skill-switches { display: none; }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end { position: relative; grid-template-columns: minmax(0, 1fr); }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end > :is(.plugin-file-toggle, .plugin-part-differs, .plugin-part-meta, .plugin-outcome-what) { grid-column: 1 / -1; }
@@ -2266,6 +2272,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .market-tabs { margin: 8px 0 6px; }
   .market-tab { padding: 5px 10px; }
   .plugin-row-name { padding: 7px 12px 7px 0; }
+  .plugin-row-tags > .plugin-chip:not(.plugin-chip-gone) { padding: 0 2px; border-color: transparent; }
   /* The strip above names the marketplace: the toolbar keeps only a result or the way back, and isn't drawn without one. */
   .market-title-line, .toolbar-title-only { display: none; }
   /* The plugins get the height: the description moves under About. */
@@ -2280,15 +2287,32 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @media (max-height: 600px) {
   .plugins-page .market-page, .plugins-page .plugin-page { padding-top: 6px; }
   .plugins-page .market-tabs { margin: 4px 0 4px; }
-  .plugins-page .plugin-row-name { padding: 5px 10px 5px 0; }
-  .plugins-page .plugin-row-line { gap: 2px; line-height: 17px; }
-  .plugins-page .plugin-row-about { line-height: 17px; }
+  .plugins-page .market-tab { padding: 3px 10px; }
+  .plugins-page .market-filter { margin-bottom: 3px; }
+  .plugins-page .market-chip { padding: 2px 8px; }
+  .plugins-page .market-hint { margin: 2px 0 4px; }
+  .plugins-page .plugin-table .plugin-head-row { min-height: 0; }
+  .plugins-page .plugin-table .plugin-head-group { padding: 2px 2px 0; }
+  .plugins-page .plugin-table .ov-tool-head { padding: 3px 0; gap: 2px; }
+  .plugins-page .plugin-row-name { padding: 4px 10px 4px 0; gap: 0; }
+  .plugins-page .plugin-row-title { line-height: 17px; }
+  .plugins-page .plugin-row-line { gap: 1px; min-height: 16px; line-height: 15px; }
+  .plugins-page .plugin-row-about { line-height: 15.5px; }
+  .plugins-page .plugin-row-meta { gap: 2px 8px; }
+  .plugins-page .plugin-row-parts { padding: 0 5px; line-height: 15px; }
+  .plugins-page :is(.plugin-row-library, .plugin-row-meta > .plugin-click) { line-height: 15px; }
+  .plugins-page .plugin-row-update { line-height: 15px; }
+  .plugins-page .plugin-row-update > .btn { height: auto; padding-block: 0; line-height: 15px; }
   .plugin-page :is(.plugin-about, .plugin-meta, .plugin-jumps) { margin-top: 2px; }
   .plugin-page .plugin-panel { margin-top: 10px; padding: 8px 12px; }
   .plugin-page .plugin-panel-head { height: 24px; margin-bottom: 6px; }
   .plugin-page .plugin-tool-rows { row-gap: 6px; }
   .plugin-page .plugin-grid { margin-top: 10px; }
   .plugin-page .plugin-grid > .plugin-group:first-of-type { margin-top: 4px; }
+}
+/* The window's width stands in for the strip's container query (content < 880px): a strip shown only because the sidebar is open keeps 8px. */
+@media (max-height: 600px) and (max-width: 880px) {
+  .plugins-page .market-list { padding: 5px 16px; }
 }
 
 /* README text: a reading measure inside a page that spans the window. */

@@ -6093,17 +6093,14 @@ async function practiceFlow() {
   same('scrolled, the marketplaces’ list stays where it was through Refresh', await placeThroughRedraw(a, '.market-list', () => a.click('#header-refresh')), [true, 40]);
   await sizeTo(a, ...SMALLEST);
   same('and folded into its narrow strip, scrolled sideways through Refresh', await placeThroughRedraw(a, '.market-list', () => a.click('#header-refresh'), { sideways: true }), [true, 40]);
-  // Short height (<= 600px): table header stays sticky and hit-testable at 860×560 while rows pass beneath, counting only whole rows visible below the pinned header.
+  // Short height (<= 600px) at 860×560: whole rows below the table header counted at the scroll origin, and the header sticky, pinned and
+  // hit-testable while rows pass beneath it in a 180px-tall scroller (the whole list fits the window's own).
   await sizeTo(a, 860, 560);
   const shortRows = await a.run(`(() => {
     const box = document.querySelector('#plugins-scroll'), head = document.querySelector('.plugin-table .ov-head');
     const first = document.querySelector('.plugin-row');
     const pos = getComputedStyle(head).position;
-    const hr0 = head.getBoundingClientRect();
-    box.scrollTop = first.getBoundingClientRect().top - (box.getBoundingClientRect().top + hr0.height) + box.scrollTop;
     const br = box.getBoundingClientRect(), hr = head.getBoundingClientRect();
-    const hit = document.elementFromPoint(Math.round(hr.left + hr.width / 2), Math.round(hr.top + hr.height / 2));
-    const pinnedFlush = Math.abs(hr.top - br.top) <= 1 && !!hit && head.contains(hit);
     const whole = [...document.querySelectorAll('.plugin-row')].filter(r => {
       const rr = r.getBoundingClientRect();
       return rr.top >= hr.bottom - 1 && rr.bottom <= br.bottom + 1;
@@ -6112,6 +6109,8 @@ async function practiceFlow() {
     box.scrollTop = 0; box.style.flex = 'none'; box.style.height = '180px';
     box.scrollTop = head.getBoundingClientRect().top - box.getBoundingClientRect().top + 20;
     const hr2 = head.getBoundingClientRect(), br2 = box.getBoundingClientRect();
+    const hit = document.elementFromPoint(Math.round(hr2.left + hr2.width / 2), Math.round(hr2.top + hr2.height / 2));
+    const pinnedFlush = Math.abs(hr2.top - br2.top) <= 1 && !!hit && head.contains(hit);
     const rowUnder = Math.abs(hr2.top - br2.top) <= 1 && first.getBoundingClientRect().top < hr2.bottom - 5;
     box.scrollTop = 0; box.style.cssText = style;
     return { pos, pinnedFlush, rowUnder, whole };
@@ -6339,11 +6338,11 @@ async function practiceFlow() {
   check('the plugin page says which version Claude Code has', /Installed · 1\.9\.0\s*Marketplace has 2\.0\.0/.test(await a.text('.plugin-panel')), await a.text('.plugin-panel'));
   check('a skill only an installed copy has says where it is outside its file button beside Update', await a.run(`(() => {
     const btn = document.getElementById('pfile-0-skills-old-triage'), diff = btn?.closest('li')?.querySelector('.plugin-part-differs');
-    return !!btn && !btn.textContent.includes('Only in Claude Code') && !!diff?.textContent.includes('Only in Claude Code (1.9.0)') && diff?.querySelector('#pfile-0-skills-old-triage-update')?.textContent?.trim() === 'Update plugin in Claude Code';
+    return !!btn && !btn.textContent.includes('Only in Claude Code') && !!diff?.textContent.includes('Only in Claude Code (1.9.0)') && diff?.querySelector('#pfile-0-skills-old-triage-update')?.textContent?.trim() === 'Update whole plugin in Claude Code';
   })()`), await a.text('.plugin-page'));
   check('a closed skill row names the tool whose copy differs outside its file button beside Update', await a.run(`(() => {
     const btn = document.getElementById('pfile-0-skills-triage'), diff = btn?.closest('li')?.querySelector('.plugin-part-differs');
-    return !!btn && !btn.textContent.includes('differs from the marketplace') && !!diff?.textContent.includes('Claude Code (1.9.0) differs from the marketplace’s copy') && diff?.querySelector('#pfile-0-skills-triage-update')?.textContent?.trim() === 'Update plugin in Claude Code';
+    return !!btn && !btn.textContent.includes('differs from the marketplace') && !!diff?.textContent.includes('Claude Code (1.9.0) differs from the marketplace’s copy') && diff?.querySelector('#pfile-0-skills-triage-update')?.textContent?.trim() === 'Update whole plugin in Claude Code';
   })()`), await a.text('.plugin-page'));
   await a.click('#pfile-0-skills-triage');
   same('a skill opens its SKILL.md as written, one block per version that differs', await a.all('.plugin-file .content-block', '[e.querySelector(".content-owner")?.textContent, e.querySelector("pre").textContent]'),
@@ -10664,7 +10663,7 @@ async function pluginRowsFitFlow() {
       [await a.run(`document.querySelector('.plugin-table')?.dataset.tools`), await pieces(long), await pieces(nightly), await pieces(gone)],
       [String(tools), [long, '12.10.0-beta.3', 'observability'], [nightly, buildId, 'development'], [gone, 'No longer offered']]);
     const sizes = tools === 6
-      ? [[...SMALLEST, false], [...SMALLEST, true], [860, 600, true], [940, 700, true], [1000, 700, true], [1190, 700, true], [1280, 800, true], [1316, 819, true], [1728, 1117, true], [2560, 1440, true]]
+      ? [[...SMALLEST, false], [...SMALLEST, true], [860, 560, false], [860, 600, true], [940, 700, true], [1000, 700, true], [1190, 700, true], [1280, 800, true], [1316, 819, true], [1728, 1117, true], [2560, 1440, true]]
       : [[...SMALLEST, false], [...SMALLEST, true], [860, 600, true], [1280, 800, true], [1316, 819, true], [1728, 1117, true], [2560, 1440, true]];
     for (const [width, height, open] of sizes) {
       await sizeTo(a, width, height); await sidebarOpen(open); await parkPointer();
@@ -10780,6 +10779,13 @@ async function pluginRowsFitFlow() {
           const goneTitle = document.querySelector(\`.plugin-row[data-plugin="${gone}"] .plugin-chip-gone\`)?.title ?? '';
           const suggestedWhole = [...document.querySelectorAll('.market-suggestion-meta')].filter(shown).every(el => el.scrollWidth <= el.clientWidth + 1);
           const suggestedTooltips = [...document.querySelectorAll('.market-suggestion')].filter(shown).map(el => [el.querySelector('.market-suggestion-name')?.textContent ?? '', el.title ?? '', shown(el.querySelector('.market-suggestion-meta'))]);
+          const scrollerEl = document.getElementById('plugins-scroll'), headEl = document.querySelector('.plugin-table .ov-head');
+          const scrollerRect = scrollerEl?.getBoundingClientRect(), headRect = headEl?.getBoundingClientRect();
+          const visibleTop = scrollerRect && headRect ? Math.max(scrollerRect.top, headRect.bottom) : 0;
+          const visibleFullRows = scrollerRect && headRect ? [...document.querySelectorAll('.plugin-table .plugin-row')].filter(r => {
+            const rr = r.getBoundingClientRect();
+            return rr.top >= visibleTop - 1 && rr.bottom <= scrollerRect.bottom + 1;
+          }).length : 0;
           return {
             nameWidth,
             everyLabel: pluginHead?.querySelector('#plugin-switch-info') ? pluginHead.getAttribute('aria-label') : null,
@@ -10800,9 +10806,10 @@ async function pluginRowsFitFlow() {
             goneTitle,
             suggestedWhole,
             suggestedTooltips,
+            visibleFullRows,
           };
         })()`);
-        if ([860, 940, 1000, 1190, 1280, 1316, 1728].includes(width)) console.log(`rows-fit 6 tools @ ${width} (${open ? 'open' : 'rail'}): nameWidth=${measured.nameWidth}px (${compact ? 'compact' : 'names'}), equalTracks=${measured.equalTracks}, equalCenters=${measured.equalCenters}, groupsAligned=${measured.groupsAligned}, dividerOk=${measured.dividerOk}`);
+        if ([860, 940, 1000, 1190, 1280, 1316, 1728].includes(width)) console.log(`rows-fit 6 tools @ ${width}×${height} (${open ? 'open' : 'rail'}): nameWidth=${measured.nameWidth}px (${compact ? 'compact' : 'names'}), visibleFullRows=${measured.visibleFullRows}, equalTracks=${measured.equalTracks}, equalCenters=${measured.equalCenters}, groupsAligned=${measured.groupsAligned}, dividerOk=${measured.dividerOk}`);
         same(`with 6 tools at ${width}×${height} (${open ? 'open' : 'rail'}), headers show uniform tracks, aligned group spans, full-height divider, and compact rows`, {
           nameRoomOk: measured.nameWidth >= 300,
           everyLabel: measured.everyLabel,
@@ -10817,6 +10824,7 @@ async function pluginRowsFitFlow() {
           suggestedWhole: measured.suggestedWhole,
           ...(!compact ? { lastTwoGapOk: measured.lastTwoGap >= 10 } : {}),
           ...(width === 1316 ? { oneUpdateLine: measured.oneUpdateLine } : {}),
+          ...(width === 860 && height === 560 && !open ? { fourFullRows: measured.visibleFullRows >= 4 } : {}),
         }, {
           nameRoomOk: true,
           everyLabel: canWriteRealHome ? 'Plugin' : null,
@@ -10836,6 +10844,7 @@ async function pluginRowsFitFlow() {
           suggestedWhole: true,
           ...(!compact ? { lastTwoGapOk: true } : {}),
           ...(width === 1316 ? { oneUpdateLine: true } : {}),
+          ...(width === 860 && height === 560 && !open ? { fourFullRows: true } : {}),
         });
         if (width === 860) {
           same('with + Add marketplace closed at 860, no populated Suggested strip crowds the list', measured.suggestedTooltips, []);
@@ -10897,7 +10906,8 @@ async function pluginRowsFitFlow() {
         await a.run(`document.getElementById('report-dismiss')?.click()`);
         await a.settle();
       }
-      // Mixed 6-tool table at 860×560: sticky two-row .ov-head wrapper pinned flush while rows pass beneath, counting only whole rows visible below the pinned head.
+      // Mixed 6-tool table at 860×560: whole rows below the two-row .ov-head counted at the scroll origin, and the head sticky, pinned flush
+      // and hit-testable while rows pass beneath it in a 180px-tall scroller.
       await sizeTo(a, 860, 560); await sidebarOpen(false); await parkPointer();
       if (canWriteRealHome && await a.exists('#plugin-switch-info')) {
         await a.click('#plugin-switch-info');
@@ -10910,11 +10920,7 @@ async function pluginRowsFitFlow() {
         const first = document.querySelector('.plugin-row');
         const pos = getComputedStyle(head).position;
         const groupHeight = Math.round(document.querySelector('.plugin-head-groups')?.getBoundingClientRect().height ?? 0);
-        const hr0 = head.getBoundingClientRect();
-        box.scrollTop = first.getBoundingClientRect().top - (box.getBoundingClientRect().top + hr0.height) + box.scrollTop;
         const br = box.getBoundingClientRect(), hr = head.getBoundingClientRect();
-        const hit = document.elementFromPoint(Math.round(hr.left + hr.width / 2), Math.round(hr.top + hr.height / 2));
-        const pinnedFlush = Math.abs(hr.top - br.top) <= 1 && !!hit && head.contains(hit);
         const whole = [...document.querySelectorAll('.plugin-row')].filter(r => {
           const rr = r.getBoundingClientRect();
           return rr.top >= hr.bottom - 1 && rr.bottom <= br.bottom + 1;
@@ -10922,7 +10928,13 @@ async function pluginRowsFitFlow() {
         const allCell = head.querySelector('.plugin-head-all');
         const allText = allCell?.innerText.trim() ?? '';
         const allFits = !!allCell && allCell.scrollWidth <= allCell.clientWidth + 1 && !allCell.hasAttribute('title');
-        box.scrollTop = 0;
+        const style = box.style.cssText;
+        box.scrollTop = 0; box.style.flex = 'none'; box.style.height = '180px';
+        box.scrollTop = head.getBoundingClientRect().top - box.getBoundingClientRect().top + 20;
+        const br2 = box.getBoundingClientRect(), hr2 = head.getBoundingClientRect();
+        const hit = document.elementFromPoint(Math.round(hr2.left + hr2.width / 2), Math.round(hr2.top + hr2.height / 2));
+        const pinnedFlush = Math.abs(hr2.top - br2.top) <= 1 && !!hit && head.contains(hit) && first.getBoundingClientRect().top < hr2.bottom - 5;
+        box.scrollTop = 0; box.style.cssText = style;
         return { pos, groupHeight, pinnedFlush, whole, allText, allFits };
       })()`);
       same('mixed 6-tool table at 860×560 keeps sticky .ov-head pinned flush, compact group row (<= 20px), >= 3 whole rows visible below it, and All left column label',
@@ -16658,7 +16670,7 @@ async function foundOwnCopyPage() {
   same('solo own copy: box stays compact with Has its own solo, band says the clash once with Library save and no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
     [readNow(piSoloPath), await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
       await a.text('#plugins-result .toolbar-result-text'), await a.exists('.plugin-problems'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
-    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. Updated the Library for solo.', false, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
+    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. Updated the plugin’s Library entry for solo.', false, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
   const clashFitsRow = () => a.run(`(() => {
     const btn = document.querySelector(${JSON.stringify(soloBtn)});
     const meta = btn?.closest('.plugin-part-meta'), row = btn?.closest('li'), grid = row?.closest('.plugin-grid');
@@ -16698,7 +16710,7 @@ async function foundOwnCopyPage() {
   await done();
   same('OpenCode placement followed by blocked Pi clash on same plugin never says Library updated and offers no bogus Undo',
     [existsSync(ocSoloPath), readNow(piSoloPath),
-      /Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./.test(await a.text('#plugins-result .toolbar-result-text') ?? ''),
+      /Updated the plugin’s Library|Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./.test(await a.text('#plugins-result .toolbar-result-text') ?? ''),
       await a.exists('#plugins-undo')],
     [true, piSoloMine, false, false]);
   await a.click('#pswitch-page-0-kit-only');
@@ -37384,6 +37396,55 @@ async function pluginItemSwitchesFlow() {
   same('keyboard jump to MCP servers scrolls #plugins-scroll below sticky .plugin-grid-head and focuses #plugin-sec-mcp',
     await b.run(`(() => { const h = document.getElementById('plugin-sec-mcp'), box = document.getElementById('plugins-scroll'), head = document.querySelector('.plugin-grid > .plugin-grid-head'); const hr = h.getBoundingClientRect(), br = box.getBoundingClientRect(), headR = head.getBoundingClientRect(); return [document.activeElement?.id, hr.top >= headR.bottom - 1 && hr.bottom <= br.bottom + 1]; })()`),
     ['plugin-sec-mcp', true]);
+  // Skills jump focuses #plugin-sec-skills without overlapping .plugin-grid-head; native scrollIntoView({block:'start'}) on an item row with room
+  // on both sides lands 12px ± 1px below the pinned head (scroll-margin-top); and Tab onto a control the head covers scrolls it 12px ± 1px clear.
+  await b.click('#pjump-plugin-sec-skills');
+  await b.settle();
+  same('Skills section jump focuses #plugin-sec-skills cleanly in view without overlapping .plugin-grid-head',
+    await b.run(`(() => { const h = document.getElementById('plugin-sec-skills'), box = document.getElementById('plugins-scroll'), head = document.querySelector('.plugin-grid > .plugin-grid-head'); const hr = h.getBoundingClientRect(), br = box.getBoundingClientRect(), headR = head.getBoundingClientRect(); return [document.activeElement?.id, hr.top >= headR.bottom - 1 && hr.bottom <= br.bottom + 1]; })()`),
+    ['plugin-sec-skills', true]);
+  same('native scrollIntoView({block:"start"}) on an item row lands 12px ± 1px below the pinned .plugin-grid-head, which casts its shadow',
+    await b.run(`(() => {
+      const box = document.getElementById('plugins-scroll'), head = document.querySelector('.plugin-grid > .plugin-grid-head');
+      const row = document.querySelector('[data-key="skill:release-notes"]');
+      box.scrollTop = 0;
+      row.scrollIntoView({ block: 'start' });
+      const br = box.getBoundingClientRect(), hr = head.getBoundingClientRect(), rr = row.getBoundingClientRect();
+      const gap = Math.round((rr.top - hr.bottom) * 10) / 10;
+      return {
+        headPinned: Math.abs(hr.top - br.top) <= 1,
+        roomBoth: box.scrollTop > 1 && box.scrollTop < box.scrollHeight - box.clientHeight - 1,
+        gapOk: Math.abs(gap - 12) <= 1 ? true : gap,
+        hasStickyShadow: getComputedStyle(head).boxShadow !== 'none',
+      };
+    })()`),
+    { headPinned: true, roomBoth: true, gapOk: true, hasStickyShadow: true });
+  // A real Tab: from the control before release-notes' file button (found by Shift+Tab), with the button scrolled 14px under the head.
+  // Focus is emulated so another window holding the system focus can't take :focus-visible away (the page acts on a keyboard's focus only).
+  const tabKey = async (shift = false) => { for (const type of ['rawKeyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: shift ? 8 : 0 }); await wait(80); };
+  await b.send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  let tabbedOnto;
+  try {
+    await b.run(`document.getElementById('pfile-0-skills-release-notes').focus()`);
+    await tabKey(true);
+    const covered = await b.run(`(() => {
+      const box = document.getElementById('plugins-scroll'), head = document.querySelector('.plugin-grid > .plugin-grid-head');
+      const btn = document.getElementById('pfile-0-skills-release-notes');
+      box.scrollTop += Math.round(btn.getBoundingClientRect().top - head.getBoundingClientRect().bottom + 14);
+      return { before: document.activeElement !== btn && !!document.activeElement?.closest('.plugin-grid'), covered: btn.getBoundingClientRect().top < head.getBoundingClientRect().bottom - 2 };
+    })()`);
+    await tabKey();
+    tabbedOnto = { ...covered, ...await b.run(`(() => {
+      const box = document.getElementById('plugins-scroll'), head = document.querySelector('.plugin-grid > .plugin-grid-head');
+      const btn = document.getElementById('pfile-0-skills-release-notes');
+      const hr = head.getBoundingClientRect(), gap = Math.round((btn.getBoundingClientRect().top - hr.bottom) * 10) / 10;
+      return { focused: document.activeElement === btn, headPinned: Math.abs(hr.top - box.getBoundingClientRect().top) <= 1, gapOk: Math.abs(gap - 12) <= 1 ? true : gap };
+    })()`) };
+  } finally {
+    await b.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+  }
+  same('Tab onto release-notes’ file button, covered by the pinned .plugin-grid-head, scrolls it 12px ± 1px below the head',
+    tabbedOnto, { before: true, covered: true, focused: true, headPinned: true, gapOk: true });
   // Sticky title + × close visible at regular height (1316×822) AND after shrinking directly to 860×560 rail WITHOUT closing/reopening, plus direct open at 860×560 and deep-scroll resize stability.
   const readSticky = () => b.run(`(() => {
     const el = document.querySelector('[data-key="skill:release-notes"] > .plugin-file > .plugin-file-sticky');
@@ -37639,20 +37700,32 @@ async function pluginItemSwitchesFlow() {
     })()`), true);
   await b.run(`window.centralKnot.setAppearance('light')`);
   await sizeTo(b, 860, 560); await setRail(true);
-  same('mixed update-waiting release-notes omits An update is ready, names Update plugin in Claude Code and Library items cleanly without overflow, and has zero .row-file-btn',
+  same('mixed update-waiting release-notes omits An update is ready, names the panel’s tools (Update whole plugin in 3 tools beside Update in 3 tools) on one full-width line below switches and above metadata with 11.5px secondary weight, and has zero .row-file-btn',
     await b.run(`(() => {
       const row = document.querySelector('[data-key="skill:release-notes"]');
       const upd = row?.querySelector('#pfile-0-skills-release-notes-update');
+      const differs = row?.querySelector('.plugin-part-differs');
+      const warn = differs?.querySelector('.plugin-version-differs');
+      const meta = row?.querySelector('.plugin-part-meta');
+      const switches = row?.querySelector('.skill-switches');
       const note = row?.querySelector('.plugin-part-note');
       const link = row?.querySelector('.plugin-part-link');
+      const dr = differs?.getBoundingClientRect(), wr = warn?.getBoundingClientRect(), ur = upd?.getBoundingClientRect();
+      const mr = meta?.getBoundingClientRect(), sr = switches?.getBoundingClientRect();
       return {
         note: note?.textContent?.trim() ?? null,
         updateLabel: upd?.textContent?.trim() ?? null,
+        panelLabel: document.getElementById('pupdate-0-release-helper')?.textContent?.trim() ?? null,
         rowFileBtns: row?.querySelectorAll('.row-file-btn').length ?? -1,
         hasLibraryLink: !!link,
+        fullWidth: !!dr && !!mr && Math.abs(dr.left - mr.left) <= 1 && Math.abs(dr.width - mr.width) <= 1,
+        belowSwitches: !!dr && !!sr && dr.top >= sr.bottom - 1,
+        aboveMeta: !!dr && !!mr && dr.bottom <= mr.top + 1,
+        oneLine: !!wr && !!ur && ur.top < wr.bottom - 1 && ur.bottom > wr.top + 1,
+        font115: !!differs && !!upd && getComputedStyle(differs).fontSize === '11.5px' && getComputedStyle(upd).fontSize === '11.5px',
       };
     })()`),
-    { note: null, updateLabel: 'Update plugin in Claude Code and Library items', rowFileBtns: 0, hasLibraryLink: true });
+    { note: null, updateLabel: 'Update whole plugin in 3 tools', panelLabel: 'Update in 3 tools', rowFileBtns: 0, hasLibraryLink: true, fullWidth: true, belowSwitches: true, aboveMeta: true, oneLine: true, font115: true });
   same('mixed update-waiting row has nothing cut off at 860×560 light rail', await b.run(CUT_OFF), []);
   // Single [📄] reader on mixed release-notes exposes Plugin copies / Library copy selector and deduplicates .file-open-head without a second ×.
   await b.click('#pfile-0-skills-release-notes'); await b.settle();

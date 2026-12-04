@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { cssBlock } from './cssblock.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
 
@@ -2535,7 +2536,7 @@ test('Plugin page file rows: differing-copy warning sits outside file toggle bes
   assert.ok(differsWrap, 'sibling .plugin-part-differs exists on row');
   assert.match(textOf(differsWrap), /Copilot CLI \(2\.0\.0\) differs from the marketplace’s copy/);
   const differsUpdate = findById(differsWrap, 'pfile-0-skills-triage-update')!;
-  assert.equal(textOf(differsUpdate), 'Update plugin in Claude Code and Copilot CLI and Library items', 'mixed whole + items plan labels item-row Update truthfully');
+  assert.equal(textOf(differsUpdate), 'Update whole plugin in 3 tools', 'mixed whole + items plan labels item-row Update with the panel’s tools');
   assert.match(differsUpdate.attrs.title ?? '', /An update can’t be undone\./);
 
   // 2. Row with both differs AND line.state === 'update' (UPDATE_DOES): no duplicate Update button in .plugin-part-actions!
@@ -3239,9 +3240,9 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     // Item-row Update naming by plan.
     const wholeOp = { source: '/m', marketName: 'team', plugin: 'clash-kit', tool: 'claude-cli' as const, action: 'update' as const };
     const itemOp = { source: '/m', marketName: 'team', plugin: 'clash-kit', tool: 'pi-cli' as const, action: 'update-items' as const };
-    assert.equal(textOf(updateButton([wholeOp], 'u1', { row: true, itemRow: true }) as unknown as FakeNode), 'Update plugin in Claude Code');
+    assert.equal(textOf(updateButton([wholeOp], 'u1', { row: true, itemRow: true }) as unknown as FakeNode), 'Update whole plugin in Claude Code');
     assert.equal(textOf(updateButton([itemOp], 'u2', { row: true, itemRow: true }) as unknown as FakeNode), 'Update Library items');
-    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true, itemRow: true }) as unknown as FakeNode), 'Update plugin in Claude Code and Library items');
+    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true, itemRow: true }) as unknown as FakeNode), 'Update whole plugin in Claude Code and Pi');
     assert.equal(textOf(updateButton([wholeOp], 'u4') as unknown as FakeNode), 'Update in Claude Code');
     // Disabled clash buttons remain in strip with real reason.
     const roPage = renderPage({ ...b, canWrite: false, reason: 'Preview only', marketplaces: [sw] }, sw);
@@ -4349,12 +4350,12 @@ test('Update-waiting unified rows omit redundant waiting note when Library updat
     const rnRow = rowOf('release-notes');
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('plugin-part-note')), undefined, 'update-waiting row omits redundant An update is ready when Library update is beside it');
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('row-file-btn')), undefined, 'unified row has zero .row-file-btn controls');
-    assert.equal(textOf(findById(rnRow, 'pfile-0-skills-release-notes-update')!), 'Update plugin in Claude Code and Library items');
+    assert.equal(textOf(findById(rnRow, 'pfile-0-skills-release-notes-update')!), 'Update whole plugin in 3 tools');
 
     // Off update-waiting row keeps "Off" alone (omitting redundant "An update is ready").
     const offRow = rowOf('off-waiting');
     assert.equal(textOf(findNode(offRow, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'Off');
-    assert.equal(textOf(findById(offRow, 'pupdate-item-0-rel-skill-off-waiting')!), 'Update plugin in Claude Code and Library items');
+    assert.equal(textOf(findById(offRow, 'pupdate-item-0-rel-skill-off-waiting')!), 'Update whole plugin in 3 tools');
 
     // Whole-only plan (items.ready = false) MUST keep "An update is ready: Update brings it in" because no adjacent button updates Library items!
     const wholeOnlyEntry: MarketplaceView = { ...sw, items: { rel: { ...sw.items!.rel!, ready: undefined } } };
@@ -4830,6 +4831,98 @@ test('Plugin page embedded Library copy deduplicates .file-open-head across sing
   } finally {
     setRenderer(() => {});
     delete api.skillVersionFile; delete api.skillFoundFile; delete api.serverVersion; delete api.serverEntry;
+    afterPluginPageDrawn();
+    resetMarket();
+  }
+});
+
+// The rest of this step's CSS (full-width differing-copy line, 11.5px, the head's shadow, its 12px scroll margin) is measured in the
+// running app by the end-to-end checks (pluginItemSwitchesFlow).
+test('Plugin page CSS: the compact differing-copy line keeps a document row unindented, the stacked Items head drops its shadow, and short windows never unpin a file’s sticky bar', () => {
+  assert.match(cssBlock('@container style(--compact: 1)', '.plugin-part-differs'),
+    /\.plugin-skills\s+\.plugin-parts\s+li\.plugin-file-doc\.with-end\s*>\s*\.plugin-part-differs\s*\{[^}]*margin-left:\s*0/);
+  assert.match(cssBlock('@container style(--stack: 1)', '.plugin-grid-head'),
+    /\.plugin-grid\s*>\s*\.plugin-grid-head\s*\{[^}]*position:\s*static[^}]*box-shadow:\s*none/);
+  assert.doesNotMatch(cssBlock('@media (max-height: 600px)', '.plugin-page .plugin-grid'), /\.plugin-file-sticky/);
+});
+
+test('Plugin page focus rescue: a keyboard’s move onto a control the sticky Items head covers scrolls it 12px below the head; a control already clear, a focus from no control (a redraw) and a pointer’s focus leave the scroll alone', async () => {
+  // watchGridFocus → keepBelowGridHead, driven by calling the grid's own focusin listener with a covered button.
+  const { makeElement } = await import('./domstub.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'rel', version: '1.0.0', description: 'Rel.', folder: 'plugins/rel' }],
+    states: { rel: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+    items: { rel: { on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, lines: [{ kind: 'skill', key: 'notes', name: 'notes', state: 'linked', on: true, except: [] }] } },
+  };
+  market.details.set('/markets/team\u0000rel', {
+    reading: false,
+    value: {
+      skills: [{ name: 'notes', description: 'Notes.', text: '# Notes', path: 'skills/notes' }],
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+      offeredItems: [{ kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' }],
+    } as unknown as PluginDetail,
+  });
+  const base = baseView(tools, entry);
+  const sw = withSwitches(base, entry, { on: true, except: [] });
+  const scroller = makeElement('div');
+  scroller.id = 'plugins-scroll';
+  scroller.className = 'scroll';
+  const headHeight = 36;
+  const origCreate = document.createElement.bind(document);
+  const focusInListeners = new Map<FakeNode, ((e: { target: FakeNode; relatedTarget?: FakeNode | null }) => void)[]>();
+  (document as unknown as { createElement: (tag: string) => FakeNode }).createElement = tag => {
+    const el = origCreate(tag) as unknown as FakeNode;
+    if (tag === 'section') {
+      (el as unknown as { addEventListener: (name: string, fn: (e: { target: FakeNode; relatedTarget?: FakeNode | null }) => void) => void }).addEventListener = (name, fn) => {
+        if (name === 'focusin') (focusInListeners.get(el) ?? focusInListeners.set(el, []).get(el)!).push(fn);
+      };
+    }
+    return el;
+  };
+  let page: FakeNode;
+  try {
+    page = pluginPage({ ...base, marketplaces: [sw] }, sw, 0, sw.plugins[0]!) as unknown as FakeNode;
+  } finally {
+    document.createElement = origCreate;
+  }
+  scroller.replaceChildren(page);
+  renderedRoot = scroller;
+  scroller.getBoundingClientRect = () => ({ top: 0, bottom: 420, height: 420 });
+  const grid = findNode(page, el => el.className.split(/\s+/).includes('plugin-grid'))!;
+  const head = findNode(grid, el => el.className.split(/\s+/).includes('plugin-grid-head'))!;
+  const origQ = grid.querySelector.bind(grid);
+  grid.querySelector = sel => (sel === ':scope > .plugin-grid-head' ? head : origQ(sel));
+  head.getBoundingClientRect = () => ({ top: 0, bottom: headHeight, height: headHeight });
+  const btn = findById(grid, 'pfile-0-skills-notes')!;
+  const btnDocTop = 220;
+  btn.getBoundingClientRect = () => ({ top: btnDocTop - scroller.scrollTop, bottom: btnDocTop + 28 - scroller.scrollTop, height: 28 });
+  const origComputed = (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+  (globalThis as unknown as { getComputedStyle: (el: FakeNode) => { position: string } }).getComputedStyle = el =>
+    ({ position: el.className.split(/\s+/).includes('plugin-grid-head') ? 'sticky' : 'static' });
+  try {
+    const listeners = focusInListeners.get(grid) ?? [];
+    assert.equal(listeners.length, 1, '.plugin-grid listens for focusin with addEventListener');
+    assert.equal((grid as unknown as { onfocusin?: unknown }).onfocusin, undefined, '.plugin-grid sets no onfocusin property, which no browser has');
+    const other = head; // the element the focus left: any control
+    let keyboard = true;
+    (btn as unknown as { matches: (sel: string) => boolean }).matches = sel => sel === ':focus-visible' && keyboard;
+    const focusFrom = (from: FakeNode | null, at: number) => { scroller.scrollTop = at; listeners[0]!({ target: btn, relatedTarget: from }); return scroller.scrollTop; };
+    // Covered by the head (top 220 - 200 = 20 < 36): Tab onto it scrolls it to 36 + 12 = 48 from the top (scrollTop 172).
+    assert.equal(focusFrom(other, 200), btnDocTop - (headHeight + 12), 'a keyboard focus the head covers scrolls 12px below the head');
+    // Already clear of the head (top 220 - 178 = 42 >= 36): stays.
+    assert.equal(focusFrom(other, 178), 178, 'a keyboard focus already clear of the head stays where it is');
+    // A redraw putting the focus back comes from no control (its old element is gone): the scroll stays as the person had it.
+    assert.equal(focusFrom(null, 200), 200, 'a focus from no control (redraw) leaves the scroll alone');
+    // A pointer's focus is not :focus-visible: the control stays under the pointer.
+    keyboard = false;
+    assert.equal(focusFrom(other, 200), 200, 'a pointer focus leaves the scroll alone');
+  } finally {
+    if (origComputed === undefined) delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+    else (globalThis as { getComputedStyle?: unknown }).getComputedStyle = origComputed;
     afterPluginPageDrawn();
     resetMarket();
   }
