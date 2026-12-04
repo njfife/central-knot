@@ -234,8 +234,9 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     links.push(link);
   }
   if (control.control === 'switch' && facts.through) controls.push(pluginItemSwitch(facts.through, row, t?.tool === facts.tool && !ownSwitch(facts.through)));
+  // Its state there without a switch: the item's own (pluginswitch.ts onNow: the plugin on, and its own switch where it has one).
   if (facts.through && control.control !== 'switch') {
-    controls.push(h('span.tool-switch', hover ? { title: hover } : {}, h('span.tool-switch-word.tool-switch-word-own', {}, facts.through.install.off ? 'Off' : 'On')));
+    controls.push(h('span.tool-switch', hover ? { title: hover } : {}, h('span.tool-switch-word.tool-switch-word-own', {}, itemOn(facts.through) ? 'On' : 'Off')));
   }
   if (control.control === 'button') {
     const { act, only } = control;
@@ -4115,7 +4116,8 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
   const canClear = tool === 'copilot-cli' && !throughPluginHere(skill, tool) && !!copilotClearName(skill);
   const parts = lib.say.detailLine(skill, item, tool, names[tool], own, canClear);
   const ownNote = own?.length && !parts.some(part => part.card) ? lib.words.own(own, names[tool]) || undefined : undefined;
-  const whole = placeWholeAlt(skill, tool);
+  // On a tool's tab no line but that tool's own turns a plugin (pluginline.ts onTab): no whole placement in another tool there.
+  const whole = t.tool ? undefined : placeWholeAlt(skill, tool);
   const hasLibSwitch = !throughPluginHere(skill, tool) && !!item && toolSwitch(skill, item, tool) === 'switch' && !isObservedOpenCodeReader(skill, item, tool);
   const itemOnly = !!(whole && !whole.busy && hasLibSwitch && item.except.includes(tool as HarnessId)
     && !skill.switchedOff?.includes(tool) && harnessIs(skill, item, tool) === 'kept-out');

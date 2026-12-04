@@ -104,15 +104,16 @@ export function lineControl(facts: LineFacts): LineControl {
 /**
  * On a tool's tab only that tool's own line turns its plugin, by its own setting (hasIt's `turn`, a single item's Whole plugin
  * switch, an item's own switch): any other control (another tool's line; a let-in, keep-out, install or placement, which go through
- * the plugins record) is said as its state instead, with where it is turned on hover.
+ * the plugins record) is said as its state instead, with where it is turned on hover (none beside a switch that can't be written,
+ * whose sentence says why).
  */
 function onTab(control: LineControl, facts: LineFacts): LineControl {
   if (control.control === 'none' || control.control === 'turn' || (control.control === 'switch' && facts.tab === 'own')) return control;
   const has = !!facts.through || !!facts.installed, kept = control.uninstallTitle ? { uninstallTitle: control.uninstallTitle } : {};
   const sentence = has ? control.sentence : takesPlugins(facts.tool) ? 'Not installed' : 'Not put here';
-  const title = !has ? `${takesPlugins(facts.tool) ? 'Install it' : 'Put its items there'} in the Library.`
-    : facts.tab === 'other' ? `Turn it on ${names[facts.tool]}’s tab or in the Library.` : 'Turn the plugin on in the Library.';
-  return { control: 'none', sentence, title, ...kept };
+  const title = facts.through && cantSwitch(facts.through) ? undefined : !has ? `${takesPlugins(facts.tool) ? 'Install it' : 'Put its items there'} in the Library.`
+    : facts.tab === 'other' ? `Turned on or off on ${names[facts.tool]}’s tab or in the Library.` : 'Turn the plugin on in the Library.';
+  return { control: 'none', sentence, ...(title ? { title } : {}), ...kept };
 }
 
 /** Why a tool that has the plugin installed has no copy on this row: unreadable files, folded onto an own row, Codex and an agent, or another version. */

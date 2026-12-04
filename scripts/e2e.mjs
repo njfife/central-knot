@@ -34914,7 +34914,7 @@ async function tabWholeTurnFlow() {
       hover: line.querySelector('.details-tool-line [title]')?.getAttribute('title') ?? null } : null;
   })()`);
   same('on Codex’s tab, Claude Code’s line in the opened row has no control: its state, and where it is turned on hover', claudeOnCodexTab,
-    { controls: 0, text: 'With the plugin · 1 other skill', hover: 'Turn it on Claude Code’s tab or in the Library.' });
+    { controls: 0, text: 'With the plugin · 1 other skill', hover: 'Turned on or off on Claude Code’s tab or in the Library.' });
   same('and nothing was written meanwhile', [existsSync(codexCopy), enabledInClaude() !== false], [true, true]);
   await a.click(byId(rowPart('open', 'skills', 'release-notes')));
   // On Claude Code's Skills tab: the row says With plugin; its line turns the plugin there.

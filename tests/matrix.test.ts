@@ -3281,6 +3281,12 @@ test('active canonical plugin-linked row keeps quiet Put <plugin>’s eligible i
   for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
   assert.deepEqual(turnCalls[0]?.slice(0, 5), ['/market', 'kit', 'let-in', 'pi-cli', '/tool-page-unit']);
   assert.equal(turnCalls[0]?.[5], undefined, 'whole placement sends no `only` item');
+  // On Copilot CLI's tab the same row's Pi line offers no whole placement (only a tool's own line turns its plugin on its tab); Pi's
+  // own switch for the Library's item keeps its place, as in the Library.
+  Object.assign(state, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'skills', visit: 96 });
+  findById(itemsTable('skills', 'copilot-cli') as unknown as FakeNode, 'open-skills-triage')!.click();
+  const tab = itemsTable('skills', 'copilot-cli') as unknown as FakeNode;
+  assert.deepEqual([!!findById(tab, 'enable-skills-triage-pi-cli'), findById(tab, 'line-all-skills-triage-pi-cli')], [true, undefined]);
   pluginsView = null;
 });
 
@@ -4568,22 +4574,29 @@ test('on a tool’s tab only that tool’s own line has a control, every other l
     // Many items: on Claude Code's tab its own turn; Copilot CLI's skill switch is said, not drawn.
     let line = opened('skills', 'claude-cli', 'skills-listed-kit@listed-mkt/listed-a');
     assert.deepEqual(line.controls, { 'Claude Code': 1, 'Copilot CLI': 0, ...none });
-    assert.deepEqual(line.said('Copilot CLI'), ['', 'Turn it on Copilot CLI’s tab or in the Library.']);
+    assert.deepEqual(line.said('Copilot CLI'), ['', 'Turned on or off on Copilot CLI’s tab or in the Library.']);
     // …and on Copilot CLI's tab its own skill switch; Claude Code's turn is said, not drawn.
     line = opened('skills', 'copilot-cli', 'skills-listed-kit@listed-mkt/listed-a');
     assert.deepEqual(line.controls, { 'Claude Code': 0, 'Copilot CLI': 1, ...none });
-    assert.deepEqual(line.said('Claude Code'), ['With the plugin · 1 other skill', 'Turn it on Claude Code’s tab or in the Library.']);
+    assert.deepEqual(line.said('Claude Code'), ['With the plugin · 1 other skill', 'Turned on or off on Claude Code’s tab or in the Library.']);
     // One item: on Copilot CLI's tab Claude Code's Whole plugin switch is said, not drawn.
     line = opened('skills', 'copilot-cli', 'skills-solo-kit@listed-mkt/solo-a');
     assert.deepEqual(line.controls, { 'Claude Code': 0, 'Copilot CLI': 1, ...none });
-    assert.deepEqual(line.said('Claude Code'), ['Whole plugin', 'Turn it on Claude Code’s tab or in the Library.']);
+    assert.deepEqual(line.said('Claude Code'), ['Whole plugin', 'Turned on or off on Claude Code’s tab or in the Library.']);
     // An off plugin whose items have switches of their own: on its own tab, no Turn the plugin on (the plugins record's let-in), its state only.
     line = opened('skills', 'copilot-cli', 'skills-off-kit@listed-mkt/off-a');
     assert.deepEqual(line.controls, { 'Claude Code': 0, 'Copilot CLI': 0, ...none });
     assert.deepEqual(line.said('Copilot CLI'), ['Installed', 'Turn the plugin on in the Library.']);
     line = opened('skills', 'claude-cli', 'skills-off-kit@listed-mkt/off-a');
     assert.deepEqual(line.controls, { 'Claude Code': 1, 'Copilot CLI': 0, ...none });
-    assert.deepEqual(line.said('Copilot CLI'), ['Installed', 'Turn it on Copilot CLI’s tab or in the Library.']);
+    assert.deepEqual(line.said('Copilot CLI'), ['Installed', 'Turned on or off on Copilot CLI’s tab or in the Library.']);
+    // A said line says the item's own state there: listed-a switched off alone in Copilot CLI, its plugin on, is Off.
+    app.home!.pluginItems!.find(install => install.tool === 'copilot-cli' && install.plugin === 'listed-kit')!.skillsOff = ['listed-a'];
+    Object.assign(app, { harness: 'claude-cli', harnessTab: 'skills' });
+    press(findById(drawTab('skills', 'claude-cli'), 'open-skills-listed-kit@listed-mkt/listed-a'));
+    const copilotSaid = findAll(drawTab('skills', 'claude-cli'), el => el.classList.contains('details-tool'))
+      .find(each => textOf(findNode(each, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
+    assert.equal(textOf(findNode(copilotSaid, el => el.classList.contains('tool-switch-word-own'))!), 'Off');
   });
 });
 
