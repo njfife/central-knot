@@ -405,9 +405,10 @@ test('Hooks-only plugins say Hooks only in item-only tools across Off, kept-out,
   const { bulkPluginCheck } = await import('../src/pluginstatus.ts');
   const itemTools: HarnessId[] = ['pi-cli', 'opencode-cli', 'antigravity-cli'];
   const allTools: HarnessId[] = ['claude-cli', ...itemTools];
-  const hooksComp = { skills: 0, commands: 0, agents: 0, hooks: true, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: ['claude-cli' as HarnessId], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
-  const cmdsComp = { ...hooksComp, hooks: false, commands: 2 };
-  const agentsComp = { ...hooksComp, hooks: false, agents: 1 };
+  const baseComp = { skills: 0, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: ['claude-cli' as HarnessId], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const hooksComp = { ...baseComp, hooks: true, hooksOnly: true };
+  const cmdsComp = { ...baseComp, commands: 2 };
+  const agentsComp = { ...baseComp, agents: 1 };
   const mkEntry: MarketplaceView = {
     source: 'a/b', origins: ['central-knot'], name: 'm', kind: 'git', sourceLabel: 'GitHub: a/b',
     plugins: [

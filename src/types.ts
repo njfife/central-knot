@@ -792,6 +792,8 @@ export interface Components {
   skills: number; commands: number; agents: number; mcp: number; mcpRootVariable: boolean; bin: boolean;
   /** It holds hooks, as read for every tool: the row's summary says so (pluginstatus.ts summaryOf). */
   hooks: boolean;
+  /** It holds hooks alone: no skills, commands, agents, MCP servers, bin, language servers, instruction files, or unreadable files (pluginoutcomes.ts componentsFrom). */
+  hooksOnly?: boolean;
   /** The tools that would run one of its hooks, each by its own rule (PluginContents.hooksByTool): their Hooks line in "In each tool". */
   hooksIn: HarnessId[];
   /** Those in which one of them runs when a session starts, or when a prompt is sent: the kinds Copilot CLI and Codex are known to run (pluginoutcomes.ts knownToRun). */

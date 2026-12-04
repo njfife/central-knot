@@ -10,7 +10,10 @@
 // detail is unavailable or residual lines aren't matched below: a linked item's switch and Use the plugin's copy on the row's
 // line are the Library row's own act (matrix.ts flipInHarness → libraryrow.ts rowClicks.inHarness), checked again by stillLinked
 // (itemCells → libraryrow.ts toolSwitch), while an unlinked/Off pre-install switch runs single-item placement (pluginstate.ts turnPlugin(..., only)).
-// Fold state lives here while that plugin's page is drawn (shownFolds, drawnPlugin; cleared by afterPluginPageDrawn).
+// Page-local UI state lives here while that plugin's page is drawn (cleared by afterPluginPageDrawn / plugin change):
+// fold state (shownFolds, drawnPlugin), open-preview resize tracking (lastOpenedFileId, lastPreviewBox, previewRaf),
+// and unified copy-selector coordination on the single pluginFiles place (unifiedCopyToggle, mapping open unified
+// Library panels back to their #pfile-copy-* selector for Escape and reveal).
 import { acting, applyClick, focusWhenDone, rerender, setHome, state as app, whyKindReadOnly, type Click } from './app.ts';
 import { afterLayout, button, h, icon, infoMark, scrollIntoBox, toggle as switchToggle, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
@@ -26,7 +29,7 @@ import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHo
 import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun, versionNote } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey, type PluginOp } from './pluginplan.ts';
-import { DIRECTORY, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, hooksOnlyReason, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
+import { DIRECTORY, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { cellLook, gridHelpCard, rowReasons, type CellLook, type DrawnBox, type LinkedCellData } from './plugincell.ts';
 import { applyPluginOps, clickOn, hasCurrentDetail, market, onlyInstructionsNow, openLink, pluginBusy, readPlugins, shownDetail, toggleOpened, turnPlugin, usePlugins } from './pluginstate.ts';
@@ -106,9 +109,9 @@ const installedLine = (version: string | undefined, more: string[] = []) =>
  * offered (pluginparts.ts uninstallControl), its question across the rows. `compareTo`: the
  * version an installed copy is compared with (see versionToCompare); `updates`: what its Update runs (PageCtx).
  */
-function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginView, marketIndex: number, compareTo: string | undefined, pageKey: string, updates: PluginOp[], components?: Components, detail?: PluginDetail | null) {
+function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginView, marketIndex: number, compareTo: string | undefined, pageKey: string, updates: PluginOp[], components?: Components) {
   const status = (tool: HarnessId, mark: ToolMark) => {
-    const stale = copyStale(entry, plugin.name, tool, compareTo, detail);
+    const stale = copyStale(entry, plugin.name, tool, compareTo, shownDetail(pluginKey(entry.source, plugin.name)));
     const state = stateOf(entry, plugin.name, tool);
     if (state.state === 'installed' && mark !== 'stays' && mark !== 'kept-off') {
       return installedLine(state.version, [state.directory ? 'from the Anthropic Directory' : '', stale ? 'differs from the marketplace’s copy' : '',
@@ -143,14 +146,13 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
   let ask: HTMLElement | null = null;
   const toolRows = suppressBoxes ? [] : view.tools.map(tool => {
     const { mark, words } = markOf(view, entry, plugin, tool, compareTo);
-    const box = boxOf(view, entry, plugin.name, tool, { mark, words }, components, detail);
+    const box = boxOf(view, entry, plugin.name, tool, { mark, words }, components);
     // Under the box: what it has, or what the box says more (why it is off); in Pi, OpenCode and Antigravity, where none
     // of its items is on, each non-clash reason on its own line, then shared-folder clashes and each name of his (yourLines);
     // his own copy's Use the plugin's copy and version consequence are on its item's row (clashMeta).
     const items = entry.items?.[plugin.name];
     const notIn = items?.notIn?.[tool];
-    const rawWhy = notIn?.nonClash ?? notIn?.reasons ?? [];
-    const why = !takesPlugins(tool) && box.line === hooksOnlyReason(tool) && rawWhy.length === 1 && rawWhy[0] === notInWhy(tool, plugin.name, [])[0] ? [] : rawWhy;
+    const why = !takesPlugins(tool) && components?.hooksOnly && mark === 'cannot' && !items?.lines.length ? [] : (notIn?.nonClash ?? notIn?.reasons ?? []);
     const clashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'shared');
     const ownClashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'own');
     const yours = items?.yours?.[tool] ?? [];
@@ -656,7 +658,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       const active = !!open && open.mark === match.file;
       return {
         label: match.line.state === 'deleted' ? 'Last kept Library copy' : 'Library copy', active, panel: active ? open.panel : undefined,
-        select: showLibrary => { setFile(pluginFiles, showLibrary ? match.file!.target : undefined, undefined, false); settleFilePreview(toggleId, true, false, false); },
+        select: showLibrary => { lastOpenedFileId = toggleId; setFile(pluginFiles, showLibrary ? match.file!.target : undefined, undefined, false); settleFilePreview(toggleId, true, false, false); },
       };
     },
     row: (part, toggleId) => {
@@ -849,7 +851,7 @@ function jumpToSection(id: string): void {
   target.focus({ preventScroll: true });
 }
 
-/** After redraw + scroll restoration: reveals the row trigger through `.plugin-file` on open or deliberate copy switch, scrolls down minimally on tighten without yanking deep scroll, or restores trigger visibility + focus below any sticky head on × close. */
+/** After redraw + scroll restoration: reveals the row trigger through `.plugin-file` on open or deliberate copy switch, scrolls down minimally on tighten only while the open reader is in view (preserving scrollTop when scrolled away or deep inside), or restores trigger visibility + focus below any sticky head on × close. */
 function settleFilePreview(id: string, opening: boolean, fromClose?: boolean, tightenOnly = false): void {
   const btn = document.getElementById(id);
   if (!btn) return;
@@ -860,10 +862,14 @@ function settleFilePreview(id: string, opening: boolean, fromClose?: boolean, ti
   }
   const box = btn.closest<HTMLElement>('.scroll');
   if (!box || typeof btn.getBoundingClientRect !== 'function') return;
-  const view = box.getBoundingClientRect(), top = btn.getBoundingClientRect().top, topBound = view.top + headH + 8;
+  const view = box.getBoundingClientRect(), topBound = view.top + headH + 8;
   lastPreviewBox = { id, width: view.width ?? 0, height: view.height ?? 0 };
-  const file = btn.closest('li')?.querySelector<HTMLElement>('.plugin-file');
-  const bottom = (file ?? btn).getBoundingClientRect().bottom;
+  const btnRect = btn.getBoundingClientRect();
+  const fileRect = btn.closest('li')?.querySelector<HTMLElement>('.plugin-file')?.getBoundingClientRect();
+  const top = btnRect.top;
+  const readerTop = fileRect ? Math.min(top, fileRect.top) : top;
+  const bottom = fileRect ? Math.max(btnRect.bottom, fileRect.bottom) : btnRect.bottom;
+  if (tightenOnly && (bottom <= topBound || readerTop >= view.bottom)) return;
   if (!tightenOnly && top < topBound) box.scrollTop += top - topBound;
   else if (bottom > view.bottom - 8 && top > topBound) box.scrollTop += Math.min(bottom - (view.bottom - 8), top - topBound);
 }
@@ -1053,7 +1059,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
       contents.jumps.length > 1 ? h('nav.plugin-jumps', { 'aria-label': 'Jump to section' }, dotted(contents.jumps.map(jump =>
         h('button.plugin-jump-link', { type: 'button', id: `pjump-${jump.id}`, onclick: () => jumpToSection(jump.id) }, `${jump.label} (${jump.count})`)))) : null,
       library ? h('p.plugin-meta', {}, library) : null),
-    installPanel(view, entry, plugin, marketIndex, compareTo, pageKey, ctx.updates, components, detail),
+    installPanel(view, entry, plugin, marketIndex, compareTo, pageKey, ctx.updates, components),
     fallback,
     contents.grid,
     // Remaining parts and In each tool, beside the README fold on a wide page (style.css), one above the other otherwise.

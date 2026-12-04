@@ -98,7 +98,7 @@ export function componentsOf(entry: MarketplaceView, plugin: PluginView): Compon
   if (plugin.components) return plugin.components;
   // A plugin kept elsewhere has no counts from the catalog; once the marketplace's copy of its files is read, they give them.
   const detail = shownDetail(pluginKey(entry.source, plugin.name));
-  return detail?.offered && detail.skills && detail.commands && detail.agents && detail.hooks && detail.mcpServers ? componentsFrom(detail) : undefined;
+  return detail?.offered ? componentsFrom(detail) : undefined;
 }
 
 /** How each mark looks (style.css's cell classes) and its glyph. */
@@ -125,7 +125,7 @@ export const updatesRun = () => !!pluginUpdates.view?.on && !pluginUpdates.view.
 export function markOf(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, offered: string | undefined) {
   const detail = shownDetail(pluginKey(entry.source, plugin.name));
   return toolMark(view, entry, plugin.name, tool, entry.switches?.[plugin.name]?.tools[tool],
-    { outdated: outdated(entry, plugin.name, tool, offered, detail) && !cantUninstall(view, entry, plugin.name, tool), stale: copyStale(entry, plugin.name, tool, offered, detail), auto: updatesRun(), components: componentsOf(entry, plugin), detail });
+    { outdated: outdated(entry, plugin.name, tool, offered, detail) && !cantUninstall(view, entry, plugin.name, tool), stale: copyStale(entry, plugin.name, tool, offered, detail), auto: updatesRun(), components: componentsOf(entry, plugin) });
 }
 
 /** One tool's effective mark on the marketplace list: converts confirmed instructions-only `absent` cells to `cannot` across all tools, shared by markCell and legend. */
@@ -137,7 +137,7 @@ export function gridMarkOf(view: PluginsView, entry: MarketplaceView, plugin: Pl
 /** One tool's box verdict for a plugin, shared by markCell (`grid = true`), toolBox (`grid = false`), and Harnesses' Plugins tab. */
 export function boxVerdict(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, offered: string | undefined, grid = false) {
   const { mark, words } = (grid ? gridMarkOf : markOf)(view, entry, plugin, tool, offered);
-  const box = boxOf(view, entry, plugin.name, tool, { mark, words }, componentsOf(entry, plugin), shownDetail(pluginKey(entry.source, plugin.name)));
+  const box = boxOf(view, entry, plugin.name, tool, { mark, words }, componentsOf(entry, plugin));
   const onlyIns = onlyInstructionsNow(entry, plugin) && !box.ticked && (!grid || mark !== 'kept-off');
   const off = box.off ?? (onlyIns ? ONLY_INSTRUCTIONS : undefined);
   const canLetIn = !box.ticked && !box.held && mark !== 'kept-off' && !onlyIns;

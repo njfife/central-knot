@@ -262,7 +262,7 @@ export function fileGroup(
           ? h('div.plugin-file', { id: previewId },
             docPreview
               ? h('div.plugin-file-sticky', {},
-                h('span.plugin-file-sticky-title', {}, label),
+                h('span.plugin-file-sticky-title', {}, libCopy?.active ? part.name : label),
                 h('span.plugin-file-sticky-controls', {},
                   copySelect,
                   closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, { id: closeId, label: closeLabel, title: closeLabel })))

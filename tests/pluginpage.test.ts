@@ -4067,8 +4067,158 @@ test('Opening a plugin file preview settles on direct open and viewport tighten 
     scroller.scrollTop = 340; // btn top = 20 < topBound 44
     findById(scroller, 'pfile-0-skills-release-notes')!.click();
     assert.equal(btnDocTop - scroller.scrollTop, topBound, 'direct open recovers a trigger tucked under sticky head');
+
+    // Open reader scrolled completely below the viewport (user scrolled back up to Whole plugin): tightening viewport preserves scrollTop.
+    btnDocTop = 900; fileDocBottom = 1400;
+    viewHeight = 700; viewWidth = 1000;
+    scroller.scrollTop = 0;
+    runAfterLayout();
+    flushRafs();
+    assert.equal(scroller.scrollTop, 0, 'baseline at Whole plugin before resize');
+    viewHeight = 440; viewWidth = 860;
+    runAfterLayout();
+    flushRafs();
+    assert.equal(scroller.scrollTop, 0, 'tightening viewport leaves scrollTop untouched when open reader is completely below viewport');
+
+    // Open reader scrolled completely above the viewport: tightening viewport preserves scrollTop too.
+    scroller.scrollTop = 1500;
+    runAfterLayout();
+    flushRafs();
+    viewHeight = 360; viewWidth = 760;
+    runAfterLayout();
+    flushRafs();
+    assert.equal(scroller.scrollTop, 1500, 'tightening viewport leaves scrollTop untouched when open reader is completely above viewport');
   } finally {
     setRenderer(() => {});
+    (document as unknown as { querySelector: typeof origQuerySelector }).querySelector = origQuerySelector;
+    (globalThis as unknown as { requestAnimationFrame: typeof origRaf }).requestAnimationFrame = origRaf;
+    (globalThis as unknown as { cancelAnimationFrame: typeof origCancelRaf }).cancelAnimationFrame = origCancelRaf;
+    if (origComputed === undefined) delete (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+    else (globalThis as { getComputedStyle?: unknown }).getComputedStyle = origComputed;
+    afterPluginPageDrawn();
+  }
+});
+
+test('Switching copy selector on an earlier open preview updates which reader viewport tightening tracks', async () => {
+  const { runAfterLayout } = await import('../src/dom.ts');
+  const { makeElement } = await import('./domstub.ts');
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const fromPlugin = { link: 'plugin:rel@team', label: 'plugin rel', removed: false };
+  const makeLib = (key: string) => ({
+    key, name: key, hash: `h-${key}`, on: true, except: [], applied: { 'pi-cli': `h-${key}` }, source: 'plugin-rel',
+    versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }],
+  });
+  const makeRow = (key: string) => ({
+    key, name: key, copies: { 'pi-cli': { hash: `h-${key}`, at: 1 } },
+    paths: { 'pi-cli': `/tmp/h/.pi/agent/skills/${key}` }, hashes: { 'pi-cli': `h-${key}` },
+    cannot: {}, fromSource: fromPlugin,
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli'] },
+  });
+  state.home = {
+    ...baseHome(tools), readId: 31,
+    skills: { tools, items: [makeRow('first-skill'), makeRow('second-skill')], notices: [], library: { 'first-skill': makeLib('first-skill'), 'second-skill': makeLib('second-skill') }, gate: { state: 'open' } },
+  } as unknown as typeof state.home;
+  api.skillVersionFile = async (key: unknown) => ({ files: ['SKILL.md'], text: `Library body for ${String(key)}` });
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'rel', version: '1.0.0', description: 'Rel.', folder: 'plugins/rel' }],
+    states: { rel: {} },
+    items: {
+      rel: {
+        lines: [
+          { kind: 'skill', key: 'first-skill', name: 'first-skill', state: 'linked', on: true, except: [] },
+          { kind: 'skill', key: 'second-skill', name: 'second-skill', state: 'linked', on: true, except: [] },
+        ],
+        on: { 'pi-cli': 2 }, of: { 'pi-cli': 2 },
+      },
+    },
+  };
+  market.details.set('/markets/team\u0000rel', {
+    reading: false,
+    value: {
+      skills: [
+        { name: 'first-skill', description: 'First.', text: '# First', path: 'skills/first-skill' },
+        { name: 'second-skill', description: 'Second.', text: '# Second', path: 'skills/second-skill' },
+      ],
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: ['first-skill', 'second-skill'].map(k => ({ kind: 'skill', path: `skills/${k}`, key: k, name: k })),
+    } as unknown as PluginDetail,
+  });
+  const base = baseView(tools, entry);
+  const sw = withSwitches(base, entry, { on: true, except: [] });
+  const view = { ...base, marketplaces: [sw] };
+  const scroller = makeElement('div');
+  scroller.id = 'plugins-scroll';
+  scroller.className = 'scroll';
+  let viewHeight = 700, viewWidth = 1000;
+  const headHeight = 36;
+  const geom: Record<string, { btn: number; bottom: number }> = {
+    'pfile-0-skills-first-skill': { btn: 260, bottom: 700 },
+    'pfile-0-skills-second-skill': { btn: 900, bottom: 1360 },
+  };
+  const bindRects = (root: FakeNode) => {
+    scroller.replaceChildren(root);
+    renderedRoot = scroller;
+    (scroller as unknown as { clientHeight: number }).clientHeight = viewHeight;
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: viewHeight, height: viewHeight, width: viewWidth } as { top: number; bottom: number; height: number });
+    const grid = findNode(root, el => el.className.split(/\s+/).includes('plugin-grid'));
+    const head = findNode(root, el => el.className.split(/\s+/).includes('plugin-grid-head'));
+    if (grid && head) {
+      const origQ = grid.querySelector.bind(grid);
+      grid.querySelector = sel => (sel === ':scope > .plugin-grid-head' ? head : origQ(sel));
+      head.getBoundingClientRect = () => ({ top: 0, bottom: headHeight, height: headHeight });
+    }
+    for (const [id, box] of Object.entries(geom)) {
+      const btn = findById(root, id);
+      if (btn) {
+        btn.getBoundingClientRect = () => ({ top: box.btn - scroller.scrollTop, bottom: box.btn + 40 - scroller.scrollTop, height: 40 });
+        const file = findById(root, id.replace('pfile-', 'pfile-preview-'));
+        if (file) file.getBoundingClientRect = () => ({ top: box.btn + 44 - scroller.scrollTop, bottom: box.bottom - scroller.scrollTop, height: box.bottom - box.btn - 44 });
+      }
+    }
+  };
+  const redraw = () => { const p = pluginPage(view, sw, 0, sw.plugins[0]!) as unknown as FakeNode; bindRects(p); return p; };
+  const origQuerySelector = document.querySelector;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origComputed = (globalThis as { getComputedStyle?: unknown }).getComputedStyle;
+  let rafSeq = 0;
+  const rafs = new Map<number, () => void>();
+  (document as unknown as { querySelector: (sel: string) => unknown }).querySelector = (sel: string) =>
+    (sel === '.plugin-page' ? findNode(scroller, el => el.className.split(/\s+/).includes('plugin-page')) ?? null : null);
+  (globalThis as unknown as { requestAnimationFrame: (fn: () => void) => number }).requestAnimationFrame = fn => { const id = ++rafSeq; rafs.set(id, fn); return id; };
+  (globalThis as unknown as { cancelAnimationFrame: (id: number) => void }).cancelAnimationFrame = id => { rafs.delete(id); };
+  (globalThis as unknown as { getComputedStyle: (el: FakeNode) => { position: string } }).getComputedStyle = el =>
+    ({ position: el.className.split(/\s+/).includes('plugin-grid-head') ? 'sticky' : 'static' });
+  const flushRafs = () => { for (const [id, fn] of [...rafs.entries()]) { rafs.delete(id); fn(); } };
+  setRenderer(redraw);
+  try {
+    redraw();
+    // Open first-skill, then second-skill (second-skill becomes lastOpenedFileId).
+    findById(scroller, 'pfile-0-skills-first-skill')!.click();
+    findById(scroller, 'pfile-0-skills-second-skill')!.click();
+    // Scroll back up so first-skill is visible (260..700 -> in view at scrollTop 100: 160..600) while second-skill is offscreen below.
+    scroller.scrollTop = 100;
+    runAfterLayout();
+    flushRafs();
+    // Switch copy selector on first-skill to Library copy -> resize must now track first-skill!
+    const sel = findById(scroller, 'pfile-copy-0-skills-first-skill')!;
+    (sel as unknown as { onchange?: (e: { target: { value: string } }) => void }).onchange!({ target: { value: 'library' } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    scroller.scrollTop = 100;
+    runAfterLayout();
+    flushRafs();
+    viewHeight = 440;
+    runAfterLayout();
+    flushRafs();
+    const topBound = headHeight + 8;
+    assert.equal(geom['pfile-0-skills-first-skill']!.btn - scroller.scrollTop, topBound, 'copy-selector interaction updates resize tracking to the interacted reader');
+  } finally {
+    setRenderer(() => {});
+    delete api.skillVersionFile;
     (document as unknown as { querySelector: typeof origQuerySelector }).querySelector = origQuerySelector;
     (globalThis as unknown as { requestAnimationFrame: typeof origRaf }).requestAnimationFrame = origRaf;
     (globalThis as unknown as { cancelAnimationFrame: typeof origCancelRaf }).cancelAnimationFrame = origCancelRaf;
@@ -4198,6 +4348,9 @@ test('Update-waiting unified rows omit redundant waiting note when Library updat
     page = redraw();
     findById(page, 'pfile-0-skills-release-notes')!.click();
     page = renderedRoot!;
+    const stickyTitleOf = (root: FakeNode, previewId: string) =>
+      textOf(findNode(findById(root, previewId)!, el => el.className.split(/\s+/).includes('plugin-file-sticky-title'))!);
+    assert.equal(stickyTitleOf(page, 'pfile-preview-0-skills-release-notes'), 'release-notes: SKILL.md', 'Plugin copy sticky header includes filename');
     const selectWrap = findNode(page, el => el.className.split(/\s+/).includes('plugin-file-copy-select'))!;
     assert.ok(selectWrap, 'opened linked unified reader shows copy selector');
     assert.ok(findNode(selectWrap, el => el.tag === 'svg' && el.className.includes('icon')), 'custom select includes chevron icon');
@@ -4205,24 +4358,31 @@ test('Update-waiting unified rows omit redundant waiting note when Library updat
     assert.deepEqual(findAll(selectEl, el => el.tag === 'option').map(o => [(o as unknown as { value?: string }).value, textOf(o), 'selected' in o.attrs]),
       [['plugin', 'Plugin copies', true], ['library', 'Library copy', false]]);
 
-    // Switch selector to Library copy: embedded filePanel renders inside #pfile-preview-*, no inner close button, distinct nested holder chooser aria-label.
+    // Switch selector to Library copy: embedded filePanel renders inside #pfile-preview-*, no inner close button, distinct nested holder chooser aria-label, and outer sticky title drops SKILL.md so tab switches never contradict it.
     (selectEl as unknown as { onchange?: (e: { target: { value: string } }) => void }).onchange!({ target: { value: 'library' } });
     await new Promise(resolve => setTimeout(resolve, 0));
     page = renderedRoot!;
     const preview = findById(page, 'pfile-preview-0-skills-release-notes')!;
+    assert.equal(stickyTitleOf(page, 'pfile-preview-0-skills-release-notes'), 'release-notes', 'Library copy sticky title shows only skill name');
     const panel = findById(preview, 'file-panel-plugins')!;
     assert.ok(panel, 'Library copy renders inside #pfile-preview-*');
     assert.equal(findNode(panel, el => (el.attrs.id ?? '').startsWith('file-close-')), undefined, 'embedded Library panel has no inner close button');
     const nestedChooser = findNode(panel, el => el.tag === 'select');
     assert.ok(nestedChooser, 'differing live copy preserves nested holder chooser');
     assert.notEqual(nestedChooser!.attrs['aria-label'], findById(preview, 'pfile-copy-0-skills-release-notes')!.attrs['aria-label'], 'nested chooser uses distinct accessible name');
-    assert.equal(findAll(preview, el => el.attrs.role === 'tab').length, 2, 'multi-file skill tabs preserved inside embedded panel');
+    const tabs = findAll(preview, el => el.attrs.role === 'tab');
+    assert.equal(tabs.length, 2, 'multi-file skill tabs preserved inside embedded panel');
+    tabs[1]!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    page = renderedRoot!;
+    assert.equal(stickyTitleOf(page, 'pfile-preview-0-skills-release-notes'), 'release-notes', 'selecting second file tab in Library copy never contradicts outer sticky title');
 
-    // Escape returns from Library copy to Plugin copy and focuses the copy selector.
+    // Escape returns from Library copy to Plugin copy and focuses the copy selector, restoring "<skill>: SKILL.md".
     dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false });
     page = renderedRoot!;
     assert.equal(findById(page, 'file-panel-plugins'), undefined, 'Escape exits Library copy back to Plugin copy');
     assert.ok(findById(page, 'pfile-preview-0-skills-release-notes'), 'Escape keeps the outer preview open on Plugin copy');
+    assert.equal(stickyTitleOf(page, 'pfile-preview-0-skills-release-notes'), 'release-notes: SKILL.md', 'returning to Plugin copy restores filename in sticky title');
     assert.ok(findById(page, 'pfile-copy-0-skills-release-notes')!.focused > 0, 'Escape focuses the copy selector');
 
     // Switch back to Library copy, then close via outer × -> clears Library file state and returns focus to pfile-*, reopening starts on Plugin copy.
@@ -4276,16 +4436,18 @@ test('Update-waiting unified rows omit redundant waiting note when Library updat
   }
 });
 
-test('Hooks-only plugin page shows Hooks only wording in item-only tools across Off, kept-out, unrecorded, projected notIn, and loaded remote detail, while non-exclusive detail keeps truthful wording', async () => {
+test('Hooks-only plugin page shows Hooks only wording in item-only tools across Off, kept-out, unrecorded, projected notIn, and loaded remote detail, while non-exclusive plugins keep truthful wording', async () => {
   const { notInWhy } = await import('../src/pluginstatus.ts');
+  const { componentsFrom } = await import('../src/pluginoutcomes.ts');
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
-  const hooksComp = { skills: 0, commands: 0, agents: 0, hooks: true, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: ['claude-cli' as HarnessId], startHooksIn: ['claude-cli' as HarnessId], promptHooksIn: [], sessionTextHooks: ['claude-cli' as HarnessId] };
+  const hooksComp = { skills: 0, commands: 0, agents: 0, hooks: true, hooksOnly: true, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: ['claude-cli' as HarnessId], startHooksIn: ['claude-cli' as HarnessId], promptHooksIn: [], sessionTextHooks: ['claude-cli' as HarnessId] };
   const hook = { declaredIn: '/m/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo hi' } };
-  const renderState = (opts: { swEntry?: { on: boolean; except: HarnessId[] }; withCatalogComp?: boolean; detail?: PluginDetail; notIn?: MarketplaceView['items'] }) => {
+  const renderState = (opts: { swEntry?: { on: boolean; except: HarnessId[] }; withCatalogComp?: boolean; catalogComp?: typeof hooksComp | ReturnType<typeof componentsFrom>; detail?: PluginDetail; notIn?: MarketplaceView['items'] }) => {
     setup(tools);
+    const catalogComp = opts.withCatalogComp === false ? undefined : (opts.catalogComp ?? hooksComp);
     const entry: MarketplaceView = {
       source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
-      plugins: [{ name: 'sprint-brief', version: '1.0.0', description: 'Brief.', folder: opts.withCatalogComp === false ? undefined : 'plugins/sprint-brief', ...(opts.withCatalogComp === false ? {} : { components: hooksComp }) }],
+      plugins: [{ name: 'sprint-brief', version: '1.0.0', description: 'Brief.', folder: opts.withCatalogComp === false ? undefined : 'plugins/sprint-brief', ...(catalogComp ? { components: catalogComp } : {}) }],
       states: { 'sprint-brief': {} },
       ...(opts.notIn ? { items: opts.notIn } : {}),
     };
@@ -4296,7 +4458,7 @@ test('Hooks-only plugin page shows Hooks only wording in item-only tools across 
       switches: {
         'sprint-brief': {
           ...(opts.swEntry ? { entry: opts.swEntry } : {}),
-          tools: Object.fromEntries(tools.map(tool => [tool, owedTo(opts.swEntry, tool, toolNow(base, entry, 'sprint-brief', tool, opts.withCatalogComp === false ? undefined : hooksComp, false), tools)])),
+          tools: Object.fromEntries(tools.map(tool => [tool, owedTo(opts.swEntry, tool, toolNow(base, entry, 'sprint-brief', tool, catalogComp, false), tools)])),
         },
       },
     };
@@ -4336,9 +4498,14 @@ test('Hooks-only plugin page shows Hooks only wording in item-only tools across 
   }), expected, 'recorded wanted hooks-only plugin with projected generic notIn');
   assert.deepEqual(renderState({ withCatalogComp: false, detail: pureDetail }), expected, 'remote hooks-only plugin once detail loads');
 
-  // Confirmed detail that also carries a language server must NOT over-claim "Hooks only".
+  // Hooks + language server must NOT over-claim "Hooks only" either from remote detail or from catalog components pre-detail.
   const lspDetail: PluginDetail = { ...pureDetail, lspServers: ['pyright'] };
-  const withLsp = renderState({ detail: lspDetail });
-  assert.doesNotMatch(withLsp['pi-cli'].text, /^Hooks only;/, 'plugin with hooks + language server does not over-claim Hooks only');
-  assert.match(withLsp['pi-cli'].text, /sprint-brief has no skill, agent or MCP server/);
+  for (const [label, res] of [
+    ['remote detail', renderState({ withCatalogComp: false, detail: lspDetail })],
+    ['catalog components pre-detail', renderState({ catalogComp: componentsFrom(lspDetail) })],
+  ] as const) {
+    assert.doesNotMatch(res['pi-cli'].text, /^Hooks only;/, `${label}: hooks + language server does not over-claim Hooks only`);
+    assert.doesNotMatch(res['pi-cli'].text, /\(hooks\)/, `${label}: hooks + language server does not say (hooks) alone`);
+    assert.match(res['pi-cli'].text, /sprint-brief has no skill, agent or MCP server/);
+  }
 });
