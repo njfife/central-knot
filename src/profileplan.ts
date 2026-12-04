@@ -29,11 +29,11 @@
 //   live and plugin items: projected), by the rule its result says after it (`endedProfiles`), and the name every place would then give;
 //   `listedPlugins` is the one rule for which plugin rows
 //   a profile lists, `listedChanges` gives each listed changing row once with its cell words (read by Profiles, the status bar menu,
-//   and `switchPreview`); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
+//   and `switchPreview`; `changesTipWords` words its `Changes N` hover breakdown); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
 //   `{ line, menu, card, tip? }` (short header line, compact status-bar menu summary, full native-menu sentence, and `(?)` card — naming 1–3 items still loading elsewhere — only when `card` says more than its plain form),
 //   counting apart the items it turns off that still load from a copy Central Knot doesn't
 //   write (a plugin's among them, while the switch turns that plugin's item nowhere), and how (`keptOn`, `stillLoadWords`,
-//   `loadWords`; a switch's result asks the view after it: `stillLoadAfter`); `undoPlan`, `pluginUndo` and `copilotUndo` revert items still as left, never re-disabling a
+//   `stillLoadNote`, `loadWords`; a switch's result asks the view after it: `stillLoadAfter`); `undoPlan`, `pluginUndo` and `copilotUndo` revert items still as left, never re-disabling a
 //   Copilot CLI name a server of his uses now (`onAfterUndo`, `copilotHasYours`), and `undoOffered` (`undoInHome`) is the one rule
 //   both History and the header ask. `itemRowState` and `pluginLiveState` word an item's live state for its row tooltip (`pluginRowState` gives the `Off · on in <Tool>` tag for an in-use plugin row). Dormant ids
 //   stay skipped; plugin-linked library items belong to `pluginLive` (`pluginItemKey`), not `liveItems`; found-only rows no
@@ -956,14 +956,38 @@ export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginIt
   return { on, off, retooled, byId: new Map([...on, ...off, ...retooled].map(change => [change.id, change])) };
 }
 
+/** Hover breakdown for Profiles' `Changes N` tab: live prospective counts (naming 1–2 left-out tools when uniform) or frozen section counts (`Turns on N, Turns off N, Changes tools N`). */
+export function changesTipWords(counts: { on: number; off: number; retooled: number }, retoolLine?: string): string {
+  if (retoolLine === undefined) {
+    return [counts.on && `Turns on ${counts.on}`, counts.off && `Turns off ${counts.off}`, counts.retooled && `Changes tools ${counts.retooled}`].filter(Boolean).join(', ');
+  }
+  return [counts.on && `${counts.on} ${counts.on === 1 ? 'turns' : 'turn'} on`,
+    counts.off && `${counts.off} ${counts.off === 1 ? 'turns' : 'turn'} off`,
+    counts.retooled && (retoolLine || `${counts.retooled} ${counts.retooled === 1 ? 'changes' : 'change'} tools`)].filter(Boolean).join(', ');
+}
+
+const keptEntries = (turns: Turns, plugs: PluginTurn[], plugins: PluginLive[]) => ({
+  own: turns.off.map(item => ({ item, kept: keptOn(item, plugs) })).filter(each => each.kept.tools.length),
+  plug: plugs.filter(turn => turn.off.length).map(turn => { const item = plugins.find(each => each.id === turn.id)!; return { item, kept: keptOn(item, plugs) }; }).filter(each => each.kept.tools.length),
+});
+
+/** Items a switch turns off that still load from another copy or stay on through a plugin, worded for the expanded status-bar menu; '' when none. */
+export function stillLoadNote(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
+  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)): string {
+  const { own, plug } = keptEntries(turns, plugs, plugins);
+  if (!own.length && !plug.length) return '';
+  const text = namedKept(own, plug) ?? stillLoadWords(own.map(each => each.kept), plug.map(each => each.kept)).replace(/^;\s*/, '');
+  return text ? `${text}.` : '';
+}
+
 /** What the Profiles page's header (`line`, with `tip` in its `(?)` only when `card` says more than its plain form), the status bar's menu (`menu`), and native profile menus (`card`) say for `profile`. */
 export interface PreviewWords { line: string; menu: string; card: string; tip?: string }
 
 /**
  * What the Profiles page's header (`line`, with `tip` in its `(?)` when `card` says more than its plain form), the status bar's
- * menu (`menu`, concise while preserving Claude Code whole-plugin counts and non-managing Copilot CLI shared-name warnings), and
- * native profile menus (`card`, unchanged for native menus) say for `profile`, from the same rules (`listedChanges`, `switchPlan`,
- * `pluginPlan`, `inUse`): whether it is in use, empty, what switching turns on and off, or why it can't switch.
+ * menu (`menu`, concise while preserving Claude Code whole-plugin counts, mixed-direction plugin turns, and non-managing Copilot
+ * CLI shared-name warnings), and native profile menus (`card`, unchanged for native menus) say for `profile`, from the same rules
+ * (`listedChanges`, `switchPlan`, `pluginPlan`, `inUse`): whether it is in use, empty, what switching turns on and off, or why it can't switch.
  */
 export function switchPreview(profile: Profile, live: LiveItem[], plugins: PluginLive[], verb: 'Switching' | 'Applying' = 'Switching'): PreviewWords {
   const turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins), counted = allTurns(turns, plugs), whole = wholeTurns(profile, plugins);
@@ -982,8 +1006,7 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
     const named = namedKept([], brought.map(item => ({ item, kept: { tools: ['claude-cli'] } })));
     return named ? { line, menu: line, card, tip: `${named}.${keep ? ` ${keep.slice(2)}` : ''}` } : pack(line, card, plain);
   }
-  const ownEntries = turns.off.map(item => ({ item, kept: keptOn(item, plugs) })).filter(each => each.kept.tools.length);
-  const plugEntries = plugs.filter(turn => turn.off.length).map(turn => { const item = plugins.find(each => each.id === turn.id)!; return { item, kept: keptOn(item, plugs) }; }).filter(each => each.kept.tools.length);
+  const { own: ownEntries, plug: plugEntries } = keptEntries(turns, plugs, plugins);
   const ownKept = ownEntries.map(each => each.kept), plugKept = plugEntries.map(each => each.kept);
   const kept = stillLoadWords(ownKept, plugKept);
   const wholeCount = wholeCounts({ installs: whole });
@@ -1004,7 +1027,8 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
     : [turned.length ? `${verb} turns ${turned.join(', ')}` : verb, retool, loadClause].filter(Boolean).join(' · ');
   const card = `${verb} ${said}${keep}`, plain = `${verb} ${changeWords({ ...listed, retooled: counted.retooled }, { on: 0, off: 0 }, 'will')}`;
   const wholeClause = `${onlyWhole.join(', ')} in Claude Code`;
-  const menu = !profile.switchesPluginItems && plugs.length ? card
+  const mixedPlug = plugs.some(turn => (turn.on.length > 0 || !!turn.along?.length) && turn.off.length > 0);
+  const menu = (!profile.switchesPluginItems && plugs.length) || mixedPlug ? card
     : !onlyWhole.length ? line
       : listedParts.length ? `${line} · ${wholeClause}`
         : [`${verb} turns ${wholeClause}`, retool, loadClause].filter(Boolean).join(' · ');

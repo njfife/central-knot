@@ -4734,7 +4734,7 @@ async function practiceFlow() {
   same('after a hand click no profile is in use, and the status bar names the one last switched to: Incident · changed', (await a.text('#status-profile'))?.trim(), 'Incident · changed');
   const changedCard = 'What is on differs from Incident, the profile in use. Incident itself is as you saved it; applying it sets what Central Knot manages as it says.';
   same('the status bar’s hover says what Incident · changed means', await a.run(`document.getElementById('status-profile')?.title`), `Profile: Incident · changed. ${changedCard} Click to apply or switch profiles.`);
-  // Status bar menu under Incident · changed: heading (non-interactive), Apply to my tools (accessible name Apply Incident to my tools, described by concise preview), See changes…, keys step over heading, and Apply → Undo.
+  // Status bar menu under Incident · changed: heading (non-interactive), Apply to my tools (accessible name Apply to my tools (Incident), described by concise preview), See changes…, keys step over heading, and Apply → Undo.
   await a.click('#status-profile');
   same('the status bar’s menu shows Incident · changed as a heading with direct Apply to my tools (accessible name + aria-describedby, no disclosure chevron) and See changes… under it',
     [await a.all('.pf-menu-head', 'e.textContent'), await a.all('.pf-menu-item .pf-menu-name', 'e.textContent'),
@@ -4742,7 +4742,7 @@ async function practiceFlow() {
       await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-describedby')`),
       await a.text('#status-profile-switch-back .pf-menu-preview'), await a.exists('.pf-menu-item[aria-checked="true"]'),
       await a.exists('.pf-menu-more'), await a.run(`document.getElementById('status-profile-switch-back')?.nextElementSibling?.id`)],
-    [['Incident · changed'], ['Apply to my tools', 'See changes…', 'Edit profiles…'], 'Apply Incident to my tools', 'status-profile-switch-back-preview', 'Applying turns 1 off', false, false, 'status-profile-see-changes']);
+    [['Incident · changed'], ['Apply to my tools', 'See changes…', 'Edit profiles…'], 'Apply to my tools (Incident)', 'status-profile-switch-back-preview', 'Applying turns 1 off', false, false, 'status-profile-see-changes']);
   const keyIds = [await a.run('document.activeElement?.id')];
   for (const key of ['ArrowDown', 'End', 'Home', 'ArrowUp']) { await a.press(key); keyIds.push(await a.run('document.activeElement?.id')); }
   // ArrowRight on direct Apply expands nothing; Escape returns focus to #status-profile.
@@ -4861,7 +4861,7 @@ async function practiceFlow() {
           [(await a.text('#status-profile-switch-back .pf-menu-name'))?.trim(),
             await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-label')`),
             await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-describedby')`)],
-          ['Apply to my tools', `Apply ${oneName} to my tools`, 'status-profile-switch-back-preview']);
+          ['Apply to my tools', `Apply to my tools (${oneName})`, 'status-profile-switch-back-preview']);
         await a.press('Escape');
       }
       await withSidebarOpen(a, ...SMALLEST, async () => {
@@ -5039,14 +5039,14 @@ async function practiceFlow() {
     same('Changes lists the exact edited skill', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:standup']);
     await a.click('#profile-all-items');
     await a.click('#status-profile');
-    same('status bar menu offers direct Apply to my tools (accessible name Apply Incident to my tools, concise preview) with no undo-2 icon, no disclosure chevron, and See changes… directly underneath',
+    same('status bar menu offers direct Apply to my tools (accessible name Apply to my tools (Incident), concise preview) with no undo-2 icon, no disclosure chevron, and See changes… directly underneath',
       [await a.text('#status-profile-switch-back .pf-menu-name'),
         await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-label')`),
         await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-describedby')`),
         await a.text('#status-profile-switch-back .pf-menu-preview'),
         await a.exists('#status-profile-switch-back .pf-menu-tick svg'),
         await a.exists('.pf-menu-more'), await a.run(`document.getElementById('status-profile-switch-back')?.nextElementSibling?.id`)],
-      ['Apply to my tools', 'Apply Incident to my tools', 'status-profile-switch-back-preview', 'Applying turns 1 on', false, false, 'status-profile-see-changes']);
+      ['Apply to my tools', 'Apply to my tools (Incident)', 'status-profile-switch-back-preview', 'Applying turns 1 on', false, false, 'status-profile-see-changes']);
     await a.press('Escape');
     await a.click('#profile-switch');
     same('clicking Apply to my tools updates tools, returns Incident to In use, and shows Applied profile with Undo',
@@ -30401,6 +30401,7 @@ async function profilePluginsFlow() {
     if (nav === '#nav-overview') {
       await a.click('#status-profile-see-changes');
       await done();
+      await waitEnabled('#profile-turn-on');
       same('See changes… on explicitly switched wholly-held Work opens Profiles on Work in All (not empty Changes) with recovery header',
         [await a.text('h1.page-title'), await a.exists('.pf-table.pf-changes'), (await a.text('#profile-turn-on'))?.trim()],
         ['Profiles', false, press]);
@@ -30413,12 +30414,12 @@ async function profilePluginsFlow() {
       [held(), await a.exists(undoSel), (await a.text('.band-done .band-text'))?.startsWith('issue-tracker: turned on in Codex')],
       [{ ...heldFiles, codex: ruleOff }, true, true]);
     await a.click('#status-profile');
-    same(`after menu recovery on ${label}, menu recomputes to Apply to my tools (accessible name Apply Work to my tools)`,
+    same(`after menu recovery on ${label}, menu recomputes to Apply to my tools (accessible name Apply to my tools (Work))`,
       [await a.text('#status-profile-switch-back .pf-menu-name'),
         await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-label')`),
         await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-describedby')`),
         await a.exists('[id^="status-profile-turn-on-"]')],
-      ['Apply to my tools', 'Apply Work to my tools', 'status-profile-switch-back-preview', false]);
+      ['Apply to my tools', 'Apply to my tools (Work)', 'status-profile-switch-back-preview', false]);
     await a.press('Escape');
     await a.click(undoSel); await done();
     same(`visible Undo on ${label} puts Codex and the plugins record back byte for byte`, held(), heldFiles);
@@ -31313,14 +31314,14 @@ async function profilePluginsFlow() {
   }
   await fullSize(b);
 
-  // Sparse 2-profile 22-change no-scroll & keyboard check (1 turning on + 21 turning off): fits at BOTH 860×560 and 860×528 (SMALLEST)
-  // in light icon-rail with 1-line subtitles, 2-column Turns off grid, zero inner/outer scroll, intact item names, and full keyboard round-trip;
-  // separately verify a long skill name gets intentional ellipsis with its full name on hover.
+  // Sparse 2-profile 22-change no-scroll & keyboard check (1 turning on + 21 turning off + 1 plugin-loaded item staying on in Claude Code):
+  // fits at BOTH 860×560 and 860×528 (SMALLEST) in light icon-rail with 1-line subtitles, 2-column Turns off grid, plugin-load drawer note,
+  // zero inner/outer scroll, intact item names, and full keyboard round-trip; separately verify two long same-name items (skill + agent)
+  // truncate their names with ellipsis while keeping distinct visible kinds and distinct hover titles at BOTH 860×560 and 860×528.
   {
-    await b.run(`window.centralKnot.applySkills([{ key: 'many-22', on: false, except: [], seenOn: true }], false, ${JSON.stringify(oldHome)})`);
-    const baseItems = [triageId, issuesId];
-    const everydayItems = [...baseItems, ...manySkills.slice(0, 21).map(k => `skill:${k}`)];
-    const focusedItems = [...baseItems, 'skill:many-22'];
+    await b.run(`window.centralKnot.applySkills([{ key: 'many-21', on: false, except: [], seenOn: true }, { key: 'many-22', on: false, except: [], seenOn: true }], false, ${JSON.stringify(oldHome)})`);
+    const everydayItems = [triageId, issuesId, ...manySkills.slice(0, 20).map(k => `skill:${k}`)];
+    const focusedItems = [issuesId, 'skill:many-22'];
     writeFileSync(oldProfilesFile, `${JSON.stringify({
       formatVersion: 3,
       profiles: [
@@ -31345,25 +31346,33 @@ async function profilePluginsFlow() {
         const lists = [...menu.querySelectorAll('.pf-menu-changes-list')];
         const scroll = menu.querySelector('.pf-menu-changes-scroll');
         const items = [...menu.querySelectorAll('.pf-menu-change-item')];
+        const note = menu.querySelector('.pf-menu-changes-note');
         const sw = document.getElementById('status-profile-changes-switch-focused')?.getBoundingClientRect();
         const open = document.getElementById('status-profile-changes-open-focused')?.getBoundingClientRect();
         const inView = box => !!box && box.top >= m.top - 1 && box.bottom <= m.bottom + 1 && box.bottom <= window.innerHeight;
         return {
           everydayLines: lineCount(evPrev),
           focusedLines: lineCount(fcPrev),
+          focusedPreview: fcPrev?.textContent ?? '',
+          noteText: note?.textContent ?? '',
           onSingleCol: lists[0] ? !lists[0].classList.contains('pf-menu-changes-cols') : false,
           offTwoCol: lists[1] ? lists[1].classList.contains('pf-menu-changes-cols') && getComputedStyle(lists[1]).display === 'grid' : false,
-          noInnerScroll: scroll.scrollHeight <= scroll.clientHeight + 1,
-          noOuterScroll: menu.scrollHeight <= menu.clientHeight + 1,
+          noInnerScroll: scroll.scrollHeight <= scroll.clientHeight + 1 && scroll.scrollWidth <= scroll.clientWidth + 1,
+          noOuterScroll: menu.scrollHeight <= menu.clientHeight + 1 && menu.scrollWidth <= menu.clientWidth + 1,
           menuWidthOk: m.width <= 400.5 && m.left >= 0 && m.right <= window.innerWidth + 1 && m.top >= 0 && m.bottom <= window.innerHeight + 1,
           footerVisible: inView(sw) && inView(open),
           itemCount: items.length,
-          allNamesWhole: items.every(li => li.scrollWidth <= li.clientWidth + 1),
+          allNamesWhole: items.every(li => { const el = li.querySelector('.pf-menu-change-name') ?? li; return el.scrollWidth <= el.clientWidth + 1; }),
         };
       })()`);
-      same(`at ${width}×${height} light rail, 2-profile 22-change expanded menu has 1-line subtitles, 2-col Turns off, zero inner/outer scroll, whole names, and no CUT_OFF`,
+      same(`at ${width}×${height} light rail, 2-profile 22-change expanded menu has 1-line subtitles, 2-col Turns off, plugin-load note, zero inner/outer scroll, whole names, and no CUT_OFF`,
         [compact, await b.run(CUT_OFF)],
-        [{ everydayLines: 1, focusedLines: 1, onSingleCol: true, offTwoCol: true, noInnerScroll: true, noOuterScroll: true, menuWidthOk: true, footerVisible: true, itemCount: 22, allNamesWhole: true }, []]);
+        [{
+          everydayLines: 1, focusedLines: 1,
+          focusedPreview: 'Switching turns 1 on, 21 off · 1 loads via a plugin',
+          noteText: 'triage stays on in Claude Code through issue-tracker.',
+          onSingleCol: true, offTwoCol: true, noInnerScroll: true, noOuterScroll: true, menuWidthOk: true, footerVisible: true, itemCount: 22, allNamesWhole: true,
+        }, []]);
       await b.press('Escape');
       // Keyboard navigation round-trip: ArrowDown to Focused coding -> ArrowRight expands -> Tab through Switch & Open -> ArrowLeft collapses -> Escape back to #status-profile.
       await b.click('#status-profile');
@@ -31383,32 +31392,51 @@ async function profilePluginsFlow() {
         [onFocused, expanded, tab1, tab2, afterLeft, afterEsc],
         ['status-profile-focused', true, 'status-profile-changes-switch-focused', 'status-profile-changes-open-focused', [false, 'status-profile-focused'], [false, 'status-profile']]);
     }
-    // Long name ellipsis check: a long skill name in 2-col grid truncates with ellipsis and preserves full name in title.
+    // Duplicate long-name check: two long same-name items (skill + agent) in 2-col grid truncate names with ellipsis while keeping distinct visible kinds and distinct titles at 860×560 and 860×528.
     const longItem = 'very-long-workspace-deployment-checklist-name-for-ellipsis';
     mkdirSync(join(oldHome, `.claude/skills/${longItem}`), { recursive: true });
-    writeFileSync(join(oldHome, `.claude/skills/${longItem}/SKILL.md`), md(longItem, 'Long name for ellipsis check.'));
+    writeFileSync(join(oldHome, `.claude/skills/${longItem}/SKILL.md`), md(longItem, 'Long skill name for ellipsis check.'));
+    mkdirSync(join(oldHome, '.claude/agents'), { recursive: true });
+    writeFileSync(join(oldHome, `.claude/agents/${longItem}.md`), md(longItem, 'Long agent name for ellipsis check.'));
     await b.click('#header-refresh');
     await b.run(`window.centralKnot.applySkills([{ key: ${JSON.stringify(longItem)}, on: true, except: [] }], false, ${JSON.stringify(oldHome)})`);
+    await b.run(`window.centralKnot.applyAgents([{ key: ${JSON.stringify(longItem)}, on: true, except: [] }], false, ${JSON.stringify(oldHome)})`);
     writeFileSync(oldProfilesFile, `${JSON.stringify({
       formatVersion: 3,
       profiles: [
-        { id: 'everyday', name: 'Everyday', items: [...everydayItems, `skill:${longItem}`], switchesPluginItems: true },
+        { id: 'everyday', name: 'Everyday', items: [...everydayItems, `skill:${longItem}`, `agent:${longItem}`], switchesPluginItems: true },
         { id: 'focused', name: 'Focused coding', items: focusedItems, switchesPluginItems: true },
       ],
     }, null, 2)}\n`);
     await b.click('#header-refresh');
     await bDone();
-    await sizeTo(b, 860, 560);
-    if (!(await b.run(`document.body.classList.contains('rail')`))) await b.click('#sidebar-toggle');
-    await b.click('#status-profile');
-    await b.click('#status-profile-more-focused');
-    const longMetric = await b.run(`(() => {
-      const li = [...document.querySelectorAll('.pf-menu-changes-cols > .pf-menu-change-item')].find(el => el.title === ${JSON.stringify(longItem)});
-      return li ? { title: li.title, truncated: li.scrollWidth > li.clientWidth + 1, ellipsis: getComputedStyle(li).textOverflow === 'ellipsis' } : null;
-    })()`);
-    same('long name inside 2-column expanded list gets intentional ellipsis and keeps full name on hover',
-      longMetric, { title: longItem, truncated: true, ellipsis: true });
-    await b.press('Escape');
+    for (const [width, height] of [[860, 560], SMALLEST]) {
+      await sizeTo(b, width, height);
+      if (!(await b.run(`document.body.classList.contains('rail')`))) await b.click('#sidebar-toggle');
+      await b.settle();
+      await b.click('#status-profile');
+      await b.click('#status-profile-more-focused');
+      const dupMetrics = await b.run(`(() => [...document.querySelectorAll('.pf-menu-changes-cols > .pf-menu-change-item')]
+        .filter(li => li.title.startsWith(${JSON.stringify(longItem)}))
+        .map(li => {
+          const nameEl = li.querySelector('.pf-menu-change-name');
+          const kindEl = li.querySelector('.pf-menu-change-kind');
+          const liBox = li.getBoundingClientRect(), kindBox = kindEl?.getBoundingClientRect();
+          return {
+            title: li.title,
+            nameTruncated: !!nameEl && nameEl.scrollWidth > nameEl.clientWidth + 1,
+            nameEllipsis: !!nameEl && getComputedStyle(nameEl).textOverflow === 'ellipsis',
+            kindText: kindEl?.textContent ?? '',
+            kindVisible: !!kindEl && !!kindBox && kindBox.width > 0 && kindBox.right <= liBox.right + 1 && kindEl.scrollWidth <= kindEl.clientWidth + 1,
+          };
+        }))()`);
+      same(`at ${width}×${height}, duplicate long same-name skill and agent in 2-col expanded list keep distinct visible kinds and distinct titles while truncating names`,
+        dupMetrics, [
+          { title: `${longItem} · skill`, nameTruncated: true, nameEllipsis: true, kindText: ' · skill', kindVisible: true },
+          { title: `${longItem} · agent`, nameTruncated: true, nameEllipsis: true, kindText: ' · agent', kindVisible: true },
+        ]);
+      await b.press('Escape');
+    }
     await b.run(`window.centralKnot.setAppearance('system')`);
     await fullSize(b);
   }

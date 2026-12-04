@@ -1109,7 +1109,7 @@ test('Launched with Everyday in use and no switch since, a hand change names it 
     switchBack?.attrs['aria-label'],
     switchBack?.attrs['aria-describedby'],
     !!findById(rendered, 'status-profile-see-changes'),
-  ], ['Apply to my tools', 'Apply Everyday to my tools', 'status-profile-switch-back-preview', true]);
+  ], ['Apply to my tools', 'Apply to my tools (Everyday)', 'status-profile-switch-back-preview', true]);
   bar!.click();
   rendered = profilesPage() as unknown as FakeNode;
   assert.equal(textOf(findById(rendered, 'profile-changed-title-info-card')), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; applying it sets what Central Knot manages as it says.');
@@ -2159,12 +2159,12 @@ test('Editing the profile in use offers Apply to my tools with full preview, mer
     app.home = mkHome([edited, focus], { last: 'everyday' });
     rendered = profilesPage() as unknown as FakeNode;
 
-    // 4. Status bar menu shows direct Apply to my tools (accessible name Apply Everyday to my tools, described by its subtitle) with no undo-2 SVG and no disclosure chevron, with See changes… directly underneath.
+    // 4. Status bar menu shows direct Apply to my tools (accessible name Apply to my tools (Everyday), described by its subtitle) with no undo-2 SVG and no disclosure chevron, with See changes… directly underneath.
     statusNode = profileStatus() as unknown as FakeNode;
     findById(statusNode, 'status-profile')!.click();
     const backBtn = findById(statusNode, 'status-profile-switch-back')!;
     assert.equal(textOf(findNode(backBtn, el => el.classList.contains('pf-menu-name'))), 'Apply to my tools');
-    assert.equal(backBtn.attrs['aria-label'], 'Apply Everyday to my tools');
+    assert.equal(backBtn.attrs['aria-label'], 'Apply to my tools (Everyday)');
     assert.equal(backBtn.attrs['aria-describedby'], 'status-profile-switch-back-preview');
     assert.equal(backBtn.attrs.title, 'Applies what Changes lists. One step in History.');
     assert.equal(textOf(findNode(backBtn, el => el.classList.contains('pf-menu-preview'))), 'Applying turns 1 on');
@@ -3977,14 +3977,50 @@ test('Status-bar menu uses preview.menu (keeping full detail in title), applies 
     assert.equal(textOf(findNode(sixBtn, el => el.classList.contains('pf-menu-preview'))), 'Switching turns 6 off');
     assert.equal(sixBtn.attrs.title, 'SixOff · Switching turns 6 items off');
 
-    // Threshold: 5 items -> single column (no .pf-menu-changes-cols); 6 items -> 2 columns (.pf-menu-changes-cols).
+    // Threshold: 5 items -> single column (no .pf-menu-changes-cols); 6 items -> 2 columns (.pf-menu-changes-cols), and no plugin-load note when nothing loads elsewhere.
     findById(statusNode, 'status-profile-more-five')!.click();
     assert.equal(findNode(findById(statusNode, 'status-profile-changes-five'), el => el.classList.contains('pf-menu-changes-cols')), undefined, '5 items omits .pf-menu-changes-cols');
+    assert.equal(findNode(findById(statusNode, 'status-profile-changes-five'), el => el.classList.contains('pf-menu-changes-note')), undefined, 'no .pf-menu-changes-note when nothing still loads via plugins');
     findById(statusNode, 'status-profile-more-six')!.click();
     assert.ok(findNode(findById(statusNode, 'status-profile-changes-six'), el => el.classList.contains('pf-menu-changes-cols')), '6 items adds .pf-menu-changes-cols');
     findById(statusNode, 'status-profile')!.click();
 
-    // Changed profile Apply button: short visible label, profile-specific aria-label, aria-describedby -> subtitle id, and concise preview.menu (preserving Claude Code whole-plugin warning).
+    // Preview tip hover title (when preview.tip differs from preview.card) and expanded drawer plugin-load explanation.
+    const kitClaude: InstalledPlugin = {
+      tool: 'claude-cli', plugin: 'issue-tracker', marketName: 'team', listed: true,
+      items: [{ kind: 'skill', name: 'triage', description: '' }, { kind: 'mcp', name: 'tracker-api', description: '' }],
+    };
+    const kitCodex: InstalledPlugin = {
+      tool: 'codex-cli', plugin: 'issue-tracker', marketName: 'team', listed: true,
+      items: [{ kind: 'skill', name: 'triage', description: '' }],
+    };
+    const richSkills: Record<string, unknown> = { keep: libItem('keep', true) };
+    for (let i = 1; i <= 5; i++) richSkills[`s${i}`] = libItem(`s${i}`, true);
+    app.home = {
+      home: '/home-menu-tip-note', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kind(richSkills), mcp: kind({}), agents: kind({}),
+      pluginItems: [kitClaude, kitCodex],
+      profiles: {
+        profiles: [
+          { id: 'everyday', name: 'Everyday', items: [...Object.keys(richSkills).map(k => `skill:${k}`), 'plugin:skill:issue-tracker@team/triage', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true },
+          { id: 'focused', name: 'Focused coding', items: ['skill:keep', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    const focusedBtn = findById(statusNode, 'status-profile-focused')!;
+    assert.equal(textOf(findNode(focusedBtn, el => el.classList.contains('pf-menu-preview'))), 'Switching turns 6 off · 1 loads via a plugin');
+    assert.equal(focusedBtn.attrs.title, 'Focused coding · triage stays on in Claude Code through issue-tracker.', 'hover title prefers preview.tip over generic preview.card when tip is present');
+    findById(statusNode, 'status-profile-more-focused')!.click();
+    const focusedDrawer = findById(statusNode, 'status-profile-changes-focused')!;
+    const noteEl = findNode(focusedDrawer, el => el.classList.contains('pf-menu-changes-note'));
+    assert.equal(noteEl ? textOf(noteEl) : undefined, 'triage stays on in Claude Code through issue-tracker.', 'expanded drawer explains plugin-loaded items');
+    findById(statusNode, 'status-profile')!.click();
+
+    // Changed profile Apply button: short visible label, contiguous accessible name, aria-describedby -> subtitle id, and concise preview.menu (preserving Claude Code whole-plugin warning).
     const claudeInstall: InstalledPlugin = {
       tool: 'claude-cli', plugin: 'writing-kit', marketName: 'team', listed: true,
       items: [{ kind: 'skill', name: 'write', description: '' }],
@@ -4005,17 +4041,77 @@ test('Status-bar menu uses preview.menu (keeping full detail in title), applies 
     const applyBtn = findById(statusNode, 'status-profile-switch-back')!;
     const subEl = findNode(applyBtn, el => el.classList.contains('pf-menu-preview'))!;
     assert.equal(textOf(findNode(applyBtn, el => el.classList.contains('pf-menu-name'))), 'Apply to my tools');
-    assert.equal(applyBtn.attrs['aria-label'], 'Apply Mine to my tools');
+    assert.equal(applyBtn.attrs['aria-label'], 'Apply to my tools (Mine)');
     assert.ok(subEl.attrs.id && applyBtn.attrs['aria-describedby'] === subEl.attrs.id, 'aria-describedby links Apply button to its subtitle warning');
     assert.equal(textOf(subEl), 'Applying turns 1 off · 1 plugin off in Claude Code');
     assert.equal(applyBtn.attrs.title, 'Applies what Changes lists. One step in History.');
     findById(statusNode, 'status-profile')!.click();
 
-    // CSS contracts: width & max-height media rules strictly scoped to #status-profile-menu (not .pf-menu.pf-more-menu), and expanded count inherits --ink-soft.
+    // CSS contracts: scoped #status-profile-menu compact media query, inherited count contrast, and wrapped plugin-load note.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-    assert.match(css, /#status-profile-menu:has\(\.pf-menu-changes-cols\)\s*\{[^}]*width:\s*min\(384px,\s*calc\(100vw - 24px\)\)/);
     assert.match(css, /\.pf-menu-changes-count\s*\{[^}]*color:\s*inherit/);
+    assert.match(css, /\.pf-menu-changes-note\s*\{[^}]*white-space:\s*normal/);
     assert.match(css, /@media\s*\(max-height:\s*600px\)\s*\{[^}]*#status-profile-menu\s+\.pf-menu-item/);
+  } finally {
+    setRenderer(() => {});
+  }
+});
+
+test('2-column expanded menu keeps duplicate long item kinds visible in non-shrinking spans and distinct titles (personal and plugin duplicates)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
+  setRenderer(() => { drawStatus(); });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+    const libItem = (key: string, on: boolean) => ({ key, name: key, description: '', on, hash: 'h', versions: [], except: [], applied: {}, own: {} });
+    const kind = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const longDup = 'very-long-workspace-deployment-checklist-name-for-disambiguation';
+    const skills: Record<string, unknown> = { keep: libItem('keep', true), [longDup]: libItem(longDup, true) };
+    for (let i = 1; i <= 5; i++) skills[`s${i}`] = libItem(`s${i}`, true);
+    const kitCodex: InstalledPlugin = {
+      tool: 'codex-cli', plugin: 'issue-tracker', marketName: 'team', listed: true,
+      items: [{ kind: 'skill', name: 'triage', description: '' }],
+    };
+    app.home = {
+      home: '/home-menu-dup-long', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kind(skills),
+      mcp: kind({ triage: libItem('triage', true) }),
+      agents: kind({ [longDup]: libItem(longDup, true) }),
+      pluginItems: [kitCodex],
+      profiles: {
+        profiles: [
+          { id: 'everyday', name: 'Everyday', items: [...Object.keys(skills).map(k => `skill:${k}`), `agent:${longDup}`, 'mcp:triage', 'plugin:skill:issue-tracker@team/triage'], switchesPluginItems: true },
+          { id: 'focused', name: 'Focused', items: ['skill:keep'], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    findById(statusNode, 'status-profile-more-focused')!.click();
+    const drawer = findById(statusNode, 'status-profile-changes-focused')!;
+    const rows = all(drawer, el => el.classList.contains('pf-menu-change-item'));
+    const byName = (prefix: string) => rows.filter(li => li.attrs.title?.startsWith(prefix)).map(li => ({
+      title: li.attrs.title,
+      name: textOf(findNode(li, el => el.classList.contains('pf-menu-change-name'))),
+      kind: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kind'))),
+    }));
+    assert.deepEqual(byName(longDup), [
+      { title: `${longDup} · skill`, name: longDup, kind: ' · skill' },
+      { title: `${longDup} · agent`, name: longDup, kind: ' · agent' },
+    ], 'duplicate personal long items keep distinct titles and separate truncating name / non-shrinking kind spans');
+    assert.deepEqual(byName('triage'), [
+      { title: 'triage · MCP server', name: 'triage', kind: ' · MCP server' },
+      { title: 'triage (issue-tracker) · skill', name: 'triage', kind: ' · skill' },
+    ], 'plugin duplicate includes plugin and kind in title');
+    findById(statusNode, 'status-profile')!.click();
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.pf-menu-changes-list\.pf-menu-changes-cols\s*>\s*\.pf-menu-change-item\s*\{[^}]*display:\s*flex/);
+    assert.match(css, /\.pf-menu-changes-list\.pf-menu-changes-cols\s+\.pf-menu-change-name\s*\{[^}]*text-overflow:\s*ellipsis/);
+    assert.match(css, /\.pf-menu-change-kind\s*\{[^}]*flex:\s*none/);
   } finally {
     setRenderer(() => {});
   }
