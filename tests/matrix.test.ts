@@ -4764,13 +4764,15 @@ test('opened plugin skill and agent render uniform Off switches for single-item 
     assert.equal(selSwitch.parent?.attrs.title, 'Done ends selecting', 'disabled Library span.tool-switch follows whyOff override');
     stopSelecting();
 
-    // Harnesses item tab does not attach the Library-only wrapper title on span.tool-switch.
+    // On Claude Code's tab Copilot CLI's line has no control (only a tool's own line acts on its tab): no placement switch, so no
+    // Library-only wrapper title either; its state, and where it is put, on hover.
     Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 202 });
     findById(itemsTable('skills', 'claude-cli') as unknown as FakeNode, `open-${skillRowId}`)!.click();
     const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
-    const tabCopilotCtrl = findById(tabTree, `line-${skillRowId}-copilot-cli`)!;
-    assert.equal(tabCopilotCtrl.attrs.title, 'Puts only release-notes into Copilot CLI, following release-helper.');
-    assert.equal(tabCopilotCtrl.parent?.attrs.title, undefined, 'Harnesses tab keeps span.tool-switch free of Library-only title');
+    assert.equal(findById(tabTree, `line-${skillRowId}-copilot-cli`), undefined, 'no placement switch on another tool’s line on a tool’s tab');
+    const tabCopilotLine = findAll(tabTree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
+    const tabCopilotSaid = findNode(tabCopilotLine, el => el.classList.contains('details-tool-line'))!;
+    assert.deepEqual([textOf(tabCopilotSaid), findNode(tabCopilotSaid, el => el.attrs.title !== undefined)?.attrs.title], ['Not installed', 'Install it in the Library.']);
     Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 201 });
 
     // Claude Code enabled whole-only line names parent plugin via pluginTitle, groups Turn the plugin off + Uninstall inside .details-tool-says, and shows static On at its right end.
