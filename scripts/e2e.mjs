@@ -1140,15 +1140,53 @@ async function harnessFlow() {
     const copMcpUnread = await s.run(`(() => { const tab = document.getElementById('harness-tab-mcp'); return [!!tab?.querySelector('.harness-tab-count'), tab?.getAttribute('aria-description') ?? '', tab?.title ?? '']; })()`);
     check('unreadable Copilot CLI MCP tab omits count badge and carries unread reason on aria-description and title',
       copMcpUnread[0] === false && /mcp-config\.json could not be read as JSON/.test(copMcpUnread[1]) && copMcpUnread[1] === copMcpUnread[2], copMcpUnread);
+    await s.click('#harness-tab-mcp');
+    const copMcpPath = join(sHome, '.copilot/mcp-config.json');
+    const copMcpTabUnread = await s.run(`(() => {
+      const band = document.querySelector('.harness-tab-body .bands .band');
+      const mono = band?.querySelector('.mono');
+      const showBtn = band?.querySelector('.details-path-show');
+      const row = document.querySelector('.ov-row[data-key="${rowPart('', 'mcp', 'docs')}"]');
+      const state = row?.querySelector('.tab-state');
+      const mark = row?.querySelector('.tool-mark');
+      return {
+        bandText: band?.textContent?.trim() ?? '',
+        monoText: mono?.textContent?.trim() ?? null,
+        monoTitle: mono?.getAttribute('title') ?? null,
+        monoWrap: mono ? getComputedStyle(mono).overflowWrap : null,
+        showText: showBtn?.textContent?.trim() ?? null,
+        hasSwitch: !!row?.querySelector('[role="switch"]'),
+        stateText: state?.textContent?.trim() ?? null,
+        stateTitle: state?.getAttribute('title') ?? '',
+        markState: mark?.dataset.state ?? null,
+        inAway: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="away"]'),
+      };
+    })()`);
+    check('unreadable Copilot CLI MCP tab shortens warning path with Show in folder and shows Can’t read (no switch) on On library server under Not in Copilot CLI',
+      !copMcpTabUnread.bandText.includes(sHome)
+        && copMcpTabUnread.monoText === '~/.copilot/mcp-config.json'
+        && copMcpTabUnread.monoTitle === copMcpPath
+        && copMcpTabUnread.monoWrap === 'anywhere'
+        && copMcpTabUnread.showText === 'Show in folder'
+        && copMcpTabUnread.hasSwitch === false
+        && copMcpTabUnread.stateText === 'Can’t read'
+        && /mcp-config\.json could not be read as JSON/.test(copMcpTabUnread.stateTitle)
+        && copMcpTabUnread.markState === 'unseen'
+        && copMcpTabUnread.inAway === true,
+      copMcpTabUnread);
+    same('unreadable Copilot CLI MCP tab has nothing cut off', await s.run(CUT_OFF), []);
     writeFileSync(join(sHome, '.copilot/mcp-config.json'), sMcp);
     await s.click('#header-refresh');
-    same('restoring Copilot CLI’s MCP file clears the unread aria-description and restores the MCP count badge',
-      [await s.text('#harness-tab-mcp .harness-tab-count'), await s.run(`document.getElementById('harness-tab-mcp')?.getAttribute('aria-description') ?? null`)],
-      ['1', null]);
+    same('restoring Copilot CLI’s MCP file clears the unread badge/band and restores the live On switch on docs',
+      [await s.text('#harness-tab-mcp .harness-tab-count'),
+        await s.run(`document.getElementById('harness-tab-mcp')?.getAttribute('aria-description') ?? null`),
+        await s.exists('.harness-tab-body .bands .details-path-show'),
+        await s.run(`document.getElementById('${rowPart('switch', 'mcp', 'docs')}')?.getAttribute('aria-checked') ?? null`)],
+      ['1', null, false, 'true']);
     await s.click('#harness-claude-cli');
     await shotAt(s, 'harnesses-860-light', [860, 560], 'light');
     await shotAt(s, 'harnesses-1316-dark', [1316, 822], 'dark');
-    // W12 Deliverable 2: long committed status + Now on pill at 860×560 with sidebar open keeps 40px height, visible ellipsized .row-tag inside row & cell (>80px), full title, intact file button & focus, and neighbor description.
+    // Long committed status on Harnesses (no redundant Now on pill) at 860×560 with sidebar open keeps 40px height, visible ellipsized .row-tag inside row & cell (>80px), full title, toolbar Put in order, intact file button & focus, and neighbor description.
     skill(join(sHome, '.claude/skills'), 'bench-runner', text('bench-runner', 'Run the benchmark suite across target services.'));
     skill(join(sHome, '.claude/skills'), 'draft-rfc', text('draft-rfc', 'Draft a concise RFC with tradeoffs and rollout steps.'));
     await s.click('#header-refresh');
@@ -1163,16 +1201,17 @@ async function harnessFlow() {
     const benchSel = `.ov-row[data-key="${rowPart('', 'skills', 'bench-runner')}"]`;
     const draftSel = `.ov-row[data-key="${rowPart('', 'skills', 'draft-rfc')}"]`;
     await s.click(`#${rowPart('switch', 'skills', 'bench-runner')}`);
-    for (let tries = 0; tries < 100 && !(await s.exists(`${benchSel} .row-now`)); tries++) await wait(100);
+    for (let tries = 0; tries < 100 && !(await s.run(`document.body.dataset.busy !== 'true' && document.getElementById('${rowPart('switch', 'skills', 'bench-runner')}')?.getAttribute('aria-checked') === 'true' && !!document.querySelector(${JSON.stringify(`${benchSel} .ov-name > .row-tag`)}) && !!document.getElementById('put-in-order')`)); tries++) await wait(100);
     await s.settle();
     const bench860 = await s.run(`(() => {
       const row = document.querySelector(${JSON.stringify(benchSel)}), draft = document.querySelector(${JSON.stringify(draftSel)});
       const cell = row?.querySelector('.ov-name'), tag = row?.querySelector('.ov-name > .row-tag'), pill = row?.querySelector('.ov-name-main .row-now'), fileBtn = row?.querySelector('.row-file-btn');
-      const rr = row?.getBoundingClientRect(), cr = cell?.getBoundingClientRect(), tr = tag?.getBoundingClientRect(), pr = pill?.getBoundingClientRect(), fr = fileBtn?.getBoundingClientRect();
+      const rr = row?.getBoundingClientRect(), cr = cell?.getBoundingClientRect(), tr = tag?.getBoundingClientRect(), fr = fileBtn?.getBoundingClientRect();
       return {
         rowH: rr ? Math.round(rr.height) : 0,
         pillText: pill?.textContent?.trim() ?? null,
-        pillVisible: !!(pr && rr && pr.width > 0 && pr.height > 0 && pr.top >= rr.top - 1 && pr.bottom <= rr.bottom + 1),
+        hasPut: !!document.getElementById('put-in-order'),
+        inOffHeading: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="off"]'),
         tagInBounds: !!(tr && rr && cr && tr.top >= rr.top - 1 && tr.bottom <= rr.bottom + 1 && tr.left >= cr.left - 1 && tr.right <= cr.right + 1),
         tagWide: !!(tr && tr.width > 80),
         tagTitleHasKeptOut: !!(tag?.getAttribute('title') ?? '').includes('On in Claude Code; OpenCode reads Claude Code’s copy. Kept out of Copilot CLI, Codex, Pi and Antigravity.'),
@@ -1181,9 +1220,9 @@ async function harnessFlow() {
         neighborAboutShown: (draft?.querySelector('.ov-name-about')?.offsetWidth ?? 0) > 0,
       };
     })()`);
-    same('at 860×560 sidebar open, long committed status + Now on keeps 40px height, visible ellipsized tag (>80px) inside bounds with full title, pill, file button, focus, and neighbor description',
+    same('at 860×560 sidebar open, long committed status on Harnesses omits Now on pill while keeping 40px height, Put in order, pinned Off heading, visible ellipsized tag (>80px) inside bounds with full title, file button, focus, and neighbor description',
       [bench860, await s.run(CUT_OFF)],
-      [{ rowH: 40, pillText: 'Now on', pillVisible: true, tagInBounds: true, tagWide: true, tagTitleHasKeptOut: true, fileBtnIntact: true, focused: rowPart('switch', 'skills', 'bench-runner'), neighborAboutShown: true }, []]);
+      [{ rowH: 40, pillText: null, hasPut: true, inOffHeading: true, tagInBounds: true, tagWide: true, tagTitleHasKeptOut: true, fileBtnIntact: true, focused: rowPart('switch', 'skills', 'bench-runner'), neighborAboutShown: true }, []]);
     await sizeTo(s, 1316, 822);
     if (await s.run(`document.body.classList.contains('rail')`)) await s.click('#sidebar-toggle');
     await s.settle();
@@ -1517,21 +1556,21 @@ async function harnessFlow() {
       const r = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', '')}' + ${JSON.stringify(key)} + '"]');
       const pill = r?.querySelector('.ov-name-main .row-now');
       const mark = r?.querySelector('.tool-mark');
-      return { pill: pill?.textContent?.trim() ?? null, h: Math.round(r?.getBoundingClientRect().height ?? 0), state: mark?.dataset.state ?? null };
+      return { pill: pill?.textContent?.trim() ?? null, h: Math.round(r?.getBoundingClientRect().height ?? 0), state: mark?.dataset.state ?? null, put: !!document.getElementById('put-in-order') };
     })()`);
     await sizeTo(t, ...SMALLEST);
     await sidebarAs(false);
     await t.click(`#${rowPart('switch', 'skills', 'skill-01')}`);
     await ended();
-    same('a row’s switch on Claude Code’s tab keeps it out of Claude Code alone, holds it with Now off, and says what OpenCode has now',
+    same('a row’s switch on Claude Code’s tab keeps it out of Claude Code alone, holds it with Put in order and no Now off pill, and says what OpenCode has now',
       [copyIn('.claude/skills', 'skill-01'), copyIn('.copilot/skills', 'skill-01'), copyIn('.codex/skills', 'skill-01'), copyIn('.pi/agent/skills', 'skill-01'), copyIn('.config/opencode/skills', 'skill-01'), await t.text('#header [data-outcome] .band-text'), await pinnedRowPill('skill-01')],
-      [false, true, true, true, true, 'skill-01 is kept out of Claude Code. Central Knot keeps its folder for when you turn it on there. OpenCode has its own copy now.', { pill: 'Now off', h: 40, state: 'kept-out' }]);
+      [false, true, true, true, true, 'skill-01 is kept out of Claude Code. Central Knot keeps its folder for when you turn it on there. OpenCode has its own copy now.', { pill: null, h: 40, state: 'kept-out', put: true }]);
     same('at 860×528 as a rail, beside that result, Harnesses title and the tool strip stay in sight and nothing is cut off', [await backInSight(), await t.run(CUT_OFF)], [{ title: true, strip: true }, []]);
     await sidebarAs(true);
     same('at 860×528 with the sidebar open, beside that result, Harnesses title and the tool strip stay in sight and nothing is cut off', [await backInSight(), await t.run(CUT_OFF)], [{ title: true, strip: true }, []]);
     await t.click('#outcome-undo');
     await ended();
-    same('its Undo puts skill-01 back in Claude Code and clears Now off', [copyIn('.claude/skills', 'skill-01'), (await pinnedRowPill('skill-01')).pill], [true, null]);
+    same('its Undo puts skill-01 back in Claude Code and clears Put in order', [copyIn('.claude/skills', 'skill-01'), (await pinnedRowPill('skill-01')).put], [true, false]);
     await sizeTo(t, 860, 560);
     const offHint = await t.run(`(() => {
       const note = document.querySelector('.ov-section[data-section="off"] .ov-section-reader-note');
@@ -1547,12 +1586,12 @@ async function harnessFlow() {
       const head = document.querySelector('.ov-section[data-section="off"]');
       return { hasPut: !!head?.querySelector('#put-in-order-off'), hasNote: !!head?.querySelector('.ov-section-reader-note') };
     })()`);
-    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only, shows Now on at 40px height, updates its tag, and keeps Off heading quiet at 860',
+    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only, holds it at 40px height with Put in order and no Now on pill, updates its tag, and keeps Off heading quiet at 860',
       [copyIn('.claude/skills', 'off-one'), copyIn('.copilot/skills', 'off-one'), copyIn('.codex/skills', 'off-one'), await pinnedRowPill('off-one'), await t.text(`.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag`), pinnedOffHead, await t.run(CUT_OFF)],
-      [true, false, false, { pill: 'Now on', h: 40, state: null }, 'On in Claude Code · also read by OpenCode', { hasPut: false, hasNote: false }, []]);
+      [true, false, false, { pill: null, h: 40, state: null, put: true }, 'On in Claude Code · also read by OpenCode', { hasPut: false, hasNote: false }, []]);
     await t.click('#outcome-undo');
     await ended();
-    same('and its Undo turns it off again and clears Now on', [copyIn('.claude/skills', 'off-one'), (await pinnedRowPill('off-one')).pill], [false, null]);
+    same('and its Undo turns it off again and clears Put in order', [copyIn('.claude/skills', 'off-one'), (await pinnedRowPill('off-one')).put], [false, false]);
     await t.run(`document.querySelector('#outcome-dismiss')?.click()`);
     await fullSize(t);
 
@@ -15949,18 +15988,27 @@ async function toolPluginsAddMarketplaceCases() {
     for (let tries = 0; tries < 60 && !(await s.exists('#open-add-marketplace')); tries++) await wait(100);
     await sizeTo(s, 860, 560);
     const noUsable = await s.run(`(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       const body = document.getElementById('harness-body');
       const btn = document.getElementById('open-add-marketplace');
+      const ref = document.getElementById('header-refresh');
       const bodyR = body?.getBoundingClientRect(), btnR = btn?.getBoundingClientRect();
+      const cs = btn ? getComputedStyle(btn) : null, rs = ref ? getComputedStyle(ref) : null;
       return {
         textOk: (body?.textContent ?? '').includes('No plugins in Claude Code'),
         inEmpty: !!btn?.closest('.empty'),
         visibleInViewport: !!(bodyR && btnR && btnR.top >= bodyR.top && btnR.bottom <= bodyR.bottom),
         overflow: body ? body.scrollHeight - body.clientHeight : 999,
+        outlineBorder: !!cs && !!rs && cs.borderTopColor !== 'rgba(0, 0, 0, 0)' && cs.borderTopColor === rs.borderTopColor,
+        outlineBg: !!cs && !!rs && cs.backgroundColor === rs.backgroundColor,
+        outlineInk: !!cs && !!rs && cs.color === rs.color,
+        outlineLift: !!cs && cs.boxShadow !== 'none',
       };
     })()`);
-    check('zero-compatible-plugins empty state keeps #open-add-marketplace inside .empty and visible at 860×560 without scrolling',
-      noUsable.textOk && noUsable.inEmpty && noUsable.visibleInViewport && noUsable.overflow <= 0, noUsable);
+    check('zero-compatible-plugins empty state keeps #open-add-marketplace inside .empty with crisp outline styling at rest and visible at 860×560 without scrolling',
+      noUsable.textOk && noUsable.inEmpty && noUsable.visibleInViewport && noUsable.overflow <= 0
+        && noUsable.outlineBorder && noUsable.outlineBg && noUsable.outlineInk && noUsable.outlineLift,
+      noUsable);
     await s.click('#open-add-marketplace');
     for (let tries = 0; tries < 60 && !(await s.exists('#harness-body .empty .market-empty-add #marketplace-source')); tries++) await wait(100);
     same('clicking #open-add-marketplace on zero-compatible-plugins empty state opens the form in place',
@@ -16037,6 +16085,26 @@ async function toolPluginsAddMarketplaceCases() {
     await pi.click(`#${installIdFor(market1, 'audit-kit')}`);
     await waitDone(pi);
     same('Put in Pi after 1st add writes Pi skill file cleanly', existsSync(join(piHome, '.pi/agent/skills/audit-check/SKILL.md')), true);
+
+    // Closed footer + Add marketplace aligns its + SVG flush with the 16px left spine (hairline divider) and keeps focus-ring clearance at 860×560.
+    await sizeTo(pi, 860, 560);
+    const closedFootAlign = await pi.run(`(() => {
+      const scroll = document.getElementById('harness-body');
+      const divider = document.querySelector('.harness-plugins-add');
+      const btn = document.getElementById('open-add-marketplace');
+      const plus = btn?.querySelector('svg');
+      const sr = scroll?.getBoundingClientRect(), dr = divider?.getBoundingClientRect(), br = btn?.getBoundingClientRect(), pr = plus?.getBoundingClientRect();
+      return {
+        svgAligned: !!(pr && dr && Math.abs(pr.left - dr.left) <= 1),
+        boxInsetAligned: !!(br && dr && Math.abs((br.left + 9) - dr.left) <= 1),
+        focusClearance: !!(br && sr && br.left >= sr.left + 5),
+        diffs: pr && dr && br && sr ? { svgToDivider: +(pr.left - dr.left).toFixed(2), btnToScroll: +(br.left - sr.left).toFixed(2) } : null,
+      };
+    })()`);
+    same('at 860×560, closed footer #open-add-marketplace aligns its + glyph flush with the 16px hairline divider, keeps focus-ring clearance, and cuts nothing off',
+      [closedFootAlign.svgAligned, closedFootAlign.boxInsetAligned, closedFootAlign.focusClearance, await pi.run(CUT_OFF)],
+      [true, true, true, []]);
+    await fullSize(pi);
 
     // Click foot #open-add-marketplace (also check 860×560 label/vertical layout) and add 2nd marketplace.
     await pi.click('#open-add-marketplace');
@@ -18591,10 +18659,11 @@ async function overviewFlow() {
     skill(unreadCodex, 'notes');
     mkdirSync(unreadData, { recursive: true });
     writeFileSync(join(unreadData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: unreadHome } }));
-    chmodSync(unreadCodex, 0o000);
     let u;
     try {
       u = await launch(unreadData, [], real);
+      await u.run(`window.centralKnot.applySkills([{ key: 'notes', on: true, except: [] }], false, ${JSON.stringify(unreadHome)})`);
+      chmodSync(unreadCodex, 0o000);
       await u.click('#header-refresh');
       const ovProb = await u.text('#overview-skills-problem-0') ?? '';
       const codexCell = await u.text('#overview-codex-cli-skills-unread');
@@ -18607,33 +18676,69 @@ async function overviewFlow() {
       await shotAt(u, 'overview-unread-skills-1316-dark', [1316, 819], 'dark');
       await shotAt(u, 'overview-unread-skills-860-light', SMALLEST, 'light');
       await u.click('#nav-library');
-      const libBands = await u.text('.bands') ?? '';
-      check('unreadable skills folder appears in Library’s warning bands naming its path',
-        libBands.includes(unreadCodex) && libBands.includes('could not be read'), libBands);
+      const libBandInfo = await u.run(`(() => {
+        const bands = document.querySelector('.bands');
+        const mono = bands?.querySelector('.mono');
+        const show = bands?.querySelector('.details-path-show');
+        return { text: bands?.textContent?.trim() ?? '', monoText: mono?.textContent?.trim() ?? null, monoTitle: mono?.getAttribute('title') ?? null, showText: show?.textContent?.trim() ?? null };
+      })()`);
+      check('unreadable skills folder appears in Library’s warning bands with shortened path, full path title and Show in folder',
+        !libBandInfo.text.includes(unreadCodex) && libBandInfo.monoText === '…/.codex/skills' && libBandInfo.monoTitle === unreadCodex && libBandInfo.showText === 'Show in folder' && libBandInfo.text.includes('could not be read'),
+        libBandInfo);
       await shotAt(u, 'library-unread-skills-1316-dark', [1316, 819], 'dark');
       await shotAt(u, 'library-unread-skills-860-light', SMALLEST, 'light');
       await u.click('#nav-harnesses');
       await u.click('#harness-codex-cli');
       const expectedUnread = `Codex’s skills folder ${unreadCodex} is there but could not be read. Nothing changes there until it reads again.`;
-      const harnessUnread = [
-        await u.exists('#harness-tab-skills .harness-tab-count'),
-        await u.run(`document.getElementById('harness-tab-skills')?.getAttribute('aria-description')`),
-        await u.run(`document.getElementById('harness-tab-skills')?.title`),
-        await u.text('.harness-tab-body .bands') ?? '',
-      ];
-      check('Harnesses Codex Skills tab omits count, describes the unreadable folder without repeating the tool, and shows its warning band',
-        harnessUnread[0] === false && harnessUnread[1] === expectedUnread && harnessUnread[2] === expectedUnread && harnessUnread[3].includes(unreadCodex), harnessUnread);
+      const harnessUnread = await u.run(`(() => {
+        const tab = document.getElementById('harness-tab-skills');
+        const bands = document.querySelector('.harness-tab-body .bands');
+        const mono = bands?.querySelector('.mono');
+        const show = bands?.querySelector('.details-path-show');
+        const row = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'notes')}"]');
+        const state = row?.querySelector('.tab-state');
+        return {
+          hasCount: !!tab?.querySelector('.harness-tab-count'),
+          ariaDesc: tab?.getAttribute('aria-description') ?? null,
+          title: tab?.title ?? null,
+          bandText: bands?.textContent?.trim() ?? '',
+          monoText: mono?.textContent?.trim() ?? null,
+          monoTitle: mono?.getAttribute('title') ?? null,
+          showText: show?.textContent?.trim() ?? null,
+          hasSwitch: !!row?.querySelector('[role="switch"]'),
+          stateText: state?.textContent?.trim() ?? null,
+          stateTitle: state?.getAttribute('title') ?? null,
+        };
+      })()`);
+      check('Harnesses Codex Skills tab omits count, shortens warning path with Show in folder, and shows Can’t read (no switch) on managed skill row',
+        harnessUnread.hasCount === false && harnessUnread.ariaDesc === expectedUnread && harnessUnread.title === expectedUnread
+          && !harnessUnread.bandText.includes(unreadCodex) && harnessUnread.monoText === '…/.codex/skills' && harnessUnread.monoTitle === unreadCodex
+          && harnessUnread.showText === 'Show in folder' && harnessUnread.hasSwitch === false && harnessUnread.stateText === 'Can’t read' && harnessUnread.stateTitle === expectedUnread,
+        harnessUnread);
       await shotAt(u, 'harnesses-unread-skills-1316-dark', [1316, 819], 'dark');
       await shotAt(u, 'harnesses-unread-skills-860-light', SMALLEST, 'light');
     } finally { chmodSync(unreadCodex, 0o755); }
     await u.click('#header-refresh');
-    const clearedHarness = !!(await u.run(`document.getElementById('harness-tab-skills')?.getAttribute('aria-description')`)) || (await u.text('.harness-tab-body .bands') ?? '').includes(unreadCodex);
+    const afterUnlockHarness = await u.run(`(() => {
+      const bands = document.querySelector('.harness-tab-body .bands');
+      const sw = document.getElementById('${rowPart('switch', 'skills', 'notes')}');
+      return {
+        hasAriaDesc: !!document.getElementById('harness-tab-skills')?.getAttribute('aria-description'),
+        hasShortPath: (bands?.textContent ?? '').includes('…/.codex/skills'),
+        hasShow: !!bands?.querySelector('.details-path-show'),
+        switchOn: sw?.getAttribute('aria-checked') ?? null,
+      };
+    })()`);
     await u.click('#nav-library');
-    const clearedLib = (await u.text('.bands') ?? '').includes(unreadCodex);
+    const afterUnlockLib = await u.run(`(() => {
+      const bands = document.querySelector('.bands');
+      return { hasShortPath: (bands?.textContent ?? '').includes('…/.codex/skills'), hasShow: !!bands?.querySelector('.details-path-show') };
+    })()`);
     await u.click('#nav-overview');
     const clearedOv = [await u.exists('#overview-skills-problem-0'), !(await u.exists('#overview-codex-cli-skills-unread'))];
-    same('once the skills folder is readable again and refreshed, Overview, Library and Harnesses warnings clear',
-      [clearedHarness, clearedLib, ...clearedOv], [false, false, false, true]);
+    same('once the skills folder is readable again and refreshed, Overview, Library and Harnesses warnings and Show in folder clear and Codex skill switch returns',
+      [afterUnlockHarness, afterUnlockLib, ...clearedOv],
+      [{ hasAriaDesc: false, hasShortPath: false, hasShow: false, switchOn: 'true' }, { hasShortPath: false, hasShow: false }, false, true]);
     same('no page errors, unreadable skills folder', u.pageErrors, []);
     await u.quit();
   }
@@ -36714,7 +36819,7 @@ async function libraryToolbarFlow() {
   await a.click('#notices-close');
   await a.click('#sidebar-toggle');
   await letNoticesGo(a);
-  // 6b. Tool-tab Row-2 result keeps plain Harnesses title and tool strip intact at 860×560 (sidebar open); toggle holds with Now off/Now on (with hover/description) and quiet heading (no heading pin notes), keyboard Space -> Tab keeps visible focus inside the scroll viewport, and toolbar Put in order regroups cleanly while landing focus on an existing control.
+  // 6b. Tool-tab Row-2 result keeps plain Harnesses title and tool strip intact at 860×560 (sidebar open); toggle holds under its old heading with Put in order and no redundant .row-now pill (quiet heading), keyboard Space -> Tab keeps visible focus inside the scroll viewport, and toolbar Put in order regroups cleanly while landing focus on an existing control.
   await withSidebarOpen(a, 860, 560, async () => {
     const sendKey = async (key, code, vk) => {
       for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, text: key === ' ' && type === 'keyDown' ? ' ' : key === 'Enter' && type === 'keyDown' ? '\r' : undefined });
@@ -36742,15 +36847,15 @@ async function libraryToolbarFlow() {
         focused: el?.id ?? null,
         visible: !!er && !!v && er.top >= v.top && er.bottom <= v.bottom && er.height > 0,
         rowH: Math.round(r?.getBoundingClientRect().height ?? 0),
+        inOn: !!r?.closest('[role="rowgroup"]')?.querySelector('[data-section="on"]'),
+        swOn: r?.querySelector('[role="switch"]')?.getAttribute('aria-checked') ?? null,
         pill: pill?.textContent?.trim() ?? null,
-        pillTitle: pill?.getAttribute('title') ?? null,
         putTitle: put?.getAttribute('title') ?? null,
       };
     })()`);
-    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, Harnesses title and tool strip, quiet On heading at unchanged height, Now off pill with hover at unchanged 40px row height, toolbar Put in order with hover, and visible switch focus inside the scroll viewport',
-      [tabPin.barH, tabPin.titleShown, tabPin.stripShown, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.pill, tabPin.pillTitle, tabPin.putTitle, await a.run(CUT_OFF)],
-      [48, true, true, onHeadH, false, rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, 'Now off',
-        'Kept in place so the list doesn’t move under you. Put in order moves it under Not in Claude Code.',
+    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, Harnesses title and tool strip, quiet On heading at unchanged height, row held under On with no Now off pill at unchanged 40px row height, toolbar Put in order with hover, and visible switch focus inside the scroll viewport',
+      [tabPin.barH, tabPin.titleShown, tabPin.stripShown, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.inOn, tabPin.swOn, tabPin.pill, tabPin.putTitle, await a.run(CUT_OFF)],
+      [48, true, true, onHeadH, false, rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, true, 'false', null,
         'Moves the rows you just changed under their new headings.', []]);
     // Tab from the held row reaches the next row's switch cleanly inside the scroll viewport.
     let reached = '';
@@ -36776,7 +36881,7 @@ async function libraryToolbarFlow() {
       await sizeTo(a, 860, 560);
     };
     await tabShots('tab-now-off');
-    // Keyboard Put in order in the tool-tab toolbar regroups workflow-01 into Not in Claude Code, clears Now off, and lands focus on an existing visible control.
+    // Keyboard Put in order in the tool-tab toolbar regroups workflow-01 into Not in Claude Code, keeps zero .row-now pills, and lands focus on an existing visible control.
     await a.run(`document.getElementById('put-in-order').focus()`);
     await sendKey('Enter', 'Enter', 13);
     await done(a);
@@ -36790,22 +36895,23 @@ async function libraryToolbarFlow() {
         focusedId: el?.id ?? null,
       };
     })()`);
-    same('keyboard Put in order on the tool tab regroups workflow-01 into Not in Claude Code, clears Now off, and keeps focus on an existing visible control',
+    same('keyboard Put in order on the tool tab regroups workflow-01 into Not in Claude Code, keeps zero .row-now pills, and keeps focus on an existing visible control',
       afterPut, { putGone: true, pillGone: true, inAway: true, focusThere: true, focusedId: 'item-from' });
-    // Turning it back on while under Not in Claude Code holds it there with Now on pill and toolbar Put in order at unchanged 40px row height.
+    // Turning it back on while under Not in Claude Code holds it there without a Now on pill and shows toolbar Put in order at unchanged 40px row height.
     await a.click(`#${rowPart('switch', 'skills', 'workflow-01')}`);
     await done(a);
-    same('turning workflow-01 back on while held under Not in Claude Code shows Now on pill with hover and toolbar Put in order at 40px height with nothing cut off',
+    same('turning workflow-01 back on while held under Not in Claude Code omits Now on pill and shows toolbar Put in order at 40px height with nothing cut off',
       [await a.run(`document.querySelector(${JSON.stringify(rowSel)} + ' .ov-name-main .row-now')?.textContent?.trim() ?? null`),
-        await a.run(`document.querySelector(${JSON.stringify(rowSel)} + ' .ov-name-main .row-now')?.getAttribute('title') ?? null`),
+        await a.run(`!!document.querySelector(${JSON.stringify(rowSel)})?.closest('[role="rowgroup"]')?.querySelector('[data-section="away"]')`),
+        await a.run(`document.getElementById('${rowPart('switch', 'skills', 'workflow-01')}')?.getAttribute('aria-checked') ?? null`),
         await a.exists('#put-in-order'),
         await a.run(`Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().height)`),
         await a.run(CUT_OFF)],
-      ['Now on', 'Kept in place so the list doesn’t move under you. Put in order moves it under On.', true, beforeRowH, []]);
+      [null, true, 'true', true, beforeRowH, []]);
     await tabShots('tab-now-on');
     await a.click('#put-in-order');
     await done(a);
-    same('Put in order on the tool tab regroups workflow-01 into On and clears Now on pill',
+    same('Put in order on the tool tab regroups workflow-01 into On and clears Put in order',
       [await a.exists('#put-in-order'), await a.exists(`${rowSel} .row-now`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'workflow-01')}')?.getAttribute('aria-checked')`)],
       [false, false, 'true']);
   });

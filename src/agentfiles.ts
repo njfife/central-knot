@@ -114,7 +114,7 @@ export function parseAgent(tool: AgentTool, name: string, text: string): Neutral
  * One harness's agents as read: `unreadable` has each file that is there but can't be read as an agent, by key (`*`: the
  * whole folder); `skills`, in a skills folder, the key of each loose file there that is no agent's copy: the person's own skill.
  */
-export interface AgentsRead { entries: AgentEntry[]; problems: string[]; unreadable: Map<string, string>; skills: Set<string> }
+export interface AgentsRead { entries: AgentEntry[]; problems: string[]; problemPaths: Map<string, string>; unreadable: Map<string, string>; skills: Set<string> }
 
 /** Whether the agents record says Central Knot applied this agent in the tool (LibraryItem applied), live or deleted. */
 const appliedThere = (record: Record<string, LibraryItem>, key: string, tool: AgentTool) =>
@@ -136,15 +136,16 @@ function fileIs(tool: AgentTool, file: string, record: Record<string, LibraryIte
  */
 export async function readAgents(context: ShareContext, tool: AgentTool, record: Record<string, LibraryItem> = {}): Promise<AgentsRead> {
   const entries: AgentEntry[] = [];
-  const problems: string[] = [];
+  const problems: string[] = [], problemPaths = new Map<string, string>();
   const unreadable = new Map<string, string>(), skills = new Set<string>();
+  const addProblem = (msg: string, at: string) => { problems.push(msg); problemPaths.set(msg, at); };
   let names: string[];
   try { names = await readdir(agentsFolder(context, tool)); }
   catch (error) {
     const gone = errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR';
     // A folder that is there but can't be listed is not absent: its agents are all treated as unreadable (held, never deleted).
-    if (!gone) { problems.push(`${agentsFolder(context, tool)} could not be read.`); unreadable.set('*', agentsFolder(context, tool)); }
-    return { entries, problems, unreadable, skills };
+    if (!gone) { const folder = agentsFolder(context, tool); addProblem(`${folder} could not be read.`, folder); unreadable.set('*', folder); }
+    return { entries, problems, problemPaths, unreadable, skills };
   }
   for (const file of names) {
     const is = fileIs(tool, file, record);
@@ -152,13 +153,13 @@ export async function readAgents(context: ShareContext, tool: AgentTool, record:
     if ('skill' in is) { skills.add(is.skill); continue; }
     const name = is.agent, path = join(agentsFolder(context, tool), file);
     let text: string;
-    try { text = await readFile(path, 'utf8'); } catch { problems.push(`${path} could not be read.`); unreadable.set(itemKey(name), path); continue; }
+    try { text = await readFile(path, 'utf8'); } catch { addProblem(`${path} could not be read.`, path); unreadable.set(itemKey(name), path); continue; }
     const agent = parseAgent(tool, name, text);
-    if (!agent) { problems.push(`${path} could not be read as an agent, so it is left alone.`); unreadable.set(itemKey(name), path); continue; }
+    if (!agent) { addProblem(`${path} could not be read as an agent, so it is left alone.`, path); unreadable.set(itemKey(name), path); continue; }
     const at = await stat(path).then(info => info.mtimeMs, () => 0);
     entries.push({ name, key: itemKey(name), tool, file: path, text, agent, hash: agentHash(agent), bytes: sha256(text), at });
   }
-  return { entries, problems, unreadable, skills };
+  return { entries, problems, problemPaths, unreadable, skills };
 }
 
 /**

@@ -596,6 +596,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .band-quiet { color: var(--ink-soft); background: var(--chrome); }
 .band > svg { flex: none; }
 .band-text { flex: 0 1 auto; min-width: 0; color: var(--ink-soft); }
+.band-text > .mono { overflow-wrap: anywhere; }
 .band .btn { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
 .band .text-action { flex: none; white-space: nowrap; }
 .band .text-action.text-danger { color: var(--ink-soft); }
@@ -767,7 +768,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .row-file-btn[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); border-color: var(--accent); color: var(--accent-ink); }
 .row-tag { flex: none; font-size: 11.5px; color: var(--ink); white-space: nowrap; }
 .row-tag.row-tag-scope { display: inline-block; height: 20px; padding: 0 6px; border: 1px solid var(--control-line); border-radius: 999px; line-height: 18px; color: var(--ink-soft); }
-/* A tool-tab row pinned under another heading after its switch moved it (matrix.ts movedTag): compact pill inside .ov-name-main. */
+/* A Library row pinned under another heading after its switch moved it (matrix.ts movedTag): compact pill inside .ov-name-main. */
 .row-now { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 18px; white-space: nowrap; }
 .row-now-on { background: color-mix(in oklab, var(--success) 14%, transparent); border: 1px solid color-mix(in oklab, var(--success) 45%, transparent); color: var(--success); }
 .row-now-off { background: color-mix(in oklab, var(--ink) 7%, transparent); border: 1px solid var(--control-line); color: var(--ink-soft); }
@@ -1756,7 +1757,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .empty .market-empty-add .btn { margin-top: 0; }
 .market-empty-add .market-add { width: 360px; max-width: 100%; text-align: left; margin-top: 0; padding-top: 0; border-top: 0; }
 .market-empty-add .market-add:not(.market-add-open) { width: auto; align-items: center; }
-.market-empty-add .market-add:not(.market-add-open) > .btn { align-self: center; }
+.empty .market-empty-add .market-add:not(.market-add-open) > .btn { align-self: center; background: var(--surface); border-color: var(--control-line); box-shadow: var(--lift); color: var(--ink); }
+.empty .market-empty-add .market-add:not(.market-add-open) > .btn:hover:not(:disabled) { background: var(--press); color: var(--ink); }
 .market-empty-add .market-add-open { padding-left: 0; padding-right: 0; }
 /* Suggested marketplaces: under the list (and under the add box on the empty page), each a name, whose default it is, Add and a way to say no. */
 .market-suggested { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding: 10px 0 0; border-top: 1px solid var(--line); }
@@ -2934,6 +2936,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-plugins-add { border-top: 1px solid var(--line); padding-top: 10px; }
 .harness-plugins-add > .market-add { margin-top: 0; padding-top: 0; border-top: 0; width: min(380px, 100%); max-width: 100%; }
 .harness-plugins-add > .market-add.market-add-open { padding-left: 0; padding-right: 0; }
+.harness-plugins-add > .market-add:not(.market-add-open) > .btn { margin-left: -9px; }
 /* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and below the
    tool rows on a plugin's page; its words, then its two buttons side by side. */
 .harness-plugin > .uninstall-ask { flex-basis: 100%; }

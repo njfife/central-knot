@@ -1224,6 +1224,8 @@ export interface LibraryView {
   gate: SyncGate;
   /** What could not be read, so it is not offered. */
   problems: string[];
+  /** Native disk path for each `problems` entry that names a file or folder (keyed by the exact problem string). */
+  problemPaths?: Record<string, string>;
   /** The managed tools whose whole file or folder of this kind couldn't be read, or isn't there just now: what they hold of it isn't known (librarypass.ts unreadIn). */
   unread: HarnessId[];
   /** Per-tool reasons for entries in `unread` (librarypass.ts unreadReasons). */

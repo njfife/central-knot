@@ -348,16 +348,19 @@ export function toolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool:
 export const switchDrawn = (row: LibraryRow, item: LibraryItem | undefined, tool: string) =>
   ({ at: toolSwitch(row, item, tool), is: harnessIs(row, item, tool), out: !!inLibrary(item)?.except.includes(tool as HarnessId) });
 export type SwitchDrawn = ReturnType<typeof switchDrawn>;
-/** A tool's own state in its word, where it stands in place of the switch (toolSwitch; `cannot` on a tool's tab: tabToolSwitch). */
-export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Its own copy', cannot: 'Can’t take it' } as const;
+/** A tool's own state in its word, where it stands in place of the switch (toolSwitch; `cannot` and `unseen` on a tool's tab: tabToolSwitch). */
+export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Its own copy', cannot: 'Can’t take it', unseen: 'Can’t read' } as const;
 /**
- * What stands in a row's switch place on one tool's own tab (matrix.ts tabSwitch): the tool switch, but where it would be a switch
- * for a tool that reads another tool's copy (`another-way`), that word: kept out there (rowClicks.onOnly leaves OpenCode so while it
- * reads Claude Code's copy), a switch would change nothing it loads.
+ * What stands in a row's switch place on one tool's own tab (matrix.ts tabSwitch): the tool switch, except where the tool's
+ * copy can't be read (`unseen`) or where a switch would stand for a tool that reads another tool's copy (`another-way`: kept
+ * out there, a switch would change nothing it loads).
  */
-export function tabToolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool: string): ToolSwitch {
+export type TabToolSwitch = ToolSwitch | 'unseen';
+export function tabToolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool: string): TabToolSwitch {
   const at = toolSwitch(row, item, tool);
-  return at === 'switch' && harnessIs(row, item, tool) === 'another-way' ? 'another-way' : at;
+  if (at === 'none') return 'none';
+  const is = harnessIs(row, item, tool);
+  return is === 'unseen' ? 'unseen' : at === 'switch' && is === 'another-way' ? 'another-way' : at;
 }
 /**
  * What the tools reading `tool`'s skills folder (`readers`: its row's readBy as a click on its switch is worked out, matrix.ts
