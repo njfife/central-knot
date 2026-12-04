@@ -222,7 +222,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   if (control.control === 'button') {
     const { act, only } = control;
     if (singleItem) {
-      controls.push(h('span.tool-switch', {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, 'Off'),
+      const tip = t && !t.tool ? (typeof off === 'string' ? off : control.title) : undefined;
+      controls.push(h('span.tool-switch', tip ? { title: tip } : {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, 'Off'),
         toggle({ on: false, label: control.label, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
           onchange: () => turnFromLine(aim(act, only), t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool) : undefined) })));
     } else {
@@ -1342,18 +1343,71 @@ function pluginDock(t: Table, row: PluginRow) {
  */
 function markOpen(view: View, id: string | undefined) {
   if (pendingOpen?.view === view) pendingOpen = undefined;
+  if (view === views.library) { openScroll = undefined; openSettleSeq++; }
   if (view.openFile && (view.openFile.id === id || fileInDetails(view, view.comparing))) view.openFile = undefined;
   Object.assign(view, { comparing: id, openedOn: state.visit, openedAt: state.said.seq });
 }
-/** Moves the table the least needed to show the box under `id`, never past the row's top (less its scroll margin), at once. */
-function revealUnderRow(id: string) {
+/** Moves `list` the least needed to show `under`, never past `rowEl`'s top less its scroll margin (clamped at 0). */
+function revealInline(rowEl: Element, under: Element, list: Element) {
+  const box = list.getBoundingClientRect();
+  const past = under.getBoundingClientRect().bottom - box.bottom;
+  const room = Math.max(0, rowEl.getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0));
+  if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
+}
+const pluginPanel = (el: Element | null | undefined) => !!el && el.classList.contains('details')
+  && !el.classList.contains('details-file-only') && (el.classList.contains('details-plugin') || !!el.querySelector('.details-tools-plugin'));
+let openScroll: { key: string; tid: string; height: number; underH: number; hadUnder: boolean; scrollTop: number; box: string; marketView: typeof market.view; pending: string[]; scrolled: boolean } | undefined;
+let openSettleSeq = 0;
+/** Re-reveals an untouched Library plugin row after scroll restoration on shrink/wrap, undock, or listing/detail growth. */
+function settleOpenInline(reset = false) {
+  const id = views.library.comparing, tid = `table-library-${segment()}`;
+  const list = !handoffReveal && state.page === 'library' && state.libraryView === 'list' && id && !fileInDetails(views.library, id)
+    ? document.getElementById(tid) : null;
+  const rowEl = id && list?.classList.contains('matrix') && !list.closest('.harness-tab-body')
+    ? list.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(id)}"]`) : null;
+  const next = rowEl?.classList.contains('open') ? rowEl.nextElementSibling : null;
+  const under = pluginPanel(next) ? next as HTMLElement : null;
+  if (!list || !rowEl || (!under && (!docked() || !pluginPanel(document.getElementById('dock-scroll')?.querySelector('.details'))))) { openScroll = undefined; return; }
+  const main = document.getElementById('main'), bar = list.closest('.ov-page')?.querySelector<HTMLElement>('.library-toolbar');
+  const snap = {
+    key: `${state.home?.home ?? ''}\0${state.visit}\0${tid}\0${id}`, tid, height: list.clientHeight, underH: under?.offsetHeight ?? 0,
+    hadUnder: !!under, scrollTop: list.scrollTop, scrolled: false, marketView: market.view,
+    box: `${main?.clientWidth ?? window.innerWidth ?? 0}x${main?.clientHeight ?? window.innerHeight ?? 0}:${bar?.offsetHeight ?? 0}`,
+    pending: [...market.details].filter(([, read]) => read.reading).map(([key]) => key),
+  };
+  const prev = reset ? undefined : openScroll;
+  if (!prev || prev.key !== snap.key) { openScroll = snap; return; }
+  if (prev.scrolled || Math.abs(snap.scrollTop - prev.scrollTop) > 1) { openScroll = { ...snap, scrollTop: prev.scrollTop, scrolled: true }; return; }
+  if (under) {
+    const lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect();
+    const shrank = snap.box !== prev.box && snap.height < prev.height - 1;
+    const grew = prev.hadUnder && (snap.marketView !== prev.marketView || prev.pending.some(hasCurrentDetail)) && snap.underH > prev.underH + 1;
+    if (rr.bottom > lr.top && rr.top < lr.bottom && (shrank || !prev.hadUnder || grew)) revealInline(rowEl, under, list);
+  }
+  openScroll = { ...snap, scrollTop: list.scrollTop };
+}
+for (const type of ['wheel', 'scroll'] as const) document.addEventListener(type, event => {
+  if (!openScroll || openScroll.scrolled) return;
+  const raw = event.target as { id?: string; scrollTop?: number; closest?: (sel: string) => Element | null; parentElement?: Element | null } | null;
+  const list = raw?.id === openScroll.tid ? raw : (raw?.closest ? raw : raw?.parentElement)?.closest?.(`#${CSS.escape(openScroll.tid)}`);
+  if (list && (type === 'wheel' || Math.abs((list.scrollTop ?? 0) - openScroll.scrollTop) > 1)) openScroll.scrolled = true;
+}, { capture: true, passive: true });
+afterLayout(() => {
+  if (handoffReveal) { openScroll = undefined; openSettleSeq++; return; }
+  const seq = ++openSettleSeq;
+  requestAnimationFrame(() => { if (openSettleSeq === seq) settleOpenInline(); });
+});
+/** Moves the table the least needed to show the inline box under `id` if still current on the next frame. */
+function revealUnderRow(t: Table, id: string, file = false) {
+  const home = state.home?.home, visit = state.visit, tid = tableId(t);
   requestAnimationFrame(() => {
-    const rowEl = document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest('.scroll');
-    const under = rowEl?.nextElementSibling, box = list?.getBoundingClientRect();
-    if (!rowEl || !under || !list || !box) return;
-    const past = under.getBoundingClientRect().bottom - box.bottom;
-    const room = rowEl.getBoundingClientRect().top - box.top - parseFloat(getComputedStyle(rowEl).scrollMarginTop);
-    if (past > 0) list.scrollTop += Math.min(past, room);
+    const okView = state.home?.home === home && state.visit === visit && (file
+      ? t.view.openFile?.id === id && !t.view.openFile.occurrenceId && (t.view.comparing !== id || underRow(t, id))
+      : t.view.comparing === id && underRow(t, id) && !fileInDetails(t.view, id));
+    const list = okView ? document.getElementById(tid) : null, rowEl = list?.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`), under = rowEl?.nextElementSibling;
+    if (!list || !rowEl || !under || !under.classList.contains(file ? 'details-file-only' : 'details') || (!file && under.classList.contains('details-file-only'))) return;
+    revealInline(rowEl, under, list);
+    if (!file && !t.tool) settleOpenInline(true);
   });
 }
 /**
@@ -1368,7 +1422,7 @@ const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'reveal'> => ({
   },
   reveal: (id, occurrenceId) => {
     if (occurrenceId) requestAnimationFrame(() => document.querySelector(`.${occurrenceId.startsWith('walk-') ? 'band-walk' : 'details-differs'} .file-open-box`)?.scrollIntoView({ block: 'nearest' }));
-    else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(id);
+    else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(t, id, true);
   },
 });
 /** Opening a row's details brings them into view, so a choice below the fold is not missed. */
@@ -1376,7 +1430,7 @@ function openRow(t: Table, row: ItemRow | PluginRow) {
   const id = idOf(row), view = t.view;
   markOpen(view, view.comparing === id ? undefined : id);
   rerender();
-  if (view.comparing && underRow(t, id)) revealUnderRow(id);
+  if (view.comparing && underRow(t, id)) revealUnderRow(t, id, false);
 }
 
 const isClaudeSkills = (t: Table) => t.tool === 'claude-cli' && t.kinds[0] === 'skills';
@@ -1596,7 +1650,7 @@ export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Ma
     const bold = h('strong.item-name', {}, hit.name);
     const glyph = !marked.has(hit.name) ? mark?.get(hit.name)?.mark : undefined;
     const punct = glyph ? /^[,.;:]/.exec(raw.slice(end))?.[0] ?? '' : '';
-    text.push(raw.slice(cursor, hit.at), glyph ? h('span.band-name-mark', {}, bold, glyph, punct) : bold);
+    text.push(raw.slice(cursor, hit.at), glyph ? h(`span.band-name-mark${/^[,.;]/.test(punct) ? '.mark-with-punct' : ''}`, {}, bold, glyph, punct) : bold);
     if (glyph) marked.add(hit.name);
     cursor = end + punct.length;
   }
@@ -3591,7 +3645,7 @@ function unusedBand(t: Table, shown: ItemRow[]) {
   });
   const excluded = [
     fresh.length ? `${counted(fresh)} under ${USAGE_DAYS} days old` : '',
-    found.length ? `${counted(found)} found, not yet in Central Knot` : '',
+    found.length ? `${counted(found)} with no use seen, not yet in Central Knot` : '',
   ].filter(Boolean);
   const skippedRows = shown.filter(skippedByTurnOff), afterBulk = !!state.outcome?.unusedLeft?.some(left => shown.some(row => sameRow(left, row)));
   const sole = !off.length && shown.length === 1 ? unusedPluginSkip(shown[0]!) : undefined;

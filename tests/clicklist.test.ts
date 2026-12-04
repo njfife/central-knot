@@ -4223,7 +4223,7 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
       assert.deepEqual(lines, [
         `History read: Claude Code, 30 days or more; Codex, only since ${codexDay}.`,
         'Not seen from here: uses on another computer or in tools not read; Codex doesn’t always record skills or agents.',
-        'Not counted: 1 skill under 30 days old; 1 skill found, not yet in Central Knot.',
+        'Not counted: 1 skill under 30 days old; 1 skill with no use seen, not yet in Central Knot.',
       ]);
       assert.deepEqual(main.sent, []);
       // Turning the unused chip off resets the disclosure so re-enabling the chip starts closed.
