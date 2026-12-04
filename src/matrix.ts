@@ -420,7 +420,7 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
     const item: PluginItemAt | undefined = copy && { kind: row.kind, name: row.name, tool: at, install: copy };
     const reload = state.outcome && outcomeShown(state.outcome, t)
       ? rowReload(state.outcome.reloads, row.kind, itemKey(row.name), at, `${row.plugin}@${row.marketName}`, toolWays()) : '';
-    return { tool, line: pluginLine(row, lineFacts(row.kind, row.plugin, row.marketName, at, item, copy ? undefined : install), reload, t) };
+    return { tool, line: pluginLine(row, { ...lineFacts(row.kind, row.plugin, row.marketName, at, item, copy ? undefined : install), ...(row.folded?.[at] ? { shownOn: row.folded[at] } : {}) }, reload, t) };
   });
   const offEverywhere = !rowItems(row).some(itemOn);
   const switchNotes = lines.map(({ line }) => line.switchNote).filter((note): note is string => !!note);

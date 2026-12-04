@@ -31,8 +31,10 @@ export interface PluginRow {
   marketName: string;
   /** Each tool's copy of the item, in the tool's copy of the plugin. */
   copies: Partial<Record<HarnessId, PluginItem>>;
-  /** The plugin as each tool that has it installed has it, whether or not its copy brings this item. */
+  /** The plugin as each tool that has it installed has it, whether or not its copy brings this item (or folded onto an own row). */
   installs: Partial<Record<HarnessId, InstalledPlugin>>;
+  /** Tools whose matching copy folded onto a personal row of that name (retained standalone mixed-version rows only). */
+  folded?: Partial<Record<HarnessId, string>>;
 }
 
 /**
@@ -136,14 +138,17 @@ export function pageRows(home: Pick<HomeView, 'pluginItems' | Page>, page: Page)
   for (const row of byKey.values()) {
     const kept: PluginRow['copies'] = {};
     const claimed = new Map<string, PluginRow['copies']>();
+    const foldedTools: Partial<Record<HarnessId, string>> = {};
     for (const [tool, copy] of Object.entries(row.copies) as [HarnessId, PluginItem][]) {
       const own = facts.find(fact => ownsCopy(fact, row, tool));
-      if (own) (claimed.get(own.key) ?? claimed.set(own.key, {}).get(own.key)!)[tool] = copy;
-      else kept[tool] = copy;
+      if (own) {
+        (claimed.get(own.key) ?? claimed.set(own.key, {}).get(own.key)!)[tool] = copy;
+        foldedTools[tool] = own.name || own.key;
+      } else kept[tool] = copy;
     }
     for (const [key, copies] of claimed) folded.set(key, [...(folded.get(key) ?? []), { ...row, copies }]);
     const remaining = Object.values(kept);
-    if (remaining.length) rows.push(claimed.size ? { ...row, copies: kept, description: remaining.map(itemDesc).find(Boolean) ?? '' } : row);
+    if (remaining.length) rows.push(claimed.size ? { ...row, copies: kept, folded: foldedTools, description: remaining.map(itemDesc).find(Boolean) ?? '' } : row);
   }
   rows.sort((first, second) => first.name.localeCompare(second.name));
   const unread = (home.pluginItems ?? []).filter(install => install.problem);
@@ -175,7 +180,7 @@ export const insideTitle = (row: PluginRow) => `Inside the plugin ${inWhere(row)
 /** Why a tool has no copy of this item, as a sentence naming that tool (a mark's tooltip; the opened row's line says what can be done: pluginline.ts). */
 function missingWhy(row: PluginRow, tool: HarnessId): string {
   const install = row.installs[tool];
-  if (install) return lacksIt(install, row.kind);
+  if (install) return lacksIt(install, row.kind, row.folded?.[tool]);
   return takesPlugins(tool) ? `Not installed in ${names[tool]}.` : `${names[tool]} takes no plugins.`;
 }
 

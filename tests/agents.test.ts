@@ -24,7 +24,8 @@ import { homePass, passTells } from '../src/homepass.ts';
 import { forgetMissing } from '../src/librarypass.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { savePluginRecord } from '../src/pluginrecord.ts';
-import { inTool, pageRows, pluginItemCount, rowCount } from '../src/pluginrows.ts';
+import { cellWords, inTool, pageRows, pluginItemCount, rowCount } from '../src/pluginrows.ts';
+import { lineControl } from '../src/pluginline.ts';
 import { readRecord, syncGate, type ShareContext } from '../src/share.ts';
 import { readTomlTables } from '../src/textedit.ts';
 import { chooseTools } from '../src/toolchoice.ts';
@@ -1221,6 +1222,13 @@ inBox('A grouped plugin row with a matching copy in one tool and a differing cop
   assert.deepEqual([Object.keys(beforeFact.plugin ?? {}), beforeRows.rows.map(row => [row.key, Object.keys(row.copies)])],
     [['claude-cli'], [['review-kit@team/reviewer', ['copilot-cli']]]], 'before setup, Claude folds onto reviewer and retained PluginRow keeps only Copilot CLI');
   assert.deepEqual([claudeCount(before), copilotCount(before), rowCount(before, 'agents')], [1, 1, 2], 'Claude is not double-counted');
+  const standaloneBefore = beforeRows.rows[0]!;
+  assert.equal(cellWords(standaloneBefore, 'claude-cli'), 'Claude Code has review-kit installed; its copy is shown on the reviewer row',
+    'retained standalone PluginRow cellWords explains Claude Code’s copy is shown on the reviewer row, never that it lacks the agent');
+  assert.deepEqual(
+    lineControl({ tool: 'claude-cli', kind: 'agent', plugin: standaloneBefore.plugin, marketName: standaloneBefore.marketName, installed: standaloneBefore.installs['claude-cli'], shownOn: standaloneBefore.folded?.['claude-cli'] }),
+    { control: 'none', sentence: 'Claude Code has review-kit installed; its copy is shown on the reviewer row.' },
+    'lineControl on the retained standalone PluginRow explains Claude Code’s copy is shown on the reviewer row');
 
   const switched = await setSyncEverything(box.context, true);
   await pass(box);

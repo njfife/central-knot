@@ -2650,6 +2650,24 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
     const copilotAgentsTab = itemsTable('agents', 'copilot-cli') as unknown as FakeNode;
     assert.deepEqual(findAll(copilotAgentsTab, el => !!el.attrs['data-key']).map(el => el.attrs['data-key']), ['agents-review-kit@team/reviewer', 'agents-reviewer'],
       'Copilot CLI’s Agents tab keeps Copilot CLI’s differing plugin copy visible alongside the Found row');
+    // Library Agents: on the retained standalone PluginRow, Claude Code's cell hover, tool-marks aria-label, and opened row line state truthfully that its copy is shown on the reviewer row (never "doesn't have").
+    Object.assign(app, { page: 'library', libraryKind: 'agents', libraryView: 'list', visit: 40.5 });
+    openKind('agents');
+    const mixedLib = libraryTable() as unknown as FakeNode;
+    const mixedRow = findNode(mixedLib, el => el.attrs['data-key'] === 'agents-review-kit@team/reviewer')!;
+    const claudeCell = findById(mixedRow, 'cell-agents-review-kit@team/reviewer-claude-cli')! as FakeNode & { title?: string };
+    const claudeTitle = claudeCell.title ?? claudeCell.attrs.title ?? '';
+    const marksLabel = findNode(mixedRow, el => el.classList.contains('tool-marks'))!.attrs['aria-label'] ?? '';
+    assert.equal(claudeTitle, 'Claude Code has review-kit installed; its copy is shown on the reviewer row');
+    assert.ok(!claudeTitle.includes('doesn’t have') && marksLabel.includes('Claude Code has review-kit installed; its copy is shown on the reviewer row') && !marksLabel.includes('doesn’t have'),
+      `cell title and aria-label must not claim Claude Code lacks the agent: ${marksLabel}`);
+    findById(mixedLib, 'open-agents-review-kit@team/reviewer')!.click();
+    const mixedOpen = libraryTable() as unknown as FakeNode;
+    const claudeDetail = findAll(mixedOpen, el => el.classList.contains('details-tool'))
+      .find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Claude Code')!;
+    const claudeLineText = textOf(findNode(claudeDetail, el => el.classList.contains('details-tool-line'))!);
+    assert.equal(claudeLineText, 'Claude Code has review-kit installed; its copy is shown on the reviewer row.');
+    assert.ok(!claudeLineText.includes('doesn’t have'), 'opened PluginRow Claude Code line must not say Claude Code lacks the agent');
     app.home = before;
     Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 41 });
 
