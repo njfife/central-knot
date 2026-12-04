@@ -198,12 +198,14 @@ const listedHere = (row: PluginRow) => Object.values(row.installs).some(install 
 /**
  * How a plugin whose marketplace is on no page here is handled, in one sentence (the opened row's strip says it: matrix.ts
  * pluginStrip): from the Anthropic Directory by Claude Code itself, else by each tool's own plugin commands; '' where it is listed.
+ * `turnsHere`: a line of the opened row turns the plugin (pluginline.ts hasIt on a tool's tab), so the tool's own commands are left
+ * to update or remove it.
  */
-export function handledWhere(row: PluginRow): string {
+export function handledWhere(row: PluginRow, turnsHere = false): string {
   if (listedHere(row)) return '';
   const tools = pluginTools(row).map(tool => names[tool]);
-  if (row.marketName === DIRECTORY) return `Installed in ${andList(tools)} from the Anthropic Directory. Claude Code’s own /plugin updates, turns off or removes it.`;
-  return `Installed in ${andList(tools)} from the marketplace “${row.marketName}”, which isn’t added in Central Knot or in ${tools.length === 1 ? 'that tool' : 'those tools'} now, so the plugin has no page here. ${tools.length === 1 ? `${tools[0]}’s` : 'Each tool’s'} own plugin commands update, turn off or remove it.`;
+  if (row.marketName === DIRECTORY) return `Installed in ${andList(tools)} from the Anthropic Directory. Claude Code’s own /plugin ${turnsHere ? 'updates or removes' : 'updates, turns off or removes'} it.`;
+  return `Installed in ${andList(tools)} from the marketplace “${row.marketName}”, which isn’t added in Central Knot or in ${tools.length === 1 ? 'that tool' : 'those tools'} now, so the plugin has no page here. ${tools.length === 1 ? `${tools[0]}’s` : 'Each tool’s'} own plugin commands ${turnsHere ? 'update or remove' : 'update, turn off or remove'} it.`;
 }
 
 type PluginRowRef = { fromSource?: { link: string }; aloneIn?: readonly string[] };

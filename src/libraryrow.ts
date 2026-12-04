@@ -104,8 +104,8 @@ export const libraryWords = {
 
 // ---------- Where it stands, and each harness's mark ----------
 
-/** One piece of an opened row's tool line (sentences.detailLine): plain text, with an optional info-card text. */
-export interface DetailPart { text: string; card?: string }
+/** One piece of an opened row's tool line (sentences.detailLine): plain text, with an optional info-card text, or a reason on its hover (`title`). */
+export interface DetailPart { text: string; card?: string; title?: string }
 
 /** What the page knows of an item besides its library item (the kind's view gives it: types.ts LibraryFacts). */
 export interface LibraryRow {

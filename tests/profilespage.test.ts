@@ -121,7 +121,8 @@ test('Where one press can’t clear it, the header says why in view, with the li
   assert.deepEqual(off({ clis: { 'codex-cli': false } }), ['Can’t switch · No Codex command-line tool here', 'profile-open-plugin: Open alpha']);
   assert.deepEqual(off({ canWrite: false, reason: 'Preview only.' }), ['Can’t switch · this home can only be previewed', 'profile-open-plugin: Open alpha']);
   assert.deepEqual(off({ marketplaces: [] }), ['Can’t switch · alpha’s marketplace isn’t added here', 'profile-open-plugin: Open alpha']);
-  assert.equal(findById(rendered, 'profile-open-plugin')?.attrs.title, 'Off in Codex. Its marketplace “team” isn’t added in Central Knot or in any tool here, so it can’t be turned on from here.');
+  // Codex has alpha from team, which it registers (its source), and no listing has it: its line's reason (pluginline.ts hasIt).
+  assert.equal(findById(rendered, 'profile-open-plugin')?.attrs.title, 'Off in Codex. Its marketplace “team” no longer lists alpha, so it can’t be turned on from here.');
   // Off in Codex and in Copilot CLI: the header's press is for the first its line names; Copilot CLI's row has its own.
   app.home = homeWith([['copilot-cli', { off: true }], ['codex-cli', { off: true }]]);
   putPageData(market.read, viewWith(['copilot-cli', 'codex-cli']));

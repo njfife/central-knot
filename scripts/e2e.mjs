@@ -6148,7 +6148,7 @@ async function practiceFlow() {
   if (outsideSettings) writeFileSync(join(practice, '.claude/settings.json'), outsideSettings); else rmSync(join(practice, '.claude/settings.json'), { force: true });
   await a.click(byId(rowPart('open', 'skills', outside)));
   check('its details open with its strip and where it is handled, without repeating On in … · from the plugin',
-    /outside-tools 0\.3\.0·in Claude Code[\s\S]*marketplace “ck-outside”, which isn’t added in Central Knot/.test(await a.text('.details') ?? '')
+    /outside-tools 0\.3\.0·Installed in Claude Code from the marketplace “ck-outside”, which isn’t added in Central Knot/.test(await a.text('.details') ?? '')
     && !/On in Claude Code · from the plugin/.test(await a.text('.details') ?? ''), await a.text('.details'));
   await openKind(a, 'mcp');
   same('its MCP server too, on the Library’s MCP servers', await cellState(a, 'mcp', 'outside-tools@ck-outside/outside-server', 'claude-cli'), 'plugin');
@@ -34034,9 +34034,10 @@ async function libraryLinesFlow() {
 
   // Example 9: a plugin whose marketplace is added nowhere here: strip keeps its route advice, no button, and an unread copy stays visible.
   await open('skills', 'lone-tool@other-market/lone');
-  same('a marketplace not added here: strip keeps its handling note, no button on Copilot CLI’s line, and why',
-    [await a.exists(act('skills', 'lone-tool@other-market/lone', 'copilot-cli')), await lineOf('Copilot CLI'), /marketplace “other-market”, which isn’t added in Central Knot/.test(await a.text('.details .plugin-strip') ?? '')],
-    [false, 'Not installed in Copilot CLI. Its marketplace “other-market” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.', true]);
+  const lineHover = tool => a.run(`(() => { const head = [...document.querySelectorAll('.details .details-tool-head')].find(each => each.querySelector('.details-tool-label strong')?.textContent === ${JSON.stringify(tool)}); return head?.querySelector('.details-tool-line [title]')?.title ?? null; })()`);
+  same('a marketplace not added here: strip keeps its handling note (said once), no button on Copilot CLI’s line, its short status and why on its hover',
+    [await a.exists(act('skills', 'lone-tool@other-market/lone', 'copilot-cli')), await lineOf('Copilot CLI'), await lineHover('Copilot CLI'), /marketplace “other-market”, which isn’t added in Central Knot/.test(await a.text('.details .plugin-strip') ?? '')],
+    [false, 'Can’t install here', 'Not installed in Copilot CLI. Its marketplace “other-market” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.', true]);
   const copilotCfgBeforeUnread = readNow(copilotConfig);
   writeFileSync(copilotConfig, JSON.stringify({ installedPlugins: [{ name: 'lone-tool', marketplace: 'other-market', version: '1.0.0', cache_path: join(home, '.copilot/installed-plugins/other-market/missing-lone'), enabled: true }] }));
   await a.click('#header-refresh');

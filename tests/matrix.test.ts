@@ -4153,6 +4153,8 @@ test('W14: tool-tab "Whole plugin" scope tag gates strictly on tool plugin switc
   const tabStateOf = (tree: FakeNode, key: string) => findNode(findNode(tree, el => el.attrs['data-key'] === key)!, el => el.classList.contains('tab-state'));
 
   // Claude Code Skills: omits Whole plugin chip and replaces misleading per-skill switch with static With plugin + whole-plugin tooltip.
+  // Both plugins come from a marketplace their tools register (/m) and the Plugins page's view isn't read here, so their lines have
+  // no turn yet: the hover sends to the opened row for details.
   Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 123, outcome: undefined });
   const claudeSkills = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
   assert.equal(hasWhole(claudeSkills, 'skills-release-helper@team/changelog-check'), false, 'Claude plugin skill omits Whole plugin chip');
@@ -4162,9 +4164,9 @@ test('W14: tool-tab "Whole plugin" scope tag gates strictly on tool plugin switc
   const changelogState = tabStateOf(claudeSkills, 'skills-release-helper@team/changelog-check')!;
   const releaseNotesState = tabStateOf(claudeSkills, 'skills-release-notes')!;
   assert.equal(textOf(changelogState), 'With plugin');
-  assert.equal(changelogState.attrs.title, 'Claude Code has no switch for a single skill of a plugin (on with release-helper). Open this row for plugin controls.');
+  assert.equal(changelogState.attrs.title, 'Claude Code has no switch for a single skill of a plugin (on with release-helper). Open this row for details.');
   assert.equal(textOf(releaseNotesState), 'With plugin');
-  assert.equal(releaseNotesState.attrs.title, 'Claude Code has no switch for a single skill of a plugin (on with release-helper). Open this row for plugin controls.');
+  assert.equal(releaseNotesState.attrs.title, 'Claude Code has no switch for a single skill of a plugin (on with release-helper). Open this row for details.');
 
   // Claude Code Agents & MCP: per-item switches stay present and ordinary (no chip and no whole-plugin claim).
   const claudeAgents = itemsTable('agents', 'claude-cli') as unknown as FakeNode;
@@ -4185,7 +4187,7 @@ test('W14: tool-tab "Whole plugin" scope tag gates strictly on tool plugin switc
   assert.equal(switchOf(copilotAgents, 'agents-doc-kit@team/doc-agent'), undefined, 'Copilot plugin agent omits misleading per-agent switch');
   const docAgentState = tabStateOf(copilotAgents, 'agents-doc-kit@team/doc-agent')!;
   assert.equal(textOf(docAgentState), 'With plugin');
-  assert.equal(docAgentState.attrs.title, 'Copilot CLI has no switch for a single agent of a plugin (on with doc-kit). Open this row for plugin controls.');
+  assert.equal(docAgentState.attrs.title, 'Copilot CLI has no switch for a single agent of a plugin (on with doc-kit). Open this row for details.');
 
   // Copilot CLI Skills: solo copy with plugin provenance AND Copilot plugin skill both keep live switches.
   const copilotSkills = itemsTable('skills', 'copilot-cli') as unknown as FakeNode;
@@ -4202,88 +4204,125 @@ test('W14: tool-tab "Whole plugin" scope tag gates strictly on tool plugin switc
   assert.ok(switchOf(libSkills, 'skills-release-helper@team/changelog-check'), 'Library keeps cross-tool pluginRowSwitch');
 });
 
-test('unlisted multi-item whole-plugin copy on Harnesses keeps Turn the plugin off/on inline via native whole-plugin switch, preserves listed/ambiguity/read-only guards, and leaves Library untouched', async () => {
+/** A home whose tools have whole plugins in each way a tool's tab can meet them, and the Plugins page's view of their listings (wholePluginTab). */
+const makeUnlistedHome = ({ claudeOff = false, copilotOff = false, allowed = true }: { claudeOff?: boolean; copilotOff?: boolean; allowed?: boolean } = {}) => {
+  const pluginItems: HomeView['pluginItems'] = [
+    // Unlisted multi-item Claude Code skill plugin (no source / not in any marketplace).
+    {
+      tool: 'claude-cli', plugin: 'unlisted-kit', marketName: 'unlisted-mkt', version: '1.0.0', off: claudeOff, listed: false,
+      items: [
+        { kind: 'skill', name: 'unlisted-a', description: 'Unlisted A.' },
+        { kind: 'skill', name: 'unlisted-b', description: 'Unlisted B.' },
+      ],
+    },
+    // Unlisted multi-item Copilot CLI agent plugin.
+    {
+      tool: 'copilot-cli', plugin: 'doc-unlisted', marketName: 'unlisted-mkt', version: '1.0.0', off: copilotOff, listed: false,
+      items: [
+        { kind: 'agent', name: 'doc-a', description: 'Agent A.' },
+        { kind: 'agent', name: 'doc-b', description: 'Agent B.' },
+      ],
+    },
+    // A multi-item Claude Code skill plugin from a marketplace Claude Code registers but whose listing no longer has it: its turn
+    // would go through the plugins record, which refuses it (no longer listed), so no Turn the plugin off is offered.
+    {
+      tool: 'claude-cli', plugin: 'gone-kit', source: '/gone-mkt', marketName: 'gone-mkt', version: '1.0.0', off: false, listed: true,
+      items: [
+        { kind: 'skill', name: 'gone-a', description: 'Gone A.' },
+        { kind: 'skill', name: 'gone-b', description: 'Gone B.' },
+      ],
+    },
+    // Ambiguous multi-item Claude Code skill plugin (two marketplaces share marketName 'same-mkt' and both list 'ambig-kit').
+    {
+      tool: 'claude-cli', plugin: 'ambig-kit', marketName: 'same-mkt', version: '1.0.0', off: false, listed: false,
+      items: [
+        { kind: 'skill', name: 'ambig-a', description: 'Ambig A.' },
+        { kind: 'skill', name: 'ambig-b', description: 'Ambig B.' },
+      ],
+    },
+    // Claude Code has it from a marketplace it doesn't register (no source), while another tool's listing has it: its turn is
+    // still Claude Code's own setting, never the plugins record's turn (which also takes items placed alone elsewhere out).
+    {
+      tool: 'claude-cli', plugin: 'elsewhere-kit', marketName: 'elsewhere-mkt', version: '1.0.0', off: false, listed: false,
+      items: [
+        { kind: 'skill', name: 'elsewhere-a', description: 'Elsewhere A.' },
+        { kind: 'skill', name: 'elsewhere-b', description: 'Elsewhere B.' },
+      ],
+    },
+    // Installed from the Anthropic Directory (no marketplace source).
+    {
+      tool: 'claude-cli', plugin: 'dir-kit', marketName: 'anthropic-plugin-directory', version: '1.0.0', off: false, listed: false,
+      items: [
+        { kind: 'skill', name: 'dir-a', description: 'Dir A.' },
+        { kind: 'skill', name: 'dir-b', description: 'Dir B.' },
+      ],
+    },
+    // Listed multi-item Claude Code skill plugin (existing listed Turn the plugin off + Uninstall controls stay intact).
+    {
+      tool: 'claude-cli', plugin: 'listed-kit', source: '/listed-mkt', marketName: 'listed-mkt', version: '1.0.0', off: false, listed: true,
+      items: [
+        { kind: 'skill', name: 'listed-a', description: 'Listed A.' },
+        { kind: 'skill', name: 'listed-b', description: 'Listed B.' },
+      ],
+    },
+  ];
+  const base = makeFiveToolHome([], {}, pluginItems);
+  return {
+    ...base,
+    home: '/unlisted-multi-unit',
+    readId: 501,
+    sync: { ...base.sync, access: allowed ? { allowed: true } : { allowed: false, reason: 'Preview only' } },
+  } as unknown as HomeView;
+};
+const listedMarketView: PluginsView = {
+  home: '/unlisted-multi-unit',
+  canWrite: true,
+  tools: FIVE,
+  clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true },
+  marketplaces: [
+    { source: '/same-1', name: 'same-mkt', kind: 'folder', sourceLabel: '/same-1', origins: ['central-knot'], readAt: OLD_AT, plugins: [{ name: 'ambig-kit', description: 'One.' }], states: { 'ambig-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p1' } } } },
+    { source: '/same-2', name: 'same-mkt', kind: 'folder', sourceLabel: '/same-2', origins: ['central-knot'], readAt: OLD_AT, plugins: [{ name: 'ambig-kit', description: 'Two.' }], states: { 'ambig-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p2' } } } },
+    {
+      source: '/elsewhere-mkt', name: 'elsewhere-mkt', kind: 'folder', sourceLabel: '/elsewhere-mkt', origins: ['copilot-cli'], readAt: OLD_AT,
+      plugins: [{ name: 'elsewhere-kit', description: 'Elsewhere.' }],
+      states: { 'elsewhere-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p4' } } },
+      switches: { 'elsewhere-kit': { entry: { id: 'e2', source: '/elsewhere-mkt', marketName: 'elsewhere-mkt', plugin: 'elsewhere-kit', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } },
+    },
+    {
+      source: '/listed-mkt', name: 'listed-mkt', kind: 'folder', sourceLabel: '/listed-mkt', origins: ['central-knot'], readAt: OLD_AT,
+      plugins: [{ name: 'listed-kit', description: 'Listed.' }],
+      states: { 'listed-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p3' } } },
+      switches: { 'listed-kit': { entry: { id: 'e1', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } },
+    },
+  ],
+} as unknown as PluginsView;
+/** Runs `check` on a tool's tab over makeUnlistedHome, with the Plugins page's view read, and puts the module's state back after. */
+async function wholePluginTab(check: (drawTab: (kind: 'skills' | 'agents', tool: HarnessId) => FakeNode) => Promise<void>) {
   noClicks();
   sentToMain.plugins.length = 0;
   turnCalls.length = 0;
   const savedMarket = { data: market.read.data, state: market.read.state };
-  const makeUnlistedHome = ({ claudeOff = false, copilotOff = false, allowed = true }: { claudeOff?: boolean; copilotOff?: boolean; allowed?: boolean } = {}) => {
-    const pluginItems: HomeView['pluginItems'] = [
-      // Unlisted multi-item Claude Code skill plugin (no source / not in any marketplace).
-      {
-        tool: 'claude-cli', plugin: 'unlisted-kit', marketName: 'unlisted-mkt', version: '1.0.0', off: claudeOff, listed: false,
-        items: [
-          { kind: 'skill', name: 'unlisted-a', description: 'Unlisted A.' },
-          { kind: 'skill', name: 'unlisted-b', description: 'Unlisted B.' },
-        ],
-      },
-      // Unlisted multi-item Copilot CLI agent plugin.
-      {
-        tool: 'copilot-cli', plugin: 'doc-unlisted', marketName: 'unlisted-mkt', version: '1.0.0', off: copilotOff, listed: false,
-        items: [
-          { kind: 'agent', name: 'doc-a', description: 'Agent A.' },
-          { kind: 'agent', name: 'doc-b', description: 'Agent B.' },
-        ],
-      },
-      // A multi-item Claude Code skill plugin from a marketplace Claude Code registers but whose listing no longer has it: its turn
-      // would go through the plugins record, which refuses it (no longer listed), so no Turn the plugin off is offered.
-      {
-        tool: 'claude-cli', plugin: 'gone-kit', source: '/gone-mkt', marketName: 'gone-mkt', version: '1.0.0', off: false, listed: true,
-        items: [
-          { kind: 'skill', name: 'gone-a', description: 'Gone A.' },
-          { kind: 'skill', name: 'gone-b', description: 'Gone B.' },
-        ],
-      },
-      // Ambiguous multi-item Claude Code skill plugin (two marketplaces share marketName 'same-mkt' and both list 'ambig-kit').
-      {
-        tool: 'claude-cli', plugin: 'ambig-kit', marketName: 'same-mkt', version: '1.0.0', off: false, listed: false,
-        items: [
-          { kind: 'skill', name: 'ambig-a', description: 'Ambig A.' },
-          { kind: 'skill', name: 'ambig-b', description: 'Ambig B.' },
-        ],
-      },
-      // Listed multi-item Claude Code skill plugin (existing listed Turn the plugin off + Uninstall controls stay intact).
-      {
-        tool: 'claude-cli', plugin: 'listed-kit', source: '/listed-mkt', marketName: 'listed-mkt', version: '1.0.0', off: false, listed: true,
-        items: [
-          { kind: 'skill', name: 'listed-a', description: 'Listed A.' },
-          { kind: 'skill', name: 'listed-b', description: 'Listed B.' },
-        ],
-      },
-    ];
-    const base = makeFiveToolHome([], {}, pluginItems);
-    return {
-      ...base,
-      home: '/unlisted-multi-unit',
-      readId: 501,
-      sync: { ...base.sync, access: allowed ? { allowed: true } : { allowed: false, reason: 'Preview only' } },
-    } as unknown as HomeView;
-  };
-  const listedMarketView: PluginsView = {
-    home: '/unlisted-multi-unit',
-    canWrite: true,
-    tools: FIVE,
-    clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true },
-    marketplaces: [
-      { source: '/same-1', name: 'same-mkt', kind: 'folder', sourceLabel: '/same-1', origins: ['central-knot'], readAt: OLD_AT, plugins: [{ name: 'ambig-kit', description: 'One.' }], states: { 'ambig-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p1' } } } },
-      { source: '/same-2', name: 'same-mkt', kind: 'folder', sourceLabel: '/same-2', origins: ['central-knot'], readAt: OLD_AT, plugins: [{ name: 'ambig-kit', description: 'Two.' }], states: { 'ambig-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p2' } } } },
-      {
-        source: '/listed-mkt', name: 'listed-mkt', kind: 'folder', sourceLabel: '/listed-mkt', origins: ['central-knot'], readAt: OLD_AT,
-        plugins: [{ name: 'listed-kit', description: 'Listed.' }],
-        states: { 'listed-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p3' } } },
-        switches: { 'listed-kit': { entry: { id: 'e1', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } },
-      },
-    ],
-  } as unknown as PluginsView;
   try {
     pluginsView = listedMarketView;
     market.read.data = listedMarketView;
     market.read.state = 'ready';
-    const drawTab = (kind: 'skills' | 'agents', tool: HarnessId) => { let tree!: FakeNode; drawPage(() => { tree = itemsTable(kind, tool) as unknown as FakeNode; }); drawnTree = tree; return tree; };
-
-    // 1. Unlisted multi-item Claude Code skill: closed row shows With plugin; opened row exposes Turn the plugin off via setPluginOn.
-    app.home = makeUnlistedHome({ claudeOff: false });
+    app.home = makeUnlistedHome();
     Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 510, outcome: undefined, busy: undefined });
+    await check((kind, tool) => { let tree!: FakeNode; drawPage(() => { tree = itemsTable(kind, tool) as unknown as FakeNode; }); drawnTree = tree; return tree; });
+  } finally {
+    nextRefresh = undefined;
+    pluginsView = null;
+    market.read.data = savedMarket.data;
+    market.read.state = savedMarket.state;
+    drawnTree = undefined;
+    app.busy = undefined;
+  }
+}
+
+test('on a tool’s tab a whole-plugin item’s line turns the plugin as its row’s switch did (the tool’s own setting by its installed id), with the busy and read-only guards, and the Library’s line is unchanged', async () => {
+  await wholePluginTab(async drawTab => {
+    // 1. A multi-item Claude Code skill plugin no marketplace here lists (no source): the closed row says With plugin; its line turns
+    // the plugin off by Claude Code's own setting (setPluginOn).
     const rowKeyA = 'skills-unlisted-kit@unlisted-mkt/unlisted-a';
     let tab = drawTab('skills', 'claude-cli');
     const rowA = findNode(tab, el => el.attrs['data-key'] === rowKeyA)!;
@@ -4293,11 +4332,19 @@ test('unlisted multi-item whole-plugin copy on Harnesses keeps Turn the plugin o
     tab = drawTab('skills', 'claude-cli');
     const claudeLineOn = findAll(tab, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Claude Code')!;
     const offBtn = findById(claudeLineOn, `line-${rowKeyA}-claude-cli`)! as FakeNode & { title?: string };
-    assert.ok(offBtn, 'unlisted multi-item whole-plugin copy exposes Turn the plugin off on Harnesses');
+    assert.ok(offBtn, 'its line on the tab has Turn the plugin off');
     assert.equal(textOf(offBtn), 'Turn the plugin off');
     assert.equal(offBtn.title, 'Turns the whole plugin unlisted-kit off in Claude Code, with its 1 other skill.');
     assert.equal(textOf(findNode(claudeLineOn, el => el.classList.contains('details-tool-line'))!), 'With the plugin · 1 other skill');
     assert.equal(textOf(findNode(claudeLineOn, el => el.classList.contains('tool-switch-word-own'))!), 'On');
+    // The strip says once where the plugin is from and what Claude Code's own commands still do (not the turn this line has); each
+    // other tool's line says its short status, the reason on its hover.
+    assert.equal(textOf(findNode(tab, el => el.classList.contains('plugin-strip'))!), 'unlisted-kit 1.0.0·Installed in Claude Code from the marketplace “unlisted-mkt”, which isn’t added in Central Knot or in that tool now, so the plugin has no page here. Claude Code’s own plugin commands update or remove it.');
+    const lineOf = (tool: string) => findNode(findAll(tab, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === tool)!, el => el.classList.contains('details-tool-line'))!;
+    assert.equal(textOf(lineOf('Copilot CLI')), 'Can’t install here');
+    assert.equal(findNode(lineOf('Copilot CLI'), el => el.attrs.title !== undefined)?.attrs.title, 'Not installed in Copilot CLI. Its marketplace “unlisted-mkt” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.');
+    assert.equal(textOf(lineOf('Pi')), 'Can’t put here');
+    assert.equal(findNode(lineOf('Pi'), el => el.attrs.title !== undefined)?.attrs.title, 'Pi takes no plugins, and its marketplace “unlisted-mkt” isn’t added in Central Knot or in any tool here, so its items can’t be put there.');
     nextRefresh = async () => makeUnlistedHome({ claudeOff: true });
     press(offBtn);
     await settled();
@@ -4311,7 +4358,7 @@ test('unlisted multi-item whole-plugin copy on Harnesses keeps Turn the plugin o
     assert.equal(stateOff.attrs.title, 'Claude Code has no switch for a single skill of a plugin (unlisted-kit is off). Open this row for plugin controls.');
     const claudeLineOff = findAll(tab, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Claude Code')!;
     const onBtn = findById(claudeLineOff, `line-${rowKeyA}-claude-cli`)! as FakeNode & { title?: string };
-    assert.ok(onBtn, 'off unlisted multi-item copy exposes Turn the plugin on');
+    assert.ok(onBtn, 'off, its line has Turn the plugin on');
     assert.equal(textOf(onBtn), 'Turn the plugin on');
     assert.equal(onBtn.title, 'Turns the whole plugin unlisted-kit on in Claude Code, with its 1 other skill.');
     assert.equal(textOf(findNode(claudeLineOff, el => el.classList.contains('details-tool-line'))!), 'Kept installed');
@@ -4321,43 +4368,39 @@ test('unlisted multi-item whole-plugin copy on Harnesses keeps Turn the plugin o
     await settled();
     assert.deepEqual(sentToMain.plugins, ['unlisted-kit whole-off claude-cli unlisted-mkt', 'unlisted-kit whole-on claude-cli unlisted-mkt']);
 
-    // 3. Read-only home and busy state disable the fallback button with the guard reason.
+    // 3. A read-only home and a busy page disable the turn, saying why.
     app.home = makeUnlistedHome({ claudeOff: false, allowed: false });
     tab = drawTab('skills', 'claude-cli');
     const roBtn = findById(tab, `line-${rowKeyA}-claude-cli`)!;
-    assert.equal('disabled' in roBtn.attrs, true, 'read-only home disables unlisted Turn the plugin off');
+    assert.equal('disabled' in roBtn.attrs, true, 'read-only home disables Turn the plugin off');
     assert.equal(roBtn.attrs.title, 'Preview only');
     app.home = makeUnlistedHome({ claudeOff: false, allowed: true });
     app.busy = 'Working…';
     tab = drawTab('skills', 'claude-cli');
     const busyBtn = findById(tab, `line-${rowKeyA}-claude-cli`)!;
-    assert.equal('disabled' in busyBtn.attrs, true, 'busy state disables unlisted Turn the plugin off');
+    assert.equal('disabled' in busyBtn.attrs, true, 'busy state disables Turn the plugin off');
     assert.equal(busyBtn.attrs.title, 'Working…');
     app.busy = undefined;
 
-    // 4. Ambiguous multi-item plugin preserves ambiguity refusal (no Turn the plugin off fallback).
-    const ambigKey = 'skills-ambig-kit@same-mkt/ambig-a';
-    press(findById(drawTab('skills', 'claude-cli'), `open-${ambigKey}`));
+    // 4. From the Anthropic Directory (no source): its line offers Claude Code's own turn too; the Library's line keeps where to act.
+    sentToMain.plugins.length = 0;
+    const dirKey = 'skills-dir-kit@anthropic-plugin-directory/dir-a';
+    press(findById(drawTab('skills', 'claude-cli'), `open-${dirKey}`));
     tab = drawTab('skills', 'claude-cli');
-    assert.equal(findById(tab, `line-${ambigKey}-claude-cli`), undefined, 'ambiguous plugin keeps refusal instead of unlisted fallback');
-    assert.match(textOf(tab), /which one to turn off can’t be told here/);
+    assert.equal(textOf(findById(tab, `line-${dirKey}-claude-cli`)!), 'Turn the plugin off', 'a Directory copy is turned by Claude Code’s own setting');
 
-    // 4b. A copy with a registered source but no listing offers no Turn the plugin off (its turn would be refused), only its words.
-    const goneKey = 'skills-gone-kit@gone-mkt/gone-a';
-    press(findById(drawTab('skills', 'claude-cli'), `open-${goneKey}`));
-    tab = drawTab('skills', 'claude-cli');
-    assert.equal(findById(tab, `line-${goneKey}-claude-cli`), undefined, 'registered-but-unlisted copy gets no fallback button');
-    assert.match(textOf(tab), /isn’t added in Central Knot or in any tool here, so it can’t be turned off from here/);
-
-    // 5. Listed multi-item plugin keeps existing listed Turn the plugin off + Uninstall controls.
+    // 5. From a marketplace Claude Code registers, whose listing has it: its row promises the controls its line has, Turn the plugin
+    // off (by the plugins record, as its row's switch was) and Uninstall….
     const listedKey = 'skills-listed-kit@listed-mkt/listed-a';
+    assert.equal(findNode(findNode(drawTab('skills', 'claude-cli'), el => el.attrs['data-key'] === listedKey)!, el => el.classList.contains('tab-state'))?.attrs.title,
+      'Claude Code has no switch for a single skill of a plugin (on with listed-kit). Open this row for plugin controls.');
     press(findById(drawTab('skills', 'claude-cli'), `open-${listedKey}`));
     tab = drawTab('skills', 'claude-cli');
     const listedBtn = findById(tab, `line-${listedKey}-claude-cli`)!;
     assert.equal(textOf(listedBtn), 'Turn the plugin off');
     assert.ok(findById(tab, `uninstall-${listedKey}-claude-cli`), 'listed multi-item copy retains Uninstall control');
 
-    // 6. Copilot CLI Agents tab unlisted multi-item copy also turns off and back on.
+    // 6. Copilot CLI's Agents tab: its multi-item copy no listing has turns off and back on the same way.
     sentToMain.plugins.length = 0;
     Object.assign(app, { harness: 'copilot-cli', harnessTab: 'agents', visit: 511 });
     const docKey = 'agents-doc-unlisted@unlisted-mkt/doc-a';
@@ -4376,7 +4419,7 @@ test('unlisted multi-item whole-plugin copy on Harnesses keeps Turn the plugin o
     await settled();
     assert.deepEqual(sentToMain.plugins, ['doc-unlisted whole-off copilot-cli unlisted-mkt', 'doc-unlisted whole-on copilot-cli unlisted-mkt']);
 
-    // 7. Library (!t.tool) keeps its cross-tool row switch and does NOT add the Harnesses-only unlisted fallback button.
+    // 7. The Library (no tool's tab) keeps its cross-tool row switch, and its line keeps its words for a copy no listing has.
     Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 512 });
     openKind('skills');
     let libTree!: FakeNode;
@@ -4385,15 +4428,57 @@ test('unlisted multi-item whole-plugin copy on Harnesses keeps Turn the plugin o
     assert.ok(findById(libTree, `switch-${rowKeyA}`), 'Library keeps cross-tool switch on unlisted plugin row');
     press(findById(libTree, `open-${rowKeyA}`));
     drawPage(() => { libTree = libraryTable() as unknown as FakeNode; });
-    assert.equal(findById(libTree, `line-${rowKeyA}-claude-cli`), undefined, 'Library opened row keeps existing unlisted refusal');
-  } finally {
-    nextRefresh = undefined;
-    pluginsView = null;
-    market.read.data = savedMarket.data;
-    market.read.state = savedMarket.state;
-    drawnTree = undefined;
-    app.busy = undefined;
-  }
+    assert.equal(findById(libTree, `line-${rowKeyA}-claude-cli`), undefined, 'the Library’s line keeps its words, no turn');
+    press(findById(libTree, `open-${dirKey}`));
+    drawPage(() => { libTree = libraryTable() as unknown as FakeNode; });
+    assert.equal(findById(libTree, `line-${dirKey}-claude-cli`), undefined);
+    assert.match(textOf(libTree), /Claude Code has its copy from the Anthropic Directory: update or uninstall it in Claude Code \(\/plugin\)\./);
+  });
+});
+
+test('on a tool’s tab Turn the plugin off of an item its tool loads whole is that tool’s own setting, where another tool’s listing has the plugin too: never the plugins record’s turn, which also takes items placed alone elsewhere out', async () => {
+  await wholePluginTab(async drawTab => {
+    // Claude Code registers no marketplace for elsewhere-kit (no source), and Copilot CLI's listing has it.
+    const elsewhereKey = 'skills-elsewhere-kit@elsewhere-mkt/elsewhere-a';
+    press(findById(drawTab('skills', 'claude-cli'), `open-${elsewhereKey}`));
+    const elsewhereBtn = findById(drawTab('skills', 'claude-cli'), `line-${elsewhereKey}-claude-cli`)!;
+    assert.equal(textOf(elsewhereBtn), 'Turn the plugin off');
+    press(elsewhereBtn);
+    await settled();
+    assert.deepEqual([sentToMain.plugins, turnCalls], [['elsewhere-kit whole-off claude-cli elsewhere-mkt'], []]);
+  });
+});
+
+test('on a tool’s tab two marketplaces of one name listing a plugin its tool registers no marketplace for take no turn away: the tool turns it by its installed id', async () => {
+  await wholePluginTab(async drawTab => {
+    // Two marketplaces named same-mkt list ambig-kit, and Claude Code registers neither (no source).
+    const ambigKey = 'skills-ambig-kit@same-mkt/ambig-a';
+    let tab = drawTab('skills', 'claude-cli');
+    assert.equal(findNode(findNode(tab, el => el.attrs['data-key'] === ambigKey)!, el => el.classList.contains('tab-state'))?.attrs.title,
+      'Claude Code has no switch for a single skill of a plugin (on with ambig-kit). Open this row for plugin controls.');
+    press(findById(tab, `open-${ambigKey}`));
+    tab = drawTab('skills', 'claude-cli');
+    const ambigBtn = findById(tab, `line-${ambigKey}-claude-cli`)!;
+    assert.equal(ambigBtn && textOf(ambigBtn), 'Turn the plugin off', 'two listings of its name take no turn away');
+    press(ambigBtn);
+    await settled();
+    assert.deepEqual(sentToMain.plugins, ['ambig-kit whole-off claude-cli same-mkt']);
+    assert.deepEqual(turnCalls, [], 'no plugins-record turn');
+  });
+});
+
+test('on a tool’s tab a whole-plugin row promises plugin controls only where its line has them, and a registered marketplace that dropped the plugin is said so', async () => {
+  await wholePluginTab(async drawTab => {
+    // Claude Code registers gone-mkt (a source), whose listing no longer has gone-kit: the plugins record would refuse its turn.
+    const goneKey = 'skills-gone-kit@gone-mkt/gone-a';
+    let tab = drawTab('skills', 'claude-cli');
+    assert.equal(findNode(findNode(tab, el => el.attrs['data-key'] === goneKey)!, el => el.classList.contains('tab-state'))?.attrs.title,
+      'Claude Code has no switch for a single skill of a plugin (on with gone-kit). Open this row for details.');
+    press(findById(tab, `open-${goneKey}`));
+    tab = drawTab('skills', 'claude-cli');
+    assert.equal(findById(tab, `line-${goneKey}-claude-cli`), undefined, 'registered-but-unlisted copy gets no turn');
+    assert.match(textOf(tab), /Its marketplace “gone-mkt” no longer lists gone-kit, so it can’t be turned off from here\./);
+  });
 });
 
 test('W14: docked revealHandoff tracks both list and dock scrollTop — wheeling list cancels second alignment, while zero user scroll re-aligns dock on detail settlement', async () => {

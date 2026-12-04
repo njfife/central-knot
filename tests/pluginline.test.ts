@@ -61,6 +61,24 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
   ['the same, off in Copilot CLI’s own settings without keptOff: Turn the plugin on (let-in)', { ...through('copilot-cli', 'agent', 'lead', { live: true, off: true }), box: { ticked: false } },
     { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns varo-risk on in Copilot CLI.' }],
 
+  // On the tool's own tab (asSwitch), an item it loads only whole: its line turns the plugin as the row's switch did, by that switch's
+  // click (`turn`), where that click can run: with no source by the tool's own setting, whatever lists it; with one, through its open listing.
+  ['on its tab, a skill in Claude Code from a marketplace it registers, listed: the turn, with what goes with it', { ...through('claude-cli', 'skill', 'handoff'), asSwitch: true },
+    { control: 'turn', label: 'Turn the plugin off', sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on its tab, the same off: the turn on', { ...through('claude-cli', 'skill', 'handoff', { off: true }), box: { ticked: false }, asSwitch: true },
+    { control: 'turn', label: 'Turn the plugin on', sentence: 'Kept installed', title: 'Turns the whole plugin varo-risk on in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on its tab, from a marketplace Claude Code doesn’t register (no source) that two listings of its name have: the turn all the same, by its installed id',
+    { ...through('claude-cli', 'skill', 'handoff', { source: undefined, listed: false }), box: 'ambiguous', asSwitch: true },
+    { control: 'turn', label: 'Turn the plugin off', sentence: 'With the plugin · 2 other skills, 1 MCP server and 1 agent', title: 'Turns the whole plugin varo-risk off in Claude Code, with its 2 other skills, 1 MCP server and 1 agent.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on its tab, from a registered marketplace that no longer lists it: no turn (the plugins record would refuse it), and why',
+    { ...through('claude-cli', 'skill', 'handoff'), box: 'unlisted', asSwitch: true },
+    { control: 'none', sentence: 'Its marketplace “varo” no longer lists varo-risk, so it can’t be turned off from here.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+  ['on its tab, from a registered marketplace, its box held: why, and no turn', { ...through('copilot-cli', 'agent', 'lead'), box: { ticked: true, off: 'Preview only.' }, asSwitch: true },
+    { control: 'none', sentence: 'Preview only.' }],
+  ['on its tab, an item with its own switch: the switch, as before', { ...through('copilot-cli', 'skill', 'handoff'), asSwitch: true }, SWITCH],
+  ['in the Library, from a marketplace no tool here registers (no source), no listing: why, and no turn', { ...through('claude-cli', 'skill', 'handoff', { source: undefined, listed: false }), box: 'unlisted' },
+    { control: 'none', sentence: 'Its marketplace “varo” isn’t added in Central Knot or in any tool here, so it can’t be turned off from here.', uninstallTitle: 'Claude Code loads plugins whole.' }],
+
   // The tool has the plugin, but its copy lacks this item.
   ['its copy can’t be read', lacks('copilot-cli', 'agent', { ticked: true }, { installed: installed('copilot-cli', { problem: 'unreadable', items: [] }) }),
     { control: 'none', sentence: 'Copilot CLI has varo-risk installed, but its files couldn’t be read.' }],
@@ -132,9 +150,9 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     { control: 'none', sentence: 'Copilot CLI has a different marketplace named “varo” (/other). Central Knot leaves it alone.' }],
   ['the plugins’ page is still being read: what it is, and no button yet', lacks('copilot-cli', 'agent', undefined), { control: 'none', sentence: 'Not installed in Copilot CLI.' }],
   ['no marketplace here lists it: no button, and why', lacks('copilot-cli', 'agent', 'unlisted'),
-    { control: 'none', sentence: 'Not installed in Copilot CLI. Its marketplace “varo” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.' }],
+    { control: 'none', sentence: 'Can’t install here', title: 'Not installed in Copilot CLI. Its marketplace “varo” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.' }],
   ['from the Anthropic Directory: no button, and why', lacks('copilot-cli', 'skill', 'unlisted', { marketName: DIRECTORY }),
-    { control: 'none', sentence: 'Not installed in Copilot CLI. It comes from the Anthropic Directory, which only Claude Code installs from.' }],
+    { control: 'none', sentence: 'Can’t install here', title: 'Not installed in Copilot CLI. It comes from the Anthropic Directory, which only Claude Code installs from.' }],
 
   // Pi, OpenCode or Antigravity, which take no plugins, lack it (an item only through a plugin).
   ['its box can be ticked: Put its <kinds> here, its line blank (the plugin’s strip says once that what is put follows it), full explanation on hover', lacks('pi-cli', 'skill', { ticked: false }),
@@ -168,7 +186,7 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     { control: 'none', sentence: 'Parts of it from an earlier version wait to be moved to the library, so nothing changes there until they are.' }],
   ['the plugins’ page is still being read', lacks('pi-cli', 'skill', undefined), { control: 'none', sentence: 'Pi takes no plugins.' }],
   ['no marketplace here lists it', lacks('pi-cli', 'skill', 'unlisted'),
-    { control: 'none', sentence: 'Pi takes no plugins, and its marketplace “varo” isn’t added in Central Knot or in any tool here, so its items can’t be put there.' }],
+    { control: 'none', sentence: 'Can’t put here', title: 'Pi takes no plugins, and its marketplace “varo” isn’t added in Central Knot or in any tool here, so its items can’t be put there.' }],
 ];
 
 for (const [name, facts, expected] of cases) test(`a tool’s line: ${name}`, () => assert.deepEqual(lineControl(facts), expected));
