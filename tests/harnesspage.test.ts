@@ -343,7 +343,7 @@ test('Plugins tab names the marketplace on row, question, switch and Its page wh
     assert.equal(findById(row, harnessPageId('/m1', 'shared-tool'))!.attrs['aria-label'], 'Open shared-tool (team-one) in Plugin marketplaces');
     assert.equal(findNode(rowOf(harnessPageId('/m1', 'kept-off-tool')), el => el.className.split(/\s+/).includes('harness-plugin-market')), undefined);
 
-    const detail = { skills: [], commands: [], agents: [], instructions: [], offered: true, installed: { 'claude-cli': { skills: [], commands: [], agents: [], instructions: [], version: '1.0.0' } } };
+    const detail = { skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true, installed: { 'claude-cli': { skills: [], commands: [], agents: [], instructions: [], version: '1.0.0' } } };
     market.details.set('/m1\u0000shared-tool', { reading: false, value: detail as never });
     market.asking = '/m1\u0000shared-tool\u0000claude-cli';
     const { rowOf: rowAfterAsk } = draw();
@@ -494,9 +494,9 @@ test('Harnesses Plugins tab shows Update to <target> in <tool> when a known newe
     })],
   } as unknown as PluginsView);
   const diffDetail = (version: string | undefined) => ({
-    offered: true, version,
-    skills: [{ name: 's', path: 'skills/s/SKILL.md', text: 'new body' }], commands: [], agents: [], mcp: [], hooks: [], instructions: [],
-    installed: { 'claude-cli': { skills: [{ name: 's', path: 'skills/s/SKILL.md', text: 'old body' }], commands: [], agents: [], mcp: [], hooks: [], instructions: [] } },
+    offered: true, version, onlyInstructions: false,
+    skills: [{ name: 's', path: 'skills/s/SKILL.md', text: 'new body' }], commands: [], agents: [], mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, hooks: [], hooksByTool: {}, instructions: [],
+    installed: { 'claude-cli': { skills: [{ name: 's', path: 'skills/s/SKILL.md', text: 'old body' }], commands: [], agents: [], instructions: [] } },
   });
   market.details.set(pluginKey('/m1', 'ext-ver'), { reading: false, value: diffDetail('0.5.0') as never });
   market.details.set(pluginKey('/m1', 'same-ver'), { reading: false, value: diffDetail('1.0.0') as never });

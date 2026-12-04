@@ -10,7 +10,10 @@
 // detail is unavailable or residual lines aren't matched below: a linked item's switch and Use the plugin's copy on the row's
 // line are the Library row's own act (matrix.ts flipInHarness → libraryrow.ts rowClicks.inHarness), checked again by stillLinked
 // (itemCells → libraryrow.ts toolSwitch), while an unlinked/Off pre-install switch runs single-item placement (pluginstate.ts turnPlugin(..., only)).
-// Fold state lives here while that plugin's page is drawn (shownFolds, drawnPlugin; cleared by afterPluginPageDrawn).
+// Page-local UI state lives here while that plugin's page is drawn (cleared by afterPluginPageDrawn / plugin change):
+// fold state (shownFolds, drawnPlugin), open-preview resize tracking (lastOpenedFileId, lastPreviewBox, previewRaf),
+// and unified copy-selector coordination on the single pluginFiles place (unifiedCopyToggle, mapping open unified
+// Library panels back to their #pfile-copy-* selector for Escape and reveal).
 import { acting, applyClick, focusWhenDone, rerender, setHome, state as app, whyKindReadOnly, type Click } from './app.ts';
 import { afterLayout, button, h, icon, infoMark, scrollIntoBox, toggle as switchToggle, withToolCount } from './dom.ts';
 import { brandMark } from './brand.ts';
@@ -143,13 +146,13 @@ function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginV
   let ask: HTMLElement | null = null;
   const toolRows = suppressBoxes ? [] : view.tools.map(tool => {
     const { mark, words } = markOf(view, entry, plugin, tool, compareTo);
-    const box = boxOf(view, entry, plugin.name, tool, { mark, words });
+    const box = boxOf(view, entry, plugin.name, tool, { mark, words }, components);
     // Under the box: what it has, or what the box says more (why it is off); in Pi, OpenCode and Antigravity, where none
     // of its items is on, each non-clash reason on its own line, then shared-folder clashes and each name of his (yourLines);
     // his own copy's Use the plugin's copy and version consequence are on its item's row (clashMeta).
     const items = entry.items?.[plugin.name];
     const notIn = items?.notIn?.[tool];
-    const why = notIn?.nonClash ?? notIn?.reasons ?? [];
+    const why = !takesPlugins(tool) && components?.hooksOnly && mark === 'cannot' && !items?.lines.length ? [] : (notIn?.nonClash ?? notIn?.reasons ?? []);
     const clashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'shared');
     const ownClashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'own');
     const yours = items?.yours?.[tool] ?? [];
@@ -337,11 +340,13 @@ function yourLines(view: PluginsView, entry: MarketplaceView, plugin: PluginView
     yours.some(offered) ? h('span.plugin-tool-state.plugin-tool-why', {}, 'Using the plugin’s keeps yours as a version, and your other tools keep their copies.') : null];
 }
 
-/** A plugin's page as a file panel's place (filepanel.ts pagePlace): each linked or deleted row opens its Library copy under its row. */
+/** A plugin's page as one file panel place (filepanel.ts pagePlace): unified rows embed Library copy inside `.plugin-file`; fallback Its items rows open under their row. */
 const pluginFiles = pagePlace('plugins');
-/** Maps a unified row's Library file-panel id to its offered-file toggle key, so opening one closes the other on the same row. */
-const openedForFileId = new Map<string, string>();
-pluginFiles.opening = id => { const openKey = openedForFileId.get(id); if (openKey) market.opened.delete(openKey); };
+const defaultMarkOf = pluginFiles.markOf!, defaultReveal = pluginFiles.reveal!;
+/** Per-render map from open unified Library file-panel id to its row's `pfile-*` toggle id (one Escape owner via pluginFiles). */
+const unifiedCopyToggle = new Map<string, string>();
+pluginFiles.markOf = id => { const toggle = unifiedCopyToggle.get(id); return toggle ? toggle.replace(/^pfile-/, 'pfile-copy-') : defaultMarkOf(id); };
+pluginFiles.reveal = (id, occ) => { const toggle = unifiedCopyToggle.get(id); if (toggle) schedulePreviewSettle(toggle, false); else defaultReveal(id, occ); };
 
 const isLinkedLine = (line: PluginItemLine) => line.state !== 'new' && line.state !== 'not-brought' && line.state !== 'deleted';
 /** Unified and fallback rows show live Library navigation and [file] controls only once the item is placed or acted on (never on fresh Put-only siblings). */
@@ -351,14 +356,14 @@ const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, re
 
 /**
  * State sentence for one PluginItemLine (used in both unified rows and the compact fallback Its items section). A line waiting
- * for the plugin's Update says what Update does, but where the page's own Update stands beside it (`updateBeside`: groupColumns).
+ * for the plugin's Update says what Update does, unless an adjacent Update that includes Library items stands beside it (`updateBeside`).
  */
 function itemLineState(line: PluginItemLine, hasCells: boolean, tools: HarnessId[], updateBeside = false): string {
   const out = hasCells ? [] : tools.filter(tool => holds(tool, line.kind) && line.except?.includes(tool)).map(tool => names[tool]);
   // A plugin's item is kept out of each tool a placement never put it in too (library.ts LibraryItem except): not in it.
   const where = line.on === false ? 'Off' : out.length ? `Not in ${andList(out)}` : '';
   const said = {
-    linked: where, update: 'An update is ready', going: 'No longer in the plugin',
+    linked: where, update: updateBeside ? '' : 'An update is ready', going: 'No longer in the plugin',
     new: 'New in the plugin', removed: 'Removed by the plugin’s update, so it is off. Turning it on keeps it as yours',
     deleted: 'Deleted here: tick to bring it back', 'not-brought': `Not brought in: ${line.why ?? ''}`,
     alike: 'Yours, the same as the plugin’s: its switch leaves yours as it is',
@@ -369,17 +374,10 @@ function itemLineState(line: PluginItemLine, hasCells: boolean, tools: HarnessId
 /** What the plugin's Update does to a line waiting for it (itemLineState), which the page's own Update beside it can carry out. */
 const UPDATE_DOES = { update: 'Update brings it in', new: 'Update brings it in', going: 'Update turns it off' };
 
-/** Library file mark for a linked or deleted item, labelled distinctly from the plugin's own file preview on unified rows. */
-function libraryMark(line: PluginItemLine, unified: boolean): FileMark | undefined {
-  const mark = showLibraryActions(line) ? itemFile(pluginFiles, pageOfPart[line.kind], line.key)
+/** Library file mark for a linked or deleted item (used directly on residual Its items rows and as target/key for unified inline Library copy). */
+function libraryMark(line: PluginItemLine): FileMark | undefined {
+  return showLibraryActions(line) ? itemFile(pluginFiles, pageOfPart[line.kind], line.key)
     : line.state === 'deleted' ? keptFile(pluginFiles, pageOfPart[line.kind], line.key) : undefined;
-  if (mark && unified) {
-    const kept = line.state === 'deleted';
-    mark.mark.title = kept ? 'Open the last version kept in Central Knot' : 'Open Central Knot’s Library copy';
-    mark.mark.setAttribute('aria-label', kept ? `Open last kept Library copy: ${line.name}` : `Open Library copy: ${line.name}`);
-    mark.mark.append(h('span.plugin-file-btn-label', {}, 'Library copy'));
-  }
-  return mark;
 }
 
 /** Candidate Library key for one FilePart matching atlink.ts & pluginlibrary.ts when offeredItems is absent or for installed-only copies. */
@@ -405,7 +403,7 @@ interface PageCtx {
 interface MatchedPart { part: FilePart; offered?: OfferedPart; key?: string; isOffered: boolean; uniqueOffer: boolean; line?: PluginItemLine; file?: FileMark }
 
 /** Matches one group's FileParts against authoritative offeredItems and PluginItemLines (each line consumed at most once; ambiguous duplicate keys stay unmatched for fallback). */
-function matchGroup(kind: ItemKind, parts: FilePart[], detail: PluginDetail, pluginName: string, lines: PluginItemLine[], consumed: Set<PluginItemLine>, owner: string, fileKind: 'skills' | 'agents' | 'mcp'): Map<FilePart, MatchedPart> {
+function matchGroup(kind: ItemKind, parts: FilePart[], detail: PluginDetail, pluginName: string, lines: PluginItemLine[], consumed: Set<PluginItemLine>): Map<FilePart, MatchedPart> {
   const byPath = new Map((detail.offeredItems ?? []).filter(each => each.kind === kind).map(each => [each.path, each]));
   const hasAuth = detail.offered && detail.offeredItems !== undefined;
   const rows = parts.map(part => {
@@ -423,8 +421,7 @@ function matchGroup(kind: ItemKind, parts: FilePart[], detail: PluginDetail, plu
     const hit = authFree.length === 1 ? authFree[0] : authAll.length === 1 && !authAll[0]!.line ? authAll[0] : fallback.length === 1 ? fallback[0] : undefined;
     if (!hit) continue;
     hit.line = line; hit.key = line.key; consumed.add(line);
-    hit.file = libraryMark(line, true);
-    if (hit.file) openedForFileId.set(hit.file.mark.id.slice(5), `${owner}\u0000${fileKind}\u0000${hit.part.key}`);
+    hit.file = libraryMark(line);
   }
   for (const row of rows) {
     // Only authoritative offeredItems grant keys for unlinked pre-install placement (no speculative guessed-key fallback).
@@ -649,12 +646,21 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
   const canOffer = detail.offered && detail.offeredItems !== undefined && !detail.problem && !plugin.gone && !noLongerOffered(entry, plugin) && !waitsToMove(entry, plugin.name) && !onlyInstructionsNow(entry, plugin);
   const cols = view.tools;
   if (!cols.length && ![...matched.values()].some(row => !!row.line)) return undefined;
-  const updateBeside = (line: PluginItemLine) => line.state in UPDATE_DOES && ctx.updates.length > 0;
+  const updateBeside = (line: PluginItemLine) => line.state in UPDATE_DOES && ctx.updates.some(op => op.action === 'update-items');
   return {
     cols: cols.length || undefined,
     head: [],
     rowKey: part => { const k = matched.get(part)?.key; return k ? `${kind}:${k}` : undefined; },
-    panel: part => { const file = matched.get(part)?.file; return open && file && open.mark === file ? open.panel : null; },
+    libraryCopy: (part, toggleId) => {
+      const match = matched.get(part);
+      if (!match?.file || !match.line) return undefined;
+      unifiedCopyToggle.set(match.file.mark.id.slice(5), toggleId);
+      const active = !!open && open.mark === match.file;
+      return {
+        label: match.line.state === 'deleted' ? 'Last kept Library copy' : 'Library copy', active, panel: active ? open.panel : undefined,
+        select: showLibrary => { lastOpenedFileId = toggleId; setFile(pluginFiles, showLibrary ? match.file!.target : undefined, undefined, false); settleFilePreview(toggleId, true, false, false); },
+      };
+    },
     row: (part, toggleId) => {
       const match = matched.get(part)!;
       const resolved = cols.map(tool => decideCell(ctx, 'unified', kind, tool, { match, canOffer, currentDetail }));
@@ -683,7 +689,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
         onclick: () => openKind(pageOfPart[match.line!.kind], { key: match.line!.key }),
       }, 'Open in the Library') : null;
       const linkActions = [...clash.buttons, update, library].filter((el): el is HTMLElement => !!el);
-      const actions = [...linkActions.flatMap((el, i) => (i ? [h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·'), el] : [el])), match.file?.mark];
+      const actions = linkActions.flatMap((el, i) => (i ? [h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·'), el] : [el]));
       return { end, note, actions };
     },
   };
@@ -795,7 +801,25 @@ function keepBelowGridHead(grid: HTMLElement, target: HTMLElement | null): void 
   if (headH > 0) scrollIntoBox(target, 'nearest', 8, headH);
 }
 
-/** After layout: measures each `.plugin-grid-head` into `--plugin-grid-head` and unpins `.plugin-file-sticky` when pinned bars exceed half of `#plugins-scroll`. */
+let lastOpenedFileId: string | undefined;
+let lastPreviewBox: { id: string; width: number; height: number } | undefined;
+let previewRaf: { handle: number; tighten: boolean } | undefined;
+const hasOpenPreview = (btn: Element | null) => { const li = btn?.closest('li'); return !!li?.classList.contains('open') && !!li.querySelector('.plugin-file'); };
+const cancelPreviewRaf = () => { if (previewRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(previewRaf.handle); previewRaf = undefined; };
+const resetPreview = () => { lastOpenedFileId = lastPreviewBox = undefined; cancelPreviewRaf(); };
+
+/** Schedules one coalesced post-scroll-restore preview reveal for the current plugin visit. */
+function schedulePreviewSettle(id: string, tightenOnly: boolean): void {
+  const visitKey = shownFolds?.key, tighten = previewRaf ? previewRaf.tighten && tightenOnly : tightenOnly;
+  cancelPreviewRaf();
+  if (typeof requestAnimationFrame !== 'function') { if (shownFolds?.key === visitKey) settleFilePreview(id, true, false, tighten); return; }
+  previewRaf = { tighten, handle: requestAnimationFrame(() => {
+    previewRaf = undefined;
+    if (shownFolds?.key === visitKey && hasOpenPreview(document.getElementById(id))) settleFilePreview(id, true, false, tighten);
+  }) };
+}
+
+/** After layout: measures each `.plugin-grid-head` into `--plugin-grid-head`, unpins `.plugin-file-sticky` when pinned bars exceed half of `#plugins-scroll`, and re-settles an open preview when the scroller tightens. */
 function measurePluginGrid(): void {
   const page = document.querySelector<HTMLElement>('.plugin-page');
   if (!page) return;
@@ -805,6 +829,13 @@ function measurePluginGrid(): void {
   for (const bar of page.querySelectorAll<HTMLElement>('.plugin-file-sticky')) {
     bar.classList.toggle('plugin-file-unstick', gridHeadHeight(bar.closest('.plugin-grid')) + Math.ceil(bar.getBoundingClientRect().height) > half);
   }
+  const keptBtn = lastOpenedFileId ? document.getElementById(lastOpenedFileId) : null;
+  const activeId = keptBtn && page.contains(keptBtn) && hasOpenPreview(keptBtn) ? lastOpenedFileId
+    : [...page.querySelectorAll<HTMLElement>('li')].find(li => li.classList.contains('open') && li.querySelector('.plugin-file'))?.querySelector<HTMLElement>('.plugin-file-toggle')?.id;
+  if (!activeId || !scroller || typeof scroller.getBoundingClientRect !== 'function') { lastPreviewBox = undefined; cancelPreviewRaf(); return; }
+  const rect = scroller.getBoundingClientRect(), width = rect.width ?? 0, height = rect.height ?? 0, prev = lastPreviewBox;
+  lastPreviewBox = { id: activeId, width, height };
+  if (prev?.id === activeId && (height < prev.height - 1 || width < prev.width - 1)) schedulePreviewSettle(activeId, true);
 }
 
 // What depends on width/height, once the page is drawn and whenever the content changes size: clamped lines and sticky heads.
@@ -820,8 +851,8 @@ function jumpToSection(id: string): void {
   target.focus({ preventScroll: true });
 }
 
-/** After redraw + scroll restoration: reveals the row trigger through the preview's first lines on open, or restores trigger visibility + focus below any sticky head on × close. */
-function settleFilePreview(id: string, opening: boolean, fromClose?: boolean): void {
+/** After redraw + scroll restoration: reveals the row trigger through `.plugin-file` on open or deliberate copy switch, scrolls down minimally on tighten only while the open reader is in view (preserving scrollTop when scrolled away or deep inside), or restores trigger visibility + focus below any sticky head on × close. */
+function settleFilePreview(id: string, opening: boolean, fromClose?: boolean, tightenOnly = false): void {
   const btn = document.getElementById(id);
   if (!btn) return;
   const headH = gridHeadHeight(btn.closest('.plugin-grid'));
@@ -831,11 +862,16 @@ function settleFilePreview(id: string, opening: boolean, fromClose?: boolean): v
   }
   const box = btn.closest<HTMLElement>('.scroll');
   if (!box || typeof btn.getBoundingClientRect !== 'function') return;
-  const view = box.getBoundingClientRect(), top = btn.getBoundingClientRect().top, topBound = view.top + headH + 8;
-  const li = btn.closest('li'), body = li?.querySelector('.plugin-file pre.content, .plugin-file .content-block')?.getBoundingClientRect();
-  const bottom = (body ?? (li?.querySelector('.plugin-file-sticky') ?? btn).getBoundingClientRect()).bottom;
-  if (top < topBound) box.scrollTop += top - topBound;
-  else if (bottom > view.bottom - 8) box.scrollTop += Math.min(bottom - (view.bottom - 8), Math.max(0, top - topBound));
+  const view = box.getBoundingClientRect(), topBound = view.top + headH + 8;
+  lastPreviewBox = { id, width: view.width ?? 0, height: view.height ?? 0 };
+  const btnRect = btn.getBoundingClientRect();
+  const fileRect = btn.closest('li')?.querySelector<HTMLElement>('.plugin-file')?.getBoundingClientRect();
+  const top = btnRect.top;
+  const readerTop = fileRect ? Math.min(top, fileRect.top) : top;
+  const bottom = fileRect ? Math.max(btnRect.bottom, fileRect.bottom) : btnRect.bottom;
+  if (tightenOnly && (bottom <= topBound || readerTop >= view.bottom)) return;
+  if (!tightenOnly && top < topBound) box.scrollTop += top - topBound;
+  else if (bottom > view.bottom - 8 && top > topBound) box.scrollTop += Math.min(bottom - (view.bottom - 8), top - topBound);
 }
 
 /**
@@ -867,8 +903,11 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
     toggle: (kind, key, id, fromClose) => {
       const openKey = `${owner}\u0000${kind}\u0000${key}`;
       const opening = !market.opened.has(openKey);
-      if (opening && pluginFiles.view.openFile && openedForFileId.get(pluginFiles.view.openFile.id) === openKey) {
-        setFile(pluginFiles, undefined, undefined, false, undefined, false);
+      if (opening) lastOpenedFileId = id;
+      else {
+        if (lastOpenedFileId === id) lastOpenedFileId = undefined;
+        cancelPreviewRaf();
+        if (pluginFiles.view.openFile && unifiedCopyToggle.get(pluginFiles.view.openFile.id) === id) setFile(pluginFiles, undefined, undefined, false, undefined, false);
       }
       toggleOpened(openKey);
       settleFilePreview(id, opening, fromClose);
@@ -923,11 +962,14 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
 let shownFolds: { key: string; folds: Partial<Record<'outcomes' | 'readme', boolean>> } | undefined;
 let drawnPlugin: string | undefined;
 
-/** After each draw of the page (renderer.ts renderWindow): fold state and open item file live only while that plugin's page is drawn. */
+/** After each draw of the page (renderer.ts renderWindow): fold state, preview tracking, and open item file live only while that plugin's page is drawn. */
 export function afterPluginPageDrawn(): void {
   if (drawnPlugin !== shownFolds?.key) {
     shownFolds = undefined;
     clearTimeout(outcomeFlashTimer);
+    resetPreview();
+    unifiedCopyToggle.clear();
+    pluginFiles.embedded = false;
     placePanel(pluginFiles, []);
   }
   drawnPlugin = undefined;
@@ -954,7 +996,7 @@ function fold(key: string, kind: 'outcomes' | 'readme', title: string, body: HTM
 export function pluginPage(view: PluginsView, entry: MarketplaceView, marketIndex: number, plugin: PluginView) {
   const pageKey = `${app.home?.home ?? ''}\u0000${pluginKey(entry.source, plugin.name)}`;
   drawnPlugin = pageKey;
-  if (shownFolds?.key !== pageKey) shownFolds = { key: pageKey, folds: {} };
+  if (shownFolds?.key !== pageKey) { shownFolds = { key: pageKey, folds: {} }; resetPreview(); setFile(pluginFiles, undefined, undefined, false, undefined, false); }
   const detail = shownDetail(pluginKey(entry.source, plugin.name));
   const reading = detail === undefined;
   // A plugin kept elsewhere has no counts from the catalog; once its files are read, its contents give them (componentsOf).
@@ -980,26 +1022,31 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   const items = entry.items?.[plugin.name], itemTools = view.tools.filter(tool => !takesPlugins(tool));
   const allLines = items ? (['skill', 'agent', 'mcp'] as const).flatMap(kind => items.lines.filter(line => line.kind === kind)) : [];
   const consumed = new Set<PluginItemLine>();
-  openedForFileId.clear();
+  unifiedCopyToggle.clear();
   const matched: Record<ItemKind, Map<FilePart, MatchedPart>> = detail && !reading
     ? {
-      skill: matchGroup('skill', files.find(f => f.kind === 'skills')!.parts, detail, plugin.name, allLines, consumed, owner, 'skills'),
-      agent: matchGroup('agent', files.find(f => f.kind === 'agents')!.parts, detail, plugin.name, allLines, consumed, owner, 'agents'),
-      mcp: matchGroup('mcp', mcpParts, detail, plugin.name, allLines, consumed, owner, 'mcp'),
+      skill: matchGroup('skill', files.find(f => f.kind === 'skills')!.parts, detail, plugin.name, allLines, consumed),
+      agent: matchGroup('agent', files.find(f => f.kind === 'agents')!.parts, detail, plugin.name, allLines, consumed),
+      mcp: matchGroup('mcp', mcpParts, detail, plugin.name, allLines, consumed),
     }
     : { skill: new Map(), agent: new Map(), mcp: new Map() };
   const unmatched = items ? allLines.filter(line => !consumed.has(line)) : [];
   const residualNative = view.tools.filter(tool => takesPlugins(tool) && unmatched.some(line => !!ownedStandalone(view, entry, plugin.name, line, tool)));
   const residualTools = [...residualNative, ...itemTools];
   const residual: ResidualRow[] = items && residualTools.length ? unmatched.map(line => {
-    const file = libraryMark(line, false);
+    const file = libraryMark(line);
     const native = residualNative.some(tool => !!ownedStandalone(view, entry, plugin.name, line, tool));
     const hasItemCells = itemTools.length > 0 && !!itemCells(entry, plugin.name, line, itemTools);
     return { line, hasCells: native || hasItemCells, hasItemCells, file };
   }) : [];
-  const unifiedMarks = (['skill', 'agent', 'mcp'] as const).flatMap(kind => [...matched[kind].values()].map(row => row.file));
-  // Reconcile the Library file panel once per render across both unified rows and residual fallback rows.
+  const unifiedMarks = (['skill', 'agent', 'mcp'] as const).flatMap(kind =>
+    [...matched[kind].values()].flatMap(row => (row.file && market.opened.has(`${owner}\u0000${kind === 'mcp' ? 'mcp' : `${kind}s`}\u0000${row.part.key}`) ? [row.file] : [])));
+  // Reconcile the single Library file panel across open unified disclosures (embedded) and residual fallback rows (standalone).
+  pluginFiles.embedded = !!pluginFiles.view.openFile && unifiedMarks.some(mark => mark.mark.id.slice(5) === pluginFiles.view.openFile!.id);
   const openFile = placePanel(pluginFiles, [...unifiedMarks, ...residual.map(row => row.file)]);
+  const nested = pluginFiles.embedded && openFile ? openFile.panel.querySelector('.file-copy-select')?.querySelector('select') : null;
+  const target = openFile?.mark.target;
+  if (nested && target) nested.setAttribute('aria-label', target.kind === 'mcp' || (target.kind === 'kept' && target.of === 'mcp') ? 'Library entry to show' : 'Library copy to show');
   const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo, updates: view.canWrite ? updateOps(view, entry, plugin) : [], boxes: drawnBoxes(view, entry, plugin, compareTo) };
   const fallback = itemsSection(ctx, residual, residualTools, openFile, consumed.size > 0, !!detail && (files.some(each => each.parts.length > 0) || mcpParts.length > 0));
   const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile, !!fallback && !!items?.problem);
