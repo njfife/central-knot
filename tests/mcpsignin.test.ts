@@ -13,8 +13,8 @@ import { readFileSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, columnCheckedAt, columnFellBack, connectedCard, COPILOT_MIN_VERSION, createSigninKeeper, followView, grouped, hasOwnPort, inSessionWhy, isCheckableTool, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, mergeSavedSignin, neededInHome, offersSignin, readAnswer, readSavedSignin, readSavedSigninMap, rowNeedsSignin, savedCellKey, shellLine, signInArgs, signInCommand,
-  signinColumns, signinEnd, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
+import { answerFor, applyCopilotFallback, askedNow, callbackPort, canCheckSignin, cannotRun, cellCheckable, cellKey, cellNow, cellSays, cellTools, checkedNames, checkLine, columnCheckedAt, columnFellBack, columnUnconfirmed, connectedCard, COPILOT_MIN_VERSION, createSigninKeeper, followView, grouped, hasOwnPort, inSessionWhy, isCheckableTool, isLocalRow, isSupportedCopilotVersion, lastSaid, listCommand, mergeSavedSignin, neededInHome, offersSignin, readAnswer, readSavedSignin, readSavedSigninMap, rowNeedsSignin, savedCellKey, shellLine, signInArgs, signInCommand,
+  signinColumns, signinEnd, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, UNCONFIRMED, type SigninCell, type SigninChecks, type SigninRow, type SigninRun } from '../src/mcpsignin.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import { timeOrDay } from '../src/model.ts';
 import { checkLimit, checkSignin, signinRefusal, startSignin, stopChecks, stopCopilotCheck, stopSignin, type SigninAsk, type SigninNow } from '../src/mcpsigninrun.ts';
@@ -2229,4 +2229,137 @@ test('W10 fix: mixed saved dates align badge & page summary, and live Signed in 
   };
   assert.deepEqual(cellNow(signedChecks, 'codex-cli', oauth, true, true, today(0, 10)), { words: 'Signed in', need: false }, 'omits duplicate minute matching visible saved summary');
   assert.deepEqual(cellNow(signedChecks, 'codex-cli', oauth, true, true, today(5, 0)), { words: 'Signed in', when: timeOrDay(today(0, 45)), need: false }, 'keeps minute when it differs from visible saved summary');
+});
+
+test('Persisted Copilot CLI unconfirmed state survives read/merge/keeper sanitization only as literal true on copilot-cli, restores columnUnconfirmed and signed-in cell why on hydration, and clears on confirmed Check, fallback, or pruning', async () => {
+  const validKey = JSON.stringify(['oauth', 'oauth', 'o#1 ']);
+  const copilotOauthKey = savedCellKey('copilot-cli', validKey, '1.0.114')!;
+  const copilotPlainKey = savedCellKey('copilot-cli', JSON.stringify(['plain', 'plain', 'p#1 ']), '1.0.114')!;
+
+  // 1. Sanitizer preserves literal unconfirmed: true strictly on copilot-cli; strips false, non-booleans, and other tools.
+  const sanitized = readSavedSignin([
+    { serverKey: copilotPlainKey, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z', unconfirmed: true },
+    { serverKey: copilotOauthKey, tool: 'copilot-cli', outcome: 'signed-in', checkedAt: '2026-11-29T10:01:00Z', unconfirmed: true },
+    { serverKey: savedCellKey('copilot-cli', JSON.stringify(['f1', 'f1', 'f1#1 ']), '1.0.114')!, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z', unconfirmed: false },
+    { serverKey: savedCellKey('copilot-cli', JSON.stringify(['f2', 'f2', 'f2#1 ']), '1.0.114')!, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z', unconfirmed: 'yes' },
+    { serverKey: validKey, tool: 'codex-cli', outcome: 'signed-in', checkedAt: '2026-11-29T10:01:00Z', unconfirmed: true },
+  ]);
+  assert.deepEqual(sanitized, [
+    { serverKey: copilotOauthKey, tool: 'copilot-cli', outcome: 'signed-in', checkedAt: '2026-11-29T10:01:00Z', unconfirmed: true },
+    { serverKey: validKey, tool: 'codex-cli', outcome: 'signed-in', checkedAt: '2026-11-29T10:01:00Z' },
+    { serverKey: copilotPlainKey, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z', unconfirmed: true },
+    { serverKey: savedCellKey('copilot-cli', JSON.stringify(['f1', 'f1', 'f1#1 ']), '1.0.114')!, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z' },
+    { serverKey: savedCellKey('copilot-cli', JSON.stringify(['f2', 'f2', 'f2#1 ']), '1.0.114')!, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z' },
+  ]);
+  // readSavedSigninMap, mergeSavedSignin, and createSigninKeeper all preserve literal true on copilot-cli and strip invalid values.
+  let storedMap: unknown = {
+    '/home/u': [
+      { serverKey: copilotPlainKey, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z', unconfirmed: true },
+      { serverKey: validKey, tool: 'claude-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z', unconfirmed: true },
+    ],
+  };
+  assert.deepEqual(readSavedSigninMap(storedMap)['/home/u'], [
+    { serverKey: copilotPlainKey, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z', unconfirmed: true },
+    { serverKey: validKey, tool: 'claude-cli', outcome: 'connected', checkedAt: '2026-11-29T10:00:00Z' },
+  ]);
+  const keeper = createSigninKeeper(
+    () => storedMap,
+    async fn => { const patch = fn(storedMap); if (patch) storedMap = patch.signinKept; },
+    () => Promise.resolve(),
+  );
+  await keeper.keep('/home/u', sanitized.slice(0, 3));
+  assert.deepEqual(await keeper.load('/home/u'), sanitized.slice(0, 3));
+
+  // 2. syncSaved + columnUnconfirmed + cellNow persistence contract across Check, Sign in, confirmed Check, fallback, and pruning.
+  const mkCopilotHome = (version = '1.0.114', extra: { oauthHash?: string; oauthOff?: boolean; includePlain?: boolean } = {}): HomeView => ({
+    ...view(['copilot-cli'], [
+      ...(extra.includePlain === false ? [] : [fact('plain', {}, { transport: 'http', copies: { 'copilot-cli': { folder: 'plain', hash: 'p#1', transport: 'http', remoteUrl: true } } as LibraryFacts['copies'] })]),
+      fact('oauth', {}, {
+        transport: 'http',
+        ...(extra.oauthOff ? { switchedOff: ['copilot-cli'] } : {}),
+        copies: { 'copilot-cli': { folder: 'oauth', hash: extra.oauthHash ?? 'o#1', transport: 'http', remoteUrl: true } } as LibraryFacts['copies'],
+      }),
+    ]),
+    mode: 'actual',
+    snapshots: [{ harness: 'copilot-cli', probe: { state: 'ok', version } }],
+  }) as unknown as HomeView;
+  const h114 = mkCopilotHome('1.0.114');
+  const rows = signinRows(h114), oauth = rows.find(r => r.id === 'oauth')!, plain = rows.find(r => r.id === 'plain')!;
+
+  // Unconfirmed Check persists unconfirmed: true on both check records and hydrates columnUnconfirmed without adding cell why.
+  const checks: SigninChecks = {
+    home: '/h',
+    copilotVersion: '1.0.114',
+    columns: {
+      'copilot-cli': {
+        at: '2026-11-29T10:00:00Z', began: '2026-11-29T09:59:58Z', version: '1.0.114',
+        answer: { servers: { plain: { is: 'connected' }, oauth: { is: 'needs-sign-in' } }, unconfirmed: true },
+        asked: askedNow(h114, 'copilot-cli'),
+      },
+    },
+  };
+  assert.equal(syncSaved(checks, h114, 'copilot-cli'), true);
+  assert.equal(checks.saved!.every(r => (r as { unconfirmed?: true }).unconfirmed === true), true);
+  const hydratedCheck: SigninChecks = { home: '/h', copilotVersion: '1.0.114', columns: {}, saved: readSavedSignin(checks.saved) };
+  assert.equal(columnUnconfirmed(hydratedCheck, 'copilot-cli'), true);
+  assert.equal(columnUnconfirmed(hydratedCheck, 'codex-cli'), false);
+  assert.deepEqual(cellNow(hydratedCheck, 'copilot-cli', plain, true, true), { words: 'Connected', need: false }, 'Check cell stays clean without cell why');
+
+  // Unconfirmed Sign in persists unconfirmed: true on signed-in record; hydrated alone it restores cell why without header (?).
+  const signChecks: SigninChecks = { home: '/h', copilotVersion: '1.0.114', columns: {} };
+  const run = signinStarted(signChecks, 'copilot-cli', oauth, '1.0.114');
+  run.at = '2026-11-29T10:02:00Z';
+  run.end = { signedIn: true, unconfirmed: true };
+  assert.equal(syncSaved(signChecks, h114, 'copilot-cli'), true);
+  const hydratedSign: SigninChecks = { home: '/h', copilotVersion: '1.0.114', columns: {}, saved: readSavedSignin(signChecks.saved) };
+  assert.equal(columnUnconfirmed(hydratedSign, 'copilot-cli'), false, 'saved signed-in record alone never triggers header (?)');
+  assert.deepEqual(cellNow(hydratedSign, 'copilot-cli', oauth, true, true), { words: 'Signed in', why: UNCONFIRMED, need: false });
+  // Saved cell restores why ONLY when its saved answer supplied the tick (not when !checkable or covered by a live column answer).
+  assert.equal(cellNow(hydratedSign, 'copilot-cli', oauth, false, false).why, undefined, 'session-only column does not leak saved why');
+  const liveCovered: SigninChecks = {
+    ...hydratedSign,
+    columns: { 'copilot-cli': { at: '2026-11-29T10:03:00Z', began: '2026-11-29T10:02:58Z', version: '1.0.114', answer: { servers: { oauth: { is: 'signed-in' } } }, asked: [cellKey(oauth, oauth.cells['copilot-cli']!)] } },
+  };
+  assert.equal(cellNow(liveCovered, 'copilot-cli', oauth, true, true).why, undefined, 'live column answer supersedes saved unconfirmed why');
+
+  // Newer confirmed Check (began > prior sign-in run.at) clears live columnUnconfirmed immediately, rewrites saved records without unconfirmed, and second hydration stays clean.
+  const combined: SigninChecks = {
+    home: '/h', copilotVersion: '1.0.114', columns: {},
+    saved: readSavedSignin([...(checks.saved ?? []), ...(signChecks.saved ?? [])]),
+    signins: { [signinKey('copilot-cli', oauth.id)]: { ...run } },
+  };
+  assert.equal(columnUnconfirmed(combined, 'copilot-cli'), true, 'surviving unconfirmed Check record restores header (?) beside signed-in record');
+  combined.columns['copilot-cli'] = {
+    at: '2026-11-29T10:05:00Z', began: '2026-11-29T10:04:58Z', version: '1.0.114',
+    answer: { servers: { plain: { is: 'connected' }, oauth: { is: 'connected' } } },
+    asked: askedNow(h114, 'copilot-cli'),
+  };
+  assert.equal(columnUnconfirmed(combined, 'copilot-cli'), false, 'live confirmed Check takes immediate precedence over saved records');
+  assert.equal(syncSaved(combined, h114, 'copilot-cli'), true, 'syncSaved rewrites records removing unconfirmed and superseding older sign-in run');
+  assert.equal(combined.saved!.some(r => 'unconfirmed' in r), false);
+  const rehydrated: SigninChecks = { home: '/h', copilotVersion: '1.0.114', columns: {}, saved: readSavedSignin(combined.saved) };
+  assert.equal(columnUnconfirmed(rehydrated, 'copilot-cli'), false);
+  assert.equal(cellNow(rehydrated, 'copilot-cli', oauth, true, true).why, undefined);
+
+  // Live timeout carries live header warning without writing timeout into saved records.
+  const timedOut: SigninChecks = { home: '/h', copilotVersion: '1.0.114', columns: { 'copilot-cli': { at: '2026-11-29T10:06:00Z', answer: { failed: 'timeout', unconfirmed: true }, asked: askedNow(h114, 'copilot-cli'), version: '1.0.114' } } };
+  assert.equal(columnUnconfirmed(timedOut, 'copilot-cli'), true);
+  assert.equal(syncSaved(timedOut, h114, 'copilot-cli'), false);
+  assert.deepEqual(timedOut.saved, []);
+
+  // Pruning on Off, edit, version change, and applyCopilotFallback clears saved unconfirmed state while live column answer stays until cleared.
+  for (const [label, nextHome] of [
+    ['Off', mkCopilotHome('1.0.114', { includePlain: false, oauthOff: true })],
+    ['edit', mkCopilotHome('1.0.114', { includePlain: false, oauthHash: 'o#2' })],
+    ['version change', mkCopilotHome('1.0.115')],
+  ] as const) {
+    const pruneCase: SigninChecks = { home: '/h', copilotVersion: '1.0.114', columns: {}, saved: readSavedSignin(checks.saved) };
+    assert.equal(followView(pruneCase, nextHome), true, `${label} prunes saved records`);
+    assert.equal(columnUnconfirmed(pruneCase, 'copilot-cli'), false, `${label} clears hydrated columnUnconfirmed`);
+    assert.equal(cellNow(pruneCase, 'copilot-cli', signinRows(nextHome)[0]!, true, true).why, undefined, `${label} clears cell why`);
+  }
+  const fbCase: SigninChecks = { home: '/h', copilotVersion: '1.0.114', columns: {}, saved: readSavedSignin(checks.saved) };
+  applyCopilotFallback(fbCase, { fallback: true, reason: 'unsupported-protocol', version: '1.0.114', unconfirmed: true }, '2026-11-29T10:07:00Z');
+  assert.deepEqual(fbCase.saved, []);
+  assert.equal(columnUnconfirmed(fbCase, 'copilot-cli'), false);
 });

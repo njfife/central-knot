@@ -1600,6 +1600,7 @@ span.ins-confirm { margin-top: 0; }
 .signin-name > .row-tag.row-part > svg { flex: none; margin-top: 2px; }
 .signin-local { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-soft); }
 .signin-keep { display: inline-flex; align-items: center; white-space: nowrap; }
+.signin-keep:has(> .info-wrap + .info-wrap) { gap: 2px; }
 .signin-unchecked, .signin-session-mark { color: var(--ink-soft); }
 .signin-cell .signin-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
 .signin-words .btn { flex: none; }
@@ -3329,15 +3330,19 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-name { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 8px 0; box-shadow: inset 0 -1px 0 var(--line); }
 .source-name:last-child { box-shadow: none; }
 .source-name-icon { display: flex; padding-top: 2px; }
-.source-name-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* An item's line is one row: its name, then its state/actions at the row's end (wrapping under the name when space runs out);
+   a synced switch row stays two columns top-aligned so On/Off stays pinned to the first line on the right; a files fold takes its own row. */
+.source-name-main { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; min-width: 0; }
+.source-name-main:has(> .source-name-state > .switch) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.source-name-main > .fold { flex-basis: 100%; grid-column: 1 / -1; }
 .source-name-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .source-name-line > .row-file-btn { align-self: center; width: 20px; height: 20px; }
 .source-name-text { font-weight: 500; overflow-wrap: anywhere; }
 .source-name-where { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .source-name-state { font-size: 12px; line-height: 16px; }
-.source-name-state:has(> .switch) { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.source-name-state:has(> .switch) { display: inline-flex; align-items: center; gap: 8px; justify-self: end; white-space: nowrap; }
 .source-name-state .info-wrap, .source-not-coming .info-wrap { vertical-align: middle; }
-.source-name-actions { display: inline-flex; gap: 4px; white-space: nowrap; }
+.source-name-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .source-name > .details-file-only { grid-column: 2; margin-top: 6px; }
 /* Compare under a waiting line (sourcespage.ts comparePanel), in the place a file panel takes; a file the same in both is a quiet tab. */
 .source-name > .source-compare { grid-column: 2; display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 6px; }
@@ -3350,14 +3355,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-compare-same:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 /* Compare open: its toggle reads as pressed, apart from the actions beside it (a ring of the tint, so nothing moves). */
 .source-name-actions .btn[aria-expanded='true'] { background: var(--picked); box-shadow: 0 0 0 3px var(--picked); border-radius: 2px; }
-/* From 900px of content an item's line is one row: its name, then its state and switch or actions at the row's end, each wrapping
-   to a row of its own when it doesn't fit, where the state stays at the end; a files fold keeps a row of its own. Narrower, they stack. */
-@container content (width >= 900px) {
-  .source-name-main { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 16px; }
-  .source-name-main > .fold { flex-basis: 100%; }
-  .source-name-state { margin-left: auto; }
-  .source-name-actions { flex-wrap: wrap; }
-}
 .source-name[data-state='differs'] .source-name-state, .source-name[data-state='another'] .source-name-state, .source-name[data-state='deleted'] .source-name-state, .source-name[data-state='unreadable'] .source-name-state { color: var(--ink-soft); }
 .source-files { font-family: var(--mono); font-size: 11.5px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
 /* Library sources' folds (Details · read …, N files) are quiet disclosures, as its ghost buttons are, chevron included. */
