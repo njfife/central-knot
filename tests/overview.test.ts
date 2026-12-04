@@ -1757,6 +1757,12 @@ test('Overview shortens recorded paths with full-path hover and Show in folder o
       findNode(card, el => el.classList.contains('details-path-show'))!.click();
     }
     assert.deepEqual(shownFiles, [codexSkillsDir, codexSkillsDir, codexAgentsDir, codexAgentsDir]);
+
+    // Stylesheet guards: Overview unread banner drops narrow --measure cap, dark ? card link lightens for contrast, and Couldn’t read tab-state lifts contrast.
+    const css = await readFile(join(process.cwd(), 'src/style.css'), 'utf8');
+    assert.match(css, /\.overview-line:has\(>\s*\.details-path-show\)\s*\{\s*max-width:\s*none;\s*\}/, 'Overview unread banner drops narrow --measure cap at desktop widths');
+    assert.match(css, /@media \(prefers-color-scheme: dark\)\s*\{\s*\.info-card > \.inline-link\s*\{\s*color:/, 'dark ? popover Show in folder link uses higher-contrast color');
+    assert.match(css, /\[role="rowgroup"\]:has\(>\s*\[data-section="unread"\]\)\s+\.tab-state\s*\{/, 'Couldn’t read tab-state lifts dark/light contrast');
   } finally {
     await rm(base, { recursive: true, force: true });
   }

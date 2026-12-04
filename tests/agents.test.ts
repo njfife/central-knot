@@ -24,7 +24,7 @@ import { homePass, passTells } from '../src/homepass.ts';
 import { forgetMissing } from '../src/librarypass.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { savePluginRecord } from '../src/pluginrecord.ts';
-import { pageRows, rowCount } from '../src/pluginrows.ts';
+import { inTool, pageRows, pluginItemCount, rowCount } from '../src/pluginrows.ts';
 import { readRecord, syncGate, type ShareContext } from '../src/share.ts';
 import { readTomlTables } from '../src/textedit.ts';
 import { chooseTools } from '../src/toolchoice.ts';
@@ -1208,24 +1208,41 @@ inBox('A found agent with identical content to an installed plugin folds before 
   await rm(upperPath, { force: true });
 });
 
-inBox('A grouped plugin row with a matching copy in one tool and a differing copy in another stays visible both before and after setup', async box => {
+inBox('A grouped plugin row with a matching copy in one tool and a differing copy in another keeps only the uncovered tool on its standalone row before setup, through Setup Yes (even with a personal copy in Copilot CLI), and after Undo', async box => {
   await write(box, 'codex-cli', codexAgent());
   await claudePluginWith(box, claudeAgent());
   await copilotPluginWith(box, claudeAgent('You review code.\nDifferent in Copilot.\n'));
+  const claudeCount = (home: HomeView) => home.agents.items.filter(fact => inTool(fact, 'claude-cli')).length + pluginItemCount(home, 'agents', 'claude-cli');
+  const copilotCount = (home: HomeView) => home.agents.items.filter(fact => inTool(fact, 'copilot-cli')).length + pluginItemCount(home, 'agents', 'copilot-cli');
+
   const before = await agentsHome(box);
   const beforeFact = before.agents.items.find(item => item.key === 'reviewer')!;
-  assert.deepEqual([Object.keys(beforeFact.plugin ?? {}), pageRows(before, 'agents').rows.map(row => row.key)],
-    [['claude-cli'], ['review-kit@team/reviewer']], 'before setup, Claude match does not hide Copilot’s differing plugin copy');
-  await setSyncEverything(box.context, true);
+  const beforeRows = pageRows(before, 'agents');
+  assert.deepEqual([Object.keys(beforeFact.plugin ?? {}), beforeRows.rows.map(row => [row.key, Object.keys(row.copies)])],
+    [['claude-cli'], [['review-kit@team/reviewer', ['copilot-cli']]]], 'before setup, Claude folds onto reviewer and retained PluginRow keeps only Copilot CLI');
+  assert.deepEqual([claudeCount(before), copilotCount(before), rowCount(before, 'agents')], [1, 1, 2], 'Claude is not double-counted');
+
+  const switched = await setSyncEverything(box.context, true);
   await pass(box);
-  await keepOut(box, 'copilot-cli');
   const after = await agentsHome(box);
   const afterFact = after.agents.items.find(item => item.key === 'reviewer')!;
-  assert.deepEqual([Object.keys(afterFact.plugin ?? {}), pageRows(after, 'agents').rows.map(row => row.key)],
-    [['claude-cli'], ['review-kit@team/reviewer']], 'after setup when Copilot CLI holds no own copy, Claude match still does not hide Copilot’s differing plugin copy');
+  const afterRows = pageRows(after, 'agents');
+  assert.ok(afterFact.copies['copilot-cli'], 'Setup Yes wrote a personal copy of A in Copilot CLI');
+  assert.deepEqual([Object.keys(afterFact.plugin ?? {}), afterRows.rows.map(row => [row.key, Object.keys(row.copies)])],
+    [['claude-cli'], [['review-kit@team/reviewer', ['copilot-cli']]]], 'personal copy A in Copilot CLI never hides Copilot CLI’s differing plugin copy B');
+  assert.deepEqual([claudeCount(after), copilotCount(after), rowCount(after, 'agents')], [1, 2, 2], 'Claude stays 1 and Copilot counts both personal A and differing plugin B');
+
+  assert.equal((await everythingEntryAction(box.context, box.tools, switched.event!)).stopped, undefined);
+  const undone = await agentsHome(box);
+  const undoneFact = undone.agents.items.find(item => item.key === 'reviewer')!;
+  const undoneRows = pageRows(undone, 'agents');
+  assert.equal(undoneFact.copies['copilot-cli'], undefined, 'Undo of Yes removes Copilot CLI’s personal copy');
+  assert.deepEqual([Object.keys(undoneFact.plugin ?? {}), undoneRows.rows.map(row => [row.key, Object.keys(row.copies)])],
+    [['claude-cli'], [['review-kit@team/reviewer', ['copilot-cli']]]], 'after Undo, Copilot CLI’s differing plugin copy stays visible and Claude stays folded');
+  assert.deepEqual([claudeCount(undone), copilotCount(undone), rowCount(undone, 'agents')], [1, 1, 2]);
 });
 
-inBox('Setup Yes leaves an off matching plugin switch alone, and same-tool own file + stored version survive Yes, second sync, and Undo', async box => {
+inBox('Setup Yes leaves an off matching plugin switch alone', async box => {
   // Off matching plugin stays off when Setup Yes runs.
   await write(box, 'copilot-cli', claudeAgent());
   await claudePluginWith(box, claudeAgent());
@@ -1238,7 +1255,7 @@ inBox('Setup Yes leaves an off matching plugin switch alone, and same-tool own f
   assert.equal(JSON.parse(await readFile(claudeSettings, 'utf8')).enabledPlugins['review-kit@team'], false, 'Setup Yes leaves off plugin switch untouched');
 });
 
-inBox('Same-tool own agent file beside a matching plugin preserves own file and stored version across Yes, second sync, and Undo of Yes', async box => {
+inBox('Same-tool own agent file beside a matching plugin stays on first sync with its stored version, is removed on the second pass once covered by the plugin, and is restored by Undo of Yes', async box => {
   await write(box, 'copilot-cli', claudeAgent());
   await write(box, 'claude-cli', claudeAgent());
   await claudePluginWith(box, claudeAgent());

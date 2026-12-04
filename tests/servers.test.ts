@@ -147,17 +147,21 @@ async function ownBesidePlugin(box: Box, args: string[]) {
 }
 const backgroundPass = (box: Box) => applyServers(box.context, all, [], { background: true });
 
-test('A found server taken in where Claude Code has it through a plugin and an entry of its own with that content: the take-in puts the entry on record as Central Knot’s (a stop here leaves it so), and the next pass removes it, so Claude Code has it through the plugin alone', async () => {
+test('A found server taken in where Claude Code has it through a plugin and an entry of its own with that content: the take-in keeps the entry and stored version on record, the next pass removes the duplicate so Claude Code uses the plugin alone, and Undo of Yes restores Claude Code’s original entry', async () => {
   const box = await sandbox();
   try {
     await ownBesidePlugin(box, ['-y', 'issues-mcp']);
-    await setSyncEverything(box.context, true);
+    const switched = await setSyncEverything(box.context, true);
     await backgroundPass(box);
     const item = (await box.view()).library.issues;
     assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), item.applied['claude-cli']], [['-y', 'issues-mcp'], item.hash]);
+    assert.ok(await storedEntry(box.context, 'issues', item.hash), 'stored version kept in Central Knot');
     await backgroundPass(box);
     assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), Object.keys((await box.row('issues'))?.plugin ?? {})], [undefined, ['claude-cli']]);
     assert.equal((await backgroundPass(box)).writes, 0);
+    assert.equal((await everythingEntryAction(box.context, all, switched.event!)).stopped, undefined);
+    assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), await argsIn(box, 'copilot-cli', 'issues'), await commandIn(box, 'codex-cli', 'issues')],
+      [['-y', 'issues-mcp'], ['-y', 'issues-mcp'], undefined]);
   } finally { await box.cleanup(); }
 });
 
@@ -234,33 +238,22 @@ test('A found server matching an installed plugin folds before setup without set
     await writeFile(mixed.path('codex-cli'), '[mcp_servers.issues]\ncommand = "npx"\nargs = ["-y", "issues-mcp"]\n');
     const beforeMixed = await mcpHome(mixed);
     const beforeFact = beforeMixed.mcp.items.find(item => item.key === 'issues')!;
-    assert.deepEqual([Object.keys(beforeFact.plugin ?? {}), pageRows(beforeMixed, 'mcp').rows.map(row => row.key)],
-      [['claude-cli'], ['issue-kit@team/issues']], 'before setup, Claude match does not hide Copilot’s differing plugin server');
-    await setSyncEverything(mixed.context, true);
+    assert.deepEqual([Object.keys(beforeFact.plugin ?? {}), pageRows(beforeMixed, 'mcp').rows.map(row => [row.key, Object.keys(row.copies), row.description])],
+      [['claude-cli'], [['issue-kit@team/issues', ['copilot-cli'], 'Command · npx -y copilot-other-mcp']]],
+      'before setup, Claude folds onto issues and retained PluginRow keeps only Copilot CLI’s differing server');
+    const switched = await setSyncEverything(mixed.context, true);
     await backgroundPass(mixed);
-    await mixed.send({ key: 'issues', on: true, except: ['copilot-cli'], seenOn: true });
     const afterMixed = await mcpHome(mixed);
     const afterFact = afterMixed.mcp.items.find(item => item.key === 'issues')!;
-    assert.deepEqual([Object.keys(afterFact.plugin ?? {}), pageRows(afterMixed, 'mcp').rows.map(row => row.key)],
-      [['claude-cli'], ['issue-kit@team/issues']], 'after setup when Copilot CLI holds no own copy, Claude match still does not hide Copilot’s differing plugin server');
+    assert.ok(afterFact.copies['copilot-cli'], 'Setup Yes wrote Copilot CLI’s own entry for A');
+    assert.deepEqual([Object.keys(afterFact.plugin ?? {}), pageRows(afterMixed, 'mcp').rows.map(row => [row.key, Object.keys(row.copies)])],
+      [['claude-cli'], [['issue-kit@team/issues', ['copilot-cli']]]],
+      'after Setup Yes writes personal A in Copilot CLI, Copilot CLI’s differing plugin copy B still stays visible and Claude stays folded');
+    assert.equal((await everythingEntryAction(mixed.context, all, switched.event!)).stopped, undefined);
+    const undoneMixed = await mcpHome(mixed);
+    assert.deepEqual(pageRows(undoneMixed, 'mcp').rows.map(row => [row.key, Object.keys(row.copies)]),
+      [['issue-kit@team/issues', ['copilot-cli']]], 'after Undo of Yes, Copilot CLI’s differing plugin copy B remains visible');
   } finally { await mixed.cleanup(); }
-});
-
-test('Same-tool own server entry beside a matching plugin preserves own entry and stored version across Yes, second sync, and Undo of Yes', async () => {
-  const box = await sandbox();
-  try {
-    await ownBesidePlugin(box, ['-y', 'issues-mcp']);
-    const switched = await setSyncEverything(box.context, true);
-    await backgroundPass(box);
-    const item = (await box.view()).library.issues;
-    assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), item.applied['claude-cli']], [['-y', 'issues-mcp'], item.hash]);
-    assert.ok(await storedEntry(box.context, 'issues', item.hash), 'stored version kept in Central Knot');
-    await backgroundPass(box);
-    assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), Object.keys((await box.row('issues'))?.plugin ?? {})], [undefined, ['claude-cli']]);
-    assert.equal((await everythingEntryAction(box.context, all, switched.event!)).stopped, undefined);
-    assert.deepEqual([await argsIn(box, 'claude-cli', 'issues'), await argsIn(box, 'copilot-cli', 'issues'), await commandIn(box, 'codex-cli', 'issues')],
-      [['-y', 'issues-mcp'], ['-y', 'issues-mcp'], undefined]);
-  } finally { await box.cleanup(); }
 });
 
 test('A found server whose copies differ, one of them the content Claude Code has through a plugin: Claude Code gets an entry only if the other copy is chosen, so the copy question names only Pi and OpenCode, which get it either way, as the pass then writes', async () => {

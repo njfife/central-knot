@@ -610,7 +610,7 @@ const standingOf = (skill: ItemRow): 0 | 1 | 2 => ({ on: 0, found: 1, off: 2 } a
 const placeNames = ['On', 'Found', 'Off'] as const;
 /** A heading of a table: On, Found, Off, (on a harness's page) Couldn’t read or Not in it, or (on the Library while its Find has text) its one heading, Results (foundSection). */
 type Role = 'on' | 'found' | 'off' | 'away' | 'unread' | 'results';
-/** Whether presence in `t.tool` is unknown (unseen in that tool with no known personal copy, readable plugin part, or alternate skill load). */
+/** Whether presence in `t.tool` can’t be confirmed (`unseen` covers any unreadable file/folder, shared-folder hold, waiting plugin part, away folder, or case clash, with no known personal copy, readable plugin part, or alternate skill load). */
 const unseenHere = (t: Table, skill: ItemRow) => !!t.tool && !!skill.unseen?.[t.tool] && !inTableTool(t, skill);
 /** The heading a row's own state puts it under: on a harness's page, Couldn’t read when presence is unknown; else Off, Not in it, On, or Found. */
 const sectionOf = (t: Table, skill: ItemRow): Role =>
@@ -2916,10 +2916,11 @@ const onPhrase = (t: Table, skill: ItemRow, left: readonly string[] = []) => too
  */
 function turnOn(t: Table, skill: ItemRow, use?: Tool, seen?: boolean): Click {
   const name = nameOf(skill), lib = libraryPages[skill.kind], found = !inLibrary(itemOf(skill)), tools = () => toolsFor(t, skill.kind);
-  const plugins = turnEvery(throughItems(t, skill), true);
+  // Manual Add on a found row (!use) brings only the named item into Central Knot and never enables a disabled plugin.
+  const plugins = turnEvery(found && !use ? [] : throughItems(t, skill), true);
   const said = (notIn: HarnessId[]) => {
     const now = rowByKey(skill.kind, skill.key) ?? skill;
-    const left = [...plugins.leftIn, ...notIn, ...skill.except];
+    const left = [...plugins.leftIn, ...notIn, ...skill.except, ...(found && !use ? pluginOffIn(state.home, skill.kind, now) : [])];
     const using = canHave(t, skill).filter(tool => !left.includes(tool));
     // A tool that has it another way gets nothing of Central Knot's: said apart, never as on (a plugin's item is on through it).
     const another = using.filter(tool => now.anotherWay?.[tool] && now.copies[tool] === undefined && !throughPluginHere(now, tool));
@@ -3795,16 +3796,31 @@ function offCard(readersNote = ''): string {
 const roleLabel = (t: Table, role: Role) =>
   (role === 'away' ? `Not in ${names[t.tool!]}` : role === 'unread' ? 'Couldn’t read' : placeNames[role === 'on' ? 0 : role === 'found' ? 1 : 2]);
 
-/** Quiet inline heading cue on a tool tab for committed rows pinned under a prior heading (never Library, never pending clicks). */
-function movedHeadingNote(t: Table, moved: ItemRow[]) {
-  const dests = [...new Set(moved.map(skill => sectionOf(t, skill)))];
-  const single = dests.length === 1 ? dests[0]! : undefined;
-  const word: Partial<Record<Role, string>> = { on: 'now on', off: 'now off', away: `not in ${names[t.tool!]}`, unread: 'couldn’t read', found: 'found' };
-  const text = `${moved.length} ${(single && word[single]) || 'changed'}`;
-  const tip = single
-    ? `Kept in place so the list doesn’t move under you. Put in order moves ${moved.length === 1 ? 'it' : 'them'} under ${roleLabel(t, single)}.`
-    : 'Kept in place so the list doesn’t move under you. Put in order moves them under their new headings.';
-  return h('span.ov-section-moved', { title: tip, 'aria-description': tip }, h('span.ov-section-dot', { 'aria-hidden': 'true' }, '·'), text);
+/** Quiet inline heading cue on a tool tab for committed rows pinned under a prior heading or counted here while still pinned elsewhere (never Library, never pending clicks). */
+function movedHeadingNote(t: Table, moved: ItemRow[], elsewhere: ItemRow[], role: Role) {
+  const parts: string[] = [], tips: string[] = [];
+  if (moved.length) {
+    const dests = [...new Set(moved.map(skill => sectionOf(t, skill)))];
+    const single = dests.length === 1 ? dests[0]! : undefined;
+    const word: Partial<Record<Role, string>> = { on: 'now on', off: 'now off', away: `not in ${names[t.tool!]}`, unread: 'couldn’t read', found: 'found' };
+    parts.push(`${moved.length} ${(single && word[single]) || 'changed'}`);
+    tips.push(single
+      ? `Put in order moves ${moved.length === 1 ? 'it' : 'them'} under ${roleLabel(t, single)}.`
+      : 'Put in order moves them under their new headings.');
+  }
+  if (elsewhere.length) {
+    const pins = pinnedHere(t);
+    const srcs = [...new Set(elsewhere.map(skill => placeIn(pins, idOf(skill), role)))];
+    const single = srcs.length === 1 ? srcs[0]! : undefined;
+    const where = single ? `${single === 'away' || single === 'unread' ? 'still under' : 'still in'} ${roleLabel(t, single)}` : 'pinned elsewhere';
+    parts.push(`${elsewhere.length} ${where}`);
+    tips.push(single
+      ? `Put in order moves ${elsewhere.length === 1 ? 'it' : 'them'} here from ${roleLabel(t, single)}.`
+      : 'Put in order moves them here.');
+  }
+  const tip = `Kept in place so the list doesn’t move under you. ${tips.join(' ')}`;
+  return h('span.ov-section-moved', { title: tip, 'aria-description': tip },
+    ...parts.flatMap(text => [h('span.ov-section-dot', { 'aria-hidden': 'true' }, '·'), text]));
 }
 
 /**
@@ -3828,7 +3844,8 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   const mark = card ? infoMark(`section-${role}-info`, label, card) : null;
   const note = role === 'found' ? foundNote(about) : '';
   const moved = t.tool ? rows.filter(skill => !truly.includes(skill)) : [];
-  const movedNote = moved.length ? movedHeadingNote(t, moved) : null;
+  const elsewhere = t.tool ? matching.filter(skill => !rows.includes(skill)) : [];
+  const movedNote = moved.length || elsewhere.length ? movedHeadingNote(t, moved, elsewhere, role) : null;
   return h('div', { role: 'rowgroup' },
     h(`div.ov-section${role === 'off' || role === 'away' || role === 'unread' ? '.ov-section-away' : ''}`,
       { role: 'row', 'data-section': role, ...(mark ? { 'data-info-block': true } : {}) },

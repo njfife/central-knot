@@ -86,7 +86,7 @@ function question(home: HomeView) {
   }, 0);
   const parts: Child[][] = found ? [
     [takes ? `${takes} of ${found} ready to add` : `${plural(found, 'item')} found`],
-    ...(fromPlugins ? [[`${fromPlugins} from plugins`]] : []),
+    ...(fromPlugins ? [[`${fromPlugins} only from plugins`]] : []),
     ...(choosing ? [differing] : []),
     ...(onHold ? [[`${onHold} on hold`]] : []),
     ...(left ? [[`${left} left as is`]] : []),

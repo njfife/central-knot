@@ -1270,7 +1270,9 @@ async function harnessFlow() {
       const row = document.querySelector(${JSON.stringify(benchSel)}), draft = document.querySelector(${JSON.stringify(draftSel)});
       const cell = row?.querySelector('.ov-name'), tag = row?.querySelector('.ov-name > .row-tag'), pill = row?.querySelector('.ov-name-main .row-now'), fileBtn = row?.querySelector('.row-file-btn');
       const offHead = row?.closest('[role="rowgroup"]')?.querySelector('[data-section="off"]');
+      const onHead = document.querySelector('[data-section="on"]');
       const movedCue = offHead?.querySelector('.ov-section-moved');
+      const onCue = onHead?.querySelector('.ov-section-moved');
       const rr = row?.getBoundingClientRect(), cr = cell?.getBoundingClientRect(), tr = tag?.getBoundingClientRect(), fr = fileBtn?.getBoundingClientRect();
       return {
         rowH: rr ? Math.round(rr.height) : 0,
@@ -1278,8 +1280,11 @@ async function harnessFlow() {
         hasPut: !!document.getElementById('put-in-order'),
         inOffHeading: !!offHead,
         offHeadH: offHead ? Math.round(offHead.getBoundingClientRect().height) : 0,
+        onHeadH: onHead ? Math.round(onHead.getBoundingClientRect().height) : 0,
         movedCueText: movedCue?.textContent?.trim() ?? null,
         movedCueTitle: movedCue?.getAttribute('title') ?? null,
+        onCueText: onCue?.textContent?.trim() ?? null,
+        onCueTitle: onCue?.getAttribute('title') ?? null,
         tagInBounds: !!(tr && rr && cr && tr.top >= rr.top - 1 && tr.bottom <= rr.bottom + 1 && tr.left >= cr.left - 1 && tr.right <= cr.right + 1),
         tagWide: !!(tr && tr.width > 80),
         tagTitleHasKeptOut: !!(tag?.getAttribute('title') ?? '').includes('On in Claude Code; OpenCode reads Claude Code’s copy. Kept out of Copilot CLI, Codex, Pi and Antigravity.'),
@@ -1288,9 +1293,9 @@ async function harnessFlow() {
         neighborAboutShown: (draft?.querySelector('.ov-name-about')?.offsetWidth ?? 0) > 0,
       };
     })()`);
-    same('at 860×560 sidebar open, long committed status on Harnesses omits Now on pill while keeping 40px height, Put in order, pinned Off heading with quiet moved cue (<=34px), visible ellipsized tag (>80px) inside bounds with full title, file button, focus, and neighbor description',
-      [{ ...bench860, offHeadH: bench860.offHeadH <= 34 }, await s.run(CUT_OFF)],
-      [{ rowH: 40, pillText: null, hasPut: true, inOffHeading: true, offHeadH: true, movedCueText: '·1 now on', movedCueTitle: 'Kept in place so the list doesn’t move under you. Put in order moves it under On.', tagInBounds: true, tagWide: true, tagTitleHasKeptOut: true, fileBtnIntact: true, focused: rowPart('switch', 'skills', 'bench-runner'), neighborAboutShown: true }, []]);
+    same('at 860×560 sidebar open, long committed status on Harnesses omits Now on pill while keeping 40px height, Put in order, pinned Off + destination On headings with quiet moved cues (<=34px), visible ellipsized tag (>80px) inside bounds with full title, file button, focus, and neighbor description',
+      [{ ...bench860, offHeadH: bench860.offHeadH <= 34, onHeadH: bench860.onHeadH <= 34 }, await s.run(CUT_OFF)],
+      [{ rowH: 40, pillText: null, hasPut: true, inOffHeading: true, offHeadH: true, onHeadH: true, movedCueText: '·1 now on', movedCueTitle: 'Kept in place so the list doesn’t move under you. Put in order moves it under On.', onCueText: '·1 still in Off', onCueTitle: 'Kept in place so the list doesn’t move under you. Put in order moves it here from Off.', tagInBounds: true, tagWide: true, tagTitleHasKeptOut: true, fileBtnIntact: true, focused: rowPart('switch', 'skills', 'bench-runner'), neighborAboutShown: true }, []]);
     await sizeTo(s, 1316, 822);
     if (await s.run(`document.body.classList.contains('rail')`)) await s.click('#sidebar-toggle');
     await s.settle();
@@ -18906,13 +18911,13 @@ async function overviewFlow() {
         if (show?.firstChild) r.selectNodeContents(show.firstChild);
         const labelRect = show?.firstChild ? r.getBoundingClientRect() : null, showRect = show?.getBoundingClientRect() ?? null;
         const labelInside = !!labelRect && !!showRect && labelRect.left >= showRect.left - 1;
-        return { text: line?.textContent?.trim() ?? '', monoText: mono?.textContent?.trim() ?? null, monoTitle: mono?.getAttribute('title') ?? null, showText: show?.textContent?.trim() ?? null, showIndent: show ? getComputedStyle(show).textIndent : null, labelInside };
+        return { text: line?.textContent?.trim() ?? '', monoText: mono?.textContent?.trim() ?? null, monoTitle: mono?.getAttribute('title') ?? null, showText: show?.textContent?.trim() ?? null, showIndent: show ? getComputedStyle(show).textIndent : null, lineMaxWidth: line ? getComputedStyle(line).maxWidth : null, lineH: line ? Math.round(line.getBoundingClientRect().height) : 0, labelInside };
       })()`);
       const codexCell = await u.text('#overview-codex-cli-skills-unread');
       const hasOpenLink = await u.exists('#overview-skills-problem-0-open');
-      check('unreadable skills folder appears on Overview with shortened path, full-path title and Show in folder without an Open Skills link and shows ? in Codex’s Skills cell',
+      check('unreadable skills folder appears on Overview with shortened path, full-path title and Show in folder on one desktop line without an Open Skills link and shows ? in Codex’s Skills cell',
         !ovProbInfo.text.includes(unreadCodex) && ovProbInfo.monoText === '…/.codex/skills' && ovProbInfo.monoTitle === unreadCodex
-          && ovProbInfo.showText === 'Show in folder' && ovProbInfo.showIndent === '0px' && ovProbInfo.labelInside
+          && ovProbInfo.showText === 'Show in folder' && ovProbInfo.showIndent === '0px' && ovProbInfo.lineMaxWidth === 'none' && ovProbInfo.lineH <= 26 && ovProbInfo.labelInside
           && ovProbInfo.text.includes('could not be read') && !hasOpenLink && codexCell === '?',
         [ovProbInfo, hasOpenLink, codexCell]);
       await checkCard(u, 'overview-codex-cli-skills-unread',
@@ -19193,7 +19198,7 @@ async function overviewFlow() {
   await a.press('Escape');
   same('another home whose only item is a plugin’s skill: the card counts it, and first setup’s question, which asks there in the lead’s place, says it is found and none is ready to add',
     [(await a.text('.kind-card:has(#overview-skills) .kind-card-summary'))?.trim(), await a.exists('.overview-lead'), await a.text('#setup-question-title'), await a.text('#setup-explanation'), await a.text('#setup-breakdown')],
-    ['1 skill · none synced yet · 1 from plugins', false, 'Add new items to your tools as they turn up?', 'None of the items found is ready to add now. You can add items yourself.', '1 item found · 1 from plugins']);
+    ['1 skill · none synced yet · 1 from plugins', false, 'Add new items to your tools as they turn up?', 'None of the items found is ready to add now. You can add items yourself.', '1 item found · 1 only from plugins']);
   same('there, after Skills was drawn in the first home, a most used plugin’s skill opens its row on the first click', await openTop('skills', 'one'), ['kit@solo/one']);
   same('no page errors, the most used links', a.pageErrors, []);
   await a.quit();

@@ -2563,8 +2563,8 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
     assert.equal(textOf(findNode(offHead, el => el.className.includes('ov-section-count'))!), '0', 'lone moved Off row leaves Off count at 0');
     assert.deepEqual(movedText(moved, 'off'), ['·1 now on']);
     assert.equal(movedTip(moved, 'off'), 'Kept in place so the list doesn’t move under you. Put in order moves it under On.');
-    assert.deepEqual(movedText(moved, 'on'), ['·1 not in Claude Code']);
-    assert.equal(movedTip(moved, 'on'), 'Kept in place so the list doesn’t move under you. Put in order moves it under Not in Claude Code.');
+    assert.deepEqual(movedText(moved, 'on'), ['·1 not in Claude Code·1 still in Off']);
+    assert.equal(movedTip(moved, 'on'), 'Kept in place so the list doesn’t move under you. Put in order moves it under Not in Claude Code. Put in order moves it here from Off.');
     // Short-tab Find hides the pinned moved Off row and restores its moved cue once Find matches it again.
     const tabFind = findById(moved, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
     tabFind.value = 'alpha';
@@ -2576,6 +2576,14 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
     tabFind.oninput?.({ target: tabFind });
     const restoredTab = drawTab();
     assert.deepEqual(movedText(restoredTab, 'off'), ['·1 now on'], 'clearing Find restores the pinned moved Off row and its cue');
+    // Destination-only cue: when On has no outgoing moved row of its own while off-one is still pinned in Off, On shows "·1 still in Off".
+    const savedAlphaItem = app.home!.skills.library.alpha;
+    const savedAlphaFact = app.home!.skills.items.find(each => each.key === 'alpha')!;
+    app.home = homeWithRow(app.home!, 'alpha', { ...savedAlphaFact, except: ['codex-cli'], copies: { 'claude-cli': makeCopy('alpha') } }, makeItem('alpha', true, ['codex-cli']));
+    const destOnlyTab = drawTab();
+    assert.deepEqual(movedText(destOnlyTab, 'on'), ['·1 still in Off'], 'destination On heading reconciles its live count with the row still pinned in Off');
+    assert.equal(movedTip(destOnlyTab, 'on'), 'Kept in place so the list doesn’t move under you. Put in order moves it here from Off.');
+    app.home = homeWithRow(app.home!, 'alpha', savedAlphaFact, savedAlphaItem);
     // Mixed destinations under On (one kept out -> away, one turned off -> off) collapse to "2 changed", while a filter-only pin in the same section emits no moved cue.
     const secondOn = makeFact('beta', { on: true, except: [], copies: { 'claude-cli': makeCopy('beta') },
       plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] } });
@@ -2589,9 +2597,9 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
     } as HomeView;
     pin(pinnedRows(app.pinned.list), 'skills-beta', 'on');
     const mixedTab = drawTab();
-    assert.deepEqual(movedText(mixedTab, 'on'), ['·2 changed']);
-    assert.equal(movedTip(mixedTab, 'on'), 'Kept in place so the list doesn’t move under you. Put in order moves them under their new headings.');
-    // Found heading with syncEverything on prefers the moved cue over the hidden Found live note when a Found row moves to On.
+    assert.deepEqual(movedText(mixedTab, 'on'), ['·2 changed·1 still in Off']);
+    assert.equal(movedTip(mixedTab, 'on'), 'Kept in place so the list doesn’t move under you. Put in order moves them under their new headings. Put in order moves it here from Off.');
+    // Found heading with syncEverything on prefers the moved cue over the hidden Found live note when a Found row moves to On, and On shows "2 pinned elsewhere" across Off + Found.
     app.home = {
       ...app.home!,
       sync: { ...app.home!.sync, syncEverything: true },
@@ -2606,6 +2614,7 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
     pin(pinnedRows(app.pinned.list), 'skills-found-one', 'found');
     const foundMovedTab = drawTab();
     assert.deepEqual(movedText(foundMovedTab, 'found'), ['·1 now on']);
+    assert.deepEqual(movedText(foundMovedTab, 'on'), ['·2 changed·2 pinned elsewhere']);
     assert.equal(findAll(findNode(foundMovedTab, el => el.attrs['data-section'] === 'found')!, el => el.className.includes('ov-section-after')).length, 0, 'moved cue replaces hidden Found note');
     unpin();
     const ordered = drawTab();
@@ -2615,6 +2624,34 @@ test('a displaced pinned row shows Now on or Now off beside its name on the Libr
     pin(pinnedRows(app.pinned.list), 'skills-found-one', 'on');
     assert.equal(findAll(drawTab(), el => el.className.includes('ov-section-moved')).length, 0, 'same-section pin never renders .ov-section-moved');
     unpin();
+
+    // Mixed-version plugin: Claude's matching copy folds onto the Found/own agent row so Claude's tab lists it once (not twice), while Copilot's differing copy stays on its standalone PluginRow.
+    const mixedHome = makeFiveToolHome([], {});
+    mixedHome.agents = {
+      ...mixedHome.agents,
+      tools: ['claude-cli', 'copilot-cli', 'codex-cli'],
+      items: [{
+        key: 'reviewer', name: 'reviewer', description: 'Reviews code.', on: false, except: [], cannot: {}, edited: [],
+        copies: { 'codex-cli': makeCopy('reviewer') },
+        plugin: { 'claude-cli': { plugin: 'review-kit', marketplace: 'team', version: '1.0.0', name: 'reviewer' } },
+      } as unknown as HomeView['agents']['items'][number]],
+      library: {},
+    };
+    mixedHome.pluginItems = [
+      { tool: 'claude-cli', plugin: 'review-kit', source: '/market', marketName: 'team', version: '1.0.0', listed: true, items: [{ kind: 'agent', name: 'reviewer', description: 'Reviews code.' }] },
+      { tool: 'copilot-cli', plugin: 'review-kit', source: '/market', marketName: 'team', version: '2.0.0', listed: true, items: [{ kind: 'agent', name: 'reviewer', description: 'Copilot v2 reviewer.' }] },
+    ];
+    app.home = mixedHome;
+    Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'agents', visit: 39 });
+    const claudeAgentsTab = itemsTable('agents', 'claude-cli') as unknown as FakeNode;
+    assert.deepEqual(findAll(claudeAgentsTab, el => !!el.attrs['data-key']).map(el => el.attrs['data-key']), ['agents-reviewer'],
+      'Claude Code’s Agents tab lists folded reviewer once, not duplicated by Copilot CLI’s differing plugin copy');
+    Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'agents', visit: 40 });
+    const copilotAgentsTab = itemsTable('agents', 'copilot-cli') as unknown as FakeNode;
+    assert.deepEqual(findAll(copilotAgentsTab, el => !!el.attrs['data-key']).map(el => el.attrs['data-key']), ['agents-review-kit@team/reviewer', 'agents-reviewer'],
+      'Copilot CLI’s Agents tab keeps Copilot CLI’s differing plugin copy visible alongside the Found row');
+    app.home = before;
+    Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 41 });
 
     // Library: displaced pinned rows also show Now on / Now off beside their names (distinct from .row-tag), clear on Put in order, and never draw under Library Find Results.
     installFiveToolFixture();

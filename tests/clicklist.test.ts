@@ -2637,6 +2637,59 @@ test('Choosing a copy on a row runs the plugin switch for another tool holding t
   assert.deepEqual(switched[0]?.slice(0, 6), ['/market', 'team', 'kit', 'draft', 'codex-cli', true]);
 });
 
+test('Manual Add on a folded Found agent matching a disabled multi-item Copilot CLI plugin leaves the plugin disabled and its companion agent untouched', async t => {
+  onLibrary();
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const empty = { tools, items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} };
+  const reviewerFact = {
+    key: 'reviewer', name: 'reviewer', description: 'Reviews code.', on: false, except: [], cannot: {}, edited: [],
+    copies: {
+      'claude-cli': { hash: 'h1', directory: '/home/.claude/agents/reviewer.md', rootLabel: 'Claude Code', lines: 4, modified: '2026-12-01T08:00:00.000Z', summary: 'Reviews code.', writable: true },
+    },
+    plugin: { 'copilot-cli': { plugin: 'review-kit', marketplace: 'team', off: true } },
+    anotherWay: { 'copilot-cli': 'Copilot CLI has it through plugin review-kit.' },
+    takeInAnswers: { click: { take: { harness: 'claude-cli', hash: 'h1' }, chosen: false }, rule: { take: { harness: 'claude-cli', hash: 'h1' }, chosen: false } },
+  };
+  const copilotInstall = {
+    tool: 'copilot-cli' as const, plugin: 'review-kit', source: '/market', marketName: 'team', off: true,
+    items: [
+      { kind: 'agent' as const, name: 'reviewer', description: 'Reviews code.' },
+      { kind: 'agent' as const, name: 'companion', description: 'Companion agent that must stay off.' },
+    ],
+  };
+  app.home = {
+    home: '/home', label: 'Practice', sync: { present: tools, managed: tools, caughtUp: [], access: { allowed: true }, gate: { state: 'ready' }, syncEverything: false },
+    skills: empty, mcp: empty, agents: { ...empty, items: [reviewerFact], library: {} }, pluginItems: [copilotInstall],
+  } as unknown as HomeView;
+  app.libraryKind = 'agents';
+  const pluginToggled: unknown[][] = [];
+  t.mock.method(api, 'turnPlugin', async (...args: unknown[]) => {
+    pluginToggled.push(['turnPlugin', ...args]);
+    copilotInstall.off = false;
+    return { done: [] };
+  });
+  t.mock.method(api, 'setPluginOn', async (...args: unknown[]) => {
+    pluginToggled.push(['setPluginOn', ...args]);
+    copilotInstall.off = false;
+    return { reports: [report('plugin-off', 'Turned on.')] };
+  });
+  t.mock.method(api, 'refresh', async () => app.home);
+  const before = libraryTable();
+  const addBtn = findById(before, 'add-agents-reviewer');
+  assert.ok(addBtn, 'folded Found agent renders manual Add button');
+  addBtn.onclick({ stopPropagation() {} });
+  await settled();
+  app.home!.agents.library.reviewer = { ...newItem('reviewer', 'reviewer'), on: true };
+  const taken = { ...reviewerFact, on: true, copies: { ...reviewerFact.copies, 'codex-cli': { hash: 'h1' } } };
+  delete (taken as Record<string, unknown>).takeInAnswers;
+  app.home!.agents.items = [taken as unknown as typeof app.home.agents.items[0]];
+  await main.pass({ results: [{ item: 'reviewer', harness: 'codex-cli', outcome: 'written', message: '' }], writes: 1, made: ['added-reviewer'], reloads: [] });
+  assert.deepEqual(pluginToggled, [], 'manual Add on a Found row must not schedule plugin-enabling ops');
+  assert.equal(copilotInstall.off, true, 'disabled multi-item Copilot CLI plugin stays off so companion agent is not turned on');
+  assert.ok(!(app.outcome?.text ?? '').includes('all 3 tools') && !(app.outcome?.text ?? '').includes('Copilot CLI'),
+    `outcome must not claim Copilot CLI has it on while plugin stayed off: ${app.outcome?.text}`);
+});
+
 test('Use the latest for the rest runs the plugin switch for chosen items held off through a plugin', async t => {
   onLibrary();
   const { switched, takeIn } = differingPluginHome(t);
@@ -3861,7 +3914,7 @@ test('First setup鈥檚 question says under it what of the found items Yes doesn鈥
   assert.deepEqual(said(home), [
     'Add the items you already have to your other tools?',
     undefined,
-    '1 of 5 ready to add 路 2 from plugins 路 1 needs a copy choice Choose copy 路 1 left as is',
+    '1 of 5 ready to add 路 2 only from plugins 路 1 needs a copy choice Choose copy 路 1 left as is',
   ]);
   // A kind whose record stops it: its found items are on hold, and the line under the breakdown says why.
   const stopped = structuredClone(home);
@@ -3871,7 +3924,7 @@ test('First setup鈥檚 question says under it what of the found items Yes doesn鈥
   assert.deepEqual([...said(stopped), textOf(classed(setupLead(stopped)!, 'setup-text')[0])], [
     'Add the items you already have to your other tools?',
     undefined,
-    '1 of 7 ready to add 路 2 from plugins 路 1 needs a copy choice Choose copy 路 2 on hold 路 1 left as is',
+    '1 of 7 ready to add 路 2 only from plugins 路 1 needs a copy choice Choose copy 路 2 on hold 路 1 left as is',
     'Found agents wait until their record can be used.',
   ]);
   // Every found item ready to add: leading count with zero exception fragments.
