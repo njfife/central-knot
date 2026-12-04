@@ -34170,7 +34170,7 @@ async function pluginAloneFlow() {
     const borderWidths = actions.map(el => getComputedStyle(el).borderLeftWidth);
     const bgs = [...new Set(actions.map(el => getComputedStyle(el).backgroundColor))];
     const surfaceBg = tools ? getComputedStyle(tools.querySelector('.details-tool')).backgroundColor : null;
-    const wholeStyle = instWhole ? getComputedStyle(instWhole) : null, alphaOf = c => +(/\/\s*([\d.]+)\)$/.exec(c) ?? /rgba\(.*,\s*([\d.]+)\)$/.exec(c) ?? [0, 1])[1];
+    const wholeStyle = instWhole ? getComputedStyle(instWhole) : null, alphaOf = c => +(/\\/\\s*([\\d.]+)\\)$/.exec(c) ?? /rgba\\(.*,\\s*([\\d.]+)\\)$/.exec(c) ?? [0, 1])[1];
     return {
       heading: col?.textContent?.trim() ?? null,
       pluginClass: !!tools?.classList.contains('details-tools-plugin'),
