@@ -2809,6 +2809,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-state { padding: 6px calc(20px + var(--pf-tools-col)) 6px 16px; max-width: clamp(208px, 42cqi, 360px); font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
 .pf-state > .info-wrap { margin-left: 2px; vertical-align: middle; }
 .pf-state-moves { color: var(--ink); font-weight: 500; }
+.pf-state-retool { color: var(--ink-soft); font-weight: 400; }
+.pf-row.file-anchored .pf-state-retool { color: var(--ink); }
 .pf-section { display: flex; align-items: center; height: 33px; padding: 0 16px; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); position: sticky; top: 40px; z-index: 1; }
 /* Changes has no head row (profilespage.ts table): its sections stick at the top */
 .pf-table.pf-changes .pf-section { top: 0; }
@@ -2886,13 +2888,25 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-changes-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; display: flex; flex-direction: column; gap: 6px; }
 .pf-menu-changes-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pf-menu-changes-head { font-size: 11px; line-height: 15px; font-weight: 600; color: var(--ink-soft); }
-.pf-menu-changes-count { font-weight: 400; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.pf-menu-changes-count { font-weight: 400; color: inherit; font-variant-numeric: tabular-nums; }
 .pf-menu-changes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+#status-profile-menu:has(.pf-menu-changes-cols) { width: min(384px, calc(100vw - 24px)); }
+.pf-menu-changes-list.pf-menu-changes-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 12px; }
+.pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item { display: flex; align-items: baseline; }
+.pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pf-menu-change-kind { flex: none; white-space: pre; }
 .pf-menu-change-item { min-width: 0; overflow-wrap: anywhere; color: var(--ink); }
 .pf-menu-changes-more { font-size: 11.5px; color: var(--ink-soft); }
+.pf-menu-changes-note { margin: 0; font-size: 11px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .pf-menu-changes-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
 .pf-menu-changes-actions .btn { max-width: 100%; }
 .pf-menu-changes-actions .btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+@media (max-height: 600px) {
+  #status-profile-menu .pf-menu-item { min-height: 28px; padding: 4px 8px; }
+  #status-profile-menu .pf-menu-more { min-height: 28px; }
+  #status-profile-menu .pf-menu-changes { padding: 5px 8px; gap: 4px; }
+  #status-profile-menu .pf-menu-changes-scroll { gap: 4px; }
+}
 
 /* ---------- Harnesses ---------- */
 .harness-scroll { container-type: inline-size; padding: 12px var(--pad-end) 16px 16px; display: flex; flex-direction: column; gap: 12px; }
