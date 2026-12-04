@@ -97,7 +97,7 @@ const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, rea
 const { h, runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, closeFilesList, emptyList, findInHome, flipInHarness, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { offsetsNow } = await import('../src/places.ts');
-const { settleFileBox } = await import('../src/filepanel.ts');
+const { namesMarked, settleFileBox } = await import('../src/filepanel.ts');
 const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
 const { selecting, startSelecting, stopSelecting } = await import('../src/selection.ts');
@@ -1684,6 +1684,14 @@ test('A taken-in notice gives only a count in the header line and lists every na
   assert.equal(cardText.includes(piNote), true);
   assert.equal(cardText.includes('History can undo'), false);
   state.shownWhole = undefined;
+});
+
+test('a file mark with a comma, period or semicolon after it tightens beside it; one before a colon or a word does not', () => {
+  const mark = () => document.createElement('button') as unknown as HTMLElement;
+  const parts = namesMarked([{ index: 0, name: 'alpha' }, ': ', { index: 1, name: 'beta' }, ', ', { index: 2, name: 'gamma' }, '; ', { index: 3, name: 'delta' }, ' and ', { index: 4, name: 'eps' }, '.'], mark, 'span.band-name-mark');
+  const spans = parts.filter(part => !!part && typeof part === 'object') as unknown as FakeNode[];
+  assert.deepEqual(spans.map(span => [textOf(span), span.classList.contains('mark-with-punct')]),
+    [['alpha:', false], ['beta,', true], ['gamma;', true], ['delta', false], ['eps.', true]]);
 });
 
 test('A taken-in notice in the notices card has its own Undo of what it still names and a file mark after each name, opening its file in the card', async () => {
@@ -7003,7 +7011,9 @@ test('an opened row is revealed never upward and not after it closed; an untouch
 
     const pluginItems: HomeView['pluginItems'] = [{
       tool: 'claude-cli', plugin: 'release-helper', source: '/market', marketName: 'team', version: '0.4.1', off: false, listed: true,
-      items: [{ kind: 'skill', name: 'release-notes', description: 'Drafts release notes.', path: 'skills/release-notes', keyName: 'release-notes' }],
+      // release-tidy only puts a row after release-notes, for a reveal that must not measure it once release-notes closed.
+      items: [{ kind: 'skill', name: 'release-notes', description: 'Drafts release notes.', path: 'skills/release-notes', keyName: 'release-notes' },
+        { kind: 'skill', name: 'release-tidy', description: 'Tidies.', path: 'skills/release-tidy', keyName: 'release-tidy' }],
     }];
     const makeMarket = (ver: string) => ({
       home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
@@ -7017,7 +7027,7 @@ test('an opened row is revealed never upward and not after it closed; an untouch
 
     const mainNode = makeElement('main') as FakeNode & { clientWidth: number; clientHeight: number };
     mainNode.id = 'main';
-    const geom = { listTop: 100, listH: 600, rowTop: 220, rowH: 40, underH: 300, mainW: 1084, mainH: 760, barH: 37, savedScroll: 0 };
+    const geom = { listTop: 100, listH: 600, rowTop: 220, rowH: 40, underH: 300, mainW: 1084, mainH: 760, savedScroll: 0 };
     const wireSiblings = (node: FakeNode) => {
       const els = node.children.filter((c): c is FakeNode => !!c && typeof c === 'object' && 'tag' in c);
       for (let i = 0; i < els.length; i++) {
@@ -7029,8 +7039,6 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       wireSiblings(tree);
       mainNode.clientWidth = geom.mainW;
       mainNode.clientHeight = geom.mainH;
-      const bar = tree.querySelector('.library-toolbar') as (FakeNode & { offsetHeight: number }) | null;
-      if (bar) bar.offsetHeight = geom.barH;
       const list = tree.querySelector('.scroll') as (FakeNode & { clientHeight: number; offsetHeight: number }) | null;
       if (list) {
         list.clientHeight = geom.listH;
@@ -7043,8 +7051,9 @@ test('an opened row is revealed never upward and not after it closed; an untouch
         const y = geom.listTop + geom.rowTop - (list?.scrollTop ?? 0);
         row.offsetHeight = geom.rowH;
         row.rect = { top: y, bottom: y + geom.rowH, height: geom.rowH };
+        // Whatever follows the row reaches underH below it: its details box, or once the row closed, the next row.
         const under = row.nextElementSibling as (FakeNode & { offsetHeight: number }) | null;
-        if (under?.classList.contains('details')) {
+        if (under) {
           under.offsetHeight = geom.underH;
           under.rect = { top: y + geom.rowH, bottom: y + geom.rowH + geom.underH, height: geom.underH };
         }
@@ -7093,7 +7102,7 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       flushFrames();
       assert.equal(listTop(), 40, 'clamped room keeps top-anchored row at scrollTop 40 instead of scrolling upward to 32');
 
-      // 2. Stale frame guard: closing the row before the initial reveal rAF runs must not measure the next row or scroll.
+      // 2. Stale frame guard: closing the row before the initial reveal rAF runs must not measure the next row (release-tidy) or scroll.
       findById(drawnTree!, `open-${id}`)!.click(); // close
       flushFrames();
       geom.rowTop = 200;
@@ -7101,11 +7110,12 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       redrawLikeRenderer(0);
       findById(drawnTree!, `open-${id}`)!.click(); // open (queues rAF)
       findById(drawnTree!, `open-${id}`)!.click(); // close before rAF fires
+      assert.equal(drawnTree!.querySelector(`.ov-row[data-key="${id}"]`)?.nextElementSibling?.attrs['data-key'], 'skills-release-helper@team/release-tidy');
       flushFrames();
       assert.equal(listTop(), 0, 'stale initial reveal frame after close leaves scrollTop untouched');
 
       // 3. Inline-to-inline shrink (1316 -> 860), temporary band immunity, and ordinary redraw stability.
-      geom.listH = 600; geom.rowTop = 220; geom.underH = 300; geom.mainW = 1084; geom.mainH = 760; geom.barH = 37;
+      geom.listH = 600; geom.rowTop = 220; geom.underH = 300; geom.mainW = 1084; geom.mainH = 760;
       redrawLikeRenderer(0);
       findById(drawnTree!, `open-${id}`)!.click();
       flushFrames();
@@ -7116,7 +7126,7 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       flushFrames();
       assert.equal(listTop(), 0, 'temporarily taller band without resize/wrap leaves scrollTop untouched');
       // Actual viewport shrink + toolbar wrap -> scrolls past = (220+40+300) - 352 = 208 (clamped by room = 220-8 = 212).
-      geom.mainW = 804; geom.mainH = 500; geom.barH = 65; geom.listH = 352;
+      geom.mainW = 804; geom.mainH = 500; geom.listH = 352;
       redrawLikeRenderer();
       flushFrames();
       assert.equal(listTop(), 208, 'viewport shrink after scroll restoration reveals all 6 tools (past=208 <= room=212)');
@@ -7125,28 +7135,28 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       flushFrames();
       assert.equal(listTop(), 208, 'ordinary redraw leaves settled scrollTop untouched');
 
-      // 4. Dock-to-inline undock across redraws (brand-new .scroll.matrix element, nonzero saved scrollTop = 60).
+      // 4. Opening the sidebar moves the open row from the dock to under its row, the list as tall as before (a brand-new list, saved offset 60).
       findById(drawnTree!, `open-${id}`)!.click(); // close
       flushFrames();
       state.wide = true;
-      geom.listH = 660; geom.rowTop = 260; geom.underH = 300; geom.mainW = 1260; geom.mainH = 760; geom.barH = 37;
+      geom.listH = 560; geom.rowTop = 260; geom.underH = 400; geom.mainW = 1260; geom.mainH = 760;
       redrawLikeRenderer(60);
       findById(drawnTree!, `open-${id}`)!.click(); // open docked
       flushFrames();
       assert.equal(listTop(), 60, 'opening while docked does not touch list scrollTop');
-      // Resize across 1200px breakpoint into 860×560 inline: relTop = 260-60 = 200, room = 192, past = (200+40+300)-352 = 188 -> scrollTop = 60+188 = 248.
+      // relTop = 260 - 60 = 200, room = 192, past = (100 + 200 + 40 + 400) - (100 + 560) = 80 -> scrollTop = 60 + 80 = 140.
       state.wide = false;
-      geom.mainW = 804; geom.mainH = 500; geom.barH = 65; geom.listH = 352;
+      geom.mainW = 1084;
       redrawLikeRenderer();
       flushFrames();
-      assert.equal(listTop(), 248, 'undocking from docked to inline reveals full panel from preserved nonzero scrollTop');
+      assert.equal(listTop(), 140, 'leaving the dock at the same list height reveals the panel under the row');
 
       // 5. Delayed listing settlement AND detail-read settlement with nonzero saved scrollTop, then manual scroll guard.
       findById(drawnTree!, `open-${id}`)!.click(); // close
       flushFrames();
       market.read.data = undefined;
       market.read.state = 'reading';
-      geom.listH = 352; geom.rowTop = 180; geom.underH = 220; geom.mainW = 804; geom.mainH = 500; geom.barH = 65;
+      geom.listH = 352; geom.rowTop = 180; geom.underH = 220; geom.mainW = 804; geom.mainH = 500;
       redrawLikeRenderer(80);
       findById(drawnTree!, `open-${id}`)!.click(); // relTop = 100, bottom = 100+40+220 = 360, past = 8 -> initial reveal moves scrollTop to 88
       flushFrames();
@@ -7179,11 +7189,11 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       // Ordinary non-plugin row is excluded from automatic shrink settle.
       findById(drawnTree!, `open-${id}`)!.click(); // close plugin row
       flushFrames();
-      geom.listH = 600; geom.mainW = 1084; geom.mainH = 760; geom.barH = 37;
+      geom.listH = 600; geom.mainW = 1084; geom.mainH = 760;
       redrawLikeRenderer(0);
       findById(drawnTree!, 'open-skills-alpha')!.click();
       flushFrames();
-      geom.mainW = 804; geom.mainH = 500; geom.barH = 65; geom.listH = 200;
+      geom.mainW = 804; geom.mainH = 500; geom.listH = 200;
       redrawLikeRenderer();
       flushFrames();
       assert.equal(listTop(), 0, 'ordinary non-plugin row does not auto-scroll on shrink');
