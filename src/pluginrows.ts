@@ -31,8 +31,10 @@ export interface PluginRow {
   marketName: string;
   /** Each tool's copy of the item, in the tool's copy of the plugin. */
   copies: Partial<Record<HarnessId, PluginItem>>;
-  /** The plugin as each tool that has it installed has it, whether or not its copy brings this item. */
+  /** The plugin as each tool that has it installed has it, whether or not its copy brings this item (or folded onto an own row). */
   installs: Partial<Record<HarnessId, InstalledPlugin>>;
+  /** Tools whose matching copy folded onto a personal row of that name (retained standalone mixed-version rows only). */
+  folded?: Partial<Record<HarnessId, string>>;
 }
 
 /**
@@ -55,9 +57,9 @@ export const inTool = (fact: Pick<LibraryFacts, 'copies' | 'plugin' | 'loads'>, 
   fact.copies[tool] !== undefined || !!fact.plugin?.[tool] || !!fact.loads?.[tool];
 
 /**
- * Whether a row of the person's own (of `row`'s kind) is this plugin's item already: some tool has that row's item through this
- * plugin (its box says so), or the row's item is linked to this plugin (library.ts A PLUGIN: its row says "from the plugin").
- * Find's catalog documents ask it too (searchdocs.ts catalogDocs).
+ * Whether a row of the person's own (of `row`'s kind) already stands for this plugin item in at least one tool or by plugin link
+ * (library.ts A PLUGIN): used by Find's uninstalled catalog documents (searchdocs.ts catalogDocs). For installed plugins,
+ * `pageRows` folds matching tool copies per tool and keeps any uncovered tool copy on a standalone `PluginRow`.
  */
 export const onOwnRow = (fact: LibraryFacts, row: Pick<PluginRow, 'kind' | 'name' | 'plugin' | 'marketName'>) => [fact.key, fact.name].some(name => !!name && samePart(row, { kind: row.kind, name }))
   && (Object.values(fact.plugin ?? {}).some(given => given.plugin === row.plugin && given.marketplace === row.marketName)
@@ -111,24 +113,44 @@ export function pageRows(home: Pick<HomeView, 'pluginItems' | Page>, page: Page)
   const kind = partOfPage[page];
   const { facts } = kindSource(home, page);
   const byKey = new Map<string, PluginRow>();
+  const itemDesc = (item: PluginItem) => {
+    // An MCP server reads as the page's own do (servers.ts summary): "Command · …", "HTTP · …", "SSE · …" (URL only when transport is absent).
+    const mcpKind = item.transport === 'stdio' ? 'Command' : item.transport ? item.transport.toUpperCase() : /^https?:/i.test(item.runs ?? '') ? 'URL' : 'Command';
+    return kind === 'mcp' ? (item.runs ? `${mcpKind} · ${item.runs}` : '') : item.description;
+  };
   for (const install of home.pluginItems ?? []) for (const item of install.items.filter(entry => entry.kind === kind)) {
     const id = pluginRowKey(install.plugin, install.marketName, kind, item.name);
     const row = byKey.get(id) ?? { key: id, kind, name: item.name, description: '', plugin: install.plugin, marketName: install.marketName, copies: {}, installs: {} };
     row.copies[install.tool] = item;
-    // An MCP server reads as the page's own do (servers.ts summary): "Command · …", "HTTP · …", "SSE · …" (URL only when transport is absent).
-    const mcpKind = item.transport === 'stdio' ? 'Command' : item.transport ? item.transport.toUpperCase() : /^https?:/i.test(item.runs ?? '') ? 'URL' : 'Command';
-    row.description ||= kind === 'mcp' ? (item.runs ? `${mcpKind} · ${item.runs}` : '') : item.description;
+    row.description ||= itemDesc(item);
     byKey.set(id, row);
   }
   // Every tool with the plugin, so a copy without this item (Codex and an agent, another version) says so in its cell.
   for (const row of byKey.values()) for (const install of home.pluginItems ?? []) if (install.plugin === row.plugin && install.marketName === row.marketName) row.installs[install.tool] = install;
-  // One row, not two: an item that is already a row of the person's own stays that row's.
+  // One row per distinct installed copy: each tool's plugin copy folds onto the own row that holds it via plugin link or
+  // matching fact.plugin[tool] (never personal fact.copies[tool]), and any uncovered tool copies stay on the standalone PluginRow.
+  const ownsCopy = (fact: LibraryFacts, row: PluginRow, tool: HarnessId) =>
+    [fact.key, fact.name].some(name => !!name && samePart(row, { kind: row.kind, name }))
+    && (fact.fromSource?.link === pluginLink(row.plugin, row.marketName)
+      || (fact.plugin?.[tool]?.plugin === row.plugin && fact.plugin?.[tool]?.marketplace === row.marketName));
   const folded = new Map<string, PluginRow[]>();
-  const rows = [...byKey.values()].filter(row => {
-    const own = facts.find(fact => onOwnRow(fact, row));
-    if (own) folded.set(own.key, [...(folded.get(own.key) ?? []), row]);
-    return !own;
-  }).sort((first, second) => first.name.localeCompare(second.name));
+  const rows: PluginRow[] = [];
+  for (const row of byKey.values()) {
+    const kept: PluginRow['copies'] = {};
+    const claimed = new Map<string, PluginRow['copies']>();
+    const foldedTools: Partial<Record<HarnessId, string>> = {};
+    for (const [tool, copy] of Object.entries(row.copies) as [HarnessId, PluginItem][]) {
+      const own = facts.find(fact => ownsCopy(fact, row, tool));
+      if (own) {
+        (claimed.get(own.key) ?? claimed.set(own.key, {}).get(own.key)!)[tool] = copy;
+        foldedTools[tool] = own.name || own.key;
+      } else kept[tool] = copy;
+    }
+    for (const [key, copies] of claimed) folded.set(key, [...(folded.get(key) ?? []), { ...row, copies }]);
+    const remaining = Object.values(kept);
+    if (remaining.length) rows.push(claimed.size ? { ...row, copies: kept, folded: foldedTools, description: remaining.map(itemDesc).find(Boolean) ?? '' } : row);
+  }
+  rows.sort((first, second) => first.name.localeCompare(second.name));
   const unread = (home.pluginItems ?? []).filter(install => install.problem);
   const made = { rows, folded, unread };
   memo.set(home, { ...known, [page]: made });
@@ -158,7 +180,7 @@ export const insideTitle = (row: PluginRow) => `Inside the plugin ${inWhere(row)
 /** Why a tool has no copy of this item, as a sentence naming that tool (a mark's tooltip; the opened row's line says what can be done: pluginline.ts). */
 function missingWhy(row: PluginRow, tool: HarnessId): string {
   const install = row.installs[tool];
-  if (install) return lacksIt(install, row.kind);
+  if (install) return lacksIt(install, row.kind, row.folded?.[tool]);
   return takesPlugins(tool) ? `Not installed in ${names[tool]}.` : `${names[tool]} takes no plugins.`;
 }
 

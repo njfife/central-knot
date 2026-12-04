@@ -141,9 +141,10 @@ test('a plugin in two tools whose copies differ: each copy’s description, addr
     const ids = async (typed: string) => (await search.found(typed)).map(row => row.id);
     assert.deepEqual([await ids('northgate'), await ids('southgate'), await ids('parcels'), await ids('manifest'), await ids('provenance')],
       [['mcp-relay@m/dispatch'], ['mcp-relay@m/dispatch'], ['skills-relay@m/courier'], ['skills-relay@m/courier'], ['skills-relay@m/courier']], 'the second install’s address and description too');
-    // A copy of the person's own, the same as Claude Code's copy of the plugin's: the Library folds the plugin's row onto it.
+    // A copy of the person's own, the same as Claude Code's copy of the plugin's: Claude Code's matching copy folds onto it,
+    // while Copilot CLI's differing copy stays on its own standalone plugin row so it is never hidden by the personal copy.
     await put(box, 'copilot-cli', { 'SKILL.md': await readFile(claudeFile, 'utf8') }, [], 'courier');
-    assert.deepEqual([await ids('weigh'), await ids('provenance')], [['skills-courier'], ['skills-courier']], 'the folded row keeps Copilot CLI’s copy of the plugin’s text');
+    assert.deepEqual([await ids('weigh'), await ids('provenance')], [['skills-courier'], ['skills-relay@m/courier']], 'the folded row keeps Claude Code’s matching copy and Copilot CLI’s differing copy stays searchable on its own plugin row');
   } finally { search.close(); await box.cleanup(); }
 });
 

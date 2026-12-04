@@ -521,11 +521,11 @@ function wayPhrase(another: readonly string[], row?: LibraryRow): string {
   ];
   return `; ${parts.join('; ')}`;
 }
-/** Whether a row's placeTag is drawn under `heading` (matrix.ts Role): false when Found, Away, or Off already says a routine row's place. */
-export function showsPlaceTag(heading: 'on' | 'found' | 'off' | 'away' | 'results', row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[]): boolean {
+/** Whether a row's placeTag is drawn under `heading` (matrix.ts Role): false when Found, Away, Unread, or Off already says a routine row's place. */
+export function showsPlaceTag(heading: 'on' | 'found' | 'off' | 'away' | 'unread' | 'results', row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[]): boolean {
   const place = placeOf(item);
   if (heading === 'off' && place === 'off') return offExtra(row, item, tools) !== undefined;
-  if ((heading !== 'found' && heading !== 'away') || place !== 'found' || !canAdd(row)) return true;
+  if ((heading !== 'found' && heading !== 'away' && heading !== 'unread') || place !== 'found' || !canAdd(row)) return true;
   return harnessesWhere(row, item, tools, 'cannot').length > 0
     || harnessesWhere(row, item, tools, 'another-way').some(tool => !readsFolderOf(row, tool));
 }

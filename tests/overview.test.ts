@@ -1649,3 +1649,121 @@ test('Overview omits Open <Kind> on a whole-folder unreadable warning while keep
     await rm(base, { recursive: true, force: true });
   }
 });
+
+test('Overview shortens recorded paths with full-path hover and Show in folder on problem banners and unread ? cards across MCP, Skills and Agents', async () => {
+  const base = await mkdtemp('/tmp/ck-overview-unread-paths-');
+  try {
+    shownFiles.length = 0;
+    const view = await homeWithNotes(base, true);
+    const homeDir = view.home;
+    const copMcpFile = `${homeDir}/.copilot/mcp-config.json`;
+    const copMcpMsg = `${copMcpFile} could not be read as JSON, so its servers are not offered and it is never written.`;
+    const singleMcpFile = `${homeDir}/.claude.json`;
+    const singleMcpMsg = `${singleMcpFile}: “bad” is not written as a server entry Central Knot can edit, so it is left alone.`;
+    const codexSkillsDir = `${homeDir}/.codex/skills`;
+    const codexSkillsMsg = `Codex’s skills folder ${codexSkillsDir} is there but could not be read. Nothing changes there until it reads again.`;
+    const codexAgentsDir = `${homeDir}/.codex/agents`;
+    const codexAgentsProblem = `${codexAgentsDir} could not be read.`;
+    const codexAgentsReason = `Codex’s agents folder ${codexAgentsDir} is there but could not be read. Nothing changes there until it reads again.`;
+
+    // Actual home: MCP banner + ? card shorten to ~/ and single-entry MCP warning keeps BOTH Show in folder and Open MCP servers.
+    state.page = 'overview';
+    state.visit += 1;
+    state.home = {
+      ...view,
+      mode: 'actual',
+      snapshots: (['claude-cli', 'copilot-cli', 'codex-cli'] as HarnessId[]).map(harness => ({ harness, probe: {}, skills: [] })),
+      sync: { ...view.sync, present: ['claude-cli', 'copilot-cli', 'codex-cli'], managed: ['claude-cli', 'copilot-cli', 'codex-cli'] },
+      mcp: {
+        ...view.mcp,
+        tools: ['claude-cli', 'copilot-cli', 'codex-cli'],
+        problems: [copMcpMsg, singleMcpMsg],
+        problemPaths: { [copMcpMsg]: copMcpFile, [singleMcpMsg]: singleMcpFile },
+        unread: ['copilot-cli'],
+        unreadReasons: { 'copilot-cli': copMcpMsg },
+        unreadPaths: { 'copilot-cli': copMcpFile },
+      },
+    } as unknown as HomeView;
+    draw();
+    const mcpLine = findById(rendered, 'overview-mcp-problem-0')!;
+    assert.ok(!textOf(mcpLine).includes(homeDir), 'actual-home MCP banner omits raw home path');
+    assert.equal(textOf(findNode(mcpLine, el => el.classList.contains('mono'))!), '~/.copilot/mcp-config.json');
+    assert.equal(findNode(mcpLine, el => el.classList.contains('mono'))!.attrs.title, copMcpFile);
+    findNode(mcpLine, el => el.classList.contains('details-path-show'))!.click();
+    assert.equal(findById(rendered, 'overview-mcp-problem-0-open'), undefined, 'whole-file MCP problem omits Open MCP servers');
+
+    const singleLine = findById(rendered, 'overview-mcp-problem-1')!;
+    assert.equal(textOf(findNode(singleLine, el => el.classList.contains('mono'))!), '~/.claude.json');
+    assert.ok(findNode(singleLine, el => el.classList.contains('details-path-show')), 'single-entry MCP problem renders Show in folder');
+    assert.equal(textOf(findById(rendered, 'overview-mcp-problem-1-open')), 'Open MCP servers', 'single-entry MCP problem keeps adjacent Open MCP servers link');
+
+    const mcpCardBtn = findById(rendered, 'overview-copilot-cli-mcp-unread')!;
+    const mcpCard = findById(rendered, 'overview-copilot-cli-mcp-unread-card')!;
+    let mcpCardOpen = false;
+    Object.assign(mcpCardBtn, { isConnected: true, getBoundingClientRect: () => ({ left: 40, top: 40, right: 60, bottom: 60, width: 20, height: 20 }) });
+    Object.assign(mcpCard, {
+      isConnected: true,
+      getBoundingClientRect: () => ({ left: 40, top: 40, right: 140, bottom: 60, width: 100, height: 20 }),
+      matches: (sel: string) => sel === ':popover-open' && mcpCardOpen,
+      showPopover: () => { mcpCardOpen = true; },
+      hidePopover: () => { mcpCardOpen = false; },
+    });
+    assert.equal(mcpCard.attrs.role, 'region', 'unread ? card with Show in folder uses role="region"');
+    assert.ok(!textOf(mcpCard).includes(homeDir), 'actual-home MCP ? card omits raw home path');
+    assert.equal(textOf(findNode(mcpCard, el => el.classList.contains('mono'))!), '~/.copilot/mcp-config.json');
+    assert.equal(findNode(mcpCard, el => el.classList.contains('mono'))!.attrs.title, copMcpFile);
+    mcpCardBtn.click();
+    assert.equal(mcpCardOpen, true);
+    findNode(mcpCard, el => el.classList.contains('details-path-show'))!.click();
+    assert.equal(closeInfoCard(), true, 'closeInfoCard (renderer Escape path) closes the unread ? region card');
+    assert.equal(mcpCardOpen, false, 'unread ? region card popover is closed');
+    assert.deepEqual(shownFiles, [copMcpFile, copMcpFile]);
+
+    // Custom home: Skills and Agents (whose unreadReason sentence differs from problems) shorten to …/ on both banner and ? card.
+    shownFiles.length = 0;
+    state.visit += 1;
+    state.home = {
+      ...view,
+      mode: 'custom',
+      skills: {
+        ...view.skills,
+        problems: [codexSkillsMsg],
+        problemPaths: { [codexSkillsMsg]: codexSkillsDir },
+        unread: ['codex-cli'],
+        unreadReasons: { 'codex-cli': codexSkillsMsg },
+        unreadPaths: { 'codex-cli': codexSkillsDir },
+      },
+      agents: {
+        ...view.agents,
+        problems: [codexAgentsProblem],
+        problemPaths: { [codexAgentsProblem]: codexAgentsDir },
+        unread: ['codex-cli'],
+        unreadReasons: { 'codex-cli': codexAgentsReason },
+        unreadPaths: { 'codex-cli': codexAgentsDir },
+      },
+    } as unknown as HomeView;
+    draw();
+    for (const [kind, dir, short] of [['skills', codexSkillsDir, '…/.codex/skills'], ['agents', codexAgentsDir, '…/.codex/agents']] as const) {
+      const probLine = findById(rendered, `overview-${kind}-problem-0`)!;
+      assert.ok(!textOf(probLine).includes(homeDir), `custom-home ${kind} banner omits raw home path`);
+      assert.equal(textOf(findNode(probLine, el => el.classList.contains('mono'))!), short);
+      assert.equal(findNode(probLine, el => el.classList.contains('mono'))!.attrs.title, dir);
+      findNode(probLine, el => el.classList.contains('details-path-show'))!.click();
+      const card = findById(rendered, `overview-codex-cli-${kind}-unread-card`)!;
+      assert.equal(card.attrs.role, 'region');
+      assert.ok(!textOf(card).includes(homeDir), `custom-home ${kind} ? card omits raw home path`);
+      assert.equal(textOf(findNode(card, el => el.classList.contains('mono'))!), short);
+      assert.equal(findNode(card, el => el.classList.contains('mono'))!.attrs.title, dir);
+      findNode(card, el => el.classList.contains('details-path-show'))!.click();
+    }
+    assert.deepEqual(shownFiles, [codexSkillsDir, codexSkillsDir, codexAgentsDir, codexAgentsDir]);
+
+    // Stylesheet guards: Overview unread banner drops narrow --measure cap, dark ? card link lightens for contrast, and Couldn’t read tab-state lifts contrast.
+    const css = await readFile(join(process.cwd(), 'src/style.css'), 'utf8');
+    assert.match(css, /\.overview-line:has\(>\s*\.details-path-show\)\s*\{\s*max-width:\s*none;\s*\}/, 'Overview unread banner drops narrow --measure cap at desktop widths');
+    assert.match(css, /@media \(prefers-color-scheme: dark\)\s*\{\s*\.info-card > \.inline-link\s*\{\s*color:/, 'dark ? popover Show in folder link uses higher-contrast color');
+    assert.match(css, /\[role="rowgroup"\]:has\(>\s*\[data-section="unread"\]\)\s+\.tab-state\s*\{/, 'Couldn’t read tab-state lifts dark/light contrast');
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
