@@ -21,7 +21,7 @@ import { agentsKeptIn, hasCowork, holds, takesPlugins, type AgentTool } from './
 import { brandMark } from './brand.ts';
 import { shortBuild } from './values.ts';
 import type { DesktopApp, HarnessId, HomeView, InstructionFile, PluginsView, Snapshot } from './types.ts';
-import { caughtUpBand, resetTablesForHarness, itemsTable, emptyList } from './matrix.ts';
+import { caughtUpBand, resetTablesForHarness, itemsTable, emptyList, shortenPathIn } from './matrix.ts';
 import { kindSource } from './itemrow.ts';
 import { inLibrary } from './libraryrow.ts';
 import { aboutInstructions, blockingDraft, instructionBands, instructionCard, instructionsNotRead } from './instructionspage.ts';
@@ -214,7 +214,7 @@ function tabs(home: HomeView, tool: HarnessId) {
     if (!isKind(tab)) return undefined;
     if (!supports(home, tab, tool)) return { shown: '—', title: kindNotUsed(tool, tab) };
     if (home[tab]?.unread?.includes(tool)) {
-      const unread = kindUnreadText(home, tab, tool);
+      const unread = shortenPathIn(kindUnreadText(home, tab, tool), home[tab].unreadPaths?.[tool]);
       return { title: unread, unread };
     }
     const counted = tally(home, tab, tool), parts = partsOf(counted);
@@ -228,7 +228,8 @@ function tabs(home: HomeView, tool: HarnessId) {
         disabled: !!state.busy && state.harnessTab !== tab, title: info?.title,
         ...(info?.unread ? { 'aria-description': info.unread } : {}),
         onclick: () => goHarness(tool, tab),
-      }, tabLabel(tab), typeof info?.shown === 'number' && info.shown > 0 ? h('span.harness-tab-count', {}, String(info.shown)) : null);
+      }, tabLabel(tab), typeof info?.shown === 'number' && info.shown > 0 ? h('span.harness-tab-count', {}, String(info.shown))
+        : info?.unread ? h('span.harness-tab-unread', { 'aria-hidden': 'true' }, '?') : null);
     }));
 }
 

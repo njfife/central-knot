@@ -1155,9 +1155,11 @@ async function harnessFlow() {
       [await s.text('#harness-tab-skills .harness-tab-count'), await s.run(`document.getElementById('harness-tab-skills')?.title ?? null`)],
       ['15', '15 in Claude Code · 10 on · 2 found, not added · 3 from plugins']);
     await s.click('#harness-copilot-cli');
-    const copMcpUnread = await s.run(`(() => { const tab = document.getElementById('harness-tab-mcp'); return [!!tab?.querySelector('.harness-tab-count'), tab?.getAttribute('aria-description') ?? '', tab?.title ?? '']; })()`);
-    check('unreadable Copilot CLI MCP tab omits count badge and carries unread reason on aria-description and title',
-      copMcpUnread[0] === false && /mcp-config\.json could not be read as JSON/.test(copMcpUnread[1]) && copMcpUnread[1] === copMcpUnread[2], copMcpUnread);
+    const copMcpUnread = await s.run(`(() => { const tab = document.getElementById('harness-tab-mcp'); const u = tab?.querySelector('.harness-tab-unread'); return [!!tab?.querySelector('.harness-tab-count'), u?.textContent?.trim() ?? null, u?.getAttribute('aria-hidden') ?? null, tab?.getAttribute('aria-description') ?? '', tab?.title ?? '']; })()`);
+    check('unreadable Copilot CLI MCP tab shows amber ? badge, omits count badge, and carries shortened path on aria-description and title',
+      copMcpUnread[0] === false && copMcpUnread[1] === '?' && copMcpUnread[2] === 'true'
+        && copMcpUnread[3].includes('~/.copilot/mcp-config.json could not be read as JSON')
+        && !copMcpUnread[3].includes(sHome) && copMcpUnread[3] === copMcpUnread[4], copMcpUnread);
     await s.click('#harness-tab-mcp');
     const copMcpPath = join(sHome, '.copilot/mcp-config.json');
     const copMcpTabUnread = await s.run(`(() => {
@@ -1167,6 +1169,7 @@ async function harnessFlow() {
       const row = document.querySelector('.ov-row[data-key="${rowPart('', 'mcp', 'docs')}"]');
       const state = row?.querySelector('.tab-state');
       const mark = row?.querySelector('.tool-mark');
+      const marks = row?.querySelector('.tool-marks');
       return {
         bandText: band?.textContent?.trim() ?? '',
         monoText: mono?.textContent?.trim() ?? null,
@@ -1177,13 +1180,15 @@ async function harnessFlow() {
         stateText: state?.textContent?.trim() ?? null,
         stateTitle: state?.getAttribute('title') ?? '',
         markState: mark?.dataset.state ?? null,
+        markTitle: mark?.getAttribute('title') ?? '',
+        marksAria: marks?.getAttribute('aria-label') ?? '',
         inUnread: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="unread"]'),
         inAway: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="away"]'),
         unreadTitle: document.querySelector('[data-section="unread"] .ov-section-title')?.textContent?.trim() ?? null,
         unreadCard: document.getElementById('section-unread-info-card')?.textContent?.trim() ?? null,
       };
     })()`);
-    check('unreadable Copilot CLI MCP tab shortens warning path with Show in folder and shows Can’t read (no switch) on On library server under Couldn’t read (never Not in Copilot CLI)',
+    check('unreadable Copilot CLI MCP tab shortens warning path with Show in folder and shortens Can’t read + ! mark tooltips on On library server under Couldn’t read (never Not in Copilot CLI)',
       !copMcpTabUnread.bandText.includes(sHome)
         && copMcpTabUnread.monoText === '~/.copilot/mcp-config.json'
         && copMcpTabUnread.monoTitle === copMcpPath
@@ -1191,8 +1196,13 @@ async function harnessFlow() {
         && copMcpTabUnread.showText === 'Show in folder'
         && copMcpTabUnread.hasSwitch === false
         && copMcpTabUnread.stateText === 'Can’t read'
-        && /mcp-config\.json could not be read as JSON/.test(copMcpTabUnread.stateTitle)
+        && copMcpTabUnread.stateTitle.includes('~/.copilot/mcp-config.json could not be read as JSON')
+        && !copMcpTabUnread.stateTitle.includes(sHome)
         && copMcpTabUnread.markState === 'unseen'
+        && copMcpTabUnread.markTitle.includes('~/.copilot/mcp-config.json could not be read as JSON')
+        && !copMcpTabUnread.markTitle.includes(sHome)
+        && copMcpTabUnread.marksAria.includes('~/.copilot/mcp-config.json could not be read as JSON')
+        && !copMcpTabUnread.marksAria.includes(sHome)
         && copMcpTabUnread.inUnread === true
         && copMcpTabUnread.inAway === false
         && copMcpTabUnread.unreadTitle === 'Couldn’t read'
@@ -1203,11 +1213,68 @@ async function harnessFlow() {
     await s.click('#header-refresh');
     same('restoring Copilot CLI’s MCP file clears the unread badge/band/section and restores the live On switch on docs',
       [await s.text('#harness-tab-mcp .harness-tab-count'),
+        await s.exists('#harness-tab-mcp .harness-tab-unread'),
         await s.run(`document.getElementById('harness-tab-mcp')?.getAttribute('aria-description') ?? null`),
         await s.exists('.harness-tab-body .bands .details-path-show'),
         await s.exists('[data-section="unread"]'),
         await s.run(`document.getElementById('${rowPart('switch', 'mcp', 'docs')}')?.getAttribute('aria-checked') ?? null`)],
-      ['1', null, false, false, 'true']);
+      ['1', false, null, false, false, 'true']);
+    // Simultaneous unread Skills, MCP servers, Agents, and Plugins tabs all fit cleanly at 860×560 (sidebar open and rail) with zero overflow.
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      const cSkills = join(sHome, '.claude/skills'), cAgents = join(sHome, '.claude/agents');
+      const cJson = join(sHome, '.claude.json'), cPlugs = join(sHome, '.claude/plugins/installed_plugins.json');
+      const prevJson = readFileSync(cJson, 'utf8'), prevPlugs = readFileSync(cPlugs, 'utf8');
+      const hadAgentsDir = existsSync(cAgents);
+      mkdirSync(cAgents, { recursive: true });
+      try {
+        chmodSync(cSkills, 0o000);
+        chmodSync(cAgents, 0o000);
+        writeFileSync(cJson, '{ "mcpServers": { "bad": ');
+        writeFileSync(cPlugs, '{ "plugins": ');
+        await s.click('#harness-claude-cli');
+        await s.click('#header-refresh');
+        for (const rail of [false, true]) {
+          await sizeTo(s, 860, 560);
+          if (await s.run(`document.body.classList.contains('rail')`) !== rail) await s.click('#sidebar-toggle');
+          await s.settle();
+          const fit4 = await s.run(`(() => {
+            const list = document.querySelector('.harness-tabs');
+            const ids = ['skills', 'mcp', 'agents', 'plugins'];
+            const unreadOk = ids.every(id => {
+              const b = document.getElementById('harness-tab-' + id);
+              const u = b?.querySelector('.harness-tab-unread');
+              return !!b && !b.querySelector('.harness-tab-count') && u?.textContent?.trim() === '?' && u.getAttribute('aria-hidden') === 'true';
+            });
+            const tabs = [...document.querySelectorAll('.harness-tab')];
+            const labelsFit = tabs.every(b => {
+              const br = b.getBoundingClientRect();
+              if (b.scrollWidth > b.clientWidth + 1) return false;
+              for (const node of [...b.childNodes]) {
+                let r = null;
+                if (node.nodeType === 1) r = node.getBoundingClientRect();
+                else if (node.nodeType === 3 && node.textContent?.trim()) { const rng = document.createRange(); rng.selectNodeContents(node); r = rng.getBoundingClientRect(); }
+                if (r && (r.left < br.left - 1 || r.right > br.right + 1 || r.top < br.top - 1 || r.bottom > br.bottom + 1)) return false;
+              }
+              return true;
+            });
+            return { unreadOk, labelsFit, listFits: !!list && list.scrollWidth <= list.clientWidth + 1 };
+          })()`);
+          same(`simultaneous unread Skills/MCP/Agents/Plugins tabs fit at 860×560 (${rail ? 'rail' : 'sidebar open'}) with zero overflow`,
+            [fit4, await s.run(CUT_OFF)], [{ unreadOk: true, labelsFit: true, listFits: true }, []]);
+        }
+      } finally {
+        chmodSync(cSkills, 0o755);
+        chmodSync(cAgents, 0o755);
+        if (!hadAgentsDir) rmSync(cAgents, { recursive: true, force: true });
+        writeFileSync(cJson, prevJson);
+        writeFileSync(cPlugs, prevPlugs);
+        await fullSize(s);
+        if (await s.run(`document.body.classList.contains('rail')`)) await s.click('#sidebar-toggle');
+        await s.click('#harness-copilot-cli');
+        await s.click('#harness-tab-mcp');
+        await s.click('#header-refresh');
+      }
+    }
     // Overflowing unread list on Copilot CLI MCP tab: #jump-unread is visible beside #jump-plugins and clicking it scrolls & focuses [data-section="unread"].
     const claudeJsonPath = join(sHome, '.claude.json'), prevClaudeJson = readFileSync(claudeJsonPath, 'utf8');
     const copConfigPath = join(sHome, '.copilot/config.json'), hadCopConfig = existsSync(copConfigPath), prevCopConfig = hadCopConfig ? readFileSync(copConfigPath, 'utf8') : '';
@@ -1276,12 +1343,15 @@ async function harnessFlow() {
       const rr = row?.getBoundingClientRect(), cr = cell?.getBoundingClientRect(), tr = tag?.getBoundingClientRect(), fr = fileBtn?.getBoundingClientRect();
       return {
         rowH: rr ? Math.round(rr.height) : 0,
+        movedClass: !!row?.classList.contains('ov-row-moved'),
+        movedOnClass: !!row?.classList.contains('ov-row-moved-on'),
         pillText: pill?.textContent?.trim() ?? null,
         hasPut: !!document.getElementById('put-in-order'),
         inOffHeading: !!offHead,
         offHeadH: offHead ? Math.round(offHead.getBoundingClientRect().height) : 0,
         onHeadH: onHead ? Math.round(onHead.getBoundingClientRect().height) : 0,
         movedCueText: movedCue?.textContent?.trim() ?? null,
+        movedOnCueText: offHead?.querySelector('.ov-section-moved-on')?.textContent?.trim() ?? null,
         movedCueTitle: movedCue?.getAttribute('title') ?? null,
         onCueText: onCue?.textContent?.trim() ?? null,
         onCueTitle: onCue?.getAttribute('title') ?? null,
@@ -1293,9 +1363,9 @@ async function harnessFlow() {
         neighborAboutShown: (draft?.querySelector('.ov-name-about')?.offsetWidth ?? 0) > 0,
       };
     })()`);
-    same('at 860×560 sidebar open, long committed status on Harnesses omits Now on pill while keeping 40px height, Put in order, pinned Off + destination On headings with quiet moved cues (<=34px), visible ellipsized tag (>80px) inside bounds with full title, file button, focus, and neighbor description',
+    same('at 860×560 sidebar open, long committed status on Harnesses omits Now on pill while keeping 40px height, Put in order, pinned Off + destination On headings with quiet moved cues (<=34px), green rail/accent classes, visible ellipsized tag (>80px) inside bounds with full title, file button, focus, and neighbor description',
       [{ ...bench860, offHeadH: bench860.offHeadH <= 34, onHeadH: bench860.onHeadH <= 34 }, await s.run(CUT_OFF)],
-      [{ rowH: 40, pillText: null, hasPut: true, inOffHeading: true, offHeadH: true, onHeadH: true, movedCueText: '·1 now on', movedCueTitle: 'Kept in place so the list doesn’t move under you. Put in order moves it under On.', onCueText: '·1 still in Off', onCueTitle: 'Kept in place so the list doesn’t move under you. Put in order moves it here from Off.', tagInBounds: true, tagWide: true, tagTitleHasKeptOut: true, fileBtnIntact: true, focused: rowPart('switch', 'skills', 'bench-runner'), neighborAboutShown: true }, []]);
+      [{ rowH: 40, movedClass: true, movedOnClass: true, pillText: null, hasPut: true, inOffHeading: true, offHeadH: true, onHeadH: true, movedCueText: '·1 now on', movedOnCueText: '1 now on', movedCueTitle: 'Kept in place so the list doesn’t move under you. Put in order moves it under On.', onCueText: '·1 still in Off', onCueTitle: 'Kept in place so the list doesn’t move under you. Put in order moves it here from Off.', tagInBounds: true, tagWide: true, tagTitleHasKeptOut: true, fileBtnIntact: true, focused: rowPart('switch', 'skills', 'bench-runner'), neighborAboutShown: true }, []]);
     await sizeTo(s, 1316, 822);
     if (await s.run(`document.body.classList.contains('rail')`)) await s.click('#sidebar-toggle');
     await s.settle();
@@ -1303,7 +1373,7 @@ async function harnessFlow() {
       await s.run(`(document.querySelector(${JSON.stringify(`${benchSel} .ov-name-about`)})?.offsetWidth ?? 0) > 0`), true);
     await s.click('#put-in-order');
     await s.settle();
-    same('clicking Put in order clears the tool-tab moved cue', await s.exists('.ov-section-moved'), false);
+    same('clicking Put in order clears the tool-tab moved cue and row class', [await s.exists('.ov-section-moved'), await s.exists('.ov-row-moved')], [false, false]);
     same('no page errors, six-tool harnesses', s.pageErrors, []);
   } finally { await s.quit(); }
 
@@ -1599,12 +1669,13 @@ async function harnessFlow() {
     for (let tries = 0; tries < 40 && (await t.run(`document.querySelectorAll('.harness-seg').length`)) !== 6; tries++) await wait(100);
     await checkNav(6, 'tool page nav');
 
-    // Each row's switch on Claude Code's tab is Claude Code's (a plugin's row's too, which says Claude Code), routine marks stay blank while preserving accessible words and alignment, a 28×28 file icon, and all 6 tools in opened details.
+    // Each personal skill's switch on Claude Code's tab is Claude Code's, whole-plugin skills show calm static With plugin (no misleading switch, inline plugin controls when opened), routine marks stay blank while preserving accessible words and alignment, a 28×28 file icon, and all 6 tools in opened details.
     const tabMarks = await t.run(`(() => {
       const ord = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'skill-01')}"]');
       const plug = document.querySelector('.ov-plugin-row');
       const sw = ord?.querySelector('.switch');
       const pSw = plug?.querySelector('.switch');
+      const pState = plug?.querySelector('.tab-state');
       const fileBtn = ord?.querySelector('.row-file-btn')?.getBoundingClientRect();
       return {
         ordMarks: [...(ord?.querySelectorAll('.tool-mark') ?? [])].map(el => [el.dataset.tool ?? null, el.classList.contains('mark-blank')]),
@@ -1612,13 +1683,28 @@ async function harnessFlow() {
         ordAria: ord?.querySelector('.tool-marks')?.getAttribute('aria-label') ?? null,
         plugAriaHasTool: /Claude Code/.test(plug?.querySelector('.tool-marks')?.getAttribute('aria-label') ?? ''),
         swLabel: sw?.getAttribute('aria-label') ?? null,
-        pSwThisTool: /^plug-triage: on in Claude Code\\. Click to turn it off in Claude Code\\./.test(pSw?.getAttribute('aria-label') ?? ''),
+        plugHasSwitch: !!pSw,
+        plugState: pState?.textContent?.trim() ?? null,
+        plugStateTitle: pState?.getAttribute('title') ?? null,
         fileHit: !!(fileBtn && fileBtn.width >= 26 && fileBtn.height >= 26),
       };
     })()`);
-    same('Claude Code’s Skills tab suppresses routine marks while keeping accessible status, names Claude Code in each row’s switch, and sizes the file icon',
+    same('Claude Code’s Skills tab suppresses routine marks while keeping accessible status, shows static With plugin on whole-plugin skill rows, names Claude Code in personal switches, and sizes the file icon',
       tabMarks,
-      { ordMarks: [[null, true]], plugMarks: [[null, true]], ordAria: 'Claude Code: has the current version.', plugAriaHasTool: true, swLabel: 'skill-01 in Claude Code: on. Click to keep it out of Claude Code: its copy there goes, and Central Knot keeps it. OpenCode reads it from there too.', pSwThisTool: true, fileHit: true });
+      { ordMarks: [[null, true]], plugMarks: [[null, true]], ordAria: 'Claude Code: has the current version.', plugAriaHasTool: true, swLabel: 'skill-01 in Claude Code: on. Click to keep it out of Claude Code: its copy there goes, and Central Knot keeps it. OpenCode reads it from there too.', plugHasSwitch: false, plugState: 'With plugin', plugStateTitle: 'Claude Code has no switch for a single skill of a plugin (on with tool-kit). Open this row for plugin controls.', fileHit: true });
+    // Opening the 1-skill cached plugin row at narrow 860×560 exposes Claude Code's Whole plugin line and live switch inline right on Harnesses.
+    await sizeTo(t, 860, 560);
+    await t.click('.ov-plugin-row');
+    await t.settle();
+    const plugInline = await t.run(`(() => {
+      const det = document.querySelector('.ov-plugin-row + .details');
+      const line = [...(det?.querySelectorAll('.details-tool') ?? [])].find(el => el.querySelector('.details-tool-label')?.textContent?.trim() === 'Claude Code');
+      return { inline: !!det, lineText: line?.querySelector('.details-tool-line')?.textContent?.trim() ?? null, hasSwitch: !!line?.querySelector('[role="switch"]') };
+    })()`);
+    same('opening plug-triage at 860×560 opens inline details on Harnesses with Whole plugin line and switch, and nothing cut off',
+      [plugInline, await t.run(CUT_OFF)], [{ inline: true, lineText: 'Whole plugin', hasSwitch: true }, []]);
+    await t.click('.ov-plugin-row');
+    await fullSize(t);
 
     // skill-01's switch on Claude Code's tab keeps it out of Claude Code alone: its folder there goes, every other tool keeps its own,
     // OpenCode (which read Claude Code's folder) is given its own, and the result says so beside the way back, which stays in sight at
@@ -1661,14 +1747,21 @@ async function harnessFlow() {
     await ended();
     const pinnedOffHead = await t.run(`(() => {
       const head = document.querySelector('.ov-section[data-section="off"]');
-      return { hasPut: !!head?.querySelector('#put-in-order-off'), hasNote: !!head?.querySelector('.ov-section-reader-note') };
+      const r = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"]');
+      return {
+        hasPut: !!head?.querySelector('#put-in-order-off'),
+        hasNote: !!head?.querySelector('.ov-section-reader-note'),
+        movedOnCue: head?.querySelector('.ov-section-moved-on')?.textContent?.trim() ?? null,
+        movedClass: !!r?.classList.contains('ov-row-moved'),
+        movedOnClass: !!r?.classList.contains('ov-row-moved-on'),
+      };
     })()`);
-    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only, holds it at 40px height with Put in order and no Now on pill, updates its tag, and keeps Off heading quiet at 860',
+    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only, holds it at 40px height with Put in order, green rail/heading cue and no Now on pill, updates its tag, and keeps Off heading quiet at 860',
       [copyIn('.claude/skills', 'off-one'), copyIn('.copilot/skills', 'off-one'), copyIn('.codex/skills', 'off-one'), await pinnedRowPill('off-one'), await t.text(`.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag`), pinnedOffHead, await t.run(CUT_OFF)],
-      [true, false, false, { pill: null, h: 40, state: null, put: true }, 'On in Claude Code · also read by OpenCode', { hasPut: false, hasNote: false }, []]);
+      [true, false, false, { pill: null, h: 40, state: null, put: true }, 'On in Claude Code · also read by OpenCode', { hasPut: false, hasNote: false, movedOnCue: '1 now on', movedClass: true, movedOnClass: true }, []]);
     await t.click('#outcome-undo');
     await ended();
-    same('and its Undo turns it off again and clears Put in order', [copyIn('.claude/skills', 'off-one'), (await pinnedRowPill('off-one')).put], [false, false]);
+    same('and its Undo turns it off again and clears Put in order and displaced cues', [copyIn('.claude/skills', 'off-one'), (await pinnedRowPill('off-one')).put, await t.exists('.ov-row-moved'), await t.exists('.ov-section-moved-on')], [false, false, false, false]);
     await t.run(`document.querySelector('#outcome-dismiss')?.click()`);
     await fullSize(t);
 
@@ -16836,8 +16929,8 @@ fs.writeFileSync(record, JSON.stringify(now));
   /** While `hold` is there, Claude Code's stand-in waits before any plugin command: a plugin click stays running, however long. */
   const hold = () => writeFileSync(join(home, 'hold'), ''), letGo = () => rmSync(join(home, 'hold'), { force: true });
   /**
-   * Holds the page's run of clicks open, however far apart the clicks after it land: a click on plug-03's skill on Claude Code's
-   * Skills tab (a place of its own, so not a click of the Library's run), whose command waits (hold), so each click made after it
+   * Holds the page's run of clicks open, however far apart the clicks after it land: a click on plug-03 on Claude Code's
+   * Plugins tab (a place of its own, so not a click of the Library's run), whose command waits (hold), so each click made after it
    * waits its turn behind it. Let go, it fails (the stand-in has no disable for plug-03) and changes nothing. It ends on the Library's MCP
    * servers, the list at its top.
    */
@@ -16845,8 +16938,9 @@ fs.writeFileSync(record, JSON.stringify(now));
     hold();
     await a.click('#nav-harnesses');
     await a.click('#harness-claude-cli');
-    await a.click('#harness-tab-skills');
-    await a.run(`document.querySelector('.ov-row[data-key$="/plug-03-skill"] .switch').click()`);
+    await a.click('#harness-tab-plugins');
+    for (let tries = 0; tries < 50 && !(await a.exists(`button[role="switch"][aria-label="plug-03 in Claude Code"]`)); tries++) await wait(100);
+    await a.run(`document.querySelector('button[role="switch"][aria-label="plug-03 in Claude Code"]').click()`);
     await a.run(openKindNow('mcp'));
     for (let tries = 0; tries < 50 && !(await a.exists(`#${rowPart('switch', 'mcp', 'srv-30')}`)); tries++) await wait(100);
   };
@@ -17258,7 +17352,9 @@ fs.writeFileSync(record, JSON.stringify(now));
     await a.shot(`rows-plugins-states-${width}`);
     const whileRunning = await heights();
     await done();
-    const noted = await a.all('[data-plugin] .plugin-click', 'e.closest("[data-plugin]").dataset.plugin + " " + e.dataset.click');
+    // holdRun's failed plug-03 click ran on Claude Code's Plugins tab under Harnesses, a place of its own: its note stays on plug-03's row
+    // here until a run starts on that place again (clicklist.ts runAt), so only the notes of this list's own clicks are counted.
+    const noted = (await a.all('[data-plugin] .plugin-click', 'e.closest("[data-plugin]").dataset.plugin + " " + e.dataset.click')).filter(note => !note.startsWith('plug-03 '));
     tall.push([width, noted, ...[whileWaiting, whileRunning, await heights()].map(now => Object.keys(now).filter(name => now[name] !== heightsBefore[name]))]);
   }
   same('through a list of clicks with one failure, every row keeps its height, at the four sizes', tall, [SMALLEST, [1280], [1728], [2560]].map(([width]) => [width, clicked(width).sort().map(name => `${name} ended`), [], [], []]));
@@ -18900,13 +18996,25 @@ async function overviewFlow() {
   await a.click('#overview-tool-claude-cli');
   await a.click('#harness-tab-plugins');
   for (let tries = 0; tries < 50 && /Reading marketplaces/.test(await a.text('#harness-body') ?? ''); tries++) await wait(100);
-  const tabUnread = [await a.text('#harness-tab-plugins'), await a.run(`document.querySelector('#harness-tab-plugins')?.title ?? ''`), await a.text('#harness-body')];
+  const tabUnread = await a.run(`(() => {
+    const tab = document.querySelector('#harness-tab-plugins'), u = tab?.querySelector('.harness-tab-unread');
+    return {
+      label: tab?.firstChild?.textContent?.trim() ?? '',
+      hasCount: !!tab?.querySelector('.harness-tab-count'),
+      unreadBadge: u?.textContent?.trim() ?? null,
+      unreadHidden: u?.getAttribute('aria-hidden') ?? null,
+      title: tab?.title ?? '',
+      body: document.querySelector('#harness-body')?.textContent ?? '',
+    };
+  })()`);
   await a.click('#nav-overview');
   writeFileSync(installed, installedText);
   await a.click('#header-refresh');
   same('Claude Code’s MCP file unread: problem at top, per-cell ? infoMark with card, no tools key, and MCP card says nothing of sync', unreadMcp, [true, '?', true, false, null]);
   same('Claude Code’s plugin record unread: per-cell ? infoMark explains why, with no #overview-tools-key', unreadPlugins, ['?', 'What Claude Code has installed isn’t known: its own record of its plugins couldn’t be read.', false]);
-  check('and its Plugins tab says what it has isn’t known: no count, no nought in its tooltip, never “No plugins”', tabUnread[0]?.trim() === 'Plugins' && !/\b0\b/.test(tabUnread[1]) && /isn’t known/.test(tabUnread[2] ?? '') && !/No plugins/.test(tabUnread[2] ?? ''), tabUnread);
+  check('and its Plugins tab shows amber ? badge with no count, no nought in its tooltip, and never “No plugins”',
+    tabUnread.label === 'Plugins' && tabUnread.hasCount === false && tabUnread.unreadBadge === '?' && tabUnread.unreadHidden === 'true'
+      && !/\b0\b/.test(tabUnread.title) && /isn’t known/.test(tabUnread.body) && !/No plugins/.test(tabUnread.body), tabUnread);
   same('no page errors, the Overview’s truths', a.pageErrors, []);
   await a.quit();
   // Unreadable skills folder (POSIX non-root): named on Overview, Library and Harnesses infoMark, and clears after unlock and Refresh.
@@ -18966,16 +19074,21 @@ async function overviewFlow() {
       await shotAt(u, 'library-unread-skills-860-light', SMALLEST, 'light');
       await u.click('#nav-harnesses');
       await u.click('#harness-codex-cli');
-      const expectedUnread = `Codex’s skills folder ${unreadCodex} is there but could not be read. Nothing changes there until it reads again.`;
+      const expectedUnread = 'Codex’s skills folder …/.codex/skills is there but could not be read. Nothing changes there until it reads again.';
       const harnessUnread = await u.run(`(() => {
         const tab = document.getElementById('harness-tab-skills');
+        const unreadBadge = tab?.querySelector('.harness-tab-unread');
         const bands = document.querySelector('.harness-tab-body .bands');
         const mono = bands?.querySelector('.mono');
         const show = bands?.querySelector('.details-path-show');
         const row = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'notes')}"]');
         const state = row?.querySelector('.tab-state');
+        const mark = row?.querySelector('.tool-mark');
+        const marks = row?.querySelector('.tool-marks');
         return {
           hasCount: !!tab?.querySelector('.harness-tab-count'),
+          unreadBadge: unreadBadge?.textContent?.trim() ?? null,
+          unreadHidden: unreadBadge?.getAttribute('aria-hidden') ?? null,
           ariaDesc: tab?.getAttribute('aria-description') ?? null,
           title: tab?.title ?? null,
           bandText: bands?.textContent?.trim() ?? '',
@@ -18985,15 +19098,19 @@ async function overviewFlow() {
           hasSwitch: !!row?.querySelector('[role="switch"]'),
           stateText: state?.textContent?.trim() ?? null,
           stateTitle: state?.getAttribute('title') ?? null,
+          markTitle: mark?.getAttribute('title') ?? null,
+          marksAria: marks?.getAttribute('aria-label') ?? null,
           inUnread: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="unread"]'),
           inAway: !!row?.closest('[role="rowgroup"]')?.querySelector('[data-section="away"]'),
           unreadTitle: document.querySelector('[data-section="unread"] .ov-section-title')?.textContent?.trim() ?? null,
         };
       })()`);
-      check('Harnesses Codex Skills tab omits count, shortens warning path with Show in folder, and shows Can’t read (no switch) on managed skill row under Couldn’t read',
-        harnessUnread.hasCount === false && harnessUnread.ariaDesc === expectedUnread && harnessUnread.title === expectedUnread
+      check('Harnesses Codex Skills tab shows amber ? badge, omits count, shortens warning path and tooltips (never raw path), and shows Can’t read (no switch) on managed skill row under Couldn’t read',
+        harnessUnread.hasCount === false && harnessUnread.unreadBadge === '?' && harnessUnread.unreadHidden === 'true'
+          && harnessUnread.ariaDesc === expectedUnread && harnessUnread.title === expectedUnread
           && !harnessUnread.bandText.includes(unreadCodex) && harnessUnread.monoText === '…/.codex/skills' && harnessUnread.monoTitle === unreadCodex
           && harnessUnread.showText === 'Show in folder' && harnessUnread.hasSwitch === false && harnessUnread.stateText === 'Can’t read' && harnessUnread.stateTitle === expectedUnread
+          && harnessUnread.markTitle === `Codex: ${expectedUnread}` && harnessUnread.marksAria === `Codex: ${expectedUnread}`
           && harnessUnread.inUnread === true && harnessUnread.inAway === false && harnessUnread.unreadTitle === 'Couldn’t read',
         harnessUnread);
       await shotAt(u, 'harnesses-unread-skills-1316-dark', [1316, 819], 'dark');
@@ -19004,6 +19121,7 @@ async function overviewFlow() {
       const bands = document.querySelector('.harness-tab-body .bands');
       const sw = document.getElementById('${rowPart('switch', 'skills', 'notes')}');
       return {
+        hasUnreadBadge: !!document.querySelector('#harness-tab-skills .harness-tab-unread'),
         hasAriaDesc: !!document.getElementById('harness-tab-skills')?.getAttribute('aria-description'),
         hasShortPath: (bands?.textContent ?? '').includes('…/.codex/skills'),
         hasShow: !!bands?.querySelector('.details-path-show'),
@@ -19018,9 +19136,9 @@ async function overviewFlow() {
     })()`);
     await u.click('#nav-overview');
     const clearedOv = [await u.exists('#overview-skills-problem-0'), !(await u.exists('#overview-codex-cli-skills-unread'))];
-    same('once the skills folder is readable again and refreshed, Overview, Library and Harnesses warnings and Show in folder clear and Codex skill switch returns',
+    same('once the skills folder is readable again and refreshed, Overview, Library and Harnesses warnings, tab ? badge and Show in folder clear and Codex skill switch returns',
       [afterUnlockHarness, afterUnlockLib, ...clearedOv],
-      [{ hasAriaDesc: false, hasShortPath: false, hasShow: false, hasUnreadSection: false, switchOn: 'true' }, { hasShortPath: false, hasShow: false }, false, true]);
+      [{ hasUnreadBadge: false, hasAriaDesc: false, hasShortPath: false, hasShow: false, hasUnreadSection: false, switchOn: 'true' }, { hasShortPath: false, hasShow: false }, false, true]);
     same('no page errors, unreadable skills folder', u.pageErrors, []);
     await u.quit();
   }
@@ -38270,15 +38388,17 @@ async function libraryToolbarFlow() {
         focused: el?.id ?? null,
         visible: !!er && !!v && er.top >= v.top && er.bottom <= v.bottom && er.height > 0,
         rowH: Math.round(r?.getBoundingClientRect().height ?? 0),
+        movedClass: !!r?.classList.contains('ov-row-moved'),
+        movedOnClass: !!r?.classList.contains('ov-row-moved-on'),
         inOn: !!r?.closest('[role="rowgroup"]')?.querySelector('[data-section="on"]'),
         swOn: r?.querySelector('[role="switch"]')?.getAttribute('aria-checked') ?? null,
         pill: pill?.textContent?.trim() ?? null,
         putTitle: put?.getAttribute('title') ?? null,
       };
     })()`);
-    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, Harnesses title and tool strip, On heading with quiet moved cue at unchanged height, row held under On with no Now off pill at unchanged 40px row height, toolbar Put in order with hover, and visible switch focus inside the scroll viewport',
-      [tabPin.barH, tabPin.titleShown, tabPin.stripShown, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.movedCue, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.inOn, tabPin.swOn, tabPin.pill, tabPin.putTitle, await a.run(CUT_OFF)],
-      [48, true, true, onHeadH, false, '·1 not in Claude Code', rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, true, 'false', null,
+    same('tool-tab toggle at 860×560 sidebar open keeps 48px .header-bar, Harnesses title and tool strip, On heading with quiet moved cue at unchanged height, row held under On with .ov-row-moved (not -on) and no Now off pill at unchanged 40px row height, toolbar Put in order with hover, and visible switch focus inside the scroll viewport',
+      [tabPin.barH, tabPin.titleShown, tabPin.stripShown, tabPin.headH, tabPin.hasHeadingPinNote, tabPin.movedCue, tabPin.focused, tabPin.visible, tabPin.rowH, tabPin.movedClass, tabPin.movedOnClass, tabPin.inOn, tabPin.swOn, tabPin.pill, tabPin.putTitle, await a.run(CUT_OFF)],
+      [48, true, true, onHeadH, false, '·1 not in Claude Code', rowPart('switch', 'skills', 'workflow-01'), true, beforeRowH, true, false, true, 'false', null,
         'Moves the rows you just changed under their new headings.', []]);
     // Tab from the held row reaches the next row's switch cleanly inside the scroll viewport.
     let reached = '';
@@ -38313,30 +38433,33 @@ async function libraryToolbarFlow() {
       return {
         putGone: !document.getElementById('put-in-order'),
         pillGone: !document.querySelector(${JSON.stringify(rowSel)} + ' .row-now'),
+        movedGone: !document.querySelector('.ov-row-moved'),
         inAway: [...document.querySelectorAll('.ov-section[data-section="away"] ~ .ov-row[data-key]')].some(n => n.dataset.key === ${JSON.stringify(rowPart('', 'skills', 'workflow-01'))}),
         focusThere: !!el && el !== document.body && el.isConnected && !el.disabled && !!r && r.width > 0 && r.height > 0,
         focusedId: el?.id ?? null,
       };
     })()`);
-    same('keyboard Put in order on the tool tab regroups workflow-01 into Not in Claude Code, keeps zero .row-now pills, and keeps focus on an existing visible control',
-      afterPut, { putGone: true, pillGone: true, inAway: true, focusThere: true, focusedId: 'item-from' });
-    // Turning it back on while under Not in Claude Code holds it there without a Now on pill and shows toolbar Put in order at unchanged 40px row height.
+    same('keyboard Put in order on the tool tab regroups workflow-01 into Not in Claude Code, clears .ov-row-moved, keeps zero .row-now pills, and keeps focus on an existing visible control',
+      afterPut, { putGone: true, pillGone: true, movedGone: true, inAway: true, focusThere: true, focusedId: 'item-from' });
+    // Turning it back on while under Not in Claude Code holds it there without a Now on pill, carries green moved-on cue, and shows toolbar Put in order at unchanged 40px row height.
     await a.click(`#${rowPart('switch', 'skills', 'workflow-01')}`);
     await done(a);
-    same('turning workflow-01 back on while held under Not in Claude Code omits Now on pill and shows toolbar Put in order at 40px height with nothing cut off',
+    same('turning workflow-01 back on while held under Not in Claude Code omits Now on pill, carries .ov-row-moved-on + green heading cue, and shows toolbar Put in order at 40px height with nothing cut off',
       [await a.run(`document.querySelector(${JSON.stringify(rowSel)} + ' .ov-name-main .row-now')?.textContent?.trim() ?? null`),
         await a.run(`!!document.querySelector(${JSON.stringify(rowSel)})?.closest('[role="rowgroup"]')?.querySelector('[data-section="away"]')`),
+        await a.run(`document.querySelector(${JSON.stringify(rowSel)})?.classList.contains('ov-row-moved-on') ?? false`),
+        await a.run(`document.querySelector('.ov-section[data-section="away"] .ov-section-moved-on')?.textContent?.trim() ?? null`),
         await a.run(`document.getElementById('${rowPart('switch', 'skills', 'workflow-01')}')?.getAttribute('aria-checked') ?? null`),
         await a.exists('#put-in-order'),
         await a.run(`Math.round(document.querySelector(${JSON.stringify(rowSel)}).getBoundingClientRect().height)`),
         await a.run(CUT_OFF)],
-      [null, true, 'true', true, beforeRowH, []]);
+      [null, true, true, '1 now on', 'true', true, beforeRowH, []]);
     await tabShots('tab-now-on');
     await a.click('#put-in-order');
     await done(a);
-    same('Put in order on the tool tab regroups workflow-01 into On and clears Put in order',
-      [await a.exists('#put-in-order'), await a.exists(`${rowSel} .row-now`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'workflow-01')}')?.getAttribute('aria-checked')`)],
-      [false, false, 'true']);
+    same('Put in order on the tool tab regroups workflow-01 into On and clears Put in order and displaced cues',
+      [await a.exists('#put-in-order'), await a.exists(`${rowSel} .row-now`), await a.exists('.ov-row-moved'), await a.exists('.ov-section-moved-on'), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'workflow-01')}')?.getAttribute('aria-checked')`)],
+      [false, false, false, false, 'true']);
   });
   await openKind(a, 'all');
   // 7. Long source name never pushes From anywhere out of sight at 860 or 1316: label elides with full hover title, clear stays whole (both standalone and combined empty band).
