@@ -34734,7 +34734,8 @@ async function pluginAloneFlow() {
 /**
  * On a tool's tab, Turn the plugin off / on of an item that tool loads only whole is that tool's own switch for the plugin and
  * nothing else (pluginline.ts hasIt's `turn`, app.ts runSwitches by each tool's own setting): release-helper installed in Claude
- * Code from a marketplace it registers, its only whole install, and release-notes put alone in Codex. Turn the plugin off on
+ * Code from a marketplace it registers, its only whole install, and release-notes put alone in Codex. On Codex's Skills tab,
+ * Claude Code's line in the opened row turns nothing (only a tool's own line turns its plugin on its tab). Turn the plugin off on
  * Claude Code's Skills tab turns Claude Code's setting alone; Codex's copy, Central Knot's records and History stay as they were,
  * through the click and through its Undo.
  */
@@ -34768,6 +34769,22 @@ async function tabWholeTurnFlow() {
   await until(() => existsSync(codexCopy));
   await idle();
   same('release-notes put alone in Codex, release-helper on in Claude Code', [existsSync(codexCopy), enabledInClaude() !== false], [true, true]);
+  // On Codex's Skills tab its opened row shows Claude Code's line, which turns nothing there: its state, and where it is turned on hover.
+  await a.click('#nav-harnesses');
+  await a.click('#harness-codex-cli');
+  await a.click('#harness-tab-skills');
+  await until(() => a.exists(byId(rowPart('open', 'skills', 'release-notes'))));
+  await a.click(byId(rowPart('open', 'skills', 'release-notes')));
+  await until(() => a.exists('.details .details-tool'));
+  const claudeOnCodexTab = await a.run(`(() => {
+    const line = [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label strong')?.textContent === 'Claude Code');
+    return line ? { controls: line.querySelectorAll('button, [role="switch"]').length, text: line.querySelector('.details-tool-line')?.textContent?.trim() ?? null,
+      hover: line.querySelector('.details-tool-line [title]')?.getAttribute('title') ?? null } : null;
+  })()`);
+  same('on Codex’s tab, Claude Code’s line in the opened row has no control: its state, and where it is turned on hover', claudeOnCodexTab,
+    { controls: 0, text: 'With the plugin · 1 other skill', hover: 'Turn it on Claude Code’s tab or in the Library.' });
+  same('and nothing was written meanwhile', [existsSync(codexCopy), enabledInClaude() !== false], [true, true]);
+  await a.click(byId(rowPart('open', 'skills', 'release-notes')));
   // On Claude Code's Skills tab: the row says With plugin; its line turns the plugin there.
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');

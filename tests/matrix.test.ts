@@ -4258,11 +4258,28 @@ const makeUnlistedHome = ({ claudeOff = false, copilotOff = false, allowed = tru
       tool: 'copilot-cli', plugin: 'vers-kit', marketName: 'vers-mkt', version: '0.2.0', off: false, listed: false,
       items: [{ kind: 'skill', name: 'vers-b', description: 'Vers B.' }],
     },
-    // A plugin that is one skill alone, from a marketplace Claude Code registers, listed.
+    // A plugin that is one skill alone, from a marketplace Claude Code and Copilot CLI register, listed, in both.
     {
       tool: 'claude-cli', plugin: 'solo-kit', source: '/listed-mkt', marketName: 'listed-mkt', version: '1.0.0', off: false, listed: true,
       items: [{ kind: 'skill', name: 'solo-a', description: 'Solo A.' }],
     },
+    {
+      tool: 'copilot-cli', plugin: 'solo-kit', source: '/listed-mkt', marketName: 'listed-mkt', version: '1.0.0', off: false, listed: true,
+      items: [{ kind: 'skill', name: 'solo-a', description: 'Solo A.' }],
+    },
+    // listed-kit in Copilot CLI too, whose skills each have a switch of their own there.
+    {
+      tool: 'copilot-cli', plugin: 'listed-kit', source: '/listed-mkt', marketName: 'listed-mkt', version: '1.0.0', off: false, listed: true,
+      items: [
+        { kind: 'skill', name: 'listed-a', description: 'Listed A.' },
+        { kind: 'skill', name: 'listed-b', description: 'Listed B.' },
+      ],
+    },
+    // off-kit: on in Claude Code, off in Copilot CLI (whose skills have switches of their own), listed, its box free to turn it on there.
+    ...(['claude-cli', 'copilot-cli'] as const).map(tool => ({
+      tool, plugin: 'off-kit', source: '/listed-mkt', marketName: 'listed-mkt', version: '1.0.0', off: tool === 'copilot-cli', listed: true,
+      items: [{ kind: 'skill' as const, name: 'off-a', description: 'Off A.' }, { kind: 'skill' as const, name: 'off-b', description: 'Off B.' }],
+    })),
     // Installed from the Anthropic Directory (no marketplace source).
     {
       tool: 'claude-cli', plugin: 'dir-kit', marketName: 'anthropic-plugin-directory', version: '1.0.0', off: false, listed: false,
@@ -4310,9 +4327,14 @@ const listedMarketView: PluginsView = {
     },
     {
       source: '/listed-mkt', name: 'listed-mkt', kind: 'folder', sourceLabel: '/listed-mkt', origins: ['central-knot'], readAt: OLD_AT,
-      plugins: [{ name: 'listed-kit', description: 'Listed.' }, { name: 'solo-kit', description: 'Solo.' }],
-      states: { 'listed-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p3' } }, 'solo-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p6' } } },
-      switches: { 'listed-kit': { entry: { id: 'e1', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } },
+      plugins: [{ name: 'listed-kit', description: 'Listed.' }, { name: 'solo-kit', description: 'Solo.' }, { name: 'off-kit', description: 'Off.' }],
+      states: {
+        'listed-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p3' }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/p7' } },
+        'solo-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p6' }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/p8' } },
+        'off-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p9' }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/p10', off: true } },
+      },
+      switches: { 'listed-kit': { entry: { id: 'e1', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } },
+        'off-kit': { entry: { id: 'e3', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'off-kit', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true }, 'copilot-cli': { wanted: true, has: 'whole', takes: true } } } },
     },
   ],
 } as unknown as PluginsView;
@@ -4410,7 +4432,7 @@ test('on a tool’s tab a whole-plugin item’s line turns the plugin as its row
     assert.equal(textOf(findById(tab, `line-${dirKey}-claude-cli`)!), 'Turn the plugin off', 'a Directory copy is turned by Claude Code’s own setting');
 
     // 5. From a marketplace Claude Code registers, whose listing has it: its row promises the controls its line has, Turn the plugin
-    // off (by the plugins record, as its row's switch was) and Uninstall….
+    // off by Claude Code's own setting, and no Uninstall… on a tool's tab (the Library and the Plugins tab have it).
     const listedKey = 'skills-listed-kit@listed-mkt/listed-a';
     assert.equal(findNode(findNode(drawTab('skills', 'claude-cli'), el => el.attrs['data-key'] === listedKey)!, el => el.classList.contains('tab-state'))?.attrs.title,
       'Claude Code has no switch for a single skill of a plugin (on with listed-kit). Open this row for plugin controls.');
@@ -4418,7 +4440,7 @@ test('on a tool’s tab a whole-plugin item’s line turns the plugin as its row
     tab = drawTab('skills', 'claude-cli');
     const listedBtn = findById(tab, `line-${listedKey}-claude-cli`)!;
     assert.equal(textOf(listedBtn), 'Turn the plugin off');
-    assert.ok(findById(tab, `uninstall-${listedKey}-claude-cli`), 'listed multi-item copy retains Uninstall control');
+    assert.equal(findById(tab, `uninstall-${listedKey}-claude-cli`), undefined, 'no Uninstall… on a tool’s tab');
     // Its click and its Undo are Claude Code's own setter with the copy's source and installed id, never the plugins record's turn.
     sentToMain.plugins.length = 0;
     turnCalls.length = 0;
@@ -4505,13 +4527,51 @@ test('a plugin its registered marketplace dropped (the listing’s gone mark): C
     const tab = drawTab('skills', 'claude-cli');
     const lineOf = (tool: string) => findNode(findAll(tab, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === tool)!, el => el.classList.contains('details-tool-line'))!;
     const hoverOf = (tool: string) => findNode(lineOf(tool), el => el.attrs.title !== undefined)?.attrs.title;
+    // Copilot CLI's own record of its plugins isn't in this view (its mark `unknown`): what it has isn't known, so no "Not installed".
     assert.deepEqual([textOf(lineOf('Copilot CLI')), hoverOf('Copilot CLI')],
-      ['Can’t install here', 'Not installed in Copilot CLI. Its marketplace “gone-mkt” no longer lists gone-kit, so it can’t be installed from here.']);
+      ['Can’t install here', 'Its marketplace “gone-mkt” no longer lists gone-kit, so it can’t be installed from here.']);
     assert.deepEqual([textOf(lineOf('Pi')), hoverOf('Pi')],
       ['Can’t put its items here', 'Pi takes no plugins, and its marketplace “gone-mkt” no longer lists gone-kit, so its items can’t be put there.']);
     assert.equal(textOf(findById(tab, `line-${goneKey}-claude-cli`)!), 'Turn the plugin off', 'Claude Code turns its copy by its own setting, listed or not');
     assert.equal(findNode(findNode(tab, el => el.attrs['data-key'] === goneKey)!, el => el.classList.contains('tab-state'))?.attrs.title,
       'Claude Code has no switch for a single skill of a plugin (on with gone-kit). Open this row for plugin controls.');
+  });
+});
+
+test('on a tool’s tab only that tool’s own line has a control, every other line its state and where it is turned: a plugin of many items, one of a single item, and an off plugin whose items have switches of their own', async () => {
+  await wholePluginTab(async drawTab => {
+    const opened = (kind: 'skills' | 'agents', tool: HarnessId, key: string) => {
+      Object.assign(app, { harness: tool, harnessTab: kind });
+      press(findById(drawTab(kind, tool), `open-${key}`));
+      const tab = drawTab(kind, tool);
+      const lines = findAll(tab, el => el.classList.contains('details-tool'));
+      const named = (line: FakeNode) => textOf(findNode(line, n => n.classList.contains('details-tool-label'))!);
+      const controls = Object.fromEntries(lines.map(line => [named(line), findAll(line, el => el.tag === 'button' || el.attrs.role === 'switch').length]));
+      const said = (tool: string) => { const line = lines.find(each => named(each) === tool)!; const text = findNode(line, el => el.classList.contains('details-tool-line'))!;
+        return [textOf(text), findNode(text, el => el.attrs.title !== undefined)?.attrs.title ?? findNode(line, el => el.classList.contains('tool-switch') && el.attrs.title !== undefined)?.attrs.title]; };
+      press(findById(tab, `open-${key}`));
+      return { controls, said };
+    };
+    const none = { Codex: 0, Pi: 0, OpenCode: 0 };
+    // Many items: on Claude Code's tab its own turn; Copilot CLI's skill switch is said, not drawn.
+    let line = opened('skills', 'claude-cli', 'skills-listed-kit@listed-mkt/listed-a');
+    assert.deepEqual(line.controls, { 'Claude Code': 1, 'Copilot CLI': 0, ...none });
+    assert.deepEqual(line.said('Copilot CLI'), ['', 'Turn it on Copilot CLI’s tab or in the Library.']);
+    // …and on Copilot CLI's tab its own skill switch; Claude Code's turn is said, not drawn.
+    line = opened('skills', 'copilot-cli', 'skills-listed-kit@listed-mkt/listed-a');
+    assert.deepEqual(line.controls, { 'Claude Code': 0, 'Copilot CLI': 1, ...none });
+    assert.deepEqual(line.said('Claude Code'), ['With the plugin · 1 other skill', 'Turn it on Claude Code’s tab or in the Library.']);
+    // One item: on Copilot CLI's tab Claude Code's Whole plugin switch is said, not drawn.
+    line = opened('skills', 'copilot-cli', 'skills-solo-kit@listed-mkt/solo-a');
+    assert.deepEqual(line.controls, { 'Claude Code': 0, 'Copilot CLI': 1, ...none });
+    assert.deepEqual(line.said('Claude Code'), ['Whole plugin', 'Turn it on Claude Code’s tab or in the Library.']);
+    // An off plugin whose items have switches of their own: on its own tab, no Turn the plugin on (the plugins record's let-in), its state only.
+    line = opened('skills', 'copilot-cli', 'skills-off-kit@listed-mkt/off-a');
+    assert.deepEqual(line.controls, { 'Claude Code': 0, 'Copilot CLI': 0, ...none });
+    assert.deepEqual(line.said('Copilot CLI'), ['Installed', 'Turn the plugin on in the Library.']);
+    line = opened('skills', 'claude-cli', 'skills-off-kit@listed-mkt/off-a');
+    assert.deepEqual(line.controls, { 'Claude Code': 1, 'Copilot CLI': 0, ...none });
+    assert.deepEqual(line.said('Copilot CLI'), ['Installed', 'Turn it on Copilot CLI’s tab or in the Library.']);
   });
 });
 

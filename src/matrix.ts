@@ -160,8 +160,9 @@ export function lineFacts(kind: PartKind, plugin: string, marketName: string, to
     ? knownSource ?? undefined
     : through?.install.source ?? installed?.source ?? state.home?.pluginItems?.find(install => install.plugin === plugin && install.marketName === marketName && install.source)?.source;
   const box = lineBox(plugin, marketName, known, tool), yours = withYours && state.home ? yoursIn(state.home, plugin, marketName, tool, takesPlugins(tool) ? undefined : box.parts?.skillNames) : undefined;
-  const dropped = !!box.entry && cantInstallAgain(box.entry, plugin) === 'gone';
-  return { tool, kind, plugin, marketName, through, installed, box: box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}), ...(dropped ? { dropped } : {}) };
+  const dropped = !!box.entry && cantInstallAgain(box.entry, plugin) === 'gone', unknownHere = box.mark === 'unknown';
+  return { tool, kind, plugin, marketName, through, installed, box: box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}),
+    ...(dropped ? { dropped } : {}), ...(unknownHere ? { unknownHere } : {}) };
 }
 /** A tool's line's facts as lineFacts reads them: with the listing's source a turn names, and the listing (`entry`) its Uninstall… acts on. */
 type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
@@ -173,8 +174,9 @@ const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?
  * names its act, and Uninstall… where the tool has the plugin installed whole (lineUninstall, its question drawn under the line);
  * beside Put only <item> here, the whole plugin's placement as a quiet second act after its words (`alt`); while its click waits or
  * runs, what it is doing, then its result with its Undo (resultLine: pluginstate.ts LineResult). Every button waits its turn in the
- * page's list (turnFromLine), but for a `turn` (on a tool's own tab, `asSwitch`: Turn the plugin off / on of an item it loads whole),
- * applied at once by that tool's own setting alone, as a whole-plugin switch there is (switchPluginItem `byTool`). `t`: the table a
+ * page's list (turnFromLine). On a tool's tab (`tab`) only that tool's own line has a control, and no Uninstall…: a `turn` (Turn the
+ * plugin off / on of an item it loads whole) or a whole-plugin switch applied at once by that tool's own setting alone
+ * (switchPluginItem `byTool`), or an item's own switch; every other line says its state (pluginline.ts onTab). `t`: the table a
  * plugin's row is drawn in, whose details Put only keeps open (keepOpenAcross).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t?: Table) {
@@ -186,7 +188,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
     item: { kind: facts.kind, name }, ...(facts.yours?.length ? { yours: facts.yours } : {}), ...(only ? { only } : {}), page: 'library' });
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
-  const [uninstall, question] = lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall')), t);
+  const [uninstall, question] = t?.tool ? [null, null] : lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall')), t);
   const entry = facts.entry, listedPlugin = entry?.plugins.find(each => each.name === facts.plugin);
   const toolState = entry && stateOf(entry, facts.plugin, facts.tool);
   const exactListing = viewCurrent() && !!entry && !!listedPlugin && !entry.stale && !entry.problem
@@ -211,7 +213,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     const detail = ready ? shownDetail(detailKey) : undefined;
     if (detail && detail.offered && !detail.problem) offeredItems = detail.offeredItems;
   }
-  const control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(rowSurvivesUninstall ? { rowSurvivesUninstall } : {}), ...(offeredItems ? { offeredItems } : {}), asSwitch: t?.tool === facts.tool });
+  const control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(rowSurvivesUninstall ? { rowSurvivesUninstall } : {}), ...(offeredItems ? { offeredItems } : {}), ...(t?.tool ? { tab: t.tool === facts.tool ? 'own' as const : 'other' as const } : {}) });
   const singleItem = control.control === 'button' && control.act === 'place' && !!control.only;
   const activeSwitch = control.control === 'switch' && facts.through && !cantSwitch(facts.through) ? facts.through : undefined;
   const whole = activeSwitch ? wholeTurn(activeSwitch) : undefined;
@@ -220,7 +222,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const hover = !busy && control.control === 'none' ? control.title : undefined;
   const parts: DetailPart[] | undefined = !busy && !control.sentence && byNameNote
     ? [{ text: 'Same-name servers', card: byNameNote }, ...(!result && reload ? [{ text: reload }] : [])]
-    : hover ? [{ text: control.sentence, title: hover }, ...(!result && reload ? [{ text: reload }] : [])] : undefined;
+    : hover && control.sentence ? [{ text: control.sentence, title: hover }, ...(!result && reload ? [{ text: reload }] : [])] : undefined;
   const lead = busy ?? (control.sentence || (byNameNote ? 'Same-name servers' : ''));
   const text = [lead, result ? '' : reload].filter(Boolean).join(' ');
   const controls: (HTMLElement | null)[] = [];
@@ -233,7 +235,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   }
   if (control.control === 'switch' && facts.through) controls.push(pluginItemSwitch(facts.through, row, t?.tool === facts.tool && !ownSwitch(facts.through)));
   if (facts.through && control.control !== 'switch') {
-    controls.push(h('span.tool-switch', {}, h('span.tool-switch-word.tool-switch-word-own', {}, facts.through.install.off ? 'Off' : 'On')));
+    controls.push(h('span.tool-switch', hover ? { title: hover } : {}, h('span.tool-switch-word.tool-switch-word-own', {}, facts.through.install.off ? 'Off' : 'On')));
   }
   if (control.control === 'button') {
     const { act, only } = control;
@@ -3022,7 +3024,7 @@ const undoneWords = (name: string, on: boolean, where: string) => (on ? `Undone:
 
 /**
  * Static state in a tool-tab row's switch column when that tool loads the plugin whole (no per-item switch: Claude Code skills,
- * Copilot CLI agents). Its opened line always turns the plugin there (pluginline.ts hasIt `asSwitch`), which its hover sends to.
+ * Copilot CLI agents). Its opened line always turns the plugin there (pluginline.ts hasIt, `tab` own), which its hover sends to.
  */
 function tabWholePluginState(item: PluginItemAt) {
   const on = itemOn(item), plugin = item.install.plugin;
