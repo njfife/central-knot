@@ -12,14 +12,14 @@ import { comparableText, prettyJson } from './pluginstatus.ts';
 import type { HarnessId, PluginDetail } from './types.ts';
 import { andList, toolNames as names } from './words.ts';
 
-/** What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part one row callback returning end cells, note and sibling actions, plus row key and Library file panel. */
+/** What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part one row callback returning end cells, note and sibling actions, plus row key and optional inline Library-copy selector. */
 export interface RowExtras {
   title?: string;
   info?: string;
   cols?: number;
   head: (HTMLElement | null)[];
   rowKey?: (part: FilePart) => string | undefined;
-  panel?: (part: FilePart) => HTMLElement | null | undefined;
+  libraryCopy?: (part: FilePart, toggleId: string) => { label: string; active: boolean; panel?: HTMLElement; select: (showLibrary: boolean) => void } | undefined;
   row?: (part: FilePart, toggleId: string) => { end?: HTMLElement | null; note?: string; actions?: (HTMLElement | null | undefined)[] };
 }
 
@@ -217,7 +217,6 @@ export function fileGroup(
       const rowKey = extras?.rowKey?.(part);
       const { end, note, actions: rawActions } = extras?.row?.(part, id) ?? {};
       const actions = rawActions?.filter((item): item is HTMLElement => !!item) ?? [];
-      const panel = extras?.panel?.(part);
       const meta = note || actions.length
         ? h('div.plugin-part-meta', {},
           note ? h('span.plugin-part-note', {}, ...inlineMarkdown(note, openLink)) : null,
@@ -226,8 +225,15 @@ export function fileGroup(
         : null;
       const copies = differCopies(part, offeredRead, differs), differ = differsNote(kind, differs, copies);
       const differRow = differ ? h('div.plugin-part-differs', {}, differ, state.update?.(kind, part, copies, id) ?? null) : null;
+      const libCopy = docPreview && open ? extras?.libraryCopy?.(part, id) : undefined;
+      const pluginCopy = part.copies.length > 1 ? 'Plugin copies' : 'Plugin copy';
+      const copySelect = libCopy ? h('span.select.file-copy-select.plugin-file-copy-select', {},
+        h('select', { id: `pfile-copy-${idSuffix}`, 'aria-label': kind === 'mcp' ? 'Entry to show' : 'Copy to show', title: libCopy.active ? libCopy.label : pluginCopy,
+          onchange: (event: Event) => libCopy.select((event.target as HTMLSelectElement).value === 'library') },
+        h('option', { value: 'plugin', selected: !libCopy.active }, pluginCopy), h('option', { value: 'library', selected: libCopy.active }, libCopy.label)),
+        icon('chevrons-up-down', 14)) : null;
       return h(
-        `li${open ? '.open' : ''}${end ? '.with-end' : ''}${panel ? '.file-anchored' : ''}${docPreview ? '.plugin-file-doc' : ''}`,
+        `li${open ? '.open' : ''}${end ? '.with-end' : ''}${docPreview ? '.plugin-file-doc' : ''}`,
         rowKey ? { 'data-key': rowKey } : {},
         h(
           'button.plugin-file-toggle',
@@ -256,16 +262,14 @@ export function fileGroup(
           ? h('div.plugin-file', { id: previewId },
             docPreview
               ? h('div.plugin-file-sticky', {},
-                h('span.plugin-file-sticky-title', {}, label),
-                closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, {
-                  id: closeId,
-                  label: closeLabel,
-                  title: closeLabel,
-                }))
+                h('span.plugin-file-sticky-title', {}, libCopy?.active ? part.name : label),
+                h('span.plugin-file-sticky-controls', {},
+                  copySelect,
+                  closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, { id: closeId, label: closeLabel, title: closeLabel })))
               : null,
-            fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText, footer: (holders, blockIndex) => fileFooter(id, holders, blockIndex) }))
+            libCopy?.active && libCopy.panel ? libCopy.panel
+              : fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText, footer: (holders, blockIndex) => fileFooter(id, holders, blockIndex) }))
           : null,
-        panel ? h('div.plugin-item-file', {}, panel) : null,
       );
     })),
   );

@@ -164,8 +164,8 @@ test('MCP sign-in wraps column heads in .signin-head-box, gives each session-onl
   // Both session-only columns show "In a session" and each carries its own (?) with its instruction and • / blank meaning.
   assert.deepEqual([labelText(findNode(headOf('copilot-cli'), el => el.classList.contains('signin-when'))),
     labelText(findNode(headOf('antigravity-cli'), el => el.classList.contains('signin-when')))], ['In a session', 'In a session']);
-  assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')), 'Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.');
-  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. — means the tool has the server; blank means it doesn’t.');
+  assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')), 'Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.');
+  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. — means the tool has the server; ✓ means a local server; blank means it doesn’t.');
   // Signed in omits .signin-when only when its time matches visible Check all summary (`all`),
   // keeping .signin-when when per-tool time is tooltip-only or while Checking… / a check failure stands.
   const codexOauth = () => findNode(findById(page, 'signin-cell-codex-cli-oauth'), el => el.classList.contains('signin-words'));
@@ -304,8 +304,8 @@ test('MCP sign-in wires Copilot CLI Check on actual homes, reverts head+cells+co
   assert.equal(textOf(findNode(findById(page, 'signin-cell-copilot-cli-exp'), el => el.classList.contains('signin-words'))), '—');
   assert.equal(findById(page, 'signin-needed'), undefined);
   assert.equal(textOf(findById(page, 'signin-session-copilot-cli-card')),
-    'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. — means the tool has the server; blank means it doesn’t.');
-  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. — means the tool has the server; blank means it doesn’t.');
+    'Central Knot doesn’t support this version of Copilot CLI yet. Sign in inside a session with /mcp auth <name>. — means the tool has the server; ✓ means a local server; blank means it doesn’t.');
+  assert.equal(textOf(findById(page, 'signin-session-antigravity-cli-card')), 'Sign-in shows only inside a session. — means the tool has the server; ✓ means a local server; blank means it doesn’t.');
   // Check all omits Copilot CLI after fallback, and Connected card stops naming Copilot CLI.
   calls.length = 0;
   findById(page, 'signin-check-all')!.click();
@@ -1136,4 +1136,178 @@ test('MCP sign-in qualifies partial-check legend with session bullets, gives eve
   assert.equal(textOf(findById(localBody, 'signin-ok-copilot-cli-notes-card')), 'Local server');
   assert.equal(agyLocalTick?.tag, 'button', 'Antigravity Local cell renders the same focusable quiet tick');
   assert.equal(textOf(findById(localBody, 'signin-ok-antigravity-cli-notes-card')), 'Local server');
+});
+
+test('Copilot CLI unconfirmed Signed in renders paired check and info marks inside .signin-keep with Signed in cell title and conditional timestamp', () => {
+  const managed: HarnessId[] = ['claude-cli', 'copilot-cli'];
+  const kind = { tools: managed, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
+  const home = {
+    home: '/tmp/signin-ok-why', mode: 'actual', label: 'This computer’s home', readId: 1, syncOn: true,
+    snapshots: [
+      { harness: 'claude-cli', probe: { state: 'ok', version: '2.1.330' } },
+      { harness: 'copilot-cli', probe: { state: 'ok', version: '1.0.114' } },
+    ],
+    sync: { managed, present: managed, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+    skills: kind, agents: kind,
+    mcp: {
+      ...kind,
+      items: [{
+        key: 'oauth', name: 'oauth', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http',
+        copies: {
+          'claude-cli': { folder: 'oauth', hash: 'o#1', transport: 'http', remoteUrl: true },
+          'copilot-cli': { folder: 'oauth', hash: 'o#1', transport: 'http', remoteUrl: true },
+        },
+      }],
+      library: {},
+    },
+    pluginItems: [],
+  } as unknown as HomeView;
+  const [oauth] = signinRows(home);
+  const today = (minutes: number, seconds = 0) => { const d = new Date(); d.setHours(10, minutes, seconds, 0); return d.toISOString(); };
+  const unconfirmed = 'To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.';
+
+  // (a) Matching Check all summary time: paired ✓ (?) inside .signin-keep, no duplicate .signin-when, no plain "Signed in" text.
+  state.home = home;
+  state.mcpSignin = {
+    home: home.home, copilotVersion: '1.0.114', all: today(0, 10), columns: {},
+    signins: { [signinKey('copilot-cli', 'oauth')]: { tool: 'copilot-cli', row: 'oauth', copy: cellKey(oauth, oauth.cells['copilot-cli']!), at: today(0, 45), end: { signedIn: true, unconfirmed: true }, version: '1.0.114' } },
+  };
+  let page = draw();
+  const assertPaired = (root: FakeNode, expectWhen: string | null) => {
+    const td = findById(root, 'signin-cell-copilot-cli-oauth')!;
+    const words = findNode(td, el => el.classList.contains('signin-words'))!;
+    const keep = findNode(words, el => el.classList.contains('signin-keep'))!;
+    const okBtn = findById(keep, 'signin-ok-copilot-cli-oauth')!;
+    const whyBtn = findById(keep, 'signin-why-copilot-cli-oauth')!;
+    const plainText = words.children.filter(c => typeof c === 'string').join('').trim();
+    const when = findNode(words, el => el.classList.contains('signin-when'));
+    assert.deepEqual([td.attrs.title, 'data-info-block' in td.attrs, plainText], ['Signed in', true, '']);
+    assert.deepEqual([okBtn?.tag, okBtn?.classList.contains('signin-ok'), okBtn?.attrs['aria-label'], okBtn?.attrs.title, textOf(findById(keep, 'signin-ok-copilot-cli-oauth-card'))],
+      ['button', true, 'Signed in', '', 'Signed in']);
+    assert.deepEqual([whyBtn?.tag, whyBtn?.attrs['aria-label'], whyBtn?.attrs.title, textOf(findById(keep, 'signin-why-copilot-cli-oauth-card'))],
+      ['button', 'About Copilot CLI’s sign-in', '', unconfirmed]);
+    assert.equal(when ? textOf(when) : null, expectWhen);
+  };
+  assertPaired(page, null);
+
+  // (b) Differing timestamp: .signin-when renders beside the paired ✓ (?) mark.
+  state.mcpSignin.all = today(5, 0);
+  page = draw();
+  assertPaired(page, timeOrDay(today(0, 45)));
+});
+
+test('Hydrated Copilot CLI unconfirmed records restore header (?) for Check records and paired cell ✓ (?) for signed-in records, clear on confirmed Check, and stay absent when not checkable', async () => {
+  const managed: HarnessId[] = ['claude-cli', 'copilot-cli'];
+  const mkActual = (version: string, mode: 'actual' | 'fixture' = 'actual'): HomeView => {
+    const kind = { tools: managed, items: [], library: {}, access: { allowed: true }, gate: { state: 'ready' }, problems: [], notices: [], unread: [] };
+    return {
+      home: '/tmp/signin-hydrate-unconfirmed', mode, label: 'This computer’s home', readId: 1, syncOn: true,
+      snapshots: [
+        { harness: 'claude-cli', probe: { state: 'ok', version: '2.1.330' } },
+        { harness: 'copilot-cli', probe: { state: 'ok', version } },
+      ],
+      sync: { managed, present: managed, leftOut: [], access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [] },
+      skills: kind, agents: kind,
+      mcp: {
+        ...kind,
+        items: [
+          { key: 'plain', name: 'plain', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http', copies: { 'claude-cli': { folder: 'plain', hash: 'p#1', transport: 'http', remoteUrl: true }, 'copilot-cli': { folder: 'plain', hash: 'p#1', transport: 'http', remoteUrl: true } } },
+          { key: 'oauth', name: 'oauth', description: '', on: true, except: [], cannot: {}, edited: [], transport: 'http', copies: { 'copilot-cli': { folder: 'oauth', hash: 'o#1', transport: 'http', remoteUrl: true } } },
+        ],
+        library: {},
+      },
+      pluginItems: [],
+    } as unknown as HomeView;
+  };
+  const base = mkActual('1.0.114');
+  const rows = signinRows(base), plain = rows.find(r => r.id === 'plain')!, oauth = rows.find(r => r.id === 'oauth')!;
+  const plainKey = JSON.stringify(['1.0.114', ...JSON.parse(cellKey(plain, plain.cells['copilot-cli']!))]);
+  const oauthKey = JSON.stringify(['1.0.114', ...JSON.parse(cellKey(oauth, oauth.cells['copilot-cli']!))]);
+  const unconfirmed = 'To check, Central Knot made a Copilot CLI session. Copilot CLI didn’t confirm removing it, so it may still be in Copilot CLI’s sessions.';
+  const flush = () => new Promise(done => setImmediate(done));
+
+  // 1. Hydrated unconfirmed Check record restores #signin-unconfirmed-copilot-cli with 0 spawns, then clears on confirmed live Check and stays gone on second hydration.
+  let spawns = 0;
+  checkHandler = async () => { spawns++; return { servers: { plain: { is: 'connected' }, oauth: { is: 'connected' } } }; };
+  keptWrites = [];
+  const withCheck = mkActual('1.0.114');
+  (withCheck as unknown as Record<string, unknown>).signinKept = [
+    { serverKey: plainKey, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T09:00:00Z', unconfirmed: true },
+  ];
+  nextHomeView = withCheck;
+  await loadHome('actual');
+  let page = draw();
+  assert.equal(spawns, 0);
+  assert.equal(textOf(findById(page, 'signin-unconfirmed-copilot-cli-card')), unconfirmed);
+  // Live confirmed Check removes the header (?) and writes rewritten records without unconfirmed.
+  findById(page, 'signin-check-copilot-cli')!.click();
+  await flush();
+  page = rendered!;
+  assert.equal(findById(page, 'signin-unconfirmed-copilot-cli'), undefined);
+  assert.ok(keptWrites.length >= 1);
+  const rewritten = keptWrites.at(-1)![1] as unknown[];
+  const secondLoad = mkActual('1.0.114');
+  (secondLoad as unknown as Record<string, unknown>).signinKept = rewritten;
+  nextHomeView = secondLoad;
+  await loadHome('actual');
+  page = draw();
+  assert.equal(findById(page, 'signin-unconfirmed-copilot-cli'), undefined, 'second hydration from rewritten records keeps header (?) gone');
+
+  // 2. Hydrated unconfirmed signed-in record alone renders paired ✓ (?) in its cell with no spurious header (?).
+  const withSigned = mkActual('1.0.114');
+  (withSigned as unknown as Record<string, unknown>).signinKept = [
+    { serverKey: oauthKey, tool: 'copilot-cli', outcome: 'signed-in', checkedAt: '2026-11-29T09:05:00Z', unconfirmed: true },
+  ];
+  nextHomeView = withSigned;
+  await loadHome('actual');
+  page = draw();
+  assert.equal(findById(page, 'signin-unconfirmed-copilot-cli'), undefined, 'signed-in record alone adds no header (?)');
+  const td = findById(page, 'signin-cell-copilot-cli-oauth')!;
+  const keep = findNode(td, el => el.classList.contains('signin-keep'))!;
+  assert.deepEqual([td.attrs.title, findById(keep, 'signin-ok-copilot-cli-oauth')?.attrs['aria-label'], findById(keep, 'signin-why-copilot-cli-oauth')?.attrs['aria-label'],
+    textOf(findById(keep, 'signin-why-copilot-cli-oauth-card'))],
+    ['Signed in', 'Signed in', 'About Copilot CLI’s sign-in', unconfirmed]);
+
+  // 3. When Copilot CLI is not checkable (unsupported version or Practice), header (?) stays absent even if signinKept had unconfirmed records.
+  for (const blocked of [mkActual('1.0.104'), mkActual('1.0.114', 'fixture')]) {
+    (blocked as unknown as Record<string, unknown>).signinKept = [
+      { serverKey: plainKey, tool: 'copilot-cli', outcome: 'connected', checkedAt: '2026-11-29T09:00:00Z', unconfirmed: true },
+    ];
+    nextHomeView = blocked;
+    await loadHome(blocked.mode);
+    page = draw();
+    assert.equal(findById(page, 'signin-unconfirmed-copilot-cli'), undefined);
+  }
+});
+
+test('Unchecked page with Local servers open shows Local server tick on both Antigravity and session-only Copilot CLI while explaining ✓ in both session cards', () => {
+  const allTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli'];
+  const home = makeHome(false, allTools);
+  home.mode = 'actual';
+  home.snapshots = [
+    { harness: 'claude-cli', probe: { state: 'ok', version: '2.1.330' } },
+    { harness: 'copilot-cli', probe: { state: 'ok', version: '1.0.104' } },
+    { harness: 'codex-cli', probe: { state: 'ok', version: '0.171.0' } },
+    { harness: 'antigravity-cli', probe: { state: 'ok', version: '1.5.14' } },
+  ] as unknown as HomeView['snapshots'];
+  home.mcp.items[0].copies['copilot-cli'] = { folder: 'OAuth', hash: 'oauth#1', transport: 'http', remoteUrl: true } as never;
+  home.mcp.items[0].copies['antigravity-cli'] = { folder: 'OAuth', hash: 'oauth#1', transport: 'http' } as never;
+  home.mcp.items.push(localFact('notes', allTools));
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  const page = openLocal(draw());
+  // Checkable tools show quiet unchecked dot on local row while both session-only tools show quiet Local server tick.
+  for (const tool of ['claude-cli', 'codex-cli'] as const) {
+    const dot = findNode(findById(page, `signin-cell-${tool}-notes`), el => el.classList.contains('signin-unchecked'));
+    assert.deepEqual([textOf(dot), dot?.attrs['aria-label']], ['•', 'Not checked'], tool);
+  }
+  for (const [tool, title] of [['copilot-cli', 'In Copilot CLI. Local server.'], ['antigravity-cli', 'In Antigravity. Local server.']] as const) {
+    assert.deepEqual([
+      findById(page, `signin-ok-${tool}-notes`)?.attrs['aria-label'],
+      textOf(findById(page, `signin-ok-${tool}-notes-card`)),
+      findById(page, `signin-cell-${tool}-notes`)?.attrs.title,
+    ], ['Local server', 'Local server', title], tool);
+  }
+  assert.match(textOf(findById(page, 'signin-session-antigravity-cli-card')), /✓ means a local server/);
+  assert.match(textOf(findById(page, 'signin-session-copilot-cli-card')), /✓ means a local server/);
 });

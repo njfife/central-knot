@@ -596,6 +596,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .band-quiet { color: var(--ink-soft); background: var(--chrome); }
 .band > svg { flex: none; }
 .band-text { flex: 0 1 auto; min-width: 0; color: var(--ink-soft); }
+.band-text > .mono { overflow-wrap: anywhere; }
 .band .btn { flex: none; height: 26px; padding: 0 10px; font-size: 12px; }
 .band .text-action { flex: none; white-space: nowrap; }
 .band .text-action.text-danger { color: var(--ink-soft); }
@@ -769,7 +770,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .row-file-btn[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); border-color: var(--accent); color: var(--accent-ink); }
 .row-tag { flex: none; font-size: 11.5px; color: var(--ink); white-space: nowrap; }
 .row-tag.row-tag-scope { display: inline-block; height: 20px; padding: 0 6px; border: 1px solid var(--control-line); border-radius: 999px; line-height: 18px; color: var(--ink-soft); }
-/* A tool-tab row pinned under another heading after its switch moved it (matrix.ts movedTag): compact pill inside .ov-name-main. */
+/* A Library row pinned under another heading after its switch moved it (matrix.ts movedTag): compact pill inside .ov-name-main. */
 .row-now { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 18px; white-space: nowrap; }
 .row-now-on { background: color-mix(in oklab, var(--success) 14%, transparent); border: 1px solid color-mix(in oklab, var(--success) 45%, transparent); color: var(--success); }
 .row-now-off { background: color-mix(in oklab, var(--ink) 7%, transparent); border: 1px solid var(--control-line); color: var(--ink-soft); }
@@ -1613,6 +1614,7 @@ span.ins-confirm { margin-top: 0; }
 .signin-name > .row-tag.row-part > svg { flex: none; margin-top: 2px; }
 .signin-local { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-soft); }
 .signin-keep { display: inline-flex; align-items: center; white-space: nowrap; }
+.signin-keep:has(> .info-wrap + .info-wrap) { gap: 2px; }
 .signin-unchecked, .signin-session-mark { color: var(--ink-soft); }
 .signin-cell .signin-words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
 .signin-words .btn { flex: none; }
@@ -1769,7 +1771,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .empty .market-empty-add .btn { margin-top: 0; }
 .market-empty-add .market-add { width: 360px; max-width: 100%; text-align: left; margin-top: 0; padding-top: 0; border-top: 0; }
 .market-empty-add .market-add:not(.market-add-open) { width: auto; align-items: center; }
-.market-empty-add .market-add:not(.market-add-open) > .btn { align-self: center; }
+.empty .market-empty-add .market-add:not(.market-add-open) > .btn { align-self: center; background: var(--surface); border-color: var(--control-line); box-shadow: var(--lift); color: var(--ink); }
+.empty .market-empty-add .market-add:not(.market-add-open) > .btn:hover:not(:disabled) { background: var(--press); color: var(--ink); }
 .market-empty-add .market-add-open { padding-left: 0; padding-right: 0; }
 /* Suggested marketplaces: under the list (and under the add box on the empty page), each a name, whose default it is, Add and a way to say no. */
 .market-suggested { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; padding: 10px 0 0; border-top: 1px solid var(--line); }
@@ -2079,16 +2082,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle { padding: 2px 0; }
 .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name { max-width: 240px; }
 .plugin-parts li > .plugin-part-differs { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 2px; min-width: 0; }
-.plugin-parts li > .plugin-part-differs > .btn { padding-inline: 0; white-space: nowrap; }
+.plugin-parts li > .plugin-part-differs > .btn, .plugin-part-actions > .btn { height: auto; min-height: 20px; flex: 0 1 auto; min-width: 0; max-width: 100%; padding-inline: 0; white-space: normal; text-align: left; }
+.plugin-parts li > .plugin-part-differs > .btn > .icon, .plugin-part-actions > .btn > .icon { flex: none; align-self: flex-start; margin-top: 2px; }
+.plugin-parts li > .plugin-part-differs > .btn > .btn-label, .plugin-part-actions > .btn > .btn-label { min-width: 0; }
 .plugin-parts li > .plugin-part-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 1px 0 0 17px; min-width: 0; line-height: 1.3; }
 .plugin-part-sep { font-size: 11.5px; color: var(--ink-faint); }
-.plugin-part-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
-/* The page's Update and clash links on an item's row: links with no padding of their own, so their gaps match the rest. */
-.plugin-part-actions > .btn { padding-inline: 0; white-space: nowrap; }
-.plugin-part-actions > .plugin-part-link { font-size: 11.5px; color: var(--accent-ink); white-space: nowrap; }
-.plugin-part-actions > .row-file-btn { width: auto; height: 20px; grid-auto-flow: column; gap: 4px; margin-left: 0; padding: 0 6px 0 5px; border-color: var(--control-line); box-shadow: none; color: var(--ink-soft); font: 500 11px/1 var(--sans); white-space: nowrap; }
-.plugin-part-actions > .row-file-btn:hover, .plugin-part-actions > .row-file-btn[aria-pressed="true"] { border-color: color-mix(in oklab, var(--accent-ink) 55%, transparent); color: var(--accent-ink); }
-.plugin-parts li > .plugin-item-file { grid-column: 1 / -1; margin-top: 6px; padding: 4px 8px 8px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); min-width: 0; }
+.plugin-part-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; max-width: 100%; }
+.plugin-part-actions > .plugin-part-link { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
+.plugin-part-actions > .plugin-part-link:hover, .plugin-part-actions > .plugin-part-link:focus-visible { color: var(--ink); text-decoration: underline; }
 .plugin-part-note code { white-space: nowrap; }
 .plugin-parts li.with-end { grid-template-columns: minmax(100px, max-content) minmax(0, 1fr) auto; min-height: 28px; align-items: start; }
 .plugin-parts li.with-end > .skill-switches { grid-column: 3; grid-row: 1; }
@@ -2099,8 +2100,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-items-list .plugin-outcome-row { align-items: start; }
 .plugin-items-list .plugin-outcome-row.with-end { grid-template-columns: minmax(96px, max-content) minmax(0, 1fr) auto; }
 .plugin-items-list .plugin-outcome-row.with-end:hover { background: color-mix(in oklab, var(--ink) 6%, transparent); }
-.plugin-items-list .plugin-outcome-row.file-anchored, .plugin-items-list .plugin-outcome-row.file-anchored:hover,
-.plugin-skills .plugin-parts li.file-anchored, .plugin-skills .plugin-parts li.file-anchored:hover { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
+.plugin-items-list .plugin-outcome-row.file-anchored, .plugin-items-list .plugin-outcome-row.file-anchored:hover { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
 .plugin-items-list .plugin-item-file { padding: 4px 12px 10px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
 .plugin-items-list .plugin-item-file + .plugin-outcome-row { border-top: 1px solid var(--line); }
 /* A box's count line wraps in even lines, never leaving its last words alone ("Pi.", "4 out."). */
@@ -2192,6 +2192,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-grid .plugin-file-sticky { top: var(--plugin-grid-head, 0px); }
 .plugin-page .plugin-file-sticky.plugin-file-unstick { position: static; }
 .plugin-file-sticky-title { min-width: 0; font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plugin-file-sticky-controls { display: inline-flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.plugin-file-sticky-controls > .band-dismiss { margin-left: 0; }
+.plugin-file-copy-select select { height: 22px; font-size: 11.5px; }
 .plugin-page .plugin-file pre.content { max-width: none; }
 .plugin-file .content-block:has(> .plugin-file-paths) > pre.content { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .plugin-file-paths { border: 1px solid var(--line); border-top: 0; border-radius: 0 0 8px 8px; background: var(--chrome); overflow: hidden; }
@@ -2658,7 +2661,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Their pane header and toolbars span the pane (the Skills files view caps its own) */
 .profiles-split .detail-column .pane-header, .profiles-split .detail-column > .bands { max-width: none; }
 .profiles-split .toolbar-end { border-left: 0; padding-left: 0; gap: 8px; }
-.profile-subtitle { display: flex; align-items: center; gap: 4px 6px; min-width: 0; flex-wrap: wrap; }
+/* Summary prose sits on its own line; [Changes | All] and [Tools (…) (?)] stay paired on one controls row beneath it */
+.profile-subtitle { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.profile-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; max-width: 100%; }
 .profile-subtitle .pf-mark-keep > .info-wrap { margin-left: 2px; vertical-align: middle; }
 .profile-subtitle .info-mark { width: 18px; height: 16px; }
 /* Profiles Find toolbar: input stays usable while the result count and kind jumps share the line or wrap cleanly */
@@ -2670,10 +2675,20 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profile-changed-word { font-weight: 400; color: var(--ink-soft); }
 /* What a switch will do is said whole: it wraps rather than being cut */
 .profile-header .pane-title p { white-space: normal; }
-.profile-header { flex-wrap: wrap; row-gap: 8px; }
+.profile-header { position: relative; z-index: 3; flex-wrap: wrap; row-gap: 8px; }
 .profile-header .pane-title { flex: 1 1 220px; }
 .profile-actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; }
 .profile-actions .btn.text-danger { color: var(--danger); }
+.pf-more-wrap { position: relative; display: inline-flex; flex: none; }
+.pf-more-btn { gap: 4px; }
+.pf-menu.pf-more-menu { top: calc(100% + 4px); right: 0; bottom: auto; left: auto; min-width: 144px; max-width: 220px; overflow-y: visible; }
+.pf-menu.pf-more-menu .pf-menu-item { align-items: center; cursor: pointer; }
+.pf-tools-control { display: inline-flex; flex: none; align-items: center; gap: 2px; max-width: 100%; }
+.pf-tools-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; max-width: 100%; padding: 0 6px 0 8px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface); color: var(--ink-soft); font: inherit; font-size: 11.5px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+.pf-tools-chip:hover { background: var(--hover); color: var(--ink); }
+.pf-tools-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.pf-tools-chip-partial { background: var(--chrome); color: var(--ink); }
+.pf-tools-chip[aria-expanded="true"] { background: var(--picked); border-color: color-mix(in oklab, var(--accent) 42%, transparent); color: var(--accent-ink); font-weight: 500; }
 .profile-confirm { font-size: 12px; line-height: 16px; color: var(--ink); }
 .profile-confirm-actions { display: inline-flex; gap: 8px; flex-wrap: nowrap; }
 .profile-name-input { width: min(100%, 360px); height: 28px; padding: 0 8px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 600 14px/20px var(--sans); user-select: text; cursor: text; }
@@ -2683,8 +2698,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) { flex-wrap: wrap; align-items: flex-start; row-gap: 6px; }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) > svg { margin-top: 1px; }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) > .band-text { max-width: calc(100% - 20px); }
-/* A profile's Tools strip: one tick box a managed tool, wrapping onto a second line in a narrow window */
-.pf-tools { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+/* A profile's Tools strip inside .profile-header: spans edge to edge below the controls row so it stays visible when sticky under 880 px */
+.pf-tools { flex: 1 0 calc(100% + 32px); margin: 0 -16px -12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
 .pf-tools-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
 :is(.pf-tools, .pf-item-tools) .tick { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; cursor: pointer; }
 :is(.pf-tools, .pf-item-tools) .tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -2705,22 +2720,25 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .profiles-split .detail-column, .profiles-split .pf-scroll { flex: none; min-height: auto; overflow: visible; }
   /* Compact narrow header stays in view while scrolling rows; table heads scroll with the rows below it */
   .profiles-split .profile-header { position: sticky; top: 0; z-index: 3; background: var(--surface); min-height: 0; padding-block: 6px; row-gap: 4px; }
+  .profiles-split .profile-header > .icon { display: none; }
+  .profiles-split .profile-header .pane-title > h2:not(:has(.profile-changed-word)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
   .profiles-split .pf-head, .profiles-split .pf-section { position: static; }
-  .profiles-split .pf-tools { padding-block: 4px; }
+  .profiles-split .pf-tools { margin-bottom: -6px; padding-block: 4px; }
 }
 
 /* Profiles table: each library item with its box, and what a switch does to it */
 .pf-scroll { display: flex; flex-direction: column; container-type: inline-size; }
-.pf-table { display: flex; flex-direction: column; }
-.pf-row { display: grid; grid-template-columns: minmax(0, 1fr) clamp(208px, 26cqi, 280px); align-items: center; min-height: 37px; box-shadow: inset 0 -1px 0 var(--control-line); }
+/* 60px reserves the right-aligned per-row Tools button / quiet dash slot so .pf-state cells and the Switching column header line up cleanly across stateful and state-free rows */
+.pf-table { --pf-tools-col: 60px; display: flex; flex-direction: column; }
+.pf-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 37px; box-shadow: inset 0 -1px 0 var(--control-line); }
 .pf-row, .pf-row .hidden-input, .pf-found-fold > summary, .pf-found-row, .pf-found-row button { scroll-margin-top: 88px; scroll-margin-bottom: 12px; }
 /* When every visible All row or an individual data row has an empty state cell, collapse the second track so descriptions and row tools span the full width. */
 .pf-table.pf-no-state .pf-row, .pf-row:not(.pf-head):has(> .pf-state-empty) { grid-template-columns: minmax(0, 1fr); }
 .pf-table.pf-no-state .pf-row > .pf-state, .pf-row:not(.pf-head) > .pf-state-empty { display: none; }
-.pf-row:not(.pf-head):has(> .pf-tail) { grid-template-columns: minmax(0, 1fr) auto; }
-.pf-tail { display: grid; grid-template-columns: minmax(0, auto) auto; align-items: center; gap: 8px; padding: 6px 12px 6px 16px; max-width: clamp(208px, 42cqi, 360px); }
-.pf-tail > .pf-state { padding: 0; }
+.pf-tail { display: grid; grid-template-columns: minmax(0, auto) var(--pf-tools-col); align-items: center; gap: 8px; padding: 6px 12px 6px 16px; max-width: clamp(208px, 42cqi, 360px); }
+.pf-tail > .pf-state { padding: 0; max-width: none; }
 .pf-tail > .pf-tools-toggle, .pf-tail > .pf-tools-none { order: 0; margin-left: 0; }
+.pf-tail > .pf-tools-toggle { justify-self: end; }
 .pf-row:not(.pf-head):hover { background: var(--hover); }
 .pf-row:not(.pf-head):focus-within { background: var(--hover); }
 /* The Profiles row an item's file is open under (profilespage.ts), tinted with its panel as one block. */
@@ -2752,7 +2770,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-row:hover .pf-tools-toggle, .pf-row:focus-within .pf-tools-toggle { opacity: 1; }
 .pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { opacity: 1; background: var(--press); color: var(--ink); }
 .pf-tools-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.pf-tools-none { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 54px; height: 20px; padding: 0 4px 0 6px; order: 1; margin-left: auto; font-size: 12px; line-height: 16px; color: var(--ink-faint); user-select: none; }
+.pf-tools-none { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: var(--pf-tools-col); height: 20px; padding: 0 4px 0 6px; order: 1; margin-left: auto; font-size: 12px; line-height: 16px; color: var(--ink-faint); user-select: none; }
 .pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0 4px 28px; font-size: 12.5px; }
 .pf-row.pf-tools-open { box-shadow: none; }
 .pf-row.pf-tools-open.file-anchored { box-shadow: inset 3px 0 0 var(--accent); }
@@ -2781,8 +2799,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pf-included .pf-tick { color: var(--ink); }
 /* What a switch does to the row: blank where nothing changes, the ink's own weight where it turns on or off (the blue is a link's);
+   right padding reserves .pf-tail's 12px right padding + 8px gap (20px) + --pf-tools-col so direct .pf-state cells and .pf-head align with .pf-tail > .pf-state;
    wide enough at 1316 with the sidebar open for "Turns off in Codex and Pi" on one line, wrapping only past that */
-.pf-state { padding: 6px 16px; font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
+.pf-state { padding: 6px calc(20px + var(--pf-tools-col)) 6px 16px; max-width: clamp(208px, 42cqi, 360px); font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
+.pf-state > .info-wrap { margin-left: 2px; vertical-align: middle; }
 .pf-state-moves { color: var(--ink); font-weight: 500; }
 .pf-section { display: flex; align-items: center; height: 33px; padding: 0 16px; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); position: sticky; top: 40px; z-index: 1; }
 /* Changes has no head row (profilespage.ts table): its sections stick at the top */
@@ -2950,6 +2970,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-plugins-add { border-top: 1px solid var(--line); padding-top: 10px; }
 .harness-plugins-add > .market-add { margin-top: 0; padding-top: 0; border-top: 0; width: min(380px, 100%); max-width: 100%; }
 .harness-plugins-add > .market-add.market-add-open { padding-left: 0; padding-right: 0; }
+.harness-plugins-add > .market-add:not(.market-add-open) > .btn { margin-left: -9px; }
 /* Uninstall…'s question (pluginparts.ts uninstallControl): a line of its own, in a tool's row on its Plugins tab and below the
    tool rows on a plugin's page; its words, then its two buttons side by side. */
 .harness-plugin > .uninstall-ask { flex-basis: 100%; }
@@ -3345,15 +3366,19 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-name { display: grid; grid-template-columns: 16px minmax(0, 1fr); column-gap: 10px; align-items: start; padding: 8px 0; box-shadow: inset 0 -1px 0 var(--line); }
 .source-name:last-child { box-shadow: none; }
 .source-name-icon { display: flex; padding-top: 2px; }
-.source-name-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+/* An item's line is one row: its name, then its state/actions at the row's end (wrapping under the name when space runs out);
+   a synced switch row stays two columns top-aligned so On/Off stays pinned to the first line on the right; a files fold takes its own row. */
+.source-name-main { display: flex; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 16px; min-width: 0; }
+.source-name-main:has(> .source-name-state > .switch) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+.source-name-main > .fold { flex-basis: 100%; grid-column: 1 / -1; }
 .source-name-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; }
 .source-name-line > .row-file-btn { align-self: center; width: 20px; height: 20px; }
 .source-name-text { font-weight: 500; overflow-wrap: anywhere; }
 .source-name-where { font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
 .source-name-state { font-size: 12px; line-height: 16px; }
-.source-name-state:has(> .switch) { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.source-name-state:has(> .switch) { display: inline-flex; align-items: center; gap: 8px; justify-self: end; white-space: nowrap; }
 .source-name-state .info-wrap, .source-not-coming .info-wrap { vertical-align: middle; }
-.source-name-actions { display: inline-flex; gap: 4px; white-space: nowrap; }
+.source-name-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .source-name > .details-file-only { grid-column: 2; margin-top: 6px; }
 /* Compare under a waiting line (sourcespage.ts comparePanel), in the place a file panel takes; a file the same in both is a quiet tab. */
 .source-name > .source-compare { grid-column: 2; display: flex; flex-direction: column; gap: 6px; min-width: 0; margin-top: 6px; }
@@ -3366,14 +3391,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-compare-same:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 /* Compare open: its toggle reads as pressed, apart from the actions beside it (a ring of the tint, so nothing moves). */
 .source-name-actions .btn[aria-expanded='true'] { background: var(--picked); box-shadow: 0 0 0 3px var(--picked); border-radius: 2px; }
-/* From 900px of content an item's line is one row: its name, then its state and switch or actions at the row's end, each wrapping
-   to a row of its own when it doesn't fit, where the state stays at the end; a files fold keeps a row of its own. Narrower, they stack. */
-@container content (width >= 900px) {
-  .source-name-main { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 16px; }
-  .source-name-main > .fold { flex-basis: 100%; }
-  .source-name-state { margin-left: auto; }
-  .source-name-actions { flex-wrap: wrap; }
-}
 .source-name[data-state='differs'] .source-name-state, .source-name[data-state='another'] .source-name-state, .source-name[data-state='deleted'] .source-name-state, .source-name[data-state='unreadable'] .source-name-state { color: var(--ink-soft); }
 .source-files { font-family: var(--mono); font-size: 11.5px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
 /* Library sources' folds (Details · read …, N files) are quiet disclosures, as its ghost buttons are, chevron included. */

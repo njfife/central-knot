@@ -585,11 +585,11 @@ function kindParts(t: Table) {
   if (partsWorked?.of !== of || partsWorked.home !== home || partsWorked.read !== read) partsWorked = { of, home, read, parts: t.kinds.map(kind => {
     const gate = home[kind].gate;
     return { kind, stop: gate.state === 'stopped' ? gate.reason : undefined, problems: problemsBesideStop(home[kind].problems, gate),
-      usage: kindUsage(t, kind) };
+      problemPaths: home[kind].problemPaths, usage: kindUsage(t, kind) };
   }) };
   return partsWorked.parts;
 }
-let partsWorked: { of: string; home: HomeView; read?: UsageReading; parts: { kind: PageKind; stop?: string; problems: string[]; usage?: KindUsage }[] } | undefined;
+let partsWorked: { of: string; home: HomeView; read?: UsageReading; parts: { kind: PageKind; stop?: string; problems: string[]; problemPaths?: Record<string, string>; usage?: KindUsage }[] } | undefined;
 /** The tools `kind` can be in (itemrow.ts kindSource), the table's tool first: a row's marks and lines are its kind's. */
 export const toolsFor = (t: { tool?: Tool }, kind: PageKind): Tool[] => {
   const list: Tool[] = state.home ? kindSource(state.home, kind).tools : [];
@@ -1400,13 +1400,13 @@ function rowPlugins(skill: ItemRow) {
  * the name wraps out of sight, and only then does the name shorten (style.css .ov-name-fit). Its full text is always in the tooltip. Nothing in it is a control: the row's switch and chevron
  * are its only ones, so Copies differ is said here, not clicked.
  */
-/** A displaced pinned row (Library or tool tab, never Library Find's single Results heading): committed state only, never optimistic wantedOn. */
+/** A displaced pinned Library row (never tool tabs or Library Find's single Results heading): committed state only, never optimistic wantedOn. */
 function movedTag(t: Table, skill: ItemRow, heading: Role) {
-  if (heading === 'results') return null;
+  if (t.tool || heading === 'results') return null;
   const live = sectionOf(t, skill);
   if (live === heading) return null;
-  const text = live === 'on' ? 'Now on' : live === 'off' || live === 'away' ? 'Now off' : '';
-  const where = live === 'away' ? `Not in ${names[t.tool!]}` : live === 'on' ? 'On' : 'Off';
+  const text = live === 'on' ? 'Now on' : live === 'off' ? 'Now off' : '';
+  const where = live === 'on' ? 'On' : 'Off';
   const tip = `Kept in place so the list doesn’t move under you. Put in order moves it under ${where}.`;
   return text ? h(`span.row-now${live === 'on' ? '.row-now-on' : '.row-now-off'}`, { title: tip, 'aria-description': tip }, text) : null;
 }
@@ -1637,6 +1637,15 @@ export function caughtUpBand(home: HomeView): HTMLElement | null {
  */
 export const problemsBesideStop = (problems: string[], gate: SyncGate) => problems.filter(problem => gate.state !== 'stopped' || problem !== gate.reason);
 
+/** One unreadable-file/folder warning band: shortens its recorded native path inline with a full-path tooltip and Show in folder. */
+function problemBand(text: string, raw: string, fullPath?: string): HTMLElement {
+  const at = fullPath ? text.indexOf(fullPath, Math.max(0, text.length - raw.length)) : -1;
+  const body = fullPath && at >= 0
+    ? [text.slice(0, at), h('span.mono', { title: fullPath }, shownPath(fullPath)), text.slice(at + fullPath.length), ' ', showInFolder(fullPath)]
+    : fullPath ? [text, ' ', showInFolder(fullPath)] : [text];
+  return h('div.band', { role: 'status' }, icon('triangle-alert', 14, 'tone-warning'), h('span.band-text', {}, ...body));
+}
+
 /** The bands above a table, from its kind's view (listView). Its sync notices are the header's (headerNotices). */
 function listBands(t: Table) {
   const home = state.home!, parts = kindParts(t), several = parts.length > 1, bands: HTMLElement[] = [];
@@ -1650,9 +1659,17 @@ function listBands(t: Table) {
   for (const stop of stops) bands.push(h('div.band.band-danger', { role: 'status' }, icon('circle-alert', 14), h('span.band-text', {}, stop)));
   const resume = resumeBand(t);
   if (resume) bands.push(resume);
-  for (const problem of saidByKind(parts.flatMap(part => part.problems.map(problem => [part.kind, problem] as [PageKind, string])), several)) {
-    bands.push(h('div.band', { role: 'status' }, icon('triangle-alert', 14, 'tone-warning'), h('span.band-text', {}, problem)));
+  const rawProblems = parts.flatMap(part => part.problems.map(problem => [part.kind, problem] as [PageKind, string]));
+  const pathOf = new Map<string, string>();
+  for (const part of parts) for (const problem of part.problems) {
+    const at = part.problemPaths?.[problem];
+    if (at && !pathOf.has(problem)) pathOf.set(problem, at);
   }
+  const uniqueRaw = [...new Set(rawProblems.map(([, problem]) => problem))];
+  saidByKind(rawProblems, several).forEach((text, index) => {
+    const raw = uniqueRaw[index] ?? text;
+    bands.push(problemBand(text, raw, pathOf.get(raw)));
+  });
   const unread = unreadBand(t);
   if (unread) bands.push(unread);
   return bands.length ? h('div.bands', {}, bands) : null;
@@ -3070,7 +3087,7 @@ function librarySwitch(t: Table, skill: ItemRow, id: string) {
 /**
  * A row's control on a tool's own tab (`tool`), for that tool alone (THE TOOL SWITCH, libraryrow.ts tabToolSwitch): where the tool
  * has the item through a plugin, that item's switch there (tabPluginSwitch); its own switch there (tabFlip); where it has it its own
- * way or can't take it, that state's word, its reason on hover (its line in the opened row is where to act on it); nothing where it
+ * way, can't take it or can't be read, that state's word, its reason on hover (its line in the opened row is where to act on it); nothing where it
  * has no switch there (an Off item from a plugin, or one a plugin brings there whose copy wasn't read).
  */
 function tabSwitch(t: Table, tool: Tool, skill: ItemRow, id: string) {
@@ -3079,7 +3096,7 @@ function tabSwitch(t: Table, tool: Tool, skill: ItemRow, id: string) {
   const item = inLibrary(itemOf(skill)), at = throughPluginHere(skill, tool) ? 'none' : tabToolSwitch(skill, item, tool);
   if (!item || at === 'none') return null;
   if (at !== 'switch') {
-    const why = at === 'cannot' ? skill.cannot?.[tool] : at === 'another-way' ? skill.anotherWay?.[tool] : libraryPages[skill.kind].say.harnessLine(skill, item, tool, names[tool]);
+    const why = at === 'unseen' ? skill.unseen?.[tool] : at === 'cannot' ? skill.cannot?.[tool] : at === 'another-way' ? skill.anotherWay?.[tool] : libraryPages[skill.kind].say.harnessLine(skill, item, tool, names[tool]);
     return h('span.tab-state', { title: why }, TOOL_STATE_WORDS[at]);
   }
   const { kind, key } = skill, wanted = wantedOn(kind, key, tool), { label, readers } = toolSwitchWords(libraryPages[kind], skill, item, tool);
@@ -3744,12 +3761,12 @@ function orderChoice(t: Table) {
       best ? null : icon('chevrons-up-down', 14)));
 }
 /**
- * The ids of a table's rows as drawn, heading by heading, given the rows pinned on it (none: each row under its own heading,
- * in the order Sort names), as itemsTable draws them; Find, which moves no row, aside. On the Library while its Find has text,
- * its one list (foundRows; none pinned: best first).
+ * The heading and id of each visible row as drawn, heading by heading, given the rows pinned on it (none: each row under its own
+ * heading, in the order Sort names), as itemsTable draws them. On the Library while its Find has text, its one list (foundRows;
+ * none pinned: best first).
  */
 const listedIds = (t: Table, pins: Pinned<Role>) => (searching(t) ? foundRows(t, pins).map(idOf) : (['on', 'found', 'away', 'off'] as Role[]).flatMap(role =>
-  inOrder(rowsIn(t).filter(skill => (picked(t, skill) || pins.rows.has(idOf(skill))) && placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins).map(idOf)));
+  inOrder(rowsIn(t).filter(skill => (picked(t, skill) || pins.rows.has(idOf(skill))) && matchesFind(t, skill) && placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins).map(skill => `${role}:${idOf(skill)}`)));
 /**
  * Whether rows on this list are held where they were (a row's switch pinned it, pinRow, or a usage reading as it landed,
  * holdOrder), so that putting them in order would move one: the one place that says so. Put in order lets them go (orderPutSlot in the Library's and tool tab's toolbar).

@@ -2531,7 +2531,7 @@ export const profileState = {
   draft: undefined as string | undefined,
   /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row (`live` keeps changed profiles synced with the live plan while retaining hand-reverted `touched` rows). */
   changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[]; live?: boolean; touched?: string[] } | undefined,
-  /** Profile id opened via the status bar menu's `See changes…`, keeping the unfiltered menu list across Changes/All until leaving Profiles. */
+  /** Profile id opened via the status bar menu's `See changes…`, clearing its Changes pin when leaving Profiles. */
   fromMenu: undefined as string | undefined,
 };
 

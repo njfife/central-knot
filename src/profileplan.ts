@@ -28,9 +28,8 @@
 //   the profile in use asks; `switchSaid`, `switchOffer` and `listedChangeCount` are the shared rules for switch eligibility and listed changes, and `statusMenuRows` orders the status bar's profile menu (a heading, Apply and See changes… under `changed`). `endedByChanges` says before a Library click which in use it would end (its changes projected over the
 //   live and plugin items: projected), by the rule its result says after it (`endedProfiles`), and the name every place would then give;
 //   `listedPlugins` is the one rule for which plugin rows
-//   a profile lists, `listedChanges` gives each listed changing row once with its cell words (read by the status bar menu,
-//   `switchPreview`, and `changed` profiles on Profiles), and `pageChanges` omits `retooled` rows covered solely by profile-wide tool omissions (read by non-`changed` Profiles
-//   views); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
+//   a profile lists, `listedChanges` gives each listed changing row once with its cell words (read by Profiles, the status bar menu,
+//   and `switchPreview`); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
 //   `{ line, card, tip? }` (short header line, full menu sentence, and `(?)` card — naming 1–3 items still loading elsewhere — only when `card` says more than its plain form),
 //   counting apart the items it turns off that still load from a copy Central Knot doesn't
 //   write (a plugin's among them, while the switch turns that plugin's item nowhere), and how (`keptOn`, `stillLoadWords`,
@@ -928,14 +927,11 @@ export const listedPlugins = (profile: Pick<Profile, 'switchesPluginItems'>, plu
 /** One listed row's change on switch: its id and its state-cell words, and where those count tools, the words naming each (`full`, the cell's hover). */
 export interface RowChange { id: string; said: string; full?: string }
 
-/** Whether a retooled row's tool change is covered solely by profile-wide tool omissions (no restoration, no individual exclusion). */
-const isProfileWideOut = (profile: Pick<Profile, 'tools'>, { item, to }: ExceptTurn) =>
-  item.except.every(tool => to.includes(tool)) && to.some(tool => !item.except.includes(tool)) && to.every(tool => item.except.includes(tool) || !appliesIn(profile, tool));
 /**
  * Each listed row a switch changes, once, in `on` then `off` then `retooled` (`on` before `off`; skills coming on with a plugin
  * in Claude Code turn on; plugin rows follow `listedPlugins`; `retooled`, his items it leaves On kept out elsewhere:
  * toolsChanged) with its cell words (`said`; one of his turning On kept out of a managed tool, by the profile or the Library, says where it won't be). The one rule
- * read by the status bar menu, `switchPreview`, `changed` profiles on Profiles, and a menu `See changes…` visit; non-`changed` Profiles views otherwise read `pageChanges`.
+ * read by Profiles, the status bar menu, and `switchPreview`.
  */
 export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
   turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)) {
@@ -958,16 +954,6 @@ export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginIt
     (up.length ? on : off).push({ id: item.id, said: `${text.charAt(0).toUpperCase()}${text.slice(1)}` });
   }
   return { on, off, retooled, byId: new Map([...on, ...off, ...retooled].map(change => [change.id, change])) };
-}
-
-/** Listed changes for the Profiles page (`listedChanges` minus `retooled` rows covered solely by profile-wide tool omissions). */
-export function pageChanges(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
-  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)) {
-  const all = listedChanges(profile, live, plugins, turns, plugs);
-  const wide = new Set(toolsChanged(turns).filter(turn => isProfileWideOut(profile, turn)).map(turn => turn.item.id));
-  if (!wide.size) return all;
-  const retooled = all.retooled.filter(row => !wide.has(row.id));
-  return { ...all, retooled, byId: new Map([...all.on, ...all.off, ...retooled].map(change => [change.id, change])) };
 }
 
 /** What the Profiles page's header (`line`, with `tip` in its `(?)` only when `card` says more than its plain form) and both profile menus (`card`) say for `profile`. */
