@@ -26,7 +26,7 @@ import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './plu
 import { button, checkbox, emptyState, findInput, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { asksWhichCopy, canAdd, inLibrary } from './libraryrow.ts';
-import { appliesIn, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOutItems, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, statusMenuRows, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsEdit, toolsOf, wholeTurns, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
+import { appliesIn, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOutItems, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, retools, retoolWords, statusMenuRows, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
 import { DIRECTORY, noSingleSwitch, pageOfPart, partOfPage, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, changedName, sameTools, toolList, toolNames } from './words.ts';
@@ -323,7 +323,8 @@ function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HT
   const help = `${included ? `In ${profile.name}: ${act} turns ${item.name} on. Click to leave it out.` : `Not in ${profile.name}: ${act} turns ${item.name} off. Click to put it in.`} ${item.name} is ${itemRowState(item)} now.`;
   const dash = !included ? noToolsDash('Tick it to choose its tools') : null;
   const trailing = !empty ? (tools.toggle && !tools.partial ? tools.toggle : dash) : null;
-  const stateEl = h(`span.pf-state${change && said ? '.pf-state-moves' : ''}${empty ? '.pf-state-empty' : ''}`, { role: trailing ? undefined : 'cell', 'data-state': said }, said, full ? infoMark(`pf-full-${item.id}`, item.name, full) : null);
+  const retool = !!change && plan.retooledIds.has(item.id);
+  const stateEl = h(`span.pf-state${change && said ? (retool ? '.pf-state-retool' : '.pf-state-moves') : ''}${empty ? '.pf-state-empty' : ''}`, { role: trailing ? undefined : 'cell', 'data-state': said }, said, full ? infoMark(`pf-full-${item.id}`, item.name, full) : null);
   const row = h(`div.pf-row${included ? '.pf-included' : ''}${tools.list ? '.pf-tools-open' : ''}${file.panel ? '.file-anchored' : ''}`, { role: 'row', 'data-item': item.id },
     h('span.pf-name', { role: 'cell' },
       tick(profile, { id: `pf-${item.id}`, checked: included, label: `${item.name} (${kindWords[item.kind].one}) in ${profile.name}`, help, itemId: item.id,
@@ -495,12 +496,13 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
  * words (`said`: switchSaid, '' when it changes nothing), the first plugin and tool holding it when it can change nothing
  * (`off`: heldWords), and whether it is in use (inUse).
  */
-interface Plan { plugs: PluginTurn[]; changes: ReturnType<typeof listedChanges>; whole: InstalledPlugin[]; said: string; off?: ReturnType<typeof heldWords>['off']; offs: ReturnType<typeof heldWords>['offs']; isInUse: boolean }
+interface Plan { plugs: PluginTurn[]; changes: ReturnType<typeof listedChanges>; retooledIds: Set<string>; retoolLine: string; whole: InstalledPlugin[]; said: string; off?: ReturnType<typeof heldWords>['off']; offs: ReturnType<typeof heldWords>['offs']; isInUse: boolean }
 const planOf = (profile: Profile, all: LiveItem[], plugged: PluginLive[]): Plan => {
   const turns = switchPlan(profile, all), plugs = pluginPlan(profile, plugged), whole = wholeTurns(profile, plugged);
+  const changes = listedChanges(profile, all, plugged, turns, plugs);
   const said = switchSaid(profile, all, plugged, turns, plugs, whole);
   const held = said ? undefined : heldWords(plugs, plugged);
-  return { plugs, changes: listedChanges(profile, all, plugged, turns, plugs), whole, said, off: held?.off, offs: held?.offs ?? [], isInUse: inUse([profile], all, plugged).length > 0 };
+  return { plugs, changes, retooledIds: new Set(changes.retooled.map(each => each.id)), retoolLine: retoolWords(retools(toolsChanged(turns)), 'line'), whole, said, off: held?.off, offs: held?.offs ?? [], isInUse: inUse([profile], all, plugged).length > 0 };
 };
 
 /** A kind's rows under a heading with a tick box for all of them, sorted alphabetically by root display name while keeping brought children contiguous and section ticks in input ID order (with Find in use, `list` and `plugged` are the rows shown). */
@@ -942,8 +944,15 @@ function profileDetail(profile: Profile) {
   const applyVerb = changed || plan.isInUse;
   const toolsMode: ToolsMode = changed && !(plan.off && way) && switchOffer(profile, all, plugged, canEditProfiles(), plan.said).enabled ? 'apply'
     : applyVerb ? 'in-use' : 'other';
+  const liveIds = pinned && !pinned.live ? new Set([...all, ...visiblePlugins].map(item => item.id)) : undefined;
+  const changesTip = liveIds
+    ? CHANGE_GROUPS.flatMap(([key, label]) => { const n = pinned![key].filter(id => liveIds.has(id)).length; return n ? [`${label} ${n}`] : []; }).join(', ')
+    : [plan.changes.on.length && `${plan.changes.on.length} ${plan.changes.on.length === 1 ? 'turns' : 'turn'} on`,
+      plan.changes.off.length && `${plan.changes.off.length} ${plan.changes.off.length === 1 ? 'turns' : 'turn'} off`,
+      plan.changes.retooled.length && plan.retoolLine].filter(Boolean).join(', ');
   const viewToggle = showChanges ? h('span.pf-view-switch', { role: 'group', 'aria-label': 'Rows shown' },
     h(`button.pf-view-seg${pinned ? '.pf-view-on' : ''}`, { type: 'button', id: 'profile-changes', 'aria-pressed': String(!!pinned),
+      title: changesTip || undefined,
       onclick: () => { if (!pinned) { profileState.open = profile.id; profileState.changes = pinChanges(profile, plan.changes, changed); rerender(); } } },
       'Changes ', h('span.chip-count', {}, String(pinned && !pinned.live ? totalCount : changeCount))),
     h(`button.pf-view-seg${!pinned ? '.pf-view-on' : ''}`, { type: 'button', id: 'profile-all-items', 'aria-pressed': String(!pinned),
@@ -1141,7 +1150,7 @@ function menuChanges(profile: Profile, changes: ReturnType<typeof listedChanges>
     h(`div.pf-menu-changes-scroll${allChanging.length >= 6 ? '.pf-menu-changes-tall' : ''}`, { id: `status-profile-changes-list-${profile.id}` },
       shownGroups.map(({ label, items: list, total }) => h('div.pf-menu-changes-group', {},
         h('div.pf-menu-changes-head', {}, label, ' ', h('span.pf-menu-changes-count', {}, String(total))),
-        h('ul.pf-menu-changes-list', {}, list.map(item => h('li.pf-menu-change-item', {
+        h(`ul.pf-menu-changes-list${list.length >= 6 ? '.pf-menu-changes-cols' : ''}`, {}, list.map(item => h('li.pf-menu-change-item', {
           title: 'copies' in item ? `${item.name} (${item.plugin})` : item.name,
         }, item.name, dupNames.has(item.name) ? h('span.tone-muted', {}, ` · ${kindWords[item.kind].one}`) : null))))),
       hidden > 0 ? h('div.pf-menu-changes-more', {}, `and ${hidden} more · `,
@@ -1172,13 +1181,13 @@ function wrapExpandable(profile: Profile, itemBtn: HTMLElement, changes: ReturnT
  * switchable: nothing in it) is shown disabled, as on the page.
  */
 function menuChoice(profile: Profile, isInUse: boolean, name: string, all: LiveItem[], plugged: PluginLive[]) {
-  const empty = !switchable(profile, all, plugged), preview = empty ? '' : switchPreview(profile, all, plugged).card;
+  const empty = !switchable(profile, all, plugged), preview = empty ? undefined : switchPreview(profile, all, plugged);
   return h('button.pf-menu-item', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': String(isInUse), id: `status-profile-${profile.id}`, 'data-profile-id': profile.id, disabled: !canEditProfiles() || empty,
-    title: empty ? `${profile.name} has nothing in it yet. Tick what it should have on, on the Profiles page.` : `${profile.name} · ${preview}`,
+    title: empty ? `${profile.name} has nothing in it yet. Tick what it should have on, on the Profiles page.` : `${profile.name} · ${preview!.tip ?? preview!.card}`,
     onclick: (event: MouseEvent) => switchFromBar(event, profile.id, isInUse) },
     h('span.pf-menu-tick', {}, isInUse ? icon('check', 14) : null),
     h('span.pf-menu-body', {}, h('span.pf-menu-name', {}, empty ? `${name} (empty)` : name),
-      preview ? h('span.pf-menu-preview', {}, preview) : null));
+      preview ? h('span.pf-menu-preview', {}, preview.menu) : null));
 }
 /** One row of the status bar's profile menu: a profile switch, a changed profile's non-interactive heading, direct Apply, way-past recovery, or See changes…. */
 function menuRow(row: MenuRow, named: ProfileNow, all: LiveItem[], plugged: PluginLive[], rowChanges: Map<string, ReturnType<typeof listedChanges>>): HTMLElement {
@@ -1190,11 +1199,14 @@ function menuRow(row: MenuRow, named: ProfileNow, all: LiveItem[], plugged: Plug
     }
     case 'changed-heading': return h('div.pf-menu-head', { role: 'presentation' }, nameNow(named, row.profile));
     case 'switch-back': {
-      const preview = switchPreview(row.profile, all, plugged, 'Applying').card;
+      const preview = switchPreview(row.profile, all, plugged, 'Applying').menu;
       return h('button.pf-menu-item', { type: 'button', role: 'menuitem', id: 'status-profile-switch-back', 'data-profile-id': row.profile.id,
+        'aria-label': `Apply ${row.profile.name} to my tools`,
+        'aria-describedby': preview ? 'status-profile-switch-back-preview' : undefined,
         title: 'Applies what Changes lists. One step in History.', onclick: (event: MouseEvent) => switchFromBar(event, row.profile.id, false, true) },
         h('span.pf-menu-tick'),
-        h('span.pf-menu-body', {}, h('span.pf-menu-name', {}, `Apply ${row.profile.name} to my tools`), h('span.pf-menu-preview', {}, preview)));
+        h('span.pf-menu-body', {}, h('span.pf-menu-name', {}, 'Apply to my tools'),
+          preview ? h('span.pf-menu-preview', { id: 'status-profile-switch-back-preview' }, preview) : null));
     }
     case 'way-past': {
       const picked = pickWayPast(row.offs, row.off, true)!;

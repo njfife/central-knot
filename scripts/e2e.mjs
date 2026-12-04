@@ -4734,12 +4734,15 @@ async function practiceFlow() {
   same('after a hand click no profile is in use, and the status bar names the one last switched to: Incident · changed', (await a.text('#status-profile'))?.trim(), 'Incident · changed');
   const changedCard = 'What is on differs from Incident, the profile in use. Incident itself is as you saved it; applying it sets what Central Knot manages as it says.';
   same('the status bar’s hover says what Incident · changed means', await a.run(`document.getElementById('status-profile')?.title`), `Profile: Incident · changed. ${changedCard} Click to apply or switch profiles.`);
-  // Status bar menu under Incident · changed: heading (non-interactive), Apply Incident to my tools (with consequence), See changes…, keys step over heading, and Apply → Undo.
+  // Status bar menu under Incident · changed: heading (non-interactive), Apply to my tools (accessible name Apply Incident to my tools, described by concise preview), See changes…, keys step over heading, and Apply → Undo.
   await a.click('#status-profile');
-  same('the status bar’s menu shows Incident · changed as a heading with direct Apply Incident to my tools (no disclosure chevron) and See changes… under it',
-    [await a.all('.pf-menu-head', 'e.textContent'), await a.all('.pf-menu-item .pf-menu-name', 'e.textContent'), await a.text('#status-profile-switch-back .pf-menu-preview'), await a.exists('.pf-menu-item[aria-checked="true"]'),
+  same('the status bar’s menu shows Incident · changed as a heading with direct Apply to my tools (accessible name + aria-describedby, no disclosure chevron) and See changes… under it',
+    [await a.all('.pf-menu-head', 'e.textContent'), await a.all('.pf-menu-item .pf-menu-name', 'e.textContent'),
+      await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-label')`),
+      await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-describedby')`),
+      await a.text('#status-profile-switch-back .pf-menu-preview'), await a.exists('.pf-menu-item[aria-checked="true"]'),
       await a.exists('.pf-menu-more'), await a.run(`document.getElementById('status-profile-switch-back')?.nextElementSibling?.id`)],
-    [['Incident · changed'], ['Apply Incident to my tools', 'See changes…', 'Edit profiles…'], 'Applying turns 1 item off', false, false, 'status-profile-see-changes']);
+    [['Incident · changed'], ['Apply to my tools', 'See changes…', 'Edit profiles…'], 'Apply Incident to my tools', 'status-profile-switch-back-preview', 'Applying turns 1 off', false, false, 'status-profile-see-changes']);
   const keyIds = [await a.run('document.activeElement?.id')];
   for (const key of ['ArrowDown', 'End', 'Home', 'ArrowUp']) { await a.press(key); keyIds.push(await a.run('document.activeElement?.id')); }
   // ArrowRight on direct Apply expands nothing; Escape returns focus to #status-profile.
@@ -4854,7 +4857,11 @@ async function practiceFlow() {
           (await a.run(`document.getElementById('status-profile')?.title ?? ''`)).includes(`${oneName} was in use earlier. What is on now differs from it. ${oneName} itself is as you saved it; applying it sets what Central Knot manages as it says.`),
           true);
         await a.click('#status-profile');
-        same('its menu offers Apply to my tools for the one in use before', (await a.text('#status-profile-switch-back .pf-menu-name'))?.trim(), `Apply ${oneName} to my tools`);
+        same('its menu offers Apply to my tools with profile-specific accessible name for the one in use before',
+          [(await a.text('#status-profile-switch-back .pf-menu-name'))?.trim(),
+            await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-label')`),
+            await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-describedby')`)],
+          ['Apply to my tools', `Apply ${oneName} to my tools`, 'status-profile-switch-back-preview']);
         await a.press('Escape');
       }
       await withSidebarOpen(a, ...SMALLEST, async () => {
@@ -4901,10 +4908,14 @@ async function practiceFlow() {
       await a.all('#pf-tools-panel input', 'e.checked')],
     ['Tools for Incident', 'Tools for this profile', false, [true, true, true]]);
   await a.click('#pf-tool-copilot-cli');
-  same('unticking Copilot CLI saves at once and changes no tool; toggle summary, Tools (?), header, Changes 4, row state Out of Copilot CLI, and list fraction all stay truthful',
+  same('unticking Copilot CLI saves at once and changes no tool; toggle summary, Tools (?), header, Changes 4 (with split tooltip), row state Out of Copilot CLI (.pf-state-retool vs .pf-state-moves), and list fraction all stay truthful',
     [await a.all('#pf-tools-panel input', 'e.checked'), allFolders(), await a.text('#profile-tools-toggle'), await a.text('#profile-tools-info-card'),
-      await a.text('.profile-header p'), await stateShown('notes'), await a.text('#profile-changes'), await a.text('.profile-row.selected .list-fraction')],
-    [[true, false, true], toolsBefore, 'Tools (2 of 3 · no Copilot CLI)', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 left out of Copilot CLI', 'Out of Copilot CLI', 'Changes 4', '1 item · 2 tools']);
+      await a.text('.profile-header p'), await stateShown('notes'), await a.text('#profile-changes'),
+      await a.run(`document.getElementById('profile-changes')?.title`),
+      await a.run(`[...document.querySelectorAll('.pf-row[data-item="skill:notes"] .pf-state')].map(e => [e.classList.contains('pf-state-retool'), e.classList.contains('pf-state-moves')])[0]`),
+      await a.run(`[...document.querySelectorAll('.pf-row[data-item="skill:standup"] .pf-state')].map(e => [e.classList.contains('pf-state-retool'), e.classList.contains('pf-state-moves')])[0]`),
+      await a.text('.profile-row.selected .list-fraction')],
+    [[true, false, true], toolsBefore, 'Tools (2 of 3 · no Copilot CLI)', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 out of Copilot CLI', 'Out of Copilot CLI', 'Changes 4', '3 turn off, 1 out of Copilot CLI', [true, false], [false, true], '1 item · 2 tools']);
   await a.click('#profile-changes');
   same('Changes truthfully lists Turns off (3) and Changes tools (1: notes Out of Copilot CLI)',
     [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
@@ -4931,9 +4942,11 @@ async function practiceFlow() {
       await a.text('#pf-tools-list-skill\\:notes .pf-item-tools-label')],
     [false, 'Tools for notes', 'Tools for notes']);
   await a.click('#pf-tool-skill\\:notes-codex-cli');
-  same('unticking Codex on notes alone saves without touching files, marks Not in Codex and Out of Codex',
-    [allFolders(), (await a.text('#pf-tools-skill\\:notes'))?.trim(), await stateShown('notes'), await a.text('.profile-header p')],
-    [toolsBefore, 'Not in Codex', 'Out of Codex', 'Switching turns 3 off · 1 left out of Codex']);
+  same('unticking Codex on notes alone saves without touching files, marks Not in Codex and Out of Codex (.pf-state-retool)',
+    [allFolders(), (await a.text('#pf-tools-skill\\:notes'))?.trim(), await stateShown('notes'), await a.text('.profile-header p'),
+      await a.run(`document.getElementById('profile-changes')?.title`),
+      await a.run(`document.querySelector('.pf-row[data-item="skill:notes"] .pf-state')?.classList.contains('pf-state-retool')`)],
+    [toolsBefore, 'Not in Codex', 'Out of Codex', 'Switching turns 3 off · 1 out of Codex', '3 turn off, 1 out of Codex', true]);
   await a.click('#profile-changes');
   same('Changes lists notes under Changes tools with Out of Codex and no .pf-head',
     [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item="skill:notes"] .pf-state', 'e.textContent'), await a.exists('.pf-head')],
@@ -5026,10 +5039,14 @@ async function practiceFlow() {
     same('Changes lists the exact edited skill', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:standup']);
     await a.click('#profile-all-items');
     await a.click('#status-profile');
-    same('status bar menu offers direct Apply Incident to my tools with no undo-2 icon, no disclosure chevron, and See changes… directly underneath',
-      [await a.text('#status-profile-switch-back .pf-menu-name'), await a.exists('#status-profile-switch-back .pf-menu-tick svg'),
+    same('status bar menu offers direct Apply to my tools (accessible name Apply Incident to my tools, concise preview) with no undo-2 icon, no disclosure chevron, and See changes… directly underneath',
+      [await a.text('#status-profile-switch-back .pf-menu-name'),
+        await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-label')`),
+        await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-describedby')`),
+        await a.text('#status-profile-switch-back .pf-menu-preview'),
+        await a.exists('#status-profile-switch-back .pf-menu-tick svg'),
         await a.exists('.pf-menu-more'), await a.run(`document.getElementById('status-profile-switch-back')?.nextElementSibling?.id`)],
-      ['Apply Incident to my tools', false, false, 'status-profile-see-changes']);
+      ['Apply to my tools', 'Apply Incident to my tools', 'status-profile-switch-back-preview', 'Applying turns 1 on', false, false, 'status-profile-see-changes']);
     await a.press('Escape');
     await a.click('#profile-switch');
     same('clicking Apply to my tools updates tools, returns Incident to In use, and shows Applied profile with Undo',
@@ -30375,16 +30392,33 @@ async function profilePluginsFlow() {
     await a.click(nav);
     await a.click('#status-profile');
     await waitEnabled('[id^="status-profile-turn-on-"]');
-    same(`status-bar menu on ${label} shows Work · changed heading and Turn on issue-tracker in Codex`,
-      [await a.all('.pf-menu-head', 'e.textContent'), await a.text('[id^="status-profile-turn-on-"] .pf-menu-name')],
-      [['Work · changed'], press]);
+    same(`status-bar menu on ${label} shows Work · changed heading, Turn on issue-tracker in Codex, and See changes… right beneath it`,
+      [await a.all('.pf-menu-head', 'e.textContent'), await a.text('[id^="status-profile-turn-on-"] .pf-menu-name'),
+        await a.exists('#status-profile-switch-back'), await a.exists('#status-profile-see-changes'),
+        await a.run(`document.querySelector('[id^="status-profile-turn-on-"]')?.nextElementSibling?.id`),
+        await a.run(`document.getElementById('status-profile-see-changes')?.title`)],
+      [['Work · changed'], press, false, true, 'status-profile-see-changes', 'Open Work on Profiles to review what holds it.']);
+    if (nav === '#nav-overview') {
+      await a.click('#status-profile-see-changes');
+      await done();
+      same('See changes… on explicitly switched wholly-held Work opens Profiles on Work in All (not empty Changes) with recovery header',
+        [await a.text('h1.page-title'), await a.exists('.pf-table.pf-changes'), (await a.text('#profile-turn-on'))?.trim()],
+        ['Profiles', false, press]);
+      await a.click(nav);
+      await a.click('#status-profile');
+      await waitEnabled('[id^="status-profile-turn-on-"]');
+    }
     await a.click('[id^="status-profile-turn-on-"]'); await done();
     same(`menu recovery on ${label} turns issue-tracker on in Codex with visible Undo on ${label}`,
       [held(), await a.exists(undoSel), (await a.text('.band-done .band-text'))?.startsWith('issue-tracker: turned on in Codex')],
       [{ ...heldFiles, codex: ruleOff }, true, true]);
     await a.click('#status-profile');
-    same(`after menu recovery on ${label}, menu recomputes to Apply Work to my tools`,
-      [await a.exists('#status-profile-switch-back'), await a.exists('[id^="status-profile-turn-on-"]')], [true, false]);
+    same(`after menu recovery on ${label}, menu recomputes to Apply to my tools (accessible name Apply Work to my tools)`,
+      [await a.text('#status-profile-switch-back .pf-menu-name'),
+        await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-label')`),
+        await a.run(`document.getElementById('status-profile-switch-back')?.getAttribute('aria-describedby')`),
+        await a.exists('[id^="status-profile-turn-on-"]')],
+      ['Apply to my tools', 'Apply Work to my tools', 'status-profile-switch-back-preview', false]);
     await a.press('Escape');
     await a.click(undoSel); await done();
     same(`visible Undo on ${label} puts Codex and the plugins record back byte for byte`, held(), heldFiles);
@@ -30778,11 +30812,11 @@ async function profilePluginsFlow() {
     }
     return text.slice(start).trim();
   })()`);
-  same('status bar menu shows preview for Legacy, (empty) for Empty old (not in use), and max-width 400px without orphan "are."',
+  same('status bar menu shows concise preview for Legacy, (empty) for Empty old (not in use), and max-width 400px without orphan "are."',
     [await b.text('#status-profile-legacy .pf-menu-preview'), await b.text('#status-profile-empty-old .pf-menu-name'), await b.exists('#status-profile-empty-old .pf-menu-preview'),
       await b.run(`getComputedStyle(document.querySelector('.pf-menu')).maxWidth`), await lastPreviewLine() !== 'are.',
       await b.run(`document.querySelector('#status-profile-empty-old')?.getAttribute('aria-checked')`)],
-    [legacyPreview, 'Empty old (empty)', false, '400px', true, 'false']);
+    ['Switching turns 1 on', 'Empty old (empty)', false, '400px', true, 'false']);
   if (b.inspect) {
     const menu = await mainHelpers(b.inspect);
     try { check('the menu bar menu shows Empty old as (empty) and unticked', await menu.clickMenu('Empty old (empty)', false) >= 1); } finally { menu.close(); }
@@ -30919,7 +30953,7 @@ async function profilePluginsFlow() {
     };
   })()`);
   same('mixed status menu shows one profile of each kind, keeps the in-use row full contrast and matching summary colour', mixedMenu,
-    { inUseChecked: 'true', inUseOpacity: '1', inUsePreview: 'In use · 1 item on. Plugin items stay as they are.', otherPreview: 'Switching turns 1 item on. Turns 1 plugin on in Claude Code', samePreviewColor: true });
+    { inUseChecked: 'true', inUseOpacity: '1', inUsePreview: 'In use · 1 on', otherPreview: 'Switching turns 1 on · 1 plugin on in Claude Code', samePreviewColor: true });
   if (shots) await b.shot('old-profile-menu-mixed-1316');
   await b.click('#status-profile');
   await fullSize(b);
@@ -31013,8 +31047,8 @@ async function profilePluginsFlow() {
 
   // Example 2: switch to Quiet from the status bar's menu -> preview says 2 off, one switch removes his issues and writes disabledMcpServers, Quiet in use, Undo restores both files byte for byte.
   await b.click('#status-profile');
-  same('example 2: status bar menu previews Quiet turning 2 items off',
-    await b.run(`[...document.querySelectorAll('.pf-menu-item')].find(item => item.textContent.includes('Quiet'))?.querySelector('.pf-menu-preview')?.textContent`), 'Switching turns 2 items off');
+  same('example 2: status bar menu previews Quiet turning 2 off',
+    await b.run(`[...document.querySelectorAll('.pf-menu-item')].find(item => item.textContent.includes('Quiet'))?.querySelector('.pf-menu-preview')?.textContent`), 'Switching turns 2 off');
   await b.run(`[...document.querySelectorAll('.pf-menu-item')].find(item => item.textContent.includes('Quiet')).click()`); await bDone();
   same('example 2: one switch removes his issues and writes disabledMcpServers: ["issues"], and Quiet is in use',
     [JSON.parse(readNow(oldCopilotMcp)).mcpServers.issues, JSON.parse(readNow(oldCopilotSettings)).disabledMcpServers, (await b.text('#status-profile'))?.trim()],
@@ -31279,6 +31313,106 @@ async function profilePluginsFlow() {
   }
   await fullSize(b);
 
+  // Sparse 2-profile 22-change no-scroll & keyboard check (1 turning on + 21 turning off): fits at BOTH 860×560 and 860×528 (SMALLEST)
+  // in light icon-rail with 1-line subtitles, 2-column Turns off grid, zero inner/outer scroll, intact item names, and full keyboard round-trip;
+  // separately verify a long skill name gets intentional ellipsis with its full name on hover.
+  {
+    await b.run(`window.centralKnot.applySkills([{ key: 'many-22', on: false, except: [], seenOn: true }], false, ${JSON.stringify(oldHome)})`);
+    const baseItems = [triageId, issuesId];
+    const everydayItems = [...baseItems, ...manySkills.slice(0, 21).map(k => `skill:${k}`)];
+    const focusedItems = [...baseItems, 'skill:many-22'];
+    writeFileSync(oldProfilesFile, `${JSON.stringify({
+      formatVersion: 3,
+      profiles: [
+        { id: 'everyday', name: 'Everyday', items: everydayItems, switchesPluginItems: true },
+        { id: 'focused', name: 'Focused coding', items: focusedItems, switchesPluginItems: true },
+      ],
+    }, null, 2)}\n`);
+    await b.click('#header-refresh');
+    await bDone();
+    await b.run(`window.centralKnot.setAppearance('light')`);
+    for (const [width, height] of [[860, 560], SMALLEST]) {
+      await sizeTo(b, width, height);
+      if (!(await b.run(`document.body.classList.contains('rail')`))) await b.click('#sidebar-toggle');
+      await b.settle();
+      await b.click('#status-profile');
+      await b.click('#status-profile-more-focused');
+      const compact = await b.run(`(() => {
+        const menu = document.getElementById('status-profile-menu'), m = menu.getBoundingClientRect();
+        const evPrev = document.querySelector('#status-profile-everyday .pf-menu-preview');
+        const fcPrev = document.querySelector('#status-profile-focused .pf-menu-preview');
+        const lineCount = el => { const r = document.createRange(); r.selectNodeContents(el); return new Set([...r.getClientRects()].map(box => Math.round(box.top))).size; };
+        const lists = [...menu.querySelectorAll('.pf-menu-changes-list')];
+        const scroll = menu.querySelector('.pf-menu-changes-scroll');
+        const items = [...menu.querySelectorAll('.pf-menu-change-item')];
+        const sw = document.getElementById('status-profile-changes-switch-focused')?.getBoundingClientRect();
+        const open = document.getElementById('status-profile-changes-open-focused')?.getBoundingClientRect();
+        const inView = box => !!box && box.top >= m.top - 1 && box.bottom <= m.bottom + 1 && box.bottom <= window.innerHeight;
+        return {
+          everydayLines: lineCount(evPrev),
+          focusedLines: lineCount(fcPrev),
+          onSingleCol: lists[0] ? !lists[0].classList.contains('pf-menu-changes-cols') : false,
+          offTwoCol: lists[1] ? lists[1].classList.contains('pf-menu-changes-cols') && getComputedStyle(lists[1]).display === 'grid' : false,
+          noInnerScroll: scroll.scrollHeight <= scroll.clientHeight + 1,
+          noOuterScroll: menu.scrollHeight <= menu.clientHeight + 1,
+          menuWidthOk: m.width <= 400.5 && m.left >= 0 && m.right <= window.innerWidth + 1 && m.top >= 0 && m.bottom <= window.innerHeight + 1,
+          footerVisible: inView(sw) && inView(open),
+          itemCount: items.length,
+          allNamesWhole: items.every(li => li.scrollWidth <= li.clientWidth + 1),
+        };
+      })()`);
+      same(`at ${width}×${height} light rail, 2-profile 22-change expanded menu has 1-line subtitles, 2-col Turns off, zero inner/outer scroll, whole names, and no CUT_OFF`,
+        [compact, await b.run(CUT_OFF)],
+        [{ everydayLines: 1, focusedLines: 1, onSingleCol: true, offTwoCol: true, noInnerScroll: true, noOuterScroll: true, menuWidthOk: true, footerVisible: true, itemCount: 22, allNamesWhole: true }, []]);
+      await b.press('Escape');
+      // Keyboard navigation round-trip: ArrowDown to Focused coding -> ArrowRight expands -> Tab through Switch & Open -> ArrowLeft collapses -> Escape back to #status-profile.
+      await b.click('#status-profile');
+      await b.press('ArrowDown');
+      const onFocused = await b.run(`document.activeElement?.id`);
+      await b.press('ArrowRight');
+      const expanded = await b.exists('#status-profile-changes-focused');
+      await b.press('Tab');
+      const tab1 = await b.run(`document.activeElement?.id`);
+      await b.press('Tab');
+      const tab2 = await b.run(`document.activeElement?.id`);
+      await b.press('ArrowLeft');
+      const afterLeft = [await b.exists('#status-profile-changes-focused'), await b.run(`document.activeElement?.id`)];
+      await b.press('Escape');
+      const afterEsc = [await b.exists('#status-profile-menu'), await b.run(`document.activeElement?.id`)];
+      same(`at ${width}×${height}, compact menu keyboard round-trip (ArrowRight, Tab×2, ArrowLeft, Escape) keeps clean focus order`,
+        [onFocused, expanded, tab1, tab2, afterLeft, afterEsc],
+        ['status-profile-focused', true, 'status-profile-changes-switch-focused', 'status-profile-changes-open-focused', [false, 'status-profile-focused'], [false, 'status-profile']]);
+    }
+    // Long name ellipsis check: a long skill name in 2-col grid truncates with ellipsis and preserves full name in title.
+    const longItem = 'very-long-workspace-deployment-checklist-name-for-ellipsis';
+    mkdirSync(join(oldHome, `.claude/skills/${longItem}`), { recursive: true });
+    writeFileSync(join(oldHome, `.claude/skills/${longItem}/SKILL.md`), md(longItem, 'Long name for ellipsis check.'));
+    await b.click('#header-refresh');
+    await b.run(`window.centralKnot.applySkills([{ key: ${JSON.stringify(longItem)}, on: true, except: [] }], false, ${JSON.stringify(oldHome)})`);
+    writeFileSync(oldProfilesFile, `${JSON.stringify({
+      formatVersion: 3,
+      profiles: [
+        { id: 'everyday', name: 'Everyday', items: [...everydayItems, `skill:${longItem}`], switchesPluginItems: true },
+        { id: 'focused', name: 'Focused coding', items: focusedItems, switchesPluginItems: true },
+      ],
+    }, null, 2)}\n`);
+    await b.click('#header-refresh');
+    await bDone();
+    await sizeTo(b, 860, 560);
+    if (!(await b.run(`document.body.classList.contains('rail')`))) await b.click('#sidebar-toggle');
+    await b.click('#status-profile');
+    await b.click('#status-profile-more-focused');
+    const longMetric = await b.run(`(() => {
+      const li = [...document.querySelectorAll('.pf-menu-changes-cols > .pf-menu-change-item')].find(el => el.title === ${JSON.stringify(longItem)});
+      return li ? { title: li.title, truncated: li.scrollWidth > li.clientWidth + 1, ellipsis: getComputedStyle(li).textOverflow === 'ellipsis' } : null;
+    })()`);
+    same('long name inside 2-column expanded list gets intentional ellipsis and keeps full name on hover',
+      longMetric, { title: longItem, truncated: true, ellipsis: true });
+    await b.press('Escape');
+    await b.run(`window.centralKnot.setAppearance('system')`);
+    await fullSize(b);
+  }
+
   same('no page errors after reopen', b.pageErrors, []);
   await b.quit();
   await heldWholeInstallsPage();
@@ -31410,7 +31544,7 @@ async function claudeWholeFlow() {
       'Switching turns 5 off', 'Switching turns 5 items off. Turns 3 plugins off in Claude Code']);
   await checkCard(a, 'profile-claude-info', rule, 'Claude Code whole-plugin (?) card opens and closes on Escape');
   await a.click('#status-profile');
-  same('the status bar’s menu counts them in one sentence', (await a.all('.pf-menu-preview', 'e.textContent')).includes('Switching turns 5 items off. Turns 3 plugins off in Claude Code'), true);
+  same('the status bar’s menu counts them in one sentence', (await a.all('.pf-menu-preview', 'e.textContent')).includes('Switching turns 5 off · 3 plugins off in Claude Code'), true);
   await a.click('#status-profile');
   await pictures('claude-whole-mine-preview');
   await fitsAtMinimum(a, 'a profile that turns three plugins off in Claude Code, each named');
@@ -31549,7 +31683,7 @@ async function stillLoadsFlow() {
   await a.click('#status-profile');
   const barPreview = await a.run(`[...document.querySelectorAll('.pf-menu-item')].find(item => item.textContent.includes('Writing'))?.querySelector('.pf-menu-preview')?.textContent`);
   await a.click('#status-profile');
-  same('the status bar’s menu says what the header says', barPreview, header);
+  same('the status bar’s menu shows concise preview matching header', barPreview, 'Switching turns 10 off · 4 still load elsewhere');
   await pictures('still-loads-profile');
   await fitsAtMinimum(a, 'a profile whose rows name the tools that still load them');
 
@@ -31690,15 +31824,22 @@ async function stillLoadsFlow() {
   await b.click('#outcome-undo');
   await bDone();
   same('its Undo puts Codex’s folder back, and the header and its (?) card say what they said before the switch', [codexTriage(), await b.text('.profile-header p'), await b.text('#profile-preview-info-card')], [true, 'Switching turns 1 off · 1 loads via a plugin', kitHeader]);
-  // Combined headline (both load clause and "left out of" keep-out clause) in Changes at real minimum 860×528 (rail & sidebar open),
+  // Combined headline ("out of" keep-out clause before load clause) in Changes at real minimum 860×528 (rail & sidebar open),
   // verifying visually-hidden duplicate h2 (accessible name kept), #profile-more beside primary action, folded #profile-tools-toggle, and help card opening.
   const openProfileTools = async () => { if (!(await b.exists('#pf-tools-panel'))) await b.click('#profile-tools-toggle'); };
   await openProfileTools();
   await b.click('#pf-tool-codex-cli');
   await bDone();
   await b.click('#profile-tools-toggle');
+  same('in All with Codex unticked, Turns off carries .pf-state-moves while Out of Codex carries .pf-state-retool and #profile-changes title states the split',
+    [await b.run(`document.querySelector('.pf-row[data-item="skill:triage"] .pf-state')?.classList.contains('pf-state-moves')`),
+      await b.run(`document.querySelector('.pf-row[data-item="skill:triage"] .pf-state')?.classList.contains('pf-state-retool')`),
+      await b.run(`document.querySelector('.pf-row[data-item="skill:keep"] .pf-state')?.classList.contains('pf-state-retool')`),
+      await b.run(`document.querySelector('.pf-row[data-item="skill:keep"] .pf-state')?.classList.contains('pf-state-moves')`),
+      await b.run(`document.getElementById('profile-changes')?.title`)],
+    [true, false, true, false, '1 turns off, 1 out of Codex']);
   await b.click('#profile-changes');
-  const combinedLine = 'Switching turns 1 off · 1 loads via a plugin · 1 left out of Codex';
+  const combinedLine = 'Switching turns 1 off · 1 out of Codex · 1 loads via a plugin';
   const combinedCard = kitHeader;
   await fitsAtMinimum(b, 'Profiles Changes combined load + keep-out headline', async () => {
     const geom = await b.run(`(() => {
@@ -31972,7 +32113,7 @@ async function stillLoadsFlow() {
       const stickyBottom = Math.max(scr?.top ?? 0, hdr?.getBoundingClientRect().bottom ?? 0, head?.getBoundingClientRect().bottom ?? 0, sec?.getBoundingClientRect().bottom ?? 0);
       const tr = tickEl?.getBoundingClientRect(), nr = nameEl?.getBoundingClientRect();
       const fits = r => !!(r && r.height > 0 && r.top >= stickyBottom - 1 && r.bottom <= floor + 1);
-      return { ticks, hasClosedFold: !!fold && !fold.open, hasKeepOut: !!p?.textContent.includes('left out of Codex'), tickVisible: fits(tr), nameVisible: fits(nr) };
+      return { ticks, hasClosedFold: !!fold && !fold.open, hasKeepOut: !!p?.textContent.includes('out of Codex') && !p?.textContent.includes('left out of Codex'), tickVisible: fits(tr), nameVisible: fits(nr) };
     })()`);
     same('at 860×528 with 6 tool ticks, long keep-out preview and closed #pf-found, first data row tick and name stay visible below sticky headings and above status bar', firstRowVis, { ticks: 6, hasClosedFold: true, hasKeepOut: true, tickVisible: true, nameVisible: true });
   });
