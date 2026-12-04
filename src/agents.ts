@@ -25,7 +25,7 @@ import { libraryAction } from './historyactions.ts';
 import { itemKey, listed, noteAgainst, pendingEdits, plan } from './library.ts';
 import { libraryWords } from './libraryrow.ts';
 import type { LibraryItem, Version, VersionChange } from './library.ts';
-import { copiesOf, foundFacts, lookFor, restore, runPass, unreadIn, unreadReasons, unseenIn, type Disk, type Kind, type KindLibrary, type Look, type PassOptions, type Wanted } from './librarypass.ts';
+import { copiesOf, foundFacts, lookFor, problemPathsOf, restore, runPass, unreadIn, unreadReasons, unseenIn, type Disk, type Kind, type KindLibrary, type Look, type PassOptions, type Wanted } from './librarypass.ts';
 import { mergeAgent } from './merge.ts';
 import { partsHolding, pluginHolds, type ThroughWhichPlugin } from './plugins.ts';
 import { agentsKeptIn, type AgentTool } from './presence.ts';
@@ -55,7 +55,7 @@ type AgentLook = Look<SharedAgent, AgentEntry, AgentDisk>;
  */
 async function readDisk(context: ShareContext, managed: HarnessId[], library: KindLibrary): Promise<AgentDisk> {
   const disk: AgentDisk = {
-    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], viaPlugin: await agentsThroughPlugins(context, managed, library.items),
+    byKey: new Map(), unseen: new Map(), locked: new Map(), problems: [], problemPaths: new Map(), viaPlugin: await agentsThroughPlugins(context, managed, library.items),
     skills: await skillsLoaded(context, managed),
     // A plugin's item, in a tool that takes the plugin, is held by the plugin alone (plugins.ts pluginHolds); its can't-take
     // answer keeps a copy the tool has.
@@ -74,6 +74,7 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
   for (const tool of managed as AgentTool[]) {
     const read = await readAgents(context, tool, library.items), folder = agentsFolder(context, tool);
     disk.problems.push(...read.problems);
+    for (const [msg, at] of read.problemPaths) disk.problemPaths!.set(msg, at);
     for (const key of read.skills) disk.skills.get(tool)?.add(key);
     const locked = `${nameOf(tool)}’s ${agentsKeptIn[tool]} (${folder}) can’t be written. `
       + `Once the folder’s permissions let it, ${nameOf(tool)} catches up when sync runs.`;
@@ -295,8 +296,8 @@ export async function agentsView(context: ShareContext, tools: HarnessId[], noti
   for (const key of keys) items.push(await rowFacts(look, key, live.find(item => item.key === key), fromSource.get(key)));
   const gate = problem ? { state: 'stopped' as const, reason: problem } : await syncGate(context);
   const problems = problem ? [problem, ...look.disk.problems] : look.disk.problems;
-  const reasons = unreadReasons(look.disk, managed), unread = unreadIn(look.disk, managed);
-  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, unread, ...(reasons ? { unreadReasons: reasons } : {}), notices };
+  const reasons = unreadReasons(look.disk, managed), unread = unreadIn(look.disk, managed), problemPaths = problemPathsOf(look.disk);
+  return { tools: managed, items, library: library.items, access: await writeAccess(context), gate, problems, ...(problemPaths ? { problemPaths } : {}), unread, ...(reasons ? { unreadReasons: reasons } : {}), notices };
 }
 
 /**
