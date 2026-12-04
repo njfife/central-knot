@@ -11,12 +11,12 @@ import type { ItemRow } from './itemrow.ts';
 import { currentIndex, type ItemKind, type LibraryItem } from './library.ts';
 import { inHarnessDoes, TOOL_STATE_WORDS, type SwitchDrawn, type ToolSwitch } from './libraryrow.ts';
 import type { FilePart } from './pluginfiles.ts';
-import { cantSwitchSkill, NO_SKILL_SWITCH, pageOfPart, partWords, PREVIEW_ONLY, recordUnread, samePart, skillOff, stateOf, toolSaid, unavailable } from './pluginstatus.ts';
+import { cantSwitchSkill, NO_SKILL_SWITCH, pageOfPart, partWords, PREVIEW_ONLY, recordUnread, samePart, skillOff, stateOf, toolSaid, unavailable, validPartTarget } from './pluginstatus.ts';
 import { cantSwitch, copilotByName, hasOwnSwitch, onNow } from './pluginswitch.ts';
 import { holds, takesPlugins } from './presence.ts';
 import { pluginLink } from './sourcelink.ts';
 import type { HarnessId, HomeView, InstalledPlugin, InstallState, LibraryFacts, MarketplaceView, OfferedPart, PluginDetail, PluginItem, PluginItemLine, PluginView, PluginsView } from './types.ts';
-import { nameOfFile, SAFE_NAME } from './values.ts';
+import { nameOfFile, sameSource } from './values.ts';
 import { toolNames as names, toolShortNames as shortNames } from './words.ts';
 
 /** Drawn state of a tool's checkbox under Whole plugin (including working, waiting, disabled, or suppressed). */
@@ -92,14 +92,15 @@ export function anotherWayWord(row: Pick<LibraryFacts, 'takeOver' | 'anotherWay'
   return TOOL_STATE_WORDS['another-way'];
 }
 
-/** Finds the matching `InstalledPlugin` read for `(tool, plugin, marketName)`, resolving Anthropic Directory bound ids. */
-export function findInstalledPlugin(pluginItems: readonly InstalledPlugin[] | undefined, tool: HarnessId, plugin: string, marketName: string, directory?: string): InstalledPlugin | undefined {
+/** Finds the matching `InstalledPlugin` read for `(tool, plugin, marketName)`, resolving Anthropic Directory bound ids and rejecting conflicting non-directory sources. */
+export function findInstalledPlugin(pluginItems: readonly InstalledPlugin[] | undefined, tool: HarnessId, plugin: string, marketName: string, directory?: string, source?: string): InstalledPlugin | undefined {
   if (!pluginItems?.length) return undefined;
   const at = directory ? directory.lastIndexOf('@') : -1;
   if (directory && at <= 0) return undefined;
   const wantPlugin = directory ? directory.slice(0, at) : plugin;
   const wantMarket = directory ? directory.slice(at + 1) : marketName;
-  return pluginItems.find(each => each.tool === tool && each.plugin === wantPlugin && each.marketName === wantMarket);
+  return pluginItems.find(each => each.tool === tool && each.plugin === wantPlugin && each.marketName === wantMarket
+    && (!!directory || !source || !each.source || sameSource(each.source, source)));
 }
 
 type AnotherWayFacts = Pick<LibraryFacts, 'takeOver' | 'anotherWay' | 'readsFrom' | 'loads' | 'alsoLoads' | 'plugin'> & { switchedOff?: readonly string[]; pluginOn?: readonly string[] };
@@ -195,7 +196,7 @@ type InstalledEvidence =
 function installedEvidence(input: CellInput, part: FilePart, st: Extract<InstallState, { state: 'installed' }>): InstalledEvidence {
   const { entry, plugin, kind, tool, detail, home } = input, where = names[tool];
   if (pluginRecordMissing(input, st, kind !== 'skill' || !!NO_SKILL_SWITCH[tool])) return { status: 'unknown', reason: recordUnread(tool) };
-  const install = findInstalledPlugin(home?.pluginItems, tool, plugin.name, entry.name, st.directory), detailCopy = detail?.installed?.[tool];
+  const install = findInstalledPlugin(home?.pluginItems, tool, plugin.name, entry.name, st.directory, entry.source), detailCopy = detail?.installed?.[tool];
   const unknown = (reason: string, rowReason?: string): InstalledEvidence => ({ status: 'unknown', reason, ...(rowReason ? { rowReason } : {}) });
   const copyUnread = `${where} has ${plugin.name} installed, but the copy can’t be read.`;
   const someKindRead = kind !== 'mcp' && ((detailCopy?.[kind === 'skill' ? 'skills' : 'agents'].length ?? 0) > 0 || !!install?.items.some(each => each.kind === kind));
@@ -222,7 +223,9 @@ function installedEvidence(input: CellInput, part: FilePart, st: Extract<Install
     const hits = install.items.filter(each => each.kind === 'mcp' && each.name === part.name);
     if (hits.length > 1) return unknown(duplicateInCopy(part.name));
     const hit = hits[0];
-    return hit ? { status: 'present', installedName: hit.name, active: onNow({ kind: 'mcp', name: hit.name, tool, install }), exactName: true, install } : notFound();
+    if (!hit) return notFound();
+    if (install.partSwitchesHeld) return unknown(install.partSwitchesHeld);
+    return { status: 'present', installedName: hit.name, active: onNow({ kind: 'mcp', name: hit.name, tool, install }), exactName: true, install };
   }
   if (kind === 'skill') {
     const offeredSkills = detail ? (detail.offered ? detail.skills : []) : [{ path: part.key, name: part.name }];
@@ -268,9 +271,12 @@ function installedEvidence(input: CellInput, part: FilePart, st: Extract<Install
   if (!detailCopy && !install) return unknown(copyConflict);
   const found = detailCopy ? detailHit : installHit;
   if (!found) return !kindUnread && detailMatch?.hasName(part.name) ? otherPlace : notFound();
-  if (hasOwnSwitch(tool, 'agent') && !install) return unknown(copyConflict);
-  if (hasOwnSwitch(tool, 'agent') && (detailMatch?.duplicateName(found.name) || installAgents!.filter(each => samePart(each, { kind: 'agent', name: found.name })).length > 1)) {
-    return unknown(duplicateInCopy(found.name));
+  if (hasOwnSwitch(tool, 'agent')) {
+    if (!install) return unknown(copyConflict);
+    if (detailMatch?.duplicateName(found.name) || installAgents!.filter(each => samePart(each, { kind: 'agent', name: found.name })).length > 1) {
+      return unknown(duplicateInCopy(found.name));
+    }
+    if (install.partSwitchesHeld) return unknown(install.partSwitchesHeld);
   }
   return { status: 'present', installedName: found.name, active: install ? onNow({ kind: 'agent', name: found.name, tool, install }) : true, exactName: found.name === part.name, install, ...(kindUnread ? { partial: true as const } : {}) };
 }
@@ -369,7 +375,7 @@ export function cellLook(input: CellInput): CellLook {
   if (st.state === 'installed') {
     if (kind === 'agent' && tool === 'codex-cli') {
       if (pluginRecordMissing(input, st, true)) return dash('not-known', recordUnread(tool));
-      const install = findInstalledPlugin(home?.pluginItems, tool, plugin.name, entry.name, st.directory);
+      const install = findInstalledPlugin(home?.pluginItems, tool, plugin.name, entry.name, st.directory, entry.source);
       const offNote = st.off && !(install && !install.problem && !install.off) ? ' (currently off under Whole plugin)' : '';
       return dash('ignored', `Codex ignores a plugin’s agents while ${plugin.name} is installed there${offNote}.`);
     }
@@ -405,15 +411,13 @@ export function cellLook(input: CellInput): CellLook {
       }
       const held = cantSwitch({ kind, name: ev.installedName, tool, install });
       if (held) return ev.active ? withPlugin(`${plugin.name}. ${held}`) : dash('cannot', `Off in ${where}. ${held}`, `off. ${held}`);
-      const src = install.source ?? (st.directory ? '' : entry.source);
-      const canAct = !ev.partial && !!ev.installedName.trim() && ev.installedName.length <= 200
-        && SAFE_NAME.test(install.marketName) && SAFE_NAME.test(install.plugin) && (src === '' || (!!src.trim() && src.length <= 2000));
-      if (canAct) {
+      const target: PartTarget = { source: st.directory ? (install.source ?? '') : entry.source, marketName: install.marketName, plugin: install.plugin, part: { kind, name: ev.installedName } };
+      if (!ev.partial && validPartTarget(target.source, target.marketName, target.plugin, target.part)) {
         const tail = kind === 'mcp' && tool === 'copilot-cli' ? ` ${copilotByName(ev.installedName, !ev.active)}` : '';
         return {
           ...makeSwitch('part', ev.active ? 'on' : 'off', `ppart-${marketIndex}-${plugin.name}-${kind}-${part!.name}-${tool}`, ev.installedName, tool,
             acting || (!view.canWrite ? view.reason ?? PREVIEW_ONLY : false), view, `Click to turn it ${ev.active ? 'off' : 'on'} now; Undo turns it back.`, undefined, tail),
-          target: { source: src, marketName: install.marketName, plugin: install.plugin, part: { kind, name: ev.installedName } },
+          target,
         };
       }
     }

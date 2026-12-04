@@ -19,7 +19,7 @@ import { addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, plugi
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
-import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, onlyInstructionsNow, openLink, outcomeReplacesRun, overRun, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
+import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, matchesOpenPlugin, onlyInstructionsNow, openLink, outcomeReplacesRun, overRun, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { listResult, problemLines, reloadLines, wholeToggle } from './matrix.ts';
@@ -784,7 +784,7 @@ function runLine(last: LastRun | undefined, place: RunPlace, lines: ResultLine[]
     const noPluginsPage = absentKinds().includes('plugins');
     const link = (part: { plugin: string; source: string }) => {
       const text = label(part);
-      return noPluginsPage || (here && part.plugin === here.plugin && part.source === here.source) ? text
+      return noPluginsPage || (here && matchesOpenPlugin(open, here.plugin, part)) ? text
         : h('button.result-link', { type: 'button', id: `result-plugin-${linkAt++}`, title: `Open ${text}`, onclick: () => browse({ source: part.source, plugin: part.plugin, tab: 'plugins' }) }, text);
     };
     const changed = [...new Map(lines.filter(line => line.ok).map(line => [pluginKey(line.source, line.plugin), { plugin: line.plugin, source: line.source }])).values()];

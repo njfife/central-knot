@@ -237,6 +237,7 @@ export function fileGroup(
       let liftedLead: HTMLElement | null = null;
       let liftedHolder: HTMLElement | null = null;
       if (docPreview && open && libCopy?.active && libCopy.panel) {
+        // Lift filepanel.ts's .file-copy-select, multi-tab .file-open-tabs, and .file-open-lead into .plugin-file-sticky before discarding .file-open-head.
         const head = libCopy.panel.querySelector<HTMLElement>('.file-open-head');
         const holder = head?.querySelector<HTMLElement>('.file-copy-select') ?? null;
         const tabList = head?.querySelector<HTMLElement>('.file-open-tabs') ?? null;

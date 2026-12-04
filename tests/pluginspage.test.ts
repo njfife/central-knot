@@ -2638,3 +2638,80 @@ test('Plugin (?) and Tool columns (?) cards render concise scannable info-line b
     setRenderer(() => {});
   }
 });
+
+test('aliased Anthropic Directory plugin page shows full part-switch summary and Undo in header instead of generic Last change', async () => {
+  const { pluginsResult } = await import('../src/pluginspage.ts');
+  const { applyPluginOps, closeRun, runDisplay, undoLast } = await import('../src/pluginstate.ts');
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [
+      { name: 'alias-kit', version: '1.0.0', description: 'Aliased.', folder: 'plugins/alias-kit' },
+      { name: 'other-kit', version: '1.0.0', description: 'Other.', folder: 'plugins/other-kit' },
+    ],
+    states: {
+      'alias-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/dir', directory: 'bound-alias@anthropic-plugin-directory' } },
+      'other-kit': {},
+    },
+  };
+  const view = makeView([entry], ['claude-cli']);
+  api.plugins = async () => view;
+  api.refresh = async () => state.home;
+  api.setPluginPart = async (_source, _market, _plugin, part, tool, on) => ({
+    reports: [{
+      tool, outcome: on ? 'part-on' : 'part-off', changed: true, message: on ? 'Turned on.' : 'Turned off.', runs: [],
+      reloads: [{ tool, kind: (part as { kind: 'agent' | 'mcp' }).kind, key: (part as { name: string }).name, on, plugin: 'bound-alias@anthropic-plugin-directory' }],
+    }],
+  });
+  try {
+    setup(view);
+    state.home = {
+      ...baseHome(['claude-cli']),
+      snapshots: [{ harness: 'claude-cli', detection: 'Installed', probe: { version: '2.1.332' }, root: '/tmp/h/.claude', skills: [], issues: [] }],
+      pluginItems: [{
+        tool: 'claude-cli', plugin: 'bound-alias', marketName: 'anthropic-plugin-directory', source: 'https://github.com/anthropics/claude-plugins-official',
+        version: '1.0.0', listed: false, items: [{ kind: 'agent', name: 'rev', keyName: 'rev', description: '' }],
+      }],
+    } as unknown as typeof state.home;
+    market.nav.source = '/markets/team';
+    market.nav.plugin = 'alias-kit';
+
+    // 1. Unlisted bound install (source: '') shows full part-switch summary on alias-kit's page, with Undo and no dead result-link.
+    await applyPluginOps([{
+      source: '', marketName: 'anthropic-plugin-directory', plugin: 'bound-alias', tool: 'claude-cli',
+      part: { kind: 'agent', name: 'rev' }, action: 'part-off',
+    }]);
+    assert.equal(runDisplay('plugins').elsewhere, false, 'aliased Directory part switch belongs to the open alias-kit page');
+    const bandOff = pluginsResult()[0] as unknown as FakeNode;
+    assert.equal(textOf(findNode(bandOff, el => el.className.includes('toolbar-result-text'))), 'bound-alias: agent rev turned off in Claude Code.');
+    assert.ok(findById(bandOff, 'plugins-undo'));
+    assert.equal(findNode(bandOff, el => el.className.split(/\s+/).includes('result-link')), undefined, 'bound alias on its own page is plain text, not a broken link');
+
+    // Undo also belongs to the aliased page (elsewhere === false, full line and reload advice preserved).
+    undoLast();
+    for (let i = 0; i < 40 && !market.lastRun?.undo; i++) await flush();
+    const undoView = runDisplay('plugins');
+    assert.equal(undoView.elsewhere, false);
+    assert.equal(undoView.lines[0]?.text, 'agent rev back on in Claude Code');
+    const bandUndo = pluginsResult()[0] as unknown as FakeNode;
+    assert.equal(textOf(findNode(bandUndo, el => el.className.includes('toolbar-result-text'))), 'Undone: bound-alias: agent rev back on in Claude Code.');
+
+    // 2. Bound install with explicit directory URL (equivalent spelling) also matches the open aliased page.
+    await applyPluginOps([{
+      source: 'anthropics/claude-plugins-official', marketName: 'anthropic-plugin-directory', plugin: 'bound-alias', tool: 'claude-cli',
+      part: { kind: 'agent', name: 'rev' }, action: 'part-off',
+    }]);
+    assert.equal(runDisplay('plugins').elsewhere, false, 'equivalent Directory source spelling also matches the open aliased page');
+
+    // 3. Unrelated plugin still counts as elsewhere ("Last change: ...").
+    await applyPluginOps([{
+      source: '/markets/unrelated', marketName: 'other', plugin: 'other-kit', tool: 'claude-cli',
+      part: { kind: 'agent', name: 'rev' }, action: 'part-off',
+    }]);
+    assert.equal(runDisplay('plugins').elsewhere, true, 'unrelated plugin still renders as elsewhere on alias-kit’s page');
+    assert.equal(textOf(findNode(pluginsResult()[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text'))), 'Last change: other-kit (other).');
+    closeRun();
+  } finally {
+    setRenderer(() => {});
+    delete api.setPluginPart; delete api.plugins; delete api.refresh;
+  }
+});

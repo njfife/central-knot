@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DIRECTORY, FROM_DIRECTORY, WAITS_TO_MOVE, pluginsInstalled, blocked, cantSwitchSkill, cantUninstall, comparableText, copiesToCompare, copyStale, foundIn, installsIn, limitNote, markWords, offeredVersion, pluginPlace, otherVersions, otherVersionsLine, boxOf, itemsOnWords, switchPartial, switchWords, toolMark, toolNow, unavailable, uninstallAsk, uninstallFacts, updateTools } from '../src/pluginstatus.ts';
+import { DIRECTORY, FROM_DIRECTORY, WAITS_TO_MOVE, pluginsInstalled, blocked, cantSwitchSkill, cantUninstall, comparableText, copiesToCompare, copyStale, foundIn, installsIn, limitNote, markWords, offeredVersion, pluginPlace, otherVersions, otherVersionsLine, boxOf, itemsOnWords, switchPartial, switchWords, toolMark, toolNow, unavailable, uninstallAsk, uninstallFacts, updateTools, validPartTarget } from '../src/pluginstatus.ts';
 import { clickRuns, owedTo } from '../src/pluginrecord.ts';
 import { readInTurn, readInto, type Read } from '../src/reads.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
@@ -476,4 +476,16 @@ test('switchWords returns concise on and off tooltips preserving scope, kept-ins
     switchWords(view, offExcept, 'p'),
     'p: off. Click to turn it on in every eligible tool not kept out; Undo reverses what it changed.',
   );
+});
+
+test('validPartTarget enforces the shared plugins:part IPC contract', () => {
+  assert.equal(validPartTarget('', 'team', 'rel', { kind: 'agent', name: 'rev' }), true);
+  assert.equal(validPartTarget('/markets/team', 'team', 'rel', { kind: 'mcp', name: 'a'.repeat(200) }), true);
+  assert.equal(validPartTarget('/markets/team', 'team', 'rel', { kind: 'mcp', name: 'a'.repeat(201) }), false);
+  assert.equal(validPartTarget('/markets/team', 'team', 'rel', { kind: 'agent', name: '   ' }), false);
+  assert.equal(validPartTarget('/markets/team', 'team', 'rel', { kind: 'skill', name: 'notes' }), false);
+  assert.equal(validPartTarget('   ', 'team', 'rel', { kind: 'mcp', name: 'tracker' }), false);
+  assert.equal(validPartTarget('x'.repeat(2001), 'team', 'rel', { kind: 'mcp', name: 'tracker' }), false);
+  assert.equal(validPartTarget('/markets/team', '-bad', 'rel', { kind: 'mcp', name: 'tracker' }), false);
+  assert.equal(validPartTarget('/markets/team', 'team', '../bad', { kind: 'mcp', name: 'tracker' }), false);
 });

@@ -1,9 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { anotherWayWord, cellLook, findInstalledPlugin, gridHelpCard, rowReasons, type CellInput, type DrawnBox, type LinkedCellData } from '../src/plugincell.ts';
 import { switchDrawn, toolSwitch } from '../src/libraryrow.ts';
 import type { FilePart } from '../src/pluginfiles.ts';
+import { readPluginItems } from '../src/pluginitems.ts';
+import { setPart, type PluginContext } from '../src/plugins.ts';
 import { INLINE_SKILLS_CONFIG, offByBareName, PREVIEW_ONLY, UNSAFE_SKILL_NAME } from '../src/pluginstatus.ts';
+import { cantSwitch } from '../src/pluginswitch.ts';
 import type { ItemRow } from '../src/itemrow.ts';
 import type { LibraryItem } from '../src/library.ts';
 import type { HarnessId, InstalledPlugin, MarketplaceView, PluginDetail, PluginItemLine, PluginView, PluginsView } from '../src/types.ts';
@@ -919,4 +925,99 @@ test('cellLook returns quiet Plugin off cells for off plugins and gridHelpCard a
     'On an installed item, a switch uses that tool’s own setting to turn it on or off.',
     'Plugin off: a plugin that provides this item is turned off in this tool.',
   ]);
+});
+
+test('real Claude Code settings reader with commented JSONC and matching deny rules suppresses live part switches without mutating settings.json', async () => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'ck-plugincell-jsonc-')));
+  const put = async (file: string, body: string) => { await mkdir(join(file, '..'), { recursive: true }); await writeFile(file, body); };
+  try {
+    const home = join(base, 'home');
+    const cache = join(home, '.claude/plugins/cache/team/rel/1.0.0');
+    await put(join(cache, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'rel', version: '1.0.0' }));
+    await put(join(cache, 'skills/notes/SKILL.md'), '---\nname: notes\ndescription: Notes.\n---\n# Notes\n');
+    await put(join(cache, 'agents/rev.md'), '---\nname: rev\ndescription: Reviews.\n---\n# Rev\n');
+    await put(join(cache, '.mcp.json'), JSON.stringify({ mcpServers: { tracker: { command: 'npx', args: ['-y', 'tracker'] } } }));
+    await put(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({
+      version: 2,
+      plugins: { 'rel@team': [{ scope: 'user', installPath: cache, version: '1.0.0' }] },
+    }));
+    const settingsPath = join(home, '.claude/settings.json');
+    const commented = '// Hand-commented Claude settings\n' + JSON.stringify({
+      enabledPlugins: { 'rel@team': true },
+      permissions: { deny: ['Agent(rel:rev)'] },
+      deniedMcpServers: [{ serverName: 'plugin:rel:tracker' }],
+    }, null, 2) + '\n';
+    await put(settingsPath, commented);
+
+    const context: PluginContext = { home, dataDir: join(base, 'data'), binaries: {} };
+    const pluginItems = await readPluginItems(context, ['claude-cli']);
+    assert.equal(pluginItems.length, 1);
+    const install = pluginItems[0]!;
+    assert.match(cantSwitch({ kind: 'agent', name: 'rev', tool: 'claude-cli', install }) ?? '', /Claude Code’s settings\.json/);
+    assert.match(cantSwitch({ kind: 'mcp', name: 'tracker', tool: 'claude-cli', install }) ?? '', /Claude Code’s settings\.json/);
+    assert.equal(cantSwitch({ kind: 'skill', name: 'notes', tool: 'claude-cli', install }), undefined);
+
+    const entryInst = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', version: '1.0.0', path: cache } } } });
+    const agentCell = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems }));
+    assert.equal(agentCell.look, 'dash', 'commented settings.json never offers a live On switch or claims With plugin for a denied agent');
+    assert.equal(agentCell.dataCell, 'not-known');
+    assert.match(agentCell.hover, /Claude Code’s settings\.json/);
+
+    const mcpCell = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems }));
+    assert.equal(mcpCell.look, 'dash', 'commented settings.json never offers a live On switch or claims With plugin for a denied MCP server');
+    assert.equal(mcpCell.dataCell, 'not-known');
+    assert.match(mcpCell.hover, /Claude Code’s settings\.json/);
+
+    // Claude Code skills have no per-skill switch in settings.json, so skills remain With plugin.
+    const skillCell = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems }));
+    assert.equal(skillCell.look, 'quiet');
+    assert.equal(skillCell.text, 'With plugin');
+
+    // Direct setPart still refuses cleanly and leaves the commented JSONC file untouched.
+    const report = await setPart(context, 'team', 'rel', { kind: 'agent', name: 'rev' }, 'claude-cli', false, '/markets/team');
+    assert.equal(report.outcome, 'failed');
+    assert.equal(await readFile(settingsPath, 'utf8'), commented);
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
+test('findInstalledPlugin and cellLook bind regular part switches to entry.source, suppress conflicting sources A vs B, allow equivalent spellings, and preserve Anthropic Directory alias binding', () => {
+  const folderA = baseEntry({ source: '/markets/folder-a', states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/a' } } } });
+  const installB = baseInstall('claude-cli', { source: '/markets/folder-b' });
+
+  // Conflicting sources A vs B sharing (tool, marketplace, plugin, part) names -> suppressed (no live switch targeting B).
+  assert.equal(
+    findInstalledPlugin([installB], 'claude-cli', 'rel', 'team', undefined, '/markets/folder-a'),
+    undefined,
+    'findInstalledPlugin rejects non-directory install whose source conflicts with displayed listing',
+  );
+  const conflictMcp = cellLook(makeInput({ entry: folderA, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems: [installB] }));
+  assert.equal(conflictMcp.look, 'dash', 'conflicting source B never yields an actionable MCP switch on A’s page');
+  assert.equal(conflictMcp.dataCell, 'not-known');
+  const conflictAgent = cellLook(makeInput({ entry: folderA, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [installB] }));
+  assert.equal(conflictAgent.look, 'dash', 'conflicting source B never yields an actionable agent switch on A’s page');
+  assert.equal(conflictAgent.dataCell, 'not-known');
+
+  // Equivalent spellings of the same source (GitHub shorthand vs .git URL with differing case, and folder trailing slash) match and bind to entry.source.
+  const ghEntry = baseEntry({ source: 'acme/team', kind: 'git', states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/gh' } } } });
+  const ghInstall = baseInstall('claude-cli', { source: 'https://github.com/Acme/Team.git' });
+  const ghMcp = cellLook(makeInput({ entry: ghEntry, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems: [ghInstall] }));
+  assert.equal(ghMcp.look, 'switch');
+  assert.equal(ghMcp.act, 'part');
+  assert.deepEqual((ghMcp as { target?: unknown }).target, { source: 'acme/team', marketName: 'team', plugin: 'rel', part: { kind: 'mcp', name: 'tracker' } });
+
+  const slashInstall = baseInstall('claude-cli', { source: '/markets/folder-a/' });
+  const slashAgent = cellLook(makeInput({ entry: folderA, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [slashInstall] }));
+  assert.equal(slashAgent.look, 'switch');
+  assert.equal(slashAgent.act, 'part');
+  assert.deepEqual((slashAgent as { target?: unknown }).target, { source: '/markets/folder-a', marketName: 'team', plugin: 'rel', part: { kind: 'agent', name: 'rev' } });
+
+  // Anthropic Directory alias preserves its deliberate bound install identity even when install.source differs from entry.source.
+  const dirEntry = baseEntry({ source: '/markets/folder-a', states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/dir', directory: 'bound-alias@anthropic-plugin-directory' } } } });
+  const dirInstall = baseInstall('claude-cli', { plugin: 'bound-alias', marketName: 'anthropic-plugin-directory', source: 'https://github.com/anthropics/claude-plugins-official', listed: false });
+  const dirCell = cellLook(makeInput({ entry: dirEntry, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [dirInstall] }));
+  assert.equal(dirCell.look, 'switch');
+  assert.equal(dirCell.act, 'part');
+  assert.deepEqual((dirCell as { target?: unknown }).target, { source: 'https://github.com/anthropics/claude-plugins-official', marketName: 'anthropic-plugin-directory', plugin: 'bound-alias', part: { kind: 'agent', name: 'rev' } });
 });

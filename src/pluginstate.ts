@@ -1008,6 +1008,21 @@ export const runReloads = (place: RunPlace = placeNow()): ReloadAdvice => {
   return reloadAdvice(settleReloads(pluginReloads(last && ran.length ? ran.flatMap(click => click.ran!.done) : last?.done ?? [])), toolWays());
 };
 
+/** Whether a result's `(source, plugin)` belongs to the open plugin page `(entry, openName)`, including Anthropic Directory bound aliases (`st.directory`). */
+export function matchesOpenPlugin(entry: MarketplaceView | undefined, openName: string, target: { source: string; plugin: string }): boolean {
+  if (target.plugin === openName && (!entry || target.source === entry.source)) return true;
+  const states = entry?.states[openName];
+  if (!states) return false;
+  return Object.entries(states).some(([tool, st]) => {
+    if (st?.state !== 'installed' || !st.directory) return false;
+    const at = st.directory.lastIndexOf('@');
+    if (at <= 0 || st.directory.slice(0, at) !== target.plugin) return false;
+    const boundMarket = st.directory.slice(at + 1);
+    const install = app.home?.pluginItems?.find(each => each.tool === tool && each.plugin === target.plugin && each.marketName === boundMarket);
+    return target.source === '' || (!!install?.source && sameSource(install.source, target.source));
+  });
+}
+
 /**
  * One rule for where a run's result shows (header on Plugins and a tool's Plugins tab, band on the hooks page and Instructions),
  * shared by pluginspage.ts and the status-bar quiet check so a result is never dropped from both.
@@ -1016,7 +1031,7 @@ export function runDisplay(place: RunPlace = placeNow()) {
   const last = runs.get(place), lines = last ? lastLines(place) : [];
   const openName = place === 'plugins' ? market.nav.plugin : undefined;
   const openEntry = openName ? current()?.entry : undefined;
-  const elsewhere = !!last && (last.reread || (!!openName && !lines.some(line => line.plugin === openName && (!openEntry || line.source === openEntry.source))));
+  const elsewhere = !!last && (last.reread || (!!openName && !lines.some(line => matchesOpenPlugin(openEntry, openName, line))));
   const advice = !last || elsewhere ? { text: '', items: [] } : runReloads(place);
   const hasUndo = canUndo(place), failed = last ? shortOf(lines, last.unreached).items.length > 0 : false, hasOk = lines.some(line => line.ok), hasNotes = !!last?.notes?.length;
   const shown = !!last && (onBand(place)

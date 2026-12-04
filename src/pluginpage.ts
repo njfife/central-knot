@@ -1059,6 +1059,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
     [...matched[kind].values()].flatMap(row => (row.file && market.opened.has(`${owner}\u0000${kind === 'mcp' ? 'mcp' : `${kind}s`}\u0000${row.part.key}`) ? [row.file] : [])));
   // Reconcile the single Library file panel across open unified disclosures (embedded) and residual fallback rows (standalone).
   pluginFiles.embedded = !!pluginFiles.view.openFile && unifiedMarks.some(mark => mark.mark.id.slice(5) === pluginFiles.view.openFile!.id);
+  // Embedded mode drops filepanel's own title header and enables its "Stored in Central Knot" footer instead.
   pluginFiles.named = !pluginFiles.embedded;
   const openFile = placePanel(pluginFiles, [...unifiedMarks, ...residual.map(row => row.file)]);
   const nested = pluginFiles.embedded && openFile ? openFile.panel.querySelector('.file-copy-select')?.querySelector('select') : null;

@@ -4,7 +4,7 @@
 // a short summary of what it holds.
 import type { Components, HarnessId, HomeView, InstallState, InstalledCopy, MarketplaceView, Outcome, PartKind, PartRef, PluginContents, PluginDetail, PluginView, PluginsView, YourName } from './types.ts';
 import { groupBy, plural } from './model.ts';
-import { SAFE_NAME, compareVersions, isCommitHash } from './values.ts';
+import { SAFE_NAME, compareVersions, isCommitHash, record } from './values.ts';
 import { andList, orList, toolNames as names } from './words.ts';
 import { holds, takesPlugins } from './presence.ts';
 import type { Owed, PluginEntry, ToolNow } from './pluginrecord.ts';
@@ -257,6 +257,16 @@ export const pageOfPart = { skill: 'skills', mcp: 'mcp', agent: 'agents' } as co
 export const partOfPage = { skills: 'skill', mcp: 'mcp', agents: 'agent' } as const;
 /** The name Claude Code gives a plugin's MCP server: its denied list (partswitch.ts) and its `mcp list` (mcpsignin.ts) go by it. */
 export const claudeServerName = (plugin: string, server: string) => `plugin:${plugin}:${server}`;
+
+/** Whether a `plugins:part` request target satisfies the IPC contract (`marketplaces.ts` & `plugincell.ts`): empty or bounded source, safe names, mcp/agent kind, and non-blank part name (<= 200 chars). */
+export function validPartTarget(source: unknown, marketName: unknown, plugin: unknown, part: unknown): part is { kind: 'mcp' | 'agent'; name: string } {
+  const item = record(part);
+  return (source === '' || (typeof source === 'string' && !!source.trim() && source.length <= 2000))
+    && typeof marketName === 'string' && SAFE_NAME.test(marketName)
+    && typeof plugin === 'string' && SAFE_NAME.test(plugin)
+    && !!item && (item.kind === 'mcp' || item.kind === 'agent')
+    && typeof item.name === 'string' && !!item.name.trim() && item.name.length <= 200;
+}
 
 /** Each kind of part in words: [one, several]. */
 export const partWords: Record<PartKind, [string, string]> = { skill: ['skill', 'skills'], mcp: ['MCP server', 'MCP servers'], agent: ['agent', 'agents'] };
