@@ -2296,7 +2296,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugins-page .plugin-row-about { line-height: 15.5px; }
   .plugins-page .plugin-row-meta { gap: 2px 8px; }
   .plugins-page .plugin-row-parts { padding: 0 5px; line-height: 15px; }
-  .plugins-page .plugin-row-library { line-height: 15px; }
+  .plugins-page :is(.plugin-row-library, .plugin-row-meta > .plugin-click) { line-height: 15px; }
   .plugins-page .plugin-row-update { line-height: 15px; }
   .plugins-page .plugin-row-update > .btn { height: auto; padding-block: 0; line-height: 15px; }
   .plugin-page :is(.plugin-about, .plugin-meta, .plugin-jumps) { margin-top: 2px; }
@@ -2306,6 +2306,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-page .plugin-grid { margin-top: 10px; }
   .plugin-page .plugin-grid > .plugin-group:first-of-type { margin-top: 4px; }
 }
+/* The window's width stands in for the strip's container query (content < 880px): a strip shown only because the sidebar is open keeps 8px. */
 @media (max-height: 600px) and (max-width: 880px) {
   .plugins-page .market-list { padding: 5px 16px; }
 }

@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { cssBlock } from './cssblock.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
 
@@ -2535,7 +2536,7 @@ test('Plugin page file rows: differing-copy warning sits outside file toggle bes
   assert.ok(differsWrap, 'sibling .plugin-part-differs exists on row');
   assert.match(textOf(differsWrap), /Copilot CLI \(2\.0\.0\) differs from the marketplace’s copy/);
   const differsUpdate = findById(differsWrap, 'pfile-0-skills-triage-update')!;
-  assert.equal(textOf(differsUpdate), 'Update whole plugin (Claude Code, Copilot CLI & Library)', 'mixed whole + items plan labels item-row Update truthfully');
+  assert.equal(textOf(differsUpdate), 'Update whole plugin in 3 tools', 'mixed whole + items plan labels item-row Update with the panel’s tools');
   assert.match(differsUpdate.attrs.title ?? '', /An update can’t be undone\./);
 
   // 2. Row with both differs AND line.state === 'update' (UPDATE_DOES): no duplicate Update button in .plugin-part-actions!
@@ -3239,9 +3240,9 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     // Item-row Update naming by plan.
     const wholeOp = { source: '/m', marketName: 'team', plugin: 'clash-kit', tool: 'claude-cli' as const, action: 'update' as const };
     const itemOp = { source: '/m', marketName: 'team', plugin: 'clash-kit', tool: 'pi-cli' as const, action: 'update-items' as const };
-    assert.equal(textOf(updateButton([wholeOp], 'u1', { row: true, itemRow: true }) as unknown as FakeNode), 'Update whole plugin (Claude Code)');
+    assert.equal(textOf(updateButton([wholeOp], 'u1', { row: true, itemRow: true }) as unknown as FakeNode), 'Update whole plugin in Claude Code');
     assert.equal(textOf(updateButton([itemOp], 'u2', { row: true, itemRow: true }) as unknown as FakeNode), 'Update Library items');
-    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true, itemRow: true }) as unknown as FakeNode), 'Update whole plugin (Claude Code & Library)');
+    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true, itemRow: true }) as unknown as FakeNode), 'Update whole plugin in Claude Code and Pi');
     assert.equal(textOf(updateButton([wholeOp], 'u4') as unknown as FakeNode), 'Update in Claude Code');
     // Disabled clash buttons remain in strip with real reason.
     const roPage = renderPage({ ...b, canWrite: false, reason: 'Preview only', marketplaces: [sw] }, sw);
@@ -4349,12 +4350,12 @@ test('Update-waiting unified rows omit redundant waiting note when Library updat
     const rnRow = rowOf('release-notes');
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('plugin-part-note')), undefined, 'update-waiting row omits redundant An update is ready when Library update is beside it');
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('row-file-btn')), undefined, 'unified row has zero .row-file-btn controls');
-    assert.equal(textOf(findById(rnRow, 'pfile-0-skills-release-notes-update')!), 'Update whole plugin (Claude Code & Library)');
+    assert.equal(textOf(findById(rnRow, 'pfile-0-skills-release-notes-update')!), 'Update whole plugin in 3 tools');
 
     // Off update-waiting row keeps "Off" alone (omitting redundant "An update is ready").
     const offRow = rowOf('off-waiting');
     assert.equal(textOf(findNode(offRow, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'Off');
-    assert.equal(textOf(findById(offRow, 'pupdate-item-0-rel-skill-off-waiting')!), 'Update whole plugin (Claude Code & Library)');
+    assert.equal(textOf(findById(offRow, 'pupdate-item-0-rel-skill-off-waiting')!), 'Update whole plugin in 3 tools');
 
     // Whole-only plan (items.ready = false) MUST keep "An update is ready: Update brings it in" because no adjacent button updates Library items!
     const wholeOnlyEntry: MarketplaceView = { ...sw, items: { rel: { ...sw.items!.rel!, ready: undefined } } };
@@ -4835,45 +4836,18 @@ test('Plugin page embedded Library copy deduplicates .file-open-head across sing
   }
 });
 
-test('Plugin page compact differs layout, sticky grid-head shadow and scroll clearance, and focus rescue below sticky head', async () => {
-  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  const cssBlock = (header: string) => {
-    const start = css.indexOf(header);
-    assert.ok(start >= 0, `CSS contains ${header}`);
-    const open = css.indexOf('{', start);
-    let depth = 0;
-    for (let i = open; i < css.length; i++) {
-      if (css[i] === '{') depth++;
-      else if (css[i] === '}' && --depth === 0) return css.slice(start, i + 1);
-    }
-    throw new Error(`Unclosed CSS block: ${header}`);
-  };
+// The rest of this step's CSS (full-width differing-copy line, 11.5px, the head's shadow, its 12px scroll margin) is measured in the
+// running app by the end-to-end checks (pluginItemSwitchesFlow).
+test('Plugin page CSS: the compact differing-copy line keeps a document row unindented, the stacked Items head drops its shadow, and short windows never unpin a file’s sticky bar', () => {
+  assert.match(cssBlock('@container style(--compact: 1)', '.plugin-part-differs'),
+    /\.plugin-skills\s+\.plugin-parts\s+li\.plugin-file-doc\.with-end\s*>\s*\.plugin-part-differs\s*\{[^}]*margin-left:\s*0/);
+  assert.match(cssBlock('@container style(--stack: 1)', '.plugin-grid-head'),
+    /\.plugin-grid\s*>\s*\.plugin-grid-head\s*\{[^}]*position:\s*static[^}]*box-shadow:\s*none/);
+  assert.doesNotMatch(cssBlock('@media (max-height: 600px)', '.plugin-page .plugin-grid'), /\.plugin-file-sticky/);
+});
 
-  // Compact differs spans full row width, document row keeps zero indent, and secondary 11.5px font is scoped to .plugin-page (leaving marketplace folds untouched).
-  const compactBlock = cssBlock('@container style(--compact: 1)');
-  assert.match(compactBlock, /\.plugin-skills\s+\.plugin-parts\s+li\.with-end\s*>\s*\.plugin-part-differs\s*\{[^}]*grid-column:\s*1\s*\/\s*-1/,
-    'compact .plugin-part-differs spans full row width');
-  assert.match(compactBlock, /\.plugin-skills\s+\.plugin-parts\s+li\.plugin-file-doc\.with-end\s*>\s*\.plugin-part-differs\s*\{[^}]*margin-left:\s*0/,
-    'document row keeps zero left margin on compact .plugin-part-differs');
-  assert.match(css, /\.plugin-page\s+\.plugin-parts\s+li\s*>\s*\.plugin-part-differs\s*\{[^}]*font-size:\s*11\.5px/,
-    'plugin page scopes differs warning font-size to 11.5px');
-  assert.match(css, /\.plugin-page\s+\.plugin-parts\s+li\s*>\s*\.plugin-part-differs\s*>\s*\.btn\s*\{[^}]*font-size:\s*11\.5px/,
-    'plugin page scopes differs update link font-size to 11.5px');
-
-  // Sticky grid head has subtle bottom elevation reset in stacked layout, scroll-margin-top covers headings and item rows with 40px fallback + 12px clearance, and short-height media stays free of .plugin-file-sticky.
-  assert.match(css, /\.plugin-grid-head\s*\{[^}]*position:\s*sticky[^}]*box-shadow:/,
-    'sticky .plugin-grid-head carries subtle bottom elevation');
-  const stackBlock = cssBlock('@container style(--stack: 1)');
-  assert.match(stackBlock, /\.plugin-grid\s*>\s*\.plugin-grid-head\s*\{[^}]*position:\s*static[^}]*box-shadow:\s*none/,
-    'stacked static .plugin-grid-head clears sticky shadow');
-  assert.match(css, /\.plugin-grid\s+:is\(\.plugin-group\s+h4,\s*\.plugin-group-head,\s*\.plugin-parts\s*>\s*li,\s*\.plugin-items-list\s*>\s*li\)\s*\{[^}]*scroll-margin-top:\s*calc\(var\(--plugin-grid-head,\s*40px\)\s*\+\s*12px\)/,
-    'scroll-margin-top covers grid headings, info-wrapped group heads, and item rows with 12px clearance');
-  const shortMediaBlock = cssBlock('@media (max-height: 600px)');
-  assert.doesNotMatch(shortMediaBlock, /\.plugin-file-sticky/,
-    'entire @media (max-height: 600px) block stays free of .plugin-file-sticky');
-
-  // Focus rescue (watchGridFocus → keepBelowGridHead): a keyboard's move onto a control the sticky .plugin-grid-head covers scrolls it 12px clear
-  // of the head; a control already clear, a pointer's focus, and a focus from no control (a redraw putting it back) leave the scroll alone.
+test('Plugin page focus rescue: a keyboard’s move onto a control the sticky Items head covers scrolls it 12px below the head; a control already clear, a focus from no control (a redraw) and a pointer’s focus leave the scroll alone', async () => {
+  // watchGridFocus → keepBelowGridHead, driven by calling the grid's own focusin listener with a covered button.
   const { makeElement } = await import('./domstub.ts');
   const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
   setup(tools);

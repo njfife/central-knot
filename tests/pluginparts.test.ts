@@ -348,25 +348,25 @@ test('shared addBox and suggestions render open/collapsed forms, restore focus o
   }
 });
 
-test('updateButton names whole-plugin targets truthfully alongside Library items, and markCell renders read-only spans during Select', async () => {
+test('updateButton: an item row names the tools its panel names (“Update whole plugin in 3 tools”, each tool in its accessible name), and markCell renders read-only spans during Select', async () => {
   const { updateButton } = await import('../src/pluginparts.ts');
   const op = (tool: HarnessId, action: 'update' | 'update-items') => ({ source: '/m', marketName: 'team', plugin: 'kit', tool, action });
-  const mixed = updateButton([op('claude-cli', 'update'), op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')], 'u1', { row: true, itemRow: true });
-  assert.equal(textOf(mixed), 'Update whole plugin (Claude Code & Library)');
-  assert.equal((mixed as unknown as FakeNode).attrs.title,
+  // One update (the whole plugin in Claude Code, its items in Pi and OpenCode): the panel and the item row say the same tools.
+  const plan = [op('claude-cli', 'update'), op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')];
+  const panel = updateButton(plan, 'u0') as unknown as FakeNode, row = updateButton(plan, 'u1', { row: true, itemRow: true }) as unknown as FakeNode;
+  assert.equal(textOf(panel), 'Update in 3 tools');
+  assert.equal(textOf(row), 'Update whole plugin in 3 tools');
+  assert.equal(row.attrs['aria-label'], 'Update whole plugin in 3 tools: Claude Code, Pi and OpenCode');
+  assert.equal(row.attrs.title,
     'Updates it in Claude Code now. An update can’t be undone. Brings its items up to date from the plugin now, in Pi and OpenCode; History can undo each.');
-  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('pi-cli', 'update-items')], 'u1b', { row: true, itemRow: true })),
-    'Update whole plugin (Claude Code, Copilot CLI & Library)');
-  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update'), op('pi-cli', 'update-items')], 'u2', { row: true, itemRow: true })),
-    'Update whole plugin (3 tools & Library)');
-  assert.equal(textOf(updateButton([op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')], 'u3', { row: true, itemRow: true })),
-    'Update Library items');
-  assert.equal(textOf(updateButton([op('claude-cli', 'update')], 'u4', { row: true, itemRow: true })),
-    'Update whole plugin (Claude Code)');
-  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('copilot-cli', 'update')], 'u4b', { row: true, itemRow: true })),
-    'Update whole plugin (Claude Code & Copilot CLI)');
-  assert.equal(textOf(updateButton([op('claude-cli', 'update'), op('pi-cli', 'update-items')], 'u5')),
-    'Update in Claude Code and Pi');
+  const label = (ops: ReturnType<typeof op>[]) => textOf(updateButton(ops, 'u', { row: true, itemRow: true }));
+  assert.equal(label([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update'), op('pi-cli', 'update-items')]), 'Update whole plugin in 4 tools');
+  assert.equal(label([op('claude-cli', 'update'), op('pi-cli', 'update-items')]), 'Update whole plugin in Claude Code and Pi');
+  assert.equal(label([op('claude-cli', 'update'), op('copilot-cli', 'update')]), 'Update whole plugin in Claude Code and Copilot CLI');
+  assert.equal(label([op('claude-cli', 'update')]), 'Update whole plugin in Claude Code');
+  assert.equal(label([op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')]), 'Update Library items');
+  // Two tools or fewer are named in the label itself: no accessible name of its own.
+  assert.equal((updateButton([op('claude-cli', 'update'), op('pi-cli', 'update-items')], 'u5') as unknown as FakeNode).attrs['aria-label'], undefined);
 
   resetMarket();
   app.busy = undefined;

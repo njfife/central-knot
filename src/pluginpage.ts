@@ -798,7 +798,7 @@ function gridHeadHeight(grid: Element | null | undefined): number {
   return Math.ceil(head.getBoundingClientRect().height);
 }
 
-/** Scrolls a focused control inside `.plugin-grid` that its sticky `.plugin-grid-head` covers (or that is below the view) to 12px clear of it. */
+/** Scrolls a focused control inside `.plugin-grid` that its sticky `.plugin-grid-head` covers to 12px below the head, and one below the view up until its bottom is 12px inside the view. */
 function keepBelowGridHead(grid: HTMLElement, target: HTMLElement | null): void {
   if (!target || target.closest('.plugin-grid-head')) return;
   const headH = gridHeadHeight(grid);

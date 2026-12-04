@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { cssBlock } from './cssblock.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
 
@@ -2716,35 +2717,10 @@ test('aliased Anthropic Directory plugin page shows full part-switch summary and
   }
 });
 
-test('Marketplaces compact CSS softens non-warning chips, tightens short-height chrome/rows, scopes horizontal strip padding, and keeps sticky invariants', () => {
-  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  const cssBlock = (header: string, from = 0) => {
-    const start = css.indexOf(header, from);
-    assert.ok(start >= 0, `CSS contains ${header}`);
-    const open = css.indexOf('{', start);
-    let depth = 0;
-    for (let i = open; i < css.length; i++) {
-      if (css[i] === '{') depth++;
-      else if (css[i] === '}' && --depth === 0) return css.slice(start, i + 1);
-    }
-    throw new Error(`Unclosed CSS block: ${header}`);
-  };
-  const pluginsAt = css.indexOf('/* Narrow content: the marketplaces become a strip');
-  assert.ok(pluginsAt >= 0);
-  const narrowBlock = cssBlock('@container content (width < 880px)', pluginsAt);
-  assert.match(narrowBlock, /\.plugin-row-tags\s*>\s*\.plugin-chip:not\(\.plugin-chip-gone\)\s*\{[^}]*border-color:\s*transparent/,
-    'narrow marketplace rows soften non-warning category chips while leaving .plugin-chip-gone intact');
-
-  const shortBlock = cssBlock('@media (max-height: 600px)', pluginsAt);
-  assert.doesNotMatch(shortBlock, /\.plugin-file-sticky/, 'short-height marketplace block stays free of .plugin-file-sticky');
-  assert.doesNotMatch(shortBlock, /\.ov-head\s*\{[^}]*position:\s*static/, 'short-height block keeps .ov-head sticky');
-  assert.doesNotMatch(shortBlock, /\.market-list\s*\{/, 'wide short-height windows keep vertical .market-list sidebar padding untouched');
-  assert.match(shortBlock, /\.plugins-page\s+\.market-hint\s*\{/, 'short-height block tightens .market-hint margin');
-  assert.match(shortBlock, /\.plugins-page\s+\.plugin-table\s+\.ov-tool-head\s*\{/, 'short-height block tightens .ov-tool-head spacing');
-  assert.match(shortBlock, /\.plugins-page\s+\.plugin-row-name\s*\{/, 'short-height block tightens .plugin-row-name spacing');
-  assert.match(shortBlock, /\.plugins-page\s+\.plugin-row-about\s*\{/, 'short-height block tightens .plugin-row-about spacing');
-
-  const shortStripBlock = cssBlock('@media (max-height: 600px) and (max-width: 880px)', pluginsAt);
-  assert.match(shortStripBlock, /\.plugins-page\s+\.market-list\s*\{[^}]*padding:\s*5px\s+16px/,
-    'compact .market-list strip padding is scoped to short narrow windows');
+// Four whole rows at 860×560 is measured in the running app (pluginRowsFitFlow); these are the rules it can't see there.
+test('Marketplaces CSS: narrow rows draw non-warning category tags without a border, and only a short narrow window tightens the marketplaces strip (a short wide window keeps the side list’s padding)', () => {
+  assert.match(cssBlock('@container content (width < 880px)', '.plugin-row-tags'),
+    /\.plugin-row-tags\s*>\s*\.plugin-chip:not\(\.plugin-chip-gone\)\s*\{[^}]*border-color:\s*transparent/);
+  assert.doesNotMatch(cssBlock('@media (max-height: 600px)', '.plugins-page .plugin-row-name'), /\.market-list\s*\{/);
+  assert.match(cssBlock('@media (max-height: 600px) and (max-width: 880px)', '.market-list'), /\.plugins-page\s+\.market-list\s*\{[^}]*padding:\s*5px\s+16px/);
 });

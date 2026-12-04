@@ -6093,7 +6093,8 @@ async function practiceFlow() {
   same('scrolled, the marketplaces’ list stays where it was through Refresh', await placeThroughRedraw(a, '.market-list', () => a.click('#header-refresh')), [true, 40]);
   await sizeTo(a, ...SMALLEST);
   same('and folded into its narrow strip, scrolled sideways through Refresh', await placeThroughRedraw(a, '.market-list', () => a.click('#header-refresh'), { sideways: true }), [true, 40]);
-  // Short height (<= 600px): table header stays sticky and hit-testable at 860×560 while rows pass beneath, counting only whole rows visible below the pinned header.
+  // Short height (<= 600px) at 860×560: whole rows below the table header counted at the scroll origin, and the header sticky, pinned and
+  // hit-testable while rows pass beneath it in a 180px-tall scroller (the whole list fits the window's own).
   await sizeTo(a, 860, 560);
   const shortRows = await a.run(`(() => {
     const box = document.querySelector('#plugins-scroll'), head = document.querySelector('.plugin-table .ov-head');
@@ -6337,11 +6338,11 @@ async function practiceFlow() {
   check('the plugin page says which version Claude Code has', /Installed · 1\.9\.0\s*Marketplace has 2\.0\.0/.test(await a.text('.plugin-panel')), await a.text('.plugin-panel'));
   check('a skill only an installed copy has says where it is outside its file button beside Update', await a.run(`(() => {
     const btn = document.getElementById('pfile-0-skills-old-triage'), diff = btn?.closest('li')?.querySelector('.plugin-part-differs');
-    return !!btn && !btn.textContent.includes('Only in Claude Code') && !!diff?.textContent.includes('Only in Claude Code (1.9.0)') && diff?.querySelector('#pfile-0-skills-old-triage-update')?.textContent?.trim() === 'Update whole plugin (Claude Code)';
+    return !!btn && !btn.textContent.includes('Only in Claude Code') && !!diff?.textContent.includes('Only in Claude Code (1.9.0)') && diff?.querySelector('#pfile-0-skills-old-triage-update')?.textContent?.trim() === 'Update whole plugin in Claude Code';
   })()`), await a.text('.plugin-page'));
   check('a closed skill row names the tool whose copy differs outside its file button beside Update', await a.run(`(() => {
     const btn = document.getElementById('pfile-0-skills-triage'), diff = btn?.closest('li')?.querySelector('.plugin-part-differs');
-    return !!btn && !btn.textContent.includes('differs from the marketplace') && !!diff?.textContent.includes('Claude Code (1.9.0) differs from the marketplace’s copy') && diff?.querySelector('#pfile-0-skills-triage-update')?.textContent?.trim() === 'Update whole plugin (Claude Code)';
+    return !!btn && !btn.textContent.includes('differs from the marketplace') && !!diff?.textContent.includes('Claude Code (1.9.0) differs from the marketplace’s copy') && diff?.querySelector('#pfile-0-skills-triage-update')?.textContent?.trim() === 'Update whole plugin in Claude Code';
   })()`), await a.text('.plugin-page'));
   await a.click('#pfile-0-skills-triage');
   same('a skill opens its SKILL.md as written, one block per version that differs', await a.all('.plugin-file .content-block', '[e.querySelector(".content-owner")?.textContent, e.querySelector("pre").textContent]'),
@@ -10905,7 +10906,8 @@ async function pluginRowsFitFlow() {
         await a.run(`document.getElementById('report-dismiss')?.click()`);
         await a.settle();
       }
-      // Mixed 6-tool table at 860×560: sticky two-row .ov-head wrapper pinned flush while rows pass beneath, counting only whole rows visible below the pinned head.
+      // Mixed 6-tool table at 860×560: whole rows below the two-row .ov-head counted at the scroll origin, and the head sticky, pinned flush
+      // and hit-testable while rows pass beneath it in a 180px-tall scroller.
       await sizeTo(a, 860, 560); await sidebarOpen(false); await parkPointer();
       if (canWriteRealHome && await a.exists('#plugin-switch-info')) {
         await a.click('#plugin-switch-info');
@@ -37569,7 +37571,7 @@ async function pluginItemSwitchesFlow() {
     })()`), true);
   await b.run(`window.centralKnot.setAppearance('light')`);
   await sizeTo(b, 860, 560); await setRail(true);
-  same('mixed update-waiting release-notes omits An update is ready, names Update whole plugin (Claude Code & Library) on one full-width line below switches and above metadata with 11.5px secondary weight, and has zero .row-file-btn',
+  same('mixed update-waiting release-notes omits An update is ready, names the panel’s tools (Update whole plugin in 3 tools beside Update in 3 tools) on one full-width line below switches and above metadata with 11.5px secondary weight, and has zero .row-file-btn',
     await b.run(`(() => {
       const row = document.querySelector('[data-key="skill:release-notes"]');
       const upd = row?.querySelector('#pfile-0-skills-release-notes-update');
@@ -37584,6 +37586,7 @@ async function pluginItemSwitchesFlow() {
       return {
         note: note?.textContent?.trim() ?? null,
         updateLabel: upd?.textContent?.trim() ?? null,
+        panelLabel: document.getElementById('pupdate-0-release-helper')?.textContent?.trim() ?? null,
         rowFileBtns: row?.querySelectorAll('.row-file-btn').length ?? -1,
         hasLibraryLink: !!link,
         fullWidth: !!dr && !!mr && Math.abs(dr.left - mr.left) <= 1 && Math.abs(dr.width - mr.width) <= 1,
@@ -37593,7 +37596,7 @@ async function pluginItemSwitchesFlow() {
         font115: !!differs && !!upd && getComputedStyle(differs).fontSize === '11.5px' && getComputedStyle(upd).fontSize === '11.5px',
       };
     })()`),
-    { note: null, updateLabel: 'Update whole plugin (Claude Code & Library)', rowFileBtns: 0, hasLibraryLink: true, fullWidth: true, belowSwitches: true, aboveMeta: true, oneLine: true, font115: true });
+    { note: null, updateLabel: 'Update whole plugin in 3 tools', panelLabel: 'Update in 3 tools', rowFileBtns: 0, hasLibraryLink: true, fullWidth: true, belowSwitches: true, aboveMeta: true, oneLine: true, font115: true });
   same('mixed update-waiting row has nothing cut off at 860×560 light rail', await b.run(CUT_OFF), []);
   // Single [📄] reader on mixed release-notes exposes Plugin copies / Library copy selector and deduplicates .file-open-head without a second ×.
   await b.click('#pfile-0-skills-release-notes'); await b.settle();
