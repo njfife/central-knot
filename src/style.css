@@ -16,7 +16,7 @@
  *   - the Files view's pane from 1040px: the file and the skill's details in two columns (matrix.ts, data-columns).
  * In this stylesheet, by window, content (#main, beside the sidebar) or component width:
  *   - window 680px tall or less: sidebar rows tighten so every page, home and the update control fit without scrolling;
- *   - content narrower than 880px: two-pane pages stack, the list above its detail, and the marketplaces become a strip (hidden while a plugin's page is open);
+ *   - content narrower than 880px: two-pane pages adapt (Files toggles a single-pane reader and full-height list, Profiles folds to its picker bar), and the marketplaces become a strip (hidden while a plugin's page is open);
  *     narrow History rows put what happened on its own line;
  *   - content from 1000px: History stripes its rows;
  *   - a table narrower than 900px with four tools, or 780px: its switch and tool columns tighten (--narrow);
@@ -730,6 +730,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* Where Find found a row only in its file's text, that text takes the description's place, led by a faint mark (matrix.ts aboutLine). */
 .excerpt-mark { color: var(--ink-faint); }
 :is(.row-tag, .ov-name-main:has(.row-tag, .row-now)) ~ .ov-name-about::before { content: "·"; margin-right: 8px; }
+.ov-page:not(.harness-tab-body) :where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name > :is(.row-tag:not(.row-tag-scope), .ov-name-main:has(.row-tag)) + .row-tag:not(.row-tag-scope)::before { content: "·"; margin-right: 8px; color: var(--ink-soft); flex: none; }
+.ov-page:not(.harness-tab-body) :where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name > :is(.row-tag:not(.row-tag-scope), .ov-name-main:has(.row-tag)) + .row-tag.row-tag-source::before { margin-right: 4px; }
 /*
  * A row's name cell gives way in order. The description shortens (and steps aside when cramped; see above). On collapsed
  * switch rows (and fixed-height file-anchored rows), .ov-name-fit stays on one 40px line so .ov-name-main keeps priority and
@@ -863,7 +865,6 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-head { display: flex; flex-direction: column; gap: 2px; padding-right: var(--close-room); }
 .details-head:empty { display: none; }
 .details-status { font-size: 12px; font-weight: 500; color: var(--ink); }
-.details-status-quiet { font-weight: 400; color: var(--ink-soft); }
 .details-description { max-width: var(--measure); font-size: 12px; color: var(--ink-soft); }
 .details-definition { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 2px 10px; font-size: 12.5px; }
 .details-definition dt { color: var(--ink-faint); }
@@ -871,6 +872,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* Prose in the details keeps a reading measure; the details themselves and their file rows span the width. */
 .details-status, .details-limits, .details-note { max-width: var(--measure); }
 .details-tools-head { display: flex; align-items: center; gap: 4px; margin-bottom: -6px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
+.details-tools-head-cols { width: 100%; }
+.details-tools-col-item { margin-left: auto; margin-right: 13px; font-size: 11.5px; font-weight: 500; color: var(--ink-soft); white-space: nowrap; }
 .details-tools { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .details-tool { display: flex; flex-direction: column; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .details-tool:last-child { border-bottom: 0; }
@@ -881,8 +884,13 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-tool-says { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; }
 .details-tool-says > .details-tool-line:empty { display: none; }
 .details-tool-links { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
-.details-tool-says .details-tool-alt, .details-tool-says .plugin-uninstall { padding: 0; height: auto; font-size: 12px; color: var(--ink-soft); text-align: start; text-decoration: underline; text-decoration-color: color-mix(in oklab, var(--ink-soft) 45%, transparent); text-underline-offset: 3px; }
-.details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible { color: var(--accent-ink); text-decoration-color: currentColor; }
+.details-tool-says :is(.details-tool-alt, .plugin-uninstall) { padding: 0; height: auto; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
+.details-tool-says .details-tool-act { font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); }
+.details-tool-says .details-tool-whole { font-size: 11.5px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 40%, transparent); }
+.details-tool-says .plugin-uninstall { font-size: 12px; color: var(--ink); text-decoration-color: color-mix(in oklab, var(--ink) 35%, transparent); }
+.details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible:not(:disabled) { color: var(--accent-ink); text-decoration-color: currentColor; }
+.details-tool-says .plugin-uninstall:hover:not(:disabled), .details-tool-says .plugin-uninstall:focus-visible:not(:disabled) { color: var(--danger); text-decoration-color: currentColor; }
+.details-tool-says :is(.details-tool-alt, .plugin-uninstall):disabled { color: var(--ink-faint); text-decoration: none; }
 .details-tool-line .info-wrap { margin-left: 2px; vertical-align: middle; }
 .details-tool-line .info-mark { width: 18px; height: 18px; }
 .details-tool-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; }
@@ -895,9 +903,6 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-extra-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); }
 .details-path { font-family: var(--mono); font-size: 11px; color: var(--ink-faint); }
 .details-paths { font-size: 12px; color: var(--ink-soft); }
-.details-paths summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-.details-paths summary::-webkit-details-marker { display: none; }
-.details-paths[open] summary svg { transform: rotate(90deg); }
 /* A file per line: its tool, its path (cut by the space it has), and Show in folder in one aligned column. */
 .details-path-line { display: grid; grid-template-columns: 12px 92px minmax(0, 1fr) auto; align-items: center; gap: 8px; margin: 4px 0 0 16px; }
 .details-path-tool { color: var(--ink-soft); }
@@ -1155,14 +1160,22 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .wrap-path { font-family: var(--mono); font-size: 11.5px; color: var(--ink); }
 /* A folder name moves to the next line whole; only one wider than the whole line breaks inside. */
 .wrap-part { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+#files-list-toggle { display: none; }
 /*
- * Stacked, the list shows its header and four and a half rows and scrolls: the half row says there is more. The chosen skill's
- * detail takes the rest.
+ * Below 880px, generic .split stacks; Files (.files-split) switches to a focused single-pane reader toggled with the
+ * full-height skills list via #files-list-toggle (leaving .profiles-split to its own picker rules).
  */
 @container content (width < 880px) {
   .split { flex-direction: column; }
   .list-column { width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
   .list-scroll { flex: none; max-height: calc(30px + var(--list-row) * 4.5); }
+  .files-split #files-list-toggle { display: inline-flex; flex: none; margin-left: auto; }
+  .files-split:not(.files-list-open) .list-toolbar .find, .files-split:not(.files-list-open) .list-scroll { display: none; }
+  .files-split:not(.files-list-open) .pane-header { min-height: 44px; padding-block: 8px; }
+  .files-split.files-list-open .list-column { flex: 1; min-height: 0; border-bottom: 0; }
+  .files-split.files-list-open .list-scroll { flex: 1; max-height: none; }
+  .files-split.files-list-open #files-list-toggle { margin-left: 0; }
+  .files-split.files-list-open .detail-column { display: none; }
 }
 
 .section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -2578,6 +2591,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Every kind's and a plugin's items: every tool's row has the same three columns (tool, what it says, its own controls), so the controls line up. */
 .details.details-grid .details-tool-head { grid-template-columns: 124px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
 .details-tool-head > .details-tool-actions { display: inline-flex; align-items: center; gap: 12px; justify-self: end; }
+.details-tools-plugin .details-tool-head > .details-tool-actions { min-width: 108px; margin-left: 0; padding-left: 12px; border-left: 1px solid var(--line); justify-content: flex-end; }
 .details-tools { container-type: inline-size; }
 /* In a narrow pane (the dock, the Files view's details), a tool with two controls or more, and below 440px every tool, has its name and
    its controls on the first line and what it says, if anything, under them; a tool with one control keeps the three columns until then,
@@ -2586,11 +2600,13 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
+  .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { min-width: 0; padding-left: 0; border-left: 0; }
 }
 @container (max-width: 440px) {
   .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
+  .details-tools-plugin .details-tool-head > .details-tool-actions { min-width: 0; padding-left: 0; border-left: 0; }
 }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; }

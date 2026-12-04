@@ -338,7 +338,7 @@ export function namesMarked(parts: readonly SentencePart[], markAt: (index: numb
  * body and path footer (a server's entry: its settings file), the item's name first where the place asks (FilePlace named) or when pinned.
  * Under its closed row alone; `back` is the "‹ Back to details" over it in its open row's details' place, under the row or in
  * the dock (openedPart). `bare`: no band of its own (the dock's, the Overview's, a copy question's). `showName`: show the item's
- * name beside its files in a standalone row panel's head (without changing `t.named` version/footer rules).
+ * name beside its files in a row panel's head (standalone or inline under "‹ Back to details", without changing `t.named` rules).
  */
 export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare = false, back?: HTMLElement, showName = false, compare?: HTMLElement[]) {
   const id = fileTargetId(target), name = fileTargetName(target);
