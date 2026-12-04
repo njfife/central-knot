@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { cssBlock } from './cssblock.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
 
@@ -1416,7 +1417,7 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
       return btn?.title ?? btn?.attrs.title ?? '';
     };
     const afterRepeatPi = pluginsResult()[0] as unknown as FakeNode;
-    assert.doesNotMatch(textOf(afterRepeatPi), /Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./, 'repeated blocked Pi no-op does not falsely repeat Library update');
+    assert.doesNotMatch(textOf(afterRepeatPi), /Updated the plugin’s Library|Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./, 'repeated blocked Pi no-op does not falsely repeat Library update');
     assert.equal(undoLabel(), 'Undo Library changes for audit-kit', 'surviving Undo still labels Click 1 Library changes');
     assert.equal(undoTip(afterRepeatPi), 'Restores the previous Library state for audit-kit. Tool files stay untouched.', 'surviving Library-save Undo keeps plain-English tooltip');
     // A subsequent refused no-op in another tool also keeps the Library-save Undo label without claiming Library save.
@@ -1428,7 +1429,7 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     for (let i = 0; i < 40 && market.lastRun?.done[0]?.tool !== 'claude-cli'; i++) await flush();
     await flush();
     const afterOtherRefusal = textOf(pluginsResult()[0] as unknown as FakeNode);
-    assert.doesNotMatch(afterOtherRefusal, /Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./, 'subsequent refusal in another tool does not claim Library update');
+    assert.doesNotMatch(afterOtherRefusal, /Updated the plugin’s Library|Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./, 'subsequent refusal in another tool does not claim Library update');
     assert.equal(undoLabel(), 'Undo Library changes for audit-kit', 'surviving Undo still names Undo Library changes for audit-kit');
 
     // 4b. OpenCode item placement (items-back, changed: true) followed by a blocked no-op Pi click on the SAME plugin keeps OpenCode attribution and NEVER claims Library save!
@@ -1458,7 +1459,7 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     for (let i = 0; i < 40 && call < 2; i++) await flush();
     await flush(); await flush();
     const afterOcThenPi = pluginsResult()[0] as unknown as FakeNode;
-    assert.doesNotMatch(textOf(afterOcThenPi), /Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./, 'OpenCode placement followed by blocked Pi no-op never says Library update');
+    assert.doesNotMatch(textOf(afterOcThenPi), /Updated the plugin’s Library|Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./, 'OpenCode placement followed by blocked Pi no-op never says Library update');
     assert.equal(undoLabel(), 'Undo audit-kit in OpenCode', 'surviving Undo stays attributed to OpenCode, not Library changes');
     assert.ok(undoTip(afterOcThenPi).length > 0, 'surviving OpenCode Undo has non-empty tooltip');
     assert.doesNotMatch(undoTip(afterOcThenPi), /Tool files stay untouched/i, 'surviving OpenCode Undo tooltip never promises tool files stay untouched');
@@ -1888,7 +1889,7 @@ test('Single-item-tool clash says the reason once in the header band without dup
     for (let i = 0; i < 40 && !market.lastRun; i++) await flush();
     const bands = pluginsResult();
     assert.equal(bands.length, 1, 'no duplicate .plugin-problems band below line 1');
-    assert.equal(textOf(findNode(bands[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text'))), 'audit-kit didn’t go into Pi: Pi has its own audit-check. Updated the Library for audit-check.');
+    assert.equal(textOf(findNode(bands[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text'))), 'audit-kit didn’t go into Pi: Pi has its own audit-check. Updated the plugin’s Library entry for audit-check.');
     assert.equal(textOf(findById(bands[0] as unknown as FakeNode, 'plugins-undo')), 'Undo');
     assert.equal(findById(bands[0] as unknown as FakeNode, 'plugins-undo')?.attrs['aria-label'], 'Undo Library changes');
     closeRun();
@@ -1960,7 +1961,7 @@ test('Last-list item 2: clash band says the Library was updated for the item bes
     const clashBands = pluginsResult();
     assert.equal(clashBands.length, 1);
     assert.equal(textOf(findNode(clashBands[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text'))),
-      'audit-kit didn’t go into Pi: Pi has its own audit-check. Updated the Library for audit-check.');
+      'audit-kit didn’t go into Pi: Pi has its own audit-check. Updated the plugin’s Library entry for audit-check.');
     assert.equal(textOf(findById(clashBands[0] as unknown as FakeNode, 'plugins-undo')), 'Undo');
 
     closeRun();
@@ -2568,9 +2569,9 @@ test('Library-prep clash banner names deduplicated single item or counted items 
     turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
     for (let i = 0; i < 40 && !market.lastRun; i++) await flush();
     const singleText = textOf(findNode(pluginsResult()[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text')));
-    assert.equal(singleText, 'audit-kit didn’t go into Pi: Pi has its own Audit Check. Updated the Library for Audit Check.');
+    assert.equal(singleText, 'audit-kit didn’t go into Pi: Pi has its own Audit Check. Updated the plugin’s Library entry for Audit Check.');
 
-    // Repeated refusal with no prep (back: []) does not claim Updated the Library.
+    // Repeated refusal with no prep (back: []) does not claim Updated the plugin’s Library.
     const firstDone = market.lastRun!.done;
     nextTurn = async () => ({
       done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'held', changed: false, message: 'Pi has its own Audit Check.', runs: [] } }],
@@ -2580,7 +2581,7 @@ test('Library-prep clash banner names deduplicated single item or counted items 
     for (let i = 0; i < 40 && market.lastRun?.done === firstDone; i++) await flush();
     await flush();
     const repeatText = textOf(findNode(pluginsResult()[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text')));
-    assert.doesNotMatch(repeatText, /Updated the Library/);
+    assert.doesNotMatch(repeatText, /Updated the plugin’s Library|Updated the Library/);
 
     // Multi-item prep (including an existing Library entry whose flags changed) counts items cleanly.
     closeRun();
@@ -2601,7 +2602,7 @@ test('Library-prep clash banner names deduplicated single item or counted items 
     turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
     for (let i = 0; i < 40 && !market.lastRun; i++) await flush();
     const multiText = textOf(findNode(pluginsResult()[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text')));
-    assert.equal(multiText, 'audit-kit didn’t go into Pi: Pi has its own copies. Updated the Library for 2 skills.');
+    assert.equal(multiText, 'audit-kit didn’t go into Pi: Pi has its own copies. Updated the plugin’s Library entries for 2 skills.');
     closeRun();
   } finally {
     setRenderer(() => {});
@@ -2714,4 +2715,12 @@ test('aliased Anthropic Directory plugin page shows full part-switch summary and
     setRenderer(() => {});
     delete api.setPluginPart; delete api.plugins; delete api.refresh;
   }
+});
+
+// Four whole rows at 860×560 is measured in the running app (pluginRowsFitFlow); these are the rules it can't see there.
+test('Marketplaces CSS: narrow rows draw non-warning category tags without a border, and only a short narrow window tightens the marketplaces strip (a short wide window keeps the side list’s padding)', () => {
+  assert.match(cssBlock('@container content (width < 880px)', '.plugin-row-tags'),
+    /\.plugin-row-tags\s*>\s*\.plugin-chip:not\(\.plugin-chip-gone\)\s*\{[^}]*border-color:\s*transparent/);
+  assert.doesNotMatch(cssBlock('@media (max-height: 600px)', '.plugins-page .plugin-row-name'), /\.market-list\s*\{/);
+  assert.match(cssBlock('@media (max-height: 600px) and (max-width: 880px)', '.market-list'), /\.plugins-page\s+\.market-list\s*\{[^}]*padding:\s*5px\s+16px/);
 });

@@ -761,14 +761,14 @@ function libraryPrepNote(last: LastRun): string {
       .flatMap(op => op.items ?? [])
       .map(item => [`${item.kind}\0${item.key}`, item] as const),
   ).values()];
-  if (!items.length) return 'Updated the Library.';
+  if (!items.length) return 'Updated the plugin’s Library state.';
   if (items.length === 1) {
     const only = items[0]!;
     const lineName = market.view?.marketplaces.find(m => m.source === last.turn!.source)?.items?.[last.turn!.plugin]?.lines
       .find(line => line.kind === only.kind && line.key === only.key)?.name;
-    return `Updated the Library for ${lineName ?? only.key}.`;
+    return `Updated the plugin’s Library entry for ${lineName ?? only.key}.`;
   }
-  return `Updated the Library for ${counted(items.map(each => ({ kind: each.kind, name: each.key })))}.`;
+  return `Updated the plugin’s Library entries for ${counted(items.map(each => ({ kind: each.kind, name: each.key })))}.`;
 }
 
 /** What just happened (each plugin named a link to its page, with Undo), or else the last notice ("… added"), with whether it carries a warning icon or inlined its sole failure. */

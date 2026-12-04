@@ -377,23 +377,23 @@ export function updateOps(view: PluginsView, entry: MarketplaceView, plugin: Plu
   return [...tools.map(tool => op(tool, 'update')), ...items.map(tool => op(tool, 'update-items'))];
 }
 
-/** "Update in Claude Code and Codex" (or in 3 tools) for these ops; a click runs them at once. `row`: on a list row; `itemRow`: item row on a plugin's page (named by plan); `icon`: show warning refresh icon inside the row link. */
+/**
+ * "Update in Claude Code and Codex" for these ops; a click runs them at once. `row`: on a list row; `icon`: show warning refresh
+ * icon inside the row link; `itemRow`: an item's row on a plugin's page, which names the panel's tools ("Update whole plugin in
+ * 3 tools": the click updates the whole plugin, never this item alone; or "Update Library items"). Past two tools the label
+ * counts them and its accessible name names them.
+ */
 export function updateButton(ops: PluginOp[], id: string, { row = false, itemRow = false, disabled = false, icon: showIcon = !row }: { row?: boolean; itemRow?: boolean; disabled?: boolean; icon?: boolean } = {}) {
   const tools = [...new Set(ops.map(op => op.tool))];
   const named = (action: PluginOp['action']) => andList(ops.filter(op => op.action === action).map(op => names[op.tool]));
   const whole = named('update'), items = named('update-items');
   const title = [whole && `Updates it in ${whole} now. An update can’t be undone.`,
     items && `Brings its items up to date from the plugin now, in ${items}; History can undo each.`];
-  const wholeTools = [...new Set(ops.filter(op => op.action === 'update').map(op => op.tool))];
-  const whereTools = (list: HarnessId[]) => (list.length > 2 ? `${list.length} tools` : andList(list.map(tool => names[tool])));
-  const where = whereTools(tools);
-  const label = !itemRow ? `Update in ${where}`
-    : whole && items ? `Update plugin in ${whereTools(wholeTools)} and Library items`
-    : whole ? `Update plugin in ${whereTools(wholeTools)}`
-    : 'Update Library items';
+  const every = andList(tools.map(tool => names[tool])), where = tools.length > 2 ? `${tools.length} tools` : every;
+  const label = !itemRow ? `Update in ${where}` : whole ? `Update whole plugin in ${where}` : 'Update Library items';
   // On a list row it is a link, so the row keeps its height, and a click on it doesn't open the plugin.
   const control = button({ variant: row ? 'link' : 'outline', size: row ? 'micro' : 'small', icon: showIcon ? 'refresh-cw' : undefined, id, disabled: disabled || acting(),
-    label, attrs: { title: title.filter(Boolean).join(' ') },
+    label, name: tools.length > 2 ? `${label}: ${every}` : undefined, attrs: { title: title.filter(Boolean).join(' ') },
     onclick: (event: Event) => { if (row) event.stopPropagation(); void applyPluginOps(ops); } });
   if (row && showIcon) control.className = `${control.className} plugin-row-update-btn`;
   return control;
