@@ -593,7 +593,7 @@ export interface CellSays { words: string; when?: string; tone?: 'muted' | 'warn
   /** A muted line under the words while Copilot CLI's sign-in waits: what comes next (COPILOT_WAIT). */
   note?: string }
 export const SAID = { 'no-sign-in': 'No sign-in needed', 'signed-in': 'Signed in', connected: 'Connected' };
-const SESSION_MARKS = '— means the tool has the server; ✓ means a local server; blank means it doesn’t.';
+const SESSION_MARKS = '— means the tool has the server; Local means a local server; blank means it doesn’t.';
 /** Where each session-only tool's sign-in shows: its head's (?) card, and its mark's hover in a server's cell (Antigravity has no command known for it). */
 export const IN_SESSION: Partial<Record<HarnessId, { card: string; hover: (server: string) => string; retry?: (server: string) => string }>> = {
   'copilot-cli': {

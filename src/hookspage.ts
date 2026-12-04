@@ -1,5 +1,6 @@
 // The hooks page (hooksPage), the single drawing of one tool's hooks, packages or plugins that can add text (toolHooks:
-// groups, Turn off plugin in <Tool> via pluginOffButton, rows via hooksourceview.ts hookRow with kept results, and the plugin
+// groups, each led by a grey icon of its kind, Turn off plugin in <Tool> via pluginOffButton set quietly at its line's end
+// (.session-plugin-off), rows via hooksourceview.ts hookRow with kept results, and the plugin
 // run band beneath them via runUnder), and the closed fold an instruction card carries in its head (hooksFold, drawn by
 // instructionspage.ts instructionCard on Instructions and a tool's Instructions tab). Opening the page reads only (no base
 // recovery, no plugins.json write, no catalog fetch, no hook run); entering loads kept results and Refresh rereads both own
@@ -98,6 +99,7 @@ export function toolHooks(file: InstructionFile, strip: SessionStrip, head: Node
     const btn = button({ variant: 'link', size: 'micro', label: off.label, id,
       disabled: off.kind === 'wait' ? off.disabled : state.busy || false, attrs: off.kind === 'button' ? { title: off.title } : undefined,
       onclick: () => { if (off.kind === 'button' && entry && !pluginBusy(entry.source, plugin.plugin)) turnPlugin(entry, plugin.plugin, 'keep-out', file.tool, off.also); } });
+    btn.className = `${btn.className} session-plugin-off`;
     return { head: btn, why: off.kind === 'wait' ? off.why : undefined };
   };
   const warning = (words: string, path?: string) => h('p.session-warning.tone-warning', {}, icon('triangle-alert', 12), h('span', {}, words, path ? pathText(shownPath(path), path) : null));
@@ -109,7 +111,10 @@ export function toolHooks(file: InstructionFile, strip: SessionStrip, head: Node
     strip.groups.length ? h('ul.session-groups', {}, strip.groups.map((group, at) => {
       const { head: groupHead, why, detail, whyId, warn } = controlOf(group);
       const isOwn = (isHooks || group.unread.length > 0) && !!group.settings;
-      const headLine = h('p.session-head', {}, h(`span.origin-mark.${group.mark}`, { 'aria-hidden': 'true' }), h('strong.session-name', {}, isOwn ? `${group.name},` : group.name), groupHead);
+      // The group's kind, never which plugin: his own hooks (sessionhooks.ts's fixed mark), a Pi package, or a plugin.
+      const yours = group.mark === 'origin-yours';
+      const kindMark = h(`span.origin-mark.${yours ? 'origin-yours' : 'origin-plugin'}`, { 'aria-hidden': 'true' }, icon(yours ? 'settings' : strip.kind === 'packages' ? 'boxes' : 'puzzle', 12));
+      const headLine = h('p.session-head', {}, kindMark, h('strong.session-name', {}, isOwn ? `${group.name},` : group.name), groupHead);
       const extRow = !group.plugin && !isHooks && !group.unread.length && group.settings && (file.tool === 'pi-cli' || file.tool === 'opencode-cli')
         ? h('div.session-source-row', {}, headLine, hookSourceControls({ from: 'extension', tool: file.tool, name: group.name, at }, `hook-source-${state.page}-${file.tool}-ext-${at}`, false, !file.extensionFiles?.includes(group.name)))
         : headLine;

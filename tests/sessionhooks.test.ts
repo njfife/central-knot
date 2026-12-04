@@ -222,15 +222,16 @@ test('Pi’s packages and OpenCode’s plugins are named as their settings list 
   } finally { await rm(base, { recursive: true, force: true }); }
 });
 
-test('a plugin’s mark comes from its name and marketplace, the same in every tool, one of the colours the CSS defines, drawn as a dot; yours is fixed', async () => {
+test('a plugin’s mark comes from its name and marketplace, the same in every tool; style.css draws neutral origin icons with zero rainbow origin rules and demotes Turn off plugin in <Tool>', async () => {
   const marks = ['release-helper', 'superpowers', 'tavily', 'postman', 'stripe', 'zyte', 'outputai', 'learning-output-style', 'pdf', 'x'].map(name => originMark(`${name}@team`));
   const css = await readFile(join(import.meta.dirname, '../src/style.css'), 'utf8');
   assert.ok(marks.every(mark => new RegExp(`^origin-[0-${ORIGIN_COLOURS - 1}]$`).test(mark)), marks.join(' '));
   assert.ok(new Set(marks).size > 3, 'ten names spread over the colours');
-  for (let colour = 0; colour < ORIGIN_COLOURS; colour++) assert.match(css, new RegExp(`\\.origin-${colour} \\{`), `style.css draws origin-${colour}`);
-  assert.match(css, /\.origin-yours \{/);
-  // A round mark: a filled square beside "yours" reads as a ticked box.
-  assert.match(css, /\.origin-mark \{[^}]*border-radius: 50%/);
+  for (let colour = 0; colour < ORIGIN_COLOURS; colour++) assert.doesNotMatch(css, new RegExp(`\\.origin-${colour}\\s*\\{`), `style.css drops rainbow origin-${colour}`);
+  assert.doesNotMatch(css, /\.origin-yours\s*\{/, 'style.css drops unused .origin-yours color rule');
+  assert.match(css, /\.origin-mark\s*\{[^}]*width:\s*12px[^}]*height:\s*12px[^}]*color:\s*var\(--ink-soft\)/);
+  assert.doesNotMatch(css, /\.origin-mark\s*\{[^}]*border-radius:\s*50%/);
+  assert.match(css, /\.session-head\s*>\s*\.session-plugin-off\s*\{[^}]*margin-left:\s*auto[^}]*text-align:\s*right[^}]*font-size:\s*11\.5px[^}]*color:\s*var\(--ink-soft\)/);
   const [inClaude] = sessionStrip('claude-cli', [plugin('claude-cli', 'tavily', atStart('x'))], {})!.groups;
   const [inCodex] = sessionStrip('codex-cli', [plugin('codex-cli', 'tavily', atStart('x'))], {})!.groups;
   assert.deepEqual([inClaude!.mark, inCodex!.mark], [originMark('tavily@team'), originMark('tavily@team')]);

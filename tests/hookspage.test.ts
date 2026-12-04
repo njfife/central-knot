@@ -625,6 +625,59 @@ test('Items 4, 5, 6, 7, 8, 9: Pi/OpenCode/unread View source, Codex hooks-off ga
       const codexRef = { from: 'own' as const, tool: 'codex-cli' as const, declaredIn: '/h/.codex/hooks.json', event: 'SessionStart', at: 0, command: '~/bin/codex.sh', fingerprint: 'fp' };
       assert.equal(canRun(codexRef), false, 'canRun reads home.hooksDisabled rather than stale instructions data');
     });
+
+    await t.test('neutral source-type icons (settings, puzzle, boxes) replace rainbow dots and Turn off plugin carries .session-plugin-off on hooksPage and opened hooksFold', async () => {
+      const { icons } = await import('../src/icons.ts');
+      resetHome();
+      const pluginHook = { declaredIn: '/h/.claude/plugins/cache/team/tracker/1.0.0/hooks/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'node hint.mjs' } };
+      const tracker: InstalledPlugin = { tool: 'claude-cli', plugin: 'tracker', marketName: 'team', source: '/m/team', listed: true, items: [], hooks: [pluginHook] };
+      state.home!.pluginItems = [tracker];
+      state.page = 'hooks' as any;
+      state.instructions.state = 'ready';
+      state.instructions.data = [claudeFile, piFile, ocFile];
+      rendered = hooksMod.hooksPage() as FakeNode;
+      const markSummary = (root: FakeNode) => findAll(root, n => n.classList.contains('session-group')).map(group => {
+        const mark = findAll(group, n => n.classList.contains('origin-mark'))[0]!;
+        const svg = findAll(mark, n => n.tag === 'svg')[0] as (FakeNode & { innerHTML?: string }) | undefined;
+        const offBtn = findAll(group, n => n.tag === 'button' && textOf(n).startsWith('Turn off plugin in '))[0];
+        return {
+          name: textOf(findAll(group, n => n.classList.contains('session-name'))[0]),
+          markClass: mark?.className,
+          ariaHidden: mark?.attrs['aria-hidden'],
+          svgHtml: svg?.innerHTML ?? '',
+          offClass: offBtn?.classList.contains('session-plugin-off') ?? null,
+        };
+      });
+      const pageGroups = markSummary(rendered);
+      assert.equal(pageGroups.some(g => /origin-[0-7]\b/.test(g.markClass ?? '')), false, 'zero rainbow origin-0..7 classes');
+      const ownGroup = pageGroups.find(g => g.name === 'yours,')!;
+      const plugGroup = pageGroups.find(g => g.name === 'tracker')!;
+      const piGroup = pageGroups.find(g => g.name === 'npm:@example/pi-context@1.0.0')!;
+      const ocGroup = pageGroups.find(g => g.name === 'opencode-context')!;
+      assert.deepEqual([ownGroup.markClass, ownGroup.ariaHidden, ownGroup.svgHtml.includes(icons.settings), ownGroup.svgHtml.includes('width="12" height="12"')],
+        ['origin-mark origin-yours', 'true', true, true], 'own hooks use neutral 12px settings icon');
+      assert.deepEqual([plugGroup.markClass, plugGroup.ariaHidden, plugGroup.svgHtml.includes(icons.puzzle), plugGroup.svgHtml.includes('width="12" height="12"'), plugGroup.offClass],
+        ['origin-mark origin-plugin', 'true', true, true, true], 'installed plugin uses neutral 12px puzzle icon and .session-plugin-off');
+      assert.deepEqual([piGroup.markClass, piGroup.ariaHidden, piGroup.svgHtml.includes(icons.boxes), piGroup.svgHtml.includes('width="12" height="12"')],
+        ['origin-mark origin-plugin', 'true', true, true], 'Pi packages use neutral 12px boxes icon');
+      assert.deepEqual([ocGroup.markClass, ocGroup.ariaHidden, ocGroup.svgHtml.includes(icons.puzzle), ocGroup.svgHtml.includes('width="12" height="12"')],
+        ['origin-mark origin-plugin', 'true', true, true], 'OpenCode plugins use neutral 12px puzzle icon');
+
+      // Opened hooksFold on Instructions shares the exact same neutral icons and .session-plugin-off class.
+      state.home!.home = '/h-neutral-fold';
+      state.page = 'instructions';
+      setRenderer(() => { rendered = instructionCard(claudeFile) as unknown as FakeNode; });
+      rendered = instructionCard(claudeFile) as unknown as FakeNode;
+      findById(rendered, 'hooks-fold-claude-cli')!.click();
+      const foldGroups = markSummary(rendered);
+      assert.equal(foldGroups.some(g => /origin-[0-7]\b/.test(g.markClass ?? '')), false, 'opened fold has zero rainbow classes');
+      assert.deepEqual(foldGroups.map(g => [g.name, g.markClass, g.offClass]), [
+        ['yours,', 'origin-mark origin-yours', null],
+        ['tracker', 'origin-mark origin-plugin', true],
+      ]);
+      assert.equal(foldGroups[0]!.svgHtml.includes(icons.settings), true);
+      assert.equal(foldGroups[1]!.svgHtml.includes(icons.puzzle), true);
+    });
   } finally {
     delete apiHandlers.hookSource;
     setRenderer(() => {});

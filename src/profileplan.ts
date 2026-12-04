@@ -29,11 +29,11 @@
 //   live and plugin items: projected), by the rule its result says after it (`endedProfiles`), and the name every place would then give;
 //   `listedPlugins` is the one rule for which plugin rows
 //   a profile lists, `listedChanges` gives each listed changing row once with its cell words (read by Profiles, the status bar menu,
-//   and `switchPreview`; `changesTipWords` words its `Changes N` hover breakdown); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
+//   and `switchPreview`; `changesTipWords` words its `Changes N` hover breakdown, `allItemsTipWords` its `All M` breakdown); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
 //   `{ line, menu, card, tip? }` (short header line, compact status-bar menu summary, full native-menu sentence, and `(?)` card — naming 1–3 items still loading elsewhere — only when `card` says more than its plain form),
 //   counting apart the items it turns off that still load from a copy Central Knot doesn't
 //   write (a plugin's among them, while the switch turns that plugin's item nowhere), and how (`keptOn`, `stillLoadWords`,
-//   `stillLoadNote`, `loadWords`; a switch's result asks the view after it: `stillLoadAfter`); `undoPlan`, `pluginUndo` and `copilotUndo` revert items still as left, never re-disabling a
+//   `stillLoadNote`, its items by id for the menu's inline marks: `stillLoadMap`, `loadWords`; a switch's result asks the view after it: `stillLoadAfter`); `undoPlan`, `pluginUndo` and `copilotUndo` revert items still as left, never re-disabling a
 //   Copilot CLI name a server of his uses now (`onAfterUndo`, `copilotHasYours`), and `undoOffered` (`undoInHome`) is the one rule
 //   both History and the header ask. `itemRowState` and `pluginLiveState` word an item's live state for its row tooltip (`pluginRowState` gives the `Off · on in <Tool>` tag for an in-use plugin row). Dormant ids
 //   stay skipped; plugin-linked library items belong to `pluginLive` (`pluginItemKey`), not `liveItems`; found-only rows no
@@ -832,14 +832,24 @@ export function stillLoadWords(yours: KeptOn[], plugins: KeptOn[]): string {
     .filter(Boolean).map(part => `; ${part}`).join('');
 }
 
+const whereTools = (tools: readonly HarnessId[]) => andList([...new Set(tools)].sort(byToolOrder).map(tool => toolNames[tool]));
+/** One item of his a switch turns off that still loads (`kept`, from keptOn), in a sentence: how, and in which tools. */
+const ownKeptLine = (item: Pick<LiveItem, 'name'>, kept: KeptOn) =>
+  `${item.name} still loads ${kept.how === 'plugin' ? `through ${kept.plugin ?? 'a plugin'} in ${whereTools(kept.tools)}` : `${loadWords([kept])}, in ${whereTools(kept.tools)}`}`;
+/** Whether every copy that keeps a plugin's item on (`kept.tools`) comes from an installed plugin, not a copy placed alone. */
+const keptViaPlugin = (item: Pick<PluginLive, 'copies'>, kept: KeptOn) => {
+  const keeping = item.copies.filter(copy => kept.tools.includes(copy.tool) && copy.way !== 'unread');
+  return keeping.length > 0 && keeping.every(copy => 'install' in copy.target);
+};
+/** One plugin's item a switch turns off that stays on elsewhere, in a sentence: through its plugin, or just where it still loads. */
+const plugKeptLine = (item: Pick<PluginLive, 'name' | 'plugin' | 'copies'>, kept: KeptOn) => (keptViaPlugin(item, kept)
+  ? `${item.name} ${kept.turnsOn ? 'is' : 'stays'} on in ${whereTools(kept.tools)} through ${item.plugin}`
+  : `${item.name} still loads in ${whereTools(kept.tools)}`);
+
 /** Names 1–3 items that still load or stay on through a plugin/copy elsewhere; undefined for 0 or 4+. */
-function namedKept(own: { item: Pick<LiveItem, 'name'>; kept: KeptOn }[], plug: { item: Pick<PluginLive, 'name' | 'plugin'>; kept: KeptOn }[]): string | undefined {
+function namedKept(own: { item: Pick<LiveItem, 'name'>; kept: KeptOn }[], plug: { item: Pick<PluginLive, 'name' | 'plugin' | 'copies'>; kept: KeptOn }[]): string | undefined {
   if (own.length + plug.length < 1 || own.length + plug.length > 3) return undefined;
-  const where = (tools: readonly HarnessId[]) => andList([...new Set(tools)].sort(byToolOrder).map(tool => toolNames[tool]));
-  return [
-    ...own.map(({ item, kept: each }) => `${item.name} still loads ${each.how === 'plugin' ? `through ${each.plugin ?? 'a plugin'} in ${where(each.tools)}` : `${loadWords([each])}, in ${where(each.tools)}`}`),
-    ...plug.map(({ item, kept: each }) => `${item.name} ${each.turnsOn ? 'is' : 'stays'} on in ${where(each.tools)} through ${item.plugin}`),
-  ].join('; ');
+  return [...own.map(({ item, kept }) => ownKeptLine(item, kept)), ...plug.map(({ item, kept }) => plugKeptLine(item, kept))].join('; ');
 }
 /** What a switch's result adds of the items its entry turned off that still load, asked of the view after it (`home`). */
 export function stillLoadAfter(entry: NonNullable<HistoryEvent['profile']>, home: PluginHome): string {
@@ -966,6 +976,13 @@ export function changesTipWords(counts: { on: number; off: number; retooled: num
     counts.retooled && (retoolLine || `${counts.retooled} ${counts.retooled === 1 ? 'changes' : 'change'} tools`)].filter(Boolean).join(', ');
 }
 
+/** Profiles' `All N` hover: how many of the N rows are his own Library items and how many plugin items (or why none are), and that found items are counted apart. */
+export function allItemsTipWords(ownCount: number, pluginCount: number, excludedPlugins = false, foundCount = 0): string {
+  const base = pluginCount ? `${plural(ownCount, 'Library item')} and ${plural(pluginCount, 'plugin item')}`
+    : excludedPlugins ? `${plural(ownCount, 'Library item')} (plugin items excluded)` : `${plural(ownCount, 'item')} in Central Knot`;
+  return foundCount > 0 ? `${base}. Found items counted separately.` : base;
+}
+
 const keptEntries = (turns: Turns, plugs: PluginTurn[], plugins: PluginLive[]) => ({
   own: turns.off.map(item => ({ item, kept: keptOn(item, plugs) })).filter(each => each.kept.tools.length),
   plug: plugs.filter(turn => turn.off.length).map(turn => { const item = plugins.find(each => each.id === turn.id)!; return { item, kept: keptOn(item, plugs) }; }).filter(each => each.kept.tools.length),
@@ -978,6 +995,18 @@ export function stillLoadNote(profile: Pick<Profile, 'items' | 'switchesPluginIt
   if (!own.length && !plug.length) return '';
   const text = namedKept(own, plug) ?? stillLoadWords(own.map(each => each.kept), plug.map(each => each.kept)).replace(/^;\s*/, '');
   return text ? `${text}.` : '';
+}
+/**
+ * The same items by id, for the expanded status-bar menu's inline marks: `viaPlugin` when what keeps it loading is an installed
+ * plugin (`· via plugin`), else a copy placed alone or another way (`· still loads`); `text`, its sentence as stillLoadNote words it while it names 1–3.
+ */
+export function stillLoadMap(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
+  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)): Map<string, { viaPlugin: boolean; text: string }> {
+  const { own, plug } = keptEntries(turns, plugs, plugins);
+  return new Map([
+    ...own.map(({ item, kept }) => [item.id, { viaPlugin: kept.how === 'plugin', text: ownKeptLine(item, kept) }] as const),
+    ...plug.map(({ item, kept }) => [item.id, { viaPlugin: keptViaPlugin(item, kept), text: plugKeptLine(item, kept) }] as const),
+  ]);
 }
 
 /** What the Profiles page's header (`line`, with `tip` in its `(?)` only when `card` says more than its plain form), the status bar's menu (`menu`), and native profile menus (`card`) say for `profile`. */
