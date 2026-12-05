@@ -316,7 +316,7 @@ check('a second open keeps the unpacked marketplace as it is', statSync(marketFo
 // This build opens HOME as this Mac's own home, so its first look takes the standard app's record over and carries that app's
 // choices (main.ts takeOverHome): here none, since the standard app's settings folder isn't in the throwaway home.
 if (writes) {
-  check('the second open takes the record over by itself, and says so first: the standard app’s settings folder wasn’t found', saidAtOpen.startsWith(`${NAME} manages this home now, with its own settings. Central Knot’s settings folder wasn’t found`), saidAtOpen);
+  check('the second open takes the record over by itself, and says so first: the standard app’s settings folder wasn’t found', saidAtOpen.startsWith(`Took over this home’s sync. Central Knot managed it before, and its settings folder wasn’t found, so History is kept for as many days as ${NAME} keeps it`), saidAtOpen);
   const taken = record();
   check('the record is the same one, now naming this build by its id and name, with what was managed', taken.owner === `com.centralknot.custom.${ID}` && taken.ownerName === NAME && !!JSON.parse(readFileSync(join(HOME, '.central-knot/skills.json'), 'utf8')).items.notes, taken);
   check('none of the standard app’s settings were read: its folder isn’t there', !existsSync(join(appData, 'central-knot')));

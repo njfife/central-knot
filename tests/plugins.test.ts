@@ -646,6 +646,17 @@ test('A plugin command for a home that is not this computer’s own is given no 
   }
 });
 
+test('A tool’s command that fails and prints nothing is reported as giving no reason, with its exit code', async () => {
+  const box = await sandbox();
+  try {
+    const root = join(box.base, 'market');
+    await marketplace(root);
+    const codex = await standIn(join(box.base, 'bin/codex'), '#!/bin/sh\nexit 9\n', 'process.exitCode = 9;');
+    const report = await install({ ...box.context, binaries: { 'codex-cli': codex } }, await parseCatalog(root, root, 'folder'), 'marker', 'codex-cli');
+    assert.equal(report.message, 'Could not add the marketplace. It gave no reason (exit code 9).');
+  } finally { await box.cleanup(); }
+});
+
 test('A folder marketplace named through a link is the same marketplace, so it is listed once', async () => {
   const box = await sandbox();
   try {

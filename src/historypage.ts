@@ -329,7 +329,7 @@ export function historyPage() {
   const band = bandMark(historyFiles, showBand && (events.length > 0 || !noToolManaged())), bandMarks = [...band.values()];
   const file = placePanel(historyFiles, [...bandMarks, ...rows.flatMap(row => row.marks)]);
   const bandPanel = file && bandMarks.includes(file.mark) ? file.panel : null;
-  const shown = showBand ? outcomeBand(undefined, false, band) : null;
+  const shown = showBand ? outcomeBand(undefined, band) : null;
   const reread = rereadBand(state.history);
   const bands = reread || shown ? h('div.bands', {}, reread, shown, bandPanel) : null;
   if (!events.length) {

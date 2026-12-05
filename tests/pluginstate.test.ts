@@ -1414,8 +1414,8 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
     return {
       done: [
         { source: source as string, marketName: 'team', plugin: p, tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', runs: [], ...claudeFailure } },
-        { source: source as string, marketName: 'team', plugin: p, tool: 'copilot-cli', action: 'install', report: failReport('copilot-cli', 'Could not add the marketplace. It stopped with exit code 1 and said nothing.') },
-        { source: source as string, marketName: 'team', plugin: p, tool: 'codex-cli', action: 'install', report: failReport('codex-cli', 'Could not add the marketplace. It stopped with exit code 1 and said nothing.') },
+        { source: source as string, marketName: 'team', plugin: p, tool: 'copilot-cli', action: 'install', report: failReport('copilot-cli', 'Could not add the marketplace. It gave no reason (exit code 1).') },
+        { source: source as string, marketName: 'team', plugin: p, tool: 'codex-cli', action: 'install', report: failReport('codex-cli', 'Could not add the marketplace. It gave no reason (exit code 1).') },
         { source: source as string, marketName: 'team', plugin: p, tool: 'pi-cli', action: 'install-items', report: okReport('pi-cli', 'installed', true) },
         { source: source as string, marketName: 'team', plugin: p, tool: 'opencode-cli', action: 'install-items', report: okReport('opencode-cli', 'installed', true) },
         { source: source as string, marketName: 'team', plugin: p, tool: 'antigravity-cli', action: 'install-items', report: okReport('antigravity-cli', 'installed', true) },

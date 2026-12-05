@@ -773,7 +773,7 @@ export function sourcesPage(): HTMLElement {
   const allowed = view.access.allowed;
   marksDrawn = [];
   const form = addForm(allowed), rows = view.sources.map(sourceRow);
-  const bandMarks = bandMark(sourceFiles), band = outcomeBand(undefined, false, bandMarks);
+  const bandMarks = bandMark(sourceFiles), band = outcomeBand(undefined, bandMarks);
   // The one file open, at the mark it was opened at: inside that mark's line, marked as History's row is; or under the band.
   const file = placePanel(sourceFiles, [...(band ? bandMarks.values() : []), ...marksDrawn]), line = file?.mark.mark.closest('li');
   if (file && line) { line.classList.add('file-anchored'); line.append(file.panel); }

@@ -119,6 +119,18 @@ const byClass = (node: any, name: string): any => {
   return undefined;
 };
 const textOf = (node: any): string => (typeof node === 'string' ? node : (node?.children ?? []).map(textOf).join(''));
+/**
+ * A line's result as the page draws it, `top` px down the page, in a scrolling list from 0 to 500 px: pluginstate.ts sayResult
+ * asks its bounds as the act ends, so whether it is in sight is the test's to set. `below`: the height of a profile sentence drawn
+ * under it, in the box the two share (matrix.ts resultLine's .details-tool-results).
+ */
+const lineDrawn = (top = 100, below = 0): any => {
+  const list = { getBoundingClientRect: () => ({ top: 0, bottom: 500, height: 500 }) };
+  const whole = below ? { getBoundingClientRect: () => ({ top, bottom: top + 20 + below, height: 20 + below }), closest: (sel: string) => (sel === '.scroll' ? list : null) } : null;
+  return Object.assign(element(), {
+    getBoundingClientRect: () => ({ top, bottom: top + 20, height: 20 }), closest: (sel: string) => (sel === '.scroll' ? list : sel === '.details-tool-results' ? whole : null),
+  });
+};
 const announcement = element();
 const isHidden = (node: any): boolean => !!node?.classList?.contains('visually-hidden') || String(node?.className ?? '').split(/\s+/).includes('visually-hidden');
 /** What the status bar draws in sight (omitting a quiet bar and any visually-hidden spoken tail). */
@@ -135,14 +147,14 @@ Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Macintosh'
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 const { settingsPage } = await import('../src/settingspage.ts');
 const { acting, announce, applyByKind, applyClick, askFlash, busy, closeResult, deleteProfileDef, drawPage, flashRequests, lastResult, leaveResults, pinnedRows, profileUseLine, profilesBefore, saveProfileDef, selectOff, switchToProfile, whyKindReadOnly, whyReadOnly,
-  addTakenOut, loadHome, problemKey, queueClick, readAgain, restoreEvent, setHome, setRenderer, showPage, syncNow, tell, undoAdded, state: app } = await import('../src/app.ts');
+  addTakenOut, loadHome, problemKey, queueClick, readAgain, restoreEvent, saidInStatusBar, setHome, setRenderer, showPage, syncNow, tell, undoAdded, state: app } = await import('../src/app.ts');
 const { repo, repoPage } = await import('../src/repopage.ts');
 const { addMarketplace, applyPluginOps, clickOn, closeRun, forgetMarketplace, harnessSwitchId, lastLines, lineBox, lineBusy, market, pluginBusy, resetMarket, resultOn, runReloads, sessionOffId, shownPlugins, turnFromLine, turnPlugin, undoLabel, undoLast, undoOps, usePlugins, viewCurrent } = await import('../src/pluginstate.ts');
 const { clickList, drop, endRun, takeBack, wantedOn } = await import('../src/clicklist.ts');
 const { pin, rowId } = await import('../src/itemrow.ts');
-const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, profileSpan, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
+const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, outcomeBand, profileSpan, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
 const { openWalkthrough, setupLead, walkingAt, walkthroughBand } = await import('../src/firstsetup.ts');
-const { pluginsResult } = await import('../src/pluginspage.ts');
+const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
 const { changedName, profileCameIntoUse, profileLeftUse } = await import('../src/words.ts');
 const { instructionBands, instructionCard } = await import('../src/instructionspage.ts');
 const { hooksPage, pluginOffButton, toolHooks } = await import('../src/hookspage.ts');
@@ -3027,15 +3039,17 @@ const HISTORY_STANDUP_OFF = [
 ];
 const STANDUP_WRITTEN = { results: [{ item: 'standup', harness: 'claude-cli', outcome: 'written', message: 'Written.' }], harnessWrites: 1, made: ['on-1'], reloads: [] };
 
-test('History Undo that ends Everyday, the profile last switched to, says Everyday · changed in its sentence’s place; two ended together, the same', async t => {
+test('History Undo that ends Everyday and Backup, Everyday the one last switched to: its band ends at its own sentence and stays a band, the status bar names Everyday · changed, and the whole is spoken', async t => {
   const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'] }, backup = { id: 'p-2', name: 'Backup', items: ['skill:notes'] };
   historyRestoreWorld(t, HISTORY_STANDUP_OFF, { beforeOn: { notes: true, standup: false }, afterOn: { notes: true, standup: true }, profiles: [everyday, backup], last: 'p-1', reply: STANDUP_WRITTEN });
   await restoreEvent('off-1');
-  assert.match(app.outcome?.text ?? '', /\. Everyday · changed$/);
-  assert.equal(app.outcome?.profileLine, 'Everyday · changed');
+  assert.deepEqual([app.outcome?.profileLine, saidInStatusBar(app.outcome!)], ['Everyday · changed', false], 'the profile it ended keeps the result in its band');
+  const band = textOf(byClass(outcomeBand(), 'band-text'));
+  assert.ok(band.startsWith('standup: ') && !band.includes('· changed'), `the band ends at the result’s own sentence: ${band}`);
+  assert.deepEqual([/ Everyday · changed$/.test(app.said.text), app.said.quiet], [true, true], 'spoken whole, shown by the band and the status bar’s profile item');
 });
 
-test('An inferred Everyday · changed result card keeps inferred provenance after a background refresh returns Everyday to an exact match while dropping the live switch promise', async t => {
+test('An Undo that leaves Everyday · changed draws it on no result, folded or under Show all, nor as a line result’s second line: the status bar names it', async t => {
   const everyday = { id: 'p-1', name: 'Everyday', items: ['skill:notes'], switchesPluginItems: true };
   historyRestoreWorld(t, HISTORY_STANDUP_OFF, { beforeOn: { notes: true, standup: false }, afterOn: { notes: true, standup: true }, profiles: [everyday], reply: STANDUP_WRITTEN });
   const exactBefore = structuredClone(app.home!);
@@ -3047,15 +3061,12 @@ test('An inferred Everyday · changed result card keeps inferred provenance afte
   t.mock.method(api, 'refresh', async () => driftedAfter);
   await restoreEvent('off-1');
   assert.equal(app.outcome?.profileLine, 'Everyday · changed');
-  assert.equal('profileInferred' in (app.outcome ?? {}), false, 'dead Outcome.profileInferred removed');
-  // listResult omits folded Row-2 profileSpan (status bar already shows Everyday · changed); profileSpan itself (used by matrix.ts resultLine) works out inferred provenance from state.home.
-  assert.equal(listResult().map(node => findById(node, 'profile-changed-info-card')).find(Boolean), undefined);
-  const cardNow = () => textOf(findById(profileSpan(app.outcome?.profileLine, 'profile-changed-info'), 'profile-changed-info-card'));
-  assert.equal(cardNow(), 'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; applying it sets what Central Knot manages as it says.');
-  // A background refresh brings the home back to matching Everyday: `now.changed` is gone, so the switch promise drops,
-  // and the card uses past tense (inferred) instead of claiming what is on now still differs or that it was "the profile you last switched to".
-  app.home = exactBefore;
-  assert.equal(cardNow(), 'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.');
+  const drawn = () => listResult().map(textOf).join(' ');
+  assert.deepEqual([drawn().startsWith('standup: '), drawn().includes('· changed')], [true, false], 'folded');
+  app.shownWhole = app.outcome;
+  assert.deepEqual([drawn().startsWith('standup: '), drawn().includes('· changed')], [true, false], 'under Show all');
+  app.shownWhole = undefined;
+  assert.equal(profileSpan(app.outcome?.profileLine), null);
 });
 
 test('History Undo that ends Everyday, the one last switched to, while Focus comes into use says it stopped being in use, as before', async t => {
@@ -4458,7 +4469,7 @@ test('A result’s second line (matrix.ts profileSpan) splits each sentence word
   const parts = (line: string) => { const span = profileSpan(line); return ['band-profile-lead', 'band-profile-name', 'band-profile-rest'].map(look => textOf(byClass(span, look))); };
   assert.deepEqual(parts(profileCameIntoUse(['Work', 'Focus'])), ['Your tools now match ', 'Work and Focus', '.']);
   assert.deepEqual(parts(profileLeftUse(['Work'])), ['', 'Work', ' stopped being the profile in use.']);
-  assert.deepEqual(parts(changedName('Work')), ['', 'Work', ' · changed']);
+  assert.equal(profileSpan(changedName('Work')), null, '`Work · changed` is the status bar’s to say: no second line for it');
 });
 
 test('Library plugin line (sayResult): a click that brings Work into use from No profile says so on its line and aloud', async t => {
@@ -4477,7 +4488,7 @@ test('Library plugin line (sayResult): a click that brings Work into use from No
     back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-on' }],
   };
   const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, act: 'keep-out' as const, item: { kind: 'skill' as const, name: 'lint' }, page: 'library' as const };
-  t.mock.method(document, 'querySelector', () => element());
+  t.mock.method(document, 'querySelector', () => lineDrawn());
   turnFromLine(aim);
   await settled();
   await main.answer(turnedOff);
@@ -4577,7 +4588,7 @@ test('Plugin act (applyPluginOps, usePlugins, undoTurn): plain Undo and Update d
   assert.ok(undoShown.some(node => findById(node, 'plugins-result')), 'plain Undo with profileLine draws #plugins-result');
   assert.equal(undoShown.some(node => !!byClass(node, 'band-profile')), false, 'no .band-profile on Row 2');
   assert.ok(textOf(findById(undoShown[0], 'plugins-result')).includes('Work stopped being the profile in use.'), `departure wording stays in result: ${undoShown.map(textOf).join(' | ')}`);
-  // Changed-profile wording (· changed) is omitted from folded header and stays in Show all details.
+  // `Work · changed` is drawn neither on the folded header nor under Show all: the status bar names it (the run keeps it, spoken).
   (market.lastRun as { profileLine?: string }).profileLine = 'Work · changed';
   const changedFolded = pluginsResult();
   assert.equal(changedFolded.some(node => !!byClass(node, 'band-profile')), false);
@@ -4585,8 +4596,18 @@ test('Plugin act (applyPluginOps, usePlugins, undoTurn): plain Undo and Update d
   app.shownWhole = market.lastRun;
   const wholeShown = pluginsResult();
   assert.equal(wholeShown.length, 1);
-  assert.ok(textOf(findById(wholeShown[0], 'plugins-result')).includes('Work · changed'));
+  assert.equal(textOf(findById(wholeShown[0], 'plugins-result')).includes('Work · changed'), false);
   app.shownWhole = undefined;
+  // On Instruction hooks a run is said in a band (runBand): its profile sentence is drawn there, `Work · changed` is not.
+  app.page = 'hooks';
+  const turnedOff = [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, action: 'plugin-off' as const, report: { tool: 'claude-cli' as HarnessId, outcome: 'plugin-off' as const, changed: true, message: 'Turned off.', runs: [] } }];
+  market.lastRun = { done: turnedOff, undo: false, home: '/home', profileLine: 'Work · changed' } as never;
+  const hooksBand = () => textOf(byClass(runBand(), 'band-text'));
+  assert.deepEqual([hooksBand().startsWith('alpha'), hooksBand().includes('· changed')], [true, false], `a run’s band on Instruction hooks: ${hooksBand()}`);
+  (market.lastRun as { profileLine?: string }).profileLine = 'Work stopped being the profile in use.';
+  assert.ok(hooksBand().endsWith('Work stopped being the profile in use.'), hooksBand());
+  market.lastRun = undefined;
+  app.page = 'plugins';
 
   // Update (no Undo) ending Work draws #plugins-result with profileLine.
   app.home = viewWith(true);
@@ -4636,20 +4657,16 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   };
   const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'copilot-cli' as HarnessId, act: 'install' as const, item: { kind: 'agent' as const, name: 'lead' }, page: 'library' as const };
 
-  // Line on screen: LineResult carries profileLine; spoken text has the whole result while the visible status bar keeps the prior wording.
-  t.mock.method(document, 'querySelector', () => element());
+  // Line on screen: LineResult carries profileLine; the result and its profile line are spoken, and the status bar shows nothing new: the line shows it.
+  t.mock.method(document, 'querySelector', () => lineDrawn());
   turnFromLine(aim);
   await settled();
   await main.answer(installedAlpha);
   await settled();
   const onLine = resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, aim) as { profileLine?: string } | undefined;
   assert.equal(onLine?.profileLine, 'Work stopped being the profile in use.');
-  assert.match(app.said.text, /Work stopped being the profile in use\.$/);
-  assert.match(textOf(announcement), /Work stopped being the profile in use\.$/);
-  const visibleStatus = announcement.children.filter((kid: any) => !String(kid?.className ?? '').includes('visually-hidden')).map(textOf).join('');
-  assert.doesNotMatch(visibleStatus, /stopped being the profile/);
-  assert.doesNotMatch(String(announcement.title ?? ''), /stopped being the profile/);
-  assert.match(visibleStatus, /^alpha: installed in Copilot CLI\./);
+  assert.match(app.said.text, /^alpha: installed in Copilot CLI\..* Work stopped being the profile in use\.$/);
+  assert.deepEqual([app.said.quiet, visibleInBar()], [true, ''], 'drawn on its line, it is heard, and not shown again in the status bar');
 
   // Line off screen (header path): tell receives before, sets app.outcome.profileLine, and resultOn stays hidden while header shows it.
   app.home = viewWith(true);
@@ -4666,7 +4683,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   // Turn the plugin on (let-in) and line Undo ending Work also carry profileLine; failed line act carries none.
   app.home = viewWith(true);
   nextHome = viewWith(false);
-  t.mock.method(document, 'querySelector', () => element());
+  t.mock.method(document, 'querySelector', () => lineDrawn());
   const letInAim = { ...aim, act: 'let-in' as const, tool: 'codex-cli' as HarnessId, item: { kind: 'skill' as const, name: 'triage' } };
   const turnedOn: PluginTurnResult = {
     done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on', report: { tool: 'codex-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],
@@ -4699,6 +4716,159 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
   await settled();
   assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'triage' }, letInAim)?.profileLine, undefined);
   assert.doesNotMatch(app.said.text, /stopped being the profile/);
+});
+
+test('Library plugin line (sayResult): a line scrolled out of sight while its act ran gets its result in the header with its Undo; a line in sight keeps it, heard but not shown again in the status bar', async t => {
+  const { viewWith } = pluginProfileWorld(t);
+  app.page = 'library';
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  t.after(() => {
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+  });
+  t.mock.method(api, 'refresh', async () => viewWith(true));
+  const installed: PluginTurnResult = {
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'copilot-cli', action: 'install', report: { tool: 'copilot-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }],
+    before: { id: 'e1', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: ['copilot-cli'] },
+    back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'copilot-cli', action: 'remove' }],
+  };
+  const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'copilot-cli' as HarnessId, act: 'install' as const, item: { kind: 'agent' as const, name: 'lead' }, page: 'library' as const };
+  let drawnAt = 100;
+  t.mock.method(document, 'querySelector', () => lineDrawn(drawnAt));
+  /** Presses the line with its result drawn `top` px down a list from 0 to 500 px as the act ends: where the result is then. */
+  const landsAt = async (top: number) => {
+    app.outcome = undefined;
+    drawnAt = top;
+    turnFromLine(aim);
+    await settled();
+    await main.answer(installed);
+    await settled();
+    const told = app.outcome as { text: string; act?: { label: string } } | undefined;
+    return { header: !!told?.text.startsWith('alpha: installed in Copilot CLI') && told.act?.label === 'Undo', line: !!resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, aim), quiet: app.said.quiet };
+  };
+  assert.deepEqual(await landsAt(-80), { header: true, line: false, quiet: true }, 'scrolled above the list’s top: told in the header, with its Undo');
+  assert.deepEqual(await landsAt(600), { header: true, line: false, quiet: true }, 'below its bottom');
+  assert.deepEqual(await landsAt(490), { header: true, line: false, quiet: true }, 'cut by its bottom edge');
+  assert.deepEqual(await landsAt(480), { header: false, line: true, quiet: true }, 'wholly in sight, at the edge: on its line, and not shown again in the status bar');
+  assert.deepEqual(await landsAt(100), { header: false, line: true, quiet: true });
+});
+
+/** A plugin line's world for sayResult (the Library, or Claude Code's Skills tab): CSS.escape, the page, and an install of `plugin` into Copilot CLI that main answers. */
+function pluginLineWorld(t: TestContext, page: 'library' | 'harnesses' = 'library') {
+  const world = pluginProfileWorld(t);
+  Object.assign(app, { page, harness: 'claude-cli', harnessTab: 'skills' });
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  t.after(() => {
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+  });
+  const installed = (plugin: string): PluginTurnResult => ({
+    done: [{ source: '/market', marketName: 'team', plugin, tool: 'copilot-cli', action: 'install', report: { tool: 'copilot-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }],
+    before: { id: `e-${plugin}`, source: '/market', marketName: 'team', plugin, on: true, except: ['copilot-cli'] },
+    back: [{ source: '/market', marketName: 'team', plugin, tool: 'copilot-cli', action: 'remove' }],
+  });
+  const aim = (plugin: string) => ({ home: '/home', source: '/market', marketName: 'team', plugin, tool: 'copilot-cli' as HarnessId, act: 'install' as const, item: { kind: 'agent' as const, name: `${plugin}-lead` }, page });
+  const onLine = (plugin: string) => !!resultOn('copilot-cli', { kind: 'agent', name: `${plugin}-lead` }, aim(plugin));
+  const told = () => app.outcome as { text: string; act?: { label: string } } | undefined;
+  return { ...world, installed, aim, onLine, told };
+}
+
+test('Library plugin line (sayResult): the result is measured with the profile sentence drawn under it, so a sentence cut by the list’s bottom edge sends both to the header', async t => {
+  const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t);
+  let drawnAt = 100;
+  t.mock.method(document, 'querySelector', () => lineDrawn(drawnAt, 20));
+  t.mock.method(api, 'refresh', async () => viewWith(false));
+  const landsAt = async (top: number) => {
+    app.home = viewWith(true);
+    app.outcome = undefined;
+    drawnAt = top;
+    turnFromLine(aim('alpha'));
+    await settled();
+    await main.answer(installed('alpha'));
+    await settled();
+    return { header: !!told()?.text.endsWith('Work stopped being the profile in use.'), line: onLine('alpha') };
+  };
+  assert.deepEqual(await landsAt(470), { header: true, line: false }, 'its line in sight, the sentence under it past the bottom edge (470 to 510 of 500)');
+  assert.deepEqual(await landsAt(460), { header: false, line: true }, 'both in sight (460 to 500)');
+});
+
+test('Library plugin line (sayResult): a Put only whose follow-up moved the row is placed by what the page’s scroll to it found (matrix.ts revealHandoff); one that gave up, or never ran because the read after it failed, is measured as any result is', async t => {
+  const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t);
+  // Drawn below the list as the act ends: only the page's own scroll to the moved row can bring it into view.
+  t.mock.method(document, 'querySelector', () => lineDrawn(600));
+  let unreadable = false;
+  t.mock.method(api, 'refresh', async () => { if (unreadable) throw new Error('unreadable'); return viewWith(true); });
+  /** `scrolled`: what the page's scroll to the moved row found (wholly in view, or still cut); undefined: the follow-up didn't move it. */
+  const landsWith = async (scrolled: boolean | undefined, readFails = false) => {
+    app.outcome = undefined;
+    let ran = false;
+    unreadable = readFails;
+    turnFromLine(aim('alpha'), () => { ran = true; return scrolled === undefined ? undefined : Promise.resolve(scrolled); });
+    await settled();
+    await main.answer(installed('alpha'));
+    await settled();
+    return { ran, header: !!told()?.text.startsWith('alpha: installed in Copilot CLI'), line: onLine('alpha') };
+  };
+  assert.deepEqual(await landsWith(true), { ran: true, header: false, line: true }, 'moved, and wholly in view after the page’s scroll: on its line');
+  assert.deepEqual(await landsWith(false), { ran: true, header: true, line: false }, 'moved, but still cut after the scroll (taller than the list): in the header');
+  assert.deepEqual(await landsWith(undefined), { ran: true, header: true, line: false }, 'the follow-up gave up (the view changed): measured, below the list, so in the header');
+  assert.deepEqual(await landsWith(true, true), { ran: false, header: true, line: false }, 'the read after it failed, so nothing moved the row: measured');
+});
+
+test('Library plugin line (sayResult): a result drawn on its line retires an older result in that page’s header; one that was another line’s result goes back to its own line with its Undo, and another page’s stays', async t => {
+  const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t);
+  t.mock.method(api, 'refresh', async () => viewWith(true));
+  let drawnAt = 600;
+  t.mock.method(document, 'querySelector', () => lineDrawn(drawnAt));
+  // alpha lands with its line out of sight: the header holds it.
+  turnFromLine(aim('alpha'));
+  await settled();
+  await main.answer(installed('alpha'));
+  await settled();
+  assert.deepEqual([!!told()?.text.startsWith('alpha: installed'), onLine('alpha')], [true, false]);
+  // beta lands on its line, in sight: alpha's goes from the header back to its own line, its Undo with it.
+  drawnAt = 100;
+  turnFromLine(aim('beta'));
+  await settled();
+  await main.answer(installed('beta'));
+  await settled();
+  assert.deepEqual([told(), onLine('alpha'), onLine('beta'), !!resultOn('copilot-cli', { kind: 'agent', name: 'alpha-lead' }, aim('alpha'))?.undo], [undefined, true, true, true]);
+  // An Undo's confirmation in this page's header goes too; a result on another page stays where it is.
+  app.outcome = { page: 'library', text: 'Undone: lint-kit’s items are out of Antigravity again.', band: true, fade: true };
+  turnFromLine(aim('gamma'));
+  await settled();
+  await main.answer(installed('gamma'));
+  await settled();
+  assert.equal(told(), undefined);
+  const elsewhere = { page: 'history' as const, text: 'notes: turned on.', band: true };
+  app.outcome = elsewhere;
+  turnFromLine(aim('delta'));
+  await settled();
+  await main.answer(installed('delta'));
+  await settled();
+  assert.equal(app.outcome, elsewhere);
+  // A catalog install's result from Find, whose Undo lives on it alone, stays with its Undo.
+  const catalog = { page: 'library' as const, text: 'audit-kit: installed in Claude Code.', band: true, plugins: ['audit-kit@/market'], act: { label: 'Undo', id: 'outcome-undo', run: () => {} } };
+  app.outcome = catalog;
+  turnFromLine(aim('epsilon'));
+  await settled();
+  await main.answer(installed('epsilon'));
+  await settled();
+  assert.deepEqual([app.outcome === catalog, onLine('epsilon')], [true, true], 'the catalog result and its Undo stay; the newer result is on its line');
+});
+
+test('Claude Code’s tab (sayResult): an older confirmation the header draws there, though it names no tool or tab, is retired by a newer result on its line, by the header’s own rule (app.ts outcomeOnPage)', async t => {
+  const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t, 'harnesses');
+  t.mock.method(api, 'refresh', async () => viewWith(true));
+  t.mock.method(document, 'querySelector', () => lineDrawn(100));
+  app.outcome = { page: 'harnesses', text: 'Undone: notes is as before.', band: true, fade: true };
+  turnFromLine(aim('alpha'));
+  await settled();
+  await main.answer(installed('alpha'));
+  await settled();
+  assert.deepEqual([told(), onLine('alpha')], [undefined, true]);
 });
 
 test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), where no line is drawn: its result and Undo are told on Profiles, and so is that Undo’s', async t => {
@@ -4828,7 +4998,7 @@ test('Overlapping plugin click and Library line act: the act that ended Work say
     if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
     else (globalThis as Record<string, unknown>).CSS = prevCss;
   });
-  t.mock.method(document, 'querySelector', () => element());
+  t.mock.method(document, 'querySelector', () => lineDrawn());
   let diskHome = viewWith(true);
   t.mock.method(api, 'refresh', async () => { main.reads.home++; return diskHome; });
   const turnedOff: PluginTurnResult = {
@@ -4952,7 +5122,7 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
       : origById(id)
   )) as typeof document.getElementById;
   try {
-    const full = 'Central Knot Alpha manages this home now, with its own settings. Central Knot’s settings folder wasn’t found, so History is kept for 30 days.';
+    const full = 'Took over this home’s sync. Central Knot managed it before, and its settings folder wasn’t found, so History is kept for 30 days.';
     announce(full, false);
     const btn = findById(mark, 'message-mark-btn');
     const card = findById(mark, 'message-mark-btn-card');
@@ -4978,7 +5148,7 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
     assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [false, true]);
     // 4. Release-notes link overflows box -> .message-cut, and link stays reachable inside #message-mark-btn-card as a labelled region.
     let ranLink = 0;
-    announce('Central Knot is now on 0.7.0.', false, { label: 'Release notes', run: () => { ranLink++; } });
+    announce('Updated to 0.7.0.', false, { label: 'Release notes', run: () => { ranLink++; } });
     link.hidden = false;
     Object.assign(statusBox, { scrollWidth: 210, clientWidth: 180 });
     appMod.fitStatusMessage!();

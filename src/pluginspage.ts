@@ -26,7 +26,7 @@ import { listResult, problemLines, reloadLines, wholeToggle } from './matrix.ts'
 import { hookEventLabel } from './pluginoutcomes.ts';
 import { pluginUpdateNotes } from './pluginupdateview.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginView, PluginsView } from './types.ts';
-import { andList, andParts, byToolOrder, CHANGED, orList, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
+import { andList, andParts, byToolOrder, drawnProfileLine, orList, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
 
 /** The picture a bundled build gave its marketplace, drawn small before its name; nothing for any other marketplace. */
 const marketLogo = (entry: MarketplaceView) => (entry.bundled?.logo ? h('img.market-logo', { src: entry.bundled.logo, alt: '', 'aria-hidden': 'true' }) : null);
@@ -722,7 +722,7 @@ export function pluginsResult(): HTMLElement[] {
   const problem = market.problem;
   const { last, lines, elsewhere, advice, shown } = runDisplay(here);
   const of = last ?? app.outcome, whole = of !== undefined && app.shownWhole === of;
-  const showProfile = whole || (!!last?.profileLine && !last.profileLine.endsWith(CHANGED));
+  const showProfile = !!drawnProfileLine(last?.profileLine);
   const ran = runLine(last, here, lines, shown, elsewhere, showProfile, problem, whole ? wholeToggle(of, 0) : null), run = ran?.el ?? null;
   const problems = ran?.inlined ? null : problemBand(problem, lines, !run, last, !!ran?.warned);
   // Folded with no problem line, Show all follows the sentence when the header cuts it (expanded, Show less sits in Row 1).
@@ -741,7 +741,7 @@ export function runBand(): HTMLElement | null {
   const label = pluginLabeler([...lines, ...(last?.done ?? [])]), advice = staleMarketplaceNotes(lines);
   const reasons = [...lines.filter(line => !line.ok).map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...(problem ? [problem] : [])];
   const undo = undoButton();
-  const said = [last ? `${resultSentence(lines, last.undo, label)}${noUndoNote(last, !!undo)}` : '', undoLeftNote(last, lines, !!undo, problem), last?.profileLine].filter(Boolean).join(' ');
+  const said = [last ? `${resultSentence(lines, last.undo, label)}${noUndoNote(last, !!undo)}` : '', undoLeftNote(last, lines, !!undo, problem), drawnProfileLine(last?.profileLine)].filter(Boolean).join(' ');
   if (!said && !advice.length && !reasons.length) return null;
   return h('div.band.band-done.plugin-run', { role: 'status', id: 'plugins-result', tabindex: '-1' }, advice.length || reasons.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
     h('span.band-text', {}, said, advice.map(note => h('span.band-reason.problem-advice', {}, note)), reasons.map(reason => h('span.band-reason', {}, reason))),
