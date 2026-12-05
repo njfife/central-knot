@@ -32593,11 +32593,11 @@ async function profilePluginsFlow() {
       if (height === 560) {
         let onCount = false;
         for (let tries = 0; tries < 12 && !onCount; tries++) { await b.press('Tab'); onCount = await b.run(`document.activeElement?.id?.endsWith('-off-more') ?? false`); }
-        same('at 860×560, Tab reaches the count of the nine more that still load, and its card says how and where whole inside the window', [onCount, await b.run(`(() => {
+        same('at 860×560, Tab reaches the count of the nine more that still load, and its card says how and where (in both tools, as the count does) whole inside the window', [onCount, await b.run(`(() => {
           const mark = document.activeElement, card = document.getElementById(mark?.getAttribute('aria-describedby') ?? ''), r = card?.getBoundingClientRect();
           return [mark?.textContent ?? '', mark?.parentElement?.parentElement?.firstChild?.textContent ?? '', !!card?.matches(':popover-open'), card?.textContent ?? '',
             !!r && r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth];
-        })()`), await b.run(CUT_OFF)], [true, ['9 still in Copilot CLI and Codex', 'and 30 more,', true, '9 still load from the shared skills folder, in Copilot CLI or Codex.', true], []]);
+        })()`), await b.run(CUT_OFF)], [true, ['9 still in Copilot CLI and Codex', 'and 30 more,', true, '9 still load from the shared skills folder, in Copilot CLI and Codex.', true], []]);
         if (shots) await b.shot('w20c-crowded-menu-860-light');
       }
       for (let tries = 0; tries < 3 && await b.exists('#status-profile-menu'); tries++) await b.press('Escape');
@@ -33022,8 +33022,8 @@ async function stillLoadsFlow() {
   check('triage reaches Profiles', await until(() => b.exists(byId('pf-skill:triage'))));
   for (const box of ['pf-skill:keep', 'pf-plugin:skill:issue-tracker@ck-test-market/triage']) { await b.click(byId(box)); await bDone(); }
   const kitHeader = 'triage still loads through issue-tracker in Claude Code.';
-  same('the header counts triage with what turns off, its (?) card as still loading through a plugin, in Claude Code, and its row says so under its name',
-    [await b.text('.profile-header p'), await b.text('#profile-preview-info-card'), await b.text('.pf-row[data-item="skill:triage"] .pf-note')], ['Switching turns 1 off', kitHeader, 'Claude Code still loads it through a plugin.']);
+  same('the header counts triage with what turns off, its (?) card as still loading through issue-tracker, in Claude Code, and its row says so under its name, naming the plugin',
+    [await b.text('.profile-header p'), await b.text('#profile-preview-info-card'), await b.text('.pf-row[data-item="skill:triage"] .pf-note')], ['Switching turns 1 off', kitHeader, 'Claude Code still loads it through issue-tracker.']);
   await kitShot('plugin-still-loads-preview');
   const kitBefore = plugin();
   await b.click('#profile-switch');

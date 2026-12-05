@@ -4271,6 +4271,8 @@ test('Expanded status-bar menu lists what stays on first, each marked with where
     profileState.open = 'focused';
     profileState.changes = undefined;
     let page = profilesPage() as unknown as FakeNode;
+    // A row the profile leaves out names the plugin that still loads it, as its sentence in the menu does (profileplan.ts keptHow).
+    assert.equal(textOf(findNode(findNode(page, el => el.dataset?.item === 'agent:sql-reviewer'), el => el.classList.contains('pf-note'))), 'Copilot CLI still loads it through doc-kit.');
     assert.equal(findById(page, 'profile-all-items')?.attrs.title, '10 Library items and 3 plugin items. Found items counted separately.');
     profileState.open = 'legacy';
     page = profilesPage() as unknown as FakeNode;

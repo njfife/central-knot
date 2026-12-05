@@ -3954,11 +3954,14 @@ test('stillLoadMap marks each turned-off item that keeps loading (via an install
   assert.deepEqual(said(map.get('skill:shared-only')), { mark: 'still in Codex', text: 'shared-only still loads from the shared skills folder, in Codex' });
   assert.equal(map.has('skill:ordinary'), false, 'an item going wholly off has no mark');
   // Several the menu's list leaves unnamed: counted, "still in" where they load in the same tools, else "still load across" them, each
-  // tool once in tool order; the count's card says how many load how and where, as the (?) counts four or more (stillLoadWords).
+  // tool once in tool order; the count's card adds how, in the same words for where ("another way" where they differ: each row in
+  // Changes names its own way, keptHow).
   assert.equal(keptCount([...map.values()].map(each => each.kept)), '3 still load across Claude Code, Copilot CLI and Codex');
   assert.equal(keptCount([{ tools: ['codex-cli', 'pi-cli'] }, { tools: ['pi-cli', 'codex-cli'] }]), '2 still in Codex and Pi');
   assert.equal(keptCount([{ tools: ['codex-cli'] }, { tools: ['pi-cli'] }]), '2 still load across Codex and Pi');
-  assert.equal(keptCountCard([...map.values()]), '2 still load another way, in Copilot CLI or Codex; 1 stays on in Claude Code, through its plugin.');
+  assert.equal(keptCountCard([...map.values()].map(each => each.kept)), '3 still load another way, across Claude Code, Copilot CLI and Codex.');
+  assert.equal(keptCountCard([{ tools: ['codex-cli', 'pi-cli'], how: 'shared' }, { tools: ['pi-cli', 'codex-cli'], how: 'shared' }]), '2 still load from the shared skills folder, in Codex and Pi.');
+  assert.equal(keptCountCard([{ tools: ['codex-cli'], how: 'shared' }, { tools: ['pi-cli'], how: 'shared' }]), '2 still load from the shared skills folder, across Codex and Pi.');
 
   // A profile for Codex alone turns a plugin's item off there while a copy placed alone stays on in Pi (or that and the plugin's own in Claude Code):
   // "still", in the mark and its sentence alike, never "through <plugin>".
