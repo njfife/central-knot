@@ -158,7 +158,7 @@ test('In each tool lists tools with limits first in tool order using data-outcom
   assert.deepEqual([textOf(codexLimits), codexLimits.attrs.title], ['3 limits', 'MCP servers won’t start, and 2 more limits. Opens In each tool at Codex’s limits.']);
 });
 
-test('A box that can’t change a copy here keeps its version under it and says why in the row’s (i); a preview-only home’s boxes add nothing there', () => {
+test('A box that can’t change a copy here keeps its version under it and says why in the row’s (i); a preview-only home’s (i) says once why no box can act', () => {
   setup(['claude-cli', 'codex-cli']);
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
@@ -193,7 +193,7 @@ test('A box that can’t change a copy here keeps its version under it and says 
   assert.equal(textOf(wholeCellOf(previewPage, 'codex-cli')), '');
   assert.equal(factOf(previewPage, 'claude-cli')!.attrs.title, 'Installed · 1.0.0.');
   assert.notEqual(factOf(previewPage, 'claude-cli')!.attrs.title, PREVIEW_ONLY);
-  assert.equal(findById(previewPage, 'pwhy-whole-0-kept'), undefined, 'no (i): nothing more to say');
+  assert.deepEqual(cardLines(previewPage, 'pwhy-whole-0-kept'), [PREVIEW_ONLY], 'the (i) says once why no box can act');
 });
 
 test('Its items file marks open/close inline panels, Pi’s box counts its items and an absent box says nothing, another-way names the short reason, and itemSwitch forecasts profile-ending clicks', async () => {
@@ -2400,7 +2400,7 @@ test('Plugin page: the Whole plugin row anchors its cards, clash button uses "Us
   // Marketplace has 0.5.0 is in the row's (i) for kept-off (Claude), stays (Copilot), AND box.line override (Codex), each once.
   const lineOf = (name: string) => cardLines(page, 'pwhy-whole-0-rel').find(line => line.startsWith(`${name}: `)) ?? '';
   assert.deepEqual(['Claude Code', 'Copilot CLI', 'Codex'].map(name => lineOf(name).match(/Marketplace has 0\.5\.0/g)?.length), [1, 1, 1]);
-  assert.equal(lineOf('Claude Code'), 'Claude Code: Off, kept installed. Marketplace has 0.5.0.');
+  assert.equal(lineOf('Claude Code'), 'Claude Code: Off in Claude Code: still installed at 0.4.1, with its data and settings. Marketplace has 0.5.0.');
   assert.equal(lineOf('Copilot CLI'), 'Copilot CLI: Still installed. Marketplace has 0.5.0.');
   assert.match(lineOf('Codex'), /^Codex: No Codex command-line tool here\. .+ Marketplace has 0\.5\.0\.$/);
 
@@ -5124,4 +5124,39 @@ test('a tool that takes no plugins shows how many of its items are on, as itemsO
   assert.deepEqual([textOf(pi), pi.attrs.title], ['1 of 3', '1 of its 3 items is on']);
   assert.deepEqual([textOf(opencode), opencode.attrs.title], ['2 of 3', '2 of its 3 items are on (OpenCode’s own settings keep 1 out)']);
   assert.deepEqual(cardLines(page, 'pwhy-whole-0-doc-kit'), ['OpenCode: 2 of its 3 items are on (OpenCode’s own settings keep 1 out).']);
+});
+
+test('a box held by a tool that lists the plugin with its files gone says that tool’s own reason once in the row’s (i), never just Unknown', () => {
+  const reason = 'Claude Code lists it, but its files couldn’t be read.';
+  const { view, entry } = releaseHelper({ 'claude-cli': { state: 'not-known', reason } });
+  const page = renderPage(view, entry);
+  assert.equal(findById(page, 'pbox-0-release-helper-claude-cli')!.attrs.disabled !== undefined, true, 'its box can’t act (and Tab skips it)');
+  const line = cardLines(page, 'pwhy-whole-0-release-helper').find(each => each.startsWith('Claude Code'));
+  assert.equal(line, reason);
+  assert.doesNotMatch(cardLines(page, 'pwhy-whole-0-release-helper').join('\n'), /Unknown/);
+  assert.equal(textOf(wholeCellOf(page, 'claude-cli')), '', 'no fact under a held box');
+});
+
+test('a tool whose own settings keep out every item on there shows no count under its box; the (i) says why', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'doc-kit', version: '1.0.0', description: 'Docs.', folder: 'plugins/doc-kit' }],
+    states: { 'doc-kit': {} },
+    items: { 'doc-kit': { lines: [], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, keptOut: { 'pi-cli': 1 } } },
+  };
+  const base = baseView(tools, entry), sw = withSwitches(base, entry, { on: true, except: ['claude-cli'] });
+  const page = renderPage({ ...base, marketplaces: [sw] }, sw);
+  assert.equal(factOf(page, 'pi-cli'), undefined, 'no 0 of 1');
+  assert.deepEqual(cardLines(page, 'pwhy-whole-0-doc-kit'), ['Pi: 0 of its 1 items are on (Pi’s own settings keep 1 out).']);
+});
+
+test('each cell of the Whole plugin row names its tool to a screen reader: its box, and Uninstall from <Tool>…', () => {
+  const { view, entry } = releaseHelper();
+  const page = renderPage(view, entry);
+  const named = { 'claude-cli': 'Claude Code', 'copilot-cli': 'Copilot CLI', 'codex-cli': 'Codex', 'pi-cli': 'Pi', 'opencode-cli': 'OpenCode', 'antigravity-cli': 'Antigravity' } as const;
+  for (const tool of SIX_TOOLS) assert.match(findById(page, `pbox-0-release-helper-${tool}`)!.attrs['aria-label'] ?? '', new RegExp(named[tool]), `${tool}’s box names its tool`);
+  assert.equal(findById(page, 'puninstall-0-release-helper-claude-cli')!.attrs['aria-label'], 'Uninstall from Claude Code…');
+  assert.equal(textOf(findById(page, 'puninstall-0-release-helper-claude-cli')), 'Uninstall…', 'the visible word stays');
 });
