@@ -2199,7 +2199,7 @@ test('Plugin marketplaces afterLayout measures #plugins-select-bar into --plugin
     runAfterLayout();
     assert.equal(marketSec.classList.contains('plugin-head-unstick'), false, 'tool head pins again on the same node once one whole row fits');
 
-    // Opening and closing Reload steps (matrix.ts reloadLines) re-measures the sticky head without a redraw.
+    // Opening and closing the How to reload fold (matrix.ts reloadLines) re-measures the sticky head without a redraw.
     const { reloadLines } = await import('../src/matrix.ts');
     const reloadFold = reloadLines({
       text: 'Reload in Claude Code and Pi.',
@@ -2211,10 +2211,10 @@ test('Plugin marketplaces afterLayout measures #plugins-select-bar into --plugin
     assert.ok(reloadFold && typeof reloadFold.ontoggle === 'function', 'reloadLines renders a collapsible fold for 2+ tools');
     (scroller as unknown as { clientHeight: number }).clientHeight = 150;
     reloadFold.ontoggle!({ currentTarget: { open: true } });
-    assert.equal(marketSec.classList.contains('plugin-head-unstick'), true, 'opening Reload steps unpins the tool head when less than one row remains');
+    assert.equal(marketSec.classList.contains('plugin-head-unstick'), true, 'opening the How to reload fold unpins the tool head when less than one row remains');
     (scroller as unknown as { clientHeight: number }).clientHeight = 180;
     reloadFold.ontoggle!({ currentTarget: { open: false } });
-    assert.equal(marketSec.classList.contains('plugin-head-unstick'), false, 'closing Reload steps pins the tool head again on the same node');
+    assert.equal(marketSec.classList.contains('plugin-head-unstick'), false, 'closing the How to reload fold pins the tool head again on the same node');
 
     // scrollFoldTarget sums both sticky bars (#plugins-select-bar + .ov-head) when bringing a fold below them.
     const origRaf = globalThis.requestAnimationFrame;
