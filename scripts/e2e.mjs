@@ -38743,7 +38743,14 @@ async function libraryToolbarFlow() {
       whenText: when.innerText.trim(), btnText: btn.innerText.trim(),
     };
   })()`);
-  const setTheme = async theme => { await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`); await wait(120); };
+  // The appearance set, then the page in it ('system' follows the machine), then settled: a frame for the restyle to start the
+  // colour changes (a .btn fades its colours over 100 ms), then every one that ends has ended (one cancelled by a restyle counts).
+  const setTheme = async theme => {
+    await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+    if (theme !== 'system') await until(() => a.run(`matchMedia('(prefers-color-scheme: dark)').matches === ${theme === 'dark'}`));
+    await a.run(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+    await a.run(`Promise.all(document.getAnimations().filter(each => each.effect?.getTiming().iterations !== Infinity).map(each => each.finished.catch(() => true))).then(() => true)`);
+  };
   const snap = async (name, w, h, theme, prep) => {
     if (!shots) return;
     await withSidebarOpen(a, w, h, async () => { await setTheme(theme); if (prep) await prep(); await a.shot(name); });
