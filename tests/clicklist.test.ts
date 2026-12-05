@@ -493,7 +493,7 @@ function flip(name: string, on: boolean, made = () => {}, kind: PageKind = 'skil
   const id = rowId(kind, name), seen = wantedOn(kind, name) ?? onNow.get(id) ?? true;
   queueClick({ kind, key: name, on }, name, () => {
     made();
-    return { kind, items: [name], rows: [{ kind, key: name }], changes: [{ key: name, on, except: [], seenOn: seen }], offClick: !on, said: (notIn: HarnessId[], _wrote: HarnessId[], _recorded?: unknown, brief = false) => `${name} is ${on ? 'on' : 'off'}${notIn.length ? `, but still in Claude Code${brief ? '' : '. Central Knot keeps it'}` : ''}.` };
+    return { kind, items: [name], rows: [{ kind, key: name }], changes: [{ key: name, on, except: [], seenOn: seen }], offClick: !on, said: (notIn: HarnessId[]) => `${name} is ${on ? 'on' : 'off'}${notIn.length ? ', but still in Claude Code' : ''}.` };
   }, () => onNow.get(id) ?? true);
 }
 /** What main did of one click on `kind`'s row: the item written or removed in Claude Code, or the click refused as a whole, or a write that failed. */
@@ -721,7 +721,7 @@ test('One click that left something undone says so first for On failures, while 
   flip('b', true);
   await settled();
   await main.pass(failedWrite('b'));
-  assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.namesShortfall], ['Didn’t go through in every tool: b is on, but still in Claude Code. Central Knot keeps it.', true, undefined]);
+  assert.deepEqual([app.outcome?.text, app.outcome?.warn, app.outcome?.namesShortfall], ['Didn’t go through in every tool: b is on, but still in Claude Code.', true, undefined]);
 });
 
 test('A row clicked again after its click failed is said as its last click left it: no lead, no reason and no problem line left from before', async () => {
@@ -4125,29 +4125,36 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(textOf(findById(band, 'turn-unused-off')), 'Turn 6 off everywhere');
   });
 
-  await t.test('beside Turn N off everywhere, a mixed set says what the action leaves as it is, from a plugin vs also in a plugin, without repeating the button’s count; a set it takes whole says nothing more', () => {
+  await t.test('beside Turn N off everywhere, the rows it skips: one by name and its plugin (also in, or from), several by count with their names on hover; a set it takes whole says nothing more', () => {
     reset();
-    const scopeOf = () => { const band = findById(libraryTable(), 'unused-band'); return [textOf(findById(band, 'unused-scope')) || null, textOf(findById(band, 'turn-unused-off'))]; };
+    const scopeOf = () => {
+      const band = findById(libraryTable(), 'unused-band'), scope = findById(band, 'unused-scope');
+      return [textOf(scope) || null, scope?.attrs.title ?? null, textOf(findById(band, 'turn-unused-off'))];
+    };
     const act = findAll(findById(libraryTable(), 'unused-band'), n => String(n.className ?? '').split(/\s+/).includes('band-act'))[0];
     assert.ok(act && findById(act, 'unused-scope') && findById(act, 'turn-unused-off'), 'the scope sits with the button it describes');
-    assert.deepEqual(scopeOf(), ['2 also in a plugin are left as they are', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['Skipped: 2 in plugins', 'plug-1 and plug-2 are skipped: each comes with a plugin; its own row says which.', 'Turn 6 off everywhere']);
     reset({ agentsOn: ['plug-1'] });
-    assert.deepEqual(scopeOf(), ['1 also in a plugin is left as it is', 'Turn 6 off everywhere']);
-    // Source-only plugin item is counted as "from a plugin"; mixed counts both truthfully.
+    assert.deepEqual(scopeOf(), ['Skipped: plug-1 (also in team-kit)', 'Skipped: plug-1 (also in team-kit)', 'Turn 6 off everywhere']);
+    // An item that came from a plugin (a source's link) says from; with no single plugin known, also in plugins.
     const srcHome = makeHome({ agentsOn: ['plug-1'] });
     (srcHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
     (srcHome.agents.items[0] as any).plugin = undefined;
     (srcHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
     app.home = srcHome;
-    assert.deepEqual(scopeOf(), ['1 from a plugin is left as it is', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf().slice(0, 1), ['Skipped: plug-1 (from doc-kit)']);
+    const twoKits = makeHome({ agentsOn: ['plug-1'] });
+    (twoKits.agents.items[0] as any).plugin = { 'claude-cli': { plugin: 'team-kit', marketplace: 'local-market' }, 'codex-cli': { plugin: 'other-kit', marketplace: 'local-market' } };
+    app.home = twoKits;
+    assert.deepEqual(scopeOf().slice(0, 1), ['Skipped: plug-1 (also in plugins)']);
     const mixedHome = makeHome({ agentsOn: ['plug-1', 'plug-2'] });
     (mixedHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
     (mixedHome.agents.items[0] as any).plugin = undefined;
     (mixedHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
     app.home = mixedHome;
-    assert.deepEqual(scopeOf(), ['1 from a plugin and 1 also in a plugin are left as they are', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['Skipped: 2 in plugins', 'plug-1 and plug-2 are skipped: each comes with a plugin; its own row says which.', 'Turn 6 off everywhere']);
     reset({ agentsOn: [] });
-    assert.deepEqual(scopeOf(), [null, 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), [null, null, 'Turn 6 off everywhere']);
   });
 
   await t.test('skipped plugin rows show Also in <plugin> (or Also in a plugin) / From a plugin + Open row while unused filter is on, flip to Close row when open, hide while selecting, and stay normal when filter is off', () => {

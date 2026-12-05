@@ -715,7 +715,7 @@ test('Library and its Files view keep all tool marks, pin grouped What the marks
   assert.ok(body, 'opening Library What the marks mean draws #mark-legend-body in .legend-foot');
   assert.ok(openFoot.children.indexOf(body) < openFoot.children.indexOf(openFold), 'opened Library key renders above its toggle');
   const items = findAll(body, el => el.className.split(/\s+/).includes('legend-item')).map(el => textOf(el));
-  assert.deepEqual(items, ['Has a copy', 'No copy', 'Kept out', 'Off: Central Knot keeps it', 'Has it another way, not from Central Knot']);
+  assert.deepEqual(items, ['Has a copy', 'No copy', 'Kept out', 'Has it another way, not from Central Knot']);
 
   // openKind, another home, and another segment forget the open key (re-entry visit is checked in e2e harnessFlow).
   openKind('skills');
@@ -734,6 +734,34 @@ test('Library and its Files view keep all tool marks, pin grouped What the marks
   const filesTree = skillsBrowser(() => ({ where: [], contents: [] }), () => {}) as unknown as FakeNode;
   const firstListRow = findAll(filesTree, el => el.className.split(/\s+/).includes('list-row'))[0]!;
   assert.equal(findAll(firstListRow, el => el.className.split(/\s+/).includes('tool-mark')).length, 5);
+});
+
+test('On the Library an Off item’s row draws no struck marks, only what differs (a copy still to leave); a plugin’s item off in one tool keeps its struck mark; the key leaves Off out', () => {
+  setRenderer(() => {});
+  const plan = (over: Partial<NonNullable<LibraryFacts['plan']>>) => ({ orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [], ...over });
+  // Off and in no tool; Off with Codex's folder still to go when sync runs; On, with its plugin's copy off in Copilot CLI.
+  const nowhere = makeFact('off-one');
+  const leaving = makeFact('leaving-one', { copies: { 'codex-cli': makeCopy('leaving-one') }, plan: plan({ remove: ['codex-cli'] }) });
+  const plugOff = makeFact('plug-off', {
+    copies: { 'claude-cli': makeCopy('plug-off') }, plugin: { 'copilot-cli': { plugin: 'other-kit', marketplace: 'team', off: true } }, plan: plan({ current: ['claude-cli'] }),
+  });
+  app.home = makeFiveToolHome([nowhere, leaving, plugOff], { 'off-one': makeItem('off-one', false), 'leaving-one': makeItem('leaving-one', false), 'plug-off': makeItem('plug-off', true) });
+  unpin();
+  openKind('skills');
+  const tree = libraryTable() as unknown as FakeNode;
+  const marksOf = (key: string) => findAll(findAll(tree, el => el.attrs['data-key'] === `skills-${key}`)[0], el => el.className.split(/\s+/).includes('tool-mark'));
+  const drawn = (key: string) => marksOf(key).filter(el => !el.className.includes('mark-blank')).map(el => [el.dataset.tool, el.dataset.look]);
+  assert.equal(marksOf('off-one').length, 5, 'a place for every tool');
+  assert.deepEqual(drawn('off-one'), [], 'nothing struck through on an item that is Off everywhere');
+  const label = findAll(findAll(tree, el => el.attrs['data-key'] === 'skills-off-one')[0], el => el.className.split(/\s+/).includes('tool-marks'))[0]!.attrs['aria-label'];
+  for (const name of ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode']) assert.ok(label?.includes(`${name}: no copy while it is off.`), `its label still names ${name}: ${label}`);
+  assert.deepEqual(drawn('leaving-one'), [['codex-cli', 'waits']], 'the copy still to leave Codex keeps its glyph');
+  assert.deepEqual(drawn('plug-off').find(([tool]) => tool === 'copilot-cli'), ['copilot-cli', 'off'], 'a plugin’s item off in Copilot CLI keeps its struck mark');
+  const foot = findAll(tree, el => el.className.split(/\s+/).includes('legend-foot'))[0]!;
+  (findById(foot, 'mark-legend') as unknown as { ontoggle: (e: { currentTarget: { open: boolean } }) => void }).ontoggle({ currentTarget: { open: true } });
+  const keyed = findAll(findById(libraryTable() as unknown as FakeNode, 'mark-legend-body'), el => el.className.split(/\s+/).includes('legend-item')).map(el => textOf(el));
+  assert.deepEqual(keyed, ['Has a copy', 'Off there', 'Removed when sync runs']);
+  (findById(libraryTable() as unknown as FakeNode, 'mark-legend') as unknown as { ontoggle: (e: { currentTarget: { open: boolean } }) => void }).ontoggle({ currentTarget: { open: false } });
 });
 
 test('domstub maps hyphenated data-* attributes to camelCase dataset keys', () => {
@@ -2950,15 +2978,15 @@ test('Notices popover uses quiet Dismiss text links inside .notice-actions for b
   drawnTree = undefined;
 });
 
-test('A Find hit’s Install says what its plan does and where, leaving the plugin to Open <plugin> beside it: Set up for a mix of acts, else Install, Turn on or Put its items; Add to Central Knot for one already in its tool', async () => {
+test('A Find hit’s button names its plugin with what its plan does and where: Set up for a mix of acts, else Install, Turn on or Put its items; Add to Central Knot for one already in its tool', async () => {
   const { catalogInstallWords } = await import('../src/matrix.ts');
   const plan = (targets: HarnessId[], what: 'on' | 'add' = 'on') => ({ canRun: true as const, what, targets, tip: '' });
   // Claude Code has an installed copy that is off: the plan turns it on there (pluginstatus.ts catalogInstallPlan).
   const offInClaude = (tool: HarnessId) => tool === 'claude-cli';
   const said = (from: Parameters<typeof catalogInstallWords>[1], turnsOn = (_: HarnessId) => false) => catalogInstallWords('audit-kit', from, turnsOn);
   // A mix: Claude Code and Codex install it, Pi gets its items (the hover names which).
-  assert.deepEqual(said(plan(['claude-cli', 'codex-cli', 'pi-cli'])), { label: 'Set up in 3 tools', name: 'Set up audit-kit in 3 tools' });
-  assert.deepEqual(said(plan(['claude-cli', 'codex-cli']), offInClaude), { label: 'Set up in 2 tools', name: 'Set up audit-kit in 2 tools' }, 'turned on in one, installed in the other');
+  assert.equal(said(plan(['claude-cli', 'codex-cli', 'pi-cli'])), 'Set up audit-kit in 3 tools');
+  assert.equal(said(plan(['claude-cli', 'codex-cli']), offInClaude), 'Set up audit-kit in 2 tools', 'turned on in one, installed in the other');
   assert.deepEqual([
     said(plan(['claude-cli', 'copilot-cli', 'codex-cli'])),
     said(plan(['codex-cli'])),
@@ -2969,14 +2997,14 @@ test('A Find hit’s Install says what its plan does and where, leaving the plug
     said(plan([], 'add')),
     said({ canRun: false, reason: 'Kept out of every tool here.' }),
   ], [
-    { label: 'Install in 3 tools', name: 'Install audit-kit in 3 tools' },
-    { label: 'Install in Codex', name: 'Install audit-kit in Codex' },
-    { label: 'Install in Copilot CLI', name: 'Install audit-kit in Copilot CLI' },
-    { label: 'Turn on in Claude Code', name: 'Turn audit-kit on in Claude Code' },
-    { label: 'Put its items in Pi', name: 'Put audit-kit’s items in Pi' },
-    { label: 'Put its items in 3 tools', name: 'Put audit-kit’s items in 3 tools' },
-    { label: 'Add to Central Knot', name: 'Add audit-kit to Central Knot' },
-    { label: 'Install', name: 'Install audit-kit' },
+    'Install audit-kit in 3 tools',
+    'Install audit-kit in Codex',
+    'Install audit-kit in Copilot CLI',
+    'Turn audit-kit on in Claude Code',
+    'Put audit-kit’s items in Pi',
+    'Put audit-kit’s items in 3 tools',
+    'Add audit-kit to Central Knot',
+    'Install audit-kit',
   ]);
 });
 
@@ -3073,7 +3101,7 @@ test('catalogGroup removes go-elsewhere note, warms marketplace view, renders in
     const badge = findNode(row, el => el.classList.contains('row-part'))!;
     const installBtn = findNode(row, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
     assert.ok(installBtn, 'catalogRow renders inline #catalog-install-* button');
-    assert.equal(textOf(installBtn), 'Install in 2 tools');
+    assert.equal(textOf(installBtn), 'Install devkit in 2 tools');
     assert.equal(installBtn.attrs['aria-label'], 'Install devkit in 2 tools, from team');
     assert.equal(textOf(badge), 'team');
     assert.equal(findNode(nameFit, el => el === installBtn), undefined, 'Install button sits outside .ov-name-fit 40px wrapping box');
@@ -3157,7 +3185,7 @@ test('Disabled long-slug catalog Install button preserves full plugin name in ti
     const disabledBtn = findNode(disabledRow, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
     assert.ok(disabledBtn, 'renders disabled long-slug catalog Install button');
     assert.equal('disabled' in disabledBtn.attrs, true);
-    assert.equal(textOf(disabledBtn), 'Install');
+    assert.equal(textOf(disabledBtn), `Install ${longSlug}`);
     assert.equal(disabledBtn.attrs['aria-label'], `Install ${longSlug}, from team`);
     assert.ok(disabledBtn.attrs.title?.includes(longSlug), `disabled title names full slug: ${disabledBtn.attrs.title}`);
     assert.ok(disabledBtn.attrs.title?.includes('preview only') || disabledBtn.attrs.title?.includes(': '), `disabled title includes disabled reason: ${disabledBtn.attrs.title}`);
@@ -3633,7 +3661,7 @@ test('W13: libraryHarnessSwitch hides contradictory Off switch for observed Open
   }
 });
 
-test('W13: catalogRow shows full-width wrapping destination scope (actionable, zero-target Add, and unavailable reasons) and independent Open <plugin> link', async () => {
+test('W13: catalogRow shows full-width wrapping destination scope (actionable, zero-target Add, and unavailable reasons); its button alone in the action cell, its name the one way to the plugin’s page', async () => {
   installFiveToolFixture();
   const home = app.home!;
   (home as { readId?: number }).readId = 112;
@@ -3669,18 +3697,19 @@ test('W13: catalogRow shows full-width wrapping destination scope (actionable, z
     const tree = libraryTable() as unknown as FakeNode;
     const row = findAll(tree, el => el.classList.contains('ov-catalog-row'))[0]!;
     const installBtn = findNode(row, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
-    const openBtn = findNode(row, el => (el.attrs.id ?? '').startsWith('catalog-open-'))!;
+    const nameLink = (of: FakeNode) => findNode(of, el => el.classList.contains('ov-name-text'))!;
     assert.equal(findNode(row, el => el.classList.contains('ov-catalog-scope')), undefined, 'enabled Install omits visible .ov-catalog-scope');
     assert.equal(installBtn.attrs.title, 'Installs audit-kit (1 skill and hooks) in Claude Code and Codex; puts its eligible items in Pi. Undo reverses it.');
     assert.equal(installBtn.attrs['aria-description'], installBtn.attrs.title);
-    assert.deepEqual([textOf(installBtn), installBtn.attrs['aria-label']], ['Set up in 3 tools', 'Set up audit-kit in 3 tools, from team-tools'], 'installed in two tools and its items put in Pi: Set up, the hover naming which');
-    assert.ok(openBtn, 'renders hit-specific #catalog-open-* link');
-    assert.equal(textOf(openBtn), 'Open audit-kit');
-    assert.equal(openBtn.attrs['aria-label'], 'Open audit-kit from team-tools');
-    assert.equal('disabled' in openBtn.attrs, false);
+    assert.deepEqual([textOf(installBtn), installBtn.attrs['aria-label']], ['Set up audit-kit in 3 tools', 'Set up audit-kit in 3 tools, from team-tools'], 'installed in two tools and its items put in Pi: Set up, the hover naming which');
+    assert.equal(findNode(row, el => (el.attrs.id ?? '').startsWith('catalog-open-')), undefined, 'no second way to the plugin’s page');
+    assert.deepEqual(findNode(row, el => el.classList.contains('ov-catalog-action'))!.children, [installBtn], 'the action cell holds the button alone');
+    // The skill's name is the way to its plugin's page, and its description says where it goes, marketplace and all.
+    assert.equal(textOf(nameLink(row)), 'audit-check');
+    assert.deepEqual([nameLink(row).attrs.title, nameLink(row).attrs['aria-description']], Array(2).fill('Open the plugin audit-kit from team-tools in Plugin marketplaces'));
 
-    // Clicking Open navigates to exact marketplace source and plugin on Plugins page.
-    openBtn.click();
+    // Clicking the name navigates to exact marketplace source and plugin on Plugins page.
+    nameLink(row).click();
     assert.equal(app.page, 'plugins');
     assert.equal(market.nav?.source, '/market');
     assert.equal(market.nav?.plugin, 'audit-kit');
@@ -3693,8 +3722,7 @@ test('W13: catalogRow shows full-width wrapping destination scope (actionable, z
     await new Promise(resolve => setTimeout(resolve, 25));
     const roRow = findAll(libraryTable() as unknown as FakeNode, el => el.classList.contains('ov-catalog-row'))[0]!;
     assert.equal(textOf(findNode(roRow, el => el.classList.contains('ov-catalog-scope'))), 'This home is preview only.');
-    const roOpen = findNode(roRow, el => (el.attrs.id ?? '').startsWith('catalog-open-'))!;
-    assert.equal('disabled' in roOpen.attrs, false, 'Open stays enabled independently of Install eligibility');
+    assert.equal('disabled' in nameLink(roRow).attrs, false, 'the name stays a way to the plugin’s page independently of Install eligibility');
 
     // Zero-target Library-only Add preview: keeps actual Add preview on button hover/accessible description and omits .ov-catalog-scope.
     (home as { readId?: number }).readId = 114;
@@ -3713,7 +3741,7 @@ test('W13: catalogRow shows full-width wrapping destination scope (actionable, z
     const addBtn = findNode(addRow, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
     assert.equal(addBtn.attrs.title, 'Add audit-kit to Central Knot (already in Claude Code). Undo reverses it.');
     assert.equal(addBtn.attrs['aria-description'], addBtn.attrs.title);
-    assert.deepEqual([textOf(addBtn), addBtn.attrs['aria-label']], ['Add to Central Knot', 'Add audit-kit to Central Knot, from team-tools'], 'a plugin already in its one tool is added, not installed');
+    assert.deepEqual([textOf(addBtn), addBtn.attrs['aria-label']], ['Add audit-kit to Central Knot', 'Add audit-kit to Central Knot, from team-tools'], 'a plugin already in its one tool is added, not installed');
 
     // An installed copy that is off in its one tool: the click turns it on there.
     (home as { readId?: number }).readId = 115;
@@ -3722,9 +3750,9 @@ test('W13: catalogRow shows full-width wrapping destination scope (actionable, z
     libraryTable();
     await new Promise(resolve => setTimeout(resolve, 25));
     const onBtn = findNode(findAll(libraryTable() as unknown as FakeNode, el => el.classList.contains('ov-catalog-row'))[0]!, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
-    assert.deepEqual([textOf(onBtn), onBtn.attrs['aria-label'], onBtn.attrs.title], ['Turn on in Claude Code', 'Turn audit-kit on in Claude Code, from team-tools', 'Turns audit-kit (1 skill and hooks) on in Claude Code. Undo reverses it.']);
+    assert.deepEqual([textOf(onBtn), onBtn.attrs['aria-label'], onBtn.attrs.title], ['Turn audit-kit on in Claude Code', 'Turn audit-kit on in Claude Code, from team-tools', 'Turns audit-kit (1 skill and hooks) on in Claude Code. Undo reverses it.']);
 
-    // Stale source-A hit when only same-named source-B still lists audit-kit: Open preserves exact source A without falling back to B.
+    // Stale source-A hit when only same-named source-B still lists audit-kit: its name preserves exact source A without falling back to B.
     (home as { readId?: number }).readId = 1141;
     mockView = {
       ...mockView, canWrite: true, reason: undefined, tools: ['claude-cli'],
@@ -3738,8 +3766,7 @@ test('W13: catalogRow shows full-width wrapping destination scope (actionable, z
     await new Promise(resolve => setTimeout(resolve, 25));
     const staleRow = findAll(libraryTable() as unknown as FakeNode, el => el.classList.contains('ov-catalog-row'))[0]!;
     assert.equal(textOf(findNode(staleRow, el => el.classList.contains('ov-catalog-scope'))), 'It is no longer listed here.');
-    const staleOpen = findNode(staleRow, el => (el.attrs.id ?? '').startsWith('catalog-open-'))!;
-    staleOpen.click();
+    nameLink(staleRow).click();
     assert.equal(app.page, 'plugins');
     assert.equal(market.nav.source, '/market', 'preserves stale hit source A directly');
     assert.equal(market.nav.marketName, undefined, 'does not attach marketName fallback to same-named source B');
@@ -6657,7 +6684,7 @@ test('tool-tab copy choice carries OpenCode shared-folder note, resultInHeader s
   }
 });
 
-test('visiting order from Most used names and arrow keeps saved Sort untouched, shows This visit, survives Refresh and Find, binds to home, and ends on exits', async () => {
+test('visiting order from Most used names and arrow keeps saved Sort untouched, tints Sort with its hover saying the visit (no word beside it), survives Refresh and Find, binds to home, and ends on exits', async () => {
   const origStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const bag = new Map<string, string>();
   Object.defineProperty(globalThis, 'localStorage', {
@@ -6712,6 +6739,9 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
   const orderBar = (tree: FakeNode) => findNode(tree, el => el.classList.contains('order'))!;
   const rowKeys = (tree: FakeNode) => findAll(tree, el => el.classList.contains('ov-row')).map(el => el.dataset.key);
   const expectedVisitNote = 'Most used (30 days) for this visit. Your saved Sort is Last updated.';
+  /** While a visiting order holds: Sort's select tinted, its hover saying so, and no word beside Sort. */
+  const visiting = (tree: FakeNode) => [!!findNode(tree, el => el.classList.contains('order-visiting')), findById(tree, 'item-order')?.attrs.title, findById(tree, 'item-order-visit')];
+  const VISITING = [true, expectedVisitNote, undefined];
   const expectedFindVisitTip = 'Best match while Find has text; Most used (30 days) for this visit comes back when Find is cleared';
   const expectedFindSavedTip = 'Best match while Find has text; the Sort you chose comes back when Find is cleared';
   const homeA = makeUsageHome('/visiting-order-home-a');
@@ -6723,17 +6753,15 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     bag.set('ck-items-by-last-updated', '1');
     Object.assign(app, { page: 'overview', libraryKind: 'all', libraryView: 'list', visit: 300 });
 
-    // 1. Open via Most used item name: row expands, sorted by Most used (30 days), This visit shown, saved flag untouched.
+    // 1. Open via Most used item name: row expands, sorted by Most used (30 days), Sort tinted with the visit on its hover, saved flag untouched.
     openKind('skills', { key: 'echo', order: 'most-used' });
     const tree1 = drawLib();
     const sel1 = findById(tree1, 'item-order')!;
-    const visitCue1 = findById(tree1, 'item-order-visit')!;
     assert.equal(selectedOpt(tree1)?.value, 'most-used');
     assert.equal(textOf(selectedOpt(tree1)), 'Most used (30 days)');
     assert.ok(findNode(tree1, el => el.classList.contains('order-visiting')), '.order-visiting present while visiting');
-    assert.equal(textOf(visitCue1), 'This visit');
+    assert.equal(findById(tree1, 'item-order-visit'), undefined, 'no "This visit" beside Sort: the tint and the hover say it');
     assert.equal(orderBar(tree1).attrs.title, expectedVisitNote);
-    assert.equal(visitCue1.attrs.title, undefined, 'cue inherits parent .order title instead of duplicating it');
     assert.equal(sel1.attrs.title, expectedVisitNote);
     assert.equal(sel1.attrs['aria-description'], expectedVisitNote);
     assert.equal(findNode(tree1, el => el.dataset.key === 'skills-echo')?.attrs['aria-expanded'], 'true');
@@ -6741,15 +6769,15 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     assert.equal(bag.get('ck-items-by-last-updated'), '1');
     assert.equal(bag.get('ck-items-by-most-used'), undefined);
 
-    // 2. Refresh (readAgain) on the same visit keeps visiting order and This visit.
+    // 2. Refresh (readAgain) on the same visit keeps visiting order.
     nextRefresh = async () => homeA;
     await readAgain();
     const afterRefresh = drawLib();
     assert.equal(selectedOpt(afterRefresh)?.value, 'most-used');
-    assert.equal(textOf(findById(afterRefresh, 'item-order-visit')), 'This visit');
+    assert.deepEqual(visiting(afterRefresh), VISITING);
     assert.ok(findNode(afterRefresh, el => el.classList.contains('order-visiting')));
 
-    // 3. Find suspends visiting order to disabled Best match with visiting tooltip and no This visit; clearing Find restores it.
+    // 3. Find suspends visiting order to disabled Best match with visiting tooltip and no tint; clearing Find restores it.
     nextSearch = async text => ({ ready: true, home: homeA.home, readId: homeA.readId, rows: text ? [{ id: 'skills-echo' }] : [] });
     const findInput = findById(afterRefresh, 'find') as FakeNode & { oninput?: (e: unknown) => void };
     findInput.oninput?.({ target: { value: 'echo' } });
@@ -6768,7 +6796,7 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     findInput2.oninput?.({ target: { value: '' } });
     const afterFindClear = drawLib();
     assert.equal(selectedOpt(afterFindClear)?.value, 'most-used');
-    assert.equal(textOf(findById(afterFindClear, 'item-order-visit')), 'This visit');
+    assert.deepEqual(visiting(afterFindClear), VISITING);
     assert.ok(findNode(afterFindClear, el => el.classList.contains('order-visiting')));
 
     // 4. Exit 1 (another kind): clicking #library-kind-all restores saved Sort; returning to #library-kind-skills stays saved Sort.
@@ -6799,7 +6827,7 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     openKind('skills', { order: 'most-used' });
     const viaArrow = drawLib();
     assert.equal(selectedOpt(viaArrow)?.value, 'most-used');
-    assert.equal(textOf(findById(viaArrow, 'item-order-visit')), 'This visit');
+    assert.deepEqual(visiting(viaArrow), VISITING);
     findById(viaArrow, 'library-kind-mcp')!.click();
     const afterArrowSwitch = drawLib();
     assert.equal(selectedOpt(afterArrowSwitch)?.value, 'updated');
@@ -6824,11 +6852,11 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     assert.equal(selectedOpt(afterPlainOpen)?.value, 'updated');
     assert.equal(findById(afterPlainOpen, 'item-order-visit'), undefined);
 
-    // 7. Exit 4 (user picks a Sort in #item-order): picking 'name' clears all three orderFlags and drops This visit.
+    // 7. Exit 4 (user picks a Sort in #item-order): picking 'name' clears all three orderFlags and drops the visit.
     showPage('overview');
     openKind('skills', { key: 'echo', order: 'most-used' });
     const beforePick = drawLib();
-    assert.equal(textOf(findById(beforePick, 'item-order-visit')), 'This visit');
+    assert.deepEqual(visiting(beforePick), VISITING);
     const pickSel = findById(beforePick, 'item-order') as FakeNode & { value: string; onchange?: (e: unknown) => void };
     pickSel.value = 'name';
     pickSel.onchange?.({ target: pickSel });
@@ -6872,7 +6900,7 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     openKind('skills', { key: 'echo', order: 'most-used' });
     const firstHomeBLib = drawLib();
     assert.equal(selectedOpt(firstHomeBLib)?.value, 'most-used');
-    assert.equal(textOf(findById(firstHomeBLib, 'item-order-visit')), 'This visit');
+    assert.deepEqual(visiting(firstHomeBLib), VISITING);
     assert.ok(findNode(firstHomeBLib, el => el.classList.contains('order-visiting')));
   } finally {
     nextRefresh = undefined;
@@ -6954,7 +6982,8 @@ test('openKind with key and order clears left-over matching Find so visiting ord
     const orderedTree = drawLib();
     assert.equal((findById(orderedTree, 'find') as FakeNode & { value?: string })?.value, '');
     assert.equal(selectedOpt(orderedTree)?.value, 'most-used');
-    assert.equal(textOf(findById(orderedTree, 'item-order-visit')), 'This visit');
+    assert.deepEqual([!!findNode(orderedTree, el => el.classList.contains('order-visiting')), findById(orderedTree, 'item-order')?.attrs.title, findById(orderedTree, 'item-order-visit')],
+      [true, 'Most used (30 days) for this visit. Your saved Sort is Last updated.', undefined], 'Sort tinted, the visit on its hover, no word beside it');
     assert.equal(findNode(orderedTree, el => el.dataset.key === 'skills-echo')?.attrs['aria-expanded'], 'true');
   } finally {
     nextSearch = undefined;

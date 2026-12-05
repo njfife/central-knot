@@ -2589,54 +2589,51 @@ function catalogGroup(t: Table, hits: SearchHit[], { section = 'catalog', title 
     left ? h('div.ov-more', { role: 'row' }, h('div', { role: 'cell' }, button({ variant: 'ghost', size: 'small', label: `Show ${Math.min(MORE, left)} more`, id: 'catalog-more', onclick: more }))) : null);
 }
 /**
- * What a Find hit's Install button says, from its plan (pluginstatus.ts catalogInstallPlan, whose hover says it tool by tool): the
- * act and where (`label`, leaving the plugin to "Open <plugin>" beside it), and the same naming the plugin (`name`). In each tool
- * the plan acts in, the click turns on a copy installed there but off (`turnsOn`), installs the plugin where the tool takes
- * plugins, or puts its items alone where it takes none: one act for all says it, a mix says Set up. With no tool to act in, the
- * plugin, already in a tool, is added to Central Knot.
+ * What a Find hit's button says, from its plan (pluginstatus.ts catalogInstallPlan, whose hover says it tool by tool): its one
+ * act, naming the plugin, and where, as the words before the plugin's name and after it (catalogInstallWords joins them; the
+ * button cuts a long name alone between them). In each tool the plan acts in, the click turns on a copy installed there but off
+ * (`turnsOn`), installs the plugin where the tool takes plugins, or puts its items alone where it takes none: one act for all
+ * says it, a mix says Set up. With no tool to act in, the plugin, already in a tool, is added to Central Knot.
  */
-export function catalogInstallWords(plugin: string, plan: ReturnType<typeof catalogInstallState>, turnsOn: (tool: HarnessId) => boolean): { label: string; name: string } {
-  if (!plan.canRun) return { label: 'Install', name: `Install ${plugin}` };
-  if (!plan.targets.length) return { label: 'Add to Central Knot', name: `Add ${plugin} to Central Knot` };
+function catalogInstallParts(plan: ReturnType<typeof catalogInstallState>, turnsOn: (tool: HarnessId) => boolean): [before: string, after: string] {
+  if (!plan.canRun) return ['Install ', ''];
+  if (!plan.targets.length) return ['Add ', ' to Central Knot'];
   const where = plan.targets.length > 1 ? `in ${plan.targets.length} tools` : `in ${toolNames[plan.targets[0]!]}`;
   const acts = new Set(plan.targets.map(tool => (turnsOn(tool) ? 'on' : takesPlugins(tool) ? 'install' : 'items')));
-  const [act, named] = acts.size > 1 ? ['Set up', `Set up ${plugin}`] : acts.has('on') ? ['Turn on', `Turn ${plugin} on`]
-    : acts.has('install') ? ['Install', `Install ${plugin}`] : ['Put its items', `Put ${plugin}’s items`];
-  return { label: `${act} ${where}`, name: `${named} ${where}` };
+  return acts.size > 1 ? ['Set up ', ` ${where}`] : acts.has('on') ? ['Turn ', ` on ${where}`] : acts.has('install') ? ['Install ', ` ${where}`] : ['Put ', `’s items ${where}`];
 }
+/** A Find hit's button's words ("Set up audit-kit in 6 tools"): catalogInstallParts around the plugin's name. */
+export const catalogInstallWords = (plugin: string, plan: ReturnType<typeof catalogInstallState>, turnsOn: (tool: HarnessId) => boolean) => catalogInstallParts(plan, turnsOn).join(plugin);
 /**
- * An item of the group: its kind's mark; its name, a link to its plugin's page (openPlugin; Back returns to Find's text and
- * the rows revealed, both kept in the view); its file mark; its plugin and marketplace; its text's excerpt or its description;
- * and an inline Install button outside `.ov-name-fit` that installs the plugin directly with Undo (pluginstate.ts installCatalogPlugin).
+ * An item of the group: its kind's mark; its name, a link to its plugin's page in its marketplace (openPlugin; Back returns to
+ * Find's text and the rows revealed, both kept in the view); its file mark; its plugin and marketplace; its text's excerpt or its
+ * description; and, outside `.ov-name-fit`, one button naming the plugin that installs it directly with Undo
+ * (pluginstate.ts installCatalogPlugin).
  */
 function catalogRow(t: Table, target: CatalogTarget) {
   const { hit } = target, item = hit.item!, fileOpen = t.view.openFile?.id === hit.id && !t.view.openFile.occurrenceId;
-  const open = () => openPlugin({ source: item.source, plugin: item.plugin });
-  const link = h('button.inline-link.ov-name-text', { type: 'button', id: partId('name', hit.id), title: `Open the plugin ${item.plugin} in ${pageNames.plugins}`, onclick: open }, item.name);
+  const goes = `Open the plugin ${item.plugin} from ${item.marketName} in ${pageNames.plugins}`;
+  const link = h('button.inline-link.ov-name-text', { type: 'button', id: partId('name', hit.id), title: goes, 'aria-description': goes, onclick: () => openPlugin({ source: item.source, plugin: item.plugin }) }, item.name);
   const plan = catalogInstallState(item.source, item.plugin);
   const offWhy = acting() ?? (plan.canRun ? false : plan.reason);
   const disabled = typeof offWhy === 'string' ? (offWhy.includes(item.plugin) ? offWhy : `Install ${item.plugin}: ${offWhy}`) : offWhy;
   const entry = market.view?.marketplaces.find(each => each.source === item.source);
-  const { label, name } = catalogInstallWords(item.plugin, plan, tool => !!entry && copyOff(entry, item.plugin, tool));
+  const [before, after] = catalogInstallParts(plan, tool => !!entry && copyOff(entry, item.plugin, tool)), label = before + item.plugin + after;
   const install = button({
-    variant: 'outline', size: 'micro', label, name: `${name}, from ${item.marketName}`,
+    variant: 'outline', size: 'micro', label, name: `${label}, from ${item.marketName}`,
     id: partId('catalog-install', hit.id), disabled,
     attrs: plan.canRun ? { title: plan.tip, 'aria-description': plan.tip } : {},
     onclick: (event: Event) => { event.stopPropagation(); void installCatalogPlugin(item.source, item.plugin); },
   });
-  const openLink = h('button.inline-link.ov-catalog-open', {
-    type: 'button', id: partId('catalog-open', hit.id),
-    'aria-label': `Open ${item.plugin} from ${item.marketName}`,
-    title: `Open the plugin ${item.plugin} from ${item.marketName} in ${pageNames.plugins}`,
-    onclick: (event: Event) => { event.stopPropagation(); open(); },
-  }, `Open ${item.plugin}`);
+  // A long plugin name gives way alone, with "…": the act and where stay whole (its whole is the button's name and hover).
+  install.querySelector('.btn-label')?.replaceChildren(before, h('span.catalog-plugin', {}, item.plugin), after);
   return [
     h(`div.ov-row.ov-catalog-row${fileOpen ? '.ov-file-anchored' : ''}`, { role: 'row', 'data-key': hit.id },
       h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell' },
         h('span.ov-name-main', {}, kindMark(t, pageOfPart[item.kind]), link, fileButton(t, target)),
         h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), h('span.row-part-text', {}, item.marketName)),
         about(hit.excerpt, item.description)),
-      h('div.ov-catalog-action', { role: 'cell' }, openLink, install),
+      h('div.ov-catalog-action', { role: 'cell' }, install),
       plan.canRun ? null : h('div.ov-catalog-scope', { role: 'cell' }, plan.reason)),
     fileOpen ? filePanel(t, target, t.view.openFile!, false, undefined, true) : null,
   ];
@@ -3035,11 +3032,11 @@ function turnOff(t: Table, skill: ItemRow, seen: boolean): Click {
   // "No tool has it" only where none does: a tool whose plugin switch can't be written still has it.
   // A tool's own copy, which Off leaves alone (library.ts), is still there too: said as its mark says it.
   const own = ownCopies(skill, itemOf(skill), tools());
-  const said: Click['said'] = (notIn, _wrote, _recorded, brief = false) => {
+  const said: Click['said'] = notIn => {
     const now = rowByKey(skill.kind, skill.key);
     const ways = now ? [...stillReadWords([{ name, row: now }], tools()), ...switchedOffWords(now, tools())] : [];
     const still = stillIn(skill, itemOf(skill), [...notIn, ...plugins.leftIn], tools());
-    return lib.say.said.off(name, still, tools(), leftOutTools(), own, ways, brief) + pluginSaid(notIn);
+    return lib.say.said.off(name, still, tools(), leftOutTools(), own, ways) + pluginSaid(notIn);
   };
   return { ...mainClick(t, skill, false, [{ ...rowClicks.off(skill, itemOf(skill)), seenOn: seen }], plugins, said, plugins.left, focusOn(t, skill)), offClick: true };
 }
@@ -3438,10 +3435,13 @@ function toolMark(look: MarkLook, tool: Tool | undefined, glyph?: IconName, size
   return h(`span.tool-mark.mark-${look}`, { 'aria-hidden': 'true' }, glyph ? icon(glyph, size, look === 'differs' || look === 'waits' ? 'tone-warning' : look === 'held' ? 'tone-faint' : '') : tool ? brandMark(tool, size) : icon('blocks', size, 'sample-mark'));
 }
 
-/** Semantic keys that only repeat a tool tab's routine on/off/absent state (already said by its scope and switch). */
-const TAB_ROUTINE_KEYS = new Set<keyof typeof keyWords>(['on', 'none', 'off-in-ck', 'plugin-off']);
-/** Whether a mark with semantic `key` is drawn visually on table `t` (always on Library; exceptions only on a single-tool tab). */
-const drawsMark = (t: Table, key: keyof typeof keyWords) => !t.tool || !TAB_ROUTINE_KEYS.has(key);
+/** Semantic keys that only repeat a tool tab's routine on/absent state (already said by its scope and switch). */
+const TAB_ROUTINE_KEYS = new Set<keyof typeof keyWords>(['on', 'none', 'plugin-off']);
+/**
+ * Whether a mark with semantic `key` is drawn on table `t` (its row's label still says every tool's): never an Off item's own
+ * (`off-in-ck`: its heading, switch and tag say Off), and on a tool's tab none of its routine states.
+ */
+const drawsMark = (t: Table, key: keyof typeof keyWords) => key !== 'off-in-ck' && (!t.tool || !TAB_ROUTINE_KEYS.has(key));
 /** A plugin row's mark key for one tool, shared between pluginRowEl and markLegend. */
 const pluginMarkKey = (row: PluginRow, tool: HarnessId): keyof typeof keyWords => (!row.copies[tool] ? 'none' : offIn(row, tool) ? 'plugin-off' : 'on');
 
@@ -3749,11 +3749,12 @@ function unusedBand(t: Table, shown: ItemRow[]) {
   const turn = off.length ? button({ variant: 'outline', size: 'micro', label: `Turn ${off.length} off everywhere`, id: 'turn-unused-off',
     // The home's gate: a kind whose own record stops its writes is skipped and named by the click (app.ts applyByKind), and not forecast.
     disabled: writeOff(homeStops()) || state.usage.state === 'reading', attrs: endsOnHover('', forecast), onclick: () => turnTheseOff(clicks, skippedRows.map(rowKey)) }) : null;
-  const fromCount = skippedRows.filter(row => unusedPluginSkip(row).from).length, alsoCount = skippedRows.length - fromCount;
-  const skippedParts = [fromCount ? (fromCount === 1 ? '1 from a plugin' : `${fromCount} from plugins`) : '', alsoCount ? `${alsoCount} also in a plugin` : ''].filter(Boolean);
-  // What the button leaves as it is; its own label already says how many it turns off.
-  const leaves = `${andList(skippedParts)} ${skippedRows.length === 1 ? 'is left as it is' : 'are left as they are'}`;
-  const scope = turn && skippedParts.length ? h('span.usage-scope', { id: 'unused-scope' }, leaves) : null;
+  // What the button skips, as each row's Used cell says it (unusedPluginSkip): one by name and its plugin, several by count with
+  // their names on hover. Its own label already says how many it turns off.
+  const one = skippedRows.length === 1 ? unusedPluginSkip(skippedRows[0]!) : undefined;
+  const skips = one ? `Skipped: ${nameOf(skippedRows[0]!)} (${one.from ? 'from' : 'also in'} ${one.plugin ?? 'plugins'})` : `Skipped: ${skippedRows.length} in plugins`;
+  const skipsWhy = one ? skips : `${fewNames(skippedRows.map(nameOf))} are skipped: each comes with a plugin; its own row says which.`;
+  const scope = turn && skippedRows.length ? h('span.usage-scope', { id: 'unused-scope', title: skipsWhy }, skips) : null;
   return shell(lead, scope ? h('span.band-act.usage-act', {}, scope, turn) : turn, toggleCounted, open ? h('div.usage-more', { id: 'unused-counted' }, more.map(line => h('p', {}, line))) : null);
 }
 
@@ -3900,7 +3901,7 @@ function orderPutSlot(t: Table) {
   const room = h('span.order-put-room.band-unshown', { 'aria-hidden': 'true' }, 'Put in order');
   return h('span.order-slot.band-stack', {}, put, room);
 }
-/** The choice of order on the Library: Sort stays always visible immediately before the select, with "This visit" beside it while a visiting order overrides the saved Sort. */
+/** The choice of order on the Library: Sort stays always visible immediately before the select; while a visiting order overrides the saved Sort, the select is tinted and its hover says so. */
 function orderChoice(t: Table) {
   if (t.tool) return null;
   const choose = (event: Event) => {
@@ -3924,7 +3925,6 @@ function orderChoice(t: Table) {
     : visitNote ?? 'The order of the rows under each heading';
   return h('span.order', { title: barTitle },
     h('label.order-word', { for: 'item-order' }, 'Sort'),
-    visiting ? h('span.order-visit', { id: 'item-order-visit' }, 'This visit') : null,
     h(`span.select.select-bar${visiting ? '.order-visiting' : ''}`, {},
       h('select', { id: 'item-order', 'aria-label': 'Sort by', title: best ? undefined : visitNote ?? 'Sort by', 'aria-description': visitNote, disabled: best, onchange: choose }, options),
       best ? null : icon('chevrons-up-down', 14)));

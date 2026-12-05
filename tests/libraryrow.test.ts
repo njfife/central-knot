@@ -42,7 +42,7 @@ test('A skill whose copy in Claude Code sits beside a folder named like it but f
   const deploy: LibraryRow = { key: 'deploy', name: 'deploy', hashes: all, unseen: twins }, on = { ...newItem('deploy', 'deploy'), on: true, applied: all };
   const noneFailed: string[] = [];
   assert.equal(skills.said.off('deploy', stillIn(deploy, on, noneFailed, tools), tools),
-    'deploy is off, but still in Claude Code. Central Knot keeps it, and turning it on puts each folder back as it was.');
+    'deploy is off, but still in Claude Code.');
   assert.equal(skills.said.deleted('deploy', true, stillIn(deploy, on, noneFailed, tools), tools), 'deploy is deleted from Central Knot, but still in Claude Code. History can restore it.');
   // Off, its copy in Claude Code is still the one Central Knot wrote there: nothing was removed.
   const off = { ...newItem('deploy', 'deploy'), on: false, applied: { 'claude-cli': 'a' } };
@@ -50,7 +50,7 @@ test('A skill whose copy in Claude Code sits beside a folder named like it but f
   // With nothing unseen, each says what it always said.
   const seen: LibraryRow = { key: 'deploy', name: 'deploy', hashes: all };
   assert.deepEqual([skills.said.off('deploy', stillIn(seen, on, noneFailed, tools), tools), skills.said.deleted('deploy', true, stillIn(seen, on, noneFailed, tools), tools), skills.placeTag({ key: 'deploy' }, { ...off, applied: {} }, tools)?.text],
-    ['deploy is off: no tool has it. Central Knot keeps it, and turning it on puts each folder back as it was.', 'deploy is deleted from Central Knot, and out of every tool. History can restore it.', 'in Central Knot only']);
+    ['deploy is off: no tool has it.', 'deploy is deleted from Central Knot, and out of every tool. History can restore it.', 'in Central Knot only']);
 });
 
 test('A tool whose whole settings file can’t be read has every MCP server unseen: Off, Delete and the row say “still in” it only of a server Central Knot wrote there', () => {
@@ -65,10 +65,10 @@ test('A tool whose whole settings file can’t be read has every MCP server unse
   const says = (key: string, on: LibraryItem, afterOff: LibraryItem) => [servers.said.off(key, stillIn(rowOf(key), on, noneFailed, tools), tools),
     servers.said.deleted(key, true, stillIn(rowOf(key), on, noneFailed, tools), tools), servers.placeTag({ ...rowOf(key), hashes: {} }, afterOff, tools)?.text];
   assert.deepEqual(says('docs', docs, { ...docs, on: false, applied: {} }), [
-    'docs is off: no tool has it. Central Knot keeps it, and turning it on puts each entry back as it was.',
+    'docs is off: no tool has it.',
     'docs is deleted from Central Knot, and out of every tool. History can restore it.', 'in Central Knot only']);
   assert.deepEqual(says('relay', relay, { ...relay, on: false, applied: { 'codex-cli': 'a' } }), [
-    'relay is off, but still in Codex. Central Knot keeps it, and turning it on puts each entry back as it was.',
+    'relay is off, but still in Codex.',
     'relay is deleted from Central Knot, but still in Codex. History can restore it.', 'still in Codex']);
 });
 
@@ -413,7 +413,7 @@ test('An Off skill whose only copy left is one a tool has switched off in its ow
   assert.equal(switchLabel(notes, off, tools), 'notes: off, in Central Knot · switched off in Codex. Click to put it in each tool that can take it.');
   assert.deepEqual([stillReadWords([{ name: 'notes', row: notes }], tools), switchedOffWords(notes, tools)], [[], ['Codex has a copy switched off in its own settings.']]);
   assert.equal(skills.said.off('notes', [], tools, [], [], switchedOffWords(notes, tools)),
-    'notes is off. Codex has a copy switched off in its own settings. Central Knot keeps it, and turning it on puts each folder back as it was.');
+    'notes is off. Codex has a copy switched off in its own settings.');
 });
 
 test('The switch of an Off item says where it is as its row does: a removal still owed first, then a copy that can’t be seen for sure', () => {
@@ -431,7 +431,7 @@ test('The switch of an Off item says where it is as its row does: a removal stil
 });
 
 test('A click’s result says what happened, and never claims a harness where it didn’t', () => {
-  assert.equal(said.off('reviewer', [], tools), 'reviewer is off: no tool has it. Central Knot keeps it, and turning it on puts each file back as it was.');
+  assert.equal(said.off('reviewer', [], tools), 'reviewer is off: no tool has it.');
   assert.match(said.off('reviewer', ['codex-cli'], tools), /^reviewer is off, but still in Codex\./);
   assert.equal(said.takenIn('reviewer', tools, tools), 'reviewer is in Central Knot now, and on in all 3 tools.');
   assert.equal(said.takenIn('reviewer', ['claude-cli', 'codex-cli'], tools, 'codex-cli'), 'reviewer is in Central Knot now, with Codex’s copy, and on in Claude Code and Codex. The other copies are kept as its versions.');
@@ -496,7 +496,7 @@ test('The same sentences in another kind’s words name that kind and its copies
     'Edited in Copilot CLI. When sync runs it becomes the current version, then its copy here is removed: the note is off.',
     'Central Knot keeps this note and its versions. No tool has it until you turn it on.',
     'A tool has this note; Central Knot doesn’t yet. Add it to keep it in Central Knot and put it in every tool.',
-    'plan is off: no tool has it. Central Knot keeps it, and turning it on puts each page back as it was.',
+    'plan is off: no tool has it.',
     'plan is kept out of Codex. Central Knot keeps its page for when you turn it on there.',
     'Put plan back in every tool, each page as it was',
   ]);
@@ -714,16 +714,25 @@ test('Opened-row tool lines (detailLine) drop standing filler while closed-row m
     readsFrom: { 'opencode-cli': 'claude-cli' },
     plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['opencode-cli'], current: ['claude-cli'] },
   };
+  // A copy of its own beside the way it has it too: the short label, and both behind its (?).
   assert.deepEqual(skills.detailLine(bothWays, onItem, 'opencode-cli', 'OpenCode'), [{
-    text: skills.harnessLine(bothWays, onItem, 'opencode-cli', 'OpenCode'),
+    text: 'Has a copy of its own', card: skills.harnessLine(bothWays, onItem, 'opencode-cli', 'OpenCode'),
   }]);
-  assert.match(skills.detailLine(bothWays, onItem, 'opencode-cli', 'OpenCode')[0]!.text, /has it both ways/);
+  assert.match(skills.detailLine(bothWays, onItem, 'opencode-cli', 'OpenCode')[0]!.card!, /^OpenCode reads Claude Code’s copy.* has it both ways\.$/);
   const currentWithOther: LibraryRow = { key: 'notes', hashes: all, anotherWay: { 'claude-cli': 'Extra note.' }, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['claude-cli'] } };
   assert.deepEqual(skills.detailLine(currentWithOther, onItem, 'claude-cli', 'Claude Code'), []);
-  const ownCopyItem = item({ on: false, applied: {} });
-  assert.deepEqual(skills.detailLine(row({ 'codex-cli': 'x' }, {}, ownCopyItem), ownCopyItem, 'codex-cli', 'Codex'), [{
-    text: skills.harnessLine(row({ 'codex-cli': 'x' }, {}, ownCopyItem), ownCopyItem, 'codex-cli', 'Codex'),
-  }]);
+  // A copy of its own: the short label, why it is left alone behind its (?); the closed row's mark keeps the whole sentence.
+  const ownCopyItem = item({ on: false, applied: {} }), keptFirst = 'before it is written over, a copy Central Knot doesn’t have yet is kept as a version.';
+  assert.deepEqual(skills.detailLine(row({ 'codex-cli': 'x' }, {}, ownCopyItem), ownCopyItem, 'codex-cli', 'Codex'), [
+    { text: 'Has a copy of its own', card: `It is left alone while the skill is off; ${keptFirst}` },
+  ]);
+  assert.equal(skills.harnessLine(row({ 'codex-cli': 'x' }, {}, ownCopyItem), ownCopyItem, 'codex-cli', 'Codex'), `Has a copy of its own. It is left alone while the skill is off; ${keptFirst}`);
+  const keptOut = item({ except: ['codex-cli'], applied: { 'claude-cli': 'b', 'copilot-cli': 'b' } }), theirs = row({ 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'x' }, {}, keptOut);
+  assert.deepEqual(agents.detailLine(theirs, keptOut, 'codex-cli', 'Codex'), [{ text: 'Has a copy of its own', card: `It is left alone while this tool is kept out; ${keptFirst}` }]);
+  // A server's own settings in that tool join the same card, not lost beside it.
+  assert.deepEqual(servers.detailLine(theirs, keptOut, 'codex-cli', 'Codex', ['timeout']), [
+    { text: 'Has a copy of its own', card: `It is left alone while this tool is kept out; ${keptFirst} Codex keeps its own “timeout” setting.` },
+  ]);
   const waiting = { 'claude-cli': 'b', 'copilot-cli': 'c', 'codex-cli': 'b' };
   for (const [tool, where] of [['claude-cli', 'Claude Code'], ['copilot-cli', 'Copilot CLI']] as const) {
     assert.deepEqual(agents.detailLine(row(waiting, {}, onItem), onItem, tool, where), [{ text: agents.harnessLine(row(waiting, {}, onItem), onItem, tool, where) }]);
@@ -750,7 +759,10 @@ test('Pi agent detailLine shows As a skill (?) only where Pi holds the file, not
   assert.deepEqual(agents.detailLine(piLeaving, keptOutPi, 'pi-cli', 'Pi'), [{ text: agents.harnessLine(piLeaving, keptOutPi, 'pi-cli', 'Pi') }, { text: 'As a skill', card: shortCard }]);
   const piOwnOff = item({ on: false, applied: {} });
   const piOwnRow: LibraryRow = { key: 'reviewer', hashes: { 'pi-cli': 'x' }, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['pi-cli'], current: [] } };
-  assert.deepEqual(agents.detailLine(piOwnRow, piOwnOff, 'pi-cli', 'Pi'), [{ text: agents.harnessLine(piOwnRow, piOwnOff, 'pi-cli', 'Pi') }, { text: 'As a skill', card: shortCard }]);
+  assert.deepEqual(agents.detailLine(piOwnRow, piOwnOff, 'pi-cli', 'Pi'), [
+    { text: 'Has a copy of its own', card: 'It is left alone while the agent is off; before it is written over, a copy Central Knot doesn’t have yet is kept as a version.' },
+    { text: 'As a skill', card: shortCard },
+  ]);
   assert.deepEqual(agents.detailLine({ key: 'reviewer', hashes: { 'pi-cli': 'x' } }, undefined, 'pi-cli', 'Pi'), [{ text: 'Has it.' }, { text: 'As a skill', card: shortCard }]);
   const piDeleted: LibraryRow = { key: 'reviewer', hashes: all, plan: { orderProved: true, write: [], remove: ['claude-cli', 'copilot-cli', 'codex-cli'], keep: [], forget: [], ownCopy: [], current: [], turnedOffBy: 'pi-cli' } };
   assert.deepEqual(agents.detailLine(piDeleted, withPi, 'pi-cli', 'Pi'), [{ text: agents.harnessLine(piDeleted, withPi, 'pi-cli', 'Pi') }]);
@@ -946,11 +958,12 @@ test('takenInWords keeps the lead by default, drops it for Settings, gives a cou
   assert.deepEqual(takenInParts(two), ['Automatically added 2 skills found in Claude Code and Codex: ', { index: 0, name: 'notes' }, ' and ', { index: 1, name: 'lint' }, '.']);
 });
 
-test('said.off drops the copy-restoration tail only for brief partial Off refusals, never for unseen copies or clean Off', () => {
+test('said.off is one sentence, where it is or that no tool has it: what Off keeps is its switch’s and its heading’s to say', () => {
   const skills = sentences(libraryWords.skills);
-  assert.equal(skills.said.off('workflow-02', ['claude-cli'], tools, [], [], [], true), 'workflow-02 is off, but still in Claude Code.');
-  assert.equal(skills.said.off('workflow-02', ['claude-cli'], tools, [], [], [], false), 'workflow-02 is off, but still in Claude Code. Central Knot keeps it, and turning it on puts each folder back as it was.');
-  assert.equal(skills.said.off('workflow-02', [], tools, [], [], [], true), 'workflow-02 is off: no tool has it. Central Knot keeps it, and turning it on puts each folder back as it was.');
+  assert.equal(skills.said.off('workflow-02', ['claude-cli'], tools), 'workflow-02 is off, but still in Claude Code.');
+  assert.equal(skills.said.off('workflow-02', [], tools), 'workflow-02 is off: no tool has it.');
+  assert.equal(skills.said.off('workflow-02', [], tools, ['pi-cli']), 'workflow-02 is off: no tool Central Knot manages has it.');
+  assert.equal(skills.said.off('workflow-02', [], tools, [], ['codex-cli']), 'workflow-02 is off, but Codex has a copy of its own.');
 });
 
 test('placeTag omits placement tag when all capable tools load the item (including via plugin), uses “not in …” above half, and retains “… only” at or below half', () => {
