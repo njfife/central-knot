@@ -394,7 +394,7 @@ function wayPast(item: PluginLive, copy: PluginCopy, holds = true, changed = fal
   const codex = copy.tool !== 'codex-cli' ? '' : ' Its items come on with it there, except those their own switch keeps off;'
     + ` ${changed ? 'Apply' : 'Switch'} then turns off the ones this profile leaves out, wherever they can be switched.`;
   if (current && facts?.source && control?.control === 'button' && control.act === 'let-in') {
-    return { aim: { home: state.home!.home, source: facts.source, marketName: item.marketName, plugin: item.plugin, tool: copy.tool, act: 'let-in', item: { kind: item.kind, name: item.name }, page: state.page, fromProfile: true },
+    return { aim: { home: state.home!.home, source: facts.source, marketName: item.marketName, plugin: item.plugin, tool: copy.tool, act: 'let-in', item: { kind: item.kind, name: item.name }, fromProfile: true },
       title: `Turns ${item.plugin} on in ${tool}, as its own switch there does.${codex}` };
   }
   const off = typeof box === 'object' && box.off ? box.line ?? (market.view?.canWrite === false ? 'this home can only be previewed' : undefined) : undefined;
@@ -419,7 +419,7 @@ function wayAction(item: PluginLive, copy: PluginCopy, way: ReturnType<typeof wa
       label: lineBusy(item.plugin, item.marketName, copy.tool) ?? `Turn on ${item.plugin} in ${toolNames[copy.tool]}`,
       disabled: acting() ?? whyReadOnly(state.home!),
       title: way.title,
-      run: () => turnFromLine({ ...aim, page: state.page, fromProfile: true }),
+      run: () => turnFromLine({ ...aim, fromProfile: true }),
     };
   }
   return {

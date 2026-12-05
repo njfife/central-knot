@@ -1603,6 +1603,7 @@ app.whenReady().then(async () => {
     typeof change?.key === 'string' && typeof change.on === 'boolean' && Array.isArray(change.except)
     && (change.use === undefined || harnessIds.includes(change.use)) && (change.useHash === undefined || typeof change.useHash === 'string') && (change.seenOn === undefined || typeof change.seenOn === 'boolean')
   ).map(change => ({ key: change.key, on: change.on, except: ids(change.except), use: change.use, useHash: change.useHash, seenOn: change.seenOn,
+    ...(harnessIds.includes(change.writeIn as HarnessId) ? { writeIn: change.writeIn } : {}),
     ...(typeof change.version === 'string' ? { version: change.version } : {}), ...(typeof change.deleted === 'boolean' ? { deleted: change.deleted } : {}),
     ...(change.giveBack && typeof change.giveBack === 'object' ? { giveBack: Object.fromEntries(Object.entries(change.giveBack).filter(([tool, hash]) => harnessIds.includes(tool as HarnessId) && typeof hash === 'string')) } : {}) }));
   // Marketplaces and plugins: their own module, given only what it needs from here.
@@ -1966,12 +1967,17 @@ app.whenReady().then(async () => {
     const seen = current && home === current.home ? seenIn(toolsSeen()[current.home]) : undefined;
     if (seen) await keepToolsSeen({ ...seen, arrived: seen.arrived.filter(arrival => arrival.tool !== tool) });
   });
-  // With Sync off, a click writes exactly the items it is about; spreading anything else waits for Sync.
+  // With Sync off, a click writes exactly the items it is about; spreading anything else waits for Sync. A tool's line's switch
+  // writes in that tool alone and the tools reading its folder, whatever Sync is (types.ts Change writeIn); Sync's own pass follows.
+  const scope = (list: Change[]) => {
+    const lines = new Set(list.map(change => change.writeIn)), writeIn = lines.size === 1 ? [...lines][0] : undefined;
+    return { ...(syncOn ? {} : { only: new Set(list.map(change => change.key)) }), ...(writeIn ? { writeIn, readersToo: true as const } : {}) };
+  };
   handle('servers:apply', async (list, resume, home) => (home === current?.home
-    ? applyServers(context(), await toolsNow(), changes(list), { resume: resume === true, ...(syncOn ? {} : { only: new Set(changes(list).map(change => change.key)) }) })
+    ? applyServers(context(), await toolsNow(), changes(list), { resume: resume === true, ...scope(changes(list)) })
     : { stopped: elsewhere, results: [], writes: 0, reloads: [] }));
   handle('agents:apply', async (list, resume, home) => (home === current?.home
-    ? applyAgents(context(), await toolsNow(), changes(list), { resume: resume === true, ...(syncOn ? {} : { only: new Set(changes(list).map(change => change.key)) }) })
+    ? applyAgents(context(), await toolsNow(), changes(list), { resume: resume === true, ...scope(changes(list)) })
     : { stopped: 'The home on screen is not the one open. Nothing was written. Read it again.', results: [], writes: 0, reloads: [] }));
   handleNow('servers:version', async (key, hash) => (current && typeof key === 'string' && typeof hash === 'string' ? (await serverVersion(context(), key, hash)) ?? null : null));
   handleNow('servers:stored', async (key, hash) => (current && typeof key === 'string' && typeof hash === 'string' ? (await storedEntry(context(), key, hash)) ?? null : null));
@@ -1982,7 +1988,7 @@ app.whenReady().then(async () => {
     return (await serverEntry(shared, await managedNow(shared, await readFor(handoff.id)), home, key, tool)) ?? null;
   });
   handle('skills:apply', async (list, resume, home) => (home === current?.home
-    ? applySkills(context(), await toolsNow(), changes(list), { resume: resume === true, ...(syncOn ? {} : { only: new Set(changes(list).map(change => change.key)) }) })
+    ? applySkills(context(), await toolsNow(), changes(list), { resume: resume === true, ...scope(changes(list)) })
     : { stopped: elsewhere, results: [], writes: 0, reloads: [] }));
   // A skill's, Pi agent's or Copilot CLI MCP server's switch cleared, and a copy outside Central Knot's taken over.
   handle('skills:clear-switch', async (key, tool, resume, home, of) => {

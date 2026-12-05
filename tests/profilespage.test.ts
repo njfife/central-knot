@@ -734,7 +734,7 @@ test('Way-past plugin recovery renders visible Undo even on History, Instruction
     const runRecoveryOn = async (page: 'history' | 'instructions' | 'hooks' | 'repo' | 'sources') => {
       app.page = page;
       app.outcome = undefined;
-      turnFromLine({ home: held.home, source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page, fromProfile: true });
+      turnFromLine({ home: held.home, source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, fromProfile: true });
       for (let i = 0; i < 10; i++) await new Promise(done => setImmediate(done));
     };
     await runRecoveryOn('history');

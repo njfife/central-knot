@@ -4696,7 +4696,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
 
 test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), where no line is drawn: its result and Undo are told on Profiles, and so is that Undo’s', async t => {
   const { viewWith } = pluginProfileWorld(t);
-  app.page = 'library';
+  app.page = 'profiles';
   const prevCss = (globalThis as Record<string, unknown>).CSS;
   (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
   t.after(() => { (globalThis as Record<string, unknown>).CSS = prevCss; });
@@ -4706,7 +4706,7 @@ test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), wh
   t.mock.method(api, 'undoPluginTurn', async () => ({
     done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'plugin-off', changed: true, message: 'Off again.', runs: [] } }],
   }));
-  turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page: 'profiles' });
+  turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' } });
   await settled();
   await main.answer({
     done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on', report: { tool: 'codex-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],
@@ -4752,7 +4752,7 @@ test('Turn the plugin on pressed from the status-bar menu on Overview, Plugins, 
     app.item = page === 'library' ? 'notes' : undefined;
     app.home = homeWithPlugin();
     if (page === 'history') { app.history.state = 'ready'; app.history.data = [{ id: 'ev1', at: '2026-11-27T10:00:00.000Z', key: 'notes', item: 'notes', kind: 'on', losers: [], orderProved: true }]; }
-    turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page, fromProfile: true });
+    turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, fromProfile: true });
     await settled();
     await main.answer({
       done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on', report: { tool: 'codex-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],
@@ -4771,7 +4771,7 @@ test('Turn the plugin on pressed from the status-bar menu on Overview, Plugins, 
     else if (page === 'sessions') assert.ok(findById(sessionsPage(app.home), 'outcome-undo'), 'Sessions draws visible Undo button');
   }
   // A press without fromProfile (e.g., Library line) is NOT reported by stillOnFromProfiles even if page were 'profiles'.
-  turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page: 'profiles' });
+  turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' } });
   await settled();
   await main.answer({
     done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on', report: { tool: 'codex-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],
@@ -5190,6 +5190,54 @@ test('Library row one-tool Undo keeps next wording (“Undone: notes is as befor
   await settled();
   assert.equal(app.outcome?.warn, false);
   assert.equal(app.outcome?.text, 'Undone: notes is as before.');
+});
+
+/**
+ * A tool's line's Off of notes in Pi (Change writeIn), Automatic sync off, then its Undo from the band, whose History entry has `shape`
+ * besides `writeIn`. The library still owes Claude Code a write, and Pi the current version: the Undo gave Pi's copy back as it was.
+ * What the band says after it: [warn, text, problems kept back].
+ */
+async function lineUndo(t: TestContext, shape: object) {
+  start();
+  showPage('library');
+  const events: any[] = [];
+  const item = { ...newItem('notes', 'notes'), on: true, except: [] as HarnessId[], hash: 'h2' };
+  const fact: any = { key: 'notes', name: 'notes', copies: {}, on: true, except: [] as HarnessId[], plan: { orderProved: true, keep: [], write: ['claude-cli', 'pi-cli'], remove: [], forget: [], current: [], ownCopy: [] } };
+  app.home = {
+    home: '/home', label: 'Practice',
+    sync: { present: ['claude-cli', 'pi-cli'], managed: ['claude-cli', 'pi-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+    skills: { tools: ['claude-cli', 'pi-cli'], items: [fact], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: { notes: item } },
+    mcp: { tools: ['claude-cli', 'pi-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
+    agents: { tools: ['claude-cli', 'pi-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
+  } as unknown as HomeView;
+  t.mock.method(api, 'history', async () => ({ events, days: 30 }));
+  t.mock.method(api, 'refresh', async () => app.home);
+  t.mock.method(api, 'restore', async (id: string) => {
+    const past = events.find(e => e.id === id);
+    const made = { id: 'on-pi-notes', at: '2026-11-18T09:01:00.000Z', key: 'notes', of: 'skill', item: 'notes', kind: 'on', cause: 'switch', only: 'pi-cli', writeIn: 'pi-cli', losers: [], orderProved: true };
+    if (past) past.undoneBy = made.id;
+    events.push(made);
+    item.except = [];
+    fact.except = [];
+    return { results: [{ item: 'notes', harness: 'pi-cli' as const, outcome: 'written' as const, message: 'Pi has its own copy back, as before.' }], writes: 1, made: [made.id], reloads: [] };
+  });
+  void applyClick({ kind: 'skills', items: ['notes'], rows: [{ kind: 'skills', key: 'notes' }], changes: [{ key: 'notes', on: true, except: ['pi-cli'], seenOn: true, writeIn: 'pi-cli' }], said: 'notes is off in Pi.' });
+  await settled();
+  item.except = ['pi-cli'];
+  fact.except = ['pi-cli'];
+  events.push({ id: 'off-pi-notes', at: '2026-11-18T09:00:00.000Z', key: 'notes', of: 'skill', item: 'notes', kind: 'off', cause: 'switch', ...shape, writeIn: 'pi-cli', losers: [{ tool: 'pi-cli', hash: 'h1' }], orderProved: true });
+  await main.pass({ results: [{ item: 'notes', harness: 'pi-cli', outcome: 'removed', message: 'Removed.' }], writes: 1, made: ['off-pi-notes'], reloads: [] });
+  app.outcome!.act!.run();
+  await settled();
+  return [app.outcome?.warn, app.outcome?.text, app.skillsResult?.results.filter(keptBack)];
+}
+
+test('Undo of a tool’s line’s switch checks only the tool it wrote in, where a write the sync owes is the next pass’s: it says it is as before', async t => {
+  assert.deepEqual(await lineUndo(t, { only: 'pi-cli' }), [false, 'Undone: notes is as before.', []]);
+});
+
+test('Undo of a tool’s line’s switch recorded as keep-outs moved together (exceptOnly) checks only the tool it wrote in too', async t => {
+  assert.deepEqual(await lineUndo(t, { exceptOnly: true, wasExcept: [], nowExcept: ['pi-cli'] }), [false, 'Undone: notes is as before.', []]);
 });
 
 test('Whole-item Undo still checks every managed tool while settling a plugin-held cannot in Claude Code', async t => {

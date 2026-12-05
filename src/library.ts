@@ -620,18 +620,6 @@ export interface Plan {
 
 export type Copies = Partial<Record<HarnessId, HarnessCopy>>;
 
-/**
- * The part of a plan that concerns one harness, which a pass that writes there alone carries out (librarypass.ts PassOptions
- * `writeIn`: a plugin's Put only and its Undo): its write, removal, kept copy and bookkeeping there, and an edit taken in from it or
- * its copy deleted by hand. Every other harness keeps what it holds, an owed write or removal included, for the next pass.
- */
-export function planIn(made: Plan, harness: HarnessId): Plan {
-  const here = (list: HarnessId[]) => list.filter(each => each === harness);
-  return { ...made, takeIn: made.takeIn === harness ? harness : undefined, turnedOffBy: made.turnedOffBy === harness ? harness : undefined,
-    keep: made.keep.filter(each => each.harness === harness), write: here(made.write), remove: here(made.remove), forget: here(made.forget),
-    current: here(made.current), ownCopy: here(made.ownCopy) };
-}
-
 /** The item as a plan settles `takeIn` and `turnedOffBy`: what `plan` checks each harness against, and what `joinCounts` checks holds against. */
 export const planAfter = (item: LibraryItem, copies: Copies, { takeIn, turnedOffBy }: Pick<Plan, 'takeIn' | 'turnedOffBy'>): LibraryItem =>
   ({ ...item, on: item.on && !turnedOffBy, hash: takeIn ? (copies[takeIn] as { hash: string }).hash : item.hash });

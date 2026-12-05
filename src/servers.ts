@@ -203,17 +203,18 @@ type ServerPassOptions = Omit<PassOptions<NeutralServer>, 'pulled'> & { pulled?:
 export async function applyServers(context: ShareContext, tools: HarnessId[], changes: Change[], options: ServerPassOptions = {}): Promise<PassResult> {
   const pulled = options.pulled && new Map([...options.pulled].map(([key, brought]) =>
     [key, 'removed' in brought ? brought : { name: brought.name, content: brought.server }] as const));
-  return releaseKeptDenies(context, tools, await runPass(serverKind, context, tools, changes, { ...options, pulled }));
+  return releaseKeptDenies(context, tools, await runPass(serverKind, context, tools, changes, { ...options, pulled }), options.writeIn);
 }
 
 /**
  * After a pass that ran (`done`): drains the list of Claude Code denies an earlier build's profiles migration kept while a
  * server's entry waited to leave Claude Code (serverstore.ts keptDenies; nothing adds to it now: the migration releases Claude
  * Code's deny at once, as every tool's). Each is cleared once its server is wanted in Claude Code, so it is never left switched
- * off there once it is On. A settings file that can't be read or changed meanwhile keeps the deny for the next pass.
+ * off there once it is On. A settings file that can't be read or changed meanwhile keeps the deny for the next pass, as does a
+ * pass held to another tool (`writeIn`: a tool's line's switch and its Undo), which writes nothing in Claude Code.
  */
-async function releaseKeptDenies(context: ShareContext, tools: HarnessId[], done: PassResult): Promise<PassResult> {
-  const kept = done.stopped || !tools.includes('claude-cli') ? [] : await keptDenies(context.home);
+async function releaseKeptDenies(context: ShareContext, tools: HarnessId[], done: PassResult, writeIn?: HarnessId): Promise<PassResult> {
+  const kept = done.stopped || !tools.includes('claude-cli') || (writeIn && writeIn !== 'claude-cli') ? [] : await keptDenies(context.home);
   if (!kept.length) return done;
   const { library } = await openLibrary(context);
   const wanted = kept.filter(name => { const item = library.items[itemKey(name)]; return !!item && wantedIn(item, 'claude-cli'); });
@@ -356,7 +357,7 @@ export async function restoreServer(context: ShareContext, tools: HarnessId[], e
     if (!serverName) return stopPass('That History entry has no Copilot CLI server name to restore. Nothing was changed.');
     return editCopilotServerSwitch(context, tools, libraryKey('mcp', past.key).key, true, { expectedName: serverName, past, readPlugins });
   }
-  return releaseKeptDenies(context, tools, await restore(serverKind, context, tools, eventId, version));
+  return releaseKeptDenies(context, tools, await restore(serverKind, context, tools, eventId, version), past?.writeIn);
 }
 
 // ---------- For the callers around a pass ----------

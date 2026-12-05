@@ -61,7 +61,7 @@ import { pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
 import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readPluginDetail, resultKey, resultOn, shownDetail, turnFromLine, viewCurrent, wantView, type LineAim, type PluginTarget } from './pluginstate.ts';
 import { pluginTitle, uninstallControl } from './pluginparts.ts';
-import { follows, lineControl, placeWhole, type LineFacts } from './pluginline.ts';
+import { follows, lineControl, placeWhole, placedInLibrary, type LineFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, ownSwitch, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
 import { cantInstallAgain, copyOff, noSingleSwitch, pageOfPart, partOfPage, stateOf, waitsToMove } from './pluginstatus.ts';
@@ -152,17 +152,21 @@ function pluginStrip(plugin: string, marketName: string, installs: InstalledPlug
  * The facts a tool's line on a plugin's item is drawn from (pluginline.ts LineFacts): the home's view, and the Plugins page's,
  * read for it while such a row is open (pluginstate.ts wantView, lineBox), with the listing's source a turn names, and his own names
  * there (`withYours`). Profiles asks them too, without his names, for a held profile's plugin off in a tool (profilespage.ts wayPast).
+ * `knownSource`: the listing's source where the caller knows it (an item's own link: rowPluginFacts); else a tool that lacks the
+ * plugin takes the source of the tools that have it, and where they have it from two marketplaces of one name, which one can't be
+ * told (`box` `ambiguous`).
  */
 export function lineFacts(kind: PartKind, plugin: string, marketName: string, tool: HarnessId, through?: PluginItemAt, installed?: InstalledPlugin, withYours = true, knownSource?: string | null): LineFact {
   wantView(state.home?.readId);
   // Its source as a tool that has it registered spells it, so the listing is this one's where two of one name list the plugin.
   // Passing knownSource === null skips the name-only pluginItems fallback so a canonical row never adopts another same-named marketplace's native install.
-  const known = knownSource !== undefined
-    ? knownSource ?? undefined
-    : through?.install.source ?? installed?.source ?? state.home?.pluginItems?.find(install => install.plugin === plugin && install.marketName === marketName && install.source)?.source;
+  const borrowed = knownSource === undefined && !through && !installed
+    ? state.home?.pluginItems?.filter(install => install.plugin === plugin && install.marketName === marketName && install.source) ?? [] : [];
+  const twoSources = new Set(borrowed.map(install => pluginTargetKey({ ...install, source: install.source! }))).size > 1;
+  const known = knownSource !== undefined ? knownSource ?? undefined : through?.install.source ?? installed?.source ?? borrowed[0]?.source;
   const box = lineBox(plugin, marketName, known, tool), yours = withYours && state.home ? yoursIn(state.home, plugin, marketName, tool, takesPlugins(tool) ? undefined : box.parts?.skillNames) : undefined;
   const dropped = !!box.entry && cantInstallAgain(box.entry, plugin) === 'gone', unknownHere = box.mark === 'unknown';
-  return { tool, kind, plugin, marketName, through, installed, box: box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}),
+  return { tool, kind, plugin, marketName, through, installed, box: twoSources ? 'ambiguous' : box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}),
     ...(dropped ? { dropped } : {}), ...(unknownHere ? { unknownHere } : {}) };
 }
 /** A tool's line's facts as lineFacts reads them: with the listing's source a turn names, and the listing (`entry`) its Uninstall… acts on. */
@@ -173,12 +177,12 @@ const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?
 /**
  * A tool's line on a plugin's item (pluginline.ts lineControl): its words and its controls, the item's switch or a button that
  * names its act, and Uninstall… where the tool has the plugin installed whole (lineUninstall, its question drawn under the line);
- * beside Put only <item> here, the whole plugin's placement as a quiet second act after its words (`alt`); while its click waits or
- * runs, what it is doing, then its result with its Undo (resultLine: pluginstate.ts LineResult). Every button waits its turn in the
- * page's list (turnFromLine). On a tool's tab (`tab`) only that tool's own line has a control, and no Uninstall…: a `turn` (Turn the
- * plugin off / on of an item it loads whole) or a whole-plugin switch applied at once by that tool's own setting alone
- * (switchPluginItem `byTool`), or an item's own switch; every other line says its state (pluginline.ts onTab). `t`: the table a
- * plugin's row is drawn in, whose details Put only keeps open (keepOpenAcross).
+ * beside Put only <item> here, the whole plugin's act as a second act after its words (`alt`); while its click waits or runs, what
+ * it is doing, then its result with its Undo (resultLine: pluginstate.ts LineResult). Every button waits its turn in the page's list
+ * (turnFromLine). On a tool's tab (`t.tool`) every line acts on the tool it names alone, as in the Library, but for two things: a
+ * whole plugin's Off (a `turn`, or a whole-plugin switch) is applied at once by that tool's own setting (switchPluginItem `byTool`),
+ * and the whole plugin's placement into a tool that takes no plugins is not offered (`libraryOnly`: the row says once where it is,
+ * libraryPlacing). `t`: the table a plugin's row is drawn in, whose details Put only keeps open (keepOpenAcross).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t?: Table) {
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
@@ -187,9 +191,9 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const target: PluginTarget = { plugin: facts.plugin, marketName: facts.marketName, source: facts.source ?? (isPluginRow(row) ? pluginRowSource(row, facts.tool) : facts.through?.install.source) };
   const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool, target);
   const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
-    item: { kind: facts.kind, name }, ...(facts.yours?.length ? { yours: facts.yours } : {}), ...(only ? { only } : {}), page: 'library' });
+    item: { kind: facts.kind, name }, ...(facts.yours?.length ? { yours: facts.yours } : {}), ...(only ? { only } : {}) });
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
-  const [uninstall, question] = t?.tool ? [null, null] : lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall')), t);
+  const [uninstall, question] = lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall')), t);
   const entry = facts.entry, listedPlugin = entry?.plugins.find(each => each.name === facts.plugin);
   const toolState = entry && stateOf(entry, facts.plugin, facts.tool);
   const exactListing = viewCurrent() && !!entry && !!listedPlugin && !entry.stale && !entry.problem
@@ -214,7 +218,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     const detail = ready ? shownDetail(detailKey) : undefined;
     if (detail && detail.offered && !detail.problem) offeredItems = detail.offeredItems;
   }
-  const control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(rowSurvivesUninstall ? { rowSurvivesUninstall } : {}), ...(offeredItems ? { offeredItems } : {}), ...(t?.tool ? { tab: t.tool === facts.tool ? 'own' as const : 'other' as const } : {}) });
+  const control = lineControl({ ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(rowSurvivesUninstall ? { rowSurvivesUninstall } : {}), ...(offeredItems ? { offeredItems } : {}), ...(t?.tool ? { tab: true as const } : {}) });
   const singleItem = control.control === 'button' && control.act === 'place' && !!control.only;
   const activeSwitch = control.control === 'switch' && facts.through && !cantSwitch(facts.through) ? facts.through : undefined;
   const whole = activeSwitch ? wholeTurn(activeSwitch) : undefined;
@@ -223,7 +227,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const hover = !busy && control.control === 'none' ? control.title : undefined;
   const parts: DetailPart[] | undefined = !busy && !control.sentence && byNameNote
     ? [{ text: 'Same-name servers', card: byNameNote }, ...(!result && reload ? [{ text: reload }] : [])]
-    : hover && control.sentence ? [{ text: control.sentence, title: hover }, ...(!result && reload ? [{ text: reload }] : [])] : undefined;
+    : hover && control.sentence ? [{ text: control.sentence, title: hover }, ...(!result && reload ? [{ text: reload }] : [])]
+    : !busy && !result && reload && control.sentence ? [{ text: control.sentence }, { text: reload }] : undefined;
   const lead = busy ?? (control.sentence || (byNameNote ? 'Same-name servers' : ''));
   const text = [lead, result ? '' : reload].filter(Boolean).join(' ');
   const controls: (HTMLElement | null)[] = [];
@@ -234,7 +239,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     if (!why) link.title = control.title;
     links.push(link);
   }
-  if (control.control === 'switch' && facts.through) controls.push(pluginItemSwitch(facts.through, row, t?.tool === facts.tool && !ownSwitch(facts.through)));
+  // On any tab, a switch that turns the whole plugin goes by that tool's own setting; an item's own switch keeps its route.
+  if (control.control === 'switch' && facts.through) controls.push(pluginItemSwitch(facts.through, row, !!t?.tool && !ownSwitch(facts.through)));
   // Its state there without a switch: the item's own (pluginswitch.ts onNow: the plugin on, and its own switch where it has one).
   if (facts.through && control.control !== 'switch') {
     controls.push(h('span.tool-switch', hover ? { title: hover } : {}, h('span.tool-switch-word.tool-switch-word-own', {}, itemOn(facts.through) ? 'On' : 'Off')));
@@ -272,6 +278,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const placed = follows(control) ? { plugin: facts.plugin, marketName: facts.marketName } : undefined;
   return {
     text, ...(parts ? { parts } : {}), result, question, alt, follows: placed, itemOnly: singleItem, itemSwitch: !!activeSwitch && !switchNote, switchNote, claudeNote, turns: control.control === 'turn',
+    libraryOnly: !!control.libraryOnly,
     control: shown.length ? h('span.details-tool-actions', {}, shown) : null,
   };
 }
@@ -468,7 +475,7 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
   const lines = tools.map(tool => {
     const at = tool as HarnessId, install = row.installs[at], copy = row.copies[at] ? install : undefined;
     const item: PluginItemAt | undefined = copy && { kind: row.kind, name: row.name, tool: at, install: copy };
-    const reload = state.outcome && outcomeShown(state.outcome, t)
+    const reload = state.outcome && outcomeShown(state.outcome, t) && !bandShowsReloads()
       ? rowReload(state.outcome.reloads, row.kind, itemKey(row.name), at, `${row.plugin}@${row.marketName}`, toolWays()) : '';
     return { tool, line: pluginLine(row, { ...lineFacts(row.kind, row.plugin, row.marketName, at, item, copy ? undefined : install), ...(row.folded?.[at] ? { shownOn: row.folded[at] } : {}) }, reload, t) };
   });
@@ -489,11 +496,23 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
         follows: lines.find(({ line }) => line.follows)?.line.follows?.plugin, switchNotes, notes }), itemCol) : null,
     h(`div.details-tools${showItemColumn ? '.details-tools-plugin' : ''}`, {}, lines.map(({ tool, line }) => h('div.details-tool', {}, h('div.details-tool-head', {},
       h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
-      toolSays(toolLineEl(row, tool, line.parts ?? (line.text ? [{ text: line.text }] : [])), line.alt, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.control), line.result, line.question))));
+      toolSays(toolLineEl(row, tool, line.parts ?? (line.text ? [{ text: line.text }] : [])), line.alt, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.control), line.result, line.question))),
+    libraryPlacing(row, lines.filter(({ line }) => line.libraryOnly).map(({ tool }) => tool as HarnessId)));
 }
 
+/**
+ * On a tool's tab, under an opened row's lines: once, where putting the plugin's items into `tools` (its lines marked `libraryOnly`)
+ * is done, as a link that opens this row in the Library (showRow); none where no line is so marked.
+ */
+const libraryPlacing = (row: ItemRow | PluginRow, tools: HarnessId[]) => (tools.length
+  ? h('p.details-limits.details-note', {}, h('button.inline-link', { type: 'button', id: elId('library-place', row), onclick: () => showRow(kindOf(row), row.key) }, placedInLibrary(tools)))
+  : null);
+/** Whether the header's band shows the result's reload steps itself (resultInHeader, reloadLines unfolded): a line repeats none of them. */
+const bandShowsReloads = () => !!state.outcome?.reloads?.length
+  && (state.shownWhole === state.outcome || reloadAdvice(state.outcome.reloads, toolWays()).items.length < RELOAD_FOLD_FROM);
+
 /** A plugin item's row: its switch (each tool's switch for one item), its name with the plugin's mark, and a mark per tool. */
-function pluginRowEl(t: Table, row: PluginRow, heading: UsedSection = 'plugins') {
+function pluginRowEl(t: Table, row: PluginRow, heading: Role = 'plugins') {
   const id = idOf(row), open = t.view.comparing === id, fileOpen = t.view.openFile?.id === id && !t.view.openFile.occurrenceId, tools = toolsFor(t, kindOf(row)), shown = markTools(t, tools);
   const mark = (tool: Tool) => {
     const key = pluginMarkKey(row, tool as HarnessId);
@@ -520,17 +539,20 @@ function pluginRowEl(t: Table, row: PluginRow, heading: UsedSection = 'plugins')
   ];
 }
 
-/** The plugin items' own section, after the person's own items: counted apart, since they come and go with their plugin. */
-function pluginSection(t: Table, list: PluginRow[]) {
-  if (!list.length) return null;
+/**
+ * The plugin items' own section, after the person's own items: counted apart, since they come and go with their plugin. On a tool's
+ * tab, first the items of his Off in the Library that the tool still has through their plugin (sectionOf `plugins`: `items`).
+ */
+function pluginSection(t: Table, list: PluginRow[], items: ItemRow[] = []) {
+  if (!list.length && !items.length) return null;
   return h('div', { role: 'rowgroup' },
     h('div.ov-section.ov-section-plugins', { role: 'row', 'data-section': 'plugins', 'data-info-block': true },
       h('div.ov-section-label', { role: 'cell' },
-        headingTick(t, 'plugins', 'Only through a plugin', list),
+        headingTick(t, 'plugins', 'Only through a plugin', [...items, ...list]),
         h('strong.ov-section-title', {}, 'Only through a plugin'),
-        h('span.ov-section-count', {}, String(list.length)),
+        h('span.ov-section-count', {}, String(items.length + list.length)),
         infoMark('section-plugins-info', 'Only through a plugin', PLUGIN_HEADING_CARD))),
-    list.flatMap(row => pluginRowEl(t, row)));
+    items.flatMap(skill => row(t, skill, 'plugins')), list.flatMap(row => pluginRowEl(t, row)));
 }
 
 /** The Library's one heading while its Find has text, over its rows (foundRows); rows keep their routine place tags because Results / In your Library does not name Found or Off. Its count is listedRows'. */
@@ -660,13 +682,21 @@ export const itemOf = (skill: ItemRow) => (state.home ? kindSource(state.home, s
 const standingOf = (skill: ItemRow): 0 | 1 | 2 => ({ on: 0, found: 1, off: 2 } as const)[libraryPlace(itemOf(skill))];
 /** The headings, by place. */
 const placeNames = ['On', 'Found', 'Off'] as const;
-/** A heading of a table: On, Found, Off, (on a harness's page) Couldn’t read or Not in it, or (on the Library while its Find has text) its one heading, Results (foundSection). */
-type Role = 'on' | 'found' | 'off' | 'away' | 'unread' | 'results';
+/**
+ * A heading of a table: On, Found, Off, (on a harness's page) Couldn’t read, Not in it, or Only through a plugin (`plugins`: an item
+ * Off in the Library that the tool still has through its plugin, beside the plugins' own rows: pluginSection), or (on the Library
+ * while its Find has text) its one heading, Results (foundSection).
+ */
+type Role = 'on' | 'found' | 'plugins' | 'off' | 'away' | 'unread' | 'results';
 /** Whether presence in `t.tool` can’t be confirmed (`unseen` covers any unreadable file/folder, shared-folder hold, waiting plugin part, away folder, or case clash, with no known personal copy, readable plugin part, or alternate skill load). */
 const unseenHere = (t: Table, skill: ItemRow) => !!t.tool && !!skill.unseen?.[t.tool] && !inTableTool(t, skill);
-/** The heading a row's own state puts it under: on a harness's page, Couldn’t read when presence is unknown; else Off, Not in it, On, or Found. */
+/**
+ * The heading a row's own state puts it under: on a harness's page, Couldn’t read when presence is unknown, and Only through a plugin
+ * for an item Off that the tool has through its plugin (its line says so); else Off, Not in it, On, or Found.
+ */
 const sectionOf = (t: Table, skill: ItemRow): Role =>
-  (unseenHere(t, skill) ? 'unread' : standingOf(skill) === 2 ? 'off' : !inTableTool(t, skill) ? 'away' : standingOf(skill) === 0 ? 'on' : 'found');
+  (unseenHere(t, skill) ? 'unread' : standingOf(skill) === 2 ? (t.tool && throughPluginHere(skill, t.tool) ? 'plugins' : 'off')
+    : !inTableTool(t, skill) ? 'away' : standingOf(skill) === 0 ? 'on' : 'found');
 /** Whether its copies differ so that its Add must ask which copy every tool uses: a found item's only (libraryrow.ts asksWhichCopy). */
 const differs = (skill: ItemRow) => asksWhichCopy(skill);
 /** Copies differ and need a choice, among the items this page is about: on a harness's page, the ones it has. */
@@ -1455,7 +1485,8 @@ function tabOffReaders(t: Table, skill: ItemRow, heading: Role): HarnessId[] | u
 /** A library item's tag after its name, when it isn't plainly on everywhere and its heading doesn't already say it (libraryrow.ts showsPlaceTag, placeTag). */
 function libraryTag(t: Table, skill: ItemRow, heading: Role, open = false) {
   const item = itemOf(skill), tools = toolsFor(t, skill.kind);
-  const tag = showsPlaceTag(heading, skill, item, tools) ? libraryPages[skill.kind].say.placeTag(skill, item, tools, leftOutTools(), heading === 'off', open) : undefined;
+  // Under Only through a plugin its tag says where it is on, as under On.
+  const tag = showsPlaceTag(heading === 'plugins' ? 'on' : heading, skill, item, tools) ? libraryPages[skill.kind].say.placeTag(skill, item, tools, leftOutTools(), heading === 'off', open) : undefined;
   const offReaders = isClaudeSkills(t) ? undefined : tabOffReaders(t, skill, heading);
   const readerHint = offReaders?.length ? `If on, ${readsIt(offReaders)} too` : '';
   const readerTitle = offReaders?.length ? `If on in ${names[t.tool!]}, ${readsIt(offReaders)} from ${names[t.tool!]}’s skills folder too.` : '';
@@ -2789,9 +2820,9 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   // stays under the heading it was under until Put in order, leaving the page, Refresh, a new Find, a filter or Sort change,
   // or Select's batch (app.ts pinnedRows). Under each, its rows in the chosen order (itemrow.ts inOrder), then the rows whose own heading it is.
   const under = (role: Role) => [inOrder(shown.filter(skill => placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins), shown.filter(skill => sectionOf(t, skill) === role)] as const;
-  const on = under('on'), foundHere = under('found'), unread = under('unread'), away = under('away'), off = under('off');
+  const on = under('on'), foundHere = under('found'), viaPlugin = under('plugins'), unread = under('unread'), away = under('away'), off = under('off');
   // Every row drawn, in its order on screen, but the catalog's (pinned rows the chip dropped too): what Select's mode lists (selection.ts).
-  const rowsDrawn = found ?? [...on[0], ...foundHere[0], ...plugins, ...unread[0], ...away[0], ...off[0]];
+  const rowsDrawn = found ?? [...on[0], ...foundHere[0], ...viaPlugin[0], ...plugins, ...unread[0], ...away[0], ...off[0]];
   if (!tool) listDrawn();
   t.selectable = !tool && selecting() ? rowsDrawn.map(selectId) : undefined;
   const unusedShown = view.filter === 'unused' ? listedRows(t).filter((row): row is ItemRow => !isPluginRow(row)) : [];
@@ -2805,7 +2836,7 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
         foundSection(t, found),
         restCatalog!.length ? catalogGroup(t, restCatalog!, { section: 'catalog-more', title: 'More in plugins you don’t have', limit: Math.max(0, view.revealed - exactCatalog.length), left: Math.max(0, inPlugins!.length - view.revealed), showNone: false }) : null]
       : [foundSection(t, found), inPlugins && catalogGroup(t, inPlugins)]
-    : [section(t, 'on', ...on), section(t, 'found', ...foundHere), pluginSection(t, plugins), tool ? section(t, 'unread', ...unread) : null, tool ? section(t, 'away', ...away) : null, section(t, 'off', ...off)];
+    : [section(t, 'on', ...on), section(t, 'found', ...foundHere), pluginSection(t, plugins, viaPlugin[0]), tool ? section(t, 'unread', ...unread) : null, tool ? section(t, 'away', ...away) : null, section(t, 'off', ...off)];
   // Nothing listed: none of the segment's kind here (Find empty), or nothing Find, From and the chip leave, whatever the segment.
   const nothing = shown.length || plugins.length || inPlugins?.length ? null : !view.find.trim() && !all.length && !plugged(t).rows.length && none ? none(t.kinds[0]!)
     : emptyState('search-x', 'Nothing matches', [view.find.trim() ? `“${view.find.trim()}”` : '', view.filter !== 'all' ? `Only: ${chipNames[view.filter]}` : '',
@@ -3085,7 +3116,7 @@ const undoneWords = (name: string, on: boolean, where: string) => (on ? `Undone:
 
 /**
  * Static state in a tool-tab row's switch column when that tool loads the plugin whole (no per-item switch: Claude Code skills,
- * Copilot CLI agents). Its opened line always turns the plugin there (pluginline.ts hasIt, `tab` own), which its hover sends to.
+ * Copilot CLI agents). Its opened line turns the plugin there (pluginline.ts hasIt, on any tab), which its hover sends to.
  */
 function tabWholePluginState(item: PluginItemAt) {
   const on = itemOn(item), plugin = item.install.plugin;
@@ -3582,8 +3613,7 @@ function unusedPluginSkip(row: ItemRow): { label: string; note: string; plugin?:
   const from = `From ${ownTools ? `${fromPlugin} in ${toolsInWords(ownTools)}` : fromPlugin}.`;
   return { label: 'From a plugin', note: `${from}${extra.length ? ` Also in ${andList(extra)}.` : ''} Review it on its own row.`, plugin: fromPlugin, from: true };
 }
-type UsedSection = Role | 'plugins';
-function usedCell(t: Table, row: ItemRow | PluginRow, heading: UsedSection) {
+function usedCell(t: Table, row: ItemRow | PluginRow, heading: Role) {
   if (!reading(t)) return h('div.ov-used.ov-used-pending', { role: 'cell' });
   const figure = figureOf(t, row);
   const facts = usageFactsOf(row);
@@ -3782,9 +3812,9 @@ export function turnTheseOff(clicks: Click[], unusedLeft?: RowKey[]) {
 /**
  * One tool's usage for an opened row (one rule for library and plugin lines): recent use (`used 2 days ago · 28 sessions`) and
  * older recorded dates (`last used 5 weeks ago`) stay inline with the decorative clock; unread faults stay inline (clock only
- * when dated); active tools whose use cannot be read say `use unknown` alone; blank where read and none was seen or not on.
+ * when dated); blank where none was seen, where the tool can't tell, or where it is off.
  */
-function usageLineWords(says: ToolSays | undefined, offEverywhere = false, onHere = false): { text: string; dated: boolean } | undefined {
+function usageLineWords(says: ToolSays | undefined, offEverywhere = false): { text: string; dated: boolean } | undefined {
   const last = says?.last ? `last used ${sinceThen(Date.parse(says.last))}` : '';
   if (says?.sessions) {
     const skipped = says.skipped ? ` · ${plural(says.skipped, 'session file')} couldn’t be read` : '';
@@ -3796,12 +3826,11 @@ function usageLineWords(says: ToolSays | undefined, offEverywhere = false, onHer
   }
   if (offEverywhere) return undefined;
   if (last) return { text: last, dated: true };
-  if (onHere && (!says || says.cantSay)) return { text: 'use unknown', dated: false };
   return undefined;
 }
 /**
  * One tool's figure for a row in its opened details (usageLineWords): decorative clock on dated lines only, never a button;
- * Collecting… and undated unread/unknown states show words alone.
+ * Collecting… and undated unread faults show words alone.
  */
 function usageLine(t: Table, row: ItemRow | PluginRow, tool: Tool, offEverywhere = false) {
   const id = elId('usage', row, tool);
@@ -3809,7 +3838,7 @@ function usageLine(t: Table, row: ItemRow | PluginRow, tool: Tool, offEverywhere
   const facts = reading(t) ? usageFactsOf(row) : undefined;
   if (!facts) return null;
   const says = usageOf(t, row).find(each => each.tool === tool);
-  const shown = usageLineWords(says, offEverywhere, onIn(facts, [tool as HarnessId]).length > 0);
+  const shown = usageLineWords(says, offEverywhere);
   return shown ? h('span.details-usage', { id }, shown.dated ? icon('history', 12, 'tone-muted') : null, shown.text) : null;
 }
 /** A tool's words on its line (line, alt links, usage), wrapping without clipping. */
@@ -3926,8 +3955,8 @@ function offCard(readersNote = ''): string {
   return [`Kept in Central Knot with its versions, switched off. Where a tool still has it, its row says so${left}.`, readersNote].filter(Boolean).join(' ');
 }
 
-const roleLabel = (t: Table, role: Role) =>
-  (role === 'away' ? `Not in ${names[t.tool!]}` : role === 'unread' ? 'Couldn’t read' : placeNames[role === 'on' ? 0 : role === 'found' ? 1 : 2]);
+const roleLabel = (t: Table, role: Role) => (role === 'away' ? `Not in ${names[t.tool!]}` : role === 'unread' ? 'Couldn’t read' : role === 'plugins' ? 'Only through a plugin'
+  : placeNames[role === 'on' ? 0 : role === 'found' ? 1 : 2]);
 
 /** Quiet inline heading cue on a tool tab for committed rows pinned under a prior heading or counted here while still pinned elsewhere (never Library, never pending clicks). */
 function movedHeadingNote(t: Table, moved: ItemRow[], elsewhere: ItemRow[], role: Role) {
@@ -4060,7 +4089,9 @@ function rowPluginFacts(skill: ItemRow, tool: Tool) {
   if (through) return lineFacts(kind, through.install.plugin, through.install.marketName, tool as HarnessId, through);
   const link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
   if (!plugin || !marketName) return undefined;
-  if (skill.getsWithPlugin?.includes(tool)) return lineFacts(kind, plugin, marketName, tool as HarnessId);
+  // Its own link names the listing where it proves one (canonicalPluginSource); else the tools' installs decide (lineFacts).
+  const item = inLibrary(itemOf(skill)), own = (item && canonicalPluginSource(skill, item, plugin, marketName)) ?? undefined;
+  if (skill.getsWithPlugin?.includes(tool)) return lineFacts(kind, plugin, marketName, tool as HarnessId, undefined, undefined, true, own);
   if (!skill.copies[tool] && pluginKindNotLoaded(skill.kind, skill, tool)) {
     const installed = state.home?.pluginItems?.find(entry => entry.tool === tool && entry.plugin === plugin && entry.marketName === marketName);
     return lineFacts(kind, plugin, marketName, tool as HarnessId, undefined, installed);
@@ -4068,7 +4099,7 @@ function rowPluginFacts(skill: ItemRow, tool: Tool) {
   if (takesPlugins(tool) || skill.on) return undefined;
   // A tool that takes no plugins, the item Off, where none of the plugin's items is placed (its box on the plugin's page unticked:
   // after a placement's Undo they are in the Library, Off): its line puts them there again. On, its own switch is its line.
-  const facts = lineFacts(kind, plugin, marketName, tool as HarnessId);
+  const facts = lineFacts(kind, plugin, marketName, tool as HarnessId, undefined, undefined, true, own);
   return typeof facts.box === 'object' && !facts.box.ticked && !facts.box.off ? facts : undefined;
 }
 
@@ -4091,8 +4122,12 @@ function mismatchesCanonical(skill: ItemRow, item: LibraryItem, plugin: string, 
   return !!item.source && ((!!sw && !sw.entry) || (!!entryId && entryId !== item.source));
 }
 
-/** Quiet "Put <plugin>’s items here" alternate beside an active canonical plugin-linked row's ordinary switch in an unticked no-native-plugin tool. */
-function placeWholeAlt(skill: ItemRow, tool: Tool) {
+/**
+ * "Put all of <plugin>’s items here" beside an active canonical plugin-linked row's ordinary switch in an unticked no-native-plugin
+ * tool; on a tool's tab (`t.tool`) not offered, its line only marked `libraryOnly` (its pass and its Undo can write in other tools:
+ * the row says once where it is done, libraryPlacing).
+ */
+function placeWholeAlt(t: Table, skill: ItemRow, tool: Tool) {
   const item = inLibrary(itemOf(skill)), at = item && !takesPlugins(tool) && !throughPluginHere(skill, tool) ? toolSwitch(skill, item, tool) : 'none';
   if (!item?.on || (at !== 'switch' && at !== 'own-copy')) return undefined;
   const link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
@@ -4102,10 +4137,11 @@ function placeWholeAlt(skill: ItemRow, tool: Tool) {
   if (!proven && facts.entry && mismatchesCanonical(skill, item, plugin, marketName, facts.entry)) return undefined;
   const whole = placeWhole(facts);
   if (!whole) return undefined;
+  if (t.tool) return { libraryOnly: true as const };
   const busy = lineBusy(plugin, marketName, tool as HarnessId);
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
   const aim: LineAim = { home: state.home!.home, source: facts.source!, marketName, plugin, tool: tool as HarnessId, act: 'place',
-    item: { kind: facts.kind, name: nameOf(skill) }, ...(facts.yours?.length ? { yours: facts.yours } : {}), page: 'library' };
+    item: { kind: facts.kind, name: nameOf(skill) }, ...(facts.yours?.length ? { yours: facts.yours } : {}) };
   const alt = smallAction(whole.alt.label, elId('line-all', skill, tool), () => turnFromLine(aim), '.details-tool-alt.details-tool-whole', off);
   if (!off) alt.title = whole.title;
   return { alt, busy, follows: { plugin, marketName }, target: { plugin, marketName, source: facts.source } };
@@ -4129,27 +4165,29 @@ function itemPluginTarget(skill: ItemRow, item: LibraryItem | undefined): Plugin
  */
 function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
   text?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null;
-  question?: HTMLElement | null; alt?: HTMLElement | null;
+  question?: HTMLElement | null; alt?: HTMLElement | null; libraryOnly?: boolean;
   follows?: { plugin: string; marketName: string }; itemOnly?: boolean; itemSwitch?: boolean; switchNote?: string; claudeNote?: string; ownNote?: string;
 } {
   const plugged = rowPluginFacts(skill, tool), through = plugged?.through;
-  const reload = state.outcome && outcomeShown(state.outcome, useTableShown())
+  const reload = state.outcome && outcomeShown(state.outcome, useTableShown()) && !bandShowsReloads()
     ? rowReload(state.outcome.reloads, toItemKind(skill.kind), through ? itemKey(through.name) : skill.key, tool as HarnessId, through ? `${through.install.plugin}@${through.install.marketName}` : undefined, toolWays()) : '';
   if (plugged) return pluginLine(skill, plugged, reload, t);
   const lib = libraryPages[skill.kind], own = skill.ownPart?.[tool], item = inLibrary(itemOf(skill));
   const canClear = tool === 'copilot-cli' && !throughPluginHere(skill, tool) && !!copilotClearName(skill);
   const parts = lib.say.detailLine(skill, item, tool, names[tool], own, canClear);
   const ownNote = own?.length && !parts.some(part => part.card) ? lib.words.own(own, names[tool]) || undefined : undefined;
-  // On a tool's tab no line but that tool's own turns a plugin (pluginline.ts onTab): no whole placement in another tool there.
-  const whole = t.tool ? undefined : placeWholeAlt(skill, tool);
+  // The whole placement beside its switch (placeWholeAlt), `offered` in the Library; on a tool's tab not offered (`libraryOnly`): no
+  // Put only folded in (itemOnly), no following said, nothing running.
+  const whole = placeWholeAlt(t, skill, tool), offered = whole && 'follows' in whole ? whole : undefined;
   const hasLibSwitch = !throughPluginHere(skill, tool) && !!item && toolSwitch(skill, item, tool) === 'switch' && !isObservedOpenCodeReader(skill, item, tool);
-  const itemOnly = !!(whole && !whole.busy && hasLibSwitch && item.except.includes(tool as HarnessId)
+  const itemOnly = !!(offered && !offered.busy && hasLibSwitch && item.except.includes(tool as HarnessId)
     && !skill.switchedOff?.includes(tool) && harnessIs(skill, item, tool) === 'kept-out');
-  if (whole?.busy) parts.push({ text: whole.busy });
+  if (offered?.busy) parts.push({ text: offered.busy });
   if (reload) parts.push({ text: reload });
   return {
     parts, control: throughPluginHere(skill, tool) ? null : libraryHarnessSwitch(t, lib, skill, tool),
-    result: resultLine(skill, tool, whole?.target ?? itemPluginTarget(skill, item)), itemOnly, itemSwitch: hasLibSwitch && !itemOnly, ownNote, ...(whole ? { alt: whole.alt, follows: whole.follows } : {}),
+    result: resultLine(skill, tool, offered?.target ?? itemPluginTarget(skill, item)), itemOnly, itemSwitch: hasLibSwitch && !itemOnly, ownNote,
+    ...(offered ? { alt: offered.alt, follows: offered.follows } : {}), libraryOnly: !!whole && !offered,
   };
 }
 
@@ -4157,11 +4195,11 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
  * A tool's own switch for an On item, clicked (THE TOOL SWITCH, libraryrow.ts toolSwitch): kept out there, or let in. The home is
  * looked at again first with no pass run (the look), so a refused click changes nothing; the click is refused unless the tool is
  * still here and its switch stands as `drawn` (libraryrow.ts switchDrawn) and `still` holds; else the row's own click
- * (rowClicks.inHarness) and sentence, or `said`'s (and on its Undo, History's). Sent by the Library's opened row, and by a plugin's
- * page (pluginpage.ts renderCell, clashMeta), whose `still` reads its plugin again.
+ * (rowClicks.inHarness) and sentence, or `said`'s (and on its Undo, History's). Sent by an opened row's line (`line`: written in its
+ * tool alone, types.ts Change writeIn), and by a plugin's page (pluginpage.ts renderCell, clashMeta), whose `still` reads its plugin again.
  */
 export function flipInHarness(kind: PageKind, key: string, name: string, tool: string, drawn: SwitchDrawn,
-  more: { still?: () => Promise<boolean>; said?: Click['said'] } = {}) {
+  more: { still?: () => Promise<boolean>; said?: Click['said']; line?: true } = {}) {
   void applyClick(async () => {
     setHome(await window.centralKnot.look());
     // Always run `still` (a plugin's page reads its plugins again) so own-copy clashes and box counts refresh even on a refusal.
@@ -4169,14 +4207,15 @@ export function flipInHarness(kind: PageKind, key: string, name: string, tool: s
     const row = rowByKey(kind, key), item = row && inLibrary(itemOf(row)), now = row && switchDrawn(row, item, tool), out = !drawn.out;
     const stands = !!item?.on && !!state.home?.[kind].tools.includes(tool as HarnessId) && now?.at === drawn.at && now.is === drawn.is && now.out === drawn.out && still;
     if (!row || !item || !stands) return { page: state.page, item: name, warn: true, band: true, refused: true, text: `${name} changed since the page was read. Nothing was changed.` };
-    return { kind, items: [name], rows: [{ kind, key }], changes: [rowClicks.inHarness(row, item, tool, out)], ...(more.said ? { undoSentence: true } : {}),
+    return { kind, items: [name], rows: [{ kind, key }], changes: [{ ...rowClicks.inHarness(row, item, tool, out), ...(more.line ? { writeIn: tool as HarnessId } : {}) }], ...(more.said ? { undoSentence: true } : {}),
       said: more.said ?? ((notIn: HarnessId[]) => libraryPages[kind].say.said.inHarness(name, tool, out, notIn.includes(tool as HarnessId), !!pluginOf(row.fromSource?.link ?? ''))) };
   });
 }
 
 /**
- * One harness's own switch for a library item: on an On row, off keeps it out and on lets it in again; on an Off row (not
- * plugin-sourced), on turns it on in that tool only. Found items keep their row's Add.
+ * One harness's own switch for a library item, on its line in an opened row: on an On row, off keeps it out and on lets it in again;
+ * on an Off row (not plugin-sourced), on turns it on in that tool only; either written in that tool alone (types.ts Change writeIn),
+ * its Undo too. Found items keep their row's Add.
  */
 function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: Tool) {
   const item = inLibrary(itemOf(skill)), own = lib.tool?.(skill, tool as HarnessId) ?? null, at = toolSwitch(skill, item, tool);
@@ -4194,7 +4233,7 @@ function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: 
       const now = rowByKey(skill.kind, skill.key);
       return lib.say.said.onOnly(name, tool, notIn.includes(tool as HarnessId), now, toolsFor(t, skill.kind), now && itemOf(now), { leftOut: leftOutTools() });
     };
-    const onHere: Click = { kind: skill.kind, items: [name], rows: [rowKey(skill)], changes: [rowClicks.onOnly(skill, item, tool)], said };
+    const onHere: Click = { kind: skill.kind, items: [name], rows: [rowKey(skill)], changes: [{ ...rowClicks.onOnly(skill, item, tool), writeIn: tool as HarnessId }], said };
     const turnHere = () => {
       pinRow(t, skill);
       click(onHere);
@@ -4209,13 +4248,14 @@ function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: 
   const flipHere = { kind: skill.kind, changes: [rowClicks.inHarness(skill, item, tool, !out)] };
   return h('span.details-tool-actions', {}, own, h('span.tool-switch', {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, word),
     toggle({ on: !out, disabled: writeOff(kindStops(skill.kind)), id: elId('enable', skill, tool), label, attrs: endsOnHover(label, () => [flipHere]),
-      onchange: () => { pinRow(t, skill); flipInHarness(skill.kind, skill.key, name, tool, switchDrawn(skill, item, tool)); } })));
+      onchange: () => { pinRow(t, skill); flipInHarness(skill.kind, skill.key, name, tool, switchDrawn(skill, item, tool), { line: true }); } })));
 }
 
 /**
  * A tool's own switch for a library item, in words (THE TOOL SWITCH's `switch`): the word beside it and its label, its state there and
  * what a click does, and the tools that read the copy it writes or removes there (`readBy`; `readers`, that sentence alone, which a
- * tab's switch keeps while its click is out); an opened row's line
+ * tab's switch keeps while its click is out), and on, that turning it off there gives each of them it is wanted in a copy of its own
+ * (skills.ts anotherWay: a reader keeps what it reads); an opened row's line
  * (libraryHarnessSwitch) and a tool's tab (tabSwitch) say the same. Kept out, yet loading a copy Central Knot doesn't write there (a
  * take leaves his so: library.ts TAKE), its own or another tool's: said beside the switch, never as Off.
  */
@@ -4226,7 +4266,10 @@ function toolSwitchWords(lib: LibraryPage, skill: ItemRow, item: LibraryItem, to
   const out = item.except.includes(tool as HarnessId), loads = loadingIn(skill, item, [tool]);
   const runs = loads.own.length ? 'its own copy' : loads.another.length ? 'another way' : undefined;
   const plugin = !!pluginOf(skill.fromSource?.link ?? ''), now = out ? (plugin ? (runs ? `running ${runs}` : 'off') : `kept out${runs ? `, running ${runs}` : ''}`) : 'on';
-  const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy, plugin), readers].filter(Boolean).join(' ');
+  const keeps = out ? [] : reading.filter(each => !item.except.includes(each)).map(each => names[each]);
+  const given = keeps.length === 1 ? `Turning it off here gives ${keeps[0]} its own copy, so ${keeps[0]} keeps it.`
+    : keeps.length ? `Turning it off here gives ${andList(keeps)} their own copies, so they keep it.` : '';
+  const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy, plugin), readers, given].filter(Boolean).join(' ');
   return { word: runs ? sentence(runs) : out ? 'Off' : 'On', readers, label };
 }
 
@@ -4348,6 +4391,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
     headCard && (tools.length > 1 || !!linkedPlugin || switchNotes.length > 0 || notes.length > 0 || showItemColumn)
       ? toolsHead(elId('shared', skill), headCard, itemCol) : null,
     h(`div.details-tools${showItemColumn ? '.details-tools-plugin' : ''}`, {}, lines.map(([tool, line]) => toolRow(tool, line, openCodeRendered && tool === 'claude-cli')), usageElsewhere(t, skill)),
+    libraryPlacing(skill, lines.filter(([, line]) => line.libraryOnly).map(([tool]) => tool as HarnessId)),
     folds.length ? h('div.details-folds', {}, folds) : null,
     skill.fromSource ? fromSourceLine(skill, skill.fromSource) : null,
     remove ? h('div.details-actions.details-danger', {}, remove) : null);
