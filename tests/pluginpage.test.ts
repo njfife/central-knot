@@ -994,7 +994,8 @@ test('Plugin page handles constructor skill key in empty Library, surfaces front
   assert.deepEqual(findAll(fallback, el => !!el.attrs['data-key']).map(el => el.attrs['data-key']), ['mcp:orphan'], 'only unmatched residual line falls back to Its items');
 });
 
-test('A waiting item’s row carries the page’s own Update beside its words, named as the header names it, its words leaving the act to it; a row with nothing to bring in has none', () => {
+test('A waiting item’s row carries the page’s own Update beside its words, named as the header names it, its words leaving the act to it; a row with nothing to bring in has none', async () => {
+  const { updateOps } = await import('../src/pluginparts.ts');
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   setup(tools);
   state.page = 'plugins';
@@ -1021,12 +1022,18 @@ test('A waiting item’s row carries the page’s own Update beside its words, n
     const draft = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!, polish = findNode(page, el => el.attrs['data-key'] === 'skill:polish')!;
     const inline = findById(draft, 'pupdate-item-0-trio-skill-draft')!;
     assert.deepEqual([textOf(inline), textOf(findById(page, 'pupdate-0-trio')), inline.attrs.title, findNode(draft, el => el.className.includes('plugin-part-note'))],
-      ['Update Library items', 'Update in Pi and OpenCode', findById(page, 'pupdate-0-trio')!.attrs.title, undefined]);
+      ['Update Library items', 'Update Library items', findById(page, 'pupdate-0-trio')!.attrs.title, undefined]);
     assert.ok(findNode(draft, el => el.className.includes('plugin-part-actions') && !!findById(el, 'pupdate-item-0-trio-skill-draft')), 'among the row’s actions, outside its file toggle');
     assert.equal(findNode(polish, el => (el.id ?? '').startsWith('pupdate-item-')), undefined);
     const readOnly = renderPage({ ...base, canWrite: false, marketplaces: [switched] }, switched);
     assert.deepEqual([findById(readOnly, 'pupdate-item-0-trio-skill-draft'), textOf(findNode(findNode(readOnly, el => el.attrs['data-key'] === 'skill:draft')!, el => el.className.includes('plugin-part-note')))],
       [undefined, 'An update is ready: Update brings it in'], 'a home that can’t be written offers no Update, and its words say what Update does');
+    // No tool here holds its items: their read runs in the first item tool (Pi), which gets none of them, so no tool is named.
+    const unheld: MarketplaceView = { ...switched, items: { trio: { ...switched.items!.trio!, on: {}, of: {} } } };
+    const ops = updateOps({ ...base, marketplaces: [unheld] }, unheld, unheld.plugins[0]!);
+    const panel = findById(renderPage({ ...base, marketplaces: [unheld] }, unheld), 'pupdate-0-trio')!;
+    assert.deepEqual([ops.map(op => [op.tool, op.action]), textOf(panel), panel.attrs.title],
+      [[['pi-cli', 'update-items']], 'Update Library items', 'Brings its Library items up to date from the plugin now; History can undo each.']);
   } finally { setRenderer(() => {}); }
 });
 
@@ -2087,7 +2094,7 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   market.opened.delete('/markets/team\u0000audit-kit\u0000skills\u0000skills/audit-check');
   market.opened.delete('/markets/team\u0000audit-kit\u0000agents\u0000agents/reviewer.md');
   const cssW14 = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  assert.match(cssW14, /\.plugin-part-actions\s*>\s*\.plugin-part-link\s*\{[^}]*color:\s*var\(--ink-soft\)[^}]*white-space:\s*nowrap/, 'Open in the Library uses muted secondary ink and nowrap');
+  assert.match(cssW14, /\.plugin-part-actions\s*>\s*\.plugin-part-link\s*\{[^}]*white-space:\s*nowrap/, 'Open in the Library stays on one line');
   assert.match(cssW14, /\.plugin-page\s+\.plugin-file-sticky\s*\{[^}]*display:\s*flex[^}]*position:\s*sticky/, 'sticky preview title with close is visible at all heights');
   assert.match(cssW14, /\.plugin-parts\s+li\.open:not\(\.plugin-file-doc\)\s+\.plugin-part-what/, 'detail skill/agent preview keeps row description clamped so sticky bar stays in view');
   const shortMedia = cssW14.slice(cssW14.indexOf('@media (max-height: 600px)'));
@@ -2527,7 +2534,7 @@ test('Plugin page file rows: differing-copy warning sits outside file toggle bes
   };
   market.details.set('/markets/team\u0000tracker', { reading: false, value: detail });
 
-  // 1. Writable multi-tool update (Claude Code + Copilot CLI + Pi items): differs warning is OUTSIDE toggle, Update names all 3 tools and carries irreversible notice.
+  // 1. Writable multi-tool update (Claude Code + Copilot CLI + Pi items): differs warning is OUTSIDE toggle, Update counts the 2 whole installs beside Library items and carries irreversible notice.
   const page = renderPage({ ...v0, marketplaces: [sw] }, sw, 0);
   const triageToggle = findById(page, 'pfile-0-skills-triage')!;
   assert.doesNotMatch(textOf(triageToggle), /differs from the marketplace’s copy/, 'differs warning moved out of file toggle button');
@@ -2536,7 +2543,7 @@ test('Plugin page file rows: differing-copy warning sits outside file toggle bes
   assert.ok(differsWrap, 'sibling .plugin-part-differs exists on row');
   assert.match(textOf(differsWrap), /Copilot CLI \(2\.0\.0\) differs from the marketplace’s copy/);
   const differsUpdate = findById(differsWrap, 'pfile-0-skills-triage-update')!;
-  assert.equal(textOf(differsUpdate), 'Update whole plugin in 3 tools', 'mixed whole + items plan labels item-row Update with the panel’s tools');
+  assert.equal(textOf(differsUpdate), 'Update plugin (2 tools) and Library items', 'mixed whole + items plan names the plugin’s whole installs and its Library items');
   assert.match(differsUpdate.attrs.title ?? '', /An update can’t be undone\./);
 
   // 2. Row with both differs AND line.state === 'update' (UPDATE_DOES): no duplicate Update button in .plugin-part-actions!
@@ -3242,7 +3249,7 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     const itemOp = { source: '/m', marketName: 'team', plugin: 'clash-kit', tool: 'pi-cli' as const, action: 'update-items' as const };
     assert.equal(textOf(updateButton([wholeOp], 'u1', { row: true, itemRow: true }) as unknown as FakeNode), 'Update whole plugin in Claude Code');
     assert.equal(textOf(updateButton([itemOp], 'u2', { row: true, itemRow: true }) as unknown as FakeNode), 'Update Library items');
-    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true, itemRow: true }) as unknown as FakeNode), 'Update whole plugin in Claude Code and Pi');
+    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true, itemRow: true }) as unknown as FakeNode), 'Update plugin (Claude Code) and Library items');
     assert.equal(textOf(updateButton([wholeOp], 'u4') as unknown as FakeNode), 'Update in Claude Code');
     // Disabled clash buttons remain in strip with real reason.
     const roPage = renderPage({ ...b, canWrite: false, reason: 'Preview only', marketplaces: [sw] }, sw);
@@ -4350,12 +4357,12 @@ test('Update-waiting unified rows omit redundant waiting note when Library updat
     const rnRow = rowOf('release-notes');
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('plugin-part-note')), undefined, 'update-waiting row omits redundant An update is ready when Library update is beside it');
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('row-file-btn')), undefined, 'unified row has zero .row-file-btn controls');
-    assert.equal(textOf(findById(rnRow, 'pfile-0-skills-release-notes-update')!), 'Update whole plugin in 3 tools');
+    assert.equal(textOf(findById(rnRow, 'pfile-0-skills-release-notes-update')!), 'Update plugin (Claude Code) and Library items');
 
     // Off update-waiting row keeps "Off" alone (omitting redundant "An update is ready").
     const offRow = rowOf('off-waiting');
     assert.equal(textOf(findNode(offRow, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'Off');
-    assert.equal(textOf(findById(offRow, 'pupdate-item-0-rel-skill-off-waiting')!), 'Update whole plugin in 3 tools');
+    assert.equal(textOf(findById(offRow, 'pupdate-item-0-rel-skill-off-waiting')!), 'Update plugin (Claude Code) and Library items');
 
     // Whole-only plan (items.ready = false) MUST keep "An update is ready: Update brings it in" because no adjacent button updates Library items!
     const wholeOnlyEntry: MarketplaceView = { ...sw, items: { rel: { ...sw.items!.rel!, ready: undefined } } };
@@ -4444,9 +4451,12 @@ test('Update-waiting unified rows omit redundant waiting note when Library updat
     assert.ok(findById(residualPanel, 'file-close-skills-residual-gone'), 'residual fallback panel keeps its own close button');
     dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false });
 
-    // CSS assertions: muted Open in the Library link + wrapping track-constrained row Update buttons.
+    // CSS assertions: Open in the Library in the page's link colour (.inline-link's; no colour of its own, none on hover or focus)
+    // + wrapping track-constrained row Update buttons.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-    assert.match(css, /\.plugin-part-actions\s*>\s*\.plugin-part-link\s*\{[^}]*color:\s*var\(--ink-soft\)[^}]*white-space:\s*nowrap/);
+    const linkRules = [...css.matchAll(/([^{}]*\.plugin-part-actions\s*>\s*\.plugin-part-link[^{}]*)\{([^}]*)\}/g)].map(([, selector, body]) => [selector!.trim(), body!.trim()]);
+    assert.deepEqual(linkRules.filter(([, body]) => /(^|;|\s)color:/.test(body!)), [], 'Open in the Library takes .inline-link’s colour');
+    assert.ok(linkRules.some(([selector, body]) => /:focus-visible/.test(selector!) && /text-decoration:\s*underline/.test(body!)), 'keyboard focus underlines it');
     assert.match(css, /\.plugin-part-actions\s*>\s*\.btn\s*\{[^}]*white-space:\s*normal/);
     assert.match(css, /\.plugin-parts\s+li\s*>\s*\.plugin-part-differs\s*>\s*\.btn\s*(?:,\s*\.plugin-part-actions\s*>\s*\.btn\s*)?\{[^}]*white-space:\s*normal/);
   } finally {

@@ -145,8 +145,8 @@ test('A session-only tool’s cell is a mark: its hover says where that tool’s
     { words: '—', tone: 'muted', title: 'In Antigravity. Sign-in shows only inside a session.' },
   ]);
   assert.deepEqual(tools.map(tool => cellSays(tool, row('notes', 'stdio', tools), undefined, false)), [
-    { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Local server.' },
-    { words: 'Local', tone: 'muted', title: 'In Antigravity. Local server.' },
+    { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Runs on this computer. Central Knot doesn’t check this server here.' },
+    { words: 'Local', tone: 'muted', title: 'In Antigravity. Runs on this computer. Central Knot doesn’t check this server here.' },
   ]);
 });
 
@@ -1118,7 +1118,7 @@ test('Copilot per-copy eligibility uses Copilot’s own copy metadata: Off first
   // while remote/plugin/builtin copies say In a session with copy-accurate hover; eligible copies show Not checked.
   assert.deepEqual(cellSays('copilot-cli', byName('off-remote'), undefined, true), { words: 'Off in Copilot CLI', tone: 'muted', need: false });
   assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true), { words: 'Not checked', tone: 'muted' });
-  assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true, true), { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Local server.' });
+  assert.deepEqual(cellSays('copilot-cli', byName('div-stdio'), undefined, true, true), { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Runs on this computer. Central Knot doesn’t check this server here.' });
   assert.deepEqual(cellSays('copilot-cli', byName('no-url'), undefined, true), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth no-url' });
   assert.deepEqual(cellSays('copilot-cli', byName('unknown-copy'), undefined, true), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth unknown-copy' });
   assert.deepEqual(cellSays('copilot-cli', byName('missing-url-flag'), undefined, true), { words: '—', tone: 'muted', title: 'In Copilot CLI. Sign in inside a session: /mcp auth missing-url-flag' });
@@ -1996,7 +1996,7 @@ test('W10: persisted MCP sign-in validation, caps, plugin digest invalidation, f
     home: '/h',
     columns: { 'copilot-cli': { at: '2026-11-29T10:00:00Z', answer: { servers: { plain: { is: 'connected' } } }, asked: [cellKey(copilotRemote, copilotRemote.cells['copilot-cli']!)], version: '1.0.114' } },
   };
-  assert.deepEqual(cellNow(checkedCopilot, 'copilot-cli', copilotLocal, false, true), { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Local server.' });
+  assert.deepEqual(cellNow(checkedCopilot, 'copilot-cli', copilotLocal, false, true), { words: 'Local', tone: 'muted', title: 'In Copilot CLI. Runs on this computer. Central Knot doesn’t check this server here.' });
 
   // Strict validation: rejects non-checkable tool, invalid outcome, bad ISO, bad Copilot key, strips extra fields, deduplicates keeping newest.
   const validKey = JSON.stringify(['oauth', 'oauth', 'h#1 ']);

@@ -1143,7 +1143,7 @@ test('item-only tool (Pi & Antigravity) renders active partial switch with items
     assert.ok(aboutCard.includes('Put a plugin’s skills, agents and MCP servers in Pi.'));
     assert.ok(aboutCard.includes('Pi’s own packages stay as they are.'));
 
-    // Active item-only row: striped switch, itemsOnWords, whyNoneIn + clashes infoMark, Update in Pi, NO Uninstall…, NO Its page.
+    // Active item-only row: striped switch, itemsOnWords, whyNoneIn + clashes infoMark, Update Library items, NO Uninstall…, NO Its page.
     const sw = findById(rendered, harnessSwitchId('/m1', 'mixed-kit'))!;
     assert.equal(sw.classList.contains('switch-partial'), true, 'mixed-clash row switch is partial/striped');
     const stateEl = findNode(rendered, el => el.classList.contains('harness-plugin-state'))!;
@@ -1151,7 +1151,7 @@ test('item-only tool (Pi & Antigravity) renders active partial switch with items
     const whyCard = findById(rendered, 'harness-plugin-why-team-mixed-kit-card')!;
     assert.match(textOf(whyCard), /triage: you keep your own skill by that name/);
     assert.match(textOf(whyCard), /Pi has its own local-own\./);
-    assert.equal(textOf(findById(rendered, 'harness-plugin-update-mixed-kit@team')), 'Update in Pi');
+    assert.equal(textOf(findById(rendered, 'harness-plugin-update-mixed-kit@team')), 'Update Library items');
     assert.equal(findById(rendered, harnessUninstallId('/m1', 'mixed-kit')), undefined, 'item-only has no Uninstall…');
     assert.equal(findById(rendered, harnessPageId('/m1', 'mixed-kit')), undefined, 'item-only home omits Its page on active row');
 
