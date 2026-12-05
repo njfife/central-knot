@@ -97,7 +97,7 @@ Object.assign(globalThis, {
 });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first, before matrix.ts.
 await import('../src/settingspage.ts');
-const { drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, rerender, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
+const { claimWaitingOutcome, drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, rerender, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
 const { h, runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, closeFilesList, emptyList, findInHome, flipInHarness, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, showRow, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { offsetsNow } = await import('../src/places.ts');
@@ -349,7 +349,7 @@ test('tool tab draws this tool’s mark only where it says more than the row’s
   assert.deepEqual([markOn('opencode-cli'), markOn('codex-cli')], [[['opencode-cli', 'another-way', false]], [['codex-cli', 'kept-out', false]]]);
   // OpenCode reads Claude Code's folder (readBy), so keeping alpha out of Claude Code says so before the click.
   assert.equal(findById(tabTree, 'switch-skills-alpha')!.attrs['aria-label'],
-    'alpha in Claude Code: on. Click to keep it out of Claude Code: its copy there goes, and Central Knot keeps it. OpenCode reads it from there too.');
+    'alpha in Claude Code: on. Click to keep it out of Claude Code: its copy there goes, and Central Knot keeps it. OpenCode reads it from there too. Turning it off here gives OpenCode its own copy, so OpenCode keeps it.');
   assert.equal(findById(tabTree, 'switch-skills-off-one')!.attrs['aria-label'], 'off-one in Claude Code: off. Click to turn it on in Claude Code only.');
   assert.equal(findAll(pluginRow, el => el.attrs.role === 'switch').length, 0, 'Claude Code plugin skill row omits a misleading per-skill switch');
   const pluginState = findNode(pluginRow, el => el.classList.contains('tab-state'))!;
@@ -2040,7 +2040,7 @@ test('Put only on Pi’s line of a plugin’s skill sends the item by its key in
   pluginsView = null;
 });
 
-test('Put only on Claude Code’s line of a plugin’s skill installed in Copilot CLI alone says prospectively If placed here, OpenCode reads it too in both line text and tooltip', async () => {
+test('Put only on Claude Code’s line of a plugin’s skill installed in Copilot CLI alone says Not installed, and on its hover that OpenCode reads it too if on', async () => {
   const pluginItems: HomeView['pluginItems'] = [{ tool: 'copilot-cli', plugin: 'kit', source: '/market', marketName: 'team', version: '2.0.0', off: false, listed: true,
     items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage', keyName: 'triage' }] }];
   const home = { ...makeFiveToolHome([], {}, pluginItems), readId: 43 } as HomeView;
@@ -2064,7 +2064,7 @@ test('Put only on Claude Code’s line of a plugin’s skill installed in Copilo
   const claudeHead = findAll(tree, el => el.classList.contains('details-tool-head')).find(el => textOf(el).includes('Claude Code'));
   const lineText = textOf(findNode(claudeHead, el => el.classList.contains('details-tool-line')));
   assert.deepEqual([put?.attrs.role, put?.attrs['aria-label'], lineText, put?.attrs.title],
-    ['switch', 'Put only triage here', 'If placed here, OpenCode reads it too', 'Puts only triage into Claude Code, following kit. If placed here, OpenCode reads it too.']);
+    ['switch', 'Put only triage here', 'Not installed', 'Puts only triage into Claude Code, following kit. If on, OpenCode reads it too.']);
   pluginsView = null;
 });
 
@@ -3245,7 +3245,7 @@ test('W12: plugin-only Library switch stripes for partial managed coverage (1 of
   assert.deepEqual([solidSw.attrs['aria-checked'], solidSw.classList.contains('switch-partial')], ['true', false], '1 of 1 managed tools on Library stays solid');
 });
 
-test('active canonical plugin-linked row keeps quiet Put <plugin>’s eligible items here beside Pi/OpenCode item switches when unticked, and omits it once ticked', async () => {
+test('active canonical plugin-linked row keeps Put all of <plugin>’s items here beside Pi/OpenCode item switches when unticked, omits it once ticked, and on a tab says it instead', async () => {
   const pluginItems = kitOnlyInClaude(95);
   state.home = triagePutInCopilot(pluginItems, 95);
   pluginsView = {
@@ -3269,7 +3269,7 @@ test('active canonical plugin-linked row keeps quiet Put <plugin>’s eligible i
   const copilotAll = findById(tree, 'line-all-skills-triage-copilot-cli');
   const sharedCard = textOf(findById(tree, 'shared-skills-triage-card'));
   assert.ok(piSwitch, 'Pi keeps its ordinary item switch');
-  assert.equal(textOf(piAll), 'Put kit’s items here', 'unticked Pi offers quiet whole placement beside its switch');
+  assert.equal(textOf(piAll), 'Put all of kit’s items here', 'unticked Pi offers whole placement beside its switch');
   assert.match((piAll as unknown as { title?: string })?.title ?? piAll?.attrs.title ?? '', /^Puts kit’s skills and agents into Pi, following the plugin\./);
   assert.equal(openCodeAll, undefined, 'ticked OpenCode box omits Put all alternate');
   assert.equal(copilotAll, undefined, 'native Copilot CLI keeps solo switch without Put all alternate');
@@ -3281,13 +3281,49 @@ test('active canonical plugin-linked row keeps quiet Put <plugin>’s eligible i
   for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
   assert.deepEqual(turnCalls[0]?.slice(0, 5), ['/market', 'kit', 'let-in', 'pi-cli', '/tool-page-unit']);
   assert.equal(turnCalls[0]?.[5], undefined, 'whole placement sends no `only` item');
-  // On Copilot CLI's tab the same row's Pi line offers no whole placement (only a tool's own line turns its plugin on its tab); Pi's
-  // own switch for the Library's item keeps its place, as in the Library.
+  // On Copilot CLI's tab the same row's Pi line offers no whole placement: it says where that is done (the Library: its pass can write
+  // in other tools), beside Pi's own switch for the Library's item, which keeps its place.
   Object.assign(state, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'skills', visit: 96 });
   findById(itemsTable('skills', 'copilot-cli') as unknown as FakeNode, 'open-skills-triage')!.click();
   const tab = itemsTable('skills', 'copilot-cli') as unknown as FakeNode;
-  assert.deepEqual([!!findById(tab, 'enable-skills-triage-pi-cli'), findById(tab, 'line-all-skills-triage-pi-cli')], [true, undefined]);
+  const piLine = findAll(tab, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Pi')!;
+  const piSaid = findNode(piLine, el => el.classList.contains('tone-muted') && el.attrs.title !== undefined);
+  assert.deepEqual([!!findById(tab, 'enable-skills-triage-pi-cli'), findById(tab, 'line-all-skills-triage-pi-cli'), piSaid && textOf(piSaid), piSaid?.attrs.title],
+    [true, undefined, 'All of kit’s items: in the Library', 'Putting all of kit’s items into Pi is done on this row in the Library.']);
   pluginsView = null;
+});
+
+test('a tool that lacks a plugin installed in two tools from two marketplaces of one name offers no install or placement: which source it would take can’t be told; from one source, it offers them from that source', async () => {
+  const kitIn = (tool: HarnessId, source: string): NonNullable<HomeView['pluginItems']>[number] => ({ tool, plugin: 'kit', source, marketName: 'team', version: '1.0.0', off: false, listed: true,
+    items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage', keyName: 'triage' }] });
+  const listing = (source: string) => ({ source, name: 'team', origins: ['central-knot'], sourceLabel: source, kind: 'folder', plugins: [{ name: 'kit', description: '' }], states: { kit: {} },
+    switches: { kit: { entry: { id: `kit${source}`, source, marketName: 'team', plugin: 'kit', on: true, except: ['copilot-cli'] }, tools: { 'copilot-cli': { wanted: false, has: 'none', takes: true } } } } });
+  const copilotLine = async (installs: HomeView['pluginItems'], visit: number) => {
+    state.home = { ...makeFiveToolHome([], {}, installs), readId: visit } as HomeView;
+    pluginsView = { home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+      marketplaces: [listing('/market-a'), listing('/market-b')] } as unknown as PluginsView;
+    market.read.data = pluginsView;
+    market.read.state = 'ready';
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit, outcome: undefined });
+    openKind('skills');
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-kit@team/triage')!.click();
+    await new Promise(done => setImmediate(done));
+    const tree = libraryTable() as unknown as FakeNode;
+    const line = findAll(tree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
+    return { text: textOf(findNode(line, el => el.classList.contains('details-tool-line'))!), put: findById(tree, 'line-skills-kit@team/triage-copilot-cli'), install: findById(tree, 'line-all-skills-kit@team/triage-copilot-cli') };
+  };
+  try {
+    const two = await copilotLine([kitIn('claude-cli', '/market-a'), kitIn('codex-cli', '/market-b')], 98);
+    assert.deepEqual([two.text, two.put, two.install],
+      ['Not installed in Copilot CLI. More than one marketplace here named “team” lists kit, so which one to install it from can’t be told here.', undefined, undefined]);
+    const one = await copilotLine([kitIn('claude-cli', '/market-a'), kitIn('codex-cli', '/market-a')], 99);
+    assert.deepEqual([one.text, !!one.put, textOf(one.install!)], ['Not installed', true, 'Install whole plugin']);
+    turnCalls.length = 0;
+    press(one.install);
+    for (let round = 0; round < 10 && !turnCalls.length; round++) await settled();
+    assert.deepEqual(turnCalls[0]?.slice(0, 4), ['/market-a', 'kit', 'let-in', 'copilot-cli']);
+    retire('kit');
+  } finally { pluginsView = null; }
 });
 
 test('W12: canonical Put all never adopts another same-named marketplace’s native install — resolves unique provenance or suppresses as ambiguous', async () => {
@@ -3333,7 +3369,7 @@ test('W12: canonical Put all never adopts another same-named marketplace’s nat
   findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
   await new Promise(done => setImmediate(done));
   const piAll = findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli');
-  assert.equal(textOf(piAll), 'Put kit’s items here', 'proven marketplace A enables canonical Put items');
+  assert.equal(textOf(piAll), 'Put all of kit’s items here', 'proven marketplace A enables canonical Put items');
   turnCalls.length = 0;
   piAll!.click();
   for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
@@ -3423,7 +3459,7 @@ test('W12: rendered canonical row detects independent local v2-only skill confli
   openKind('skills');
   findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
   await new Promise(done => setImmediate(done));
-  assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli')), 'Put kit’s items here', 'stale v1 skill conflict in Pi does not suppress Put items for v2 `new`');
+  assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli')), 'Put all of kit’s items here', 'stale v1 skill conflict in Pi does not suppress Put items for v2 `new`');
   pluginsView = null;
 });
 
@@ -3944,8 +3980,15 @@ test('post-placement canonical plugin-linked row describes item-only Off switche
       .find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))) === label)!;
     const piLine = textOf(findNode(lineFor('Pi'), el => el.classList.contains('details-tool-line')));
     assert.equal(piLine.includes('Switch for this item only'), false, `tool line omits repeated Switch for this item only, got: ${piLine}`);
-    assert.equal(textOf(findById(tree, 'line-all-skills-release-notes-pi-cli')), 'Put release-helper’s items here');
+    assert.equal(textOf(findById(tree, 'line-all-skills-release-notes-pi-cli')), 'Put all of release-helper’s items here');
     assert.ok(textOf(findById(tree, 'shared-skills-release-notes-card')).includes('A switch here puts only this item in that tool; the copy follows release-helper’s updates'), 'In each tool card describes item-only placement switches when Pi has one');
+    // On a tool's tab, where the whole placement is said and not offered, Pi's switch is said as what it is there: it turns only this item.
+    Object.assign(state, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'skills', visit: 120 });
+    findById(itemsTable('skills', 'copilot-cli') as unknown as FakeNode, 'open-skills-release-notes')!.click();
+    const tabTree = itemsTable('skills', 'copilot-cli') as unknown as FakeNode;
+    assert.deepEqual([findById(tabTree, 'line-all-skills-release-notes-pi-cli'), textOf(findById(tabTree, 'shared-skills-release-notes-card')).includes('puts only this item'),
+      textOf(findById(tabTree, 'shared-skills-release-notes-card')).includes('turns only this item on or off in that tool')], [undefined, false, true]);
+    Object.assign(state, { page: 'library', visit: 121 });
     // Observed OpenCode reader stays clean.
     const ocLine = textOf(findNode(lineFor('OpenCode'), el => el.classList.contains('details-tool-line')));
     assert.equal(ocLine.includes('Switch for this item only'), false, `observed OpenCode reader stays clean, got: ${ocLine}`);
@@ -4351,7 +4394,10 @@ const listedMarketView: PluginsView = {
         'solo-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p6' }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/p8' } },
         'off-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p9' }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/p10', off: true } },
       },
-      switches: { 'listed-kit': { entry: { id: 'e1', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } },
+      // listed-kit in Claude Code and Copilot CLI, kept out of Codex and Pi, which lack it: their lines put only its item there, or install it (Codex).
+      switches: { 'listed-kit': { entry: { id: 'e1', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: ['codex-cli', 'pi-cli'] },
+        tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true }, 'copilot-cli': { wanted: true, has: 'whole', takes: true }, 'codex-cli': { wanted: false, has: 'none', takes: true },
+          'pi-cli': { wanted: false, has: 'none', takes: true } } },
         'off-kit': { entry: { id: 'e3', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'off-kit', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true }, 'copilot-cli': { wanted: true, has: 'whole', takes: true } } } },
     },
   ],
@@ -4450,7 +4496,7 @@ test('on a tool’s tab a whole-plugin item’s line turns the plugin as its row
     assert.equal(textOf(findById(tab, `line-${dirKey}-claude-cli`)!), 'Turn the plugin off', 'a Directory copy is turned by Claude Code’s own setting');
 
     // 5. From a marketplace Claude Code registers, whose listing has it: its row promises the controls its line has, Turn the plugin
-    // off by Claude Code's own setting, and no Uninstall… on a tool's tab (the Library and the Plugins tab have it).
+    // off by Claude Code's own setting, and Uninstall… on the tab as in the Library.
     const listedKey = 'skills-listed-kit@listed-mkt/listed-a';
     assert.equal(findNode(findNode(drawTab('skills', 'claude-cli'), el => el.attrs['data-key'] === listedKey)!, el => el.classList.contains('tab-state'))?.attrs.title,
       'Claude Code has no switch for a single skill of a plugin (on with listed-kit). Open this row for plugin controls.');
@@ -4458,7 +4504,7 @@ test('on a tool’s tab a whole-plugin item’s line turns the plugin as its row
     tab = drawTab('skills', 'claude-cli');
     const listedBtn = findById(tab, `line-${listedKey}-claude-cli`)!;
     assert.equal(textOf(listedBtn), 'Turn the plugin off');
-    assert.equal(findById(tab, `uninstall-${listedKey}-claude-cli`), undefined, 'no Uninstall… on a tool’s tab');
+    assert.ok(findById(tab, `uninstall-${listedKey}-claude-cli`), 'Uninstall… on a tool’s tab too');
     // Its click and its Undo are Claude Code's own setter with the copy's source and installed id, never the plugins record's turn.
     sentToMain.plugins.length = 0;
     turnCalls.length = 0;
@@ -4556,47 +4602,101 @@ test('a plugin its registered marketplace dropped (the listing’s gone mark): C
   });
 });
 
-test('on a tool’s tab only that tool’s own line has a control, every other line its state and where it is turned: a plugin of many items, one of a single item, and an off plugin whose items have switches of their own', async () => {
+test('on a tool’s tab every line acts on the tool it names: another tool’s whole-plugin switch and turn by that tool’s own setting, Uninstall… on each line that has it, Put only and Install where it lacks it, and the whole placement said, not offered', async () => {
   await wholePluginTab(async drawTab => {
-    const opened = (kind: 'skills' | 'agents', tool: HarnessId, key: string) => {
-      Object.assign(app, { harness: tool, harnessTab: kind });
-      press(findById(drawTab(kind, tool), `open-${key}`));
-      const tab = drawTab(kind, tool);
-      const lines = findAll(tab, el => el.classList.contains('details-tool'));
-      const named = (line: FakeNode) => textOf(findNode(line, n => n.classList.contains('details-tool-label'))!);
-      const controls = Object.fromEntries(lines.map(line => [named(line), findAll(line, el => el.tag === 'button' || el.attrs.role === 'switch').length]));
-      const said = (tool: string) => { const line = lines.find(each => named(each) === tool)!; const text = findNode(line, el => el.classList.contains('details-tool-line'))!;
-        return [textOf(text), findNode(text, el => el.attrs.title !== undefined)?.attrs.title ?? findNode(line, el => el.classList.contains('tool-switch') && el.attrs.title !== undefined)?.attrs.title]; };
-      press(findById(tab, `open-${key}`));
-      return { controls, said };
+    const lineIn = (tab: FakeNode, tool: string) => findAll(tab, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === tool)!;
+    const opened = (tool: HarnessId, key: string) => {
+      Object.assign(app, { harness: tool, harnessTab: 'skills' });
+      press(findById(drawTab('skills', tool), `open-${key}`));
+      return drawTab('skills', tool);
     };
-    const none = { Codex: 0, Pi: 0, OpenCode: 0 };
-    // Many items: on Claude Code's tab its own turn; Copilot CLI's skill switch is said, not drawn.
-    let line = opened('skills', 'claude-cli', 'skills-listed-kit@listed-mkt/listed-a');
-    assert.deepEqual(line.controls, { 'Claude Code': 1, 'Copilot CLI': 0, ...none });
-    assert.deepEqual(line.said('Copilot CLI'), ['', 'Turned on or off on Copilot CLI’s tab or in the Library.']);
-    // …and on Copilot CLI's tab its own skill switch; Claude Code's turn is said, not drawn.
-    line = opened('skills', 'copilot-cli', 'skills-listed-kit@listed-mkt/listed-a');
-    assert.deepEqual(line.controls, { 'Claude Code': 0, 'Copilot CLI': 1, ...none });
-    assert.deepEqual(line.said('Claude Code'), ['With the plugin · 1 other skill', 'Turned on or off on Claude Code’s tab or in the Library.']);
-    // One item: on Copilot CLI's tab Claude Code's Whole plugin switch is said, not drawn.
-    line = opened('skills', 'copilot-cli', 'skills-solo-kit@listed-mkt/solo-a');
-    assert.deepEqual(line.controls, { 'Claude Code': 0, 'Copilot CLI': 1, ...none });
-    assert.deepEqual(line.said('Claude Code'), ['Whole plugin', 'Turned on or off on Claude Code’s tab or in the Library.']);
-    // An off plugin whose items have switches of their own: on its own tab, no Turn the plugin on (the plugins record's let-in), its state only.
-    line = opened('skills', 'copilot-cli', 'skills-off-kit@listed-mkt/off-a');
-    assert.deepEqual(line.controls, { 'Claude Code': 0, 'Copilot CLI': 0, ...none });
-    assert.deepEqual(line.said('Copilot CLI'), ['Installed', 'Turn the plugin on in the Library.']);
-    line = opened('skills', 'claude-cli', 'skills-off-kit@listed-mkt/off-a');
-    assert.deepEqual(line.controls, { 'Claude Code': 1, 'Copilot CLI': 0, ...none });
-    assert.deepEqual(line.said('Copilot CLI'), ['Installed', 'Turned on or off on Copilot CLI’s tab or in the Library.']);
+    // A plugin of one item: on Copilot CLI's tab, Claude Code's Whole plugin switch turns it off there by Claude Code's own setting;
+    // on Claude Code's tab, Copilot CLI's switch for the skill (its own there) turns that skill alone in Copilot CLI.
+    const soloKey = 'skills-solo-kit@listed-mkt/solo-a';
+    let tab = opened('copilot-cli', soloKey);
+    const claudeSolo = findById(tab, `enable-${soloKey}-claude-cli`)!;
+    assert.equal(textOf(findNode(lineIn(tab, 'Claude Code'), el => el.classList.contains('details-tool-line'))!), 'Whole plugin');
+    nextRefresh = async () => app.home!;
+    press(claudeSolo);
+    await settled();
+    press(findById(drawTab('skills', 'copilot-cli'), `open-${soloKey}`));
+    tab = opened('claude-cli', soloKey);
+    press(findById(tab, `enable-${soloKey}-copilot-cli`));
+    await settled();
+    assert.deepEqual([sentToMain.plugins, turnCalls], [['solo-kit whole-off claude-cli /listed-mkt', 'solo-kit/solo-a off copilot-cli'], []]);
+    press(findById(drawTab('skills', 'claude-cli'), `open-${soloKey}`));
+    // A plugin of many items: on Copilot CLI's tab, Claude Code's Turn the plugin off is Claude Code's own setting, never the box's untick.
+    const listedKey = 'skills-listed-kit@listed-mkt/listed-a';
+    sentToMain.plugins.length = 0;
+    tab = opened('copilot-cli', listedKey);
+    const claudeTurn = findById(tab, `line-${listedKey}-claude-cli`)!;
+    assert.equal(textOf(claudeTurn), 'Turn the plugin off');
+    press(claudeTurn);
+    await settled();
+    assert.deepEqual([sentToMain.plugins, turnCalls], [['listed-kit whole-off claude-cli /listed-mkt'], []]);
+    // Uninstall… on each line whose tool has the plugin; Codex, which lacks it, puts only this skill or installs the whole plugin;
+    // Pi puts only this skill, and the whole plugin's placement is said as the Library's, with no button for it.
+    assert.deepEqual(['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'].map(tool => !!findById(tab, `uninstall-${listedKey}-${tool}`)), [true, true, false, false]);
+    assert.deepEqual([findById(tab, `line-${listedKey}-codex-cli`)?.attrs.role, textOf(findById(tab, `line-all-${listedKey}-codex-cli`)!)], ['switch', 'Install whole plugin']);
+    assert.equal(textOf(findNode(lineIn(tab, 'Codex'), el => el.classList.contains('details-tool-line'))!), 'Not installed');
+    const piSaid = findNode(lineIn(tab, 'Pi'), el => el.classList.contains('tone-muted') && el.attrs.title !== undefined);
+    assert.deepEqual([findById(tab, `line-${listedKey}-pi-cli`)?.attrs.role, findById(tab, `line-all-${listedKey}-pi-cli`), piSaid && textOf(piSaid), piSaid?.attrs.title],
+      ['switch', undefined, 'All of listed-kit’s items: in the Library', 'Putting all of listed-kit’s items into Pi is done on this row in the Library.']);
+    // Put only from a tab is aimed at its tool alone, and its result, with its line not on screen, is told on that tool's tab.
+    const target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' }, item = { kind: 'skill' as const, name: 'listed-a' };
+    nextRefresh = async () => app.home!;
+    press(findById(tab, `line-${listedKey}-pi-cli`));
+    const told = () => app.outcome?.plugins?.includes('listed-kit@/listed-mkt');
+    for (let round = 0; round < 10 && !told(); round++) await settled();
+    assert.deepEqual(turnCalls[0]?.slice(0, 4), ['/listed-mkt', 'listed-kit', 'let-in', 'pi-cli']);
+    assert.deepEqual([app.outcome?.page, app.outcome?.tool, app.outcome?.tab], ['harnesses', 'copilot-cli', 'skills']);
+    app.outcome = undefined;
+    assert.equal(resultOn('pi-cli', item, target)?.aim.page, 'harnesses', 'its line’s result, once the header’s is closed, was pressed on Harnesses');
+    retire('listed-kit');
+    // Pressed there and left for the Library before it ends: said in the status bar, not on the Library; told on that tab on his return.
+    app.outcome = undefined;
+    turnCalls.length = 0;
+    press(findById(drawTab('skills', 'copilot-cli'), `line-${listedKey}-pi-cli`));
+    Object.assign(app, { page: 'library' });
+    for (let round = 0; round < 10 && !resultOn('pi-cli', item, target); round++) await settled();
+    assert.equal(app.outcome, undefined, 'nothing told on the Library');
+    Object.assign(app, { page: 'harnesses' });
+    claimWaitingOutcome();
+    const back = app.outcome as Outcome | undefined;
+    assert.deepEqual([back?.tool, back?.tab, back?.plugins], ['copilot-cli', 'skills', ['listed-kit@/listed-mkt']]);
+    retire('listed-kit');
+    // An off plugin whose items have switches of their own: on its own tab, Turn the plugin on ticks its box for that tool alone (let-in).
+    turnCalls.length = 0;
+    const offKey = 'skills-off-kit@listed-mkt/off-a';
+    tab = opened('copilot-cli', offKey);
+    const copilotOn = findById(tab, `line-${offKey}-copilot-cli`)!;
+    assert.equal(textOf(copilotOn), 'Turn the plugin on');
+    press(copilotOn);
+    for (let round = 0; round < 10 && !turnCalls.length; round++) await settled();
+    assert.deepEqual(turnCalls[0]?.slice(0, 4), ['/listed-mkt', 'off-kit', 'let-in', 'copilot-cli']);
+    retire('off-kit');
     // A said line says the item's own state there: listed-a switched off alone in Copilot CLI, its plugin on, is Off.
     app.home!.pluginItems!.find(install => install.tool === 'copilot-cli' && install.plugin === 'listed-kit')!.skillsOff = ['listed-a'];
-    Object.assign(app, { harness: 'claude-cli', harnessTab: 'skills' });
-    press(findById(drawTab('skills', 'claude-cli'), 'open-skills-listed-kit@listed-mkt/listed-a'));
-    const copilotSaid = findAll(drawTab('skills', 'claude-cli'), el => el.classList.contains('details-tool'))
-      .find(each => textOf(findNode(each, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
-    assert.equal(textOf(findNode(copilotSaid, el => el.classList.contains('tool-switch-word-own'))!), 'Off');
+    tab = opened('claude-cli', listedKey);
+    assert.equal(findById(tab, `enable-${listedKey}-copilot-cli`)?.attrs['aria-checked'], 'false');
+  });
+});
+
+test('a line pressed in the Library is aimed at the Library: its result told there, with no tab', async () => {
+  await wholePluginTab(async () => {
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 520 });
+    openKind('skills');
+    const key = 'skills-listed-kit@listed-mkt/listed-a';
+    press(findById(libraryTable() as unknown as FakeNode, `open-${key}`));
+    drawnTree = libraryTable() as unknown as FakeNode;
+    nextRefresh = async () => app.home!;
+    press(findById(drawnTree, `line-${key}-pi-cli`));
+    const target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' };
+    for (let round = 0; round < 10 && !app.outcome?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
+    assert.deepEqual([app.outcome?.page, app.outcome?.tool, app.outcome?.tab], ['library', undefined, undefined]);
+    app.outcome = undefined;
+    assert.equal(resultOn('pi-cli', { kind: 'skill', name: 'listed-a' }, target)?.aim.page, 'library');
+    retire('listed-kit');
   });
 });
 
@@ -4765,7 +4865,7 @@ test('opened plugin skill and agent render uniform Off switches for single-item 
     assert.equal(copilotCtrl.attrs['aria-description'], 'Puts only release-notes into Copilot CLI, following release-helper.');
     assert.equal(copilotCtrl.parent?.attrs.title, 'Puts only release-notes into Copilot CLI, following release-helper.', 'Library single-item span.tool-switch carries placement title so hovering Off shows tooltip');
     const copilotLine = findAll(tree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
-    assert.equal(textOf(findNode(copilotLine, el => el.classList.contains('details-tool-line'))!), '');
+    assert.equal(textOf(findNode(copilotLine, el => el.classList.contains('details-tool-line'))!), 'Not installed');
     assert.equal(textOf(findById(copilotLine, `line-all-${skillRowId}-copilot-cli`)!), 'Install whole plugin');
 
     // Select mode preserves the disabled reason on the placement switch and its span.tool-switch wrapper.
@@ -4777,15 +4877,16 @@ test('opened plugin skill and agent render uniform Off switches for single-item 
     assert.equal(selSwitch.parent?.attrs.title, 'Done ends selecting', 'disabled Library span.tool-switch follows whyOff override');
     stopSelecting();
 
-    // On Claude Code's tab Copilot CLI's line has no control (only a tool's own line acts on its tab): no placement switch, so no
-    // Library-only wrapper title either; its state, and where it is put, on hover.
+    // On Claude Code's tab Copilot CLI's line acts as in the Library, on Copilot CLI alone: its Put only switch (titled on itself, its
+    // wrapper without the Library's hover), Install whole plugin beside it, and its state.
     Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 202 });
     findById(itemsTable('skills', 'claude-cli') as unknown as FakeNode, `open-${skillRowId}`)!.click();
     const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
-    assert.equal(findById(tabTree, `line-${skillRowId}-copilot-cli`), undefined, 'no placement switch on another tool’s line on a tool’s tab');
+    const tabPut = findById(tabTree, `line-${skillRowId}-copilot-cli`)!;
+    assert.deepEqual([tabPut.attrs.role, tabPut.attrs.title, tabPut.parent?.attrs.title], ['switch', 'Puts only release-notes into Copilot CLI, following release-helper.', undefined]);
     const tabCopilotLine = findAll(tabTree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
-    const tabCopilotSaid = findNode(tabCopilotLine, el => el.classList.contains('details-tool-line'))!;
-    assert.deepEqual([textOf(tabCopilotSaid), findNode(tabCopilotSaid, el => el.attrs.title !== undefined)?.attrs.title], ['Not installed', 'Install it in the Library.']);
+    assert.deepEqual([textOf(findNode(tabCopilotLine, el => el.classList.contains('details-tool-line'))!), textOf(findById(tabCopilotLine, `line-all-${skillRowId}-copilot-cli`)!)],
+      ['Not installed', 'Install whole plugin']);
     Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 201 });
 
     // Claude Code enabled whole-only line names parent plugin via pluginTitle, groups Turn the plugin off + Uninstall inside .details-tool-says, and shows static On at its right end.
@@ -5150,14 +5251,12 @@ test('opened Library row usage keeps recent use and unread faults inline, draws 
     const codexUsage = findById(onTree, 'usage-skills-active-codex-cli')!;
     assert.match(textOf(codexUsage), /^use unknown: 2 session files couldn’t be read$/);
     assert.equal(findNode(codexUsage, el => el.tag === 'svg'), undefined);
-    // Older recorded date stays inline with a decorative clock (NO button); standing unknown where tool has it on (Pi) says "use unknown" without a clock; kept-out / zero use (OpenCode) stays blank.
+    // Older recorded date stays inline with a decorative clock (NO button); a tool that has it on and can't tell its use (Pi) says nothing (an unknown is a blank); kept-out / zero use (OpenCode) stays blank.
     const copilotUsage = findById(onTree, 'usage-skills-active-copilot-cli')!;
     assert.equal(findById(onTree, 'usage-info-skills-active-copilot-cli'), undefined);
     assert.match(textOf(copilotUsage), /^last used 5 weeks ago$/);
     assert.ok(findNode(copilotUsage, el => el.tag === 'svg'));
-    const piUsage = findById(onTree, 'usage-skills-active-pi-cli')!;
-    assert.equal(textOf(piUsage), 'use unknown');
-    assert.equal(findNode(piUsage, el => el.tag === 'svg' || el.tag === 'button'), undefined, 'standing unknown shows words alone');
+    assert.equal(findById(onTree, 'usage-skills-active-pi-cli'), undefined, 'a tool that has it on and can’t tell its use: blank');
     assert.equal(findById(onTree, 'usage-skills-active-opencode-cli'), undefined, 'zero use / kept-out without date stays blank');
 
     // Canonical row Off everywhere hides all clocks (including older date) while keeping unread faults inline.
@@ -5546,7 +5645,7 @@ test('W16 last list (Items 1, 2, 3): usage in words with no clock button, row he
   Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 220, outcome: undefined, busy: undefined });
   openKind('skills');
   try {
-    // Item 1b: opened legacy-deploy row — head says "no recent use seen"; Claude Code shows inline "last used 5 weeks ago" with decorative clock (NO button); Codex & Antigravity show inline "use unknown" with NO clock; Copilot CLI (read & none seen) is blank; undated unread (Pi) has NO clock.
+    // Item 1b: opened legacy-deploy row — head says "no recent use seen"; Claude Code shows inline "last used 5 weeks ago" with decorative clock (NO button); Codex & Antigravity, which can't tell, are blank; Copilot CLI (read & none seen) is blank; undated unread (Pi) has NO clock.
     findById(libraryTable() as unknown as FakeNode, 'open-skills-legacy-deploy')!.click();
     const legacyTree = libraryTable() as unknown as FakeNode;
     const legacyHead = findAll(legacyTree, el => el.attrs['data-key'] === 'skills-legacy-deploy')[0]!;
@@ -5556,12 +5655,8 @@ test('W16 last list (Items 1, 2, 3): usage in words with no clock button, row he
     assert.ok(findNode(claudeUsage, el => el.tag === 'svg'), 'older use keeps decorative clock');
     assert.equal(findById(claudeUsage, 'usage-info-skills-legacy-deploy-claude-cli'), undefined, 'no clock button');
     assert.equal(findById(legacyTree, 'usage-skills-legacy-deploy-copilot-cli'), undefined, 'read & none seen stays blank');
-    const codexUsage = findById(legacyTree, 'usage-skills-legacy-deploy-codex-cli')!;
-    assert.equal(textOf(codexUsage), 'use unknown');
-    assert.equal(findNode(codexUsage, el => el.tag === 'svg' || el.tag === 'button'), undefined, 'use unknown has no clock or mark');
-    const agyUsage = findById(legacyTree, 'usage-skills-legacy-deploy-antigravity-cli')!;
-    assert.equal(textOf(agyUsage), 'use unknown');
-    assert.equal(findNode(agyUsage, el => el.tag === 'svg' || el.tag === 'button'), undefined, 'Antigravity use unknown has no clock or mark');
+    assert.equal(findById(legacyTree, 'usage-skills-legacy-deploy-codex-cli'), undefined, 'Codex, which can’t tell its use, says nothing');
+    assert.equal(findById(legacyTree, 'usage-skills-legacy-deploy-antigravity-cli'), undefined, 'Antigravity, which reads no sessions, says nothing');
     const piUnread = findById(legacyTree, 'usage-skills-legacy-deploy-pi-cli')!;
     assert.equal(textOf(piUnread), 'use unknown: 2 session files couldn’t be read');
     assert.equal(findNode(piUnread, el => el.tag === 'svg'), undefined, 'undated unread omits clock glyph');
@@ -7047,7 +7142,7 @@ test('opened plugin and canonical plugin-linked rows show This <kind> switch col
     const installWhole = findById(skillTree, `line-all-${skillId}-copilot-cli`)!;
     assert.ok(installWhole.classList.contains('details-tool-alt') && installWhole.classList.contains('details-tool-whole'), 'Install whole plugin carries .details-tool-alt and .details-tool-whole');
     const putWhole = findById(skillTree, `line-all-${skillId}-pi-cli`)!;
-    assert.ok(putWhole.classList.contains('details-tool-alt') && putWhole.classList.contains('details-tool-whole'), 'Put release-helper’s items here carries .details-tool-alt and .details-tool-whole');
+    assert.ok(putWhole.classList.contains('details-tool-alt') && putWhole.classList.contains('details-tool-whole'), 'Put all of release-helper’s items here carries .details-tool-alt and .details-tool-whole');
 
     // 2. PluginRow agent: This agent heading and .details-tools-plugin.
     const agentId = 'agents-release-helper@team/release-reviewer';

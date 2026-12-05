@@ -1,13 +1,15 @@
-// A tool's line on a plugin's item opened in the Library, without the DOM: THE RULE for its control and visible line words, in
-// one place (lineControl), for both a plugin-only row and a library row a plugin also supplies. A switch where a click changes
-// only this item in that tool (pluginswitch.ts click, as before); a button where a click acts on the whole plugin (Install
+// A tool's line on a plugin's item opened in the Library or on a tool's tab, without the DOM: THE RULE for its control and visible
+// line words, in one place (lineControl), for both a plugin-only row and a library row a plugin also supplies. A switch where a click
+// changes only this item in that tool (pluginswitch.ts click, as before); a button where a click acts on the whole plugin (Install
 // <plugin>, Put its <kinds> here, Turn the plugin on or off; matrix.ts pluginLine draws static On/Off beside a non-switch installed
-// line), with only what the button and tool name don't already say; on a tool's tab (`tab`) only that tool's own line turns its
-// plugin, an item it loads only whole by a button of its switch's click (`turn`, the row drawing no switch: hasIt), by that tool's own
-// setting alone, and every other control is said as its state (onTab); where the tool lacks the plugin, the item is known and the tool
+// line), with only what the button and tool name don't already say; where the tool lacks the plugin, the item is known and the tool
 // holds its kind, `place` with `only` (drawn as an Off switch for Put only <item> here in matrix.ts pluginLine) and Install whole
-// plugin or Put <plugin>'s items here as a quiet second act (`alt`); a sentence alone where nothing can be done. A placement
-// follows the plugin (act `place`): said once in “In each tool” (matrix.ts pluginDetails / details, from `follows`), never on each line.
+// plugin or Put all of <plugin>'s items here as a second act (`alt`); a sentence alone where nothing can be done. On a tool's tab
+// (`tab`) each line acts on its own tool alone (Install, Put only, Turn the plugin on or off, Uninstall…): a whole plugin's Off by
+// that tool's own setting (`turn`, and a whole-plugin switch `byTool`: matrix.ts pluginLine), never its box's untick, and its On by
+// its box ticked for that tool alone where a listing here has it (hasIt); whole placement is said there, not offered (`libraryOnly`).
+// A placement follows the plugin (act `place`): said once in “In each tool” (matrix.ts pluginDetails / details, from `follows`),
+// never on each line.
 // Where the tool has the item, what a click turns is pluginswitch.ts's answer (wholeTurn); where it lacks the plugin, whether it may go
 // in is the plugin's box on its own page (pluginstatus.ts boxOf), asked of the Plugins page's view (pluginstate.ts lineBox).
 // Elsewhere: the buttons' clicks (pluginstate.ts turnFromLine, a plugin's turn in main), and their result on the line that acted
@@ -29,16 +31,17 @@ import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind, Par
 export type LineAct = 'install' | 'place' | 'keep-out' | 'let-in';
 /**
  * A line's control. A button's `only`: its placement puts that one item in (drawn as an Off switch by matrix.ts pluginLine;
- * marketplaces.ts turn, pluginlibrary.ts ItemsAsk `only`); `alt`: a quiet second act beside it, without `only` (Install whole
- * plugin in a tool that takes plugins, else Put <plugin>'s items here); `uninstallTitle`: Claude Code's whole-plugin
- * explanation placed on Uninstall… and in the row's In each tool (?) card (matrix.ts pluginLine).
+ * marketplaces.ts turn, pluginlibrary.ts ItemsAsk `only`); `alt`: a second act beside it, without `only` (Install whole
+ * plugin in a tool that takes plugins, else Put all of <plugin>'s items here); `uninstallTitle`: Claude Code's whole-plugin
+ * explanation placed on Uninstall… and in the row's In each tool (?) card (matrix.ts pluginLine); `libraryOnly`: on a tool's tab,
+ * where the Library offers the whole plugin's placement, said and not offered (its pass and its Undo can write in other tools).
  */
 export type LineControl = ({ control: 'switch'; sentence: string }
   | { control: 'button'; act: LineAct; label: string; sentence: string; title: string; only?: Pick<YourName, 'kind' | 'key'>; alt?: LineAlt }
   /** On a tool's tab, the whole plugin's turn by the item's switch's click (pluginswitch.ts click), by that tool's own setting alone (matrix.ts switchPluginItem `byTool`). */
   | { control: 'turn'; label: string; sentence: string; title: string }
   /** `title`: the reason behind a short `sentence`, on its hover. */
-  | { control: 'none'; sentence: string; title?: string }) & { uninstallTitle?: string };
+  | { control: 'none'; sentence: string; title?: string }) & { uninstallTitle?: string; libraryOnly?: { text: string; title: string } };
 export type LineAlt = { label: string; title: string; act?: LineAct };
 /**
  * A tool's box on the plugin's page, as pluginstatus.ts boxOf answers it: ticked, and off with why, and why in short where it has it
@@ -78,10 +81,11 @@ export interface LineFacts {
   /** Authoritative offered-item evidence from a current marketplace detail read, used to verify exact key, readability and tool eligibility. */
   offeredItems?: OfferedPart[];
   /**
-   * On a tool's tab, whose line this is: that tool's own (`own`), where the row of an item it loads only whole draws no switch and its
-   * line turns the plugin (hasIt), or another tool's (`other`); unset in the Library. On a tab only the own line has a control (onTab).
+   * On a tool's tab; unset in the Library. There every line acts on its own tool alone: a whole plugin's Off by that tool's own setting
+   * (`turn`), never by the plugin's box, its On by the box ticked for that tool alone where a listing here has it (hasIt); whole
+   * placement into a tool that takes no plugins is said, not offered (`libraryOnly`).
    */
-  tab?: 'own' | 'other';
+  tab?: true;
   /** What the tool has installed isn't known: its own record of its plugins can't be read (its mark on the plugin's page `unknown`). */
   unknownHere?: boolean;
   /** The listing's catalog was read and no longer lists the plugin, which a tool still has (pluginstatus.ts cantInstallAgain `gone`). */
@@ -96,25 +100,13 @@ export const follows = (control: LineControl) => control.control === 'button' &&
 
 /** A tool's line: its control, and what its sentence says. */
 export function lineControl(facts: LineFacts): LineControl {
-  const control = facts.through ? hasIt(facts.through, facts) : facts.installed ? none(lacksIt(facts.installed, facts.kind, facts.shownOn))
+  return facts.through ? hasIt(facts.through, facts) : facts.installed ? none(lacksIt(facts.installed, facts.kind, facts.shownOn))
     : takesPlugins(facts.tool) ? install(facts) : place(facts);
-  return facts.tab ? onTab(control, facts) : control;
 }
 
-/**
- * On a tool's tab only that tool's own line turns its plugin, by its own setting (hasIt's `turn`, a single item's Whole plugin
- * switch, an item's own switch): any other control (another tool's line; a let-in, keep-out, install or placement, which go through
- * the plugins record) is said as its state instead, with where it is turned on hover (none beside a switch that can't be written,
- * whose sentence says why).
- */
-function onTab(control: LineControl, facts: LineFacts): LineControl {
-  if (control.control === 'none' || control.control === 'turn' || (control.control === 'switch' && facts.tab === 'own')) return control;
-  const has = !!facts.through || !!facts.installed, kept = control.uninstallTitle ? { uninstallTitle: control.uninstallTitle } : {};
-  const sentence = has ? control.sentence : takesPlugins(facts.tool) ? 'Not installed' : 'Not put here';
-  const title = facts.through && cantSwitch(facts.through) ? undefined : !has ? `${takesPlugins(facts.tool) ? 'Install it' : 'Put its items there'} in the Library.`
-    : facts.tab === 'other' ? `Turned on or off on ${names[facts.tool]}’s tab or in the Library.` : 'Turn the plugin on in the Library.';
-  return { control: 'none', sentence, ...(title ? { title } : {}), ...kept };
-}
+/** On a tool's tab, the words where the Library offers a whole plugin's placement into `tool`, which takes no plugins. */
+export const libraryOnly = (plugin: string, tool: HarnessId) =>
+  ({ text: `All of ${plugin}’s items: in the Library`, title: `Putting all of ${plugin}’s items into ${names[tool]} is done on this row in the Library.` });
 
 /** Why a tool that has the plugin installed has no copy on this row: unreadable files, folded onto an own row, Codex and an agent, or another version. */
 export function lacksIt(install: InstalledPlugin, kind: PartKind, shownOn?: string): string {
@@ -145,14 +137,15 @@ function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   const { box, marketName } = facts;
   const tool = names[item.tool], plugin = item.install.plugin, note = claudeSkillNote(item, facts);
   const reply = <T extends LineControl>(ctrl: T): T => (note ? { ...ctrl, uninstallTitle: note } : ctrl);
-  // On the tool's own tab, an item it loads only whole has no switch on its row: this line turns the plugin as that switch did, by
-  // that tool's own setting for its installed id alone (matrix.ts switchPluginItem `byTool`), whatever lists it.
-  const asSwitch = facts.tab === 'own' && !ownSwitch(item);
+  // On any tool's tab, an item a tool loads only whole: its line turns the plugin off by that tool's own setting for its installed id
+  // alone (matrix.ts switchPluginItem `byTool`), whatever lists it, so no line on a tab unticks the plugin's box (keep-out).
+  const asSwitch = !!facts.tab && !ownSwitch(item);
   const whole = wholeTurn(item);
   const turn = (label: string, sentence: string): LineControl => ({ control: 'turn', label, sentence, title: `Turns ${whole}.` });
-  // Installed whole and off: shown one way, whoever turned it off; one click ticks its box (marketplaces.ts turn let-in).
+  // Installed whole and off: shown one way, whoever turned it off; one click ticks its box (marketplaces.ts turn let-in), for its tool
+  // alone. On a tab, where no listing here has a box to tick (unlisted, which one can't be told, or held), the tool's own setting.
   if (item.install.off) {
-    if (asSwitch) return reply(turn('Turn the plugin on', 'Installed'));
+    if (asSwitch && box && (typeof box !== 'object' || box.off)) return reply(turn('Turn the plugin on', 'Installed'));
     if (box === 'unlisted') return reply(none(marketName === DIRECTORY ? FROM_DIRECTORY : `Off in ${tool}. ${capital(unlisted(marketName))}, so it can’t be turned on from here.`));
     if (box === 'ambiguous') return reply(none(`Off in ${tool}. ${twoNamed(marketName, plugin)}, so which one to turn on can’t be told here.`));
     if (box?.off) return reply(none(box.off));
@@ -219,7 +212,7 @@ function comesWhole(parts: Components, tool: HarnessId, kind: PartKind, item?: {
 
 /**
  * Whole-plugin placement for a tool that takes no plugins (Pi, OpenCode, Antigravity): its primary label ("Put its <kinds> here"),
- * quiet alternate ("Put <plugin>’s items here") and tooltip, when the tool's box is unblocked and unticked and at least one
+ * alternate ("Put all of <plugin>’s items here") and tooltip, when the tool's box is unblocked and unticked and at least one
  * supported part can still go in past his own names; undefined otherwise. Shared by `place` and canonical plugin-linked rows.
  */
 export function placeWhole(facts: LineFacts): { label: string; alt: LineAlt; title: string } | undefined {
@@ -234,7 +227,7 @@ export function placeWhole(facts: LineFacts): { label: string; alt: LineAlt; tit
   const kindsList = andList(kinds.map(kind => partWords[kind][1]));
   const title = [`Puts ${plugin}’s ${kindsList} into ${names[tool]}, following the plugin.`, yours.length ? yoursStay(yours) : '',
     cannot.length ? `${capital(andList(cannot))} can’t.` : ''].filter(Boolean).join(' ');
-  return { label: kinds.length ? `Put its ${kindsList} here` : 'Put its items here', alt: { label: `Put ${plugin}’s items here`, title }, title };
+  return { label: kinds.length ? `Put its ${kindsList} here` : 'Put its items here', alt: { label: `Put all of ${plugin}’s items here`, title }, title };
 }
 
 function place(facts: LineFacts): LineControl {
@@ -250,19 +243,21 @@ function place(facts: LineFacts): LineControl {
   // his own is there for each of its parts of each kind its marketplace lists, nothing could go in.
   const whole = placeWhole(facts);
   if (!whole) return none(yours.length ? yoursStay(yours, `, so none of ${plugin}’s items can go into ${where}.`) : `None of ${plugin}’s items can go into ${where}.`);
-  return putOnly(facts, whole.alt) ?? button('place', whole.label, yours.length ? yoursStay(yours) : '', whole.title);
+  if (!facts.tab) return putOnly(facts, whole.alt) ?? button('place', whole.label, yours.length ? yoursStay(yours) : '', whole.title);
+  // On a tool's tab the whole placement stays in the Library (its pass and its Undo can write in other tools): said, not offered.
+  return { ...(putOnly(facts) ?? none(yours.length ? yoursStay(yours) : '')), libraryOnly: libraryOnly(plugin, tool) };
 }
 
 /**
  * Put only <item> here (`only`), where the item is known, the tool holds its kind and it is no name of his there; `alt`: the whole
- * plugin's act beside it, where there is one. Its sentence names the tools that read the copy it places (`readers`), and his own
- * names there that stay his.
+ * plugin's act beside it, where there is one. Its sentence says the tool's state where it takes plugins (Not installed, unless what
+ * it has can't be read) and his own names there that stay his; its hover, the tools that read the copy it places (`readers`).
  */
-function putOnly({ tool, kind, plugin, yours = [], item, readers = [] }: LineFacts, alt?: LineAlt): LineControl | undefined {
+function putOnly({ tool, kind, plugin, yours = [], item, readers = [], unknownHere }: LineFacts, alt?: LineAlt): LineControl | undefined {
   if (!item || !holds(tool, kind) || yours.some(part => samePart(part, { kind, name: item.name }) || samePart(part, { kind, name: item.key }))) return undefined;
-  const also = readers.length ? `If placed here, ${readsIt(readers)} too` : '';
-  const sentence = [also, yours.length ? yoursStay(yours) : ''].filter(Boolean).join('. ');
-  return { control: 'button', act: 'place', label: `Put only ${item.name} here`, sentence, title: `Puts only ${item.name} into ${names[tool]}, following ${plugin}.${also ? ` ${also}.` : ''}`,
+  const sentence = [takesPlugins(tool) && !unknownHere ? 'Not installed' : '', yours.length ? yoursStay(yours) : ''].filter(Boolean).join('. ');
+  const also = readers.length ? ` If on, ${readsIt(readers)} too.` : '';
+  return { control: 'button', act: 'place', label: `Put only ${item.name} here`, sentence, title: `Puts only ${item.name} into ${names[tool]}, following ${plugin}.${also}`,
     only: { kind, key: item.key }, ...(alt ? { alt } : {}) };
 }
 

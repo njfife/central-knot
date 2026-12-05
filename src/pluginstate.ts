@@ -1349,9 +1349,10 @@ export interface LineAim {
 }
 /**
  * A line's click in the page's list (clicklist.ts), a run of its own: its line says it waits and runs (lineBusy). `afterRead`: what
- * the row it was pressed on does once the home is read again after it, before that home is drawn (matrix.ts keepOpenAcross).
+ * the row it was pressed on does once the home is read again after it, before that home is drawn (matrix.ts keepOpenAcross); `at`:
+ * the place it was pressed, a tool's tab with its tool and tab (app.ts actionPlace), where sayResult tells it.
  */
-interface LineClick extends Turn { aim: LineAim; afterRead?: () => void }
+interface LineClick extends Turn { aim: LineAim; afterRead?: () => void; at: ReturnType<typeof actionPlace> }
 const isLineClick = (turn: Turn): turn is LineClick => 'aim' in turn;
 const LINE_WORDS: Record<LineAim['act'], { waiting: string; running: string; done: string; not: string }> = {
   install: { waiting: 'Waiting to install', running: 'Installing', done: 'Installed', not: 'Not installed in' },
@@ -1445,7 +1446,7 @@ export function lineBusy(plugin: string, marketName: string, tool: HarnessId): s
  * it joins the page's list as a run of its own, run in its turn by main as the plugin's box on its page is (marketplaces.ts turn).
  */
 export function turnFromLine(aim: LineAim, afterRead?: () => void): void {
-  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, afterRead, work: () => runLine(click) };
+  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, afterRead, at: actionPlace(), work: () => runLine(click) };
   join(click);
   rerender();
 }
@@ -1507,14 +1508,15 @@ async function runLine(click: LineClick): Promise<void> {
   const advice = reloadAdvice(settleReloads(pluginReloads(mine)), toolWays());
   sayResult({ aim, words: [said, kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'].filter(Boolean).join(' '),
     next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem, ...(undoes ? { undo: () => void undoLine(aim, result.before ?? null, back) } : {}) },
-    mine, { checkProfile: did, before: atStart }, headerNote);
+    mine, { checkProfile: did, before: atStart }, headerNote, click.at);
 }
 
 /**
  * A line's result kept (one per plugin), and said: on its line if that line is on screen now, else told on the page it was pressed on
- * (LineAim page), with its Undo and next step there (withReloads: one next step either way), naming its plugin for retire.
+ * (LineAim page; on a tool's tab, that tool and tab, `at`), with its Undo and next step there (withReloads: one next step either
+ * way), naming its plugin for retire.
  */
-function sayResult(result: LineResult, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string): void {
+function sayResult(result: LineResult, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string, at = actionPlace()): void {
   const stale = resultLines(done).filter(line => line.staleMarketplace), words = [result.words, ...staleMarketplaceNotes(stale)].filter(Boolean).join(' ');
   const profileLine = check.checkProfile === false ? undefined : profileEndedLine(check.before);
   const stored: LineResult = { ...result, words, ...(profileLine ? { profileLine } : {}) };
@@ -1525,8 +1527,16 @@ function sayResult(result: LineResult, done: PluginDone[], check: { checkProfile
     announce([shown, profileLine].filter(Boolean).join(' '), false, undefined, undefined, profileLine ? shown : undefined);
     return;
   }
-  stored.told = withReloads({ page: result.aim.page, text: [result.words, headerNote].filter(Boolean).join(' '), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
-    ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: result.undo } } : {}) }, pluginReloads(done));
+  const told = { text: [result.words, headerNote].filter(Boolean).join(' '), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
+    ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: result.undo } } : {}) };
+  // Pressed on a tool's tab: told on that tab, or, once he has left it, said in the status bar and held there for his return (app.ts
+  // tellAt), its profile line already in its words (so the one told is the one kept).
+  if (at.page === 'harnesses') {
+    stored.told = withReloads(outcomeAt(at, profileLine ? { ...told, text: `${told.text} ${profileLine}`, profileLine } : told), pluginReloads(done));
+    tellAt(at, stored.told);
+    return;
+  }
+  stored.told = withReloads({ page: result.aim.page, ...told }, pluginReloads(done));
   tell(stored.told, '', check);
   stored.told = app.outcome;
 }
