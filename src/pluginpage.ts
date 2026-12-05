@@ -1,8 +1,10 @@
-// One plugin's page: what it is, its one switch and each tool's line (its box, ticked while the plugin is in that tool, and
-// what that tool has: pluginrecord.ts), its parts (each skill, command, agent and instruction file as written, each MCP
+// One plugin's page: what it is, its Whole plugin row (wholeRow: its one switch and each tool's box, ticked while the plugin is in
+// that tool, and what that tool has: pluginrecord.ts; as the list's row has them, pluginspage.ts pluginRow; the first row of its
+// first item grid where that grid has every tool's column, else of a grid of its own before it), its parts (each skill, command,
+// agent and instruction file as written, each MCP
 // server's parsed JSON entry, the hooks that can add text and its other hooks, each with what it runs, and its
 // language servers and programs), and its In each tool and Readme folds (both shut at open). The switch and each tool's box
-// wait their turn in the page's list (pluginstate.ts turnPlugin), and the panel says how its click stands while waiting or
+// wait their turn in the page's list (pluginstate.ts turnPlugin), and the strip under the row says how its click stands while waiting or
 // running (pluginparts.ts clickNote); once it ends, a result with something to act on is said once in the header and one with
 // nothing to act on goes to the status bar (pluginspage.ts runLine, app.ts saidInStatusBar); Update and native item switches
 // under Items act at once (pluginstate.ts applyPluginOps). Skills, Agents and MCP servers share one full-width sticky item
@@ -15,7 +17,7 @@
 // and unified copy-selector coordination on the single pluginFiles place (unifiedCopyToggle, mapping open unified
 // Library panels back to their #pfile-copy-* selector for Escape and reveal).
 import { acting, applyClick, focusWhenDone, rerender, setHome, state as app, whyKindReadOnly, type Click } from './app.ts';
-import { afterLayout, button, h, icon, infoMark, scrollIntoBox, toggle as switchToggle, withToolCount } from './dom.ts';
+import { afterLayout, button, h, icon, infoMark, scrollIntoBox, toggle as switchToggle } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { itemFile, keptFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
 import { libraryEntry } from './historyactions.ts';
@@ -29,7 +31,7 @@ import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHo
 import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun, versionNote } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey, type PluginOp } from './pluginplan.ts';
-import { DIRECTORY, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, yourSaid, type ToolMark } from './pluginstatus.ts';
+import { DIRECTORY, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { cellLook, gridHelpCard, rowReasons, type CellLook, type DrawnBox, type LinkedCellData } from './plugincell.ts';
 import { applyPluginOps, clickOn, hasCurrentDetail, market, onlyInstructionsNow, openLink, pluginBusy, readPlugins, shownDetail, toggleOpened, turnPlugin, usePlugins } from './pluginstate.ts';
@@ -102,98 +104,141 @@ function openOutcomesFor(pageKey: string, tool: HarnessId, fromKeyboard = false)
 const installedLine = (version: string | undefined, more: string[] = []) =>
   [version ? `Installed · ${version}` : 'Installed', ...more].filter(Boolean).join(' · ');
 
+/** Words as sentences, each ending in a stop: ["Installed · 0.4.1", "Marketplace has 0.5.0"] → "Installed · 0.4.1. Marketplace has 0.5.0." */
+const sentences = (parts: (string | undefined)[]) => parts.filter((part): part is string => !!part).map(part => (/[.!?…]$/.test(part) ? part : `${part}.`)).join(' ');
+
 /**
- * Your tools: the plugin's switch at the heading, Update at its right where a copy or its items are behind, and a line per
- * tool: its box (pluginparts.ts toolBox: ticked while the plugin is there; a click turns it off, kept installed where the tool can, or puts it in) and what it
- * has (always there; a tool on another version than the marketplace offers adds "Marketplace has …"), then Uninstall… where
- * offered (pluginparts.ts uninstallControl), its question across the rows. `compareTo`: the
- * version an installed copy is compared with (see versionToCompare); `updates`: what its Update runs (PageCtx).
+ * What a tool has of the plugin, as its cell in the Whole plugin row says it: one short fact under its box (`fact`: the version
+ * installed, amber with the alert icon where it isn't the marketplace's; Off for a copy kept off; how many of its items are on, as
+ * itemsOnWords counts them; or how many limits it has where it lacks it, a link to In each tool there), its hover the whole words;
+ * and those words again where they say more than the fact (`more`, for the row's (i)). A zero or an absence is no fact and no words.
  */
-function installPanel(view: PluginsView, entry: MarketplaceView, plugin: PluginView, marketIndex: number, compareTo: string | undefined, pageKey: string, updates: PluginOp[], components?: Components) {
-  const status = (tool: HarnessId, mark: ToolMark) => {
+function toolFact({ entry, plugin, marketIndex, compareTo }: PageCtx, pageKey: string, tool: HarnessId, mark: ToolMark, words: string,
+  components?: Components): { fact: HTMLElement | null; more?: string } {
+  const state = stateOf(entry, plugin.name, tool);
+  const fact = (text: string, title: string, warn = false) =>
+    h(`span.plugin-whole-fact${warn ? '.plugin-whole-warn' : ''}`, { title, 'aria-description': title }, warn ? icon('circle-alert', 12) : null, text);
+  if (state.state === 'installed') {
+    const other = marketplaceVersionNote(state.version, compareTo);
+    if (mark === 'kept-off') return { fact: fact('Off', words), more: other && sentences([MARK_WORDS['kept-off'], other]) };
     const stale = copyStale(entry, plugin.name, tool, compareTo, shownDetail(pluginKey(entry.source, plugin.name)));
-    const state = stateOf(entry, plugin.name, tool);
-    if (state.state === 'installed' && mark !== 'stays' && mark !== 'kept-off') {
-      return installedLine(state.version, [state.directory ? 'from the Anthropic Directory' : '', stale ? 'differs from the marketplace’s copy' : '',
-        state.skillsOff?.length ? `${plural(state.skillsOff.length, 'skill')} off` : '']);
-    }
-    if (mark === 'waits' && !updatesRun()) return 'Waits for automatic updates';
-    if (itemsThere(mark, tool)) return itemsOnWords(entry, plugin.name, tool);
-    const limit = mark === 'absent' || mark === 'missing' ? limitNote(components ? limitsIn(tool, components) : []) : '';
-    if (limit) {
-      const link = h('button.inline-link.plugin-limit-link', {
-        type: 'button', id: `plimit-${marketIndex}-${plugin.name}-${tool}`,
-        title: `Open In each tool at ${names[tool]}’s limits`,
-        onclick: (event: MouseEvent) => openOutcomesFor(pageKey, tool, event.detail === 0),
-      }, limit);
-      return markWords(mark, tool)
-        ? h('span.plugin-tool-parts', {}, h('span.plugin-tool-part', {}, markWords(mark, tool)), h('span.plugin-tool-part', {}, link))
-        : link;
-    }
-    return markWords(mark, tool);
+    const extra = [state.directory ? 'from the Anthropic Directory' : '', stale ? 'differs from the marketplace’s copy' : '',
+      state.skillsOff?.length ? `${plural(state.skillsOff.length, 'skill')} off` : ''].filter(Boolean);
+    const whole = sentences([mark === 'stays' ? MARK_WORDS.stays : installedLine(state.version, extra), other]);
+    return { fact: fact(state.version ?? 'Installed', whole, stale || !!other), more: extra.length || other || mark === 'stays' ? whole : undefined };
+  }
+  if (itemsThere(mark, tool)) {
+    // As itemsOnWords counts them: those the tool's own settings keep out are not on.
+    const items = entry.items?.[plugin.name], out = items?.keptOut?.[tool] ?? 0, all = itemsOnWords(entry, plugin.name, tool);
+    return { fact: fact(`${(items?.on[tool] ?? 0) - out} of ${items?.of[tool] ?? 0}`, all), more: out ? all : undefined };
+  }
+  const limits = (mark === 'absent' || mark === 'missing') && components ? limitsIn(tool, components) : [];
+  const said = mark === 'waits' && !updatesRun() ? 'Waits for automatic updates' : mark === 'absent' ? undefined : markWords(mark, tool);
+  if (!limits.length) return { fact: null, more: said };
+  const title = `${limitNote(limits)}. Opens In each tool at ${names[tool]}’s limits.`;
+  return {
+    fact: h('button.inline-link.plugin-limit-link', {
+      type: 'button', id: `plimit-${marketIndex}-${plugin.name}-${tool}`, title, 'aria-description': title,
+      onclick: (event: MouseEvent) => openOutcomesFor(pageKey, tool, event.detail === 0),
+    }, plural(limits.length, 'limit')),
+    more: said,
   };
+}
+
+/**
+ * One tool's cell in the Whole plugin row: its box (pluginparts.ts toolBox, unchanged: a click joins the page's list as
+ * turnPlugin `keep-out` or `let-in`), its fact (toolFact), and Uninstall… where offered (pluginparts.ts uninstallControl, whose
+ * question goes to the strip under the row, `question`). What the cell doesn't say goes to the row's (i), led by the tool's name
+ * (`more`): why none of its items is on, why its box can't act, shared-folder clashes, the desktop app its commands run through;
+ * each name of his goes to the strip (`yours`).
+ */
+function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: Components) {
+  const { view, entry, plugin, marketIndex, compareTo } = ctx;
+  const { mark, words } = markOf(view, entry, plugin, tool, compareTo);
+  const box = boxOf(view, entry, plugin.name, tool, { mark, words }, components);
+  const items = entry.items?.[plugin.name], notIn = items?.notIn?.[tool];
+  const why = !takesPlugins(tool) && components?.hooksOnly && mark === 'cannot' && !items?.lines.length ? [] : (notIn?.nonClash ?? notIn?.reasons ?? []);
+  const shared = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'shared');
+  const ownClash = (items?.clashes ?? []).some(clash => clash.tool === tool && clash.clash === 'own');
+  const yours = items?.yours?.[tool] ?? [];
+  const state = stateOf(entry, plugin.name, tool);
+  const other = state.state === 'installed' ? marketplaceVersionNote(state.version, compareTo) : undefined;
+  const lineText = box.line && ownClash && box.line.startsWith(`${names[tool]} has its own `) ? box.line.replace(`${names[tool]} has its own `, 'Has its own ').replace(/\.$/, '') : box.line;
+  // What its box can't do, said in place of its fact: why none of its items is on; nothing more beside his names or clashes; its line.
+  // A box that can't change a copy here (boxOf: a `line` with its reason `off`, not held) keeps the copy's fact.
+  let fact: HTMLElement | null = null, said: (string | undefined)[];
+  if (why.length) said = why;
+  else if (box.held && (yours.length || shared.length)) said = [];
+  else if (box.held && box.line) said = [lineText, other];
+  else {
+    const found = toolFact(ctx, pageKey, tool, mark, words, components);
+    fact = found.fact;
+    said = box.line && box.off ? [box.line, box.off, other] : [found.more];
+  }
+  const via = view.via?.[tool] ? `Through ${view.via[tool]}: ${names[tool]}’s command-line tool wasn’t found, so its plugin commands run through ${view.via[tool]}.` : undefined;
+  const lines = [...said, ...clashLines(plugin, tool, shared), via].filter((line): line is string => !!line);
+  const [uninstall, question] = uninstallControl(entry, plugin, tool, `puninstall-${marketIndex}-${plugin.name}-${tool}`, box);
+  return {
+    cell: h('div.skill-switch.plugin-whole-cell', { 'data-tool': tool, 'data-tool-label': names[tool] }, toolBox(view, entry, plugin, tool, marketIndex, compareTo), fact,
+      // While its question is open, a hidden Uninstall… keeps the row's height.
+      uninstall ?? (question ? h('span.plugin-uninstall.plugin-uninstall-slot', { 'aria-hidden': 'true' }, 'Uninstall…') : null)),
+    more: lines.length ? toolSaid(tool, sentences(lines)) : undefined,
+    yours: yourLines(view, entry, plugin, tool, yours, marketIndex),
+    question,
+  };
+}
+
+/**
+ * The Whole plugin row and the strip under it (`lead`: what pluginPage puts first under a grid's head), and the tool columns it
+ * draws (`tools`). The row: the plugin's switch (pluginparts.ts pluginSwitch, or Add), its (?), Update where a copy or its items
+ * are behind, a cell per tool in the head's slots (wholeCell), and at its end one (i) with each tool's words the cells don't say.
+ * The strip, only what is present: the click's note, the page's hints, each name of his with Use the plugin's (yourLines), and
+ * the one open Uninstall question. Null where an instructions-only plugin is installed nowhere with nothing to say; with nothing
+ * installed but something to say, the row has no switch and no cells. `compareTo` and `updates`: PageCtx's.
+ */
+function wholeRow(ctx: PageCtx, pageKey: string, components?: Components): { lead: HTMLElement[]; tools: HarnessId[] } | null {
+  const { view, entry, plugin, marketIndex, updates } = ctx;
   const notIncluded = whyNotCarried(entry, plugin.name);
   // Parts of it from before the library wait to be moved: why, and what ends it, said once on the page, not only on hover.
   const waiting = waitsToMove(entry, plugin.name) ? view.tools.filter(tool => !takesPlugins(tool)) : [];
-  // Instructions-only plugin: omit the empty Whole plugin panel when nothing is installed or pending; keep it for turning off / uninstalling existing copies.
+  // Instructions-only plugin: no row when nothing is installed or pending; kept for turning off / uninstalling existing copies.
   const onlyIns = onlyInstructionsNow(entry, plugin);
   const anyInstalled = view.tools.some(tool => installed(entry, plugin.name, tool) || itemsIn(entry, plugin.name, tool)) || !!entry.switches?.[plugin.name]?.entry?.on;
   const suppressBoxes = onlyIns && !anyInstalled;
   const note = clickNote(entry, plugin.name);
   if (suppressBoxes && !updates.length && !note && !notIncluded && !waiting.length) return null;
-  // Cowork has no box: with Claude desktop here, the Your tools card carries its route after the box help.
+  // Cowork has no box: with Claude desktop here, the Whole plugin card carries its route after the box help.
   const toolsCard = `In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.${hasCowork(app.home?.snapshots ?? []) ? ` ${coworkWords.plugin}` : ''}`;
-  let ask: HTMLElement | null = null;
-  const toolRows = suppressBoxes ? [] : view.tools.map(tool => {
-    const { mark, words } = markOf(view, entry, plugin, tool, compareTo);
-    const box = boxOf(view, entry, plugin.name, tool, { mark, words }, components);
-    // Under the box: what it has, or what the box says more (why it is off); in Pi, OpenCode and Antigravity, where none
-    // of its items is on, each non-clash reason on its own line, then shared-folder clashes and each name of his (yourLines);
-    // his own copy's Use the plugin's copy and version consequence are on its item's row (clashMeta).
-    const items = entry.items?.[plugin.name];
-    const notIn = items?.notIn?.[tool];
-    const why = !takesPlugins(tool) && components?.hooksOnly && mark === 'cannot' && !items?.lines.length ? [] : (notIn?.nonClash ?? notIn?.reasons ?? []);
-    const clashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'shared');
-    const ownClashes = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'own');
-    const yours = items?.yours?.[tool] ?? [];
-    const inst = stateOf(entry, plugin.name, tool);
-    const other = inst.state === 'installed' ? marketplaceVersionNote(inst.version, compareTo) : undefined;
-    const withInfo = !box.held && !!box.line && !!box.off;
-    const boxText = box.line ? (ownClashes.length && box.line.startsWith(`${names[tool]} has its own `) ? box.line.replace(`${names[tool]} has its own `, 'Has its own ').replace(/\.$/, '') : box.line) : status(tool, mark);
-    const stateSpan = h('span.plugin-tool-state', { title: box.line ? box.off : words }, boxText, !withInfo && other ? versionNote(other) : null);
-    const state = why.length ? why.map(reason => h('span.plugin-tool-state.plugin-tool-why', {}, reason))
-      : box.held && (yours.length || clashes.length) ? null
-        : withInfo ? [h('span.plugin-tool-state-row', {}, stateSpan, infoMark(`pwhy-${marketIndex}-${plugin.name}-${tool}`, `${names[tool]}: ${box.line}`, box.off)), other ? h('span.plugin-tool-state', {}, versionNote(other)) : null]
-          : stateSpan;
-    // Uninstall… under the box uses the original boxOf result; its single open confirmation renders below the full tool grid
-    // while a visually hidden slot keeps the trigger's height reserved so row 2 never shifts upward.
-    const [uninstall, question] = uninstallControl(entry, plugin, tool, `puninstall-${marketIndex}-${plugin.name}-${tool}`, box);
-    if (question) ask = question;
-    const uninstallSlot = uninstall ?? (question ? h('span.plugin-uninstall.plugin-uninstall-slot', { 'aria-hidden': 'true' }, 'Uninstall…') : null);
-    return h('div.plugin-tool', { 'data-tool': tool }, toolBox(view, entry, plugin, tool, marketIndex, compareTo),
-      h('span.plugin-tool-text', {}, h('span.plugin-tool-name', {}, brandMark(tool, 14), names[tool]),
-        state, clashLines(plugin, tool, clashes), yourLines(view, entry, plugin, tool, yours, marketIndex),
-        // With no CLI, its plugin commands run through the copy its desktop app carries: said so, never as the CLI.
-        view.via?.[tool] ? h('span.plugin-tool-state.plugin-tool-via', { title: `${names[tool]}’s command-line tool wasn’t found, so its plugin commands run through ${view.via[tool]}.` }, `Through ${view.via[tool]}`) : null,
-        uninstallSlot));
-  });
-  return h('section.plugin-panel', { 'aria-label': 'Whole plugin' },
-    h('div.plugin-panel-head', { 'data-info-block': true },
-      h('span.plugin-panel-switch', {},
-        suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`),
-        h('span.plugin-head-label', {},
-          h('h3', {}, 'Whole plugin'),
-          suppressBoxes ? null : infoMark('plugin-tools-info', 'Whole plugin', toolsCard))),
+  const cells = suppressBoxes ? [] : view.tools.map(tool => wholeCell(ctx, pageKey, tool, components));
+  const offersTake = view.tools.some(tool => (entry.items?.[plugin.name]?.yours?.[tool] ?? []).some(usable));
+  const row = h('div.plugin-whole-row', { role: 'group', 'aria-label': 'Whole plugin', 'data-info-block': true },
+    h('span.plugin-whole-name', {},
+      suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`),
+      h('span.plugin-head-label', {}, h('span.plugin-whole-label', {}, 'Whole plugin'), suppressBoxes ? null : infoMark('plugin-tools-info', 'Whole plugin', toolsCard)),
       updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`) : null),
+    cells.length ? h('div.skill-switches', {}, cells.map(cell => cell.cell),
+      rowReasonsSlot(`pwhy-whole-${marketIndex}-${plugin.name}`, 'Whole plugin', cells.flatMap(cell => (cell.more ? [cell.more] : [])))) : null);
+  const strip = [
     note,
     // A plugin a bundled build doesn't include says why here, on the page, once for every tool.
-    notIncluded ? h('p.plugin-panel-hint', { id: 'plugin-not-included' }, notIncluded) : null,
-    waiting.length ? h('p.plugin-panel-hint', { id: 'plugin-parts-waiting' }, waitingWords(view, entry, plugin.name, waiting)) : null,
+    notIncluded ? h('p.plugin-whole-hint', { id: 'plugin-not-included' }, notIncluded) : null,
+    waiting.length ? h('p.plugin-whole-hint', { id: 'plugin-parts-waiting' }, waitingWords(view, entry, plugin.name, waiting)) : null,
     // A plugin of instruction files alone: ticking a box would install files no tool reads.
-    onlyIns ? h('p.plugin-panel-hint', { id: 'plugin-only-instructions' }, ONLY_INSTRUCTIONS) : null,
-    suppressBoxes ? null : withToolCount(h('div.plugin-tool-rows', {}, toolRows), Math.max(1, view.tools.length)),
-    ask);
+    onlyIns ? h('p.plugin-whole-hint', { id: 'plugin-only-instructions' }, ONLY_INSTRUCTIONS) : null,
+    ...cells.flatMap(cell => cell.yours),
+    offersTake ? h('p.plugin-whole-hint', {}, 'Using the plugin’s keeps yours as a version, and your other tools keep their copies.') : null,
+    cells.find(cell => cell.question)?.question ?? null,
+  ].filter((el): el is HTMLElement => !!el);
+  return { lead: [row, ...(strip.length ? [h('div.plugin-whole-strip', {}, ...strip)] : [])], tools: cells.length ? view.tools : [] };
 }
+
+/**
+ * The Whole plugin row in a grid of its own, headed Plugin: where the page draws no item grid with every tool's column (a plugin
+ * of hooks only, its files being read or not read, or Its items for some tools only).
+ */
+const wholeGrid = (whole: { lead: HTMLElement[]; tools: HarnessId[] }) => watchGridFocus(h('section.plugin-grid.plugin-whole-grid', {
+  'aria-label': 'Plugin', ...(whole.tools.length ? { 'data-cols': String(whole.tools.length) } : {}),
+}, gridHead('Plugin', 'plugin-whole-grid-info', [], whole.tools), ...whole.lead));
 
 /** Own-property lookup on a Library record, so item keys like `constructor` never grab Object.prototype properties. */
 const ownItem = <T>(map: Record<string, T> | undefined, key: string | undefined): T | undefined =>
@@ -324,20 +369,21 @@ const historySaid = (kind: 'skills' | 'agents' | 'mcp', key: string, name: strin
 const cantChange = (view: PluginsView, kind: 'skills' | 'agents' | 'mcp') =>
   acting() || (!view.canWrite ? view.reason ?? true : app.home ? whyKindReadOnly(app.home, kind) ?? false : true);
 
-/** Shared-folder clashes under a tool's box (`PluginItemsView clashes`), in their Library sentence. */
-const clashLines = (plugin: PluginView, tool: HarnessId, shared: PluginItemClash[]) => (shared.length ? notInWhy(tool, plugin.name, shared.map(clash => ({ name: clash.name, kind: clash.kind, out: 'shared' as const })))
-  .map(line => h('span.plugin-tool-state.plugin-tool-why', {}, line)) : []);
+/** Shared-folder clashes in a tool (`PluginItemsView clashes`), in their Library sentence, for the Whole plugin row's (i). */
+const clashLines = (plugin: PluginView, tool: HarnessId, shared: PluginItemClash[]) => (shared.length
+  ? notInWhy(tool, plugin.name, shared.map(clash => ({ name: clash.name, kind: clash.kind, out: 'shared' as const }))) : []);
 
+/** Whether Use the plugin's is offered for a name of his: not the same as the plugin's, and its take can land there. */
+const usable = (name: YourName) => !name.same && !name.held;
 /**
- * Each name of his under a tool's box (pluginstatus.ts yourSaid), with Use the plugin's under it where its take can land there
- * (pluginstate.ts usePlugins), then once what that keeps.
+ * Each name of his in a tool (pluginstatus.ts yourSaid), led by the tool's name, with Use the plugin's beside it where its take can
+ * land there (pluginstate.ts usePlugins); the strip under the Whole plugin row draws them and says once what a take keeps (wholeRow).
  */
 function yourLines(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, yours: YourName[], marketIndex: number) {
-  const offered = (name: YourName) => !name.same && !name.held, title = (name: YourName) => `Put the plugin’s ${name.name} in ${names[tool]} in place of yours. Undo gives yours back.`;
+  const title = (name: YourName) => `Put the plugin’s ${name.name} in ${names[tool]} in place of yours. Undo gives yours back.`;
   const use = (name: YourName) => button({ size: 'small', label: `Use the plugin’s ${name.name}`, id: `ptake-${marketIndex}-${plugin.name}-${tool}-${name.kind}-${name.key}`,
     disabled: acting() || !view.canWrite, attrs: { title: title(name) }, onclick: () => void usePlugins(entry, plugin.name, tool, name) });
-  return [...yours.map(name => h('span.plugin-tool-state.plugin-tool-why.plugin-tool-yours', {}, yourSaid(name, tool), offered(name) ? use(name) : null)),
-    yours.some(offered) ? h('span.plugin-tool-state.plugin-tool-why', {}, 'Using the plugin’s keeps yours as a version, and your other tools keep their copies.') : null];
+  return yours.map(name => h('p.plugin-whole-yours', { 'data-tool': tool }, toolSaid(tool, yourSaid(name, tool)), usable(name) ? use(name) : null));
 }
 
 /** A plugin's page as one file panel place (filepanel.ts pagePlace): unified rows embed Library copy inside `.plugin-file`; fallback Its items rows open under their row. */
@@ -544,20 +590,23 @@ const gridHead = (title: string, infoId: string, card: string | readonly string[
 /**
  * Compact fallback Its items section: rendered ONLY when detail is loading/unavailable, items.problem exists,
  * or residual lines (removed, unmatched deleted, ambiguous keys, or offline owned native items) were not represented in unified rows.
+ * `lead`: the Whole plugin row and its strip, under its head, where its `tools` are every tool's column (pluginPage); its head then
+ * names them even where no residual line has cells.
  */
-function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[], open: { mark: FileMark; panel: HTMLElement } | undefined, hasUnified: boolean, hasFilesBelow: boolean) {
+function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[], open: { mark: FileMark; panel: HTMLElement } | undefined, hasUnified: boolean, hasFilesBelow: boolean, lead: HTMLElement[] = []) {
   const { entry, plugin, marketIndex } = ctx;
   const items = entry.items?.[plugin.name], itemTools = tools.filter(tool => !takesPlugins(tool));
   if (!items || !tools.length || (!items.problem && !residual.length)) return null;
   const card = hasUnified
     ? 'Other items Central Knot keeps for this plugin that aren’t listed in its files below.'
     : `Central Knot’s copies of the plugin’s skills, agents and MCP servers, turned on one by one in tools that take no plugins.${hasFilesBelow ? ' The plugin’s own files are listed below.' : ''}`;
-  const hasAnyCells = residual.some(row => row.hasCells);
+  const hasAnyCells = residual.some(row => row.hasCells) || lead.length > 0;
   return watchGridFocus(h('section.plugin-grid.plugin-items-section', {
     'aria-label': 'Its items',
     ...(hasAnyCells ? { 'data-cols': String(tools.length) } : {}),
   },
     gridHead('Its items', 'plugin-items-info', card, hasAnyCells ? tools : []),
+    ...lead,
     items.problem ? h('p.plugin-muted', {}, `${items.problem.replace(/^Its files /, 'The plugin’s files ')}${residual.length ? ' These are the copies saved in the Library.' : ''}`) : null,
     residual.length ? h('ul.plugin-outcome-list.plugin-items-list', {}, residual.flatMap(({ line, hasCells, hasItemCells, file }) => {
       const panel = open && open.mark === file ? open.panel : null;
@@ -907,7 +956,7 @@ function settleFilePreview(id: string, opening: boolean, fromClose?: boolean, ti
  * above `.plugin-columns`, while Commands, Instruction files, Hooks, Language servers and Programs stay inside `.plugin-columns`.
  * Returns `grid` (full-width item grid, if any), `el` (remaining parts section, if any), and exact rendered jump targets in page order.
  */
-function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAMED_FILE_KINDS[number]; parts: FilePart[] }[], mcpParts: FilePart[], matched: Record<ItemKind, Map<FilePart, MatchedPart>>, openFile: { mark: FileMark; panel: HTMLElement } | undefined, fallbackShowsProblem: boolean) {
+function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAMED_FILE_KINDS[number]; parts: FilePart[] }[], mcpParts: FilePart[], matched: Record<ItemKind, Map<FilePart, MatchedPart>>, openFile: { mark: FileMark; panel: HTMLElement } | undefined, fallbackShowsProblem: boolean, lead: HTMLElement[] = []) {
   const { view, entry, marketIndex, plugin, detail, compareTo } = ctx;
   const owner = pluginKey(entry.source, plugin.name);
   const section = (...children: (HTMLElement | null)[]) => h('section.plugin-section', {}, ...children);
@@ -961,6 +1010,7 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
     statusNote,
     // `seen` is populated while `gridGroups` are built above, so `gridHelpCard` must be called after them.
     gridHead('Items', 'plugin-grid-info', gridHelpCard(plugin.name, seen), view.tools),
+    ...lead,
     ...untested,
     ...gridGroups)) : null;
   const restChildren = [
@@ -1078,8 +1128,13 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   const target = openFile?.mark.target;
   if (nested && target) nested.setAttribute('aria-label', target.kind === 'mcp' || (target.kind === 'kept' && target.of === 'mcp') ? 'Library entry to show' : 'Library copy to show');
   const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo, updates: view.canWrite ? updateOps(view, entry, plugin) : [], boxes: drawnBoxes(view, entry, plugin, compareTo) };
-  const fallback = itemsSection(ctx, residual, residualTools, openFile, consumed.size > 0, !!detail && (files.some(each => each.parts.length > 0) || mcpParts.length > 0));
-  const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile, !!fallback && !!items?.problem);
+  // The Whole plugin row is the first row of the page's first item grid where that grid has every tool's column, else of a grid of
+  // its own before it, so no tool loses its box: Its items has only the tools some residual line has cells in.
+  const whole = wholeRow(ctx, pageKey, components);
+  const fallbackHolds = !!whole && whole.tools.length > 0 && residualTools.length === view.tools.length && residualTools.every((tool, at) => tool === view.tools[at]);
+  const fallback = itemsSection(ctx, residual, residualTools, openFile, consumed.size > 0, !!detail && (files.some(each => each.parts.length > 0) || mcpParts.length > 0), fallbackHolds ? whole.lead : []);
+  const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile, !!fallback && !!items?.problem, !fallback && whole?.tools.length ? whole.lead : []);
+  const ownGrid = whole && !(fallback ? fallbackHolds : contents.grid && whole.tools.length) ? wholeGrid(whole) : null;
   return h('article.plugin-page', { 'aria-label': title },
     h('header.plugin-head', {},
       h('h2', {}, title, noLongerOffered(entry, plugin) ? h('span.plugin-chip.plugin-chip-gone', {}, 'No longer offered') : null),
@@ -1089,7 +1144,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
       contents.jumps.length > 1 ? h('nav.plugin-jumps', { 'aria-label': 'Jump to section' }, dotted(contents.jumps.map(jump =>
         h('button.plugin-jump-link', { type: 'button', id: `pjump-${jump.id}`, onclick: () => jumpToSection(jump.id) }, `${jump.label} (${jump.count})`)))) : null,
       library ? h('p.plugin-meta', {}, library) : null),
-    installPanel(view, entry, plugin, marketIndex, compareTo, pageKey, ctx.updates, components),
+    ownGrid,
     fallback,
     contents.grid,
     // Remaining parts and In each tool, beside the README fold on a wide page (style.css), one above the other otherwise.
