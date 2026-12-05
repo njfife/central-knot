@@ -1384,7 +1384,7 @@ test('Zero-placement Pi clash keeps Select bulk Turn off eligibility intact via 
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'audit-kit', description: 'Audit kit.' }],
     states: { 'audit-kit': {} },
-    items: { 'audit-kit': { lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'not-brought', why: 'you keep your own' }], on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 } } },
+    items: { 'audit-kit': { onNames: {}, lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'not-brought', why: 'you keep your own' }], on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 } } },
   };
   const view = setupWorld(baseEntry, tools);
   const entry = attachSwitches(view, baseEntry, { 'audit-kit': { on: true, except: ['claude-cli'] } });

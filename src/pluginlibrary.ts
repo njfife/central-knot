@@ -727,9 +727,8 @@ export type KindLooks = Awaited<ReturnType<typeof lookAtKinds>>;
  */
 export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, entry: PluginEntry, reads: SourceRead<unknown>[] | undefined, problem?: string): Promise<PluginItemsView> {
   const lines: PluginItemLine[] = [], linked = linkedIn(looks.map(({ kind, look }) => ({ kind: kind.kind.kind, library: look.library })), entry.id);
-  // Of those, the ones a tool's own settings keep out (librarypass.ts Disk.switchedOff: Pi's list, say), which it doesn't load.
+  // The tools whose own settings switch an item off (librarypass.ts Disk.switchedOff: Pi's list, say), which don't load it.
   const switchedOff = (kind: ItemKind, key: string) => looks.find(each => each.kind.kind.kind === kind)!.look.disk.switchedOff?.get(key) ?? [];
-  const keptOut = Object.fromEntries(itemTools(tools).map(tool => [tool, linked.filter(({ kind, item }) => wantedIn(item, tool) && switchedOff(kind, item.key).includes(tool)).length]).filter(([, out]) => out));
   let ready = false, due = false;
   for (const { kind, look } of looks) {
     const items = look.library.items, read = reads?.find(each => each.kind === kind.kind.kind), copies = (item: LibraryItem) => copiesOf(look, item);
@@ -757,7 +756,13 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
   const look = (kind: ItemKind) => looks.find(each => each.kind.kind.kind === kind)!.look;
   const his = lines.filter(line => line.state === 'alike' || line.why === YOURS).map(line => ({ line, item: look(line.kind).library.items[line.key]! }));
   const alike = his.filter(({ line }) => line.state === 'alike').map(({ line, item }) => ({ kind: line.kind, item })), wanted = itemTools(tools).filter(tool => entry.on && !entry.except.includes(tool));
-  const on = Object.fromEntries(itemTools(tools).map(tool => [tool, onThere(looks, [...linked, ...(wanted.includes(tool) ? alike : [])], tool)]));
+  // Each item by onThere's own rule, so the count and its names are one answer (onNames): his marked, and of the plugin's those the
+  // tool's own settings switch off marked kept out; `keptOut` is how many are so marked, so it is counted among those on alone.
+  const onNames = Object.fromEntries(itemTools(tools).map(tool => [tool, [...linked.map(each => ({ ...each, yours: false })), ...(wanted.includes(tool) ? alike.map(each => ({ ...each, yours: true })) : [])]
+    .filter(each => onThere(looks, [each], tool) > 0)
+    .map(({ kind, item, yours }): NonNullable<PluginItemsView['onNames'][HarnessId]>[number] => ({ name: item.name, ...(yours ? { yours: true as const } : switchedOff(kind, item.key).includes(tool) ? { keptOut: true as const } : {}) }))]));
+  const on = Object.fromEntries(Object.entries(onNames).map(([tool, named]) => [tool, named.length]));
+  const keptOut = Object.fromEntries(Object.entries(onNames).map(([tool, named]) => [tool, named.filter(each => each.keptOut).length]).filter(([, out]) => out));
   const ownIn = (tool: HarnessId) => (item: LibraryItem, kind: ItemKind) => !!look(kind).disk.byKey.get(item.key)?.[tool] && item.applied[tool] === undefined;
   const toolOuts = new Map(wanted.map(tool => [tool, outsIn(tool, lines, linked, ownIn(tool), heldByShared(looks, tool))]));
   // Structured own/shared clashes worked out before names are grouped by notInWhy (never stored); also project direct local-copy clashes for owned standalone native items.
@@ -785,7 +790,7 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
     }));
   }
   const of = Object.fromEntries(itemTools(tools).map(tool => [tool, [...linked, ...his.map(({ line }) => line)].filter(({ kind }) => holds(tool, kind)).length]));
-  return { lines, on, of, ...(Object.keys(keptOut).length ? { keptOut } : {}), ...(ready ? { ready: true as const } : {}), ...(due ? { due: true as const } : {}), ...(problem ? { problem } : {}),
+  return { lines, on, onNames, of, ...(Object.keys(keptOut).length ? { keptOut } : {}), ...(ready ? { ready: true as const } : {}), ...(due ? { due: true as const } : {}), ...(problem ? { problem } : {}),
     ...(away.length ? { notIn: Object.fromEntries(away) } : {}), ...(clashes.length ? { clashes } : {}), ...(Object.keys(yours).length ? { yours } : {}) };
 }
 
