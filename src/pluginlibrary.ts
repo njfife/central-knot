@@ -214,8 +214,9 @@ export type ItemsAsk = { into: HarnessId[]; on?: true; letIn?: true; fresh?: tru
 /**
  * A plugin's switch on its items (pluginrecord.ts rows 5 and 10, Update, a tool new here), one kind at a time: the plugin's
  * read first where the ask has one, then each item linked to it after that read clicked (clickOn), taken only while it is still
- * linked (types.ts Change forPlugin). Answers one report per tool named, and the items' states before, for the Undo (and, for an
- * Off from a tool's own page that turns the plugin Off, the items it kept out of that tool: `kept`).
+ * linked (types.ts Change forPlugin). Answers one report per tool named, and the items' states before, for the Undo (one it made: Off
+ * and placed in no tool, or, made by a run held to one tool and wanted in another that can hold it, kept out of that tool alone),
+ * and, for an Off from a tool's own page that turns the plugin Off, the items it kept out of that tool (`kept`).
  */
 export async function runItems(context: ShareContext, tools: HarnessId[], entry: PluginEntry, ask: ItemsAsk, files: ItemFiles, op: Op): Promise<Ran & { back?: ItemState[]; created?: FreshItem[]; kept?: string[] }> {
   // Per-kind pre-source read preserving open problems and deleted tombstones (to prove genuine creation and avoid mutating an unreadable kind).
@@ -305,8 +306,10 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     if (history) return [{ kind, key: item.key, on: item.on, except: item.except, entry: history }];
     const was = existed.find(each => each.kind === kind && each.item.key === item.key)?.item, placed = placedIn && isOnly(only!, { kind, item }) ? { placedIn } : {};
     if (was && was.on === item.on && was.except.join() === item.except.join() && was.unplaced === item.unplaced && !placed.placedIn) return [];
-    // One a run held to one tool made, wanted in another tool too: its Undo takes it out of that tool alone; what the read owes elsewhere stays owed.
-    const elsewhere = !was && heldTo && item.on && itemTools(tools).some(tool => tool !== heldTo && wantedIn(item, tool));
+    // One a run held to one tool made, wanted in another tool that can hold its kind too: its Undo takes it out of that tool alone;
+    // what the read owes elsewhere stays owed.
+    const holders = sourceKinds().find(each => each.kind.kind === kind)!.kind.harnesses(itemTools(tools));
+    const elsewhere = !was && heldTo && item.on && holders.some(tool => tool !== heldTo && wantedIn(item, tool));
     if (elsewhere) return [{ kind, key: item.key, on: true, except: [...new Set([...item.except, heldTo])] }];
     return [{ kind, key: item.key, on: !!was?.on, except: was?.except ?? item.except, ...(!was || was.unplaced ? { unplaced: true as const } : {}), ...placed }];
   });
@@ -502,7 +505,8 @@ const reloadsIn = (results: Passed[], tool: HarnessId) => results.flatMap(({ res
 /**
  * The Undo of a run on a plugin's items (runItems' `back`): each item as it was, by the same clicks, taken only while it is
  * still linked to the plugin; one the run made goes Off, linked, with its versions, placed in no tool (library.ts LibraryItem
- * unplaced: the plugin's next On places it); one
+ * unplaced: the plugin's next On places it), or, where its run was held to one tool and another tool that can hold it wants it,
+ * stays On, kept out of that tool alone (runItems); one
  * it took over his (`entry`) by its take's own Undo, as History's (library.ts TAKE): his own again, never Off and still linked.
  * `writeIn`: the one tool it writes in (PassOptions writeIn), as its turn did (PluginOp writeIn), each click held there too, read
  * again after (leftIn); a Put only's takes each item's copy there out (its `placedIn` kept out until placedBack). A tool where a write or removal failed,

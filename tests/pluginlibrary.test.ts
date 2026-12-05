@@ -4019,7 +4019,8 @@ test('A box ticked for Pi alone brings a skill new in the marketplace: its Histo
     const openCode = await files(join(box.home, '.config/opencode'));
     await box.turn('let-in', 'pi-cli');
     const made = (await readHistory(box.share)).find(event => event.key === 'fresh' && event.kind === 'on');
-    assert.deepEqual([made?.cause, made?.only, made?.writeIn], ['source', 'pi-cli', 'pi-cli']);
+    assert.deepEqual([made?.cause, made?.only, made?.writeIn, librarySentence(made!, libraryWords.skills, box.tools)?.text], ['source', 'pi-cli', 'pi-cli', 'Brought in from the plugin kit: put in Pi.'],
+      'History says where it came from and the one tool it went into');
     await restoreSkill(box.share, box.tools, made!.id);
     const out = (await box.library()).skill.fresh!;
     assert.deepEqual([await exists(box.pi('skills/fresh')), await files(join(box.home, '.config/opencode')), out.on, out.except.includes('opencode-cli')], [false, openCode, true, false]);
@@ -4034,7 +4035,8 @@ test('A box ticked for Pi alone updates notes from the marketplace: its update�
   try {
     await box.turn('let-in', 'pi-cli');
     const update = (await readHistory(box.share)).find(event => event.key === 'notes' && event.kind === 'edit' && event.cause === 'source');
-    assert.equal(update?.writeIn, 'pi-cli');
+    assert.deepEqual([update?.writeIn, libraryAction(update!, (await box.library()).skill.notes!, { managed: box.tools, pending: [], linked: true })?.help],
+      ['pi-cli', 'Make the version from before this change current again, in Pi'], 'its Undo says the one tool it writes in');
     await applySkills(box.share, box.tools, []);
     const synced = await now();
     assert.equal(synced.codex['skills/notes/SKILL.md'], skill('notes', 'v2 in the plugin'), 'Sync gave Codex the newer copy');
@@ -4056,7 +4058,23 @@ test('Pi’s skills folder a link to ~/.agents/skills: a box ticked for Pi write
     const before = await files(join(box.home, '.agents'));
     const placed = await box.turn('let-in', 'pi-cli');
     assert.deepEqual(await files(join(box.home, '.agents')), before, 'nothing written or recovered through Pi’s link');
+    const notes = (await readHistory(box.share)).find(event => event.key === 'notes' && event.kind === 'on');
+    assert.equal(librarySentence(notes!, libraryWords.skills, box.tools)?.text, 'Brought in from the plugin kit.', 'History says no tool it wasn’t written in');
     if (placed.back?.length) await box.undo(placed);
     assert.deepEqual(await files(join(box.home, '.agents')), before);
+  } finally { await box.cleanup(); }
+});
+
+test('A box ticked for Pi alone while kit is in Antigravity, which takes no agents, and the marketplace has a new agent: its Undo turns the agent back Off and places it nowhere, since no other tool that can hold an agent wants it', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'antigravity-cli'] });
+  try {
+    await mkdir(join(box.home, '.gemini/config'), { recursive: true });
+    await box.turn('let-in', 'antigravity-cli');
+    await put(join(box.kit, 'agents/scout.md'), '---\nname: scout\ndescription: Scouts.\n---\nScout.\n');
+    const placed = await box.turn('let-in', 'pi-cli');
+    assert.equal(await exists(box.pi('skills/scout.md')), true, 'the new agent goes into Pi, as a skill');
+    await box.undo(placed);
+    const scout = (await box.library()).agent.scout!;
+    assert.deepEqual([await exists(box.pi('skills/scout.md')), scout.on, scout.unplaced], [false, false, true]);
   } finally { await box.cleanup(); }
 });

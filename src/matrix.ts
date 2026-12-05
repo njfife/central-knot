@@ -348,8 +348,8 @@ function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
   return 'moved';
 }
 /**
- * Put only on a plugin's row's line gives its item a row of its own in the Library, into which the plugin's row is folded once the
- * home is read again (pluginrows.ts pageRows `folded`). Its click runs this as that home lands, before it is drawn (pluginstate.ts
+ * A placement on a plugin's row's line (Put only, Put all of its items here, Put its <kinds> here) gives its item a row of its own in
+ * the Library, into which the plugin's row is folded once the home is read again (pluginrows.ts pageRows `folded`). Its click runs this as that home lands, before it is drawn (pluginstate.ts
  * runLine `afterRead`): the details open on the plugin's row open on the item's row instead, only while the plugin's row is still the
  * one opened (as it was at the press), on that visit and home, the plugin's row folded into the item's, and the item's row drawn in
  * the current table; if Library Find still holds a stale answer carrying the old row id, it defers until the refreshed answer lands.

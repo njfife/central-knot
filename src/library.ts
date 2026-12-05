@@ -321,7 +321,9 @@
 // forPlugin). "Linked" reads the ids of plugins.json and sources.json alike (sourcestore.ts recordedIds), so a Git source never
 // takes a plugin's item, nor the reverse. Nothing else is stored
 // about a plugin's read: what it holds is read again at each of those moments. One thing is stored about a click's Undo: an
-// item the click made goes back placed in no tool (`unplaced`), so the plugin's next On places it as it places a name it makes.
+// item the click made goes back placed in no tool (`unplaced`), so the plugin's next On places it as it places a name it makes;
+// but where the click was held to one tool and another tool that can hold the item wants it, it stays On, kept out of that tool
+// alone, owed where the read put it (pluginlibrary.ts runItems).
 //
 // Two promises hold the model together:
 // - H unseen is never H gone. A copy the adapter can't see for sure (unreadable, half saved, inside the settle window,
