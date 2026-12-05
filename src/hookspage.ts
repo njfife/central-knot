@@ -76,10 +76,9 @@ export function pluginOffButton(plugin: InstalledPlugin, info: { current: boolea
     : info.box.off === FROM_DIRECTORY ? dirWhy : info.box.off);
   const active = info.click && info.click.state !== 'ended' ? (info.click.state === 'waiting' ? info.click.said.waiting : info.click.said.running) : undefined;
   if (active) return wait(active);
-  if (typeof info.box !== 'object' || !info.box.ticked) {
-    const turning = info.click?.tool === plugin.tool && info.click.what === 'keep-out' ? info.click.said.running : undefined;
-    return turning ? wait(turning) : wait('Reading…', 'Reading marketplaces…');
-  }
+  if (typeof info.box !== 'object') return wait('Reading…', 'Reading marketplaces…');
+  // A listed plugin is on in its tool as the list was read (sessionhooks.ts): only its own Off, ended, waits for the list's next read.
+  if (!info.box.ticked && info.click?.tool === plugin.tool && info.click.what === 'tool-off') return wait(info.click.said.running);
   const also = installedImpact(plugin, undefined, info.hooksOff).words;
   return { kind: 'button', label, name, also: also || undefined, title: `Turns ${plugin.plugin} off in ${tool}${also ? `, with its ${also}` : ''}. Undo turns it on again.` };
 }
@@ -99,7 +98,7 @@ export function toolHooks(file: InstructionFile, strip: SessionStrip, head: Node
     if (off.kind === 'none') return { head: null, why: off.why, detail: off.detail, whyId: `${id}-why`, warn: off.warn };
     const btn = button({ variant: 'link', size: 'micro', label: off.label, name: off.name, id,
       disabled: off.kind === 'wait' ? off.disabled : state.busy || false, attrs: off.kind === 'button' ? { title: off.title } : undefined,
-      onclick: () => { if (off.kind === 'button' && entry && !pluginBusy(entry.source, plugin.plugin)) turnPlugin(entry, plugin.plugin, 'keep-out', file.tool, off.also); } });
+      onclick: () => { if (off.kind === 'button' && entry && !pluginBusy(entry.source, plugin.plugin)) turnPlugin(entry, plugin.plugin, 'tool-off', file.tool, off.also); } });
     btn.className = `${btn.className} session-plugin-off`;
     return { head: btn, why: off.kind === 'wait' ? off.why : undefined };
   };

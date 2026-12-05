@@ -344,10 +344,10 @@ function readShown(): void {
 /**
  * Every new view of the marketplaces ends here. An action's view replaces the page's data (and a read still on its way
  * is dropped as older); a missing view keeps what was there. Then where the person is is checked against it, and what the
- * place on screen shows is read.
+ * place on screen shows is read. `local`: the view was read for a read-only page (wantView), as an action's read after one is.
  */
-function showView(view?: PluginsView | null): void {
-  if (view) { viewLocal = false; putPageData(market.read, view); }
+function showView(view?: PluginsView | null, local = false): void {
+  if (view) { viewLocal = local; putPageData(market.read, view); }
   settleView();
 }
 
@@ -751,15 +751,18 @@ export async function turnPluginsBulk(entry: MarketplaceView, plugins: PluginVie
   });
 }
 
-/** What each tool now has changed: the home first (app.ts readHomeOnce), then the marketplaces for the returned home's readId. Returns true when both reads succeeded. */
+/**
+ * What each tool now has changed: the home first (app.ts readHomeOnce), then the marketplaces for the returned home's readId, read
+ * as the page's view was (`viewLocal`). Returns true when both reads succeeded.
+ */
 async function readAgain(): Promise<boolean> {
   // The item lists show what plugins bring, each with its switch in each tool, and a plugin's items in Pi, OpenCode and Antigravity: every
   // plugin change is seen there (and where it came from) at once.
   const homeOk = await readHomeOnce();
-  const readId = app.home?.readId;
-  const view = await api().plugins(false, readId).catch(() => null);
+  const readId = app.home?.readId, local = viewLocal;
+  const view = await api().plugins(false, readId, local).catch(() => null);
   viewFor = readId;
-  if (view) showView(view);
+  if (view) showView(view, local);
   else failPageData(market.read);
   return homeOk && !!view;
 }
@@ -859,7 +862,7 @@ function aimWords(what: PluginTurn, tool?: HarnessId, only?: OnlyRun): PluginCli
   if (only) return { waiting: `Waiting to put ${only.name} in ${toolNames[only.tool]}`, running: `Putting ${only.name} in ${toolNames[only.tool]}…` };
   const name = tool ? ` ${toolNames[tool]}` : '';
   const [to, doing] = { on: ['turn on', 'Turning on'], off: ['turn off', 'Turning off'], add: ['add', 'Adding'], 'keep-out': ['turn off in', 'Turning off in'], 'let-in': ['turn on in', 'Turning on in'],
-    uninstall: ['uninstall from', 'Uninstalling from'] }[what];
+    uninstall: ['uninstall from', 'Uninstalling from'], 'tool-off': ['turn off in', 'Turning off in'] }[what];
   return { waiting: `Waiting to ${to}${name}`, running: `${doing}${name}…` };
 }
 
@@ -972,9 +975,10 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
     announce(result.stopped ?? (said ? `${said}${note}` : `Nothing changed for ${nothing}.`), showsPluginsResult(click.place) && !result.stopped && !(note && display.elsewhere) && display.shown);
   }
   rerender();
-  const next = await api().plugins().catch(() => null);
+  // Read again as the page's view was: one read for a read-only page (the hooks page's) writes nothing, a first plugins record included.
+  const local = viewLocal, next = await api().plugins(false, undefined, local).catch(() => null);
   viewFor = app.home?.readId;
-  if (next) showView(next);
+  if (next) showView(next, local);
   else failPageData(market.read);
 }
 

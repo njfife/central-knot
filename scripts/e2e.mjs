@@ -30279,6 +30279,309 @@ async function headerResultFlow() {
 }
 
 /**
+ * Off from a tool's own page turns the plugin off in that tool alone (marketplaces.ts turn, PluginTurn `tool-off`): Claude Code's,
+ * Codex's and Copilot CLI's (a copy loaded live from a folder marketplace) Plugins tab switch, and Instruction hooks' Turn off
+ * plugin, by the tool's own setting with nothing recorded; Pi's, OpenCode's and Antigravity's switch by its box there, never
+ * reaching an item put alone in another tool. Each with its Undo, every folder compared file by file (the tools' own records of
+ * their commands in the data folder told apart from any other write), with Automatic sync off and then on. Last, the Library's
+ * Turn the plugin off on Claude Code's line still turns release-helper Off and takes release-notes, put alone in Codex, with it.
+ */
+async function toolPageOffFlow() {
+  const market = join(scratch, 'market-tool-off'), tools = join(scratch, 'tools-tool-off'), home = join(scratch, 'home-tool-off'), data = join(scratch, 'tool-off-data');
+  const name = 'ck-test-market', helper = 'release-helper', id = `${helper}@${name}`, inMarket = path => join(market, 'plugins', path);
+  writeMarket(market, name);
+  // release-helper with two skills and one hook that starts with a session (installed in Claude Code), and pi-kit with two
+  // skills, installed nowhere.
+  const helperFiles = { 'skills/release-notes/SKILL.md': text('release-notes'), 'skills/changelog-check/SKILL.md': text('changelog-check'),
+    'hooks/hooks.json': JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo "Releases go out on Tuesdays."' }] }] } }) };
+  const kitFiles = { 'skills/kit-a/SKILL.md': text('kit-a'), 'skills/kit-b/SKILL.md': text('kit-b') };
+  for (const [plugin, files] of [[helper, helperFiles], ['pi-kit', kitFiles]]) {
+    for (const [path, body] of Object.entries(files)) { mkdirSync(dirname(inMarket(`${plugin}/${path}`)), { recursive: true }); writeFileSync(inMarket(`${plugin}/${path}`), body); }
+  }
+  const catalog = join(market, '.claude-plugin/marketplace.json'), listing = JSON.parse(readFileSync(catalog, 'utf8'));
+  writeFileSync(catalog, JSON.stringify({ ...listing, plugins: [...listing.plugins, { name: 'pi-kit', source: './plugins/pi-kit', version: '1.0.0', description: 'Two skills.' }] }, null, 2));
+  writeClaudeInstall(home, name, helper, '0.4.1', helperFiles);
+  writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ [name]: { source: { source: 'git', url: market } } }));
+  // Each tool's own switch as its stand-in writes it, so an Off and its Undo leave the same bytes: Claude Code's enabledPlugins;
+  // document-tools installed in Codex, its config.toml table; issue-tracker loaded live in Copilot CLI from the marketplace's folder.
+  writeFileSync(join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { [id]: true } }, null, 2));
+  cpSync(inMarket('document-tools'), join(home, '.codex/plugins/cache', name, 'document-tools/1.2.0'), { recursive: true });
+  writeFileSync(join(home, '.codex/config.toml'), `[marketplaces.${name}]\nsource = ${JSON.stringify(market)}\n\n[plugins."document-tools@${name}"]\nenabled = true\n`);
+  mkdirSync(join(home, '.copilot'), { recursive: true });
+  writeFileSync(join(home, '.copilot/settings.json'), JSON.stringify({ extraKnownMarketplaces: { [name]: { source: { source: 'directory', path: market } } }, enabledPlugins: { [`issue-tracker@${name}`]: true } }, null, 2));
+  for (const folder of ['.pi/agent', '.config/opencode', '.gemini/config', '.central-knot']) mkdirSync(join(home, folder), { recursive: true });
+  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  writeFileSync(join(home, '.central-knot/plugins.json'), `${JSON.stringify({ formatVersion: 1, tools: six, knows: six, plugins: [{ id: 'seeded-release', source: market, marketName: name, plugin: helper, on: true, except: six.slice(1) }] }, null, 2)}\n`);
+  writePluginStandIns(tools, market);
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
+  writeFileSync(join(data, 'marketplaces.json'), JSON.stringify([market]));
+  writeFileSync(join(data, 'sync-settings.json'), JSON.stringify({ syncOn: false }));
+  const a = await launch(data, [], tools, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  const until = async (test, tries = 150) => { for (let at = 0; at < tries && !(await test()); at++) await wait(100); };
+  const idle = async () => { await until(() => a.run(`document.body.dataset.busy !== 'true' && !document.querySelector('[data-click]') && !/(Waiting to|Installing|Putting|Removing|Turning) /.test(document.querySelector('.details')?.textContent ?? '')`), 300); await a.settle(); };
+
+  // What each click wrote, place by place: each tool's folder, .agents, Central Knot's own, the marketplace and the data folder.
+  // The data folder is the app's own files there: Electron's own (its caches and storage, named with capitals, spaces or
+  // underscores) are left out. Its records of a tool's own commands (plugins.ts keepRecord: plugins/native/<time>-<tool>-<id>) and
+  // its log (central-knot.log) are told apart from any other write.
+  const places = ['.claude', '.claude.json', '.copilot', '.codex', '.pi', '.config/opencode', '.gemini', '.agents', '.central-knot'];
+  const look = path => (!existsSync(path) ? {} : statSync(path).isDirectory() ? tree(path) : { '': createHash('sha256').update(readFileSync(path)).digest('hex') });
+  const electrons = () => readdirSync(data).filter(entry => /[A-Z _]/.test(entry));
+  const appData = () => Object.fromEntries(Object.entries(look(data)).filter(([path]) => !electrons().includes(path.split('/')[0])));
+  const snap = () => ({ ...Object.fromEntries(places.map(place => [place, look(join(home, place))])), market: look(market), data: appData() });
+  const differs = (before, after) => Object.keys(after).flatMap(place => [...new Set([...Object.keys(before[place]), ...Object.keys(after[place])])]
+    .filter(path => before[place][path] !== after[place][path]).map(path => `${place}/${path}`)).sort();
+  const calls = () => ['claude', 'copilot'].map(tool => readNow(join(home, `${tool}-calls.txt`)));
+  /**
+   * Since `from`: the paths changed (`paths`, less the data folder's `noise`, its log and its records of the tools' own commands),
+   * the tools whose own command was recorded (`native`), whether the log grew (`logged`), and each stand-in's new calls.
+   */
+  const since = from => {
+    const changed = differs(from.files, snap()).filter(path => !noise.includes(path)), native = changed.filter(path => path.startsWith('data/plugins/native'));
+    return { paths: changed.filter(path => !native.includes(path) && path !== 'data/central-knot.log'), native: [...new Set(native.flatMap(path => path.split('/')[3]?.match(/-([a-z]+-cli)-[0-9a-f]{8}$/)?.[1] ?? []))],
+      logged: changed.includes('data/central-knot.log'), calls: calls().map((now, at) => now.slice(from.calls[at].length)) };
+  };
+  const mark = () => ({ files: snap(), calls: calls() });
+  const enabled = () => JSON.parse(readNow(join(home, '.claude/settings.json')) || '{}').enabledPlugins?.[id];
+  const said = async () => (await a.text('#plugins-result .toolbar-result-text')) ?? (await a.text('#plugins-result .band-text')) ?? '';
+  const undoThen = async test => { await a.click('#plugins-undo'); await until(test, 300); await idle(); };
+  /** The pointer on the header's result, as a person reading it holds it there: it would go by itself after FADE_MS (app.ts fadeNow). */
+  const holdResult = async () => {
+    const at = await a.run(`(() => { const box = document.querySelector('.header-result')?.getBoundingClientRect(); return box ? [box.x + box.width / 2, box.y + box.height / 2] : null; })()`);
+    if (at) await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0], y: at[1] });
+  };
+  /** Pictures after a click: 860×560 light and 1316×822 dark, nothing cut off, the result's Undo in sight. */
+  const pictures = async (tag, prep = async () => {}) => {
+    for (const [size, theme] of [[SMALLEST, 'light'], [[1316, 822], 'dark']]) {
+      await shotAt(a, `${tag}-${size[0]}-${theme}`, size, theme, async () => {
+        await prep();
+        same(`${tag} at ${size.join('×')}: nothing cut off, the Undo in sight`, [await a.run(CUT_OFF), await a.run(`(() => { const r = document.querySelector('#plugins-undo')?.getBoundingClientRect();
+          return !!r && r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; })()`)], [[], true]);
+      });
+    }
+  };
+  const harnessTab = async (tool, tab) => { await a.click('#nav-harnesses'); await a.click(`#harness-${tool}`); await a.click(`#harness-tab-${tab}`); await a.settle(); };
+  const tabSwitch = (source, plugin) => `#${harnessRowId('switch', source, plugin)}`;
+  const switchState = selector => a.run(`(() => { const sw = document.querySelector(${JSON.stringify(selector)}), row = sw?.closest('.harness-plugin');
+    return sw ? [sw.getAttribute('aria-checked'), row.querySelector('.harness-plugin-state')?.textContent ?? null] : null; })()`);
+
+  // A plain Refresh with Automatic sync off: the data folder's files it changes by itself are left out of every comparison.
+  await idle();
+  const quiet = mark();
+  await a.click('#header-refresh');
+  await idle();
+  // With --shots, the pictures save the appearance they are taken in (app-settings.json): left out too.
+  const noise = [...differs(quiet.files, snap()).filter(path => path.startsWith('data/')), ...(shots ? ['data/app-settings.json'] : [])];
+  same('a plain Refresh with Automatic sync off writes nothing in the home', differs(quiet.files, snap()).filter(path => !path.startsWith('data/')), []);
+  console.log(`toolPageOffFlow: a plain Refresh changes, in the data folder: ${JSON.stringify(noise)}`);
+
+  // By the Library's lines: release-notes put alone in Codex; pi-kit's items put in Pi on its Plugins tab; kit-a put alone in Copilot CLI.
+  const notes = `${helper}@${name}/release-notes`, codexNotes = join(home, '.codex/skills/release-notes/SKILL.md');
+  await openKind(a, 'skills');
+  await until(() => a.exists(byId(rowPart('open', 'skills', notes))));
+  await a.click(byId(rowPart('open', 'skills', notes)));
+  await until(() => a.exists(byId(rowPart('line', 'skills', notes, 'codex-cli'))));
+  await a.click(byId(rowPart('line', 'skills', notes, 'codex-cli')));
+  await until(() => existsSync(codexNotes));
+  await idle();
+  await harnessTab('pi-cli', 'plugins');
+  const putPi = `#${harnessRowId('install', market, 'pi-kit')}`;
+  if (!(await a.exists(putPi)) && await a.exists('#harness-plugins-available-toggle')) await a.click('#harness-plugins-available-toggle');
+  await until(() => a.exists(putPi));
+  await a.click(putPi);
+  await until(() => existsSync(join(home, '.pi/agent/skills/kit-b/SKILL.md')));
+  await idle();
+  await openKind(a, 'skills');
+  await until(() => a.exists(byId(rowPart('open', 'skills', 'kit-a'))));
+  await a.click(byId(rowPart('open', 'skills', 'kit-a')));
+  await until(() => a.exists(byId(rowPart('line', 'skills', 'kit-a', 'copilot-cli'))));
+  await a.click(byId(rowPart('line', 'skills', 'kit-a', 'copilot-cli')));
+  const copilotKit = join(home, '.copilot/skills/kit-a/SKILL.md');
+  await until(() => existsSync(copilotKit));
+  await idle();
+  same('set up: release-notes alone in Codex, pi-kit’s items in Pi, kit-a alone in Copilot CLI, release-helper on in Claude Code',
+    [existsSync(codexNotes), existsSync(join(home, '.pi/agent/skills/kit-a/SKILL.md')), existsSync(copilotKit), enabled()], [true, true, true, true]);
+
+  // 1. Claude Code › Plugins: release-helper's switch Off turns it off by Claude Code's own setting alone, recording nothing.
+  await harnessTab('claude-cli', 'plugins');
+  const helperSwitch = tabSwitch(market, helper);
+  await until(() => a.exists(`${helperSwitch}:not([disabled])`));
+  same('Claude Code’s Plugins tab: release-helper On, its hover the Off it makes', [await switchState(helperSwitch), await a.run(`document.querySelector(${JSON.stringify(helperSwitch)}).title`)],
+    [['true', null], 'Turns it off in Claude Code, kept installed. Undo turns it on.']);
+  let from = mark();
+  await a.click(helperSwitch);
+  await holdResult();
+  await until(() => enabled() === false);
+  await idle();
+  const claudeOff = await said();
+  same('Claude Code’s Plugins tab Off: its own setting alone (one disable, recorded among its own commands), Codex’s copy and Central Knot’s records as they were',
+    since(from), { paths: ['.claude/settings.json'], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\n`, ''] });
+  same('its switch reads Off, kept installed; its hover turns it on there; the result and Undo say Claude Code', [await switchState(helperSwitch), await a.run(`document.querySelector(${JSON.stringify(helperSwitch)}).title`),
+    /^release-helper: turned off in Claude Code/.test(claudeOff), /Codex/.test(claudeOff), await a.exists('#plugins-undo')],
+  [['false', 'Off, kept installed'], 'Click to turn release-helper on in Claude Code. Undo turns it off again.', true, false, true]);
+  await pictures('claude-plugins-tab-off');
+  await undoThen(() => enabled() === true);
+  const claudeBack = await said();
+  same('its Undo: on again in Claude Code alone, every folder as before', [since(from), await switchState(helperSwitch)],
+    [{ paths: [], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\nplugin enable ${id} --scope user\n`, ''] }, ['true', null]]);
+  console.log(`toolPageOffFlow: Claude Code › Plugins said ${JSON.stringify(claudeOff)}, its Undo ${JSON.stringify(claudeBack)}`);
+
+  // 2. Instruction hooks: Turn off plugin on Claude Code's release-helper group, the same Off.
+  await a.click('#nav-hooks');
+  const hookOff = `button[aria-label="Turn off plugin ${helper} in Claude Code"]`;
+  await until(() => a.exists(`${hookOff}:not([disabled])`), 300);
+  same('Instruction hooks: Turn off plugin on release-helper, its hover', [await a.text(hookOff), await a.run(`document.querySelector(${JSON.stringify(hookOff)}).title`)],
+    ['Turn off plugin', 'Turns release-helper off in Claude Code, with its 2 skills and 1 hook. Undo turns it on again.']);
+  from = mark();
+  await a.click(hookOff);
+  await until(() => enabled() === false);
+  await until(() => a.exists('#plugins-undo'), 300);
+  await idle();
+  const hooksOff = await said();
+  same('Instruction hooks’ Turn off plugin: the same Off, Claude Code’s own setting alone', since(from), { paths: ['.claude/settings.json'], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\n`, ''] });
+  same('its result says Claude Code and its parts, with Undo', [/^release-helper: turned off in Claude Code, with its/.test(hooksOff), /Codex/.test(hooksOff), await a.exists('#plugins-undo')], [true, false, true]);
+  await pictures('hooks-turned-off');
+  await undoThen(() => enabled() === true);
+  same('its Undo: on again in Claude Code alone, every folder as before', since(from), { paths: [], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\nplugin enable ${id} --scope user\n`, ''] });
+  console.log(`toolPageOffFlow: Instruction hooks said ${JSON.stringify(hooksOff)}, its Undo ${JSON.stringify(await said())}`);
+
+  // 3. Claude Code › Instructions, the hooks fold open: the same Off in place (a picture), then its Undo.
+  await harnessTab('claude-cli', 'instructions');
+  await until(() => a.exists('#hooks-fold-claude-cli'));
+  await a.click('#hooks-fold-claude-cli');
+  await until(() => a.exists(`${hookOff}:not([disabled])`), 300);
+  from = mark();
+  await a.click(hookOff);
+  await until(() => enabled() === false);
+  await until(() => a.exists('#plugins-undo'), 300);
+  await idle();
+  same('the fold’s Turn off plugin on Claude Code’s Instructions tab: the same Off', since(from), { paths: ['.claude/settings.json'], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\n`, ''] });
+  await pictures('instructions-tab-hooks-fold-off');
+  await undoThen(() => enabled() === true);
+  same('its Undo: every folder as before', since(from).paths, []);
+
+  // 4. Pi › Plugins, Pi the last tool pi-kit is in: Off takes its items out of Pi alone; kit-a, alone in Copilot CLI, stays On
+  // there, its copy there deleted by hand and waiting for the next pass (Automatic sync is off), which neither the Off nor its
+  // Undo runs there.
+  rmSync(dirname(copilotKit), { recursive: true });
+  const kitA = () => { const item = JSON.parse(readNow(join(home, '.central-knot/skills.json'))).items['kit-a']; return [item.on, item.except.includes('pi-cli'), item.except.includes('copilot-cli')]; };
+  await harnessTab('pi-cli', 'plugins');
+  const kitSwitch = tabSwitch(market, 'pi-kit');
+  await until(() => a.exists(`${kitSwitch}:not([disabled])`));
+  same('Pi’s Plugins tab: pi-kit On, its hover', [await switchState(kitSwitch), await a.run(`document.querySelector(${JSON.stringify(kitSwitch)}).title`)],
+    [['true', null], 'Click to turn pi-kit’s items off in Pi. Undo restores what was on.']);
+  from = mark();
+  await a.click(kitSwitch);
+  await holdResult();
+  await until(() => !existsSync(join(home, '.pi/agent/skills/kit-a/SKILL.md')) && !existsSync(join(home, '.pi/agent/skills/kit-b/SKILL.md')), 300);
+  await idle();
+  const piOff = await said(), piChanged = since(from);
+  same('Pi’s Plugins tab Off: its items leave Pi; kit-a On, kept out of Pi alone; Copilot CLI (its kit-a deleted by hand, waiting) and every other tool as they were; no tool’s command run',
+    [piChanged.paths.filter(path => !path.startsWith('.pi/') && !path.startsWith('.central-knot/')), piChanged.native, piChanged.calls, kitA()], [[], [], ['', ''], [true, true, false]]);
+  await pictures('pi-plugins-tab-off');
+  await undoThen(() => existsSync(join(home, '.pi/agent/skills/kit-a/SKILL.md')));
+  const piBack = await said(), piUndone = since(from);
+  same('its Undo: Pi’s items back as they were, kit-a let into Pi again, every other folder as before', [piUndone.paths.filter(path => !path.startsWith('.central-knot/')), piUndone.native, piUndone.calls, kitA()],
+    [[], [], ['', ''], [true, false, false]]);
+  console.log(`toolPageOffFlow: Pi › Plugins changed ${JSON.stringify(piChanged.paths)}; said ${JSON.stringify(piOff)}; its Undo ${JSON.stringify(piBack)}, leaving ${JSON.stringify(piUndone.paths)}`);
+
+  // 5. Codex › Plugins (document-tools, installed there) and Copilot CLI › Plugins (issue-tracker, loaded live from the
+  // marketplace's folder): each Off by the tool's own setting alone, and its Undo.
+  for (const [tool, plugin, file, call, back] of [['codex-cli', 'document-tools', '.codex/config.toml', '', ''],
+    ['copilot-cli', 'issue-tracker', '.copilot/settings.json', `plugin uninstall issue-tracker@${name}\n`, `plugin install issue-tracker@${name}\n`]]) {
+    await harnessTab(tool, 'plugins');
+    const sw = tabSwitch(market, plugin);
+    await until(() => a.exists(`${sw}:not([disabled])`));
+    from = mark();
+    await a.click(sw);
+    await holdResult();
+    await until(async () => (await switchState(sw))?.[0] === 'false', 300);
+    await idle();
+    const off = await said();
+    same(`${tool}’s Plugins tab Off of ${plugin}: its own setting alone, recorded among its own commands, its switch Off, kept installed`, [since(from), await switchState(sw), /^.+: turned off in /.test(off)],
+      [{ paths: [file], native: [tool], logged: true, calls: ['', call] }, ['false', 'Off, kept installed'], true]);
+    await undoThen(async () => (await switchState(sw))?.[0] === 'true');
+    same(`its Undo: on again in ${tool} alone, every folder as before`, since(from), { paths: [], native: [tool], logged: true, calls: ['', call + back] });
+    console.log(`toolPageOffFlow: ${tool} › Plugins said ${JSON.stringify(off)}, its Undo ${JSON.stringify(await said())}`);
+  }
+
+  // 6. OpenCode and Antigravity, each with pi-kit's items put in on its own Plugins tab (Pi has them too): each Off takes them out
+  // of that tool alone, Pi's as they were; and its Undo.
+  for (const [tool, folder] of [['opencode-cli', '.config/opencode'], ['antigravity-cli', '.gemini']]) {
+    await harnessTab(tool, 'plugins');
+    const put = `#${harnessRowId('install', market, 'pi-kit')}`;
+    if (!(await a.exists(put)) && await a.exists('#harness-plugins-available-toggle')) await a.click('#harness-plugins-available-toggle');
+    await until(() => a.exists(put));
+    await a.click(put);
+    const sw = tabSwitch(market, 'pi-kit');
+    await until(() => a.exists(`${sw}:not([disabled])`), 300);
+    await idle();
+    from = mark();
+    await a.click(sw);
+    await holdResult();
+    await until(async () => (await switchState(sw))?.[0] === 'false' || !(await a.exists(sw)), 300);
+    await idle();
+    const changed = since(from);
+    same(`${tool}’s Plugins tab Off: pi-kit’s items leave ${folder} alone; Pi, Copilot CLI and the rest as they were`,
+      [changed.paths.filter(path => !path.startsWith(`${folder}/`) && !path.startsWith('.central-knot/')), changed.paths.some(path => path.startsWith(`${folder}/`)), changed.native, changed.calls], [[], true, [], ['', '']]);
+    await undoThen(async () => (await switchState(sw))?.[0] === 'true');
+    const undone = since(from);
+    same(`its Undo: ${folder} as before, and every other folder`, undone.paths.filter(path => !path.startsWith('.central-knot/')), []);
+    console.log(`toolPageOffFlow: ${tool} › Plugins changed ${JSON.stringify(changed.paths)}; its Undo left ${JSON.stringify(undone.paths)}`);
+  }
+
+  // 7. Automatic sync on: once a Refresh has settled what waited (kit-a's edit in Copilot CLI), a plain Refresh, then Claude
+  // Code's Plugins tab Off and its Undo: nothing outside .claude changes, and after the Undo every folder is as it was settled.
+  await a.run(`window.centralKnot.setSync(true).then(() => true)`);
+  await a.click('#header-refresh');
+  await idle();
+  await a.click('#header-refresh');
+  await idle();
+  const settled = mark();
+  await a.click('#header-refresh');
+  await idle();
+  const plain = since(settled);
+  await harnessTab('claude-cli', 'plugins');
+  await until(() => a.exists(`${helperSwitch}:not([disabled])`));
+  from = mark();
+  await a.click(helperSwitch);
+  await holdResult();
+  await until(() => enabled() === false);
+  await idle();
+  const syncOff = since(from);
+  await undoThen(() => enabled() === true);
+  console.log(`toolPageOffFlow: with Automatic sync on, a plain Refresh ${JSON.stringify(plain)}, the Off ${JSON.stringify(syncOff)}, after its Undo ${JSON.stringify(since(settled))}`);
+  same('with Automatic sync on, a plain Refresh writes nothing; the Off writes in .claude alone; its Undo leaves every folder as settled',
+    [plain, syncOff.paths, syncOff.native, since(settled).paths], [{ paths: [], native: [], logged: false, calls: ['', ''] }, ['.claude/settings.json'], ['claude-cli'], []]);
+
+  // 8. The Library keeps its Off: Claude Code's line on release-notes, Turn the plugin off, unticks its box in the last tool it is
+  // in, turning release-helper Off with release-notes, put alone in Codex; its Undo puts it back.
+  await openKind(a, 'skills');
+  await until(async () => (await a.exists(byId(rowPart('open', 'skills', 'release-notes')))) || a.exists(byId(rowPart('open', 'skills', notes))));
+  const libraryKey = (await a.exists(byId(rowPart('open', 'skills', 'release-notes')))) ? 'release-notes' : notes;
+  if (!(await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', libraryKey)}"]`))) await a.click(byId(rowPart('open', 'skills', libraryKey)));
+  const claudeLine = byId(rowPart('line', 'skills', libraryKey, 'claude-cli'));
+  await until(() => a.exists(`${claudeLine}:not([disabled])`));
+  same('the Library’s Claude Code line on release-notes offers Turn the plugin off', await a.text(claudeLine), 'Turn the plugin off');
+  const codexBefore = readNow(codexNotes);
+  await a.click(claudeLine);
+  await until(() => !existsSync(codexNotes), 300);
+  await idle();
+  same('the Library’s Off: release-helper Off in Claude Code and its record, release-notes out of Codex too',
+    [enabled(), JSON.parse(readNow(join(home, '.central-knot/plugins.json'))).plugins.find(each => each.plugin === helper)?.on, existsSync(codexNotes)], [false, false, false]);
+  // Its result and Undo are on its line while the line is on screen (pluginline.ts), else in the header.
+  const lineUndo = byId(rowPart('line-undo', 'skills', libraryKey, 'claude-cli'));
+  await a.click((await a.exists(lineUndo)) ? lineUndo : '#outcome-undo');
+  await until(() => existsSync(codexNotes) && enabled() === true, 300);
+  await idle();
+  same('its Undo puts release-notes back in Codex as it was, and release-helper on in Claude Code', [readNow(codexNotes), enabled()], [codexBefore, true]);
+  console.log(`toolPageOffFlow: Electron's own entries left out of the data folder: ${JSON.stringify(electrons())}`);
+  same('no page errors, a tool page’s Off', a.pageErrors, []);
+  await a.quit();
+}
+
+/**
  * The Library's From menu (matrix.ts fromChoice; where a row came from: origins.ts) and the ways in to it, on made-up homes,
  * each step one past the obvious: (a) two marketplaces each with a plugin called review: one's "Its items in the Library" on
  * Plugin marketplaces, the kind changed, one Back; (b) a source's skill that both reviews also bring: found once under each,
@@ -39480,7 +39783,7 @@ async function libraryToolbarFlow() {
 }
 
 const groups = [
-  [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, fromFlow, claudeWholeFlow],
+  [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
