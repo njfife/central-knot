@@ -4118,27 +4118,27 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(textOf(findById(band, 'turn-unused-off')), 'Turn 6 off everywhere');
   });
 
-  await t.test('beside Turn N off everywhere, a mixed set says how many the action takes and distinguishes from a plugin vs also in a plugin; a set it takes whole says nothing more', () => {
+  await t.test('beside Turn N off everywhere, a mixed set says what the action leaves as it is, from a plugin vs also in a plugin, without repeating the button’s count; a set it takes whole says nothing more', () => {
     reset();
     const scopeOf = () => { const band = findById(libraryTable(), 'unused-band'); return [textOf(findById(band, 'unused-scope')) || null, textOf(findById(band, 'turn-unused-off'))]; };
     const act = findAll(findById(libraryTable(), 'unused-band'), n => String(n.className ?? '').split(/\s+/).includes('band-act'))[0];
     assert.ok(act && findById(act, 'unused-scope') && findById(act, 'turn-unused-off'), 'the scope sits with the button it describes');
-    assert.deepEqual(scopeOf(), ['6 in this action · 2 also in a plugin', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['2 also in a plugin are left as they are', 'Turn 6 off everywhere']);
     reset({ agentsOn: ['plug-1'] });
-    assert.deepEqual(scopeOf(), ['6 in this action · 1 also in a plugin', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['1 also in a plugin is left as it is', 'Turn 6 off everywhere']);
     // Source-only plugin item is counted as "from a plugin"; mixed counts both truthfully.
     const srcHome = makeHome({ agentsOn: ['plug-1'] });
     (srcHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
     (srcHome.agents.items[0] as any).plugin = undefined;
     (srcHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
     app.home = srcHome;
-    assert.deepEqual(scopeOf(), ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['1 from a plugin is left as it is', 'Turn 6 off everywhere']);
     const mixedHome = makeHome({ agentsOn: ['plug-1', 'plug-2'] });
     (mixedHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
     (mixedHome.agents.items[0] as any).plugin = undefined;
     (mixedHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
     app.home = mixedHome;
-    assert.deepEqual(scopeOf(), ['6 in this action · 1 from a plugin, 1 also in a plugin', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['1 from a plugin and 1 also in a plugin are left as they are', 'Turn 6 off everywhere']);
     reset({ agentsOn: [] });
     assert.deepEqual(scopeOf(), [null, 'Turn 6 off everywhere']);
   });
@@ -4943,7 +4943,7 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
     const btn = findById(mark, 'message-mark-btn');
     const card = findById(mark, 'message-mark-btn-card');
     assert.ok(btn && btn.attrs?.['aria-label'] === 'About status message', 'keyboard-readable mark button rendered');
-    assert.equal(textOf(byClass(btn, 'message-mark-label')), 'Message', 'cut mark carries visible Message label');
+    assert.deepEqual([byClass(btn, 'message-mark-label'), textOf(btn)], [undefined, ''], 'the mark is the (i) alone: no Message label, so a cut message keeps its own first words beside it');
     assert.equal(textOf(card), full, 'mark card holds full message including History retention');
     assert.equal(card.attrs?.role, 'tooltip', 'text-only card keeps role="tooltip"');
     const first = byClass(announcement, 'said-first');

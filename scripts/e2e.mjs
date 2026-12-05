@@ -9685,7 +9685,7 @@ async function updateFlow() {
       await wait(320);
     }
     const afterLeave = await app.run(`[document.activeElement?.id, !!document.getElementById('message-mark-btn-card')?.matches(':popover-open')]`);
-    same('Tab onto Message then Release notes keeps the card open even after moving the pointer away past 200ms',
+    same('Tab onto the (i) mark then Release notes keeps the card open even after moving the pointer away past 200ms',
       [onMark, onLink, afterLeave], [['message-mark-btn', true], ['message-mark-link', true, 'Release notes'], ['message-mark-link', true]]);
     const beforeOpen = browser ? browser().length : 0;
     await pressKey(app, 'Enter', 'Enter', 13, '\r');
@@ -9889,9 +9889,40 @@ async function updateFlow() {
     a = await launch(narrowData, [], HOME, { ...as('v0.5.0-preview.6'), PATH: `${bin}:${join(scratch, 'bin')}:/usr/bin:/bin` });
     await sizeTo(a, ...SMALLEST);
     for (let i = 0; i < 40 && !/now on/.test(await a.text('#announcement') ?? ''); i++) await wait(250);
-    same('narrow post-update status bar hides #said-link and shows Message + mark',
-      [await a.run(`document.getElementById('status-message')?.classList.contains('message-cut')`), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.text('#message-mark-btn .message-mark-label')],
-      [true, 'none', 'Message']);
+    // What the status bar shows of the message: whether it is cut (.message-cut), its first sentence's words and drawn width, whether
+    // that sentence shows whole and would fit beside the (i) mark, and whether the mark, the link and a Message label show.
+    const statusFit = () => a.run(`(() => {
+      const box = document.getElementById('status-message'), first = box.querySelector('.said-first'), mark = document.getElementById('message-mark'), link = document.getElementById('said-link');
+      const markRoom = mark.getBoundingClientRect().width + (parseFloat(getComputedStyle(mark).marginLeft) || 0);
+      return { cut: box.classList.contains('message-cut'), words: first?.textContent ?? '', shown: Math.round(document.getElementById('announcement').getBoundingClientRect().width),
+        whole: !!first && first.scrollWidth <= first.clientWidth + 1, fits: !!first && first.scrollWidth <= box.clientWidth - markRoom + 1,
+        mark: getComputedStyle(mark).display !== 'none', link: getComputedStyle(link).display !== 'none', label: !!document.querySelector('.message-mark-label') };
+    })()`);
+    const narrow = await statusFit();
+    same('narrow post-update status bar keeps the message’s first words beside the (i) mark, with no Message label, and its link in the mark’s card',
+      [narrow.cut, narrow.shown > 40, narrow.words.startsWith('Central Knot is now on'), narrow.mark, narrow.link, narrow.label], [true, true, true, true, false, false]);
+    // With --shots: the cut sentence beside the mark, then its card open, at 860 light; the whole sentence and its link at 1316 dark.
+    if (shots) {
+      await a.run(`window.centralKnot.setAppearance('light')`);
+      await wait(80);
+      await a.shot('status-message-cut-860-light');
+      await a.click('#message-mark-btn');
+      await a.shot('status-message-cut-card-860-light');
+      await pressKey(a, 'Escape', 'Escape', 27);
+      await a.run(`window.centralKnot.setAppearance('dark')`);
+      await sizeTo(a, 1316, 819);
+      await wait(80);
+      await a.shot('status-message-1316-dark');
+      await a.run(`window.centralKnot.setAppearance('system')`);
+      await sizeTo(a, ...SMALLEST);
+    }
+    // From the narrowest window up: sentence 1 is cut (with …) only where it can't fit beside the mark; where only its link can't, it
+    // shows whole beside the mark; where everything fits, it shows whole with its link.
+    const widths = [];
+    for (let width = 860; width <= 1400; width += 10) { await sizeTo(a, width, SMALLEST[1]); widths.push({ width, ...(await statusFit()) }); }
+    same('across widths, sentence 1 is cut only where it can’t fit beside the mark, and whole wherever it can; the link shows wherever it fits',
+      [widths.filter(at => (at.cut ? at.whole !== at.fits || !at.mark || at.link : !at.whole || !at.link)), widths.some(at => at.cut && at.whole), widths.some(at => !at.cut)], [[], true, true]);
+    await sizeTo(a, ...SMALLEST);
     await checkNarrowCardLink(a, notesUrl, browser);
     same('no page errors in narrow post-update link check', a.pageErrors, []);
     await a.quit();
@@ -10105,9 +10136,10 @@ async function updateFlow() {
     a = await launch(narrowData, [], HOME, as('v0.5.0-preview.6'));
     await sizeTo(a, ...SMALLEST);
     for (let i = 0; i < 40 && !/now on/.test(await a.text('#announcement') ?? ''); i++) await wait(250);
-    same('nor after the restart, where Message + mark stand in and #said-link hides without crowding',
-      [await a.exists('#status-profile'), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.text('#message-mark-btn .message-mark-label'), await a.run(`getComputedStyle(document.querySelector('#message-mark-btn .message-mark-label')).display !== 'none'`), await crowding()],
-      [true, 'none', 'Message', true, []]);
+    same('nor after the restart, where the message’s first words stand beside the (i) mark with no Message label and #said-link hides without crowding',
+      [await a.exists('#status-profile'), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.exists('.message-mark-label'),
+        await a.run(`document.getElementById('announcement').getBoundingClientRect().width > 40 && document.querySelector('#announcement .said-first')?.textContent.startsWith('Central Knot is now on')`), await crowding()],
+      [true, 'none', false, true, []]);
     await checkNarrowCardLink(a, 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6');
     same('no page errors in the narrow window', a.pageErrors, []);
     await a.quit();
@@ -18219,15 +18251,15 @@ esac
         openFullNamePreserved: openBtn?.textContent?.trim() === 'Open ${toolkit}' && openBtn?.getAttribute('aria-label') === 'Open ${toolkit} from catalog-fork',
         btnVisible: !!br && !!r && br.width > 80 && br.top >= r.top - 1 && br.bottom <= r.bottom + 1 && br.right <= r.right + 1,
         btnHitable: !!btn && !!hitBtn && btn.contains(hitBtn),
-        labelEllipsis: !!lbl && getComputedStyle(lbl).textOverflow === 'ellipsis',
-        fullNamePreserved: btn?.textContent?.trim() === 'Install ${toolkit}' && btn?.getAttribute('aria-label') === 'Install ${toolkit} from catalog-fork' && (btn?.title ?? '').includes('${toolkit}'),
+        labelWhole: !!lbl && lbl.scrollWidth <= lbl.clientWidth + 1,
+        fullNamePreserved: btn?.textContent === 'Install in 2 tools' && btn?.getAttribute('aria-label') === 'Install ${toolkit} in 2 tools, from catalog-fork' && (btn?.title ?? '').includes('${toolkit}'),
         scopeInTooltipOnly: !scope && /Installs .+ in /.test(btn?.title ?? '') && btn?.getAttribute('aria-description') === btn?.title,
         noRowOverflow: !!row && row.scrollWidth <= row.clientWidth + 1,
       };
     })()`);
-    same(`long catalog name + badge + tooltip-only scope + bounded Open/Install stay visible, hitable and overflow-free at 860×528 (${rail ? 'rail' : 'sidebar open'})`,
+    same(`long catalog name + badge + tooltip-only scope + bounded Open/Install stay visible, hitable and overflow-free at 860×528, Install’s words whole, the plugin named by Open beside it (${rail ? 'rail' : 'sidebar open'})`,
       [longFit, await a.run(CUT_OFF)],
-      [{ tagVisible: true, linkUsable: true, openVisible: true, openHitable: true, openEllipsis: true, openFullNamePreserved: true, btnVisible: true, btnHitable: true, labelEllipsis: true, fullNamePreserved: true, scopeInTooltipOnly: true, noRowOverflow: true }, []]);
+      [{ tagVisible: true, linkUsable: true, openVisible: true, openHitable: true, openEllipsis: true, openFullNamePreserved: true, btnVisible: true, btnHitable: true, labelWhole: true, fullNamePreserved: true, scopeInTooltipOnly: true, noRowOverflow: true }, []]);
   }
   await a.click('.ov-catalog-row [id^="catalog-open-"]');
   same('Open <plugin> on the long-name catalog row opens its exact marketplace plugin page', await opened(), ['catalog-fork', toolkit]);
@@ -18251,7 +18283,15 @@ esac
   // The manager's case: a skill she remembers, in a plugin whose name says nothing of it.
   await findText('changelog-writer');
   same('by its exact name: no row of the Library’s, and one row in the group from each marketplace offering devkit, catalog-market once though both tools list it',
-    [await own(), await groupCount(), (await group()).sort()], [[], '2', [['changelog-writer', 'catalog-fork', 'Install devkit'], ['changelog-writer', 'catalog-market', 'Install devkit']]]);
+    [await own(), await groupCount(), (await group()).sort()], [[], '2', [['changelog-writer', 'catalog-fork', 'Install in 2 tools'], ['changelog-writer', 'catalog-market', 'Install in 2 tools']]]);
+  if (shots) for (const [size, look] of [[SMALLEST, 'light'], [[1316, 819], 'dark']]) {
+    await sizeTo(a, ...size);
+    await a.run(`window.centralKnot.setAppearance('${look}')`);
+    await wait(150);
+    await a.shot(`catalog-install-${size[0]}-${look}`);
+    await a.run(`window.centralKnot.setAppearance('system')`);
+    await fullSize(a);
+  }
   for (const typed of ['changelog-writer', 'changelo', 'chnagelog writer']) for (const at of [0, 1]) {
     await findText(typed);
     const rows = await group(), [name, from] = rows[at] ?? [];
@@ -18467,9 +18507,9 @@ esac
   check('devkit is installed in Claude Code', await until(() => !!jsonOrNothing(join(H.home, '.claude/plugins/installed_plugins.json'))?.plugins?.['devkit@catalog-market']), readNow(join(H.home, 'claude-calls.txt')));
   await mouseBack();
   const installedRow = rowPart('', 'skills', 'devkit@catalog-market/changelog-writer');
-  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'catalog-fork', 'Install devkit']]])), [await own(), await group()]);
+  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'catalog-fork', 'Install in Claude Code']]])), [await own(), await group()]);
   await findText('triager');
-  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'catalog-fork', 'Install devkit']], 'still reading plugins, 3 of 5: more may show', true]);
+  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'catalog-fork', 'Install in Claude Code']], 'still reading plugins, 3 of 5: more may show', true]);
 
   // Reading switched off: what was read is still found, and the line says it is off.
   await a.click('#catalog-settings');
@@ -22596,9 +22636,9 @@ async function usageFlow() {
       await fullSize(a);
       return metrics;
     };
-    same('ux1a: band is one line for 8 shown, 6 in this action · 2 also in a plugin beside Turn 6 off everywhere, with no Undo',
+    same('ux1a: band is one line for 8 shown, 2 also in a plugin are left as they are beside Turn 6 off everywhere, with no Undo',
       [await a.text('#unused-band .usage-lead'), (await a.text('#unused-counted-toggle'))?.trim(), await a.run(`document.querySelector('#unused-counted-toggle')?.getAttribute('aria-expanded')`), await a.exists('#unused-counted'), (await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim()],
-      ['8 with no use seen in 30 days.', 'What’s counted', 'false', false, '6 in this action · 2 also in a plugin', 'Turn 6 off everywhere']);
+      ['8 with no use seen in 30 days.', 'What’s counted', 'false', false, '2 also in a plugin are left as they are', 'Turn 6 off everywhere']);
     const collapsedCounts = await captureUx1a('band');
     // At 860 the profiles Turn 6 off would end, beside it, take the room of the lead's end: a second line (16 px), no more.
     const twoLines = collapsedCounts[1316]?.height + 16;
@@ -22724,7 +22764,7 @@ async function usageFlow() {
     await a.click('#outcome-undo');
     await uxDone(a);
     same('ux1a: Undo restores all 6 skills', await uxUntil(() => uxSkills.every(k => jsonOrNothing(uxRecord('skills'))?.items?.[k]?.on === true)), true);
-    // Singular mixed set (1 also in a plugin): turn plug-audit off temporarily to verify "6 in this action · 1 also in a plugin" beside Turn 6 off everywhere,
+    // Singular mixed set (1 also in a plugin): turn plug-audit off temporarily to verify "1 also in a plugin is left as it is" beside Turn 6 off everywhere,
     // and displaced pinned Library row shows Now off pill beside its name at 40px height, then clears when restored.
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
@@ -22733,9 +22773,9 @@ async function usageFlow() {
       const pill = row?.querySelector('.ov-name-main .row-now');
       return { text: pill?.textContent?.trim() ?? null, height: row ? Math.round(row.getBoundingClientRect().height) : 0 };
     })()`);
-    same('ux1a: mixed singular set says 6 in this action · 1 also in a plugin beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
+    same('ux1a: mixed singular set says 1 also in a plugin is left as it is beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
       [(await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim(), pinnedPlugAudit],
-      ['6 in this action · 1 also in a plugin', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
+      ['1 also in a plugin is left as it is', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
     await captureUx1a('band-singular');
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
@@ -26543,6 +26583,15 @@ async function libraryFlow() {
   await o.click('#header-refresh');
   await until(() => o.exists('#history-tools-toggle-fold-five-0'));
   const foldAfterRefresh = [await o.exists('#history-tools-names-fold-five-0'), await o.run(`document.getElementById('history-tools-fold-five-0')?.open ?? false`)];
+  // With --shots, History in `look`, the picture taken once the page is in it, the superseded one-tool row in the middle.
+  const minuteShot = async (look, name) => {
+    await theme(o, look);
+    await o.run(`document.getElementById('history-row-fold-one-superseded')?.scrollIntoView({ block: 'center' })`);
+    await until(() => o.run(`matchMedia('(prefers-color-scheme: dark)').matches === ${look === 'dark'}`));
+    await o.settle();
+    await o.shot(name);
+    await theme(o, '');
+  };
   // Fit at 860 and 1316 with sidebar open (fold open and shortening warning open, with icon beside text).
   await keepFor(o, 7);
   for (const [width, height] of [[860, 560], [1316, 819]]) {
@@ -26591,11 +26640,13 @@ async function libraryFlow() {
         })()`);
         check(`at 860 (${sidebarState}) single-action and muted-status rows place sentence and action side by side on row 2 without overlap while multi/fold rows stay stacked`,
           layout.btn.sameRow && layout.btn.noOverlap && layout.btn.rightFlush && layout.btn.text === 'Turn it off'
-          && layout.done.sameRow && layout.done.noOverlap && layout.done.rightFlush && layout.done.text === 'Turned on since' && !layout.done.undone
+          && layout.done.sameRow && layout.done.noOverlap && layout.done.rightFlush && layout.done.text === 'Turned back on' && !layout.done.undone
           && layout.longSent.sameRow && layout.longSent.noOverlap && layout.longSent.rightFlush
           && layout.oneChoice.underAbout && layout.foldOnly.underAbout, layout);
       };
       await checkCompact860('open');
+      // With --shots: the superseded row's Turned back on and the times in minutes, the sidebar open.
+      if (shots) await minuteShot('light', 'history-same-minute-860-light');
       await checkCompact860('rail');
       if (await o.run(`document.body.classList.contains('rail')`)) await o.click('#sidebar-toggle');
     } else {
@@ -26608,6 +26659,7 @@ async function libraryFlow() {
       })()`);
       check('at 1316 a long History item name wraps inside a capped name column without widening every row',
         cols1316.whatW <= 305 && cols1316.nameH > 24 && cols1316.whole && cols1316.clashLines1, cols1316);
+      if (shots) await minuteShot('dark', 'history-same-minute-1316-dark');
     }
   }
   await o.click('#history-shorten-cancel');
@@ -33759,6 +33811,12 @@ async function libraryLinesFlow() {
   same('Uninstall… only where a tool that takes plugins has this one installed whole: Claude Code, not Copilot CLI (not installed), Pi or Codex',
     await a.run(`['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'].map(tool => !!document.getElementById(${JSON.stringify(rowPart('uninstall', 'agents', lead))} + '-' + tool))`), [true, false, false, false]);
   await openedRowShots(a, 'librow-copilot-before-install');
+  // One look for an act on the whole plugin: Install whole plugin is drawn as the line's acts are (Turn the plugin off / on), not as grey text.
+  same('a line’s whole-plugin act has the act look: 12px, weight 500, the accent colour, as the line’s own acts',
+    await a.run(`(() => { const probe = document.createElement('span'); probe.style.color = 'var(--accent-ink)'; document.body.append(probe);
+      const accent = getComputedStyle(probe).color; probe.remove();
+      const look = getComputedStyle(document.querySelector(${JSON.stringify(allOf('agents', lead, 'copilot-cli'))}));
+      return [look.fontSize, look.fontWeight, look.color === accent]; })()`), ['12px', '500', true]);
   const leadOpened = await openedRowStats(a, row('agents', lead));
   check('opened plugin agent row stays within word cap and keeps a sized In each tool (?) mark',
     leadOpened.words <= 85 && leadOpened.markSized, leadOpened);
@@ -34763,13 +34821,13 @@ async function pluginAloneFlow() {
     const borderWidths = actions.map(el => getComputedStyle(el).borderLeftWidth);
     const bgs = [...new Set(actions.map(el => getComputedStyle(el).backgroundColor))];
     const surfaceBg = tools ? getComputedStyle(tools.querySelector('.details-tool')).backgroundColor : null;
-    const wholeStyle = instWhole ? getComputedStyle(instWhole) : null, alphaOf = c => +(/\\/\\s*([\\d.]+)\\)$/.exec(c) ?? /rgba\\(.*,\\s*([\\d.]+)\\)$/.exec(c) ?? [0, 1])[1];
+    const look = el => (st => [st.fontSize, st.fontWeight, st.color, st.textDecorationColor].join())(getComputedStyle(el));
     return {
       heading: col?.textContent?.trim() ?? null,
       pluginClass: !!tools?.classList.contains('details-tools-plugin'),
       turnOffAct: !!turnOff?.classList.contains('details-tool-act'),
       instWholeClass: !!instWhole?.classList.contains('details-tool-whole'),
-      wholeUnderlineCalm: !!wholeStyle && alphaOf(wholeStyle.textDecorationColor) <= 0.25,
+      wholeLooksAsAct: !!instWhole && !!turnOff && look(instWhole) === look(turnOff),
       interactiveWordWeight: copilotWord ? getComputedStyle(copilotWord).fontWeight : null,
       interactiveStrongerThanOwn: !!(copilotWord && claudeWord && getComputedStyle(copilotWord).color !== getComputedStyle(claudeWord).color),
       rightAligned,
@@ -34781,8 +34839,8 @@ async function pluginAloneFlow() {
     };
   })()`);
   const cols860 = await pluginColsCheck('860');
-  same('at 860×560 opened plugin row shows This skill heading, vertical switch-column divider + subtle tint to the card’s edge, crisp interactive Off word, a calmer whole-plugin underline, and distinct act/whole classes',
-    [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.wholeUnderlineCalm, cols860.interactiveWordWeight, cols860.interactiveStrongerThanOwn, cols860.rightAligned, cols860.borders, cols860.tinted, cols860.tintToEdge],
+  same('at 860×560 opened plugin row shows This skill heading, vertical switch-column divider + subtle tint to the card’s edge, crisp interactive Off word, Install whole plugin in the look of the line’s Turn the plugin off, and distinct act/whole classes',
+    [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.wholeLooksAsAct, cols860.interactiveWordWeight, cols860.interactiveStrongerThanOwn, cols860.rightAligned, cols860.borders, cols860.tinted, cols860.tintToEdge],
     ['This skill', true, true, true, true, '500', true, true, ['1px'], true, true]);
   same('the opened row’s two acts on Copilot CLI’s line fit at 860', await a.run(CUT_OFF), []);
   // At 780×560 sidebar open (441–560px container width): single-control rows keep divider + tint.
@@ -35911,6 +35969,66 @@ async function skillFileFlow() {
       + '‹ Back to details and no × of its own, line 1 first, the box ending where it ends opened alone, 8 lines or more',
       [placed.open, placed.about, placed.tools, placed.back, placed.close, placed.line1, Math.abs(placed.foot - alone.foot) <= 3, placed.lines >= 8],
       ['true', true, 0, 'Back to details', false, true, true, true]);
+    // The file opened in the details' place at 1316, then the window narrowed (the rail comes by itself): the reader is shown again
+    // with no scroll by hand, its head and a whole first line of its text inside the list's view, above its padding and the file's
+    // foot. local-draft's row sits six rows down the list, where the file opened at 1316 fits under it and the narrowed list ends
+    // above its text; its SKILL.md is made longer than the list for this and put back after. A scroll he made himself is kept.
+    // Opened at the narrow size, it is shown too.
+    const draftRow = `.ov-row[data-key="${rowPart('', 'skills', 'local-draft')}"]`, draftChevron = `#${rowPart('open', 'skills', 'local-draft')}`;
+    const draftMd = join(draftDir, 'SKILL.md'), draftText = readFileSync(draftMd, 'utf8');
+    writeFileSync(draftMd, text('local-draft', sixtyLines));
+    await a.click('#header-refresh');
+    const twoFrames = () => a.run(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+    const reader = () => a.run(`(() => {
+      const list = document.querySelector('${draftRow}')?.closest('.scroll'), box = list?.querySelector('.file-open-box'), pre = box?.querySelector('pre.content');
+      if (!list || !pre) return null;
+      const view = list.getBoundingClientRect(), bottom = view.bottom - (parseFloat(getComputedStyle(list).paddingBottom) || 0);
+      const head = box.querySelector('.file-open-head').getBoundingClientRect(), text = pre.getBoundingClientRect(), style = getComputedStyle(pre);
+      const lineTop = text.top + parseFloat(style.paddingTop), lineBottom = lineTop + parseFloat(style.lineHeight);
+      return { head: head.top >= view.top - 0.5 && head.bottom <= bottom + 0.5, line: lineTop >= view.top - 0.5 && lineBottom <= Math.min(bottom, text.bottom) + 0.5,
+        rail: document.body.classList.contains('rail'), top: Math.round(list.scrollTop), row: Math.round(document.querySelector('${draftRow}').getBoundingClientRect().top - view.top) };
+    })()`);
+    // At 1316×822 with the sidebar open and the list at its top, local-draft's row and then its file opened.
+    const openAtWide = async () => {
+      await sizeTo(a, 1316, 822);
+      if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+      if (await expanded(draftRow) === 'true') await a.click(draftChevron);
+      await a.run(`(document.querySelector('${draftRow}').closest('.scroll').scrollTop = 0, true)`);
+      await a.click(draftChevron);
+      await openFile(draftBtn);
+      await until(async () => (await a.run(`document.querySelector('.file-open-box pre.content')?.textContent ?? ''`)).includes('Line 60:'));
+      await twoFrames();
+    };
+    for (const size of [[860, 560], SMALLEST]) {
+      await openAtWide();
+      const wide = await reader();
+      if (shots && size[1] === 560) { await a.run(`window.centralKnot.setAppearance('dark')`); await wait(80); await a.shot('reader-1316-dark'); await a.run(`window.centralKnot.setAppearance('light')`); }
+      await sizeTo(a, ...size);
+      await twoFrames();
+      if (shots && size[1] === 560) { await wait(80); await a.shot('reader-narrowed-860-light'); await a.run(`window.centralKnot.setAppearance('system')`); }
+      same(`opened at 1316×822 with the sidebar open, then the window narrowed to ${size.join('×')}: the reader’s head and its first whole line are in view, the rail by itself, nothing cut off`,
+        [wide && { head: wide.head, line: wide.line, rail: wide.rail, low: wide.row > 150 }, await reader().then(now => now && { head: now.head, line: now.line, rail: now.rail }), await a.run(CUT_OFF)],
+        [{ head: true, line: true, rail: false, low: true }, { head: true, line: true, rail: true }, []]);
+    }
+    await openAtWide();
+    const [leftAt, scrolledTo] = await a.run(`(list => { const at = Math.round(list.scrollTop); list.scrollTop = at >= 12 ? at - 12 : at + 12; return [at, Math.round(list.scrollTop)]; })(document.querySelector('${draftRow}').closest('.scroll'))`);
+    await a.settle();
+    await sizeTo(a, ...SMALLEST);
+    await twoFrames();
+    same('a scroll he made himself before the window narrowed is kept: the list stays where he left it', [scrolledTo !== leftAt, (await reader())?.top], [true, scrolledTo]);
+    await sizeTo(a, 860, 560);
+    await a.click(draftBtn);
+    await openFile(draftBtn);
+    await twoFrames();
+    same('opened directly at 860×560, the file in the details’ place shows its head and first whole line, nothing cut off',
+      [await reader().then(now => now && [now.head, now.line]), await a.run(CUT_OFF)], [[true, true], []]);
+    await a.click(draftChevron);
+    writeFileSync(draftMd, draftText);
+    await a.click('#header-refresh');
+    await sizeTo(a, 1316, 820);
+    if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
+    await a.click(reviewChevron);
+    await openFile();
     await a.click(toDetails);
     const back = await shown();
     same('Back to details closes the file and brings back every tool line, the focus in the details',
@@ -38700,7 +38818,14 @@ async function libraryToolbarFlow() {
       whenText: when.innerText.trim(), btnText: btn.innerText.trim(),
     };
   })()`);
-  const setTheme = async theme => { await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`); await wait(120); };
+  // The appearance set, then the page in it ('system' follows the machine), then settled: a frame for the restyle to start the
+  // colour changes (a .btn fades its colours over 100 ms), then every one that ends has ended (one cancelled by a restyle counts).
+  const setTheme = async theme => {
+    await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
+    if (theme !== 'system') await until(() => a.run(`matchMedia('(prefers-color-scheme: dark)').matches === ${theme === 'dark'}`));
+    await a.run(`new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+    await a.run(`Promise.all(document.getAnimations().filter(each => each.effect?.getTiming().iterations !== Infinity).map(each => each.finished.catch(() => true))).then(() => true)`);
+  };
   const snap = async (name, w, h, theme, prep) => {
     if (!shots) return;
     await withSidebarOpen(a, w, h, async () => { await setTheme(theme); if (prep) await prep(); await a.shot(name); });

@@ -1,6 +1,6 @@
 // History's entries about items in Central Knot's library (skills, MCP servers and agents), in one place: whose they are (libraryEntry; libraryKey for a key alone),
 // what each says (librarySentence), what it still offers (libraryAction, versionChoices, whoseVersion, overClause), and what its row shows once its
-// action was used (doneWords). Read by History's page (the row and its buttons), by app.ts (what is said after a click), by
+// action was used (doneWords) or a later switch reversed it (reversedWords). Read by History's page (the row and its buttons), by app.ts (what is said after a click), by
 // librarypass.ts restore (the click an action runs, through each kind's Kind.historyAction) and by the tests. Pure: no
 // files, no DOM. The entries of profiles, the base instructions and a tool's Manage switch are historypage.ts's own.
 //
@@ -278,11 +278,10 @@ export function librarySentence(
   }
 }
 
-/** What an entry's row shows in place of its action once that action was used (a found item taken in: its Undo). */
-export function doneWords(event: HistoryEvent): string {
-  if (tookIn(event)) return 'Undone';
-  return event.kind === 'off' ? 'Turned on since' : event.kind === 'on' ? 'Turned off since' : event.kind === 'deleted' ? 'Restored' : 'Undone';
-}
+/** What an entry's row shows in place of its action once that action was used on History: Restored for a deletion, else Undone. */
+export const doneWords = (event: HistoryEvent) => (event.kind === 'deleted' ? 'Restored' : 'Undone');
+/** What a switch's row shows once a later, separate switch reversed it (historypage.ts supersededSwitch). */
+export const reversedWords = (event: HistoryEvent) => (event.kind === 'off' ? 'Turned back on' : 'Turned back off');
 
 /** A found item taken in, by a click on Add (`found`, or `chosen` among copies that differed) or by Add found items automatically. */
 const tookIn = (event: HistoryEvent) => event.kind === 'chosen' || (event.kind === 'on' && (event.cause === 'found' || event.cause === 'sync-everything'));

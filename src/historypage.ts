@@ -12,7 +12,7 @@ import { noToolsState } from './pages.ts';
 import { andList, autoAddName, sameTools, toolName, touchedTools } from './words.ts';
 import { changeWords, entryTurns, NO_PROFILE, undoOffered, undoWords, wholeCounts } from './profileplan.ts';
 import { changePanel, outcomeBand, seeChangeLink } from './matrix.ts';
-import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices, whoseVersion } from './historyactions.ts';
+import { doneWords, entriesNow, reversedWords, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices, whoseVersion } from './historyactions.ts';
 import { inLibrary, libraryWords } from './libraryrow.ts';
 import { button, emptyState, findInput, fold, h, icon, rereadBand, type Child } from './dom.ts';
 import { bandMark, itemFile, keptFile, pagePlace, placePanel, versionFile, type FileMark } from './filepanel.ts';
@@ -226,7 +226,7 @@ const kindOf = (event: HistoryEvent) => {
 };
 /** Display name of an entry: older `kind: 'everything'` entries map from their stored label to `autoAddName`. */
 const entryName = (event: HistoryEvent) => (event.kind === 'everything' ? autoAddName : event.item);
-/** Rows are grouped by day (day headings); each row shows its time, every row in one form (model.ts timesApart). */
+/** Rows are grouped by day (day headings); each row shows its time in minutes, every row in one form (model.ts timesApart). */
 const day = (iso: string) => {
   const date = new Date(iso);
   if (date.toDateString() === new Date().toDateString()) return 'Today';
@@ -274,7 +274,7 @@ function libraryButtons(event: HistoryEvent, choices: RowChoice[]) {
       controls: open ? `history-versions-list-${event.id}` : undefined,
       onToggle: now => { if (now) openVersionFolds.add(event.id); else openVersionFolds.delete(event.id); rerender(); },
     }) : null;
-  if (!own && !choiceControl && supersededSwitch(event, item)) return [h('span.history-done', {}, doneWords(event))];
+  if (!own && !choiceControl && supersededSwitch(event, item)) return [h('span.history-done', {}, reversedWords(event))];
   return [own ? link(own.label, help!, `history-${event.id}`, () => void restoreEvent(event.id)) : null, choiceControl];
 }
 
@@ -347,7 +347,8 @@ export function historyPage() {
       } }),
       find ? button({ variant: 'ghost', size: 'micro', icon: 'x', name: 'Clear', id: 'history-find-clear', onclick: () => setFind('', true) }) : null),
     needle ? h('span.result-count', { id: 'history-find-count' }, `${listed.length} of ${ordered.length}`) : null);
-  const times = timesApart(listed.map(event => event.at));
+  // Two rows in one minute read alike: the list's order says which came first, and each time's hover says it to the second.
+  const times = timesApart(listed.map(event => event.at), Date.now(), false, false);
   const latestManage = (tool: HarnessId) => ordered.find(other => other.kind === 'managing' && other.managing?.tool === tool)?.id;
   const empty = listed.length ? null : emptyState('search-x', 'Nothing matches', `“${find.trim()}”`,
     button({ variant: 'outline', size: 'small', label: 'Clear Find', id: 'history-find-clear-empty', onclick: () => setFind('', true) }));
