@@ -337,28 +337,31 @@ export function announce(text: string, quiet = false, link?: { label: string; ru
 }
 
 /**
- * Profiles in use before an act began, with its home, and whether the status bar named a profile then (`named`: one in use, or
- * `Everyday · changed`; else No profile), so tell and pluginstate can say when the act ended all of them or brought one into use.
+ * Profiles in use before an act began, with its home, whether the status bar named a profile then (`named`: one in use, or
+ * `Everyday · changed`; else No profile), and the ids of the profiles the page knew then (`known`: one read in only after the act,
+ * made outside the page, did not come into use through it), so tell and pluginstate can say when the act ended all of them or
+ * brought one into use.
  */
-export interface ProfilesBefore { home: string; profiles: Profile[]; named: boolean }
+export interface ProfilesBefore { home: string; profiles: Profile[]; named: boolean; known: string[] }
 let actBefore: ProfilesBefore | undefined;
 /** Snapshots the open home, the profiles in use in it and whether one was named, before an act starts (busy, queueClick, pluginstate.ts). */
 export function profilesBefore(): ProfilesBefore | undefined {
   if (!state.home) return undefined;
   const now = profileNowIn(state.home);
-  return { home: state.home.home, profiles: now.inUse, named: now.inUse.length > 0 || !!now.changed };
+  return { home: state.home.home, profiles: now.inUse, named: now.inUse.length > 0 || !!now.changed, known: (state.home.profiles?.profiles ?? []).map(profile => profile.id) };
 }
 /**
  * What an act did to the profile the status bar names, `before` (defaults to busy's `actBefore` when omitted/undefined) against
  * `after` (same home): where every profile in use before stopped being in use, `Everyday · changed` where `after` names the one
- * last switched to or in use earlier, else profileLeftUse; where none was named before and some are in use after,
- * profileCameIntoUse; else undefined (a return from `Everyday · changed` to Everyday says nothing: the status bar named it before).
+ * last switched to or in use earlier, else profileLeftUse; where none was named before and some it knew are in use after,
+ * profileCameIntoUse for those; else undefined (a return from `Everyday · changed` to Everyday says nothing: the status bar named it before).
  */
 export function profileUseLine(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): string | undefined {
   if (!before || !after || after.home !== before.home) return undefined;
   const now = profileNowIn(after), ended = endedProfiles(before.profiles, now.inUse);
   if (ended.length) return now.changed ? changedName(now.changed.name) : profileLeftUse(ended.map(profile => profile.name));
-  return !before.named && now.inUse.length ? profileCameIntoUse(now.inUse.map(profile => profile.name)) : undefined;
+  const came = before.named ? [] : now.inUse.filter(profile => before.known.includes(profile.id));
+  return came.length ? profileCameIntoUse(came.map(profile => profile.name)) : undefined;
 }
 /** Appends profileUseLine's words when an act in the same home ended every profile that was in use before it, or brought one into use from No profile. */
 function withProfileUse(outcome: Outcome, { checkProfile = true, before = actBefore }: { checkProfile?: boolean; before?: ProfilesBefore } = {}): Outcome {

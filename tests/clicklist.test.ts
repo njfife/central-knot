@@ -4397,7 +4397,7 @@ test('profileUseLine gives the line when all profiles before stop being in use, 
   assert.equal(profileUseLine(before, viewWith(false)), 'Work stopped being the profile in use.');
   assert.equal(profileUseLine(before, viewWith(true)), undefined);
   assert.equal(profileUseLine(before, viewWith(false, '/other-home')), undefined);
-  assert.equal(profileUseLine({ home: '/home', profiles: [], named: false }, viewWith(false)), undefined);
+  assert.equal(profileUseLine({ home: '/home', profiles: [], named: false, known: ['p-work'] }, viewWith(false)), undefined);
   // Outside busy (actBefore unset), omitted/undefined before gives undefined; inside busy, it defaults to busy's actBefore.
   assert.equal(profileUseLine(undefined, viewWith(false)), undefined);
   let insideBusy: string | undefined;
@@ -4405,10 +4405,10 @@ test('profileUseLine gives the line when all profiles before stop being in use, 
   assert.equal(insideBusy, 'Work stopped being the profile in use.');
   assert.equal(profileUseLine(before, undefined), undefined);
   const focus = { id: 'p-focus', name: 'Focus', items: ['skill:notes'], switchesPluginItems: true };
-  assert.equal(profileUseLine({ home: '/home', profiles: [work, focus], named: true }, viewWith(false)), 'Work and Focus stopped being the profiles in use.');
+  assert.equal(profileUseLine({ home: '/home', profiles: [work, focus], named: true, known: ['p-work', 'p-focus'] }, viewWith(false)), 'Work and Focus stopped being the profiles in use.');
   const bothHome = viewWith(true);
   bothHome.profiles.profiles = [work, focus];
-  assert.equal(profileUseLine({ home: '/home', profiles: [work, focus], named: true }, bothHome), undefined);
+  assert.equal(profileUseLine({ home: '/home', profiles: [work, focus], named: true, known: ['p-work', 'p-focus'] }, bothHome), undefined);
 });
 
 test('profileUseLine says when an act brings profiles into use where the status bar said No profile, and nothing where it named one before', async t => {
@@ -4419,9 +4419,25 @@ test('profileUseLine says when an act brings profiles into use where the status 
   assert.equal(profileUseLine(before, viewWith(false)), undefined, 'still none in use: nothing to say');
   assert.equal(profileUseLine(before, viewWith(true, '/other-home')), undefined, 'another home');
   assert.equal(profileUseLine({ ...before!, named: true }, viewWith(true)), undefined, 'Work · changed before and Work after: the status bar named it already');
+  // Work and Focus, both known to the page and out of use before, both in use after.
+  const focus = { id: 'p-focus', name: 'Focus', items: ['skill:notes'], switchesPluginItems: true };
+  const withFocus = (on: boolean) => { const home = viewWith(on); home.profiles.profiles = [...home.profiles.profiles, focus]; return home; };
+  app.home = withFocus(false);
+  assert.equal(profileUseLine(profilesBefore(), withFocus(true)), 'Your tools now match Work and Focus.');
+});
+
+test('profileUseLine credits an act only with profiles the page knew when it started: one made outside the page (read in after the act) is not said to have come into use', async t => {
+  const { viewWith } = pluginProfileWorld(t, { inUseBefore: false });
+  // Work saved outside the page (by hand, another window): the page knew no profile when the act started, and reads Work, in use, after it.
+  const unknown = viewWith(false);
+  unknown.profiles = { profiles: [], plugins: [] };
+  app.home = unknown;
+  assert.equal(profileUseLine(profilesBefore(), viewWith(true)), undefined, 'the act did not bring Work into use; the read after it only found it');
+  // Work known and out of use before; Work and Focus (new to the page) in use after: only Work is said.
+  app.home = viewWith(false);
   const both = viewWith(true);
   both.profiles.profiles = [...both.profiles.profiles, { id: 'p-focus', name: 'Focus', items: ['skill:notes'], switchesPluginItems: true }];
-  assert.equal(profileUseLine(before, both), 'Your tools now match Work and Focus.');
+  assert.equal(profileUseLine(profilesBefore(), both), 'Your tools now match Work.');
 });
 
 test('A result’s second line (matrix.ts profileSpan) splits each sentence words.ts builds: the names give way, the other words stay whole', () => {
