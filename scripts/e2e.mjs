@@ -34348,10 +34348,13 @@ async function libraryLinesFlow() {
   const placedBefore = entryNow(plugin);
   await a.click(allOf('skills', triage, 'pi-cli'));
   await until(() => existsSync(join(home, '.pi/agent/skills/incident-triage/SKILL.md')));
-  check('placed: the row only through the plugin has gone, its result and Undo stay in the header', !(await a.exists(`.ov-row[data-key="${row('skills', triage)}"]`)) && await a.exists('#outcome-undo')
-    && /varo-incident-response: 3 of its 3 items are on in Pi\./.test(await a.text('#header') ?? ''), await a.text('#header'));
+  // As after Put only: the row only through the plugin is folded into the item's own row, opened in its place, the result and Undo on Pi's line.
+  const placedSaid = () => a.run(`document.querySelector('[data-result="pi-cli:skill:incident-triage"] .details-tool-result-text')?.textContent?.trim() ?? null`);
+  await until(async () => !!(await placedSaid()));
+  check('placed: the row only through the plugin has gone; the item’s own row is open in its place, its result and Undo on Pi’s line', !(await a.exists(`.ov-row[data-key="${row('skills', triage)}"]`))
+    && await a.exists(`.ov-row.open[data-key="${row('skills', 'incident-triage')}"]`) && /^varo-incident-response: 3 of its 3 items are on in Pi\./.test(await placedSaid() ?? '')
+    && await a.exists(byId(rowPart('line-undo', 'skills', 'incident-triage', 'pi-cli'))), [await placedSaid(), await a.text('#header')]);
   if (shots) { await sizeTo(a, 1316, 819); await a.shot('lines-placed-row-gone-1316'); await fullSize(a); }
-  const placedResult = await a.run(`document.querySelector('#outcome-undo') && true`);
   await open('skills', 'incident-triage');
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
@@ -34376,11 +34379,12 @@ async function libraryLinesFlow() {
     && /follow varo-incident-response’s updates.*Hooks and commands come only with the whole plugin\./.test(mixedAt860.card) && !/From the plugin varo-incident-response\./.test(mixedDetails),
     [mixedAt860, mixedDetails]);
   await fullSize(a);
-  same('each placed item has its own switch in Pi, and the result is still in the header', [await a.exists(byId(rowPart('enable', 'skills', 'incident-triage', 'pi-cli'))), placedResult && await a.exists('#outcome-undo')], [true, true]);
+  same('each placed item has its own switch in Pi, and the result is still on its line', [await a.exists(byId(rowPart('enable', 'skills', 'incident-triage', 'pi-cli'))), !!(await placedSaid())], [true, true]);
   await open('skills', `${plugin}@ck-test-market/incident-extra`);
   same('the item Claude Code’s copy has and the marketplace’s doesn’t: its Pi line says so, with no button', [await lineOf('Pi'), await a.exists(act('skills', `${plugin}@ck-test-market/incident-extra`, 'pi-cli'))],
     ['varo-incident-response’s other items are in Pi, following the plugin; this one isn’t.', false]);
-  await undoLast();
+  await open('skills', 'incident-triage');
+  await a.click(byId(rowPart('line-undo', 'skills', 'incident-triage', 'pi-cli')));
   await idle();
   same('its Undo takes the items out of Pi and puts the record back', [existsSync(join(home, '.pi/agent/skills/incident-triage/SKILL.md')), entryNow(plugin)], [false, placedBefore]);
   await open('skills', 'incident-triage');
