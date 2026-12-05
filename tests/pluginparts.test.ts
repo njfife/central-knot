@@ -348,25 +348,32 @@ test('shared addBox and suggestions render open/collapsed forms, restore focus o
   }
 });
 
-test('updateButton: an item row names the tools its panel names (“Update whole plugin in 3 tools”, each tool in its accessible name), and markCell renders read-only spans during Select', async () => {
+test('updateButton: the label names the tools the plugin is updated in whole and calls its items “Library items” (a read of them reaches wherever each is placed), the same on the panel and an item row; and markCell renders read-only spans during Select', async () => {
   const { updateButton } = await import('../src/pluginparts.ts');
   const op = (tool: HarnessId, action: 'update' | 'update-items') => ({ source: '/m', marketName: 'team', plugin: 'kit', tool, action });
-  // One update (the whole plugin in Claude Code, its items in Pi and OpenCode): the panel and the item row say the same tools.
+  const panel = (ops: ReturnType<typeof op>[]) => updateButton(ops, 'u0') as unknown as FakeNode;
+  const row = (ops: ReturnType<typeof op>[]) => updateButton(ops, 'u1', { row: true, itemRow: true }) as unknown as FakeNode;
+  const said = (button: FakeNode) => [textOf(button), button.attrs['aria-label']];
+  // One update: the whole plugin in Claude Code, its Library items read again (in Pi and OpenCode, which hold them). Both buttons
+  // name the two objects; the tools of the items' read are not named, here or in the hover.
   const plan = [op('claude-cli', 'update'), op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')];
-  const panel = updateButton(plan, 'u0') as unknown as FakeNode, row = updateButton(plan, 'u1', { row: true, itemRow: true }) as unknown as FakeNode;
-  assert.equal(textOf(panel), 'Update in 3 tools');
-  assert.equal(textOf(row), 'Update whole plugin in 3 tools');
-  assert.equal(row.attrs['aria-label'], 'Update whole plugin in 3 tools: Claude Code, Pi and OpenCode');
-  assert.equal(row.attrs.title,
-    'Updates it in Claude Code now. An update can’t be undone. Brings its items up to date from the plugin now, in Pi and OpenCode; History can undo each.');
-  const label = (ops: ReturnType<typeof op>[]) => textOf(updateButton(ops, 'u', { row: true, itemRow: true }));
-  assert.equal(label([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update'), op('pi-cli', 'update-items')]), 'Update whole plugin in 4 tools');
-  assert.equal(label([op('claude-cli', 'update'), op('pi-cli', 'update-items')]), 'Update whole plugin in Claude Code and Pi');
-  assert.equal(label([op('claude-cli', 'update'), op('copilot-cli', 'update')]), 'Update whole plugin in Claude Code and Copilot CLI');
-  assert.equal(label([op('claude-cli', 'update')]), 'Update whole plugin in Claude Code');
-  assert.equal(label([op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')]), 'Update Library items');
-  // Two tools or fewer are named in the label itself: no accessible name of its own.
-  assert.equal((updateButton([op('claude-cli', 'update'), op('pi-cli', 'update-items')], 'u5') as unknown as FakeNode).attrs['aria-label'], undefined);
+  assert.deepEqual([said(panel(plan)), said(row(plan))], [['Update plugin (Claude Code) and Library items', undefined], ['Update plugin (Claude Code) and Library items', undefined]]);
+  assert.equal(row(plan).attrs.title, 'Updates it in Claude Code now. An update can’t be undone. Brings its Library items up to date from the plugin now; History can undo each.');
+  // With Library items, two whole installs are counted, so the label has one "and"; its accessible name names them.
+  assert.deepEqual(said(row([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('pi-cli', 'update-items')])),
+    ['Update plugin (2 tools) and Library items', 'Update plugin (2 tools) and Library items: Claude Code and Copilot CLI']);
+  // Library items alone: no tool named, on the panel as on the row.
+  assert.deepEqual([said(panel([op('pi-cli', 'update-items')])), said(row([op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')]))],
+    [['Update Library items', undefined], ['Update Library items', undefined]]);
+  assert.equal(panel([op('pi-cli', 'update-items')]).attrs.title, 'Brings its Library items up to date from the plugin now; History can undo each.');
+  // The whole plugin alone: the panel says where; an item row says it is the whole plugin (never this item alone). Past two tools
+  // counted, each named in the accessible name.
+  assert.deepEqual([said(panel([op('claude-cli', 'update')])), said(row([op('claude-cli', 'update')]))],
+    [['Update in Claude Code', undefined], ['Update whole plugin in Claude Code', undefined]]);
+  assert.deepEqual(said(row([op('claude-cli', 'update'), op('copilot-cli', 'update')])), ['Update whole plugin in Claude Code and Copilot CLI', undefined]);
+  assert.deepEqual([said(panel([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update')])), said(row([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update')]))],
+    [['Update in 3 tools', 'Update in 3 tools: Claude Code, Copilot CLI and Codex'], ['Update whole plugin in 3 tools', 'Update whole plugin in 3 tools: Claude Code, Copilot CLI and Codex']]);
+  assert.equal(panel([op('claude-cli', 'update'), op('copilot-cli', 'update')]).attrs.title, 'Updates it in Claude Code and Copilot CLI now. An update can’t be undone.');
 
   resetMarket();
   app.busy = undefined;
