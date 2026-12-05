@@ -15,6 +15,7 @@ import { pin, type RowOrder } from '../src/itemrow.ts';
 import { copilotByName } from '../src/pluginswitch.ts';
 import { reloadAdvice } from '../src/reload.ts';
 import type { Outcome } from '../src/app.ts';
+import type { LineAim } from '../src/pluginstate.ts';
 import { icons } from '../src/icons.ts';
 import { pluginLink } from '../src/sourcelink.ts';
 import type { Change, HarnessId, HistoryEvent, HomeView, ItemNotice, LibraryFacts, OfferedPart, PluginDetail, PluginsView, ToolCopy } from '../src/types.ts';
@@ -4771,6 +4772,62 @@ test('a result pressed in the Library whose run reached another tool too keeps i
     press(findById(drawTab('skills', 'claude-cli'), `open-${key}`));
     const tab = drawTab('skills', 'claude-cli');
     assert.deepEqual([resultOn('pi-cli', item, target), findById(tab, `line-undo-${key}-pi-cli`)], [undefined, undefined]);
+    nextTurnPlugin = undefined;
+    retire('listed-kit');
+  });
+});
+
+test('a Library result that reached another tool keeps its place across its Undo: an Undo stopped before its first step leaves Undo the rest in the Library, and a tool’s tab draws neither', async () => {
+  await wholePluginTab(async drawTab => {
+    const key = 'skills-listed-kit@listed-mkt/listed-a', target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' }, item = { kind: 'skill' as const, name: 'listed-a' };
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 532 });
+    openKind('skills');
+    press(findById(libraryTable() as unknown as FakeNode, `open-${key}`));
+    drawnTree = libraryTable() as unknown as FakeNode;
+    const op = (tool: HarnessId, action: string) => ({ source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool, action });
+    const step = (tool: HarnessId, outcome: string) => ({ ...op(tool, 'plugin-on'), report: { tool, outcome, changed: true, message: 'Done.', runs: [] } });
+    nextTurnPlugin = async () => ({ done: [step('pi-cli', 'installed'), step('codex-cli', 'uninstalled')], back: [op('pi-cli', 'plugin-off'), op('codex-cli', 'plugin-on')] });
+    nextRefresh = async () => app.home!;
+    // Told in the Library's header, as it was pressed there; once that is closed, on its line.
+    const told = async () => { for (let round = 0; round < 10 && !app.outcome?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled(); app.outcome = undefined; };
+    press(findById(drawnTree, `line-${key}-pi-cli`));
+    await told();
+    // Its Undo stops before its first step (the plugins record couldn't be read): both steps are left, for Undo the rest.
+    nextUndoPluginTurn = async () => ({ stopped: 'The plugins record couldn’t be read. Nothing was changed.', done: [] });
+    resultOn('pi-cli', item, target)!.undo!();
+    await told();
+    assert.ok(resultOn('pi-cli', item, target)?.rest, 'in the Library its line has Undo the rest');
+    Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 533 });
+    press(findById(drawTab('skills', 'claude-cli'), `open-${key}`));
+    const tab = drawTab('skills', 'claude-cli');
+    assert.deepEqual([resultOn('pi-cli', item, target), findById(tab, `line-undo-${key}-pi-cli`)], [undefined, undefined]);
+    nextTurnPlugin = undefined;
+    nextUndoPluginTurn = undefined;
+    retire('listed-kit');
+  });
+});
+
+test('a line’s result says what its run did in the tool an earlier result was for: a Library Off that also took Codex’s copy placed alone out never says Codex stays on', async () => {
+  await wholePluginTab(async () => {
+    const target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' }, item = { kind: 'skill' as const, name: 'listed-a' };
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 534 });
+    const op = (tool: HarnessId, action: string) => ({ source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool, action });
+    const step = (tool: HarnessId, action: string, outcome: string) => ({ ...op(tool, action), report: { tool, outcome, changed: true, message: 'Done.', runs: [] } });
+    const aim = (tool: HarnessId, act: LineAim['act'], only = false): LineAim => ({ home: app.home!.home, ...target, tool, act, item, ...(only ? { only: { kind: 'skill' as const, key: 'listed-a' } } : {}) });
+    nextRefresh = async () => app.home!;
+    // Put only in Codex: its result keeps its Undo.
+    nextTurnPlugin = async () => ({ done: [step('codex-cli', 'items-back', 'installed')], back: [op('codex-cli', 'items-back')] });
+    // Each told in the Library's header, as it was pressed there; once that is closed, on its line.
+    const told = async () => { for (let round = 0; round < 10 && !app.outcome?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled(); app.outcome = undefined; };
+    turnFromLine(aim('codex-cli', 'let-in', true));
+    await told();
+    assert.ok(resultOn('codex-cli', item, target)?.undo, 'Codex’s line has its result and Undo');
+    // Then Off from the last tool it is in, Claude Code, which takes the copy placed alone in Codex out too.
+    nextTurnPlugin = async () => ({ done: [step('claude-cli', 'plugin-off', 'plugin-off'), step('codex-cli', 'items-back', 'uninstalled')], back: [op('codex-cli', 'items-back'), op('claude-cli', 'plugin-on')] });
+    turnFromLine(aim('claude-cli', 'keep-out'));
+    await told();
+    const words = resultOn('claude-cli', item, target)?.words ?? '';
+    assert.deepEqual([words.includes('Codex stays'), words.includes('taken out of Codex')], [false, true], words);
     nextTurnPlugin = undefined;
     retire('listed-kit');
   });

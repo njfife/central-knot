@@ -74,7 +74,7 @@ import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import {
-  carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, planAfter, planIn, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn,
+  carryOut, fromLinkSinceTakeIn, itemKey, keepVersion, linkedSource, managedAgain, newItem, pendingChanges, plan, planAfter, setCurrent, sourceAnswers, takeInAnswer, versionAt, wantedIn,
 } from './library.ts';
 import { foundIn, type ItemNow } from './historyactions.ts';
 import type { Copies, FoundCopy, FoundKey, HarnessCopy, ItemKind, LeftFound, LibraryItem, Plan, Origin, RuleUndoOrigin, Shelf, SourceSeen, TakenBy, Version } from './library.ts';
@@ -747,9 +747,9 @@ export interface PassOptions<Content> {
   /** An explicit Resume, for a record this app has no memory of. */
   resume?: boolean;
   /**
-   * The one harness this pass writes or removes copies in (library.ts planIn: a plugin's Put only and its Undo, pluginlibrary.ts
-   * onlyRun, itemsBack; a tool's line's switch and its Undo, types.ts Change writeIn): every other harness keeps what it holds, an
-   * owed write included, for the next pass.
+   * The one harness this pass writes or removes copies in (syncItem plans on its copies alone: a plugin's Put only and its Undo,
+   * pluginlibrary.ts onlyRun, itemsBack; a tool's line's switch and its Undo, types.ts Change writeIn): every other harness keeps
+   * what it holds, an owed write included, and an edit or a copy deleted by hand there decides nothing, for the next pass.
    */
   writeIn?: HarnessId;
   /**
@@ -930,7 +930,10 @@ async function syncItem(pass: Pass, item: LibraryItem) {
     delete item.applied[harness];
   }
   const giveBack = pendingGiveBack(pass, item);
-  const made = pass.within ? planIn(plan(item, copies), pass.within) : plan(item, copies);
+  // Held to some harnesses (PassOptions writeIn), the plan is made on their copies alone: an edit or a copy deleted by hand in
+  // another harness turns nothing Off and takes nothing in here, so what this pass owes its own is never dropped with it.
+  const made = plan(item, pass.within
+    ? Object.fromEntries(Object.entries(copies).filter(([harness]) => pass.within!.includes(harness as HarnessId))) as Copies : copies);
   const hadThroughShared = Object.keys(item.throughShared ?? {}) as HarnessId[], clicked = pass.asked.has(item.key);
   // A copy a take-in took over beside a plugin (takeIn): this plan leaves it in place, as the tool's own, and it is on record as
   // Central Knot's before any file changes, so the next pass removes it (telling History) and an Undo meanwhile gives it back.

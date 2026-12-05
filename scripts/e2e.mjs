@@ -35722,6 +35722,8 @@ async function tabWholeTurnFlow() {
     same(`${where}: Pi’s Off writes Pi alone, Copilot CLI’s copy as it was`, [outside(step.changed, 'pi-cli'), readNow(copilotPut) === copilotBytes], [[], true]);
     undo = await act(`${where}: its Undo`, '#outcome-undo', backIn(step.before, 'pi-cli'));
     same(`${where}: its Undo puts Pi back, Copilot CLI’s copy still as it was`, [back(step, undo, 'pi-cli'), readNow(copilotPut) === copilotBytes], [BACK, true]);
+    // What the sync still owes the others (and Pi the marketplace's newer copy) is the next pass's: the band says the Undo worked.
+    same(`${where}: its Undo’s band says it is as before`, await header(), 'Undone: release-notes is as before.');
   }
 
   // A tab line's Turn the plugin on ticks the plugin's box for its tool: after it, the plugin page's whole Off then On leaves it on there.

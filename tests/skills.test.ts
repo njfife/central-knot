@@ -192,6 +192,24 @@ test('A folder really deleted by hand in one tool turns the skill Off everywhere
   } finally { await box.cleanup(); }
 });
 
+test('A tool’s line’s Off and its Undo, Automatic sync off, write in that tool alone: a folder deleted by hand in another tool turns nothing Off there, and the Undo puts the copy back', async () => {
+  const box = await sandbox(['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli']);
+  try {
+    await put(box, 'claude-cli', rich);
+    await turnOn(box);
+    const pi = await bytes(folderOf(box, 'pi-cli'));
+    await rm(folderOf(box, 'codex-cli'), { recursive: true });
+    // Pi's line's switch, as main sends it with Automatic sync off (main.ts scope).
+    const { row, item } = await seen(box);
+    await applySkills(box.context, box.tools, [{ ...rowClicks.inHarness(row, item, 'pi-cli', true), writeIn: 'pi-cli' }], { only: new Set(['notes']), writeIn: 'pi-cli', readersToo: true });
+    const state = async () => { const now = await itemOf(box); return [await bytes(folderOf(box, 'pi-cli')), await bytes(folderOf(box, 'codex-cli')), now?.on, now?.except]; };
+    assert.deepEqual(await state(), [undefined, undefined, true, ['pi-cli']]);
+    const line = (await historyOf(box)).find(event => event.writeIn === 'pi-cli')!;
+    await restore(box, line.id);
+    assert.deepEqual([...await state(), !!(await historyOf(box)).find(event => event.id === line.id)?.undoneBy], [pi, undefined, true, [], true]);
+  } finally { await box.cleanup(); }
+});
+
 test('A plugin-linked skill whose folder is deleted by hand settles and turns Off, and a third pass changes nothing', async () => {
   const box = await sandbox(['claude-cli', 'pi-cli', 'opencode-cli']);
   try {

@@ -22,7 +22,7 @@ import { savePluginRecord } from '../src/pluginrecord.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import { setPart, setSkill, setWhole } from '../src/plugins.ts';
 import type { PluginTool } from '../src/presence.ts';
-import { applyServers, serversView } from '../src/servers.ts';
+import { applyServers, restoreServer, serversView } from '../src/servers.ts';
 import { keepDenies } from '../src/serverstore.ts';
 import { applySkills, skillsView } from '../src/skills.ts';
 import { setDisabled } from '../src/skillswitch.ts';
@@ -2167,6 +2167,27 @@ test('A deny kept by an earlier build, cleared after a pass that found nothing t
     await keepDenies(box.home, ['sentry']);
     const kept = new Map(), done = await applyServers({ ...box.context, kept }, box.tools, [], { background: true });
     assert.deepEqual([done.untouched, kept.has('mcp'), JSON.parse((await text(box, SETTINGS['claude-cli']))!).deniedMcpServers ?? []], [undefined, false, []]);
+  } finally { await box.cleanup(); }
+});
+
+test('A deny kept by an earlier build stays while a tool’s line switches a server in another tool, and while its Undo runs: Claude Code’s settings are written only by a pass that may write there', async () => {
+  const { box } = await oldHome();
+  try {
+    await applyServers(box.context, box.tools, [{ key: 'sentry', on: true, except: [], seenOn: false }]);
+    // What such a build left: sentry On, with its deny still in Claude Code's settings and listed as kept.
+    const settings = join(box.home, SETTINGS['claude-cli']);
+    await writeFile(settings, withMcpSwitch('claude-cli', (await text(box, SETTINGS['claude-cli'])) ?? '', 'sentry', true));
+    await keepDenies(box.home, ['sentry']);
+    const kept = async () => [await text(box, SETTINGS['claude-cli']), await text(box, '.central-knot/claude-denies.json')];
+    const before = await kept();
+    // Codex's line's switch takes docs out of Codex alone (main.ts scope), then its Undo puts it back there.
+    const line = await applyServers(box.context, box.tools, [{ key: 'docs', on: true, except: ['codex-cli'], seenOn: true, writeIn: 'codex-cli' }], { writeIn: 'codex-cli', readersToo: true });
+    assert.deepEqual([line.writes, await kept()], [1, before]);
+    await restoreServer(box.context, box.tools, line.made![0]!);
+    assert.deepEqual([(await text(box, MCP['codex-cli']))!.includes('[mcp_servers.docs]'), await kept()], [true, before]);
+    // The next pass that may write in Claude Code drains it.
+    await applyServers(box.context, box.tools, []);
+    assert.deepEqual([JSON.parse((await text(box, SETTINGS['claude-cli']))!).deniedMcpServers ?? [], await text(box, '.central-knot/claude-denies.json')], [[], '[]\n']);
   } finally { await box.cleanup(); }
 });
 

@@ -5192,6 +5192,54 @@ test('Library row one-tool Undo keeps next wording (“Undone: notes is as befor
   assert.equal(app.outcome?.text, 'Undone: notes is as before.');
 });
 
+/**
+ * A tool's line's Off of notes in Pi (Change writeIn), Automatic sync off, then its Undo from the band, whose History entry has `shape`
+ * besides `writeIn`. The library still owes Claude Code a write, and Pi the current version: the Undo gave Pi's copy back as it was.
+ * What the band says after it: [warn, text, problems kept back].
+ */
+async function lineUndo(t: TestContext, shape: object) {
+  start();
+  showPage('library');
+  const events: any[] = [];
+  const item = { ...newItem('notes', 'notes'), on: true, except: [] as HarnessId[], hash: 'h2' };
+  const fact: any = { key: 'notes', name: 'notes', copies: {}, on: true, except: [] as HarnessId[], plan: { orderProved: true, keep: [], write: ['claude-cli', 'pi-cli'], remove: [], forget: [], current: [], ownCopy: [] } };
+  app.home = {
+    home: '/home', label: 'Practice',
+    sync: { present: ['claude-cli', 'pi-cli'], managed: ['claude-cli', 'pi-cli'], caughtUp: [], access: { allowed: true }, gate: { state: 'ready' } },
+    skills: { tools: ['claude-cli', 'pi-cli'], items: [fact], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: { notes: item } },
+    mcp: { tools: ['claude-cli', 'pi-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
+    agents: { tools: ['claude-cli', 'pi-cli'], items: [], notices: [], problems: [], unread: [], access: { allowed: true }, gate: { state: 'ready' }, library: {} },
+  } as unknown as HomeView;
+  t.mock.method(api, 'history', async () => ({ events, days: 30 }));
+  t.mock.method(api, 'refresh', async () => app.home);
+  t.mock.method(api, 'restore', async (id: string) => {
+    const past = events.find(e => e.id === id);
+    const made = { id: 'on-pi-notes', at: '2026-11-18T09:01:00.000Z', key: 'notes', of: 'skill', item: 'notes', kind: 'on', cause: 'switch', only: 'pi-cli', writeIn: 'pi-cli', losers: [], orderProved: true };
+    if (past) past.undoneBy = made.id;
+    events.push(made);
+    item.except = [];
+    fact.except = [];
+    return { results: [{ item: 'notes', harness: 'pi-cli' as const, outcome: 'written' as const, message: 'Pi has its own copy back, as before.' }], writes: 1, made: [made.id], reloads: [] };
+  });
+  void applyClick({ kind: 'skills', items: ['notes'], rows: [{ kind: 'skills', key: 'notes' }], changes: [{ key: 'notes', on: true, except: ['pi-cli'], seenOn: true, writeIn: 'pi-cli' }], said: 'notes is off in Pi.' });
+  await settled();
+  item.except = ['pi-cli'];
+  fact.except = ['pi-cli'];
+  events.push({ id: 'off-pi-notes', at: '2026-11-18T09:00:00.000Z', key: 'notes', of: 'skill', item: 'notes', kind: 'off', cause: 'switch', ...shape, writeIn: 'pi-cli', losers: [{ tool: 'pi-cli', hash: 'h1' }], orderProved: true });
+  await main.pass({ results: [{ item: 'notes', harness: 'pi-cli', outcome: 'removed', message: 'Removed.' }], writes: 1, made: ['off-pi-notes'], reloads: [] });
+  app.outcome!.act!.run();
+  await settled();
+  return [app.outcome?.warn, app.outcome?.text, app.skillsResult?.results.filter(keptBack)];
+}
+
+test('Undo of a tool’s line’s switch checks only the tool it wrote in, where a write the sync owes is the next pass’s: it says it is as before', async t => {
+  assert.deepEqual(await lineUndo(t, { only: 'pi-cli' }), [false, 'Undone: notes is as before.', []]);
+});
+
+test('Undo of a tool’s line’s switch recorded as keep-outs moved together (exceptOnly) checks only the tool it wrote in too', async t => {
+  assert.deepEqual(await lineUndo(t, { exceptOnly: true, wasExcept: [], nowExcept: ['pi-cli'] }), [false, 'Undone: notes is as before.', []]);
+});
+
 test('Whole-item Undo still checks every managed tool while settling a plugin-held cannot in Claude Code', async t => {
   start();
   showPage('library');

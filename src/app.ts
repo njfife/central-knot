@@ -1120,6 +1120,9 @@ const undoClick = (about: UndoOf, parts: Undoable[]) => busy('Undoing…', async
   const unswitched = switchedBack.length || turnsBack.length ? await runSwitches(switchedBack, true, turnsBack) : undefined;
   type UndoEntry = { key?: string; entry: DestinationResult; answeredLater?: boolean };
   const raw = new Map(parts.map(part => [part.kind, [] as UndoEntry[]])), restored = new Map(parts.map(part => [part.kind, new Map<string, Set<HarnessId> | null>()])), stops = new Map<PageKind, string>();
+  // Items whose every entry here is a tool's line's (writeIn): written in that tool alone, its copy given back as it was there, so a
+  // write or removal the library still owes (Automatic sync off) is the next pass's, not a part this Undo couldn't put back.
+  const lineOnly = new Map(parts.map(part => [part.kind, new Map<string, boolean>()]));
   const reloads: ReloadChange[] = unswitched ? pluginReloads(unswitched.done) : [];
   let anyDid = !!unswitched?.done.some(entry => succeeded(entry.report));
   for (const event of toRestore) {
@@ -1139,8 +1142,9 @@ const undoClick = (about: UndoOf, parts: Undoable[]) => busy('Undoing…', async
     // A later restore of the same item in this Undo answers an earlier tool problem: replaced if that tool failed again,
     // or dropped below once settled. restore runs with `only`, so every result in result.results belongs to this item.
     if (key) {
-      const scope = restored.get(kind)!, prev = scope.get(key);
-      scope.set(key, !event.only || prev === null ? null : new Set([...(prev ?? []), event.only]));
+      const scope = restored.get(kind)!, prev = scope.get(key), tool = event.writeIn ?? event.only, lines = lineOnly.get(kind)!;
+      scope.set(key, !tool || prev === null ? null : new Set([...(prev ?? []), tool]));
+      lines.set(key, !!event.writeIn && lines.get(key) !== false);
       const failedNow = new Set(result.results.filter(entry => entry.harness && keptBack(entry)).map(entry => entry.harness!));
       for (let at = list.length - 1; at >= 0; at--) {
         const earlier = list[at]!;
@@ -1154,13 +1158,15 @@ const undoClick = (about: UndoOf, parts: Undoable[]) => busy('Undoing…', async
   await refreshPlugins(true);
   // Undoing a Turn on from the Sources page restores its In Central Knot, Off lines.
   if (state.page === 'sources') await loadSources();
-  // Settled: managed, readable, and matching what the library now wants (not held or owed a write/removal; nothing applied if deleted).
-  const settledIn = (kind: PageKind, key: string, tool: HarnessId) => {
+  // Settled: managed, readable, and matching what the library now wants (not held, or owed a write/removal unless `owedToo` is false;
+  // nothing applied if deleted).
+  const settledIn = (kind: PageKind, key: string, tool: HarnessId, owedToo = true) => {
     const view = state.home?.[kind], row = view?.items.find(fact => fact.key === key), item = view?.library[key];
     const live = item && !item.deleted;
     const heldByPlugin = !!row?.fromSource && !!pluginOf(row.fromSource.link) && takesPlugins(tool);
+    const owed = owedToo && (!!row?.plan?.write.includes(tool) || !!row?.plan?.remove.includes(tool));
     return !!view?.tools.includes(tool) && !row?.unseen?.[tool]
-      && (live ? !(row?.cannot?.[tool] && !row?.plugin?.[tool] && !heldByPlugin) && !row?.plan?.write.includes(tool) && !row?.plan?.remove.includes(tool) : item?.applied[tool] === undefined);
+      && (live ? !(row?.cannot?.[tool] && !row?.plugin?.[tool] && !heldByPlugin) && !owed : item?.applied[tool] === undefined);
   };
   // One look at the refreshed view, both ways: drop answered problems now settled, and add any wanted or owed tool still unsettled.
   const kept = new Map([...raw].map(([kind, list]) => {
@@ -1169,7 +1175,7 @@ const undoClick = (about: UndoOf, parts: Undoable[]) => busy('Undoing…', async
       const view = state.home?.[kind], row = view?.items.find(fact => fact.key === key), item = view?.library[key];
       const checkTools = view && (onlyTools ? view.tools.filter(each => onlyTools.has(each)) : view.tools);
       if (checkTools && item) for (const tool of checkTools) {
-        if (!((!item.deleted && wantedIn(item, tool)) || item.applied[tool] !== undefined) || settledIn(kind, key, tool)) continue;
+        if (!((!item.deleted && wantedIn(item, tool)) || item.applied[tool] !== undefined) || settledIn(kind, key, tool, !lineOnly.get(kind)!.get(key))) continue;
         if (entries.some(each => each.key === key && each.entry.harness === tool && keptBack(each.entry))) continue;
         entries.push({ key, entry: { item: item.name, harness: tool, outcome: 'held', message: row?.cannot?.[tool] ?? row?.unseen?.[tool] ?? `Could not put ${toolName(tool)}’s copy back yet.` } });
       }
