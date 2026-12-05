@@ -10717,7 +10717,7 @@ async function pluginRowsFitFlow() {
   };
   // The Plugin (?) card's lines where a switch can act (pluginspage.ts SWITCH_LINES); Select's and a read-only list's (?) has none
   // of them (no box can be ticked there). Each card ends with the key (legend), read apart by cardShows.
-  const EVERY_CARD_BASE = ['On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.', 'Off: off everywhere it’s on; it stays installed where a tool allows.',
+  const EVERY_CARD_BASE = ['On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.', 'Off: off where Central Knot can switch it; it stays installed where a tool allows.',
     'Whole plugin (plugin tools): tick to install or turn on; untick to turn off.', 'Plugin items (item-only tools): tick to put items in; untick to take them out.'].join('\n');
   const columnsLine = tools => `Columns: ${tools.map(([full]) => full).join(', ')}.`;
   const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -14428,7 +14428,7 @@ esac
     return [nameHead?.innerText.trim(), nameHead?.getAttribute('aria-label'), !!head.querySelector('.plugin-head-every, .hint-long, .hint-short, .plugin-hint'), tools];
   })()`), ['Plugin', 'Plugin', false, [[true, 'Claude', 'Claude Code · Installs plugin', 'Claude Code'], [true, 'Pi', 'Pi · Puts items in', 'Pi']]]);
   if (await a.exists('#plugin-switch-info')) {
-    await checkCard(a, 'plugin-switch-info', 'On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.\nOff: off everywhere it’s on; it stays installed where a tool allows.\nWhole plugin (plugin tools): tick to install or turn on; untick to turn off.\nPlugin items (item-only tools): tick to put items in; untick to take them out.\nColumns: Claude Code, Pi.',
+    await checkCard(a, 'plugin-switch-info', 'On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.\nOff: off where Central Knot can switch it; it stays installed where a tool allows.\nWhole plugin (plugin tools): tick to install or turn on; untick to turn off.\nPlugin items (item-only tools): tick to put items in; untick to take them out.\nColumns: Claude Code, Pi.',
       'Plugin marketplaces’ Plugin (?) card explains On (a tool kept out stays out), Off, tool boxes and column order');
   } else check('Plugin marketplaces’ Plugin (?) info mark exists', false);
   const marks = (plugin = 'issue-tracker') => a.run(`[...document.querySelectorAll('[data-plugin="${plugin}"] .cell-button')].map(cell => cell.dataset.state)`);
@@ -16820,7 +16820,7 @@ async function foundOwnCopyPage() {
   same('solo own copy: box stays compact with Has its own solo, band says the clash once with Library save and no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
     [readNow(piSoloPath), await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
       await a.text('#plugins-result .toolbar-result-text'), await a.exists('.plugin-problems'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
-    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. kit-only’s solo is in the Library.', false, 'Undo', 'Undo Library changes', 'Undo Library changes: back to before this click.', true]);
+    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. kit-only’s solo is in the Library.', false, 'Undo', 'Undo Library changes', 'Undo Library changes from this click.', true]);
   const clashFitsRow = () => a.run(`(() => {
     const btn = document.querySelector(${JSON.stringify(soloBtn)});
     const meta = btn?.closest('.plugin-part-meta'), row = btn?.closest('li'), grid = row?.closest('.plugin-grid');
@@ -16858,7 +16858,8 @@ async function foundOwnCopyPage() {
     [true, true, '1', '', true, true, true]);
   await a.click('#plugins-undo');
   await done();
-  same('Undo Library changes reverses Library state back while keeping Pi’s bytes identical',
+  // What its Undo does: the solo row this click brought into the Library stays there, Off (in no tool), and Pi's own is untouched.
+  same('Undo Library changes leaves the Library’s solo row there, Off, while keeping Pi’s bytes identical',
     [await soloLibOn(), readNow(piSoloPath)], [false, piSoloMine]);
   // OpenCode item placement followed by a real blocked Pi clash on the SAME plugin: never claims "Saved its items in the Library." and offers no bogus Library-changes Undo (since main recorded the except change with back: []).
   const ocSoloPath = join(home, '.config/opencode/skills/solo/SKILL.md');

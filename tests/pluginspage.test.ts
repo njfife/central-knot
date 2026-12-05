@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cssBlock } from './cssblock.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
-import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
+import type { HarnessId, MarketplaceView, PluginDetail, PluginItemsView, PluginsView } from '../src/types.ts';
 
 let renderedRoot: FakeNode | undefined;
 const api: Record<string, (...args: unknown[]) => unknown> = {};
@@ -599,7 +599,7 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
 
     // The Plugin (?) card: the switch, the boxes, then the key; nothing of the key is left under the list.
     const switchCard = findById(page(), 'plugin-switch-info-card')!;
-    assert.ok(textOf(switchCard).startsWith(['On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.', 'Off: off everywhere it’s on; it stays installed where a tool allows.', 'Whole plugin (plugin tools): tick to install or turn on; untick to turn off.', 'Plugin items (item-only tools): tick to put items in; untick to take them out.'].join('\n')), textOf(switchCard));
+    assert.ok(textOf(switchCard).startsWith(['On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.', 'Off: off where Central Knot can switch it; it stays installed where a tool allows.', 'Whole plugin (plugin tools): tick to install or turn on; untick to turn off.', 'Plugin items (item-only tools): tick to put items in; untick to take them out.'].join('\n')), textOf(switchCard));
     assert.doesNotMatch(textOf(switchCard), /Click a tool’s box for one tool|Open a row for one tool|striped:|dotted unplug|eligible tools/);
     const isKey = (el: FakeNode) => el.className.split(/\s+/).includes('plugin-legend'), keys = findAll(page(), isKey);
     assert.deepEqual([keys.length, findAll(switchCard, isKey).length], [1, 1], 'the key is drawn in the card alone');
@@ -608,8 +608,8 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
     const roPage = setup({ ...base, canWrite: false, reason: 'Preview only', marketplaces: [switched] })(), roKey = findNode(roPage, isKey)!;
     assert.match(textOf(roKey), /Not in that tool, though on/);
     assert.doesNotMatch(textOf(roKey), /click its box/);
-    // Its (?) is named for what it holds: the key (Plugin), not the tool columns alone.
-    assert.equal(findById(roPage, 'plugin-columns-info')?.attrs['aria-label'], 'About Plugin');
+    // Its (?) is named for what it holds: the key of the plugin marks, not the tool columns alone.
+    assert.equal(findById(roPage, 'plugin-columns-info')?.attrs['aria-label'], 'About plugin marks');
     setup({ ...base, marketplaces: [switched] });
 
     // Fast double-click on a working or waiting cell stops propagation and never opens the plugin detail page.
@@ -1433,7 +1433,7 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     const afterRepeatPi = pluginsResult()[0] as unknown as FakeNode;
     assert.doesNotMatch(textOf(afterRepeatPi), /is in the Library|are in the Library|Updated the plugin’s Library|Saved its items in the Library\./, 'repeated blocked Pi no-op does not falsely repeat Library update');
     assert.equal(undoLabel(), 'Undo Library changes for audit-kit', 'surviving Undo still labels Click 1 Library changes');
-    assert.equal(undoTip(afterRepeatPi), 'Undo Library changes: back to before this click.', 'surviving Library-save Undo says what it puts back');
+    assert.equal(undoTip(afterRepeatPi), 'Undo Library changes from this click.', 'surviving Library-save Undo names what it takes back');
     // A subsequent refused no-op in another tool also keeps the Library-save Undo label without claiming Library save.
     nextTurn = async () => ({
       done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', changed: false, message: 'Failed in Claude.', runs: [] } }],
@@ -2062,7 +2062,7 @@ test('Plugin marketplaces left switch column shows All / All tools without a dup
     assert.equal(allCell.attrs['aria-describedby'], 'plugin-switch-info-card', 'points to existing Plugin help card');
     assert.equal(allCell.attrs.title, undefined, 'no duplicate hover on column 1');
     const cardText = textOf(findById(page(), 'plugin-switch-info-card'));
-    assert.ok(cardText.startsWith('On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.\nOff: off everywhere it’s on; it stays installed where a tool allows.'), 'card says where On reaches (a tool kept out stays out) and how Off leaves it');
+    assert.ok(cardText.startsWith('On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.\nOff: off where Central Knot can switch it; it stays installed where a tool allows.'), 'card says where On reaches (a tool kept out stays out) and how Off leaves it');
     assert.doesNotMatch(cardText, /every tool/i, 'card no longer mixes Every tool with All tools');
 
     const roPage = setup({ ...view, canWrite: false });
@@ -2523,7 +2523,7 @@ test('Plugin marketplaces words Update all’s hover as each Update is, says tic
   // Update all's hover words each plugin's update as its Update does: the tools it is updated in whole, and its Library items
   // without the tool their read runs in (pluginparts.ts updateReach).
   assert.equal(findById(page(), 'market-update-all-0')!.attrs.title,
-    'Updates alpha in Claude Code and beta in Claude Code (and its Library items). Runs now. An update can’t be undone.');
+    'Updates alpha in Claude Code and beta in Claude Code (and its Library items). Runs now. An update in a tool can’t be undone; History can undo each Library item’s update.');
 
   // Plugin (?) says what ticking a box does; the key draws the kept-off mark where one is on screen.
   assert.match(textOf(findById(page(), 'plugin-switch-info-card')!), /untick to turn off\./);
@@ -2562,6 +2562,26 @@ test('Plugin marketplaces words Update all’s hover as each Update is, says tic
   assert.equal(findById(page(), 'pcell-0-alpha-claude-cli')!.tag, 'button', 'Done restores interactive tool button');
 });
 
+test('Update all past five plugins counts the whole-plugin updates and the Library item updates apart, and says only the tools’ updates can’t be undone', () => {
+  const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+  const names = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'];
+  const ready = (key: string): PluginItemsView => ({ lines: [{ kind: 'skill', key, name: key, state: 'update', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, ready: true });
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: names.map(name => ({ name, version: '2.0.0', description: `${name}.`, folder: `plugins/${name}`, components: skillComp })),
+    // alpha is behind in Claude Code; the other five are in Pi by their items alone, whose Library items differ from the marketplace's.
+    states: Object.fromEntries(names.map(name => [name, name === 'alpha' ? { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/a' } } : {}])),
+    items: Object.fromEntries(names.slice(1).map(name => [name, ready(`${name}-skill`)])),
+  };
+  const page = setup(makeView([entry], ['claude-cli', 'pi-cli']));
+  assert.equal(findById(page(), 'market-update-all-0')!.attrs.title,
+    'Updates 1 plugin in Claude Code and the Library items of 5 plugins. Runs now. An update in a tool can’t be undone; History can undo each Library item’s update.');
+  // Library items alone: nothing in a tool, so nothing it can't undo.
+  const itemsOnly: MarketplaceView = { ...entry, states: Object.fromEntries(names.map(name => [name, {}])), items: Object.fromEntries(names.map(name => [name, ready(`${name}-skill`)])) };
+  assert.equal(findById(setup(makeView([itemsOnly], ['claude-cli', 'pi-cli']))(), 'market-update-all-0')!.attrs.title,
+    'Updates the Library items of 6 plugins. Runs now. History can undo each Library item’s update.');
+});
+
 test('Library-prep clash banner names deduplicated single item or counted items truthfully and omits prep text on repeated no-op refusals', async () => {
   const { pluginsResult } = await import('../src/pluginspage.ts');
   const { closeRun, endListNews, turnPlugin } = await import('../src/pluginstate.ts');
@@ -2597,8 +2617,9 @@ test('Library-prep clash banner names deduplicated single item or counted items 
     const undoTipNow = () => { const undo = findById(pluginsResult()[0] as unknown as FakeNode, 'plugins-undo') as (FakeNode & { title?: string }) | undefined; return undo?.title ?? undo?.attrs.title; };
     const singleText = textOf(findNode(pluginsResult()[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text')));
     assert.equal(singleText, 'audit-kit didn’t go into Pi: Pi has its own Audit Check. audit-kit’s Audit Check is in the Library.');
-    // The copy came into the Library with this click (`unplaced` before): Undo takes it back out, so its words promise no more than that.
-    assert.equal(undoTipNow(), 'Undo Library changes: back to before this click.');
+    // The copy came into the Library with this click (`unplaced` before). Its Undo leaves the Library row, Off and placed in no tool
+    // (pluginlibrary.ts itemsBack; pluginSwitchFlow checks it on a real home), so the hover names the changes, not an outcome.
+    assert.equal(undoTipNow(), 'Undo Library changes from this click.');
 
     // Repeated refusal with no prep (back: []) does not claim Updated the plugin’s Library.
     const firstDone = market.lastRun!.done;
@@ -2624,7 +2645,7 @@ test('Library-prep clash banner names deduplicated single item or counted items 
     turnPlugin(entry, 'audit-kit', 'let-in', 'pi-cli');
     for (let i = 0; i < 40 && !market.lastRun; i++) await flush();
     assert.deepEqual([textOf(findNode(pluginsResult()[0] as unknown as FakeNode, el => el.className.includes('toolbar-result-text'))), undoTipNow()],
-      ['audit-kit didn’t go into Pi: Pi has its own Audit Check. audit-kit’s Audit Check is in the Library.', 'Undo Library changes: back to before this click.']);
+      ['audit-kit didn’t go into Pi: Pi has its own Audit Check. audit-kit’s Audit Check is in the Library.', 'Undo Library changes from this click.']);
 
     // Multi-item prep (including an existing Library entry whose flags changed) counts items cleanly.
     closeRun();
@@ -2658,7 +2679,7 @@ test('Library-prep clash banner names deduplicated single item or counted items 
     const band = pluginsResult()[0] as unknown as FakeNode, undo = findById(band, 'plugins-undo') as (FakeNode & { title?: string }) | undefined;
     assert.deepEqual([textOf(findNode(band, el => el.className.includes('toolbar-result-text'))), undo?.title ?? undo?.attrs.title],
       ['audit-kit (team) didn’t go into Pi: Pi has its own copies. audit-kit (team)’s 2 skills are in the Library.',
-        'Undo Library changes: back to before this click.']);
+        'Undo Library changes from this click.']);
     closeRun();
   } finally {
     setRenderer(() => {});
@@ -2679,7 +2700,7 @@ test('Plugin (?) and Tool columns (?) cards render concise scannable info-line b
     const lines = findAll(switchCard, el => el.className.split(/\s+/).includes('info-line')).map(textOf);
     assert.deepEqual(lines, [
       'On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.',
-      'Off: off everywhere it’s on; it stays installed where a tool allows.',
+      'Off: off where Central Knot can switch it; it stays installed where a tool allows.',
       'Whole plugin (plugin tools): tick to install or turn on; untick to turn off.',
       'Plugin items (item-only tools): tick to put items in; untick to take them out.',
       'Columns: Claude Code, Pi.',
