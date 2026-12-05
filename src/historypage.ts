@@ -12,7 +12,7 @@ import { noToolsState } from './pages.ts';
 import { andList, autoAddName, sameTools, toolName, touchedTools } from './words.ts';
 import { changeWords, entryTurns, NO_PROFILE, undoOffered, undoWords, wholeCounts } from './profileplan.ts';
 import { changePanel, outcomeBand, seeChangeLink } from './matrix.ts';
-import { doneWords, entriesNow, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices, whoseVersion } from './historyactions.ts';
+import { doneWords, entriesNow, reversedWords, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices, whoseVersion } from './historyactions.ts';
 import { inLibrary, libraryWords } from './libraryrow.ts';
 import { button, emptyState, findInput, fold, h, icon, rereadBand, type Child } from './dom.ts';
 import { bandMark, itemFile, keptFile, pagePlace, placePanel, versionFile, type FileMark } from './filepanel.ts';
@@ -274,7 +274,7 @@ function libraryButtons(event: HistoryEvent, choices: RowChoice[]) {
       controls: open ? `history-versions-list-${event.id}` : undefined,
       onToggle: now => { if (now) openVersionFolds.add(event.id); else openVersionFolds.delete(event.id); rerender(); },
     }) : null;
-  if (!own && !choiceControl && supersededSwitch(event, item)) return [h('span.history-done', {}, doneWords(event))];
+  if (!own && !choiceControl && supersededSwitch(event, item)) return [h('span.history-done', {}, reversedWords(event))];
   return [own ? link(own.label, help!, `history-${event.id}`, () => void restoreEvent(event.id)) : null, choiceControl];
 }
 

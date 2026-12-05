@@ -643,7 +643,7 @@ test('History renders muted status on unmarked reversed whole-item switch rows o
     { ...base, id: 'keep-mismatch', key: 'except-pi', item: 'except-pi', kind: 'off', cause: 'switch', wasExcept: ['codex-cli'], nowExcept: [] },
     { ...base, id: 'keep-half-was', key: 'except-none', item: 'except-none', kind: 'off', cause: 'switch', wasExcept: [] },
     { ...base, id: 'keep-half-now', key: 'except-none', item: 'except-none', kind: 'off', cause: 'switch', nowExcept: [] },
-    // Marked Restore keeps .history-undone and its existing label.
+    // A switch reversed by its own action on History is marked .history-undone and says Undone (a later switch's says Turned back on, above).
     { ...base, id: 'marked-off', key: 'now-on', item: 'now-on', kind: 'off', cause: 'switch', undoneBy: 'restore-1' },
     // A keep-out change in several tools at once, Undone: the item stayed On, so it says Undone, not Turned back on.
     { ...base, id: 'marked-except-only', key: 'except-codex', item: 'except-codex', kind: 'off', cause: 'switch', exceptOnly: true, wasExcept: ['pi-cli'], nowExcept: ['codex-cli'], undoneBy: 'restore-2' },
@@ -680,7 +680,7 @@ test('History renders muted status on unmarked reversed whole-item switch rows o
     ['keep-mismatch', { undone: false, done: null, btn: null }],
     ['keep-half-was', { undone: false, done: null, btn: null }],
     ['keep-half-now', { undone: false, done: null, btn: null }],
-    ['marked-off', { undone: true, done: 'Turned back on', btn: null }],
+    ['marked-off', { undone: true, done: 'Undone', btn: null }],
     ['marked-except-only', { undone: true, done: 'Undone', btn: null }],
   ] as [string, { undone: boolean; done: string | null; btn: string | null }][]) {
     assert.deepEqual(inspect(id), expected, id);

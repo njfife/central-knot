@@ -64,7 +64,7 @@ import { pluginTitle, uninstallControl } from './pluginparts.ts';
 import { follows, lineControl, placeWhole, type LineFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, ownSwitch, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
-import { cantInstallAgain, noSingleSwitch, pageOfPart, partOfPage, stateOf, waitsToMove } from './pluginstatus.ts';
+import { cantInstallAgain, copyOff, noSingleSwitch, pageOfPart, partOfPage, stateOf, waitsToMove } from './pluginstatus.ts';
 import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
@@ -2557,15 +2557,20 @@ function catalogGroup(t: Table, hits: SearchHit[], { section = 'catalog', title 
     left ? h('div.ov-more', { role: 'row' }, h('div', { role: 'cell' }, button({ variant: 'ghost', size: 'small', label: `Show ${Math.min(MORE, left)} more`, id: 'catalog-more', onclick: more }))) : null);
 }
 /**
- * What a Find hit's Install button says, from its plan (pluginstatus.ts catalogInstallPlan): the act, then where (`scope`), which
- * stays whole when a long name is cut. It installs where a tool it acts in takes plugins (or turns an installed copy on there),
- * puts the plugin's items alone where none does, and with no tool to act in adds the plugin, already in a tool, to Central Knot.
+ * What a Find hit's Install button says, from its plan (pluginstatus.ts catalogInstallPlan, whose hover says it tool by tool): the
+ * act and where (`label`, leaving the plugin to "Open <plugin>" beside it), and the same naming the plugin (`name`). In each tool
+ * the plan acts in, the click turns on a copy installed there but off (`turnsOn`), installs the plugin where the tool takes
+ * plugins, or puts its items alone where it takes none: one act for all says it, a mix says Set up. With no tool to act in, the
+ * plugin, already in a tool, is added to Central Knot.
  */
-export function catalogInstallWords(plugin: string, plan: ReturnType<typeof catalogInstallState>): { act: string; scope: string } {
-  if (!plan.canRun) return { act: `Install ${plugin}`, scope: '' };
-  if (!plan.targets.length) return { act: `Add ${plugin}`, scope: ' to Central Knot' };
-  const scope = plan.targets.length > 1 ? ` in ${plan.targets.length} tools` : ` in ${toolNames[plan.targets[0]!]}`;
-  return { act: plan.targets.some(takesPlugins) ? `Install ${plugin}` : `Put ${plugin}’s items`, scope };
+export function catalogInstallWords(plugin: string, plan: ReturnType<typeof catalogInstallState>, turnsOn: (tool: HarnessId) => boolean): { label: string; name: string } {
+  if (!plan.canRun) return { label: 'Install', name: `Install ${plugin}` };
+  if (!plan.targets.length) return { label: 'Add to Central Knot', name: `Add ${plugin} to Central Knot` };
+  const where = plan.targets.length > 1 ? `in ${plan.targets.length} tools` : `in ${toolNames[plan.targets[0]!]}`;
+  const acts = new Set(plan.targets.map(tool => (turnsOn(tool) ? 'on' : takesPlugins(tool) ? 'install' : 'items')));
+  const [act, named] = acts.size > 1 ? ['Set up', `Set up ${plugin}`] : acts.has('on') ? ['Turn on', `Turn ${plugin} on`]
+    : acts.has('install') ? ['Install', `Install ${plugin}`] : ['Put its items', `Put ${plugin}’s items`];
+  return { label: `${act} ${where}`, name: `${named} ${where}` };
 }
 /**
  * An item of the group: its kind's mark; its name, a link to its plugin's page (openPlugin; Back returns to Find's text and
@@ -2579,15 +2584,14 @@ function catalogRow(t: Table, target: CatalogTarget) {
   const plan = catalogInstallState(item.source, item.plugin);
   const offWhy = acting() ?? (plan.canRun ? false : plan.reason);
   const disabled = typeof offWhy === 'string' ? (offWhy.includes(item.plugin) ? offWhy : `Install ${item.plugin}: ${offWhy}`) : offWhy;
-  const { act, scope } = catalogInstallWords(item.plugin, plan);
+  const entry = market.view?.marketplaces.find(each => each.source === item.source);
+  const { label, name } = catalogInstallWords(item.plugin, plan, tool => !!entry && copyOff(entry, item.plugin, tool));
   const install = button({
-    variant: 'outline', size: 'micro', label: act + scope, name: `${act}${scope}, from ${item.marketName}`,
+    variant: 'outline', size: 'micro', label, name: `${name}, from ${item.marketName}`,
     id: partId('catalog-install', hit.id), disabled,
     attrs: plan.canRun ? { title: plan.tip, 'aria-description': plan.tip } : {},
     onclick: (event: Event) => { event.stopPropagation(); void installCatalogPlugin(item.source, item.plugin); },
   });
-  // A long name gives way before the scope does: the label's two parts in the look a shortened name has (style.css .middle).
-  if (scope) install.querySelector('.btn-label')?.replaceChildren(h('span.middle', {}, h('span.middle-head', {}, act), h('span.middle-tail', {}, scope)));
   const openLink = h('button.inline-link.ov-catalog-open', {
     type: 'button', id: partId('catalog-open', hit.id),
     'aria-label': `Open ${item.plugin} from ${item.marketName}`,
@@ -3807,7 +3811,7 @@ function usageLine(t: Table, row: ItemRow | PluginRow, tool: Tool, offEverywhere
   const shown = usageLineWords(says, offEverywhere, onIn(facts, [tool as HarnessId]).length > 0);
   return shown ? h('span.details-usage', { id }, shown.dated ? icon('history', 12, 'tone-muted') : null, shown.text) : null;
 }
-/** A tool's words on its line (line, quiet alt links, usage), wrapping without clipping. */
+/** A tool's words on its line (line, alt links, usage), wrapping without clipping. */
 const toolSays = (line: HTMLElement, alt: HTMLElement | null, usage: HTMLElement | null) => h('span.details-tool-says', {}, line, alt, usage);
 /** In an opened row, a use seen in a tool this page doesn't show (not managed here), which counts in the row's figure too. */
 const usageElsewhere = (t: Table, skill: ItemRow) => usageOf(t, skill).filter(each => !toolsFor(t, skill.kind).includes(each.tool) && each.sessions).map(each =>

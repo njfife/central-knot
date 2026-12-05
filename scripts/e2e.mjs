@@ -18146,7 +18146,7 @@ esac
     const longFit = await a.run(`(() => {
       const row = document.querySelector('.ov-catalog-row');
       const r = row?.getBoundingClientRect(), nameBtn = row?.querySelector('.ov-name-text'), tag = row?.querySelector('.row-tag.row-part');
-      const openBtn = row?.querySelector('[id^="catalog-open-"]'), btn = row?.querySelector('[id^="catalog-install-"]'), head = btn?.querySelector('.middle-head'), tail = btn?.querySelector('.middle-tail'), scope = row?.querySelector('.ov-catalog-scope');
+      const openBtn = row?.querySelector('[id^="catalog-open-"]'), btn = row?.querySelector('[id^="catalog-install-"]'), lbl = btn?.querySelector('.btn-label'), scope = row?.querySelector('.ov-catalog-scope');
       const tr = tag?.getBoundingClientRect(), or = openBtn?.getBoundingClientRect(), br = btn?.getBoundingClientRect(), nr = nameBtn?.getBoundingClientRect();
       const hitBtn = br && document.elementFromPoint(Math.round(br.left + br.width / 2), Math.round(br.top + br.height / 2));
       const hitOpen = or && document.elementFromPoint(Math.round(or.left + or.width / 2), Math.round(or.top + or.height / 2));
@@ -18159,16 +18159,15 @@ esac
         openFullNamePreserved: openBtn?.textContent?.trim() === 'Open ${toolkit}' && openBtn?.getAttribute('aria-label') === 'Open ${toolkit} from catalog-fork',
         btnVisible: !!br && !!r && br.width > 80 && br.top >= r.top - 1 && br.bottom <= r.bottom + 1 && br.right <= r.right + 1,
         btnHitable: !!btn && !!hitBtn && btn.contains(hitBtn),
-        labelEllipsis: !!head && getComputedStyle(head).textOverflow === 'ellipsis' && head.scrollWidth > head.clientWidth,
-        scopeWhole: !!tail && !!br && tail.scrollWidth <= tail.clientWidth + 1 && tail.getBoundingClientRect().right <= br.right + 1 && /^ in (\\d+ tools|[A-Z][\\w ]+)$/.test(tail.textContent),
-        fullNamePreserved: btn?.textContent === 'Install ${toolkit}' + tail?.textContent && btn?.getAttribute('aria-label') === btn?.textContent + ', from catalog-fork' && (btn?.title ?? '').includes('${toolkit}'),
+        labelWhole: !!lbl && lbl.scrollWidth <= lbl.clientWidth + 1,
+        fullNamePreserved: btn?.textContent === 'Install in 2 tools' && btn?.getAttribute('aria-label') === 'Install ${toolkit} in 2 tools, from catalog-fork' && (btn?.title ?? '').includes('${toolkit}'),
         scopeInTooltipOnly: !scope && /Installs .+ in /.test(btn?.title ?? '') && btn?.getAttribute('aria-description') === btn?.title,
         noRowOverflow: !!row && row.scrollWidth <= row.clientWidth + 1,
       };
     })()`);
-    same(`long catalog name + badge + tooltip-only scope + bounded Open/Install stay visible, hitable and overflow-free at 860×528, Install’s reach whole while the name gives way (${rail ? 'rail' : 'sidebar open'})`,
+    same(`long catalog name + badge + tooltip-only scope + bounded Open/Install stay visible, hitable and overflow-free at 860×528, Install’s words whole, the plugin named by Open beside it (${rail ? 'rail' : 'sidebar open'})`,
       [longFit, await a.run(CUT_OFF)],
-      [{ tagVisible: true, linkUsable: true, openVisible: true, openHitable: true, openEllipsis: true, openFullNamePreserved: true, btnVisible: true, btnHitable: true, labelEllipsis: true, scopeWhole: true, fullNamePreserved: true, scopeInTooltipOnly: true, noRowOverflow: true }, []]);
+      [{ tagVisible: true, linkUsable: true, openVisible: true, openHitable: true, openEllipsis: true, openFullNamePreserved: true, btnVisible: true, btnHitable: true, labelWhole: true, fullNamePreserved: true, scopeInTooltipOnly: true, noRowOverflow: true }, []]);
   }
   await a.click('.ov-catalog-row [id^="catalog-open-"]');
   same('Open <plugin> on the long-name catalog row opens its exact marketplace plugin page', await opened(), ['catalog-fork', toolkit]);
@@ -18192,7 +18191,7 @@ esac
   // The manager's case: a skill she remembers, in a plugin whose name says nothing of it.
   await findText('changelog-writer');
   same('by its exact name: no row of the Library’s, and one row in the group from each marketplace offering devkit, catalog-market once though both tools list it',
-    [await own(), await groupCount(), (await group()).sort()], [[], '2', [['changelog-writer', 'catalog-fork', 'Install devkit in 2 tools'], ['changelog-writer', 'catalog-market', 'Install devkit in 2 tools']]]);
+    [await own(), await groupCount(), (await group()).sort()], [[], '2', [['changelog-writer', 'catalog-fork', 'Install in 2 tools'], ['changelog-writer', 'catalog-market', 'Install in 2 tools']]]);
   if (shots) for (const [size, look] of [[SMALLEST, 'light'], [[1316, 819], 'dark']]) {
     await sizeTo(a, ...size);
     await a.run(`window.centralKnot.setAppearance('${look}')`);
@@ -18416,9 +18415,9 @@ esac
   check('devkit is installed in Claude Code', await until(() => !!jsonOrNothing(join(H.home, '.claude/plugins/installed_plugins.json'))?.plugins?.['devkit@catalog-market']), readNow(join(H.home, 'claude-calls.txt')));
   await mouseBack();
   const installedRow = rowPart('', 'skills', 'devkit@catalog-market/changelog-writer');
-  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'catalog-fork', 'Install devkit in Claude Code']]])), [await own(), await group()]);
+  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'catalog-fork', 'Install in Claude Code']]])), [await own(), await group()]);
   await findText('triager');
-  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'catalog-fork', 'Install devkit in Claude Code']], 'still reading plugins, 3 of 5: more may show', true]);
+  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'catalog-fork', 'Install in Claude Code']], 'still reading plugins, 3 of 5: more may show', true]);
 
   // Reading switched off: what was read is still found, and the line says it is off.
   await a.click('#catalog-settings');
@@ -26399,6 +26398,15 @@ async function libraryFlow() {
   await o.click('#header-refresh');
   await until(() => o.exists('#history-tools-toggle-fold-five-0'));
   const foldAfterRefresh = [await o.exists('#history-tools-names-fold-five-0'), await o.run(`document.getElementById('history-tools-fold-five-0')?.open ?? false`)];
+  // With --shots, History in `look`, the picture taken once the page is in it, the superseded one-tool row in the middle.
+  const minuteShot = async (look, name) => {
+    await theme(o, look);
+    await o.run(`document.getElementById('history-row-fold-one-superseded')?.scrollIntoView({ block: 'center' })`);
+    await until(() => o.run(`matchMedia('(prefers-color-scheme: dark)').matches === ${look === 'dark'}`));
+    await o.settle();
+    await o.shot(name);
+    await theme(o, '');
+  };
   // Fit at 860 and 1316 with sidebar open (fold open and shortening warning open, with icon beside text).
   await keepFor(o, 7);
   for (const [width, height] of [[860, 560], [1316, 819]]) {
@@ -26453,12 +26461,7 @@ async function libraryFlow() {
       };
       await checkCompact860('open');
       // With --shots: the superseded row's Turned back on and the times in minutes, the sidebar open.
-      if (shots) {
-        await o.run(`(window.centralKnot.setAppearance('light'), document.getElementById('history-row-fold-one-superseded')?.scrollIntoView({ block: 'center' }), true)`);
-        await wait(80);
-        await o.shot('history-same-minute-860-light');
-        await o.run(`window.centralKnot.setAppearance('system')`);
-      }
+      if (shots) await minuteShot('light', 'history-same-minute-860-light');
       await checkCompact860('rail');
       if (await o.run(`document.body.classList.contains('rail')`)) await o.click('#sidebar-toggle');
     } else {
@@ -26471,12 +26474,7 @@ async function libraryFlow() {
       })()`);
       check('at 1316 a long History item name wraps inside a capped name column without widening every row',
         cols1316.whatW <= 305 && cols1316.nameH > 24 && cols1316.whole && cols1316.clashLines1, cols1316);
-      if (shots) {
-        await o.run(`(window.centralKnot.setAppearance('dark'), document.getElementById('history-row-fold-one-superseded')?.scrollIntoView({ block: 'center' }), true)`);
-        await wait(80);
-        await o.shot('history-same-minute-1316-dark');
-        await o.run(`window.centralKnot.setAppearance('system')`);
-      }
+      if (shots) await minuteShot('dark', 'history-same-minute-1316-dark');
     }
   }
   await o.click('#history-shorten-cancel');
