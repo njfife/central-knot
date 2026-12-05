@@ -32008,9 +32008,10 @@ async function profilePluginsFlow() {
         [{ singleCol: true, noHorizOverflow: true, contained: true, kindText: ' · skill', keptText: ' · still loads' }, []]);
       await b.press('Escape');
     }
-    // A crowded menu: six profiles, the last (its name over two lines) turning 34 items off, three of them long names that still load from the shared
-    // skills folder, so its note runs long. Its expanded row keeps a floor (profilespage.ts floorExpandedRow): the list gives way, and
-    // "and N more", the note and both actions stay whole inside the panel and in the menu's view.
+    // A crowded menu: six profiles, the last with a long name (it wraps inside its row; the menu never scrolls sideways) turning 34 items
+    // off, three of them long names that still load from the shared skills folder, so its note runs long. Its expanded row keeps a floor
+    // (profilespage.ts floorExpandedRow): the list gives way, and "and N more", the note and both actions stay whole inside the panel and in
+    // the menu's view.
     const longTwo = 'another-long-release-readiness-checklist-for-the-staging-cluster', longThree = 'a-third-long-incident-retrospective-template-for-on-call-handover';
     const crowd = Array.from({ length: 10 }, (_, i) => `crowd-${String(i + 1).padStart(2, '0')}`);
     for (const name of [longTwo, longThree]) for (const root of ['.claude/skills', '.agents/skills']) {
@@ -32048,7 +32049,10 @@ async function profilePluginsFlow() {
         const inside = (el, box) => { const r = el?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1; };
         const scroll = panel?.querySelector('.pf-menu-changes-scroll'), note = panel?.querySelector('.pf-menu-changes-note');
         const actions = ['switch', 'open'].map(kind => document.getElementById('status-profile-changes-' + kind + '-crowded'));
+        const item = document.getElementById('status-profile-crowded'), name = item?.querySelector('.pf-menu-name'), ir = item?.getBoundingClientRect(), nr = name?.getBoundingClientRect();
         return {
+          noSideways: !!menu && menu.scrollWidth <= menu.clientWidth + 1,
+          nameInRow: !!name && !!ir && !!nr && nr.left >= ir.left - 1 && nr.right <= ir.right + 1 && name.scrollWidth <= name.clientWidth + 1,
           more: /^and \\d+ more$/.test(panel?.querySelector('.pf-menu-changes-more')?.textContent ?? ''),
           longNames: ${JSON.stringify([longItem, longTwo, longThree])}.every(name => (note?.textContent ?? '').includes(name)),
           listGivesWay: !!scroll && scroll.scrollHeight > scroll.clientHeight + 1 && scroll.clientHeight >= 48,
@@ -32057,8 +32061,8 @@ async function profilePluginsFlow() {
           noteInPanel: !!panel && inside(note, panel.getBoundingClientRect()),
         };
       })()`);
-      same(`at ${width}×${height}, a crowded menu (six profiles, 34 changes, three long names in its note) keeps "and N more", the note and both actions whole in the expanded row and in view while its list gives way`,
-        [crowded, await b.run(CUT_OFF)], [{ more: true, longNames: true, listGivesWay: true, actionsInPanel: true, actionsInMenu: true, noteInPanel: true }, []]);
+      same(`at ${width}×${height}, a crowded menu (six profiles, 34 changes, three long names in its note) wraps the long profile name inside its row with no sideways scroll, and keeps "and N more", the note and both actions whole in the expanded row and in view while its list gives way`,
+        [crowded, await b.run(CUT_OFF)], [{ noSideways: true, nameInRow: true, more: true, longNames: true, listGivesWay: true, actionsInPanel: true, actionsInMenu: true, noteInPanel: true }, []]);
       if (shots && height === 560) await b.shot('w20c-crowded-menu-860-light');
       await b.press('Escape');
     }

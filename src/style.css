@@ -2910,7 +2910,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-item:disabled:not([aria-checked="true"]) { opacity: 0.5; }
 .pf-menu-tick { width: 14px; height: 20px; flex: none; display: grid; place-items: center; color: var(--accent-ink); }
 .pf-menu-body { min-width: 0; display: flex; flex-direction: column; }
-.pf-menu-name { min-width: 0; overflow-wrap: anywhere; }
+/* A long name wraps inside its row (the status bar around the menu is nowrap, and .pf-menu-item's `all: unset` inherits it). */
+.pf-menu-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .pf-menu-preview { font-size: 11.5px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .pf-menu-sep { flex: none; height: 1px; margin: 2px 4px; background: var(--line); }
 .pf-menu-head { flex: none; padding: 4px 8px 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }

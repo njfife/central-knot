@@ -1091,7 +1091,7 @@ function keepMenuRowVisible(menu: HTMLElement | null, row: HTMLElement | null, f
   if (f.top < top) menu.scrollTop -= top - f.top;
   else if (r.bottom > bottom) menu.scrollTop += Math.min(r.bottom - bottom, Math.max(0, f.top - top));
 }
-/** Room for about six lines of names that an expanded row's list keeps when the status bar's menu is crowded (floorExpandedRow). */
+/** Room for about five lines of the list (its group heading included) that an expanded row keeps when the status bar's menu is crowded (floorExpandedRow). */
 const MENU_LIST_FLOOR = 96;
 /**
  * An expanded row's floor in the status bar's menu, set once it is drawn (style.css `--pf-menu-row-floor`): all it holds but its

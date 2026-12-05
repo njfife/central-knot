@@ -4503,7 +4503,7 @@ test('The status bar menu’s preview heads a switch’s tools-only changes with
   }
 });
 
-test('The status bar menu’s preview scrolls its names alone: "and N more" and the note sit under them, above Switch and Open in Profiles…, with no second link; no name is cut', async () => {
+test('The status bar menu’s preview scrolls its list: "and N more" and the note sit under it, above Switch and Open in Profiles…, with no second link; no name is cut', async () => {
   const { setRenderer } = await import('../src/app.ts');
   let statusNode: FakeNode | undefined;
   const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
