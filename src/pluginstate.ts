@@ -1581,9 +1581,10 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wa
   if (view) viewFor = app.home?.readId;
   showView(view);
   const worked = !result.stopped && result.done.every(step => succeeded(step.report)), where = toolNames[aim.tool];
-  // An Undo with no step to run put only the record back (a click that ran nothing).
+  // An Undo with no step to run put only the record back (a click that ran nothing); one of Put only names its item, as its act did.
   const failures = resultLines(result.done, true).filter(line => !line.ok).map(line => line.text);
-  const words = result.stopped ?? (back.length ? resultSentence(resultLines(result.done, true), true) || (failures.length ? '' : 'Nothing changed.')
+  const words = result.stopped ?? (aim.only && worked && result.done.length ? `Undone: ${aim.item.name} is out of ${where} again.`
+    : back.length ? resultSentence(resultLines(result.done, true), true) || (failures.length ? '' : 'Nothing changed.')
     : `Undone: Central Knot keeps ${aim.plugin} ${aim.act === 'keep-out' ? 'in' : 'out of'} ${where} again.`);
   const did = result.done.some(step => succeeded(step.report)) || (!result.stopped && !back.length), left = back.length ? notUndone(back, result.done) : [];
   const stays = aim.act === 'install' && result.done.some(step => step.tool === aim.tool && step.report.outcome === 'uninstalled') ? 'The marketplace stays added there.' : '';

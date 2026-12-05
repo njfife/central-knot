@@ -210,6 +210,35 @@ test('A tool’s line’s Off and its Undo, Automatic sync off, write in that to
   } finally { await box.cleanup(); }
 });
 
+test('A pass held to Pi finishes no interrupted write in another tool: Codex’s copy moved aside by a crash stays aside through it, and the next full pass puts it back', async () => {
+  const box = await sandbox(['claude-cli', 'codex-cli', 'pi-cli']);
+  try {
+    await put(box, 'claude-cli', rich);
+    await turnOn(box);
+    const codex = folderOf(box, 'codex-cli'), parked = join(dirname(dirname(codex)), '.ck-parked-00000000-0000-4000-8000-000000000000');
+    const was = await bytes(codex);
+    await rename(codex, parked);
+    await writeFile(`${parked}.json`, JSON.stringify({ target: codex }));
+    await applySkills(box.context, box.tools, [], { only: new Set(['notes']), writeIn: 'pi-cli' });
+    assert.deepEqual([await bytes(codex), !!(await bytes(parked))], [undefined, true], 'Codex as the crash left it');
+    await pass(box);
+    assert.deepEqual([await bytes(codex), await bytes(parked)], [was, undefined]);
+  } finally { await box.cleanup(); }
+});
+
+test('A tool’s line’s Off sent from a page read before Claude Code was kept out: the record moves Pi’s keep-out alone, and History names Pi alone', async () => {
+  const box = await sandbox(['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli']);
+  try {
+    await put(box, 'claude-cli', rich);
+    await turnOn(box);
+    const { row, item } = await seen(box);
+    await applySkills(box.context, box.tools, [{ key: 'notes', on: true, except: ['claude-cli'] }]);
+    await applySkills(box.context, box.tools, [{ ...rowClicks.inHarness(row, item, 'pi-cli', true), writeIn: 'pi-cli' }], { only: new Set(['notes']), writeIn: 'pi-cli', readersToo: true });
+    const off = (await historyOf(box)).at(-1)!;
+    assert.deepEqual([(await itemOf(box))!.except, off.only, off.exceptOnly], [['claude-cli', 'pi-cli'], 'pi-cli', undefined]);
+  } finally { await box.cleanup(); }
+});
+
 test('A plugin-linked skill whose folder is deleted by hand settles and turns Off, and a third pass changes nothing', async () => {
   const box = await sandbox(['claude-cli', 'pi-cli', 'opencode-cli']);
   try {
@@ -754,6 +783,19 @@ async function sharedHome(link = true, present: Tool[] = ['claude-cli', 'copilot
 }
 const noticesOf = (...passes: PassResult[]) => passes.flatMap(done => done.notices ?? []).map(itemNotice).map(notice => say.noticeWords(notice));
 const deletedHere = async (box: Box) => (await readHistory(box.context)).filter(entry => entry.cause === 'deleted-by-hand').map(entry => entry.item);
+
+test('A pass held to Pi (PassOptions writeIn) keeps how every other tool has the skill through the shared folder, so its copy there deleted by hand is still told and turns it off', async () => {
+  const { box, shared } = await sharedHome();
+  try {
+    const marks = (await itemOf(box))!.throughShared;
+    await applySkills(box.context, box.tools, [], { only: new Set(['notes']), writeIn: 'pi-cli' });
+    assert.deepEqual((await itemOf(box))!.throughShared, marks, 'every mark kept, Pi’s and the others’');
+    await rm(shared, { recursive: true });
+    await pass(box);
+    await pass(box);
+    assert.deepEqual([(await itemOf(box))!.on, await deletedHere(box)], [false, ['notes']]);
+  } finally { await box.cleanup(); }
+});
 
 test('The shared copy deleted by hand, Claude Code’s entry a link to it: two passes write nothing, the skill is off with one notice and one History entry naming the shared folder, and Turn it on gives each tool Central Knot’s own copy', async () => {
   const { box, shared, toolFolders } = await sharedHome();

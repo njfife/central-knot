@@ -846,8 +846,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * A tool's install that goes in clears its marks there once Central Knot's copies there are gone (install's promote).
    * Off from a tool's own page (`tool-off`) acts in that tool alone: where it takes plugins, its copy turned off by its own setting
    * and nothing recorded (its Undo, marked PluginOp `toolOff`, puts back no record); where it takes none, its box unticked as
-   * `keep-out` unticks it, but reaching no item placed alone elsewhere, its items kept out of that tool alone and written there alone
-   * (pluginlibrary.ts ItemsAsk `toolOff`), as their Undo is.
+   * `keep-out` unticks it, but reaching no item placed alone elsewhere, its items kept out of that tool alone (pluginlibrary.ts
+   * ItemsAsk `toolOff`). A box ticked for one tool, Put only and that Off write their items in that tool alone, their Undo too
+   * (`heldTo`: ItemsAsk and PluginOp `writeIn`).
    */
   async function turn(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>): Promise<PluginTurnResult> {
     const checked = only && await onlyRefused(home, source, plugin, what, tool, only);
@@ -924,12 +925,15 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // An untick that leaves the plugin Off takes its items there as Off does: each item's `except` stays for its next On.
     const put = checked ? { only: only!, files: checked.files } : undefined;
     const freshEligible = what === 'on' && !tool && !only && !before;
-    const items = itemsIn.length && !ran.stopped ? await turnItems(entry.source, marketName, after, offAll || (what === 'keep-out' && !after.on) ? 'off' : what, itemsIn, put, freshEligible) : undefined;
+    // A click that adds to one tool (a box ticked for it: a line's Put its <kinds> here, Put all of its items here or Put only, the
+    // box on a plugin's page) or is that tool's own Off writes in that tool alone, its Undo too; Sync brings other tools' copies along.
+    const heldTo = tool && (checked || what === 'let-in' || what === 'tool-off') ? tool : undefined;
+    const items = itemsIn.length && !ran.stopped ? await turnItems(entry.source, marketName, after, offAll || (what === 'keep-out' && !after.on) ? 'off' : what, itemsIn, put, freshEligible, heldTo) : undefined;
     // Put only whose item didn't land in its tool changes nothing: what its run did is put back, and its entry isn't recorded. What
     // couldn't be put back (that pass stopped, or failed in its tool) stays the click's: its entry recorded, its Undo offered, and why said.
     const createdToken = freshEligible && items?.created?.length && items?.back ? randomUUID() : undefined;
     const itemsOp = { source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back' as const, items: items?.back ?? [], tools: itemsIn, ...(put ? { alone: true as const } : {}),
-      ...(what === 'tool-off' ? { toolOff: true as const } : {}), ...(createdToken ? { created: createdToken } : {}) };
+      ...(what === 'tool-off' ? { toolOff: true as const } : {}), ...(heldTo ? { writeIn: heldTo } : {}), ...(createdToken ? { created: createdToken } : {}) };
     if (put && tool && !items?.done.some(step => step.tool === tool && succeeded(step.report))) {
       const share = host.share?.();
       // With the entry as the run had it, so a copy placed alone is the library's to take out again (plugins.ts pluginHolds).
@@ -980,16 +984,18 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
 
   /**
    * A turn's part in the tools that take no plugins (`tools`), as pluginlibrary.ts ItemsAsk says. Its notices go to their pages.
-   * `put`: Put only's one item, with the plugin's files it was checked against (turn), which this run reads.
+   * `put`: Put only's one item, with the plugin's files it was checked against (turn), which this run reads. `writeIn`: the one
+   * tool it writes in (turn's `heldTo`).
    */
-  async function turnItems(source: string, marketName: string, entry: PluginEntry, what: PluginTurn, tools: HarnessId[], put?: { only: Pick<YourName, 'kind' | 'key'>; files: ItemFiles }, fresh = false) {
+  async function turnItems(source: string, marketName: string, entry: PluginEntry, what: PluginTurn, tools: HarnessId[], put?: { only: Pick<YourName, 'kind' | 'key'>; files: ItemFiles }, fresh = false, writeIn?: HarnessId) {
     const share = host.share?.();
     if (!share) return undefined;
     const goes = clickGoes(what) === 'in', op = { source, marketName, plugin: entry.plugin, action: goes ? 'install-items' as const : 'remove-items' as const };
     // Off from a tool's own page (`tool-off`) takes its items Off only where the plugin goes Off with it, and never beyond its tool.
     const off = what === 'off' || (what === 'tool-off' && !entry.on), own = what === 'tool-off';
-    const ask: ItemsAsk = goes ? { into: tools, on: true, ...(what === 'let-in' ? { letIn: true as const } : {}), ...(fresh ? { fresh: true as const } : {}), ...(put ? { only: put.only } : {}) }
-      : { outOf: tools, ...(off ? { off: true as const } : {}), ...(own ? { toolOff: true as const } : {}) };
+    const held = writeIn ? { writeIn } : {};
+    const ask: ItemsAsk = goes ? { into: tools, on: true, ...(what === 'let-in' ? { letIn: true as const } : {}), ...(fresh ? { fresh: true as const } : {}), ...(put ? { only: put.only } : {}), ...held }
+      : { outOf: tools, ...(off ? { off: true as const } : {}), ...(own ? { toolOff: true as const } : {}), ...held };
     const ran = await runItems(share, (await host.read()).tools, entry, ask, goes ? put?.files ?? await itemFiles(await context(), source, entry.plugin) : { commitAt: '' }, op);
     for (const told of ran.notices) host.notices?.(told.kind, told.notices);
     return ran;
@@ -1058,7 +1064,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       // With the entry as the click left it, read fresh: an item it placed alone is the library's to take out (plugins.ts pluginHolds).
       const share = { ...host.share(), kept: undefined, ...(current ? { extraPlugin: current } : {}) };
       const beforeHistory = cleanOp && handle ? await readUndoHistory(share) : undefined;
-      const ran = await itemsBack(share, tools, id, op.items ?? [], op, op.tools ?? itemTools(tools), op.alone || op.toolOff ? op.tool : undefined);
+      const ran = await itemsBack(share, tools, id, op.items ?? [], op, op.tools ?? itemTools(tools), op.writeIn);
       if (cleanOp && handle) await noteUndoHistory(share, handle.candidates, beforeHistory);
       // A stopped run's reports aren't what the tools have: none is said.
       if (!ran.stopped) done.push(...ran.done);
@@ -1351,8 +1357,15 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
       && (step.items === undefined || (step.action === 'items-back' && Array.isArray(step.items) && step.items.length <= 5000 && everySlot(step.items, isItemState)))
       && (step.alone === undefined || (step.alone === true && step.action === 'items-back' && step.tools !== undefined))
       && (step.toolOff === undefined || (step.toolOff === true && isToolOff(step)))
+      && (step.writeIn === undefined || isHeld(step))
       && (step.tools === undefined || isItemsTools(step.tools, step));
   };
+  /**
+   * An items-back step held to one tool (PluginOp writeIn) as turn gives it: its own tool, the one it names, and no take's History
+   * entry to restore (restoreAll's pass would not be held there).
+   */
+  const isHeld = (step: Record<string, unknown>) => step.action === 'items-back' && step.writeIn === step.tool && Array.isArray(step.tools) && step.tools.length === 1
+    && ((step.items ?? []) as ItemState[]).every(state => state.entry === undefined);
   /**
    * A step of the Undo of an Off from a tool's own page (PluginOp `toolOff`) as turn gives it, and nothing else: in a tool that
    * takes plugins, its plugin-on; in one that takes none, its items back, each as it was (no take's History entry, no Put only's tool).

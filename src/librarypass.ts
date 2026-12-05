@@ -747,9 +747,10 @@ export interface PassOptions<Content> {
   /** An explicit Resume, for a record this app has no memory of. */
   resume?: boolean;
   /**
-   * The one harness this pass writes or removes copies in (syncItem plans on its copies alone: a plugin's Put only and its Undo,
-   * pluginlibrary.ts onlyRun, itemsBack; a tool's line's switch and its Undo, types.ts Change writeIn): every other harness keeps
-   * what it holds, an owed write included, and an edit or a copy deleted by hand there decides nothing, for the next pass.
+   * The one harness this pass writes or removes copies in (syncItem plans on its copies alone: a plugin's items run for one tool
+   * and its Undo, pluginlibrary.ts ItemsAsk writeIn, onlyRun, itemsBack; a tool's line's switch and its Undo, types.ts Change
+   * writeIn): every other harness keeps what it holds, an owed write included, its shared-folder mark and a write a crash
+   * interrupted there (Kind.recover) too, and an edit or a copy deleted by hand there decides nothing, for the next pass.
    */
   writeIn?: HarnessId;
   /**
@@ -795,8 +796,9 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const { library, problem } = await kind.open(context, true);
   if (problem) return { stopped: problem, results: [], writes: 0, reloads: [] };
   const managed = kind.harnesses(tools);
-  // A write or removal a crash interrupted is finished first, so a copy moved aside is never read as deleted.
-  for (const tool of managed) await kind.recover(context, tool);
+  // A write or removal a crash interrupted is finished first, so a copy moved aside is never read as deleted. A pass held to one
+  // harness (PassOptions writeIn) finishes only its own: another's waits for the next pass that isn't held.
+  for (const tool of options.writeIn ? managed.filter(each => each === options.writeIn) : managed) await kind.recover(context, tool);
   const saved = JSON.stringify(library);
   const settle = { clock: options.now ?? Date.now(), ms: options.settleMs ?? context.settleMs ?? SETTLE_MS, settling: false, settled: new Set<string>() };
   const look: AnyLook = await lookAt(kind, context, managed, library, settle);
@@ -931,9 +933,12 @@ async function syncItem(pass: Pass, item: LibraryItem) {
   }
   const giveBack = pendingGiveBack(pass, item);
   // Held to some harnesses (PassOptions writeIn), the plan is made on their copies alone: an edit or a copy deleted by hand in
-  // another harness turns nothing Off and takes nothing in here, so what this pass owes its own is never dropped with it.
+  // another harness turns nothing Off and takes nothing in here, so what this pass owes its own is never dropped with it; and
+  // every other harness keeps how it has the item through the shared folder, so a later pass still tells its copy there gone.
   const made = plan(item, pass.within
     ? Object.fromEntries(Object.entries(copies).filter(([harness]) => pass.within!.includes(harness as HarnessId))) as Copies : copies);
+  const outside = pass.within ? Object.entries(item.throughShared ?? {}).filter(([harness]) => !pass.within!.includes(harness as HarnessId)) : [];
+  if (outside.length) made.throughShared = { ...Object.fromEntries(outside), ...made.throughShared };
   const hadThroughShared = Object.keys(item.throughShared ?? {}) as HarnessId[], clicked = pass.asked.has(item.key);
   // A copy a take-in took over beside a plugin (takeIn): this plan leaves it in place, as the tool's own, and it is on record as
   // Central Knot's before any file changes, so the next pass removes it (telling History) and an Undo meanwhile gives it back.
@@ -1334,10 +1339,13 @@ async function click(pass: Pass, asked: Change) {
  * The switches: the item On or Off (recording changed keep-outs for a person's switch and Put only's), or harnesses kept out or let in: one
  * (`only`), or several managed ones at once (`exceptOnly`, with the keep-outs before and after: a profile switch's Undo).
  * Records `alsoRead` when a person's switch turns the item on in one managed harness alone and `disk.readers` names readers for it.
+ * A click held to one harness (Change writeIn) on an item that stays On moves that harness's keep-out alone: another's in the
+ * click, read by the page before this pass, is not the click's.
  */
 function turn(pass: Pass, item: LibraryItem, asked: Change) {
-  const was = { on: item.on, except: item.except };
-  Object.assign(item, { on: asked.on, except: [...asked.except] } satisfies Partial<LibraryItem>);
+  const was = { on: item.on, except: item.except }, heldTo = asked.writeIn && was.on && asked.on ? asked.writeIn : undefined;
+  const except = heldTo ? [...was.except.filter(tool => tool !== heldTo), ...(asked.except.includes(heldTo) ? [heldTo] : [])] : asked.except;
+  Object.assign(item, { on: asked.on, except: [...except] } satisfies Partial<LibraryItem>);
   if (asked.unplaced) item.unplaced = true;
   else if (item.on) delete item.unplaced;
   const out = item.except.filter(tool => !was.except.includes(tool));

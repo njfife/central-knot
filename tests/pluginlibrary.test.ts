@@ -3838,3 +3838,140 @@ test('Undoing two skills placed in Pi when one was edited since removes the unto
     assert.deepEqual(notUndone(placed.back!, undone.done), [], 'held items-back leaves nothing retryable');
   } finally { await box.cleanup(); }
 });
+
+// ---------- A box ticked for one tool writes that tool alone (marketplaces.ts turn: a line's Put all, the plugin's page's box, Select's per-tool On, Profiles' Turn on, a tool's Plugins tab) ----------
+
+/** kit installed in Claude Code, notes put alone in Codex, then the marketplace's notes changed: a pass bringing copies up to date would rewrite Codex's. */
+async function codexOlder(tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli']) {
+  const box = await kitHome({ tools });
+  for (const folder of ['.codex', '.config/opencode']) await mkdir(join(box.home, folder), { recursive: true });
+  await box.turn('let-in', 'claude-cli');
+  await box.only('notes', 'skill', 'codex-cli');
+  await put(join(box.kit, 'skills/notes/SKILL.md'), skill('notes', 'v2 in the plugin'));
+  const folders = { codex: join(box.home, '.codex'), openCode: join(box.home, '.config/opencode'), claude: join(box.home, '.claude'), pi: box.pi('') };
+  // An MCP settings file a click made and its Undo emptied stays, empty (as after any Undo of servers put in a tool): not counted.
+  const emptied = (found: Record<string, string>) => Object.fromEntries(Object.entries(found).filter(([path, text]) =>
+    !['mcp.json', 'opencode.json'].includes(path) || Object.keys(JSON.parse(text).mcpServers ?? JSON.parse(text).mcp ?? {}).length > 0));
+  const now = async () => ({ codex: await files(folders.codex), openCode: emptied(await files(folders.openCode)), claude: await files(folders.claude), pi: emptied(await files(folders.pi)), market: await files(box.root) });
+  return { box, now };
+}
+
+test('A box ticked for Pi alone, the marketplace’s notes newer than Codex’s copy put alone there: Pi gets the newer notes, every other tool and the marketplace byte for byte as before; its Undo puts Pi back alone; the Library keeps the newer version, which Codex owes', async () => {
+  const { box, now } = await codexOlder();
+  try {
+    const before = await now();
+    const placed = await box.turn('let-in', 'pi-cli');
+    const after = await now();
+    assert.deepEqual([placed.done.find(step => step.tool === 'pi-cli')?.report.outcome, after.pi['skills/notes/SKILL.md']], ['installed', skill('notes', 'v2 in the plugin')]);
+    assert.deepEqual([after.codex, after.openCode, after.claude, after.market], [before.codex, before.openCode, before.claude, before.market], 'nothing outside Pi is written');
+    assert.deepEqual(placed.back!.filter(op => op.action === 'items-back').map(op => [op.tool, op.tools, op.writeIn]), [['pi-cli', ['pi-cli'], 'pi-cli']], 'its Undo’s step is held to Pi');
+    const newer = (await box.library()).skill.notes!;
+    assert.notEqual(newer.applied['codex-cli'], newer.hash, 'Codex owes the newer version, as Sync will bring it');
+    await box.undo(placed);
+    const undone = await now();
+    assert.deepEqual([undone.pi, undone.codex, undone.openCode, undone.claude, undone.market], [before.pi, before.codex, before.openCode, before.claude, before.market], 'its Undo writes Pi alone');
+    assert.equal((await box.library()).skill.notes!.hash, newer.hash, 'the Library keeps the newer version');
+  } finally { await box.cleanup(); }
+});
+
+test('A box ticked for Pi alone: its History entries are held to Pi too, so History’s Turn it off in Pi writes Pi alone and flushes no write Codex is owed', async () => {
+  const { box, now } = await codexOlder();
+  try {
+    const before = await now();
+    await box.turn('let-in', 'pi-cli');
+    const entries = (await readHistory(box.share)).filter(event => event.key === 'notes' && event.only === 'pi-cli' && event.kind === 'on');
+    assert.deepEqual(entries.map(event => event.writeIn), ['pi-cli'], 'notes let into Pi, said held to Pi');
+    await restoreSkill(box.share, box.tools, entries[0]!.id);
+    const after = await now();
+    assert.deepEqual([await exists(box.pi('skills/notes')), after.codex, after.openCode, after.claude], [false, before.codex, before.openCode, before.claude]);
+  } finally { await box.cleanup(); }
+});
+
+test('A box ticked for Pi alone, then its Undo: the Undo’s History entries are held to Pi too, so History’s Turn it on in Pi again writes Pi alone and flushes no write Codex is owed', async () => {
+  const { box, now } = await codexOlder();
+  try {
+    const before = await now();
+    await box.undo(await box.turn('let-in', 'pi-cli'));
+    const undone = (await readHistory(box.share)).filter(event => event.key === 'notes' && event.only === 'pi-cli' && event.kind === 'off');
+    assert.deepEqual(undone.map(event => event.writeIn), ['pi-cli'], 'notes out of Pi again, said held to Pi');
+    await restoreSkill(box.share, box.tools, undone[0]!.id);
+    const after = await now();
+    assert.deepEqual([after.pi['skills/notes/SKILL.md'], after.codex, after.openCode, after.claude], [skill('notes', 'v2 in the plugin'), before.codex, before.openCode, before.claude]);
+  } finally { await box.cleanup(); }
+});
+
+test('Two boxes ticked one after the other (Select’s per-tool On), Pi then OpenCode and OpenCode then Pi, undone last first as its Undo runs them: each click and each Undo writes its own tool alone', async () => {
+  for (const [first, second] of [['pi-cli', 'opencode-cli'], ['opencode-cli', 'pi-cli']] as const) {
+    const { box, now } = await codexOlder();
+    const order = `${first} then ${second}`, of = (state: Awaited<ReturnType<typeof now>>, tool: HarnessId) => (tool === 'pi-cli' ? state.pi : state.openCode);
+    try {
+      const start = await now();
+      const one = await box.turn('let-in', first), afterOne = await now();
+      const two = await box.turn('let-in', second), afterTwo = await now();
+      assert.deepEqual([of(afterOne, second), afterOne.codex, of(afterTwo, first), afterTwo.codex], [of(start, second), start.codex, of(afterOne, first), start.codex], `${order}: each click writes its tool alone`);
+      assert.deepEqual([of(afterOne, first)['skills/notes/SKILL.md'], of(afterTwo, second)['skills/notes/SKILL.md']], [skill('notes', 'v2 in the plugin'), skill('notes', 'v2 in the plugin')], order);
+      await box.undo(two);
+      const undoneTwo = await now();
+      assert.deepEqual([of(undoneTwo, second), of(undoneTwo, first), undoneTwo.codex], [of(start, second), of(afterOne, first), start.codex], `${order}: the last click’s Undo writes its tool alone`);
+      await box.undo(one);
+      const end = await now();
+      assert.deepEqual([end.pi, end.openCode, end.codex, end.claude], [start.pi, start.openCode, start.codex, start.claude], `${order}: both undone, every tool as it was`);
+    } finally { await box.cleanup(); }
+  }
+});
+
+test('A box ticked for Pi alone, then Pi’s notes edited by hand: its Undo takes out the others and leaves notes there, his now, said so', async () => {
+  const { box } = await codexOlder();
+  try {
+    const placed = await box.turn('let-in', 'pi-cli');
+    await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'Edited by hand in Pi'));
+    const undone = await box.undo(placed);
+    const piStep = undone.done.find(step => step.tool === 'pi-cli');
+    assert.deepEqual([piStep?.report.outcome, /notes: changed in Pi since it was put there, so it stays there, yours now\./.test(piStep?.report.message ?? '')], ['held', true]);
+    assert.deepEqual([await readFile(box.pi('skills/notes/SKILL.md'), 'utf8'), await exists(box.pi('skills/review')), await exists(box.pi('skills/tools'))], [skill('notes', 'Edited by hand in Pi'), false, false]);
+  } finally { await box.cleanup(); }
+});
+
+test('Off from Pi’s own page and Put only keep their Undo held to their tool, now said by the step’s writeIn', async () => {
+  const { box } = await codexOlder();
+  try {
+    await box.turn('let-in', 'pi-cli');
+    const off = await box.turn('tool-off', 'pi-cli'), only = await box.only('review', 'skill', 'opencode-cli');
+    assert.deepEqual([off, only].map(done => done.back!.filter(op => op.action === 'items-back').map(op => [op.tool, op.writeIn, op.toolOff ?? op.alone])),
+      [[['pi-cli', 'pi-cli', true]], [['opencode-cli', 'opencode-cli', true]]]);
+  } finally { await box.cleanup(); }
+});
+
+test('An Undo’s step held to one tool (PluginOp writeIn) as its turn gives it: its own tool, named alone, with no History entry to restore; anything else is malformed and nothing runs', async () => {
+  const box = await kitHome();
+  try {
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { home: () => ({ home: box.home, actual: true }), read: async () => ({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'], snapshots: [] }),
+      writeAccess: async () => ({ allowed: false, reason: 'Preview only here.' }), dataDir: join(box.base, 'ipc-data'), pickFolder: async () => undefined, openExternal: async () => {} });
+    const step = (more: Record<string, unknown>) => ({ source: box.root, marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'], writeIn: 'pi-cli', ...more });
+    const undo = (more: Record<string, unknown>) => (handlers.get('plugins:undo-turn')!(box.root, 'kit', null, [step(more)], box.home) as Promise<{ stopped?: string }>).then(done => done.stopped);
+    const state = { kind: 'skill', key: 'notes', on: true, except: [] };
+    assert.equal(await undo({ items: [state] }), 'Preview only here.', 'well formed: it runs as far as the home allows');
+    for (const more of [{ writeIn: 'opencode-cli' }, { tools: ['pi-cli', 'opencode-cli'] }, { writeIn: 'nowhere-cli' }, { action: 'plugin-off', items: undefined, tools: undefined },
+      { items: [{ ...state, entry: 'took-it' }] }]) assert.equal(await undo(more), 'That request was malformed, so nothing ran.', JSON.stringify(more));
+  } finally { await box.cleanup(); }
+});
+
+test('The source’s one skill replaced while OpenCode holds the old one: Pi’s box ticked puts the new one in Pi alone; Pi’s box unticked then is the last holder by the copies the tools hold, so the plugin turns Off (as before this change)', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(box.home, '.config/opencode'), { recursive: true });
+    for (const gone of ['skills/review', 'extra', 'agents', '.mcp.json']) await rm(join(box.kit, gone), { recursive: true, force: true });
+    await put(join(box.kit, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'kit' }));
+    await box.turn('let-in', 'opencode-cli');
+    const openCode = await files(join(box.home, '.config/opencode'));
+    assert.deepEqual(Object.keys(openCode).filter(path => path.startsWith('skills/')), ['skills/notes/SKILL.md']);
+    await rm(join(box.kit, 'skills/notes'), { recursive: true });
+    await put(join(box.kit, 'skills/fresh/SKILL.md'), skill('fresh'));
+    await box.turn('let-in', 'pi-cli');
+    assert.deepEqual([Object.keys(await files(box.pi(''))).filter(path => path.startsWith('skills/')), await files(join(box.home, '.config/opencode'))], [['skills/fresh/SKILL.md'], openCode]);
+    await box.turn('keep-out', 'pi-cli');
+    assert.equal((await kitEntry(box))?.on, false, 'unticking Pi turns the plugin Off: OpenCode holds no copy it is let into');
+  } finally { await box.cleanup(); }
+});
