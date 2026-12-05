@@ -184,15 +184,12 @@ export const CHANGED = ' · changed';
 /** The profile last switched to, while no profile is in use, as every place names it: "Everyday · changed". */
 export const changedName = (name: string) => `${name}${CHANGED}`;
 /**
- * What `Everyday · changed` means, said once from here (the result's (?): matrix.ts profileSpan; the Profiles title's (?), the
- * list row's ` · changed` and the status bar's hover: profilespage.ts): the profile last switched to, or with `inferred` the one in
- * use before, never switched to (profileplan.ts ProfileNow); `current` is false on an older result card once what is on no longer
- * differs from it; applying it is promised only where Apply can run now (`canSwitchBack`, carried on `ProfileNow.canSwitchBack`).
+ * What `Everyday · changed` means, said once from here (the Profiles title's (?), the list row's ` · changed` and the status bar's
+ * hover: profilespage.ts): the profile last switched to, or with `inferred` the one in use before, never switched to
+ * (profileplan.ts ProfileNow); applying it is promised only where Apply can run now (`canSwitchBack`, carried on `ProfileNow.canSwitchBack`).
  */
-export const changedCard = (name: string, canSwitchBack: boolean, inferred = false, current = true) =>
-  `${inferred
-    ? (current ? `${name} was in use earlier. What is on now differs from it.` : `${name} was in use earlier, and what was on then differed from it.`)
-    : `${current ? 'What is on differs' : 'What was on then differed'} from ${name}, the profile in use.`} ${name} itself is as you saved it${canSwitchBack ? '; applying it sets what Central Knot manages as it says' : ''}.`;
+export const changedCard = (name: string, canSwitchBack: boolean, inferred = false) =>
+  `${inferred ? `${name} was in use earlier. What is on now differs from it.` : `What is on differs from ${name}, the profile in use.`} ${name} itself is as you saved it${canSwitchBack ? '; applying it sets what Central Knot manages as it says' : ''}.`;
 
 /**
  * What an act would end of the profiles in use (matrix.ts endsOf): their names, `may` while other clicks still wait, and
@@ -234,10 +231,18 @@ export function profileLeftUse(names: readonly string[]): string {
 export function profileCameIntoUse(names: readonly string[]): string {
   return names.length ? sentenceOf(cameIntoUse(names)) : '';
 }
-/** A line profileLeftUse, profileCameIntoUse or changedName made, back in its parts (`names`: the names it says); undefined for any other line. */
+/** A line profileLeftUse or profileCameIntoUse made, back in its parts (`names`: the names it says); undefined for any other line. */
 export function profileUseParts(line: string): ProfileWords | undefined {
-  const forms = [leftUse(['']), leftUse(['', '']), cameIntoUse(['']), { lead: '', names: '', rest: CHANGED }];
+  const forms = [leftUse(['']), leftUse(['', '']), cameIntoUse([''])];
   const form = forms.find(({ lead, rest }) => line.length > lead.length + rest.length && line.startsWith(lead) && line.endsWith(rest));
   return form && { lead: form.lead, names: line.slice(form.lead.length, line.length - form.rest.length), rest: form.rest };
 }
+/**
+ * What a result draws of the profile line an act gave it (app.ts profileUseLine): its sentence (profileLeftUse, profileCameIntoUse),
+ * or nothing for `<Profile> · changed` (changedName), which the status bar's profile item says on every page a result is drawn on
+ * (renderer.ts renderStatus). The result keeps the line whole, spoken and as its reason for a band (app.ts saidInStatusBar). Asked
+ * where a result is drawn (matrix.ts outcomeBand, profileSpan; pluginspage.ts pluginsResult) but by pluginspage.ts runBand, a plugin
+ * run's band on Instructions and Instruction hooks, which still draws its run's line whole.
+ */
+export const drawnProfileLine = (line: string | undefined): string | undefined => (line?.endsWith(CHANGED) ? undefined : line);
 

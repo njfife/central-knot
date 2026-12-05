@@ -1,7 +1,7 @@
 // The page's state and most pages' actions (MAP.md, "The app's shell and Settings"): the open home's view and each page's own
 // state (`state`), the page shown (showPage), what is said after a click (tell, tellAt, claimWaitingOutcome and clearWaitingOutcome for base,
 // instruction save/undo and marketplace results waiting at their place, announce; profileUseLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
-// (profileplan.ts profileNow) or words.ts profileLeftUse when an act ended every profile in use, and words.ts profileCameIntoUse when one brought
+// (profileplan.ts profileNow: spoken with the result, and what is drawn of it is words.ts drawnProfileLine's) or words.ts profileLeftUse when an act ended every profile in use, and words.ts profileCameIntoUse when one brought
 // profiles into use where the status bar said No profile before it, called by withProfileUse and pluginstate.ts) and when a result goes by itself
 // (FADE_MS), the busy line (busy) and whether the page is acting (acting: busy, or a run of clicks: clicklist.ts); a click on an
 // item list sent to its kind's engine (carryOut, through kindPages), at once under busy (applyClick), one per kind as one
@@ -355,6 +355,8 @@ export function profilesBefore(): ProfilesBefore | undefined {
  * `after` (same home): where every profile in use before stopped being in use, `Everyday · changed` where `after` names the one
  * last switched to or in use earlier, else profileLeftUse; where none was named before and some it knew are in use after,
  * profileCameIntoUse for those; else undefined (a return from `Everyday · changed` to Everyday says nothing: the status bar named it before).
+ * A result keeps `Everyday · changed` spoken and as its reason for a band; what is drawn of it is words.ts drawnProfileLine's (nothing:
+ * the status bar's profile item says it, and the control's hover said it before the click, words.ts profileStops).
  */
 export function profileUseLine(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): string | undefined {
   if (!before || !after || after.home !== before.home) return undefined;
@@ -1819,7 +1821,7 @@ export interface Outcome {
   choices?: BulkChoices;
   /** Shown as a band on History even without warn, reloads or profileLine: a tool's Manage click or a version choice (managecard.ts, app.ts, historypage.ts). */
   historyBand?: boolean;
-  /** Appended profileUseLine words (`Everyday · changed`, or profileLeftUse's or profileCameIntoUse's sentence) when an act ended every profile in use or brought one into use from No profile; keeps the result in a band (saidInStatusBar), shown in Show all or Row 1 departures (matrix.ts listResult). */
+  /** Appended profileUseLine words (`Everyday · changed`, or profileLeftUse's or profileCameIntoUse's sentence) when an act ended every profile in use or brought one into use from No profile; keeps the result in a band (saidInStatusBar), spoken whole, drawn without `Everyday · changed` (words.ts drawnProfileLine). */
   profileLine?: string;
   unusedLeft?: RowKey[];
   /** The band goes after a few seconds: an Undo's confirmation. */

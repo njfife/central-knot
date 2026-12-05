@@ -36,7 +36,7 @@
 import { brandMark } from './brand.ts';
 import { caughtUpNames, clockTime, dayAndTime, dayWords, defaultHistoryDays, groupBy, holdingBuild, noticeNames, plural } from './model.ts';
 import { cantUse, choiceSummary, keepsReading, nearestLine, shortQuote } from './copywords.ts';
-import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, profileUseParts, readsIt, rowNames, rowNouns,
+import { andList, byToolOrder, drawnProfileLine, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, profileUseParts, readsIt, rowNames, rowNouns,
   saidByKind, sentence, toolList as toolsInWords, toolNames, toolsPhrase, turnIt, withKind, type Ending } from './words.ts';
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
@@ -1674,13 +1674,14 @@ export function bandNames(outcome: Pick<Outcome, 'item' | 'items' | 'text'>, tex
  * table is on screen (useTableShown), its open copy choice hides an older result. On a list page it is drawn in the header only
  * (listResult); the pages that draw it in a band are the others. `cardResult`: a result said in the notices' card where the notice
  * acted on was (noticeLines), whatever the page shows; unmarked so the status bar says it too (app.ts paintStatusMessage), with no
- * ×, its actions only while it is the last result.
+ * ×, its actions only while it is the last result. Its words end without `<Profile> · changed` (words.ts drawnProfileLine).
  */
-export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Map<string, { mark: HTMLElement }>): HTMLElement | null {
+export function outcomeBand(cardResult?: Outcome, mark?: Map<string, { mark: HTMLElement }>): HTMLElement | null {
   const outcome = cardResult ?? state.outcome;
   if (!outcome || (!cardResult && !outcomeShown(outcome, useTableShown())) || saidInStatusBar(outcome)) return null;
   const text: (string | Node)[] = [];
-  const raw = omitProfile && outcome.profileLine && outcome.text.endsWith(outcome.profileLine) ? outcome.text.slice(0, -outcome.profileLine.length).trimEnd() : outcome.text;
+  const hidden = outcome.profileLine && !drawnProfileLine(outcome.profileLine) && outcome.text.endsWith(outcome.profileLine) ? outcome.profileLine : '';
+  const raw = hidden ? outcome.text.slice(0, -hidden.length).trimEnd() : outcome.text;
   const marked = new Set<string>();
   let cursor = 0;
   for (const hit of bandNames(outcome, raw)) {
@@ -1815,8 +1816,7 @@ export function listResult(): HTMLElement[] {
   // Outcome kinds), so two alike are told apart.
   const table = useTableShown(), kinds = !table ? (state.page === 'plugins' ? [...new Set((state.outcome?.rows ?? []).map(row => row.kind))] : []) : table.tool || !state.home ? table.kinds : heldKinds(state.home);
   const kept = kinds.flatMap(kind => (lastResult(kind)?.results ?? []).filter(keptBack).map(problem => ({ kind, problem })));
-  const foldProfile = state.outcome !== undefined && state.shownWhole !== state.outcome && !!state.outcome.profileLine?.endsWith(CHANGED);
-  const done = outcomeBand(undefined, foldProfile), several = new Set([...kept.map(each => each.kind), ...(done ? state.outcome?.kinds ?? [] : [])]).size > 1;
+  const done = outcomeBand(), several = new Set([...kept.map(each => each.kind), ...(done ? state.outcome?.kinds ?? [] : [])]).size > 1;
   // The background's lines wait while a result or a click's problem line is on show, and come back with the next read after it.
   const background = !table || done || kept.length ? [] : backgroundProblems();
   // A tool's refusal is said in parts (problemLines): its kind where several, the item's name, then its tool and what failed—
@@ -1843,21 +1843,16 @@ export function listResult(): HTMLElement[] {
 }
 
 /**
- * The words of an act that ended the profile in use or brought one into use (app.ts profileUseLine), for a result's second line,
- * split back into the parts words.ts built them from (profileUseParts): long names give way while the words around them stay whole
- * (style.css .band-profile), with ` · changed` (words.ts CHANGED) a (?) saying what that means, its switch promised only while the
- * home on screen can switch to it (profileplan.ts profileNowIn `canSwitchBack`). `id`: the (?)'s, one per place a result is drawn.
+ * The sentence of an act that ended the profile in use or brought one into use (app.ts profileUseLine), for a line result's second
+ * line, split back into the parts words.ts built it from (profileUseParts): long names give way while the words around them stay
+ * whole (style.css .band-profile), its title the whole sentence. None for `<Profile> · changed` (words.ts drawnProfileLine). `id` is
+ * no longer used: it named the (?) that went with `· changed`, and matrix.ts resultLine still passes one.
  */
 export function profileSpan(line: string | undefined, id = 'profile-changed-info'): HTMLElement | null {
-  if (!line) return null;
-  const { lead, names: name, rest } = profileUseParts(line) ?? { lead: '', names: line, rest: '' }, changed = rest === CHANGED;
-  const now = changed && state.home ? profileNowIn(state.home) : undefined;
-  const same = now?.changed?.name === name;
-  const wasInferred = same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name));
-  const card = changed ? infoMark(id, 'the profile', changedCard(name, same && !!now.canSwitchBack, wasInferred, same)) : null;
-  // The span's own title names the line where its name is cut; the (?) says the rest.
-  card?.setAttribute('title', '');
-  return h('span.band-profile', { title: line }, lead ? h('span.band-profile-lead', {}, lead) : null, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, rest), card);
+  const shown = drawnProfileLine(line);
+  if (!shown) return null;
+  const { lead, names: name, rest } = profileUseParts(shown) ?? { lead: '', names: shown, rest: '' };
+  return h('span.band-profile', { title: shown }, lead ? h('span.band-profile-lead', {}, lead) : null, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, rest));
 }
 
 /**

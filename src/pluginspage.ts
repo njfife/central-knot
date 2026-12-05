@@ -26,7 +26,7 @@ import { listResult, problemLines, reloadLines, wholeToggle } from './matrix.ts'
 import { hookEventLabel } from './pluginoutcomes.ts';
 import { pluginUpdateNotes } from './pluginupdateview.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginView, PluginsView } from './types.ts';
-import { andList, andParts, byToolOrder, CHANGED, orList, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
+import { andList, andParts, byToolOrder, drawnProfileLine, orList, sentence, toolName, toolNames as names, toolShortNames as shortNames } from './words.ts';
 
 /** The picture a bundled build gave its marketplace, drawn small before its name; nothing for any other marketplace. */
 const marketLogo = (entry: MarketplaceView) => (entry.bundled?.logo ? h('img.market-logo', { src: entry.bundled.logo, alt: '', 'aria-hidden': 'true' }) : null);
@@ -722,7 +722,7 @@ export function pluginsResult(): HTMLElement[] {
   const problem = market.problem;
   const { last, lines, elsewhere, advice, shown } = runDisplay(here);
   const of = last ?? app.outcome, whole = of !== undefined && app.shownWhole === of;
-  const showProfile = whole || (!!last?.profileLine && !last.profileLine.endsWith(CHANGED));
+  const showProfile = !!drawnProfileLine(last?.profileLine);
   const ran = runLine(last, here, lines, shown, elsewhere, showProfile, problem, whole ? wholeToggle(of, 0) : null), run = ran?.el ?? null;
   const problems = ran?.inlined ? null : problemBand(problem, lines, !run, last, !!ran?.warned);
   // Folded with no problem line, Show all follows the sentence when the header cuts it (expanded, Show less sits in Row 1).

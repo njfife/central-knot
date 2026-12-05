@@ -73,7 +73,7 @@ export function takeUpdates(view: UpdateView) {
   updates.view = view;
   if (view.updated && !saidUpdated) {
     saidUpdated = true;
-    announce(`Central Knot is now on ${tagWords(view.updated.tag)}.`, false, { label: 'Release notes', run: () => openPage(view.updated!.page) });
+    announce(`Updated to ${tagWords(view.updated.tag)}.`, false, { label: 'Release notes', run: () => openPage(view.updated!.page) });
   }
   if (view.available && view.available.tag !== before?.available?.tag) {
     const news = document.getElementById('update-news');

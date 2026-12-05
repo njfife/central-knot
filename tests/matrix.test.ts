@@ -1062,7 +1062,7 @@ test('Library header result for a single item keeps its bold name with no file m
     app.outcome = { page: 'history', item: 'alpha', rows: [{ kind: 'skills', key: 'alpha' }], band: true, text: 'alpha: alpha is now current.' };
     const markEl = document.createElement('button') as unknown as HTMLElement;
     markEl.className = 'row-file-btn';
-    const band = outcomeBand(undefined, false, new Map([['alpha', { mark: markEl }]])) as unknown as FakeNode;
+    const band = outcomeBand(undefined, new Map([['alpha', { mark: markEl }]])) as unknown as FakeNode;
     assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'alpha: alpha is now current.');
     assert.equal(findAll(band, el => el.classList.contains('row-file-btn')).length, 1);
     const alphaSpan = findNode(band, el => el.classList.contains('band-name-mark'))!;
@@ -1073,7 +1073,7 @@ test('Library header result for a single item keeps its bold name with no file m
     app.outcome = { page: 'settings', items: ['draft', 'polish', 'triage'], rows: [{ kind: 'skills', key: 'draft' }, { kind: 'skills', key: 'polish' }, { kind: 'skills', key: 'triage' }], band: true, settingsBand: true,
       text: 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.' };
     const mk = (id: string) => { const el = document.createElement('button') as unknown as HTMLElement; el.className = 'row-file-btn'; el.setAttribute('id', id); return { mark: el }; };
-    const multi = outcomeBand(undefined, false, new Map([['draft', mk('m-draft')], ['polish', mk('m-polish')], ['triage', mk('m-triage')]])) as unknown as FakeNode;
+    const multi = outcomeBand(undefined, new Map([['draft', mk('m-draft')], ['polish', mk('m-polish')], ['triage', mk('m-triage')]])) as unknown as FakeNode;
     assert.deepEqual(findAll(multi, el => el.classList.contains('row-file-btn')).map(el => el.attrs.id), ['m-draft', 'm-polish', 'm-triage']);
     assert.deepEqual(findAll(multi, el => el.classList.contains('band-name-mark')).map(el => [textOf(el), el.classList.contains('mark-with-punct')]),
       [['draft,', true], ['polish', false], ['triage', false]]);
@@ -4141,7 +4141,7 @@ test('Select bulk delete keeps the profiles note in a named help card beside the
   }
 });
 
-test('Library plugin warning result folds 2+ reloads behind How to reload N tools, drops folded Everyday · changed from Row 2 while keeping it in Show all details, and keeps collapsed Find plugin tag shortening', async () => {
+test('Library plugin warning result folds 2+ reloads behind How to reload N tools, draws Everyday · changed neither on Row 2 nor in Show all details, and keeps collapsed Find plugin tag shortening', async () => {
   const link = pluginLink('audit-kit', 'team-tools');
   const auditFact = makeFact('audit-check', {
     on: true,
@@ -4158,7 +4158,7 @@ test('Library plugin warning result folds 2+ reloads behind How to reload N tool
       warn: true,
       band: true,
       plugins: ['audit-kit'],
-      reasons: ['Codex: Not installed. It stopped with exit code 9 and said nothing.'],
+      reasons: ['Codex: Not installed. It gave no reason (exit code 9).'],
       reloads: [{ tool: 'claude-cli', kind: 'skill', plugin: 'audit-kit' }, { tool: 'copilot-cli', kind: 'skill', plugin: 'audit-kit' }],
       profileLine: 'Everyday · changed',
     },
@@ -4174,7 +4174,7 @@ test('Library plugin warning result folds 2+ reloads behind How to reload N tool
   assert.equal(textOf(findById(headerBands[2], 'outcome-reloads-toggle')), 'How to reload 2 tools');
   showAllBtn!.onclick?.();
   const wholeBands = listResult() as unknown as FakeNode[];
-  assert.ok(textOf(wholeBands[0]).includes('Everyday · changed'), 'Everyday · changed stays in opened result details');
+  assert.equal(textOf(wholeBands[0]).includes('Everyday · changed'), false, 'nor in its Show all: the status bar names it');
   assert.equal(findById(wholeBands[1], 'problems-show-all'), undefined, 'Show less moved out of problem lines into Row 1');
   (findById(wholeBands[0], 'problems-show-all') as FakeNode & { onclick?: () => void }).onclick?.();
   assert.equal(state.shownWhole, undefined, 'clicking Show less folds the result back');

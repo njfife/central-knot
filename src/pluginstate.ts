@@ -1523,24 +1523,27 @@ async function runLine(click: LineClick): Promise<void> {
   const bound = reachedOthers(result.done, aim);
   sayResult({ aim, ...(bound ? { bound } : {}), words: [said, kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'].filter(Boolean).join(' '),
     next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem, ...(undoes ? { undo: () => void undoLine(aim, result.before ?? null, back, bound) } : {}) },
-    click.at, mine, { checkProfile: did, before: atStart }, headerNote);
+    click.at, mine, { checkProfile: did, before: atStart }, headerNote, committed && !!click.afterRead);
 }
 
 /**
- * A line's result kept (one per plugin), and said where it was pressed (`at`): on its line if that line is on screen there now, else
- * in that place's header or band, or, once he has left it, in the status bar and held for his return (app.ts tellAt), with its Undo
- * and next step (withReloads: one next step either way), naming its plugin for retire.
+ * A line's result kept (one per plugin), and said where it was pressed (`at`): on its line if that line is in sight there now (inSight),
+ * or is drawn and brought into sight by the page as it redraws (`revealed`: a Put only that gave its item a row of its own, which the
+ * page opens and scrolls to, matrix.ts keepOpenAcross), else in that place's header or band, or, once he has left it, in the status
+ * bar and held for his return (app.ts tellAt), with its Undo and next step (withReloads: one next step either way), naming its plugin
+ * for retire. Drawn on its line, it is heard, not shown again in the status bar (app.ts tell's rule: a result shows once, where it is
+ * drawn); the status bar shows it only once he has left its place.
  */
-function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string): void {
+function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string, revealed = false): void {
   const stale = resultLines(done).filter(line => line.staleMarketplace), words = [result.words, ...staleMarketplaceNotes(stale)].filter(Boolean).join(' ');
   const profileLine = check.checkProfile === false ? undefined : profileUseLine(check.before);
   const here = atPlace(at);
   const stored: LineResult = { ...result, at, ...(here ? {} : { bound: true as const }), words, ...(profileLine ? { profileLine } : {}) };
   results = [...results.filter(each => !samePluginTarget(each.aim, result.aim)), stored];
   rerender();
-  const shown = [words, result.next].filter(Boolean).join(' ');
-  if (here && document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(result.aim))}"]`)) {
-    announce([shown, profileLine].filter(Boolean).join(' '), false, undefined, undefined, profileLine ? shown : undefined);
+  const drawn = here ? document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(result.aim))}"]`) : null;
+  if (drawn && (revealed || inSight(drawn))) {
+    announce([words, result.next, profileLine].filter(Boolean).join(' '), true);
     return;
   }
   // Its profile line in its words already, so the one told is the one kept (tellAt adds none).
@@ -1548,6 +1551,14 @@ function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], chec
   stored.told = withReloads(outcomeAt(at, { text, ...(profileLine ? { profileLine } : {}), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
     ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: result.undo } } : {}) }), pluginReloads(done));
   tellAt(at, stored.told);
+}
+/**
+ * Whether a line's result, as just drawn, is in sight: wholly inside the scrolling area it is drawn in (the window where it has
+ * none). Asked of its bounds as its act ends, not of its being drawn: a line he scrolled away from while it ran is still drawn.
+ */
+function inSight(drawn: Element): boolean {
+  const at = drawn.getBoundingClientRect(), box = drawn.closest('.scroll')?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+  return at.top >= box.top - 1 && at.bottom <= box.bottom + 1;
 }
 /** After Undo switch (app.ts restoreEvent): each plugin a held-profile press (on Profiles or in the status bar's menu) turned on and its Undo still stands for, on there now. */
 export const stillOnFromProfiles = () => results.filter(each => each.aim.fromProfile && each.undo && app.home?.pluginItems?.some(install => install.tool === each.aim.tool
