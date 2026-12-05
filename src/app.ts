@@ -128,6 +128,12 @@ export function tellAt(at: ActionPlace, outcome: Outcome | undefined, otherwise 
 }
 /** The tab of the harness page on screen, if one is: Harnesses with a harness open that this home still manages. */
 export const harnessTabShown = (): HarnessTab | undefined => (state.page === 'harnesses' && state.harness && state.home && harnessManaged(state.home, state.harness) ? state.harnessTab : undefined);
+/**
+ * Whether a result belongs to the page on screen, the one rule for it: its page, and on Harnesses its tool and its tab where it names
+ * them (the header draws only such a result, matrix.ts outcomeShown; pluginstate.ts sayResult retires one there).
+ */
+export const outcomeOnPage = (outcome: Outcome) => outcome.page === state.page
+  && (outcome.page !== 'harnesses' || ((!outcome.tool || outcome.tool === state.harness) && (!outcome.tab || outcome.tab === harnessTabShown())));
 /** The kind whose table is on screen on a harness's page, if one is. */
 export const harnessKindShown = (): PageKind | undefined => { const tab = harnessTabShown(); return isKind(tab) ? tab : undefined; };
 export interface BaseEdit {

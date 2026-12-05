@@ -5079,6 +5079,63 @@ test('W14: docked revealHandoff tracks both list and dock scrollTop — wheeling
   });
 });
 
+test('A Put only’s result is placed by what the page’s scroll to its new row found: wholly in view after it, on its line; taller than its dock, still cut after it, in the header', async () => {
+  await withLiveLibraryDom(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '0px' });
+    /** Put only triage in Copilot CLI with its result drawn at `resRect` in a dock from 150 to 450 px: where the result is after frame 1's scroll. */
+    const putOnly = async (visit: number, readId: number, resRect: { top: number; bottom: number; height: number }) => {
+      const applyGeometry = () => {
+        if (!drawnTree) return;
+        const rowEl = drawnTree.querySelector('.ov-row[data-key="skills-triage"]'), listEl = rowEl?.closest('.scroll');
+        const resEl = drawnTree.querySelector('[data-result="copilot-cli:skill:triage"]'), resBox = resEl?.closest('.details-tool-results') ?? resEl, dockEl = resBox?.closest('.scroll');
+        if (listEl) { listEl.rect = { top: 150, bottom: 450, height: 300 }; listEl.scrollTop = 200; }
+        if (dockEl && dockEl !== listEl) { dockEl.rect = { top: 150, bottom: 450, height: 300 }; dockEl.scrollTop = 0; }
+        if (rowEl) rowEl.rect = { top: 160, bottom: 200, height: 40 };
+        if (resBox) resBox.rect = { ...resRect };
+      };
+      setRenderer(() => keepingFocus(() => { drawnTree = libraryTable() as unknown as FakeNode; applyGeometry(); }));
+      const pluginItems = kitOnlyInClaude(readId);
+      pluginsView!.marketplaces[0]!.states.kit!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/kit', version: '2.0.0' };
+      pluginsView!.marketplaces[0]!.switches!.kit!.tools['claude-cli'] = { wanted: true, has: 'whole', takes: true };
+      market.details.clear();
+      market.previous.clear();
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit, outcome: undefined, busy: undefined, wide: true });
+      openKind('skills');
+      const from = 'skills-kit@team/triage';
+      nextPluginDetail = async () => ({ offered: true, offeredItems: { skills: ['triage'] } }) as unknown as Awaited<ReturnType<NonNullable<typeof nextPluginDetail>>>;
+      nextTurnPlugin = async () => ({ done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }], back: [] });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, readId + 1);
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      frames.length = 0;
+      press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
+      await settled();
+      applyGeometry();
+      // Frame 1's scroll places the result; a later frame (its plugin's detail read) only aligns again.
+      for (let round = 0; round < 5 && frames.length; round++) { for (const fn of frames.splice(0)) fn(); await settled(); }
+      return { header: state.outcome?.text?.startsWith('triage: put in Copilot CLI') ?? false, line: !!resultOn('copilot-cli', { kind: 'skill', name: 'triage' }, { plugin: 'kit', marketName: 'team', source: '/market' }) };
+    };
+    try {
+      assert.deepEqual(await putOnly(140, 140, { top: 480, bottom: 520, height: 40 }), { header: false, line: true }, 'below the dock as drawn, wholly in view after the dock scrolls 82 px: on its line');
+      assert.deepEqual(await putOnly(142, 144, { top: 480, bottom: 820, height: 340 }), { header: true, line: false }, 'taller than the dock: still cut after its scroll, so in the header');
+    } finally {
+      state.wide = false;
+      nextPluginDetail = undefined;
+      nextTurnPlugin = undefined;
+      nextRefresh = undefined;
+      pluginsView = null;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
+});
+
 test('opened plugin skill and agent render uniform Off switches for single-item placement, name parent plugin on Uninstall, show static On for enabled whole-plugin lines, and group whole-plugin links', async () => {
   const pluginItems: HomeView['pluginItems'] = [{
     tool: 'claude-cli', plugin: 'release-helper', source: '/market', marketName: 'team', version: '0.4.1', off: false, listed: true,

@@ -4754,10 +4754,10 @@ test('Library plugin line (sayResult): a line scrolled out of sight while its ac
   assert.deepEqual(await landsAt(100), { header: false, line: true, quiet: true });
 });
 
-/** A Library plugin line's world for sayResult: CSS.escape, the page, and an install of `plugin` into Copilot CLI that main answers. */
-function pluginLineWorld(t: TestContext, page: 'library' = 'library') {
+/** A plugin line's world for sayResult (the Library, or Claude Code's Skills tab): CSS.escape, the page, and an install of `plugin` into Copilot CLI that main answers. */
+function pluginLineWorld(t: TestContext, page: 'library' | 'harnesses' = 'library') {
   const world = pluginProfileWorld(t);
-  app.page = page;
+  Object.assign(app, { page, harness: 'claude-cli', harnessTab: 'skills' });
   const prevCss = (globalThis as Record<string, unknown>).CSS;
   (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
   t.after(() => {
@@ -4794,23 +4794,26 @@ test('Library plugin line (sayResult): the result is measured with the profile s
   assert.deepEqual(await landsAt(460), { header: false, line: true }, 'both in sight (460 to 500)');
 });
 
-test('Library plugin line (sayResult): a Put only counts as brought into sight only when its follow-up moved the row; one that gave up, or never ran because the read after it failed, is measured as any result is', async t => {
+test('Library plugin line (sayResult): a Put only whose follow-up moved the row is placed by what the page’s scroll to it found (matrix.ts revealHandoff); one that gave up, or never ran because the read after it failed, is measured as any result is', async t => {
   const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t);
+  // Drawn below the list as the act ends: only the page's own scroll to the moved row can bring it into view.
   t.mock.method(document, 'querySelector', () => lineDrawn(600));
   let unreadable = false;
   t.mock.method(api, 'refresh', async () => { if (unreadable) throw new Error('unreadable'); return viewWith(true); });
-  const landsWith = async (moved: boolean, readFails = false) => {
+  /** `scrolled`: what the page's scroll to the moved row found (wholly in view, or still cut); undefined: the follow-up didn't move it. */
+  const landsWith = async (scrolled: boolean | undefined, readFails = false) => {
     app.outcome = undefined;
     let ran = false;
     unreadable = readFails;
-    turnFromLine(aim('alpha'), () => { ran = true; return moved; });
+    turnFromLine(aim('alpha'), () => { ran = true; return scrolled === undefined ? undefined : Promise.resolve(scrolled); });
     await settled();
     await main.answer(installed('alpha'));
     await settled();
     return { ran, header: !!told()?.text.startsWith('alpha: installed in Copilot CLI'), line: onLine('alpha') };
   };
-  assert.deepEqual(await landsWith(true), { ran: true, header: false, line: true }, 'the row moved and brought into sight by the page: on its line');
-  assert.deepEqual(await landsWith(false), { ran: true, header: true, line: false }, 'the follow-up gave up (the view changed): measured, below the list, so in the header');
+  assert.deepEqual(await landsWith(true), { ran: true, header: false, line: true }, 'moved, and wholly in view after the page’s scroll: on its line');
+  assert.deepEqual(await landsWith(false), { ran: true, header: true, line: false }, 'moved, but still cut after the scroll (taller than the list): in the header');
+  assert.deepEqual(await landsWith(undefined), { ran: true, header: true, line: false }, 'the follow-up gave up (the view changed): measured, below the list, so in the header');
   assert.deepEqual(await landsWith(true, true), { ran: false, header: true, line: false }, 'the read after it failed, so nothing moved the row: measured');
 });
 
@@ -4846,6 +4849,26 @@ test('Library plugin line (sayResult): a result drawn on its line retires an old
   await main.answer(installed('delta'));
   await settled();
   assert.equal(app.outcome, elsewhere);
+  // A catalog install's result from Find, whose Undo lives on it alone, stays with its Undo.
+  const catalog = { page: 'library' as const, text: 'audit-kit: installed in Claude Code.', band: true, plugins: ['audit-kit@/market'], act: { label: 'Undo', id: 'outcome-undo', run: () => {} } };
+  app.outcome = catalog;
+  turnFromLine(aim('epsilon'));
+  await settled();
+  await main.answer(installed('epsilon'));
+  await settled();
+  assert.deepEqual([app.outcome === catalog, onLine('epsilon')], [true, true], 'the catalog result and its Undo stay; the newer result is on its line');
+});
+
+test('Claude Code’s tab (sayResult): an older confirmation the header draws there, though it names no tool or tab, is retired by a newer result on its line, by the header’s own rule (app.ts outcomeOnPage)', async t => {
+  const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t, 'harnesses');
+  t.mock.method(api, 'refresh', async () => viewWith(true));
+  t.mock.method(document, 'querySelector', () => lineDrawn(100));
+  app.outcome = { page: 'harnesses', text: 'Undone: notes is as before.', band: true, fade: true };
+  turnFromLine(aim('alpha'));
+  await settled();
+  await main.answer(installed('alpha'));
+  await settled();
+  assert.deepEqual([told(), onLine('alpha')], [undefined, true]);
 });
 
 test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), where no line is drawn: its result and Undo are told on Profiles, and so is that Undo’s', async t => {
