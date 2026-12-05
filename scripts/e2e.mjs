@@ -1522,9 +1522,9 @@ async function harnessFlow() {
     await h.click(`#${rowPart('switch', 'skills', 'off-c')}`);
     await h.click('#header-refresh');
     await openKind(h, 'skills');
-    same('with Codex read-only, pending removal keeps its tag and found-only keeps its tag for where it would be added',
-      [await rowTags('skills', 'off-c'), await rowTags('skills', 'found-only')],
-      [['still in Codex until sync runs'], ['not in Central Knot']]);
+    same('with Codex read-only, pending removal keeps its tag, its one mark says it is removed when sync runs, and found-only keeps its tag for where it would be added',
+      [await rowTags('skills', 'off-c'), await h.all(`.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'off-c'))}] .tool-mark:not(.mark-blank)`, "e.dataset.tool + ':' + e.dataset.look"), await rowTags('skills', 'found-only')],
+      [['still in Codex until sync runs'], ['codex-cli:waits'], ['not in Central Knot']]);
 
     // Library Skills: 4 Off rows with 1 pending Codex removal (tagged on its row), Off heading stays quiet with card closed; keyboard-focusable marks on Found, Only through a plugin and Off; stable heading heights.
     same('Library Skills: no heading says Synchronize everything or Add found items automatically in Settings, On has no mark, and Off 4 stays quiet with card closed',
@@ -2031,10 +2031,14 @@ async function harnessFlow() {
       }
       return best;
     };
+    // An Off row draws no struck marks (its heading, switch and tag say Off), so the key has no Off sample either.
+    same('the Library’s Off row off-one draws no struck mark, and the open key leaves Off out',
+      await t.run(`[document.querySelectorAll('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .tool-mark.mark-off').length, document.querySelectorAll('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .tool-mark.mark-blank').length > 0, [...document.querySelectorAll('#mark-legend-body .legend-item')].map(el => el.textContent.trim()).filter(text => /^Off/.test(text))]`),
+      [0, true, []]);
     for (const theme of ['light', 'dark']) {
       await t.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`);
       await wait(120);
-      for (const [look, skillKey] of [['on', 'skill-01'], ['none', 'found-local'], ['off', 'off-one']]) {
+      for (const [look, skillKey] of [['on', 'skill-01'], ['none', 'found-local']]) {
         const pair = await t.run(`(() => {
           const rowMark = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', skillKey))}] .tool-mark.mark-${look}[data-tool="codex-cli"]');
           const keyMark = document.querySelector('#mark-legend-body .tool-mark.mark-${look}');
@@ -3964,7 +3968,7 @@ async function practiceFlow() {
   const notesOn = folders('notes');
   await a.click(`#${rowPart('switch', 'skills', 'notes')}`);
   same('Off takes its folder out of every tool; its row stays, off, in Central Knot only', [folders('notes'), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'notes')}').getAttribute('aria-checked')`), /in Central Knot only/.test(await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'notes')}"]`) ?? '')], [[null, null, null], 'false', true]);
-  check('the result says Central Knot keeps it, with Undo', /notes is off: no tool has it\. Central Knot keeps it/.test(await a.text('.band-done') ?? '') && await a.exists('#outcome-undo'), await a.text('.bands'));
+  check('the result says no tool has it, in one sentence, with Undo', /notes is off: no tool has it\.(?! Central Knot)/.test(await a.text('.band-done') ?? '') && await a.exists('#outcome-undo'), await a.text('.bands'));
   await a.click('#outcome-undo');
   same('Undo puts each folder back, byte for byte', [folders('notes'), await switchOn(a, 'skills', 'notes')], [notesOn, true]);
   check('and says so in the same strip, which goes after a few seconds', /^Undone: notes is as before\./.test(await a.text('.band-done') ?? '') && !(await statusBarShows()), [await a.text('.bands'), await statusBarShows()]);
@@ -5936,7 +5940,7 @@ async function practiceFlow() {
   same('Off takes the agent out of every harness; its row stays where it was, in Central Knot only, with its description',
     [reviewerNow(), await switchState('code-reviewer'), /in Central Knot only/.test(await agentRow('code-reviewer') ?? ''), /Reviews a change/.test(await agentRow('code-reviewer') ?? ''), await sectionsNow(a, 'agents')],
     [[null, null, null], 'false', true, true, [['found', ['code-reviewer', 'release-notes']]]]);
-  check('the result says Central Knot keeps it', /code-reviewer is off: no tool has it\. Central Knot keeps it/.test(await a.text('#header') ?? ''), (await a.text('#header') ?? '').slice(0, 300));
+  check('the result says no tool has it, in one sentence', /code-reviewer is off: no tool has it\.(?! Central Knot)/.test(await a.text('#header') ?? ''), (await a.text('#header') ?? '').slice(0, 300));
   await a.click('#outcome-undo');
   same('Undo turns it on again: every harness’s file is back byte for byte', reviewerNow(), taken);
   await agentCopiesUnderTheList(a, practice);
@@ -8050,6 +8054,8 @@ async function practiceFlow() {
     const row = [...document.querySelectorAll('.details .details-tool')].find(e => e.querySelector('.details-tool-label strong')?.textContent?.trim() === 'Copilot CLI');
     return row?.querySelector('.details-tool-line')?.innerText?.trim() ?? '';
   })()`);
+  await checkCard(a, rowPart('line-info', 'skills', 'standup', 'copilot-cli'),
+    'It is left alone while the skill is off; before it is written over, a copy Central Knot doesn’t have yet is kept as a version.', 'the own copy’s (?) says why it is left alone');
   await a.click(`#${rowPart('enable', 'skills', 'standup', 'codex-cli')}`);
   const codexSwitchedOn = existsSync(join(practice, '.codex/skills/standup/SKILL.md'));
   await a.click('#outcome-undo');
@@ -8057,9 +8063,9 @@ async function practiceFlow() {
   rmSync(copilotOwnStandup, { recursive: true, force: true });
   await a.click('#header-refresh');
   await a.click(`#${rowPart('switch', 'skills', 'standup')}`);
-  same('own-copy line stays whole and an Off row’s Codex switch still works',
+  same('own-copy line is its short label, the rest behind its (?), and an Off row’s Codex switch still works',
     [copilotOwnLine, codexSwitchedOn],
-    ['Has a copy of its own. It is left alone while the skill is off; before it is written over, a copy Central Knot doesn’t have yet is kept as a version.', true]);
+    ['Has a copy of its own', true]);
   // A row whose copies differ shows no description in its details, so it keeps its line after the name while open.
   skill(join(practice, '.claude/skills'), 'diff-about', text('diff-about', 'Claude body.'));
   skill(join(practice, '.copilot/skills'), 'diff-about', text('diff-about', 'Copilot body.'));
@@ -12098,7 +12104,7 @@ async function sharedCopiesFlow() {
   same('Off leaves the installer’s link and shared copy in place', onDisk(), [`link:${link}`, true, false, false]);
   const reads = 'also reads a copy at …/.agents/skills, which is not Central Knot’s.';
   check('turned off, the result names the tools that still read it another way, as a run’s result does, rather than that no tool has it',
-    (await a.text('#header') ?? '').includes(`${name} is off. Copilot CLI and Pi still read ${name} another way. Central Knot keeps it`), await a.text('#header'));
+    /is off\. Copilot CLI and Pi still read \S+ another way\.(?! Central Knot)/.test(await a.text('#header') ?? '') && (await a.text('#header') ?? '').includes(`${name} is off. Copilot CLI and Pi still read ${name} another way.`), await a.text('#header'));
   await a.click('#nav-harnesses');
   await a.click('#harness-pi-cli');
   await a.click('#harness-tab-skills');
@@ -18228,9 +18234,9 @@ esac
   await findText('zzqx');
   check('nothing found anywhere: Nothing matches, and under it the line on the reading', (await a.text('.empty-title')) === 'Nothing matches' && (await coverage()) === '4 of 5 plugins read: more may show', [await a.text('.empty-title'), await coverage()]);
   await pictures('nothing-matches', [[860, 600], [1316, 819, false]]);
-  // A long item's name in a plugin with a long name: bounded Open/Install controls, visible marketplace badge, hover/accessible destination scope (no visible .ov-catalog-scope when enabled), and usable item link stay hitable with no overflow at 860×528 in BOTH sidebar states; Open navigates to the exact marketplace plugin and Back returns.
+  // A long item's name in a plugin with a long name, at 860×528 in BOTH sidebar states: its name link and marketplace badge stay usable, the link's description saying where it goes (the plugin, in its marketplace); one button, the action cell's only control, naming its act and where whole with the plugin's name cut between them ("…"), whole on hover and as its accessible name; hover/accessible destination scope (no visible .ov-catalog-scope when enabled); no overflow. The name opens the exact marketplace plugin and Back returns.
   await findText('quarterly-release-readiness');
-  await until(() => a.run(`(() => { const btn = document.querySelector('.ov-catalog-row [id^="catalog-install-"]'); const scope = document.querySelector('.ov-catalog-row .ov-catalog-scope'); return !!btn && !btn.disabled && !scope && /Installs .+ in /.test(btn.title ?? '') && btn.getAttribute('aria-description') === btn.title; })()`), 10000);
+  await until(() => a.run(`(() => { const btn = document.querySelector('.ov-catalog-row [id^="catalog-install-"]'); const scope = document.querySelector('.ov-catalog-row .ov-catalog-scope'); return !!btn && !btn.disabled && !scope && /Installs .+ in /.test(btn.title ?? '') && btn.getAttribute('aria-description') === btn.title; })()`));
   for (const rail of [true, false]) {
     await sizeTo(a, 860, 528);
     if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle');
@@ -18238,33 +18244,32 @@ esac
     const longFit = await a.run(`(() => {
       const row = document.querySelector('.ov-catalog-row');
       const r = row?.getBoundingClientRect(), nameBtn = row?.querySelector('.ov-name-text'), tag = row?.querySelector('.row-tag.row-part');
-      const openBtn = row?.querySelector('[id^="catalog-open-"]'), btn = row?.querySelector('[id^="catalog-install-"]'), lbl = btn?.querySelector('.btn-label'), scope = row?.querySelector('.ov-catalog-scope');
-      const tr = tag?.getBoundingClientRect(), or = openBtn?.getBoundingClientRect(), br = btn?.getBoundingClientRect(), nr = nameBtn?.getBoundingClientRect();
+      const btn = row?.querySelector('[id^="catalog-install-"]'), lbl = btn?.querySelector('.btn-label'), plug = lbl?.querySelector('.catalog-plugin'), scope = row?.querySelector('.ov-catalog-scope');
+      const tr = tag?.getBoundingClientRect(), br = btn?.getBoundingClientRect(), nr = nameBtn?.getBoundingClientRect(), pr = plug?.getBoundingClientRect(), lr = lbl?.getBoundingClientRect();
       const hitBtn = br && document.elementFromPoint(Math.round(br.left + br.width / 2), Math.round(br.top + br.height / 2));
-      const hitOpen = or && document.elementFromPoint(Math.round(or.left + or.width / 2), Math.round(or.top + or.height / 2));
       return {
         tagVisible: !!tr && !!r && tr.width > 40 && tr.top >= r.top - 1 && tr.bottom <= r.bottom + 1,
         linkUsable: !!nr && nr.width > 60,
-        openVisible: !!or && !!r && or.width > 60 && or.top >= r.top - 1 && or.bottom <= r.bottom + 1 && or.right <= (br?.left ?? r.right) + 1,
-        openHitable: !!openBtn && !!hitOpen && openBtn.contains(hitOpen),
-        openEllipsis: !!openBtn && getComputedStyle(openBtn).textOverflow === 'ellipsis',
-        openFullNamePreserved: openBtn?.textContent?.trim() === 'Open ${toolkit}' && openBtn?.getAttribute('aria-label') === 'Open ${toolkit} from catalog-fork',
+        linkSaysWhere: nameBtn?.getAttribute('aria-description') === 'Open the plugin ${toolkit} from catalog-fork in Plugin marketplaces',
+        buttonAlone: row?.querySelector('.ov-catalog-action')?.children.length === 1 && !row?.querySelector('[id^="catalog-open-"]'),
         btnVisible: !!br && !!r && br.width > 80 && br.top >= r.top - 1 && br.bottom <= r.bottom + 1 && br.right <= r.right + 1,
         btnHitable: !!btn && !!hitBtn && btn.contains(hitBtn),
-        labelWhole: !!lbl && lbl.scrollWidth <= lbl.clientWidth + 1,
-        fullNamePreserved: btn?.textContent === 'Install in 2 tools' && btn?.getAttribute('aria-label') === 'Install ${toolkit} in 2 tools, from catalog-fork' && (btn?.title ?? '').includes('${toolkit}'),
+        actAndWhereWhole: !!lbl && !!plug && lbl.scrollWidth <= lbl.clientWidth + 1 && lbl.textContent === 'Install ${toolkit} in 2 tools'
+          && lbl.firstChild?.textContent === 'Install ' && lbl.lastChild?.textContent === ' in 2 tools' && !!pr && !!lr && pr.left > lr.left + 20 && pr.right < lr.right - 40,
+        nameCutSaysSo: !!plug && pr.width >= 40 && (plug.scrollWidth <= plug.clientWidth + 1 || getComputedStyle(plug).textOverflow === 'ellipsis'),
+        fullNamePreserved: btn?.getAttribute('aria-label') === 'Install ${toolkit} in 2 tools, from catalog-fork' && (btn?.title ?? '').includes('${toolkit}'),
         scopeInTooltipOnly: !scope && /Installs .+ in /.test(btn?.title ?? '') && btn?.getAttribute('aria-description') === btn?.title,
         noRowOverflow: !!row && row.scrollWidth <= row.clientWidth + 1,
       };
     })()`);
-    same(`long catalog name + badge + tooltip-only scope + bounded Open/Install stay visible, hitable and overflow-free at 860×528, Install’s words whole, the plugin named by Open beside it (${rail ? 'rail' : 'sidebar open'})`,
+    same(`long catalog name + badge + tooltip-only scope + one Install stay visible, hitable and overflow-free at 860×528, its act and where whole around the plugin's cut name, the name link saying where it goes (${rail ? 'rail' : 'sidebar open'})`,
       [longFit, await a.run(CUT_OFF)],
-      [{ tagVisible: true, linkUsable: true, openVisible: true, openHitable: true, openEllipsis: true, openFullNamePreserved: true, btnVisible: true, btnHitable: true, labelWhole: true, fullNamePreserved: true, scopeInTooltipOnly: true, noRowOverflow: true }, []]);
+      [{ tagVisible: true, linkUsable: true, linkSaysWhere: true, buttonAlone: true, btnVisible: true, btnHitable: true, actAndWhereWhole: true, nameCutSaysSo: true, fullNamePreserved: true, scopeInTooltipOnly: true, noRowOverflow: true }, []]);
   }
-  await a.click('.ov-catalog-row [id^="catalog-open-"]');
-  same('Open <plugin> on the long-name catalog row opens its exact marketplace plugin page', await opened(), ['catalog-fork', toolkit]);
+  await a.click('.ov-catalog-row .ov-name-text');
+  same('the name on the long-name catalog row opens its exact marketplace plugin page', await opened(), ['catalog-fork', toolkit]);
   await mouseBack();
-  same('Back from Open <plugin> returns to Library Find with the same query and catalog hit',
+  same('Back from the plugin’s page returns to Library Find with the same query and catalog hit',
     [await a.run(`document.querySelector('#find')?.value`), (await group()).map(([name]) => name)],
     ['quarterly-release-readiness', ['quarterly-release-readiness-and-rollback-review']]);
   await fullSize(a);
@@ -18283,7 +18288,7 @@ esac
   // The manager's case: a skill she remembers, in a plugin whose name says nothing of it.
   await findText('changelog-writer');
   same('by its exact name: no row of the Library’s, and one row in the group from each marketplace offering devkit, catalog-market once though both tools list it',
-    [await own(), await groupCount(), (await group()).sort()], [[], '2', [['changelog-writer', 'catalog-fork', 'Install in 2 tools'], ['changelog-writer', 'catalog-market', 'Install in 2 tools']]]);
+    [await own(), await groupCount(), (await group()).sort()], [[], '2', [['changelog-writer', 'catalog-fork', 'Install devkit in 2 tools'], ['changelog-writer', 'catalog-market', 'Install devkit in 2 tools']]]);
   if (shots) for (const [size, look] of [[SMALLEST, 'light'], [[1316, 819], 'dark']]) {
     await sizeTo(a, ...size);
     await a.run(`window.centralKnot.setAppearance('${look}')`);
@@ -18507,9 +18512,9 @@ esac
   check('devkit is installed in Claude Code', await until(() => !!jsonOrNothing(join(H.home, '.claude/plugins/installed_plugins.json'))?.plugins?.['devkit@catalog-market']), readNow(join(H.home, 'claude-calls.txt')));
   await mouseBack();
   const installedRow = rowPart('', 'skills', 'devkit@catalog-market/changelog-writer');
-  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'catalog-fork', 'Install in Claude Code']]])), [await own(), await group()]);
+  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'catalog-fork', 'Install devkit in Claude Code']]])), [await own(), await group()]);
   await findText('triager');
-  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'catalog-fork', 'Install in Claude Code']], 'still reading plugins, 3 of 5: more may show', true]);
+  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'catalog-fork', 'Install devkit in Claude Code']], 'still reading plugins, 3 of 5: more may show', true]);
 
   // Reading switched off: what was read is still found, and the line says it is off.
   await a.click('#catalog-settings');
@@ -22273,7 +22278,7 @@ async function usageFlow() {
     await a.settle();
     same('a switch clicked while a reading is held is carried out before the reading lands: bravo Off, said, its copies gone, the toolbar still collecting; when it lands nothing moves',
       [copiesBefore.every(copy => copy !== ''), whileHeld, [await switchOn(a, 'skills', 'bravo'), bravoCopies(), await tops()]],
-      [true, [false, 'bravo is off: no tool has it. Central Knot keeps it, and turning it on puts each folder back as it was.', ['', ''], 'Collecting…'], [false, ['', ''], heldTops]]);
+      [true, [false, 'bravo is off: no tool has it.', ['', ''], 'Collecting…'], [false, ['', ''], heldTops]]);
     await a.click('#usage-line-close');
   }
   same('no page errors, usage after a relaunch', a.pageErrors, []);
@@ -22378,39 +22383,39 @@ async function usageFlow() {
   await a.click('#nav-overview');
   await a.click('#nav-library');
   same('the Library opened again from the sidebar is in his kept Sort, Last updated: the link changed nothing he saved', await a.run(`document.querySelector('#item-order')?.value`), 'updated');
-  // Clicking a Most used item name with saved Sort Last updated and a left-over matching Find clears Find, opens Skills with that row expanded, sorted by Most used (30 days), and shows "This visit".
+  // Clicking a Most used item name with saved Sort Last updated and a left-over matching Find clears Find, opens Skills with that row expanded, sorted by Most used (30 days): Sort tinted, the visit on its hover, no word beside it.
   await a.run(`(() => { const f = document.querySelector('#find'); f.value = 'echo'; f.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await a.settle();
   await a.click('#nav-overview');
   await a.click('#overview-skills-top-1');
   const expectedVisitTip = 'Most used (30 days) for this visit. Your saved Sort is Last updated.';
-  same('a Most used name clears left-over matching Find and opens Skills with its row expanded, sorted by Most used (30 days), with This visit and saved Sort flags untouched',
+  same('a Most used name clears left-over matching Find and opens Skills with its row expanded, sorted by Most used (30 days), Sort tinted with the visit on its hover and saved Sort flags untouched',
     [await a.text('.page-title'), await a.run(`document.querySelector('#find')?.value`), await a.run(`document.querySelector('#library-kind-skills')?.getAttribute('aria-pressed')`),
       await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'echo')}"]')?.getAttribute('aria-expanded')`),
       (await a.all('.ov-row[data-key]', 'e.dataset.key')).slice(0, 3),
       await a.run(`(s => [s.value, s.options[s.selectedIndex].textContent, s.title, s.getAttribute('aria-description')])(document.querySelector('#item-order'))`),
       await a.exists('.select.order-visiting'),
-      await a.run(`(() => { const o = document.querySelector('.order'), v = document.querySelector('#item-order-visit'); return [v?.textContent?.trim(), v?.getAttribute('title'), o?.title]; })()`),
+      await a.run(`document.querySelector('.order')?.title`),
       await a.run(`[localStorage.getItem('ck-items-by-last-updated'), localStorage.getItem('ck-items-by-most-used')]`)],
     ['Library', '', 'true', 'true', ['alpha', 'echo', 'charlie'].map(key => rowPart('', 'skills', key)),
       ['most-used', 'Most used (30 days)', expectedVisitTip, expectedVisitTip],
-      true, ['This visit', null, expectedVisitTip], ['1', null]]);
+      true, expectedVisitTip, ['1', null]]);
   for (const [width, height] of [[860, 560], [1316, 822]]) {
     await sizeTo(a, width, height);
-    same(`at ${width}×${height} This visit sits between Sort and its select inside the toolbar with nothing cut off`,
-      [await a.run(`(() => { const bar = document.querySelector('.library-toolbar'), w = document.querySelector('.order-word'), v = document.querySelector('#item-order-visit'), s = document.querySelector('#item-order'); if (!bar || !w || !v || !s) return [false, false, false]; const br = bar.getBoundingClientRect(), wr = w.getBoundingClientRect(), vr = v.getBoundingClientRect(), sr = s.getBoundingClientRect(); return [!bar.hasAttribute('data-overflows'), vr.width > 0 && vr.left >= br.left && vr.right <= br.right + 1, vr.left >= wr.right && vr.right <= sr.left]; })()`),
+    same(`at ${width}×${height} the tinted Sort sits inside the toolbar, its select right after its word, with nothing cut off`,
+      [await a.run(`(() => { const bar = document.querySelector('.library-toolbar'), w = document.querySelector('.order-word'), s = document.querySelector('#item-order'); if (!bar || !w || !s) return [false, false, false]; const br = bar.getBoundingClientRect(), wr = w.getBoundingClientRect(), sr = s.getBoundingClientRect(); return [!bar.hasAttribute('data-overflows'), sr.left >= br.left && sr.right <= br.right + 1, sr.left >= wr.right && sr.left - wr.right <= 12 && !!s.closest('.order-visiting')]; })()`),
         await a.run(CUT_OFF)],
       [[true, true, true], []]);
   }
   await fullSize(a);
   await a.click('#library-kind-all');
-  same('switching to All ends the visiting order and restores saved Sort Last updated without This visit',
-    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('.select.order-visiting'), await a.exists('#item-order-visit')],
-    ['updated', false, false]);
+  same('switching to All ends the visiting order and restores saved Sort Last updated, untinted',
+    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('.select.order-visiting')],
+    ['updated', false]);
   await a.click('#nav-overview');
   await a.click('#nav-library');
-  same('leaving and reopening Library from the sidebar stays on saved Sort Last updated without This visit',
-    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('#item-order-visit')],
+  same('leaving and reopening Library from the sidebar stays on saved Sort Last updated, untinted',
+    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('.select.order-visiting')],
     ['updated', false]);
   if (shots) {
     await a.click('#nav-overview');
@@ -22636,9 +22641,9 @@ async function usageFlow() {
       await fullSize(a);
       return metrics;
     };
-    same('ux1a: band is one line for 8 shown, 2 also in a plugin are left as they are beside Turn 6 off everywhere, with no Undo',
-      [await a.text('#unused-band .usage-lead'), (await a.text('#unused-counted-toggle'))?.trim(), await a.run(`document.querySelector('#unused-counted-toggle')?.getAttribute('aria-expanded')`), await a.exists('#unused-counted'), (await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim()],
-      ['8 with no use seen in 30 days.', 'What’s counted', 'false', false, '2 also in a plugin are left as they are', 'Turn 6 off everywhere']);
+    same('ux1a: band is one line for 8 shown, the 2 skipped plugin agents counted beside Turn 6 off everywhere with their names on hover, with no Undo',
+      [await a.text('#unused-band .usage-lead'), (await a.text('#unused-counted-toggle'))?.trim(), await a.run(`document.querySelector('#unused-counted-toggle')?.getAttribute('aria-expanded')`), await a.exists('#unused-counted'), (await a.text('#unused-scope'))?.trim(), await a.run(`document.querySelector('#unused-scope')?.title`), (await a.text('#turn-unused-off'))?.trim()],
+      ['8 with no use seen in 30 days.', 'What’s counted', 'false', false, 'Skipped: 2 in plugins', 'plug-audit and plug-triage are skipped: each comes with a plugin; its own row says which.', 'Turn 6 off everywhere']);
     const collapsedCounts = await captureUx1a('band');
     // At 860 the profiles Turn 6 off would end, beside it, take the room of the lead's end: a second line (16 px), no more.
     const twoLines = collapsedCounts[1316]?.height + 16;
@@ -22764,7 +22769,7 @@ async function usageFlow() {
     await a.click('#outcome-undo');
     await uxDone(a);
     same('ux1a: Undo restores all 6 skills', await uxUntil(() => uxSkills.every(k => jsonOrNothing(uxRecord('skills'))?.items?.[k]?.on === true)), true);
-    // Singular mixed set (1 also in a plugin): turn plug-audit off temporarily to verify "1 also in a plugin is left as it is" beside Turn 6 off everywhere,
+    // Singular mixed set (1 also in a plugin): turn plug-audit off temporarily to verify the one skipped row is named with its plugin beside Turn 6 off everywhere,
     // and displaced pinned Library row shows Now off pill beside its name at 40px height, then clears when restored.
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
@@ -22773,10 +22778,12 @@ async function usageFlow() {
       const pill = row?.querySelector('.ov-name-main .row-now');
       return { text: pill?.textContent?.trim() ?? null, height: row ? Math.round(row.getBoundingClientRect().height) : 0 };
     })()`);
-    same('ux1a: mixed singular set says 1 also in a plugin is left as it is beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
+    same('ux1a: mixed singular set names the one skipped row and its plugin beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
       [(await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim(), pinnedPlugAudit],
-      ['1 also in a plugin is left as it is', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
-    await captureUx1a('band-singular');
+      ['Skipped: plug-triage (also in team-kit)', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
+    const singular = await captureUx1a('band-singular');
+    same('ux1a: the one skipped row’s words stand whole beside Turn 6 off everywhere at 860 and 1316 with the sidebar open',
+      [singular[860]?.scopeText, singular[860]?.scopeVisible, singular[1316]?.scopeVisible], ['Skipped: plug-triage (also in team-kit)', true, true]);
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
     same('ux1a: turning plug-audit back on clears its Now off pill',

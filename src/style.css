@@ -513,8 +513,6 @@ ul { list-style: none; }
 .select.from-select.from-on select { background: var(--current); }
 /* While a visiting order overrides the saved Sort (matrix.ts orderChoice), Sort takes the same tinted box as an active From. */
 .select.order-visiting select { background: var(--current); }
-.order-visit { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; margin-left: -2px; }
-.order-visit::before { content: '·' / ''; margin-right: 3px; color: var(--ink-faint); }
 .apply-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
 .apply-waiting { color: var(--warning); }
 button.apply-state.text-action { border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -3261,9 +3259,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .usage-part { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
 .usage-tail { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .usage-band .btn { padding: 0 7px; }
-.usage-scope { flex: none; color: var(--ink-soft); white-space: nowrap; }
+/* What Turn N off skips (matrix.ts unusedBand): a long name gives way with "…" (its whole on hover), its button stays in reach. */
+.usage-scope { flex: 0 1 auto; min-width: 0; max-width: clamp(140px, 30cqi, 340px); overflow: hidden; text-overflow: ellipsis; color: var(--ink-soft); white-space: nowrap; }
 .band-act.usage-act { flex-wrap: wrap; justify-content: flex-end; row-gap: 0; }
-@container content (width < 960px) { .usage-band:has(.usage-scope) { grid-template-columns: auto minmax(205px, 1fr) minmax(0, auto); } }
+/* Narrower, the scope takes the room the lead leaves free, uncapped; with too little, the button wraps under it. */
+@container content (width < 960px) { .usage-band:has(.usage-scope) { grid-template-columns: auto minmax(205px, 1fr) minmax(0, auto); } .usage-scope { max-width: none; } }
 .usage-counted-toggle { display: inline-flex; align-items: center; gap: 1px;
   font-size: 12px; line-height: 16px; color: var(--accent-ink); white-space: nowrap; }
 .usage-more { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 2px; color: var(--ink-soft); }
@@ -3304,9 +3304,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ov-catalog-row > .ov-name-fit > .row-tag.row-part > svg { flex: none; }
 .ov-catalog-row > .ov-name-fit > .row-tag.row-part > .row-part-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-catalog-action { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: none; min-width: 0; }
-.ov-catalog-action > .ov-catalog-open { display: block; max-width: clamp(80px, 18cqi, 180px); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 22px; }
-.ov-catalog-action .btn { max-width: clamp(110px, 24cqi, 220px); min-width: 0; }
-.ov-catalog-action .btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-catalog-action .btn { max-width: clamp(140px, 36cqi, 320px); min-width: 0; }
+/* Its act and where stay whole; a long plugin name between them gives way alone, with "…" (matrix.ts catalogRow). */
+.ov-catalog-action .btn-label { display: flex; min-width: 0; white-space: pre; }
+.ov-catalog-action .catalog-plugin { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ov-catalog-scope { grid-column: 1 / -1; min-width: 0; font-size: 12px; line-height: 17px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .ov-more { padding: 6px 8px 6px 52px; box-shadow: inset 0 -1px 0 var(--line); }
 .catalog-head .ov-section-label { flex-wrap: wrap; row-gap: 2px; }
