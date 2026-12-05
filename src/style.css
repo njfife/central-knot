@@ -510,8 +510,6 @@ ul { list-style: none; }
 .select.from-select.from-on select { background: var(--current); }
 /* While a visiting order overrides the saved Sort (matrix.ts orderChoice), Sort takes the same tinted box as an active From. */
 .select.order-visiting select { background: var(--current); }
-.order-visit { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; margin-left: -2px; }
-.order-visit::before { content: '·' / ''; margin-right: 3px; color: var(--ink-faint); }
 .apply-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
 .apply-waiting { color: var(--warning); }
 button.apply-state.text-action { border: 0; background: transparent; padding: 0; font: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
@@ -2905,36 +2903,28 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-sep { flex: none; height: 1px; margin: 2px 4px; background: var(--line); }
 .pf-menu-head { flex: none; padding: 4px 8px 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
 .pf-menu-row { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; min-width: 0; }
-.pf-menu-row:has(> .pf-menu-changes) { max-height: calc(var(--pf-menu-max) - 10px); grid-template-rows: auto minmax(0, 1fr); }
-/* A tall expanded row gives way to a crowded menu down to its floor (profilespage.ts floorExpandedRow: all but its list, and a few names). */
-.pf-menu-row:has(.pf-menu-changes-tall) { flex: 0 1 auto; min-height: var(--pf-menu-row-floor, min(220px, calc(var(--pf-menu-max) - 10px))); }
 .pf-menu-more { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 28px; min-height: 32px; border-radius: 6px; color: var(--ink-soft); cursor: pointer; }
 .pf-menu-more:hover { background: var(--hover); color: var(--ink); }
 .pf-menu-more:focus-visible { background: var(--hover); outline: 2px solid var(--focus); outline-offset: -2px; }
-.pf-menu-changes { grid-column: 1 / -1; box-sizing: border-box; min-width: 0; min-height: 0; overflow: hidden; margin: 2px 4px 4px 26px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--line); border-radius: 0 6px 6px 0; background: var(--chrome); font-size: 12px; line-height: 16px; }
-.pf-menu-changes-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; display: flex; flex-direction: column; gap: 6px; }
+.pf-menu-changes { grid-column: 1 / -1; box-sizing: border-box; min-width: 0; margin: 2px 4px 4px 26px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--line); border-radius: 0 6px 6px 0; background: var(--chrome); font-size: 12px; line-height: 16px; }
 .pf-menu-changes-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pf-menu-changes-head { font-size: 11px; line-height: 15px; font-weight: 600; color: var(--ink-soft); }
 .pf-menu-changes-count { font-weight: 400; color: inherit; font-variant-numeric: tabular-nums; }
 .pf-menu-changes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-#status-profile-menu:has(.pf-menu-changes-cols) { width: min(384px, calc(100vw - 24px)); }
-.pf-menu-changes-list.pf-menu-changes-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 12px; }
-/* Two columns: a name is never cut. It keeps one line where it fits, else wraps inside itself; its mark follows on its line when it fits, else under it. */
-.pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item { display: flex; flex-wrap: wrap; align-items: baseline; }
-.pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name { min-width: 0; }
-.pf-menu-change-kind { flex: none; white-space: pre; }
-.pf-menu-change-kept { flex: none; white-space: pre; font-size: 10.5px; }
+.pf-menu-change-kind { white-space: pre; }
+/* Where it stays on (profilespage.ts menuChanges): on its name's line where the pair fits, else whole under it, wrapping only where longer than a line. */
+.pf-menu-change-item > .info-wrap, .pf-menu-changes-more > .info-wrap { max-width: 100%; margin-left: 4px; }
+.info-mark.pf-menu-change-kept { width: auto; height: auto; padding: 0 2px; font: inherit; font-size: 11px; line-height: 16px; text-align: left; white-space: normal; }
 .pf-menu-change-item { min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--ink); }
 .pf-menu-changes-more { flex: none; font-size: 11.5px; color: var(--ink-soft); }
-.pf-menu-changes-note { flex: none; margin: 0; font-size: 11px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
-.pf-menu-changes-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
+/* The menu scrolls, nothing in it does: an expanded row's actions stay at the foot of the menu's view while the row runs past it. */
+.pf-menu-changes-actions { position: sticky; bottom: 0; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block: 2px 4px; background: var(--chrome); }
 .pf-menu-changes-actions .btn { max-width: 100%; }
 .pf-menu-changes-actions .btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (max-height: 600px) {
   #status-profile-menu .pf-menu-item { min-height: 28px; padding: 4px 8px; }
   #status-profile-menu .pf-menu-more { min-height: 28px; }
   #status-profile-menu .pf-menu-changes { padding: 5px 8px; gap: 4px; }
-  #status-profile-menu .pf-menu-changes-scroll { gap: 4px; }
 }
 
 /* ---------- Harnesses ---------- */
@@ -3266,9 +3256,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .usage-part { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; min-width: 0; }
 .usage-tail { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .usage-band .btn { padding: 0 7px; }
-.usage-scope { flex: none; color: var(--ink-soft); white-space: nowrap; }
+/* What Turn N off skips (matrix.ts unusedBand): a long name gives way with "…" (its whole on hover), its button stays in reach. */
+.usage-scope { flex: 0 1 auto; min-width: 0; max-width: clamp(140px, 30cqi, 340px); overflow: hidden; text-overflow: ellipsis; color: var(--ink-soft); white-space: nowrap; }
 .band-act.usage-act { flex-wrap: wrap; justify-content: flex-end; row-gap: 0; }
-@container content (width < 960px) { .usage-band:has(.usage-scope) { grid-template-columns: auto minmax(205px, 1fr) minmax(0, auto); } }
+/* Narrower, the scope takes the room the lead leaves free, uncapped; with too little, the button wraps under it. */
+@container content (width < 960px) { .usage-band:has(.usage-scope) { grid-template-columns: auto minmax(205px, 1fr) minmax(0, auto); } .usage-scope { max-width: none; } }
 .usage-counted-toggle { display: inline-flex; align-items: center; gap: 1px;
   font-size: 12px; line-height: 16px; color: var(--accent-ink); white-space: nowrap; }
 .usage-more { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 2px; color: var(--ink-soft); }
@@ -3309,9 +3301,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ov-catalog-row > .ov-name-fit > .row-tag.row-part > svg { flex: none; }
 .ov-catalog-row > .ov-name-fit > .row-tag.row-part > .row-part-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-catalog-action { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: none; min-width: 0; }
-.ov-catalog-action > .ov-catalog-open { display: block; max-width: clamp(80px, 18cqi, 180px); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 22px; }
-.ov-catalog-action .btn { max-width: clamp(110px, 24cqi, 220px); min-width: 0; }
-.ov-catalog-action .btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-catalog-action .btn { max-width: clamp(140px, 36cqi, 320px); min-width: 0; }
+/* Its act and where stay whole; a long plugin name between them gives way alone, with "…" (matrix.ts catalogRow). */
+.ov-catalog-action .btn-label { display: flex; min-width: 0; white-space: pre; }
+.ov-catalog-action .catalog-plugin { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ov-catalog-scope { grid-column: 1 / -1; min-width: 0; font-size: 12px; line-height: 17px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .ov-more { padding: 6px 8px 6px 52px; box-shadow: inset 0 -1px 0 var(--line); }
 .catalog-head .ov-section-label { flex-wrap: wrap; row-gap: 2px; }
