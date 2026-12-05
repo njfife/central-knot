@@ -39,7 +39,7 @@ import { cantUse, choiceSummary, keepsReading, nearestLine, shortQuote } from '.
 import { andList, byToolOrder, drawnProfileLine, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, profileUseParts, readsIt, rowNames, rowNouns,
   saidByKind, sentence, toolList as toolsInWords, toolNames, toolsPhrase, turnIt, withKind, type Ending } from './words.ts';
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
-import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
+import { copilotSharesYours, endedByChanges } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
 import { focusWhenDone, hasOrWaitsFocus, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, harnessManaged, harnessPresent, harnessTabShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
@@ -352,19 +352,20 @@ function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
  * runLine `afterRead`): the details open on the plugin's row open on the item's row instead, only while the plugin's row is still the
  * one opened (as it was at the press), on that visit and home, the plugin's row folded into the item's, and the item's row drawn in
  * the current table; if Library Find still holds a stale answer carrying the old row id, it defers until the refreshed answer lands.
- * The focus the pressed button had goes to its line's Undo (or another surviving control in the row), and its result is brought into view.
+ * The focus the pressed button had goes to its line's Undo (or another surviving control in the row), and its result is brought into
+ * view. Answers whether it moved the row now (pluginstate.ts sayResult then counts its line in sight); false where it gave up or defers.
  */
-function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
+function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => boolean {
   const from = idOf(row), key = libraryKeyOf(row), kind = kindOf(row), to = rowId(kind, key), visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
   const fromBtnId = elId('line', row, tool), name = nameOf(row);
   return () => {
     const cur = currentTableFor(t), view = t.view;
-    if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return;
-    if (!pageRows(state.home, kind).folded.get(key)?.some(each => each.key === row.key)) return;
+    if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return false;
+    if (!pageRows(state.home, kind).folded.get(key)?.some(each => each.key === row.key)) return false;
     if (drawnRows(cur, pinnedHere(cur)).shown.some(each => idOf(each) === to)) {
       pendingOpen = undefined;
       completeHandoff(cur, to, row.kind, name, tool, fromBtnId);
-      return;
+      return true;
     }
     const dest = rowsIn(cur).find(each => idOf(each) === to);
     const ans = answerFor(cur);
@@ -373,6 +374,7 @@ function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
       const target: PluginTarget = { plugin: row.plugin, marketName: row.marketName, source: pluginRowSource(row, tool) };
       pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find };
     }
+    return false;
   };
 }
 
@@ -434,7 +436,8 @@ function resultLine(row: ItemRow | PluginRow, tool: Tool, target?: PluginTarget)
     ...copyControls,
     said.undo ? smallAction(said.rest ? 'Undo the rest' : 'Undo', undoId, runUndo, '', selectOff() ?? !!acting()) : null,
     closeButton(() => closeLineResult(said), { id: elId('line-close', row, tool), label: 'Close this result' }));
-  return said.profileLine ? h('div.details-tool-results', {}, main, profileSpan(said.profileLine, elId('profile-changed-info', row, tool))) : main;
+  const profile = profileSpan(said.profileLine);
+  return profile ? h('div.details-tool-results', {}, main, profile) : main;
 }
 
 /**
@@ -1845,10 +1848,9 @@ export function listResult(): HTMLElement[] {
 /**
  * The sentence of an act that ended the profile in use or brought one into use (app.ts profileUseLine), for a line result's second
  * line, split back into the parts words.ts built it from (profileUseParts): long names give way while the words around them stay
- * whole (style.css .band-profile), its title the whole sentence. None for `<Profile> · changed` (words.ts drawnProfileLine). `id` is
- * no longer used: it named the (?) that went with `· changed`, and matrix.ts resultLine still passes one.
+ * whole (style.css .band-profile), its title the whole sentence. None for `<Profile> · changed` (words.ts drawnProfileLine).
  */
-export function profileSpan(line: string | undefined, id = 'profile-changed-info'): HTMLElement | null {
+export function profileSpan(line: string | undefined): HTMLElement | null {
   const shown = drawnProfileLine(line);
   if (!shown) return null;
   const { lead, names: name, rest } = profileUseParts(shown) ?? { lead: '', names: shown, rest: '' };

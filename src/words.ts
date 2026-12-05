@@ -241,8 +241,7 @@ export function profileUseParts(line: string): ProfileWords | undefined {
  * What a result draws of the profile line an act gave it (app.ts profileUseLine): its sentence (profileLeftUse, profileCameIntoUse),
  * or nothing for `<Profile> · changed` (changedName), which the status bar's profile item says on every page a result is drawn on
  * (renderer.ts renderStatus). The result keeps the line whole, spoken and as its reason for a band (app.ts saidInStatusBar). Asked
- * where a result is drawn (matrix.ts outcomeBand, profileSpan; pluginspage.ts pluginsResult) but by pluginspage.ts runBand, a plugin
- * run's band on Instructions and Instruction hooks, which still draws its run's line whole.
+ * wherever a result is drawn: matrix.ts outcomeBand and profileSpan, pluginspage.ts pluginsResult and runBand.
  */
 export const drawnProfileLine = (line: string | undefined): string | undefined => (line?.endsWith(CHANGED) ? undefined : line);
 

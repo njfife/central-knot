@@ -741,7 +741,7 @@ export function runBand(): HTMLElement | null {
   const label = pluginLabeler([...lines, ...(last?.done ?? [])]), advice = staleMarketplaceNotes(lines);
   const reasons = [...lines.filter(line => !line.ok).map(line => [h('strong.item-name', {}, label(line)), `: ${line.text}`]), ...(problem ? [problem] : [])];
   const undo = undoButton();
-  const said = [last ? `${resultSentence(lines, last.undo, label)}${noUndoNote(last, !!undo)}` : '', undoLeftNote(last, lines, !!undo, problem), last?.profileLine].filter(Boolean).join(' ');
+  const said = [last ? `${resultSentence(lines, last.undo, label)}${noUndoNote(last, !!undo)}` : '', undoLeftNote(last, lines, !!undo, problem), drawnProfileLine(last?.profileLine)].filter(Boolean).join(' ');
   if (!said && !advice.length && !reasons.length) return null;
   return h('div.band.band-done.plugin-run', { role: 'status', id: 'plugins-result', tabindex: '-1' }, advice.length || reasons.length ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'),
     h('span.band-text', {}, said, advice.map(note => h('span.band-reason.problem-advice', {}, note)), reasons.map(reason => h('span.band-reason', {}, reason))),

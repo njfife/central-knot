@@ -31777,6 +31777,22 @@ async function profilePluginsFlow() {
       same('05f: Undo of Plugins page Off returns status bar to Everyday, re-enables plugin, and clears record keep-out',
         [(await inf.text('#status-profile'))?.trim(), infClaudeEnabled(), infRecord()?.on, infKeptOut(), (await infHistoryEvents()).length],
         ['Everyday', true, true, [], 0]);
+      // The same Off from Instruction hooks: the run's band there ends at its own words, as every result does; the status bar's
+      // profile item says Everyday · changed, and the result speaks it. Its Undo returns Everyday.
+      await inf.click('#nav-hooks');
+      const hooksOff = 'button[aria-label="Turn off plugin release-helper in Claude Code"]';
+      await infWaitEnabled(hooksOff);
+      await inf.click(hooksOff);
+      await infDone();
+      for (let tries = 0; tries < 80 && !(await inf.exists('#plugins-undo')); tries++) await wait(100);
+      const hooksBand = (await inf.text('#plugins-result .band-text')) ?? '', hooksSays = await inf.run(STATUS_SAYS);
+      same('05i: Turn off plugin on Instruction hooks: its band ends at its own words, the status bar says Everyday · changed, and the result speaks it',
+        [hooksBand.startsWith('release-helper: turned off in Claude Code'), hooksBand.includes('· changed'), (await inf.text('#status-profile'))?.trim(), hooksSays.said.includes(' Everyday · changed'), infClaudeEnabled()],
+        [true, false, 'Everyday · changed', true, false]);
+      await shotPair(inf, 'hooks-run-band');
+      await inf.click('#plugins-undo');
+      await infDone();
+      same('05i: its Undo returns Everyday and turns the plugin on in Claude Code again', [(await inf.text('#status-profile'))?.trim(), infClaudeEnabled()], ['Everyday', true]);
 
       // 05g: Turn release-helper Off in Copilot CLI from the Library agent line (keeping installed live copy), exercise direct Library-line recovery separately from Undo, then verify Undo.
       const relAgentKey = `${relPlugin}@ck-test-market/release-reviewer`;

@@ -328,7 +328,7 @@ export const setPracticeNote = (open: boolean): void => writeFlag(PRACTICE_NOTE,
  * Says something in the status bar, kept in state (state.said) so a redraw paints the same thing. The newest message is
  * the one shown. A quiet announcement is for screen readers only: the page already shows the same thing (a band), or, for
  * one about sync notices (`notices`), will once each is seen (paintStatusMessage). When `shown` is given (pluginstate.ts
- * sayResult, where the Library line already draws the ended-profile sentence), it must be a prefix of `text`: the bar
+ * runEnded: a run's unchanged clicks, where the header already holds the rest), it must be a prefix of `text`: the bar
  * shows and tooltips `shown`, while the rest of `text` stays visually hidden so screen readers still hear the whole string.
  */
 export function announce(text: string, quiet = false, link?: { label: string; run: () => void }, notices?: string[], shown?: string) {

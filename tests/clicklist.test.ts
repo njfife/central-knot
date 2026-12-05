@@ -121,11 +121,16 @@ const byClass = (node: any, name: string): any => {
 const textOf = (node: any): string => (typeof node === 'string' ? node : (node?.children ?? []).map(textOf).join(''));
 /**
  * A line's result as the page draws it, `top` px down the page, in a scrolling list from 0 to 500 px: pluginstate.ts sayResult
- * asks its bounds as the act ends, so whether it is in sight is the test's to set.
+ * asks its bounds as the act ends, so whether it is in sight is the test's to set. `below`: the height of a profile sentence drawn
+ * under it, in the box the two share (matrix.ts resultLine's .details-tool-results).
  */
-const lineDrawn = (top = 100): any => Object.assign(element(), {
-  getBoundingClientRect: () => ({ top, bottom: top + 20, height: 20 }), closest: () => ({ getBoundingClientRect: () => ({ top: 0, bottom: 500, height: 500 }) }),
-});
+const lineDrawn = (top = 100, below = 0): any => {
+  const list = { getBoundingClientRect: () => ({ top: 0, bottom: 500, height: 500 }) };
+  const whole = below ? { getBoundingClientRect: () => ({ top, bottom: top + 20 + below, height: 20 + below }), closest: (sel: string) => (sel === '.scroll' ? list : null) } : null;
+  return Object.assign(element(), {
+    getBoundingClientRect: () => ({ top, bottom: top + 20, height: 20 }), closest: (sel: string) => (sel === '.scroll' ? list : sel === '.details-tool-results' ? whole : null),
+  });
+};
 const announcement = element();
 const isHidden = (node: any): boolean => !!node?.classList?.contains('visually-hidden') || String(node?.className ?? '').split(/\s+/).includes('visually-hidden');
 /** What the status bar draws in sight (omitting a quiet bar and any visually-hidden spoken tail). */
@@ -149,7 +154,7 @@ const { clickList, drop, endRun, takeBack, wantedOn } = await import('../src/cli
 const { pin, rowId } = await import('../src/itemrow.ts');
 const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, outcomeBand, profileSpan, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
 const { openWalkthrough, setupLead, walkingAt, walkthroughBand } = await import('../src/firstsetup.ts');
-const { pluginsResult } = await import('../src/pluginspage.ts');
+const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
 const { changedName, profileCameIntoUse, profileLeftUse } = await import('../src/words.ts');
 const { instructionBands, instructionCard } = await import('../src/instructionspage.ts');
 const { hooksPage, pluginOffButton, toolHooks } = await import('../src/hookspage.ts');
@@ -4586,6 +4591,16 @@ test('Plugin act (applyPluginOps, usePlugins, undoTurn): plain Undo and Update d
   assert.equal(wholeShown.length, 1);
   assert.equal(textOf(findById(wholeShown[0], 'plugins-result')).includes('Work · changed'), false);
   app.shownWhole = undefined;
+  // On Instruction hooks a run is said in a band (runBand): its profile sentence is drawn there, `Work · changed` is not.
+  app.page = 'hooks';
+  const turnedOff = [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, action: 'plugin-off' as const, report: { tool: 'claude-cli' as HarnessId, outcome: 'plugin-off' as const, changed: true, message: 'Turned off.', runs: [] } }];
+  market.lastRun = { done: turnedOff, undo: false, home: '/home', profileLine: 'Work · changed' } as never;
+  const hooksBand = () => textOf(byClass(runBand(), 'band-text'));
+  assert.deepEqual([hooksBand().startsWith('alpha'), hooksBand().includes('· changed')], [true, false], `a run’s band on Instruction hooks: ${hooksBand()}`);
+  (market.lastRun as { profileLine?: string }).profileLine = 'Work stopped being the profile in use.';
+  assert.ok(hooksBand().endsWith('Work stopped being the profile in use.'), hooksBand());
+  market.lastRun = undefined;
+  app.page = 'plugins';
 
   // Update (no Undo) ending Work draws #plugins-result with profileLine.
   app.home = viewWith(true);
@@ -4730,6 +4745,100 @@ test('Library plugin line (sayResult): a line scrolled out of sight while its ac
   assert.deepEqual(await landsAt(490), { header: true, line: false, quiet: true }, 'cut by its bottom edge');
   assert.deepEqual(await landsAt(480), { header: false, line: true, quiet: true }, 'wholly in sight, at the edge: on its line, and not shown again in the status bar');
   assert.deepEqual(await landsAt(100), { header: false, line: true, quiet: true });
+});
+
+/** A Library plugin line's world for sayResult: CSS.escape, the page, and an install of `plugin` into Copilot CLI that main answers. */
+function pluginLineWorld(t: TestContext, page: 'library' = 'library') {
+  const world = pluginProfileWorld(t);
+  app.page = page;
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  t.after(() => {
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+  });
+  const installed = (plugin: string): PluginTurnResult => ({
+    done: [{ source: '/market', marketName: 'team', plugin, tool: 'copilot-cli', action: 'install', report: { tool: 'copilot-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }],
+    before: { id: `e-${plugin}`, source: '/market', marketName: 'team', plugin, on: true, except: ['copilot-cli'] },
+    back: [{ source: '/market', marketName: 'team', plugin, tool: 'copilot-cli', action: 'remove' }],
+  });
+  const aim = (plugin: string) => ({ home: '/home', source: '/market', marketName: 'team', plugin, tool: 'copilot-cli' as HarnessId, act: 'install' as const, item: { kind: 'agent' as const, name: `${plugin}-lead` }, page });
+  const onLine = (plugin: string) => !!resultOn('copilot-cli', { kind: 'agent', name: `${plugin}-lead` }, aim(plugin));
+  const told = () => app.outcome as { text: string; act?: { label: string } } | undefined;
+  return { ...world, installed, aim, onLine, told };
+}
+
+test('Library plugin line (sayResult): the result is measured with the profile sentence drawn under it, so a sentence cut by the list’s bottom edge sends both to the header', async t => {
+  const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t);
+  let drawnAt = 100;
+  t.mock.method(document, 'querySelector', () => lineDrawn(drawnAt, 20));
+  t.mock.method(api, 'refresh', async () => viewWith(false));
+  const landsAt = async (top: number) => {
+    app.home = viewWith(true);
+    app.outcome = undefined;
+    drawnAt = top;
+    turnFromLine(aim('alpha'));
+    await settled();
+    await main.answer(installed('alpha'));
+    await settled();
+    return { header: !!told()?.text.endsWith('Work stopped being the profile in use.'), line: onLine('alpha') };
+  };
+  assert.deepEqual(await landsAt(470), { header: true, line: false }, 'its line in sight, the sentence under it past the bottom edge (470 to 510 of 500)');
+  assert.deepEqual(await landsAt(460), { header: false, line: true }, 'both in sight (460 to 500)');
+});
+
+test('Library plugin line (sayResult): a Put only counts as brought into sight only when its follow-up moved the row; one that gave up, or never ran because the read after it failed, is measured as any result is', async t => {
+  const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t);
+  t.mock.method(document, 'querySelector', () => lineDrawn(600));
+  let unreadable = false;
+  t.mock.method(api, 'refresh', async () => { if (unreadable) throw new Error('unreadable'); return viewWith(true); });
+  const landsWith = async (moved: boolean, readFails = false) => {
+    app.outcome = undefined;
+    let ran = false;
+    unreadable = readFails;
+    turnFromLine(aim('alpha'), () => { ran = true; return moved; });
+    await settled();
+    await main.answer(installed('alpha'));
+    await settled();
+    return { ran, header: !!told()?.text.startsWith('alpha: installed in Copilot CLI'), line: onLine('alpha') };
+  };
+  assert.deepEqual(await landsWith(true), { ran: true, header: false, line: true }, 'the row moved and brought into sight by the page: on its line');
+  assert.deepEqual(await landsWith(false), { ran: true, header: true, line: false }, 'the follow-up gave up (the view changed): measured, below the list, so in the header');
+  assert.deepEqual(await landsWith(true, true), { ran: false, header: true, line: false }, 'the read after it failed, so nothing moved the row: measured');
+});
+
+test('Library plugin line (sayResult): a result drawn on its line retires an older result in that page’s header; one that was another line’s result goes back to its own line with its Undo, and another page’s stays', async t => {
+  const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t);
+  t.mock.method(api, 'refresh', async () => viewWith(true));
+  let drawnAt = 600;
+  t.mock.method(document, 'querySelector', () => lineDrawn(drawnAt));
+  // alpha lands with its line out of sight: the header holds it.
+  turnFromLine(aim('alpha'));
+  await settled();
+  await main.answer(installed('alpha'));
+  await settled();
+  assert.deepEqual([!!told()?.text.startsWith('alpha: installed'), onLine('alpha')], [true, false]);
+  // beta lands on its line, in sight: alpha's goes from the header back to its own line, its Undo with it.
+  drawnAt = 100;
+  turnFromLine(aim('beta'));
+  await settled();
+  await main.answer(installed('beta'));
+  await settled();
+  assert.deepEqual([told(), onLine('alpha'), onLine('beta'), !!resultOn('copilot-cli', { kind: 'agent', name: 'alpha-lead' }, aim('alpha'))?.undo], [undefined, true, true, true]);
+  // An Undo's confirmation in this page's header goes too; a result on another page stays where it is.
+  app.outcome = { page: 'library', text: 'Undone: lint-kit’s items are out of Antigravity again.', band: true, fade: true };
+  turnFromLine(aim('gamma'));
+  await settled();
+  await main.answer(installed('gamma'));
+  await settled();
+  assert.equal(told(), undefined);
+  const elsewhere = { page: 'history' as const, text: 'notes: turned on.', band: true };
+  app.outcome = elsewhere;
+  turnFromLine(aim('delta'));
+  await settled();
+  await main.answer(installed('delta'));
+  await settled();
+  assert.equal(app.outcome, elsewhere);
 });
 
 test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), where no line is drawn: its result and Undo are told on Profiles, and so is that Undo’s', async t => {
