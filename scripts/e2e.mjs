@@ -10715,10 +10715,23 @@ async function pluginRowsFitFlow() {
     5: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Puts items in'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Puts items in']],
     6: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Puts items in'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Puts items in'], ['Antigravity', 'Antigravity', 'Antigravity', 57, 'Puts items in']],
   };
-  const TOOL_BOX_HELP = 'Whole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported (dotted unplug).\nPlugin items (item-only tools): tick to put items in; untick to take them out.';
-  const EVERY_CARD_BASE = `Switch: On adds to eligible tools; Off turns it off in tools that can switch it (striped: some tools off or kept out).\n${TOOL_BOX_HELP}`;
-  const everyCard = tools => `${EVERY_CARD_BASE}\nColumns: ${tools.map(([full]) => full).join(', ')}.`;
-  const columnsCard = tools => `${TOOL_BOX_HELP}\nColumns: ${tools.map(([full]) => full).join(', ')}.`;
+  // The Plugin (?) card's lines where a switch can act (pluginspage.ts SWITCH_LINES); Select's and a read-only list's (?) has none
+  // of them (no box can be ticked there). Each card ends with the key (legend), read apart by cardShows.
+  const EVERY_CARD_BASE = ['Switch: On turns it on in each tool it isn’t kept out of (its items, in item-only tools); Off turns it off where a tool can switch it, kept installed where the tool allows.',
+    'Whole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported.',
+    'Plugin items (item-only tools): tick to put items in; untick to take them out.'].join('\n');
+  const columnsLine = tools => `Columns: ${tools.map(([full]) => full).join(', ')}.`;
+  const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // checkCard reads textContent: the lines, then the key's words run together after them.
+  const everyCard = tools => new RegExp(`^${escaped(`${EVERY_CARD_BASE}\n${columnsLine(tools)}`)}`);
+  const columnsCard = tools => new RegExp(`^${escaped(columnsLine(tools))}`);
+  /** The lines an open (?) card shows (innerText, the key left out) and its key's words, item by item. */
+  const themed = async (look, name) => { await theme(look); await a.settle(); await a.shot(name); await theme('light'); await a.settle(); };
+  const cardShows = id => a.run(`(() => {
+    const card = document.getElementById('${id}-card'), key = card?.querySelector('.plugin-legend');
+    return { text: [...(card?.querySelectorAll('.info-line') ?? [])].filter(el => el.checkVisibility()).map(el => el.innerText.trim()).join('\\n'),
+      key: [...(key?.querySelectorAll('.legend-item') ?? [])].map(el => el.lastChild?.textContent.trim()) };
+  })()`);
   const readHeaders = (iconsOnly = false) => a.run(`(() => {
     const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     return {
@@ -10947,21 +10960,40 @@ async function pluginRowsFitFlow() {
     }
     if (tools === 6) {
       await sizeTo(a, 1316, 819); await sidebarOpen(true); await parkPointer();
-      same('with 6 tools, the key shows the centered dash for Can’t go there and drops Out of date when rows name Update', await a.run(`(() => {
-        const legend = document.querySelector('.plugin-legend');
+      // The key is in the Plugin heading's (?) card (Tool columns (?) on a list no switch can act on, shown while there is a key).
+      const keyMark = canWriteRealHome ? 'plugin-switch-info' : 'plugin-columns-info';
+      await a.click(`#${keyMark}`);
+      same('with 6 tools, the key in the Plugin heading’s (?) shows the centered dash for Can’t go there and drops Out of date when rows name Update, and none is under the list', await a.run(`(() => {
+        const legend = document.querySelector('#${keyMark}-card .plugin-legend');
         const cannot = legend?.querySelector('.legend-cell.cell-cannot .cannot-dash');
         const cr = cannot?.getBoundingClientRect();
         return {
           hasCannot: !!legend && legend.textContent.includes('Can’t go there'),
           cannotDash: !!cannot && cannot.textContent.trim() === '–' && !!cr && cr.width > 0 && cr.height > 0,
           hasOutdated: !!legend && legend.textContent.includes('Out of date'),
+          underList: [...document.querySelectorAll('.plugin-legend')].filter(el => !el.closest('.info-card')).length,
         };
-      })()`), { hasCannot: true, cannotDash: true, hasOutdated: false });
-      if (canWriteRealHome) {
-        await a.click('#plugin-switch-info');
-        const namedCardText = await a.run(`document.getElementById('plugin-switch-info-card')?.innerText.trim()`);
-        await a.press('Escape');
-        same('when tool names are visible at 1316, Plugin (?) omits the Columns list', namedCardText, EVERY_CARD_BASE);
+      })()`), { hasCannot: true, cannotDash: true, hasOutdated: false, underList: 0 });
+      if (canWriteRealHome) same('when tool names are visible at 1316, Plugin (?) omits the Columns list', (await cardShows('plugin-switch-info')).text, EVERY_CARD_BASE);
+      if (shots) await themed('dark', 'plugins-key-card-1316-dark');
+      await a.press('Escape');
+      if (shots) {
+        await a.run(`(() => { const box = document.getElementById('plugins-scroll'); box.scrollTop = box.scrollHeight; })()`);
+        await themed('dark', 'plugins-list-end-1316-dark');
+        await a.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
+      }
+      if (canWriteRealHome && await a.run(`!!document.getElementById('plugins-select') && !document.getElementById('plugins-select').disabled`)) {
+        // In Select, with tool names showing, the heading's (?) is there for the key: no stripe (no switch is drawn), no ticking words.
+        await a.click('#plugins-select');
+        const selectMark = await a.run(`!!document.getElementById('plugin-columns-info')?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`);
+        if (selectMark) await a.click('#plugin-columns-info');
+        const selectCard = selectMark ? await cardShows('plugin-columns-info') : null;
+        if (shots && selectMark) await themed('dark', 'plugins-select-key-card-1316-dark');
+        // Escape closes the card first; with no card open it would end Select itself.
+        if (selectMark) await a.press('Escape');
+        same('in Select at 1316 with tool names showing, the heading’s (?) is shown and its card is the key alone',
+          [selectMark, selectCard?.text, selectCard?.key.includes('Can’t go there'), selectCard?.key.includes('On in some tools')], [true, '', true, false]);
+        if (await a.exists('#plugins-select-done')) await a.click('#plugins-select-done');
       }
     }
     if (tools === 6 && canWriteRealHome) {
@@ -11004,7 +11036,23 @@ async function pluginRowsFitFlow() {
       await sizeTo(a, 860, 560); await sidebarOpen(false); await parkPointer();
       if (canWriteRealHome && await a.exists('#plugin-switch-info')) {
         await a.click('#plugin-switch-info');
-        const railCardText = await a.run(`document.getElementById('plugin-switch-info-card')?.innerText.trim()`);
+        const railCardText = (await cardShows('plugin-switch-info')).text;
+        if (shots) await themed('light', 'plugins-key-card-860-light');
+        // The longest key there can be (every mark legend() names, its words as they are) fits the card at 860×560: each item
+        // within the card's sides and the card within the window. No fixture shows every mark at once, so its items are added to
+        // the drawn key for the measure, and taken out again.
+        same('at 860×560 the key with every mark fits inside the Plugin (?) card', await a.run(`(() => {
+          const key = document.querySelector('#plugin-switch-info-card .plugin-legend'), item = key?.querySelector('.legend-item');
+          if (!key || !item) return 'no key';
+          const words = ['On in some tools', 'Goes in at the next automatic check', 'Waits to be moved: parts from an earlier version', 'Not brought by itself: off in a tool’s own settings',
+            'Not in that tool, though on: click its box to add it', 'Off there, kept installed', 'Still there, though off or kept out', 'Unknown: its record can’t be read'];
+          const added = words.map(text => { const copy = item.cloneNode(true); copy.lastChild.textContent = text; key.prepend(copy); return copy; });
+          const card = document.getElementById('plugin-switch-info-card').getBoundingClientRect();
+          const inside = added.every(el => { const r = el.getBoundingClientRect(); return r.left >= card.left - 1 && r.right <= card.right + 1; });
+          const result = { inside, inWindow: card.top >= 0 && card.bottom <= innerHeight };
+          added.forEach(el => el.remove());
+          return result;
+        })()`), { inside: true, inWindow: true });
         await a.press('Escape');
         same('at 860 rail where short tool names show on the heads, Plugin (?) omits the Columns list', railCardText, EVERY_CARD_BASE);
       }
@@ -11045,15 +11093,15 @@ async function pluginRowsFitFlow() {
         await a.run(`document.activeElement?.blur()`);
         if (shots) { await a.click('#plugin-switch-info'); await a.shot('rows-fit-6-tools-860x528-every-tool-card'); await a.press('Escape'); }
         await a.click('#plugin-switch-info');
-        const iconCardText = await a.run(`document.getElementById('plugin-switch-info-card')?.innerText.trim()`);
+        const iconCardText = (await cardShows('plugin-switch-info')).text;
         await a.press('Escape');
-        same('at 860 compact, Plugin (?) visibly includes Columns in order', iconCardText, everyCard(expectedTools[6]));
+        same('at 860 compact, Plugin (?) visibly includes Columns in order', iconCardText, `${EVERY_CARD_BASE}\n${columnsLine(expectedTools[6])}`);
         await checkCard(a, 'plugin-switch-info', everyCard(expectedTools[6]),
           'with 6 tools at 860×528, Plugin (?) opens its card clear of the status bar');
         if (await a.run(`!!document.getElementById('plugins-select') && !document.getElementById('plugins-select').disabled`)) {
           await a.click('#plugins-select');
           same('in Select icons-only at 860×528, Tool columns (?) stays visible beside Plugin',
-            await a.run(`!!document.querySelector('.plugin-table .ov-head .ov-name .plugin-columns-only-icons #plugin-columns-info')?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`), true);
+            await a.run(`!!document.querySelector('.plugin-table .ov-head .ov-name #plugin-columns-info')?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`), true);
           await checkCard(a, 'plugin-columns-info', columnsCard(expectedTools[6]),
             'in Select icons-only at 860×528, Tool columns (?) names every tool column clear of the status bar');
           await a.click('#plugins-select-done');
@@ -14381,8 +14429,8 @@ esac
     return [nameHead?.innerText.trim(), nameHead?.getAttribute('aria-label'), !!head.querySelector('.plugin-head-every, .hint-long, .hint-short, .plugin-hint'), tools];
   })()`), ['Plugin', 'Plugin', false, [[true, 'Claude', 'Claude Code · Installs plugin', 'Claude Code'], [true, 'Pi', 'Pi · Puts items in', 'Pi']]]);
   if (await a.exists('#plugin-switch-info')) {
-    await checkCard(a, 'plugin-switch-info', 'Switch: On adds to eligible tools; Off turns it off in tools that can switch it (striped: some tools off or kept out).\nWhole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported (dotted unplug).\nPlugin items (item-only tools): tick to put items in; untick to take them out.\nColumns: Claude Code, Pi.',
-      'Plugin marketplaces’ Plugin (?) card explains On, Off, stripes, tool boxes and column order');
+    await checkCard(a, 'plugin-switch-info', 'Switch: On turns it on in each tool it isn’t kept out of (its items, in item-only tools); Off turns it off where a tool can switch it, kept installed where the tool allows.\nWhole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported.\nPlugin items (item-only tools): tick to put items in; untick to take them out.\nColumns: Claude Code, Pi.',
+      'Plugin marketplaces’ Plugin (?) card explains On (a tool kept out stays out), Off, tool boxes and column order');
   } else check('Plugin marketplaces’ Plugin (?) info mark exists', false);
   const marks = (plugin = 'issue-tracker') => a.run(`[...document.querySelectorAll('[data-plugin="${plugin}"] .cell-button')].map(cell => cell.dataset.state)`);
   const switchIs = selector => a.run(`(() => { const s = document.querySelector('${selector}'); return s ? s.getAttribute('aria-checked') + (s.classList.contains('switch-partial') ? ' partial' : '') : 'missing'; })()`);
@@ -16763,7 +16811,7 @@ async function foundOwnCopyPage() {
   same('solo own copy: box stays compact with Has its own solo, band says the clash once with Library save and no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
     [readNow(piSoloPath), await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
       await a.text('#plugins-result .toolbar-result-text'), await a.exists('.plugin-problems'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
-    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. Updated the plugin’s Library entry for solo.', false, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
+    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. kit-only’s solo is in the Library.', false, 'Undo', 'Undo Library changes', 'Sets kit-only’s items in the Library back to before this click: on or off, and in which tools.', true]);
   const clashFitsRow = () => a.run(`(() => {
     const btn = document.querySelector(${JSON.stringify(soloBtn)});
     const meta = btn?.closest('.plugin-part-meta'), row = btn?.closest('li'), grid = row?.closest('.plugin-grid');
@@ -16781,10 +16829,20 @@ async function foundOwnCopyPage() {
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.settle();
   const clashWide = await clashFitsRow();
+  // The band: one line of result, nothing cut off, at the owner's window (dark) and the smallest (light).
+  const clashBand = async (theme, name) => {
+    await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`); await a.settle();
+    if (shots) await a.shot(name);
+    return a.run(CUT_OFF);
+  };
+  const clashCutWide = await clashBand('dark', 'clash-offered-1316-dark');
   await sizeTo(a, 860, 560);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.settle();
   const clashCompact = await clashFitsRow();
+  const clashCutCompact = await clashBand('light', 'clash-offered-860-light');
+  await a.run(`window.centralKnot.setAppearance('system')`);
+  same('the clash band has nothing cut off at 1316×822 dark and 860×560 light', [clashCutWide, clashCutCompact], [[], []]);
   await fullSize(a);
   same('Use the plugin’s copy sits in .plugin-part-meta while Pi’s cell holds Own copy, fitting cleanly at 1316 and in compact layout',
     [clashWide.inMeta, clashWide.piDash, clashCompact.compact, clashCompact.stack, clashCompact.slotWidth <= 70, clashCompact.inMeta, clashCompact.piDash],
@@ -16803,7 +16861,7 @@ async function foundOwnCopyPage() {
   await done();
   same('OpenCode placement followed by blocked Pi clash on same plugin never says Library updated and offers no bogus Undo',
     [existsSync(ocSoloPath), readNow(piSoloPath),
-      /Updated the plugin’s Library|Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./.test(await a.text('#plugins-result .toolbar-result-text') ?? ''),
+      /is in the Library|are in the Library|Updated the plugin’s Library|Saved its items in the Library\./.test(await a.text('#plugins-result .toolbar-result-text') ?? ''),
       await a.exists('#plugins-undo')],
     [true, piSoloMine, false, false]);
   await a.click('#pswitch-page-0-kit-only');
@@ -38112,7 +38170,7 @@ async function pluginItemSwitchesFlow() {
     })()`), true);
   await b.run(`window.centralKnot.setAppearance('light')`);
   await sizeTo(b, 860, 560); await setRail(true);
-  same('mixed update-waiting release-notes omits An update is ready, names the panel’s tools (Update whole plugin in 3 tools beside Update in 3 tools) on one full-width line below switches and above metadata with 11.5px secondary weight, and has zero .row-file-btn',
+  same('mixed update-waiting release-notes omits An update is ready, names the whole plugin’s tool and its Library items (Update plugin (Claude Code) and Library items, as the panel’s Update says) on one full-width line below switches and above metadata with 11.5px secondary weight, and has zero .row-file-btn',
     await b.run(`(() => {
       const row = document.querySelector('[data-key="skill:release-notes"]');
       const upd = row?.querySelector('#pfile-0-skills-release-notes-update');
@@ -38137,8 +38195,36 @@ async function pluginItemSwitchesFlow() {
         font115: !!differs && !!upd && getComputedStyle(differs).fontSize === '11.5px' && getComputedStyle(upd).fontSize === '11.5px',
       };
     })()`),
-    { note: null, updateLabel: 'Update whole plugin in 3 tools', panelLabel: 'Update in 3 tools', rowFileBtns: 0, hasLibraryLink: true, fullWidth: true, belowSwitches: true, aboveMeta: true, oneLine: true, font115: true });
+    { note: null, updateLabel: 'Update plugin (Claude Code) and Library items', panelLabel: 'Update plugin (Claude Code) and Library items', rowFileBtns: 0, hasLibraryLink: true, fullWidth: true, belowSwitches: true, aboveMeta: true, oneLine: true, font115: true });
   same('mixed update-waiting row has nothing cut off at 860×560 light rail', await b.run(CUT_OFF), []);
+  // Open in the Library is drawn in the page's link colour (.inline-link's), in both themes.
+  const libraryLinkColour = () => b.run(`(() => {
+    const link = document.querySelector('[data-key="skill:release-notes"] .plugin-part-actions > .plugin-part-link');
+    const probe = document.createElement('button');
+    probe.className = 'inline-link';
+    document.querySelector('.plugin-page')?.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return !!link && getComputedStyle(link).color === want;
+  })()`);
+  const releaseNotesShots = async (size, theme) => {
+    if (!shots) return;
+    await b.run(`document.querySelector('[data-key="skill:release-notes"]')?.scrollIntoView({ block: 'center' })`); await b.settle();
+    await b.shot(`update-waiting-${size}-${theme}`); await b.shot(`open-in-library-${size}-${theme}`);
+    await b.run(`document.querySelector('.plugin-panel')?.scrollIntoView({ block: 'start' })`); await b.settle();
+    await b.shot(`update-panel-${size}-${theme}`);
+  };
+  same('Open in the Library under release-notes is in the link colour, light', await libraryLinkColour(), true);
+  await releaseNotesShots(860, 'light');
+  await b.run(`window.centralKnot.setAppearance('dark')`); await sizeTo(b, 1316, 819); await setRail(false); await b.settle();
+  same('Open in the Library under release-notes is in the link colour, dark', await libraryLinkColour(), true);
+  same('at 1316×819 dark, release-notes’ Update stays on its line and nothing is cut off', [await b.run(`(() => {
+    const row = document.querySelector('[data-key="skill:release-notes"]');
+    const wr = row?.querySelector('.plugin-version-differs')?.getBoundingClientRect(), ur = row?.querySelector('#pfile-0-skills-release-notes-update')?.getBoundingClientRect();
+    return !!wr && !!ur && ur.top < wr.bottom - 1 && ur.bottom > wr.top + 1;
+  })()`), await b.run(CUT_OFF)], [true, []]);
+  await releaseNotesShots(1316, 'dark');
+  await b.run(`window.centralKnot.setAppearance('light')`); await sizeTo(b, 860, 560); await setRail(true); await b.settle();
   // Single [📄] reader on mixed release-notes exposes Plugin copies / Library copy selector and deduplicates .file-open-head without a second ×.
   await b.click('#pfile-0-skills-release-notes'); await b.settle();
   same('release-notes reader offers Plugin copies and Library copy in its sticky header selector',
