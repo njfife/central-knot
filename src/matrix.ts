@@ -512,7 +512,7 @@ const bandShowsReloads = () => !!state.outcome?.reloads?.length
   && (state.shownWhole === state.outcome || reloadAdvice(state.outcome.reloads, toolWays()).items.length < RELOAD_FOLD_FROM);
 
 /** A plugin item's row: its switch (each tool's switch for one item), its name with the plugin's mark, and a mark per tool. */
-function pluginRowEl(t: Table, row: PluginRow, heading: UsedSection = 'plugins') {
+function pluginRowEl(t: Table, row: PluginRow, heading: Role = 'plugins') {
   const id = idOf(row), open = t.view.comparing === id, fileOpen = t.view.openFile?.id === id && !t.view.openFile.occurrenceId, tools = toolsFor(t, kindOf(row)), shown = markTools(t, tools);
   const mark = (tool: Tool) => {
     const key = pluginMarkKey(row, tool as HarnessId);
@@ -539,17 +539,20 @@ function pluginRowEl(t: Table, row: PluginRow, heading: UsedSection = 'plugins')
   ];
 }
 
-/** The plugin items' own section, after the person's own items: counted apart, since they come and go with their plugin. */
-function pluginSection(t: Table, list: PluginRow[]) {
-  if (!list.length) return null;
+/**
+ * The plugin items' own section, after the person's own items: counted apart, since they come and go with their plugin. On a tool's
+ * tab, first the items of his Off in the Library that the tool still has through their plugin (sectionOf `plugins`: `items`).
+ */
+function pluginSection(t: Table, list: PluginRow[], items: ItemRow[] = []) {
+  if (!list.length && !items.length) return null;
   return h('div', { role: 'rowgroup' },
     h('div.ov-section.ov-section-plugins', { role: 'row', 'data-section': 'plugins', 'data-info-block': true },
       h('div.ov-section-label', { role: 'cell' },
-        headingTick(t, 'plugins', 'Only through a plugin', list),
+        headingTick(t, 'plugins', 'Only through a plugin', [...items, ...list]),
         h('strong.ov-section-title', {}, 'Only through a plugin'),
-        h('span.ov-section-count', {}, String(list.length)),
+        h('span.ov-section-count', {}, String(items.length + list.length)),
         infoMark('section-plugins-info', 'Only through a plugin', PLUGIN_HEADING_CARD))),
-    list.flatMap(row => pluginRowEl(t, row)));
+    items.flatMap(skill => row(t, skill, 'plugins')), list.flatMap(row => pluginRowEl(t, row)));
 }
 
 /** The Library's one heading while its Find has text, over its rows (foundRows); rows keep their routine place tags because Results / In your Library does not name Found or Off. Its count is listedRows'. */
@@ -679,13 +682,21 @@ export const itemOf = (skill: ItemRow) => (state.home ? kindSource(state.home, s
 const standingOf = (skill: ItemRow): 0 | 1 | 2 => ({ on: 0, found: 1, off: 2 } as const)[libraryPlace(itemOf(skill))];
 /** The headings, by place. */
 const placeNames = ['On', 'Found', 'Off'] as const;
-/** A heading of a table: On, Found, Off, (on a harness's page) Couldn’t read or Not in it, or (on the Library while its Find has text) its one heading, Results (foundSection). */
-type Role = 'on' | 'found' | 'off' | 'away' | 'unread' | 'results';
+/**
+ * A heading of a table: On, Found, Off, (on a harness's page) Couldn’t read, Not in it, or Only through a plugin (`plugins`: an item
+ * Off in the Library that the tool still has through its plugin, beside the plugins' own rows: pluginSection), or (on the Library
+ * while its Find has text) its one heading, Results (foundSection).
+ */
+type Role = 'on' | 'found' | 'plugins' | 'off' | 'away' | 'unread' | 'results';
 /** Whether presence in `t.tool` can’t be confirmed (`unseen` covers any unreadable file/folder, shared-folder hold, waiting plugin part, away folder, or case clash, with no known personal copy, readable plugin part, or alternate skill load). */
 const unseenHere = (t: Table, skill: ItemRow) => !!t.tool && !!skill.unseen?.[t.tool] && !inTableTool(t, skill);
-/** The heading a row's own state puts it under: on a harness's page, Couldn’t read when presence is unknown; else Off, Not in it, On, or Found. */
+/**
+ * The heading a row's own state puts it under: on a harness's page, Couldn’t read when presence is unknown, and Only through a plugin
+ * for an item Off that the tool has through its plugin (its line says so); else Off, Not in it, On, or Found.
+ */
 const sectionOf = (t: Table, skill: ItemRow): Role =>
-  (unseenHere(t, skill) ? 'unread' : standingOf(skill) === 2 ? 'off' : !inTableTool(t, skill) ? 'away' : standingOf(skill) === 0 ? 'on' : 'found');
+  (unseenHere(t, skill) ? 'unread' : standingOf(skill) === 2 ? (t.tool && throughPluginHere(skill, t.tool) ? 'plugins' : 'off')
+    : !inTableTool(t, skill) ? 'away' : standingOf(skill) === 0 ? 'on' : 'found');
 /** Whether its copies differ so that its Add must ask which copy every tool uses: a found item's only (libraryrow.ts asksWhichCopy). */
 const differs = (skill: ItemRow) => asksWhichCopy(skill);
 /** Copies differ and need a choice, among the items this page is about: on a harness's page, the ones it has. */
@@ -1474,7 +1485,8 @@ function tabOffReaders(t: Table, skill: ItemRow, heading: Role): HarnessId[] | u
 /** A library item's tag after its name, when it isn't plainly on everywhere and its heading doesn't already say it (libraryrow.ts showsPlaceTag, placeTag). */
 function libraryTag(t: Table, skill: ItemRow, heading: Role, open = false) {
   const item = itemOf(skill), tools = toolsFor(t, skill.kind);
-  const tag = showsPlaceTag(heading, skill, item, tools) ? libraryPages[skill.kind].say.placeTag(skill, item, tools, leftOutTools(), heading === 'off', open) : undefined;
+  // Under Only through a plugin its tag says where it is on, as under On.
+  const tag = showsPlaceTag(heading === 'plugins' ? 'on' : heading, skill, item, tools) ? libraryPages[skill.kind].say.placeTag(skill, item, tools, leftOutTools(), heading === 'off', open) : undefined;
   const offReaders = isClaudeSkills(t) ? undefined : tabOffReaders(t, skill, heading);
   const readerHint = offReaders?.length ? `If on, ${readsIt(offReaders)} too` : '';
   const readerTitle = offReaders?.length ? `If on in ${names[t.tool!]}, ${readsIt(offReaders)} from ${names[t.tool!]}’s skills folder too.` : '';
@@ -2808,9 +2820,9 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
   // stays under the heading it was under until Put in order, leaving the page, Refresh, a new Find, a filter or Sort change,
   // or Select's batch (app.ts pinnedRows). Under each, its rows in the chosen order (itemrow.ts inOrder), then the rows whose own heading it is.
   const under = (role: Role) => [inOrder(shown.filter(skill => placeIn(pins, idOf(skill), sectionOf(t, skill)) === role), chosenOrder(t), itemOf, usageIn(t), pins), shown.filter(skill => sectionOf(t, skill) === role)] as const;
-  const on = under('on'), foundHere = under('found'), unread = under('unread'), away = under('away'), off = under('off');
+  const on = under('on'), foundHere = under('found'), viaPlugin = under('plugins'), unread = under('unread'), away = under('away'), off = under('off');
   // Every row drawn, in its order on screen, but the catalog's (pinned rows the chip dropped too): what Select's mode lists (selection.ts).
-  const rowsDrawn = found ?? [...on[0], ...foundHere[0], ...plugins, ...unread[0], ...away[0], ...off[0]];
+  const rowsDrawn = found ?? [...on[0], ...foundHere[0], ...viaPlugin[0], ...plugins, ...unread[0], ...away[0], ...off[0]];
   if (!tool) listDrawn();
   t.selectable = !tool && selecting() ? rowsDrawn.map(selectId) : undefined;
   const unusedShown = view.filter === 'unused' ? listedRows(t).filter((row): row is ItemRow => !isPluginRow(row)) : [];
@@ -2824,7 +2836,7 @@ function drawTable(t: Table, none?: (kind: PageKind) => HTMLElement) {
         foundSection(t, found),
         restCatalog!.length ? catalogGroup(t, restCatalog!, { section: 'catalog-more', title: 'More in plugins you don’t have', limit: Math.max(0, view.revealed - exactCatalog.length), left: Math.max(0, inPlugins!.length - view.revealed), showNone: false }) : null]
       : [foundSection(t, found), inPlugins && catalogGroup(t, inPlugins)]
-    : [section(t, 'on', ...on), section(t, 'found', ...foundHere), pluginSection(t, plugins), tool ? section(t, 'unread', ...unread) : null, tool ? section(t, 'away', ...away) : null, section(t, 'off', ...off)];
+    : [section(t, 'on', ...on), section(t, 'found', ...foundHere), pluginSection(t, plugins, viaPlugin[0]), tool ? section(t, 'unread', ...unread) : null, tool ? section(t, 'away', ...away) : null, section(t, 'off', ...off)];
   // Nothing listed: none of the segment's kind here (Find empty), or nothing Find, From and the chip leave, whatever the segment.
   const nothing = shown.length || plugins.length || inPlugins?.length ? null : !view.find.trim() && !all.length && !plugged(t).rows.length && none ? none(t.kinds[0]!)
     : emptyState('search-x', 'Nothing matches', [view.find.trim() ? `“${view.find.trim()}”` : '', view.filter !== 'all' ? `Only: ${chipNames[view.filter]}` : '',
@@ -3601,8 +3613,7 @@ function unusedPluginSkip(row: ItemRow): { label: string; note: string; plugin?:
   const from = `From ${ownTools ? `${fromPlugin} in ${toolsInWords(ownTools)}` : fromPlugin}.`;
   return { label: 'From a plugin', note: `${from}${extra.length ? ` Also in ${andList(extra)}.` : ''} Review it on its own row.`, plugin: fromPlugin, from: true };
 }
-type UsedSection = Role | 'plugins';
-function usedCell(t: Table, row: ItemRow | PluginRow, heading: UsedSection) {
+function usedCell(t: Table, row: ItemRow | PluginRow, heading: Role) {
   if (!reading(t)) return h('div.ov-used.ov-used-pending', { role: 'cell' });
   const figure = figureOf(t, row);
   const facts = usageFactsOf(row);
@@ -3944,8 +3955,8 @@ function offCard(readersNote = ''): string {
   return [`Kept in Central Knot with its versions, switched off. Where a tool still has it, its row says so${left}.`, readersNote].filter(Boolean).join(' ');
 }
 
-const roleLabel = (t: Table, role: Role) =>
-  (role === 'away' ? `Not in ${names[t.tool!]}` : role === 'unread' ? 'Couldn’t read' : placeNames[role === 'on' ? 0 : role === 'found' ? 1 : 2]);
+const roleLabel = (t: Table, role: Role) => (role === 'away' ? `Not in ${names[t.tool!]}` : role === 'unread' ? 'Couldn’t read' : role === 'plugins' ? 'Only through a plugin'
+  : placeNames[role === 'on' ? 0 : role === 'found' ? 1 : 2]);
 
 /** Quiet inline heading cue on a tool tab for committed rows pinned under a prior heading or counted here while still pinned elsewhere (never Library, never pending clicks). */
 function movedHeadingNote(t: Table, moved: ItemRow[], elsewhere: ItemRow[], role: Role) {

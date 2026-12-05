@@ -4822,6 +4822,25 @@ test('an opened row’s line leaves out the reload step the header’s band show
   });
 });
 
+test('on a tool’s tab, a Library item Off that the tool still has through its plugin sits under Only through a plugin, beside the plugins’ own rows; in the Library it stays under Off', () => {
+  const pluginItems = kitOnlyInClaude(140);
+  const fact = makeFact('triage', { on: false, except: [], fromSource: { link: pluginLink('kit', 'team') }, plugin: { 'claude-cli': { plugin: 'kit', marketplace: 'team', name: 'triage' } } });
+  state.home = { ...makeFiveToolHome([fact], { triage: { ...makeItem('triage', false), unplaced: true } }, pluginItems), readId: 140 } as HomeView;
+  const sectionOfRow = (tree: FakeNode) => {
+    const group = findAll(tree, el => el.attrs.role === 'rowgroup').find(each => !!findNode(each, n => n.attrs['data-key'] === 'skills-triage'));
+    return group && findNode(group, n => n.classList.contains('ov-section'))?.attrs['data-section'];
+  };
+  try {
+    Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 140, outcome: undefined });
+    const tab = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    assert.deepEqual([sectionOfRow(tab), textOf(findNode(findAll(tab, el => el.attrs.role === 'rowgroup').find(each => !!findNode(each, n => n.attrs['data-key'] === 'skills-triage'))!, n => n.classList.contains('ov-section-title'))!)],
+      ['plugins', 'Only through a plugin']);
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 141 });
+    openKind('skills');
+    assert.equal(sectionOfRow(libraryTable() as unknown as FakeNode), 'off');
+  } finally { pluginsView = null; market.read.state = 'reading'; }
+});
+
 test('a line pressed in the Library is aimed at the Library: its result told there, with no tab', async () => {
   await wholePluginTab(async () => {
     Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 520 });
