@@ -429,7 +429,8 @@ export function paintStatusMessage() {
   // sync notice not seen yet (matrix.ts noticeUnseen): one the header only counts, or of a kind not on show.
   const quiet = told.quiet && !(state.outcome && told.text === spoken(state.outcome) && !document.querySelector('[data-outcome]')) && !told.notices?.some(noticeUnseen);
   region.classList.toggle('visually-hidden', quiet);
-  // A narrow status bar keeps sentence 1 whole beside a keyboard-readable mark when sentence 2 wraps, or swaps to `Message` + mark if sentence 1 or its link would clip.
+  // A narrow status bar keeps sentence 1 whole beside a keyboard-readable mark when sentence 2 wraps, or, if sentence 1 or its link
+  // would clip, shows sentence 1 as far as it fits (cut with "…") beside the mark, whose card holds the whole message and its link.
   const mark = document.getElementById('message-mark'), reopened = markOpen();
   if (mark) {
     mark.hidden = !shown || quiet;
@@ -437,14 +438,18 @@ export function paintStatusMessage() {
     if (shown && mark.dataset.shown !== cardKey) {
       mark.dataset.shown = cardKey;
       const card = told.link ? [shown, ' ', h('button.inline-link', { type: 'button', id: 'message-mark-link', onclick: () => { closeInfoCard(); state.said.link?.run(); } }, told.link.label)] : shown;
-      mark.replaceChildren(infoMark('message-mark-btn', 'status message', card, { face: [h('span.message-mark-label', { 'aria-hidden': 'true' }, 'Message'), icon('info', 14)] }));
+      mark.replaceChildren(infoMark('message-mark-btn', 'status message', card, { face: icon('info', 14) }));
     }
   }
   fitStatusMessage(reopened);
 }
 
 const markOpen = () => !!document.getElementById('message-mark-btn-card')?.matches?.(':popover-open');
-/** Refits #status-message after announcements, renders, resize or fonts: keeps whole sentence 1 with the mark when sentence 2 wraps, or collapses to the mark alone if sentence 1 or #said-link would clip. */
+/**
+ * Refits #status-message after announcements, renders, resize or fonts: keeps whole sentence 1 with the mark when sentence 2 wraps
+ * (.message-more), or, if sentence 1 or #said-link would clip, drops the link and shows sentence 1 as far as it fits beside the
+ * mark (.message-cut): whole where only the link did not fit (style.css).
+ */
 export function fitStatusMessage(reopened = false): void {
   const box = document.getElementById('status-message'), region = document.getElementById('announcement');
   if (!box || !region) return;

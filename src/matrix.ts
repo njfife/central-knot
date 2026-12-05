@@ -1384,21 +1384,24 @@ function revealUnderRow(id: string) {
   });
 }
 /**
- * The Library's open plugin row as last settled (settleOpenRow): which opening it is (home, visit, segment, row), the window's
- * box, the list's and the inline panel's heights, the listing it was drawn from, the list's offset, and whether the person moved it.
+ * The Library's open row whose panel is a plugin's details or a file, as last settled (settleOpenRow): which opening it is (home,
+ * visit, segment, row), the window's box, the list's and the inline panel's heights, the listing it was drawn from, the list's
+ * offset, and whether the person moved it.
  */
 let settledOpen: { key: string; box: string; height: number; underH: number; inline: boolean; view: typeof market.view; top: number; touched: boolean } | undefined;
 /**
  * A frame after each layout pass, once a redraw has put its scroll places back: shows the whole panel of the Library's open plugin
- * row again (revealInline), while some of its row is still in view, when the window shrank, the row left the dock, or the panel grew
- * with a new marketplace view (any: a Refresh, a read again, the one an action returns). Never once the list's offset has moved
- * since the row opened or the app last scrolled to it (the person scrolled), nor during Put only's handoff.
+ * row, or the file open in its details' place, again (revealInline), while some of its row is still in view, when the window
+ * shrank, the row left the dock, or the panel grew with a new marketplace view (any: a Refresh, a read again, the one an action
+ * returns). Never once the list's offset has moved since the row opened or the app last scrolled to it (the person scrolled), nor
+ * during Put only's handoff.
  */
 function settleOpenRow() {
   const id = views.library.comparing, key = `${state.home?.home}\0${state.visit}\0${segment()}\0${id}`, main = document.getElementById('main');
   const list = id && !handoffReveal && state.page === 'library' && state.libraryView === 'list' ? document.getElementById(`table-library-${segment()}`) : null;
   const rowEl = list?.querySelector(`.ov-row[data-key="${CSS.escape(id!)}"][aria-expanded="true"]`), under = rowEl?.nextElementSibling as HTMLElement | null | undefined;
-  const panel = under && (under.classList.contains('details-plugin') || under.querySelector('.details-tools-plugin')) ? under : undefined;
+  const panel = under && (under.classList.contains('details-plugin') || under.classList.contains('details-file-only')
+    || under.querySelector('.details-tools-plugin')) ? under : undefined;
   if (!list || !rowEl || (!panel && !docked())) { settledOpen = undefined; return; }
   const prev = settledOpen?.key === key ? settledOpen : undefined, top = list.scrollTop;
   const now = { key, box: `${main?.clientWidth}x${main?.clientHeight}`, height: list.clientHeight, underH: panel?.offsetHeight ?? 0, inline: !!panel,
@@ -2554,6 +2557,17 @@ function catalogGroup(t: Table, hits: SearchHit[], { section = 'catalog', title 
     left ? h('div.ov-more', { role: 'row' }, h('div', { role: 'cell' }, button({ variant: 'ghost', size: 'small', label: `Show ${Math.min(MORE, left)} more`, id: 'catalog-more', onclick: more }))) : null);
 }
 /**
+ * What a Find hit's Install button says, from its plan (pluginstatus.ts catalogInstallPlan): the act, then where (`scope`), which
+ * stays whole when a long name is cut. It installs where a tool it acts in takes plugins (or turns an installed copy on there),
+ * puts the plugin's items alone where none does, and with no tool to act in adds the plugin, already in a tool, to Central Knot.
+ */
+export function catalogInstallWords(plugin: string, plan: ReturnType<typeof catalogInstallState>): { act: string; scope: string } {
+  if (!plan.canRun) return { act: `Install ${plugin}`, scope: '' };
+  if (!plan.targets.length) return { act: `Add ${plugin}`, scope: ' to Central Knot' };
+  const scope = plan.targets.length > 1 ? ` in ${plan.targets.length} tools` : ` in ${toolNames[plan.targets[0]!]}`;
+  return { act: plan.targets.some(takesPlugins) ? `Install ${plugin}` : `Put ${plugin}’s items`, scope };
+}
+/**
  * An item of the group: its kind's mark; its name, a link to its plugin's page (openPlugin; Back returns to Find's text and
  * the rows revealed, both kept in the view); its file mark; its plugin and marketplace; its text's excerpt or its description;
  * and an inline Install button outside `.ov-name-fit` that installs the plugin directly with Undo (pluginstate.ts installCatalogPlugin).
@@ -2565,12 +2579,15 @@ function catalogRow(t: Table, target: CatalogTarget) {
   const plan = catalogInstallState(item.source, item.plugin);
   const offWhy = acting() ?? (plan.canRun ? false : plan.reason);
   const disabled = typeof offWhy === 'string' ? (offWhy.includes(item.plugin) ? offWhy : `Install ${item.plugin}: ${offWhy}`) : offWhy;
+  const { act, scope } = catalogInstallWords(item.plugin, plan);
   const install = button({
-    variant: 'outline', size: 'micro', label: `Install ${item.plugin}`, name: `Install ${item.plugin} from ${item.marketName}`,
+    variant: 'outline', size: 'micro', label: act + scope, name: `${act}${scope}, from ${item.marketName}`,
     id: partId('catalog-install', hit.id), disabled,
     attrs: plan.canRun ? { title: plan.tip, 'aria-description': plan.tip } : {},
     onclick: (event: Event) => { event.stopPropagation(); void installCatalogPlugin(item.source, item.plugin); },
   });
+  // A long name gives way before the scope does: the label's two parts in the look a shortened name has (style.css .middle).
+  if (scope) install.querySelector('.btn-label')?.replaceChildren(h('span.middle', {}, h('span.middle-head', {}, act), h('span.middle-tail', {}, scope)));
   const openLink = h('button.inline-link.ov-catalog-open', {
     type: 'button', id: partId('catalog-open', hit.id),
     'aria-label': `Open ${item.plugin} from ${item.marketName}`,
@@ -3699,7 +3716,9 @@ function unusedBand(t: Table, shown: ItemRow[]) {
     disabled: writeOff(homeStops()) || state.usage.state === 'reading', attrs: endsOnHover('', forecast), onclick: () => turnTheseOff(clicks, skippedRows.map(rowKey)) }) : null;
   const fromCount = skippedRows.filter(row => unusedPluginSkip(row).from).length, alsoCount = skippedRows.length - fromCount;
   const skippedParts = [fromCount ? (fromCount === 1 ? '1 from a plugin' : `${fromCount} from plugins`) : '', alsoCount ? `${alsoCount} also in a plugin` : ''].filter(Boolean);
-  const scope = turn && skippedParts.length ? h('span.usage-scope', { id: 'unused-scope' }, `${off.length} in this action · ${skippedParts.join(', ')}`) : null;
+  // What the button leaves as it is; its own label already says how many it turns off.
+  const leaves = `${andList(skippedParts)} ${skippedRows.length === 1 ? 'is left as it is' : 'are left as they are'}`;
+  const scope = turn && skippedParts.length ? h('span.usage-scope', { id: 'unused-scope' }, leaves) : null;
   return shell(lead, scope ? h('span.band-act.usage-act', {}, scope, turn) : turn, toggleCounted, open ? h('div.usage-more', { id: 'unused-counted' }, more.map(line => h('p', {}, line))) : null);
 }
 

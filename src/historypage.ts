@@ -226,7 +226,7 @@ const kindOf = (event: HistoryEvent) => {
 };
 /** Display name of an entry: older `kind: 'everything'` entries map from their stored label to `autoAddName`. */
 const entryName = (event: HistoryEvent) => (event.kind === 'everything' ? autoAddName : event.item);
-/** Rows are grouped by day (day headings); each row shows its time, every row in one form (model.ts timesApart). */
+/** Rows are grouped by day (day headings); each row shows its time in minutes, every row in one form (model.ts timesApart). */
 const day = (iso: string) => {
   const date = new Date(iso);
   if (date.toDateString() === new Date().toDateString()) return 'Today';
@@ -347,7 +347,8 @@ export function historyPage() {
       } }),
       find ? button({ variant: 'ghost', size: 'micro', icon: 'x', name: 'Clear', id: 'history-find-clear', onclick: () => setFind('', true) }) : null),
     needle ? h('span.result-count', { id: 'history-find-count' }, `${listed.length} of ${ordered.length}`) : null);
-  const times = timesApart(listed.map(event => event.at));
+  // Two rows in one minute read alike: the list's order says which came first, and each time's hover says it to the second.
+  const times = timesApart(listed.map(event => event.at), Date.now(), false, false);
   const latestManage = (tool: HarnessId) => ordered.find(other => other.kind === 'managing' && other.managing?.tool === tool)?.id;
   const empty = listed.length ? null : emptyState('search-x', 'Nothing matches', `“${find.trim()}”`,
     button({ variant: 'outline', size: 'small', label: 'Clear Find', id: 'history-find-clear-empty', onclick: () => setFind('', true) }));

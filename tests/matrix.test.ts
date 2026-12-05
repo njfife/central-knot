@@ -2949,6 +2949,34 @@ test('Notices popover uses quiet Dismiss text links inside .notice-actions for b
   drawnTree = undefined;
 });
 
+test('A Find hit’s Install says what its plan does and where: installs where a tool takes plugins, puts the items alone where none does, adds a plugin already in a tool to Central Knot', async () => {
+  const { catalogInstallWords } = await import('../src/matrix.ts');
+  const plan = (targets: HarnessId[], what: 'on' | 'add' = 'on') => ({ canRun: true as const, what, targets, tip: '' });
+  const said = (from: Parameters<typeof catalogInstallWords>[1]) => { const { act, scope } = catalogInstallWords('audit-kit', from); return act + scope; };
+  assert.deepEqual([
+    said(plan(['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'])),
+    said(plan(['claude-cli', 'codex-cli'])),
+    said(plan(['codex-cli'])),
+    said(plan(['claude-cli', 'pi-cli'])),
+    said(plan(['pi-cli'])),
+    said(plan(['pi-cli', 'opencode-cli', 'antigravity-cli'])),
+    said(plan(['copilot-cli'], 'add')),
+    said(plan([], 'add')),
+    said({ canRun: false, reason: 'Kept out of every tool here.' }),
+  ], [
+    'Install audit-kit in 6 tools',
+    'Install audit-kit in 2 tools',
+    'Install audit-kit in Codex',
+    'Install audit-kit in 2 tools',
+    'Put audit-kit’s items in Pi',
+    'Put audit-kit’s items in 3 tools',
+    'Install audit-kit in Copilot CLI',
+    'Add audit-kit to Central Knot',
+    'Install audit-kit',
+  ]);
+  assert.deepEqual(catalogInstallWords('audit-kit', plan(['pi-cli'])), { act: 'Put audit-kit’s items', scope: ' in Pi' }, 'the reach is the part kept whole');
+});
+
 test('catalogGroup removes go-elsewhere note, warms marketplace view, renders inline Install outside .ov-name-fit, and installs/undoes with focus survival', async () => {
   installFiveToolFixture();
   const home = app.home!;
@@ -3042,8 +3070,10 @@ test('catalogGroup removes go-elsewhere note, warms marketplace view, renders in
     const badge = findNode(row, el => el.classList.contains('row-part'))!;
     const installBtn = findNode(row, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
     assert.ok(installBtn, 'catalogRow renders inline #catalog-install-* button');
-    assert.equal(textOf(installBtn), 'Install devkit');
-    assert.equal(installBtn.attrs['aria-label'], 'Install devkit from team');
+    assert.equal(textOf(installBtn), 'Install devkit in 2 tools');
+    assert.equal(installBtn.attrs['aria-label'], 'Install devkit in 2 tools, from team');
+    // Its reach is the label's tail, kept whole while a long plugin name gives way (style.css .middle).
+    assert.deepEqual(['middle-head', 'middle-tail'].map(name => textOf(findNode(installBtn, el => el.classList.contains(name)))), ['Install devkit', ' in 2 tools']);
     assert.equal(textOf(badge), 'team');
     assert.equal(findNode(nameFit, el => el === installBtn), undefined, 'Install button sits outside .ov-name-fit 40px wrapping box');
     assert.equal('disabled' in installBtn.attrs, false);
@@ -3602,6 +3632,7 @@ test('W13: catalogRow shows full-width wrapping destination scope (actionable, z
     assert.equal(findNode(row, el => el.classList.contains('ov-catalog-scope')), undefined, 'enabled Install omits visible .ov-catalog-scope');
     assert.equal(installBtn.attrs.title, 'Installs audit-kit (1 skill and hooks) in Claude Code and Codex; puts its eligible items in Pi. Undo reverses it.');
     assert.equal(installBtn.attrs['aria-description'], installBtn.attrs.title);
+    assert.deepEqual([textOf(installBtn), installBtn.attrs['aria-label']], ['Install audit-kit in 3 tools', 'Install audit-kit in 3 tools, from team-tools'], 'the label counts every tool the plan acts in');
     assert.ok(openBtn, 'renders hit-specific #catalog-open-* link');
     assert.equal(textOf(openBtn), 'Open audit-kit');
     assert.equal(openBtn.attrs['aria-label'], 'Open audit-kit from team-tools');
@@ -3641,6 +3672,7 @@ test('W13: catalogRow shows full-width wrapping destination scope (actionable, z
     const addBtn = findNode(addRow, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
     assert.equal(addBtn.attrs.title, 'Add audit-kit to Central Knot (already in Claude Code). Undo reverses it.');
     assert.equal(addBtn.attrs['aria-description'], addBtn.attrs.title);
+    assert.equal(textOf(addBtn), 'Add audit-kit to Central Knot', 'a plugin already in its one tool is added, not installed');
 
     // Stale source-A hit when only same-named source-B still lists audit-kit: Open preserves exact source A without falling back to B.
     (home as { readId?: number }).readId = 1141;

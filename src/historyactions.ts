@@ -278,10 +278,14 @@ export function librarySentence(
   }
 }
 
-/** What an entry's row shows in place of its action once that action was used (a found item taken in: its Undo). */
+/**
+ * What an entry's row shows in place of its action once that action was used, or a later switch reversed it (historypage.ts
+ * supersededSwitch). Undone for a found item taken in (its Undo), and for a change of only the tools it is kept out of, after
+ * which it stayed On (`exceptOnly`).
+ */
 export function doneWords(event: HistoryEvent): string {
-  if (tookIn(event)) return 'Undone';
-  return event.kind === 'off' ? 'Turned on since' : event.kind === 'on' ? 'Turned off since' : event.kind === 'deleted' ? 'Restored' : 'Undone';
+  if (tookIn(event) || event.exceptOnly) return 'Undone';
+  return event.kind === 'off' ? 'Turned back on' : event.kind === 'on' ? 'Turned back off' : event.kind === 'deleted' ? 'Restored' : 'Undone';
 }
 
 /** A found item taken in, by a click on Add (`found`, or `chosen` among copies that differed) or by Add found items automatically. */

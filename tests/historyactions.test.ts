@@ -202,7 +202,10 @@ test('A deletion offers Restore while the agent is deleted; every other entry of
 
 test('An entry whose action was used offers nothing, and its row says what became of it', () => {
   assert.equal(offered(entry({ kind: 'off', undoneBy: 'later' }), item({ on: false })), undefined);
-  assert.deepEqual(['off', 'on', 'deleted', 'edit'].map(kind => doneWords(entry({ kind: kind as 'off' }))), ['Turned on since', 'Turned off since', 'Restored', 'Undone']);
+  assert.deepEqual(['off', 'on', 'deleted', 'edit'].map(kind => doneWords(entry({ kind: kind as 'off' }))), ['Turned back on', 'Turned back off', 'Restored', 'Undone']);
+  // A switch that changed only which tools it is kept out of, while On (`exceptOnly`): its Undo put those tools back and the item
+  // stayed On either way, so it was not turned back on or off: Undone.
+  assert.deepEqual((['off', 'on'] as const).map(kind => doneWords(entry({ kind, cause: 'switch', exceptOnly: true, wasExcept: ['codex-cli'], nowExcept: ['pi-cli'] }))), ['Undone', 'Undone']);
   // A found item taken in, by Add or by Synchronize everything: its action is its Undo.
   assert.deepEqual([doneWords(entry({ kind: 'on', cause: 'found' })), doneWords(entry({ kind: 'on', cause: 'sync-everything' })), doneWords(entry({ kind: 'chosen' }))], ['Undone', 'Undone', 'Undone']);
 });

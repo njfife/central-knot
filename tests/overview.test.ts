@@ -954,7 +954,7 @@ test('first-setup Synchronize everything keeps its banner concise without a fold
   }
 });
 
-test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessage picks full, sentence-1-plus-mark (.message-more), or mark-only (.message-cut)', () => {
+test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessage picks full, sentence-1-plus-mark (.message-more), or sentence 1 as far as it fits beside the mark (.message-cut)', () => {
   const box = makeElement('div') as FakeNode & { scrollWidth: number; clientWidth: number };
   const mark = makeElement('span') as FakeNode & { hidden: boolean };
   const classes = new Set<string>();
@@ -984,9 +984,8 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
     assert.ok(btn, 'keyboard-readable infoMark button rendered in #message-mark');
     assert.equal(btn!.attrs['aria-label'], 'About status message');
     assert.equal(btn!.attrs['aria-describedby'], 'message-mark-btn-card');
-    const markWord = findNode(btn!, el => el.className.split(/\s+/).includes('message-mark-label'));
-    assert.equal(textOf(markWord), 'Message', 'cut mark carries visible Message label');
-    assert.equal(markWord?.attrs['aria-hidden'], 'true', 'visible Message label stays aria-hidden so aria-label stays About status message');
+    assert.deepEqual([findNode(btn!, el => el.className.split(/\s+/).includes('message-mark-label')), textOf(btn!)], [undefined, ''],
+      'the mark is the (i) alone, named About status message: no Message label in place of the message’s own words');
     assert.equal(textOf(card), full);
     assert.equal(card!.attrs.role, 'tooltip', 'text-only status card keeps role="tooltip"');
 
@@ -1002,7 +1001,7 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
     fitStatusMessage();
     assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [true, false]);
 
-    // Sentence 1 itself clips -> .message-cut (mark alone, no cut words).
+    // Sentence 1 itself clips -> .message-cut (sentence 1 cut with … beside the mark: style.css).
     Object.assign(first, { scrollWidth: 240, clientWidth: 180 });
     fitStatusMessage();
     assert.deepEqual([box.classList.contains('message-more'), box.classList.contains('message-cut')], [false, true]);
