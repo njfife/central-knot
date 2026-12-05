@@ -528,9 +528,10 @@ export interface Change {
   /** Whether the page showed it On: a change made from an older read is refused if that no longer holds. */
   seenOn?: boolean;
   /**
-   * A tool's line's switch on the item (matrix.ts libraryHarnessSwitch), on a tool's tab or in the Library: its pass writes or removes
-   * copies in that tool alone, and in the tools that read its folder (librarypass.ts PassOptions writeIn, readersToo), and its
-   * History entry keeps it, so its Undo does the same (HistoryEvent writeIn).
+   * The one tool this click writes or removes copies in (librarypass.ts PassOptions writeIn), kept by its History entry so its Undo
+   * does the same (HistoryEvent writeIn): a tool's line's switch on the item (matrix.ts libraryHarnessSwitch), on a tool's tab or in
+   * the Library, with the tools that read its folder (readersToo); and a plugin's items run held to one tool, without them
+   * (pluginlibrary.ts ItemsAsk writeIn: marketplaces.ts turn).
    */
   writeIn?: HarnessId;
   /** A library item: the version to make current (its hash), in every harness the item is on in. */
@@ -696,7 +697,10 @@ export interface HistoryEvent {
   exceptOnly?: true;
   /** 'on' (`cause` 'switch', one tool): managed tools that also read that tool's skills folder at the click (skills.ts readers). */
   alsoRead?: HarnessId[];
-  /** 'on' / 'off' (`cause` 'switch') made by a tool's line's switch (Change writeIn): the tool it wrote in, where its Undo writes too. */
+  /**
+   * Made by a pass held to one tool (librarypass.ts PassOptions writeIn: a tool's line's switch, a plugin's items run held to one
+   * tool, or such an entry's own Undo): the tool it wrote in, where its action writes too.
+   */
   writeIn?: HarnessId;
   /**
    * A library item's: what made it happen, read by historyactions.ts alone. `switch`: the person's switch ('on' / 'off'). `found`:

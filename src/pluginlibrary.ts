@@ -224,6 +224,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const preProblems = new Map(openedBefore.filter(({ problem }) => !!problem).map(({ kind, problem }) => [kind, problem!]));
   const existed = openedBefore.filter(({ problem }) => !problem).flatMap(({ kind, library }) => Object.values(library.items).filter(item => !item.deleted).map(item => ({ kind, item })));
   const before = existed.filter(({ item }) => item.source === entry.id), named = 'into' in ask ? ask.into : 'outOf' in ask ? ask.outOf : ask.read;
+  const heldTo = 'read' in ask ? undefined : ask.writeIn;
   const brought = 'into' in ask || ('read' in ask && ask.bring) ? named : [], only = 'into' in ask ? ask.only : undefined;
   const recorded = (await recordedIds(context.home)).ids, plain = files.files && !('outOf' in ask) ? await readPlugin(files.files, entry, files.commitAt, recorded, [], brought, files.parsed) : [];
   // His items of the same content put the plugin in each tool they are wanted in, as its own items do. What Put only makes beside
@@ -274,12 +275,12 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     if (preProblem) stopKind(only.kind, preProblem);
     else await onlyRun(ctx, tools, read, only, 'into' in ask ? ask.into[0]! : undefined, passed, clickIn, preProblems);
   } else if (!only) for (const kind of sourceKinds()) {
-    const read = reads.find(each => each.kind === kind.kind.kind), writeIn = 'read' in ask ? undefined : ask.writeIn;
+    const read = reads.find(each => each.kind === kind.kind.kind);
     const willTouch = !!read || (!('read' in ask) && !taken);
     const preProblem = willTouch ? preProblems.get(kind.kind.kind) : undefined;
     if (preProblem) { stopKind(kind.kind.kind, preProblem); break; }
-    if (read && !passed(kind.kind.kind, await kind.apply(ctx, tools, [], { source: read, ...(writeIn ? { writeIn } : {}) }))) break;
-    if (!('read' in ask) && !taken && !(await clickIn(kind, undefined, writeIn))) break;
+    if (read && !passed(kind.kind.kind, await kind.apply(ctx, tools, [], { source: read, ...(heldTo ? { writeIn: heldTo } : {}) }))) break;
+    if (!('read' in ask) && !taken && !(await clickIn(kind, undefined, heldTo))) break;
   }
   const openedAfter = await openLibraries(ctx);
   const after = linkedIn(openedAfter, entry.id);
@@ -304,6 +305,9 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     if (history) return [{ kind, key: item.key, on: item.on, except: item.except, entry: history }];
     const was = existed.find(each => each.kind === kind && each.item.key === item.key)?.item, placed = placedIn && isOnly(only!, { kind, item }) ? { placedIn } : {};
     if (was && was.on === item.on && was.except.join() === item.except.join() && was.unplaced === item.unplaced && !placed.placedIn) return [];
+    // One a run held to one tool made, wanted in another tool too: its Undo takes it out of that tool alone; what the read owes elsewhere stays owed.
+    const elsewhere = !was && heldTo && item.on && itemTools(tools).some(tool => tool !== heldTo && wantedIn(item, tool));
+    if (elsewhere) return [{ kind, key: item.key, on: true, except: [...new Set([...item.except, heldTo])] }];
     return [{ kind, key: item.key, on: !!was?.on, except: was?.except ?? item.except, ...(!was || was.unplaced ? { unplaced: true as const } : {}), ...placed }];
   });
   // Why none is on in a tool, from what this run knows (no other look): its names not brought in (an unreadable one in the read,

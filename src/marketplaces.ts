@@ -927,7 +927,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const freshEligible = what === 'on' && !tool && !only && !before;
     // A click that adds to one tool (a box ticked for it: a line's Put its <kinds> here, Put all of its items here or Put only, the
     // box on a plugin's page) or is that tool's own Off writes in that tool alone, its Undo too; Sync brings other tools' copies along.
-    const heldTo = tool && (checked || what === 'let-in' || what === 'tool-off') ? tool : undefined;
+    const heldTo = tool && (what === 'let-in' || what === 'tool-off') ? tool : undefined;
     const items = itemsIn.length && !ran.stopped ? await turnItems(entry.source, marketName, after, offAll || (what === 'keep-out' && !after.on) ? 'off' : what, itemsIn, put, freshEligible, heldTo) : undefined;
     // Put only whose item didn't land in its tool changes nothing: what its run did is put back, and its entry isn't recorded. What
     // couldn't be put back (that pass stopped, or failed in its tool) stays the click's: its entry recorded, its Undo offered, and why said.

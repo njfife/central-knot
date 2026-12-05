@@ -30,6 +30,7 @@ import { mergeAgent } from './merge.ts';
 import { partsHolding, pluginHolds, type ThroughWhichPlugin } from './plugins.ts';
 import { agentsKeptIn, type AgentTool } from './presence.ts';
 import { errorCode, exists, folderAccess, recoverParked, removeFileChecked, syncGate, writeAccess, writeFileChecked } from './share.ts';
+import { rootProblem } from './skillfiles.ts';
 import { followCopy, isDisabled, readSwitchFile } from './skillswitch.ts';
 import { sourceFacts } from './sources.ts';
 import type { ShareContext } from './share.ts';
@@ -78,7 +79,9 @@ async function readDisk(context: ShareContext, managed: HarnessId[], library: Ki
     for (const key of read.skills) disk.skills.get(tool)?.add(key);
     const locked = `${nameOf(tool)}’s ${agentsKeptIn[tool]} (${folder}) can’t be written. `
       + `Once the folder’s permissions let it, ${nameOf(tool)} catches up when sync runs.`;
-    if (await exists(folder) && await folderAccess(context, folder, constants.W_OK).then(() => false, () => true)) disk.locked.set(tool, { why: locked });
+    const pinned = await pinnedFolder(context, tool);
+    if (pinned) disk.locked.set(tool, { why: pinned });
+    else if (await exists(folder) && await folderAccess(context, folder, constants.W_OK).then(() => false, () => true)) disk.locked.set(tool, { why: locked });
     for (const [key, path] of read.unreadable) {
       const what = key === '*' ? `${agentsKeptIn[tool]} ${path}` : `file for this agent (${path})`;
       if (key === '*') disk.unreadPaths!.set(tool, path);
@@ -155,6 +158,13 @@ function cannotTake(disk: AgentDisk, managed: HarnessId[], item: Wanted, tool: H
   return (hasCopy ? undefined : agentHeld(disk, managed, item, tool)) ?? disk.locked.get(tool)?.why;
 }
 
+/**
+ * Why a harness's agents folder is never written, where it is its skills folder (Pi's) and that folder is a link or the same folder
+ * as another tool's or the shared one: the skills writer's own check (skillfiles.ts rootProblem), so its agents are held there as its
+ * skills are, and nothing a crash left there is finished from here.
+ */
+const pinnedFolder = (context: ShareContext, tool: AgentTool) => (agentsKeptIn[tool] === 'skills folder' ? rootProblem(context, tool) : Promise.resolve(undefined));
+
 // ---------- The agents' Kind ----------
 
 /** Agents as a kind of item (librarypass.ts Kind): one file per agent in each harness's agents folder (Pi's: its skills folder). */
@@ -170,7 +180,7 @@ export const agentKind: Kind<SharedAgent, AgentEntry, AgentDisk> = {
   store: (context, item, hash, agent) => storeVersion(context, item.key, hash, agent),
   readVersion,
   hashOf: agentHash,
-  recover: (context, tool) => recoverParked(agentsFolder(context, tool as AgentTool)),
+  recover: async (context, tool) => { if (!(await pinnedFolder(context, tool as AgentTool))) await recoverParked(agentsFolder(context, tool as AgentTool)); },
   read: readDisk,
   contentOf: entry => entry.agent,
   // A harness's own part is its whole file: a version writes only the name, description and prompt into it.

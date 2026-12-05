@@ -716,6 +716,8 @@ interface Pass extends AnyLook {
   shelf: Shelf<unknown>;
   /** The harnesses this pass writes or removes copies in, where it is held to some (PassOptions writeIn, readersToo). */
   within?: HarnessId[];
+  /** The one harness it is held to (PassOptions writeIn): every History entry it makes carries it (logItem), so its action is held there too. */
+  writeIn?: HarnessId;
   /** The record as last saved, to save it again only when it changed. */
   saved: string;
   /** What was asked of this pass for each item (a click, or Pull), as the History entry it becomes. */
@@ -805,7 +807,7 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const asRead = context.kept && new Map(look.disk.unseen); // before this pass's guards note more on it (guardFolders)
   const store = (item: LibraryItem, hash: string, content: unknown) => kind.store(context, item, hash, content as C);
   const within = options.writeIn ? [options.writeIn, ...(options.readersToo ? look.disk.folderReaders?.(options.writeIn) ?? [] : [])] : undefined;
-  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, within, asked: new Map(), giveBack: new Map(), told: !!options.told,
+  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, within, writeIn: options.writeIn, asked: new Map(), giveBack: new Map(), told: !!options.told,
     takenIn: [], sourced: new Map(), results: [], unread: options.background ? [] : undefined, notices: [], writes: 0, made: [], followed: new Map() };
   await deletionsTold(pass);
   await letGo(pass, pass.recorded);
@@ -1142,7 +1144,8 @@ function logItem(pass: Pass, item: LibraryItem, made: Plan, slot: Partial<Record
     // A switch's entry says the version it left (`taken`, once this pass is carried out), so its Undo is offered only while it still is.
     const switched = (entry.kind === 'on' || entry.kind === 'off') && !entry.winner ? { version: taken } : {};
     const filled = !entry.losers && fill ? did[fill] : [];
-    const id = log({ ...entry, ...switched, losers: entry.losers ?? before(filled), ...(tookFrom.length ? { tookFrom } : {}), ...(gaveBack.length ? { gaveBack } : {}) }, filled);
+    const held = pass.writeIn ? { writeIn: pass.writeIn } : {};
+    const id = log({ ...entry, ...switched, ...held, losers: entry.losers ?? before(filled), ...(tookFrom.length ? { tookFrom } : {}), ...(gaveBack.length ? { gaveBack } : {}) }, filled);
     // What Synchronize everything took in is no click's: its notice says it, and no click's Undo undoes it.
     if (entry.cause === 'sync-everything') pass.takenIn.push({ key: item.key, name: item.name, foundIn: entry.foundIn ?? [], history: id });
     else pass.made.push(id);
@@ -1264,7 +1267,8 @@ export async function restoreAll<C, E extends Seen, D extends Disk<E>>(
   });
   const passed = found.filter(past => !asked.some(each => each.past === past)).map(past => past.id);
   if (!asked.length) return { results: [], writes: 0, reloads: [], undid, passed };
-  // Entries a tool's line's switch made (HistoryEvent writeIn): their Undo writes where they did, and is recorded so in turn.
+  // Entries a pass held to one tool made (HistoryEvent writeIn: a tool's line's switch, a plugin's items run held to one tool):
+  // their Undo writes where they did, with the tools reading its folder, and is recorded so in turn.
   const writeIn = asked.every(({ past }) => past.writeIn && past.writeIn === asked[0]!.past.writeIn) ? asked[0]!.past.writeIn : undefined;
   const done = await runPass(kind, context, tools, asked.map(({ change }) => (writeIn ? { ...change, writeIn } : change)),
     { only: new Set(asked.map(({ change }) => change.key)), ...(writeIn ? { writeIn, readersToo: true as const } : {}) });
@@ -1566,7 +1570,8 @@ async function fromSourceStep(pass: Pass, read: SourceRead<unknown>): Promise<Se
       else delete made.stagedByPutOnly;
       pass.library.items[key] = made;
       if (made.hash !== entry.hash) await setCurrent(pass.shelf, made, { hash: entry.hash, at: read.commitAt, from: origin }, entry.content);
-      pass.asked.set(key, made.on ? { kind: 'on', cause: 'source', link, fill: 'written' } : { kind: 'off', cause: 'source', link });
+      // Made On by a pass held to one tool, it is on in that tool alone so far: its entry says so (`only`), as a switch's would.
+      pass.asked.set(key, made.on ? { kind: 'on', cause: 'source', link, fill: 'written', ...(pass.writeIn ? { only: pass.writeIn } : {}) } : { kind: 'off', cause: 'source', link });
       await keepSourceOwn(pass, made, entry);
     } else if (answer === 'link' || answer === 'same') {
       Object.assign(item!, { source: read.id, seen: entry.hash } satisfies Partial<LibraryItem>);

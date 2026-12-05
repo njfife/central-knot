@@ -181,7 +181,7 @@ const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?
  * it is doing, then its result with its Undo (resultLine: pluginstate.ts LineResult). Every button waits its turn in the page's list
  * (turnFromLine). On a tool's tab (`t.tool`) every line acts on the tool it names alone, as in the Library, but for one thing: a
  * whole plugin's Off (a `turn`, or a whole-plugin switch) is applied at once by that tool's own setting (switchPluginItem `byTool`).
- * `t`: the table a plugin's row is drawn in, whose details a placement keeps open (keepOpenAcross: Put only, Put all of its items here).
+ * `t`: the table a plugin's row is drawn in, whose details a placement keeps open (keepOpenAcross: Put only, Put its <kinds> here, Put all of its items here).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t?: Table) {
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
@@ -246,19 +246,22 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   }
   if (control.control === 'button') {
     const { act, only } = control;
+    // A placement on a plugin's own row gives its items rows of their own: the details stay open on its item's (keepOpenAcross).
+    const keepOpen = (placing: LineAim['act'], pressed: 'line' | 'line-all') => (placing === 'place' && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool, pressed) : undefined);
     if (singleItem) {
       const tip = t && !t.tool ? (typeof off === 'string' ? off : control.title) : undefined;
       controls.push(h('span.tool-switch', tip ? { title: tip } : {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, 'Off'),
         toggle({ on: false, label: control.label, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
-          onchange: () => turnFromLine(aim(act, only), t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool) : undefined) })));
+          onchange: () => turnFromLine(aim(act, only), keepOpen(act, 'line')) })));
     } else {
-      const link = smallAction(control.label, elId('line', row, facts.tool), () => turnFromLine(aim(act)), '.details-tool-alt.details-tool-act', off);
+      const link = smallAction(control.label, elId('line', row, facts.tool), () => turnFromLine(aim(act), keepOpen(act, 'line')), '.details-tool-alt.details-tool-act', off);
       if (!off) link.title = control.title;
       links.push(link);
     }
     if (control.alt) {
-      const altAct = control.alt.act ?? act, keepOpen = altAct === 'place' && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool) : undefined;
-      const altLink = smallAction(control.alt.label, elId('line-all', row, facts.tool), () => turnFromLine(aim(altAct), keepOpen), '.details-tool-alt.details-tool-whole', off);
+      const altAct = control.alt.act ?? act;
+      const altLink = smallAction(control.alt.label, elId('line-all', row, facts.tool), () => turnFromLine(aim(altAct), keepOpen(altAct, 'line-all')),
+        '.details-tool-alt.details-tool-whole', off);
       if (!off) altLink.title = control.alt.title;
       links.push(altLink);
     }
@@ -350,11 +353,12 @@ function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
  * runLine `afterRead`): the details open on the plugin's row open on the item's row instead, only while the plugin's row is still the
  * one opened (as it was at the press), on that visit and home, the plugin's row folded into the item's, and the item's row drawn in
  * the current table; if Library Find still holds a stale answer carrying the old row id, it defers until the refreshed answer lands.
- * The focus the pressed button had goes to its line's Undo (or another surviving control in the row), and its result is brought into view.
+ * The focus the pressed button had (`pressed`: its id's start, `line` or `line-all`) goes to its line's Undo (or another surviving
+ * control in the row), and its result is brought into view.
  */
-function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
+function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId, pressed: 'line' | 'line-all' = 'line'): () => void {
   const from = idOf(row), key = libraryKeyOf(row), kind = kindOf(row), to = rowId(kind, key), visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
-  const fromBtnId = elId('line', row, tool), name = nameOf(row);
+  const fromBtnId = elId(pressed, row, tool), name = nameOf(row);
   return () => {
     const cur = currentTableFor(t), view = t.view;
     if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return;

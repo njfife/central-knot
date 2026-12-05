@@ -52,7 +52,10 @@ export interface PluginOp {
    * a plugin-on (the tool's own setting), which puts back no plugins record, since its Off wrote none; or an items-back.
    */
   toolOff?: true;
-  /** For items-back: the one tool its turn's items run wrote in (marketplaces.ts turn), where its Undo writes too (itemsBack `writeIn`). */
+  /**
+   * For items-back: the one tool its turn's items run wrote in (marketplaces.ts turn), where its Undo writes too (itemsBack
+   * `writeIn`); always its own `tool`, named alone in `tools` (main's check: marketplaces.ts isHeld).
+   */
   writeIn?: HarnessId;
   /** For items-back: the tools its turn reported on (marketplaces.ts turn), which its Undo reports on; none: every tool with no installer. */
   tools?: HarnessId[];

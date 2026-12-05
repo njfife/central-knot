@@ -2190,6 +2190,31 @@ test('Put only on a plugin’s row keeps its details open: the row the item gets
   });
 });
 
+test('Put all on a plugin’s row keeps its details open as Put only does, and the focus it had goes to its line’s Undo', async () => {
+  await withLiveLibraryDom(async () => {
+    const pluginItems = kitOnlyInClaude(65);
+    noClicks();
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 65, outcome: undefined, busy: undefined });
+    openKind('skills');
+    const from = 'skills-kit@team/triage';
+    findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+    await new Promise(done => setImmediate(done));
+    const all = findById(libraryTable() as unknown as FakeNode, `line-all-${from}-pi-cli`)!;
+    assert.equal(textOf(all), 'Put all of kit’s items here');
+    all.focus();
+    nextTurnPlugin = async () => ({ done: [{ tool: 'pi-cli', plugin: 'kit', report: { tool: 'pi-cli', outcome: 'installed', changed: true, message: '1 of its 1 items is on in Pi.', runs: [] } }],
+      back: [{ source: '/market', marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'], writeIn: 'pi-cli' }] });
+    nextRefresh = async () => triagePutInCopilot(pluginItems, 66);
+    try {
+      press(all);
+      await settled();
+      const tree = libraryTable() as unknown as FakeNode;
+      assert.deepEqual([!!findAll(tree, el => el.attrs['data-key'] === from).length, findAll(tree, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded']], [false, 'true']);
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'line-undo-skills-triage-pi-cli', 'the focus goes to Pi’s line’s Undo');
+    } finally { nextTurnPlugin = undefined; nextRefresh = undefined; pluginsView = null; retire('kit'); }
+  });
+});
+
 test('Put only on a plugin’s row whose details he closed while it ran leaves the Library’s row closed', async () => {
   await withLiveLibraryDom(async () => {
     const pluginItems = kitOnlyInClaude(63);
