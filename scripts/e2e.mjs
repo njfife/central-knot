@@ -3185,15 +3185,15 @@ async function openedRowShots(a, name, focus = '.ov-row[aria-expanded="true"]') 
 // ancestor cuts. A control a scroll area can bring into view is reachable there, but that scroll area's own viewport must
 // still be visible within every clipping boundary outside it, up to the window. Also each region that scrolls sideways,
 // and each bar the app's own fitting (dom.ts fitBars) marks as still too wide.
-// Empty when everything fits.
-const CUT_OFF = `(() => {
+// Empty when everything fits. cutOff(selector) measures the elements `selector` finds in place of those controls.
+const cutOff = (selector = 'button, [role="switch"], input:not(.hidden-input), .chip, .ov-tool-head, .plugin-tool-name') => `(() => {
   const out = [];
   const label = node => node.id || node.getAttribute('aria-label') || (node.textContent || '').trim().slice(0, 40) || String(node.className);
   const inside = (box, edge, axis) => axis === 'x' ? box.left >= edge.left - 1 && box.right <= edge.right + 1 : box.top >= edge.top - 1 && box.bottom <= edge.bottom + 1;
   const overflow = (style, axis) => style[axis === 'x' ? 'overflowX' : 'overflowY'];
   const scrolls = (node, style, axis) => ['auto', 'scroll'].includes(overflow(style, axis)) && (axis === 'x' ? node.scrollWidth > node.clientWidth + 1 : node.scrollHeight > node.clientHeight + 1);
   const view = { left: 0, right: innerWidth, top: 0, bottom: innerHeight };
-  for (const node of document.querySelectorAll('button, [role="switch"], input:not(.hidden-input), .chip, .ov-tool-head, .plugin-tool-name')) {
+  for (const node of document.querySelectorAll(${JSON.stringify(selector)})) {
     const own = node.getBoundingClientRect();
     if (own.width < 2 || own.height < 2) continue;
     // What must be visible on each axis: the control itself, until a scroll area can bring it into view; then that area.
@@ -3219,6 +3219,14 @@ const CUT_OFF = `(() => {
   }
   return out;
 })()`;
+const CUT_OFF = cutOff();
+/**
+ * The reload steps' fold (matrix.ts reloadLines) as drawn, in a header's result or a band: its label, the lines that label takes,
+ * and what CUT_OFF finds with the fold's summary measured in place of the controls (they leave summaries out). Null where none is drawn.
+ */
+const RELOAD_FOLD = `(toggle => toggle && { label: toggle.textContent.trim(),
+  lines: (range => { range.selectNodeContents(toggle.firstChild); return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size; })(document.createRange()),
+  cut: ${cutOff('#outcome-reloads-toggle')} })(document.getElementById('outcome-reloads-toggle'))`;
 
 /**
  * On Plugins, each place a click's result is said in words (a row's or a plugin page's note, pluginparts.ts clickNote; the
@@ -4822,7 +4830,7 @@ async function practiceFlow() {
     await sizeTo(a, ...SMALLEST);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     const withProblem = await profileSentenceWhole(a, 'Incident · changed');
-    check('at 860 with sidebar open, problem line wraps whole beside folded Reload steps in the 48px header with no Row-2 profile strip',
+    check('at 860 with sidebar open, problem line wraps whole beside the closed How to reload fold in the 48px header with no Row-2 profile strip',
       withProblem.ok && await a.exists('#header .problem-line') && await a.exists('#header #outcome-reloads-fold, #header .reload-list'),
       withProblem);
     await shotAt860('profile-with-problem-and-chips-860-light');
@@ -5903,12 +5911,12 @@ async function practiceFlow() {
   check('release-notes reached Claude Code from Codex', readFileSync(join(practice, '.claude/agents/release-notes.md'), 'utf8').includes('Group them as Added, Changed and Fixed.'));
   check('code-reviewer reached Codex as TOML', taken[2].includes('developer_instructions = """'));
   same('taken in, they are On, and the two Adds, one soon after the other, are said once with 2 reload steps folded',
-    [await switchOn(a, 'agents', 'code-reviewer'), await a.text('#header [data-outcome] .band-text'), (await a.text('#header #outcome-reloads-toggle'))?.trim()],
-    [true, '2 agents are on: code-reviewer and release-notes.', 'Reload steps (2)']);
+    [await switchOn(a, 'agents', 'code-reviewer'), await a.text('#header [data-outcome] .band-text'), await a.run(RELOAD_FOLD)],
+    [true, '2 agents are on: code-reviewer and release-notes.', { label: 'How to reload 2 tools', lines: 1, cut: [] }]);
   await a.click('#header #outcome-reloads-toggle');
-  same('opening Reload steps (2) shows Copilot CLI and Codex plain instructions',
-    await a.all('#header #outcome-reloads-fold .reload-row-text'),
-    ['In Copilot CLI, start a new session.', 'In Codex, start a new session.']);
+  same('opening How to reload 2 tools keeps its label whole and shows Copilot CLI and Codex plain instructions',
+    [await a.run(RELOAD_FOLD), await a.all('#header #outcome-reloads-fold .reload-row-text')],
+    [{ label: 'How to reload 2 tools', lines: 1, cut: [] }, ['In Copilot CLI, start a new session.', 'In Codex, start a new session.']]);
   await a.click('#header #outcome-reloads-toggle');
   // Off takes the agent out of every harness. Central Knot keeps it: its row stays, off, with its description; On (here the
   // result's Undo) writes every harness's file back byte for byte, Claude Code's own fields included.
@@ -10747,10 +10755,22 @@ async function pluginRowsFitFlow() {
     5: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Puts items in'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Puts items in']],
     6: [['Claude Code', 'Claude', 'Claude', 38, 'Installs plugin'], ['Copilot CLI', 'Copilot', 'Copilot', 38, 'Installs plugin'], ['Codex', 'Codex', 'Codex', 35, 'Installs plugin'], ['Pi', 'Pi', 'Pi', 27, 'Puts items in'], ['OpenCode', 'OpenCode', 'OpenCode', 56, 'Puts items in'], ['Antigravity', 'Antigravity', 'Antigravity', 57, 'Puts items in']],
   };
-  const TOOL_BOX_HELP = 'Whole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported (dotted unplug).\nPlugin items (item-only tools): tick to put items in; untick to take them out.';
-  const EVERY_CARD_BASE = `Switch: On adds to eligible tools; Off turns it off in tools that can switch it (striped: some tools off or kept out).\n${TOOL_BOX_HELP}`;
-  const everyCard = tools => `${EVERY_CARD_BASE}\nColumns: ${tools.map(([full]) => full).join(', ')}.`;
-  const columnsCard = tools => `${TOOL_BOX_HELP}\nColumns: ${tools.map(([full]) => full).join(', ')}.`;
+  // The Plugin (?) card's lines where a switch can act (pluginspage.ts SWITCH_LINES); Select's and a read-only list's (?) has none
+  // of them (no box can be ticked there). Each card ends with the key (legend), read apart by cardShows.
+  const EVERY_CARD_BASE = ['On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.', 'Off: off where Central Knot can switch it; it stays installed where a tool allows.',
+    'Whole plugin (plugin tools): tick to install or turn on; untick to turn off.', 'Plugin items (item-only tools): tick to put items in; untick to take them out.'].join('\n');
+  const columnsLine = tools => `Columns: ${tools.map(([full]) => full).join(', ')}.`;
+  const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // checkCard reads textContent: the lines, then the key's words run together after them.
+  const everyCard = tools => new RegExp(`^${escaped(`${EVERY_CARD_BASE}\n${columnsLine(tools)}`)}`);
+  const columnsCard = tools => new RegExp(`^${escaped(columnsLine(tools))}`);
+  /** The lines an open (?) card shows (innerText, the key left out) and its key's words, item by item. */
+  const themed = async (look, name) => { await theme(look); await a.settle(); await a.shot(name); await theme('light'); await a.settle(); };
+  const cardShows = id => a.run(`(() => {
+    const card = document.getElementById('${id}-card'), key = card?.querySelector('.plugin-legend');
+    return { text: [...(card?.querySelectorAll('.info-line') ?? [])].filter(el => el.checkVisibility()).map(el => el.innerText.trim()).join('\\n'),
+      key: [...(key?.querySelectorAll('.legend-item') ?? [])].map(el => el.lastChild?.textContent.trim()) };
+  })()`);
   const readHeaders = (iconsOnly = false) => a.run(`(() => {
     const shown = el => !!el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
     return {
@@ -10979,21 +10999,40 @@ async function pluginRowsFitFlow() {
     }
     if (tools === 6) {
       await sizeTo(a, 1316, 819); await sidebarOpen(true); await parkPointer();
-      same('with 6 tools, the key shows the centered dash for Can’t go there and drops Out of date when rows name Update', await a.run(`(() => {
-        const legend = document.querySelector('.plugin-legend');
+      // The key is in the Plugin heading's (?) card (Tool columns (?) on a list no switch can act on, shown while there is a key).
+      const keyMark = canWriteRealHome ? 'plugin-switch-info' : 'plugin-columns-info';
+      await a.click(`#${keyMark}`);
+      same('with 6 tools, the key in the Plugin heading’s (?) shows the centered dash for Can’t go there and drops Out of date when rows name Update, and none is under the list', await a.run(`(() => {
+        const legend = document.querySelector('#${keyMark}-card .plugin-legend');
         const cannot = legend?.querySelector('.legend-cell.cell-cannot .cannot-dash');
         const cr = cannot?.getBoundingClientRect();
         return {
           hasCannot: !!legend && legend.textContent.includes('Can’t go there'),
           cannotDash: !!cannot && cannot.textContent.trim() === '–' && !!cr && cr.width > 0 && cr.height > 0,
           hasOutdated: !!legend && legend.textContent.includes('Out of date'),
+          underList: [...document.querySelectorAll('.plugin-legend')].filter(el => !el.closest('.info-card')).length,
         };
-      })()`), { hasCannot: true, cannotDash: true, hasOutdated: false });
-      if (canWriteRealHome) {
-        await a.click('#plugin-switch-info');
-        const namedCardText = await a.run(`document.getElementById('plugin-switch-info-card')?.innerText.trim()`);
-        await a.press('Escape');
-        same('when tool names are visible at 1316, Plugin (?) omits the Columns list', namedCardText, EVERY_CARD_BASE);
+      })()`), { hasCannot: true, cannotDash: true, hasOutdated: false, underList: 0 });
+      if (canWriteRealHome) same('when tool names are visible at 1316, Plugin (?) omits the Columns list', (await cardShows('plugin-switch-info')).text, EVERY_CARD_BASE);
+      if (shots) await themed('dark', 'plugins-key-card-1316-dark');
+      await a.press('Escape');
+      if (shots) {
+        await a.run(`(() => { const box = document.getElementById('plugins-scroll'); box.scrollTop = box.scrollHeight; })()`);
+        await themed('dark', 'plugins-list-end-1316-dark');
+        await a.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
+      }
+      if (canWriteRealHome && await a.run(`!!document.getElementById('plugins-select') && !document.getElementById('plugins-select').disabled`)) {
+        // In Select, with tool names showing, the heading's (?) is there for the key: no stripe (no switch is drawn), no ticking words.
+        await a.click('#plugins-select');
+        const selectMark = await a.run(`!!document.getElementById('plugin-columns-info')?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`);
+        if (selectMark) await a.click('#plugin-columns-info');
+        const selectCard = selectMark ? await cardShows('plugin-columns-info') : null;
+        if (shots && selectMark) await themed('dark', 'plugins-select-key-card-1316-dark');
+        // Escape closes the card first; with no card open it would end Select itself.
+        if (selectMark) await a.press('Escape');
+        same('in Select at 1316 with tool names showing, the heading’s (?) is shown and its card is the key alone',
+          [selectMark, selectCard?.text, selectCard?.key.includes('Can’t go there'), selectCard?.key.includes('On in some tools')], [true, '', true, false]);
+        if (await a.exists('#plugins-select-done')) await a.click('#plugins-select-done');
       }
     }
     if (tools === 6 && canWriteRealHome) {
@@ -11036,7 +11075,23 @@ async function pluginRowsFitFlow() {
       await sizeTo(a, 860, 560); await sidebarOpen(false); await parkPointer();
       if (canWriteRealHome && await a.exists('#plugin-switch-info')) {
         await a.click('#plugin-switch-info');
-        const railCardText = await a.run(`document.getElementById('plugin-switch-info-card')?.innerText.trim()`);
+        const railCardText = (await cardShows('plugin-switch-info')).text;
+        if (shots) await themed('light', 'plugins-key-card-860-light');
+        // The longest key there can be (every mark legend() names, its words as they are) fits the card at 860×560: each item
+        // within the card's sides and the card within the window. No fixture shows every mark at once, so its items are added to
+        // the drawn key for the measure, and taken out again.
+        same('at 860×560 the key with every mark fits inside the Plugin (?) card', await a.run(`(() => {
+          const key = document.querySelector('#plugin-switch-info-card .plugin-legend'), item = key?.querySelector('.legend-item');
+          if (!key || !item) return 'no key';
+          const words = ['On in some tools', 'Goes in at the next automatic check', 'Waits to be moved: parts from an earlier version', 'Not brought by itself: off in a tool’s own settings',
+            'Not in that tool, though on: click its box to add it', 'Off there, kept installed', 'Still there, though off or kept out', 'Unknown: its record can’t be read'];
+          const added = words.map(text => { const copy = item.cloneNode(true); copy.lastChild.textContent = text; key.prepend(copy); return copy; });
+          const card = document.getElementById('plugin-switch-info-card').getBoundingClientRect();
+          const inside = added.every(el => { const r = el.getBoundingClientRect(); return r.left >= card.left - 1 && r.right <= card.right + 1; });
+          const result = { inside, inWindow: card.top >= 0 && card.bottom <= innerHeight };
+          added.forEach(el => el.remove());
+          return result;
+        })()`), { inside: true, inWindow: true });
         await a.press('Escape');
         same('at 860 rail where short tool names show on the heads, Plugin (?) omits the Columns list', railCardText, EVERY_CARD_BASE);
       }
@@ -11077,15 +11132,15 @@ async function pluginRowsFitFlow() {
         await a.run(`document.activeElement?.blur()`);
         if (shots) { await a.click('#plugin-switch-info'); await a.shot('rows-fit-6-tools-860x528-every-tool-card'); await a.press('Escape'); }
         await a.click('#plugin-switch-info');
-        const iconCardText = await a.run(`document.getElementById('plugin-switch-info-card')?.innerText.trim()`);
+        const iconCardText = (await cardShows('plugin-switch-info')).text;
         await a.press('Escape');
-        same('at 860 compact, Plugin (?) visibly includes Columns in order', iconCardText, everyCard(expectedTools[6]));
+        same('at 860 compact, Plugin (?) visibly includes Columns in order', iconCardText, `${EVERY_CARD_BASE}\n${columnsLine(expectedTools[6])}`);
         await checkCard(a, 'plugin-switch-info', everyCard(expectedTools[6]),
           'with 6 tools at 860×528, Plugin (?) opens its card clear of the status bar');
         if (await a.run(`!!document.getElementById('plugins-select') && !document.getElementById('plugins-select').disabled`)) {
           await a.click('#plugins-select');
           same('in Select icons-only at 860×528, Tool columns (?) stays visible beside Plugin',
-            await a.run(`!!document.querySelector('.plugin-table .ov-head .ov-name .plugin-columns-only-icons #plugin-columns-info')?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`), true);
+            await a.run(`!!document.querySelector('.plugin-table .ov-head .ov-name #plugin-columns-info')?.checkVisibility({ visibilityProperty: true, opacityProperty: true })`), true);
           await checkCard(a, 'plugin-columns-info', columnsCard(expectedTools[6]),
             'in Select icons-only at 860×528, Tool columns (?) names every tool column clear of the status bar');
           await a.click('#plugins-select-done');
@@ -14413,8 +14468,8 @@ esac
     return [nameHead?.innerText.trim(), nameHead?.getAttribute('aria-label'), !!head.querySelector('.plugin-head-every, .hint-long, .hint-short, .plugin-hint'), tools];
   })()`), ['Plugin', 'Plugin', false, [[true, 'Claude', 'Claude Code · Installs plugin', 'Claude Code'], [true, 'Pi', 'Pi · Puts items in', 'Pi']]]);
   if (await a.exists('#plugin-switch-info')) {
-    await checkCard(a, 'plugin-switch-info', 'Switch: On adds to eligible tools; Off turns it off in tools that can switch it (striped: some tools off or kept out).\nWhole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported (dotted unplug).\nPlugin items (item-only tools): tick to put items in; untick to take them out.\nColumns: Claude Code, Pi.',
-      'Plugin marketplaces’ Plugin (?) card explains On, Off, stripes, tool boxes and column order');
+    await checkCard(a, 'plugin-switch-info', 'On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.\nOff: off where Central Knot can switch it; it stays installed where a tool allows.\nWhole plugin (plugin tools): tick to install or turn on; untick to turn off.\nPlugin items (item-only tools): tick to put items in; untick to take them out.\nColumns: Claude Code, Pi.',
+      'Plugin marketplaces’ Plugin (?) card explains On (a tool kept out stays out), Off, tool boxes and column order');
   } else check('Plugin marketplaces’ Plugin (?) info mark exists', false);
   const marks = (plugin = 'issue-tracker') => a.run(`[...document.querySelectorAll('[data-plugin="${plugin}"] .cell-button')].map(cell => cell.dataset.state)`);
   const switchIs = selector => a.run(`(() => { const s = document.querySelector('${selector}'); return s ? s.getAttribute('aria-checked') + (s.classList.contains('switch-partial') ? ' partial' : '') : 'missing'; })()`);
@@ -14426,16 +14481,16 @@ esac
   await done();
   same('On installs it in Claude Code with its own command and puts its items in Pi', [calls(), installed(), inPi(), await marks(), await switchIs('#pswitch-0-issue-tracker')],
     [['plugin marketplace add ' + market, 'plugin install issue-tracker@ck-test-market --scope user'], true, [true, true], ['installed', 'items'], 'true']);
-  // With his pattern in Pi's list, Row 1 carries what the switch did (no reload sentence), and 2 reload steps fold behind Reload steps (2) at 48px.
+  // With his pattern in Pi's list, Row 1 carries what the switch did (no reload sentence), and 2 reload steps fold behind How to reload 2 tools at 48px.
   const pluginRow1 = await a.text('#plugins-result .toolbar-result-text') ?? '';
-  check('the result says what the switch did on Row 1 without reload text, folds 2 reload steps behind Reload steps (2), Undo and .header-bar 48px',
+  check('the result says what the switch did on Row 1 without reload text, folds 2 reload steps behind How to reload 2 tools, Undo and .header-bar 48px',
     /issue-tracker: installed in Claude Code; its items were put in Pi; \+skills\/triage\/SKILL\.md added to Pi’s skills list \(settings\.json\), where a pattern keeps skills out\./.test(pluginRow1)
     && !/In Pi, type \/reload\.|\/reload-plugins/.test(pluginRow1) && await a.exists('#plugins-undo')
-    && (await a.text('#header #outcome-reloads-toggle'))?.trim() === 'Reload steps (2)'
+    && (await a.text('#header #outcome-reloads-toggle'))?.trim() === 'How to reload 2 tools'
     && await a.run(`document.querySelector('#header > .header-bar').offsetHeight === 48 && (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0`),
     await a.text('#header'));
   await a.click('#header #outcome-reloads-toggle');
-  same('opening Reload steps (2) shows Claude Code /reload-plugins and Pi /reload Copy buttons',
+  same('opening How to reload 2 tools shows Claude Code /reload-plugins and Pi /reload Copy buttons',
     await a.run(`(() => { const c = document.querySelector('#outcome-copy-claude-cli'), b = document.querySelector('#outcome-copy-pi-cli'); return [c?.textContent?.trim(), c?.dataset.copy, c?.title, b?.textContent?.trim(), b?.dataset.copy, b?.title]; })()`),
     ['Claude Code: /reload-plugins', '/reload-plugins', 'Type this in your Claude Code session.', 'Pi: /reload', '/reload', 'Type this in your Pi session.']);
   await a.run(`(() => { window.__copied = []; Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => { window.__copied.push(text); return Promise.resolve(); } }); })()`);
@@ -14447,12 +14502,14 @@ esac
   if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
   same('Plugin marketplaces keeps .page-title visible on the 860 rail with a Row-2 header result',
     await a.run(`[document.querySelector('.page-title')?.textContent, (document.querySelector('.page-title')?.offsetWidth ?? 0) > 0]`), ['Plugin marketplaces', true]);
-  // Opening Reload steps (2) or Show all (when lead text is cut) keeps the marketplace pane unobstructed at both 860×560 and 1316×822.
+  // Opening How to reload 2 tools or Show all (when lead text is cut) keeps the marketplace pane unobstructed at both 860×560 and 1316×822.
   const marketClear = () => a.run(`(() => { const h = document.getElementById('header'), pane = [...document.querySelectorAll('.plugins-toolbar, #plugins-scroll')].find(el => el.offsetHeight > 0); if (!h || !pane) return null; return { headerH: h.offsetHeight, clear: pane.getBoundingClientRect().top >= h.getBoundingClientRect().bottom - 1 }; })()`);
+  const marketClosed860 = await a.run(RELOAD_FOLD);
   await a.click('#header #outcome-reloads-toggle');
   const marketFold860 = await marketClear();
-  same('Plugin marketplaces opened Reload steps (2) at 860×560 stays in flow (> 105px) above the marketplace pane with no cutoff',
-    [(marketFold860?.headerH ?? 0) > 105, marketFold860?.clear, await a.run(CUT_OFF)], [true, true, []]);
+  same('Plugin marketplaces opened How to reload 2 tools at 860×560 stays in flow (> 105px) above the marketplace pane with no cutoff, its label whole on one line closed and open',
+    [(marketFold860?.headerH ?? 0) > 105, marketFold860?.clear, await a.run(CUT_OFF), marketClosed860, await a.run(RELOAD_FOLD)],
+    [true, true, [], { label: 'How to reload 2 tools', lines: 1, cut: [] }, { label: 'How to reload 2 tools', lines: 1, cut: [] }]);
   await a.click('#header #outcome-reloads-toggle');
   same('Plugin marketplaces 1-line clipped lead draws Show all at 860×560', await a.run(`document.querySelector('#problems-show-all')?.hidden ?? true`), false);
   await a.click('#problems-show-all');
@@ -14694,6 +14751,16 @@ esac
   await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await pictures('plugin-switch-list-partial');
   await fitsAtMinimum(a, 'the plugin list with a partial switch');
+  // The key, in the Plugin (?) card, draws the partial switch's stripe (On in some tools): at 860×560 in light.
+  await sizeTo(a, 860, 560);
+  await a.click('#plugin-switch-info');
+  same('with a partial switch on the list, the Plugin (?) card’s key draws its stripe: On in some tools', await a.run(`(() => {
+    const swatch = document.querySelector('#plugin-switch-info-card .plugin-legend .plugin-legend-switch'), box = swatch?.getBoundingClientRect();
+    return [!!swatch?.closest('.legend-item')?.textContent.includes('On in some tools'), !!box && box.width > 0 && box.height > 0];
+  })()`), [true, true]);
+  if (shots) await a.shot('plugins-key-card-stripe-860-light');
+  await a.press('Escape');
+  await fullSize(a);
   // Off, from its page: Claude Code's own switch turns it off there and keeps it installed; Pi stays kept out. What an uninstall
   // would lose (its data folder, the options saved for it, its install record) is the same, byte for byte, after the click and
   // after its Undo.
@@ -14703,8 +14770,8 @@ esac
   writeFileSync(settingsPath, JSON.stringify({ ...jsonOrNothing(settingsPath), pluginConfigs: { [id]: { endpoint: 'https://issues.example.test' } } }));
   const kept = () => ({ files: Object.entries(treeOf(join(home, '.claude/plugins'))).filter(([path]) => /^(data\/|installed_plugins\.json$)/.test(path.replaceAll('\\', '/'))).sort(), options: jsonOrNothing(settingsPath)?.pluginConfigs?.[id] });
   const keptBefore = kept();
-  /** The theme settled: every colour change that ends has ended. */
-  const themeSettled = () => a.run(`Promise.all(document.getAnimations().filter(each => each.effect?.getTiming().iterations !== Infinity).map(each => each.finished)).then(() => true)`);
+  /** The theme settled: every colour change that ends has ended (one cancelled on the way, by a restyle under load, counts as ended). */
+  const themeSettled = () => a.run(`Promise.all(document.getAnimations().filter(each => each.effect?.getTiming().iterations !== Infinity).map(each => each.finished.catch(() => true))).then(() => true)`);
   /** With --shots: the plugin's page as it is, at 860 with the sidebar open and at 1316, light and dark, each once its theme has settled. */
   const keptShots = async name => {
     if (!shots) return;
@@ -15070,7 +15137,7 @@ esac
   same('left switch column reads All at both 1316 and 860, keeps All tools accessible context, and adds no duplicate hover',
     [wideAll, narrowAll], [['All', 'All tools', 'plugin-switch-info-card', false, true], ['All', 'All tools', false, true]]);
 
-  // Produce a real, non-fading ordinary result band with a 2-tool Reload steps fold (release-helper enables in Claude Code with commands -> /reload-plugins; extra-01 puts its skill in Pi -> /reload and fails in Claude Code so the band never auto-fades).
+  // Produce a real, non-fading ordinary result band with a 2-tool How to reload fold (release-helper enables in Claude Code with commands -> /reload-plugins; extra-01 puts its skill in Pi -> /reload and fails in Claude Code so the band never auto-fades).
   if (await switchIs('#pswitch-0-release-helper') !== 'false') {
     await a.click('#pswitch-0-release-helper');
     await done();
@@ -15081,7 +15148,7 @@ esac
   await a.click('#plugins-select-on');
   await done();
 
-  // Enter Select with ordinary folded result band showing; verify sticky bounds, hit-testing, chevrons, full-contrast unselectable reason, and Reload steps toggle at 1316 & 860.
+  // Enter Select with ordinary folded result band showing; verify sticky bounds, hit-testing, chevrons, full-contrast unselectable reason, and the How to reload toggle at 1316 & 860.
   await a.click('#plugins-select');
   await a.click('#ptick-0-extra-02');
   const checkPinnedBoth = (label) => a.run(`(() => {
@@ -15133,7 +15200,7 @@ esac
       { label: tag, hasResultBand: true, scrolled: true, barFlush: true, seamFlush: true, hitDone: true, hitHead: true, rowPassedUnder: true, doneButtons: 1, chevrons: 0, cantVisible: true, fullContrast: true, partsEnabled: true });
   }
 
-  // Opening Reload steps near the one-row threshold unpins .ov-head without a redraw, and closing it pins .ov-head again.
+  // Opening the How to reload fold near the one-row threshold unpins .ov-head without a redraw, and closing it pins .ov-head again.
   await sizeTo(a, 860, 560); await setRail(true);
   const reloadH = await a.run(`(() => {
     const toggle = document.getElementById('outcome-reloads-toggle');
@@ -15143,7 +15210,7 @@ esac
     const need = Math.floor(bar.getBoundingClientRect().height) + head.getBoundingClientRect().height + row.getBoundingClientRect().height;
     return Math.max(320, Math.round(window.innerHeight - (box.clientHeight - need) + 15));
   })()`);
-  check('ordinary multi-tool result carries a collapsible Reload steps fold', typeof reloadH === 'number', reloadH);
+  check('ordinary multi-tool result carries a collapsible How to reload fold', typeof reloadH === 'number', reloadH);
   await sizeTo(a, 860, reloadH);
   const headState = () => a.run(`(() => {
     const page = document.querySelector('.market-page'), head = document.querySelector('.plugin-table .ov-head');
@@ -15157,20 +15224,22 @@ esac
       seamFlush: Math.abs(hr.top - sr.bottom) <= 1,
     };
   })()`);
-  const beforeReload = await headState();
+  const beforeReload = await headState(), closedFold = await a.run(RELOAD_FOLD);
   await a.click('#outcome-reloads-toggle');
   await a.settle();
-  const openReload = await headState();
+  const openReload = await headState(), openFold = await a.run(RELOAD_FOLD);
   await a.click('#outcome-reloads-toggle');
   await a.settle();
   const closedReload = await headState();
-  same('near the one-row threshold in Select, opening Reload steps lets .ov-head go while Select bar stays pinned, and closing it pins .ov-head again',
+  same('near the one-row threshold in Select, opening the How to reload fold lets .ov-head go while Select bar stays pinned, and closing it pins .ov-head again',
     [beforeReload, openReload, closedReload],
     [
       { unstick: false, headPos: 'sticky', barFlush: true, seamFlush: true },
       { unstick: true, headPos: 'static', barFlush: true, seamFlush: false },
       { unstick: false, headPos: 'sticky', barFlush: true, seamFlush: true },
     ]);
+  same('in Select at 860 the result’s fold keeps its label whole on one line, closed and open', [closedFold, openFold],
+    [{ label: 'How to reload 2 tools', lines: 1, cut: [] }, { label: 'How to reload 2 tools', lines: 1, cut: [] }]);
 
   // Table-end behavior & fold nearest branch while selecting at 860×560 rail.
   await sizeTo(a, 860, 560); await setRail(true);
@@ -16795,7 +16864,7 @@ async function foundOwnCopyPage() {
   same('solo own copy: box stays compact with Has its own solo, band says the clash once with Library save and no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
     [readNow(piSoloPath), await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
       await a.text('#plugins-result .toolbar-result-text'), await a.exists('.plugin-problems'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
-    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. Updated the plugin’s Library entry for solo.', false, 'Undo', 'Undo Library changes', 'Restores the previous Library state for kit-only. Tool files stay untouched.', true]);
+    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. kit-only’s solo is in the Library.', false, 'Undo', 'Undo Library changes', 'Undo Library changes from this click.', true]);
   const clashFitsRow = () => a.run(`(() => {
     const btn = document.querySelector(${JSON.stringify(soloBtn)});
     const meta = btn?.closest('.plugin-part-meta'), row = btn?.closest('li'), grid = row?.closest('.plugin-grid');
@@ -16813,17 +16882,28 @@ async function foundOwnCopyPage() {
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.settle();
   const clashWide = await clashFitsRow();
+  // The band: one line of result, nothing cut off, at the owner's window (dark) and the smallest (light).
+  const clashBand = async (theme, name) => {
+    await a.run(`document.activeElement?.blur(); window.centralKnot.setAppearance(${JSON.stringify(theme)})`); await a.settle();
+    if (shots) await a.shot(name);
+    return a.run(CUT_OFF);
+  };
+  const clashCutWide = await clashBand('dark', 'clash-offered-1316-dark');
   await sizeTo(a, 860, 560);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.settle();
   const clashCompact = await clashFitsRow();
+  const clashCutCompact = await clashBand('light', 'clash-offered-860-light');
+  await a.run(`window.centralKnot.setAppearance('system')`);
+  same('the clash band has nothing cut off at 1316×822 dark and 860×560 light', [clashCutWide, clashCutCompact], [[], []]);
   await fullSize(a);
   same('Use the plugin’s copy sits in .plugin-part-meta while Pi’s cell holds Own copy, fitting cleanly at 1316 and in compact layout',
     [clashWide.inMeta, clashWide.piDash, clashCompact.compact, clashCompact.stack, clashCompact.slotWidth <= 70, clashCompact.inMeta, clashCompact.piDash],
     [true, true, '1', '', true, true, true]);
   await a.click('#plugins-undo');
   await done();
-  same('Undo Library changes reverses Library state back while keeping Pi’s bytes identical',
+  // What its Undo does: the solo row this click brought into the Library stays there, Off (in no tool), and Pi's own is untouched.
+  same('Undo Library changes leaves the Library’s solo row there, Off, while keeping Pi’s bytes identical',
     [await soloLibOn(), readNow(piSoloPath)], [false, piSoloMine]);
   // OpenCode item placement followed by a real blocked Pi clash on the SAME plugin: never claims "Saved its items in the Library." and offers no bogus Library-changes Undo (since main recorded the except change with back: []).
   const ocSoloPath = join(home, '.config/opencode/skills/solo/SKILL.md');
@@ -16835,7 +16915,7 @@ async function foundOwnCopyPage() {
   await done();
   same('OpenCode placement followed by blocked Pi clash on same plugin never says Library updated and offers no bogus Undo',
     [existsSync(ocSoloPath), readNow(piSoloPath),
-      /Updated the plugin’s Library|Updated the Library|Saved its items in the Library\.|Its items were saved in the Library\./.test(await a.text('#plugins-result .toolbar-result-text') ?? ''),
+      /is in the Library|are in the Library|Updated the plugin’s Library|Saved its items in the Library\./.test(await a.text('#plugins-result .toolbar-result-text') ?? ''),
       await a.exists('#plugins-undo')],
     [true, piSoloMine, false, false]);
   await a.click('#pswitch-page-0-kit-only');
@@ -19810,7 +19890,7 @@ process.stdin.on('data', chunk => {
   const hover = async (tool, name) => a.run(`document.getElementById(${JSON.stringify(await cellId(tool, name))}).title`);
   same('a session-only mark’s hover says where that tool’s sign-in shows, or that the server is a local one',
     [await hover('copilot-cli', 'plain'), await hover('antigravity-cli', 'plain'), await hover('antigravity-cli', 'notes')],
-    ['In Copilot CLI. Sign in inside a session: /mcp auth plain', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Local server.']);
+    ['In Copilot CLI. Sign in inside a session: /mcp auth plain', 'In Antigravity. Sign-in shows only inside a session.', 'In Antigravity. Runs on this computer. Central Knot doesn’t check this server here.']);
   same('a plugin’s server is its own row, beside the direct one of its name', opened.rows.filter(([name]) => name === 'issues').map(([, plugin, claude]) => [plugin, claude]), [['', 'Not checked'], ['from tracker', 'Not checked']]);
   same('a column’s head holds the tool’s name and its Check; Copilot CLI found too old says Can’t check here, a session-only tool’s In a session',
     [await a.exists('#signin-check-copilot-cli'), await head('copilot-cli'), await head('antigravity-cli'), await head('pi-cli')],
@@ -19834,7 +19914,7 @@ process.stdin.on('data', chunk => {
       'Sign-in shows only inside a session. — means the tool has the server; Local means a local server; blank means it doesn’t.']);
   same('unchecked Local servers row shows the quiet Local button on Antigravity (zero SVGs, no #signin-ok-*, keyboard-openable card)',
     await a.run(`(() => { const b = document.getElementById('signin-local-antigravity-cli-notes'); return [b?.textContent ?? null, !!b?.classList.contains('signin-local-cell'), b?.getAttribute('aria-label') ?? null, b?.querySelectorAll('svg').length ?? -1, document.getElementById('signin-local-antigravity-cli-notes-card')?.textContent ?? null, !!document.getElementById('signin-ok-antigravity-cli-notes'), document.getElementById('signin-cell-antigravity-cli-notes')?.title ?? null]; })()`),
-    ['Local', true, 'Local server', 0, 'In Antigravity. Local server.', false, 'In Antigravity. Local server.']);
+    ['Local', true, 'Local server', 0, 'In Antigravity. Runs on this computer. Central Knot doesn’t check this server here.', false, 'In Antigravity. Runs on this computer. Central Knot doesn’t check this server here.']);
   // Enter on the focused mark, as a keyboard sends it (its key code and carriage return), opens its card.
   await a.run(`document.getElementById('signin-local-antigravity-cli-notes')?.focus()`);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
@@ -19845,6 +19925,18 @@ process.stdin.on('data', chunk => {
   await sizeTo(a, 860, 560); await shape(false);
   same('unchecked Antigravity Local button opens card via keyboard and fits with Local fold open at 860×560',
     [agyLocalCardOpen, agyLocalCardClosed, ...await a.run(KEPT), ...await a.run(CUT_OFF)], [true, false]);
+  // Its card open, at 860 and in the owner's window: whole in the window, saying Central Knot doesn't check the server there.
+  for (const [[width, height], look] of [[SMALLEST, 'light'], [[1316, 822], 'dark']]) {
+    await sizeTo(a, width, height); await shape(false);
+    await a.run(`document.getElementById('signin-local-antigravity-cli-notes')?.scrollIntoView({ block: 'center' })`);
+    await a.click('#signin-local-antigravity-cli-notes');
+    same(`Antigravity’s Local card open fits at ${width}×${height}`, [await a.run(`!!document.getElementById('signin-local-antigravity-cli-notes-card')?.matches(':popover-open')`),
+      await a.text('#signin-local-antigravity-cli-notes-card'), ...await a.run(CUT_OFF)], [true, 'In Antigravity. Runs on this computer. Central Knot doesn’t check this server here.']);
+    if (shots) { await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }] }); await wait(300); await a.shot(`w20-signin-local-card-${width}-${look}`); }
+    await a.press('Escape');
+  }
+  await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await sizeTo(a, 860, 560); await shape(false);
   if (shots) {
     await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); await wait(300);
     await a.run(`document.getElementById('signin-local-rows')?.scrollIntoView({ block: 'end' })`); await a.shot('w19d-03-mcpsignin-local-unchecked-860-light');
@@ -19921,6 +20013,52 @@ process.stdin.on('data', chunk => {
   same('at 860 unbroken names (elasticsearch and a twenty-letter name) keep every column width unchanged and each mark on its last line',
     [withUnbroken.ths, unbroken.every(name => withUnbroken.rows.find(r => r.name === name)?.onLast)], [colsBefore, true]);
   if (shots) { await a.run(`document.querySelector('tr[data-row="observabilityservice"]').scrollIntoView({ block: 'end' })`); await fileShot('unbroken-name-860', 'light'); }
+  // A plugin's name in the name column (matrix.ts pluginTag, style.css .signin-name .row-tag-name) moves whole under "from" where
+  // it doesn't fit beside it, and breaks inside only where it is wider than the column itself, which never widens: two plugins with
+  // hyphenated names, one that fits the column and one wider than it, each name's text measured by a Range in its box; then the
+  // same names drawn as plain text (each name's box set inline), as before the box: the first breaks at its hyphen.
+  const hyphenated = { 'issue-tracker': 'tracker-api', 'platform-observability-and-incident-response': 'pager' };
+  for (const [plugin, server] of Object.entries(hyphenated)) {
+    writeClaudeInstall(home, 'probe-market', plugin, '1.0.0', { '.claude-plugin/plugin.json': JSON.stringify({ name: plugin, version: '1.0.0' }), '.mcp.json': JSON.stringify({ mcpServers: { [server]: { type: 'http', url: P(47218) } } }) });
+  }
+  await a.click('#header-refresh');
+  /** Each plugin name's lines and whether it starts under "from" (by its text's Range), and the heads' widths; `plain`: the name drawn inline. */
+  const tagFit = async (plain = false) => {
+    const inline = display => a.run(`(document.querySelectorAll('.signin-name .row-tag-name').forEach(name => { name.style.display = '${display}'; }), true)`);
+    if (plain) await inline('inline');
+    const fit = await a.run(`(() => {
+      const tops = node => { const range = document.createRange(); range.selectNodeContents(node); return [...range.getClientRects()].map(rect => Math.round(rect.top)); };
+      return { tags: Object.fromEntries([...document.querySelectorAll('.signin-name .row-tag-name')].map(name => [name.textContent,
+        { lines: new Set(tops(name)).size, under: Math.min(...tops(name)) > tops(name.parentElement.firstChild)[0] + 4 }])),
+        ths: [...document.querySelectorAll('.signin-table thead th')].map(e => Math.round(e.getBoundingClientRect().width)) };
+    })()`);
+    if (plain) await inline('');
+    return fit;
+  };
+  const widePlugin = 'platform-observability-and-incident-response';
+  const boxed860 = await tagFit(), plain860 = await tagFit(true);
+  same('at 860 a hyphenated plugin name moves whole under “from”, one wider than the name column breaks inside it, and no column widens; drawn as plain text, the first breaks at its hyphen',
+    [boxed860.tags['issue-tracker'], boxed860.tags[widePlugin]?.lines > 1, boxed860.ths, plain860.tags['issue-tracker'], plain860.ths, ...await a.run(CUT_OFF)],
+    [{ lines: 1, under: true }, true, colsBefore, { lines: 2, under: false }, colsBefore]);
+  await sizeTo(a, 1316, 822); await shape(false);
+  same('at 1316 “from issue-tracker” is on one line', (await tagFit()).tags['issue-tracker'], { lines: 1, under: false });
+  if (shots) {
+    for (const [[width, height], look] of [[SMALLEST, 'light'], [[1316, 822], 'dark']]) {
+      await sizeTo(a, width, height); await shape(false);
+      await a.run(`document.querySelector('tr[data-row="${await rowIdOf('tracker-api (issue-tracker)')}"]')?.scrollIntoView({ block: 'center' })`);
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }] }); await wait(300);
+      await a.shot(`w20-signin-plugin-name-${width}-${look}`);
+    }
+    await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  }
+  const pluginRecord = join(home, '.claude/plugins/installed_plugins.json'), installs = JSON.parse(readFileSync(pluginRecord, 'utf8'));
+  for (const plugin of Object.keys(hyphenated)) {
+    delete installs.plugins[`${plugin}@probe-market`];
+    rmSync(join(home, '.claude/plugins/cache/probe-market', plugin), { recursive: true });
+  }
+  writeFileSync(pluginRecord, JSON.stringify(installs, null, 2));
+  await sizeTo(a, ...SMALLEST); await shape(false);
+  await a.click('#header-refresh');
   const openEntry = async (name, expect) => {
     const id = await rowIdOf(name);
     await a.click(`tr[data-row="${id}"] .row-file-btn`);
@@ -20296,6 +20434,19 @@ process.stdin.on('data', chunk => {
     ['start claude', 'end claude', 'start codex', 'end codex', 'start pi', 'end pi', 'start opencode', 'end opencode']);
   const allTime = await a.text('#signin-checked');
   same('after Check all, one time beside it, and none under a column', [/^Checked \d{1,2}:\d{2}/.test(allTime ?? ''), (await a.all('.signin-head', '[e.dataset.tool, e.innerText]')).filter(([, words]) => words.includes('Checked'))], [true, []]);
+  // With --shots: the head after Check all, its Needs sign-in chip as it is and pressed (pressed twice, the rows as they were).
+  if (shots) {
+    for (const [[width, height], look] of [[SMALLEST, 'light'], [[1316, 822], 'dark']]) {
+      await sizeTo(a, width, height); await shape(false);
+      await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
+      await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }] }); await wait(300);
+      await a.shot(`w20-signin-chip-${width}-${look}`);
+      await a.click('#signin-needed-filter'); await wait(300);
+      await a.shot(`w20-signin-chip-pressed-${width}-${look}`);
+      await a.click('#signin-needed-filter');
+    }
+    await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }); await fullSize(a);
+  }
   same('the Copy on each row that needs a sign-in is that row’s', (await copiesOwn()).filter(own => !own), []);
   // Claude Code's sign-in is started on Linux alone (mcpsignin.ts offersSignin): its cell offers Sign in there, Copy elsewhere.
   const claudeStarts = process.platform === 'linux';
@@ -20475,8 +20626,8 @@ process.stdin.on('data', chunk => {
   // come first, in sight under the head at 860. Another page and back starts nothing. Codex's sign-in of oauth makes it one. Checks
   // made yesterday and three days ago (the page's clock set back by calendar days while each ran) say so, on one line, when the page
   // is drawn again; this home opened again says nothing of them.
-  /** The count as it reads (its (?) aside), and what its (?) holds. */
-  const needed = async () => [await a.text('#signin-needed-filter'), await a.text('#signin-needed-mark-card')];
+  /** The count as its chip is named (its words and number; its (?) aside), and what its (?) holds. */
+  const needed = async () => [await a.run(`document.getElementById('signin-needed-filter')?.getAttribute('aria-label') ?? null`), await a.text('#signin-needed-mark-card')];
   /**
    * At this size, each (?) after a cell's words: the ids of those more than a pixel and a half off the middle of their word, or
    * whose word sits off the row of the words before it on that line.
@@ -20523,17 +20674,17 @@ process.stdin.on('data', chunk => {
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
   same('Claude Code checked: one sign-in needed, “At least 1: still to check …” behind its (?); its server it couldn’t reach not counted',
-    [...await needed(), (await column('claude-cli')).down], ['Needs sign-in only (1 tool sign-in)', 'At least 1: still to check Codex, Pi and OpenCode', 'Couldn’t reach']);
+    [...await needed(), (await column('claude-cli')).down], ['Needs sign-in 1', 'At least 1: still to check Codex, Pi and OpenCode', 'Couldn’t reach']);
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
   same('Codex checked too: oauth needs a sign-in in both, two sign-ins needed with still-to-check behind (?)', [...await needed(), (await column('claude-cli')).oauth, (await codexCell('oauth'))[0]],
-    ['Needs sign-in only (2 tool sign-ins)', 'At least 2: still to check Pi and OpenCode', 'Needs sign-in', 'Needs sign-in']);
+    ['Needs sign-in 2', 'At least 2: still to check Pi and OpenCode', 'Needs sign-in', 'Needs sign-in']);
   same('… its (?) is a button of its own after the words', await a.run(`document.querySelector('#signin-needed .info-mark')?.id ?? null`), 'signin-needed-mark');
   const pageFrom = started().length;
   await a.click('#nav-library');
   await a.click('#nav-mcpsignin');
   await wait(500);
-  same('another page and back: the same count, and opening the page started nothing', [(await needed())[0], started().length - pageFrom, existsSync(marker)], ['Needs sign-in only (2 tool sign-ins)', 0, false]);
+  same('another page and back: the same count, and opening the page started nothing', [(await needed())[0], started().length - pageFrom, existsSync(marker)], ['Needs sign-in 2', 0, false]);
   await sizeTo(a, ...SMALLEST); await shape(false);
   await a.run(`document.querySelector('#mcpsignin-scroll').scrollTop = 0`);
   same('the rows it counts come first, then the faults; at 860 a counted cell is in sight under the head', [(await order()).slice(0, 2), await a.run(`(() => {
@@ -20554,9 +20705,9 @@ process.stdin.on('data', chunk => {
   writeFileSync(join(said, 'codex.login'), 'accept');
   await a.click(await act('oauth'));
   await until(async () => (await codexCell('oauth'))[0].startsWith('Signed in'), 'Codex’s sign-in of oauth');
-  same('one sign-in made in the same minute as a single-tool check: Needs sign-in only (1 tool sign-in), and Signed in keeps its time because per-tool time is tooltip-only',
+  same('one sign-in made in the same minute as a single-tool check: Needs sign-in 1, and Signed in keeps its time because per-tool time is tooltip-only',
     [(await needed())[0], (await codexCell('oauth'))[0].startsWith('Signed in '), await a.exists(`${byId(await cellId('codex-cli', 'oauth'))} .signin-when`), (await column('claude-cli')).oauth],
-    ['Needs sign-in only (1 tool sign-in)', true, true, 'Needs sign-in']);
+    ['Needs sign-in 1', true, true, 'Needs sign-in']);
   await headShot('one', SMALLEST, 'light');
   await setBack(0);
   // Pi checked, and OpenCode, whose answer can't be read: still to check. OpenCode's read: every column that can be checked here has
@@ -20565,11 +20716,11 @@ process.stdin.on('data', chunk => {
   await checked('pi-cli');
   await a.click('#signin-check-opencode-cli');
   await checked('opencode-cli');
-  same('a column whose check failed is still to check', await needed(), ['Needs sign-in only (3 tool sign-ins)', 'At least 3: still to check OpenCode']);
+  same('a column whose check failed is still to check', await needed(), ['Needs sign-in 3', 'At least 3: still to check OpenCode']);
   writeFileSync(join(said, 'opencode'), outputs.opencode);
   await a.click('#signin-check-opencode-cli');
   await checked('opencode-cli');
-  same('every column that can be checked here answered: the count alone, with no hover', await needed(), ['Needs sign-in only (5 tool sign-ins)', null]);
+  same('every column that can be checked here answered: the count alone, with no hover', await needed(), ['Needs sign-in 5', null]);
   await headShot('five', [1316, 822], 'dark'); await headShot('five', [860, 560], 'light');
   await setBack(1);
   await a.click('#signin-check-claude-cli');
@@ -20615,22 +20766,35 @@ process.stdin.on('data', chunk => {
   same('this home opened again keeps surviving saved counts with dated dashed sidebar badge (no .nav-alert-dot), never revives removed Codex entries, and starts nothing',
     [(await needed())[0], await a.text('#signin-checked'), (await column('codex-cli')).oauth, await a.run(`document.getElementById('nav-mcpsignin')?.title`),
       await a.exists('#nav-mcpsignin .nav-count-saved'), await a.exists('#nav-mcpsignin .nav-alert-dot'), started().length - switchFrom],
-    ['Needs sign-in only (5 tool sign-ins)', 'Last checked yesterday', 'Not checked', 'MCP sign-in: 5 sign-ins needed · checked yesterday', true, false, 0]);
+    ['Needs sign-in 5', 'Last checked yesterday', 'Not checked', 'MCP sign-in: 5 sign-ins needed · checked yesterday', true, false, 0]);
   await resetSignin();
   writeFileSync(join(said, 'claude'), outputs.claude);
   rmSync(ports);
 
   // The sidebar counts the sign-ins needed, the page's own count, on every page: in amber with the sidebar open, as a compact
-  // numeric badge at the plug's top right on the rail, in words on its hover. "Needs sign-in only (N tool sign-in[s])" carries no sliders icon,
+  // numeric badge at the plug's top right on the rail, in words on its hover. The Needs sign-in chip carries no sliders icon,
   // shows only rows with a sign-in in hand when pressed, and restores alphabetical order on Show all and second press.
   const badge = () => a.run(`(row => [row.querySelector('.nav-count-warn')?.textContent ?? null, row.title, !!row.querySelector('.nav-alert-dot')])(document.getElementById('nav-mcpsignin'))`);
   const pressed = () => a.run(`document.getElementById('signin-needed-filter')?.getAttribute('aria-pressed') ?? null`);
+  /**
+   * The chip's look as the Library toolbar's chips have it (style.css .library-toolbar .chip): framed, with their 8 px corners, in
+   * the accent's ink while pressed; its hover, and the accessible description a screen reader is given (Chromium's own).
+   */
+  const chipLook = async () => {
+    const look = await a.run(`(chip => { const s = getComputedStyle(chip), probe = document.body.appendChild(document.createElement('span'));
+      probe.style.color = 'var(--accent-ink)'; const accent = getComputedStyle(probe).color; probe.remove();
+      return { framed: s.borderTopStyle === 'solid' && s.borderTopColor !== 'rgba(0, 0, 0, 0)' && s.boxShadow !== 'none', corners: s.borderTopLeftRadius, accentInk: s.color === accent, title: chip.title };
+    })(document.getElementById('signin-needed-filter'))`);
+    const root = (await a.send('DOM.getDocument')).result.root.nodeId, nodeId = (await a.send('DOM.querySelector', { nodeId: root, selector: '#signin-needed-filter' })).result.nodeId;
+    return { ...look, description: (await a.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false })).result.nodes[0]?.description?.value ?? null };
+  };
   same('nothing checked: the sidebar counts no sign-in', await badge(), [null, 'MCP sign-in', false]);
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
-  same('Codex checked: the sidebar counts the sign-in it needs, in words on its hover, and filter pill says Needs sign-in only (1 tool sign-in) with no sliders icon',
-    [await badge(), await a.exists('#signin-needed-filter svg.icon'), await a.text('#signin-needed-filter')],
-    [['1', 'MCP sign-in: 1 sign-in needed', false], false, 'Needs sign-in only (1 tool sign-in)']);
+  same('Codex checked: the sidebar counts the sign-in it needs, in words on its hover, and the Needs sign-in chip counts 1 with no sliders icon, framed as the Library’s, its hover saying on how many servers',
+    [await badge(), await a.exists('#signin-needed-filter svg.icon'), (await needed())[0], await chipLook()],
+    [['1', 'MCP sign-in: 1 sign-in needed', false], false, 'Needs sign-in 1',
+      { framed: true, corners: '8px', accentInk: false, title: '1 sign-in on 1 server', description: '1 sign-in on 1 server' }]);
   await a.click('#nav-library');
   same('… on another page too', await badge(), ['1', 'MCP sign-in: 1 sign-in needed', false]);
   await a.click('#nav-mcpsignin');
@@ -20658,19 +20822,20 @@ process.stdin.on('data', chunk => {
   await a.click('#header-refresh');
   same('after Refresh with need, oauth pins ahead of alphabetical order', (await order())[0], 'oauth');
   await a.click('#signin-needed-filter');
-  same('pressed: only the row with a sign-in to make, every column kept, no Local servers, and Show all beside it',
-    [await order(), (await page()).tools, await a.exists('#signin-local-fold'), await pressed(), await a.text('#signin-show-all')], [['oauth'], opened.tools, false, 'true', 'Show all']);
+  same('pressed: only the row with a sign-in to make, every column kept, no Local servers, the chip in the Library’s pressed look, and Show all beside it',
+    [await order(), (await page()).tools, await a.exists('#signin-local-fold'), await pressed(), await chipLook(), await a.text('#signin-show-all')],
+    [['oauth'], opened.tools, false, 'true', { framed: true, corners: '8px', accentInk: true, title: '1 sign-in on 1 server', description: '1 sign-in on 1 server' }, 'Show all']);
   await sizeTo(a, 860, 560); await shape(false);
-  same('at 860×560 pressed filter pill with unit fits beside Show all with no CUT_OFF or KEPT faults',
+  same('at 860×560 the pressed Needs sign-in chip fits beside Show all with no CUT_OFF or KEPT faults',
     [...await a.run(CUT_OFF), ...await a.run(KEPT)], []);
   await fullSize(a);
   writeFileSync(join(said, 'codex.login'), 'accept');
   await a.click(await act('oauth'));
   await until(async () => (await codexCell('oauth'))[0].startsWith('Signed in'), 'Codex’s sign-in of oauth, only the needed rows showing');
   const done = async () => [await a.text('#signin-needed-done'), await a.run(`document.getElementById('signin-needed-done')?.title ?? null`)];
-  same('its sign-in made, other columns not checked: the row stays, signed in, the head saying no sign-in is reported and its hover what is still to check, with Show all; the sidebar counts none',
+  same('its sign-in made, other columns not checked: the row stays, signed in, the head saying no known sign-in is needed and its hover what is still to check, with Show all; the sidebar counts none',
     [await order(), await a.exists('#signin-needed-filter'), ...await done(), await a.exists('#signin-show-all'), await badge()],
-    [['oauth'], false, 'No sign-ins reported', 'Still to check Claude Code, Pi and OpenCode. Copilot CLI and Antigravity: sign in inside a session. Codex couldn’t say for every server. The filtered servers stay in view until Show all.', true, [null, 'MCP sign-in', false]]);
+    [['oauth'], false, 'No known sign-ins needed', 'Still to check Claude Code, Pi and OpenCode. Copilot CLI and Antigravity: sign in inside a session. Codex couldn’t say for every server. The filtered servers stay in view until Show all.', true, [null, 'MCP sign-in', false]]);
   await stateShots('needed-signed-in');
   // Those columns checked, none answering that a sign-in is needed: still not none left, as Copilot CLI's and Antigravity's show only
   // in a session and some servers couldn't be reached (a true zero: tests/mcpsigninpage.test.ts); their own answers put back after.
@@ -20678,15 +20843,15 @@ process.stdin.on('data', chunk => {
     opencode: outputs.opencode.replace(/⚠ (\S+) \u001b\[90mneeds authentication/g, '✓ $1 \u001b[90mconnected') };
   for (const [tool, text] of Object.entries(noneNeeded)) writeFileSync(join(said, tool), text);
   for (const tool of ['claude-cli', 'pi-cli', 'opencode-cli']) { await a.click(`#signin-check-${tool}`); await checked(tool); }
-  same('every column that can be checked here answered, none needing a sign-in: the head still says no sign-in is reported, its hover what is not known',
-    [await order(), ...await done(), await a.exists('#signin-show-all')], [['oauth'], 'No sign-ins reported',
+  same('every column that can be checked here answered, none needing a sign-in: the head still says no known sign-in is needed, its hover what is not known',
+    [await order(), ...await done(), await a.exists('#signin-show-all')], [['oauth'], 'No known sign-ins needed',
       'Copilot CLI and Antigravity: sign in inside a session. Claude Code, Codex, Pi and OpenCode couldn’t say for every server. The filtered servers stay in view until Show all.', true]);
   await stateShots('needed-all-checked');
   for (const tool of Object.keys(noneNeeded)) writeFileSync(join(said, tool), outputs[tool]);
   await a.click('#signin-check-claude-cli');
   await checked('claude-cli');
   same('Claude Code checked meanwhile: the count is back, still pressed, and the row it finds needing a sign-in joins', [(await needed())[0], await pressed(), (await order()).sort()],
-    ['Needs sign-in only (2 tool sign-ins)', 'true', ['issues (tracker)', 'oauth']]);
+    ['Needs sign-in 2', 'true', ['issues (tracker)', 'oauth']]);
   await a.click('#signin-show-all');
   same('Show all: every row back in alphabetical order, Local servers folded under them, the focus back on the count',
     [(await groups()).map(rows => rows.length), await order(), await a.text('#signin-local-toggle'), await pressed(), await a.run(`document.activeElement?.id`)],
@@ -20702,7 +20867,7 @@ process.stdin.on('data', chunk => {
   await until(async () => (await codexCell('oauth'))[0] === 'Sign-in didn’t finish', 'the refused sign-in, every row showing');
   await a.click('#header-refresh');
   await a.click('#signin-needed-filter');
-  same('pressed again: the rows with a sign-in to make, Local servers not drawn', [(await order()).sort(), (await needed())[0], await a.exists('#signin-local-fold')], [['issues (tracker)', 'oauth'], 'Needs sign-in only (3 tool sign-ins)', false]);
+  same('pressed again: the rows with a sign-in to make, Local servers not drawn', [(await order()).sort(), (await needed())[0], await a.exists('#signin-local-fold')], [['issues (tracker)', 'oauth'], 'Needs sign-in 3', false]);
   await sizeTo(a, ...SMALLEST); await shape(false);
   same('at 860 with the sidebar open “Needs sign-in” never breaks at its hyphen, and nothing is cut off', [await a.run(`(() => {
     const kept = [...document.querySelectorAll('.signin-cell')].filter(cell => (${cellWords})(cell) === 'Needs sign-in').map(cell => cell.querySelector('.signin-words > .signin-keep'));
@@ -20806,11 +20971,11 @@ process.stdin.on('data', chunk => {
     same('Copilot protocol-4 reports Connected, Needs sign-in and Sign-in expired while keeping stdio Local button and Off untouched',
       [copilotP4.plain, copilotP4.calendar, copilotP4.oauth, copilotP4.github, copilotP4.notes, copilotP4['off-remote']],
       ['Connected', 'Connected', 'Needs sign-in', 'Sign-in expired', 'Local server', 'Off in Copilot CLI']);
-    same('Copilot Needs sign-in and Sign-in expired are warning tone, counted in Needs sign-in only (N tool sign-ins), and Check all (?) Connected note names Copilot CLI',
+    same('Copilot Needs sign-in and Sign-in expired are warning tone, counted in the Needs sign-in chip, and Check all (?) Connected note names Copilot CLI',
       [await a.run(`document.getElementById(${JSON.stringify(await cellId('copilot-cli', 'github'))}).classList.contains('tone-warning')`),
         await a.run(`document.getElementById(${JSON.stringify(await cellId('copilot-cli', 'oauth'))}).classList.contains('tone-warning')`),
         await needed(), (await card('signin-line-mark', 'copilot-connected-card'))?.split('\n')[1]],
-      [true, true, ['Needs sign-in only (2 tool sign-ins)', 'At least 2: still to check Claude Code, Codex, Pi and OpenCode'],
+      [true, true, ['Needs sign-in 2', 'At least 2: still to check Claude Code, Codex, Pi and OpenCode'],
         'Connected: The server answered. Claude Code, Copilot CLI, Pi and OpenCode don’t say whether it needed a sign-in.']);
     const p4Rpc = copilotRpc(), p4Create = p4Rpc.find(e => e.method === 'session.create')?.params ?? {};
     const p4Disabled = p4Create.mcp?.disabledServers ?? [];
@@ -20839,8 +21004,8 @@ process.stdin.on('data', chunk => {
     same('in a checked Copilot CLI column a local copy shows quiet Local button (zero SVGs) and one its check can’t ask about a quiet dash, each with its hover',
       [copilotP4.notes, copilotP4['github-mcp-server'], await hover('copilot-cli', 'notes'), await hover('copilot-cli', 'github-mcp-server'),
         await a.run(`(() => { const b = document.getElementById('signin-local-copilot-cli-notes'); return [b?.textContent ?? null, !!b?.classList.contains('signin-local-cell'), b?.getAttribute('aria-label') ?? null, b?.querySelectorAll('svg').length ?? -1, document.getElementById('signin-local-copilot-cli-notes-card')?.textContent ?? null, !!document.getElementById('signin-ok-copilot-cli-notes')]; })()`)],
-      ['Local server', '—', 'In Copilot CLI. Local server.', 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server',
-        ['Local', true, 'Local server', 0, 'In Copilot CLI. Local server.', false]]);
+      ['Local server', '—', 'In Copilot CLI. Runs on this computer. Central Knot doesn’t check this server here.', 'In Copilot CLI. Sign in inside a session: /mcp auth github-mcp-server',
+        ['Local', true, 'Local server', 0, 'In Copilot CLI. Runs on this computer. Central Knot doesn’t check this server here.', false]]);
     await sizeTo(a, 860, 560); await shape(false);
     same('checked Copilot CLI Local button fits with Local fold open at 860×560 (zero KEPT and CUT_OFF)',
       [...await a.run(KEPT), ...await a.run(CUT_OFF)], []);
@@ -25303,16 +25468,16 @@ async function libraryFlow() {
   await r.click('#outcome-undo');
   await done(r);
   same('Item 1: combined Undo of On then Off returns to Off with no reload rows or fold', [await headerRows(), await foldLabel()], [[], null]);
-  // Example 2 & 5: MCP server written to all five -> 4 tools fold behind Reload steps (4); opening lists all 4 in tool order (Codex /new + codex resume --last; OpenCode opencode --continue).
+  // Example 2 & 5: MCP server written to all five -> 4 tools fold behind How to reload 4 tools; opening lists all 4 in tool order (Codex /new + codex resume --last; OpenCode opencode --continue).
   await r.click(`#${rowPart('add', 'mcp', 'docs')}`);
   await done(r);
   await r.click(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
   await r.click(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
-  same('Example 2: MCP server written to all five folds 4 tools behind Reload steps (4) at 48px', [
+  same('Example 2: MCP server written to all five folds 4 tools behind How to reload 4 tools at 48px', [
     /reload|restart|new session/i.test(await row1Text() ?? ''), await headerHeight(), await foldLabel(), await foldOpen(),
-  ], [false, 48, 'Reload steps (4)', false]);
+  ], [false, 48, 'How to reload 4 tools', false]);
   await r.click('#header #outcome-reloads-toggle');
   same('Example 2 opened: all 4 tools in order (no Copilot CLI; Codex /new + codex resume --last; OpenCode opencode --continue)', await headerRows(), [
     [['Claude Code: claude --continue', 'claude --continue'], 'Restart; keeps the chat.'],
@@ -25344,27 +25509,27 @@ async function libraryFlow() {
   await r.click(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
   same('Example 4: turning Off renders no reload rows or Copy button', [await headerRows(), await copyIds(), await headerHeight()], [[], [], 48]);
-  // Example 6 & Pi agent rule: agent written to Codex and Pi -> 2 tools fold behind Reload steps (2).
+  // Example 6 & Pi agent rule: agent written to Codex and Pi -> 2 tools fold behind How to reload 2 tools.
   await r.click(`#${rowPart('add', 'agents', 'reviewer')}`);
   await done(r);
-  same('Example 6 and Pi agent: 2 tools fold behind Reload steps (2)', [await headerHeight(), await foldLabel()], [48, 'Reload steps (2)']);
+  same('Example 6 and Pi agent: 2 tools fold behind How to reload 2 tools', [await headerHeight(), await foldLabel()], [48, 'How to reload 2 tools']);
   await r.click('#header #outcome-reloads-toggle');
   same('Example 6 opened: Codex plain text and Pi /reload button', await headerRows(), [
     ['In Codex, start a new session.'],
     [['Pi: /reload', '/reload']],
   ]);
   await r.click('#header #outcome-reloads-toggle');
-  // Three-tool skill result (Copilot CLI + Codex conditional + Pi) folds behind Reload steps (3) at 860×560 and 1316×819 (open & rail).
+  // Three-tool skill result (Copilot CLI + Codex conditional + Pi) folds behind How to reload 3 tools at 860×560 and 1316×819 (open & rail).
   await r.click(`#${rowPart('add', 'skills', 'two-copy')}`);
   await done(r);
-  same('three-tool skill result folds behind Reload steps (3), Undo, 48px header', [await foldLabel(), await r.exists('#outcome-undo'), await headerHeight()], ['Reload steps (3)', true, 48]);
+  same('three-tool skill result folds behind How to reload 3 tools, Undo, 48px header', [await foldLabel(), await r.exists('#outcome-undo'), await headerHeight()], ['How to reload 3 tools', true, 48]);
   for (const [label, size, railMode] of [['reload-two-chip-860', SMALLEST, undefined], ['reload-two-chip-1316-open', [1316, 819], false], ['reload-two-chip-1316-rail', [1316, 819], true]]) {
     await sizeTo(r, ...size);
     if (railMode !== undefined && await r.run(`document.body.classList.contains('rail')`) !== railMode) await r.click('#sidebar-toggle');
-    same(`three-tool folded fits at ${label} with 48px header`, [await r.run(CUT_OFF), await headerHeight(), await foldLabel()], [[], 48, 'Reload steps (3)']);
+    same(`three-tool folded fits at ${label} with 48px header, its fold’s label whole on one line`, [await r.run(CUT_OFF), await headerHeight(), await r.run(RELOAD_FOLD)], [[], 48, { label: 'How to reload 3 tools', lines: 1, cut: [] }]);
     await rShots(label, size, railMode);
     await r.click('#header #outcome-reloads-toggle');
-    same(`three-tool opened fold at ${label} lists Copilot CLI, Codex conditional and Pi once each in order`, [await r.run(CUT_OFF), await headerRows()], [[], [
+    same(`three-tool opened fold at ${label} keeps its label whole and lists Copilot CLI, Codex conditional and Pi once each in order`, [await r.run(CUT_OFF), await r.run(RELOAD_FOLD), await headerRows()], [[], { label: 'How to reload 3 tools', lines: 1, cut: [] }, [
       [['Copilot CLI: /skills reload', '/skills reload']],
       ['Codex picks it up at the next turn; if not, start a new chat.'],
       [['Pi: /reload', '/reload']],
@@ -25373,7 +25538,7 @@ async function libraryFlow() {
     await r.click('#header #outcome-reloads-toggle');
   }
   await fullSize(r);
-  // Five-tool result (skill + MCP server across all five tools) folds behind Reload steps (5), opens with capped scroll body at 860×560.
+  // Five-tool result (skill + MCP server across all five tools) folds behind How to reload 5 tools, opens with capped scroll body at 860×560.
   await r.click(`#${rowPart('add', 'skills', 'four-skill')}`);
   await done(r);
   await r.click(`#${rowPart('switch', 'skills', 'four-skill')}`);
@@ -25382,18 +25547,18 @@ async function libraryFlow() {
   await r.clickInRun(`#${rowPart('switch', 'skills', 'four-skill')}`);
   await r.clickInRun(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
-  same('five-tool result folds behind Reload steps (5) with Undo', [await foldLabel(), await r.exists('#outcome-undo')], ['Reload steps (5)', true]);
+  same('five-tool result folds behind How to reload 5 tools with Undo', [await foldLabel(), await r.exists('#outcome-undo')], ['How to reload 5 tools', true]);
   for (const [label, size, railMode] of [['reload-five-chip-860', SMALLEST, undefined], ['reload-five-chip-1316-open', [1316, 819], false], ['reload-five-chip-1316-rail', [1316, 819], true]]) {
     await sizeTo(r, ...size);
     if (railMode !== undefined && await r.run(`document.body.classList.contains('rail')`) !== railMode) await r.click('#sidebar-toggle');
-    same(`five-tool folded stays 48px without clipping at ${label}`, [await r.run(CUT_OFF), await headerHeight(), await foldLabel()], [[], 48, 'Reload steps (5)']);
+    same(`five-tool folded stays 48px without clipping at ${label}, its fold’s label whole on one line`, [await r.run(CUT_OFF), await headerHeight(), await r.run(RELOAD_FOLD)], [[], 48, { label: 'How to reload 5 tools', lines: 1, cut: [] }]);
     await rShots(label, size, railMode);
     await r.click('#header #outcome-reloads-toggle');
-    same(`five-tool opened fold at ${label} shows all five tool lines once each with paired Codex commands kept together and capped body inside viewport`, [
-      await r.run(CUT_OFF), await headerRows(), await copyIds(), await copyCmds(),
+    same(`five-tool opened fold at ${label} keeps its label whole and shows all five tool lines once each with paired Codex commands kept together and capped body inside viewport`, [
+      await r.run(CUT_OFF), await r.run(RELOAD_FOLD), await headerRows(), await copyIds(), await copyCmds(),
       await r.run(`(() => { const b = document.querySelector('#header .reload-fold-body')?.getBoundingClientRect(); return !!b && b.bottom <= innerHeight && b.height <= 222; })()`),
       await r.run(`(() => { const p = document.querySelector('#header .reload-cmd-part'); if (!p) return false; const ys = [...p.children].map(c => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2)); return Math.max(...ys) - Math.min(...ys) <= 2; })()`),
-    ], [[], [
+    ], [[], { label: 'How to reload 5 tools', lines: 1, cut: [] }, [
       [['Claude Code: claude --continue', 'claude --continue'], 'Restart; keeps the chat.'],
       [['Copilot CLI: /skills reload', '/skills reload']],
       [['Codex: /new', '/new'], 'for a new chat,', 'or', ['codex resume --last', 'codex resume --last'], 'to restart and keep the chat.'],
@@ -25404,7 +25569,7 @@ async function libraryFlow() {
     await r.click('#header #outcome-reloads-toggle');
   }
   await fullSize(r);
-  // Five-tool result WITH a problem line: problem line wraps whole on its own line before Reload steps (5).
+  // Five-tool result WITH a problem line: problem line wraps whole on its own line before How to reload 5 tools.
   await r.clickInRun(`#${rowPart('switch', 'skills', 'four-skill')}`);
   await r.clickInRun(`#${rowPart('switch', 'mcp', 'docs')}`);
   await done(r);
@@ -25418,24 +25583,24 @@ async function libraryFlow() {
     for (const [label, size, railMode] of [['reload-five-problem-860', SMALLEST, undefined], ['reload-five-problem-1316-open', [1316, 819], false], ['reload-five-problem-1316-rail', [1316, 819], true]]) {
       await sizeTo(r, ...size);
       if (railMode !== undefined && await r.run(`document.body.classList.contains('rail')`) !== railMode) await r.click('#sidebar-toggle');
-      same(`five-tool + problem line keeps header 48px without clipping, wraps problem whole before Reload steps (5) at ${label}`, [
-        await r.run(CUT_OFF), await headerHeight(), await r.exists('#header .problem-line'), await foldLabel(),
+      same(`five-tool + problem line keeps header 48px without clipping, wraps problem whole before How to reload 5 tools, its label whole on one line, at ${label}`, [
+        await r.run(CUT_OFF), await headerHeight(), await r.exists('#header .problem-line'), await r.run(RELOAD_FOLD),
         await r.run(`(() => { const p = document.querySelector('#header .problem-line')?.getBoundingClientRect(), f = document.querySelector('#header #outcome-reloads-fold')?.getBoundingClientRect(); return !!p && !!f && p.bottom <= f.top + 1; })()`),
-      ], [[], 48, true, 'Reload steps (5)', true]);
+      ], [[], 48, true, { label: 'How to reload 5 tools', lines: 1, cut: [] }, true]);
       await rShots(label, size, railMode);
     }
     await sizeTo(r, 1316, 819);
     if (await r.run(`document.body.classList.contains('rail')`)) await r.click('#sidebar-toggle');
     await r.click('#header #outcome-reloads-toggle');
-    same('five-tool + problem line opened fold keeps the problem line visible before all five reload lines', [
-      await r.run(CUT_OFF), (await headerRows()).length, await r.exists('#header .problem-line'),
+    same('five-tool + problem line opened fold keeps its label whole and the problem line visible before all five reload lines', [
+      await r.run(CUT_OFF), await r.run(RELOAD_FOLD), (await headerRows()).length, await r.exists('#header .problem-line'),
       await r.run(`(() => { const p = document.querySelector('#header .problem-line')?.getBoundingClientRect(), l = document.querySelector('#header .reload-list')?.getBoundingClientRect(); return !!p && !!l && p.bottom <= l.top + 1; })()`),
-    ], [[], 5, true, true]);
+    ], [[], { label: 'How to reload 5 tools', lines: 1, cut: [] }, 5, true, true]);
     await rShots('reload-five-problem-1316-open-whole', [1316, 819], false);
     await r.click('#header #outcome-reloads-toggle');
   } finally { chmodSync(join(R.home, '.claude/skills'), 0o755); }
   await fullSize(r);
-  // Off-header bands (History and Settings) fold 3+ shown reload steps behind Reload steps (N), keeping Undo before it and saying each command once.
+  // Off-header bands (History and Settings) fold 3+ shown reload steps behind How to reload N tools, keeping Undo before it and saying each command once.
   const bandRows = () => r.run(`[...document.querySelectorAll('.band-done .reload-row')].map(row => [...row.querySelectorAll('button, .reload-row-text, .reload-row-note')].map(el => el.tagName === 'BUTTON' ? [el.textContent?.trim(), el.dataset.copy] : el.textContent?.trim()))`);
   const foldState = () => r.run(`(() => { const d = document.querySelector('#outcome-reloads-fold'), s = document.querySelector('#outcome-reloads-toggle'), u = document.querySelector('#outcome-undo'), x = document.querySelector('#outcome-dismiss'), first = d?.querySelector('.reload-row'); const sr = s?.getBoundingClientRect(), ur = u?.getBoundingClientRect(), xr = x?.getBoundingClientRect(), fr = first?.getBoundingClientRect(); const gap = d?.open && sr && fr ? Math.round(fr.top - sr.bottom) : null; return { exists: !!d, open: !!d?.open, label: s?.textContent?.trim() ?? null, tall: !!sr && sr.height >= 24, gapOk: gap === null || (gap >= 4 && gap <= 6), undoBefore: !!ur && !!sr && ur.bottom <= sr.top + 2, dismissBefore: !!xr && !!sr && xr.bottom <= sr.top + 2 }; })()`);
   await r.click(`#${rowPart('switch', 'mcp', 'docs')}`);
@@ -25446,11 +25611,11 @@ async function libraryFlow() {
   await done(r);
   await sizeTo(r, ...SMALLEST);
   if (await r.run(`document.body.classList.contains('rail')`)) await r.click('#sidebar-toggle');
-  same('History band with 4 tools folds behind Reload steps (4) (>=24px) with Undo and × before it and no cutoff at 860×528', [await r.run(CUT_OFF), await foldState()], [
-    [], { exists: true, open: false, label: 'Reload steps (4)', tall: true, gapOk: true, undoBefore: true, dismissBefore: true },
+  same('History band with 4 tools folds behind How to reload 4 tools (>=24px), its label whole on one line, with Undo and × before it and no cutoff at 860×528', [await r.run(CUT_OFF), await r.run(RELOAD_FOLD), await foldState()], [
+    [], { label: 'How to reload 4 tools', lines: 1, cut: [] }, { exists: true, open: false, label: 'How to reload 4 tools', tall: true, gapOk: true, undoBefore: true, dismissBefore: true },
   ]);
   await r.click('#outcome-reloads-toggle');
-  same('opening History Reload steps (4) shows all 4 single-mention rows with 4–6px gap, keeps toggle >=24px, and copies secondary command', [await r.run(CUT_OFF), (await foldState()).open, (await foldState()).tall, (await foldState()).gapOk, await bandRows()], [[], true, true, true, [
+  same('opening History How to reload 4 tools keeps its label whole, shows all 4 single-mention rows with 4–6px gap, keeps toggle >=24px, and copies secondary command', [await r.run(CUT_OFF), await r.run(RELOAD_FOLD), (await foldState()).open, (await foldState()).tall, (await foldState()).gapOk, await bandRows()], [[], { label: 'How to reload 4 tools', lines: 1, cut: [] }, true, true, true, [
     [['Claude Code: claude --continue', 'claude --continue'], 'Restart; keeps the chat.'],
     [['Codex: /new', '/new'], 'for a new chat,', 'or', ['codex resume --last', 'codex resume --last'], 'to restart and keep the chat.'],
     [['Pi: /reload', '/reload']],
@@ -25459,7 +25624,7 @@ async function libraryFlow() {
   await r.click('#outcome-copy-codex-cli-1');
   same('copying secondary command inside opened History disclosure copies codex resume --last', await r.run(`window.__copied.at(-1)`), 'codex resume --last');
   await r.click('#outcome-reloads-toggle');
-  same('closing History Reload steps (4) collapses it cleanly', (await foldState()).open, false);
+  same('closing History How to reload 4 tools collapses it cleanly', (await foldState()).open, false);
   // Settings band draws the same disclosure behind Undo when Synchronize everything writes 3+ reload tools.
   const extraSkillDir = skill(join(R.home, '.claude/skills'), 'extra-skill'), hourAgo = new Date(Date.now() - 3_600_000);
   for (const file of [extraSkillDir, join(extraSkillDir, 'SKILL.md')]) utimesSync(file, hourAgo, hourAgo);
@@ -25469,7 +25634,15 @@ async function libraryFlow() {
   await until(() => r.exists('#sync-everything-on'));
   await r.click('#sync-everything-on');
   await until(() => r.exists('[data-outcome] #outcome-reloads-toggle'));
-  same('Settings band draws Reload steps (3) behind Undo', [(await foldState()).label, (await foldState()).undoBefore], ['Reload steps (3)', true]);
+  same('Settings band draws How to reload 3 tools behind Undo', [(await foldState()).label, (await foldState()).undoBefore], ['How to reload 3 tools', true]);
+  for (const size of [SMALLEST, [1316, 819]]) {
+    await sizeTo(r, ...size);
+    const closed = await r.run(RELOAD_FOLD);
+    await r.click('#outcome-reloads-toggle');
+    same(`Settings band’s fold keeps its label whole on one line, closed and open, at ${size.join('×')}`, [closed, await r.run(RELOAD_FOLD), await r.run(CUT_OFF)],
+      [{ label: 'How to reload 3 tools', lines: 1, cut: [] }, { label: 'How to reload 3 tools', lines: 1, cut: [] }, []]);
+    await r.click('#outcome-reloads-toggle');
+  }
   await fullSize(r);
   same('no page errors, reload words', r.pageErrors, []);
   await r.quit();
@@ -26765,7 +26938,7 @@ async function libraryFlow() {
     [farOpen860.inBands, farOpen860.scrollTop === farScrollBefore, farOpen860.preScrolls, farOpen860.rowsInSight >= 3, await o.run(CUT_OFF)],
     [true, true, true, true, []]);
   await historyShot('hh5-far-down-open-860-light', 'light');
-  // Expanding Reload steps at 860 (where the pinned toolbar already clamps the long band file to the 120 px floor) keeps the floor, scroll, focus, and clips nothing; collapsing restores it.
+  // Expanding the How to reload fold at 860 (where the pinned toolbar already clamps the long band file to the 120 px floor) keeps the floor, scroll, focus, and clips nothing; collapsing restores it.
   const bandBoxMetrics = () => o.run(`(() => {
     const band = document.querySelector('[data-outcome]'), panel = document.getElementById('file-panel-history');
     const box = panel?.querySelector('.file-open-box'), scroll = document.getElementById('history-scroll');
@@ -26785,38 +26958,40 @@ async function libraryFlow() {
       rowsInSight,
     };
   })()`);
+  /** The fold's label whole on one line and nothing cutting its summary (RELOAD_FOLD), whatever its count. */
+  const foldWhole = async () => { const fold = await o.run(RELOAD_FOLD); return [/^How to reload \d tools$/.test(fold?.label ?? ''), fold?.lines, fold?.cut]; };
   await o.run(`document.getElementById('outcome-reloads-toggle').focus()`);
   await pressEnter(o);
   const reloadOpen860 = await bandBoxMetrics();
-  same('at 860, expanding Reload steps keeps the 120 px panel floor, list scroll, focus on the toggle, and clips nothing',
-    [reloadOpen860.open, reloadOpen860.focus, reloadOpen860.boxH >= 118, reloadOpen860.scrollTop === farScrollBefore, reloadOpen860.rowsInSight >= 2, await o.run(CUT_OFF)],
-    [true, 'outcome-reloads-toggle', true, true, true, []]);
+  same('at 860, expanding the How to reload fold keeps the 120 px panel floor, list scroll, focus on the toggle, and clips nothing',
+    [reloadOpen860.open, reloadOpen860.focus, reloadOpen860.boxH >= 118, reloadOpen860.scrollTop === farScrollBefore, reloadOpen860.rowsInSight >= 2, await o.run(CUT_OFF), await foldWhole()],
+    [true, 'outcome-reloads-toggle', true, true, true, [], [true, 1, []]]);
   await pressEnter(o);
   const reloadClosed860 = await bandBoxMetrics();
-  same('at 860, collapsing Reload steps restores the open band file panel height and keeps focus on the toggle',
-    [reloadClosed860.open, reloadClosed860.focus, Math.abs(reloadClosed860.panelH - farOpen860.panelH) <= 2, Math.abs(reloadClosed860.scrollH - farOpen860.scrollH) <= 2, await o.run(CUT_OFF)],
-    [false, 'outcome-reloads-toggle', true, true, []]);
+  same('at 860, collapsing the How to reload fold restores the open band file panel height and keeps focus on the toggle',
+    [reloadClosed860.open, reloadClosed860.focus, Math.abs(reloadClosed860.panelH - farOpen860.panelH) <= 2, Math.abs(reloadClosed860.scrollH - farOpen860.scrollH) <= 2, await o.run(CUT_OFF), await foldWhole()],
+    [false, 'outcome-reloads-toggle', true, true, [], [true, 1, []]]);
   await sizeTo(o, 1316, 819);
   await sidebarOpen();
   same('at 1316, History with band panel open from far down clips nothing', await o.run(CUT_OFF), []);
   await historyShot('hh5-far-down-open-1316-dark', 'dark');
-  // At 1316 (above the 120 px floor), expanding Reload steps actively refits the panel to preserve list room; collapsing restores it.
+  // At 1316 (above the 120 px floor), expanding the How to reload fold actively refits the panel to preserve list room; collapsing restores it.
   const farOpen1316 = await bandBoxMetrics();
   await o.run(`document.getElementById('outcome-reloads-toggle').focus()`);
   await pressEnter(o);
   const reloadOpen1316 = await bandBoxMetrics();
   const bandGrow1316 = reloadOpen1316.bandH - farOpen1316.bandH;
-  check('at 1316, expanding Reload steps while a long band file is open shrinks the panel to preserve list room',
+  check('at 1316, expanding the How to reload fold while a long band file is open shrinks the panel to preserve list room',
     reloadOpen1316.panelH < farOpen1316.panelH - 20 && reloadOpen1316.scrollH >= farOpen1316.scrollH - bandGrow1316 + 20,
     JSON.stringify({ before: farOpen1316, after: reloadOpen1316 }));
-  same('at 1316, expanding Reload steps keeps the panel floor, focus on the toggle, and clips nothing',
-    [reloadOpen1316.open, reloadOpen1316.focus, reloadOpen1316.boxH >= 118, await o.run(CUT_OFF)],
-    [true, 'outcome-reloads-toggle', true, []]);
+  same('at 1316, expanding the How to reload fold keeps the panel floor, focus on the toggle, and clips nothing',
+    [reloadOpen1316.open, reloadOpen1316.focus, reloadOpen1316.boxH >= 118, await o.run(CUT_OFF), await foldWhole()],
+    [true, 'outcome-reloads-toggle', true, [], [true, 1, []]]);
   await pressEnter(o);
   const reloadClosed1316 = await bandBoxMetrics();
-  same('at 1316, collapsing Reload steps restores the open band file panel height and keeps focus on the toggle',
-    [reloadClosed1316.open, reloadClosed1316.focus, Math.abs(reloadClosed1316.panelH - farOpen1316.panelH) <= 2, Math.abs(reloadClosed1316.scrollH - farOpen1316.scrollH) <= 2, await o.run(CUT_OFF)],
-    [false, 'outcome-reloads-toggle', true, true, []]);
+  same('at 1316, collapsing the How to reload fold restores the open band file panel height and keeps focus on the toggle',
+    [reloadClosed1316.open, reloadClosed1316.focus, Math.abs(reloadClosed1316.panelH - farOpen1316.panelH) <= 2, Math.abs(reloadClosed1316.scrollH - farOpen1316.scrollH) <= 2, await o.run(CUT_OFF), await foldWhole()],
+    [false, 'outcome-reloads-toggle', true, true, [], [true, 1, []]]);
   await sizeTo(o, ...SMALLEST);
   await sidebarOpen();
   await o.press('Escape');
@@ -38230,7 +38405,7 @@ async function pluginItemSwitchesFlow() {
     })()`), true);
   await b.run(`window.centralKnot.setAppearance('light')`);
   await sizeTo(b, 860, 560); await setRail(true);
-  same('mixed update-waiting release-notes omits An update is ready, names the panel’s tools (Update whole plugin in 3 tools beside Update in 3 tools) on one full-width line below switches and above metadata with 11.5px secondary weight, and has zero .row-file-btn',
+  same('mixed update-waiting release-notes omits An update is ready, names the whole plugin’s tool and its Library items (Update plugin (Claude Code) and Library items, as the panel’s Update says) on one full-width line below switches and above metadata with 11.5px secondary weight, and has zero .row-file-btn',
     await b.run(`(() => {
       const row = document.querySelector('[data-key="skill:release-notes"]');
       const upd = row?.querySelector('#pfile-0-skills-release-notes-update');
@@ -38255,8 +38430,36 @@ async function pluginItemSwitchesFlow() {
         font115: !!differs && !!upd && getComputedStyle(differs).fontSize === '11.5px' && getComputedStyle(upd).fontSize === '11.5px',
       };
     })()`),
-    { note: null, updateLabel: 'Update whole plugin in 3 tools', panelLabel: 'Update in 3 tools', rowFileBtns: 0, hasLibraryLink: true, fullWidth: true, belowSwitches: true, aboveMeta: true, oneLine: true, font115: true });
+    { note: null, updateLabel: 'Update plugin (Claude Code) and Library items', panelLabel: 'Update plugin (Claude Code) and Library items', rowFileBtns: 0, hasLibraryLink: true, fullWidth: true, belowSwitches: true, aboveMeta: true, oneLine: true, font115: true });
   same('mixed update-waiting row has nothing cut off at 860×560 light rail', await b.run(CUT_OFF), []);
+  // Open in the Library is drawn in the page's link colour (.inline-link's), in both themes.
+  const libraryLinkColour = () => b.run(`(() => {
+    const link = document.querySelector('[data-key="skill:release-notes"] .plugin-part-actions > .plugin-part-link');
+    const probe = document.createElement('button');
+    probe.className = 'inline-link';
+    document.querySelector('.plugin-page')?.append(probe);
+    const want = getComputedStyle(probe).color;
+    probe.remove();
+    return !!link && getComputedStyle(link).color === want;
+  })()`);
+  const releaseNotesShots = async (size, theme) => {
+    if (!shots) return;
+    await b.run(`document.querySelector('[data-key="skill:release-notes"]')?.scrollIntoView({ block: 'center' })`); await b.settle();
+    await b.shot(`update-waiting-${size}-${theme}`); await b.shot(`open-in-library-${size}-${theme}`);
+    await b.run(`document.querySelector('.plugin-panel')?.scrollIntoView({ block: 'start' })`); await b.settle();
+    await b.shot(`update-panel-${size}-${theme}`);
+  };
+  same('Open in the Library under release-notes is in the link colour, light', await libraryLinkColour(), true);
+  await releaseNotesShots(860, 'light');
+  await b.run(`window.centralKnot.setAppearance('dark')`); await sizeTo(b, 1316, 819); await setRail(false); await b.settle();
+  same('Open in the Library under release-notes is in the link colour, dark', await libraryLinkColour(), true);
+  same('at 1316×819 dark, release-notes’ Update stays on its line and nothing is cut off', [await b.run(`(() => {
+    const row = document.querySelector('[data-key="skill:release-notes"]');
+    const wr = row?.querySelector('.plugin-version-differs')?.getBoundingClientRect(), ur = row?.querySelector('#pfile-0-skills-release-notes-update')?.getBoundingClientRect();
+    return !!wr && !!ur && ur.top < wr.bottom - 1 && ur.bottom > wr.top + 1;
+  })()`), await b.run(CUT_OFF)], [true, []]);
+  await releaseNotesShots(1316, 'dark');
+  await b.run(`window.centralKnot.setAppearance('light')`); await sizeTo(b, 860, 560); await setRail(true); await b.settle();
   // Single [📄] reader on mixed release-notes exposes Plugin copies / Library copy selector and deduplicates .file-open-head without a second ×.
   await b.click('#pfile-0-skills-release-notes'); await b.settle();
   same('release-notes reader offers Plugin copies and Library copy in its sticky header selector',

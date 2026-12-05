@@ -86,7 +86,8 @@ export function openPlugin({ source, plugin, marketplace, tool }: { source?: str
 }
 
 /** The one mark of a plugin's item on its row: the plugin's glyph and "from <plugin>"; its title says which. */
-export const pluginTag = (plugin: string, title: string) => h('span.row-tag.row-part', { title }, icon('puzzle', 12, 'tone-faint'), h('span.row-tag-text', {}, `from ${plugin}`));
+export const pluginTag = (plugin: string, title: string) => h('span.row-tag.row-part', { title }, icon('puzzle', 12, 'tone-faint'),
+  h('span.row-tag-text', {}, 'from ', h('span.row-tag-name', {}, plugin)));
 
 // ---------- What a plugin installed whole brings (pluginrows.ts) ----------
 /** A table's plugin rows for the home on screen, every kind's together by name (itemrow.ts byName), and the installs whose copy couldn't be read, once each. */
@@ -1605,7 +1606,7 @@ function reloadRow(item: ReloadItem): HTMLElement {
 
 /**
  * Per-tool reload steps for headers and bands alike: each command said once on its Copy button, caveats and no-command steps in
- * plain text. One tool renders inline; 2+ fold behind "Reload steps (N)" (keyed by its outcome/run); `'whole'` stays unfolded.
+ * plain text. One tool renders inline; 2+ fold behind "How to reload N tools" (keyed by its outcome/run); `'whole'` stays unfolded.
  */
 export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTMLElement | null {
   if (!advice.items.length) return null;
@@ -1613,7 +1614,7 @@ export function reloadLines(advice: ReloadAdvice, owner: object | 'whole'): HTML
   if (owner === 'whole' || advice.items.length < RELOAD_FOLD_FROM) return list;
   const disclosure = fold({
     id: 'outcome-reloads-fold', toggleId: 'outcome-reloads-toggle',
-    label: `Reload steps (${advice.items.length})`, open: reloadFoldOpen === owner,
+    label: `How to reload ${advice.items.length} tools`, open: reloadFoldOpen === owner,
     onToggle: open => {
       reloadFoldOpen = open ? owner : undefined;
       runAfterLayout();
