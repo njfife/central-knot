@@ -668,7 +668,8 @@ export function inSessionWhy(tool: HarnessId, context: { home: Pick<HomeView, 'm
 export function cellSays(tool: HarnessId, row: SigninRow, answer: SigninAnswer | undefined, checkable: boolean, columnChecked = false): CellSays {
   const name = toolNames[tool], cell = row.cells[tool]!;
   if (cell.off) return { words: `Off in ${name}`, tone: 'muted', need: false };
-  const local = cellTransport(row, cell) === 'stdio', hover = local ? `In ${name}. Local server.` : IN_SESSION[tool]?.hover(cell.name ?? row.name);
+  const local = cellTransport(row, cell) === 'stdio';
+  const hover = local ? `In ${name}. ${LOCAL_CARD} Central Knot doesn’t check this server here.` : IN_SESSION[tool]?.hover(cell.name ?? row.name);
   if (!checkable || (answer && 'fallback' in answer)) return { words: local ? 'Local' : '—', tone: 'muted', title: hover };
   if (!cellCheckable(tool, row, cell)) {
     if (local && !columnChecked) return { words: 'Not checked', tone: 'muted' };

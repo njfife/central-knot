@@ -1573,13 +1573,8 @@ span.ins-confirm { margin-top: 0; }
 .signin-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .signin-check-all { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .signin-need { font-size: 12.5px; font-weight: 600; }
-/* The count, a switch (mcpsigninpage.ts neededFilter): amber outline, filled amber while pressed; its (?) beside it on its line. */
+/* The filter (mcpsigninpage.ts neededFilter): a Library chip, its (?) beside it on its line. */
 #signin-needed { display: inline-flex; align-items: center; gap: 4px; }
-.signin-need-btn { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 999px;
-  background: var(--surface); color: var(--warning); white-space: nowrap; cursor: pointer; }
-.signin-need-btn:hover { border-color: var(--warning); }
-.signin-need-btn[aria-pressed="true"] { background: var(--warning); border-color: var(--warning); color: var(--surface); }
-.signin-need-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .signin-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 12.5px; line-height: 1.45; }
 .signin-table th, .signin-table td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; overflow-wrap: anywhere; }
 /* The last body's last row: the rows, or Local servers' bar while closed, or its rows while open. */
@@ -1619,6 +1614,8 @@ span.ins-confirm { margin-top: 0; }
 /* The shared plugin tag wraps cleanly inside the 16% name column without widening it (matching Profiles). */
 .signin-name > .row-tag.row-part { display: flex; max-width: 100%; white-space: normal; align-items: flex-start; }
 .signin-name > .row-tag.row-part > svg { flex: none; margin-top: 2px; }
+/* Its plugin's name goes whole to the next line where it doesn't fit after "from"; only a name wider than the column breaks inside. */
+.signin-name .row-tag-name { display: inline-block; max-width: 100%; }
 .signin-local { display: flex; align-items: center; gap: 4px; font-size: 11.5px; color: var(--ink-soft); }
 .signin-keep { display: inline-flex; align-items: center; white-space: nowrap; }
 .signin-keep:has(> .info-wrap + .info-wrap) { gap: 2px; }
