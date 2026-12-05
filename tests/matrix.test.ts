@@ -246,7 +246,7 @@ test('reloadLines says each command once paired with its own note, distinguishes
   ]);
 });
 
-test('reloadLines renders 1 tool entry inline (retaining alternate commands, caveats and plain instructions), folds 2+ behind Reload steps (N) everywhere (headers and bands), and keeps whole unfolded', () => {
+test('reloadLines renders 1 tool entry inline (retaining alternate commands, caveats and plain instructions), folds 2+ behind How to reload N tools everywhere (headers and bands), and keeps whole unfolded', () => {
   const outcomeA: Outcome = { page: 'history', text: 'Done A.' };
   const outcomeB: Outcome = { page: 'history', text: 'Done B.' };
   // 1 shown step (even with alternate command + caveat or plain text) -> inline, no disclosure.
@@ -260,7 +260,7 @@ test('reloadLines renders 1 tool entry inline (retaining alternate commands, cav
   assert.equal(oneDualNode.tag, 'div');
   assert.equal(findById(oneDualNode, 'outcome-reloads-fold'), undefined);
   assert.ok(findById(oneDualNode, 'outcome-copy-codex-cli') && findById(oneDualNode, 'outcome-copy-codex-cli-1'), '1 tool keeps alternate command inline');
-  // 2 shown steps from 3 raw writes -> folds behind Reload steps (2).
+  // 2 shown steps from 3 raw writes -> folds behind How to reload 2 tools.
   const twoShown = reloadAdvice([
     { tool: 'claude-cli', kind: 'skill', key: 'notes', on: true },
     { tool: 'copilot-cli', kind: 'skill', key: 'notes', on: true },
@@ -269,8 +269,8 @@ test('reloadLines renders 1 tool entry inline (retaining alternate commands, cav
   const foldedTwo = reloadLines(twoShown, outcomeA) as unknown as FakeNode;
   assert.equal(foldedTwo.tag, 'details');
   assert.equal(foldedTwo.attrs.id, 'outcome-reloads-fold');
-  assert.equal(textOf(findById(foldedTwo, 'outcome-reloads-toggle')), 'Reload steps (2)');
-  // 4 shown steps -> folds behind Reload steps (4); open state persists per owner and resets for a new owner.
+  assert.equal(textOf(findById(foldedTwo, 'outcome-reloads-toggle')), 'How to reload 2 tools');
+  // 4 shown steps -> folds behind How to reload 4 tools; open state persists per owner and resets for a new owner.
   const fourShown = reloadAdvice([
     { tool: 'claude-cli', kind: 'skill', key: 'draft-rfc', on: true },
     { tool: 'copilot-cli', kind: 'skill', key: 'draft-rfc', on: true },
@@ -281,7 +281,7 @@ test('reloadLines renders 1 tool entry inline (retaining alternate commands, cav
   const folded = reloadLines(fourShown, outcomeA) as unknown as FakeNode;
   assert.equal(folded.tag, 'details');
   assert.equal('open' in folded.attrs, false);
-  assert.equal(textOf(findById(folded, 'outcome-reloads-toggle')), 'Reload steps (4)');
+  assert.equal(textOf(findById(folded, 'outcome-reloads-toggle')), 'How to reload 4 tools');
   (folded as unknown as { open: boolean; ontoggle: (event: { currentTarget: unknown }) => void }).open = true;
   (folded as unknown as { ontoggle: (event: { currentTarget: unknown }) => void }).ontoggle({ currentTarget: folded });
   assert.equal('open' in (reloadLines(fourShown, outcomeA) as unknown as FakeNode).attrs, true);
@@ -301,13 +301,13 @@ test('reloadLines renders 1 tool entry inline (retaining alternate commands, cav
     market.lastRun = insRun;
     const insBand = runBand() as unknown as FakeNode;
     assert.equal(findById(insBand, 'outcome-reloads-fold')?.tag, 'details');
-    assert.equal(textOf(findById(insBand, 'outcome-reloads-toggle')), 'Reload steps (2)');
+    assert.equal(textOf(findById(insBand, 'outcome-reloads-toggle')), 'How to reload 2 tools');
     state.page = 'plugins';
     const plugRun = { done: [failStep, okStep('claude-cli'), okStep('codex-cli'), okStep('pi-cli')], undo: false, home: '/tmp/ck-reload-unit', place: 'plugins' as const };
     market.lastRun = plugRun;
     state.shownWhole = undefined;
     const foldedParts = pluginsResult() as unknown as FakeNode[];
-    assert.equal(textOf(findById(foldedParts[2], 'outcome-reloads-toggle')), 'Reload steps (3)');
+    assert.equal(textOf(findById(foldedParts[2], 'outcome-reloads-toggle')), 'How to reload 3 tools');
     assert.equal(findById(foldedParts[1], 'problems-show-all')?.attrs['data-has-advice'], undefined);
     state.shownWhole = market.lastRun;
     const parts = pluginsResult() as unknown as FakeNode[];
@@ -4052,7 +4052,7 @@ test('Select bulk delete keeps the profiles note in a named help card beside the
   }
 });
 
-test('Library plugin warning result folds 2+ reloads behind Reload steps (N), drops folded Everyday · changed from Row 2 while keeping it in Show all details, and keeps collapsed Find plugin tag shortening', async () => {
+test('Library plugin warning result folds 2+ reloads behind How to reload N tools, drops folded Everyday · changed from Row 2 while keeping it in Show all details, and keeps collapsed Find plugin tag shortening', async () => {
   const link = pluginLink('audit-kit', 'team-tools');
   const auditFact = makeFact('audit-check', {
     on: true,
@@ -4082,14 +4082,14 @@ test('Library plugin warning result folds 2+ reloads behind Reload steps (N), dr
   const showAllBtn = findById(headerBands[1], 'problems-show-all') as (FakeNode & { onclick?: () => void }) | undefined;
   assert.ok(showAllBtn, 'Show all control is drawn on the problem line');
   assert.equal(showAllBtn!.attrs['data-has-advice'], undefined);
-  assert.equal(textOf(findById(headerBands[2], 'outcome-reloads-toggle')), 'Reload steps (2)');
+  assert.equal(textOf(findById(headerBands[2], 'outcome-reloads-toggle')), 'How to reload 2 tools');
   showAllBtn!.onclick?.();
   const wholeBands = listResult() as unknown as FakeNode[];
   assert.ok(textOf(wholeBands[0]).includes('Everyday · changed'), 'Everyday · changed stays in opened result details');
   assert.equal(findById(wholeBands[1], 'problems-show-all'), undefined, 'Show less moved out of problem lines into Row 1');
   (findById(wholeBands[0], 'problems-show-all') as FakeNode & { onclick?: () => void }).onclick?.();
   assert.equal(state.shownWhole, undefined, 'clicking Show less folds the result back');
-  // At every width (including 860), row 2's problem text keeps the same 20px left edge as row 1 and Reload steps.
+  // At every width (including 860), row 2's problem text keeps the same 20px left edge as row 1 and the How to reload fold.
   const css = await (await import('node:fs/promises')).readFile(new URL('../src/style.css', import.meta.url), 'utf8');
   assert.match(css, /^\.header-result > \.band:not\(\.band-done\) > \.band-lines:first-child \{ padding-left: 20px; \}/m,
     'row 2 problem text aligns at 20px at every width rather than dropping alignment under 900px');
