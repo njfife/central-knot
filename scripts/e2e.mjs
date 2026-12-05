@@ -35554,12 +35554,13 @@ async function tabWholeTurnFlow() {
     writeFileSync(join(market, 'plugins', name, 'skills', item, 'SKILL.md'), text(item));
     writeClaudeInstall(home, 'ck-test-market', name, '1.0.0', { [`skills/${item}/SKILL.md`]: text(item) });
   }
-  // And agent-kit, an agent and a skill, never placed: Antigravity, which takes no agents, puts only its skill.
+  // And agent-kit, an agent and a skill, never placed; Pi has an audit-notes of its own, so its line offers Put its <kinds> here.
   const auditAgent = '---\nname: audit-agent\ndescription: Audits a release.\n---\n\nAudit the release.\n', agentKit = { 'agents/audit-agent.md': auditAgent, 'skills/audit-notes/SKILL.md': text('audit-notes') };
   writeFileSync(catalog, JSON.stringify({ ...JSON.parse(readFileSync(catalog, 'utf8')), plugins: [...JSON.parse(readFileSync(catalog, 'utf8')).plugins,
     { name: 'agent-kit', source: './plugins/agent-kit', version: '1.0.0', description: 'The agent-kit.' }] }, null, 2));
   for (const [path, body] of Object.entries(agentKit)) { mkdirSync(dirname(join(market, 'plugins/agent-kit', path)), { recursive: true }); writeFileSync(join(market, 'plugins/agent-kit', path), body); }
   writeClaudeInstall(home, 'ck-test-market', 'agent-kit', '1.0.0', agentKit);
+  skill(join(home, '.pi/agent/skills'), 'audit-notes', text('audit-notes', 'My own audit notes in Pi.'));
   writeClaudeInstall(home, 'ck-test-market', 'document-tools', '1.2.0', Object.fromEntries(['pdf-reader', 'spreadsheet'].map(name => [`skills/${name}/SKILL.md`, marketText(`document-tools/skills/${name}/SKILL.md`)])));
   writeClaudeInstall(home, 'ck-test-market', 'issue-tracker', '2.0.0', { 'skills/triage/SKILL.md': marketText('issue-tracker/skills/triage/SKILL.md') });
   writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'ck-test-market': { source: { source: 'git', url: market } } }));
@@ -35773,23 +35774,26 @@ async function tabWholeTurnFlow() {
   same('Put all on a plugin’s own row writes Pi alone; the row stays open, its result on Pi’s line', [outside(step.changed, 'pi-cli'), stillOpen, /^notes-kit: /.test(allSaid ?? '')], [[], true, true]);
   undo = await act('Claude Code’s tab: its Undo (notes-kit)', await line('pi-cli', 'line-undo'), backIn(step.before, 'pi-cli'));
   same('its Undo leaves Pi as it was', back(step, undo, 'pi-cli'), BACK);
-  // Put its skills here on a plugin's own agent row (agent-kit's audit-agent): the row stays open too, its result on Antigravity's line.
+  // Put its <kinds> here on a plugin's own row (agent-kit's audit-notes, a name Pi has of its own): the row stays open too, its
+  // result on Pi's line, and Pi's own audit-notes stays as it is.
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
-  await a.click('#harness-tab-agents');
-  const agentOpen = '[id^="open-agents-"][id$="audit-agent"]';
-  await until(() => a.exists(agentOpen));
-  if (!(await a.run(`document.querySelector(${JSON.stringify(agentOpen)})?.closest('.ov-row')?.classList.contains('open') ?? false`))) await a.click(agentOpen);
+  await a.click('#harness-tab-skills');
+  const kitOpen = byId(rowPart('open', 'skills', 'agent-kit@ck-test-market/audit-notes'));
+  await until(() => a.exists(kitOpen));
+  if (!(await a.run(`document.querySelector(${JSON.stringify(kitOpen)})?.closest('.ov-row')?.classList.contains('open') ?? false`))) await a.click(kitOpen);
   await until(() => a.exists('.details .details-tool'));
-  const putKinds = await line('antigravity-cli', 'line-agents');
-  same('Antigravity’s line on a plugin’s own agent offers Put its skills here', await a.text(putKinds), 'Put its skills here');
-  step = await act('Claude Code’s Agents tab: Antigravity’s Put its skills here', putKinds, before => !!changedPaths(before, snap())['antigravity-cli']);
-  const kindsSaid = await a.run(`document.querySelector('[data-result="antigravity-cli:agent:audit-agent"] .details-tool-result-text')?.textContent?.trim() ?? null`);
-  console.log(`sweep · Put its skills here on a plugin’s own agent row: its line says ${kindsSaid}, the header says ${await header()}`);
-  same('Put its skills here writes Antigravity alone; the row stays open, its result on Antigravity’s line',
-    [outside(step.changed, 'antigravity-cli'), await a.run(`document.querySelector('.ov-row.open')?.textContent?.includes('audit-agent') ?? false`), /^agent-kit: /.test(kindsSaid ?? '')], [[], true, true]);
-  undo = await act('Claude Code’s Agents tab: its Undo (agent-kit)', await line('antigravity-cli', 'line-undo'), backIn(step.before, 'antigravity-cli'));
-  same('its Undo leaves Antigravity as it was', back(step, undo, 'antigravity-cli'), BACK);
+  const putKinds = await line('pi-cli', 'line-skills'), piOwn = readNow(join(home, '.pi/agent/skills/audit-notes/SKILL.md'));
+  same('Pi’s line on a plugin’s own row whose name Pi has of its own offers Put its <kinds> here', [await a.text(putKinds), (await says('pi-cli'))?.text],
+    ['Put its skills and agents here', 'Your own audit-notes stays as it is.']);
+  step = await act('Claude Code’s tab: Pi’s Put its skills and agents here', putKinds, before => !!changedPaths(before, snap())['pi-cli']);
+  const kindsSaid = await result('pi-cli', 'audit-notes');
+  console.log(`sweep · Put its <kinds> here on a plugin’s own row: its line says ${kindsSaid}, the header says ${await header()}`);
+  same('Put its <kinds> here writes Pi alone, his audit-notes as it was; the row stays open, its result on Pi’s line',
+    [outside(step.changed, 'pi-cli'), readNow(join(home, '.pi/agent/skills/audit-notes/SKILL.md')) === piOwn, await a.run(`document.querySelector('.ov-row.open')?.textContent?.includes('audit-notes') ?? false`),
+      /^agent-kit: /.test(kindsSaid ?? '')], [[], true, true, true]);
+  undo = await act('Claude Code’s tab: its Undo (agent-kit)', await line('pi-cli', 'line-undo'), backIn(step.before, 'pi-cli'));
+  same('its Undo leaves Pi as it was', back(step, undo, 'pi-cli'), BACK);
   await harness('claude-cli', 'docs-style');
   step = await act('Claude Code’s tab: Copilot CLI’s Put only docs-style here', await line('copilot-cli', 'line-skills'), () => existsSync(join(home, '.copilot/skills/docs-style/SKILL.md')));
   same('Copilot CLI’s Put only on a plugin’s own row writes Copilot CLI alone; the row stays open on the tab, its result on the line',
