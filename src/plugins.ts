@@ -1296,7 +1296,7 @@ async function native(context: PluginContext, tool: PluginTool, args: string[]):
   // The record of what changed is kept beside the result, not instead of it: if it can't be written (a full disk), what
   // the tool did is still reported, so a real install stays in the report and its Undo.
   if (changed.length) await keepRecord(context, tool, command, result.output, changed).catch(() => undefined);
-  const output = result.code === 'timeout' ? `${command} did not finish in time and was stopped. ${result.output}`.trim() : result.code === 'missing' ? `${binary} could not be run.` : result.output || (result.code === 0 ? '' : `It stopped with exit code ${result.code} and said nothing.`);
+  const output = result.code === 'timeout' ? `${command} did not finish in time and was stopped. ${result.output}`.trim() : result.code === 'missing' ? `${binary} could not be run.` : result.output || (result.code === 0 ? '' : `It gave no reason (exit code ${result.code}).`);
   return { tool, command, ok: result.code === 0, output, changed };
 }
 

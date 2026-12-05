@@ -3335,6 +3335,22 @@ async function shotAt(page, name, [width, height], theme, ready = async () => {}
   await wait(80);
   await fullSize(page);
 }
+/**
+ * With --shots, `name` at 860×560 in light and at 1316×822 in dark, each after `ready` (run at that size). Its colours are
+ * emulated, so the app's saved appearance (its settings file, which some checks compare) is left as it is.
+ */
+async function shotPair(page, name, ready = async () => {}) {
+  if (!shots) return;
+  for (const [[width, height], theme] of [[[860, 560], 'light'], [[1316, 822], 'dark']]) {
+    await sizeTo(page, width, height);
+    await ready();
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
+    await wait(120);
+    await page.shot(`${name}-${width}-${theme}`);
+  }
+  await page.send('Emulation.setEmulatedMedia', { features: [] });
+  await fullSize(page);
+}
 /** Opens info mark `markId`'s card, checks its words, status-bar clearance and fit, then checks Escape closes it. */
 async function checkCard(a, markId, expected, label) {
   await a.click(`#${markId}`);
@@ -3568,6 +3584,11 @@ async function wholeRowFit(a, size, rail = false) {
 /** Checks that the History shortening warning's alert icon sits beside its text, not above it. */
 const warnIconBeside = page => page.run(`(() => { const mark = document.querySelector('#setting-history-question .icon')?.getBoundingClientRect(), text = document.querySelector('#history-shorten-text')?.getBoundingClientRect(); return !!(mark && text && mark.width > 0 && mark.right <= text.left && Math.abs(mark.top - text.top) <= 6); })()`);
 
+/**
+ * What the status bar shows of its message, run in the page: whether it is for screen readers alone (`quiet`: #announcement visually
+ * hidden and the (i) mark hidden, app.ts paintStatusMessage), and the whole message as spoken (`said`).
+ */
+const STATUS_SAYS = `(() => { const said = document.getElementById('announcement'); return { quiet: said.classList.contains('visually-hidden') && document.getElementById('message-mark').hidden, said: said.dataset.text ?? '' }; })()`;
 /** The words of a result's profile line (matrix.ts profileSpan: the words before the names, the names and the rest), without its (?)'s card; run in the page. */
 const PROFILE_WORDS = `(el => el && [...el.querySelectorAll('.band-profile-lead, .band-profile-name, .band-profile-rest')].map(part => part.textContent).join(''))`;
 /** Combined header result words (Row 1 main text plus Row 2 profile sentence when folded onto its own line). */
@@ -4571,10 +4592,12 @@ async function practiceFlow() {
   };
   await openHistory(a, '#nav-history', () => a.exists('.history-row[data-kind="off"]'));
   await clickHistory('off', 'standup');
-  const endedOnText = await a.text('.band-done .band-text') ?? '';
-  check('an item’s Undo in History that ends the profile in use says so after its own words, Incident · changed, keeping its Undo and reloads',
-    endedOnText.startsWith('standup: turned on:') && endedOnText.endsWith(' Incident · changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed' && await a.exists('#outcome-undo') && await a.exists('#outcome-copy-copilot-cli'),
-    [endedOnText, await a.text('#status-profile')]);
+  const endedOnText = await a.text('.band-done .band-text') ?? '', spokenNow = async () => (await a.run(STATUS_SAYS)).said;
+  check('an item’s Undo in History that ends the profile in use keeps its band, Undo and reloads, the band ending at its own words: the status bar says Incident · changed, and the result speaks it',
+    endedOnText.startsWith('standup: turned on:') && !endedOnText.includes('· changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed' && (await spokenNow()).includes(' Incident · changed')
+    && await a.exists('#outcome-undo') && await a.exists('#outcome-copy-copilot-cli'),
+    [endedOnText, await a.text('#status-profile'), await spokenNow()]);
+  await shotPair(a, 'history-band');
   await fitsAtMinimum(a, 'History Undo ending a profile');
   if (shots) {
     const capture = async (width, height, tag) => {
@@ -4600,9 +4623,9 @@ async function practiceFlow() {
   // An Undo that turns an item off (no reload advice) and ends the profile still shows the band with the sentence.
   await clickHistory('on', 'notes', 'Turn it off');
   const endedOffText = await a.text('.band-done .band-text') ?? '';
-  check('an item’s Turn-it-off Undo in History (no reloads) that ends the profile shows the band and says so',
-    endedOffText.startsWith('notes: turned off:') && endedOffText.endsWith(' Incident · changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed' && await a.exists('#outcome-undo'),
-    [endedOffText, await a.text('#status-profile')]);
+  check('an item’s Turn-it-off Undo in History (no reloads) that ends the profile still shows the band, ending at its own words; the status bar says Incident · changed, and the result speaks it',
+    endedOffText.startsWith('notes: turned off:') && !endedOffText.includes('· changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed' && (await spokenNow()).endsWith(' Incident · changed') && await a.exists('#outcome-undo'),
+    [endedOffText, await a.text('#status-profile'), await spokenNow()]);
   await fitsAtMinimum(a, 'History Turn-it-off Undo ending a profile');
   if (shots) {
     await sizeTo(a, ...SMALLEST);
@@ -4637,9 +4660,10 @@ async function practiceFlow() {
     try {
       await clickHistory('off', 'standup');
       const partialText = await a.text('.band-done .band-text') ?? '';
-      check('a partly done Undo that ends Incident keeps its warning and button and says so',
-        partialText.includes(`Claude Code’s skills folder (${claudeSkills}) can’t be written`) && partialText.endsWith(' Incident · changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed' && await a.exists('.band-done .tone-warning') && await a.exists('#outcome-undo'),
-        [partialText, await a.text('#status-profile')]);
+      check('a partly done Undo that ends Incident keeps its warning and button, its band ending at its own words; the status bar says Incident · changed, and the result speaks it',
+        partialText.includes(`Claude Code’s skills folder (${claudeSkills}) can’t be written`) && !partialText.includes('· changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed'
+        && (await spokenNow()).includes(' Incident · changed') && await a.exists('.band-done .tone-warning') && await a.exists('#outcome-undo'),
+        [partialText, await a.text('#status-profile'), await spokenNow()]);
       if (shots) {
         await sizeTo(a, ...SMALLEST);
         if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
@@ -4674,9 +4698,9 @@ async function practiceFlow() {
   same('both matching profiles are shown in the status bar before the Undo', (await a.text('#status-profile'))?.trim(), 'Incident and Backup');
   await clickHistory('off', 'standup');
   const pluralText = await a.text('.band-done .band-text') ?? '';
-  check('an Undo ending two matching profiles names the one last switched to: Incident · changed',
-    pluralText.endsWith(' Incident · changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed',
-    [pluralText, await a.text('#status-profile')]);
+  check('an Undo ending two matching profiles: the status bar names the one last switched to, Incident · changed, the result speaks it, and its band ends at its own words',
+    !pluralText.includes('· changed') && (await a.text('#status-profile'))?.trim() === 'Incident · changed' && (await spokenNow()).includes(' Incident · changed'),
+    [pluralText, await a.text('#status-profile'), await spokenNow()]);
   await fitsAtMinimum(a, 'History Undo ending two profiles');
   // Wrapping text with reload lines at 860 wide (sidebar open) stays beside its icon and keeps Undo and × on row 1.
   await sizeTo(a, ...SMALLEST);
@@ -6576,7 +6600,7 @@ async function practiceFlow() {
   // marketplace: no refusal to keep). Each tool's box is then empty, and a tick tries again.
   await a.click('#pswitch-page-0-document-tools');
   for (let tries = 0; tries < 60 && !(await a.exists('.plugin-problems')); tries++) await wait(100);
-  check('a marketplace add that failed is said as it was, in the tool’s words, and not kept as a refusal', /Could not add the marketplace\. It stopped with exit code 9/.test(await a.text('.plugin-problems')), await a.text('.bands'));
+  check('a marketplace add that failed is said as it was, in the tool’s words, and not kept as a refusal', /Could not add the marketplace\. It gave no reason \(exit code 9\)/.test(await a.text('.plugin-problems')), await a.text('.bands'));
   same('and nothing is claimed installed: the switch stays off with no tool holding it, and each tool’s box is empty, a tick trying again',
     [await a.run(`document.querySelector('#pswitch-page-0-document-tools')?.getAttribute('aria-checked')`), await a.run(`[...document.querySelectorAll('.plugin-whole-cell .cell-box')].map(box => [box.dataset.state, box.getAttribute('aria-checked'), box.disabled])`),
       /^Not in Claude Code, though the plugin is on\. Click to put document-tools in Claude Code\./.test(await a.run(`document.querySelector('#pbox-0-document-tools-claude-cli')?.title`) ?? '')],
@@ -9332,9 +9356,9 @@ async function sourcesFlow() {
   })()`), [2, ['Sync this source', 'Sync this source'], [true, true]]);
   await checkCard(a, `source-sync-info-${kitId}`, SYNC_CARD, 'second Sync this source info card');
   await a.click('#source-turn-made-on');
-  check('Turn them on from Add’s band turns all 3 kinds on, names the ended profile in Sources’ band, and Undo puts all 3 back Off',
+  check('Turn them on from Add’s band turns all 3 kinds on, its band ending at its own sentence while the status bar names the ended profile, and Undo puts all 3 back Off',
     await until(() => existsSync(join(home, roots['claude-cli'], 'notes/SKILL.md')) && existsSync(agentFile('claude-cli')) && JSON.parse(readNow(join(home, '.claude.json')) || '{}').mcpServers?.relay?.command === 'relay-mcp')
-    && await until(async () => /Turned on 3 items: notes, reviewer and relay\. Everyday · changed/.test(await a.text('.band-done .band-text') ?? '')
+    && await until(async () => /^Turned on 3 items: notes, reviewer and relay\.(?!.*· changed)/.test(await a.text('.band-done .band-text') ?? '') && (await a.text('#status-profile'))?.trim() === 'Everyday · changed'
       && await a.run(`document.getElementById('source-switch-${kitId}-agent-reviewer')?.getAttribute('aria-checked') === 'true'`))
     && await a.exists('#outcome-undo'), [await a.text('.band-done'), await a.text(`#source-${kitId}`)]);
   await a.click('#outcome-undo');
@@ -9905,7 +9929,7 @@ async function updateFlow() {
     writeFileSync(join(narrowData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: narrowHome }, update: { tag: 'v0.5.0-preview.6', page: notesUrl, from: 'v0.5.0-preview.5' } }));
     a = await launch(narrowData, [], HOME, { ...as('v0.5.0-preview.6'), PATH: `${bin}:${join(scratch, 'bin')}:/usr/bin:/bin` });
     await sizeTo(a, ...SMALLEST);
-    for (let i = 0; i < 40 && !/now on/.test(await a.text('#announcement') ?? ''); i++) await wait(250);
+    for (let i = 0; i < 40 && !/^Updated to /.test(await a.text('#announcement') ?? ''); i++) await wait(250);
     // What the status bar shows of the message: whether it is cut (.message-cut), its first sentence's words and drawn width, whether
     // that sentence shows whole and would fit beside the (i) mark, and whether the mark, the link and a Message label show.
     const statusFit = () => a.run(`(() => {
@@ -9916,8 +9940,11 @@ async function updateFlow() {
         mark: getComputedStyle(mark).display !== 'none', link: getComputedStyle(link).display !== 'none', label: !!document.querySelector('.message-mark-label') };
     })()`);
     const narrow = await statusFit();
-    same('narrow post-update status bar keeps the message’s first words beside the (i) mark, with no Message label, and its link in the mark’s card',
-      [narrow.cut, narrow.shown > 40, narrow.words.startsWith('Central Knot is now on'), narrow.mark, narrow.link, narrow.label], [true, true, true, true, false, false]);
+    same('narrow post-update status bar shows the message whole beside the (i) mark, with no Message label, its link in the mark’s card where it can’t fit beside it',
+      [narrow.cut, narrow.words, narrow.whole, narrow.fits, narrow.mark, narrow.link, narrow.label], [true, 'Updated to 0.5.0 preview 6.', true, true, true, false, false]);
+    await shotPair(a, 'updated');
+    await shotAt(a, 'updated-card-860-light', [860, 560], 'light', () => a.click('#message-mark-btn'));
+    await a.press('Escape');
     // With --shots: the cut sentence beside the mark, then its card open, at 860 light; the whole sentence and its link at 1316 dark.
     if (shots) {
       await a.run(`window.centralKnot.setAppearance('light')`);
@@ -10018,8 +10045,8 @@ async function updateFlow() {
     same('the update is recorded for the next launch', pending && [pending.tag, pending.from], ['v0.5.0-preview.5', 'v0.5.0-preview.4']);
     // The next launch is the new version: it says so once, with the release notes.
     a = await launch(data, ['--practice-copy'], HOME, as('v0.5.0-preview.5'));
-    for (let i = 0; i < 40 && !/now on/.test(await a.text('#announcement') ?? ''); i++) await wait(250);
-    same('after the restart it says once that it is on the new version', await a.text('#announcement'), 'Central Knot is now on 0.5.0 preview 5.');
+    for (let i = 0; i < 40 && !/^Updated to /.test(await a.text('#announcement') ?? ''); i++) await wait(250);
+    same('after the restart it says once that it is on the new version', await a.text('#announcement'), 'Updated to 0.5.0 preview 5.');
     same('with a link to the release notes', [await a.run(`document.getElementById('said-link').hidden`), await a.text('#said-link')], [false, 'Release notes']);
     same('the status bar names the new build', await a.text('#status-end'), 'Central Knot 0.5.0 preview 5');
     check('the record is cleared once said', !JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8')).update);
@@ -10152,10 +10179,10 @@ async function updateFlow() {
     writeFileSync(join(narrowData, 'app-settings.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(narrowData, 'app-settings.json'), 'utf8')), update: { tag: 'v0.5.0-preview.6', page: 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6', from: 'v0.5.0-preview.5' } }));
     a = await launch(narrowData, [], HOME, as('v0.5.0-preview.6'));
     await sizeTo(a, ...SMALLEST);
-    for (let i = 0; i < 40 && !/now on/.test(await a.text('#announcement') ?? ''); i++) await wait(250);
+    for (let i = 0; i < 40 && !/^Updated to /.test(await a.text('#announcement') ?? ''); i++) await wait(250);
     same('nor after the restart, where the message’s first words stand beside the (i) mark with no Message label and #said-link hides without crowding',
       [await a.exists('#status-profile'), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.exists('.message-mark-label'),
-        await a.run(`document.getElementById('announcement').getBoundingClientRect().width > 40 && document.querySelector('#announcement .said-first')?.textContent.startsWith('Central Knot is now on')`), await crowding()],
+        await a.run(`document.getElementById('announcement').getBoundingClientRect().width > 40 && document.querySelector('#announcement .said-first')?.textContent === 'Updated to 0.5.0 preview 6.'`), await crowding()],
       [true, 'none', false, true, []]);
     await checkNarrowCardLink(a, 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6');
     same('no page errors in the narrow window', a.pageErrors, []);
@@ -11630,7 +11657,21 @@ async function freedOtherWaysFlow() {
     same(`the alpha moved to the Trash by hand, then ${how}: this build syncs the home, with the alpha's Automatic sync (off) and History days (90)`, [await a.exists('#held'), held.owner(), held.settings()], [false, 'com.centralknot.firstlook', [false, 90]]);
     await a.run(`window.centralKnot.syncNow(${JSON.stringify(held.home)})`);
     check(`and a History write after it keeps the entry from 60 days ago (${how})`, readFileSync(held.notes('.copilot'), 'utf8') === held.edited && held.aged());
-    if (how === 'Refresh') check('Refresh says so in the status bar', (await a.text('#announcement') ?? '').startsWith('Central Knot manages this home now and keeps Central Knot Alpha’s choices.'), await a.text('#announcement'));
+    if (how === 'Refresh') {
+      const choices = 'whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two)';
+      same('Refresh says so in the status bar', await a.run(`document.getElementById('announcement').dataset.text`), `Took over this home’s sync. Central Knot Alpha managed it before; its choices are kept: ${choices}.`);
+      // At 860 its first sentence is whole beside the (i), whose card holds the whole message; at 1316 the same first sentence.
+      const firstSays = () => a.run(`(() => { const first = document.querySelector('#announcement .said-first'); return { first: first?.textContent ?? '', whole: !!first && first.scrollWidth <= first.clientWidth + 1, cut: document.getElementById('status-message').classList.contains('message-cut') }; })()`);
+      await sizeTo(a, ...SMALLEST);
+      same('at 860 the status bar keeps “Took over this home’s sync.” whole beside its (i)', await firstSays(), { first: 'Took over this home’s sync.', whole: true, cut: false });
+      await checkCard(a, 'message-mark-btn', `Took over this home’s sync. Central Knot Alpha managed it before; its choices are kept: ${choices}.`, 'at 860 the (i)’s card holds the whole take-over message');
+      await shotPair(a, 'takeover');
+      await shotAt(a, 'takeover-card-860-light', [860, 560], 'light', () => a.click('#message-mark-btn'));
+      await a.press('Escape');
+      await sizeTo(a, 1316, 819);
+      same('at 1316 the same first sentence, whole', await firstSays(), { first: 'Took over this home’s sync.', whole: true, cut: false });
+      await fullSize(a);
+    }
     same(`no page errors, freed by ${how}`, a.pageErrors, []);
     await a.quit();
   }
@@ -11673,7 +11714,7 @@ async function freedOtherWaysFlow() {
   same('without the alpha’s settings folder, the screen promises nothing of it: this build’s own settings, History’s days among them', await b.text('#held > p:nth-of-type(3)'),
     'Central Knot Alpha syncs this home, but its settings folder isn’t on this Mac, so Central Knot will use its own settings, among them how many days of History are kept: anything older is dropped at its next change. Any marketplace added only in Central Knot Alpha doesn’t carry over.');
   await b.click('#held-replace');
-  check('and the result says the same, with this build’s settings as they were', (await b.text('[data-outcome] .band-text') ?? '').startsWith('Central Knot manages this home now, with its own settings. Central Knot Alpha’s settings folder wasn’t found') && bare.owner() === 'com.centralknot.firstlook' && JSON.stringify(bare.settings()) === JSON.stringify([false, undefined]), [await b.text('[data-outcome] .band-text'), bare.settings()]);
+  check('and the result says the same, with this build’s settings as they were', (await b.text('[data-outcome] .band-text') ?? '').startsWith('Took over this home’s sync. Central Knot Alpha managed it before, and its settings folder wasn’t found, so History is kept for as many days as Central Knot keeps it') && bare.owner() === 'com.centralknot.firstlook' && JSON.stringify(bare.settings()) === JSON.stringify([false, undefined]), [await b.text('[data-outcome] .band-text'), bare.settings()]);
   same('no page errors, no settings folder', b.pageErrors, []);
   await b.quit();
   // Another folder whose record names the alpha, gone before this build ever opened (Automatic sync off, 90 days, plugin updates
@@ -11766,7 +11807,7 @@ async function thisMacTakeOverFlow() {
   const a = await mine.open(true);
   same('this Mac’s home at launch: the record names this build by its name, the alpha’s Automatic sync (off) and 90 days are this build’s, and no tool file changed',
     [mine.record().owner, mine.record().ownerName, mine.settings(), JSON.stringify(toolFiles(mine.home)) === JSON.stringify(files)], ['com.centralknot.firstlook', 'Central Knot', [false, 90], true]);
-  check('the status bar says so, once', (await a.text('#announcement') ?? '').startsWith('Central Knot manages this home now and keeps Central Knot Alpha’s choices.') && (await a.run('window.centralKnot.refresh()')).tookOver === undefined, await a.text('#announcement'));
+  check('the status bar says so, once', (await a.text('#announcement') ?? '').startsWith('Took over this home’s sync. Central Knot Alpha managed it before; its choices are kept:') && (await a.run('window.centralKnot.refresh()')).tookOver === undefined, await a.text('#announcement'));
   await openKind(a, 'skills');
   check('no band names the alpha, and nothing asks Resume', !(await a.exists('#resume')) && !(await a.text('.bands') ?? '').includes('Central Knot Alpha'), await a.text('.bands'));
   await a.run(`window.centralKnot.syncNow(${JSON.stringify(mine.home)})`);
@@ -11848,7 +11889,7 @@ async function otherBuildFlow() {
   await a.click('#held-replace');
   const said = await a.text('[data-outcome] .band-text') ?? '';
   check('Replace: the alpha is in the stand-in Trash, the held screen is gone and the pages are back', !existsSync(alphaPath) && inTrash().join() === 'Central Knot Alpha.app' && !(await a.exists('#held')) && await a.exists('#nav-library'), inTrash());
-  check('the band says first that this build manages the home and keeps the alpha’s choices, then where the alpha went', said.startsWith('Central Knot manages this home now and keeps Central Knot Alpha’s choices. That covers whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two). Central Knot Alpha is in the Trash, where it stays until you empty the Trash.'), said);
+  check('the band says first that this build manages the home and keeps the alpha’s choices, then where the alpha went', said.startsWith('Took over this home’s sync. Central Knot Alpha managed it before; its choices are kept: whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two). Central Knot Alpha is in the Trash, where it stays until you empty the Trash.'), said);
   same('the record is this build’s now', JSON.parse(readFileSync(join(home, '.central-knot/sync.json'), 'utf8')).owner, 'com.centralknot.firstlook');
   same('the alpha’s Automatic sync (off) and History’s days (90) are this build’s', [JSON.parse(readFileSync(join(data, 'sync-settings.json'), 'utf8')).syncOn, JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8')).historyDays, await a.run(`document.querySelector('#sync-switch').getAttribute('aria-checked')`)], [false, 90, 'false']);
   check('with Automatic sync off, no pass wrote: the edit waits in Claude Code', readFileSync(notes('.claude'), 'utf8') === edited && readFileSync(notes('.copilot'), 'utf8') !== edited);
@@ -13250,6 +13291,8 @@ async function syncEverythingFlow() {
     await c.click('#sync-everything-on');
     await waitUntil('clean-undo switch-on: band reports Added 4 items', async () => (await c.text('[data-outcome] .band-text') ?? '').includes('Added 4 items'), 80);
     await c.settle();
+    check('the switch-on’s band ends at its own words: the status bar names Everyday · changed', !(await c.text('[data-outcome] .band-text') ?? '').includes('· changed'), await c.text('[data-outcome] .band-text'));
+    await shotPair(c, 'settings-band');
     const repoAfterOn = await waitRepoSettled('clean-undo after switch-on: repo settled with outgoing changes', false);
     same('after switch-on: exact 4 seeded items added and propagated, Everyday becomes changed, and repo shows outgoing changes',
       [liveSeeded(), fourDisk(), await cNavProfile(), repoAfterOn.includes('Changes to push')],
@@ -15605,6 +15648,8 @@ exit 1
     await a.run(`(() => { const first = document.querySelector('#header .problem-line'), res = document.querySelector('#header .header-result')?.textContent ?? ''; return [first?.classList.contains('problem-advice'), first?.textContent?.trim(), document.getElementById('problems-show-all')?.textContent?.trim(), res.includes('shown here') || res.includes('this marketplace')]; })()`),
     [true, advice, 'Show all 3 reasons', false]);
   await shotAt(a, 'library-advice-1316-dark', [1316, 819], 'dark', async () => { await sidebarOpen(true); await a.run(`document.activeElement?.blur?.()`); await a.settle(); });
+  check('a tool that failed and printed nothing is said to have given no reason, with its exit code', /It gave no reason \(exit code 1\)/.test(await a.run(`document.getElementById('announcement').dataset.text`)), await a.run(`document.getElementById('announcement').dataset.text`));
+  await shotPair(a, 'find-install-failed', async () => { if (!(await a.exists('#result-whole'))) await a.click('#problems-show-all'); });
   same('no page errors in pluginBulkResultFlow', a.pageErrors, []);
   await a.quit();
 }
@@ -31433,14 +31478,10 @@ async function profilePluginsFlow() {
   await done();
   for (let tries = 0; tries < 60 && !(await a.exists('[data-result="copilot-cli:skill:pdf-reader"]')); tries++) await wait(100);
   const lineProfile = () => a.run(`${PROFILE_WORDS}(document.querySelector('[data-result="copilot-cli:skill:pdf-reader"]')?.parentElement?.querySelector('.band-profile')) ?? ''`);
-  const lineStatusCheck = await a.run(`(() => {
-    const el = document.querySelector('#announcement');
-    const visible = [...el.children].filter(k => !k.classList.contains('visually-hidden')).map(k => k.textContent).join('');
-    return [visible.startsWith('document-tools: turned on in Copilot CLI.'), /· changed/.test(visible), /· changed/.test(el.title), (el.textContent ?? '').includes('Work · changed')];
-  })()`);
-  same('Turn the plugin on on the Library’s plugin line ends Work: profile line draws under the line’s result, spoken text carries the whole result, and status bar keeps prior wording',
-    [(await a.text('#status-profile'))?.trim(), await lineProfile(), (await spoken()).includes('Work · changed'), ...lineStatusCheck],
-    ['Work · changed', 'Work · changed', true, true, false, false, true]);
+  const lineSays = await a.run(STATUS_SAYS);
+  same('Turn the plugin on on the Library’s plugin line ends Work: the status bar’s profile item says Work · changed, no line under the line’s result does, and the status bar shows nothing new while it speaks the whole result',
+    [(await a.text('#status-profile'))?.trim(), await lineProfile(), await a.exists('[data-result="copilot-cli:skill:pdf-reader"]'), lineSays.quiet, lineSays.said.startsWith('document-tools: turned on in Copilot CLI.'), lineSays.said.endsWith(' Work · changed')],
+    ['Work · changed', '', true, true, true, true]);
   await a.click(byId(rowPart('line-undo', 'skills', pdfKey, 'copilot-cli')));
   await done();
   same('its line Undo restores Work with no profile sentence',
@@ -31801,6 +31842,22 @@ async function profilePluginsFlow() {
       same('05f: Undo of Plugins page Off returns status bar to Everyday, re-enables plugin, and clears record keep-out',
         [(await inf.text('#status-profile'))?.trim(), infClaudeEnabled(), infRecord()?.on, infKeptOut(), (await infHistoryEvents()).length],
         ['Everyday', true, true, [], 0]);
+      // The same Off from Instruction hooks: the run's band there ends at its own words, as every result does; the status bar's
+      // profile item says Everyday · changed, and the result speaks it. Its Undo returns Everyday.
+      await inf.click('#nav-hooks');
+      const hooksOff = 'button[aria-label="Turn off plugin release-helper in Claude Code"]';
+      await infWaitEnabled(hooksOff);
+      await inf.click(hooksOff);
+      await infDone();
+      for (let tries = 0; tries < 80 && !(await inf.exists('#plugins-undo')); tries++) await wait(100);
+      const hooksBand = (await inf.text('#plugins-result .band-text')) ?? '', hooksSays = await inf.run(STATUS_SAYS);
+      same('05i: Turn off plugin on Instruction hooks: its band ends at its own words, the status bar says Everyday · changed, and the result speaks it',
+        [hooksBand.startsWith('release-helper: turned off in Claude Code'), hooksBand.includes('· changed'), (await inf.text('#status-profile'))?.trim(), hooksSays.said.includes(' Everyday · changed'), infClaudeEnabled()],
+        [true, false, 'Everyday · changed', true, false]);
+      await shotPair(inf, 'hooks-run-band');
+      await inf.click('#plugins-undo');
+      await infDone();
+      same('05i: its Undo returns Everyday and turns the plugin on in Claude Code again', [(await inf.text('#status-profile'))?.trim(), infClaudeEnabled()], ['Everyday', true]);
 
       // 05g: Turn release-helper Off in Copilot CLI from the Library agent line (keeping installed live copy), exercise direct Library-line recovery separately from Undo, then verify Undo.
       const relAgentKey = `${relPlugin}@ck-test-market/release-reviewer`;
@@ -31813,9 +31870,11 @@ async function profilePluginsFlow() {
       await inf.click(copilotLineBtn);
       await infDone();
       const lineResultProfile = await inf.run(`${PROFILE_WORDS}(document.querySelector('[data-result="copilot-cli:agent:release-reviewer"] ~ .band-profile, .details-tool-results .band-profile')) ?? ''`);
-      same('05g: Library line Off keeps Copilot CLI copy installed Off, updates plugin record without spurious History switch, and retains Everyday · changed',
-        [(await inf.text('#status-profile'))?.trim(), lineResultProfile, infCopilotEnabled(), await inf.exists(relOpen), infKeptOut(), (await infHistoryEvents()).length],
-        ['Everyday · changed', 'Everyday · changed', false, true, ['copilot-cli'], 0]);
+      const offSays = await inf.run(STATUS_SAYS);
+      same('05g: Library line Off keeps Copilot CLI copy installed Off, updates plugin record without spurious History switch, and the status bar’s profile item alone says Everyday · changed: not the line’s result, nor a message in the status bar, which speaks it',
+        [(await inf.text('#status-profile'))?.trim(), lineResultProfile, offSays.quiet, offSays.said.endsWith(' Everyday · changed'), infCopilotEnabled(), await inf.exists(relOpen), infKeptOut(), (await infHistoryEvents()).length],
+        ['Everyday · changed', '', true, true, false, true, ['copilot-cli'], 0]);
+      await shotPair(inf, 'line-plugin-off', () => inf.run(`document.querySelector('[data-result="copilot-cli:agent:release-reviewer"]')?.scrollIntoView({ block: 'center' })`));
       await inf.click('#status-profile');
       await infWaitEnabled('[id^="status-profile-turn-on-"]');
       same('05g: status bar menu offers Turn on release-helper in Copilot CLI with clear dependency subtitle and See changes…',
@@ -34228,9 +34287,12 @@ async function libraryLinesFlow() {
     await sizeTo(a, width, height); if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle'); await a.shot(`${name}-${width}${rail ? '-rail' : ''}`); } await fullSize(a); };
   await pictures('lines-agent-installed');
   same('one result for one act: on its line, while the line is on screen, and not in the header too', [await a.exists('#outcome-undo'), /varo-incident-response: installed/.test(await a.text('#header') ?? '')], [false, false]);
+  const installSays = await a.run(STATUS_SAYS);
+  same('nor in the status bar: it is heard there, not shown', [installSays.quiet, installSays.said.startsWith('varo-incident-response: installed in Copilot CLI: 1 skill')], [true, true]);
   await a.click('#nav-overview');
   await open('agents', lead);
   same('its result stays on its line when he comes back to the Library', (await resultOf('Copilot CLI'))?.[0]?.startsWith('varo-incident-response: installed in Copilot CLI'), true);
+  same('with its Undo', (await resultOf('Copilot CLI'))?.[1], true);
   const byLine = left(home);
   for (const [at, what] of ['the plugins record', 'Copilot CLI’s config.json', 'Copilot CLI’s settings.json'].entries()) same(`the install from the line leaves ${what} byte for byte as the box’s tick did`, byLine[at], installedByBox[at]);
   // A new act on the plugin retires the last one's result and its Undo, in the header and on its line: Codex's install of the
@@ -34254,6 +34316,28 @@ async function libraryLinesFlow() {
   if (!(await a.exists(`#pbox-0-${plugin}-copilot-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`#pbox-0-${plugin}-copilot-cli`));
   same('the Plugins page shows it in Copilot CLI too', await a.run(`document.querySelector('#pbox-0-${plugin}-copilot-cli').getAttribute('aria-checked')`), 'true');
+
+  // At 860×560, a line's result is said where he will see it: Copilot CLI's Turn the plugin off lands on its line while the line
+  // is in sight, and the status bar shows nothing new; its line's Undo turns the plugin on there again. (A line scrolled out of
+  // sight as its act ends: the last part of this flow, on a home whose list scrolls.)
+  const railBefore = await a.run(`document.body.classList.contains('rail')`);
+  await sizeTo(a, ...SMALLEST);
+  if (!railBefore) await a.click('#sidebar-toggle');
+  await open('agents', lead);
+  await until(() => a.exists(`${act('agents', lead, 'copilot-cli')}:not([disabled])`));
+  await a.run(`document.querySelector(${JSON.stringify(act('agents', lead, 'copilot-cli'))}).scrollIntoView({ block: 'center' })`);
+  await press(act('agents', lead, 'copilot-cli'));
+  await idle();
+  const inSightSays = await a.run(STATUS_SAYS);
+  same('at 860, its line in sight: the result is on its line with its Undo, not in the header, and heard in the status bar, not shown there',
+    [((await resultOf('Copilot CLI'))?.[0] ?? '').startsWith(`${plugin}: turned off in Copilot CLI`), (await resultOf('Copilot CLI'))?.[1], /turned off in Copilot CLI/.test(await a.text('#header') ?? ''),
+      inSightSays.quiet, inSightSays.said.startsWith(`${plugin}: turned off in Copilot CLI`)],
+    [true, true, false, true, true]);
+  await a.click(byId(rowPart('line-undo', 'agents', lead, 'copilot-cli')));
+  await idle();
+  same('its line’s Undo turns the plugin on in Copilot CLI again', JSON.parse(readNow(join(home, '.copilot/config.json'))).installedPlugins.find(each => each.name === plugin)?.enabled, true);
+  if (!railBefore) await a.click('#sidebar-toggle');
+  await fullSize(a);
 
   // Example 5: an agent in Copilot CLI, which has no switch for one: Turn the plugin off goes through turn (keep-out),
   // putting copilot-cli in except, making the row switch partial and the plugin's page box unticked, Off under it
@@ -34442,6 +34526,7 @@ async function libraryLinesFlow() {
     [await a.exists(`.ov-row.open[data-key="${row('skills', 'incident-triage')}"]`), piAdded, await a.exists(byId(rowPart('enable', 'skills', 'incident-triage', 'pi-cli'))), piSaid, piCopy, await switchOn(a, 'skills', 'incident-triage')],
     [true, ['skills/incident-triage/SKILL.md'], true, ['incident-triage: put in Pi.', true], ['Pi: /reload', '/reload'], true]);
   await openedRowShots(a, 'librow-pi-put-only-done');
+  await shotPair(a, 'library-line-result', () => a.run(`document.querySelector('[data-result^="pi-cli:"]')?.scrollIntoView({ block: 'center' })`));
   await a.click(byId(rowPart('line-undo', 'skills', 'incident-triage', 'pi-cli')));
   await idle();
   same('and its Undo takes it out again: Pi as it was', JSON.stringify(piFiles()) === JSON.stringify(piBefore), true);
@@ -35010,6 +35095,42 @@ async function libraryLinesFlow() {
   } else console.log('No main-process inspector: skipping a result’s home and the Plugins page’s Undo retired by a line.');
   same('two homes: no page errors', c.pageErrors, []);
   await c.quit();
+
+  // A line scrolled out of sight while its act runs: its result is told in the header, with its Undo, where he will see it, and
+  // not on the line. A home with twelve agents of his own beside incident-lead, so the Library's list scrolls at 860×560; Copilot
+  // CLI's Install whole plugin, which leaves the row where it is (a Put only gives the item a row the page opens and scrolls to).
+  const homeS = join(scratch, 'home-lines-scrolled');
+  cpSync(seeded, homeS, { recursive: true });
+  mkdirSync(join(homeS, '.claude/agents'), { recursive: true });
+  for (let at = 1; at <= 12; at++) writeFileSync(join(homeS, `.claude/agents/aa-own-${at}.md`), `---\nname: aa-own-${at}\ndescription: An agent of his own.\n---\n\nHelp.\n`);
+  const sc = await start('lines-scrolled', homeS), line = JSON.stringify(allOf('agents', lead, 'copilot-cli'));
+  await sizeTo(sc, ...SMALLEST);
+  await openKind(sc, 'agents');
+  await until(() => sc.exists(byId(rowPart('open', 'agents', lead))));
+  await sc.click(byId(rowPart('open', 'agents', lead)));
+  await until(() => sc.exists(`${allOf('agents', lead, 'copilot-cli')}:not([disabled])`));
+  await sc.run(`document.querySelector(${line}).scrollIntoView({ block: 'center' })`);
+  writeFileSync(join(homeS, 'slow'), '');
+  await sc.run(`document.querySelector(${line}).click()`);
+  await until(() => sc.run(`/(Waiting to|Installing|Putting) /.test(document.querySelector('.details')?.textContent ?? '')`), 50);
+  // Scrolled to the list's top, or its foot, whichever takes the line out of sight, while Copilot CLI's command runs.
+  const sight = `(line => { const at = line.getBoundingClientRect(), box = line.closest('.scroll').getBoundingClientRect(); return at.top >= box.top && at.bottom <= box.bottom; })`;
+  const outOfSight = await sc.run(`(line => { const box = line.closest('.scroll'); box.scrollTop = 0; if (${sight}(line)) box.scrollTop = box.scrollHeight; return !${sight}(line); })(document.querySelector(${line}))`);
+  rmSync(join(homeS, 'slow'));
+  await until(() => sc.run(`document.body.dataset.busy !== 'true' && !/(Waiting to|Installing|Putting) /.test(document.querySelector('.details')?.textContent ?? '')`), 300);
+  await sc.settle();
+  const outSays = await sc.run(STATUS_SAYS);
+  same('its line scrolled out of sight as it ran: the result is in the header with its Undo, not on the line, and heard in the status bar, not shown there',
+    [outOfSight, /varo-incident-response: installed in Copilot CLI/.test(await sc.text('#header') ?? ''), await sc.exists('#header #outcome-undo'), await sc.exists('.details-tool-result'), outSays.quiet, outSays.said.startsWith('varo-incident-response: installed in Copilot CLI')],
+    [true, true, true, false, true, true]);
+  if (await sc.exists('#outcome-undo')) {
+    await sc.click('#outcome-undo');
+    await until(() => sc.run(`document.body.dataset.busy !== 'true'`), 300);
+    await sc.settle();
+    same('its Undo from the header uninstalls it from Copilot CLI again', (jsonOrNothing(join(homeS, '.copilot/config.json'))?.installedPlugins ?? []).some(each => each.name === plugin), false);
+  }
+  same('a line scrolled out of sight: no page errors', sc.pageErrors, []);
+  await sc.quit();
 }
 
 /**
@@ -35712,8 +35833,13 @@ async function tabWholeTurnFlow() {
   same('Copilot CLI’s Put only on a plugin’s own row writes Copilot CLI alone; the row stays open on the tab, its result on the line',
     [outside(step.changed, 'copilot-cli'), await a.run(`document.querySelector('.ov-row.open')?.textContent?.includes('docs-style') ?? false`), await result('copilot-cli', 'docs-style')],
     [[], true, 'docs-style: put in Copilot CLI.']);
+  const tabSays = await a.run(STATUS_SAYS);
+  same('on the tab, the line’s result is heard in the status bar, not shown there again', [tabSays.quiet, tabSays.said.startsWith('docs-style: put in Copilot CLI.')], [true, true]);
+  const resultInView = () => a.run(`document.querySelector('[data-result^="copilot-cli:"]')?.scrollIntoView({ block: 'center' })`);
+  await shotPair(a, 'tab-line-result', resultInView);
   undo = await act('Claude Code’s tab: its Undo', await line('copilot-cli', 'line-undo'), backIn(step.before, 'copilot-cli'));
   same('its Undo leaves Copilot CLI as it was', back(step, undo, 'copilot-cli'), BACK);
+  await shotPair(a, 'line-undo', resultInView);
   // Uninstall from Claude Code on triage, issue-tracker's own row: its rows leave Claude Code's tab, the result and Undo in the tab's header band.
   const trackerLists = () => !!jsonOrNothing(join(home, '.claude/plugins/installed_plugins.json'))?.plugins?.['issue-tracker@ck-test-market'];
   await harness('claude-cli', 'triage');

@@ -1,7 +1,7 @@
 // The page's state and most pages' actions (MAP.md, "The app's shell and Settings"): the open home's view and each page's own
 // state (`state`), the page shown (showPage), what is said after a click (tell, tellAt, claimWaitingOutcome and clearWaitingOutcome for base,
 // instruction save/undo and marketplace results waiting at their place, announce; profileUseLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
-// (profileplan.ts profileNow) or words.ts profileLeftUse when an act ended every profile in use, and words.ts profileCameIntoUse when one brought
+// (profileplan.ts profileNow: spoken with the result, and what is drawn of it is words.ts drawnProfileLine's) or words.ts profileLeftUse when an act ended every profile in use, and words.ts profileCameIntoUse when one brought
 // profiles into use where the status bar said No profile before it, called by withProfileUse and pluginstate.ts) and when a result goes by itself
 // (FADE_MS), the busy line (busy) and whether the page is acting (acting: busy, or a run of clicks: clicklist.ts); a click on an
 // item list sent to its kind's engine (carryOut, through kindPages), at once under busy (applyClick), one per kind as one
@@ -128,6 +128,12 @@ export function tellAt(at: ActionPlace, outcome: Outcome | undefined, otherwise 
 }
 /** The tab of the harness page on screen, if one is: Harnesses with a harness open that this home still manages. */
 export const harnessTabShown = (): HarnessTab | undefined => (state.page === 'harnesses' && state.harness && state.home && harnessManaged(state.home, state.harness) ? state.harnessTab : undefined);
+/**
+ * Whether a result belongs to the page on screen, the one rule for it: its page, and on Harnesses its tool and its tab where it names
+ * them (the header draws only such a result, matrix.ts outcomeShown; pluginstate.ts sayResult retires one there).
+ */
+export const outcomeOnPage = (outcome: Outcome) => outcome.page === state.page
+  && (outcome.page !== 'harnesses' || ((!outcome.tool || outcome.tool === state.harness) && (!outcome.tab || outcome.tab === harnessTabShown())));
 /** The kind whose table is on screen on a harness's page, if one is. */
 export const harnessKindShown = (): PageKind | undefined => { const tab = harnessTabShown(); return isKind(tab) ? tab : undefined; };
 export interface BaseEdit {
@@ -328,7 +334,7 @@ export const setPracticeNote = (open: boolean): void => writeFlag(PRACTICE_NOTE,
  * Says something in the status bar, kept in state (state.said) so a redraw paints the same thing. The newest message is
  * the one shown. A quiet announcement is for screen readers only: the page already shows the same thing (a band), or, for
  * one about sync notices (`notices`), will once each is seen (paintStatusMessage). When `shown` is given (pluginstate.ts
- * sayResult, where the Library line already draws the ended-profile sentence), it must be a prefix of `text`: the bar
+ * runEnded: a run's unchanged clicks, where the header already holds the rest), it must be a prefix of `text`: the bar
  * shows and tooltips `shown`, while the rest of `text` stays visually hidden so screen readers still hear the whole string.
  */
 export function announce(text: string, quiet = false, link?: { label: string; run: () => void }, notices?: string[], shown?: string) {
@@ -355,6 +361,8 @@ export function profilesBefore(): ProfilesBefore | undefined {
  * `after` (same home): where every profile in use before stopped being in use, `Everyday · changed` where `after` names the one
  * last switched to or in use earlier, else profileLeftUse; where none was named before and some it knew are in use after,
  * profileCameIntoUse for those; else undefined (a return from `Everyday · changed` to Everyday says nothing: the status bar named it before).
+ * A result keeps `Everyday · changed` spoken and as its reason for a band; what is drawn of it is words.ts drawnProfileLine's (nothing:
+ * the status bar's profile item says it, and the control's hover said it before the click, words.ts profileStops).
  */
 export function profileUseLine(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): string | undefined {
   if (!before || !after || after.home !== before.home) return undefined;
@@ -1818,7 +1826,7 @@ export interface Outcome {
   choices?: BulkChoices;
   /** Shown as a band on History even without warn, reloads or profileLine: a tool's Manage click or a version choice (managecard.ts, app.ts, historypage.ts). */
   historyBand?: boolean;
-  /** Appended profileUseLine words (`Everyday · changed`, or profileLeftUse's or profileCameIntoUse's sentence) when an act ended every profile in use or brought one into use from No profile; keeps the result in a band (saidInStatusBar), shown in Show all or Row 1 departures (matrix.ts listResult). */
+  /** Appended profileUseLine words (`Everyday · changed`, or profileLeftUse's or profileCameIntoUse's sentence) when an act ended every profile in use or brought one into use from No profile; keeps the result in a band (saidInStatusBar), spoken whole, drawn without `Everyday · changed` (words.ts drawnProfileLine). */
   profileLine?: string;
   unusedLeft?: RowKey[];
   /** The band goes after a few seconds: an Undo's confirmation. */

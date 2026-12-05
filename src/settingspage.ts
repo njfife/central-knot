@@ -726,7 +726,7 @@ export function settingsPage(): HTMLElement {
   const band = bandMark(settingsFiles, showBand);
   const every = state.home ? syncEverythingRow([...band.values()]) : undefined;
   if (!every) placePanel(settingsFiles, []);
-  const done = showBand ? outcomeBand(undefined, false, band) : null;
+  const done = showBand ? outcomeBand(undefined, band) : null;
   return h('div.page', {}, done ? h('div.bands', {}, done, every?.bandPanel ?? null) : null, h('div.scroll.settings-scroll', { id: 'settings-scroll' },
     state.home?.settingsUnread ? keptNote(state.home.settingsUnread) : null,
     settingsSection('general', 'General',

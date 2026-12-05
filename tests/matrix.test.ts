@@ -1112,7 +1112,7 @@ test('Library header result for a single item keeps its bold name with no file m
     app.outcome = { page: 'history', item: 'alpha', rows: [{ kind: 'skills', key: 'alpha' }], band: true, text: 'alpha: alpha is now current.' };
     const markEl = document.createElement('button') as unknown as HTMLElement;
     markEl.className = 'row-file-btn';
-    const band = outcomeBand(undefined, false, new Map([['alpha', { mark: markEl }]])) as unknown as FakeNode;
+    const band = outcomeBand(undefined, new Map([['alpha', { mark: markEl }]])) as unknown as FakeNode;
     assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'alpha: alpha is now current.');
     assert.equal(findAll(band, el => el.classList.contains('row-file-btn')).length, 1);
     const alphaSpan = findNode(band, el => el.classList.contains('band-name-mark'))!;
@@ -1123,7 +1123,7 @@ test('Library header result for a single item keeps its bold name with no file m
     app.outcome = { page: 'settings', items: ['draft', 'polish', 'triage'], rows: [{ kind: 'skills', key: 'draft' }, { kind: 'skills', key: 'polish' }, { kind: 'skills', key: 'triage' }], band: true, settingsBand: true,
       text: 'draft, polish and triage are out of Central Knot again, and listed with the removed items below. Each tool has what it had before.' };
     const mk = (id: string) => { const el = document.createElement('button') as unknown as HTMLElement; el.className = 'row-file-btn'; el.setAttribute('id', id); return { mark: el }; };
-    const multi = outcomeBand(undefined, false, new Map([['draft', mk('m-draft')], ['polish', mk('m-polish')], ['triage', mk('m-triage')]])) as unknown as FakeNode;
+    const multi = outcomeBand(undefined, new Map([['draft', mk('m-draft')], ['polish', mk('m-polish')], ['triage', mk('m-triage')]])) as unknown as FakeNode;
     assert.deepEqual(findAll(multi, el => el.classList.contains('row-file-btn')).map(el => el.attrs.id), ['m-draft', 'm-polish', 'm-triage']);
     assert.deepEqual(findAll(multi, el => el.classList.contains('band-name-mark')).map(el => [textOf(el), el.classList.contains('mark-with-punct')]),
       [['draft,', true], ['polish', false], ['triage', false]]);
@@ -4191,7 +4191,7 @@ test('Select bulk delete keeps the profiles note in a named help card beside the
   }
 });
 
-test('Library plugin warning result folds 2+ reloads behind How to reload N tools, drops folded Everyday · changed from Row 2 while keeping it in Show all details, and keeps collapsed Find plugin tag shortening', async () => {
+test('Library plugin warning result folds 2+ reloads behind How to reload N tools, draws Everyday · changed neither on Row 2 nor in Show all details, and keeps collapsed Find plugin tag shortening', async () => {
   const link = pluginLink('audit-kit', 'team-tools');
   const auditFact = makeFact('audit-check', {
     on: true,
@@ -4208,7 +4208,7 @@ test('Library plugin warning result folds 2+ reloads behind How to reload N tool
       warn: true,
       band: true,
       plugins: ['audit-kit'],
-      reasons: ['Codex: Not installed. It stopped with exit code 9 and said nothing.'],
+      reasons: ['Codex: Not installed. It gave no reason (exit code 9).'],
       reloads: [{ tool: 'claude-cli', kind: 'skill', plugin: 'audit-kit' }, { tool: 'copilot-cli', kind: 'skill', plugin: 'audit-kit' }],
       profileLine: 'Everyday · changed',
     },
@@ -4224,7 +4224,7 @@ test('Library plugin warning result folds 2+ reloads behind How to reload N tool
   assert.equal(textOf(findById(headerBands[2], 'outcome-reloads-toggle')), 'How to reload 2 tools');
   showAllBtn!.onclick?.();
   const wholeBands = listResult() as unknown as FakeNode[];
-  assert.ok(textOf(wholeBands[0]).includes('Everyday · changed'), 'Everyday · changed stays in opened result details');
+  assert.equal(textOf(wholeBands[0]).includes('Everyday · changed'), false, 'nor in its Show all: the status bar names it');
   assert.equal(findById(wholeBands[1], 'problems-show-all'), undefined, 'Show less moved out of problem lines into Row 1');
   (findById(wholeBands[0], 'problems-show-all') as FakeNode & { onclick?: () => void }).onclick?.();
   assert.equal(state.shownWhole, undefined, 'clicking Show less folds the result back');
@@ -5066,6 +5066,63 @@ test('W14: docked revealHandoff tracks both list and dock scrollTop — wheeling
       assert.deepEqual(wheeled, { listTop: 420, dockTop: 82 }, 'wheeling list in docked mode cancels the second alignment without pulling list back');
       const settledDock = await runDockedCase(132, 134, false);
       assert.deepEqual(settledDock, { listTop: 150, dockTop: 114 }, 'without user scroll in docked mode, second alignment scrolls dock to reveal expanded result');
+    } finally {
+      state.wide = false;
+      nextPluginDetail = undefined;
+      nextTurnPlugin = undefined;
+      nextRefresh = undefined;
+      pluginsView = null;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
+});
+
+test('A Put only’s result is placed by what the page’s scroll to its new row found: wholly in view after it, on its line; taller than its dock, still cut after it, in the header', async () => {
+  await withLiveLibraryDom(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '0px' });
+    /** Put only triage in Copilot CLI with its result drawn at `resRect` in a dock from 150 to 450 px: where the result is after frame 1's scroll. */
+    const putOnly = async (visit: number, readId: number, resRect: { top: number; bottom: number; height: number }) => {
+      const applyGeometry = () => {
+        if (!drawnTree) return;
+        const rowEl = drawnTree.querySelector('.ov-row[data-key="skills-triage"]'), listEl = rowEl?.closest('.scroll');
+        const resEl = drawnTree.querySelector('[data-result="copilot-cli:skill:triage"]'), resBox = resEl?.closest('.details-tool-results') ?? resEl, dockEl = resBox?.closest('.scroll');
+        if (listEl) { listEl.rect = { top: 150, bottom: 450, height: 300 }; listEl.scrollTop = 200; }
+        if (dockEl && dockEl !== listEl) { dockEl.rect = { top: 150, bottom: 450, height: 300 }; dockEl.scrollTop = 0; }
+        if (rowEl) rowEl.rect = { top: 160, bottom: 200, height: 40 };
+        if (resBox) resBox.rect = { ...resRect };
+      };
+      setRenderer(() => keepingFocus(() => { drawnTree = libraryTable() as unknown as FakeNode; applyGeometry(); }));
+      const pluginItems = kitOnlyInClaude(readId);
+      pluginsView!.marketplaces[0]!.states.kit!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/kit', version: '2.0.0' };
+      pluginsView!.marketplaces[0]!.switches!.kit!.tools['claude-cli'] = { wanted: true, has: 'whole', takes: true };
+      market.details.clear();
+      market.previous.clear();
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit, outcome: undefined, busy: undefined, wide: true });
+      openKind('skills');
+      const from = 'skills-kit@team/triage';
+      nextPluginDetail = async () => ({ offered: true, offeredItems: { skills: ['triage'] } }) as unknown as Awaited<ReturnType<NonNullable<typeof nextPluginDetail>>>;
+      nextTurnPlugin = async () => ({ done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }], back: [] });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, readId + 1);
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      frames.length = 0;
+      press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
+      await settled();
+      applyGeometry();
+      // Frame 1's scroll places the result; a later frame (its plugin's detail read) only aligns again.
+      for (let round = 0; round < 5 && frames.length; round++) { for (const fn of frames.splice(0)) fn(); await settled(); }
+      return { header: state.outcome?.text?.startsWith('triage: put in Copilot CLI') ?? false, line: !!resultOn('copilot-cli', { kind: 'skill', name: 'triage' }, { plugin: 'kit', marketName: 'team', source: '/market' }) };
+    };
+    try {
+      assert.deepEqual(await putOnly(140, 140, { top: 480, bottom: 520, height: 40 }), { header: false, line: true }, 'below the dock as drawn, wholly in view after the dock scrolls 82 px: on its line');
+      assert.deepEqual(await putOnly(142, 144, { top: 480, bottom: 820, height: 340 }), { header: true, line: false }, 'taller than the dock: still cut after its scroll, so in the header');
     } finally {
       state.wide = false;
       nextPluginDetail = undefined;

@@ -277,9 +277,6 @@ ul { list-style: none; }
 .band-profile { flex: 0 1 auto; min-width: 0; max-width: 100%; display: inline-flex; align-items: baseline; padding-left: 20px; font-size: 12px; line-height: 16px; color: var(--ink); }
 .band-profile-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .band-profile-lead, .band-profile-rest { flex: none; white-space: pre; }
-/* After `Everyday · changed`, its (?): what the next switch does (matrix.ts profileSpan), on the line's own height. */
-.band-profile > .info-wrap { flex: none; align-self: center; margin-left: 2px; }
-.band-profile .info-mark { width: 18px; height: 16px; }
 .reload-list { display: flex; flex-direction: column; gap: 8px; padding: 2px 0 4px 20px; font-size: 12px; line-height: 18px; }
 .reload-fold { padding: 0 0 0 20px; }
 /* Shares .fold > summary's inline-flex/padding/font-size (below); keeps the target at least 24px tall. */

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as words from '../src/words.ts';
-import { capitalToolsPhrase, changedCard, changedName, fewNames, pageNames, profileCameIntoUse, profileLeftUse, profileStops, profileUseParts, toolsPhrase, touchedTools } from '../src/words.ts';
+import { capitalToolsPhrase, changedCard, changedName, drawnProfileLine, fewNames, pageNames, profileCameIntoUse, profileLeftUse, profileStops, profileUseParts, toolsPhrase, touchedTools } from '../src/words.ts';
 
 test('A page named otherwise on screen is spelled once, in words.ts pageNames: every other sentence, link and button reads it from there', () => {
   const src = new URL('../src/', import.meta.url);
@@ -46,11 +46,9 @@ test('before an act that would end the profile in use, its words are those said 
     'after it: the name, and what it means behind its (?)');
   assert.equal(changedCard('Everyday', false), 'What is on differs from Everyday, the profile in use. Everyday itself is as you saved it.',
     'where it can’t be switched to now (nothing in it), no promise of a switch');
-  assert.deepEqual([changedCard('Everyday', true, true), changedCard('Everyday', false, true, false), changedCard('Everyday', false, false, false)], [
+  assert.equal(changedCard('Everyday', true, true),
     'Everyday was in use earlier. What is on now differs from it. Everyday itself is as you saved it; applying it sets what Central Knot manages as it says.',
-    'Everyday was in use earlier, and what was on then differed from it. Everyday itself is as you saved it.',
-    'What was on then differed from Everyday, the profile in use. Everyday itself is as you saved it.'],
-  'inferred wording and past tense when an older result card’s difference has ended');
+    'inferred: the one in use before, never switched to');
   assert.equal(profileStops(ending), 'the status bar will say Everyday · changed');
   assert.equal(profileStops({ ...ending, may: true }), 'the status bar may say Everyday · changed',
     'while other clicks still wait');
@@ -79,6 +77,13 @@ test('a sentence about the profiles in use splits back into the words around its
   assert.deepEqual(profileUseParts(profileCameIntoUse(names)), { lead: 'Your tools now match ', names: 'Every day and Focus · changed', rest: '.' });
   assert.deepEqual(profileUseParts(profileLeftUse(names)), { lead: '', names: 'Every day and Focus · changed', rest: ' stopped being the profiles in use.' });
   assert.deepEqual(profileUseParts(profileLeftUse(['Everyday'])), { lead: '', names: 'Everyday', rest: ' stopped being the profile in use.' });
-  assert.deepEqual(profileUseParts(changedName('Everyday')), { lead: '', names: 'Everyday', rest: ' · changed' });
+  assert.equal(profileUseParts(changedName('Everyday')), undefined, '`Everyday · changed` is no sentence of these: no result draws it (drawnProfileLine)');
   assert.equal(profileUseParts('Switched to Everyday.'), undefined, 'any other line');
+});
+
+test('a result draws its profile sentence, never `<Profile> · changed`: the status bar’s profile item says that, and the result keeps it spoken', () => {
+  assert.equal(drawnProfileLine(changedName('Everyday')), undefined);
+  assert.equal(drawnProfileLine(profileLeftUse(['Everyday'])), 'Everyday stopped being the profile in use.');
+  assert.equal(drawnProfileLine(profileCameIntoUse(['Focus · changed'])), 'Your tools now match Focus · changed.', 'a profile whose own name ends “ · changed” is still named in its sentence');
+  assert.equal(drawnProfileLine(undefined), undefined);
 });

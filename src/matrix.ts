@@ -36,12 +36,12 @@
 import { brandMark } from './brand.ts';
 import { caughtUpNames, clockTime, dayAndTime, dayWords, defaultHistoryDays, groupBy, holdingBuild, noticeNames, plural } from './model.ts';
 import { cantUse, choiceSummary, keepsReading, nearestLine, shortQuote } from './copywords.ts';
-import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, profileUseParts, readsIt, rowNames, rowNouns,
+import { andList, byToolOrder, drawnProfileLine, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, profileUseParts, readsIt, rowNames, rowNouns,
   saidByKind, sentence, toolList as toolsInWords, toolNames, toolsPhrase, turnIt, withKind, type Ending } from './words.ts';
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
-import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
+import { copilotSharesYours, endedByChanges } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
-import { focusWhenDone, hasOrWaitsFocus, noteMove, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, harnessManaged, harnessPresent, harnessTabShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
+import { focusWhenDone, hasOrWaitsFocus, noteMove, outcomeOnPage, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, harnessManaged, harnessPresent, harnessTabShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
 import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fold, h, icon, infoCardId, infoMark, middle,
   pathText, runAfterLayout, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
@@ -296,15 +296,20 @@ function currentTableFor(t: Table): Table | undefined {
 }
 /** One-shot placement scroll handoff: aligns row + result on frame 1, and re-aligns once if an async plugin detail expands above it without user scroll. */
 let handoffReveal: { view: View; to: string; result: string; visit: number; home: string; scrollTop?: [number, number]; waitingDetail?: string } | undefined;
-function revealHandoff(pending: NonNullable<typeof handoffReveal>) {
-  if (handoffReveal !== pending) return;
+/**
+ * Brings the handoff's row and its line result into view, and answers whether the result, with any profile sentence under it, is
+ * then wholly in view: where it was, moved by the scroll just made (pluginstate.ts sayResult places the result by it).
+ */
+function revealHandoff(pending: NonNullable<typeof handoffReveal>): boolean {
+  if (handoffReveal !== pending) return false;
   const rowEl = pending.view.comparing === pending.to && state.visit === pending.visit && state.home?.home === pending.home
     ? document.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(pending.to)}"]`) : null;
   const list = rowEl?.closest<HTMLElement>('.scroll');
-  if (!rowEl || !list) { handoffReveal = undefined; return; }
+  if (!rowEl || !list) { handoffReveal = undefined; return false; }
   const resEl = document.querySelector<HTMLElement>(`[data-result="${CSS.escape(pending.result)}"]`), resBox = resEl?.closest<HTMLElement>('.details-tool-results') ?? resEl;
   const resScroller = resBox?.closest<HTMLElement>('.scroll'), track = resScroller ?? list;
-  if (pending.scrollTop && (Math.abs(list.scrollTop - pending.scrollTop[0]) > 1 || Math.abs(track.scrollTop - pending.scrollTop[1]) > 1)) { handoffReveal = undefined; return; }
+  if (pending.scrollTop && (Math.abs(list.scrollTop - pending.scrollTop[0]) > 1 || Math.abs(track.scrollTop - pending.scrollTop[1]) > 1)) { handoffReveal = undefined; return false; }
+  const before = resBox?.getBoundingClientRect(), trackTop = track.scrollTop;
   const margin = parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0, lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect();
   const pullUp = rr.top - margin < lr.top ? lr.top - (rr.top - margin) : 0;
   if (resBox && resScroller === list) {
@@ -317,13 +322,18 @@ function revealHandoff(pending: NonNullable<typeof handoffReveal>) {
   }
   pending.scrollTop = [list.scrollTop, track.scrollTop];
   if (!pending.waitingDetail) handoffReveal = undefined;
+  const moved = track.scrollTop - trackTop, box = track.getBoundingClientRect();
+  return !!before && before.top - moved >= box.top - 1 && before.bottom - moved <= box.bottom + 1;
 }
-/** Completes a verified Put only handoff onto `to`, transferring focus and bringing the canonical row and its line result into view. */
-function completeHandoff(cur: Table, to: string, part: PartKind, name: string, tool: HarnessId, fromBtnId: string, allowBody = false) {
+/**
+ * Completes a verified Put only handoff onto `to`, transferring focus and bringing the canonical row and its line result into view on
+ * the next frame, once drawn; answers, then, whether its result is wholly in view (revealHandoff).
+ */
+function completeHandoff(cur: Table, to: string, part: PartKind, name: string, tool: HarnessId, fromBtnId: string, allowBody = false): Promise<boolean> {
   cur.view.comparing = to;
   passFocus([fromBtnId, 'outcome-undo'], [partId('line-undo', to, tool), partId('enable', to, tool), partId('line', to, tool), partId('line-close', to, tool), partId('open', to)], allowBody);
   const pending = handoffReveal = { view: cur.view, to, result: resultKey({ tool, item: { kind: part, name } }), visit: state.visit, home: state.home?.home ?? '' };
-  requestAnimationFrame(() => revealHandoff(pending));
+  return new Promise(done => requestAnimationFrame(() => done(revealHandoff(pending))));
 }
 /** Whether a Find-deferred handoff still matches the current home read, visit, open source row and folded replacement. */
 const holdsPending = (p: PendingOpen, view: View) =>
@@ -343,7 +353,7 @@ function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
   const dest = drawnRows(cur, pinnedHere(cur)).shown.find(each => idOf(each) === p.to);
   if (!dest) return 'dropped';
   moveResultToLine(p.tool, { kind: p.part, name: p.name }, p.target);
-  completeHandoff(cur, p.to, p.part, p.name, p.tool, p.fromBtnId, p.hadFocus);
+  void completeHandoff(cur, p.to, p.part, p.name, p.tool, p.fromBtnId, p.hadFocus);
   return 'moved';
 }
 /**
@@ -352,19 +362,20 @@ function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
  * runLine `afterRead`): the details open on the plugin's row open on the item's row instead, only while the plugin's row is still the
  * one opened (as it was at the press), on that visit and home, the plugin's row folded into the item's, and the item's row drawn in
  * the current table; if Library Find still holds a stale answer carrying the old row id, it defers until the refreshed answer lands.
- * The focus the pressed button had goes to its line's Undo (or another surviving control in the row), and its result is brought into view.
+ * The focus the pressed button had goes to its line's Undo (or another surviving control in the row), and its result is brought into
+ * view. Where it moved the row now, answers whether its result is wholly in view after that (completeHandoff: pluginstate.ts sayResult
+ * places the result by it); undefined where it gave up or defers (the result is then measured as any is).
  */
-function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
+function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => Promise<boolean> | undefined {
   const from = idOf(row), key = libraryKeyOf(row), kind = kindOf(row), to = rowId(kind, key), visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
   const fromBtnId = elId('line', row, tool), name = nameOf(row);
   return () => {
     const cur = currentTableFor(t), view = t.view;
-    if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return;
-    if (!pageRows(state.home, kind).folded.get(key)?.some(each => each.key === row.key)) return;
+    if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return undefined;
+    if (!pageRows(state.home, kind).folded.get(key)?.some(each => each.key === row.key)) return undefined;
     if (drawnRows(cur, pinnedHere(cur)).shown.some(each => idOf(each) === to)) {
       pendingOpen = undefined;
-      completeHandoff(cur, to, row.kind, name, tool, fromBtnId);
-      return;
+      return completeHandoff(cur, to, row.kind, name, tool, fromBtnId);
     }
     const dest = rowsIn(cur).find(each => idOf(each) === to);
     const ans = answerFor(cur);
@@ -373,6 +384,7 @@ function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => void {
       const target: PluginTarget = { plugin: row.plugin, marketName: row.marketName, source: pluginRowSource(row, tool) };
       pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find };
     }
+    return undefined;
   };
 }
 
@@ -434,7 +446,8 @@ function resultLine(row: ItemRow | PluginRow, tool: Tool, target?: PluginTarget)
     ...copyControls,
     said.undo ? smallAction(said.rest ? 'Undo the rest' : 'Undo', undoId, runUndo, '', selectOff() ?? !!acting()) : null,
     closeButton(() => closeLineResult(said), { id: elId('line-close', row, tool), label: 'Close this result' }));
-  return said.profileLine ? h('div.details-tool-results', {}, main, profileSpan(said.profileLine, elId('profile-changed-info', row, tool))) : main;
+  const profile = profileSpan(said.profileLine);
+  return profile ? h('div.details-tool-results', {}, main, profile) : main;
 }
 
 /**
@@ -1592,8 +1605,7 @@ export { brandMark };
  * steps aside while a copy choice of a row it is about is open, and in the Files view for a skill it is not about (its rows).
  */
 function outcomeShown(outcome: Outcome, t: Table | undefined): boolean {
-  if (outcome.page !== state.page) return false;
-  if (outcome.page === 'harnesses' && outcome.tool && state.harness !== outcome.tool) return false;
+  if (!outcomeOnPage(outcome)) return false;
   const about = (id: string) => (outcome.rows ?? []).some(row => rowId(row.kind, row.key) === id);
   // A newer result (an Undo that brings the question back) is still said.
   const choosing = t?.view.comparing && (outcome.said ?? 0) <= t.view.openedAt && about(t.view.comparing) && rowsIn(t).some(skill => idOf(skill) === t.view.comparing && differs(skill));
@@ -1678,13 +1690,14 @@ export function bandNames(outcome: Pick<Outcome, 'item' | 'items' | 'text'>, tex
  * table is on screen (useTableShown), its open copy choice hides an older result. On a list page it is drawn in the header only
  * (listResult); the pages that draw it in a band are the others. `cardResult`: a result said in the notices' card where the notice
  * acted on was (noticeLines), whatever the page shows; unmarked so the status bar says it too (app.ts paintStatusMessage), with no
- * ×, its actions only while it is the last result.
+ * ×, its actions only while it is the last result. Its words end without `<Profile> · changed` (words.ts drawnProfileLine).
  */
-export function outcomeBand(cardResult?: Outcome, omitProfile = false, mark?: Map<string, { mark: HTMLElement }>): HTMLElement | null {
+export function outcomeBand(cardResult?: Outcome, mark?: Map<string, { mark: HTMLElement }>): HTMLElement | null {
   const outcome = cardResult ?? state.outcome;
   if (!outcome || (!cardResult && !outcomeShown(outcome, useTableShown())) || saidInStatusBar(outcome)) return null;
   const text: (string | Node)[] = [];
-  const raw = omitProfile && outcome.profileLine && outcome.text.endsWith(outcome.profileLine) ? outcome.text.slice(0, -outcome.profileLine.length).trimEnd() : outcome.text;
+  const hidden = outcome.profileLine && !drawnProfileLine(outcome.profileLine) && outcome.text.endsWith(outcome.profileLine) ? outcome.profileLine : '';
+  const raw = hidden ? outcome.text.slice(0, -hidden.length).trimEnd() : outcome.text;
   const marked = new Set<string>();
   let cursor = 0;
   for (const hit of bandNames(outcome, raw)) {
@@ -1819,8 +1832,7 @@ export function listResult(): HTMLElement[] {
   // Outcome kinds), so two alike are told apart.
   const table = useTableShown(), kinds = !table ? (state.page === 'plugins' ? [...new Set((state.outcome?.rows ?? []).map(row => row.kind))] : []) : table.tool || !state.home ? table.kinds : heldKinds(state.home);
   const kept = kinds.flatMap(kind => (lastResult(kind)?.results ?? []).filter(keptBack).map(problem => ({ kind, problem })));
-  const foldProfile = state.outcome !== undefined && state.shownWhole !== state.outcome && !!state.outcome.profileLine?.endsWith(CHANGED);
-  const done = outcomeBand(undefined, foldProfile), several = new Set([...kept.map(each => each.kind), ...(done ? state.outcome?.kinds ?? [] : [])]).size > 1;
+  const done = outcomeBand(), several = new Set([...kept.map(each => each.kind), ...(done ? state.outcome?.kinds ?? [] : [])]).size > 1;
   // The background's lines wait while a result or a click's problem line is on show, and come back with the next read after it.
   const background = !table || done || kept.length ? [] : backgroundProblems();
   // A tool's refusal is said in parts (problemLines): its kind where several, the item's name, then its tool and what failed—
@@ -1847,21 +1859,15 @@ export function listResult(): HTMLElement[] {
 }
 
 /**
- * The words of an act that ended the profile in use or brought one into use (app.ts profileUseLine), for a result's second line,
- * split back into the parts words.ts built them from (profileUseParts): long names give way while the words around them stay whole
- * (style.css .band-profile), with ` · changed` (words.ts CHANGED) a (?) saying what that means, its switch promised only while the
- * home on screen can switch to it (profileplan.ts profileNowIn `canSwitchBack`). `id`: the (?)'s, one per place a result is drawn.
+ * The sentence of an act that ended the profile in use or brought one into use (app.ts profileUseLine), for a line result's second
+ * line, split back into the parts words.ts built it from (profileUseParts): long names give way while the words around them stay
+ * whole (style.css .band-profile), its title the whole sentence. None for `<Profile> · changed` (words.ts drawnProfileLine).
  */
-export function profileSpan(line: string | undefined, id = 'profile-changed-info'): HTMLElement | null {
-  if (!line) return null;
-  const { lead, names: name, rest } = profileUseParts(line) ?? { lead: '', names: line, rest: '' }, changed = rest === CHANGED;
-  const now = changed && state.home ? profileNowIn(state.home) : undefined;
-  const same = now?.changed?.name === name;
-  const wasInferred = same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name));
-  const card = changed ? infoMark(id, 'the profile', changedCard(name, same && !!now.canSwitchBack, wasInferred, same)) : null;
-  // The span's own title names the line where its name is cut; the (?) says the rest.
-  card?.setAttribute('title', '');
-  return h('span.band-profile', { title: line }, lead ? h('span.band-profile-lead', {}, lead) : null, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, rest), card);
+export function profileSpan(line: string | undefined): HTMLElement | null {
+  const shown = drawnProfileLine(line);
+  if (!shown) return null;
+  const { lead, names: name, rest } = profileUseParts(shown) ?? { lead: '', names: shown, rest: '' };
+  return h('span.band-profile', { title: shown }, lead ? h('span.band-profile-lead', {}, lead) : null, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, rest));
 }
 
 /**

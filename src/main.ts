@@ -944,7 +944,7 @@ async function carryOn(other: OtherBuild, outcome: BuildOutcome): Promise<BuildO
  * it needn't Resume. Not carried, the home waits for Resume where this build has no memory of this record (an older one's is
  * let go: share.ts forgetStale), and only the log says what happened. A take-over that can't be made (a home that can't be
  * written, a record that can't be written) is logged, and the record and the other choices stay as they were. Answers what the
- * page says with the view.
+ * page says with the view: a first sentence short enough for the narrowest status bar, the rest in its (i).
  */
 async function takeOverHome(carry: boolean): Promise<string | undefined> {
   const shared = context(), named = (await readRecord(current!.home)).record;
@@ -965,8 +965,8 @@ async function takeOverHome(carry: boolean): Promise<string | undefined> {
   log(`sync: took over ${current!.home}’s record from ${taken.from}${kept ? ', keeping its settings' : ' (its settings folder wasn’t found)'}`);
   await remember(shared, named.generation);
   const choices = 'whether Automatic sync is on, whether plugins update by themselves and how many days of History are kept (the longer of the two)';
-  return kept ? `${own.name} manages this home now and keeps ${taken.from}’s choices. That covers ${choices}.`
-    : `${own.name} manages this home now, with its own settings. ${taken.from}’s settings folder wasn’t found, so History is kept for as many days `
+  return kept ? `Took over this home’s sync. ${taken.from} managed it before; its choices are kept: ${choices}.`
+    : `Took over this home’s sync. ${taken.from} managed it before, and its settings folder wasn’t found, so History is kept for as many days `
       + `as ${own.name} keeps it, and anything older is dropped at its next change.`;
 }
 /** Where a build keeps its settings: beside this build's folder, named as every build's is (the standard app's by the package's name, any other's by its bundle id: `own` above). */
