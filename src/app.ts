@@ -1,7 +1,8 @@
 // The page's state and most pages' actions (MAP.md, "The app's shell and Settings"): the open home's view and each page's own
 // state (`state`), the page shown (showPage), what is said after a click (tell, tellAt, claimWaitingOutcome and clearWaitingOutcome for base,
-// instruction save/undo and marketplace results waiting at their place, announce; profileEndedLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
-// (profileplan.ts profileNow) or words.ts profileLeftUse when an act ended every profile in use, called by withProfileEnded and pluginstate.ts) and when a result goes by itself
+// instruction save/undo and marketplace results waiting at their place, announce; profileUseLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
+// (profileplan.ts profileNow) or words.ts profileLeftUse when an act ended every profile in use, and words.ts profileCameIntoUse when one brought
+// profiles into use where the status bar said No profile before it, called by withProfileUse and pluginstate.ts) and when a result goes by itself
 // (FADE_MS), the busy line (busy) and whether the page is acting (acting: busy, or a run of clicks: clicklist.ts); a click on an
 // item list sent to its kind's engine (carryOut, through kindPages), at once under busy (applyClick), one per kind as one
 // (applyByKind) or in its turn in the page's list (queueClick), its result kept for the page (lastResult), a run's said once
@@ -32,7 +33,7 @@ import { pageOfPart } from './pluginstatus.ts';
 import { clickResults, heldWhole, keptBack } from './clickplan.ts';
 import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
 import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } from './libraryrow.ts';
-import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
+import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileCameIntoUse, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
 import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, market, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
@@ -121,7 +122,7 @@ export function claimWaitingOutcome() {
 /** Publishes a result at `at`: immediately when still there, else announced in the status bar and held for return if it carries a band or Undo. */
 export function tellAt(at: ActionPlace, outcome: Outcome | undefined, otherwise = '') {
   if (atPlace(at)) { tell(outcome, otherwise); return; }
-  const told = outcome && withProfileEnded(outcome);
+  const told = outcome && withProfileUse(outcome);
   if (told && !saidInStatusBar(told)) waitingOutcome = { at, outcome: told };
   announce(told ? spoken(told) : otherwise);
 }
@@ -335,27 +336,34 @@ export function announce(text: string, quiet = false, link?: { label: string; ru
   paintStatusMessage();
 }
 
-/** Profiles in use before an act began, with its home, so tell and pluginstate can say when the act ended all of them. */
-export interface ProfilesBefore { home: string; profiles: Profile[] }
+/**
+ * Profiles in use before an act began, with its home, and whether the status bar named a profile then (`named`: one in use, or
+ * `Everyday · changed`; else No profile), so tell and pluginstate can say when the act ended all of them or brought one into use.
+ */
+export interface ProfilesBefore { home: string; profiles: Profile[]; named: boolean }
 let actBefore: ProfilesBefore | undefined;
-/** Snapshots the open home and the profiles in use in it before an act starts (busy, queueClick, pluginstate.ts). */
+/** Snapshots the open home, the profiles in use in it and whether one was named, before an act starts (busy, queueClick, pluginstate.ts). */
 export function profilesBefore(): ProfilesBefore | undefined {
-  return state.home ? { home: state.home.home, profiles: profileNowIn(state.home).inUse } : undefined;
+  if (!state.home) return undefined;
+  const now = profileNowIn(state.home);
+  return { home: state.home.home, profiles: now.inUse, named: now.inUse.length > 0 || !!now.changed };
 }
 /**
- * When every profile in `before` (defaults to busy's `actBefore` when omitted/undefined) stopped being in use in `after` (same
- * home): `Everyday · changed` where `after` names the one last switched to or in use earlier, else profileLeftUse; undefined when none ended.
+ * What an act did to the profile the status bar names, `before` (defaults to busy's `actBefore` when omitted/undefined) against
+ * `after` (same home): where every profile in use before stopped being in use, `Everyday · changed` where `after` names the one
+ * last switched to or in use earlier, else profileLeftUse; where none was named before and some are in use after,
+ * profileCameIntoUse; else undefined (a return from `Everyday · changed` to Everyday says nothing: the status bar named it before).
  */
-export function profileEndedLine(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): string | undefined {
+export function profileUseLine(before: ProfilesBefore | undefined = actBefore, after: HomeView | undefined = state.home): string | undefined {
   if (!before || !after || after.home !== before.home) return undefined;
   const now = profileNowIn(after), ended = endedProfiles(before.profiles, now.inUse);
-  if (!ended.length) return undefined;
-  return now.changed ? changedName(now.changed.name) : profileLeftUse(ended.map(profile => profile.name));
+  if (ended.length) return now.changed ? changedName(now.changed.name) : profileLeftUse(ended.map(profile => profile.name));
+  return !before.named && now.inUse.length ? profileCameIntoUse(now.inUse.map(profile => profile.name)) : undefined;
 }
-/** Appends profileEndedLine's words when an act in the same home ended every profile that was in use before it. */
-function withProfileEnded(outcome: Outcome, { checkProfile = true, before = actBefore }: { checkProfile?: boolean; before?: ProfilesBefore } = {}): Outcome {
+/** Appends profileUseLine's words when an act in the same home ended every profile that was in use before it, or brought one into use from No profile. */
+function withProfileUse(outcome: Outcome, { checkProfile = true, before = actBefore }: { checkProfile?: boolean; before?: ProfilesBefore } = {}): Outcome {
   if (!checkProfile || outcome.refused || outcome.profileLine) return outcome;
-  const line = profileEndedLine(before);
+  const line = profileUseLine(before);
   return line ? { ...outcome, text: [outcome.text, line].filter(Boolean).join(' '), profileLine: line } : outcome;
 }
 
@@ -365,7 +373,7 @@ function withProfileEnded(outcome: Outcome, { checkProfile = true, before = actB
  * already shows it.
  */
 export function tell(outcome: Outcome | undefined, otherwise = '', options?: { checkProfile?: boolean; before?: ProfilesBefore }): void {
-  const told = outcome && withProfileEnded(outcome, options);
+  const told = outcome && withProfileUse(outcome, options);
   if (told) waitingOutcome = undefined;
   state.outcome = told;
   // Said in a plugin run's place (Plugins, Instructions, or a tool's tab of either), the newer result: the run's goes, so this one's ×
@@ -1000,7 +1008,7 @@ function sayRun(turn: ItemTurn) {
   const done = turn.done!, turns = itemTurns(turn.run);
   const check = { checkProfile: turns.some(each => each.done?.did), before: turn.run.before };
   const outcome = turns.length === 1 ? notDoneFirst(done.outcome) : runOutcome(turns);
-  if (placeNow() !== turn.run.place) { announce(spoken(withProfileEnded(outcome, check))); return; }
+  if (placeNow() !== turn.run.place) { announce(spoken(withProfileUse(outcome, check))); return; }
   // Its problem lines are its own: the last click of each of the run's rows.
   keepOwn(stillSaid(turns).map(each => each.done!.kept));
   tell(outcome, '', check);
@@ -1797,7 +1805,7 @@ export interface Outcome {
   choices?: BulkChoices;
   /** Shown as a band on History even without warn, reloads or profileLine: a tool's Manage click or a version choice (managecard.ts, app.ts, historypage.ts). */
   historyBand?: boolean;
-  /** Appended profileEndedLine words (`Everyday · changed`, or profileLeftUse's sentence) when an act ended every profile in use; keeps the result in a band (saidInStatusBar), shown in Show all or Row 1 departures (matrix.ts listResult). */
+  /** Appended profileUseLine words (`Everyday · changed`, or profileLeftUse's or profileCameIntoUse's sentence) when an act ended every profile in use or brought one into use from No profile; keeps the result in a band (saidInStatusBar), shown in Show all or Row 1 departures (matrix.ts listResult). */
   profileLine?: string;
   unusedLeft?: RowKey[];
   /** The band goes after a few seconds: an Undo's confirmation. */
@@ -2531,8 +2539,8 @@ export const profileState = {
   renaming: undefined as string | undefined,
   /** The name as typed while renaming, kept across redraws. */
   draft: undefined as string | undefined,
-  /** Pinned row ids while the Profiles page's Changes view is open, so ticking moves no row (`live` keeps changed profiles synced with the live plan while retaining hand-reverted `touched` rows). */
-  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[]; live?: boolean; touched?: string[] } | undefined,
+  /** Pinned row ids while the Profiles page's Changes view is open, so the list holds still while it is open (`live`, a changed profile's, follows the live plan: profilespage.ts syncPin). */
+  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[]; live?: boolean } | undefined,
   /** Profile id opened via the status bar menu's `See changes…`, clearing its Changes pin when leaving Profiles. */
   fromMenu: undefined as string | undefined,
 };

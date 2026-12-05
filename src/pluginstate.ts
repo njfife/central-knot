@@ -28,7 +28,7 @@
 // The marketplaces list's single open inline parts fold lives on `market.fold` (`PluginFold`), checked and cleared in one place
 // (`activeFold`) across visit/page/marketplace/tab/row changes, toggled by `togglePluginFold`, and read through `readPluginDetail`
 // and `hasCurrentDetail`.
-import { acting, actionPlace, harnessTabShown, noteMove, outcomeAt, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, tellAt, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
+import { acting, actionPlace, harnessTabShown, noteMove, outcomeAt, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileUseLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, tellAt, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
 import { scrollIntoBox } from './dom.ts';
 import { pluginReloads, reloadAdvice, settleReloads, type ReloadAdvice, type ReloadChange, type ReloadItem } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Turn } from './clicklist.ts';
@@ -494,7 +494,7 @@ function act(activity: MarketActivity, work: () => Promise<string | void>) {
       const said = await work();
       if (said === undefined) return;
       const last = runs.get(started);
-      const profileLine = last?.done.some(step => succeeded(step.report)) ? profileEndedLine() : undefined;
+      const profileLine = last?.done.some(step => succeeded(step.report)) ? profileUseLine() : undefined;
       if (last && profileLine) last.profileLine = profileLine;
       const display = runDisplay(started);
       announce([said, profileLine].filter(Boolean).join(' '), showsPluginsResult(started) && !problems.get(started) && !last?.notes?.length && !last?.stops?.length && (canUndo(started) || !!profileLine || (consequentialRun(last) && !display.elsewhere && display.shown)));
@@ -883,7 +883,7 @@ function runEnded(): void {
   const withNotIn = (list: ResultLine[]) => list.map(line => (line.ok && notIn(line).length ? { ...line, text: `${line.text}, not in ${andList(notIn(line))}` } : line));
   const failed = [...new Map(lines.filter(line => !line.ok && !went.has(scopeKey(line))).map(line => [scopeKey(line), line.only ? `${label(line)} (${line.only.name})` : label(line)])).values()];
   const did = ran.some(click => click.ran?.done.some(step => succeeded(step.report)));
-  const profileLine = last && did ? profileEndedLine(lastRan!.run.before) : undefined;
+  const profileLine = last && did ? profileUseLine(lastRan!.run.before) : undefined;
   if (last) last.profileLine = profileLine;
   const clickName = (click: PluginClick) => {
     if (click.only) return `${click.only.name} in ${toolNames[click.only.tool]}`;
@@ -1516,7 +1516,7 @@ async function runLine(click: LineClick): Promise<void> {
  */
 function sayResult(result: LineResult, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string): void {
   const stale = resultLines(done).filter(line => line.staleMarketplace), words = [result.words, ...staleMarketplaceNotes(stale)].filter(Boolean).join(' ');
-  const profileLine = check.checkProfile === false ? undefined : profileEndedLine(check.before);
+  const profileLine = check.checkProfile === false ? undefined : profileUseLine(check.before);
   const stored: LineResult = { ...result, words, ...(profileLine ? { profileLine } : {}) };
   results = [...results.filter(each => !samePluginTarget(each.aim, result.aim)), stored];
   rerender();

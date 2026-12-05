@@ -4201,17 +4201,20 @@ async function practiceFlow() {
     await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'stand'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
     same('Find works inside Changes', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:standup']);
     await a.click('#profile-find-clear'); await a.settle();
-    await a.click('#pf-skill\\:notes');
-    same('ticking a row while Changes is open moves no row and keeps chip and headings counting the pinned rows',
-      [await a.all('.pf-row[data-item]', 'e.dataset.item'), await stateShown('notes'), await a.text('#profile-changes'), await a.all('.pf-section-count', 'e.textContent')],
-      [['skill:standup', 'skill:review', 'skill:notes'], '', 'Changes 3', ['2', '1']]);
-    // Clicking already-selected Changes is idempotent; clicking All M returns to live count and shows every row under its kind.
+    same('Changes only shows: its rows have no box, no Tools and no dash, and the headings count its rows',
+      [await a.all('.pf-changes .pf-row[data-item] input[type="checkbox"]', 'e.id'), await a.all('.pf-changes .pf-tools-toggle, .pf-changes .pf-tools-none', 'e.id || e.title'),
+        await a.text('#profile-changes'), await a.all('.pf-section-count', 'e.textContent')],
+      [[], [], 'Changes 3', ['2', '1']]);
+    // Clicking already-selected Changes is idempotent; clicking All M shows every row under its kind with its box, and a tick there saves.
     await a.click('#profile-changes');
     same('re-clicking already-active Changes keeps the pinned view', [await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`), await a.text('#profile-changes')], ['true', 'Changes 3']);
     await a.click('#profile-all-items');
-    same('clicking All returns to live count and shows every row under its kind',
+    same('clicking All shows every row under its kind, each with its box',
       [await a.run(`document.querySelector('#profile-changes')?.getAttribute('aria-pressed')`), await a.run(`document.querySelector('#profile-all-items')?.getAttribute('aria-pressed')`),
-        await a.text('#profile-changes'), await a.text('#profile-all-items'), (await a.all('.pf-row[data-item]', 'e.dataset.item')).length], ['false', 'true', 'Changes 2', 'All 4', 4]);
+        await a.text('#profile-changes'), await a.text('#profile-all-items'), (await a.all('.pf-row[data-item]', 'e.dataset.item')).length, (await a.all('.pf-row[data-item] input[type="checkbox"]', 'e.id')).length],
+      ['false', 'true', 'Changes 3', 'All 4', 4, 4]);
+    await a.click('#pf-skill\\:notes');
+    same('a tick in All still saves to the profile at once: notes no longer changes', [await a.run(`!!document.getElementById('pf-skill:notes')?.checked`), await a.text('#profile-changes')], [true, 'Changes 2']);
     await a.click('#pf-skill\\:notes');
     await a.click('#profile-changes');
     await a.click('#profile-switch');
@@ -4738,8 +4741,8 @@ async function practiceFlow() {
   }
   await fullSize(a);
   await a.click('#outcome-undo');
-  same('its Undo restores Incident with no profile sentence',
-    [(await a.text('#status-profile'))?.trim(), /stopped being the profile|· changed/.test(await headerResultWords(a))],
+  same('its Undo restores Incident from Incident · changed with no profile sentence (the status bar named it before)',
+    [(await a.text('#status-profile'))?.trim(), /stopped being the profile|became the profile|· changed/.test(await headerResultWords(a))],
     ['Incident', false]);
   // A profile that can't be switched to (nothing left in it) is never in use, even when nothing is on, and remains the one last
   // switched to (`Incident · changed`) with no apply promise in its status-bar hover. Then all as it was.
@@ -5030,6 +5033,11 @@ async function practiceFlow() {
       });
       await fullSize(a);
       await a.click('#outcome-undo');
+      // Its Undo turns review off again: from `· changed` back to in use says nothing; from No profile, the two coming into use are said.
+      const undoWords = await headerResultWords(a), cameBack = `${oneName} and ${twoName} became the profiles in use.`;
+      same(name === oneName ? 'the Undo bringing the one in use before back from · changed adds no profile sentence' : 'the Undo bringing both into use from No profile says so in its band',
+        [(await a.text('#status-profile'))?.trim(), name === oneName ? /became the profile|stopped being the profile/.test(undoWords) : undoWords.endsWith(cameBack)],
+        [name === oneName ? oneName : `${oneName} and ${twoName}`, name !== oneName]);
     }
     await a.click('#nav-profiles');
     for (const name of [oneName, twoName]) {
@@ -5068,9 +5076,13 @@ async function practiceFlow() {
       await a.text('.profile-row.selected .list-fraction')],
     [[true, false, true], toolsBefore, 'Tools (2 of 3 · no Copilot CLI)', 'Profile and item ticks save to Incident at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 out of Copilot CLI', 'Out of Copilot CLI', 'Changes 4', '3 turn off, 1 out of Copilot CLI', [true, false], [false, true], '1 item · 2 tools']);
   await a.click('#profile-changes');
-  same('Changes truthfully lists Turns off (3) and Changes tools (1: notes Out of Copilot CLI)',
+  same('Changes lists Turns off (3) and, headed Out of Copilot CLI, notes (its cell blank under the heading that says it)',
     [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
-    [['Turns off', 'Changes tools'], ['', '', '', 'Out of Copilot CLI'], 'Changes 4']);
+    [['Turns off', 'Out of Copilot CLI'], ['', '', '', ''], 'Changes 4']);
+  await a.click('#status-profile');
+  await a.run(`[...document.querySelectorAll('#status-profile-menu .pf-menu-row')].find(row => row.textContent.includes('Incident'))?.querySelector('.pf-menu-more')?.click()`); await a.settle();
+  same('the status bar menu’s preview heads the same group Out of Copilot CLI', await a.all('#status-profile-menu .pf-menu-changes-head', 'e.textContent'), ['Turns off 3', 'Out of Copilot CLI 1']);
+  await a.press('Escape');
   await a.click('#profile-all-items');
   await a.click('#profile-switch');
   same('the switch takes notes out of Copilot CLI alone, and the three others out of every tool; while in use Tools (?) keeps configured omission',
@@ -5099,9 +5111,9 @@ async function practiceFlow() {
       await a.run(`document.querySelector('.pf-row[data-item="skill:notes"] .pf-state')?.classList.contains('pf-state-retool')`)],
     [toolsBefore, 'Not in Codex', 'Out of Codex', 'Switching turns 3 off · 1 out of Codex', '3 turn off, 1 out of Codex', true]);
   await a.click('#profile-changes');
-  same('Changes lists notes under Changes tools with Out of Codex and no .pf-head',
+  same('Changes lists notes under Out of Codex, its cell blank, and no .pf-head',
     [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item="skill:notes"] .pf-state', 'e.textContent'), await a.exists('.pf-head')],
-    [['Turns off', 'Changes tools'], ['Out of Codex'], false]);
+    [['Turns off', 'Out of Codex'], [''], false]);
   await a.click('#profile-all-items');
   await a.click('#profile-switch');
   same('Switch takes notes out of Codex alone while keeping Claude Code and Copilot CLI', [folders('notes'), folders('standup')], [[toolsBefore.notes[0], toolsBefore.notes[1], null], gone]);
@@ -31819,7 +31831,7 @@ async function profilePluginsFlow() {
     await b.click('#header-refresh');
     await bDone();
     await b.run(`window.centralKnot.setAppearance('light')`);
-    for (const [width, height] of [[860, 560], SMALLEST]) {
+    for (const [width, height] of [[860, 560], SMALLEST, [1316, 819]]) {
       await sizeTo(b, width, height);
       if (!(await b.run(`document.body.classList.contains('rail')`))) await b.click('#sidebar-toggle');
       await b.settle();
@@ -31839,7 +31851,11 @@ async function profilePluginsFlow() {
         const inView = box => !!box && box.top >= m.top - 1 && box.bottom <= m.bottom + 1 && box.bottom <= window.innerHeight;
         const triageRow = items.find(li => li.querySelector('.pf-menu-change-name')?.textContent === 'triage');
         const keptRows = items.filter(li => li.querySelector('.pf-menu-change-kept'));
+        const more = menu.querySelector('.pf-menu-changes-more');
         return {
+          noteUnderList: !!note && !scroll.contains(note) && inView(note.getBoundingClientRect()),
+          moreUnderList: !more || (!scroll.contains(more) && inView(more.getBoundingClientRect())),
+          noSeeChanges: !menu.querySelector('[id^="status-profile-changes-more-"]'),
           everydayLines: lineCount(evPrev),
           focusedLines: lineCount(fcPrev),
           focusedPreview: fcPrev?.textContent ?? '',
@@ -31860,6 +31876,7 @@ async function profilePluginsFlow() {
       same(`at ${width}×${height} light rail, 2-profile 22-change expanded menu has 1-line subtitles, 2-col Turns off, inline via plugin tag on triage only, plugin-load note, zero inner/outer scroll, whole names, and no CUT_OFF`,
         [compact, await b.run(CUT_OFF)],
         [{
+          noteUnderList: true, moreUnderList: true, noSeeChanges: true,
           everydayLines: 1, focusedLines: 1,
           focusedPreview: 'Switching turns 1 on, 21 off · 1 loads via a plugin',
           noteText: 'triage stays on in Claude Code through issue-tracker.',
@@ -31920,7 +31937,7 @@ async function profilePluginsFlow() {
       [`All ${allRowSubtotals.own + allRowSubtotals.plugs}`, expectedAllTip]);
     await b.click('#nav-overview');
     // Duplicate long-name check (including one kept duplicate): two long same-name items (skill + agent), where skill ALSO loads from the shared skills folder in Codex,
-    // truncate names with ellipsis while keeping both distinct visible kind and kept suffixes single-line inside the row and distinct titles at 860×560 and 860×528.
+    // keep their names whole (wrapping inside a name longer than its column) with both distinct visible kind and kept suffixes single-line inside the row and distinct titles at 860×560 and 860×528.
     const longItem = 'very-long-workspace-deployment-checklist-name-for-ellipsis';
     mkdirSync(join(oldHome, `.claude/skills/${longItem}`), { recursive: true });
     writeFileSync(join(oldHome, `.claude/skills/${longItem}/SKILL.md`), md(longItem, 'Long skill name for ellipsis check.'));
@@ -31965,10 +31982,10 @@ async function profilePluginsFlow() {
             keptVisible: keptEl ? (!!keptBox && keptBox.width > 0 && keptBox.height <= 20 && keptBox.right <= liBox.right + 1 && keptEl.scrollWidth <= keptEl.clientWidth + 1) : null,
           };
         }))()`);
-      same(`at ${width}×${height}, duplicate long same-name skill (also kept) and agent in 2-col expanded list keep both suffixes single-line inside the row while truncating names with positive width`,
+      same(`at ${width}×${height}, duplicate long same-name skill (also kept) and agent in 2-col expanded list keep both suffixes single-line inside the row while keeping names whole`,
         dupMetrics, [
-          { title: `${longItem} · skill · ${longItem} still loads from the shared skills folder, in Copilot CLI and Codex.`, namePositive: true, nameTruncated: true, nameEllipsis: true, kindText: ' · skill', kindVisible: true, keptText: ' · still loads', keptVisible: true },
-          { title: `${longItem} · agent`, namePositive: true, nameTruncated: true, nameEllipsis: true, kindText: ' · agent', kindVisible: true, keptText: '', keptVisible: null },
+          { title: `${longItem} · skill · ${longItem} still loads from the shared skills folder, in Copilot CLI and Codex.`, namePositive: true, nameTruncated: false, nameEllipsis: false, kindText: ' · skill', kindVisible: true, keptText: ' · still loads', keptVisible: true },
+          { title: `${longItem} · agent`, namePositive: true, nameTruncated: false, nameEllipsis: false, kindText: ' · agent', kindVisible: true, keptText: '', keptVisible: null },
         ]);
       // 1-column expanded list (< 6 turning-off items) with the same long kept duplicate stays readable and contained with zero CUT_OFF.
       await b.click('#status-profile-more-short-dup');

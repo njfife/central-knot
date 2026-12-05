@@ -134,7 +134,7 @@ Object.assign(globalThis, {
 Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Macintosh' } });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 const { settingsPage } = await import('../src/settingspage.ts');
-const { acting, announce, applyByKind, applyClick, askFlash, busy, closeResult, deleteProfileDef, drawPage, flashRequests, lastResult, leaveResults, pinnedRows, profileEndedLine, profilesBefore, saveProfileDef, selectOff, switchToProfile, whyKindReadOnly, whyReadOnly,
+const { acting, announce, applyByKind, applyClick, askFlash, busy, closeResult, deleteProfileDef, drawPage, flashRequests, lastResult, leaveResults, pinnedRows, profileUseLine, profilesBefore, saveProfileDef, selectOff, switchToProfile, whyKindReadOnly, whyReadOnly,
   addTakenOut, loadHome, problemKey, queueClick, readAgain, restoreEvent, setHome, setRenderer, showPage, syncNow, tell, undoAdded, state: app } = await import('../src/app.ts');
 const { repo, repoPage } = await import('../src/repopage.ts');
 const { addMarketplace, applyPluginOps, clickOn, closeRun, forgetMarketplace, harnessSwitchId, lastLines, lineBox, lineBusy, market, pluginBusy, resetMarket, resultOn, runReloads, sessionOffId, shownPlugins, turnFromLine, turnPlugin, undoLabel, undoLast, undoOps, usePlugins, viewCurrent } = await import('../src/pluginstate.ts');
@@ -4388,26 +4388,68 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
 
 // ---------- Step UX-6D: plugin acts say when a profile stops being in use ----------
 
-test('profileEndedLine gives the line when all profiles before stop being in use, and falls back to busy’s actBefore when before is omitted', async t => {
+test('profileUseLine gives the line when all profiles before stop being in use, and falls back to busy’s actBefore when before is omitted', async t => {
   const { viewWith } = pluginProfileWorld(t);
   const work = app.home!.profiles.profiles[0]!;
   const before = profilesBefore();
-  assert.deepEqual(before?.profiles.map(profile => profile.name), ['Work']);
-  assert.equal(profileEndedLine(before, viewWith(false)), 'Work stopped being the profile in use.');
-  assert.equal(profileEndedLine(before, viewWith(true)), undefined);
-  assert.equal(profileEndedLine(before, viewWith(false, '/other-home')), undefined);
-  assert.equal(profileEndedLine({ home: '/home', profiles: [] }, viewWith(false)), undefined);
+  assert.deepEqual([before?.profiles.map(profile => profile.name), before?.named], [['Work'], true]);
+  assert.equal(profileUseLine(before, viewWith(false)), 'Work stopped being the profile in use.');
+  assert.equal(profileUseLine(before, viewWith(true)), undefined);
+  assert.equal(profileUseLine(before, viewWith(false, '/other-home')), undefined);
+  assert.equal(profileUseLine({ home: '/home', profiles: [], named: false }, viewWith(false)), undefined);
   // Outside busy (actBefore unset), omitted/undefined before gives undefined; inside busy, it defaults to busy's actBefore.
-  assert.equal(profileEndedLine(undefined, viewWith(false)), undefined);
+  assert.equal(profileUseLine(undefined, viewWith(false)), undefined);
   let insideBusy: string | undefined;
-  await busy('Working…', async () => { insideBusy = profileEndedLine(undefined, viewWith(false)); });
+  await busy('Working…', async () => { insideBusy = profileUseLine(undefined, viewWith(false)); });
   assert.equal(insideBusy, 'Work stopped being the profile in use.');
-  assert.equal(profileEndedLine(before, undefined), undefined);
+  assert.equal(profileUseLine(before, undefined), undefined);
   const focus = { id: 'p-focus', name: 'Focus', items: ['skill:notes'], switchesPluginItems: true };
-  assert.equal(profileEndedLine({ home: '/home', profiles: [work, focus] }, viewWith(false)), 'Work and Focus stopped being the profiles in use.');
+  assert.equal(profileUseLine({ home: '/home', profiles: [work, focus], named: true }, viewWith(false)), 'Work and Focus stopped being the profiles in use.');
   const bothHome = viewWith(true);
   bothHome.profiles.profiles = [work, focus];
-  assert.equal(profileEndedLine({ home: '/home', profiles: [work, focus] }, bothHome), undefined);
+  assert.equal(profileUseLine({ home: '/home', profiles: [work, focus], named: true }, bothHome), undefined);
+});
+
+test('profileUseLine says when an act brings profiles into use where the status bar said No profile, and nothing where it named one before', async t => {
+  const { viewWith } = pluginProfileWorld(t, { inUseBefore: false });
+  const before = profilesBefore();
+  assert.deepEqual([before?.profiles, before?.named], [[], false], 'No profile before the act: none in use, none named changed');
+  assert.equal(profileUseLine(before, viewWith(true)), 'Work became the profile in use.');
+  assert.equal(profileUseLine(before, viewWith(false)), undefined, 'still none in use: nothing to say');
+  assert.equal(profileUseLine(before, viewWith(true, '/other-home')), undefined, 'another home');
+  assert.equal(profileUseLine({ ...before!, named: true }, viewWith(true)), undefined, 'Work · changed before and Work after: the status bar named it already');
+  const both = viewWith(true);
+  both.profiles.profiles = [...both.profiles.profiles, { id: 'p-focus', name: 'Focus', items: ['skill:notes'], switchesPluginItems: true }];
+  assert.equal(profileUseLine(before, both), 'Work and Focus became the profiles in use.');
+  // A result's second line (matrix.ts profileSpan) lets the names give way and keeps the sentence's words whole.
+  const parts = (line: string) => { const span = profileSpan(line); return ['band-profile-name', 'band-profile-rest'].map(look => textOf(byClass(span, look))); };
+  assert.deepEqual(parts('Work and Focus became the profiles in use.'), ['Work and Focus', ' became the profiles in use.']);
+  assert.deepEqual(parts('Work stopped being the profile in use.'), ['Work', ' stopped being the profile in use.']);
+});
+
+test('Library plugin line (sayResult): a click that brings Work into use from No profile says so on its line and aloud', async t => {
+  const { viewWith } = pluginProfileWorld(t, { inUseBefore: false });
+  app.page = 'library';
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  t.after(() => {
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+  });
+  t.mock.method(api, 'refresh', async () => viewWith(true));
+  const turnedOff: PluginTurnResult = {
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-off', report: { tool: 'claude-cli', outcome: 'plugin-off', changed: true, message: 'Turned off.', runs: [] } }],
+    before: { id: 'e1', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: [] },
+    back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-on' }],
+  };
+  const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, act: 'keep-out' as const, item: { kind: 'skill' as const, name: 'lint' }, page: 'library' as const };
+  t.mock.method(document, 'querySelector', () => element());
+  turnFromLine(aim);
+  await settled();
+  await main.answer(turnedOff);
+  await settled();
+  assert.equal((resultOn('claude-cli', { kind: 'skill', name: 'lint' }, aim) as { profileLine?: string } | undefined)?.profileLine, 'Work became the profile in use.');
+  assert.match(app.said.text, /Work became the profile in use\.$/);
 });
 
 function pluginProfileWorld(t: TestContext, { profileName = 'Work', inUseBefore = true }: { profileName?: string; inUseBefore?: boolean } = {}) {
@@ -4744,7 +4786,7 @@ test('One plugin click announces once, with its result and profile sentence toge
   assert.doesNotMatch(app.said.text, /stopped being the profile/);
 });
 
-test('Overlapping plugin click and Library line act: only the act that ended Work says so (both orders)', async t => {
+test('Overlapping plugin click and Library line act: the act that ended Work says so, and one bringing it back from No profile says that (both orders)', async t => {
   const { viewWith } = pluginProfileWorld(t);
   const prevCss = (globalThis as Record<string, unknown>).CSS;
   (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
@@ -4779,7 +4821,8 @@ test('Overlapping plugin click and Library line act: only the act that ended Wor
   assert.equal(market.lastRun?.profileLine, 'Work stopped being the profile in use.');
   assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, betaAim)?.profileLine, undefined);
 
-  // (a) Reverse: alpha untick ends Work; while it runs, let-in on beta's line restores Work. Alpha's run still credits Work ending.
+  // (a) Reverse: alpha untick ends Work; while it runs, let-in on beta's line restores Work. Alpha's run still credits Work ending, and
+  // beta's, which starts once alpha's is done (No profile then), says Work came back into use.
   closeRun();
   app.home = viewWith(true);
   diskHome = viewWith(true);
@@ -4800,7 +4843,7 @@ test('Overlapping plugin click and Library line act: only the act that ended Wor
   await main.answer(onBeta);
   await settled();
   assert.equal(market.lastRun?.profileLine, 'Work stopped being the profile in use.');
-  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' }, letInBeta)?.profileLine, undefined);
+  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' }, letInBeta)?.profileLine, 'Work became the profile in use.');
 });
 
 test('Overlapping slow plugin install and Library skill switch: only the Library switch says Work ended', async t => {

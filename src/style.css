@@ -2928,13 +2928,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-changes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 #status-profile-menu:has(.pf-menu-changes-cols) { width: min(384px, calc(100vw - 24px)); }
 .pf-menu-changes-list.pf-menu-changes-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 12px; }
-.pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item { display: flex; align-items: baseline; }
-.pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Two columns: a name is never cut. It keeps one line where it fits, else wraps inside itself; its mark follows on its line when it fits, else under it. */
+.pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item { display: flex; flex-wrap: wrap; align-items: baseline; }
+.pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name { min-width: 0; }
 .pf-menu-change-kind { flex: none; white-space: pre; }
 .pf-menu-change-kept { flex: none; white-space: pre; font-size: 10.5px; }
 .pf-menu-change-item { min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--ink); }
-.pf-menu-changes-more { font-size: 11.5px; color: var(--ink-soft); }
-.pf-menu-changes-note { margin: 0; font-size: 11px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
+.pf-menu-changes-more { flex: none; font-size: 11.5px; color: var(--ink-soft); }
+.pf-menu-changes-note { flex: none; margin: 0; font-size: 11px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .pf-menu-changes-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
 .pf-menu-changes-actions .btn { max-width: 100%; }
 .pf-menu-changes-actions .btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

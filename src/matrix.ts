@@ -1808,14 +1808,16 @@ export function listResult(): HTMLElement[] {
 }
 
 /**
- * The words of an act that ended the profile in use (app.ts profileEndedLine), for a result's second line: long names give way while
- * the rest stays whole (style.css .band-profile), ` · changed` (words.ts CHANGED) with a (?) saying what that means, its switch
- * promised only while the home on screen can switch to it (profileplan.ts profileNowIn `canSwitchBack`), or " stopped being the
- * profile in use." `id`: the (?)'s, one per place a result is drawn.
+ * The words of an act that ended the profile in use or brought one into use (app.ts profileUseLine), for a result's second line:
+ * long names give way while the rest stays whole (style.css .band-profile), ` · changed` (words.ts CHANGED) with a (?) saying
+ * what that means, its switch promised only while the home on screen can switch to it (profileplan.ts profileNowIn
+ * `canSwitchBack`), or " stopped being the profile in use." or " became the profile in use." (words.ts profileLeftUse,
+ * profileCameIntoUse). `id`: the (?)'s, one per place a result is drawn.
  */
 export function profileSpan(line: string | undefined, id = 'profile-changed-info'): HTMLElement | null {
   if (!line) return null;
-  const changed = line.endsWith(CHANGED), at = changed ? line.length - CHANGED.length : line.lastIndexOf(' stopped being the '), name = line.slice(0, at);
+  const changed = line.endsWith(CHANGED);
+  const at = changed ? line.length - CHANGED.length : line.search(/ (stopped being|became) the profiles? in use\.$/), name = line.slice(0, at);
   const now = changed && state.home ? profileNowIn(state.home) : undefined;
   const same = now?.changed?.name === name;
   const wasInferred = same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name));

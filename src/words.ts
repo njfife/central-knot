@@ -211,11 +211,20 @@ export function profileStops({ names, may, changed }: Ending): string {
 
 /**
  * Says that profiles stopped being in use, after an act that ended them, where no profile is then named `<Profile> · changed`
- * (none was last switched to, or another came into use: app.ts profileEndedLine; where one is, changedName): "Everyday stopped
+ * (none was last switched to, or another came into use: app.ts profileUseLine; where one is, changedName): "Everyday stopped
  * being the profile in use.", or for several "Everyday and Focus stopped being the profiles in use.".
  */
 export function profileLeftUse(names: readonly string[]): string {
   if (!names.length) return '';
   return `${andList([...names])} stopped being the ${names.length === 1 ? 'profile' : 'profiles'} in use.`;
+}
+/**
+ * Says that profiles came into use, after an act that brought them in where the status bar named none before it (No profile:
+ * app.ts profileUseLine), in the past tense since a result can outlive its page: "Everyday became the profile in use.", or for
+ * several "Everyday and Focus became the profiles in use.".
+ */
+export function profileCameIntoUse(names: readonly string[]): string {
+  if (!names.length) return '';
+  return `${andList([...names])} became the ${names.length === 1 ? 'profile' : 'profiles'} in use.`;
 }
 

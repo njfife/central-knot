@@ -3,7 +3,7 @@
 // one in use by match before (while Apply or recovery can act on it) else the one last switched to, `Changed` (profileplan.ts profileNow: it is titled, picked and named in the status bar `Everyday ·
 // changed`, and opened by default) (folding to a one-line picker under 880 px); the open profile shows a short header line with its full preview behind `(?)` when the card adds a
 // clause, a `Changes N / All M` switch and folded `Tools (…)` summary toggle with its `(?)` on one controls row (expanding `#pf-tools-panel` inside the sticky header, mutually exclusive with per-item `ownTools`),
-// a `More` actions menu (`Rename`, `Delete…`), defaulting not-in-use profiles to a pinned Changes view grouped `Turns on`, `Turns off`, then `Changes tools` (unified `listedChanges`, appending newly changing rows on Refresh for ordinary previews, reconciling profile-wide tool edits via `reconcileToolsPin`, and syncing live while keeping hand-reverted rows in place reading "No change" once Apply is offered), Find with kind jumps, a closed fold (`#pf-found`, shown in All and during active Find) of items found in tools not in Central Knot yet (with a soft note while open and writable, file marks, shared Add/Choose…, inline `libraryCopyQuestion` surface `'profiles'`, and `unseen` refusal reasons), and every item it can tick under its kind, each with its description after its name, muted and cut where
+// a `More` actions menu (`Rename`, `Delete…`), defaulting not-in-use profiles to a pinned Changes view that only shows (no box or Tools: ticks are All's) grouped `Turns on`, `Turns off`, then the tools-only changes headed by the tools every row leaves, `Out of Pi`, else `Changes tools` (changeHead: profileplan.ts retoolHead) (unified `listedChanges`; an ordinary preview holds its rows still while open, appending newly changing rows on Refresh, a row that stopped changing reading "No change", and reconciling profile-wide tool edits via `reconcileToolsPin`; a changed profile's follows the live plan once Apply is offered: syncPin), Find with kind jumps, a closed fold (`#pf-found`, shown in All and during active Find) of items found in tools not in Central Knot yet (with a soft note while open and writable, file marks, shared Add/Choose…, inline `libraryCopyQuestion` surface `'profiles'`, and `unseen` refusal reasons), and every item it can tick under its kind, each with its description after its name, muted and cut where
 // room runs out (whole on the name's hover): the library's items, each ticked one with its own tools behind a button that says
 // where it isn't (ownTools: one row open at a time), and when `switchesPluginItems` is true each plugin's item
 // some tool has, from its plugin, with under its name each tool that doesn't switch it (copyNote, shared-name detail behind
@@ -16,7 +16,7 @@
 // opening its file under that row in one `placePanel` call (profilesFiles, rowKey → filepanel.ts).
 // A profile held by a plugin off in a tool offers in Switch's place, and on each row held in another plugin or tool, the Library
 // line's own press to turn it on there, its result and Undo in this page's band, else the link to its page, the header saying why (wayPast, turnOnControl).
-// Every rule and preview is profileplan.ts's (listedChanges, listedChangeCount, changesTipWords, allItemsTipWords, switchPlan, pluginPlan, inUse, switchSaid,
+// Every rule and preview is profileplan.ts's (listedChanges, listedChangeCount, changesTipWords, allItemsTipWords, retoolHead, switchPlan, pluginPlan, inUse, switchSaid,
 // switchOffer, statusMenuRows, switchPreview, stillLoadNote, stillLoadMap, keptOn, leftOutItems, leftOutWords, toolsOf, itemTools, outWithTool), as profiles.ts carries it out.
 import { acting, applyClick, deleteProfileDef, focusWhenDone, machine, profileState, rerender, saveProfileDef, showPage, state, switchToProfile, tell, whyKindReadOnly, whyReadOnly, type Click, type PageKind } from './app.ts';
 import { brandMark, foundAddButton, kindGlyph, libraryCopyQuestion, lineFacts, openPlugin, outcomeBand, pluginTag, problemsBand, rowByKey, turnOnRow } from './matrix.ts';
@@ -26,13 +26,13 @@ import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './plu
 import { button, checkbox, emptyState, findInput, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { asksWhichCopy, canAdd, inLibrary } from './libraryrow.ts';
-import { allItemsTipWords, appliesIn, changesTipWords, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOutItems, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, retools, retoolWords, statusMenuRows, stillLoadMap, stillLoadNote, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
+import { allItemsTipWords, appliesIn, changesTipWords, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, leftOutItems, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, retoolHead, retools, retoolWords, statusMenuRows, stillLoadMap, stillLoadNote, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
 import { DIRECTORY, noSingleSwitch, pageOfPart, partOfPage, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, changedName, sameTools, toolList, toolNames } from './words.ts';
 import type { ItemKind } from './library.ts';
 import { plural } from './model.ts';
-import type { HarnessId, HomeView, InstalledPlugin, Profile } from './types.ts';
+import type { ExceptSwitched, HarnessId, HomeView, InstalledPlugin, Profile } from './types.ts';
 
 let find = '';
 /** Whether the status bar's profile menu is open, which home it opened in, and which profile row is expanded to show item names. */
@@ -44,12 +44,18 @@ function closeMenu() {
   menuOpen = false;
   menuExpanded = undefined;
 }
-/** Section headings shared by Profiles' Changes view and the status-bar menu's expanded preview. */
-const CHANGE_GROUPS: readonly (readonly ['on' | 'off' | 'retooled', string])[] = [
-  ['on', 'Turns on'],
-  ['off', 'Turns off'],
-  ['retooled', 'Changes tools'],
-];
+/** The groups of Profiles' Changes view and the status-bar menu's expanded preview, in order; each one's heading: changeHead. */
+const CHANGE_GROUPS = ['on', 'off', 'retooled'] as const;
+/**
+ * A group's heading over the rows it shows (`ids`): Turns on, Turns off, or over the tools-only changes the tools every row leaves
+ * (`retools`: the plan's, by id; profileplan.ts retoolHead), "Changes tools" where they differ or a row held in the list no
+ * longer changes only its tools.
+ */
+function changeHead(key: typeof CHANGE_GROUPS[number], ids: readonly string[], retools: ReadonlyMap<string, ExceptSwitched>) {
+  if (key !== 'retooled') return key === 'on' ? 'Turns on' : 'Turns off';
+  const list = ids.flatMap(id => retools.get(id) ?? []);
+  return retoolHead(list.length === ids.length ? list : []);
+}
 const MENU_CHANGES_CAP = 30;
 /** Profiles' actual scroll box: #profiles-split under 880 px, else #profile-scroll. */
 const profilesScroller = () => {
@@ -130,26 +136,23 @@ function openProfileById(id: string, menuPin?: Plan['changes']) {
   if (!menuPin) rerender();
 }
 const pinChanges = (profile: Profile, { on, off, retooled }: Plan['changes'], live = false) =>
-  ({ home: state.home!.home, profileId: profile.id, on: on.map(each => each.id), off: off.map(each => each.id), retooled: retooled.map(each => each.id), ...(live ? { live: true, touched: [] as string[] } : {}) });
-const markTouched = (id: string) => {
-  if (profileState.changes?.live && !profileState.changes.touched?.includes(id)) profileState.changes.touched = [...profileState.changes.touched ?? [], id];
-};
-/** Syncs an open Changes pin to `live` during render: ordinary previews append newly changing rows (profile-wide tool saves reconcile through `reconcileToolsPin`); live (`changed`) pins drop reverted tool/Library rows, move changed-direction rows, and keep hand-reverted `touched` rows in place. */
+  ({ home: state.home!.home, profileId: profile.id, on: on.map(each => each.id), off: off.map(each => each.id), retooled: retooled.map(each => each.id), ...(live ? { live: true } : {}) });
+/**
+ * Syncs an open Changes pin to `live` during render: ordinary previews hold their rows and append newly changing ones (profile-wide
+ * tool saves reconcile through `reconcileToolsPin`); live (`changed`) pins keep the rows still in each group, in their order, and
+ * add new ones, so a row whose change went or turned leaves its group.
+ */
 function syncPin(pin: NonNullable<typeof profileState.changes>, live: Plan['changes'], promote = false) {
   if (!pin.live && !promote) {
     const seen = new Set([...pin.on, ...pin.off, ...pin.retooled]);
     const add = (had: string[], now: { id: string }[]) => [...had, ...now.map(each => each.id).filter(id => !seen.has(id))];
     return { ...pin, on: add(pin.on, live.on), off: add(pin.off, live.off), retooled: add(pin.retooled, live.retooled) };
   }
-  const touched = new Set(pin.touched ?? []);
   const next = (had: string[], now: { id: string }[]) => {
-    const inGroup = new Set(now.map(each => each.id));
-    const kept = had.filter(id => inGroup.has(id) || (!live.byId.has(id) && touched.has(id)));
-    const added = now.map(each => each.id).filter(id => !kept.includes(id));
-    for (const id of added) touched.delete(id);
-    return [...kept, ...added];
+    const inGroup = new Set(now.map(each => each.id)), kept = had.filter(id => inGroup.has(id));
+    return [...kept, ...now.map(each => each.id).filter(id => !kept.includes(id))];
   };
-  return { ...pin, live: true, on: next(pin.on, live.on), off: next(pin.off, live.off), retooled: next(pin.retooled, live.retooled), touched: [...touched] };
+  return { ...pin, live: true, on: next(pin.on, live.on), off: next(pin.off, live.off), retooled: next(pin.retooled, live.retooled) };
 }
 /** Saves a rename when `raw` trims to a non-empty new name; returns the save promise, or null when unchanged/blank. */
 const saveRename = (profile: Profile, raw: string | undefined) => {
@@ -213,18 +216,17 @@ function listColumn(open: Profile | undefined) {
  * A profile's tick box: clicking saves `itemsAfterClick` as the profile's items at once (the profile only; the library changes on
  * Switch). `mixed` draws a section's box when only some of its items are in.
  */
-function tick(profile: Profile, box: { id: string; checked: boolean; mixed?: boolean; label: string; help: string; itemsAfterClick: string[]; itemId?: string }) {
+function tick(profile: Profile, box: { id: string; checked: boolean; mixed?: boolean; label: string; help: string; itemsAfterClick: string[] }) {
   return checkbox({ id: box.id, checked: box.checked, mixed: box.mixed, name: box.label, help: box.help, look: 'pf-tick', disabled: !canEditProfiles(),
     onchange: () => {
-      if (box.itemId) markTouched(box.itemId);
       closeDroppedTools(profile, box.itemsAfterClick);
       void saveProfileDef({ id: profile.id, items: box.itemsAfterClick });
     } });
 }
 
 const kindWords: Record<ItemKind, { one: string; many: string; title: string }> = { skill: { one: 'skill', many: 'skills', title: 'Skills' }, mcp: { one: 'MCP server', many: 'MCP servers', title: 'MCP servers' }, agent: { one: 'agent', many: 'agents', title: 'Agents' } };
-/** In the Changes view, drop plain Turns on / Turns off (the section heading already says it) while keeping per-tool words. */
-const cellWords = (said: string, inChanges: boolean) => (inChanges && (said === 'Turns on' || said === 'Turns off') ? '' : said);
+/** A row's state-cell words in the Changes view, blank where its group's `heading` already says them (Turns on, Out of Pi). */
+const cellWords = (said: string, heading: string) => (said === heading ? '' : said);
 /** Kind icon for a row in the Changes view, carrying its kind on hover. */
 const kindMark = (kind: ItemKind) => h('span.kind-mark', { role: 'img', 'aria-label': kindWords[kind].one, title: kindWords[kind].one }, icon(kindGlyph[pageOfPart[kind]], 13));
 /** Keeps the file mark with the name's (or Changes kind tag's) last few letters so the mark never wraps alone while a long last word still breaks. */
@@ -280,7 +282,6 @@ function ownTools(profile: Profile, item: LiveItem, changed = false): { toggle: 
     title: `${open ? 'Hide' : 'Choose'} the tools ${profile.name} puts ${item.name} in`, onclick: () => { if (open) toolsOpen = undefined; else { toolsOpen = key; profileToolsOpen = undefined; } rerender(); } },
   said || 'Tools', icon(open ? 'chevron-up' : 'chevron-down', 12));
   const set = (tool: HarnessId, on: boolean) => {
-    markTouched(item.id);
     if (on || ticked.some(other => other !== tool)) return void saveProfileDef({ id: profile.id, out: outWithTool(profile, items(), item.id, tool, on) });
     toolsOpen = undefined;
     focusWhenDone(`pf-${item.id}`);
@@ -297,12 +298,14 @@ function ownTools(profile: Profile, item: LiveItem, changed = false): { toggle: 
   return { toggle, partial: !!said, list };
 }
 
-/** A row's state-cell words, optional full-list (?) card, and empty-cell marker (`!said && !full`), shared by itemRow, pluginRow and All's empty-track check. */
-function rowStateCell(profile: Profile, item: LiveItem | PluginLive, plan: Plan, inChanges: boolean, liveChanges = false) {
+/**
+ * A row's state-cell words, optional full-list (?) card, and empty-cell marker (`!said && !full`), shared by itemRow, pluginRow and
+ * All's empty-track check. In Changes (`heading`, its group's: cellWords), a row the list holds that no longer changes says "No change".
+ */
+function rowStateCell(profile: Profile, item: LiveItem | PluginLive, plan: Plan, heading?: string) {
   const change = plan.changes.byId.get(item.id);
-  const said = 'copies' in item
-    ? (change ? cellWords(change.said, inChanges) : inChanges && liveChanges ? 'No change' : plan.isInUse ? pluginRowState(profile, item) : '')
-    : (change ? cellWords(change.said, inChanges) : inChanges && liveChanges ? 'No change' : '');
+  const said = change ? (heading === undefined ? change.said : cellWords(change.said, heading))
+    : heading !== undefined ? 'No change' : 'copies' in item && plan.isInUse ? pluginRowState(profile, item) : '';
   const full = 'copies' in item ? undefined : change?.full;
   return { change, said, full, empty: !said && !full };
 }
@@ -311,25 +314,26 @@ function rowStateCell(profile: Profile, item: LiveItem | PluginLive, plan: Plan,
 const noToolsDash = (why: string) => h('span.pf-tools-none', { role: 'img', title: why, 'aria-label': why }, '—');
 
 /**
- * One item's row: its tick box, name (with its description on hover), its own tools while ticked (ownTools), its description, and
- * what a switch does to it; on a row the profile leaves out, under its name, the tools that still load it from a copy Central Knot
+ * One item's row: in All its tick box and its own tools while ticked (ownTools); in Changes (`heading`, its group's) its kind mark
+ * instead, since Changes only shows (ticks are All's); its name (with its description on hover), its description, and what a
+ * switch does to it; on a row the profile leaves out, under its name, the tools that still load it from a copy Central Knot
  * doesn't write, given what the switch turns of the plugins' items (profileplan.ts keptOn).
  */
-function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null }, inChanges = false, showKindWord = false, cols = 2, changed = false, liveChanges = false): HTMLElement[] {
-  const included = profile.items.includes(item.id), description = descriptionOf(item), tools = included ? ownTools(profile, item, changed) : { toggle: null, partial: false, list: null };
-  const { change, said, full, empty } = rowStateCell(profile, item, plan, inChanges, liveChanges);
+function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null }, heading?: string, showKindWord = false, cols = 2, changed = false): HTMLElement[] {
+  const inChanges = heading !== undefined, included = profile.items.includes(item.id), description = descriptionOf(item);
+  const tools = included && !inChanges ? ownTools(profile, item, changed) : { toggle: null, partial: false, list: null };
+  const { change, said, full, empty } = rowStateCell(profile, item, plan, heading);
   const kept = included ? { tools: [] } : keptOn(item, plan.plugs), many = kept.tools.length > 1;
   const act = changed ? 'applying it' : 'switching to it';
   const help = `${included ? `In ${profile.name}: ${act} turns ${item.name} on. Click to leave it out.` : `Not in ${profile.name}: ${act} turns ${item.name} off. Click to put it in.`} ${item.name} is ${itemRowState(item)} now.`;
-  const dash = !included ? noToolsDash('Tick it to choose its tools') : null;
+  const dash = !included && !inChanges ? noToolsDash('Tick it to choose its tools') : null;
   const trailing = !empty ? (tools.toggle && !tools.partial ? tools.toggle : dash) : null;
   const retool = !!change && plan.changes.retooled.includes(change);
   const stateEl = h(`span.pf-state${change && said ? (retool ? '.pf-state-retool' : '.pf-state-moves') : ''}${empty ? '.pf-state-empty' : ''}`, { role: trailing ? undefined : 'cell', 'data-state': said }, said, full ? infoMark(`pf-full-${item.id}`, item.name, full) : null);
   const row = h(`div.pf-row${included ? '.pf-included' : ''}${tools.list ? '.pf-tools-open' : ''}${file.panel ? '.file-anchored' : ''}`, { role: 'row', 'data-item': item.id },
     h('span.pf-name', { role: 'cell' },
-      tick(profile, { id: `pf-${item.id}`, checked: included, label: `${item.name} (${kindWords[item.kind].one}) in ${profile.name}`, help, itemId: item.id,
+      inChanges ? kindMark(item.kind) : tick(profile, { id: `pf-${item.id}`, checked: included, label: `${item.name} (${kindWords[item.kind].one}) in ${profile.name}`, help,
         itemsAfterClick: included ? profile.items.filter(entry => entry !== item.id) : [...profile.items, item.id] }),
-      inChanges ? kindMark(item.kind) : null,
       h('span.pf-main', {}, nameTitle(item.name, description || item.name, file.mark, showKindWord ? kindWords[item.kind].one : undefined), trailing ? null : (tools.toggle ?? dash), descLine(description)),
       kept.tools.length ? h('span.pf-notes', {}, h('span.pf-note', {}, `${toolList(kept.tools)} still ${many ? 'load' : 'loads'} it ${loadWords([kept])}.`)) : null),
     // Words that count tools name each behind their (?), reached by click and keyboard.
@@ -462,10 +466,10 @@ function withBrought(profile: Profile, rows: PluginLive[]): { item: PluginLive; 
   return rows.flatMap(item => (under.get(item) ? [] : [[{ item, beneath: false }, ...rows.filter(other => under.get(other) === item).map(other => ({ item: other, beneath: true }))]]));
 }
 
-/** A plugin's item's row: its box (with live state on hover), its name and plugin (matrix.ts pluginTag), what a switch does to it (`profileplan.ts listedChanges`, or `pluginRowState` while in use), and under its name what comes on with it in Claude Code (wholeNote) and each tool whose copy it can't turn or keeps on by shared name (copyNote); set in beneath the row it comes on with (`beneath`: withBrought). */
-function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null; comps?: Map<string, HTMLElement> }, beneath = false, inChanges = false, showKindWord = false, changed = false, liveChanges = false) {
-  const included = profile.items.includes(item.id), description = pluginDescription(item);
-  const { change, said, empty } = rowStateCell(profile, item, plan, inChanges, liveChanges);
+/** A plugin's item's row: in All its box (with live state on hover), in Changes (`heading`, its group's) its kind mark instead; its name and plugin (matrix.ts pluginTag), what a switch does to it (`profileplan.ts listedChanges`, or `pluginRowState` while in use), and under its name what comes on with it in Claude Code (wholeNote) and each tool whose copy it can't turn or keeps on by shared name (copyNote, with its press where one turns the plugin on); set in beneath the row it comes on with (`beneath`: withBrought). */
+function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null; comps?: Map<string, HTMLElement> }, beneath = false, heading?: string, showKindWord = false, changed = false) {
+  const inChanges = heading !== undefined, included = profile.items.includes(item.id), description = pluginDescription(item);
+  const { change, said, empty } = rowStateCell(profile, item, plan, heading);
   const moves = !!change && !!said;
   const holds = new Set(plan.plugs.find(turn => turn.id === item.id)?.held.map(each => each.tool)), off = plan.off;
   const inHeader = (copy: PluginCopy) => !!off && off.copy.tool === copy.tool && off.item.plugin === item.plugin && off.item.marketName === item.marketName;
@@ -479,9 +483,8 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
   const stateEl = h(`span.pf-state${moves ? '.pf-state-moves' : ''}${empty ? '.pf-state-empty' : ''}`, { role: trailing ? undefined : 'cell', 'data-state': said }, said);
   return h(`div.pf-row${included ? '.pf-included' : ''}${beneath ? '.pf-beneath' : ''}${file.panel ? '.file-anchored' : ''}`, { role: 'row', 'data-item': item.id },
     h('span.pf-name', { role: 'cell' },
-      tick(profile, { id: `pf-${item.id}`, checked: included, label: `${item.name} (${kindWords[item.kind].one} from ${item.plugin}) in ${profile.name}`, help, itemId: item.id,
+      inChanges ? kindMark(item.kind) : tick(profile, { id: `pf-${item.id}`, checked: included, label: `${item.name} (${kindWords[item.kind].one} from ${item.plugin}) in ${profile.name}`, help,
         itemsAfterClick: included ? profile.items.filter(entry => entry !== item.id) : [...profile.items, item.id] }),
-      inChanges ? kindMark(item.kind) : null,
       h('span.pf-main', {},
         nameTitle(item.name, description || item.name, file.mark, showKindWord ? kindWords[item.kind].one : undefined),
         pluginTag(item.plugin, `From the plugin ${item.plugin}, in the marketplace ${item.marketName}`), trailing ? null : dash, descLine(description)),
@@ -492,17 +495,18 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
 
 /**
  * What a switch or apply to the open profile would do, as the page shows it: the plugins' items (`plugs`: pluginPlan), each listed
- * changing row once (`changes`: listedChanges), the short tool-only change clause (`retoolLine`: retoolWords), the plugins it turns
- * whole in Claude Code (`whole`: wholeTurns), all of it in words (`said`: switchSaid, '' when it changes nothing), the first and
- * every off-plugin hold when it can change nothing (`off`, `offs`: heldWords), and whether it is in use (`isInUse`: inUse).
+ * changing row once (`changes`: listedChanges), the items whose tools alone change, by id (`retools`: retools, for changeHead), the
+ * short tool-only change clause (`retoolLine`: retoolWords), the plugins it turns whole in Claude Code (`whole`: wholeTurns), all
+ * of it in words (`said`: switchSaid, '' when it changes nothing), the first and every off-plugin hold when it can change nothing
+ * (`off`, `offs`: heldWords), and whether it is in use (`isInUse`: inUse).
  */
-interface Plan { plugs: PluginTurn[]; changes: ReturnType<typeof listedChanges>; retoolLine: string; whole: InstalledPlugin[]; said: string; off?: ReturnType<typeof heldWords>['off']; offs: ReturnType<typeof heldWords>['offs']; isInUse: boolean }
+interface Plan { plugs: PluginTurn[]; changes: ReturnType<typeof listedChanges>; retools: Map<string, ExceptSwitched>; retoolLine: string; whole: InstalledPlugin[]; said: string; off?: ReturnType<typeof heldWords>['off']; offs: ReturnType<typeof heldWords>['offs']; isInUse: boolean }
 const planOf = (profile: Profile, all: LiveItem[], plugged: PluginLive[]): Plan => {
-  const turns = switchPlan(profile, all), plugs = pluginPlan(profile, plugged), whole = wholeTurns(profile, plugged);
+  const turns = switchPlan(profile, all), plugs = pluginPlan(profile, plugged), whole = wholeTurns(profile, plugged), retooled = retools(toolsChanged(turns));
   const changes = listedChanges(profile, all, plugged, turns, plugs);
   const said = switchSaid(profile, all, plugged, turns, plugs, whole);
   const held = said ? undefined : heldWords(plugs, plugged);
-  return { plugs, changes, retoolLine: retoolWords(retools(toolsChanged(turns)), 'line'), whole, said, off: held?.off, offs: held?.offs ?? [], isInUse: inUse([profile], all, plugged).length > 0 };
+  return { plugs, changes, retools: new Map(retooled.map(each => [each.id, each])), retoolLine: retoolWords(retooled, 'line'), whole, said, off: held?.off, offs: held?.offs ?? [], isInUse: inUse([profile], all, plugged).length > 0 };
 };
 
 /** A kind's rows under a heading with a tick box for all of them, sorted alphabetically by root display name while keeping brought children contiguous and section ticks in input ID order (with Find in use, `list` and `plugged` are the rows shown). */
@@ -513,8 +517,8 @@ function tableSection(profile: Profile, kind: ItemKind, list: LiveItem[], plugge
   const tickAll = tick(profile, { id: `pf-all-${kind}`, checked: all, mixed: inside > 0, label: `${title}: all in ${profile.name}`, help: `${all ? 'Leave every one' : 'Put every one'}${find ? ' shown' : ''} ${all ? 'out of' : 'in'} ${profile.name}`,
     itemsAfterClick: all ? profile.items.filter(entry => !ids.has(entry)) : [...new Set([...profile.items, ...ids])] });
   const groups = [
-    ...list.map(item => ({ name: item.name, rows: itemRow(profile, item, plan, forItem(item.id), false, false, cols, changed) })),
-    ...withBrought(profile, plugged).map(group => ({ name: group[0]!.item.name, rows: group.map(({ item, beneath }) => pluginRow(profile, item, plan, forItem(item.id), beneath, false, false, changed)) })),
+    ...list.map(item => ({ name: item.name, rows: itemRow(profile, item, plan, forItem(item.id), undefined, false, cols, changed) })),
+    ...withBrought(profile, plugged).map(group => ({ name: group[0]!.item.name, rows: group.map(({ item, beneath }) => pluginRow(profile, item, plan, forItem(item.id), beneath, undefined, false, changed)) })),
   ].sort((first, second) => first.name.toLowerCase().localeCompare(second.name.toLowerCase()));
   return [h('div.pf-section', { role: 'row', id: `pf-section-${kind}`, 'data-info-block': true },
     h('span.pf-section-label', { role: 'cell' }, tickAll, h('strong', { id: `pf-section-title-${kind}`, tabindex: '-1' }, title),
@@ -527,13 +531,13 @@ type ItemFileSlot = { mark?: HTMLElement; panel: HTMLElement | null; comps?: Map
 type TableView = { visible: (LiveItem | PluginLive)[]; byId: Map<string, LiveItem | PluginLive>; forItem: (id: string) => ItemFileSlot };
 
 /**
- * The items under their kinds, or under Turns on / Turns off / Changes tools while Changes is open, each with what a switch or
- * apply does to it; All has a head row (In profile, Switching/Applying), Changes none.
+ * The items under their kinds, or while Changes is open under its groups (CHANGE_GROUPS, each headed by changeHead over the rows
+ * it shows, counting them), each with what a switch or apply does to it; All has a head row (In profile, Switching/Applying), Changes none.
  */
-function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: Plan, { visible, byId, forItem }: TableView, pinned?: { on: string[]; off: string[]; retooled: string[]; live?: boolean }, changed = false) {
+function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: Plan, { visible, byId, forItem }: TableView, pinned?: { on: string[]; off: string[]; retooled: string[] }, changed = false) {
   if (!pinned) {
-    const hasState = !plan.isInUse && visible.some(item => !!cellWords(plan.changes.byId.get(item.id)?.said ?? '', false));
-    const rowsHaveState = visible.some(item => !rowStateCell(profile, item, plan, false).empty);
+    const hasState = !plan.isInUse && visible.some(item => !!plan.changes.byId.get(item.id)?.said);
+    const rowsHaveState = visible.some(item => !rowStateCell(profile, item, plan).empty);
     const head = h('div.pf-row.pf-head', { role: 'row' },
       h('span.pf-name', { role: 'columnheader' }, 'In profile'),
       h('span.pf-state', { role: 'columnheader' }, hasState ? (changed ? 'Applying' : 'Switching') : ''));
@@ -541,18 +545,17 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
       (['skill', 'mcp', 'agent'] as const).flatMap(kind => tableSection(profile, kind, list.filter(item => item.kind === kind), plugged.filter(item => item.kind === kind), plan, forItem, rowsHaveState ? 2 : 1, changed) ?? []));
   }
   const dupNames = new Set(visible.map(item => item.name).filter((name, at, names) => names.indexOf(name) !== at));
-  const livePin = !!pinned.live;
-  const render = (item: LiveItem | PluginLive, dup = dupNames.has(item.name)) =>
-    ('copies' in item ? [pluginRow(profile, item, plan, forItem(item.id), false, true, dup, changed, livePin)] : itemRow(profile, item, plan, forItem(item.id), true, dup, 2, changed, livePin));
-  const group = (label: string, ids: string[]) => {
-    const shown = ids.flatMap(id => (byId.has(id) ? [byId.get(id)!] : []));
+  const render = (item: LiveItem | PluginLive, heading: string, dup = dupNames.has(item.name)) =>
+    ('copies' in item ? [pluginRow(profile, item, plan, forItem(item.id), false, heading, dup, changed)] : itemRow(profile, item, plan, forItem(item.id), heading, dup, 2, changed));
+  const group = (key: typeof CHANGE_GROUPS[number]) => {
+    const shown = pinned[key].flatMap(id => (byId.has(id) ? [byId.get(id)!] : []));
     if (!shown.length) return [];
-    const count = livePin ? shown.filter(item => plan.changes.byId.has(item.id)).length : shown.length;
-    const heading = h('div.pf-section', { role: 'row' },
-      h('span.pf-section-label', { role: 'cell' }, h('strong', {}, count ? label : 'No change'), count ? h('span.pf-section-count', {}, String(count)) : null));
-    return [heading, ...shown.flatMap(item => render(item))];
+    const heading = changeHead(key, shown.map(item => item.id), plan.retools);
+    const head = h('div.pf-section', { role: 'row' },
+      h('span.pf-section-label', { role: 'cell' }, h('strong', {}, heading), h('span.pf-section-count', {}, String(shown.length))));
+    return [head, ...shown.flatMap(item => render(item, heading))];
   };
-  return h('div.pf-table.pf-changes', { role: 'table', 'aria-label': `What ${profile.name} changes` }, ...CHANGE_GROUPS.flatMap(([key, label]) => group(label, pinned[key])));
+  return h('div.pf-table.pf-changes', { role: 'table', 'aria-label': `What ${profile.name} changes` }, ...CHANGE_GROUPS.flatMap(group));
 }
 
 type ToolsMode = 'apply' | 'in-use' | 'other';
@@ -585,7 +588,11 @@ function profileToolsControl(profile: Profile, mode: ToolsMode) {
     }, summary, icon(open ? 'chevron-up' : 'chevron-down', 12)),
     infoMark('profile-tools-info', 'Tools for this profile', toolsCard(profile, mode, omitted)));
 }
-/** Reconciles an ordinary (`!live`) Changes pin after a saved profile-wide tool edit: moves group-changing rows, drops rows whose change disappeared because their eligible tool(s) were excluded or dropped, and keeps hand-edited membership rows in place. */
+/**
+ * Reconciles an ordinary (`!live`) Changes pin after a saved profile-wide tool edit: moves group-changing rows, drops rows whose
+ * change disappeared because their eligible tool(s) were excluded or dropped, and keeps in place the rows that already did not
+ * change before the edit (a Library change since the list was pinned leaves such rows: they read "No change", rowStateCell).
+ */
 function reconcileToolsPin(before: Profile, scope: VisitScope) {
   const pin = profileState.changes;
   if (!sameScope(scope) || !pin || pin.live || pin.home !== scope.home || pin.profileId !== scope.profileId) return;
@@ -662,7 +669,7 @@ function pinActive(pin: NonNullable<typeof profileState.changes>, all: LiveItem[
   return all.some(item => ids.has(item.id)) || visiblePlugins.some(item => ids.has(item.id)) || listedChangeCount(plan.changes) > 0 ? { synced, ids } : undefined;
 }
 
-/** Scoped `focus` hook shared by Profiles' direct `Add`, inline `Use this copy`, and their `Undo`; leaves Changes for All when an already-ticked item would vanish from Changes, and reopens `#pf-found` when Undo returns the item to Found. */
+/** Scoped `focus` hook shared by Profiles' direct `Add`, inline `Use this copy`, and their `Undo`; leaves Changes for All when the added item's row shows (its box is All's), and reopens `#pf-found` when Undo returns the item to Found. */
 function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: VisitScope): Pick<Click, 'focus'> {
   return {
     focus: () => {
@@ -676,7 +683,8 @@ function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: VisitSco
       const fallback = () => (showFoundNow && left.length ? 'pf-found-toggle' : find ? 'profile-find-clear' : pinnedIdsNow ? 'profile-all-items' : 'profile-find');
       const shown = addedRowShown(page, key), id = itemId(kind, key);
       if (shown !== undefined) {
-        if (shown && pinnedIdsNow && !pinnedIdsNow.has(id)) profileState.changes = undefined;
+        // Its box is All's (Changes only shows): an Add made while Changes is open lands in All, on its box.
+        if (shown && pinnedIdsNow) profileState.changes = undefined;
         return shown ? `pf-${id}` : fallback();
       }
       if (!left.some(entry => entry.page === page && entry.facts.key === key)) return fallback();
@@ -945,8 +953,9 @@ function profileDetail(profile: Profile) {
   const toolsMode: ToolsMode = changed && !(plan.off && way) && switchOffer(profile, all, plugged, canEditProfiles(), plan.said).enabled ? 'apply'
     : applyVerb ? 'in-use' : 'other';
   const liveIds = pinned && !pinned.live ? new Set([...all, ...visiblePlugins].map(item => item.id)) : undefined;
+  const heldRetools = liveIds ? pinned!.retooled.filter(id => liveIds.has(id)) : [];
   const changesTip = liveIds
-    ? changesTipWords({ on: pinned!.on.filter(id => liveIds.has(id)).length, off: pinned!.off.filter(id => liveIds.has(id)).length, retooled: pinned!.retooled.filter(id => liveIds.has(id)).length })
+    ? changesTipWords({ on: pinned!.on.filter(id => liveIds.has(id)).length, off: pinned!.off.filter(id => liveIds.has(id)).length, retooled: heldRetools.length }, undefined, changeHead('retooled', heldRetools, plan.retools))
     : changesTipWords({ on: plan.changes.on.length, off: plan.changes.off.length, retooled: plan.changes.retooled.length }, plan.retoolLine);
   const allFound = leftOutItems(state.home!);
   const viewToggle = showChanges ? h('span.pf-view-switch', { role: 'group', 'aria-label': 'Rows shown' },
@@ -1129,11 +1138,16 @@ function switchFromBar(event: MouseEvent, id: string, isInUse = false, apply = f
   if (!isInUse) void switchToProfile(id, apply); else rerender();
 }
 
-/** Expanded item names and actions under a status-bar menu row: grouped by CHANGE_GROUPS, disambiguated before capping at 30. */
+/**
+ * Expanded item names and actions under a status-bar menu row: grouped by CHANGE_GROUPS (each headed by changeHead over all its
+ * rows, as its count counts them), disambiguated before capping at 30; only the names scroll, and under them, always in view
+ * above Switch and Open in Profiles…, how many more there are and what still loads (profileplan.ts stillLoadNote).
+ */
 function menuChanges(profile: Profile, changes: ReturnType<typeof listedChanges>, all: LiveItem[], plugged: PluginLive[]) {
   const byId = new Map<string, LiveItem | PluginLive>([...all, ...listedPlugins(profile, plugged)].map(item => [item.id, item]));
-  const groups = CHANGE_GROUPS.map(([key, label]) => ({
-    key, label,
+  const turns = switchPlan(profile, all), plugs = pluginPlan(profile, plugged), retooled = new Map(retools(toolsChanged(turns)).map(each => [each.id, each]));
+  const groups = CHANGE_GROUPS.map(key => ({
+    key, label: changeHead(key, changes[key].map(each => each.id), retooled),
     items: changes[key].flatMap(({ id }) => (byId.has(id) ? [byId.get(id)!] : [])),
   })).filter(group => group.items.length > 0);
   const allChanging = groups.flatMap(group => group.items);
@@ -1146,7 +1160,6 @@ function menuChanges(profile: Profile, changes: ReturnType<typeof listedChanges>
     return [{ key, label, items: slice, total: list.length }];
   });
   const hidden = allChanging.length - (MENU_CHANGES_CAP - remaining);
-  const turns = switchPlan(profile, all), plugs = pluginPlan(profile, plugged);
   const loadNote = stillLoadNote(profile, all, plugged, turns, plugs), kept = stillLoadMap(profile, all, plugged, turns, plugs);
   return h('div.pf-menu-changes', { id: `status-profile-changes-${profile.id}` },
     h(`div.pf-menu-changes-scroll${allChanging.length >= 6 ? '.pf-menu-changes-tall' : ''}`, { id: `status-profile-changes-list-${profile.id}` },
@@ -1161,10 +1174,9 @@ function menuChanges(profile: Profile, changes: ReturnType<typeof listedChanges>
             h('span.pf-menu-change-name', {}, item.name),
             dup ? h('span.tone-muted.pf-menu-change-kind', {}, ` · ${kind}`) : null,
             stays ? h('span.tone-muted.pf-menu-change-kept', {}, stays.viaPlugin ? ' · via plugin' : ' · still loads') : null);
-        })))),
-      hidden > 0 ? h('div.pf-menu-changes-more', {}, `and ${hidden} more · `,
-        h('button.inline-link', { type: 'button', id: `status-profile-changes-more-${profile.id}`, onclick: () => seeChanges(profile, changes) }, 'See changes…')) : null,
-      loadNote ? h('p.pf-menu-changes-note', {}, loadNote) : null),
+        }))))),
+    hidden > 0 ? h('div.pf-menu-changes-more', {}, `and ${hidden} more`) : null,
+    loadNote ? h('p.pf-menu-changes-note', {}, loadNote) : null,
     h('div.pf-menu-changes-actions', {},
       button({ variant: 'primary', size: 'micro', label: `Switch to ${profile.name}`, id: `status-profile-changes-switch-${profile.id}`,
         disabled: !canEditProfiles(), onclick: (event: MouseEvent) => switchFromBar(event, profile.id, false) }),

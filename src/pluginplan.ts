@@ -410,7 +410,7 @@ export interface LastRun { done: PluginDone[]; undo: boolean; home: string; /** 
   notes?: string[];
   /** The plugins a run that stopped never reached (pluginstate.ts applyPluginOps, turnPluginsBulk, undoTurns). */
   unreached?: { source: string; plugin: string }[];
-  /** Appended app.ts profileEndedLine words (`Everyday · changed`, or profileLeftUse's sentence) when the run ended every profile in use (pluginstate.ts, pluginspage.ts). */
+  /** Appended app.ts profileUseLine words (`Everyday · changed`, or profileLeftUse's or profileCameIntoUse's sentence) when the run ended every profile in use or brought one into use from No profile (pluginstate.ts, pluginspage.ts). */
   profileLine?: string;
   /** Parts turned off with the plugin on Instructions (pluginswitch.ts installedImpact), for the band sentence. */
   also?: string;

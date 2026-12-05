@@ -13,7 +13,7 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import { allItemsTipWords, allTurns, applyUndoRestoreId, changesTipWords, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, stillLoadMap, stillLoadNote, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
+import { allItemsTipWords, allTurns, applyUndoRestoreId, changesTipWords, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolHead, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, stillLoadMap, stillLoadNote, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pluginOnIn } from '../src/pluginrows.ts';
@@ -3719,6 +3719,21 @@ test('switchPreview line places out-of-tool changes before plugin load caveats w
   assert.equal(switchPreview(retoolOnly, live, []).line, 'Switching leaves 2 out of Codex');
   const mixedTools: Profile = { ...profile('Mixed', ['skill:keep', 'skill:triage']), tools: ['claude-cli'], out: { 'skill:triage': ['pi-cli'] } };
   assert.equal(switchPreview(mixedTools, live, []).line, 'Switching · 2 change tools');
+});
+
+test('retoolHead heads a switch’s tools-only changes with the tools every item leaves, as its rows say them, by the rule the header’s words use', () => {
+  const out = (now: HarnessId[], was: HarnessId[] = []) => ({ wasExcept: was, nowExcept: now });
+  // Every item leaves Pi and none comes back anywhere: the heading names Pi, as each row's "Out of Pi" does (one already out of Codex too).
+  assert.equal(retoolHead([out(['pi-cli']), out(['codex-cli', 'pi-cli'], ['codex-cli'])]), 'Out of Pi');
+  assert.equal(retoolWords([out(['pi-cli']), out(['codex-cli', 'pi-cli'], ['codex-cli'])], 'line'), '2 out of Pi');
+  // Two tools, in tool order whatever the order kept.
+  assert.equal(retoolHead([out(['pi-cli', 'codex-cli'])]), 'Out of Codex and Pi');
+  // Mixed: two items leaving different tools, one coming back to a tool, or three tools (which a row counts): the plain heading, as the header counts.
+  assert.equal(retoolHead([out(['pi-cli']), out(['codex-cli'])]), 'Changes tools');
+  assert.equal(retoolWords([out(['pi-cli']), out(['codex-cli'])], 'line'), '2 change tools');
+  assert.equal(retoolHead([out(['codex-cli'], ['pi-cli'])]), 'Changes tools');
+  assert.equal(retoolHead([out(['claude-cli', 'codex-cli', 'pi-cli'])]), 'Changes tools');
+  assert.equal(retoolHead([]), 'Changes tools');
 });
 
 test('switchPreview.menu keeps status-bar menu subtitles concise while preserving Claude Code whole-plugin counts and non-managing Copilot CLI shared-name warnings', () => {

@@ -966,10 +966,10 @@ export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginIt
   return { on, off, retooled, byId: new Map([...on, ...off, ...retooled].map(change => [change.id, change])) };
 }
 
-/** Hover breakdown for Profiles' `Changes N` tab: live prospective counts (naming 1–2 left-out tools when uniform) or frozen section counts (`Turns on N, Turns off N, Changes tools N`). */
-export function changesTipWords(counts: { on: number; off: number; retooled: number }, retoolLine?: string): string {
+/** Hover breakdown for Profiles' `Changes N` tab: live prospective counts (naming 1–2 left-out tools when uniform) or frozen section counts under their headings (`Turns on N, Turns off N, Out of Pi N`, the last `retoolHeading`: retoolHead). */
+export function changesTipWords(counts: { on: number; off: number; retooled: number }, retoolLine?: string, retoolHeading = retoolHead([])): string {
   if (retoolLine === undefined) {
-    return [counts.on && `Turns on ${counts.on}`, counts.off && `Turns off ${counts.off}`, counts.retooled && `Changes tools ${counts.retooled}`].filter(Boolean).join(', ');
+    return [counts.on && `Turns on ${counts.on}`, counts.off && `Turns off ${counts.off}`, counts.retooled && `${retoolHeading} ${counts.retooled}`].filter(Boolean).join(', ');
   }
   return [counts.on && `${counts.on} ${counts.on === 1 ? 'turns' : 'turn'} on`,
     counts.off && `${counts.off} ${counts.off === 1 ? 'turns' : 'turn'} off`,
@@ -1083,19 +1083,32 @@ export function saveProfileWords(name: string, mode: 'apply' | 'in-use' | 'other
 
 /** A keep-out change, before and after (an ExceptSwitched's, as retools makes it). */
 type Retool = Pick<ExceptSwitched, 'wasExcept' | 'nowExcept'>;
+/** The one or two tools every item of `list` leaves, in tool order, where each leaves just those and comes back to none; else undefined. */
+function leftByAll(list: readonly Retool[]): HarnessId[] | undefined {
+  const gone = (each: Retool) => each.nowExcept.filter(tool => !each.wasExcept.includes(tool)), first = list[0];
+  const tools = first ? gone(first) : [];
+  const same = tools.length >= 1 && tools.length <= 2 && list.every(each => sameTools(gone(each), tools) && each.wasExcept.every(tool => each.nowExcept.includes(tool)));
+  return same ? tools.sort(byToolOrder) : undefined;
+}
 /**
- * How many items' tools alone a switch changes, in words: where each only leaves the same one or two tools, those tools in the
- * rows' words ("4 items out of Codex", after: "4 items now out of Codex"), else counted ("4 items change tools"); '' for none.
- * `line`: the header's short form, without "items" ("4 out of Codex").
+ * How many items' tools alone a switch changes, in words: where each only leaves the same one or two tools (leftByAll), those
+ * tools in the rows' words ("4 items out of Codex", after: "4 items now out of Codex"), else counted ("4 items change tools"); ''
+ * for none. `line`: the header's short form, without "items" ("4 out of Codex").
  */
 export function retoolWords(list: readonly Retool[], tense: 'will' | 'did' | 'line'): string {
   if (!list.length) return '';
-  const gone = (each: Retool) => each.nowExcept.filter(tool => !each.wasExcept.includes(tool)), [first] = list;
-  const only = list.every(each => sameTools(gone(each), gone(first!)) && each.wasExcept.every(tool => each.nowExcept.includes(tool))) && gone(first!).length <= 2;
-  const count = tense === 'line' ? String(list.length) : plural(list.length, 'item'), where = andList(gone(first!).sort(byToolOrder).map(tool => toolNames[tool]));
-  if (only && where) return `${count} ${tense === 'did' ? 'now ' : ''}out of ${where}`;
+  const count = tense === 'line' ? String(list.length) : plural(list.length, 'item'), left = leftByAll(list);
+  if (left) return `${count} ${tense === 'did' ? 'now ' : ''}out of ${andList(left.map(tool => toolNames[tool]))}`;
   return `${count} ${tense === 'did' ? 'changed' : list.length === 1 ? 'changes' : 'change'} tools`;
 }
+/**
+ * The heading over a switch's tools-only changes (Profiles' Changes, the status bar's menu): "Out of Pi" where every item leaves
+ * the same tools (leftByAll, the rule retoolWords' words follow), as each row says it (words.ts keptOutWords), else "Changes tools".
+ */
+export const retoolHead = (list: readonly Retool[]): string => {
+  const left = leftByAll(list);
+  return left ? keptOutWords([], left, 'Out of', true) : 'Changes tools';
+};
 
 /**
  * What a switch or its Undo does or did, in words: its items' counts (turnsWords, then `kept`: how many of them still load), then
