@@ -716,6 +716,8 @@ interface Pass extends AnyLook {
   shelf: Shelf<unknown>;
   /** The harnesses this pass writes or removes copies in, where it is held to some (PassOptions writeIn, readersToo). */
   within?: HarnessId[];
+  /** The one harness it is held to (PassOptions writeIn): every History entry it makes carries it (logItem), so its action is held there too. */
+  writeIn?: HarnessId;
   /** The record as last saved, to save it again only when it changed. */
   saved: string;
   /** What was asked of this pass for each item (a click, or Pull), as the History entry it becomes. */
@@ -747,9 +749,10 @@ export interface PassOptions<Content> {
   /** An explicit Resume, for a record this app has no memory of. */
   resume?: boolean;
   /**
-   * The one harness this pass writes or removes copies in (syncItem plans on its copies alone: a plugin's Put only and its Undo,
-   * pluginlibrary.ts onlyRun, itemsBack; a tool's line's switch and its Undo, types.ts Change writeIn): every other harness keeps
-   * what it holds, an owed write included, and an edit or a copy deleted by hand there decides nothing, for the next pass.
+   * The one harness this pass writes or removes copies in (syncItem plans on its copies alone: a plugin's items run for one tool
+   * and its Undo, pluginlibrary.ts ItemsAsk writeIn, onlyRun, itemsBack; a tool's line's switch and its Undo, types.ts Change
+   * writeIn): every other harness keeps what it holds, an owed write included, its shared-folder mark and a write a crash
+   * interrupted there (Kind.recover) too, and an edit or a copy deleted by hand there decides nothing, for the next pass.
    */
   writeIn?: HarnessId;
   /**
@@ -795,15 +798,16 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const { library, problem } = await kind.open(context, true);
   if (problem) return { stopped: problem, results: [], writes: 0, reloads: [] };
   const managed = kind.harnesses(tools);
-  // A write or removal a crash interrupted is finished first, so a copy moved aside is never read as deleted.
-  for (const tool of managed) await kind.recover(context, tool);
+  // A write or removal a crash interrupted is finished first, so a copy moved aside is never read as deleted. A pass held to one
+  // harness (PassOptions writeIn) finishes only its own: another's waits for the next pass that isn't held.
+  for (const tool of options.writeIn ? managed.filter(each => each === options.writeIn) : managed) await kind.recover(context, tool);
   const saved = JSON.stringify(library);
   const settle = { clock: options.now ?? Date.now(), ms: options.settleMs ?? context.settleMs ?? SETTLE_MS, settling: false, settled: new Set<string>() };
   const look: AnyLook = await lookAt(kind, context, managed, library, settle);
   const asRead = context.kept && new Map(look.disk.unseen); // before this pass's guards note more on it (guardFolders)
   const store = (item: LibraryItem, hash: string, content: unknown) => kind.store(context, item, hash, content as C);
   const within = options.writeIn ? [options.writeIn, ...(options.readersToo ? look.disk.folderReaders?.(options.writeIn) ?? [] : [])] : undefined;
-  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, within, asked: new Map(), giveBack: new Map(), told: !!options.told,
+  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, within, writeIn: options.writeIn, asked: new Map(), giveBack: new Map(), told: !!options.told,
     takenIn: [], sourced: new Map(), results: [], unread: options.background ? [] : undefined, notices: [], writes: 0, made: [], followed: new Map() };
   await deletionsTold(pass);
   await letGo(pass, pass.recorded);
@@ -931,9 +935,12 @@ async function syncItem(pass: Pass, item: LibraryItem) {
   }
   const giveBack = pendingGiveBack(pass, item);
   // Held to some harnesses (PassOptions writeIn), the plan is made on their copies alone: an edit or a copy deleted by hand in
-  // another harness turns nothing Off and takes nothing in here, so what this pass owes its own is never dropped with it.
+  // another harness turns nothing Off and takes nothing in here, so what this pass owes its own is never dropped with it; and
+  // every other harness keeps how it has the item through the shared folder, so a later pass still tells its copy there gone.
   const made = plan(item, pass.within
     ? Object.fromEntries(Object.entries(copies).filter(([harness]) => pass.within!.includes(harness as HarnessId))) as Copies : copies);
+  const outside = pass.within ? Object.entries(item.throughShared ?? {}).filter(([harness]) => !pass.within!.includes(harness as HarnessId)) : [];
+  if (outside.length) made.throughShared = { ...Object.fromEntries(outside), ...made.throughShared };
   const hadThroughShared = Object.keys(item.throughShared ?? {}) as HarnessId[], clicked = pass.asked.has(item.key);
   // A copy a take-in took over beside a plugin (takeIn): this plan leaves it in place, as the tool's own, and it is on record as
   // Central Knot's before any file changes, so the next pass removes it (telling History) and an Undo meanwhile gives it back.
@@ -1137,7 +1144,8 @@ function logItem(pass: Pass, item: LibraryItem, made: Plan, slot: Partial<Record
     // A switch's entry says the version it left (`taken`, once this pass is carried out), so its Undo is offered only while it still is.
     const switched = (entry.kind === 'on' || entry.kind === 'off') && !entry.winner ? { version: taken } : {};
     const filled = !entry.losers && fill ? did[fill] : [];
-    const id = log({ ...entry, ...switched, losers: entry.losers ?? before(filled), ...(tookFrom.length ? { tookFrom } : {}), ...(gaveBack.length ? { gaveBack } : {}) }, filled);
+    const held = pass.writeIn ? { writeIn: pass.writeIn } : {};
+    const id = log({ ...entry, ...switched, ...held, losers: entry.losers ?? before(filled), ...(tookFrom.length ? { tookFrom } : {}), ...(gaveBack.length ? { gaveBack } : {}) }, filled);
     // What Synchronize everything took in is no click's: its notice says it, and no click's Undo undoes it.
     if (entry.cause === 'sync-everything') pass.takenIn.push({ key: item.key, name: item.name, foundIn: entry.foundIn ?? [], history: id });
     else pass.made.push(id);
@@ -1259,7 +1267,8 @@ export async function restoreAll<C, E extends Seen, D extends Disk<E>>(
   });
   const passed = found.filter(past => !asked.some(each => each.past === past)).map(past => past.id);
   if (!asked.length) return { results: [], writes: 0, reloads: [], undid, passed };
-  // Entries a tool's line's switch made (HistoryEvent writeIn): their Undo writes where they did, and is recorded so in turn.
+  // Entries a pass held to one tool made (HistoryEvent writeIn: a tool's line's switch, a plugin's items run held to one tool):
+  // their Undo writes where they did, with the tools reading its folder, and is recorded so in turn.
   const writeIn = asked.every(({ past }) => past.writeIn && past.writeIn === asked[0]!.past.writeIn) ? asked[0]!.past.writeIn : undefined;
   const done = await runPass(kind, context, tools, asked.map(({ change }) => (writeIn ? { ...change, writeIn } : change)),
     { only: new Set(asked.map(({ change }) => change.key)), ...(writeIn ? { writeIn, readersToo: true as const } : {}) });
@@ -1334,10 +1343,13 @@ async function click(pass: Pass, asked: Change) {
  * The switches: the item On or Off (recording changed keep-outs for a person's switch and Put only's), or harnesses kept out or let in: one
  * (`only`), or several managed ones at once (`exceptOnly`, with the keep-outs before and after: a profile switch's Undo).
  * Records `alsoRead` when a person's switch turns the item on in one managed harness alone and `disk.readers` names readers for it.
+ * A click held to one harness (Change writeIn) on an item that stays On moves that harness's keep-out alone: another's in the
+ * click, read by the page before this pass, is not the click's.
  */
 function turn(pass: Pass, item: LibraryItem, asked: Change) {
-  const was = { on: item.on, except: item.except };
-  Object.assign(item, { on: asked.on, except: [...asked.except] } satisfies Partial<LibraryItem>);
+  const was = { on: item.on, except: item.except }, heldTo = asked.writeIn && was.on && asked.on ? asked.writeIn : undefined;
+  const except = heldTo ? [...was.except.filter(tool => tool !== heldTo), ...(asked.except.includes(heldTo) ? [heldTo] : [])] : asked.except;
+  Object.assign(item, { on: asked.on, except: [...except] } satisfies Partial<LibraryItem>);
   if (asked.unplaced) item.unplaced = true;
   else if (item.on) delete item.unplaced;
   const out = item.except.filter(tool => !was.except.includes(tool));
@@ -1558,7 +1570,8 @@ async function fromSourceStep(pass: Pass, read: SourceRead<unknown>): Promise<Se
       else delete made.stagedByPutOnly;
       pass.library.items[key] = made;
       if (made.hash !== entry.hash) await setCurrent(pass.shelf, made, { hash: entry.hash, at: read.commitAt, from: origin }, entry.content);
-      pass.asked.set(key, made.on ? { kind: 'on', cause: 'source', link, fill: 'written' } : { kind: 'off', cause: 'source', link });
+      // Made On by a pass held to one tool, it is on in that tool alone so far: its entry says so (`only`), as a switch's would.
+      pass.asked.set(key, made.on ? { kind: 'on', cause: 'source', link, fill: 'written', ...(pass.writeIn ? { only: pass.writeIn } : {}) } : { kind: 'off', cause: 'source', link });
       await keepSourceOwn(pass, made, entry);
     } else if (answer === 'link' || answer === 'same') {
       Object.assign(item!, { source: read.id, seen: entry.hash } satisfies Partial<LibraryItem>);

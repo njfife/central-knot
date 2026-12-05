@@ -5,7 +5,7 @@
 // OpenCode or Antigravity, On, kept out, Off ("No copy while it is off."), held, or there another way (libraryrow.ts hasLine).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineControl, placedInLibrary, placeWhole, type LineFacts } from '../src/pluginline.ts';
+import { lineControl, placeWhole, type LineFacts } from '../src/pluginline.ts';
 import { DIRECTORY, FROM_DIRECTORY } from '../src/pluginstatus.ts';
 import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind } from '../src/types.ts';
 
@@ -90,21 +90,22 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
   ['on a tab, the plugin off where its items have switches of their own: Turn the plugin on as its box ticked (let-in)',
     { ...through('copilot-cli', 'skill', 'handoff', { off: true }), box: { ticked: false }, tab: true },
     { control: 'button', act: 'let-in', label: 'Turn the plugin on', sentence: 'Installed', title: 'Turns varo-risk on in Copilot CLI.' }],
-  ['on a tab, a tool that takes plugins and lacks it: Put only <item> here, Not installed, and Install whole plugin beside it',
+  ['on a tab, a tool that takes plugins and lacks it: Put only <item> here, Plugin not installed, and Install whole plugin beside it',
     { ...lacks('copilot-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' } }), tab: true },
-    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Not installed', title: 'Puts only handoff into Copilot CLI, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
+    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Plugin not installed', title: 'Puts only handoff into Copilot CLI, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
       alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 1 agent and 1 command. Installs varo-risk in Copilot CLI. Its skills and MCP servers can then be switched off one by one.' } }],
   ['on a tab, the item not known: Install <plugin>, as in the Library', { ...lacks('claude-cli', 'agent', { ticked: false }), tab: true },
     { control: 'button', act: 'install', label: 'Install varo-risk', sentence: 'Comes whole, with 3 skills, 1 MCP server and 1 command', title: 'Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' }],
-  ['on a tab, a tool that takes no plugins: Put only <item> here, and the whole plugin’s placement not offered (the row says once where it is done)',
+  ['on a tab, a tool that takes no plugins: Put only <item> here, and Put all of <plugin>’s items here beside it, as in the Library (each writes Pi alone: marketplaces.ts turn)',
     { ...lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' } }), tab: true },
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: '', title: 'Puts only handoff into Pi, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
-      libraryOnly: true }],
-  ['on a tab, the same where the item is a name of his own there (no Put only): his name stays his, the whole placement not offered',
+      alt: { label: 'Put all of varo-risk’s items here', title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Hooks and commands can’t.' } }],
+  ['on a tab, the same where the item is a name of his own there (no Put only): Put its <kinds> here, his name staying his',
     { ...lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, yours: [{ kind: 'skill', name: 'handoff' }] }), tab: true },
-    { control: 'none', sentence: 'Your own handoff stays as it is.', libraryOnly: true }],
-  ['on a tab, a tool that takes no plugins, the item not known: nothing to put alone, the whole placement not offered', { ...lacks('opencode-cli', 'skill', { ticked: false }), tab: true },
-    { control: 'none', sentence: '', libraryOnly: true }],
+    { control: 'button', act: 'place', label: 'Put its skills, agents and MCP servers here', sentence: 'Your own handoff stays as it is.',
+      title: 'Puts varo-risk’s skills, agents and MCP servers into Pi, following the plugin. Your own handoff stays as it is. Hooks and commands can’t.' }],
+  ['on a tab, a tool that takes no plugins, the item not known: Put its <kinds> here, as in the Library', { ...lacks('opencode-cli', 'skill', { ticked: false }), tab: true },
+    { control: 'button', act: 'place', label: 'Put its skills, agents and MCP servers here', sentence: '', title: 'Puts varo-risk’s skills, agents and MCP servers into OpenCode, following the plugin. Hooks and commands can’t.' }],
   ['on a tab, no marketplace here lists it: as in the Library', { ...lacks('copilot-cli', 'agent', 'unlisted'), tab: true },
     { control: 'none', sentence: 'Can’t install here', title: 'Not installed in Copilot CLI. Its marketplace “varo” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.' }],
   ['on a tab, its catalog dropped it: as in the Library', { ...lacks('pi-cli', 'skill', { ticked: false, off: 'Pi: it is no longer offered in this marketplace.' }, { dropped: true }), tab: true },
@@ -130,39 +131,39 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
   ['Claude Code after the plugin’s uninstall, on its one skill: the plugin’s server and its hooks come with it', lacks('claude-cli', 'skill', { ticked: false }, { parts: { ...parts, skills: 1, agents: 0, commands: 0, hooksIn: ['claude-cli'] } }),
     { control: 'button', act: 'install', label: 'Install varo-risk', sentence: 'Comes whole, with 1 MCP server and its hooks', title: 'Installs varo-risk in Claude Code, with its 1 skill and 1 MCP server on.' }],
   ['a skill its marketplace no longer lists (only an installed copy had it): every listed skill is another, on Install’s hover beside Put only', lacks('claude-cli', 'skill', { ticked: false }, { parts: { ...parts, agents: 0, mcp: 0, commands: 0, skillNames: ['review', 'notes', 'tools'] }, item: { name: 'handoff', key: 'handoff' } }),
-    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Not installed', title: 'Puts only handoff into Claude Code, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
+    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Plugin not installed', title: 'Puts only handoff into Claude Code, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
       alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 3 other skills. Installs varo-risk in Claude Code, with its 3 skills on.' } }],
 
   // A tool that takes plugins lacks it, and the item's own name is known: Put only <item> here first, Install whole plugin a second act.
-  ['Copilot CLI, the item known: Put only <item> here, its line saying the tool’s state (Not installed), nothing the card says once (it follows the plugin); Install whole plugin beside it as its own act, saying what comes whole on hover',
+  ['Copilot CLI, the item known: Put only <item> here, its line saying the tool’s state (Plugin not installed), nothing the card says once (it follows the plugin); Install whole plugin beside it as its own act, saying what comes whole on hover',
     lacks('copilot-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' } }),
-    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Not installed', title: 'Puts only handoff into Copilot CLI, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
+    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Plugin not installed', title: 'Puts only handoff into Copilot CLI, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
       alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 1 agent and 1 command. Installs varo-risk in Copilot CLI. Its skills and MCP servers can then be switched off one by one.' } }],
-  ['Claude Code, the item known, with OpenCode reading its skills folder: Put only <item> here says Not installed, and its hover that OpenCode reads the copy too if on; Install’s hover counts what comes whole',
+  ['Claude Code, the item known, with OpenCode reading its skills folder: Put only <item> here says Plugin not installed, and its hover that OpenCode reads the copy too if on; Install’s hover counts what comes whole',
     lacks('claude-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, readers: ['opencode-cli'] }),
-    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Not installed', title: 'Puts only handoff into Claude Code, following varo-risk. If on, OpenCode reads it too.', only: { kind: 'skill', key: 'handoff' },
+    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Plugin not installed', title: 'Puts only handoff into Claude Code, following varo-risk. If on, OpenCode reads it too.', only: { kind: 'skill', key: 'handoff' },
       alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
   ['Claude Code, the item known, with two tools reading its skills folder: both named on its hover',
     lacks('claude-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, readers: ['opencode-cli', 'pi-cli'] }),
-    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Not installed', title: 'Puts only handoff into Claude Code, following varo-risk. If on, OpenCode and Pi read it too.', only: { kind: 'skill', key: 'handoff' },
+    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Plugin not installed', title: 'Puts only handoff into Claude Code, following varo-risk. If on, OpenCode and Pi read it too.', only: { kind: 'skill', key: 'handoff' },
       alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
   ['Codex, an agent, the item known: Put only <item> here, where the plugin itself can’t give Codex an agent; no Install beside it',
     lacks('codex-cli', 'agent', { ticked: false }, { item: { name: 'lead', key: 'lead' } }),
-    { control: 'button', act: 'place', label: 'Put only lead here', sentence: 'Not installed', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' } }],
+    { control: 'button', act: 'place', label: 'Put only lead here', sentence: 'Plugin not installed', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' } }],
   ['Copilot CLI has a name of his own the same as the item: Install alone, his staying his, as before',
     lacks('copilot-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, parts: { ...parts, agents: 0, commands: 0 }, yours: [{ kind: 'skill', name: 'handoff' }] }),
     { control: 'button', act: 'install', label: 'Install varo-risk', sentence: 'Comes whole. Your own handoff stays as it is.', title: 'Installs varo-risk in Copilot CLI. Its skills and MCP servers can then be switched off one by one. Your own handoff stays as it is.' }],
-  ['what Copilot CLI has installed isn’t known (its record unread), its box off for installing alone: Put only, its line not saying Not installed',
+  ['what Copilot CLI has installed isn’t known (its record unread), its box off for installing alone: Put only, its line not saying Plugin not installed',
     lacks('copilot-cli', 'skill', { ticked: false, off: 'No Copilot CLI command-line tool was found here.', installOnly: true }, { item: { name: 'handoff', key: 'handoff' }, unknownHere: true }),
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: '', title: 'Puts only handoff into Copilot CLI, following varo-risk.', only: { kind: 'skill', key: 'handoff' } }],
   ['Copilot CLI’s box ticked, the plugin still not there: no Put only, as before', lacks('copilot-cli', 'skill', { ticked: true }, { item: { name: 'handoff', key: 'handoff' } }),
     { control: 'none', sentence: 'Not installed in Copilot CLI.' }],
   ['Codex with no command-line tool here, its box off for that alone: the agent still goes in alone; no Install beside it',
     lacks('codex-cli', 'agent', { ticked: false, off: 'No Codex command-line tool was found here.', installOnly: true }, { item: { name: 'lead', key: 'lead' } }),
-    { control: 'button', act: 'place', label: 'Put only lead here', sentence: 'Not installed', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' } }],
+    { control: 'button', act: 'place', label: 'Put only lead here', sentence: 'Plugin not installed', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' } }],
   ['Copilot CLI with no command-line tool here: Put only, no Install; the item unknown, why, as before',
     lacks('copilot-cli', 'skill', { ticked: false, off: 'No Copilot CLI command-line tool was found here.', installOnly: true }, { item: { name: 'handoff', key: 'handoff' } }),
-    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Not installed', title: 'Puts only handoff into Copilot CLI, following varo-risk.', only: { kind: 'skill', key: 'handoff' } }],
+    { control: 'button', act: 'place', label: 'Put only handoff here', sentence: 'Plugin not installed', title: 'Puts only handoff into Copilot CLI, following varo-risk.', only: { kind: 'skill', key: 'handoff' } }],
   ['Copilot CLI with no command-line tool here and the item not known: why, and no button', lacks('copilot-cli', 'skill', { ticked: false, off: 'No Copilot CLI command-line tool was found here.', installOnly: true }),
     { control: 'none', sentence: 'No Copilot CLI command-line tool was found here.' }],
   ['Codex reads its own manifest, not counted here: it comes whole, with Codex’s first limit and how many more', lacks('codex-cli', 'skill', { ticked: false }),
@@ -237,15 +238,17 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
 
 for (const [name, facts, expected] of cases) test(`a tool’s line: ${name}`, () => assert.deepEqual(lineControl(facts), expected));
 
-test('on a tool’s tab, where the Library offers putting a plugin’s items into tools that take no plugins, the row says it once, naming those tools', () => {
-  assert.equal(placedInLibrary(['pi-cli', 'opencode-cli', 'antigravity-cli']), 'Putting its items into Pi, OpenCode or Antigravity is done in the Library ›');
-  assert.equal(placedInLibrary(['pi-cli']), 'Putting its items into Pi is done in the Library ›');
-});
-
-test('on a tool’s tab no line unticks the plugin’s box, and none offers the whole plugin’s placement: every example above, drawn on a tab', () => {
+test('on a tool’s tab no line unticks the plugin’s box: every example above, drawn on a tab', () => {
   for (const [name, facts] of cases) {
     const said = lineControl({ ...facts, tab: true });
-    assert.ok(!(said.control === 'button' && (said.act === 'keep-out' || (said.alt && (said.alt.act ?? said.act) === 'place'))), name);
+    assert.ok(!(said.control === 'button' && said.act === 'keep-out'), name);
+  }
+});
+
+test('on a tool’s tab a line in a tool that takes no plugins offers what the Library’s does: every such example above, drawn on a tab and in the Library alike', () => {
+  for (const [name, facts] of cases.filter(([, facts]) => ['pi-cli', 'opencode-cli', 'antigravity-cli'].includes(facts.tool))) {
+    const { tab: _tab, ...library } = facts;
+    assert.deepEqual(lineControl({ ...library, tab: true }), lineControl(library), name);
   }
 });
 

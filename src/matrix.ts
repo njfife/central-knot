@@ -61,7 +61,7 @@ import { pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
 import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readPluginDetail, resultKey, resultOn, shownDetail, turnFromLine, viewCurrent, wantView, type LineAim, type PluginTarget } from './pluginstate.ts';
 import { pluginTitle, uninstallControl } from './pluginparts.ts';
-import { follows, lineControl, placeWhole, placedInLibrary, type LineFacts } from './pluginline.ts';
+import { follows, lineControl, placeWhole, type LineFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, ownSwitch, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
 import { cantInstallAgain, copyOff, noSingleSwitch, pageOfPart, partOfPage, stateOf, waitsToMove } from './pluginstatus.ts';
@@ -179,10 +179,9 @@ const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?
  * names its act, and Uninstall… where the tool has the plugin installed whole (lineUninstall, its question drawn under the line);
  * beside Put only <item> here, the whole plugin's act as a second act after its words (`alt`); while its click waits or runs, what
  * it is doing, then its result with its Undo (resultLine: pluginstate.ts LineResult). Every button waits its turn in the page's list
- * (turnFromLine). On a tool's tab (`t.tool`) every line acts on the tool it names alone, as in the Library, but for two things: a
- * whole plugin's Off (a `turn`, or a whole-plugin switch) is applied at once by that tool's own setting (switchPluginItem `byTool`),
- * and the whole plugin's placement into a tool that takes no plugins is not offered (`libraryOnly`: the row says once where it is,
- * libraryPlacing). `t`: the table a plugin's row is drawn in, whose details Put only keeps open (keepOpenAcross).
+ * (turnFromLine). On a tool's tab (`t.tool`) every line acts on the tool it names alone, as in the Library, but for one thing: a
+ * whole plugin's Off (a `turn`, or a whole-plugin switch) is applied at once by that tool's own setting (switchPluginItem `byTool`).
+ * `t`: the table a plugin's row is drawn in, whose details a placement keeps open (keepOpenAcross: Put only, Put its <kinds> here, Put all of its items here).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t?: Table) {
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
@@ -247,19 +246,22 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   }
   if (control.control === 'button') {
     const { act, only } = control;
+    // A placement on a plugin's own row gives its items rows of their own: the details stay open on its item's (keepOpenAcross).
+    const keepOpen = (placing: LineAim['act'], pressed: 'line' | 'line-all') => (placing === 'place' && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool, pressed) : undefined);
     if (singleItem) {
       const tip = t && !t.tool ? (typeof off === 'string' ? off : control.title) : undefined;
       controls.push(h('span.tool-switch', tip ? { title: tip } : {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, 'Off'),
         toggle({ on: false, label: control.label, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
-          onchange: () => turnFromLine(aim(act, only), t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool) : undefined) })));
+          onchange: () => turnFromLine(aim(act, only), keepOpen(act, 'line')) })));
     } else {
-      const link = smallAction(control.label, elId('line', row, facts.tool), () => turnFromLine(aim(act)), '.details-tool-alt.details-tool-act', off);
+      const link = smallAction(control.label, elId('line', row, facts.tool), () => turnFromLine(aim(act), keepOpen(act, 'line')), '.details-tool-alt.details-tool-act', off);
       if (!off) link.title = control.title;
       links.push(link);
     }
     if (control.alt) {
       const altAct = control.alt.act ?? act;
-      const altLink = smallAction(control.alt.label, elId('line-all', row, facts.tool), () => turnFromLine(aim(altAct)), '.details-tool-alt.details-tool-whole', off);
+      const altLink = smallAction(control.alt.label, elId('line-all', row, facts.tool), () => turnFromLine(aim(altAct), keepOpen(altAct, 'line-all')),
+        '.details-tool-alt.details-tool-whole', off);
       if (!off) altLink.title = control.alt.title;
       links.push(altLink);
     }
@@ -278,7 +280,6 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const placed = follows(control) ? { plugin: facts.plugin, marketName: facts.marketName } : undefined;
   return {
     text, ...(parts ? { parts } : {}), result, question, alt, follows: placed, itemOnly: singleItem, itemSwitch: !!activeSwitch && !switchNote, switchNote, claudeNote, turns: control.control === 'turn',
-    libraryOnly: !!control.libraryOnly,
     control: shown.length ? h('span.details-tool-actions', {}, shown) : null,
   };
 }
@@ -357,18 +358,19 @@ function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
   return 'moved';
 }
 /**
- * Put only on a plugin's row's line gives its item a row of its own in the Library, into which the plugin's row is folded once the
- * home is read again (pluginrows.ts pageRows `folded`). Its click runs this as that home lands, before it is drawn (pluginstate.ts
+ * A placement on a plugin's row's line (Put only, Put all of its items here, Put its <kinds> here) gives its item a row of its own in
+ * the Library, into which the plugin's row is folded once the home is read again (pluginrows.ts pageRows `folded`). Its click runs this as that home lands, before it is drawn (pluginstate.ts
  * runLine `afterRead`): the details open on the plugin's row open on the item's row instead, only while the plugin's row is still the
  * one opened (as it was at the press), on that visit and home, the plugin's row folded into the item's, and the item's row drawn in
  * the current table; if Library Find still holds a stale answer carrying the old row id, it defers until the refreshed answer lands.
- * The focus the pressed button had goes to its line's Undo (or another surviving control in the row), and its result is brought into
- * view. Where it moved the row now, answers whether its result is wholly in view after that (completeHandoff: pluginstate.ts sayResult
- * places the result by it); undefined where it gave up or defers (the result is then measured as any is).
+ * The focus the pressed button had (`pressed`: its id's start, `line` or `line-all`) goes to its line's Undo (or another surviving
+ * control in the row), and its result is brought into view. Where it moved the row now, answers whether its result is wholly in view
+ * after that (completeHandoff: pluginstate.ts sayResult places the result by it); undefined where it gave up or defers (the result is
+ * then measured as any is).
  */
-function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId): () => Promise<boolean> | undefined {
+function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId, pressed: 'line' | 'line-all' = 'line'): () => Promise<boolean> | undefined {
   const from = idOf(row), key = libraryKeyOf(row), kind = kindOf(row), to = rowId(kind, key), visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
-  const fromBtnId = elId('line', row, tool), name = nameOf(row);
+  const fromBtnId = elId(pressed, row, tool), name = nameOf(row);
   return () => {
     const cur = currentTableFor(t), view = t.view;
     if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return undefined;
@@ -513,17 +515,8 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
         follows: lines.find(({ line }) => line.follows)?.line.follows?.plugin, switchNotes, notes }), itemCol) : null,
     h(`div.details-tools${showItemColumn ? '.details-tools-plugin' : ''}`, {}, lines.map(({ tool, line }) => h('div.details-tool', {}, h('div.details-tool-head', {},
       h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
-      toolSays(toolLineEl(row, tool, line.parts ?? (line.text ? [{ text: line.text }] : [])), line.alt, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.control), line.result, line.question))),
-    libraryPlacing(row, lines.filter(({ line }) => line.libraryOnly).map(({ tool }) => tool as HarnessId)));
+      toolSays(toolLineEl(row, tool, line.parts ?? (line.text ? [{ text: line.text }] : [])), line.alt, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.control), line.result, line.question))));
 }
-
-/**
- * On a tool's tab, under an opened row's lines: once, where putting the plugin's items into `tools` (its lines marked `libraryOnly`)
- * is done, as a link that opens this row in the Library (showRow); none where no line is so marked.
- */
-const libraryPlacing = (row: ItemRow | PluginRow, tools: HarnessId[]) => (tools.length
-  ? h('p.details-limits.details-note', {}, h('button.inline-link', { type: 'button', id: elId('library-place', row), onclick: () => showRow(kindOf(row), row.key) }, placedInLibrary(tools)))
-  : null);
 /** Whether the header's band shows the result's reload steps itself (resultInHeader, reloadLines unfolded): a line repeats none of them. */
 const bandShowsReloads = () => !!state.outcome?.reloads?.length
   && (state.shownWhole === state.outcome || reloadAdvice(state.outcome.reloads, toolWays()).items.length < RELOAD_FOLD_FROM);
@@ -3121,18 +3114,19 @@ const undoneWords = (name: string, on: boolean, where: string) => (on ? `Undone:
 
 /**
  * Static state in a tool-tab row's switch column when that tool loads the plugin whole (no per-item switch: Claude Code skills,
- * Copilot CLI agents). Its opened line turns the plugin there (pluginline.ts hasIt, on any tab), which its hover sends to.
+ * Copilot CLI agents): On or Off, as its opened line says it, as wide as a switch (style.css .tab-state-whole). Its opened line turns
+ * the plugin there (pluginline.ts hasIt, on any tab), which its hover sends to.
  */
 function tabWholePluginState(item: PluginItemAt) {
   const on = itemOn(item), plugin = item.install.plugin;
   const title = `${noSingleSwitch(item.tool, item.kind)} (${on ? `on with ${plugin}` : `${plugin} is off`}). Open this row for plugin controls.`;
-  return h('span.tab-state', { title }, on ? 'With plugin' : 'Plugin off');
+  return h('span.tab-state.tab-state-whole', { title }, on ? 'On' : 'Off');
 }
 
 /**
  * A plugin's row's one switch: on while some tool has it on; a click turns it on or off in every tool, the whole plugin where a tool
  * has no switch for one item (its label says so first). On a tool's tab it turns that tool alone; where that tool loads it whole, the
- * row says With plugin / Plugin off instead (tabWholePluginState) and its opened line turns the plugin (pluginline.ts hasIt).
+ * row says On / Off instead (tabWholePluginState) and its opened line turns the plugin (pluginline.ts hasIt).
  * One that changes nothing (every tool's switch can't be written) is said as a problem.
  */
 function pluginRowSwitch(t: Table, row: PluginRow) {
@@ -3259,7 +3253,7 @@ const shortUnseen = (kind: PageKind, tool: Tool, text?: string, reason = text) =
 
 /**
  * A row's control on a tool's own tab (`tool`), for that tool alone (THE TOOL SWITCH, libraryrow.ts tabToolSwitch): where the tool
- * has the item through a plugin, tabPluginSwitch (its own switch, or With plugin / Plugin off when loaded whole); its own switch
+ * has the item through a plugin, tabPluginSwitch (its own switch, or On / Off when loaded whole); its own switch
  * there (tabFlip); where it has it its own way, can't take it or can't be read, that state's word with a hover (shortening recorded
  * disk paths on unseen reasons); nothing where it has no switch there (an Off item from a plugin, or one whose plugin copy wasn't read).
  */
@@ -3320,7 +3314,7 @@ function tabFlip(t: Table, tool: Tool, skill: ItemRow, on: boolean) {
 }
 
 /**
- * On a tool's tab, the control for an item that tool has through a plugin (pluginrows.ts itemThrough): static With plugin / Plugin off
+ * On a tool's tab, the control for an item that tool has through a plugin (pluginrows.ts itemThrough): static On / Off
  * when that tool has no per-item switch (tabWholePluginState), otherwise its own switch in pluginItemLabel's words, queued as that
  * tool's click (app.ts queueClick): nothing left to change where it is as asked already; refused where the tool no longer has it
  * through the same plugin item (changedSince), or where its switch there can't be written now, saying why (pluginswitch.ts cantSwitch).
@@ -4135,10 +4129,9 @@ function mismatchesCanonical(skill: ItemRow, item: LibraryItem, plugin: string, 
 
 /**
  * "Put all of <plugin>’s items here" beside an active canonical plugin-linked row's ordinary switch in an unticked no-native-plugin
- * tool; on a tool's tab (`t.tool`) not offered, its line only marked `libraryOnly` (its pass and its Undo can write in other tools:
- * the row says once where it is done, libraryPlacing).
+ * tool, in the Library and on a tool's tab alike (it writes that tool alone: marketplaces.ts turn `heldTo`).
  */
-function placeWholeAlt(t: Table, skill: ItemRow, tool: Tool) {
+function placeWholeAlt(skill: ItemRow, tool: Tool) {
   const item = inLibrary(itemOf(skill)), at = item && !takesPlugins(tool) && !throughPluginHere(skill, tool) ? toolSwitch(skill, item, tool) : 'none';
   if (!item?.on || (at !== 'switch' && at !== 'own-copy')) return undefined;
   const link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
@@ -4148,7 +4141,6 @@ function placeWholeAlt(t: Table, skill: ItemRow, tool: Tool) {
   if (!proven && facts.entry && mismatchesCanonical(skill, item, plugin, marketName, facts.entry)) return undefined;
   const whole = placeWhole(facts);
   if (!whole) return undefined;
-  if (t.tool) return { libraryOnly: true as const };
   const busy = lineBusy(plugin, marketName, tool as HarnessId);
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
   const aim: LineAim = { home: state.home!.home, source: facts.source!, marketName, plugin, tool: tool as HarnessId, act: 'place',
@@ -4176,7 +4168,7 @@ function itemPluginTarget(skill: ItemRow, item: LibraryItem | undefined): Plugin
  */
 function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
   text?: string; parts?: DetailPart[]; control: HTMLElement | null; result: HTMLElement | null;
-  question?: HTMLElement | null; alt?: HTMLElement | null; libraryOnly?: boolean;
+  question?: HTMLElement | null; alt?: HTMLElement | null;
   follows?: { plugin: string; marketName: string }; itemOnly?: boolean; itemSwitch?: boolean; switchNote?: string; claudeNote?: string; ownNote?: string;
 } {
   const plugged = rowPluginFacts(skill, tool), through = plugged?.through;
@@ -4187,18 +4179,17 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
   const canClear = tool === 'copilot-cli' && !throughPluginHere(skill, tool) && !!copilotClearName(skill);
   const parts = lib.say.detailLine(skill, item, tool, names[tool], own, canClear);
   const ownNote = own?.length && !parts.some(part => part.card) ? lib.words.own(own, names[tool]) || undefined : undefined;
-  // The whole placement beside its switch (placeWholeAlt), `offered` in the Library; on a tool's tab not offered (`libraryOnly`): no
-  // Put only folded in (itemOnly), no following said, nothing running.
-  const whole = placeWholeAlt(t, skill, tool), offered = whole && 'follows' in whole ? whole : undefined;
+  // The whole placement beside its switch (placeWholeAlt), in the Library and on a tool's tab alike.
+  const whole = placeWholeAlt(skill, tool);
   const hasLibSwitch = !throughPluginHere(skill, tool) && !!item && toolSwitch(skill, item, tool) === 'switch' && !isObservedOpenCodeReader(skill, item, tool);
-  const itemOnly = !!(offered && !offered.busy && hasLibSwitch && item.except.includes(tool as HarnessId)
+  const itemOnly = !!(whole && !whole.busy && hasLibSwitch && item.except.includes(tool as HarnessId)
     && !skill.switchedOff?.includes(tool) && harnessIs(skill, item, tool) === 'kept-out');
-  if (offered?.busy) parts.push({ text: offered.busy });
+  if (whole?.busy) parts.push({ text: whole.busy });
   if (reload) parts.push({ text: reload });
   return {
     parts, control: throughPluginHere(skill, tool) ? null : libraryHarnessSwitch(t, lib, skill, tool),
-    result: resultLine(skill, tool, offered?.target ?? itemPluginTarget(skill, item)), itemOnly, itemSwitch: hasLibSwitch && !itemOnly, ownNote,
-    ...(offered ? { alt: offered.alt, follows: offered.follows } : {}), libraryOnly: !!whole && !offered,
+    result: resultLine(skill, tool, whole?.target ?? itemPluginTarget(skill, item)), itemOnly, itemSwitch: hasLibSwitch && !itemOnly, ownNote,
+    ...(whole ? { alt: whole.alt, follows: whole.follows } : {}),
   };
 }
 
@@ -4402,7 +4393,6 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
     headCard && (tools.length > 1 || !!linkedPlugin || switchNotes.length > 0 || notes.length > 0 || showItemColumn)
       ? toolsHead(elId('shared', skill), headCard, itemCol) : null,
     h(`div.details-tools${showItemColumn ? '.details-tools-plugin' : ''}`, {}, lines.map(([tool, line]) => toolRow(tool, line, openCodeRendered && tool === 'claude-cli')), usageElsewhere(t, skill)),
-    libraryPlacing(skill, lines.filter(([, line]) => line.libraryOnly).map(([tool]) => tool as HarnessId)),
     folds.length ? h('div.details-folds', {}, folds) : null,
     skill.fromSource ? fromSourceLine(skill, skill.fromSource) : null,
     remove ? h('div.details-actions.details-danger', {}, remove) : null);

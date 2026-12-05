@@ -404,7 +404,7 @@ test('Pi’s Plugins tab switch is the plugin’s box in Pi, which takes no plug
   } finally { drop(() => true); resetMarket(); }
 });
 
-test('A closed row’s switch on a tool’s tab never turns a whole plugin off: Copilot CLI’s plugin skill turns off by its own switch alone, and on, with its plugin off there, turns the plugin on in Copilot CLI alone; Claude Code, with no switch for one skill, says With plugin', async () => {
+test('A closed row’s switch on a tool’s tab never turns a whole plugin off: Copilot CLI’s plugin skill turns off by its own switch alone, and on, with its plugin off there, turns the plugin on in Copilot CLI alone; Claude Code, with no switch for one skill, says its state there, On', async () => {
   const docKit = (off: boolean) => ({ tool: 'copilot-cli', plugin: 'doc-kit', source: '/m', marketName: 'team', version: '1.0.0', off, listed: true,
     items: [{ kind: 'skill', name: 'pdf-reader', description: 'Reads PDFs.' }, { kind: 'skill', name: 'pdf-writer', description: 'Writes PDFs.' }] });
   const helper = { tool: 'claude-cli', plugin: 'release-helper', source: '/m', marketName: 'team', version: '1.0.0', off: false, listed: true, items: [{ kind: 'skill', name: 'release-notes', description: 'Notes.' }] };
@@ -435,7 +435,7 @@ test('A closed row’s switch on a tool’s tab never turns a whole plugin off: 
     Object.assign(app, { harness: 'claude-cli', visit: 903 });
     rendered = harnessesPage() as unknown as FakeNode;
     const row = findNode(rendered, el => el.attrs['data-key'] === 'skills-release-helper@team/release-notes')!;
-    assert.deepEqual([switchOf('skills-release-helper@team/release-notes'), textOf(findNode(row, el => el.classList.contains('tab-state'))!)], [undefined, 'With plugin']);
+    assert.deepEqual([switchOf('skills-release-helper@team/release-notes'), textOf(findNode(row, el => el.classList.contains('tab-state'))!)], [undefined, 'On']);
   } finally { for (const name of Object.keys(stubbed)) delete api[name]; drop(() => true); }
 });
 

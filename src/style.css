@@ -447,8 +447,8 @@ ul { list-style: none; }
 .text-action:hover { background: var(--hover); }
 .text-action.decide { flex: none; white-space: nowrap; color: var(--warning); border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); padding: 1px 7px; border-radius: 999px; font-size: 11.5px; }
 .text-action.text-danger { color: var(--danger); }
-/* A destructive action kept quiet until the pointer or focus is on it (Delete from Central Knot, last in an item's details). */
-.text-action.text-danger-quiet { color: var(--ink-soft); }
+/* A destructive act kept quiet beside the page's blue links: ink, underlined (.plugin-uninstall), red under the pointer or focus (Uninstall…, pluginparts.ts uninstallControl). */
+.text-action.text-danger-quiet { color: var(--ink); }
 .text-action.text-danger-quiet:hover, .text-action.text-danger-quiet:focus-visible { color: var(--danger); }
 .text-action:disabled { color: var(--ink-faint); cursor: default; background: none; }
 .inline-link { all: unset; cursor: pointer; color: var(--accent-ink); }
@@ -884,7 +884,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-tool-says :is(.details-tool-alt, .plugin-uninstall) { padding: 0; height: auto; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
 /* One look for a line's acts: its own (.details-tool-act) and one on the whole plugin beside an item's switch (.details-tool-whole). */
 .details-tool-says :is(.details-tool-act, .details-tool-whole) { font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); }
-.details-tool-says .plugin-uninstall { font-size: 12px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 35%, transparent); }
+.details-tool-says .plugin-uninstall { font-size: 12px; color: var(--ink); text-decoration-color: color-mix(in oklab, var(--ink-soft) 35%, transparent); }
 .details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible:not(:disabled) { color: var(--accent-ink); text-decoration-color: currentColor; }
 .details-tool-says .plugin-uninstall:hover:not(:disabled), .details-tool-says .plugin-uninstall:focus-visible:not(:disabled) { color: var(--danger); text-decoration-color: currentColor; }
 .details-tool-says :is(.details-tool-alt, .plugin-uninstall):disabled { color: var(--ink-faint); text-decoration: none; }
@@ -2510,11 +2510,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .session-head > .origin-mark { margin-left: -18px; }
 .session-in, .session-warning > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; min-width: 0; max-width: 100%; }
 .session-in > .path-text, .session-warning .path-text { min-width: 0; max-width: 100%; }
-/* A group's Turn off plugin in <Tool> (hookspage.ts toolHooks): wraps beside a long plugin name; quiet, at the line's end, so the hooks' own See what it adds and View source lead. */
+/* A group's Turn off plugin in <Tool> (hookspage.ts toolHooks): wraps beside a long plugin name; at the line's end, in ink, underlined: an act, quieter than the hooks' own blue See what it adds and View source. */
 .session-head > .btn.link { max-width: 100%; height: auto; padding: 0; white-space: normal; }
 .session-head > .btn.link:focus-visible { outline-offset: 2px; border-radius: 4px; }
-.session-head > .session-plugin-off { margin-left: auto; justify-content: flex-end; text-align: right; font-size: 11.5px; font-weight: 400; color: var(--ink-soft); text-decoration: none; }
-.session-head > .session-plugin-off:hover:not(:disabled), .session-head > .session-plugin-off:focus-visible { color: var(--ink); text-decoration: underline; }
+.session-head > .session-plugin-off { margin-left: auto; justify-content: flex-end; text-align: right; font-size: 11.5px; font-weight: 400; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.session-head > .session-plugin-off:hover:not(:disabled), .session-head > .session-plugin-off:focus-visible { text-decoration-color: currentColor; }
 .session-why { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding-left: 18px; font-size: 12px; color: var(--ink-soft); overflow-wrap: anywhere; }
 .session-name { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .session-warning { display: flex; align-items: flex-start; gap: 4px; padding-left: 18px; font-size: 12px; min-width: 0; overflow-wrap: anywhere; }
@@ -3030,9 +3030,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .harness-path > .tone-faint { white-space: nowrap; }
 .harness-path .middle { min-width: 0; }
 /* Tool tab: a tool's own state in a row's switch place (matrix.ts tabSwitch), hittable file icon, toolbar legend disclosure, and plain Jump to: links.
-   Where a row shows the word, every row's switch place takes its width, so the names still start in one line. */
+   A whole plugin's On or Off is a switch wide; where a row shows a longer state word, every row's switch place takes its width, so the names still start in one line. */
 .tab-state { font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; cursor: default; }
-.ov-switched:has(.tab-state) .ov-switch-row > .ov-managed { width: 5.8em; }
+.tab-state.tab-state-whole { display: inline-block; min-width: 32px; text-align: center; }
+.ov-switched:has(.tab-state:not(.tab-state-whole)) .ov-switch-row > .ov-managed { width: 5.8em; }
 .harness-page .toolbar-end > .band-stack:not(:has(.apply-state:not(.band-unshown))) { display: none; }
 .toolbar-end:not(:has(> :not(.band-stack), .apply-state:not(.band-unshown))) { border-left: 0; padding-left: 0; }
 .harness-page .toolbar-end > .fold > summary { margin-left: 0; white-space: nowrap; }

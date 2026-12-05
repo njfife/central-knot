@@ -160,6 +160,8 @@ export function librarySentence(
       // the current version over copies there (a tool managed again, a folder writable again).
       if (event.cause === 'in-line' && event.only) return { glyph: 'circle-check', text: `Copied to ${where}.${away}` };
       if (event.cause === 'in-line') return { glyph: 'circle-check', text: `Written over in ${tools()} with the current version when sync reached ${event.losers.length === 1 ? 'it' : 'them'}; what was there is one of its versions.` };
+      // A plugin's read brought it in with the plugin's On (library.ts A PLUGIN), into the tools it names, one where its pass was held to it.
+      if (event.cause === 'source') return { glyph: 'link-2', text: `Brought in from ${source}${also(': put in')}.` };
       if (event.only) return { glyph: 'circle-check', text: `Turned on in ${where}${named(event.only) && !over.length ? `: its ${words.copy} there is back` : ''}.${overSaid}${gaveSaid}${away}` };
       const reads = event.alsoRead?.length ? `${readsIt(event.alsoRead)} too` : '';
       const onlyIn = event.cause === 'switch' && event.nowExcept ? harnessIds.filter(tool => !event.nowExcept!.includes(tool)) : [];
@@ -167,8 +169,6 @@ export function librarySentence(
         const rest = reads ? `${reads}; kept out of the rest` : 'kept out of every other tool';
         return { glyph: 'circle-check', text: `Turned on in ${toolName(onlyIn[0]!)}; ${rest}.${overSaid}${gaveSaid}` };
       }
-      // A plugin's read brought it in with the plugin's On (library.ts A PLUGIN).
-      if (event.cause === 'source') return { glyph: 'link-2', text: `Brought in from ${source}${also(': put in')}.` };
       const said = {
         switch: { glyph: 'circle-check', text: `Turned on${also(': put in')}${reads ? `; ${reads}` : ''}.` },
         found: { glyph: 'plus', text: `Found in ${from} and taken into Central Knot${also('; put in')}.` },
@@ -316,7 +316,8 @@ export function libraryAction(event: HistoryEvent, item: LibraryItem | undefined
   // A pass no click asked brought tools into line: nothing was asked, so nothing is undone here (a deleted item's Restore is
   // its Delete's entry's); but a copy it put in one tool (`only`) can be taken out of that tool, as its switch there would.
   if (event.cause === 'in-line' && !event.only) return undefined;
-  const name = item.name, now = asItIs(item.key, item), everywhere = item.on ? ', in every tool it is on in' : '';
+  // Where its action writes: the one tool a held pass's entry names (HistoryEvent writeIn), else every tool the item is on in.
+  const name = item.name, now = asItIs(item.key, item), everywhere = event.writeIn ? `, in ${toolName(event.writeIn)}` : item.on ? ', in every tool it is on in' : '';
   if (event.kind === 'deleted') {
     const help = `Put ${name} back in Central Knot as it was${item.on ? ', and in every tool it was on in' : ''}`;
     return item.deleted && event.deletionId === item.deleted.id ? { label: 'Restore', help, change: { ...now, deleted: false } } : undefined;
