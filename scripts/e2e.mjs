@@ -30169,7 +30169,7 @@ async function toolPageOffFlow() {
   const helperSwitch = tabSwitch(market, helper);
   await until(() => a.exists(`${helperSwitch}:not([disabled])`));
   same('Claude Code’s Plugins tab: release-helper On, its hover the Off it makes', [await switchState(helperSwitch), await a.run(`document.querySelector(${JSON.stringify(helperSwitch)}).title`)],
-    [['true', null], 'Click to turn release-helper off in Claude Code, kept installed: it stays off until you turn it on again. Undo turns it on again.']);
+    [['true', null], 'Turns it off in Claude Code, kept installed. Undo turns it on.']);
   let from = mark();
   await a.click(helperSwitch);
   await holdResult();

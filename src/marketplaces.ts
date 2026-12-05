@@ -462,15 +462,16 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   /**
    * The view, and how the plugins record was read for it (`known`). `only`: just that marketplace (a click on one of its
    * plugins), with no suggestions. `put`: Put only's (turn), with its plugin's items as read for its check, which this look reads
-   * too, and the record's first read kept unsaved (turn records it once the item is in).
+   * too, and the record's first read kept unsaved (turn records it once the item is in). `unsaved`: that first read kept unsaved
+   * alone (an Off by a tool's own setting, which records nothing).
    */
-  async function look(fresh = false, readId?: number, only?: string, put?: { plugin: string; files: ItemFiles }, local = false): Promise<{ view: PluginsView; known: RecordRead }> {
+  async function look(fresh = false, readId?: number, only?: string, put?: { plugin: string; files: ItemFiles }, local = false, unsaved = false): Promise<{ view: PluginsView; known: RecordRead }> {
     const ctx: engine.PluginContext = { ...(await context({ clis: true })), reads: new Map() };
     const read = await host.read(readId, local);
     const tools = columns(read.tools);
     const writing = await host.writeAccess();
     const { known, parts, onRecord, complete } = await listedSources(ctx, tools);
-    const recordRead = await recordFor(ctx, tools, !local && writing.allowed && !put, parts);
+    const recordRead = await recordFor(ctx, tools, !local && writing.allowed && !put && !unsaved, parts);
     const marketplaces: MarketplaceView[] = [];
     // All at once: one unreachable source doesn't hold up the others.
     const listed = only ? known.filter(item => engine.sameSource(item.source, only)) : known;
@@ -853,16 +854,17 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     if (checked && 'refused' in checked) return { stopped: checked.refused, done: [] };
     const stopped = await guard(home);
     if (stopped) return { stopped, done: [] };
-    const { view: shown, known } = await look(false, undefined, source, checked ? { plugin, files: checked.files } : undefined);
+    const native = what === 'tool-off' && !!tool && takesPlugins(tool);
+    const { view: shown, known } = await look(false, undefined, source, checked ? { plugin, files: checked.files } : undefined, false, native);
     const entry = shown.marketplaces.find(candidate => engine.sameSource(candidate.source, source));
     const listed = entry?.plugins.find(candidate => candidate.name === plugin);
     if (shown.switchProblem || !known.record) return { stopped: shown.switchProblem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
     if (!entry || !listed || (tool && !shown.tools.includes(tool))) return { stopped: 'It is no longer listed here, so nothing was changed. Read the page again.', done: [] };
     if (what === 'uninstall' && !(tool && uninstallsWhole(entry, plugin, tool))) return { stopped: 'It can’t be uninstalled there, so nothing was changed. Read the page again.', done: [] };
     const before = entryOf(known.record, source, plugin);
-    if (what === 'tool-off' && tool && takesPlugins(tool)) {
+    if (native) {
       // Its copy there by its own setting (setWhole), where it is installed there, else its report says why.
-      const ran = await runPlan([{ source: entry.source, marketName: entry.name || before?.marketName || '', plugin, tool, action: 'plugin-off' }], ownApi, String(home));
+      const ran = await runPlan([{ source: entry.source, marketName: entry.name || before?.marketName || '', plugin, tool: tool!, action: 'plugin-off' }], ownApi, String(home));
       return { done: ran.done, before: before ?? null, back: reverse(ran.done).map(op => ({ ...op, toolOff: true as const })), ...(ran.stopped ? { stopped: ran.stopped } : {}) };
     }
     // A copy that is off is not counted as having it: a tick elsewhere doesn't let it in, and unticking the last copy on turns the plugin Off.
@@ -1014,8 +1016,10 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const stopped = await guard(home);
     if (stopped) return { stopped, done: [] };
     if (badCleanup(back, before)) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
+    // An Off by a tool's own setting (PluginOp `toolOff`) wrote no record, so its Undo needs none and puts none back.
+    const ownSetting = back.some(op => op.toolOff && op.action === 'plugin-on');
     const { problem, record } = await readPluginRecord(String(home));
-    if (problem || !record) return { stopped: problem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
+    if (!ownSetting && (problem || !record)) return { stopped: problem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
     const current = entryOf(record, source, plugin);
     const cleanOp = back.find(op => op.action === 'cleanup-items');
     const handle = cleanOp ? matchCleanup(cleanOp.cleanup!, String(home), source, plugin, cleanOp.marketName, current) : undefined;
@@ -1039,8 +1043,6 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // Put only's Undo (its `alone` step) runs with its entry still as the click left it (its mark; the plugin's id for each pass's
     // let-go, so a copy changed there since is let go, never removed) and puts the entry back only once its items are back.
     const putOnly = back.find(op => op.action === 'items-back' && op.alone), entryBack = () => changeRecord(String(home), now => withEntry(now, source, plugin, before ?? undefined));
-    // An Off by a tool's own setting (PluginOp `toolOff`) wrote no record, so its Undo puts none back.
-    const ownSetting = back.some(op => op.toolOff && op.action === 'plugin-on');
     if (!putOnly && !ownSetting && !(before === null && !current)) await entryBack();
     // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it, said for the tools its turn
     // named; then the tools' own steps. A restore that stopped, or failed in a tool, leaves its step for Undo the rest with nothing
@@ -1343,9 +1345,16 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
       && (step.keptOff === undefined || step.keptOff === true) && (step.deleted === undefined || step.deleted === true || step.deleted === 'unknown')
       && (step.items === undefined || (step.action === 'items-back' && Array.isArray(step.items) && step.items.length <= 5000 && everySlot(step.items, isItemState)))
       && (step.alone === undefined || (step.alone === true && step.action === 'items-back' && step.tools !== undefined))
-      && (step.toolOff === undefined || (step.toolOff === true && step.alone === undefined && (step.action === 'plugin-on' || (step.action === 'items-back' && step.tools !== undefined))))
+      && (step.toolOff === undefined || (step.toolOff === true && isToolOff(step)))
       && (step.tools === undefined || isItemsTools(step.tools, step));
   };
+  /**
+   * A step of the Undo of an Off from a tool's own page (PluginOp `toolOff`) as turn gives it, and nothing else: in a tool that
+   * takes plugins, its plugin-on; in one that takes none, its items back, each as it was (no take's History entry, no Put only's tool).
+   */
+  const isToolOff = (step: Record<string, unknown>) => ['alone', 'keptOff', 'deleted', 'created', 'skill', 'part', 'forItems'].every(field => step[field] === undefined)
+    && (step.action === 'plugin-on' ? takesPlugins(step.tool as HarnessId) && step.items === undefined && step.tools === undefined
+      : step.action === 'items-back' && !takesPlugins(step.tool as HarnessId) && step.tools !== undefined && ((step.items ?? []) as ItemState[]).every(state => state.entry === undefined && state.placedIn === undefined));
   /**
    * An items-back step's tools (PluginOp `tools`): tools, each once, its own `tool` (its key) among them; a Put only's (`alone`)
    * and an Off's from a tool's own page (`toolOff`) name that one tool alone. A tool that takes plugins is named where an item was

@@ -193,7 +193,8 @@ const onThere = (looks: KindLooks, items: Linked[], tool: HarnessId) => items.fi
 // ---------- Running it ----------
 
 /**
- * What a plugin's switch asks of its items: every item On (`on`: its On and Add) or Off (`off`: its Off, and an untick that
+ * What a plugin's switch asks of its items: every item On (`on`: its On and Add, which let its tools into an item already On that
+ * another tool holds, as a tick does: clickOn) or Off (`off`: its Off, and an untick that
  * leaves the plugin Off); a tool's box ticked lets that tool in, in each item's `except` alone, and turns each item On (`on` and
  * `letIn`; an item that comes On from Off is kept out of every other tool: clickOn); a box unticked keeps that tool out (`outOf`);
  * Off from that tool's own page (`outOf` its one tool and `toolOff`) touches that tool alone: an item another managed tool it can
@@ -244,15 +245,15 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
    */
   const clickIn = async (kind: SourceKind, keys?: ReadonlySet<string>, writeIn?: HarnessId) => {
     const linked = (await linkedItems(ctx, entry.id)).filter(each => each.kind === kind.kind.kind && (!keys || keys.has(each.item.key)));
-    // A tool let in stays out of each item it has a copy of its own of (Central Knot never applied it there): never written over.
-    // An item placed in no tool is placed as the read places a name it makes: out of `outOf` and of each tool that has that name
-    // or can't be seen for sure (librarypass.ts firstPlacedOut).
-    const placing = 'into' in ask && (ask.letIn || linked.some(({ item }) => item.unplaced));
+    // A tool let in (a tick, or the plugin's On into an item another tool holds: clickOn) stays out of each item it has a copy of its own of
+    // (Central Knot never applied it there): never written over. An item placed in no tool is placed as the read places a name it
+    // makes: out of `outOf` and of each tool that has that name or can't be seen for sure (librarypass.ts firstPlacedOut).
+    const placing = 'into' in ask && (ask.letIn || linked.some(({ item }) => item.unplaced || (ask.on && item.on)));
     const disk = placing ? (await lookFor(kind.kind, ctx, tools)).look.disk : undefined;
     const own = (item: LibraryItem) => (tool: HarnessId) => ownCopy(disk?.byKey, item.key, tool, item);
     const first = (item: LibraryItem) => [...outOf, ...(disk ? firstPlacedOut(disk, kind.kind.harnesses(tools), item.key) : [])];
     const marked = (item: LibraryItem) => aloneIn(entry.alone, kind.kind.kind, item.key);
-    const clicks = linked.map(({ item }) => clickOn(ask, item, own(item), entry.id, first(item), marked(item), tools));
+    const clicks = linked.map(({ item }) => clickOn(ask, item, own(item), entry.id, first(item), marked(item), kind.kind.harnesses(harnessIds)));
     return !linked.length || passed(kind.kind.kind, await kind.apply(ctx, tools, clicks, { only: new Set(), writeIn }));
   };
   // Put only (onlyRun) stops before it changes anything where its tool has a copy of its own of the item: it never lands there.
@@ -418,20 +419,25 @@ const ran = (done: PluginDone[], results: Passed[]): Ran => {
 /**
  * The click a plugin's switch makes on one item linked to it (ItemsAsk); `own`: whether a tool has a copy of its own of it;
  * `placed`: the tools it is kept out of where it is placed for the first time (as a name the run makes would be: clickIn);
- * `marked`: the tools that take plugins where it is placed alone (PluginEntry `alone`); `managed`: the home's tools. Put only's
- * click (`putOnly`) has History keep the keep-outs before and after, so its entry's Undo puts back where the item was kept out (librarypass.ts turn).
+ * `marked`: the tools that take plugins where it is placed alone (PluginEntry `alone`); `holders`: every tool that can hold its kind,
+ * managed or not. Put only's click (`putOnly`) has History keep the keep-outs before and after, so its entry's Undo puts back where
+ * the item was kept out (librarypass.ts turn).
  */
-function clickOn(ask: ItemsAsk, item: LibraryItem, own: (tool: HarnessId) => boolean, id: string, placed: HarnessId[], marked: HarnessId[], managed: HarnessId[]): Change {
-  // Off from a tool's own page: an item wanted in another managed tool it can go to (one with no installer, or placed alone there)
-  // stays On there, kept out of this tool alone.
-  const elsewhere = 'outOf' in ask && !!ask.toolOff && managed.some(tool => !ask.outOf.includes(tool) && (!takesPlugins(tool) || marked.includes(tool)) && wantedIn(item, tool));
+function clickOn(ask: ItemsAsk, item: LibraryItem, own: (tool: HarnessId) => boolean, id: string, placed: HarnessId[], marked: HarnessId[], holders: HarnessId[]): Change {
+  // Whether a tool outside `tools` holds it: one that can hold its kind, has Central Knot's copy and wants it, managed now or not.
+  const heldOutside = (tools: HarnessId[]) => holders.some(tool => !tools.includes(tool) && wantedIn(item, tool) && item.applied[tool] !== undefined);
+  // Off from a tool's own page: an item another tool holds stays On there, kept out of this tool alone.
+  const elsewhere = 'outOf' in ask && !!ask.toolOff && heldOutside(ask.outOf);
   const on = 'on' in ask ? true : 'off' in ask ? elsewhere : item.on;
   // A tick turns On only what it brings into its tool (pluginrecord.ts A TOOL'S BOX): an item Off till now is in no tool, so it
   // is kept out of every other one it could go to (with no installer, or placed alone there).
   const reach = item.on ? item.except : [...new Set([...item.except, ...itemTools(harnessIds), ...marked])];
   // The plugin's On places an item placed in no tool (library.ts LibraryItem unplaced) as the read places a name it makes.
   const first = 'into' in ask && ask.on && !ask.letIn && item.unplaced ? [...new Set(placed)] : undefined;
-  const except = first ?? ('into' in ask && ask.letIn ? reach.filter(tool => !ask.into.includes(tool) || own(tool))
+  // The plugin's On lets its tools into an item already On that another tool holds, as a tick does: one an Off from a tool's own page
+  // kept On there comes back where the plugin goes. Every other item keeps its own keep-outs.
+  const letIn = 'into' in ask && (!!ask.letIn || (!!ask.on && item.on && heldOutside(ask.into)));
+  const except = first ?? ('into' in ask && letIn ? reach.filter(tool => !ask.into.includes(tool) || own(tool))
     : 'outOf' in ask && (!ask.off || elsewhere) ? [...new Set([...item.except, ...ask.outOf])] : item.except);
   return { key: item.key, on, except, forPlugin: id, ...('into' in ask && ask.only ? { putOnly: true as const } : {}) };
 }

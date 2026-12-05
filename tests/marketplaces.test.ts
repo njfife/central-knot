@@ -842,6 +842,19 @@ test('A tick on one tool reaches that tool alone: items turned off on their rows
   } finally { await box.cleanup(); }
 });
 
+test('Off from Pi’s own page, Pi the last tool an agents-only plugin is in, with Antigravity managed since its On (Antigravity holds no agents): the plugin and its agent turn Off', async () => {
+  const tools: HarnessId[] = ['pi-cli'], box = await switchHome({ tools });
+  try {
+    for (const folder of ['.pi/agent', '.gemini/config']) await mkdir(join(box.home, folder), { recursive: true });
+    await box.markets.turn(box.root, 'reviewer', 'on', undefined, box.home);
+    tools.push('antigravity-cli');
+    const agent = async () => (JSON.parse(await readFile(join(box.home, '.central-knot/agents.json'), 'utf8')) as { items: Record<string, { on: boolean; except: HarnessId[] }> }).items.reviewer!;
+    assert.deepEqual([(await agent()).on, (await agent()).except], [true, []], 'wanted in Antigravity by its record, which can’t hold it');
+    await box.markets.turn(box.root, 'reviewer', 'tool-off', 'pi-cli', box.home);
+    assert.deepEqual([(await box.record()).plugins.find(entry => entry.plugin === 'reviewer')!.on, (await agent()).on], [false, false]);
+  } finally { await box.cleanup(); }
+});
+
 test('Unticking the only tool that has it turns the plugin Off, its except as it was, so On brings it back where it last was', async () => {
   const box = await switchHome();
   try {

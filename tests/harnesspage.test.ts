@@ -330,7 +330,7 @@ test('Plugins tab switch carries its consequence on title and aria-description w
     draw();
     const onSw = findById(rendered, harnessSwitchId('/m1', 'shared-tool'))!;
     assert.equal(onSw.attrs['aria-label'], 'shared-tool (team-one) in Claude Code');
-    assert.equal(onSw.attrs.title, 'Click to turn shared-tool (team-one) off in Claude Code, kept installed: it stays off until you turn it on again. Undo turns it on again.');
+    assert.equal(onSw.attrs.title, 'Turns it off in Claude Code, kept installed. Undo turns it on.');
     assert.equal(onSw.attrs['aria-description'], onSw.attrs.title);
     const onPage = findById(rendered, harnessPageId('/m1', 'shared-tool'))!;
     assert.equal(onPage.attrs['aria-label'], 'Open shared-tool (team-one) in Plugin marketplaces');
@@ -360,6 +360,22 @@ test('A tool’s Plugins tab switch is its copy’s own state there, and its Off
     offSw.click();
     await turnsAsked(2);
     assert.deepEqual(turnedPlugins, [['/m1', 'shared-tool', 'tool-off', 'claude-cli'], ['/m4', 'native-off', 'let-in', 'claude-cli']]);
+  } finally { drop(() => true); resetMarket(); }
+});
+
+test('Copilot CLI’s Plugins tab switch on a copy it loads live from the marketplace’s folder says that folder stays when it is turned off', () => {
+  resetMarket();
+  drop(() => true);
+  app.home = makeHome({ managed: ['copilot-cli'] });
+  Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'plugins', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  putPageData(market.read, { home: '/home', canWrite: true, tools: ['copilot-cli'], clis: { 'copilot-cli': true }, marketplaces: [mkMarket('/m5', 'team-five', [{ name: 'live-kit', description: 'Live.' }], {
+    'live-kit': { 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/m5/plugins/live-kit', live: true } },
+  }, {
+    'live-kit': { entry: { id: 'e5', source: '/m5', marketName: 'team-five', plugin: 'live-kit', on: true, except: [] }, tools: { 'copilot-cli': { wanted: true, has: 'whole', takes: true } } },
+  })] } as unknown as PluginsView);
+  try {
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, harnessSwitchId('/m5', 'live-kit'))!.attrs.title, 'Turns it off in Copilot CLI; its marketplace folder stays in place. Undo turns it on.');
   } finally { drop(() => true); resetMarket(); }
 });
 
