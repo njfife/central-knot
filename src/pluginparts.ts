@@ -378,15 +378,23 @@ export function updateOps(view: PluginsView, entry: MarketplaceView, plugin: Plu
 }
 
 /**
- * Update for these ops; a click runs them at once. Its label names the tools the plugin is updated in whole ("Update in Claude
- * Code"; past two counted, each named in its accessible name) and its items as "Library items" ("Update plugin (Claude Code) and
- * Library items", "Update Library items"), never the tools their read runs in: updateOps picks one item tool even where none holds
- * them, and they reach wherever each is placed. `itemRow`: an item's row on a plugin's page, where a whole update alone says
- * "Update whole plugin in …" (the click never updates this item alone); `row`: on a list row; `icon`: the refresh icon in the link.
+ * What an update's ops reach, as every word of it says (updateButton, pluginspage.ts updateAllTitle): the tools the plugin is
+ * updated in whole, by name, and whether its Library items are read again; never the tools that read runs in: updateOps picks one
+ * item tool even where none holds them, and they reach wherever each is placed.
+ */
+export function updateReach(ops: PluginOp[]): { whole: string[]; items: boolean } {
+  return { whole: [...new Set(ops.filter(op => op.action === 'update').map(op => names[op.tool]))], items: ops.some(op => op.action === 'update-items') };
+}
+
+/**
+ * Update for these ops (updateReach); a click runs them at once. Its label names the tools the plugin is updated in whole
+ * ("Update in Claude Code"; past two counted, each named in its accessible name) and its items as "Library items" ("Update
+ * plugin (Claude Code) and Library items", "Update Library items"). `itemRow`: an item's row on a plugin's page, where a whole
+ * update alone says "Update whole plugin in …" (the click never updates this item alone); `row`: on a list row; `icon`: the
+ * refresh icon in the link.
  */
 export function updateButton(ops: PluginOp[], id: string, { row = false, itemRow = false, disabled = false, icon: showIcon = !row }: { row?: boolean; itemRow?: boolean; disabled?: boolean; icon?: boolean } = {}) {
-  const wholeTools = [...new Set(ops.filter(op => op.action === 'update').map(op => names[op.tool]))];
-  const whole = andList(wholeTools), items = ops.some(op => op.action === 'update-items');
+  const { whole: wholeTools, items } = updateReach(ops), whole = andList(wholeTools);
   const title = [whole && `Updates it in ${whole} now. An update can’t be undone.`, items && 'Brings its Library items up to date from the plugin now; History can undo each.'];
   // Beside Library items two whole tools are counted too, so the label never has two "and"s.
   const counted = wholeTools.length > (items ? 1 : 2), where = counted ? `${wholeTools.length} tools` : whole;

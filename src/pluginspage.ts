@@ -15,7 +15,7 @@ import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
 import { pluginPage } from './pluginpage.ts';
-import { addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateButton, updateOps, versionNote } from './pluginparts.ts';
+import { addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateButton, updateOps, updateReach, versionNote } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type PluginOp, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
@@ -410,8 +410,9 @@ function filters(view: PluginsView, entry: MarketplaceView): HTMLElement | null 
 
 /** The Plugin heading's card where a switch can act (in Select, or where none can, no box can be ticked, so none of this is said). */
 const SWITCH_LINES = [
-  'Switch: On turns it on in each tool it isn’t kept out of (its items, in item-only tools); Off turns it off where a tool can switch it, kept installed where the tool allows.',
-  'Whole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported.',
+  'On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.',
+  'Off: off everywhere it’s on; it stays installed where a tool allows.',
+  'Whole plugin (plugin tools): tick to install or turn on; untick to turn off.',
   'Plugin items (item-only tools): tick to put items in; untick to take them out.',
 ];
 const columnsInfo = (tools: HarnessId[]) => `Columns: ${tools.map(tool => names[tool]).join(', ')}.`;
@@ -441,7 +442,7 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const allState = sel ? headingState(eligible, sel) : 'false';
   const allHead = (label: string, describedBy?: string) => h('div.ov-managed.plugin-head-all', { role: 'columnheader', 'aria-label': label, 'aria-describedby': describedBy }, 'All');
   // In Select, or where no switch can act: shown wherever there is a key, else only where the heads show icons alone.
-  const columnsMark = () => infoMark('plugin-columns-info', 'Tool columns', card([]));
+  const columnsMark = () => infoMark('plugin-columns-info', key ? 'Plugin' : 'Tool columns', card([]));
   const iconsHelp = () => h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true },
     'Plugin', key ? columnsMark() : h('span.plugin-columns-only-icons', {}, columnsMark()));
   const toolRow = h(`div.ov-row${firstItems ? '.plugin-head-row' : '.ov-head'}`, { role: 'row' },
@@ -509,13 +510,17 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
 }
 
 /**
- * Update all's tooltip, before the click: each plugin with the tools it updates in (counted past five), the plugins the filter
- * hides, those whose differing copy it replaces, and that an update can't be undone.
+ * Update all's tooltip, before the click: each plugin with what it updates, worded as its Update is (pluginparts.ts updateReach:
+ * the tools it is updated in whole, and its Library items with no tool named; counted past five), the plugins the filter hides,
+ * those whose differing copy it replaces, and that an update can't be undone.
  */
 function updateAllTitle(view: PluginsView, entry: MarketplaceView, behind: PluginView[], shown: PluginView[]): string {
   const opsOf = (plugin: PluginView) => updateOps(view, entry, plugin);
-  const tools = (ops: PluginOp[]) => andList([...new Set(ops.map(op => op.tool))].map(tool => names[tool]));
-  const runs = behind.length > 5 ? `${plural(behind.length, 'plugin')} in ${tools(behind.flatMap(opsOf))}` : andList(behind.map(plugin => `${plugin.name} in ${tools(opsOf(plugin))}`));
+  const reach = (name: string, ops: PluginOp[], its = 'its') => {
+    const { whole, items } = updateReach(ops);
+    return !whole.length ? `${name}’s Library items` : `${name} in ${andList(whole)}${items ? ` (and ${its} Library items)` : ''}`;
+  };
+  const runs = behind.length > 5 ? reach(plural(behind.length, 'plugin'), behind.flatMap(opsOf), 'their') : andList(behind.map(plugin => reach(plugin.name, opsOf(plugin))));
   const hidden = behind.filter(plugin => !shown.includes(plugin)).length;
   const differs = (plugin: PluginView) => {
     const detail = shownDetail(pluginKey(entry.source, plugin.name));
@@ -637,7 +642,8 @@ function marketPage(view: PluginsView, entry: MarketplaceView, marketIndex: numb
 /**
  * The key, drawn in the Plugin heading's (?) card: what the marks mean, only for marks on the rows shown (`visible`) that need
  * saying: a check and nothing explain themselves with their tooltips, and an out-of-date row already carries its Update, so the
- * key names a striped switch (outside Select, where switches are drawn) and the rest. Null where none needs words.
+ * key names a striped switch (outside Select, where switches are drawn) and the rest; it asks for a click only where a box can
+ * take one (not in Select, nor where writes are stopped: markCell draws a plain mark). Null where none needs words.
  */
 function legend(view: PluginsView, entry: MarketplaceView, visible: PluginView[], selecting = false) {
   const marks = new Set<ToolMark>(visible.flatMap(plugin => view.tools.map(tool => gridMarkOf(view, entry, plugin, tool, versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name)))).mark)));
@@ -646,7 +652,7 @@ function legend(view: PluginsView, entry: MarketplaceView, visible: PluginView[]
     [['waits'], 'Goes in at the next automatic check', 'cell-waiting', 'clock'],
     [['parts-waiting'], 'Waits to be moved: parts from an earlier version', 'cell-waiting', 'clock'],
     [['not-brought'], 'Not brought by itself: off in a tool’s own settings', 'cell-not-brought', 'circle-off'],
-    [['missing'], selecting ? 'Not in that tool, though on' : 'Not in that tool, though on: click its box to add it', 'cell-differs', 'circle-alert'],
+    [['missing'], selecting || viewStopped(view) ? 'Not in that tool, though on' : 'Not in that tool, though on: click its box to add it', 'cell-differs', 'circle-alert'],
     [['kept-off'], 'Off there, kept installed', 'cell-not-brought', 'unplug'],
     [['stays'], 'Still there, though off or kept out', 'cell-differs.cell-on', 'circle-alert'],
     [['unknown', 'not-known'], 'Unknown: its record can’t be read', 'cell-differs', 'circle-question-mark'],
@@ -670,7 +676,7 @@ function undoButton(alwaysName = false): HTMLElement | null {
   const single = last?.turn ?? (last?.turns?.length === 1 ? last.turns[0] : undefined);
   const plugin = single ? pluginLabel(single.source, single.plugin, [...lastLines(), ...last!.done]) : undefined;
   const tip = isLibraryPrepTurn(last)
-    ? `Sets ${plugin ?? 'this plugin'}’s items in the Library back to before this click: on or off, and in which tools.`
+    ? 'Undo Library changes: back to before this click.'
     : single?.only ? `Puts ${single.only.name} back as it was in ${names[single.only.tool]}.` : undoTitle(back, { plugin, updated });
   const label = last?.undo ? 'Undo the rest' : 'Undo';
   const undo = button({ variant: 'outline', size: 'small', label, ...(detail !== label ? { name: detail } : {}), id: 'plugins-undo', disabled: acting(),

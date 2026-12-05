@@ -10717,9 +10717,8 @@ async function pluginRowsFitFlow() {
   };
   // The Plugin (?) card's lines where a switch can act (pluginspage.ts SWITCH_LINES); Select's and a read-only list's (?) has none
   // of them (no box can be ticked there). Each card ends with the key (legend), read apart by cardShows.
-  const EVERY_CARD_BASE = ['Switch: On turns it on in each tool it isn’t kept out of (its items, in item-only tools); Off turns it off where a tool can switch it, kept installed where the tool allows.',
-    'Whole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported.',
-    'Plugin items (item-only tools): tick to put items in; untick to take them out.'].join('\n');
+  const EVERY_CARD_BASE = ['On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.', 'Off: off everywhere it’s on; it stays installed where a tool allows.',
+    'Whole plugin (plugin tools): tick to install or turn on; untick to turn off.', 'Plugin items (item-only tools): tick to put items in; untick to take them out.'].join('\n');
   const columnsLine = tools => `Columns: ${tools.map(([full]) => full).join(', ')}.`;
   const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // checkCard reads textContent: the lines, then the key's words run together after them.
@@ -14429,7 +14428,7 @@ esac
     return [nameHead?.innerText.trim(), nameHead?.getAttribute('aria-label'), !!head.querySelector('.plugin-head-every, .hint-long, .hint-short, .plugin-hint'), tools];
   })()`), ['Plugin', 'Plugin', false, [[true, 'Claude', 'Claude Code · Installs plugin', 'Claude Code'], [true, 'Pi', 'Pi · Puts items in', 'Pi']]]);
   if (await a.exists('#plugin-switch-info')) {
-    await checkCard(a, 'plugin-switch-info', 'Switch: On turns it on in each tool it isn’t kept out of (its items, in item-only tools); Off turns it off where a tool can switch it, kept installed where the tool allows.\nWhole plugin (plugin tools): tick to install or turn on; untick to turn off, kept installed where supported.\nPlugin items (item-only tools): tick to put items in; untick to take them out.\nColumns: Claude Code, Pi.',
+    await checkCard(a, 'plugin-switch-info', 'On: on in each tool it can go in, except tools you’ve kept it out of. Tools that take no plugins get its items.\nOff: off everywhere it’s on; it stays installed where a tool allows.\nWhole plugin (plugin tools): tick to install or turn on; untick to turn off.\nPlugin items (item-only tools): tick to put items in; untick to take them out.\nColumns: Claude Code, Pi.',
       'Plugin marketplaces’ Plugin (?) card explains On (a tool kept out stays out), Off, tool boxes and column order');
   } else check('Plugin marketplaces’ Plugin (?) info mark exists', false);
   const marks = (plugin = 'issue-tracker') => a.run(`[...document.querySelectorAll('[data-plugin="${plugin}"] .cell-button')].map(cell => cell.dataset.state)`);
@@ -14710,6 +14709,16 @@ esac
   await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await pictures('plugin-switch-list-partial');
   await fitsAtMinimum(a, 'the plugin list with a partial switch');
+  // The key, in the Plugin (?) card, draws the partial switch's stripe (On in some tools): at 860×560 in light.
+  await sizeTo(a, 860, 560);
+  await a.click('#plugin-switch-info');
+  same('with a partial switch on the list, the Plugin (?) card’s key draws its stripe: On in some tools', await a.run(`(() => {
+    const swatch = document.querySelector('#plugin-switch-info-card .plugin-legend .plugin-legend-switch'), box = swatch?.getBoundingClientRect();
+    return [!!swatch?.closest('.legend-item')?.textContent.includes('On in some tools'), !!box && box.width > 0 && box.height > 0];
+  })()`), [true, true]);
+  if (shots) await a.shot('plugins-key-card-stripe-860-light');
+  await a.press('Escape');
+  await fullSize(a);
   // Off, from its page: Claude Code's own switch turns it off there and keeps it installed; Pi stays kept out. What an uninstall
   // would lose (its data folder, the options saved for it, its install record) is the same, byte for byte, after the click and
   // after its Undo.
@@ -14719,8 +14728,8 @@ esac
   writeFileSync(settingsPath, JSON.stringify({ ...jsonOrNothing(settingsPath), pluginConfigs: { [id]: { endpoint: 'https://issues.example.test' } } }));
   const kept = () => ({ files: Object.entries(treeOf(join(home, '.claude/plugins'))).filter(([path]) => /^(data\/|installed_plugins\.json$)/.test(path.replaceAll('\\', '/'))).sort(), options: jsonOrNothing(settingsPath)?.pluginConfigs?.[id] });
   const keptBefore = kept();
-  /** The theme settled: every colour change that ends has ended. */
-  const themeSettled = () => a.run(`Promise.all(document.getAnimations().filter(each => each.effect?.getTiming().iterations !== Infinity).map(each => each.finished)).then(() => true)`);
+  /** The theme settled: every colour change that ends has ended (one cancelled on the way, by a restyle under load, counts as ended). */
+  const themeSettled = () => a.run(`Promise.all(document.getAnimations().filter(each => each.effect?.getTiming().iterations !== Infinity).map(each => each.finished.catch(() => true))).then(() => true)`);
   /** With --shots: the plugin's page as it is, at 860 with the sidebar open and at 1316, light and dark, each once its theme has settled. */
   const keptShots = async name => {
     if (!shots) return;
@@ -16811,7 +16820,7 @@ async function foundOwnCopyPage() {
   same('solo own copy: box stays compact with Has its own solo, band says the clash once with Library save and no duplicate problem line, Whole plugin switch stays Off and unstriped, and Undo keeps Undo Library changes accessible name and tooltip',
     [readNow(piSoloPath), await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'), await a.exists(soloBtn), (await kitOnlySwitch()).slice(0, 2),
       await a.text('#plugins-result .toolbar-result-text'), await a.exists('.plugin-problems'), await a.text('#plugins-undo'), await a.run(`document.querySelector('#plugins-undo')?.getAttribute('aria-label') ?? ''`), await a.run(`document.querySelector('#plugins-undo')?.title ?? ''`), await soloLibOn()],
-    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. kit-only’s solo is in the Library.', false, 'Undo', 'Undo Library changes', 'Sets kit-only’s items in the Library back to before this click: on or off, and in which tools.', true]);
+    [piSoloMine, 'Has its own solo', [], [], true, ['false', false], 'kit-only didn’t go into Pi: Pi has its own solo. kit-only’s solo is in the Library.', false, 'Undo', 'Undo Library changes', 'Undo Library changes: back to before this click.', true]);
   const clashFitsRow = () => a.run(`(() => {
     const btn = document.querySelector(${JSON.stringify(soloBtn)});
     const meta = btn?.closest('.plugin-part-meta'), row = btn?.closest('li'), grid = row?.closest('.plugin-grid');
