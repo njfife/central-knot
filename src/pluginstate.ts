@@ -28,7 +28,7 @@
 // The marketplaces list's single open inline parts fold lives on `market.fold` (`PluginFold`), checked and cleared in one place
 // (`activeFold`) across visit/page/marketplace/tab/row changes, toggled by `togglePluginFold`, and read through `readPluginDetail`
 // and `hasCurrentDetail`.
-import { acting, actionPlace, harnessTabShown, noteMove, outcomeAt, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, tellAt, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
+import { acting, actionPlace, harnessTabShown, noteMove, outcomeAt, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileUseLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, tellAt, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
 import { scrollIntoBox } from './dom.ts';
 import { pluginReloads, reloadAdvice, settleReloads, type ReloadAdvice, type ReloadChange, type ReloadItem } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Turn } from './clicklist.ts';
@@ -344,10 +344,10 @@ function readShown(): void {
 /**
  * Every new view of the marketplaces ends here. An action's view replaces the page's data (and a read still on its way
  * is dropped as older); a missing view keeps what was there. Then where the person is is checked against it, and what the
- * place on screen shows is read.
+ * place on screen shows is read. `local`: the view was read for a read-only page (wantView), as an action's read after one is.
  */
-function showView(view?: PluginsView | null): void {
-  if (view) { viewLocal = false; putPageData(market.read, view); }
+function showView(view?: PluginsView | null, local = false): void {
+  if (view) { viewLocal = local; putPageData(market.read, view); }
   settleView();
 }
 
@@ -494,7 +494,7 @@ function act(activity: MarketActivity, work: () => Promise<string | void>) {
       const said = await work();
       if (said === undefined) return;
       const last = runs.get(started);
-      const profileLine = last?.done.some(step => succeeded(step.report)) ? profileEndedLine() : undefined;
+      const profileLine = last?.done.some(step => succeeded(step.report)) ? profileUseLine() : undefined;
       if (last && profileLine) last.profileLine = profileLine;
       const display = runDisplay(started);
       announce([said, profileLine].filter(Boolean).join(' '), showsPluginsResult(started) && !problems.get(started) && !last?.notes?.length && !last?.stops?.length && (canUndo(started) || !!profileLine || (consequentialRun(last) && !display.elsewhere && display.shown)));
@@ -751,15 +751,18 @@ export async function turnPluginsBulk(entry: MarketplaceView, plugins: PluginVie
   });
 }
 
-/** What each tool now has changed: the home first (app.ts readHomeOnce), then the marketplaces for the returned home's readId. Returns true when both reads succeeded. */
+/**
+ * What each tool now has changed: the home first (app.ts readHomeOnce), then the marketplaces for the returned home's readId, read
+ * as the page's view was (`viewLocal`). Returns true when both reads succeeded.
+ */
 async function readAgain(): Promise<boolean> {
   // The item lists show what plugins bring, each with its switch in each tool, and a plugin's items in Pi, OpenCode and Antigravity: every
   // plugin change is seen there (and where it came from) at once.
   const homeOk = await readHomeOnce();
-  const readId = app.home?.readId;
-  const view = await api().plugins(false, readId).catch(() => null);
+  const readId = app.home?.readId, local = viewLocal;
+  const view = await api().plugins(false, readId, local).catch(() => null);
   viewFor = readId;
-  if (view) showView(view);
+  if (view) showView(view, local);
   else failPageData(market.read);
   return homeOk && !!view;
 }
@@ -859,7 +862,7 @@ function aimWords(what: PluginTurn, tool?: HarnessId, only?: OnlyRun): PluginCli
   if (only) return { waiting: `Waiting to put ${only.name} in ${toolNames[only.tool]}`, running: `Putting ${only.name} in ${toolNames[only.tool]}…` };
   const name = tool ? ` ${toolNames[tool]}` : '';
   const [to, doing] = { on: ['turn on', 'Turning on'], off: ['turn off', 'Turning off'], add: ['add', 'Adding'], 'keep-out': ['turn off in', 'Turning off in'], 'let-in': ['turn on in', 'Turning on in'],
-    uninstall: ['uninstall from', 'Uninstalling from'] }[what];
+    uninstall: ['uninstall from', 'Uninstalling from'], 'tool-off': ['turn off in', 'Turning off in'] }[what];
   return { waiting: `Waiting to ${to}${name}`, running: `${doing}${name}…` };
 }
 
@@ -883,7 +886,7 @@ function runEnded(): void {
   const withNotIn = (list: ResultLine[]) => list.map(line => (line.ok && notIn(line).length ? { ...line, text: `${line.text}, not in ${andList(notIn(line))}` } : line));
   const failed = [...new Map(lines.filter(line => !line.ok && !went.has(scopeKey(line))).map(line => [scopeKey(line), line.only ? `${label(line)} (${line.only.name})` : label(line)])).values()];
   const did = ran.some(click => click.ran?.done.some(step => succeeded(step.report)));
-  const profileLine = last && did ? profileEndedLine(lastRan!.run.before) : undefined;
+  const profileLine = last && did ? profileUseLine(lastRan!.run.before) : undefined;
   if (last) last.profileLine = profileLine;
   const clickName = (click: PluginClick) => {
     if (click.only) return `${click.only.name} in ${toolNames[click.only.tool]}`;
@@ -972,9 +975,10 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
     announce(result.stopped ?? (said ? `${said}${note}` : `Nothing changed for ${nothing}.`), showsPluginsResult(click.place) && !result.stopped && !(note && display.elsewhere) && display.shown);
   }
   rerender();
-  const next = await api().plugins().catch(() => null);
+  // Read again as the page's view was: one read for a read-only page (the hooks page's) writes nothing, a first plugins record included.
+  const local = viewLocal, next = await api().plugins(false, undefined, local).catch(() => null);
   viewFor = app.home?.readId;
-  if (next) showView(next);
+  if (next) showView(next, local);
   else failPageData(market.read);
 }
 
@@ -1516,7 +1520,7 @@ async function runLine(click: LineClick): Promise<void> {
  */
 function sayResult(result: LineResult, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string): void {
   const stale = resultLines(done).filter(line => line.staleMarketplace), words = [result.words, ...staleMarketplaceNotes(stale)].filter(Boolean).join(' ');
-  const profileLine = check.checkProfile === false ? undefined : profileEndedLine(check.before);
+  const profileLine = check.checkProfile === false ? undefined : profileUseLine(check.before);
   const stored: LineResult = { ...result, words, ...(profileLine ? { profileLine } : {}) };
   results = [...results.filter(each => !samePluginTarget(each.aim, result.aim)), stored];
   rerender();

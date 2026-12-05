@@ -3,7 +3,7 @@
 // click each action runs: tests/agents.test.ts and tests/agentswalk.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canUndoBatch, choiceUndoWords, doneWords, entriesNow, entryKind, everythingAction, everythingDone, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
+import { canUndoBatch, choiceUndoWords, doneWords, reversedWords, entriesNow, entryKind, everythingAction, everythingDone, everythingPlan, everythingSentence, libraryAction, libraryEntry, librarySentence, overClause, restorePlan, restoresAddition, stillAdded, undoesAddition, undoneAddedWords, versionChoices, whoseVersion, type ItemNow } from '../src/historyactions.ts';
 import { libraryWords } from '../src/libraryrow.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
 import type { HarnessId, HistoryEvent, HomeView, LibraryFacts } from '../src/types.ts';
@@ -202,7 +202,11 @@ test('A deletion offers Restore while the agent is deleted; every other entry of
 
 test('An entry whose action was used offers nothing, and its row says what became of it', () => {
   assert.equal(offered(entry({ kind: 'off', undoneBy: 'later' }), item({ on: false })), undefined);
-  assert.deepEqual(['off', 'on', 'deleted', 'edit'].map(kind => doneWords(entry({ kind: kind as 'off' }))), ['Turned on since', 'Turned off since', 'Restored', 'Undone']);
+  // Reversed from History, by its own action: Restored for a deletion, Undone for every other entry, a switch's too.
+  assert.deepEqual(['off', 'on', 'deleted', 'edit'].map(kind => doneWords(entry({ kind: kind as 'off' }))), ['Undone', 'Undone', 'Restored', 'Undone']);
+  assert.deepEqual((['off', 'on'] as const).map(kind => doneWords(entry({ kind, cause: 'switch', exceptOnly: true, wasExcept: ['codex-cli'], nowExcept: ['pi-cli'] }))), ['Undone', 'Undone']);
+  // Reversed by a later, separate switch (historypage.ts supersededSwitch): Turned back on, or off.
+  assert.deepEqual((['off', 'on'] as const).map(kind => reversedWords(entry({ kind, cause: 'switch' }))), ['Turned back on', 'Turned back off']);
   // A found item taken in, by Add or by Synchronize everything: its action is its Undo.
   assert.deepEqual([doneWords(entry({ kind: 'on', cause: 'found' })), doneWords(entry({ kind: 'on', cause: 'sync-everything' })), doneWords(entry({ kind: 'chosen' }))], ['Undone', 'Undone', 'Undone']);
 });

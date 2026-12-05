@@ -580,6 +580,25 @@ test('History Find does not flash an older row brought to index 0, while keeping
   forgetHistoryFolds();
 });
 
+test('History says every time in minutes, under its day: two rows six seconds apart in one minute both read that minute, and the list’s order says which came first', () => {
+  forgetHistoryFolds();
+  state.page = 'history';
+  state.busy = undefined;
+  state.outcome = undefined;
+  state.home = makeHome(six, six);
+  const today = new Date();
+  const at = (daysAgo: number, seconds: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - daysAgo, 20, 20, seconds).toISOString();
+  const event = (id: string, item: string, when: string): HistoryEvent => ({ id, at: when, key: item, of: 'skill', item, kind: 'on', cause: 'switch', version: 'w', losers: [{ tool: 'codex-cli', hash: '' }], orderProved: true });
+  state.history.state = 'ready';
+  state.history.data = [event('yesterday', 'older-skill', at(1, 0)), event('first', 'draft-rfc', at(0, 51)), event('second', 'notes', at(0, 57))];
+  const page = draw();
+  const rows = page.querySelectorAll('.history-row').map(row => [row.attrs.id, textOf(findNode(row, el => el.classList.contains('history-when')))]);
+  assert.deepEqual(rows.map(([id]) => id), ['history-row-second', 'history-row-first', 'history-row-yesterday'], 'newest first');
+  assert.ok(rows.every(([, when]) => /^\d{1,2}:\d{2}(\s?[AP]M)?$/.test(when!)), `every time in minutes, none to the second: ${JSON.stringify(rows)}`);
+  assert.equal(rows[0]![1], rows[1]![1], 'the two rows in one minute read alike');
+  forgetHistoryFolds();
+});
+
 test('History renders muted status on unmarked reversed whole-item switch rows only, without mutating events or adding .history-undone', () => {
   forgetHistoryFolds();
   state.page = 'history';
@@ -624,8 +643,10 @@ test('History renders muted status on unmarked reversed whole-item switch rows o
     { ...base, id: 'keep-mismatch', key: 'except-pi', item: 'except-pi', kind: 'off', cause: 'switch', wasExcept: ['codex-cli'], nowExcept: [] },
     { ...base, id: 'keep-half-was', key: 'except-none', item: 'except-none', kind: 'off', cause: 'switch', wasExcept: [] },
     { ...base, id: 'keep-half-now', key: 'except-none', item: 'except-none', kind: 'off', cause: 'switch', nowExcept: [] },
-    // Marked Restore keeps .history-undone and its existing label.
+    // A switch reversed by its own action on History is marked .history-undone and says Undone (a later switch's says Turned back on, above).
     { ...base, id: 'marked-off', key: 'now-on', item: 'now-on', kind: 'off', cause: 'switch', undoneBy: 'restore-1' },
+    // A keep-out change in several tools at once, Undone: the item stayed On, so it says Undone, not Turned back on.
+    { ...base, id: 'marked-except-only', key: 'except-codex', item: 'except-codex', kind: 'off', cause: 'switch', exceptOnly: true, wasExcept: ['pi-cli'], nowExcept: ['codex-cli'], undoneBy: 'restore-2' },
   ];
   state.history.state = 'ready';
   state.history.data = events;
@@ -642,8 +663,8 @@ test('History renders muted status on unmarked reversed whole-item switch rows o
   };
 
   for (const [id, expected] of [
-    ['sup-off', { undone: false, done: 'Turned on since', btn: null }],
-    ['sup-on', { undone: false, done: 'Turned off since', btn: null }],
+    ['sup-off', { undone: false, done: 'Turned back on', btn: null }],
+    ['sup-on', { undone: false, done: 'Turned back off', btn: null }],
     ['same-off', { undone: false, done: null, btn: 'Turn it on' }],
     ['same-on', { undone: false, done: null, btn: 'Turn it off' }],
     ['missing-item', { undone: false, done: null, btn: null }],
@@ -654,12 +675,13 @@ test('History renders muted status on unmarked reversed whole-item switch rows o
     ['found-on', { undone: false, done: null, btn: null }],
     ['sync-on', { undone: false, done: null, btn: null }],
     ['took-from-on', { undone: false, done: null, btn: null }],
-    ['keep-match', { undone: false, done: 'Turned on since', btn: null }],
-    ['keep-empty-match', { undone: false, done: 'Turned on since', btn: null }],
+    ['keep-match', { undone: false, done: 'Turned back on', btn: null }],
+    ['keep-empty-match', { undone: false, done: 'Turned back on', btn: null }],
     ['keep-mismatch', { undone: false, done: null, btn: null }],
     ['keep-half-was', { undone: false, done: null, btn: null }],
     ['keep-half-now', { undone: false, done: null, btn: null }],
-    ['marked-off', { undone: true, done: 'Turned on since', btn: null }],
+    ['marked-off', { undone: true, done: 'Undone', btn: null }],
+    ['marked-except-only', { undone: true, done: 'Undone', btn: null }],
   ] as [string, { undone: boolean; done: string | null; btn: string | null }][]) {
     assert.deepEqual(inspect(id), expected, id);
   }

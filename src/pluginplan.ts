@@ -47,6 +47,12 @@ export interface PluginOp {
   items?: ItemState[];
   /** For items-back: a Put only's (pluginlibrary.ts onlyRun), whose Undo writes in its `tool` alone (itemsBack `writeIn`). */
   alone?: true;
+  /**
+   * The one step of the Undo of an Off from a tool's own page (PluginTurn `tool-off`, marketplaces.ts turn), in its `tool` alone:
+   * a plugin-on (the tool's own setting), which puts back no plugins record, since its Off wrote none; or an items-back, written in
+   * that tool alone (itemsBack `writeIn`).
+   */
+  toolOff?: true;
   /** For items-back: the tools its turn reported on (marketplaces.ts turn), which its Undo reports on; none: every tool with no installer. */
   tools?: HarnessId[];
   /** On a fresh whole-On items-back op: inert main-issued handle for created Library items; only the catalog Undo closure activates it via cleanup-items. */
@@ -410,7 +416,7 @@ export interface LastRun { done: PluginDone[]; undo: boolean; home: string; /** 
   notes?: string[];
   /** The plugins a run that stopped never reached (pluginstate.ts applyPluginOps, turnPluginsBulk, undoTurns). */
   unreached?: { source: string; plugin: string }[];
-  /** Appended app.ts profileEndedLine words (`Everyday · changed`, or profileLeftUse's sentence) when the run ended every profile in use (pluginstate.ts, pluginspage.ts). */
+  /** Appended app.ts profileUseLine words (`Everyday · changed`, or profileLeftUse's or profileCameIntoUse's sentence) when the run ended every profile in use or brought one into use from No profile (pluginstate.ts, pluginspage.ts). */
   profileLine?: string;
   /** Parts turned off with the plugin on Instructions (pluginswitch.ts installedImpact), for the band sentence. */
   also?: string;

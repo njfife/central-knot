@@ -2,7 +2,8 @@
 // segmented strip of installed tools (toolStrip; never lists uninstalled tools). A managed tool shows its tabs (unified with
 // Overview via tally + partsOf), a bar read-problem control to About when needed, and its Manage switch (managecard.ts manageRow)
 // in `.harness-bar`, with the same tables as the Library (matrix.ts tabSwitch), its instruction file, its plugins (carrying the
-// Cowork note on Claude Code), About, and Caught up (matrix.ts caughtUpBand). A left-out tool shows its own page (leftOutPage):
+// Cowork note on Claude Code; each one's switch is its box in that tool, which reads Off where its copy is off there, and its Off is
+// that tool's alone: pluginRow), About, and Caught up (matrix.ts caughtUpBand). A left-out tool shows its own page (leftOutPage):
 // the left-out bar with Left out, its full-width Manage question and file panel, and This harness. Nothing here has its own
 // engine: every change goes through the pages it mirrors, or the switch's toolchoice.ts.
 import { absentKinds, baseDraftTyped, claimWaitingOutcome, forgetHarnessInsUi, noteMove, harnessManaged as managed, harnessPresent, leaveResults, isKind, rerender, shownPath, showPage, state,
@@ -275,7 +276,8 @@ function liveClickRow(source: string, plugin: string, tool: HarnessId) {
  * One active plugin (installed whole in a native tool, or items on in an item-only tool): its name (with marketplace whenever
  * another listed catalog shares its title), recorded version, live click or state line (with an accessible info mark when
  * held/stuck or partial-clash), its Update where this tool's copy is behind (pluginparts.ts updateOps, this tool's alone),
- * Uninstall…, optional quiet Its page, and that tool's switch (pluginstate.ts lineBox).
+ * Uninstall…, optional quiet Its page, and that tool's switch (pluginstate.ts lineBox), whose Off is that tool's alone (PluginTurn
+ * `tool-off`: in a tool that takes plugins, its copy by its own setting, nothing recorded) and whose On ticks its box (`let-in`).
  */
 function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin, tool: HarnessId, hasPluginsPage: boolean) {
   const showMarket = titleShared(entry.source, plugin.name), where = marketWhere(entry);
@@ -299,7 +301,7 @@ function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin,
   const pageLink = hasPluginsPage ? button({ variant: 'link', size: 'small', label: 'Its page', name: `Open ${named} in ${pageNames.plugins}`, id: harnessPageId(entry.source, plugin.name),
     onclick: () => { showPage('plugins'); browse({ source: entry.source, plugin: plugin.name, tab: 'plugins', find: '', category: undefined, hookTool: tool }); } }) : null;
   const control = own ? toggle({ on: own.ticked, partial, label: `${named} in ${names[tool]}`, disabled, attrs: does ? { title: does, 'aria-description': does } : {},
-    id: harnessSwitchId(entry.source, plugin.name), onchange: () => turnPlugin(entry, plugin.name, own.ticked ? 'keep-out' : 'let-in', tool) }) : null;
+    id: harnessSwitchId(entry.source, plugin.name), onchange: () => turnPlugin(entry, plugin.name, own.ticked ? 'tool-off' : 'let-in', tool) }) : null;
   const [uninstall, question] = own ? uninstallControl(entry, plugin, tool, harnessUninstallId(entry.source, plugin.name), own, showMarket) : [null, null];
   // Its id is the row's installed id: two plugins' names joined by a hyphen with their marketplaces' can be one string.
   const updates = market.view?.canWrite ? updateOps(market.view, entry, plugin).filter(op => op.tool === tool) : [];

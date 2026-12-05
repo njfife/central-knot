@@ -281,8 +281,11 @@ export function boxDoes(view: PluginsView, entry: MarketplaceView, plugin: strin
   const where = names[tool];
   const sw = entry.switches?.[plugin];
   const on = !!sw?.entry?.on;
-  const act = asSwitch ? 'turn it on' : 'tick it';
-  if (ticked && takesPlugins(tool)) return `Click to turn ${what} off in ${where}, kept installed: it stays off until you ${act} again. Undo turns it on again.`;
+  // The switch on a tool's Plugins tab turns it off by the tool's own setting (marketplaces.ts turn `tool-off`), which a profile's apply
+  // or the plugin's On can turn on again; Copilot CLI turns off a copy it loads live from the marketplace's folder by uninstalling it.
+  const copy = entry.states[plugin]?.[tool], live = copy?.state === 'installed' && !!copy.live;
+  if (ticked && takesPlugins(tool) && asSwitch) return `Turns it off in ${where}${live ? '; its marketplace folder stays in place' : ', kept installed'}. Undo turns it on.`;
+  if (ticked && takesPlugins(tool)) return `Click to turn ${what} off in ${where}, kept installed: it stays off until you tick it again. Undo turns it on again.`;
   if (ticked) return `Click to turn ${named}’s items off in ${where}. Undo restores what was on.`;
   if (on && mark !== 'kept-off') return `Click to put ${what} in ${where}. Undo takes ${takesPlugins(tool) ? 'it' : 'them'} out again.`;
   // A tick on an Off plugin turns it On where another tool has it in use too (marketplaces.ts turnedEntry): "alone" only where none does.
