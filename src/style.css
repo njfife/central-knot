@@ -2908,36 +2908,28 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-sep { flex: none; height: 1px; margin: 2px 4px; background: var(--line); }
 .pf-menu-head { flex: none; padding: 4px 8px 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
 .pf-menu-row { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; min-width: 0; }
-.pf-menu-row:has(> .pf-menu-changes) { max-height: calc(var(--pf-menu-max) - 10px); grid-template-rows: auto minmax(0, 1fr); }
-/* A tall expanded row gives way to a crowded menu down to its floor (profilespage.ts floorExpandedRow: all but its list, and a few names). */
-.pf-menu-row:has(.pf-menu-changes-tall) { flex: 0 1 auto; min-height: var(--pf-menu-row-floor, min(220px, calc(var(--pf-menu-max) - 10px))); }
 .pf-menu-more { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 28px; min-height: 32px; border-radius: 6px; color: var(--ink-soft); cursor: pointer; }
 .pf-menu-more:hover { background: var(--hover); color: var(--ink); }
 .pf-menu-more:focus-visible { background: var(--hover); outline: 2px solid var(--focus); outline-offset: -2px; }
-.pf-menu-changes { grid-column: 1 / -1; box-sizing: border-box; min-width: 0; min-height: 0; overflow: hidden; margin: 2px 4px 4px 26px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--line); border-radius: 0 6px 6px 0; background: var(--chrome); font-size: 12px; line-height: 16px; }
-.pf-menu-changes-scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; display: flex; flex-direction: column; gap: 6px; }
+.pf-menu-changes { grid-column: 1 / -1; box-sizing: border-box; min-width: 0; margin: 2px 4px 4px 26px; padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--line); border-radius: 0 6px 6px 0; background: var(--chrome); font-size: 12px; line-height: 16px; }
 .pf-menu-changes-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .pf-menu-changes-head { font-size: 11px; line-height: 15px; font-weight: 600; color: var(--ink-soft); }
 .pf-menu-changes-count { font-weight: 400; color: inherit; font-variant-numeric: tabular-nums; }
 .pf-menu-changes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-#status-profile-menu:has(.pf-menu-changes-cols) { width: min(384px, calc(100vw - 24px)); }
-.pf-menu-changes-list.pf-menu-changes-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 12px; }
-/* Two columns: a name is never cut. It keeps one line where it fits, else wraps inside itself; its mark follows on its line when it fits, else under it. */
-.pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item { display: flex; flex-wrap: wrap; align-items: baseline; }
-.pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name { min-width: 0; }
-.pf-menu-change-kind { flex: none; white-space: pre; }
-.pf-menu-change-kept { flex: none; white-space: pre; font-size: 10.5px; }
+.pf-menu-change-kind { white-space: pre; }
+/* Where it stays on (profilespage.ts menuChanges): on its name's line where the pair fits, else whole under it, wrapping only where longer than a line. */
+.pf-menu-change-item > .info-wrap, .pf-menu-changes-more > .info-wrap { max-width: 100%; margin-left: 4px; }
+.info-mark.pf-menu-change-kept { width: auto; height: auto; padding: 0 2px; font: inherit; font-size: 11px; line-height: 16px; text-align: left; white-space: normal; }
 .pf-menu-change-item { min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--ink); }
 .pf-menu-changes-more { flex: none; font-size: 11.5px; color: var(--ink-soft); }
-.pf-menu-changes-note { flex: none; margin: 0; font-size: 11px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
-.pf-menu-changes-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
+/* The menu scrolls, nothing in it does: an expanded row's actions stay at the foot of the menu's view while the row runs past it. */
+.pf-menu-changes-actions { position: sticky; bottom: 0; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-block: 2px 4px; background: var(--chrome); }
 .pf-menu-changes-actions .btn { max-width: 100%; }
 .pf-menu-changes-actions .btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 @media (max-height: 600px) {
   #status-profile-menu .pf-menu-item { min-height: 28px; padding: 4px 8px; }
   #status-profile-menu .pf-menu-more { min-height: 28px; }
   #status-profile-menu .pf-menu-changes { padding: 5px 8px; gap: 4px; }
-  #status-profile-menu .pf-menu-changes-scroll { gap: 4px; }
 }
 
 /* ---------- Harnesses ---------- */
