@@ -128,7 +128,7 @@ function toolFact({ entry, plugin, marketIndex, compareTo }: PageCtx, pageKey: s
     h(`span.plugin-whole-fact${warn ? '.plugin-whole-warn' : ''}`, { title, 'aria-description': title }, warn ? icon('circle-alert', 12) : null, text);
   if (state.state === 'installed') {
     const other = marketplaceVersionNote(state.version, compareTo);
-    if (mark === 'kept-off') return { fact: fact('Off', words), more: other && sentences([words, other]) };
+    if (mark === 'kept-off') return { fact: fact('Off', words), more: other && sentences([`${MARK_WORDS['kept-off']} · ${state.version}`, other]) };
     const stale = copyStale(entry, plugin.name, tool, compareTo, shownDetail(pluginKey(entry.source, plugin.name)));
     const extra = [state.directory ? 'from the Anthropic Directory' : '', stale ? 'differs from the marketplace’s copy' : '',
       state.skillsOff?.length ? `${plural(state.skillsOff.length, 'skill')} off` : ''].filter(Boolean);
@@ -138,9 +138,9 @@ function toolFact({ entry, plugin, marketIndex, compareTo }: PageCtx, pageKey: s
   if (itemsThere(mark, tool)) {
     // As itemsOnWords counts them: those the tool's own settings keep out are not on.
     const items = entry.items?.[plugin.name], out = items?.keptOut?.[tool] ?? 0, on = (items?.on[tool] ?? 0) - out, all = itemsOnWords(entry, plugin.name, tool);
-    // Its hover names them (types.ts PluginItemsView onNames: "1 of 3 on: sql-reviewer (yours)"), as itemsOnWords where none are named.
-    const named = items?.onNames?.[tool]?.filter(each => !each.keptOut).map(each => (each.yours ? `${each.name} (yours)` : each.name));
-    const title = named?.length ? `${on} of ${items?.of[tool] ?? 0} on: ${andList(named.length > 3 ? [...named.slice(0, 3), `${named.length - 3} more`] : named)}` : all;
+    // Its hover names them (types.ts PluginItemsView onNames): "1 of 3 on: sql-reviewer (yours)".
+    const named = (items?.onNames[tool] ?? []).filter(each => !each.keptOut).map(each => (each.yours ? `${each.name} (yours)` : each.name));
+    const title = `${on} of ${items?.of[tool] ?? 0} on: ${andList(named.length > 3 ? [...named.slice(0, 3), `${named.length - 3} more`] : named)}`;
     return { fact: on > 0 ? fact(`${on} of ${items?.of[tool] ?? 0}`, title) : null, more: out ? all : undefined };
   }
   const limits = (mark === 'absent' || mark === 'missing') && components ? limitsIn(tool, components) : [];

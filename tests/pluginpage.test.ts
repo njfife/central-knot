@@ -233,6 +233,7 @@ test('Its items file marks open/close inline panels, Pi’s box counts its items
     states: { trio: {} },
     items: {
       trio: {
+        onNames: { 'pi-cli': [{ name: 'draft' }] },
         lines: [
           { kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: [] },
           { kind: 'skill', key: 'shared-skill', name: 'shared-skill', state: 'linked', on: true, except: ['pi-cli'] },
@@ -254,7 +255,7 @@ test('Its items file marks open/close inline panels, Pi’s box counts its items
     let page = redraw();
 
     // Under the boxes: Pi counts its items (the whole words on hover, no Untick tail); an absent tool says nothing.
-    assert.deepEqual([textOf(factOf(page, 'pi-cli')), factOf(page, 'pi-cli')!.attrs.title], ['1 of 2', '1 of its 2 items is on']);
+    assert.deepEqual([textOf(factOf(page, 'pi-cli')), factOf(page, 'pi-cli')!.attrs.title], ['1 of 2', '1 of 2 on: draft']);
     assert.equal(textOf(wholeCellOf(page, 'antigravity-cli')), '');
     assert.equal(textOf(wholeCellOf(page, 'claude-cli')), '');
 
@@ -341,7 +342,7 @@ test('Its items heading has a (?) saying its lines are Central Knot’s copies, 
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'pair', version: '1.0.0', description: 'Pair', folder: 'plugins/pair' }],
     states: { pair: {} },
-    items: { pair: { lines: [{ kind: 'agent', key: 'checker', name: 'checker', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } },
+    items: { pair: { onNames: {}, lines: [{ kind: 'agent', key: 'checker', name: 'checker', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } },
   };
   const base = baseView(tools, entry);
   const switched = withSwitches(base, entry, { on: true, except: ['claude-cli', 'antigravity-cli'] });
@@ -390,7 +391,7 @@ test('Refused flipInHarness on an item switch still refreshes plugins so clashes
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio', folder: 'plugins/trio' }],
     states: { trio: {} },
-    items: { trio: { lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } },
+    items: { trio: { onNames: {}, lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } },
   };
   const base = baseView(tools, entry);
   const switched = withSwitches(base, entry, { on: true, except: [] });
@@ -727,6 +728,7 @@ test('Unified post-install view omits duplicate .plugin-items-section when all l
     states: { trio: {} },
     items: {
       trio: {
+        onNames: {},
         lines: [
           { kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: ['opencode-cli', 'antigravity-cli'] },
           { kind: 'skill', key: 'off-skill', name: 'off-skill', state: 'linked', on: false, except: [] },
@@ -906,6 +908,7 @@ test('Plugin page handles constructor skill key in empty Library, surfaces front
     ...ctorEntry,
     items: {
       'ctor-kit': {
+        onNames: {},
         lines: [
           { kind: 'skill', key: 'live', name: 'live', state: 'linked', on: true, except: ['opencode-cli', 'antigravity-cli'] },
           { kind: 'mcp', key: 'orphan', name: 'orphan', state: 'linked', on: true, except: ['opencode-cli', 'antigravity-cli'] },
@@ -954,7 +957,7 @@ test('A waiting item’s row carries the page’s own Update beside its words, n
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio.', folder: 'plugins/trio' }],
     states: { trio: {} },
-    items: { trio: { lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'update', on: true, except: [] }, { kind: 'skill', key: 'polish', name: 'polish', state: 'linked', on: true, except: [] }],
+    items: { trio: { onNames: {}, lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'update', on: true, except: [] }, { kind: 'skill', key: 'polish', name: 'polish', state: 'linked', on: true, except: [] }],
       on: { 'pi-cli': 2, 'opencode-cli': 2 }, of: { 'pi-cli': 2, 'opencode-cli': 2 }, ready: true } },
   };
   market.details.set('/markets/team\u0000trio', { reading: false, value: {
@@ -989,7 +992,7 @@ test('Update on a home with no Pi, OpenCode or Antigravity: an item placed alone
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio.', folder: 'plugins/trio' }], states: { trio: {} },
-    items: { trio: { lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'update', on: true, except: [] }], on: {}, of: {}, ready: true } },
+    items: { trio: { onNames: {}, lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'update', on: true, except: [] }], on: {}, of: {}, ready: true } },
   };
   const base = baseView(tools, entry);
   const placed = withSwitches(base, entry, { on: false, except: [...tools] });
@@ -1122,6 +1125,7 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
       ...entry,
       items: {
         'release-helper': {
+          onNames: {},
           lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli', 'antigravity-cli'] }],
           on: { 'pi-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
         },
@@ -1157,6 +1161,7 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
       ...entry,
       items: {
         'release-helper': {
+          onNames: {},
           lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: false, except: [] }],
           on: {}, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
         },
@@ -1185,6 +1190,7 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
       ...entry,
       items: {
         'release-helper': {
+          onNames: {},
           lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: false, except: [] }],
           on: {}, of: {},
         },
@@ -1250,7 +1256,7 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
     // 5a. Degraded `not-brought` line with confirmed linked On Library row + alone['copilot-cli']: render & click share the same rule.
     const notBroughtEntry: MarketplaceView = {
       ...entry,
-      items: { 'release-helper': { lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'not-brought', why: 'SKILL.md unreadable' }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } },
+      items: { 'release-helper': { onNames: {}, lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'not-brought', why: 'SKILL.md unreadable' }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } },
     };
     const nbBase = baseView(tools, notBroughtEntry);
     const nbSw = withSwitches(nbBase, notBroughtEntry, { on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli'] });
@@ -1390,6 +1396,7 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
       ...entry,
       items: {
         'release-helper': {
+          onNames: {},
           lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli', 'antigravity-cli'] }],
           on: { 'pi-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
           clashes: [{ tool: 'copilot-cli', kind: 'skill', key: 'release-notes', name: 'release-notes', clash: 'own' }],
@@ -1564,7 +1571,7 @@ test('Outdated detail toolBox uses normal green cell-synced check visual while h
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'issue-tracker', version: '2.0.0', description: 'Issues.', folder: 'plugins/issue-tracker' }],
     states: { 'issue-tracker': { 'claude-cli': { state: 'installed', version: '1.9.0', path: '/tmp/c' } } },
-    items: { 'issue-tracker': { lines: [{ kind: 'skill', key: 'triage', name: 'triage', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } },
+    items: { 'issue-tracker': { onNames: {}, lines: [{ kind: 'skill', key: 'triage', name: 'triage', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } },
   };
   const base = baseView(tools, entry);
   const switched = withSwitches(base, entry, { on: true, except: [] });
@@ -1634,6 +1641,7 @@ test('Unified plugin rows hide Open in the Library and Library [file] mark only 
     states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
     items: {
       kit: {
+        onNames: {},
         lines: [
           { kind: 'skill', key: 'staged-sib', name: 'staged-sib', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], stagedByPutOnly: true },
           { kind: 'skill', key: 'staged-upd', name: 'staged-upd', state: 'update', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], stagedByPutOnly: true },
@@ -1741,6 +1749,7 @@ test('Its items loading fallback hides live Library name link and [file] mark fo
     states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
     items: {
       kit: {
+        onNames: {},
         lines: [
           { kind: 'skill', key: 'staged-sib', name: 'staged-sib', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], stagedByPutOnly: true },
           { kind: 'skill', key: 'staged-rem', name: 'staged-rem', state: 'removed', stagedByPutOnly: true },
@@ -1803,6 +1812,7 @@ test('Honest master switch stays Off/unstriped on zero-placement Pi clash, unkno
       states: { 'audit-kit': {} },
       items: {
         'audit-kit': {
+          onNames: {},
           lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'not-brought', why: 'you keep your own' }],
           on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 },
           yours: { 'pi-cli': [{ kind: 'skill', key: 'audit-check', name: 'audit-check' }] },
@@ -1838,13 +1848,13 @@ test('Honest master switch stays Off/unstriped on zero-placement Pi clash, unkno
 
     // 3. Items all excluded by Pi settings vs one real item beside exclusions.
     setup(tools);
-    const allExcluded: MarketplaceView = { ...clashEntry, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 2 }, of: { 'pi-cli': 2 } } } };
+    const allExcluded: MarketplaceView = { ...clashEntry, items: { 'audit-kit': { onNames: {}, lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 2 }, of: { 'pi-cli': 2 } } } };
     const b3 = baseView(tools, allExcluded);
     const sw3 = withSwitches(b3, allExcluded, { on: true, except: ['claude-cli'] });
     const v3 = { ...b3, marketplaces: [sw3] };
     assert.equal(findById(renderPage(v3, sw3), 'pswitch-page-0-audit-kit')!.attrs['aria-checked'], 'false', 'all items kept out by tool settings -> Off');
 
-    const oneReal: MarketplaceView = { ...clashEntry, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } } };
+    const oneReal: MarketplaceView = { ...clashEntry, items: { 'audit-kit': { onNames: {}, lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } } };
     const b3b = baseView(tools, oneReal);
     const sw3b = withSwitches(b3b, oneReal, { on: true, except: ['claude-cli'] });
     const v3b = { ...b3b, marketplaces: [sw3b] };
@@ -1869,7 +1879,7 @@ test('Honest master switch stays Off/unstriped on zero-placement Pi clash, unkno
 
     // 6. Put-only Off record with a placed item -> Off.
     setup(tools);
-    const putOnlyOff: MarketplaceView = { ...clashEntry, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } } };
+    const putOnlyOff: MarketplaceView = { ...clashEntry, items: { 'audit-kit': { onNames: {}, lines: [], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 } } } };
     const b6 = baseView(tools, putOnlyOff);
     const sw6 = withSwitches(b6, putOnlyOff, { on: false, except: ['claude-cli', 'pi-cli'] });
     const v6 = { ...b6, marketplaces: [sw6] };
@@ -1906,6 +1916,7 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
     states: { 'audit-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c', off: true }, 'copilot-cli': { state: 'not-installed' }, 'codex-cli': { state: 'not-installed' } } },
     items: {
       'audit-kit': {
+        onNames: { 'pi-cli': [{ name: 'audit-check' }] },
         lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'linked', on: true, except: ['opencode-cli', 'antigravity-cli'] }],
         on: { 'pi-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
       },
@@ -2048,9 +2059,9 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
 
   // 5. Singular 1-of-1 count ("Its item is on", no trailing period) while keeping 1-of-2 and tooltip location suffix + keep-out wording.
   const piFact = factOf(page, 'pi-cli')!;
-  assert.deepEqual([textOf(piFact), piFact.attrs.title], ['1 of 1', 'Its item is on'], 'counted under Pi’s box, the singular words on its hover');
+  assert.deepEqual([textOf(piFact), piFact.attrs.title], ['1 of 1', '1 of 1 on: audit-check'], 'counted under Pi’s box, named on its hover');
   assert.equal(itemsOnWords(switched, 'audit-kit', 'pi-cli', ' there'), 'Its item is on there');
-  const twoItemsEntry: MarketplaceView = { ...switched, items: { 'audit-kit': { lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } } };
+  const twoItemsEntry: MarketplaceView = { ...switched, items: { 'audit-kit': { onNames: {}, lines: [], on: { 'pi-cli': 2 }, keptOut: { 'pi-cli': 1 }, of: { 'pi-cli': 2 } } } };
   assert.equal(itemsOnWords(twoItemsEntry, 'audit-kit', 'pi-cli'), '1 of its 2 items is on (Pi’s own settings keep 1 out)');
 
   // 6. Unified row has no separate .row-file-btn (Library copy lives inside the single [📄] reader).
@@ -2358,6 +2369,7 @@ test('Plugin page: the Whole plugin row anchors its cards, clash button uses "Us
     },
     items: {
       rel: {
+        onNames: { 'pi-cli': [{ name: 'alpha' }, { name: 'beta' }], 'opencode-cli': [{ name: 'beta' }] },
         on: { 'pi-cli': 2, 'opencode-cli': 1 },
         of: { 'pi-cli': 2, 'opencode-cli': 2 },
         clashes: [{ tool: 'opencode-cli', kind: 'skill', key: 'alpha', name: 'alpha', clash: 'own' }],
@@ -2400,7 +2412,7 @@ test('Plugin page: the Whole plugin row anchors its cards, clash button uses "Us
   // Marketplace has 0.5.0 is in the row's (i) for kept-off (Claude), stays (Copilot), AND box.line override (Codex), each once.
   const lineOf = (name: string) => cardLines(page, 'pwhy-whole-0-rel').find(line => line.startsWith(`${name}: `)) ?? '';
   assert.deepEqual(['Claude Code', 'Copilot CLI', 'Codex'].map(name => lineOf(name).match(/Marketplace has 0\.5\.0/g)?.length), [1, 1, 1]);
-  assert.equal(lineOf('Claude Code'), 'Claude Code: Off in Claude Code: still installed at 0.4.1, with its data and settings. Marketplace has 0.5.0.');
+  assert.equal(lineOf('Claude Code'), 'Claude Code: Off, kept installed · 0.4.1. Marketplace has 0.5.0.');
   assert.equal(lineOf('Copilot CLI'), 'Copilot CLI: Still installed. Marketplace has 0.5.0.');
   assert.match(lineOf('Codex'), /^Codex: No Codex command-line tool here\. .+ Marketplace has 0\.5\.0\.$/);
 
@@ -2414,9 +2426,9 @@ test('Plugin page: the Whole plugin row anchors its cards, clash button uses "Us
   assert.match(textOf(page), /Instruction files \(1\), not read by themselves/);
   assert.doesNotMatch(textOf(page), /read by no tool/);
 
-  // All items on and partial counts: counted under the box, the whole words (no trailing period, no Untick tail) on its hover.
-  assert.deepEqual([textOf(factOf(page, 'pi-cli')), factOf(page, 'pi-cli')!.attrs.title], ['2 of 2', '2 of its 2 items are on']);
-  assert.deepEqual([textOf(factOf(page, 'opencode-cli')), factOf(page, 'opencode-cli')!.attrs.title], ['1 of 2', '1 of its 2 items is on']);
+  // All items on and partial counts: counted under the box, their names on its hover (no Untick tail anywhere in the row).
+  assert.deepEqual([textOf(factOf(page, 'pi-cli')), factOf(page, 'pi-cli')!.attrs.title], ['2 of 2', '2 of 2 on: alpha and beta']);
+  assert.deepEqual([textOf(factOf(page, 'opencode-cli')), factOf(page, 'opencode-cli')!.attrs.title], ['1 of 2', '1 of 2 on: beta']);
   assert.doesNotMatch(textOf(wholeRowOf(page)), /Untick to turn its items off here/);
 
   // Instructions-only panel hint shortened to "No tool reads these files by itself.".
@@ -2440,6 +2452,7 @@ test('Plugin page file rows: differing-copy warning sits outside file toggle bes
     },
     items: {
       tracker: {
+        onNames: {},
         on: { 'pi-cli': 1 },
         of: { 'pi-cli': 2 },
         ready: true,
@@ -2514,6 +2527,7 @@ test('Plugin page item switch: toggling a linked item uses "<item>: taken out of
     states: { kit: {} },
     items: {
       kit: {
+        onNames: {},
         on: { 'pi-cli': 1 },
         of: { 'pi-cli': 1 },
         lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'linked', except: [] }],
@@ -2572,6 +2586,7 @@ test('Clash box states kept-version consequence on the page, Use the plugin’s 
     states: { 'audit-kit': {} },
     items: {
       'audit-kit': {
+        onNames: {},
         on: { 'pi-cli': 0, 'opencode-cli': 0 },
         of: { 'pi-cli': 1, 'opencode-cli': 1 },
         lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli'] }],
@@ -2702,6 +2717,7 @@ test('Last-list checks: clash consequence sits on the clashing item row with con
     states: { 'kit-own': {} },
     items: {
       'kit-own': {
+        onNames: {},
         on: { 'pi-cli': 1, 'opencode-cli': 2 },
         of: { 'pi-cli': 2, 'opencode-cli': 2 },
         lines: [
@@ -2764,6 +2780,7 @@ test('Last-list checks: clash consequence sits on the clashing item row with con
     states: { 'audit-kit': {} },
     items: {
       'audit-kit': {
+        onNames: {},
         on: { 'pi-cli': 0, 'opencode-cli': 0 },
         of: { 'pi-cli': 1, 'opencode-cli': 1 },
         lines: [{ kind: 'skill', key: 'tdd', name: 'tdd', state: 'linked', on: true, except: ['pi-cli'] }],
@@ -2809,7 +2826,7 @@ test('Last-list checks: clash consequence sits on the clashing item row with con
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'kit-alone', version: '1.0.0', description: 'Alone.', folder: 'plugins/kit-alone', components: { ...comp, skills: 1, agents: 0 } }],
     states: { 'kit-alone': {} },
-    items: { 'kit-alone': { on: { 'pi-cli': 0, 'opencode-cli': 0 }, of: { 'pi-cli': 1, 'opencode-cli': 1 }, lines: [{ kind: 'skill', key: 'solo', name: 'solo', state: 'linked', on: false, except: [] }] } },
+    items: { 'kit-alone': { onNames: {}, on: { 'pi-cli': 0, 'opencode-cli': 0 }, of: { 'pi-cli': 1, 'opencode-cli': 1 }, lines: [{ kind: 'skill', key: 'solo', name: 'solo', state: 'linked', on: false, except: [] }] } },
   };
   const av0 = baseView(tools, aloneEntry);
   const asw0 = withSwitches(av0, aloneEntry, { on: false, except: [] });
@@ -3151,6 +3168,7 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
       states: { 'clash-kit': {} },
       items: {
         'clash-kit': {
+          onNames: {},
           on: { 'pi-cli': 1, 'opencode-cli': 0, 'antigravity-cli': 1 },
           of: { 'pi-cli': 2, 'opencode-cli': 2, 'antigravity-cli': 2 },
           lines: [{ kind: 'skill', key: 'tdd', name: 'tdd', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli'] }],
@@ -3220,6 +3238,7 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
       states: { 'fb-kit': {} },
       items: {
         'fb-kit': {
+          onNames: {},
           on: { 'opencode-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1 },
           lines: [{ kind: 'agent', key: 'audit', name: 'audit', state: 'linked', on: true, except: ['pi-cli'] }],
           clashes: [{ tool: 'pi-cli', kind: 'agent', key: 'audit', name: 'audit', clash: 'own' }],
@@ -3655,6 +3674,7 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
       },
       items: {
         'rel-kit': {
+          onNames: {},
           on: { 'opencode-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
           lines: [
             { kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: true, except: ['pi-cli', 'antigravity-cli'] },
@@ -3688,7 +3708,7 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
       source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
       plugins: [{ name: 'cmd-kit', version: '1.0.0', description: 'Cmd.', folder: 'plugins/cmd-kit' }],
       states: { 'cmd-kit': {} },
-      items: { 'cmd-kit': { on: { 'opencode-cli': 1 }, of: { 'opencode-cli': 1 }, lines: [{ kind: 'skill', key: 'orphan-item', name: 'orphan-item', state: 'linked', on: true, except: [] }] } },
+      items: { 'cmd-kit': { onNames: {}, on: { 'opencode-cli': 1 }, of: { 'opencode-cli': 1 }, lines: [{ kind: 'skill', key: 'orphan-item', name: 'orphan-item', state: 'linked', on: true, except: [] }] } },
     };
     const cmdB = baseView(allTools, cmdEntry);
     const cmdSw = withSwitches(cmdB, cmdEntry, { on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'antigravity-cli'] });
@@ -3702,6 +3722,7 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
       states: { 'broken-kit': {} },
       items: {
         'broken-kit': {
+          onNames: {},
           problem: 'Its files can’t be read.',
           on: { 'opencode-cli': 1 }, of: { 'opencode-cli': 1 },
           lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: true, except: [] }],
@@ -4090,6 +4111,7 @@ test('Switching copy selector on an earlier open preview updates which reader vi
     states: { rel: {} },
     items: {
       rel: {
+        onNames: {},
         lines: [
           { kind: 'skill', key: 'first-skill', name: 'first-skill', state: 'linked', on: true, except: [] },
           { kind: 'skill', key: 'second-skill', name: 'second-skill', state: 'linked', on: true, except: [] },
@@ -4246,6 +4268,7 @@ test('Update-waiting unified rows omit redundant waiting note when Library updat
     states: { rel: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
     items: {
       rel: {
+        onNames: {},
         lines: [
           { kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'update', on: true, except: [] },
           { kind: 'skill', key: 'single-copy', name: 'single-copy', state: 'linked', on: true, except: [] },
@@ -4456,6 +4479,7 @@ test('Hooks-only plugin page shows Hooks only wording in item-only tools across 
     swEntry: { on: true, except: [] },
     notIn: {
       'sprint-brief': {
+        onNames: {},
         lines: [], on: { 'pi-cli': 0, 'opencode-cli': 0, 'antigravity-cli': 0 }, of: { 'pi-cli': 0, 'opencode-cli': 0, 'antigravity-cli': 0 },
         notIn: {
           'pi-cli': { reasons: notInWhy('pi-cli', 'sprint-brief', []), tickHelps: false },
@@ -4501,7 +4525,7 @@ test('Plugin page renders a not-known dash (no live switch) for an On plugin-lin
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'trio', version: '1.0.0', description: 'Trio', folder: 'plugins/trio' }],
     states: { trio: {} },
-    items: { trio: { lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 } } },
+    items: { trio: { onNames: {}, lines: [{ kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: [] }], on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 } } },
   };
   const base = baseView(tools, entry);
   const switched = withSwitches(base, entry, { on: true, except: [] });
@@ -4675,6 +4699,7 @@ test('Plugin page embedded Library copy deduplicates .file-open-head across sing
     states: { 'dedup-kit': {} },
     items: {
       'dedup-kit': {
+        onNames: {},
         lines: [
           { kind: 'skill', key: 'single-skill', name: 'single-skill', state: 'linked', on: true, except: [] },
           { kind: 'skill', key: 'multi-skill', name: 'multi-skill', state: 'linked', on: true, except: [] },
@@ -4803,7 +4828,7 @@ test('Plugin page focus rescue: a keyboard’s move onto a control the sticky It
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'rel', version: '1.0.0', description: 'Rel.', folder: 'plugins/rel' }],
     states: { rel: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
-    items: { rel: { on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, lines: [{ kind: 'skill', key: 'notes', name: 'notes', state: 'linked', on: true, except: [] }] } },
+    items: { rel: { onNames: {}, on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, lines: [{ kind: 'skill', key: 'notes', name: 'notes', state: 'linked', on: true, except: [] }] } },
   };
   market.details.set('/markets/team\u0000rel', {
     reading: false,
@@ -5033,7 +5058,7 @@ test('the residual Its items grid takes the row when it is the first grid and ha
       source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
       plugins: [{ name: 'doc-kit', version: '1.0.0', description: 'Docs.', folder: 'plugins/doc-kit' }],
       states: { 'doc-kit': states },
-      items: { 'doc-kit': { problem: 'Its files couldn’t be read.', lines: [{ kind: 'skill', key: 'orphan', name: 'orphan', state: 'removed' }], on: {}, of: {} } },
+      items: { 'doc-kit': { onNames: {}, problem: 'Its files couldn’t be read.', lines: [{ kind: 'skill', key: 'orphan', name: 'orphan', state: 'removed' }], on: {}, of: {} } },
     };
     market.details.set('/markets/team\u0000doc-kit', { reading: false, value: {
       skills: [{ name: 'writer', description: 'Writes.', text: '# W', path: 'skills/writer' }], commands: [], agents: [], instructions: [], onlyInstructions: false,
@@ -5063,7 +5088,7 @@ test('his own name in Pi gets Use the plugin’s in the strip under the row, led
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }],
     states: { 'audit-kit': {} },
-    items: { 'audit-kit': { lines: [], on: { 'pi-cli': 0, 'opencode-cli': 0 }, of: { 'pi-cli': 2, 'opencode-cli': 1 }, yours: { 'pi-cli': [own('audit-check'), own('lint-check')], 'opencode-cli': [own('audit-check')] } } },
+    items: { 'audit-kit': { onNames: {}, lines: [], on: { 'pi-cli': 0, 'opencode-cli': 0 }, of: { 'pi-cli': 2, 'opencode-cli': 1 }, yours: { 'pi-cli': [own('audit-check'), own('lint-check')], 'opencode-cli': [own('audit-check')] } } },
   };
   const base = baseView(tools, entry), sw = withSwitches(base, entry, { on: true, except: ['claude-cli'] });
   const page = renderPage({ ...base, marketplaces: [sw] }, sw);
@@ -5109,20 +5134,23 @@ test('Uninstall… opens its question in the strip under the row, full width, Ca
   }
 });
 
-test('a tool that takes no plugins shows how many of its items are on, as itemsOnWords counts them, and what its own settings keep out in the row’s (i)', () => {
+test('a tool that takes no plugins shows how many of its items are on, those its own settings keep out not counted or named, and says what they keep out in the row’s (i)', () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   setup(tools);
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'doc-kit', version: '1.0.0', description: 'Docs.', folder: 'plugins/doc-kit' }],
     states: { 'doc-kit': {} },
-    items: { 'doc-kit': { lines: [], on: { 'pi-cli': 1, 'opencode-cli': 3 }, of: { 'pi-cli': 3, 'opencode-cli': 3 }, keptOut: { 'opencode-cli': 1 } } },
+    items: { 'doc-kit': {
+      lines: [], on: { 'pi-cli': 1, 'opencode-cli': 3 }, of: { 'pi-cli': 3, 'opencode-cli': 3 }, keptOut: { 'opencode-cli': 1 },
+      onNames: { 'pi-cli': [{ name: 'sql-reviewer', yours: true }], 'opencode-cli': [{ name: 'pdf-reader' }, { name: 'table-clean' }, { name: 'charts', keptOut: true }] },
+    } },
   };
   const base = baseView(tools, entry), sw = withSwitches(base, entry, { on: true, except: ['claude-cli'] });
   const page = renderPage({ ...base, marketplaces: [sw] }, sw);
   const pi = factOf(page, 'pi-cli')!, opencode = factOf(page, 'opencode-cli')!;
-  assert.deepEqual([textOf(pi), pi.attrs.title], ['1 of 3', '1 of its 3 items is on']);
-  assert.deepEqual([textOf(opencode), opencode.attrs.title], ['2 of 3', '2 of its 3 items are on (OpenCode’s own settings keep 1 out)']);
+  assert.deepEqual([textOf(pi), pi.attrs.title], ['1 of 3', '1 of 3 on: sql-reviewer (yours)']);
+  assert.deepEqual([textOf(opencode), opencode.attrs.title], ['2 of 3', '2 of 3 on: pdf-reader and table-clean']);
   assert.deepEqual(cardLines(page, 'pwhy-whole-0-doc-kit'), ['OpenCode: 2 of its 3 items are on (OpenCode’s own settings keep 1 out).']);
 });
 
@@ -5144,7 +5172,7 @@ test('a tool whose own settings keep out every item on there shows no count unde
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'doc-kit', version: '1.0.0', description: 'Docs.', folder: 'plugins/doc-kit' }],
     states: { 'doc-kit': {} },
-    items: { 'doc-kit': { lines: [], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, keptOut: { 'pi-cli': 1 } } },
+    items: { 'doc-kit': { onNames: {}, lines: [], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, keptOut: { 'pi-cli': 1 } } },
   };
   const base = baseView(tools, entry), sw = withSwitches(base, entry, { on: true, except: ['claude-cli'] });
   const page = renderPage({ ...base, marketplaces: [sw] }, sw);

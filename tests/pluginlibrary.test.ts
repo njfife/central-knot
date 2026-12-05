@@ -685,6 +685,20 @@ test('An item placed in no tool by a box’s Undo is kept out, at the plugin’s
   } finally { await box.cleanup(); }
 });
 
+test('Kept out by Pi’s own settings counts only among the items on there: a skill Pi switches off whose copy can’t be seen for sure (the shared skills folder unreadable) is no item kept out, and the agent and server on in Pi are counted and named on', { skip: lockSkip }, async () => {
+  const box = await kitHome();
+  try {
+    await box.turn('let-in', 'pi-cli');
+    await put(box.pi('settings.json'), JSON.stringify({ skills: ['-skills/notes/SKILL.md'] }));
+    const shared = join(box.home, '.agents/skills');
+    await mkdir(shared, { recursive: true });
+    const items = await withLock(shared, 'dir-unreadable', async () => (await box.view()).items!.kit!);
+    const loaded = (items.onNames['pi-cli'] ?? []).filter(each => !each.keptOut).map(each => each.name);
+    assert.deepEqual([items.keptOut?.['pi-cli'], (items.on['pi-cli'] ?? 0) - (items.keptOut?.['pi-cli'] ?? 0), loaded], [undefined, 2, ['helper', 'relay']],
+      'the count less those kept out is the names on: the agent and the server Pi loads');
+  } finally { await box.cleanup(); }
+});
+
 test('An Undo’s items step from the page names its tools as its turn did: each tool once, its own tool among them (one that takes plugins where the plugin’s Off reached an item placed alone there); anything else is malformed and nothing runs', async () => {
   const box = await kitHome();
   try {
