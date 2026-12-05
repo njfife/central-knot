@@ -275,6 +275,8 @@ export function keptByOff(row: LibraryRow, item: LibraryItem | undefined, tool: 
 export const hashesOf = (copies: LibraryFacts['copies']) => Object.fromEntries(Object.entries(copies).map(([tool, copy]) => [tool, copy!.hash]));
 
 const KEPT_FIRST = 'before it is written over, a copy Central Knot doesn’t have yet is kept as a version';
+/** Why a tool's copy of its own is left alone (`keptOut`: the item is On but kept out of that tool), after "Has a copy of its own": a closed row's mark and an opened row's (?). */
+const ownCopyWhy = (keptOut: boolean, noun: string) => `It is left alone while ${keptOut ? 'this tool is kept out' : `the ${noun} is off`}; ${KEPT_FIRST}.`;
 
 /** A found row's Add asks which copy to take in: the take-in table's answer for a click is to wait for a choice. A library item never asks. */
 export const asksWhichCopy = (row: LibraryRow) => !!row.takeInAnswers && 'wait' in row.takeInAnswers.click;
@@ -695,7 +697,7 @@ export function sentences(words: RowWords) {
 
   /**
    * Opened-row tool line (matrix.ts detailToolLine): short labels and optional `(?)` cards from the same `harnessIs`/`hasLine`
-   * facts as `harnessLine`, cutting standing filler while keeping action-needed and outside-copy lines whole.
+   * facts as `harnessLine`, cutting standing filler while keeping action-needed and other outside-copy lines whole.
    */
   function detailLine(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string,
     own: readonly string[] = [], canClear = false): DetailPart[] {
@@ -710,6 +712,9 @@ export function sentences(words: RowWords) {
       if (inLib.except.includes(tool as HarnessId)) parts.push({ text: 'Kept out' });
       const also = !inLib.on && !pluginOf(row.fromSource?.link ?? '') ? row.readBy?.[tool as HarnessId] : undefined;
       if (also?.length) parts.push({ text: `If on, ${readsIt(also)} too` });
+    } else if (is === 'own-copy' && inLib) {
+      // A copy of its own: why it is left alone behind its (?), or, where the tool has it another way too, both.
+      parts.push({ text: 'Has a copy of its own', card: row.anotherWay?.[tool] ? hasLine(row, item, tool, where) : ownCopyWhy(inLib.on, noun) });
     } else if (is !== 'current' && is !== 'kept-out') {
       const waits = !inLib && is === 'another-way' ? readsFolderOf(row, tool) : undefined;
       parts.push({ text: waits ? `Gets it from ${toolName(waits)}’s skills folder once it is on there.` : hasLine(row, item, tool, where) });
@@ -772,7 +777,7 @@ export function sentences(words: RowWords) {
       }
       case 'own-copy':
         if (!inLib) return 'Has it.';
-        return `Has a copy of its own. It is left alone while ${inLib.on ? 'this tool is kept out' : `the ${noun} is off`}; ${KEPT_FIRST}.`;
+        return `Has a copy of its own. ${ownCopyWhy(inLib.on, noun)}`;
       case 'kept-out': return `Kept out of this tool. Central Knot keeps its ${copy} for when you turn it on here.`;
       case 'none':
         if (!inLib) return canAdd(row) ? 'No copy. Adding it puts it here.' : 'No copy.';
@@ -862,13 +867,12 @@ export function sentences(words: RowWords) {
   /**
    * What the result says after each click. `notIn`: the harnesses where the click's write or removal didn't go through; `own`
    * (Off's): those with a copy of their own, which Off leaves alone (ownCopies). `ways`: the tools still reading it another way (stillReadWords).
-   * `brief` (Off's): drops the trailing copy-restoration sentence when `notIn` is non-empty (partial Off refusal).
    */
   const said = {
-    off(name: string, notIn: readonly string[], tools: readonly string[], leftOut: readonly string[] = [], own: readonly string[] = [], ways: readonly string[] = [], brief = false): string {
+    off(name: string, notIn: readonly string[], tools: readonly string[], leftOut: readonly string[] = [], own: readonly string[] = [], ways: readonly string[] = []): string {
       const left = notIn.length ? `, but still in ${named(notIn, tools)}` : own.length ? `, but ${named(own, tools)} ${own.length === 1 ? 'has a copy of its own' : 'have copies of their own'}`
         : ways.length ? '' : leftOut.length ? ': no tool Central Knot manages has it' : ': no tool has it';
-      return [`${name} is off${left}.`, ...ways, ...(brief && notIn.length ? [] : [`Central Knot keeps it, and turning it on puts each ${copy} back as it was.`])].join(' ');
+      return [`${name} is off${left}.`, ...ways].join(' ');
     },
     /** A found item taken in; `use`: the harness whose copy was chosen where they differed; `row`: already-refreshed facts for folder readers. */
     takenIn(name: string, on: readonly string[], tools: readonly string[], use?: string, another: readonly string[] = [], row?: LibraryRow): string {
