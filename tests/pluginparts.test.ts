@@ -203,11 +203,13 @@ test('pluginsForTool handles missing CLI, preview-only / switchProblem keeping a
     states: { zeta: {}, 'hooks-only': {}, 'agents-only': {}, 'clash-all': {}, 'active-items': {} },
     items: {
       'clash-all': {
+        onNames: {},
         lines: [{ kind: 'skill', key: 'mine', name: 'mine', state: 'linked' }],
         on: { 'pi-cli': 0, 'antigravity-cli': 0 }, of: { 'pi-cli': 1, 'antigravity-cli': 1 },
         notIn: { 'pi-cli': { tickHelps: false, reasons: ['mine: you keep your own skill by that name, not the plugin’s.'] } },
       },
       'active-items': {
+        onNames: {},
         lines: [
           { kind: 'skill', key: 's1', name: 's1', state: 'linked' },
           { kind: 'mcp', key: 'm1', name: 'm1', state: 'not-brought', why: 'clash' },
@@ -424,8 +426,8 @@ test('markCell renders quiet On and Some text spans in Select mode while keeping
       },
     },
     items: {
-      kit: { on: { 'pi-cli': 2, 'opencode-cli': 1, 'antigravity-cli': 1 }, of: { 'pi-cli': 2, 'opencode-cli': 2, 'antigravity-cli': 2 }, lines: [] },
-      'off-kit': { on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, lines: [] },
+      kit: { onNames: {}, on: { 'pi-cli': 2, 'opencode-cli': 1, 'antigravity-cli': 1 }, of: { 'pi-cli': 2, 'opencode-cli': 2, 'antigravity-cli': 2 }, lines: [] },
+      'off-kit': { onNames: {}, on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, lines: [] },
     },
   };
   const view = buildView(tools, [entry], {

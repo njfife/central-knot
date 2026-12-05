@@ -510,6 +510,7 @@ test('Marketplaces #pcell-* cells are directly toggleable buttons preserving lis
     },
     items: {
       kit: {
+        onNames: {},
         lines: [
           { kind: 'skill', key: 's1', name: 's1', state: 'linked', on: true, except: ['opencode-cli'] },
           { kind: 'skill', key: 's2', name: 's2', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli'] },
@@ -1244,7 +1245,7 @@ test('Populated Suggested marketplaces fold inside open + Add marketplace (with 
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }],
     states: { 'audit-kit': {} },
-    items: { 'audit-kit': { lines: [], on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 } } },
+    items: { 'audit-kit': { onNames: {}, lines: [], on: { 'pi-cli': 0 }, of: { 'pi-cli': 1 } } },
   };
   const view = makeView([entry], tools, [{ source: 'anthropics/claude-plugins-official', name: 'claude-plugins-official', tools: ['claude-cli'] }]);
   // Give audit-kit an On record with zero placements (Pi clash).
@@ -2515,7 +2516,7 @@ test('Plugin marketplaces words Update all’s hover as each Update is, says tic
       'only-notes': {},
     },
     // beta's item in Pi differs from the marketplace's: its Update reads its Library items again too.
-    items: { beta: { lines: [{ kind: 'skill', key: 'beta-skill', name: 'beta-skill', state: 'update', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, ready: true } },
+    items: { beta: { onNames: {}, lines: [{ kind: 'skill', key: 'beta-skill', name: 'beta-skill', state: 'update', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, ready: true } },
   };
   const view = makeView([entry], ['claude-cli', 'copilot-cli', 'pi-cli']);
   const page = setup(view);
@@ -2565,7 +2566,7 @@ test('Plugin marketplaces words Update all’s hover as each Update is, says tic
 test('Update all past five plugins counts the whole-plugin updates and the Library item updates apart, and says only the tools’ updates can’t be undone', () => {
   const skillComp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
   const names = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'];
-  const ready = (key: string): PluginItemsView => ({ lines: [{ kind: 'skill', key, name: key, state: 'update', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, ready: true });
+  const ready = (key: string): PluginItemsView => ({ onNames: {}, lines: [{ kind: 'skill', key, name: key, state: 'update', on: true, except: [] }], on: { 'pi-cli': 1 }, of: { 'pi-cli': 1 }, ready: true });
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: names.map(name => ({ name, version: '2.0.0', description: `${name}.`, folder: `plugins/${name}`, components: skillComp })),
@@ -2591,6 +2592,7 @@ test('Library-prep clash banner names deduplicated single item or counted items 
     states: { 'audit-kit': {} },
     items: {
       'audit-kit': {
+        onNames: {},
         on: { 'pi-cli': 0 }, of: { 'pi-cli': 2 },
         lines: [{ kind: 'skill', key: 'audit-check', name: 'Audit Check', state: 'linked', on: true, except: ['pi-cli'] }],
       },
