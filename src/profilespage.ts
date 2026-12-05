@@ -1091,6 +1091,19 @@ function keepMenuRowVisible(menu: HTMLElement | null, row: HTMLElement | null, f
   if (f.top < top) menu.scrollTop -= top - f.top;
   else if (r.bottom > bottom) menu.scrollTop += Math.min(r.bottom - bottom, Math.max(0, f.top - top));
 }
+/** Room for about six lines of names that an expanded row's list keeps when the status bar's menu is crowded (floorExpandedRow). */
+const MENU_LIST_FLOOR = 96;
+/**
+ * An expanded row's floor in the status bar's menu, set once it is drawn (style.css `--pf-menu-row-floor`): all it holds but its
+ * list (its own line, "and N more", the note, the actions) and room for a few names, so a crowded menu shrinks the list and never
+ * pushes the actions out of the row. What the panel clips now is counted back in (its `scrollHeight` past its `clientHeight`).
+ */
+function floorExpandedRow(row: HTMLElement | null) {
+  const panel = row?.querySelector<HTMLElement>('.pf-menu-changes'), list = panel?.querySelector<HTMLElement>('.pf-menu-changes-scroll');
+  if (!row?.isConnected || !panel || !list) return;
+  const rest = row.offsetHeight - list.offsetHeight + panel.scrollHeight - panel.clientHeight;
+  if (Number.isFinite(rest)) row.style.setProperty('--pf-menu-row-floor', `${Math.ceil(rest + Math.min(list.scrollHeight, MENU_LIST_FLOOR))}px`);
+}
 function toggleMenuExpanded(id: string) {
   const expanding = menuExpanded !== id;
   menuExpanded = expanding ? id : undefined;
@@ -1099,6 +1112,7 @@ function toggleMenuExpanded(id: string) {
   const rowEl = expandedRowEl(menuEl, id);
   const anchor = rowAnchor(rowEl);
   if (expanding) {
+    floorExpandedRow(rowEl);
     anchor?.focus({ preventScroll: true });
     keepMenuRowVisible(menuEl, rowEl, anchor);
   } else if (menuEl && !menuEl.contains(document.activeElement)) {
@@ -1140,7 +1154,7 @@ function switchFromBar(event: MouseEvent, id: string, isInUse = false, apply = f
 
 /**
  * Expanded item names and actions under a status-bar menu row: grouped by CHANGE_GROUPS (each headed by changeHead over all its
- * rows, as its count counts them), disambiguated before capping at 30; only the names scroll, and under them, always in view
+ * rows, as its count counts them), disambiguated before capping at 30; only the list scrolls, and under it, always in view
  * above Switch and Open in Profiles…, how many more there are and what still loads (profileplan.ts stillLoadNote).
  */
 function menuChanges(profile: Profile, changes: ReturnType<typeof listedChanges>, all: LiveItem[], plugged: PluginLive[]) {
@@ -1288,6 +1302,8 @@ export function profileStatus(): HTMLElement | null {
       }
     }
     if (menuExpanded && !rowChanges.has(menuExpanded)) menuExpanded = undefined;
+    const expanded = menuExpanded;
+    if (expanded) queueMicrotask(() => { if (renderId === menuRender) floorExpandedRow(expandedRowEl(document.getElementById('status-profile-menu'), expanded)); });
     if (wasInMenu) {
       const activeId = active?.id;
       const activeRow = active?.closest<HTMLElement>('.pf-menu-row');

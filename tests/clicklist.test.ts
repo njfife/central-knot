@@ -143,6 +143,7 @@ const { pin, rowId } = await import('../src/itemrow.ts');
 const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, profileSpan, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
 const { openWalkthrough, setupLead, walkingAt, walkthroughBand } = await import('../src/firstsetup.ts');
 const { pluginsResult } = await import('../src/pluginspage.ts');
+const { changedName, profileCameIntoUse, profileLeftUse } = await import('../src/words.ts');
 const { instructionBands, instructionCard } = await import('../src/instructionspage.ts');
 const { hooksPage, pluginOffButton, toolHooks } = await import('../src/hookspage.ts');
 const { sessionStrip } = await import('../src/sessionhooks.ts');
@@ -4414,17 +4415,20 @@ test('profileUseLine says when an act brings profiles into use where the status 
   const { viewWith } = pluginProfileWorld(t, { inUseBefore: false });
   const before = profilesBefore();
   assert.deepEqual([before?.profiles, before?.named], [[], false], 'No profile before the act: none in use, none named changed');
-  assert.equal(profileUseLine(before, viewWith(true)), 'Work became the profile in use.');
+  assert.equal(profileUseLine(before, viewWith(true)), 'Your tools now match Work.');
   assert.equal(profileUseLine(before, viewWith(false)), undefined, 'still none in use: nothing to say');
   assert.equal(profileUseLine(before, viewWith(true, '/other-home')), undefined, 'another home');
   assert.equal(profileUseLine({ ...before!, named: true }, viewWith(true)), undefined, 'Work · changed before and Work after: the status bar named it already');
   const both = viewWith(true);
   both.profiles.profiles = [...both.profiles.profiles, { id: 'p-focus', name: 'Focus', items: ['skill:notes'], switchesPluginItems: true }];
-  assert.equal(profileUseLine(before, both), 'Work and Focus became the profiles in use.');
-  // A result's second line (matrix.ts profileSpan) lets the names give way and keeps the sentence's words whole.
-  const parts = (line: string) => { const span = profileSpan(line); return ['band-profile-name', 'band-profile-rest'].map(look => textOf(byClass(span, look))); };
-  assert.deepEqual(parts('Work and Focus became the profiles in use.'), ['Work and Focus', ' became the profiles in use.']);
-  assert.deepEqual(parts('Work stopped being the profile in use.'), ['Work', ' stopped being the profile in use.']);
+  assert.equal(profileUseLine(before, both), 'Your tools now match Work and Focus.');
+});
+
+test('A result’s second line (matrix.ts profileSpan) splits each sentence words.ts builds: the names give way, the other words stay whole', () => {
+  const parts = (line: string) => { const span = profileSpan(line); return ['band-profile-lead', 'band-profile-name', 'band-profile-rest'].map(look => textOf(byClass(span, look))); };
+  assert.deepEqual(parts(profileCameIntoUse(['Work', 'Focus'])), ['Your tools now match ', 'Work and Focus', '.']);
+  assert.deepEqual(parts(profileLeftUse(['Work'])), ['', 'Work', ' stopped being the profile in use.']);
+  assert.deepEqual(parts(changedName('Work')), ['', 'Work', ' · changed']);
 });
 
 test('Library plugin line (sayResult): a click that brings Work into use from No profile says so on its line and aloud', async t => {
@@ -4448,8 +4452,8 @@ test('Library plugin line (sayResult): a click that brings Work into use from No
   await settled();
   await main.answer(turnedOff);
   await settled();
-  assert.equal((resultOn('claude-cli', { kind: 'skill', name: 'lint' }, aim) as { profileLine?: string } | undefined)?.profileLine, 'Work became the profile in use.');
-  assert.match(app.said.text, /Work became the profile in use\.$/);
+  assert.equal((resultOn('claude-cli', { kind: 'skill', name: 'lint' }, aim) as { profileLine?: string } | undefined)?.profileLine, 'Your tools now match Work.');
+  assert.match(app.said.text, /Your tools now match Work\.$/);
 });
 
 function pluginProfileWorld(t: TestContext, { profileName = 'Work', inUseBefore = true }: { profileName?: string; inUseBefore?: boolean } = {}) {
@@ -4843,7 +4847,7 @@ test('Overlapping plugin click and Library line act: the act that ended Work say
   await main.answer(onBeta);
   await settled();
   assert.equal(market.lastRun?.profileLine, 'Work stopped being the profile in use.');
-  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' }, letInBeta)?.profileLine, 'Work became the profile in use.');
+  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' }, letInBeta)?.profileLine, 'Your tools now match Work.');
 });
 
 test('Overlapping slow plugin install and Library skill switch: only the Library switch says Work ended', async t => {

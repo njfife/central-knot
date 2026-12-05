@@ -3547,8 +3547,8 @@ async function toolBoxRows(a, size, rail = false) {
 /** Checks that the History shortening warning's alert icon sits beside its text, not above it. */
 const warnIconBeside = page => page.run(`(() => { const mark = document.querySelector('#setting-history-question .icon')?.getBoundingClientRect(), text = document.querySelector('#history-shorten-text')?.getBoundingClientRect(); return !!(mark && text && mark.width > 0 && mark.right <= text.left && Math.abs(mark.top - text.top) <= 6); })()`);
 
-/** The words of a result's profile line (matrix.ts profileSpan: its name and the rest), without its (?)'s card; run in the page. */
-const PROFILE_WORDS = `(el => el && [...el.querySelectorAll('.band-profile-name, .band-profile-rest')].map(part => part.textContent).join(''))`;
+/** The words of a result's profile line (matrix.ts profileSpan: the words before the names, the names and the rest), without its (?)'s card; run in the page. */
+const PROFILE_WORDS = `(el => el && [...el.querySelectorAll('.band-profile-lead, .band-profile-name, .band-profile-rest')].map(part => part.textContent).join(''))`;
 /** Combined header result words (Row 1 main text plus Row 2 profile sentence when folded onto its own line). */
 const headerResultWords = a => a.run(`(() => {
   const parts = [document.querySelector('#header [data-outcome] .band-text')?.textContent, ${PROFILE_WORDS}(document.querySelector('#header .band-profile'))].map(part => part?.trim()).filter(Boolean);
@@ -4742,7 +4742,7 @@ async function practiceFlow() {
   await fullSize(a);
   await a.click('#outcome-undo');
   same('its Undo restores Incident from Incident · changed with no profile sentence (the status bar named it before)',
-    [(await a.text('#status-profile'))?.trim(), /stopped being the profile|became the profile|· changed/.test(await headerResultWords(a))],
+    [(await a.text('#status-profile'))?.trim(), /stopped being the profile|Your tools now match|· changed/.test(await headerResultWords(a))],
     ['Incident', false]);
   // A profile that can't be switched to (nothing left in it) is never in use, even when nothing is on, and remains the one last
   // switched to (`Incident · changed`) with no apply promise in its status-bar hover. Then all as it was.
@@ -5034,9 +5034,9 @@ async function practiceFlow() {
       await fullSize(a);
       await a.click('#outcome-undo');
       // Its Undo turns review off again: from `· changed` back to in use says nothing; from No profile, the two coming into use are said.
-      const undoWords = await headerResultWords(a), cameBack = `${oneName} and ${twoName} became the profiles in use.`;
+      const undoWords = await headerResultWords(a), cameBack = `Your tools now match ${oneName} and ${twoName}.`;
       same(name === oneName ? 'the Undo bringing the one in use before back from · changed adds no profile sentence' : 'the Undo bringing both into use from No profile says so in its band',
-        [(await a.text('#status-profile'))?.trim(), name === oneName ? /became the profile|stopped being the profile/.test(undoWords) : undoWords.endsWith(cameBack)],
+        [(await a.text('#status-profile'))?.trim(), name === oneName ? /Your tools now match|stopped being the profile/.test(undoWords) : undoWords.endsWith(cameBack)],
         [name === oneName ? oneName : `${oneName} and ${twoName}`, name !== oneName]);
     }
     await a.click('#nav-profiles');
@@ -32006,6 +32006,60 @@ async function profilePluginsFlow() {
       same(`at ${width}×${height}, 1-column expanded list keeps long kept duplicate readable and contained without overflow`,
         [oneCol, await b.run(CUT_OFF)],
         [{ singleCol: true, noHorizOverflow: true, contained: true, kindText: ' · skill', keptText: ' · still loads' }, []]);
+      await b.press('Escape');
+    }
+    // A crowded menu: six profiles, the last (its name over two lines) turning 34 items off, three of them long names that still load from the shared
+    // skills folder, so its note runs long. Its expanded row keeps a floor (profilespage.ts floorExpandedRow): the list gives way, and
+    // "and N more", the note and both actions stay whole inside the panel and in the menu's view.
+    const longTwo = 'another-long-release-readiness-checklist-for-the-staging-cluster', longThree = 'a-third-long-incident-retrospective-template-for-on-call-handover';
+    const crowd = Array.from({ length: 10 }, (_, i) => `crowd-${String(i + 1).padStart(2, '0')}`);
+    for (const name of [longTwo, longThree]) for (const root of ['.claude/skills', '.agents/skills']) {
+      mkdirSync(join(oldHome, root, name), { recursive: true });
+      writeFileSync(join(oldHome, root, name, 'SKILL.md'), md(name, 'Long skill name for the crowded menu.'));
+    }
+    for (const name of crowd) {
+      mkdirSync(join(oldHome, '.claude/skills', name), { recursive: true });
+      writeFileSync(join(oldHome, '.claude/skills', name, 'SKILL.md'), md(name, 'Filler skill for the crowded menu.'));
+    }
+    await b.click('#header-refresh');
+    await b.run(`window.centralKnot.applySkills(${JSON.stringify([longTwo, longThree, ...crowd].map(key => ({ key, on: true, except: [] })))}, false, ${JSON.stringify(oldHome)})`);
+    const allOnNow = [...everydayItems, `skill:${longItem}`, `agent:${longItem}`, ...[longTwo, longThree, ...crowd].map(key => `skill:${key}`)];
+    writeFileSync(oldProfilesFile, `${JSON.stringify({
+      formatVersion: 3,
+      profiles: [
+        { id: 'everyday', name: 'Everyday', items: allOnNow, switchesPluginItems: true },
+        { id: 'focused', name: 'Focused coding', items: focusedItems, switchesPluginItems: true },
+        { id: 'short-dup', name: 'Short dup', items: [...everydayItems], switchesPluginItems: true },
+        { id: 'writing', name: 'Writing', items: [issuesId], switchesPluginItems: true },
+        { id: 'review', name: 'Review', items: [triageId], switchesPluginItems: true },
+        { id: 'crowded', name: 'Crowded release readiness, incident review and on-call handover', items: [issuesId, triageId], switchesPluginItems: true },
+      ],
+    }, null, 2)}\n`);
+    await b.click('#header-refresh');
+    await bDone();
+    for (const [width, height] of [[860, 560], SMALLEST]) {
+      await sizeTo(b, width, height);
+      if (!(await b.run(`document.body.classList.contains('rail')`))) await b.click('#sidebar-toggle');
+      await b.settle();
+      await b.click('#status-profile');
+      await b.click('#status-profile-more-crowded');
+      const crowded = await b.run(`(() => {
+        const menu = document.getElementById('status-profile-menu'), panel = document.getElementById('status-profile-changes-crowded');
+        const inside = (el, box) => { const r = el?.getBoundingClientRect(); return !!r && r.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1; };
+        const scroll = panel?.querySelector('.pf-menu-changes-scroll'), note = panel?.querySelector('.pf-menu-changes-note');
+        const actions = ['switch', 'open'].map(kind => document.getElementById('status-profile-changes-' + kind + '-crowded'));
+        return {
+          more: /^and \\d+ more$/.test(panel?.querySelector('.pf-menu-changes-more')?.textContent ?? ''),
+          longNames: ${JSON.stringify([longItem, longTwo, longThree])}.every(name => (note?.textContent ?? '').includes(name)),
+          listGivesWay: !!scroll && scroll.scrollHeight > scroll.clientHeight + 1 && scroll.clientHeight >= 48,
+          actionsInPanel: !!panel && actions.every(el => inside(el, panel.getBoundingClientRect())),
+          actionsInMenu: !!menu && actions.every(el => inside(el, menu.getBoundingClientRect())),
+          noteInPanel: !!panel && inside(note, panel.getBoundingClientRect()),
+        };
+      })()`);
+      same(`at ${width}×${height}, a crowded menu (six profiles, 34 changes, three long names in its note) keeps "and N more", the note and both actions whole in the expanded row and in view while its list gives way`,
+        [crowded, await b.run(CUT_OFF)], [{ more: true, longNames: true, listGivesWay: true, actionsInPanel: true, actionsInMenu: true, noteInPanel: true }, []]);
+      if (shots && height === 560) await b.shot('w20c-crowded-menu-860-light');
       await b.press('Escape');
     }
     await b.run(`window.centralKnot.setAppearance('system')`);

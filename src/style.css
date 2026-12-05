@@ -276,7 +276,7 @@ ul { list-style: none; }
 .header-result:not(.result-whole) .reload-fold-body { max-height: clamp(110px, calc(100vh - 380px), 220px); overflow-y: auto; }
 .band-profile { flex: 0 1 auto; min-width: 0; max-width: 100%; display: inline-flex; align-items: baseline; padding-left: 20px; font-size: 12px; line-height: 16px; color: var(--ink); }
 .band-profile-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.band-profile-rest { flex: none; white-space: pre; }
+.band-profile-lead, .band-profile-rest { flex: none; white-space: pre; }
 /* After `Everyday · changed`, its (?): what the next switch does (matrix.ts profileSpan), on the line's own height. */
 .band-profile > .info-wrap { flex: none; align-self: center; margin-left: 2px; }
 .band-profile .info-mark { width: 18px; height: 16px; }
@@ -2916,7 +2916,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-head { flex: none; padding: 4px 8px 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
 .pf-menu-row { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; min-width: 0; }
 .pf-menu-row:has(> .pf-menu-changes) { max-height: calc(var(--pf-menu-max) - 10px); grid-template-rows: auto minmax(0, 1fr); }
-.pf-menu-row:has(.pf-menu-changes-tall) { flex: 0 1 auto; min-height: min(220px, calc(var(--pf-menu-max) - 10px)); }
+/* A tall expanded row gives way to a crowded menu down to its floor (profilespage.ts floorExpandedRow: all but its list, and a few names). */
+.pf-menu-row:has(.pf-menu-changes-tall) { flex: 0 1 auto; min-height: var(--pf-menu-row-floor, min(220px, calc(var(--pf-menu-max) - 10px))); }
 .pf-menu-more { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 28px; min-height: 32px; border-radius: 6px; color: var(--ink-soft); cursor: pointer; }
 .pf-menu-more:hover { background: var(--hover); color: var(--ink); }
 .pf-menu-more:focus-visible { background: var(--hover); outline: 2px solid var(--focus); outline-offset: -2px; }

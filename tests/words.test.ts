@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as words from '../src/words.ts';
-import { capitalToolsPhrase, changedCard, changedName, fewNames, pageNames, profileCameIntoUse, profileLeftUse, profileStops, toolsPhrase, touchedTools } from '../src/words.ts';
+import { capitalToolsPhrase, changedCard, changedName, fewNames, pageNames, profileCameIntoUse, profileLeftUse, profileStops, profileUseParts, toolsPhrase, touchedTools } from '../src/words.ts';
 
 test('A page named otherwise on screen is spelled once, in words.ts pageNames: every other sentence, link and button reads it from there', () => {
   const src = new URL('../src/', import.meta.url);
@@ -68,8 +68,17 @@ test('a profile leaving use: singular and plural', () => {
   assert.equal(profileLeftUse(['Everyday', 'Focus', 'Incident']), 'Everyday, Focus and Incident stopped being the profiles in use.');
 });
 
-test('a profile coming into use, said after the act: singular and plural', () => {
+test('a profile coming into use, said after the act as why the status bar names it: one and several', () => {
   assert.equal(profileCameIntoUse([]), '');
-  assert.equal(profileCameIntoUse(['Everyday']), 'Everyday became the profile in use.');
-  assert.equal(profileCameIntoUse(['Everyday', 'Focus']), 'Everyday and Focus became the profiles in use.');
+  assert.equal(profileCameIntoUse(['Everyday']), 'Your tools now match Everyday.');
+  assert.equal(profileCameIntoUse(['Everyday', 'Focus']), 'Your tools now match Everyday and Focus.');
+});
+
+test('a sentence about the profiles in use splits back into the words around its names, as words.ts built it', () => {
+  const names = ['Every day', 'Focus · changed'];
+  assert.deepEqual(profileUseParts(profileCameIntoUse(names)), { lead: 'Your tools now match ', names: 'Every day and Focus · changed', rest: '.' });
+  assert.deepEqual(profileUseParts(profileLeftUse(names)), { lead: '', names: 'Every day and Focus · changed', rest: ' stopped being the profiles in use.' });
+  assert.deepEqual(profileUseParts(profileLeftUse(['Everyday'])), { lead: '', names: 'Everyday', rest: ' stopped being the profile in use.' });
+  assert.deepEqual(profileUseParts(changedName('Everyday')), { lead: '', names: 'Everyday', rest: ' · changed' });
+  assert.equal(profileUseParts('Switched to Everyday.'), undefined, 'any other line');
 });

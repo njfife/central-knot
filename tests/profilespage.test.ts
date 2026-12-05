@@ -897,7 +897,7 @@ test('W10: status-bar profile popover wraps only item names in a stable-ID inner
     assert.ok(findById(actions, 'status-profile-changes-switch-focused'), 'Switch button preserved inside footer');
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     assert.match(css, /\.pf-menu-changes-scroll\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/, 'inner scroller scrolls independently with min-height: 0 and overscroll-behavior: contain');
-    assert.match(css, /\.pf-menu-row:has\(\.pf-menu-changes-tall\)\s*\{[^}]*min-height:\s*min\(220px/, 'tall expanded row preserves header, inner scroll and footer inside long profile menus');
+    assert.match(css, /\.pf-menu-row:has\(\.pf-menu-changes-tall\)\s*\{[^}]*min-height:\s*var\(--pf-menu-row-floor,\s*min\(220px/, 'tall expanded row keeps the floor its draw measured (profilespage.ts floorExpandedRow), 220px until then');
   } finally {
     setRenderer(() => {});
   }

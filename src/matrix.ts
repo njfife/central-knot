@@ -36,7 +36,7 @@
 import { brandMark } from './brand.ts';
 import { caughtUpNames, clockTime, dayAndTime, dayWords, defaultHistoryDays, groupBy, holdingBuild, noticeNames, plural } from './model.ts';
 import { cantUse, choiceSummary, keepsReading, nearestLine, shortQuote } from './copywords.ts';
-import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, readsIt, rowNames, rowNouns,
+import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, profileUseParts, readsIt, rowNames, rowNouns,
   saidByKind, sentence, toolList as toolsInWords, toolNames, toolsPhrase, turnIt, withKind, type Ending } from './words.ts';
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
@@ -1808,23 +1808,21 @@ export function listResult(): HTMLElement[] {
 }
 
 /**
- * The words of an act that ended the profile in use or brought one into use (app.ts profileUseLine), for a result's second line:
- * long names give way while the rest stays whole (style.css .band-profile), ` · changed` (words.ts CHANGED) with a (?) saying
- * what that means, its switch promised only while the home on screen can switch to it (profileplan.ts profileNowIn
- * `canSwitchBack`), or " stopped being the profile in use." or " became the profile in use." (words.ts profileLeftUse,
- * profileCameIntoUse). `id`: the (?)'s, one per place a result is drawn.
+ * The words of an act that ended the profile in use or brought one into use (app.ts profileUseLine), for a result's second line,
+ * split back into the parts words.ts built them from (profileUseParts): long names give way while the words around them stay whole
+ * (style.css .band-profile), with ` · changed` (words.ts CHANGED) a (?) saying what that means, its switch promised only while the
+ * home on screen can switch to it (profileplan.ts profileNowIn `canSwitchBack`). `id`: the (?)'s, one per place a result is drawn.
  */
 export function profileSpan(line: string | undefined, id = 'profile-changed-info'): HTMLElement | null {
   if (!line) return null;
-  const changed = line.endsWith(CHANGED);
-  const at = changed ? line.length - CHANGED.length : line.search(/ (stopped being|became) the profiles? in use\.$/), name = line.slice(0, at);
+  const { lead, names: name, rest } = profileUseParts(line) ?? { lead: '', names: line, rest: '' }, changed = rest === CHANGED;
   const now = changed && state.home ? profileNowIn(state.home) : undefined;
   const same = now?.changed?.name === name;
   const wasInferred = same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name));
   const card = changed ? infoMark(id, 'the profile', changedCard(name, same && !!now.canSwitchBack, wasInferred, same)) : null;
   // The span's own title names the line where its name is cut; the (?) says the rest.
   card?.setAttribute('title', '');
-  return h('span.band-profile', { title: line }, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, line.slice(at)), card);
+  return h('span.band-profile', { title: line }, lead ? h('span.band-profile-lead', {}, lead) : null, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, rest), card);
 }
 
 /**

@@ -210,21 +210,34 @@ export function profileStops({ names, may, changed }: Ending): string {
 }
 
 /**
+ * A sentence about the profiles in use, in its parts: the words before the names, the names, the words after. profileLeftUse and
+ * profileCameIntoUse are built from these, so a result's second line splits one back (profileUseParts) and lets only the names give
+ * way (matrix.ts profileSpan).
+ */
+export interface ProfileWords { lead: string; names: string; rest: string }
+const leftUse = (names: readonly string[]): ProfileWords =>
+  ({ lead: '', names: andList([...names]), rest: ` stopped being the ${names.length === 1 ? 'profile' : 'profiles'} in use.` });
+const cameIntoUse = (names: readonly string[]): ProfileWords => ({ lead: 'Your tools now match ', names: andList([...names]), rest: '.' });
+const sentenceOf = ({ lead, names, rest }: ProfileWords) => `${lead}${names}${rest}`;
+/**
  * Says that profiles stopped being in use, after an act that ended them, where no profile is then named `<Profile> · changed`
  * (none was last switched to, or another came into use: app.ts profileUseLine; where one is, changedName): "Everyday stopped
  * being the profile in use.", or for several "Everyday and Focus stopped being the profiles in use.".
  */
 export function profileLeftUse(names: readonly string[]): string {
-  if (!names.length) return '';
-  return `${andList([...names])} stopped being the ${names.length === 1 ? 'profile' : 'profiles'} in use.`;
+  return names.length ? sentenceOf(leftUse(names)) : '';
 }
 /**
- * Says that profiles came into use, after an act that brought them in where the status bar named none before it (No profile:
- * app.ts profileUseLine), in the past tense since a result can outlive its page: "Everyday became the profile in use.", or for
- * several "Everyday and Focus became the profiles in use.".
+ * Says why the status bar names profiles after an act that brought them into use where it named none before (No profile:
+ * app.ts profileUseLine): "Your tools now match Everyday.", or for several "Your tools now match Everyday and Focus.".
  */
 export function profileCameIntoUse(names: readonly string[]): string {
-  if (!names.length) return '';
-  return `${andList([...names])} became the ${names.length === 1 ? 'profile' : 'profiles'} in use.`;
+  return names.length ? sentenceOf(cameIntoUse(names)) : '';
+}
+/** A line profileLeftUse, profileCameIntoUse or changedName made, back in its parts (`names`: the names it says); undefined for any other line. */
+export function profileUseParts(line: string): ProfileWords | undefined {
+  const forms = [leftUse(['']), leftUse(['', '']), cameIntoUse(['']), { lead: '', names: '', rest: CHANGED }];
+  const form = forms.find(({ lead, rest }) => line.length > lead.length + rest.length && line.startsWith(lead) && line.endsWith(rest));
+  return form && { lead: form.lead, names: line.slice(form.lead.length, line.length - form.rest.length), rest: form.rest };
 }
 
