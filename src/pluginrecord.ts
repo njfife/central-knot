@@ -53,6 +53,8 @@
 // installed (pluginstatus.ts cantInstallAgain).
 // In Pi, OpenCode and Antigravity a tick turns On only what it brings into that tool: an item that comes On is kept out of every other tool
 // it wasn't in (pluginlibrary.ts clickOn). A copy that can't be taken out here has its box off (pluginstatus.ts boxOf).
+// Off from a tool's own page (`tool-off`, marketplaces.ts turn): in a tool that takes plugins its copy by its own setting, nothing
+// recorded; in one that takes none, its box unticked, never reaching an item placed alone in another tool.
 // Who reads what: marketplaces.ts gathers what the tools have (pluginstatus.ts toolNow) and carries out a click (turn, undoTurn); the
 // automatic updates carry out the background's installs (pluginupdates.ts); the pages and pluginstatus.ts say the answer.
 import { randomUUID } from 'node:crypto';
@@ -148,7 +150,10 @@ export function owedTo(entry: Pick<PluginEntry, 'on' | 'except'> | undefined, to
   return { ...is, act: 'remove-items' };
 }
 
-/** Which way a click on a plugin goes: On, Add and a tool's box ticked (`let-in`) put it in; Off and a box unticked (`keep-out`) take it out. */
+/**
+ * Which way a click on a plugin goes: On, Add and a tool's box ticked (`let-in`) put it in; Off, a box unticked (`keep-out`), Uninstall
+ * and Off from a tool's own page (`tool-off`) take it out.
+ */
 export const clickGoes = (what: PluginTurn): 'in' | 'out' => (what === 'on' || what === 'add' || what === 'let-in' ? 'in' : 'out');
 /**
  * What a click runs in one tool: what the table owes there, only where it goes the click's way (On never turns off,

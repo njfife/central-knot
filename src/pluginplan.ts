@@ -47,6 +47,12 @@ export interface PluginOp {
   items?: ItemState[];
   /** For items-back: a Put only's (pluginlibrary.ts onlyRun), whose Undo writes in its `tool` alone (itemsBack `writeIn`). */
   alone?: true;
+  /**
+   * The one step of the Undo of an Off from a tool's own page (PluginTurn `tool-off`, marketplaces.ts turn), in its `tool` alone:
+   * a plugin-on (the tool's own setting), which puts back no plugins record, since its Off wrote none; or an items-back, written in
+   * that tool alone (itemsBack `writeIn`).
+   */
+  toolOff?: true;
   /** For items-back: the tools its turn reported on (marketplaces.ts turn), which its Undo reports on; none: every tool with no installer. */
   tools?: HarnessId[];
   /** On a fresh whole-On items-back op: inert main-issued handle for created Library items; only the catalog Undo closure activates it via cleanup-items. */

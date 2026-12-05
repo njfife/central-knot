@@ -384,9 +384,10 @@ export interface PluginActionResult { stopped?: string; reports: ActionReport[] 
 /**
  * What a click on a whole plugin asks (DesktopApi.turnPlugin): its switch On or Off, Add, one tool's box on its page unticked
  * (`keep-out`: turned off there, kept installed where the tool can, and kept out) or ticked (`let-in`: let in, and turned on or
- * installed there), or Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command).
+ * installed there), Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command), or
+ * Off pressed on that tool's own page, its Plugins tab or its hooks' Turn off plugin (`tool-off`: that tool alone, marketplaces.ts turn).
  */
-export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall';
+export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off';
 /**
  * What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), its Undo (`back`), and
  * whether it wrote the entry changed (`recorded`: its `except` alone counts, which a Undo with no steps puts back).

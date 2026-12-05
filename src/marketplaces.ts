@@ -843,6 +843,10 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * installs the plugin: its entry only marks the item placed alone there (aloneEntry), and the table is not asked.
    * Off reaches the items placed alone too, by its switch or an untick of the last tool it is in (their marks stay, for its Undo).
    * A tool's install that goes in clears its marks there once Central Knot's copies there are gone (install's promote).
+   * Off from a tool's own page (`tool-off`) acts in that tool alone: where it takes plugins, its copy turned off by its own setting
+   * and nothing recorded (its Undo, marked PluginOp `toolOff`, puts back no record); where it takes none, its box unticked as
+   * `keep-out` unticks it, but reaching no item placed alone elsewhere, its items kept out of that tool alone and written there alone
+   * (pluginlibrary.ts ItemsAsk `toolOff`), as their Undo is.
    */
   async function turn(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>): Promise<PluginTurnResult> {
     const checked = only && await onlyRefused(home, source, plugin, what, tool, only);
@@ -856,6 +860,11 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     if (!entry || !listed || (tool && !shown.tools.includes(tool))) return { stopped: 'It is no longer listed here, so nothing was changed. Read the page again.', done: [] };
     if (what === 'uninstall' && !(tool && uninstallsWhole(entry, plugin, tool))) return { stopped: 'It can’t be uninstalled there, so nothing was changed. Read the page again.', done: [] };
     const before = entryOf(known.record, source, plugin);
+    if (what === 'tool-off' && tool && takesPlugins(tool)) {
+      // Its copy there by its own setting (setWhole), where it is installed there, else its report says why.
+      const ran = await runPlan([{ source: entry.source, marketName: entry.name || before?.marketName || '', plugin, tool, action: 'plugin-off' }], ownApi, String(home));
+      return { done: ran.done, before: before ?? null, back: reverse(ran.done).map(op => ({ ...op, toolOff: true as const })), ...(ran.stopped ? { stopped: ran.stopped } : {}) };
+    }
     // A copy that is off is not counted as having it: a tick elsewhere doesn't let it in, and unticking the last copy on turns the plugin Off.
     const has = shown.tools.filter(each => inUseIn(entry, plugin, each));
     const fresh = () => newEntry(entry.source, entry.name || before?.marketName || '', plugin, false);
@@ -864,8 +873,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const alone = checked && tool && takesPlugins(tool) ? tool : undefined;
     const aloneHeld = alone && (known.unknown.includes(alone) ? recordUnread(alone) : heldAlone(stateOf(entry, plugin, alone), alone, plugin, only!.key));
     if (aloneHeld) return { stopped: aloneHeld, done: [] };
-    // Uninstall records what an untick does.
-    const after = alone ? aloneEntry(before, alone, only!, fresh) : turnedEntry(before, what === 'uninstall' ? 'keep-out' : what, tool, fresh, has, shown.tools);
+    // Uninstall, and Off from the own page of a tool that takes no plugins, record what an untick does.
+    const after = alone ? aloneEntry(before, alone, only!, fresh) : turnedEntry(before, what === 'uninstall' || what === 'tool-off' ? 'keep-out' : what, tool, fresh, has, shown.tools);
     if (!after) return { stopped: 'That doesn’t apply to this plugin now, so nothing was changed. Read the page again.', done: [] };
     const record = withEntry(known.record, source, plugin, after);
     const ops: PluginOp[] = [], held: PluginDone[] = [], itemsIn: HarnessId[] = alone ? [alone] : [];
@@ -917,7 +926,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // Put only whose item didn't land in its tool changes nothing: what its run did is put back, and its entry isn't recorded. What
     // couldn't be put back (that pass stopped, or failed in its tool) stays the click's: its entry recorded, its Undo offered, and why said.
     const createdToken = freshEligible && items?.created?.length && items?.back ? randomUUID() : undefined;
-    const itemsOp = { source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back' as const, items: items?.back ?? [], tools: itemsIn, ...(put ? { alone: true as const } : {}), ...(createdToken ? { created: createdToken } : {}) };
+    const itemsOp = { source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back' as const, items: items?.back ?? [], tools: itemsIn, ...(put ? { alone: true as const } : {}),
+      ...(what === 'tool-off' ? { toolOff: true as const } : {}), ...(createdToken ? { created: createdToken } : {}) };
     if (put && tool && !items?.done.some(step => step.tool === tool && succeeded(step.report))) {
       const share = host.share?.();
       // With the entry as the run had it, so a copy placed alone is the library's to take out again (plugins.ts pluginHolds).
@@ -969,7 +979,10 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const share = host.share?.();
     if (!share) return undefined;
     const goes = clickGoes(what) === 'in', op = { source, marketName, plugin: entry.plugin, action: goes ? 'install-items' as const : 'remove-items' as const };
-    const ask: ItemsAsk = goes ? { into: tools, on: true, ...(what === 'let-in' ? { letIn: true as const } : {}), ...(fresh ? { fresh: true as const } : {}), ...(put ? { only: put.only } : {}) } : { outOf: tools, ...(what === 'off' ? { off: true as const } : {}) };
+    // Off from a tool's own page (`tool-off`) takes its items Off only where the plugin goes Off with it, and never beyond its tool.
+    const off = what === 'off' || (what === 'tool-off' && !entry.on), own = what === 'tool-off';
+    const ask: ItemsAsk = goes ? { into: tools, on: true, ...(what === 'let-in' ? { letIn: true as const } : {}), ...(fresh ? { fresh: true as const } : {}), ...(put ? { only: put.only } : {}) }
+      : { outOf: tools, ...(off ? { off: true as const } : {}), ...(own ? { toolOff: true as const } : {}) };
     const ran = await runItems(share, (await host.read()).tools, entry, ask, goes ? put?.files ?? await itemFiles(await context(), source, entry.plugin) : { commitAt: '' }, op);
     for (const told of ran.notices) host.notices?.(told.kind, told.notices);
     return ran;
@@ -1026,7 +1039,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // Put only's Undo (its `alone` step) runs with its entry still as the click left it (its mark; the plugin's id for each pass's
     // let-go, so a copy changed there since is let go, never removed) and puts the entry back only once its items are back.
     const putOnly = back.find(op => op.action === 'items-back' && op.alone), entryBack = () => changeRecord(String(home), now => withEntry(now, source, plugin, before ?? undefined));
-    if (!putOnly && !(before === null && !current)) await entryBack();
+    // An Off by a tool's own setting (PluginOp `toolOff`) wrote no record, so its Undo puts none back.
+    const ownSetting = back.some(op => op.toolOff && op.action === 'plugin-on');
+    if (!putOnly && !ownSetting && !(before === null && !current)) await entryBack();
     // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it, said for the tools its turn
     // named; then the tools' own steps. A restore that stopped, or failed in a tool, leaves its step for Undo the rest with nothing
     // after it run and the entry as this Undo found it, so that retry finds the plugin's id again.
@@ -1036,7 +1051,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       // With the entry as the click left it, read fresh: an item it placed alone is the library's to take out (plugins.ts pluginHolds).
       const share = { ...host.share(), kept: undefined, ...(current ? { extraPlugin: current } : {}) };
       const beforeHistory = cleanOp && handle ? await readUndoHistory(share) : undefined;
-      const ran = await itemsBack(share, tools, id, op.items ?? [], op, op.tools ?? itemTools(tools), op.alone ? op.tool : undefined);
+      const ran = await itemsBack(share, tools, id, op.items ?? [], op, op.tools ?? itemTools(tools), op.alone || op.toolOff ? op.tool : undefined);
       if (cleanOp && handle) await noteUndoHistory(share, handle.candidates, beforeHistory);
       // A stopped run's reports aren't what the tools have: none is said.
       if (!ran.stopped) done.push(...ran.done);
@@ -1255,6 +1270,9 @@ const badCleanup = (back: PluginOp[], before: PluginEntry | null) => {
   return itemOps.length > 1 || itemOps.some(op => op.created !== clean.cleanup);
 };
 
+/** The Undo of an Off from a tool's own page (PluginOp `toolOff`) is that one step alone, so it stays in its one tool. */
+const badToolOff = (back: PluginOp[]) => back.some(op => op.toolOff) && back.length !== 1;
+
 /** A marketplace or plugin name as the tools accept it; anything else never reaches a command line. */
 const isName = (value: unknown): value is string => typeof value === 'string' && engine.SAFE_NAME.test(value);
 
@@ -1302,12 +1320,14 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
   // A whole plugin's switch and its Undo (turn, undoTurn). An Undo's steps come back from the page as the turn gave them: each is
   // checked to be one a turn makes, for this plugin, before any runs.
   // Put only's item (`only`): one tool's let-in, and an item by its key as the Library keys it (library.ts itemKey), which an MCP server's name can be.
-  const TURNS: PluginTurn[] = ['on', 'off', 'add', 'keep-out', 'let-in', 'uninstall'];
+  // Off from a tool's own page (`tool-off`) names its tool.
+  const TURNS: PluginTurn[] = ['on', 'off', 'add', 'keep-out', 'let-in', 'uninstall', 'tool-off'];
   const isOnly = (what: unknown, tool: unknown, only: unknown) => {
     const pick = record(only);
     return only == null || (what === 'let-in' && tool != null && !!pick && ['skill', 'agent', 'mcp'].includes(pick.kind as string) && isText(pick.key, 300) && itemKey(pick.key) === pick.key);
   };
-  handle('plugins:turn', async (source, plugin, what, tool, home, only) => (open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn) && (tool == null || harnessIds.includes(tool as HarnessId)) && isOnly(what, tool, only)
+  handle('plugins:turn', async (source, plugin, what, tool, home, only) => (open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn)
+    && (tool == null ? what !== 'tool-off' : harnessIds.includes(tool as HarnessId)) && isOnly(what, tool, only)
     ? markets.turn(source, plugin, what as PluginTurn, (tool ?? undefined) as HarnessId | undefined, home, (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined)
     : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
   const isBack = (source: string, plugin: string) => (op: unknown): op is PluginOp => {
@@ -1323,15 +1343,16 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
       && (step.keptOff === undefined || step.keptOff === true) && (step.deleted === undefined || step.deleted === true || step.deleted === 'unknown')
       && (step.items === undefined || (step.action === 'items-back' && Array.isArray(step.items) && step.items.length <= 5000 && everySlot(step.items, isItemState)))
       && (step.alone === undefined || (step.alone === true && step.action === 'items-back' && step.tools !== undefined))
+      && (step.toolOff === undefined || (step.toolOff === true && step.alone === undefined && (step.action === 'plugin-on' || (step.action === 'items-back' && step.tools !== undefined))))
       && (step.tools === undefined || isItemsTools(step.tools, step));
   };
   /**
    * An items-back step's tools (PluginOp `tools`): tools, each once, its own `tool` (its key) among them; a Put only's (`alone`)
-   * names that one tool alone. A tool that takes plugins is named where an item was placed alone there (the plugin's Off reaches
-   * it). Read index by index, so a hole (which `every` and a Set pass over) is refused.
+   * and an Off's from a tool's own page (`toolOff`) name that one tool alone. A tool that takes plugins is named where an item was
+   * placed alone there (the plugin's Off reaches it). Read index by index, so a hole (which `every` and a Set pass over) is refused.
    */
   const isItemsTools = (tools: unknown, step: Record<string, unknown>) => {
-    if (step.action !== 'items-back' || !Array.isArray(tools) || !tools.includes(step.tool) || (step.alone && tools.length !== 1)) return false;
+    if (step.action !== 'items-back' || !Array.isArray(tools) || !tools.includes(step.tool) || ((step.alone || step.toolOff) && tools.length !== 1)) return false;
     for (let at = 0; at < tools.length; at++) {
       const tool = tools[at] as HarnessId;
       if (!harnessIds.includes(tool) || tools.indexOf(tool) !== at) return false;
@@ -1343,7 +1364,8 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
     return !!entry && typeof entry.id === 'string' && engine.sameSource(String(entry.source), source) && entry.plugin === plugin && isName(entry.marketName) && typeof entry.on === 'boolean'
       && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone);
   };
-  handle('plugins:undo-turn', async (source, plugin, before, back, home) => (open() && isText(source) && isName(plugin) && (before === null || isEntry(source, plugin)(before)) && Array.isArray(back) && back.length <= 50 && everySlot(back, isBack(source, plugin)) && !badCleanup(back as PluginOp[], before as PluginEntry | null)
+  handle('plugins:undo-turn', async (source, plugin, before, back, home) => (open() && isText(source) && isName(plugin) && (before === null || isEntry(source, plugin)(before)) && Array.isArray(back) && back.length <= 50
+    && everySlot(back, isBack(source, plugin)) && !badCleanup(back as PluginOp[], before as PluginEntry | null) && !badToolOff(back as PluginOp[])
     ? markets.undoTurn(source, plugin, before as PluginEntry | null, back as PluginOp[], home) : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
   handle('plugins:take', async (source, plugin, item, tool, home) => {
     const { kind, key } = record(item) ?? {}, ids = itemTools(onlyAllowed([tool], harnessIds));

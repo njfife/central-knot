@@ -2552,6 +2552,134 @@ test('kit On in Claude Code, notes put alone in Copilot CLI: the plugin’s Off 
   } finally { await box.cleanup(); }
 });
 
+// Off from a tool's own page (PluginTurn `tool-off`: its Plugins tab switch, Instruction hooks' Turn off plugin) turns that tool alone.
+/** kit's switch in Claude Code's own settings (enabledPlugins), as kitHome's stand-in writes it: undefined while it was never turned. */
+const claudeOn = async (box: Awaited<ReturnType<typeof kitHome>>) =>
+  (JSON.parse(await readFile(join(box.home, '.claude/settings.json'), 'utf8').catch(() => '{}')) as { enabledPlugins?: Record<string, boolean> }).enabledPlugins?.['kit@team'];
+/** kit installed in Claude Code, the last tool it is in use in, and notes put alone in Codex. */
+async function claudeAndCodex() {
+  const box = await kitHome({ tools: ['claude-cli', 'codex-cli'] });
+  await mkdir(join(box.home, '.codex'), { recursive: true });
+  await box.turn('let-in', 'claude-cli');
+  await box.only('notes', 'skill', 'codex-cli');
+  box.calls.length = 0;
+  return box;
+}
+
+test('Off from Claude Code’s own page turns its copy off there by its own setting, and nothing else: notes put alone in Codex and the plugins record as they were; its Undo turns it on there alone, writing no record', async () => {
+  const box = await claudeAndCodex();
+  try {
+    // plugins.json is written by a rename (share.ts writeDurably): a write, even of the same bytes, gives it a new inode.
+    const written = async () => (await stat(join(box.home, '.central-knot/plugins.json'))).ino;
+    const codex = await files(join(box.home, '.codex')), record = await files(join(box.home, '.central-knot')), ino = await written();
+    assert.equal(codex['skills/notes/SKILL.md'], skill('notes'), 'notes is in Codex alone');
+    const off = await box.turn('tool-off', 'claude-cli');
+    assert.deepEqual([box.calls, await claudeOn(box), await files(join(box.home, '.codex')), await files(join(box.home, '.central-knot')), await written()], [['whole kit claude-cli false'], false, codex, record, ino]);
+    assert.deepEqual([off.done.map(step => [step.tool, step.action, step.report.outcome]), off.back, off.recorded],
+      [[['claude-cli', 'plugin-off', 'plugin-off']], [{ source: box.root, marketName: 'team', plugin: 'kit', tool: 'claude-cli', action: 'plugin-on', toolOff: true }], undefined]);
+    await box.undo(off);
+    assert.deepEqual([box.calls, await claudeOn(box), await files(join(box.home, '.codex')), await files(join(box.home, '.central-knot')), await written()],
+      [['whole kit claude-cli false', 'whole kit claude-cli true'], true, codex, record, ino]);
+  } finally { await box.cleanup(); }
+});
+
+test('The plugin page’s untick of Claude Code, the last tool kit is in, still turns kit Off and takes notes, put alone in Codex, out with it; its Undo puts it back', async () => {
+  const box = await claudeAndCodex();
+  try {
+    const codex = await files(join(box.home, '.codex'));
+    const out = await box.turn('keep-out', 'claude-cli');
+    assert.deepEqual([await claudeOn(box), await exists(join(box.home, '.codex/skills/notes')), (await kitEntry(box))?.on], [false, false, false]);
+    await box.undo(out);
+    assert.deepEqual([await claudeOn(box), await files(join(box.home, '.codex')), (await kitEntry(box))?.on], [true, codex, true]);
+  } finally { await box.cleanup(); }
+});
+
+test('Off from Pi’s own page, Pi the last tool kit is in: its items leave Pi and turn Off, but notes, put alone in Copilot CLI, stays On there, kept out of Pi; nothing is written outside Pi and Central Knot; its Undo puts Pi back alone', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.turn('let-in', 'pi-cli');
+    await box.only('notes', 'skill', 'copilot-cli');
+    box.calls.length = 0;
+    const pi = await files(box.pi('')), copilot = await files(join(box.home, '.copilot')), claude = await files(join(box.home, '.claude'));
+    assert.deepEqual([pi['skills/notes/SKILL.md'], copilot['skills/notes/SKILL.md']], [skill('notes'), skill('notes')]);
+    /** Each skill's On and whether it is kept out of Pi, then of Copilot CLI. */
+    const states = async () => Object.fromEntries(Object.values((await box.library()).skill).map(item => [item.key, [item.on, item.except.includes('pi-cli'), item.except.includes('copilot-cli')]]));
+    const off = await box.turn('tool-off', 'pi-cli');
+    assert.deepEqual(Object.keys(await files(box.pi(''))).filter(path => path.startsWith('skills/')), [], 'none of its items left in Pi');
+    assert.deepEqual([await files(join(box.home, '.copilot')), await files(join(box.home, '.claude')), box.calls], [copilot, claude, []]);
+    assert.deepEqual([(await kitEntry(box))?.on, await states()], [false, { notes: [true, true, false], review: [false, false, false], tools: [false, false, false] }]);
+    await box.undo(off);
+    assert.deepEqual([await files(box.pi('')), await files(join(box.home, '.copilot')), await files(join(box.home, '.claude')), box.calls], [pi, copilot, claude, []]);
+    assert.deepEqual([(await kitEntry(box))?.on, await states()], [true, { notes: [true, false, false], review: [true, false, false], tools: [true, false, false] }]);
+  } finally { await box.cleanup(); }
+});
+
+test('Off from Pi’s own page while Claude Code still has kit: Pi kept out and kit On, as the box’s untick does; Claude Code untouched', async () => {
+  const box = await kitHome();
+  try {
+    await box.turn('on');
+    box.calls.length = 0;
+    const claude = await files(join(box.home, '.claude'));
+    await box.turn('tool-off', 'pi-cli');
+    assert.deepEqual([await exists(box.pi('skills/notes')), box.calls, await files(join(box.home, '.claude'))], [false, [], claude]);
+    assert.deepEqual([(await kitEntry(box))?.on, (await kitEntry(box))?.except], [true, ['pi-cli']]);
+    assert.deepEqual(Object.values((await box.library()).skill).map(item => [item.on, item.except]), [[true, ['pi-cli']], [true, ['pi-cli']], [true, ['pi-cli']]]);
+  } finally { await box.cleanup(); }
+});
+
+test('Off from Pi’s own page where kit is kept out of OpenCode but notes was turned on there by its own row: notes stays On in OpenCode, and the next sync keeps its copy there', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(box.home, '.config/opencode'), { recursive: true });
+    await box.turn('let-in', 'pi-cli');
+    const notes = (await box.library()).skill.notes!, there = join(box.home, '.config/opencode/skills/notes/SKILL.md');
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: true, except: notes.except.filter(tool => tool !== 'opencode-cli') }]);
+    assert.deepEqual([(await kitEntry(box))?.except.includes('opencode-cli'), await exists(there)], [true, true]);
+    await box.turn('tool-off', 'pi-cli');
+    const after = (await box.library()).skill.notes!;
+    assert.deepEqual([(await kitEntry(box))?.on, after.on, after.except.includes('pi-cli'), after.except.includes('opencode-cli'), await exists(box.pi('skills/notes'))], [false, true, true, false, false]);
+    await applySkills(box.share, box.tools, []);
+    assert.equal(await readFile(there, 'utf8'), skill('notes'), 'OpenCode’s copy stays through the next sync');
+  } finally { await box.cleanup(); }
+});
+
+test('Off from Pi’s own page, and its Undo, write in Pi alone: review’s copy deleted by hand in OpenCode waits there for the next pass, untouched by either', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(box.home, '.config/opencode'), { recursive: true });
+    await box.turn('on');
+    const opencode = join(box.home, '.config/opencode');
+    await rm(join(opencode, 'skills/review'), { recursive: true });
+    const there = await files(opencode), states = async () => Object.values((await box.library()).skill).map(item => [item.key, item.on, item.except]);
+    const off = await box.turn('tool-off', 'pi-cli');
+    assert.deepEqual([await exists(box.pi('skills/notes')), await files(opencode), await states()],
+      [false, there, [['notes', true, ['pi-cli']], ['review', true, ['pi-cli']], ['tools', true, ['pi-cli']]]]);
+    await box.undo(off);
+    assert.deepEqual([await exists(box.pi('skills/notes')), await files(opencode), await states()], [true, there, [['notes', true, []], ['review', true, []], ['tools', true, []]]]);
+  } finally { await box.cleanup(); }
+});
+
+test('The page’s Off from a tool’s own page names its tool, and its Undo is one step marked as that Off’s, in its one tool; anything else is malformed and nothing runs', async () => {
+  const box = await kitHome();
+  try {
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { home: () => ({ home: box.home, actual: true }), read: async () => ({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'], snapshots: [] }),
+      writeAccess: async () => ({ allowed: false, reason: 'Preview only here.' }), dataDir: join(box.base, 'ipc-data'), pickFolder: async () => undefined, openExternal: async () => {} });
+    const turn = (tool: string | null) => handlers.get('plugins:turn')!(box.root, 'kit', 'tool-off', tool, box.home, undefined) as Promise<{ stopped?: string }>;
+    assert.deepEqual([(await turn('claude-cli')).stopped, (await turn('pi-cli')).stopped, (await turn(null)).stopped], ['Preview only here.', 'Preview only here.', 'That request was malformed, so nothing ran.']);
+    const on = { source: box.root, marketName: 'team', plugin: 'kit', tool: 'claude-cli', action: 'plugin-on', toolOff: true };
+    const items = { source: box.root, marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'], toolOff: true };
+    const undo = (back: unknown[]) => handlers.get('plugins:undo-turn')!(box.root, 'kit', null, back, box.home) as Promise<{ stopped?: string }>;
+    for (const back of [[on], [items]]) assert.equal((await undo(back)).stopped, 'Preview only here.', JSON.stringify(back));
+    for (const back of [[on, on], [on, { ...on, toolOff: undefined }], [{ ...on, action: 'plugin-off' }], [{ ...on, action: 'install' }], [{ ...on, toolOff: 'yes' }],
+      [{ ...items, tools: ['pi-cli', 'opencode-cli'] }], [{ ...items, alone: true }]]) {
+      assert.equal((await undo(back)).stopped, 'That request was malformed, so nothing ran.', JSON.stringify(back));
+    }
+  } finally { await box.cleanup(); }
+});
+
 test('A profile that leaves out notes, put alone in Copilot CLI, takes it out of Copilot CLI; the switch’s Undo puts it back', async () => {
   const box = await kitHome({ tools: ['claude-cli', 'copilot-cli'] });
   try {

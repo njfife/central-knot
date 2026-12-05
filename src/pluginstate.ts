@@ -859,7 +859,7 @@ function aimWords(what: PluginTurn, tool?: HarnessId, only?: OnlyRun): PluginCli
   if (only) return { waiting: `Waiting to put ${only.name} in ${toolNames[only.tool]}`, running: `Putting ${only.name} in ${toolNames[only.tool]}…` };
   const name = tool ? ` ${toolNames[tool]}` : '';
   const [to, doing] = { on: ['turn on', 'Turning on'], off: ['turn off', 'Turning off'], add: ['add', 'Adding'], 'keep-out': ['turn off in', 'Turning off in'], 'let-in': ['turn on in', 'Turning on in'],
-    uninstall: ['uninstall from', 'Uninstalling from'] }[what];
+    uninstall: ['uninstall from', 'Uninstalling from'], 'tool-off': ['turn off in', 'Turning off in'] }[what];
   return { waiting: `Waiting to ${to}${name}`, running: `${doing}${name}…` };
 }
 

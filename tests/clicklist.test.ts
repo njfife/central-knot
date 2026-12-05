@@ -1644,9 +1644,16 @@ test('pluginOffButton decides label (short, its plugin and tool in its accessibl
     { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Reading marketplaces…', why: 'Reading…' });
   assert.deepEqual(pluginOffButton(install, { current: false, readState: 'failed', box: { ticked: true } }),
     { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Marketplaces could not be read.', why: 'Marketplaces could not be read.' });
-  const waitingClick = { state: 'waiting' as const, tool: 'claude-cli' as const, what: 'keep-out' as const, said: { waiting: 'Waiting to turn off in Claude Code', running: 'Turning off in Claude Code…' } };
+  // A listed plugin is on in its tool as the list was read (sessionhooks.ts): a box unticked since (its copy turned off by hand, say)
+  // still offers the button, whose Off is that tool's own setting alone.
+  assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: false }, canWrite: true }),
+    { kind: 'button', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', also: '1 skill and 1 hook', title: 'Turns alpha off in Claude Code, with its 1 skill and 1 hook. Undo turns it on again.' });
+  const waitingClick = { state: 'waiting' as const, tool: 'claude-cli' as const, what: 'tool-off' as const, said: { waiting: 'Waiting to turn off in Claude Code', running: 'Turning off in Claude Code…' } };
   assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: true }, canWrite: true, click: waitingClick }),
     { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Waiting to turn off in Claude Code', why: 'Waiting to turn off in Claude Code' });
+  assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: true }, canWrite: true, click: { ...waitingClick, state: 'running' } }),
+    { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Turning off in Claude Code…', why: 'Turning off in Claude Code…' });
+  // Its own Off ended, its copy off now, and the list not read again yet: it still says it turns off, until the group goes.
   assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: false }, canWrite: true, click: { ...waitingClick, state: 'ended' } }),
     { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Turning off in Claude Code…', why: 'Turning off in Claude Code…' });
   // Start from a ready, actionable view (readId 6), then bump readId to 7: lineBox keeps its cached box for other pages, while Instructions’ own button waits and never trusts a failed read.
