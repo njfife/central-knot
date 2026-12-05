@@ -17,7 +17,7 @@
 // A profile held by a plugin off in a tool offers in Switch's place, and on each row held in another plugin or tool, the Library
 // line's own press to turn it on there, its result and Undo in this page's band, else the link to its page, the header saying why (wayPast, turnOnControl).
 // Every rule and preview is profileplan.ts's (listedChanges, listedChangeCount, changesTipWords, allItemsTipWords, retoolHead, switchPlan, pluginPlan, inUse, switchSaid,
-// switchOffer, statusMenuRows, switchPreview, stillLoadMap, keptWhere, keptOn, leftOutItems, leftOutWords, toolsOf, itemTools, outWithTool), as profiles.ts carries it out.
+// switchOffer, statusMenuRows, switchPreview, stillLoadMap, keptCount, keptCountCard, keptOn, leftOutItems, leftOutWords, toolsOf, itemTools, outWithTool), as profiles.ts carries it out.
 import { acting, applyClick, deleteProfileDef, focusWhenDone, machine, profileState, rerender, saveProfileDef, showPage, state, switchToProfile, tell, whyKindReadOnly, whyReadOnly, type Click, type PageKind } from './app.ts';
 import { brandMark, foundAddButton, kindGlyph, libraryCopyQuestion, lineFacts, openPlugin, outcomeBand, pluginTag, problemsBand, rowByKey, turnOnRow } from './matrix.ts';
 import { lineControl } from './pluginline.ts';
@@ -26,7 +26,7 @@ import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './plu
 import { button, checkbox, emptyState, findInput, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { asksWhichCopy, canAdd, inLibrary } from './libraryrow.ts';
-import { allItemsTipWords, appliesIn, changesTipWords, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, keptWhere, leftOutItems, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, retoolHead, retools, retoolWords, statusMenuRows, stillLoadMap, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
+import { allItemsTipWords, appliesIn, changesTipWords, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, keptOn, keptCount, keptCountCard, leftOutItems, listedChangeCount, listedChanges, listedPlugins, loadWords, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, retoolHead, retools, retoolWords, statusMenuRows, stillLoadMap, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow } from './profileplan.ts';
 import { DIRECTORY, noSingleSwitch, pageOfPart, partOfPage, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, changedName, sameTools, toolList, toolNames } from './words.ts';
@@ -560,18 +560,20 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
 }
 
 type ToolsMode = 'apply' | 'in-use' | 'other';
+/** The Tools (?) card's words; `omitted`, the unticked tools the Tools button doesn't name itself (namedOmission). */
 const toolsCard = (profile: Profile, mode: ToolsMode, omitted: HarnessId[]) => {
   const when = mode === 'apply' ? '; your tools change when you press Apply to my tools' : mode === 'other' ? '; your tools change when you switch to it' : ' and leave your tools as they are';
   const verb = mode === 'other' ? 'Switching' : 'Applying';
-  return `Ticks save to ${profile.name} at once${when}. ${verb} keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are.${omitted.length ? ` Leaves out ${andList(omitted.map(tool => toolNames[tool]))}.` : ''}`;
+  return `Ticks save to ${profile.name} at once${when}. ${verb} keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.${omitted.length ? ` Leaves out ${andList(omitted.map(tool => toolNames[tool]))}.` : ''}`;
 };
+/** The one unticked tool the Tools button names (`· no Pi`): where exactly one of several is unticked. */
+const namedOmission = (omitted: readonly HarnessId[], ticked: readonly HarnessId[]) => (omitted.length === 1 && ticked.length ? omitted[0] : undefined);
 /** Concise summary label for `#profile-tools-toggle` on `.profile-controls` (names a single omitted tool; keeps 2+ omissions short with full names in `title`/`aria-label`). */
 function profileToolsLabel(tools: readonly HarnessId[], ticked: readonly HarnessId[]) {
   if (!tools.length) return 'Tools (none)';
-  const omitted = tools.filter(tool => !ticked.includes(tool));
+  const omitted = tools.filter(tool => !ticked.includes(tool)), named = namedOmission(omitted, ticked);
   if (!omitted.length) return tools.length === 1 ? `Tools (${toolNames[tools[0]!]})` : `Tools (all ${tools.length})`;
-  if (!ticked.length) return `Tools (0 of ${tools.length})`;
-  if (omitted.length === 1) return `Tools (${ticked.length} of ${tools.length} · no ${toolNames[omitted[0]!]})`;
+  if (named) return `Tools (${ticked.length} of ${tools.length} · no ${toolNames[named]})`;
   return `Tools (${ticked.length} of ${tools.length})`;
 }
 /** Compact profile-wide Tools disclosure toggle + always-reachable `(?)` on `.profile-controls`. */
@@ -587,7 +589,7 @@ function profileToolsControl(profile: Profile, mode: ToolsMode) {
       title: `${open ? 'Hide' : 'Choose'} which tools ${profile.name} applies to${omittedNames ? ` (leaves out ${omittedNames})` : ''}`,
       onclick: () => { if (open) profileToolsOpen = undefined; else { profileToolsOpen = key; toolsOpen = undefined; } rerender(); },
     }, summary, icon(open ? 'chevron-up' : 'chevron-down', 12)),
-    infoMark('profile-tools-info', 'Tools for this profile', toolsCard(profile, mode, omitted)));
+    infoMark('profile-tools-info', 'Tools for this profile', toolsCard(profile, mode, namedOmission(omitted, ticked) ? [] : omitted)));
 }
 /**
  * Reconciles an ordinary (`!live`) Changes pin after a saved profile-wide tool edit: moves group-changing rows, drops rows whose
@@ -1143,8 +1145,9 @@ function switchFromBar(event: MouseEvent, id: string, isInUse = false, apply = f
  * An expanded status-bar menu row's names and actions: each group of CHANGE_GROUPS with its head and count (changeHead over all its
  * rows) and its first MENU_GROUP_CAP names, disambiguated, those that stay on elsewhere first, each with where (its sentence in the
  * mark's card, opened by hover, click or keyboard: profileplan.ts stillLoadMap), then "and N more" under it, with how many of those
- * stay on and where (keptWhere). Nothing in it scrolls by itself: the menu does, and style.css holds the actions at the foot of the
- * menu's view while the row runs past it.
+ * stay on and where (keptCount, its card keptCountCard: one sentence, so it stays inside the window). A name carries its own title,
+ * so none shows beside a mark's card. Nothing in it scrolls by itself: the menu does, and style.css holds the actions at the foot of
+ * the menu's view while the row runs past it.
  */
 function menuChanges(profile: Profile, plan: Plan, all: LiveItem[], plugged: PluginLive[]) {
   const byId = new Map<string, LiveItem | PluginLive>([...all, ...listedPlugins(profile, plugged)].map(item => [item.id, item]));
@@ -1156,7 +1159,7 @@ function menuChanges(profile: Profile, plan: Plan, all: LiveItem[], plugged: Plu
   const names = groups.flatMap(group => group.items.map(item => item.name));
   const dupNames = new Set(names.filter((name, at) => names.indexOf(name) !== at));
   const keptMark = (id: string, label: string, where: string, said: string | string[]) =>
-    infoMark(`status-profile-kept-${profile.id}-${id}`, `${label}, ${where}`, said, { face: `· ${where}`, look: 'pf-menu-change-kept' });
+    infoMark(`status-profile-kept-${profile.id}-${id}`, `${label}, ${where}`, said, { face: where, look: 'pf-menu-change-kept' });
   return h('div.pf-menu-changes', { id: `status-profile-changes-${profile.id}` },
     groups.map(({ key, label, items: list }) => {
       const unnamed = list.slice(MENU_GROUP_CAP).flatMap(item => kept.get(item.id) ?? []), more = list.length - MENU_GROUP_CAP;
@@ -1165,13 +1168,13 @@ function menuChanges(profile: Profile, plan: Plan, all: LiveItem[], plugged: Plu
         h('ul.pf-menu-changes-list', {}, list.slice(0, MENU_GROUP_CAP).map(item => {
           const dup = dupNames.has(item.name), kind = kindWords[item.kind].one, stays = kept.get(item.id);
           const name = 'copies' in item ? `${item.name} (${item.plugin})` : item.name;
-          return h('li.pf-menu-change-item', { title: dup ? `${name} · ${kind}` : name },
-            h('span.pf-menu-change-name', {}, item.name),
+          return h('li.pf-menu-change-item', {},
+            h('span.pf-menu-change-name', { title: dup ? `${name} · ${kind}` : name }, item.name),
             dup ? h('span.tone-muted.pf-menu-change-kind', {}, ` · ${kind}`) : null,
             stays ? keptMark(item.id, item.name, stays.mark, `${stays.text}.`) : null);
         })),
-        more > 0 ? h('div.pf-menu-changes-more', {}, `and ${more} more`, unnamed.length
-          ? keptMark(`${key}-more`, `the ${more} more`, `${unnamed.length} ${keptWhere(unnamed.map(each => each.kept))}`, unnamed.map(each => `${each.text}.`)) : null) : null);
+        more > 0 ? h('div.pf-menu-changes-more', {}, `and ${more} more${unnamed.length ? ',' : ''}`, unnamed.length
+          ? keptMark(`${key}-more`, `the ${more} more`, keptCount(unnamed.map(each => each.kept)), keptCountCard(unnamed)) : null) : null);
     }),
     h('div.pf-menu-changes-actions', {},
       button({ variant: 'primary', size: 'micro', label: `Switch to ${profile.name}`, id: `status-profile-changes-switch-${profile.id}`,

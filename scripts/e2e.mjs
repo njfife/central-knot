@@ -4168,7 +4168,7 @@ async function practiceFlow() {
   await a.run(`(() => { const input = document.querySelector('#profile-find'); input.value = 'handoff'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle();
   same('Find finds a row by the words of its description', await a.all('.pf-row[data-item]', 'e.dataset.item'), ['skill:notes']);
   await a.click('#profile-find-clear'); await a.settle();
-  if (await a.exists('#profile-tools-info')) await checkCard(a, 'profile-tools-info', 'Ticks save to Incident at once; your tools change when you switch to it. Switching keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are.', 'Tools for this profile (?) card explains how edits apply');
+  if (await a.exists('#profile-tools-info')) await checkCard(a, 'profile-tools-info', 'Ticks save to Incident at once; your tools change when you switch to it. Switching keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.', 'Tools for this profile (?) card explains how edits apply');
   else check('Tools for this profile (?) mark exists', false);
   await a.click('#profile-switch');
   same('the switch takes what Incident leaves out out of every tool, and leaves notes', [folders('standup'), folders('release-notes'), folders('review'), folders('notes')], [gone, gone, gone, allOn.notes]);
@@ -5066,7 +5066,7 @@ async function practiceFlow() {
   same('Incident starts with profile-wide Tools folded showing Tools (all 3) and always-reachable Tools (?)',
     [await a.exists('#pf-tools-panel'), await a.text('#profile-tools-toggle'), await a.run(`document.getElementById('profile-tools-info')?.getAttribute('aria-label')`)],
     [false, 'Tools (all 3)', 'About Tools for this profile']);
-  await checkCard(a, 'profile-tools-info', 'Ticks save to Incident at once; your tools change when you switch to it. Switching keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are.', 'Tools (?) says, before expanding or clicking, when a tick takes effect');
+  await checkCard(a, 'profile-tools-info', 'Ticks save to Incident at once; your tools change when you switch to it. Switching keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.', 'Tools (?) says, before expanding or clicking, when a tick takes effect');
   await a.click('#profile-tools-toggle');
   same('expanding #profile-tools-toggle shows Tools for this profile with all 3 managed tools ticked and no inline exclusion summary',
     [await a.run(`document.querySelector('#pf-tools-panel')?.getAttribute('aria-label')`),
@@ -5082,7 +5082,7 @@ async function practiceFlow() {
       await a.run(`[...document.querySelectorAll('.pf-row[data-item="skill:notes"] .pf-state')].map(e => [e.classList.contains('pf-state-retool'), e.classList.contains('pf-state-moves')])[0]`),
       await a.run(`[...document.querySelectorAll('.pf-row[data-item="skill:standup"] .pf-state')].map(e => [e.classList.contains('pf-state-retool'), e.classList.contains('pf-state-moves')])[0]`),
       await a.text('.profile-row.selected .list-fraction')],
-    [[true, false, true], toolsBefore, 'Tools (2 of 3 · no Copilot CLI)', 'Ticks save to Incident at once; your tools change when you switch to it. Switching keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are. Leaves out Copilot CLI.', 'Switching turns 3 off · 1 out of Copilot CLI', 'Out of Copilot CLI', 'Changes 4', '3 turn off, 1 out of Copilot CLI', [true, false], [false, true], '1 item · 2 tools']);
+    [[true, false, true], toolsBefore, 'Tools (2 of 3 · no Copilot CLI)', 'Ticks save to Incident at once; your tools change when you switch to it. Switching keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.', 'Switching turns 3 off · 1 out of Copilot CLI', 'Out of Copilot CLI', 'Changes 4', '3 turn off, 1 out of Copilot CLI', [true, false], [false, true], '1 item · 2 tools']);
   await a.click('#profile-changes');
   same('Changes lists Turns off (3) and, headed Out of Copilot CLI, notes (its cell blank under the heading that says it)',
     [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-row[data-item] .pf-state', 'e.textContent'), await a.text('#profile-changes')],
@@ -5093,8 +5093,8 @@ async function practiceFlow() {
   await a.press('Escape');
   await a.click('#profile-all-items');
   await a.click('#profile-switch');
-  same('the switch takes notes out of Copilot CLI alone, and the three others out of every tool; while in use Tools (?) keeps configured omission',
-    [folders('notes'), folders('standup'), (await a.text('#profile-tools-info-card'))?.endsWith('Leaves out Copilot CLI.')],
+  same('the switch takes notes out of Copilot CLI alone, and the three others out of every tool; while in use the Tools button keeps the configured omission (the card does not repeat it)',
+    [folders('notes'), folders('standup'), (await a.text('#profile-tools-toggle'))?.endsWith('· no Copilot CLI)') && !(await a.text('#profile-tools-info-card'))?.includes('Leaves out')],
     [[toolsBefore.notes[0], null, toolsBefore.notes[2]], gone, true]);
   check('the result names the tool it left', /^Switched to Incident: 3 items turned off\. 1 item now out of Copilot CLI\./.test(await a.text('.band-done') ?? ''), await a.text('.bands'));
   await a.click('#outcome-undo');
@@ -31079,8 +31079,9 @@ async function renamedSkillFlow() {
 
 /**
  * An expanded row of the status bar's profile menu as drawn (profilespage.ts menuChanges): the boxes inside the menu that scroll by
- * themselves (none: the menu scrolls as a whole), the names whose mark sits off their line though the pair fits it, whether Switch
- * and Open in Profiles… lie wholly in the menu's view, the names cut, and whether the menu scrolls sideways. MENU_ROW_OK is a good row.
+ * themselves (none: the menu scrolls as a whole), the names whose mark sits off their line though the pair fits it, the marks that
+ * start with a dot (none: one under its name starts a line), whether Switch and Open in Profiles… lie wholly in the menu's view, the
+ * names cut, and whether the menu scrolls sideways. MENU_ROW_OK is a good row.
  */
 const menuRowLook = id => `(() => {
   const menu = document.getElementById('status-profile-menu'), panel = document.getElementById(${JSON.stringify(`status-profile-changes-${id}`)});
@@ -31098,12 +31099,13 @@ const menuRowLook = id => `(() => {
   return {
     innerScrollers: [...menu.querySelectorAll('*')].filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY) && el.scrollHeight > el.clientHeight + 1).map(el => el.id || el.className),
     marksOffTheirLine: offLine,
+    dotted: [...panel.querySelectorAll('.pf-menu-change-kept')].filter(mark => mark.textContent.trim().startsWith('·')).map(mark => mark.textContent),
     actionsInView: ['switch', 'open'].every(kind => inView(document.getElementById('status-profile-changes-' + kind + '-' + ${JSON.stringify(id)}))),
     namesCut: items.filter(li => li.scrollWidth > li.clientWidth + 1).map(li => li.textContent),
     sideways: menu.scrollWidth > menu.clientWidth + 1,
   };
 })()`;
-const MENU_ROW_OK = { innerScrollers: [], marksOffTheirLine: [], actionsInView: true, namesCut: [], sideways: false };
+const MENU_ROW_OK = { innerScrollers: [], marksOffTheirLine: [], dotted: [], actionsInView: true, namesCut: [], sideways: false };
 
 async function profilePluginsFlow() {
   // A plugin's items in profiles (profileplan.ts pluginLive, profiles.ts switchProfile): issue-tracker's skill triage and server
@@ -31189,13 +31191,13 @@ async function profilePluginsFlow() {
     await sizeTo(a, width, height); await a.run(`window.centralKnot.setAppearance('${theme}')`);
     if (rail !== await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     await a.settle(); await a.click('#status-profile'); await a.click('#status-profile-more-codex-alone');
-    same(`at ${width}×${height}, Codex alone: the line counts what changes, and the drawer marks triage · still in Claude Code and Pi on its line, its sentence in the mark’s card, no paragraph, nothing scrolling by itself or cut off`, [await a.run(`(() => {
+    same(`at ${width}×${height}, Codex alone: the line counts what changes, and the drawer marks triage still in Claude Code and Pi, its sentence in the mark’s card, the name's own title the only other tooltip, no paragraph, nothing scrolling by itself or cut off`, [await a.run(`(() => {
       const li = [...document.querySelectorAll('#status-profile-changes-codex-alone .pf-menu-change-item')].find(each => each.querySelector('.pf-menu-change-name')?.textContent === 'triage');
       const mark = li?.querySelector('.pf-menu-change-kept');
-      return [document.querySelector('#status-profile-codex-alone .pf-menu-preview')?.textContent ?? '', mark?.textContent ?? '', li?.title ?? '',
+      return [document.querySelector('#status-profile-codex-alone .pf-menu-preview')?.textContent ?? '', mark?.textContent ?? '', li?.title ?? '', li?.querySelector('.pf-menu-change-name')?.title ?? '',
         document.getElementById(mark?.getAttribute('aria-describedby') ?? '')?.textContent ?? '', !!document.querySelector('#status-profile-changes-codex-alone .pf-menu-changes-note')];
     })()`), await a.run(menuRowLook('codex-alone')), await a.run(CUT_OFF)],
-    [['Switching turns 1 off', '· still in Claude Code and Pi', 'triage (issue-tracker)', 'triage still loads in Claude Code and Pi.', false], MENU_ROW_OK, []]);
+    [['Switching turns 1 off', 'still in Claude Code and Pi', '', 'triage (issue-tracker)', 'triage still loads in Claude Code and Pi.', false], MENU_ROW_OK, []]);
     await a.shot(`w19d-01c-profiles-menu-placed-copy-${width}-${theme}`);
     await a.press('Escape');
   }
@@ -32419,7 +32421,7 @@ async function profilePluginsFlow() {
           menuWidthOk: m.width <= 400.5 && m.left >= 0 && m.right <= window.innerWidth + 1 && m.top >= 0 && m.bottom <= window.innerHeight + 1,
           itemCount: items.length,
           keptCount: keptRows.length,
-          offFirst: [offFirst?.querySelector('.pf-menu-change-name')?.textContent ?? '', mark?.textContent ?? '', offFirst?.title ?? '',
+          offFirst: [offFirst?.querySelector('.pf-menu-change-name')?.textContent ?? '', mark?.textContent ?? '', offFirst?.querySelector('.pf-menu-change-name')?.title ?? '',
             document.getElementById(mark?.getAttribute('aria-describedby') ?? '')?.textContent ?? ''],
         };
       })()`);
@@ -32429,7 +32431,7 @@ async function profilePluginsFlow() {
           noSeeChanges: true, everydayLines: 1, focusedLines: 1,
           focusedPreview: 'Switching turns 1 on, 21 off',
           leftovers: 0, mores: ['and 17 more'], noOuterScroll: true, menuWidthOk: true, itemCount: 5, keptCount: 1,
-          offFirst: ['triage', '· still in Claude Code', 'triage (issue-tracker)', 'triage stays on in Claude Code through issue-tracker.'],
+          offFirst: ['triage', 'still in Claude Code', 'triage (issue-tracker)', 'triage stays on in Claude Code through issue-tracker.'],
         }, MENU_ROW_OK, []]);
       if (height === 560) await b.shot('w19d-01-profiles-menu-changes-860-light');
       await b.press('Escape');
@@ -32514,13 +32516,13 @@ async function profilePluginsFlow() {
       await b.click('#status-profile');
       await b.click('#status-profile-more-short-dup');
       const dupMetrics = await b.run(`(() => [...document.querySelectorAll('#status-profile-changes-short-dup .pf-menu-change-item')]
-        .filter(li => li.title.startsWith(${JSON.stringify(longItem)}))
+        .filter(li => li.querySelector('.pf-menu-change-name')?.title.startsWith(${JSON.stringify(longItem)}))
         .map(li => {
           const nameEl = li.querySelector('.pf-menu-change-name'), kindEl = li.querySelector('.pf-menu-change-kind'), keptEl = li.querySelector('.pf-menu-change-kept');
           const liBox = li.getBoundingClientRect(), kindBox = kindEl?.getBoundingClientRect(), keptBox = keptEl?.getBoundingClientRect();
           const inRow = box => !!box && box.width > 0 && box.left >= liBox.left - 1 && box.right <= liBox.right + 1;
           return {
-            title: li.title,
+            title: nameEl?.title ?? '',
             nameWhole: !!nameEl && nameEl.textContent === ${JSON.stringify(longItem)} && getComputedStyle(nameEl).textOverflow !== 'ellipsis' && li.scrollWidth <= li.clientWidth + 1,
             kindText: kindEl?.textContent ?? '',
             kindVisible: inRow(kindBox) && kindBox.height <= 20,
@@ -32530,24 +32532,25 @@ async function profilePluginsFlow() {
         }))()`);
       same(`at ${width}×${height}, duplicate long same-name skill (also kept) and agent in the one-column expanded list keep names whole, kinds on one line, the skill's mark inside the row, and distinct titles`,
         [dupMetrics, await b.run(menuRowLook('short-dup')), await b.run(CUT_OFF)], [[
-          { title: `${longItem} · skill`, nameWhole: true, kindText: ' · skill', kindVisible: true, keptText: '· still in Copilot CLI and Codex', keptVisible: true },
+          { title: `${longItem} · skill`, nameWhole: true, kindText: ' · skill', kindVisible: true, keptText: 'still in Copilot CLI and Codex', keptVisible: true },
           { title: `${longItem} · agent`, nameWhole: true, kindText: ' · agent', kindVisible: true, keptText: '', keptVisible: null },
         ], MENU_ROW_OK, []]);
       await b.press('Escape');
     }
     // A crowded menu: six profiles, the last with a long name (it wraps inside its row; the menu never scrolls sideways) turning 34 items
-    // off, three of them long names that still load from the shared skills folder: they lead Turns off, each mark under its name where
-    // the pair is too long for a line; "and N more" under the group; the menu scrolls as a whole, and Switch and Open in Profiles… are in
-    // its view right after expanding.
+    // off, 13 of them still loading from the shared skills folder (three long names first): four lead Turns off, each mark under its
+    // name where the pair is too long for a line; "and N more" under the group counts the nine others that still load, its card saying
+    // how and where in one sentence that a keyboard reaches whole inside the window; the menu scrolls as a whole, and Switch and Open in
+    // Profiles… are in its view right after expanding.
     const longTwo = 'another-long-release-readiness-checklist-for-the-staging-cluster', longThree = 'a-third-long-incident-retrospective-template-for-on-call-handover';
     const crowd = Array.from({ length: 10 }, (_, i) => `crowd-${String(i + 1).padStart(2, '0')}`);
     for (const name of [longTwo, longThree]) for (const root of ['.claude/skills', '.agents/skills']) {
       mkdirSync(join(oldHome, root, name), { recursive: true });
       writeFileSync(join(oldHome, root, name, 'SKILL.md'), md(name, 'Long skill name for the crowded menu.'));
     }
-    for (const name of crowd) {
-      mkdirSync(join(oldHome, '.claude/skills', name), { recursive: true });
-      writeFileSync(join(oldHome, '.claude/skills', name, 'SKILL.md'), md(name, 'Filler skill for the crowded menu.'));
+    for (const name of crowd) for (const root of ['.claude/skills', '.agents/skills']) {
+      mkdirSync(join(oldHome, root, name), { recursive: true });
+      writeFileSync(join(oldHome, root, name, 'SKILL.md'), md(name, 'Filler skill for the crowded menu.'));
     }
     await b.click('#header-refresh');
     await b.run(`window.centralKnot.applySkills(${JSON.stringify([longTwo, longThree, ...crowd].map(key => ({ key, on: true, except: [] })))}, false, ${JSON.stringify(oldHome)})`);
@@ -32580,15 +32583,24 @@ async function profilePluginsFlow() {
           menuScrolls: menu.scrollHeight > menu.clientHeight + 1,
           nameInRow: !!name && !!ir && !!nr && nr.left >= ir.left - 1 && nr.right <= ir.right + 1 && name.scrollWidth <= name.clientWidth + 1,
           offFirst: [...(off?.querySelectorAll('.pf-menu-change-item') ?? [])].slice(0, 3).map(li => [li.querySelector('.pf-menu-change-name')?.textContent ?? '', li.querySelector('.pf-menu-change-kept')?.textContent ?? '']),
-          more: /^and \\d+ more$/.test(off?.querySelector('.pf-menu-changes-more')?.firstChild?.textContent ?? ''),
+          more: /^and \\d+ more,$/.test(off?.querySelector('.pf-menu-changes-more')?.firstChild?.textContent ?? ''),
         };
       })()`);
-      const sharedHere = '· still in Copilot CLI and Codex';
-      same(`at ${width}×${height} (${theme}), a crowded menu (six profiles, 34 changes, three long names that still load) wraps the long profile name inside its row with no sideways scroll, lists the three first with where they stay on, counts the rest under the group, scrolls as a whole where the window is short (at 1316×822 it fits) and keeps both actions in view`,
+      const sharedHere = 'still in Copilot CLI and Codex';
+      same(`at ${width}×${height} (${theme}), a crowded menu (six profiles, 34 changes, 13 still loading, three of them long names) wraps the long profile name inside its row with no sideways scroll, lists the long three first with where they stay on, counts the rest under the group (with a comma before how many of them still load), scrolls as a whole where the window is short (at 1316×822 it fits) and keeps both actions in view`,
         [crowded, await b.run(menuRowLook('crowded')), await b.run(CUT_OFF)],
         [{ profiles: 6, menuScrolls: height < 800, nameInRow: true, offFirst: [longItem, longTwo, longThree].map(each => [each, sharedHere]), more: true }, MENU_ROW_OK, []]);
-      if (shots && height === 560) await b.shot('w20c-crowded-menu-860-light');
-      await b.press('Escape');
+      if (height === 560) {
+        let onCount = false;
+        for (let tries = 0; tries < 12 && !onCount; tries++) { await b.press('Tab'); onCount = await b.run(`document.activeElement?.id?.endsWith('-off-more') ?? false`); }
+        same('at 860×560, Tab reaches the count of the nine more that still load, and its card says how and where whole inside the window', [onCount, await b.run(`(() => {
+          const mark = document.activeElement, card = document.getElementById(mark?.getAttribute('aria-describedby') ?? ''), r = card?.getBoundingClientRect();
+          return [mark?.textContent ?? '', mark?.parentElement?.parentElement?.firstChild?.textContent ?? '', !!card?.matches(':popover-open'), card?.textContent ?? '',
+            !!r && r.top >= 0 && r.bottom <= window.innerHeight && r.left >= 0 && r.right <= window.innerWidth];
+        })()`), await b.run(CUT_OFF)], [true, ['9 still in Copilot CLI and Codex', 'and 30 more,', true, '9 still load from the shared skills folder, in Copilot CLI or Codex.', true], []]);
+        if (shots) await b.shot('w20c-crowded-menu-860-light');
+      }
+      for (let tries = 0; tries < 3 && await b.exists('#status-profile-menu'); tries++) await b.press('Escape');
     }
     await b.run(`window.centralKnot.setAppearance('system')`);
     await fullSize(b);
@@ -32879,7 +32891,7 @@ async function stillLoadsFlow() {
     })()`);
     same(`at ${width}×${height} (${theme}), Writing expanded in the status bar’s menu: the four that still load lead Turns off, each with where, the six others counted under them; nothing scrolls by itself or is cut, both actions in view`,
       [expanded, await a.run(menuRowLook(writingId)), await a.run(CUT_OFF)],
-      [{ first: shared.map(name => [name, '· still in Copilot CLI, Codex, Pi and OpenCode']).sort(), mores: ['and 6 more'] }, MENU_ROW_OK, []]);
+      [{ first: shared.map(name => [name, 'still in Copilot CLI, Codex, Pi and OpenCode']).sort(), mores: ['and 6 more'] }, MENU_ROW_OK, []]);
     await a.press('Escape');
   }
   await a.run(`window.centralKnot.setAppearance('system')`); await fullSize(a);
@@ -33023,7 +33035,7 @@ async function stillLoadsFlow() {
   await b.click('#outcome-undo');
   await bDone();
   same('its Undo puts Codex’s folder back, and the header and its (?) card say what they said before the switch', [codexTriage(), await b.text('.profile-header p'), await b.text('#profile-preview-info-card')], [true, 'Switching turns 1 off', kitHeader]);
-  // Combined headline ("out of" keep-out clause before load clause) in Changes at real minimum 860×528 (rail & sidebar open),
+  // Combined headline (the turns, then the "out of" keep-out clause) in Changes at real minimum 860×528 (rail & sidebar open),
   // verifying visually-hidden duplicate h2 (accessible name kept), #profile-more beside primary action, folded #profile-tools-toggle, and help card opening.
   const openProfileTools = async () => { if (!(await b.exists('#pf-tools-panel'))) await b.click('#profile-tools-toggle'); };
   await openProfileTools();
@@ -33040,7 +33052,7 @@ async function stillLoadsFlow() {
   await b.click('#profile-changes');
   const combinedLine = 'Switching turns 1 off · 1 out of Codex';
   const combinedCard = kitHeader;
-  await fitsAtMinimum(b, 'Profiles Changes combined load + keep-out headline', async () => {
+  await fitsAtMinimum(b, 'Profiles Changes combined turns + keep-out headline', async () => {
     const geom = await b.run(`(() => {
       const hdr = document.querySelector('.profile-header'), h2 = hdr?.querySelector('h2'), p = document.getElementById('profile-preview');
       const sw = document.querySelector('.pf-view-switch'), acts = document.querySelector('.profile-actions');

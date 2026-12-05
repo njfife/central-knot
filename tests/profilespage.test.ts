@@ -1071,7 +1071,7 @@ test('Each row shows its description muted after its name (a plugin’s from its
     assert.ok(head(), 'All keeps its In profile head row');
     assert.equal(findById(rendered, 'profile-save-info'), undefined, 'All omits retired #profile-save-info');
     assert.deepEqual([findById(rendered, 'profile-tools-info')?.attrs['aria-label'], textOf(findById(rendered, 'profile-tools-info-card'))],
-      ['About Tools for this profile', 'Ticks save to Everyday at once; your tools change when you switch to it. Switching keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are.']);
+      ['About Tools for this profile', 'Ticks save to Everyday at once; your tools change when you switch to it. Switching keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.']);
     // Changes lists draft, with no head row and no floating #profile-save-info beside the view switch.
     findById(rendered, 'profile-changes')!.click();
     const subtitle = findNode(rendered, el => el.classList.contains('profile-subtitle'));
@@ -1339,6 +1339,8 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     };
     const strip = () => findNode(rendered, el => el.classList.contains('pf-tools'));
     const toolsCardText = () => textOf(findById(rendered, 'profile-tools-info-card'));
+    /** A lone left-out tool is named on the Tools button (· no Codex), so its (?) card doesn't say it again. */
+    const codexOnButton = () => textOf(findById(rendered, 'profile-tools-toggle')).endsWith('· no Codex)') && !toolsCardText().includes('Leaves out');
 
     // 1. Profile-wide strip starts folded behind #profile-tools-toggle with #profile-tools-info always reachable; expanding shows group name & checkboxes.
     app.home = makeSixHome({}, {}, true);
@@ -1359,11 +1361,11 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     assert.equal(toolsCardText().includes('Leaves out'), false);
     findById(rendered, 'profile-tools-toggle')!.click();
 
-    // 1 unchecked -> Leaves out Codex. in Tools (?).
+    // 1 unchecked -> the button says no Codex; the Tools (?) card doesn't repeat it.
     app.home = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
     rendered = profilesPage() as unknown as FakeNode;
     assert.equal(textOf(findById(rendered, 'profile-tools-toggle')), 'Tools (5 of 6 · no Codex)');
-    assert.ok(toolsCardText().endsWith('Leaves out Codex.'));
+    assert.equal(toolsCardText().includes('Leaves out'), false);
 
     // 2 unchecked -> Leaves out Codex and Pi.
     app.home = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'opencode-cli', 'antigravity-cli'] });
@@ -1383,26 +1385,26 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     assert.deepEqual([textOf(findById(rendered, 'profile-tools-toggle')), findById(rendered, 'profile-tools-toggle')?.attrs.title?.includes('leaves out Copilot CLI, Codex, Pi, OpenCode and Antigravity')], ['Tools (1 of 6)', true]);
     assert.ok(toolsCardText().endsWith('Leaves out Copilot CLI, Codex, Pi, OpenCode and Antigravity.'));
 
-    // 2. Non-enabled-Switch states keep configured omissions in Tools (?) without promising Switch.
+    // 2. Non-enabled-Switch states keep the configured omission said (on the Tools button) without promising Switch.
     // In use (draft off, notes kept out of codex already):
     const inUseHome = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
     inUseHome.skills.library.draft = { ...inUseHome.skills.library.draft!, on: false };
     inUseHome.skills.library.notes = { ...inUseHome.skills.library.notes!, except: ['codex-cli'] };
     app.home = inUseHome;
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')], [undefined, true], 'in use keeps omission in Tools (?)');
+    assert.deepEqual([findById(rendered, 'profile-switch'), codexOnButton()], [undefined, true], 'in use keeps the omission on the Tools button');
 
     // Read-only (Switch rendered but disabled):
     const roBase = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
     app.home = { ...roBase, sync: { ...roBase.sync, access: { allowed: false, reason: 'Preview only.' } } } as unknown as HomeView;
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([!!findById(rendered, 'profile-switch'), 'disabled' in (findById(rendered, 'profile-switch')?.attrs ?? {}), toolsCardText().endsWith('Leaves out Codex.')],
-      [true, true, true], 'read-only keeps omission in Tools (?)');
+    assert.deepEqual([!!findById(rendered, 'profile-switch'), 'disabled' in (findById(rendered, 'profile-switch')?.attrs ?? {}), codexOnButton()],
+      [true, true, true], 'read-only keeps the omission on the Tools button');
 
     // Empty profile (no Switch offered):
     app.home = makeSixHome({ items: [], tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')], [undefined, true], 'empty profile keeps omission in Tools (?)');
+    assert.deepEqual([findById(rendered, 'profile-switch'), codexOnButton()], [undefined, true], 'empty profile keeps the omission on the Tools button');
 
     // Blocked / wholly held (header shows Open alpha instead of Switch):
     const heldBase = homeWith([['claude-cli', { off: true, keptOff: true }], ['codex-cli', { off: true }]]);
@@ -1411,8 +1413,8 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     profileState.open = 'work';
     resetMarket();
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([!!findById(rendered, 'profile-open-plugin'), findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')],
-      [true, undefined, true], 'wholly held profile keeps omission in Tools (?)');
+    assert.deepEqual([!!findById(rendered, 'profile-open-plugin'), findById(rendered, 'profile-switch'), codexOnButton()],
+      [true, undefined, true], 'wholly held profile keeps the omission on the Tools button');
 
     // Armed Delete confirmation & Delete… ellipsis via #profile-more:
     app.home = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
@@ -1422,14 +1424,14 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     findById(rendered, 'profile-more')!.click();
     assert.equal(textOf(findById(rendered, 'profile-delete')), 'Delete…', 'menu Delete item has confirmation ellipsis');
     findById(rendered, 'profile-delete')!.click();
-    assert.deepEqual([textOf(findById(rendered, 'profile-delete-confirm')), findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')],
-      ['Delete', undefined, true], 'armed Delete uses plain Delete and keeps omission in Tools (?)');
+    assert.deepEqual([textOf(findById(rendered, 'profile-delete-confirm')), findById(rendered, 'profile-switch'), codexOnButton()],
+      ['Delete', undefined, true], 'armed Delete uses plain Delete and keeps the omission on the Tools button');
     findById(rendered, 'profile-delete-cancel')!.click();
 
     // Renaming (Switch hidden while renaming):
     profileState.renaming = 'focus';
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')], [undefined, true], 'renaming keeps omission in Tools (?)');
+    assert.deepEqual([findById(rendered, 'profile-switch'), codexOnButton()], [undefined, true], 'renaming keeps the omission on the Tools button');
     profileState.renaming = undefined;
 
     // 3. Found items sit in closed #pf-found above .pf-table; empty Find hides #pf-found when 0 found items match.
@@ -1816,7 +1818,7 @@ test('Profiles moves save timing and configured tool omissions into Tools (?), h
     assert.equal(findNode(rendered, el => el.classList.contains('pf-edit-hint')), undefined, 'standing edit hint removed from header');
     assert.equal(findNode(rendered, el => el.classList.contains('pf-tools-summary')), undefined, 'inline Tools exclusion summary removed');
     assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
-      'Ticks save to Focused coding at once; your tools change when you switch to it. Switching keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are. Leaves out Codex.');
+      'Ticks save to Focused coding at once; your tools change when you switch to it. Switching keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.', 'the Tools button names Codex (· no Codex); the card does not repeat it');
 
     // 2. Bulk untick of Codex: notes (out of Codex) is truthfully shown in All cell, Changes count, and Changes pins (under Changes tools) alongside draft (turns on) and pager (turns off).
     const stateOf = (id: string) => textOf(findNode(findNode(rendered, el => el.dataset?.item === id), el => el.classList.contains('pf-state')));
@@ -1972,7 +1974,7 @@ test('See changes… from status menu lands on pinned Changes with profile-wide 
     // 2a. Tools (?) card explains how edits take effect for any in-use profile (switched-to or inferred) and for not-in-use profiles.
     const everydayInUse: Profile = { id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:pager', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true };
     const focus: Profile = { id: 'focus', name: 'Focused coding', items: ['skill:notes', 'skill:draft', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true };
-    const inUseCard = 'Ticks save to Everyday at once and leave your tools as they are. Applying keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are.';
+    const inUseCard = 'Ticks save to Everyday at once and leave your tools as they are. Applying keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.';
     app.home = mkHome([everydayInUse, focus], { last: 'everyday' });
     profileState.open = 'everyday';
     profileState.changes = undefined;
@@ -1985,7 +1987,7 @@ test('See changes… from status menu lands on pinned Changes with profile-wide 
     profileState.open = 'focus';
     rendered = profilesPage() as unknown as FakeNode;
     assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
-      'Ticks save to Focused coding at once; your tools change when you switch to it. Switching keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are.');
+      'Ticks save to Focused coding at once; your tools change when you switch to it. Switching keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.');
 
     // 2b. Editing an in-use profile (both switched-to and inferred) puts Apply to my tools in the header and shows the truthful save band;
     // emptying an in-use profile (no Apply button) omits the button promise; migration adds "Other profiles keep their tool choices."; ordinary not-in-use edit stays quiet.
@@ -2117,7 +2119,7 @@ test('Editing the profile in use offers Apply to my tools with full preview, mer
     rendered = profilesPage() as unknown as FakeNode;
     assert.deepEqual([findById(rendered, 'profile-switch'), findById(rendered, 'profile-changes')], [undefined, undefined]);
     assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
-      'Ticks save to Everyday at once and leave your tools as they are. Applying keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are.');
+      'Ticks save to Everyday at once and leave your tools as they are. Applying keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.');
 
     // 2. Tick skill:draft in Everyday: no library/tool write, save band names Apply to my tools, header + preview + Changes + column head + Tools (?) update.
     const edited: Profile = { ...everyday, items: ['skill:notes', 'skill:pager', 'skill:draft'] };
@@ -2133,7 +2135,7 @@ test('Editing the profile in use offers Apply to my tools with full preview, mer
     assert.equal(textOf(findById(rendered, 'profile-changes')), 'Changes 1');
     assert.equal(textOf(findNode(findNode(rendered, el => el.classList.contains('pf-head')), el => el.classList.contains('pf-state'))), 'Applying');
     assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
-      'Ticks save to Everyday at once; your tools change when you press Apply to my tools. Applying keeps your items out of unticked managed tools and leaves plugins’ own switches there as they are.');
+      'Ticks save to Everyday at once; your tools change when you press Apply to my tools. Applying keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.');
 
     // 3. Open Changes, then untick Codex in Tools for this profile (profile-wide tool omission): full listedChanges rows appear immediately.
     findById(rendered, 'profile-changes')!.click();
@@ -4021,7 +4023,7 @@ test('Status-bar menu uses preview.menu (keeping full detail in title), draws ev
     const firstOff = all(focusedDrawer, el => el.classList.contains('pf-menu-change-item'))[0]!;
     assert.deepEqual([textOf(findNode(firstOff, el => el.classList.contains('pf-menu-change-name'))), textOf(findNode(firstOff, el => el.classList.contains('pf-menu-change-kept'))),
       textOf(findNode(firstOff, el => el.classList.contains('info-card'))), findNode(focusedDrawer, el => el.classList.contains('pf-menu-changes-note'))],
-    ['triage', '· still in Claude Code', 'triage stays on in Claude Code through issue-tracker.', undefined], 'triage leads Turns off with where it stays on, its sentence in its card, no paragraph');
+    ['triage', 'still in Claude Code', 'triage stays on in Claude Code through issue-tracker.', undefined], 'triage leads Turns off with where it stays on (no dot to start a line with), its sentence in its card, no paragraph');
     findById(statusNode, 'status-profile')!.click();
 
     // Changed profile Apply button: short visible label, contiguous accessible name, aria-describedby -> subtitle id, and concise preview.menu (preserving Claude Code whole-plugin warning).
@@ -4059,7 +4061,7 @@ test('Status-bar menu uses preview.menu (keeping full detail in title), draws ev
     assert.equal(textOf(findById(statusNode, 'status-profile-switch-back-preview')), 'Applying turns 1 off · 1 still loads elsewhere');
     findById(statusNode, 'status-profile')!.click();
 
-    // CSS contracts: scoped #status-profile-menu compact media query, inherited count contrast, and wrapped plugin-load note.
+    // CSS contracts: scoped #status-profile-menu compact media query, inherited count contrast, and no rule left for what went.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     assert.match(css, /\.pf-menu-changes-count\s*\{[^}]*color:\s*inherit/);
     assert.doesNotMatch(css, /\.pf-menu-changes-(note|cols|scroll)/, 'no rules left for the paragraph, the second column or the inner scroller');
@@ -4106,8 +4108,9 @@ test('The one-column expanded menu keeps duplicate long item kinds visible in sp
     findById(statusNode, 'status-profile-more-focused')!.click();
     const drawer = findById(statusNode, 'status-profile-changes-focused')!;
     const rows = all(drawer, el => el.classList.contains('pf-menu-change-item'));
-    const byName = (prefix: string) => rows.filter(li => li.attrs.title?.startsWith(prefix)).map(li => ({
-      title: li.attrs.title,
+    const nameOf = (li: FakeNode) => findNode(li, el => el.classList.contains('pf-menu-change-name'))!;
+    const byName = (prefix: string) => rows.filter(li => nameOf(li).attrs.title?.startsWith(prefix)).map(li => ({
+      title: nameOf(li).attrs.title,
       name: textOf(findNode(li, el => el.classList.contains('pf-menu-change-name'))),
       kind: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kind'))),
     }));
@@ -4292,18 +4295,20 @@ test('Expanded status-bar menu lists what stays on first, each marked with where
     findById(statusNode, 'status-profile-more-focused')!.click();
     const drawer = findById(statusNode, 'status-profile-changes-focused')!;
     const rows = all(drawer, el => el.classList.contains('pf-menu-change-item'));
+    // One tooltip at a time: the name carries its own title, so none shows beside an open mark's card.
     const rowInfo = (li: FakeNode) => ({
-      title: li.attrs.title,
+      title: findNode(li, el => el.classList.contains('pf-menu-change-name'))?.attrs.title,
+      rowTitle: li.attrs.title,
       name: textOf(findNode(li, el => el.classList.contains('pf-menu-change-name'))),
       kind: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kind'))),
       kept: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kept'))),
       card: textOf(findNode(li, el => el.classList.contains('info-card'))),
     });
     assert.deepEqual(rows.map(rowInfo), [
-      { title: 'shared-skill', name: 'shared-skill', kind: '', kept: '· still in Codex', card: 'shared-skill still loads from the shared skills folder, in Codex.' },
-      { title: `${longDup} · skill`, name: longDup, kind: ' · skill', kept: '· still in Codex', card: `${longDup} still loads from the shared skills folder, in Codex.` },
-      { title: 'sql-reviewer', name: 'sql-reviewer', kind: '', kept: '· still in Copilot CLI', card: 'sql-reviewer still loads through doc-kit in Copilot CLI.' },
-      { title: 'triage (issue-tracker)', name: 'triage', kind: '', kept: '· still in Claude Code', card: 'triage stays on in Claude Code through issue-tracker.' },
+      { title: 'shared-skill', rowTitle: undefined, name: 'shared-skill', kind: '', kept: 'still in Codex', card: 'shared-skill still loads from the shared skills folder, in Codex.' },
+      { title: `${longDup} · skill`, rowTitle: undefined, name: longDup, kind: ' · skill', kept: 'still in Codex', card: `${longDup} still loads from the shared skills folder, in Codex.` },
+      { title: 'sql-reviewer', rowTitle: undefined, name: 'sql-reviewer', kind: '', kept: 'still in Copilot CLI', card: 'sql-reviewer still loads through doc-kit in Copilot CLI.' },
+      { title: 'triage (issue-tracker)', rowTitle: undefined, name: 'triage', kind: '', kept: 'still in Claude Code', card: 'triage stays on in Claude Code through issue-tracker.' },
     ]);
     assert.deepEqual([all(drawer, el => el.classList.contains('pf-menu-changes-more')).map(textOf), findNode(drawer, el => el.classList.contains('pf-menu-changes-note'))],
       [['and 6 more'], undefined], 'ordinary, s1 to s4 and the agent come after, counted, none of them staying on; no paragraph');
@@ -4343,13 +4348,13 @@ test('Expanded status-bar menu lists what stays on first, each marked with where
     const partialDrawer = findById(statusNode, 'status-profile-changes-codex-only')!;
     const partialRow = all(partialDrawer, el => el.classList.contains('pf-menu-change-item'))[0]!;
     assert.deepEqual({
-      title: partialRow.attrs.title,
+      title: findNode(partialRow, el => el.classList.contains('pf-menu-change-name'))?.attrs.title,
       kept: textOf(findNode(partialRow, el => el.classList.contains('pf-menu-change-kept'))),
       card: textOf(findNode(partialRow, el => el.classList.contains('info-card'))),
       note: findNode(partialDrawer, el => el.classList.contains('pf-menu-changes-note')),
     }, {
       title: 'triage (issue-tracker)',
-      kept: '· still in Pi',
+      kept: 'still in Pi',
       card: 'triage still loads in Pi.',
       note: undefined,
     });
@@ -4586,12 +4591,13 @@ test('The menu’s expanded row shows each group’s first four names with "and 
       names: all(group, el => el.classList.contains('pf-menu-change-item')).map(li => [textOf(findNode(li, el => el.classList.contains('pf-menu-change-name'))), textOf(findNode(li, el => el.classList.contains('pf-menu-change-kept')))]),
       more: words(findNode(group, el => el.classList.contains('pf-menu-changes-more'))),
       unnamed: textOf(findNode(findNode(group, el => el.classList.contains('pf-menu-changes-more')), el => el.classList.contains('pf-menu-change-kept'))),
-      cards: all(findNode(group, el => el.classList.contains('pf-menu-changes-more')), el => el.classList.contains('info-line')).map(textOf),
+      card: textOf(findNode(findNode(group, el => el.classList.contains('pf-menu-changes-more')), el => el.classList.contains('info-card'))),
     })), [
-      { head: 'Turns on 1', names: [['bench-runner', '']], more: '', unnamed: '', cards: [] },
-      { head: 'Turns off 22', names: ['o01', 'o02', 'o03', 'o04'].map(key => [key, '· still in Codex']), more: 'and 18 more', unnamed: '· 2 still in Codex',
-        cards: ['o05', 'o06'].map(key => `${key} still loads from the shared skills folder, in Codex.`) },
-      { head: 'Out of Pi 50', names: ['r01', 'r02', 'r03', 'r04'].map(key => [key, '']), more: 'and 46 more', unnamed: '', cards: [] },
+      { head: 'Turns on 1', names: [['bench-runner', '']], more: '', unnamed: '', card: '' },
+      // The count's card says how many load how and where in one sentence, however many it counts (it stays inside the window).
+      { head: 'Turns off 22', names: ['o01', 'o02', 'o03', 'o04'].map(key => [key, 'still in Codex']), more: 'and 18 more,', unnamed: '2 still in Codex',
+        card: '2 still load from the shared skills folder, in Codex.' },
+      { head: 'Out of Pi 50', names: ['r01', 'r02', 'r03', 'r04'].map(key => [key, '']), more: 'and 46 more', unnamed: '', card: '' },
     ]);
     findById(statusNode, 'status-profile')!.click();
   } finally {

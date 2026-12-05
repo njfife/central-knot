@@ -13,7 +13,7 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import { allItemsTipWords, allTurns, keptWhere, applyUndoRestoreId, changesTipWords, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolHead, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, stillLoadMap, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
+import { allItemsTipWords, allTurns, keptCount, keptCountCard, applyUndoRestoreId, changesTipWords, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolHead, retoolWords, saveProfileWords, statusMenuRows, stillLoadAfter, stillLoadMap, switchable, switchOffer, switchPlan, switchPreview, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pluginOnIn } from '../src/pluginrows.ts';
@@ -3340,6 +3340,7 @@ test('A switch’s line counts what changes and leaves the exceptions to its (?)
     mk('skill:c', 'c', true, { loadsElsewhere: [{ tool: 'claude-cli', way: 'plugin', plugin: 'kit' }] }),
   ];
   const focused: Profile = { ...profile('Focused coding', ['skill:keep', 'skill:bench']), tools: without('pi-cli'), out: {} };
+  // `forecast` is worked out for either verb; only Apply to my tools' row reads it (with 'Applying': profilespage.ts menuRow).
   const p = switchPreview(focused, live, []);
   assert.deepEqual([p.line, p.menu, p.tip, p.forecast], [
     'Switching turns 1 on, 3 off · 1 out of Pi',
@@ -3923,7 +3924,7 @@ test('stillLoadMap gives each item the sentence the (?) names it by, and changes
   assert.equal(changesTipWords({ on: 1, off: 0, retooled: 2 }), 'Turns on 1, Changes tools 2');
 });
 
-test('stillLoadMap marks each turned-off item that keeps loading (via an installed plugin, or a copy placed alone or another way) with where it stays on and its sentence; keptWhere counts several together; allItemsTipWords counts All N’s own and plugin rows', () => {
+test('stillLoadMap marks each turned-off item that keeps loading (via an installed plugin, or a copy placed alone or another way) with where it stays on and its sentence; keptCount counts several together and its card says how; allItemsTipWords counts All N’s own and plugin rows', () => {
   const kitInstall: InstalledPlugin = {
     tool: 'claude-cli', plugin: 'issue-tracker', marketName: 'team', listed: true,
     items: [{ kind: 'skill', name: 'triage', description: '' }, { kind: 'mcp', name: 'tracker-api', description: '' }],
@@ -3952,8 +3953,12 @@ test('stillLoadMap marks each turned-off item that keeps loading (via an install
   assert.deepEqual(said(map.get('plugin:skill:issue-tracker@team/triage')), { mark: 'still in Claude Code', text: 'triage stays on in Claude Code through issue-tracker' });
   assert.deepEqual(said(map.get('skill:shared-only')), { mark: 'still in Codex', text: 'shared-only still loads from the shared skills folder, in Codex' });
   assert.equal(map.has('skill:ordinary'), false, 'an item going wholly off has no mark');
-  // Several the menu's list leaves unnamed: where they stay on, each tool once, in tool order.
-  assert.equal(keptWhere([...map.values()].map(each => each.kept)), 'still in Claude Code, Copilot CLI and Codex');
+  // Several the menu's list leaves unnamed: counted, "still in" where they load in the same tools, else "still load across" them, each
+  // tool once in tool order; the count's card says how many load how and where, as the (?) counts four or more (stillLoadWords).
+  assert.equal(keptCount([...map.values()].map(each => each.kept)), '3 still load across Claude Code, Copilot CLI and Codex');
+  assert.equal(keptCount([{ tools: ['codex-cli', 'pi-cli'] }, { tools: ['pi-cli', 'codex-cli'] }]), '2 still in Codex and Pi');
+  assert.equal(keptCount([{ tools: ['codex-cli'] }, { tools: ['pi-cli'] }]), '2 still load across Codex and Pi');
+  assert.equal(keptCountCard([...map.values()]), '2 still load another way, in Copilot CLI or Codex; 1 stays on in Claude Code, through its plugin.');
 
   // A profile for Codex alone turns a plugin's item off there while a copy placed alone stays on in Pi (or that and the plugin's own in Claude Code):
   // "still", in the mark and its sentence alike, never "through <plugin>".
@@ -4011,5 +4016,6 @@ test('A plugin’s item kept on only by a copy placed alone is never said to loa
   const plugs = [{ id: turning.id, on: ['pi-cli' as const], off: ['codex-cli' as const], held: [] }];
   const turned = stillLoadMap(codexOnly, [keep], [turning], undefined, plugs).get(turning.id)!;
   assert.deepEqual(said(turned), { mark: 'on in Pi after switching', text: 'triage is on in Pi' });
-  assert.equal(keptWhere([{ tools: ['claude-cli'] }, turned.kept]), 'on in Claude Code and Pi after switching');
+  assert.equal(keptCount([{ tools: ['claude-cli'] }, turned.kept]), '2 on across Claude Code and Pi after switching');
+  assert.equal(keptCount([turned.kept]), '1 on in Pi after switching');
 });

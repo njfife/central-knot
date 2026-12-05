@@ -30,10 +30,10 @@
 //   `listedPlugins` is the one rule for which plugin rows
 //   a profile lists, `listedChanges` gives each listed changing row once with its cell words (read by Profiles, the status bar menu,
 //   and `switchPreview`; `changesTipWords` words its `Changes N` hover breakdown, `allItemsTipWords` its `All M` breakdown); `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
-//   `{ line, menu, card, tip?, forecast? }` (short header line and compact status-bar menu summary, both counting what changes; full native-menu sentence; `(?)` card — naming 1–3 items still loading elsewhere — only when `card` says more than its plain form; Apply to my tools' summary, with how many still load),
+//   `{ line, menu, card, tip?, forecast? }` (short header line and compact status-bar menu summary, both counting what changes, the menu's the full card for a turn both ways or an older profile that leaves plugin items alone; full native-menu sentence; `(?)` card — naming 1–3 items still loading elsewhere — only when `card` says more than its plain form; Apply to my tools' summary, with how many still load),
 //   counting apart the items it turns off that still load from a copy Central Knot doesn't
 //   write (a plugin's among them, while the switch turns that plugin's item nowhere), and how (`keptOn`, `stillLoadWords`,
-//   its items by id for the menu's inline marks, with where: `stillLoadMap`, `keptWhere`, `loadWords`; a switch's result asks the view after it: `stillLoadAfter`); `undoPlan`, `pluginUndo` and `copilotUndo` revert items still as left, never re-disabling a
+//   its items by id for the menu's inline marks, with where, and those its list leaves unnamed counted: `stillLoadMap`, `keptCount`, `keptCountCard`, `loadWords`; a switch's result asks the view after it: `stillLoadAfter`); `undoPlan`, `pluginUndo` and `copilotUndo` revert items still as left, never re-disabling a
 //   Copilot CLI name a server of his uses now (`onAfterUndo`, `copilotHasYours`), and `undoOffered` (`undoInHome`) is the one rule
 //   both History and the header ask. `itemRowState` and `pluginLiveState` word an item's live state for its row tooltip (`pluginRowState` gives the `Off · on in <Tool>` tag for an in-use plugin row). Dormant ids
 //   stay skipped; plugin-linked library items belong to `pluginLive` (`pluginItemKey`), not `liveItems`; found-only rows no
@@ -989,32 +989,41 @@ const keptEntries = (turns: Turns, plugs: PluginTurn[], plugins: PluginLive[]) =
 });
 
 /**
- * Where items a switch turns off somewhere are on after it (their keptOn tools, each once), as the expanded status-bar menu says it
- * after a name or after the count of those its list leaves unnamed: "still in Claude Code and Pi", or "on in Pi after switching"
- * where the switch itself turns one on in a tool it names (`turnsOn`).
+ * Where an item a switch turns off somewhere is on after it (its keptOn tools), as its mark in the expanded status-bar menu says it:
+ * "still in Claude Code and Pi", or "on in Pi after switching" where the switch itself turns it on there (`turnsOn`).
  */
-export const keptWhere = (kept: readonly KeptOn[]) => {
-  const where = whereTools(kept.flatMap(each => each.tools));
-  return kept.some(each => each.turnsOn) ? `on in ${where} after switching` : `still in ${where}`;
+const keptWhere = (kept: KeptOn) => `${kept.turnsOn ? 'on' : 'still'} in ${whereTools(kept.tools)}${kept.turnsOn ? ' after switching' : ''}`;
+/**
+ * The same of those the menu's list leaves unnamed, counted after "and N more": "2 still in Codex and Pi" where they load in the same
+ * tools, else "2 still load across Codex and Pi", each tool once; "on … after switching" where the switch turns one on there.
+ */
+export const keptCount = (kept: readonly KeptOn[]) => {
+  const across = !kept.every(each => sameTools(each.tools, kept[0]!.tools)), on = kept.some(each => each.turnsOn);
+  const verb = on ? `on ${across ? 'across' : 'in'}` : across ? 'still load across' : 'still in';
+  return `${kept.length} ${verb} ${whereTools(kept.flatMap(each => each.tools))}${on ? ' after switching' : ''}`;
 };
+/** keptCount's card: how many of them load how and where, in one sentence however many they are, as the `(?)` counts four or more (stillLoadWords). */
+export const keptCountCard = (entries: readonly { kept: KeptOn; plugin: boolean }[]) => `${stillLoadWords(
+  entries.filter(each => !each.plugin).map(each => each.kept), entries.filter(each => each.plugin).map(each => each.kept)).replace(/^;\s*/, '')}.`;
 /**
  * The items a switch turns off somewhere that stay on elsewhere (keptEntries), by id, for the expanded status-bar menu's marks: how
- * (`kept`: keptOn), where (`mark`: keptWhere), and its sentence (`text`, as the `(?)` names one to three: ownKeptLine, plugKeptLine).
+ * (`kept`: keptOn), where (`mark`: keptWhere), its sentence (`text`, as the `(?)` names one to three: ownKeptLine, plugKeptLine), and
+ * whether it is a plugin's item (`plugin`, for keptCountCard's words).
  */
 export function stillLoadMap(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
-  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)): Map<string, { kept: KeptOn; mark: string; text: string }> {
+  turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)): Map<string, { kept: KeptOn; mark: string; text: string; plugin: boolean }> {
   const { own, plug } = keptEntries(turns, plugs, plugins);
-  const entry = (kept: KeptOn, text: string) => ({ kept, mark: keptWhere([kept]), text });
+  const entry = (kept: KeptOn, text: string, plugin: boolean) => ({ kept, mark: keptWhere(kept), text, plugin });
   return new Map([
-    ...own.map(({ item, kept }) => [item.id, entry(kept, ownKeptLine(item, kept))] as const),
-    ...plug.map(({ item, kept }) => [item.id, entry(kept, plugKeptLine(item, kept))] as const),
+    ...own.map(({ item, kept }) => [item.id, entry(kept, ownKeptLine(item, kept), false)] as const),
+    ...plug.map(({ item, kept }) => [item.id, entry(kept, plugKeptLine(item, kept), true)] as const),
   ]);
 }
 
 /**
  * What the Profiles page's header (`line`, with `tip` in its `(?)` only when `card` says more than its plain form), a profile's row in
- * the status bar's menu (`menu`), its Apply to my tools row (`forecast`, where it says more than `menu`), and native profile menus
- * (`card`) say for `profile`.
+ * the status bar's menu (`menu`), native profile menus (`card`), and the status bar menu's Apply to my tools row alone (`forecast`,
+ * worked out for either verb, where it says more than `menu`) say for `profile`.
  */
 export interface PreviewWords { line: string; menu: string; card: string; tip?: string; forecast?: string }
 
