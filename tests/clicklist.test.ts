@@ -134,7 +134,7 @@ Object.assign(globalThis, {
 Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Macintosh' } });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 const { settingsPage } = await import('../src/settingspage.ts');
-const { acting, announce, applyByKind, applyClick, askFlash, busy, closeResult, deleteProfileDef, drawPage, flashRequests, lastResult, leaveResults, pinnedRows, profileEndedLine, profilesBefore, saveProfileDef, selectOff, switchToProfile, whyKindReadOnly, whyReadOnly,
+const { acting, announce, applyByKind, applyClick, askFlash, busy, closeResult, deleteProfileDef, drawPage, flashRequests, lastResult, leaveResults, pinnedRows, profileUseLine, profilesBefore, saveProfileDef, selectOff, switchToProfile, whyKindReadOnly, whyReadOnly,
   addTakenOut, loadHome, problemKey, queueClick, readAgain, restoreEvent, setHome, setRenderer, showPage, syncNow, tell, undoAdded, state: app } = await import('../src/app.ts');
 const { repo, repoPage } = await import('../src/repopage.ts');
 const { addMarketplace, applyPluginOps, clickOn, closeRun, forgetMarketplace, harnessSwitchId, lastLines, lineBox, lineBusy, market, pluginBusy, resetMarket, resultOn, runReloads, sessionOffId, shownPlugins, turnFromLine, turnPlugin, undoLabel, undoLast, undoOps, usePlugins, viewCurrent } = await import('../src/pluginstate.ts');
@@ -143,6 +143,7 @@ const { pin, rowId } = await import('../src/itemrow.ts');
 const { backgroundProblems, copyQuestion, headerNotices, libraryTable, listResult, openKind, profileSpan, theseOff, toTurnOff, turnTheseOff } = await import('../src/matrix.ts');
 const { openWalkthrough, setupLead, walkingAt, walkthroughBand } = await import('../src/firstsetup.ts');
 const { pluginsResult } = await import('../src/pluginspage.ts');
+const { changedName, profileCameIntoUse, profileLeftUse } = await import('../src/words.ts');
 const { instructionBands, instructionCard } = await import('../src/instructionspage.ts');
 const { hooksPage, pluginOffButton, toolHooks } = await import('../src/hookspage.ts');
 const { sessionStrip } = await import('../src/sessionhooks.ts');
@@ -1644,9 +1645,16 @@ test('pluginOffButton decides label (short, its plugin and tool in its accessibl
     { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Reading marketplaces…', why: 'Reading…' });
   assert.deepEqual(pluginOffButton(install, { current: false, readState: 'failed', box: { ticked: true } }),
     { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Marketplaces could not be read.', why: 'Marketplaces could not be read.' });
-  const waitingClick = { state: 'waiting' as const, tool: 'claude-cli' as const, what: 'keep-out' as const, said: { waiting: 'Waiting to turn off in Claude Code', running: 'Turning off in Claude Code…' } };
+  // A listed plugin is on in its tool as the list was read (sessionhooks.ts): a box unticked since (its copy turned off by hand, say)
+  // still offers the button, whose Off is that tool's own setting alone.
+  assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: false }, canWrite: true }),
+    { kind: 'button', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', also: '1 skill and 1 hook', title: 'Turns alpha off in Claude Code, with its 1 skill and 1 hook. Undo turns it on again.' });
+  const waitingClick = { state: 'waiting' as const, tool: 'claude-cli' as const, what: 'tool-off' as const, said: { waiting: 'Waiting to turn off in Claude Code', running: 'Turning off in Claude Code…' } };
   assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: true }, canWrite: true, click: waitingClick }),
     { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Waiting to turn off in Claude Code', why: 'Waiting to turn off in Claude Code' });
+  assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: true }, canWrite: true, click: { ...waitingClick, state: 'running' } }),
+    { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Turning off in Claude Code…', why: 'Turning off in Claude Code…' });
+  // Its own Off ended, its copy off now, and the list not read again yet: it still says it turns off, until the group goes.
   assert.deepEqual(pluginOffButton(install, { current: true, readState: 'ready', box: { ticked: false }, canWrite: true, click: { ...waitingClick, state: 'ended' } }),
     { kind: 'wait', label: 'Turn off plugin', name: 'Turn off plugin alpha in Claude Code', disabled: 'Turning off in Claude Code…', why: 'Turning off in Claude Code…' });
   // Start from a ready, actionable view (readId 6), then bump readId to 7: lineBox keeps its cached box for other pages, while Instructions’ own button waits and never trusts a failed read.
@@ -4117,27 +4125,27 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
     assert.equal(textOf(findById(band, 'turn-unused-off')), 'Turn 6 off everywhere');
   });
 
-  await t.test('beside Turn N off everywhere, a mixed set says how many the action takes and distinguishes from a plugin vs also in a plugin; a set it takes whole says nothing more', () => {
+  await t.test('beside Turn N off everywhere, a mixed set says what the action leaves as it is, from a plugin vs also in a plugin, without repeating the button’s count; a set it takes whole says nothing more', () => {
     reset();
     const scopeOf = () => { const band = findById(libraryTable(), 'unused-band'); return [textOf(findById(band, 'unused-scope')) || null, textOf(findById(band, 'turn-unused-off'))]; };
     const act = findAll(findById(libraryTable(), 'unused-band'), n => String(n.className ?? '').split(/\s+/).includes('band-act'))[0];
     assert.ok(act && findById(act, 'unused-scope') && findById(act, 'turn-unused-off'), 'the scope sits with the button it describes');
-    assert.deepEqual(scopeOf(), ['6 in this action · 2 also in a plugin', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['2 also in a plugin are left as they are', 'Turn 6 off everywhere']);
     reset({ agentsOn: ['plug-1'] });
-    assert.deepEqual(scopeOf(), ['6 in this action · 1 also in a plugin', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['1 also in a plugin is left as it is', 'Turn 6 off everywhere']);
     // Source-only plugin item is counted as "from a plugin"; mixed counts both truthfully.
     const srcHome = makeHome({ agentsOn: ['plug-1'] });
     (srcHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
     (srcHome.agents.items[0] as any).plugin = undefined;
     (srcHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
     app.home = srcHome;
-    assert.deepEqual(scopeOf(), ['6 in this action · 1 from a plugin', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['1 from a plugin is left as it is', 'Turn 6 off everywhere']);
     const mixedHome = makeHome({ agentsOn: ['plug-1', 'plug-2'] });
     (mixedHome.agents.items[0] as any).copies = { 'claude-cli': copy('plug-1') };
     (mixedHome.agents.items[0] as any).plugin = undefined;
     (mixedHome.agents.items[0] as any).fromSource = { link: 'plugin:doc-kit@local-market' };
     app.home = mixedHome;
-    assert.deepEqual(scopeOf(), ['6 in this action · 1 from a plugin, 1 also in a plugin', 'Turn 6 off everywhere']);
+    assert.deepEqual(scopeOf(), ['1 from a plugin and 1 also in a plugin are left as they are', 'Turn 6 off everywhere']);
     reset({ agentsOn: [] });
     assert.deepEqual(scopeOf(), [null, 'Turn 6 off everywhere']);
   });
@@ -4388,26 +4396,87 @@ test('Unused band: skipped rows marked, unread managed tool cue, 3-line disclosu
 
 // ---------- Step UX-6D: plugin acts say when a profile stops being in use ----------
 
-test('profileEndedLine gives the line when all profiles before stop being in use, and falls back to busy’s actBefore when before is omitted', async t => {
+test('profileUseLine gives the line when all profiles before stop being in use, and falls back to busy’s actBefore when before is omitted', async t => {
   const { viewWith } = pluginProfileWorld(t);
   const work = app.home!.profiles.profiles[0]!;
   const before = profilesBefore();
-  assert.deepEqual(before?.profiles.map(profile => profile.name), ['Work']);
-  assert.equal(profileEndedLine(before, viewWith(false)), 'Work stopped being the profile in use.');
-  assert.equal(profileEndedLine(before, viewWith(true)), undefined);
-  assert.equal(profileEndedLine(before, viewWith(false, '/other-home')), undefined);
-  assert.equal(profileEndedLine({ home: '/home', profiles: [] }, viewWith(false)), undefined);
+  assert.deepEqual([before?.profiles.map(profile => profile.name), before?.named], [['Work'], true]);
+  assert.equal(profileUseLine(before, viewWith(false)), 'Work stopped being the profile in use.');
+  assert.equal(profileUseLine(before, viewWith(true)), undefined);
+  assert.equal(profileUseLine(before, viewWith(false, '/other-home')), undefined);
+  assert.equal(profileUseLine({ home: '/home', profiles: [], named: false, known: ['p-work'] }, viewWith(false)), undefined);
   // Outside busy (actBefore unset), omitted/undefined before gives undefined; inside busy, it defaults to busy's actBefore.
-  assert.equal(profileEndedLine(undefined, viewWith(false)), undefined);
+  assert.equal(profileUseLine(undefined, viewWith(false)), undefined);
   let insideBusy: string | undefined;
-  await busy('Working…', async () => { insideBusy = profileEndedLine(undefined, viewWith(false)); });
+  await busy('Working…', async () => { insideBusy = profileUseLine(undefined, viewWith(false)); });
   assert.equal(insideBusy, 'Work stopped being the profile in use.');
-  assert.equal(profileEndedLine(before, undefined), undefined);
+  assert.equal(profileUseLine(before, undefined), undefined);
   const focus = { id: 'p-focus', name: 'Focus', items: ['skill:notes'], switchesPluginItems: true };
-  assert.equal(profileEndedLine({ home: '/home', profiles: [work, focus] }, viewWith(false)), 'Work and Focus stopped being the profiles in use.');
+  assert.equal(profileUseLine({ home: '/home', profiles: [work, focus], named: true, known: ['p-work', 'p-focus'] }, viewWith(false)), 'Work and Focus stopped being the profiles in use.');
   const bothHome = viewWith(true);
   bothHome.profiles.profiles = [work, focus];
-  assert.equal(profileEndedLine({ home: '/home', profiles: [work, focus] }, bothHome), undefined);
+  assert.equal(profileUseLine({ home: '/home', profiles: [work, focus], named: true, known: ['p-work', 'p-focus'] }, bothHome), undefined);
+});
+
+test('profileUseLine says when an act brings profiles into use where the status bar said No profile, and nothing where it named one before', async t => {
+  const { viewWith } = pluginProfileWorld(t, { inUseBefore: false });
+  const before = profilesBefore();
+  assert.deepEqual([before?.profiles, before?.named], [[], false], 'No profile before the act: none in use, none named changed');
+  assert.equal(profileUseLine(before, viewWith(true)), 'Your tools now match Work.');
+  assert.equal(profileUseLine(before, viewWith(false)), undefined, 'still none in use: nothing to say');
+  assert.equal(profileUseLine(before, viewWith(true, '/other-home')), undefined, 'another home');
+  assert.equal(profileUseLine({ ...before!, named: true }, viewWith(true)), undefined, 'Work · changed before and Work after: the status bar named it already');
+  // Work and Focus, both known to the page and out of use before, both in use after.
+  const focus = { id: 'p-focus', name: 'Focus', items: ['skill:notes'], switchesPluginItems: true };
+  const withFocus = (on: boolean) => { const home = viewWith(on); home.profiles.profiles = [...home.profiles.profiles, focus]; return home; };
+  app.home = withFocus(false);
+  assert.equal(profileUseLine(profilesBefore(), withFocus(true)), 'Your tools now match Work and Focus.');
+});
+
+test('profileUseLine credits an act only with profiles the page knew when it started: one made outside the page (read in after the act) is not said to have come into use', async t => {
+  const { viewWith } = pluginProfileWorld(t, { inUseBefore: false });
+  // Work saved outside the page (by hand, another window): the page knew no profile when the act started, and reads Work, in use, after it.
+  const unknown = viewWith(false);
+  unknown.profiles = { profiles: [], plugins: [] };
+  app.home = unknown;
+  assert.equal(profileUseLine(profilesBefore(), viewWith(true)), undefined, 'the act did not bring Work into use; the read after it only found it');
+  // Work known and out of use before; Work and Focus (new to the page) in use after: only Work is said.
+  app.home = viewWith(false);
+  const both = viewWith(true);
+  both.profiles.profiles = [...both.profiles.profiles, { id: 'p-focus', name: 'Focus', items: ['skill:notes'], switchesPluginItems: true }];
+  assert.equal(profileUseLine(profilesBefore(), both), 'Your tools now match Work.');
+});
+
+test('A result’s second line (matrix.ts profileSpan) splits each sentence words.ts builds: the names give way, the other words stay whole', () => {
+  const parts = (line: string) => { const span = profileSpan(line); return ['band-profile-lead', 'band-profile-name', 'band-profile-rest'].map(look => textOf(byClass(span, look))); };
+  assert.deepEqual(parts(profileCameIntoUse(['Work', 'Focus'])), ['Your tools now match ', 'Work and Focus', '.']);
+  assert.deepEqual(parts(profileLeftUse(['Work'])), ['', 'Work', ' stopped being the profile in use.']);
+  assert.deepEqual(parts(changedName('Work')), ['', 'Work', ' · changed']);
+});
+
+test('Library plugin line (sayResult): a click that brings Work into use from No profile says so on its line and aloud', async t => {
+  const { viewWith } = pluginProfileWorld(t, { inUseBefore: false });
+  app.page = 'library';
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  t.after(() => {
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+  });
+  t.mock.method(api, 'refresh', async () => viewWith(true));
+  const turnedOff: PluginTurnResult = {
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-off', report: { tool: 'claude-cli', outcome: 'plugin-off', changed: true, message: 'Turned off.', runs: [] } }],
+    before: { id: 'e1', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: [] },
+    back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'plugin-on' }],
+  };
+  const aim = { home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli' as HarnessId, act: 'keep-out' as const, item: { kind: 'skill' as const, name: 'lint' }, page: 'library' as const };
+  t.mock.method(document, 'querySelector', () => element());
+  turnFromLine(aim);
+  await settled();
+  await main.answer(turnedOff);
+  await settled();
+  assert.equal((resultOn('claude-cli', { kind: 'skill', name: 'lint' }, aim) as { profileLine?: string } | undefined)?.profileLine, 'Your tools now match Work.');
+  assert.match(app.said.text, /Your tools now match Work\.$/);
 });
 
 function pluginProfileWorld(t: TestContext, { profileName = 'Work', inUseBefore = true }: { profileName?: string; inUseBefore?: boolean } = {}) {
@@ -4744,7 +4813,7 @@ test('One plugin click announces once, with its result and profile sentence toge
   assert.doesNotMatch(app.said.text, /stopped being the profile/);
 });
 
-test('Overlapping plugin click and Library line act: only the act that ended Work says so (both orders)', async t => {
+test('Overlapping plugin click and Library line act: the act that ended Work says so, and one bringing it back from No profile says that (both orders)', async t => {
   const { viewWith } = pluginProfileWorld(t);
   const prevCss = (globalThis as Record<string, unknown>).CSS;
   (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
@@ -4779,7 +4848,8 @@ test('Overlapping plugin click and Library line act: only the act that ended Wor
   assert.equal(market.lastRun?.profileLine, 'Work stopped being the profile in use.');
   assert.equal(resultOn('copilot-cli', { kind: 'agent', name: 'lead' }, betaAim)?.profileLine, undefined);
 
-  // (a) Reverse: alpha untick ends Work; while it runs, let-in on beta's line restores Work. Alpha's run still credits Work ending.
+  // (a) Reverse: alpha untick ends Work; while it runs, let-in on beta's line restores Work. Alpha's run still credits Work ending, and
+  // beta's, which starts once alpha's is done (No profile then), says Work came back into use.
   closeRun();
   app.home = viewWith(true);
   diskHome = viewWith(true);
@@ -4800,7 +4870,7 @@ test('Overlapping plugin click and Library line act: only the act that ended Wor
   await main.answer(onBeta);
   await settled();
   assert.equal(market.lastRun?.profileLine, 'Work stopped being the profile in use.');
-  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' }, letInBeta)?.profileLine, undefined);
+  assert.equal(resultOn('codex-cli', { kind: 'skill', name: 'other' }, letInBeta)?.profileLine, 'Your tools now match Work.');
 });
 
 test('Overlapping slow plugin install and Library skill switch: only the Library switch says Work ended', async t => {
@@ -4880,7 +4950,7 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
     const btn = findById(mark, 'message-mark-btn');
     const card = findById(mark, 'message-mark-btn-card');
     assert.ok(btn && btn.attrs?.['aria-label'] === 'About status message', 'keyboard-readable mark button rendered');
-    assert.equal(textOf(byClass(btn, 'message-mark-label')), 'Message', 'cut mark carries visible Message label');
+    assert.deepEqual([byClass(btn, 'message-mark-label'), textOf(btn)], [undefined, ''], 'the mark is the (i) alone: no Message label, so a cut message keeps its own first words beside it');
     assert.equal(textOf(card), full, 'mark card holds full message including History retention');
     assert.equal(card.attrs?.role, 'tooltip', 'text-only card keeps role="tooltip"');
     const first = byClass(announcement, 'said-first');

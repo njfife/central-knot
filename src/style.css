@@ -276,7 +276,7 @@ ul { list-style: none; }
 .header-result:not(.result-whole) .reload-fold-body { max-height: clamp(110px, calc(100vh - 380px), 220px); overflow-y: auto; }
 .band-profile { flex: 0 1 auto; min-width: 0; max-width: 100%; display: inline-flex; align-items: baseline; padding-left: 20px; font-size: 12px; line-height: 16px; color: var(--ink); }
 .band-profile-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.band-profile-rest { flex: none; white-space: pre; }
+.band-profile-lead, .band-profile-rest { flex: none; white-space: pre; }
 /* After `Everyday · changed`, its (?): what the next switch does (matrix.ts profileSpan), on the line's own height. */
 .band-profile > .info-wrap { flex: none; align-self: center; margin-left: 2px; }
 .band-profile .info-mark { width: 18px; height: 16px; }
@@ -383,9 +383,9 @@ ul { list-style: none; }
 @media (width < 1000px) { #status, #status-facts { gap: 18px; } }
 /*
  * The message takes the room the facts leave (app.ts paintStatusMessage, fitStatusMessage). When later sentences don't fit
- * (.message-more), only the first sentence stays beside the info button; when the first sentence itself would clip
- * (.message-cut), the button stands in alone and opens the whole message in a top-layer card while #announcement stays for
- * screen readers at no width.
+ * (.message-more), only the first sentence stays beside the info button; when the first sentence or its link would clip
+ * (.message-cut), the link goes too, and the first sentence shows as far as it fits, cut with "…", beside the button, which
+ * opens the whole message and its link in a top-layer card.
  */
 #status-message { flex: 1 1 0; min-width: 0; display: flex; align-items: center; }
 #announcement { flex: 0 1 auto; min-width: 0; height: 16px; margin: 0; overflow: hidden; display: flex; flex-wrap: wrap; }
@@ -393,17 +393,12 @@ ul { list-style: none; }
 .said-rest { flex: none; white-space: pre; }
 #message-mark { display: none; flex: none; align-items: center; color: var(--ink-soft); }
 #message-mark .info-mark { width: 18px; height: 18px; }
-.message-mark-label { display: none; }
-#status-message.message-more .said-rest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-#status-message.message-more #message-mark:not([hidden]) { display: inline-flex; margin-left: 4px; }
-#status-message.message-cut #announcement { flex: 0 0 0; width: 0; }
-#status-message.message-cut #message-mark:not([hidden]) { display: inline-flex; }
-#status-message.message-cut #message-mark .info-mark { gap: 4px; width: auto; padding: 0 4px; font: inherit; font-size: 12px; }
-#status-message.message-cut .message-mark-label { display: inline; }
+#status-message:is(.message-more, .message-cut) .said-rest { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#status-message:is(.message-more, .message-cut) #message-mark:not([hidden]) { display: inline-flex; margin-left: 4px; }
 #status-end { flex: none; margin-left: auto; }
 #status-version { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; margin-left: 2px; }
 #said-link { flex: none; margin-left: 4px; padding: 0 4px; line-height: 16px; }
-/* A narrow status bar: the version alone, and no link where the message is only its mark. */
+/* A narrow status bar: the version alone, and no link where the message is cut (its link is in the mark's card). */
 @container status (width < 1000px) { .status-name { display: none; } }
 #status-message.message-cut #said-link { display: none; }
 #setting-update { font-variant-numeric: tabular-nums; }
@@ -887,14 +882,13 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-tool-head { display: grid; grid-template-columns: 196px minmax(0, 1fr); align-items: baseline; gap: 8px; min-width: 0; font-size: 12.5px; }
 .details-tool-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .details-tool-line { min-width: 0; color: var(--ink-soft); }
-/* A tool's words on its line (matrix.ts toolSays): what it has, quiet alternate links, then its use, wrapping without clipping. */
+/* A tool's words on its line (matrix.ts toolSays): what it has, alternate links, then its use, wrapping without clipping. */
 .details-tool-says { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; }
 .details-tool-says > .details-tool-line:empty { display: none; }
 .details-tool-links { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .details-tool-says :is(.details-tool-alt, .plugin-uninstall) { padding: 0; height: auto; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
-.details-tool-says .details-tool-act { font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); }
-.details-tool-says .details-tool-whole { font-size: 11.5px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 30%, transparent); }
-.ov-page:not(.harness-tab-body) .details-tool-says .details-tool-whole { text-decoration-color: color-mix(in oklab, var(--ink-soft) 24%, transparent); }
+/* One look for a line's acts: its own (.details-tool-act) and one on the whole plugin beside an item's switch (.details-tool-whole). */
+.details-tool-says :is(.details-tool-act, .details-tool-whole) { font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); }
 .details-tool-says .plugin-uninstall { font-size: 12px; color: var(--ink-soft); text-decoration-color: color-mix(in oklab, var(--ink-soft) 35%, transparent); }
 .details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible:not(:disabled) { color: var(--accent-ink); text-decoration-color: currentColor; }
 .details-tool-says .plugin-uninstall:hover:not(:disabled), .details-tool-says .plugin-uninstall:focus-visible:not(:disabled) { color: var(--danger); text-decoration-color: currentColor; }
@@ -2908,13 +2902,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-item:disabled:not([aria-checked="true"]) { opacity: 0.5; }
 .pf-menu-tick { width: 14px; height: 20px; flex: none; display: grid; place-items: center; color: var(--accent-ink); }
 .pf-menu-body { min-width: 0; display: flex; flex-direction: column; }
-.pf-menu-name { min-width: 0; overflow-wrap: anywhere; }
+/* A long name wraps inside its row (the status bar around the menu is nowrap, and .pf-menu-item's `all: unset` inherits it). */
+.pf-menu-name { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .pf-menu-preview { font-size: 11.5px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .pf-menu-sep { flex: none; height: 1px; margin: 2px 4px; background: var(--line); }
 .pf-menu-head { flex: none; padding: 4px 8px 2px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
 .pf-menu-row { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; min-width: 0; }
 .pf-menu-row:has(> .pf-menu-changes) { max-height: calc(var(--pf-menu-max) - 10px); grid-template-rows: auto minmax(0, 1fr); }
-.pf-menu-row:has(.pf-menu-changes-tall) { flex: 0 1 auto; min-height: min(220px, calc(var(--pf-menu-max) - 10px)); }
+/* A tall expanded row gives way to a crowded menu down to its floor (profilespage.ts floorExpandedRow: all but its list, and a few names). */
+.pf-menu-row:has(.pf-menu-changes-tall) { flex: 0 1 auto; min-height: var(--pf-menu-row-floor, min(220px, calc(var(--pf-menu-max) - 10px))); }
 .pf-menu-more { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 28px; min-height: 32px; border-radius: 6px; color: var(--ink-soft); cursor: pointer; }
 .pf-menu-more:hover { background: var(--hover); color: var(--ink); }
 .pf-menu-more:focus-visible { background: var(--hover); outline: 2px solid var(--focus); outline-offset: -2px; }
@@ -2926,13 +2922,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-menu-changes-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 #status-profile-menu:has(.pf-menu-changes-cols) { width: min(384px, calc(100vw - 24px)); }
 .pf-menu-changes-list.pf-menu-changes-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px 12px; }
-.pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item { display: flex; align-items: baseline; }
-.pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Two columns: a name is never cut. It keeps one line where it fits, else wraps inside itself; its mark follows on its line when it fits, else under it. */
+.pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item { display: flex; flex-wrap: wrap; align-items: baseline; }
+.pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name { min-width: 0; }
 .pf-menu-change-kind { flex: none; white-space: pre; }
 .pf-menu-change-kept { flex: none; white-space: pre; font-size: 10.5px; }
 .pf-menu-change-item { min-width: 0; white-space: normal; overflow-wrap: anywhere; color: var(--ink); }
-.pf-menu-changes-more { font-size: 11.5px; color: var(--ink-soft); }
-.pf-menu-changes-note { margin: 0; font-size: 11px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
+.pf-menu-changes-more { flex: none; font-size: 11.5px; color: var(--ink-soft); }
+.pf-menu-changes-note { flex: none; margin: 0; font-size: 11px; line-height: 15px; color: var(--ink-soft); white-space: normal; overflow-wrap: anywhere; }
 .pf-menu-changes-actions { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 2px; }
 .pf-menu-changes-actions .btn { max-width: 100%; }
 .pf-menu-changes-actions .btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

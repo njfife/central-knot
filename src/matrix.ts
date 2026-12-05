@@ -36,7 +36,7 @@
 import { brandMark } from './brand.ts';
 import { caughtUpNames, clockTime, dayAndTime, dayWords, defaultHistoryDays, groupBy, holdingBuild, noticeNames, plural } from './model.ts';
 import { cantUse, choiceSummary, keepsReading, nearestLine, shortQuote } from './copywords.ts';
-import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, readsIt, rowNames, rowNouns,
+import { andList, byToolOrder, CHANGED, changedCard, fewNames, kindNouns, NOTHING_CHANGED, orList, pageNames, profileStops, profileUseParts, readsIt, rowNames, rowNouns,
   saidByKind, sentence, toolList as toolsInWords, toolNames, toolsPhrase, turnIt, withKind, type Ending } from './words.ts';
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges, profileNowIn } from './profileplan.ts';
@@ -64,7 +64,7 @@ import { pluginTitle, uninstallControl } from './pluginparts.ts';
 import { follows, lineControl, placeWhole, placedInLibrary, type LineFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, ownSwitch, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
-import { cantInstallAgain, noSingleSwitch, pageOfPart, partOfPage, stateOf, waitsToMove } from './pluginstatus.ts';
+import { cantInstallAgain, copyOff, noSingleSwitch, pageOfPart, partOfPage, stateOf, waitsToMove } from './pluginstatus.ts';
 import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
@@ -1404,21 +1404,24 @@ function revealUnderRow(id: string) {
   });
 }
 /**
- * The Library's open plugin row as last settled (settleOpenRow): which opening it is (home, visit, segment, row), the window's
- * box, the list's and the inline panel's heights, the listing it was drawn from, the list's offset, and whether the person moved it.
+ * The Library's open row whose panel is a plugin's details or a file, as last settled (settleOpenRow): which opening it is (home,
+ * visit, segment, row), the window's box, the list's and the inline panel's heights, the listing it was drawn from, the list's
+ * offset, and whether the person moved it.
  */
 let settledOpen: { key: string; box: string; height: number; underH: number; inline: boolean; view: typeof market.view; top: number; touched: boolean } | undefined;
 /**
  * A frame after each layout pass, once a redraw has put its scroll places back: shows the whole panel of the Library's open plugin
- * row again (revealInline), while some of its row is still in view, when the window shrank, the row left the dock, or the panel grew
- * with a new marketplace view (any: a Refresh, a read again, the one an action returns). Never once the list's offset has moved
- * since the row opened or the app last scrolled to it (the person scrolled), nor during Put only's handoff.
+ * row, or the file open in its details' place, again (revealInline), while some of its row is still in view, when the window
+ * shrank, the row left the dock, or the panel grew with a new marketplace view (any: a Refresh, a read again, the one an action
+ * returns). Never once the list's offset has moved since the row opened or the app last scrolled to it (the person scrolled), nor
+ * during Put only's handoff.
  */
 function settleOpenRow() {
   const id = views.library.comparing, key = `${state.home?.home}\0${state.visit}\0${segment()}\0${id}`, main = document.getElementById('main');
   const list = id && !handoffReveal && state.page === 'library' && state.libraryView === 'list' ? document.getElementById(`table-library-${segment()}`) : null;
   const rowEl = list?.querySelector(`.ov-row[data-key="${CSS.escape(id!)}"][aria-expanded="true"]`), under = rowEl?.nextElementSibling as HTMLElement | null | undefined;
-  const panel = under && (under.classList.contains('details-plugin') || under.querySelector('.details-tools-plugin')) ? under : undefined;
+  const panel = under && (under.classList.contains('details-plugin') || under.classList.contains('details-file-only')
+    || under.querySelector('.details-tools-plugin')) ? under : undefined;
   if (!list || !rowEl || (!panel && !docked())) { settledOpen = undefined; return; }
   const prev = settledOpen?.key === key ? settledOpen : undefined, top = list.scrollTop;
   const now = { key, box: `${main?.clientWidth}x${main?.clientHeight}`, height: list.clientHeight, underH: panel?.offsetHeight ?? 0, inline: !!panel,
@@ -1828,21 +1831,21 @@ export function listResult(): HTMLElement[] {
 }
 
 /**
- * The words of an act that ended the profile in use (app.ts profileEndedLine), for a result's second line: long names give way while
- * the rest stays whole (style.css .band-profile), ` · changed` (words.ts CHANGED) with a (?) saying what that means, its switch
- * promised only while the home on screen can switch to it (profileplan.ts profileNowIn `canSwitchBack`), or " stopped being the
- * profile in use." `id`: the (?)'s, one per place a result is drawn.
+ * The words of an act that ended the profile in use or brought one into use (app.ts profileUseLine), for a result's second line,
+ * split back into the parts words.ts built them from (profileUseParts): long names give way while the words around them stay whole
+ * (style.css .band-profile), with ` · changed` (words.ts CHANGED) a (?) saying what that means, its switch promised only while the
+ * home on screen can switch to it (profileplan.ts profileNowIn `canSwitchBack`). `id`: the (?)'s, one per place a result is drawn.
  */
 export function profileSpan(line: string | undefined, id = 'profile-changed-info'): HTMLElement | null {
   if (!line) return null;
-  const changed = line.endsWith(CHANGED), at = changed ? line.length - CHANGED.length : line.lastIndexOf(' stopped being the '), name = line.slice(0, at);
+  const { lead, names: name, rest } = profileUseParts(line) ?? { lead: '', names: line, rest: '' }, changed = rest === CHANGED;
   const now = changed && state.home ? profileNowIn(state.home) : undefined;
   const same = now?.changed?.name === name;
   const wasInferred = same ? !!now.inferred : !(state.home?.profiles.last && state.home.profiles.profiles.some(profile => profile.id === state.home!.profiles.last && profile.name === name));
   const card = changed ? infoMark(id, 'the profile', changedCard(name, same && !!now.canSwitchBack, wasInferred, same)) : null;
   // The span's own title names the line where its name is cut; the (?) says the rest.
   card?.setAttribute('title', '');
-  return h('span.band-profile', { title: line }, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, line.slice(at)), card);
+  return h('span.band-profile', { title: line }, lead ? h('span.band-profile-lead', {}, lead) : null, h('span.band-profile-name', {}, name), h('span.band-profile-rest', {}, rest), card);
 }
 
 /**
@@ -2574,6 +2577,22 @@ function catalogGroup(t: Table, hits: SearchHit[], { section = 'catalog', title 
     left ? h('div.ov-more', { role: 'row' }, h('div', { role: 'cell' }, button({ variant: 'ghost', size: 'small', label: `Show ${Math.min(MORE, left)} more`, id: 'catalog-more', onclick: more }))) : null);
 }
 /**
+ * What a Find hit's Install button says, from its plan (pluginstatus.ts catalogInstallPlan, whose hover says it tool by tool): the
+ * act and where (`label`, leaving the plugin to "Open <plugin>" beside it), and the same naming the plugin (`name`). In each tool
+ * the plan acts in, the click turns on a copy installed there but off (`turnsOn`), installs the plugin where the tool takes
+ * plugins, or puts its items alone where it takes none: one act for all says it, a mix says Set up. With no tool to act in, the
+ * plugin, already in a tool, is added to Central Knot.
+ */
+export function catalogInstallWords(plugin: string, plan: ReturnType<typeof catalogInstallState>, turnsOn: (tool: HarnessId) => boolean): { label: string; name: string } {
+  if (!plan.canRun) return { label: 'Install', name: `Install ${plugin}` };
+  if (!plan.targets.length) return { label: 'Add to Central Knot', name: `Add ${plugin} to Central Knot` };
+  const where = plan.targets.length > 1 ? `in ${plan.targets.length} tools` : `in ${toolNames[plan.targets[0]!]}`;
+  const acts = new Set(plan.targets.map(tool => (turnsOn(tool) ? 'on' : takesPlugins(tool) ? 'install' : 'items')));
+  const [act, named] = acts.size > 1 ? ['Set up', `Set up ${plugin}`] : acts.has('on') ? ['Turn on', `Turn ${plugin} on`]
+    : acts.has('install') ? ['Install', `Install ${plugin}`] : ['Put its items', `Put ${plugin}’s items`];
+  return { label: `${act} ${where}`, name: `${named} ${where}` };
+}
+/**
  * An item of the group: its kind's mark; its name, a link to its plugin's page (openPlugin; Back returns to Find's text and
  * the rows revealed, both kept in the view); its file mark; its plugin and marketplace; its text's excerpt or its description;
  * and an inline Install button outside `.ov-name-fit` that installs the plugin directly with Undo (pluginstate.ts installCatalogPlugin).
@@ -2585,8 +2604,10 @@ function catalogRow(t: Table, target: CatalogTarget) {
   const plan = catalogInstallState(item.source, item.plugin);
   const offWhy = acting() ?? (plan.canRun ? false : plan.reason);
   const disabled = typeof offWhy === 'string' ? (offWhy.includes(item.plugin) ? offWhy : `Install ${item.plugin}: ${offWhy}`) : offWhy;
+  const entry = market.view?.marketplaces.find(each => each.source === item.source);
+  const { label, name } = catalogInstallWords(item.plugin, plan, tool => !!entry && copyOff(entry, item.plugin, tool));
   const install = button({
-    variant: 'outline', size: 'micro', label: `Install ${item.plugin}`, name: `Install ${item.plugin} from ${item.marketName}`,
+    variant: 'outline', size: 'micro', label, name: `${name}, from ${item.marketName}`,
     id: partId('catalog-install', hit.id), disabled,
     attrs: plan.canRun ? { title: plan.tip, 'aria-description': plan.tip } : {},
     onclick: (event: Event) => { event.stopPropagation(); void installCatalogPlugin(item.source, item.plugin); },
@@ -3719,7 +3740,9 @@ function unusedBand(t: Table, shown: ItemRow[]) {
     disabled: writeOff(homeStops()) || state.usage.state === 'reading', attrs: endsOnHover('', forecast), onclick: () => turnTheseOff(clicks, skippedRows.map(rowKey)) }) : null;
   const fromCount = skippedRows.filter(row => unusedPluginSkip(row).from).length, alsoCount = skippedRows.length - fromCount;
   const skippedParts = [fromCount ? (fromCount === 1 ? '1 from a plugin' : `${fromCount} from plugins`) : '', alsoCount ? `${alsoCount} also in a plugin` : ''].filter(Boolean);
-  const scope = turn && skippedParts.length ? h('span.usage-scope', { id: 'unused-scope' }, `${off.length} in this action · ${skippedParts.join(', ')}`) : null;
+  // What the button leaves as it is; its own label already says how many it turns off.
+  const leaves = `${andList(skippedParts)} ${skippedRows.length === 1 ? 'is left as it is' : 'are left as they are'}`;
+  const scope = turn && skippedParts.length ? h('span.usage-scope', { id: 'unused-scope' }, leaves) : null;
   return shell(lead, scope ? h('span.band-act.usage-act', {}, scope, turn) : turn, toggleCounted, open ? h('div.usage-more', { id: 'unused-counted' }, more.map(line => h('p', {}, line))) : null);
 }
 

@@ -11,7 +11,12 @@ let rendered: FakeNode | undefined;
 const updatedIn: string[][] = [];
 const pluginsCalls: [boolean, number | undefined][] = [];
 let nextPluginsView: PluginsView | null = null;
+/** What each plugin click asked main for (DesktopApi.turnPlugin): source, plugin, what and tool. */
+const turnedPlugins: unknown[][] = [];
+/** Waits (up to two seconds) until main has been asked for `count` plugin clicks (each waits its turn in the page's list), then a little longer, so one more would be seen. */
+const turnsAsked = async (count: number) => { for (let i = 0; i < 200 && turnedPlugins.length < count; i++) await new Promise(done => setTimeout(done, 10)); await new Promise(done => setTimeout(done, 100)); };
 installDom({
+  turnPlugin: async (...args: unknown[]) => { turnedPlugins.push(args.slice(0, 4)); return { done: [] }; },
   updatePlugin: async (_source: string, _marketName: string, _plugin: string, tools: string[]) => { updatedIn.push(tools); return { reports: [] }; },
   plugins: async (fresh = false, readId?: number) => { pluginsCalls.push([fresh, readId]); return nextPluginsView; },
   instructions: async () => [],
@@ -325,7 +330,7 @@ test('Plugins tab switch carries its consequence on title and aria-description w
     draw();
     const onSw = findById(rendered, harnessSwitchId('/m1', 'shared-tool'))!;
     assert.equal(onSw.attrs['aria-label'], 'shared-tool (team-one) in Claude Code');
-    assert.equal(onSw.attrs.title, 'Click to turn shared-tool (team-one) off in Claude Code, kept installed: it stays off until you turn it on again. Undo turns it on again.');
+    assert.equal(onSw.attrs.title, 'Turns it off in Claude Code, kept installed. Undo turns it on.');
     assert.equal(onSw.attrs['aria-description'], onSw.attrs.title);
     const onPage = findById(rendered, harnessPageId('/m1', 'shared-tool'))!;
     assert.equal(onPage.attrs['aria-label'], 'Open shared-tool (team-one) in Plugin marketplaces');
@@ -334,6 +339,104 @@ test('Plugins tab switch carries its consequence on title and aria-description w
     assert.equal(offSw.attrs.title, 'Click to turn kept-off-tool on in Claude Code alone. Undo turns it off again.');
     assert.equal(offSw.attrs['aria-description'], offSw.attrs.title);
   } finally { resetMarket(); }
+});
+
+test('A tool’s Plugins tab switch is its copy’s own state there, and its Off is that tool’s alone (tool-off): a copy turned off there reads Off, kept installed, and its click turns it on again (let-in)', async () => {
+  const { draw } = pluginsTabFixture({
+    markets: [mkMarket('/m4', 'team-four', [{ name: 'native-off', description: 'Off by Claude Code’s own switch.' }], {
+      'native-off': { 'claude-cli': { state: 'installed', version: '0.4.1', path: '/p9', off: true } },
+    }, {
+      'native-off': { entry: { id: 'e9', source: '/m4', marketName: 'team-four', plugin: 'native-off', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } },
+    })],
+  });
+  try {
+    const { rowOf } = draw();
+    const onSw = findById(rendered, harnessSwitchId('/m1', 'shared-tool'))!, offSw = findById(rendered, harnessSwitchId('/m4', 'native-off'))!;
+    const offState = findNode(rowOf(harnessSwitchId('/m4', 'native-off')), el => el.className.split(/\s+/).includes('harness-plugin-state'))!;
+    assert.deepEqual([onSw.attrs['aria-checked'], offSw.attrs['aria-checked'], offSw.attrs.title, textOf(offState), offState.attrs.title],
+      ['true', 'false', 'Click to turn native-off on in Claude Code. Undo turns it off again.', 'Off, kept installed', 'Off in Claude Code: still installed at 0.4.1, with its data and settings.']);
+    turnedPlugins.length = 0;
+    onSw.click();
+    offSw.click();
+    await turnsAsked(2);
+    assert.deepEqual(turnedPlugins, [['/m1', 'shared-tool', 'tool-off', 'claude-cli'], ['/m4', 'native-off', 'let-in', 'claude-cli']]);
+  } finally { drop(() => true); resetMarket(); }
+});
+
+test('Copilot CLI’s Plugins tab switch on a copy it loads live from the marketplace’s folder says that folder stays when it is turned off', () => {
+  resetMarket();
+  drop(() => true);
+  app.home = makeHome({ managed: ['copilot-cli'] });
+  Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'plugins', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  putPageData(market.read, { home: '/home', canWrite: true, tools: ['copilot-cli'], clis: { 'copilot-cli': true }, marketplaces: [mkMarket('/m5', 'team-five', [{ name: 'live-kit', description: 'Live.' }], {
+    'live-kit': { 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/m5/plugins/live-kit', live: true } },
+  }, {
+    'live-kit': { entry: { id: 'e5', source: '/m5', marketName: 'team-five', plugin: 'live-kit', on: true, except: [] }, tools: { 'copilot-cli': { wanted: true, has: 'whole', takes: true } } },
+  })] } as unknown as PluginsView);
+  try {
+    rendered = harnessesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, harnessSwitchId('/m5', 'live-kit'))!.attrs.title, 'Turns it off in Copilot CLI; its marketplace folder stays in place. Undo turns it on.');
+  } finally { drop(() => true); resetMarket(); }
+});
+
+test('Pi’s Plugins tab switch is the plugin’s box in Pi, which takes no plugins: ticked, its Off is Pi’s alone (tool-off)', async () => {
+  resetMarket();
+  drop(() => true);
+  app.home = makeHome({ managed: ['pi-cli'] });
+  Object.assign(app, { page: 'harnesses', harness: 'pi-cli', harnessTab: 'plugins', busy: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+  putPageData(market.read, {
+    home: '/home', canWrite: true, tools: ['pi-cli'], clis: { 'pi-cli': true },
+    marketplaces: [{
+      ...mkMarket('/m1', 'team', [{ name: 'pi-kit', description: 'Two skills.', version: '1.0.0' }], { 'pi-kit': {} }, {
+        'pi-kit': { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'pi-kit', on: true, except: [] }, tools: { 'pi-cli': { wanted: true, has: 'items', takes: true } } },
+      }),
+      items: { 'pi-kit': { lines: [{ kind: 'skill', key: 'kit-a', name: 'kit-a', state: 'on' }, { kind: 'skill', key: 'kit-b', name: 'kit-b', state: 'on' }], on: { 'pi-cli': 2 }, of: { 'pi-cli': 2 }, ready: false } },
+    }],
+  } as unknown as PluginsView);
+  try {
+    rendered = harnessesPage() as unknown as FakeNode;
+    const sw = findById(rendered, harnessSwitchId('/m1', 'pi-kit'))!;
+    assert.deepEqual([sw.attrs['aria-checked'], sw.attrs.title], ['true', 'Click to turn pi-kit’s items off in Pi. Undo restores what was on.']);
+    turnedPlugins.length = 0;
+    sw.click();
+    await turnsAsked(1);
+    assert.deepEqual(turnedPlugins, [['/m1', 'pi-kit', 'tool-off', 'pi-cli']]);
+  } finally { drop(() => true); resetMarket(); }
+});
+
+test('A closed row’s switch on a tool’s tab never turns a whole plugin off: Copilot CLI’s plugin skill turns off by its own switch alone, and on, with its plugin off there, turns the plugin on in Copilot CLI alone; Claude Code, with no switch for one skill, says With plugin', async () => {
+  const docKit = (off: boolean) => ({ tool: 'copilot-cli', plugin: 'doc-kit', source: '/m', marketName: 'team', version: '1.0.0', off, listed: true,
+    items: [{ kind: 'skill', name: 'pdf-reader', description: 'Reads PDFs.' }, { kind: 'skill', name: 'pdf-writer', description: 'Writes PDFs.' }] });
+  const helper = { tool: 'claude-cli', plugin: 'release-helper', source: '/m', marketName: 'team', version: '1.0.0', off: false, listed: true, items: [{ kind: 'skill', name: 'release-notes', description: 'Notes.' }] };
+  const asked: unknown[][] = [];
+  const api = (globalThis as unknown as { window: { centralKnot: Record<string, unknown> } }).window.centralKnot;
+  const stubbed = { setPluginSkill: async (...args: unknown[]) => { asked.push(['skill', ...args.slice(2, 6)]); return { reports: [{ tool: args[4], outcome: args[5] ? 'skill-on' : 'skill-off', changed: true, message: '', runs: [] }] }; },
+    setPluginOn: async (...args: unknown[]) => { asked.push(['whole', ...args.slice(2, 5)]); return { reports: [] }; } };
+  Object.assign(api, stubbed);
+  const switchOf = (key: string) => findNode(findNode(rendered, el => el.attrs['data-key'] === key)!, el => el.attrs.role === 'switch');
+  // Until main was asked as often as expected, then a little longer, so a step asked after them would be seen too.
+  const ran = async (count: number) => { for (let i = 0; i < 200 && asked.length + turnedPlugins.length < count; i++) await new Promise(done => setTimeout(done, 10)); await new Promise(done => setTimeout(done, 100)); };
+  try {
+    // On, its plugin comes on for it alone: the plugin's other skill held off first (pluginswitch.ts click), each in Copilot CLI.
+    for (const [off, expected] of [[false, [['skill', 'doc-kit', 'pdf-reader', 'copilot-cli', false]]],
+      [true, [['skill', 'doc-kit', 'pdf-writer', 'copilot-cli', false], ['plugin', '/m', 'doc-kit', 'let-in', 'copilot-cli']]]] as const) {
+      drop(() => true);
+      asked.length = 0;
+      turnedPlugins.length = 0;
+      app.home = makeHome({ managed: ['claude-cli', 'copilot-cli'], pluginItems: [docKit(off), helper] });
+      Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'skills', visit: off ? 902 : 901, busy: undefined, outcome: undefined, instructions: { state: 'ready', data: [], gen: 0 } });
+      rendered = harnessesPage() as unknown as FakeNode;
+      const sw = switchOf('skills-doc-kit@team/pdf-reader')!;
+      assert.equal(sw.attrs['aria-checked'], String(!off));
+      sw.click();
+      await ran(expected.length);
+      assert.deepEqual([...asked, ...turnedPlugins.map(args => ['plugin', ...args])], expected, off ? 'On, with the plugin off there' : 'Off');
+    }
+    Object.assign(app, { harness: 'claude-cli', visit: 903 });
+    rendered = harnessesPage() as unknown as FakeNode;
+    const row = findNode(rendered, el => el.attrs['data-key'] === 'skills-release-helper@team/release-notes')!;
+    assert.deepEqual([switchOf('skills-release-helper@team/release-notes'), textOf(findNode(row, el => el.classList.contains('tab-state'))!)], [undefined, 'With plugin']);
+  } finally { for (const name of Object.keys(stubbed)) delete api[name]; drop(() => true); }
 });
 
 test('Plugins tab shows stays, unknown and stuck/held state lines with an accessible info mark carrying the full reason', () => {

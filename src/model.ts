@@ -90,7 +90,7 @@ export function timeAgo(iso: string, now = Date.now()): string {
 /**
  * When each row of one list happened, every row in the same form so they read alike (History, an agent's versions): how
  * long ago ("just now", "3 min ago", "2 h ago") when every row is today and no two would read the same; else the clock
- * time, to the second when two rows would read the same (`seconds`: false, as a version list says them, keeps minutes).
+ * time, to the second when two rows would read the same, unless `seconds` is false (History and a version list keep minutes).
  * `withDay`: a row before today says its day too ("yesterday at 9:20 AM"); History, under day headings, says the time alone.
  */
 export function timesApart(isos: readonly string[], now = Date.now(), withDay = false, seconds = true): string[] {

@@ -155,6 +155,65 @@ test('opening Instruction hooks cold reads and does nothing else: parked base st
   }
 });
 
+test('Turn off plugin on a tool’s group asks for that plugin’s Off from that tool’s own page (tool-off), in that tool, and after it and its Undo reads the page’s view again as it was read, writing nothing', async () => {
+  resetMarket();
+  resetHookSources();
+  const hook = { declaredIn: '/h/.claude/plugins/cache/team/tracker/1.0.0/hooks/hooks.json', event: 'UserPromptSubmit', at: 0, launch: { shell: 'node hint.mjs' } };
+  const tracker: InstalledPlugin = { tool: 'claude-cli', plugin: 'tracker', marketName: 'team', source: '/m/team', listed: true, items: [], hooks: [hook] };
+  const claudeFile = { tool: 'claude-cli', path: '/h/.claude/CLAUDE.md', exists: true, text: '', hash: 'h1', readers: 'Claude Code', notes: [], versions: [], ownHooks: [] } as unknown as InstructionFile;
+  state.home = {
+    home: '/h', mode: 'actual', label: 'Home', readId: 9, snapshots: [], pluginItems: [tracker],
+    sync: { managed: ['claude-cli'], present: ['claude-cli'], access: { allowed: true }, gate: { state: 'ok' } },
+    skills: { tools: ['claude-cli'], items: [], found: [], issues: [] }, mcp: { tools: [], items: [], found: [], issues: [] }, agents: { tools: [], items: [], found: [], issues: [] },
+  } as unknown as HomeView;
+  state.instructions.data = [claudeFile];
+  state.instructions.state = 'ready';
+  state.page = 'hooks' as any;
+  const turned: unknown[][] = [], read: unknown[][] = [];
+  apiHandlers.plugins = async (...args: unknown[]) => (read.push(args), {
+    home: '/h', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true }, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [{ source: '/m/team', name: 'team', origins: ['central-knot'], sourceLabel: 'team', kind: 'folder', plugins: [{ name: 'tracker', description: '' }],
+      states: { tracker: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/p' } } },
+      switches: { tracker: { entry: { id: 'e1', source: '/m/team', marketName: 'team', plugin: 'tracker', on: true, except: [] }, tools: { 'claude-cli': { wanted: true, has: 'whole', takes: true } } } } }],
+  });
+  // Main's answer as a native Off gives it (marketplaces.ts turn): the copy turned off there, and its one-step Undo.
+  const step = { source: '/m/team', marketName: 'team', plugin: 'tracker', tool: 'claude-cli' };
+  apiHandlers.turnPlugin = async (...args: unknown[]) => {
+    turned.push(args.slice(0, 4));
+    return { done: [{ ...step, action: 'plugin-off', report: { tool: 'claude-cli', outcome: 'plugin-off', message: 'Turned off in Claude Code.', runs: [], changed: true } }], before: null, back: [{ ...step, action: 'plugin-on', toolOff: true }] };
+  };
+  apiHandlers.undoPluginTurn = async (...args: unknown[]) => { turned.push(['undo', ...args.slice(0, 2)]); return { done: [{ ...step, action: 'plugin-on', report: { tool: 'claude-cli', outcome: 'plugin-on', message: '', runs: [], changed: true } }] }; };
+  setRenderer(() => { rendered = hooksMod.hooksPage(); });
+  try {
+    rendered = hooksMod.hooksPage();
+    for (let i = 0; i < 100 && market.read.state !== 'ready'; i++) await new Promise(done => setTimeout(done, 10));
+    await settled();
+    rendered = hooksMod.hooksPage();
+    const off = findAll(rendered, n => n.tag === 'button' && n.attrs['aria-label'] === 'Turn off plugin tracker in Claude Code')[0];
+    assert.ok(off && !off.hasAttribute('disabled'), 'Turn off plugin is offered');
+    const readBefore = read.length;
+    off!.click();
+    await settled();
+    assert.deepEqual(turned, [['/m/team', 'tracker', 'tool-off', 'claude-cli']]);
+    // The page's view was read for it alone, so after the click it is read again the same way: writing nothing (no plugins record made).
+    assert.deepEqual([read.slice(0, readBefore).every(args => args[2] === true), read.length > readBefore, read.slice(readBefore).map(args => args[2])],
+      [true, true, read.slice(readBefore).map(() => true)]);
+    // And after its Undo.
+    const readUndo = read.length;
+    for (let i = 0; i < 100 && !findById(rendered, 'plugins-undo'); i++) { await new Promise(done => setTimeout(done, 10)); rendered = hooksMod.hooksPage(); }
+    findById(rendered, 'plugins-undo')!.click();
+    for (let i = 0; i < 100 && read.length === readUndo; i++) await new Promise(done => setTimeout(done, 10));
+    await settled();
+    assert.deepEqual([turned.at(-1), read.length > readUndo, read.slice(readUndo).map(args => args[2])], [['undo', '/m/team', 'tracker'], true, read.slice(readUndo).map(() => true)]);
+  } finally {
+    delete apiHandlers.plugins;
+    delete apiHandlers.turnPlugin;
+    delete apiHandlers.undoPluginTurn;
+    setRenderer(() => {});
+    resetMarket();
+  }
+});
+
 test('a card’s fold is shut until Show, and opened it is the page’s own drawing; Copilot prompt-only has no fold; untitled tab places fold after path', async () => {
   assert.equal(typeof hooksMod.toolHooks, 'function', 'toolHooks exported');
   assert.equal(typeof hooksMod.hooksPage, 'function', 'hooksPage exported');
