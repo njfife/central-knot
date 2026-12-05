@@ -515,7 +515,7 @@ test('Opening a not-in-use profile defaults to Changes with [Changes N] [All M] 
   } finally { setRenderer(() => {}); profileState.changes = undefined; }
 });
 
-test('Status bar menu expands rows in place with disambiguated names capped at 30, keeps 1-click switch & Arrow keys, and clears expansion on close or refresh loss', async () => {
+test('Status bar menu expands rows in place with disambiguated names, four a group, keeps 1-click switch & Arrow keys, and clears expansion on close or refresh loss', async () => {
   const { setRenderer } = await import('../src/app.ts');
   let statusNode: FakeNode | undefined;
   const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
@@ -528,7 +528,7 @@ test('Status bar menu expands rows in place with disambiguated names capped at 3
       const k = `s${String(i).padStart(2, '0')}`;
       skillLib[k] = { ...newItem(k, k), on: true };
     }
-    // Everyday is in use; Focus turns on skill:shared, turns off 32 skills + mcp:shared (34 changes total; mcp:shared is after cap 30!).
+    // Everyday is in use; Focus turns on skill:shared, turns off 32 skills + mcp:shared (34 changes total; mcp:shared is past Turns off's first four).
     app.home = { ...base, home: '/home-p5a-menu', skills: kind(skillLib), mcp: kind(mcpLib), agents: kind({}),
       profiles: { profiles: [
         { id: 'everyday', name: 'Everyday', items: ['mcp:shared', ...Object.keys(skillLib).filter(k => k !== 'shared').map(k => `skill:${k}`)], switchesPluginItems: true },
@@ -549,15 +549,15 @@ test('Status bar menu expands rows in place with disambiguated names capped at 3
     const more = findById(statusNode, 'status-profile-more-focus')!;
     assert.deepEqual([more?.attrs.tabindex, more?.attrs['aria-expanded'], more?.attrs.title], ['-1', 'false', 'Show what changes']);
     // Expanding via chevron focuses the expanded row's primary .pf-menu-item (not leaving Everyday focused above), renders Turns on/Turns off,
-    // disambiguates `shared · skill` BEFORE cap 30, caps at 30, and puts actions outside .pf-menu-item.
+    // disambiguates `shared · skill` though its twin is past the cap, shows four names a group, and puts actions outside .pf-menu-item.
     more.click();
     assert.equal(activeId(), 'status-profile-focus', 'expanding via chevron moves focus to the expanded row’s primary item');
     const panel = findById(statusNode, 'status-profile-changes-focus')!;
     assert.ok(panel, 'expanded changes panel rendered');
     const entries = all(panel, el => el.classList.contains('pf-menu-change-item')).map(textOf);
-    assert.equal(entries.length, 30, 'capped at 30 names total');
-    assert.equal(entries[0], 'shared · skill', 'duplicate name disambiguated before applying the 30-name cap');
-    assert.equal(textOf(findNode(panel, el => el.classList.contains('pf-menu-changes-more'))), 'and 4 more');
+    assert.equal(entries.length, 5, 'Turns on’s one name and Turns off’s first four');
+    assert.equal(entries[0], 'shared · skill', 'duplicate name disambiguated though its twin is past the cap');
+    assert.deepEqual(all(panel, el => el.classList.contains('pf-menu-changes-more')).map(textOf), ['and 29 more']);
     const swBtn = findById(panel, 'status-profile-changes-switch-focus')!;
     const openBtn = findById(panel, 'status-profile-changes-open-focus')!;
     assert.deepEqual([textOf(swBtn), textOf(openBtn), swBtn.classList.contains('pf-menu-item'), openBtn.classList.contains('pf-menu-item')],
@@ -855,7 +855,7 @@ test('Profiles Changes view has no head row (so no Switching column header) even
   }
 });
 
-test('W10: status-bar profile popover wraps only item names in a stable-ID inner scroller, keeping header & Switch footer pinned outside it', async () => {
+test('No part of the status bar’s profile menu scrolls by itself: an expanded row’s names sit in the menu, which scrolls as a whole, its actions held at the foot of its view', async () => {
   const { readFileSync } = await import('node:fs');
   const { setRenderer } = await import('../src/app.ts');
   let statusNode: FakeNode | undefined;
@@ -888,16 +888,20 @@ test('W10: status-bar profile popover wraps only item names in a stable-ID inner
     drawStatus();
     findById(statusNode, 'status-profile')!.click();
     findById(statusNode, 'status-profile-more-focused')!.click();
-    const panel = findById(statusNode, 'status-profile-changes-focused')!;
-    const scroller = findById(panel, 'status-profile-changes-list-focused');
+    const menu = findById(statusNode, 'status-profile-menu')!, panel = findById(statusNode, 'status-profile-changes-focused')!;
     const actions = findNode(panel, el => el.classList.contains('pf-menu-changes-actions'));
-    assert.ok(scroller && scroller.classList.contains('pf-menu-changes-scroll'), 'inner scroller exists with stable id and .pf-menu-changes-scroll');
-    assert.equal(all(scroller, el => el.classList.contains('pf-menu-change-item')).length, 22, 'all 22 changes sit inside inner scroller');
-    assert.ok(actions && !findNode(scroller, el => el === actions), 'Switch/Open footer sits outside inner scroller');
-    assert.ok(findById(actions, 'status-profile-changes-switch-focused'), 'Switch button preserved inside footer');
+    assert.equal(findNode(menu, el => /pf-menu-changes-(scroll|tall|cols)/.test(el.className) || /overflow/.test(String(el.attrs?.style ?? ''))), undefined, 'no box inside the menu is made to scroll');
+    assert.deepEqual([all(panel, el => el.classList.contains('pf-menu-change-item')).length, all(panel, el => el.classList.contains('pf-menu-changes-more')).map(textOf)],
+      [5, ['and 17 more']], 'bench-runner, then Turns off’s first four and how many more');
+    assert.ok(actions && findById(actions, 'status-profile-changes-switch-focused'), 'Switch sits in the actions after the groups');
+    // Of the menu's rules only .pf-menu itself scrolls or caps its height; the expanded row grows with its names (no floor), and its
+    // actions stick to the foot of the menu's view while the row runs past it.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-    assert.match(css, /\.pf-menu-changes-scroll\s*\{[^}]*min-height:\s*0[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/, 'inner scroller scrolls independently with min-height: 0 and overscroll-behavior: contain');
-    assert.match(css, /\.pf-menu-row:has\(\.pf-menu-changes-tall\)\s*\{[^}]*min-height:\s*var\(--pf-menu-row-floor,\s*min\(220px/, 'tall expanded row keeps the floor its draw measured (profilespage.ts floorExpandedRow), 220px until then');
+    const menuRules = [...css.matchAll(/(?:^|\n)\s*([^{}\n]*\.pf-menu[^{}\n]*)\{([^}]*)\}/g)].map(([, selector, body]) => [selector!.trim(), body!] as const);
+    assert.deepEqual(menuRules.filter(([selector, body]) => selector !== '.pf-menu' && /overflow(-y)?:\s*(auto|scroll)|max-height/.test(body)).map(([selector]) => selector), []);
+    assert.doesNotMatch(menuRules.find(([selector]) => selector === '.pf-menu-changes')?.[1] ?? '', /overflow/, 'the expanded row’s panel clips nothing');
+    assert.doesNotMatch(css, /--pf-menu-row-floor/);
+    assert.match(menuRules.find(([selector]) => selector === '.pf-menu-changes-actions')?.[1] ?? '', /position:\s*sticky;[^}]*bottom:\s*0/);
   } finally {
     setRenderer(() => {});
   }
@@ -1067,7 +1071,7 @@ test('Each row shows its description muted after its name (a plugin’s from its
     assert.ok(head(), 'All keeps its In profile head row');
     assert.equal(findById(rendered, 'profile-save-info'), undefined, 'All omits retired #profile-save-info');
     assert.deepEqual([findById(rendered, 'profile-tools-info')?.attrs['aria-label'], textOf(findById(rendered, 'profile-tools-info-card'))],
-      ['About Tools for this profile', 'Profile and item ticks save to Everyday at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.']);
+      ['About Tools for this profile', 'Ticks save to Everyday at once; your tools change when you switch to it. Switching keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.']);
     // Changes lists draft, with no head row and no floating #profile-save-info beside the view switch.
     findById(rendered, 'profile-changes')!.click();
     const subtitle = findNode(rendered, el => el.classList.contains('profile-subtitle'));
@@ -1335,6 +1339,8 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     };
     const strip = () => findNode(rendered, el => el.classList.contains('pf-tools'));
     const toolsCardText = () => textOf(findById(rendered, 'profile-tools-info-card'));
+    /** A lone left-out tool is named on the Tools button (· no Codex), so its (?) card doesn't say it again. */
+    const codexOnButton = () => textOf(findById(rendered, 'profile-tools-toggle')).endsWith('· no Codex)') && !toolsCardText().includes('Leaves out');
 
     // 1. Profile-wide strip starts folded behind #profile-tools-toggle with #profile-tools-info always reachable; expanding shows group name & checkboxes.
     app.home = makeSixHome({}, {}, true);
@@ -1355,11 +1361,11 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     assert.equal(toolsCardText().includes('Leaves out'), false);
     findById(rendered, 'profile-tools-toggle')!.click();
 
-    // 1 unchecked -> Leaves out Codex. in Tools (?).
+    // 1 unchecked -> the button says no Codex; the Tools (?) card doesn't repeat it.
     app.home = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
     rendered = profilesPage() as unknown as FakeNode;
     assert.equal(textOf(findById(rendered, 'profile-tools-toggle')), 'Tools (5 of 6 · no Codex)');
-    assert.ok(toolsCardText().endsWith('Leaves out Codex.'));
+    assert.equal(toolsCardText().includes('Leaves out'), false);
 
     // 2 unchecked -> Leaves out Codex and Pi.
     app.home = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'opencode-cli', 'antigravity-cli'] });
@@ -1379,26 +1385,26 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     assert.deepEqual([textOf(findById(rendered, 'profile-tools-toggle')), findById(rendered, 'profile-tools-toggle')?.attrs.title?.includes('leaves out Copilot CLI, Codex, Pi, OpenCode and Antigravity')], ['Tools (1 of 6)', true]);
     assert.ok(toolsCardText().endsWith('Leaves out Copilot CLI, Codex, Pi, OpenCode and Antigravity.'));
 
-    // 2. Non-enabled-Switch states keep configured omissions in Tools (?) without promising Switch.
+    // 2. Non-enabled-Switch states keep the configured omission said (on the Tools button) without promising Switch.
     // In use (draft off, notes kept out of codex already):
     const inUseHome = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
     inUseHome.skills.library.draft = { ...inUseHome.skills.library.draft!, on: false };
     inUseHome.skills.library.notes = { ...inUseHome.skills.library.notes!, except: ['codex-cli'] };
     app.home = inUseHome;
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')], [undefined, true], 'in use keeps omission in Tools (?)');
+    assert.deepEqual([findById(rendered, 'profile-switch'), codexOnButton()], [undefined, true], 'in use keeps the omission on the Tools button');
 
     // Read-only (Switch rendered but disabled):
     const roBase = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
     app.home = { ...roBase, sync: { ...roBase.sync, access: { allowed: false, reason: 'Preview only.' } } } as unknown as HomeView;
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([!!findById(rendered, 'profile-switch'), 'disabled' in (findById(rendered, 'profile-switch')?.attrs ?? {}), toolsCardText().endsWith('Leaves out Codex.')],
-      [true, true, true], 'read-only keeps omission in Tools (?)');
+    assert.deepEqual([!!findById(rendered, 'profile-switch'), 'disabled' in (findById(rendered, 'profile-switch')?.attrs ?? {}), codexOnButton()],
+      [true, true, true], 'read-only keeps the omission on the Tools button');
 
     // Empty profile (no Switch offered):
     app.home = makeSixHome({ items: [], tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')], [undefined, true], 'empty profile keeps omission in Tools (?)');
+    assert.deepEqual([findById(rendered, 'profile-switch'), codexOnButton()], [undefined, true], 'empty profile keeps the omission on the Tools button');
 
     // Blocked / wholly held (header shows Open alpha instead of Switch):
     const heldBase = homeWith([['claude-cli', { off: true, keptOff: true }], ['codex-cli', { off: true }]]);
@@ -1407,8 +1413,8 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     profileState.open = 'work';
     resetMarket();
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([!!findById(rendered, 'profile-open-plugin'), findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')],
-      [true, undefined, true], 'wholly held profile keeps omission in Tools (?)');
+    assert.deepEqual([!!findById(rendered, 'profile-open-plugin'), findById(rendered, 'profile-switch'), codexOnButton()],
+      [true, undefined, true], 'wholly held profile keeps the omission on the Tools button');
 
     // Armed Delete confirmation & Delete… ellipsis via #profile-more:
     app.home = makeSixHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
@@ -1418,14 +1424,14 @@ test('Profiles distinguishes profile-wide vs per-item tool scope, appends "on Sw
     findById(rendered, 'profile-more')!.click();
     assert.equal(textOf(findById(rendered, 'profile-delete')), 'Delete…', 'menu Delete item has confirmation ellipsis');
     findById(rendered, 'profile-delete')!.click();
-    assert.deepEqual([textOf(findById(rendered, 'profile-delete-confirm')), findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')],
-      ['Delete', undefined, true], 'armed Delete uses plain Delete and keeps omission in Tools (?)');
+    assert.deepEqual([textOf(findById(rendered, 'profile-delete-confirm')), findById(rendered, 'profile-switch'), codexOnButton()],
+      ['Delete', undefined, true], 'armed Delete uses plain Delete and keeps the omission on the Tools button');
     findById(rendered, 'profile-delete-cancel')!.click();
 
     // Renaming (Switch hidden while renaming):
     profileState.renaming = 'focus';
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([findById(rendered, 'profile-switch'), toolsCardText().endsWith('Leaves out Codex.')], [undefined, true], 'renaming keeps omission in Tools (?)');
+    assert.deepEqual([findById(rendered, 'profile-switch'), codexOnButton()], [undefined, true], 'renaming keeps the omission on the Tools button');
     profileState.renaming = undefined;
 
     // 3. Found items sit in closed #pf-found above .pf-table; empty Find hides #pf-found when 0 found items match.
@@ -1812,7 +1818,7 @@ test('Profiles moves save timing and configured tool omissions into Tools (?), h
     assert.equal(findNode(rendered, el => el.classList.contains('pf-edit-hint')), undefined, 'standing edit hint removed from header');
     assert.equal(findNode(rendered, el => el.classList.contains('pf-tools-summary')), undefined, 'inline Tools exclusion summary removed');
     assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
-      'Profile and item ticks save to Focused coding at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are. Leaves out Codex.');
+      'Ticks save to Focused coding at once; your tools change when you switch to it. Switching keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.', 'the Tools button names Codex (· no Codex); the card does not repeat it');
 
     // 2. Bulk untick of Codex: notes (out of Codex) is truthfully shown in All cell, Changes count, and Changes pins (under Changes tools) alongside draft (turns on) and pager (turns off).
     const stateOf = (id: string) => textOf(findNode(findNode(rendered, el => el.dataset?.item === id), el => el.classList.contains('pf-state')));
@@ -1946,7 +1952,7 @@ test('See changes… from status menu lands on pinned Changes with profile-wide 
     assert.equal(profileState.fromMenu, undefined, 'leaving Profiles clears fromMenu on a non-changed profile');
     assert.equal(textOf(findById(rendered, 'profile-changes')), 'Changes 2', 'non-changed tool-only profile still shows truthful Changes 2');
 
-    // 1b. Clicking Open in Profiles… under "and N more" on a regular non-in-use profile with >30 profile-wide affected items lands in Changes with all 35 rows and survives All -> Changes.
+    // 1b. Clicking Open in Profiles… under "and N more" on a regular non-in-use profile with 35 profile-wide affected items lands in Changes with all 35 rows and survives All -> Changes.
     const everydayAll35: Profile = { id: 'everyday', name: 'Everyday', items: [...manySkills.map(k => `skill:${k}`), 'plugin:mcp:issue-tracker@team/tracker-api', 'plugin:skill:issue-tracker@team/triage'], switchesPluginItems: true };
     const bulkProfile: Profile = { id: 'bulk', name: 'Bulk', items: [...manySkills.map(k => `skill:${k}`), 'plugin:mcp:issue-tracker@team/tracker-api', 'plugin:skill:issue-tracker@team/triage'], switchesPluginItems: true, tools: ['claude-cli', 'pi-cli'], out: {} };
     app.home = mkHome([everydayAll35, bulkProfile], { last: 'everyday' }, manySkills);
@@ -1956,7 +1962,7 @@ test('See changes… from status menu lands on pinned Changes with profile-wide 
     statusNode = profileStatus() as unknown as FakeNode;
     findById(statusNode, 'status-profile')!.click();
     findById(statusNode, 'status-profile-more-bulk')!.click();
-    assert.equal(textOf(findNode(findById(statusNode, 'status-profile-changes-bulk'), el => el.classList.contains('pf-menu-changes-more'))), 'and 5 more');
+    assert.equal(textOf(findNode(findById(statusNode, 'status-profile-changes-bulk'), el => el.classList.contains('pf-menu-changes-more'))), 'and 31 more');
     findById(statusNode, 'status-profile-changes-open-bulk')!.click();
     assert.ok(findNode(rendered, el => el.classList.contains('pf-changes')), 'Open in Profiles… opens Changes view');
     assert.equal(all(rendered, el => el.classList.contains('pf-row') && !!el.dataset?.item).length, 35, 'all 35 profile-wide rows are pinned');
@@ -1968,7 +1974,7 @@ test('See changes… from status menu lands on pinned Changes with profile-wide 
     // 2a. Tools (?) card explains how edits take effect for any in-use profile (switched-to or inferred) and for not-in-use profiles.
     const everydayInUse: Profile = { id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:pager', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true };
     const focus: Profile = { id: 'focus', name: 'Focused coding', items: ['skill:notes', 'skill:draft', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true };
-    const inUseCard = 'Profile and item ticks save to Everyday at once and leave your tools as they are. Applying writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.';
+    const inUseCard = 'Ticks save to Everyday at once and leave your tools as they are. Applying keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.';
     app.home = mkHome([everydayInUse, focus], { last: 'everyday' });
     profileState.open = 'everyday';
     profileState.changes = undefined;
@@ -1981,7 +1987,7 @@ test('See changes… from status menu lands on pinned Changes with profile-wide 
     profileState.open = 'focus';
     rendered = profilesPage() as unknown as FakeNode;
     assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
-      'Profile and item ticks save to Focused coding at once and leave your tools as they are until you switch to it. Switching writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.');
+      'Ticks save to Focused coding at once; your tools change when you switch to it. Switching keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.');
 
     // 2b. Editing an in-use profile (both switched-to and inferred) puts Apply to my tools in the header and shows the truthful save band;
     // emptying an in-use profile (no Apply button) omits the button promise; migration adds "Other profiles keep their tool choices."; ordinary not-in-use edit stays quiet.
@@ -2113,7 +2119,7 @@ test('Editing the profile in use offers Apply to my tools with full preview, mer
     rendered = profilesPage() as unknown as FakeNode;
     assert.deepEqual([findById(rendered, 'profile-switch'), findById(rendered, 'profile-changes')], [undefined, undefined]);
     assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
-      'Profile and item ticks save to Everyday at once and leave your tools as they are. Applying writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.');
+      'Ticks save to Everyday at once and leave your tools as they are. Applying keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.');
 
     // 2. Tick skill:draft in Everyday: no library/tool write, save band names Apply to my tools, header + preview + Changes + column head + Tools (?) update.
     const edited: Profile = { ...everyday, items: ['skill:notes', 'skill:pager', 'skill:draft'] };
@@ -2129,7 +2135,7 @@ test('Editing the profile in use offers Apply to my tools with full preview, mer
     assert.equal(textOf(findById(rendered, 'profile-changes')), 'Changes 1');
     assert.equal(textOf(findNode(findNode(rendered, el => el.classList.contains('pf-head')), el => el.classList.contains('pf-state'))), 'Applying');
     assert.equal(textOf(findById(rendered, 'profile-tools-info-card')),
-      'Profile and item ticks save to Everyday at once and leave your tools as they are until you press Apply to my tools. Applying writes only to managed, installed tools, keeping your own items out of unticked tools; plugins’ own switches there are left as they are.');
+      'Ticks save to Everyday at once; your tools change when you press Apply to my tools. Applying keeps Central Knot’s own copies out of unticked managed tools; plugins keep their own switch settings there.');
 
     // 3. Open Changes, then untick Codex in Tools for this profile (profile-wide tool omission): full listedChanges rows appear immediately.
     findById(rendered, 'profile-changes')!.click();
@@ -3941,7 +3947,7 @@ test('Profiles splits .pf-state-retool from .pf-state-moves for tool-only change
   }
 });
 
-test('Status-bar menu uses preview.menu (keeping full detail in title), applies .pf-menu-changes-cols at >= 6 items, scopes compact CSS to #status-profile-menu, and keeps accessible Apply with aria-describedby', async () => {
+test('Status-bar menu uses preview.menu (keeping full detail in title), draws every list in one column, marks what stays on where it is listed, scopes compact CSS to #status-profile-menu, and keeps accessible Apply with aria-describedby and its forecast of what still loads', async () => {
   const { readFileSync } = await import('node:fs');
   const { setRenderer } = await import('../src/app.ts');
   let statusNode: FakeNode | undefined;
@@ -3976,12 +3982,11 @@ test('Status-bar menu uses preview.menu (keeping full detail in title), applies 
     assert.equal(textOf(findNode(sixBtn, el => el.classList.contains('pf-menu-preview'))), 'Switching turns 6 off');
     assert.equal(sixBtn.attrs.title, 'SixOff · Switching turns 6 items off');
 
-    // Threshold: 5 items -> single column (no .pf-menu-changes-cols); 6 items -> 2 columns (.pf-menu-changes-cols), and no plugin-load note when nothing loads elsewhere.
+    // Five names or six: one column either way, and no mark where nothing stays on elsewhere.
     findById(statusNode, 'status-profile-more-five')!.click();
-    assert.equal(findNode(findById(statusNode, 'status-profile-changes-five'), el => el.classList.contains('pf-menu-changes-cols')), undefined, '5 items omits .pf-menu-changes-cols');
-    assert.equal(findNode(findById(statusNode, 'status-profile-changes-five'), el => el.classList.contains('pf-menu-changes-note')), undefined, 'no .pf-menu-changes-note when nothing still loads via plugins');
+    assert.equal(findNode(findById(statusNode, 'status-profile-changes-five'), el => el.classList.contains('pf-menu-change-kept')), undefined, 'no mark when nothing still loads');
     findById(statusNode, 'status-profile-more-six')!.click();
-    assert.ok(findNode(findById(statusNode, 'status-profile-changes-six'), el => el.classList.contains('pf-menu-changes-cols')), '6 items adds .pf-menu-changes-cols');
+    assert.equal(findNode(findById(statusNode, 'status-profile-menu'), el => /pf-menu-changes-(cols|note)/.test(el.className)), undefined, 'six names: one column, no paragraph under them');
     findById(statusNode, 'status-profile')!.click();
 
     // Preview tip hover title (when preview.tip differs from preview.card) and expanded drawer plugin-load explanation.
@@ -4011,12 +4016,14 @@ test('Status-bar menu uses preview.menu (keeping full detail in title), applies 
     drawStatus();
     findById(statusNode, 'status-profile')!.click();
     const focusedBtn = findById(statusNode, 'status-profile-focused')!;
-    assert.equal(textOf(findNode(focusedBtn, el => el.classList.contains('pf-menu-preview'))), 'Switching turns 6 off · 1 loads via a plugin');
+    assert.equal(textOf(findNode(focusedBtn, el => el.classList.contains('pf-menu-preview'))), 'Switching turns 6 off', 'the line counts what changes; what stays on is said where it is listed');
     assert.equal(focusedBtn.attrs.title, 'Focused coding · triage stays on in Claude Code through issue-tracker.', 'hover title prefers preview.tip over generic preview.card when tip is present');
     findById(statusNode, 'status-profile-more-focused')!.click();
     const focusedDrawer = findById(statusNode, 'status-profile-changes-focused')!;
-    const noteEl = findNode(focusedDrawer, el => el.classList.contains('pf-menu-changes-note'));
-    assert.equal(noteEl ? textOf(noteEl) : undefined, 'triage stays on in Claude Code through issue-tracker.', 'expanded drawer explains plugin-loaded items');
+    const firstOff = all(focusedDrawer, el => el.classList.contains('pf-menu-change-item'))[0]!;
+    assert.deepEqual([textOf(findNode(firstOff, el => el.classList.contains('pf-menu-change-name'))), textOf(findNode(firstOff, el => el.classList.contains('pf-menu-change-kept'))),
+      textOf(findNode(firstOff, el => el.classList.contains('info-card'))), findNode(focusedDrawer, el => el.classList.contains('pf-menu-changes-note'))],
+    ['triage', 'still in Claude Code', 'triage stays on in Claude Code through issue-tracker.', undefined], 'triage leads Turns off with where it stays on (no dot to start a line with), its sentence in its card, no paragraph');
     findById(statusNode, 'status-profile')!.click();
 
     // Changed profile Apply button: short visible label, contiguous accessible name, aria-describedby -> subtitle id, and concise preview.menu (preserving Claude Code whole-plugin warning).
@@ -4045,18 +4052,26 @@ test('Status-bar menu uses preview.menu (keeping full detail in title), applies 
     assert.equal(textOf(subEl), 'Applying turns 1 off · 1 plugin off in Claude Code');
     assert.equal(applyBtn.attrs.title, 'Applies what Changes lists. One step in History.');
     findById(statusNode, 'status-profile')!.click();
+    // Apply has no list under it to mark what stays on: its line says how many still load before the click (switchPreview forecast).
+    app.home = { ...changedHomeView, home: '/home-menu-apply-kept', pluginItems: [],
+      skills: { ...kind({ keep: libItem('keep', true), extra: libItem('extra', true) }), items: [{ key: 'extra', name: 'extra', description: '', on: true, except: [], cannot: {}, edited: [], copies: {},
+        loads: { 'codex-cli': { root: '~/.agents/skills' } }, takeOver: { 'codex-cli': { kind: 'shared', path: '~/.agents/skills/extra' } } }] } } as unknown as HomeView;
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    assert.equal(textOf(findById(statusNode, 'status-profile-switch-back-preview')), 'Applying turns 1 off · 1 still loads elsewhere');
+    findById(statusNode, 'status-profile')!.click();
 
-    // CSS contracts: scoped #status-profile-menu compact media query, inherited count contrast, and wrapped plugin-load note.
+    // CSS contracts: scoped #status-profile-menu compact media query, inherited count contrast, and no rule left for what went.
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     assert.match(css, /\.pf-menu-changes-count\s*\{[^}]*color:\s*inherit/);
-    assert.match(css, /\.pf-menu-changes-note\s*\{[^}]*white-space:\s*normal/);
+    assert.doesNotMatch(css, /\.pf-menu-changes-(note|cols|scroll)/, 'no rules left for the paragraph, the second column or the inner scroller');
     assert.match(css, /@media\s*\(max-height:\s*600px\)\s*\{[^}]*#status-profile-menu\s+\.pf-menu-item/);
   } finally {
     setRenderer(() => {});
   }
 });
 
-test('2-column expanded menu keeps duplicate long item kinds visible in non-shrinking spans and distinct titles (personal and plugin duplicates)', async () => {
+test('The one-column expanded menu keeps duplicate long item kinds visible in spans kept whole and distinct titles (personal and plugin duplicates)', async () => {
   const { readFileSync } = await import('node:fs');
   const { setRenderer } = await import('../src/app.ts');
   let statusNode: FakeNode | undefined;
@@ -4067,8 +4082,8 @@ test('2-column expanded menu keeps duplicate long item kinds visible in non-shri
     const libItem = (key: string, on: boolean) => ({ key, name: key, description: '', on, hash: 'h', versions: [], except: [], applied: {}, own: {} });
     const kind = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
     const longDup = 'very-long-workspace-deployment-checklist-name-for-disambiguation';
+    // Four names turn off, so all four show (a group shows its first four).
     const skills: Record<string, unknown> = { keep: libItem('keep', true), [longDup]: libItem(longDup, true) };
-    for (let i = 1; i <= 5; i++) skills[`s${i}`] = libItem(`s${i}`, true);
     const kitCodex: InstalledPlugin = {
       tool: 'codex-cli', plugin: 'issue-tracker', marketName: 'team', listed: true,
       items: [{ kind: 'skill', name: 'triage', description: '' }],
@@ -4093,8 +4108,9 @@ test('2-column expanded menu keeps duplicate long item kinds visible in non-shri
     findById(statusNode, 'status-profile-more-focused')!.click();
     const drawer = findById(statusNode, 'status-profile-changes-focused')!;
     const rows = all(drawer, el => el.classList.contains('pf-menu-change-item'));
-    const byName = (prefix: string) => rows.filter(li => li.attrs.title?.startsWith(prefix)).map(li => ({
-      title: li.attrs.title,
+    const nameOf = (li: FakeNode) => findNode(li, el => el.classList.contains('pf-menu-change-name'))!;
+    const byName = (prefix: string) => rows.filter(li => nameOf(li).attrs.title?.startsWith(prefix)).map(li => ({
+      title: nameOf(li).attrs.title,
       name: textOf(findNode(li, el => el.classList.contains('pf-menu-change-name'))),
       kind: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kind'))),
     }));
@@ -4108,9 +4124,8 @@ test('2-column expanded menu keeps duplicate long item kinds visible in non-shri
     ], 'plugin duplicate includes plugin and kind in title');
     findById(statusNode, 'status-profile')!.click();
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-    assert.match(css, /\.pf-menu-changes-list\.pf-menu-changes-cols\s*>\s*\.pf-menu-change-item\s*\{[^}]*display:\s*flex/);
-    assert.doesNotMatch(css, /\.pf-menu-changes-list\.pf-menu-changes-cols\s+\.pf-menu-change-name\s*\{[^}]*text-overflow:\s*ellipsis/, 'a name in two columns is never cut');
-    assert.match(css, /\.pf-menu-change-kind\s*\{[^}]*flex:\s*none/);
+    assert.doesNotMatch(css, /\.pf-menu-change-name\s*\{[^}]*(text-overflow|nowrap)/, 'a name is never cut: it wraps inside itself');
+    assert.match(css, /\.pf-menu-change-kind\s*\{[^}]*white-space:\s*pre/);
   } finally {
     setRenderer(() => {});
   }
@@ -4181,7 +4196,7 @@ test('Explicitly switched wholly-held profile shows See changes… right after r
   }
 });
 
-test('Expanded status-bar menu marks turning-off items that keep loading inline (via plugin vs still loads, duplicate kept item, partial scope) and #profile-all-items carries subtotal tooltip', async () => {
+test('Expanded status-bar menu lists what stays on first, each marked with where and its sentence in a card the keyboard reaches (duplicate kept item, partial scope), and #profile-all-items carries subtotal tooltip', async () => {
   const { readFileSync } = await import('node:fs');
   const { profileState, setRenderer } = await import('../src/app.ts');
   let statusNode: FakeNode | undefined;
@@ -4256,6 +4271,8 @@ test('Expanded status-bar menu marks turning-off items that keep loading inline 
     profileState.open = 'focused';
     profileState.changes = undefined;
     let page = profilesPage() as unknown as FakeNode;
+    // A row the profile leaves out names the plugin that still loads it, as its sentence in the menu does (profileplan.ts keptHow).
+    assert.equal(textOf(findNode(findNode(page, el => el.dataset?.item === 'agent:sql-reviewer'), el => el.classList.contains('pf-note'))), 'Copilot CLI still loads it through doc-kit.');
     assert.equal(findById(page, 'profile-all-items')?.attrs.title, '10 Library items and 3 plugin items. Found items counted separately.');
     profileState.open = 'legacy';
     page = profilesPage() as unknown as FakeNode;
@@ -4272,47 +4289,37 @@ test('Expanded status-bar menu marks turning-off items that keep loading inline 
     page = profilesPage() as unknown as FakeNode;
     assert.equal(findById(page, 'profile-all-items')?.attrs.title, '10 items in Central Knot');
 
-    // 2. Expanded status-bar menu inline kept tags & titles: sql-reviewer (via plugin), triage (via plugin), shared-skill (still loads), ordinary (no kept tag), and longDup skill (both · skill and · still loads).
+    // 2. Turns off lists what stays on elsewhere first, in its list order, each with where it is on after the switch and its sentence
+    // in its card (opened by hover, click and keyboard focus); the rest after them, past the first four counted under the group.
     app.home = home;
     drawStatus();
     findById(statusNode, 'status-profile')!.click();
     findById(statusNode, 'status-profile-more-focused')!.click();
     const drawer = findById(statusNode, 'status-profile-changes-focused')!;
     const rows = all(drawer, el => el.classList.contains('pf-menu-change-item'));
-    const rowInfo = (pred: (li: FakeNode) => boolean) => {
-      const li = rows.find(pred)!;
-      return {
-        title: li?.attrs.title,
-        name: textOf(findNode(li, el => el.classList.contains('pf-menu-change-name'))),
-        kind: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kind'))),
-        kept: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kept'))),
-      };
-    };
-    assert.deepEqual(rowInfo(li => li.attrs.title?.startsWith('sql-reviewer')), {
-      title: 'sql-reviewer · sql-reviewer still loads through doc-kit in Copilot CLI.',
-      name: 'sql-reviewer', kind: '', kept: ' · via plugin',
+    // One tooltip at a time: the name carries its own title, so none shows beside an open mark's card.
+    const rowInfo = (li: FakeNode) => ({
+      title: findNode(li, el => el.classList.contains('pf-menu-change-name'))?.attrs.title,
+      rowTitle: li.attrs.title,
+      name: textOf(findNode(li, el => el.classList.contains('pf-menu-change-name'))),
+      kind: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kind'))),
+      kept: textOf(findNode(li, el => el.classList.contains('pf-menu-change-kept'))),
+      card: textOf(findNode(li, el => el.classList.contains('info-card'))),
     });
-    assert.deepEqual(rowInfo(li => li.attrs.title?.startsWith('triage')), {
-      title: 'triage (issue-tracker) · triage stays on in Claude Code through issue-tracker.',
-      name: 'triage', kind: '', kept: ' · via plugin',
-    });
-    assert.deepEqual(rowInfo(li => li.attrs.title?.startsWith('shared-skill')), {
-      title: 'shared-skill · shared-skill still loads from the shared skills folder, in Codex.',
-      name: 'shared-skill', kind: '', kept: ' · still loads',
-    });
-    assert.deepEqual(rowInfo(li => li.attrs.title === 'ordinary'), {
-      title: 'ordinary', name: 'ordinary', kind: '', kept: '',
-    });
-    assert.deepEqual(rowInfo(li => li.attrs.title?.startsWith(`${longDup} · skill`)), {
-      title: `${longDup} · skill · ${longDup} still loads from the shared skills folder, in Codex.`,
-      name: longDup, kind: ' · skill', kept: ' · still loads',
-    });
-    assert.deepEqual(rowInfo(li => li.attrs.title === `${longDup} · agent`), {
-      title: `${longDup} · agent`, name: longDup, kind: ' · agent', kept: '',
-    });
+    assert.deepEqual(rows.map(rowInfo), [
+      { title: 'shared-skill', rowTitle: undefined, name: 'shared-skill', kind: '', kept: 'still in Codex', card: 'shared-skill still loads from the shared skills folder, in Codex.' },
+      { title: `${longDup} · skill`, rowTitle: undefined, name: longDup, kind: ' · skill', kept: 'still in Codex', card: `${longDup} still loads from the shared skills folder, in Codex.` },
+      { title: 'sql-reviewer', rowTitle: undefined, name: 'sql-reviewer', kind: '', kept: 'still in Copilot CLI', card: 'sql-reviewer still loads through doc-kit in Copilot CLI.' },
+      { title: 'triage (issue-tracker)', rowTitle: undefined, name: 'triage', kind: '', kept: 'still in Claude Code', card: 'triage stays on in Claude Code through issue-tracker.' },
+    ]);
+    assert.deepEqual([all(drawer, el => el.classList.contains('pf-menu-changes-more')).map(textOf), findNode(drawer, el => el.classList.contains('pf-menu-changes-note'))],
+      [['and 6 more'], undefined], 'ordinary, s1 to s4 and the agent come after, counted, none of them staying on; no paragraph');
+    // The mark is a button (Tab reaches it, and its card opens on focus), named for the item and where.
+    const mark = findNode(rows[2]!, el => el.classList.contains('pf-menu-change-kept'))!;
+    assert.deepEqual([mark.tag, mark.attrs['aria-label']], ['button', 'About sql-reviewer, still in Copilot CLI']);
     findById(statusNode, 'status-profile')!.click();
 
-    // 3. Partial-scope profile with a plugin-sourced item staying on via a placed-alone copy in Pi: inline tag says " · still loads" and title agrees.
+    // 3. Partial-scope profile with a plugin-sourced item staying on via a placed-alone copy in Pi: its mark says where, never "via plugin", and its card agrees.
     const placedPlugEntry = { id: 'p-tracker', plugin: 'issue-tracker', marketName: 'team', source: '/m/team', on: true };
     const placedHome: HomeView = {
       home: '/home-menu-partial-placed', label: 'Home', mode: 'custom',
@@ -4343,18 +4350,22 @@ test('Expanded status-bar menu marks turning-off items that keep loading inline 
     const partialDrawer = findById(statusNode, 'status-profile-changes-codex-only')!;
     const partialRow = all(partialDrawer, el => el.classList.contains('pf-menu-change-item'))[0]!;
     assert.deepEqual({
-      title: partialRow.attrs.title,
+      title: findNode(partialRow, el => el.classList.contains('pf-menu-change-name'))?.attrs.title,
       kept: textOf(findNode(partialRow, el => el.classList.contains('pf-menu-change-kept'))),
-      note: textOf(findNode(partialDrawer, el => el.classList.contains('pf-menu-changes-note'))),
+      card: textOf(findNode(partialRow, el => el.classList.contains('info-card'))),
+      note: findNode(partialDrawer, el => el.classList.contains('pf-menu-changes-note')),
     }, {
-      title: 'triage (issue-tracker) · triage still loads in Pi.',
-      kept: ' · still loads',
-      note: 'triage still loads in Pi.',
+      title: 'triage (issue-tracker)',
+      kept: 'still in Pi',
+      card: 'triage still loads in Pi.',
+      note: undefined,
     });
     findById(statusNode, 'status-profile')!.click();
 
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-    assert.match(css, /\.pf-menu-change-kept\s*\{[^}]*flex:\s*none[^}]*white-space:\s*pre[^}]*font-size:\s*10\.5px/);
+    // A mark moves under its name whole where the pair is wider than the menu, and wraps only where it is longer than a line.
+    assert.match(css, /\.info-mark\.pf-menu-change-kept\s*\{[^}]*width:\s*auto[^}]*white-space:\s*normal/);
+    assert.match(css, /\.pf-menu-change-item\s*>\s*\.info-wrap[^{]*\{[^}]*max-width:\s*100%/);
   } finally {
     profileState.open = undefined;
     profileState.changes = undefined;
@@ -4503,14 +4514,14 @@ test('The status bar menu’s preview heads a switch’s tools-only changes with
   }
 });
 
-test('The status bar menu’s preview scrolls its list: "and N more" and the note sit under it, above Switch and Open in Profiles…, with no second link; no name is cut', async () => {
+test('The status bar menu’s preview shows each group’s first four names, what stays on first, "and N more" under its own group, then Switch and Open in Profiles…, with no second link and no paragraph; no name is cut', async () => {
   const { setRenderer } = await import('../src/app.ts');
   let statusNode: FakeNode | undefined;
   const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
   setRenderer(() => { drawStatus(); });
   const tagged = (node: FakeNode) => (node.children ?? []).filter((kid): kid is FakeNode => !!kid && typeof kid === 'object' && !!(kid as FakeNode).tag);
   try {
-    // 35 changes, one of them still on in Claude Code through its plugin: 30 names scroll; under them, outside the scroll, the rest counted and the note.
+    // 35 turn off, triage among them still on in Claude Code through its plugin: it leads the group, three names follow, the rest counted under them.
     const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
     const libItem = (key: string) => ({ key, name: key, description: '', on: true, hash: 'h', versions: [], except: [], applied: {}, own: {} });
     const kind = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
@@ -4529,21 +4540,68 @@ test('The status bar menu’s preview scrolls its list: "and N more" and the not
     findById(statusNode, 'status-profile')!.click();
     findById(statusNode, 'status-profile-more-focused')!.click();
     const drawer = findById(statusNode, 'status-profile-changes-focused')!;
-    const [scroll] = tagged(drawer);
-    assert.deepEqual([tagged(drawer).map(el => el.className.split(/\s+/)[0]), all(scroll, el => el.classList.contains('pf-menu-change-item')).length,
-      textOf(findNode(drawer, el => el.classList.contains('pf-menu-changes-more'))), textOf(findNode(drawer, el => el.classList.contains('pf-menu-changes-note'))),
-      all(statusNode, el => /^status-profile-changes-more-/.test(el.attrs?.id ?? '')).length, all(drawer, el => el.tag === 'button').map(textOf)],
-    [['pf-menu-changes-scroll', 'pf-menu-changes-more', 'pf-menu-changes-note', 'pf-menu-changes-actions'], 30, 'and 5 more',
-      'triage stays on in Claude Code through issue-tracker.', 0, ['Switch to Focused coding', 'Open in Profiles…']]);
+    const [group] = tagged(drawer), more = findNode(group!, el => el.classList.contains('pf-menu-changes-more'));
+    assert.deepEqual([tagged(drawer).map(el => el.className.split(/\s+/)[0]), tagged(group!).map(el => el.className.split(/\s+/)[0]),
+      all(group!, el => el.classList.contains('pf-menu-change-name')).map(textOf), textOf(more),
+      all(statusNode, el => /^status-profile-changes-more-/.test(el.attrs?.id ?? '')).length, all(tagged(drawer)[1]!, el => el.tag === 'button').map(textOf)],
+    [['pf-menu-changes-group', 'pf-menu-changes-actions'], ['pf-menu-changes-head', 'pf-menu-changes-list', 'pf-menu-changes-more'],
+      ['triage', 's01', 's02', 's03'], 'and 31 more', 0, ['Switch to Focused coding', 'Open in Profiles…']]);
     findById(statusNode, 'status-profile')!.click();
 
-    // Two columns: a name is never cut (it wraps, its mark on its line when it fits, else under it); what sits under the list doesn't shrink.
+    // A name is never cut (it wraps inside itself); what sits under a list doesn't shrink.
     const { readFileSync } = await import('node:fs');
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     const rule = (selector: string) => css.match(new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
-    assert.deepEqual([/text-overflow|nowrap/.test(rule('.pf-menu-changes-list.pf-menu-changes-cols .pf-menu-change-name')),
-      /flex-wrap:\s*wrap/.test(rule('.pf-menu-changes-list.pf-menu-changes-cols > .pf-menu-change-item')),
-      /flex:\s*none/.test(rule('.pf-menu-changes-more')), /flex:\s*none/.test(rule('.pf-menu-changes-note'))], [false, true, true, true]);
+    assert.deepEqual([/text-overflow|nowrap/.test(rule('.pf-menu-change-name')), /overflow-wrap:\s*anywhere/.test(rule('.pf-menu-change-item')), /flex:\s*none/.test(rule('.pf-menu-changes-more'))],
+      [false, true, true]);
+  } finally {
+    setRenderer(() => {});
+  }
+});
+
+test('The menu’s expanded row shows each group’s first four names with "and N more" under it, saying how many of those it leaves out stay on, and where', async () => {
+  const { setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => (rendered = statusNode = profileStatus() as unknown as FakeNode);
+  setRenderer(() => { drawStatus(); });
+  try {
+    // Focused coding, Pi unticked: bench-runner turns on, o01 to o22 turn off (o01 to o06 still load from the shared folder in
+    // Codex), r01 to r50 stay on and leave Pi.
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+    const libItem = (key: string, on: boolean) => ({ key, name: key, description: '', on, hash: 'h', versions: [], except: [], applied: {}, own: {} });
+    const keys = (lead: string, count: number) => Array.from({ length: count }, (_, at) => `${lead}${String(at + 1).padStart(2, '0')}`);
+    const off = keys('o', 22), out = keys('r', 50);
+    const shared = (key: string) => ({ key, name: key, description: '', on: true, except: [], cannot: {}, edited: [], copies: {},
+      loads: { 'codex-cli': { root: '~/.agents/skills' } }, takeOver: { 'codex-cli': { kind: 'shared', path: `~/.agents/skills/${key}` } } });
+    const library = Object.fromEntries([['bench-runner', libItem('bench-runner', false)], ...[...off, ...out].map(key => [key, libItem(key, true)])]);
+    const kind = (lib: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library: lib, gate: { state: 'ready' }, notices: [] });
+    app.home = { home: '/home-menu-four-a-group', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kind(library, off.slice(0, 6).map(shared)), mcp: kind({}), agents: kind({}), pluginItems: [],
+      profiles: { profiles: [
+        { id: 'everyday', name: 'Everyday', items: [...off, ...out].map(key => `skill:${key}`), switchesPluginItems: true },
+        { id: 'focused', name: 'Focused coding', items: ['skill:bench-runner', ...out.map(key => `skill:${key}`)], switchesPluginItems: true, tools: ['claude-cli', 'codex-cli'], out: {} },
+      ], plugins: [] } } as unknown as HomeView;
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    assert.equal(textOf(findNode(findById(statusNode, 'status-profile-focused')!, el => el.classList.contains('pf-menu-preview'))), 'Switching turns 1 on, 22 off · 50 out of Pi');
+    findById(statusNode, 'status-profile-more-focused')!.click();
+    const groups = all(findById(statusNode, 'status-profile-changes-focused')!, el => el.classList.contains('pf-menu-changes-group'));
+    const words = (node: FakeNode | undefined) => (node?.children ?? []).filter((kid): kid is string => typeof kid === 'string').join('');
+    assert.deepEqual(groups.map(group => ({
+      head: textOf(findNode(group, el => el.classList.contains('pf-menu-changes-head'))),
+      names: all(group, el => el.classList.contains('pf-menu-change-item')).map(li => [textOf(findNode(li, el => el.classList.contains('pf-menu-change-name'))), textOf(findNode(li, el => el.classList.contains('pf-menu-change-kept')))]),
+      more: words(findNode(group, el => el.classList.contains('pf-menu-changes-more'))),
+      unnamed: textOf(findNode(findNode(group, el => el.classList.contains('pf-menu-changes-more')), el => el.classList.contains('pf-menu-change-kept'))),
+      card: textOf(findNode(findNode(group, el => el.classList.contains('pf-menu-changes-more')), el => el.classList.contains('info-card'))),
+    })), [
+      { head: 'Turns on 1', names: [['bench-runner', '']], more: '', unnamed: '', card: '' },
+      // The count's card says how many load how and where in one sentence, however many it counts (it stays inside the window).
+      { head: 'Turns off 22', names: ['o01', 'o02', 'o03', 'o04'].map(key => [key, 'still in Codex']), more: 'and 18 more,', unnamed: '2 still in Codex',
+        card: '2 still load from the shared skills folder, in Codex.' },
+      { head: 'Out of Pi 50', names: ['r01', 'r02', 'r03', 'r04'].map(key => [key, '']), more: 'and 46 more', unnamed: '', card: '' },
+    ]);
+    findById(statusNode, 'status-profile')!.click();
   } finally {
     setRenderer(() => {});
   }

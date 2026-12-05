@@ -706,10 +706,9 @@ export interface Click {
   items: string[];
   /**
    * What was done, as the result's sentence ("notes is on in all 3 tools"); as a function, given the tools where the click's
-   * write failed or was held, so it never claims those, the tools it wrote, the History events the click recorded, and whether
-   * carryOut decided line 1 already names the shortfall (`namesShortfall`).
+   * write failed or was held, so it never claims those, the tools it wrote, and the History events the click recorded.
    */
-  said: string | ((notIn: HarnessId[], wrote: HarnessId[], recorded?: HistoryEvent[], namesShortfall?: boolean) => string);
+  said: string | ((notIn: HarnessId[], wrote: HarnessId[], recorded?: HistoryEvent[]) => string);
   /** Said as its reasons, a problem line each: what the click left as it is in each tool, and why ("Still on in Codex: its settings file can’t be read."). */
   also?: string[];
   /**
@@ -842,7 +841,7 @@ async function carryOut(click: Click, page: Page): Promise<Done> {
   const recorded = made.length && (!click.undoing || typeof click.said === 'function')
     ? (await api().history()).events.filter(event => made.includes(event.id)) : [];
   const namesShortfall = !!click.offClick && !refusal && (notClaimed.length > 0 || !!click.also?.length);
-  const said = [typeof click.said === 'string' ? click.said : click.said(notClaimed, wrote, recorded, namesShortfall), ...settings].join(' ');
+  const said = [typeof click.said === 'string' ? click.said : click.said(notClaimed, wrote, recorded), ...settings].join(' ');
   const choose = differs ? ` ${copiesDiffer(click.items)}` : '';
   const along = plugged && !switchProblems(plugged).length ? click.plugins?.said : undefined, beside = done ? click.beside?.() || undefined : undefined;
   const text = done || !refusal ? [said, beside, along].filter(Boolean).join(' ') + choose : refusal.message;
