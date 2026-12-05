@@ -24,7 +24,7 @@ import { applyCopilotFallback, askedNow, canCheckSignin, cellNow, cellTools, che
   needsUnknown, rowNeedsSignin, SAID, signinColumns, signinKey, signinRows, signinsNeeded, signinStarted, snapshotVersion, summaryCheckedAt, syncSaved, UNCONFIRMED, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { pagePlatform } from './machine.ts';
 import { outcomeBand, pluginTag } from './matrix.ts';
-import { timeOrDay } from './model.ts';
+import { plural, timeOrDay } from './model.ts';
 import { copyButton, noToolsState, notRead } from './pages.ts';
 import { toolList, toolNames } from './words.ts';
 import type { HarnessId, HomeView } from './types.ts';
@@ -283,10 +283,14 @@ function cellView(tool: HarnessId, row: SigninRow, offers: boolean, checkable: b
     shown ? h('code.signin-command', {}, shown) : null);
 }
 
-/** The filter, a chip as the Library draws one (matrix.ts chipOf): pressed, only the rows with a sign-in in hand (toggleNeeded); its (?) beside it, never inside it. */
-const neededFilter = (needed: NonNullable<ReturnType<typeof signinsNeeded>>, pressed: boolean) => h('span', { id: 'signin-needed' },
+/**
+ * The filter, a chip as the Library draws one (matrix.ts chipOf): pressed, only the rows with a sign-in in hand (toggleNeeded); its (?)
+ * beside it, never inside it. Its count is the cells that need a sign-in (signinsNeeded), not rows as a Library chip's, so its hover
+ * says on how many servers they are (`servers`: the rows with one in hand, mcpsignin.ts rowNeedsSignin).
+ */
+const neededFilter = (needed: NonNullable<ReturnType<typeof signinsNeeded>>, servers: number, pressed: boolean) => h('span', { id: 'signin-needed' },
   h(`button.chip.chip-warn${pressed ? '.chip-on' : ''}`, { type: 'button', id: 'signin-needed-filter', 'aria-pressed': String(pressed), 'aria-label': `Needs sign-in ${needed.count}`,
-    onclick: toggleNeeded, title: pressed ? 'Show every server' : 'Show only the servers with a sign-in to make' },
+    onclick: toggleNeeded, title: `${plural(needed.count, 'sign-in')} on ${plural(servers, 'server')}` },
   h('span.chip-label', {}, 'Needs sign-in'), h('span.chip-count', {}, String(needed.count))),
   needed.stillToCheck ? infoMark('signin-needed-mark', 'the columns still to check', needed.stillToCheck) : null);
 
@@ -322,7 +326,7 @@ export function mcpSigninPage() {
   const mark = localMark(), localCard = groups.local ? mark() : null;
   const openCode = home.snapshots.find(snapshot => snapshot.harness === 'opencode-cli')?.probe.version, line = checkLine(rows, runs, openCode);
   const lineCard = line && checked.some(tool => tool !== 'codex-cli' && tool !== 'antigravity-cli') ? [line, `Connected: ${connectedCard(checked)}`] : line;
-  const needed = signinsNeeded(rows, state.mcpSignin, runs, checked);
+  const needed = signinsNeeded(rows, state.mcpSignin, runs, checked), neededServers = rows.filter(row => rowNeedsSignin(state.mcpSignin, row, checked)).length;
   const summary = summaryCheckedAt(state.mcpSignin, checked, needed?.savedAt);
   const checkedLabel = summary ? `${summary.kind === 'all' ? 'Checked' : 'Last checked'} ${timeOrDay(summary.at)}` : undefined;
   const failedBands = tools.flatMap(tool => (state.mcpSignin.failed?.[tool]
@@ -356,7 +360,7 @@ export function mcpSigninPage() {
       checkedLabel ? h('span.signin-when', { id: 'signin-checked' }, checkedLabel) : null,
       uncheckedNote,
       // While only the needed rows show and none is left to make: the rows stay, said so, until Show all.
-      needed ? neededFilter(needed, now.neededOnly) : now.neededOnly ? neededDone(needsUnknown(rows, state.mcpSignin, runs, checked)) : null,
+      needed ? neededFilter(needed, neededServers, now.neededOnly) : now.neededOnly ? neededDone(needsUnknown(rows, state.mcpSignin, runs, checked)) : null,
       now.neededOnly ? button({ variant: 'link', size: 'micro', label: 'Show all', name: 'Show all servers', id: 'signin-show-all', onclick: showAllRows }) : null) : null,
     h('table.signin-table', {},
       h('thead', {}, h('tr', {}, h('th.signin-name', { scope: 'col' }, 'MCP server'), ...tools.map(tool => columnHead(tool, checked.includes(tool), runs.includes(tool) ? checkLine(rows, [tool], openCode) : undefined)))),

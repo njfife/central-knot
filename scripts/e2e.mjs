@@ -19822,8 +19822,8 @@ process.stdin.on('data', chunk => {
     await sizeTo(a, width, height); await shape(false);
     await a.run(`document.getElementById('signin-local-antigravity-cli-notes')?.scrollIntoView({ block: 'center' })`);
     await a.click('#signin-local-antigravity-cli-notes');
-    same(`Antigravity’s Local card open fits at ${width}×${height}`, [await a.text('#signin-local-antigravity-cli-notes-card'), ...await a.run(CUT_OFF)],
-      ['In Antigravity. Runs on this computer. Central Knot doesn’t check this server here.']);
+    same(`Antigravity’s Local card open fits at ${width}×${height}`, [await a.run(`!!document.getElementById('signin-local-antigravity-cli-notes-card')?.matches(':popover-open')`),
+      await a.text('#signin-local-antigravity-cli-notes-card'), ...await a.run(CUT_OFF)], [true, 'In Antigravity. Runs on this computer. Central Knot doesn’t check this server here.']);
     if (shots) { await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }] }); await wait(300); await a.shot(`w20-signin-local-card-${width}-${look}`); }
     await a.press('Escape');
   }
@@ -20668,12 +20668,25 @@ process.stdin.on('data', chunk => {
   // shows only rows with a sign-in in hand when pressed, and restores alphabetical order on Show all and second press.
   const badge = () => a.run(`(row => [row.querySelector('.nav-count-warn')?.textContent ?? null, row.title, !!row.querySelector('.nav-alert-dot')])(document.getElementById('nav-mcpsignin'))`);
   const pressed = () => a.run(`document.getElementById('signin-needed-filter')?.getAttribute('aria-pressed') ?? null`);
+  /**
+   * The chip's look as the Library toolbar's chips have it (style.css .library-toolbar .chip): framed, with their 8 px corners, in
+   * the accent's ink while pressed; its hover, and the accessible description a screen reader is given (Chromium's own).
+   */
+  const chipLook = async () => {
+    const look = await a.run(`(chip => { const s = getComputedStyle(chip), probe = document.body.appendChild(document.createElement('span'));
+      probe.style.color = 'var(--accent-ink)'; const accent = getComputedStyle(probe).color; probe.remove();
+      return { framed: s.borderTopStyle === 'solid' && s.borderTopColor !== 'rgba(0, 0, 0, 0)' && s.boxShadow !== 'none', corners: s.borderTopLeftRadius, accentInk: s.color === accent, title: chip.title };
+    })(document.getElementById('signin-needed-filter'))`);
+    const root = (await a.send('DOM.getDocument')).result.root.nodeId, nodeId = (await a.send('DOM.querySelector', { nodeId: root, selector: '#signin-needed-filter' })).result.nodeId;
+    return { ...look, description: (await a.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false })).result.nodes[0]?.description?.value ?? null };
+  };
   same('nothing checked: the sidebar counts no sign-in', await badge(), [null, 'MCP sign-in', false]);
   await a.click('#signin-check-codex-cli');
   await checked('codex-cli');
-  same('Codex checked: the sidebar counts the sign-in it needs, in words on its hover, and the Needs sign-in chip counts 1 with no sliders icon',
-    [await badge(), await a.exists('#signin-needed-filter svg.icon'), (await needed())[0]],
-    [['1', 'MCP sign-in: 1 sign-in needed', false], false, 'Needs sign-in 1']);
+  same('Codex checked: the sidebar counts the sign-in it needs, in words on its hover, and the Needs sign-in chip counts 1 with no sliders icon, framed as the Library’s, its hover saying on how many servers',
+    [await badge(), await a.exists('#signin-needed-filter svg.icon'), (await needed())[0], await chipLook()],
+    [['1', 'MCP sign-in: 1 sign-in needed', false], false, 'Needs sign-in 1',
+      { framed: true, corners: '8px', accentInk: false, title: '1 sign-in on 1 server', description: '1 sign-in on 1 server' }]);
   await a.click('#nav-library');
   same('… on another page too', await badge(), ['1', 'MCP sign-in: 1 sign-in needed', false]);
   await a.click('#nav-mcpsignin');
@@ -20701,8 +20714,9 @@ process.stdin.on('data', chunk => {
   await a.click('#header-refresh');
   same('after Refresh with need, oauth pins ahead of alphabetical order', (await order())[0], 'oauth');
   await a.click('#signin-needed-filter');
-  same('pressed: only the row with a sign-in to make, every column kept, no Local servers, and Show all beside it',
-    [await order(), (await page()).tools, await a.exists('#signin-local-fold'), await pressed(), await a.text('#signin-show-all')], [['oauth'], opened.tools, false, 'true', 'Show all']);
+  same('pressed: only the row with a sign-in to make, every column kept, no Local servers, the chip in the Library’s pressed look, and Show all beside it',
+    [await order(), (await page()).tools, await a.exists('#signin-local-fold'), await pressed(), await chipLook(), await a.text('#signin-show-all')],
+    [['oauth'], opened.tools, false, 'true', { framed: true, corners: '8px', accentInk: true, title: '1 sign-in on 1 server', description: '1 sign-in on 1 server' }, 'Show all']);
   await sizeTo(a, 860, 560); await shape(false);
   same('at 860×560 the pressed Needs sign-in chip fits beside Show all with no CUT_OFF or KEPT faults',
     [...await a.run(CUT_OFF), ...await a.run(KEPT)], []);

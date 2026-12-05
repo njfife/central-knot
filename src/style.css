@@ -563,12 +563,12 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .library-toolbar.bar-short .btn.small { padding: 0 5px; }
 .library-toolbar.bar-wrap { padding-block: 2px; row-gap: 4px; }
 .library-toolbar.bar-wrap > :is(.toolbar-lead, .toolbar-group) { flex: 1 0 100%; }
-.library-toolbar :is(.chip, .chip-room) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; white-space: nowrap; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); box-shadow: var(--lift); color: var(--ink); font: inherit; font-size: 12.5px; }
+:is(.library-toolbar, .signin-top) :is(.chip, .chip-room) { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; white-space: nowrap; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); box-shadow: var(--lift); color: var(--ink); font: inherit; font-size: 12.5px; }
 .library-toolbar.bar-short :is(.chip, .chip-room) { padding: 0 6px; gap: 4px; }
-.library-toolbar .chip:hover { background: var(--press); }
+:is(.library-toolbar, .signin-top) .chip:hover { background: var(--press); }
 @media (max-height: 600px) { .ov-page:not(.harness-tab-body) .section-jump { padding-block: 3px; } }
-.library-toolbar .chip.chip-on, .btn.outline.filter-on { background: var(--picked); border-color: color-mix(in oklab, var(--accent) 48%, transparent); color: var(--accent-ink); }
-.library-toolbar .chip.chip-on:hover, .btn.outline.filter-on:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); }
+:is(.library-toolbar, .signin-top) .chip.chip-on, .btn.outline.filter-on { background: var(--picked); border-color: color-mix(in oklab, var(--accent) 48%, transparent); color: var(--accent-ink); }
+:is(.library-toolbar, .signin-top) .chip.chip-on:hover, .btn.outline.filter-on:hover:not(:disabled) { background: color-mix(in oklab, var(--accent) 22%, var(--surface)); }
 .order-slot { justify-items: end; align-items: center; font-size: 12.5px; }
 .order-slot > :is(.order-put, .order-put-room) { font: inherit; white-space: nowrap; }
 .order-put { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
@@ -1573,7 +1573,7 @@ span.ins-confirm { margin-top: 0; }
 .signin-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .signin-check-all { flex: none; display: inline-flex; align-items: center; gap: 4px; }
 .signin-need { font-size: 12.5px; font-weight: 600; }
-/* The filter (mcpsigninpage.ts neededFilter): a Library chip, its (?) beside it on its line. */
+/* The filter (mcpsigninpage.ts neededFilter): a Library chip (its framed look with the Library toolbar's, above), its (?) beside it on its line. */
 #signin-needed { display: inline-flex; align-items: center; gap: 4px; }
 .signin-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 12.5px; line-height: 1.45; }
 .signin-table th, .signin-table td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; overflow-wrap: anywhere; }

@@ -574,15 +574,15 @@ test('The Needs sign-in chip is a switch: pressed, only the rows with a sign-in 
   let page = draw();
   const all = idsIn(bodies(page)[0]).sort();
   const filter = () => findById(page, 'signin-needed-filter');
-  /** The filter as the Library draws a chip (matrix.ts chipOf): its classes, its words and count, its name, whether it is pressed. */
+  /** The filter as the Library draws a chip (matrix.ts chipOf): its classes, its words and count, its name, its hover, whether it is pressed. */
   const chip = () => [['chip', 'chip-warn', 'chip-on'].filter(name => filter()?.classList.contains(name)), textOf(findNode(filter(), el => el.classList.contains('chip-label'))),
-    textOf(findNode(filter(), el => el.classList.contains('chip-count'))), filter()?.attrs['aria-label'], filter()?.attrs['aria-pressed']];
+    textOf(findNode(filter(), el => el.classList.contains('chip-count'))), filter()?.attrs['aria-label'], filter()?.attrs.title, filter()?.attrs['aria-pressed']];
   assert.deepEqual([chip(), !!findNode(page, el => el.classList.contains('signin-need-btn')), !!findById(page, 'signin-show-all'), all.length],
-    [[['chip', 'chip-warn'], 'Needs sign-in', '1', 'Needs sign-in 1', 'false'], false, false, 4]);
+    [[['chip', 'chip-warn'], 'Needs sign-in', '1', 'Needs sign-in 1', '1 sign-in on 1 server', 'false'], false, false, 4]);
   filter()!.click();
   page = rendered!;
   assert.deepEqual([idsIn(bodies(page)[0]), heads(page), chip(), !!findById(page, 'signin-show-all')],
-    [['oauth'], ['', 'claude-cli', 'codex-cli'], [['chip', 'chip-warn', 'chip-on'], 'Needs sign-in', '1', 'Needs sign-in 1', 'true'], true]);
+    [['oauth'], ['', 'claude-cli', 'codex-cli'], [['chip', 'chip-warn', 'chip-on'], 'Needs sign-in', '1', 'Needs sign-in 1', '1 sign-in on 1 server', 'true'], true]);
   // Its sign-in made (as one that ends while he waits): no sign-in needed now, the row stays, signed in, the head saying none is left.
   state.mcpSignin.signins = signedIn('oauth');
   page = draw();
@@ -1357,13 +1357,15 @@ test('Unchecked page with Local servers open shows quiet Local buttons on both A
   assert.match(textOf(findById(page, 'signin-session-antigravity-cli-card')), /Local means a local server/);
   assert.match(textOf(findById(page, 'signin-session-copilot-cli-card')), /Local means a local server/);
 
-  // 5 tool×server cells needing sign-in across Claude Code & Codex: the chip reads "Needs sign-in 5" while Antigravity Local stays a quiet Local button after Check.
+  // 5 tool×server cells needing sign-in across Claude Code & Codex: the chip reads "Needs sign-in 5", its count the cells and its hover the 3 servers they
+  // are on (OAuth, plain, issues), while Antigravity Local stays a quiet Local button after Check.
   state.mcpSignin = checksOf(home, {
     'claude-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'needs-sign-in' }, issues: { is: 'needs-sign-in' }, notes: { is: 'connected' } },
     'codex-cli': { OAuth: { is: 'needs-sign-in' }, plain: { is: 'needs-sign-in' }, issues: { is: 'no-sign-in' }, notes: { is: 'no-sign-in' } },
   });
   page = openLocal(draw());
-  assert.deepEqual([textOf(findNode(findById(page, 'signin-needed-filter'), el => el.classList.contains('chip-count'))), findById(page, 'signin-needed-filter')?.attrs['aria-label']], ['5', 'Needs sign-in 5']);
+  assert.deepEqual([textOf(findNode(findById(page, 'signin-needed-filter'), el => el.classList.contains('chip-count'))), findById(page, 'signin-needed-filter')?.attrs['aria-label'],
+    findById(page, 'signin-needed-filter')?.attrs.title], ['5', 'Needs sign-in 5', '5 sign-ins on 3 servers']);
   assert.equal(textOf(findById(page, 'signin-local-antigravity-cli-notes')), 'Local');
   assert.equal(findById(page, 'signin-ok-antigravity-cli-notes'), undefined);
   assert.equal(findById(page, 'signin-ok-claude-cli-notes')?.attrs['aria-label'], 'Connected');
