@@ -29,6 +29,7 @@
 // (`activeFold`) across visit/page/marketplace/tab/row changes, toggled by `togglePluginFold`, and read through `readPluginDetail`
 // and `hasCurrentDetail`.
 import { acting, actionPlace, harnessTabShown, noteMove, outcomeAt, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileEndedLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, tellAt, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
+import { atPlace, type ActionPlace } from './app.ts';
 import { scrollIntoBox } from './dom.ts';
 import { pluginReloads, reloadAdvice, settleReloads, type ReloadAdvice, type ReloadChange, type ReloadItem } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Turn } from './clicklist.ts';
@@ -1338,13 +1339,12 @@ export function wantView(readId: number | undefined, local = false): void {
  * it is (`item`), with the names his own there it said stay his (`yours`). Install, Put its items here and Turn the plugin on are
  * its box ticked (`let-in`); Put only <item> here is that tick with the one item to put (`only`: pluginline.ts LineControl); Turn
  * the plugin off is its box unticked (`keep-out`); Uninstall… is the tool's own uninstall (`uninstall`, pluginparts.ts uninstallControl's
- * confirm). `page`: where it was pressed, where its result is told while no line of its item is on screen; `fromProfile`: pressed for a
- * held profile (on Profiles or from the status-bar menu), so stillOnFromProfiles notes it after Undo switch.
+ * confirm). `fromProfile`: pressed for a held profile (on Profiles or from the status-bar menu), so stillOnFromProfiles notes it after
+ * Undo switch. Where it was pressed is the click's (LineClick `at`).
  */
 export interface LineAim {
   home: string; source: string; marketName: string; plugin: string; tool: HarnessId; act: 'install' | 'place' | 'keep-out' | 'let-in' | 'uninstall'; item: PartRef; yours?: PartRef[];
   only?: Pick<YourName, 'kind' | 'key'>;
-  page: Page;
   fromProfile?: boolean;
 }
 /**
@@ -1352,7 +1352,7 @@ export interface LineAim {
  * the row it was pressed on does once the home is read again after it, before that home is drawn (matrix.ts keepOpenAcross); `at`:
  * the place it was pressed, a tool's tab with its tool and tab (app.ts actionPlace), where sayResult tells it.
  */
-interface LineClick extends Turn { aim: LineAim; afterRead?: () => void; at: ReturnType<typeof actionPlace> }
+interface LineClick extends Turn { aim: LineAim; afterRead?: () => void; at: ActionPlace }
 const isLineClick = (turn: Turn): turn is LineClick => 'aim' in turn;
 const LINE_WORDS: Record<LineAim['act'], { waiting: string; running: string; done: string; not: string }> = {
   install: { waiting: 'Waiting to install', running: 'Installing', done: 'Installed', not: 'Not installed in' },
@@ -1370,9 +1370,11 @@ const lineWhat = (aim: LineAim, running: boolean) => {
 /**
  * A line's result: what its act did, with the one next step the tool needs (reload.ts reloadAdvice, as the header's chips say it),
  * and its Undo. ONE LIFETIME: one per plugin per marketplace, for the home its act ran in, on its item's line in its tool whatever row shows that
- * item, until he closes it, an act on that plugin starts from any page (retire), he presses Refresh (forgetResults) or the
- * home changes (resetMarket). Told on the page it was pressed on (LineAim page: the Library's header, Profiles' band) only when
- * that line isn't on screen as the act ends (`told`); its line shows it once that page no longer does, never both at once.
+ * item, until he closes it, an act on that plugin starts from any page (retire), he presses Refresh (forgetResults) or the home
+ * changes (resetMarket); only at the place it was pressed (`at`: a page, and on Harnesses a tool and tab; its Undo's, where that was
+ * pressed) where it landed while he was elsewhere or its run reached beyond its line's tool (`bound`). Told in that place's header or
+ * band (the Library's header, Profiles' band, a tool's tab's header) when that line isn't on screen there as the act ends, or held for
+ * his return to it (app.ts tellAt) when he has left it (`told`); its line shows it once that place no longer does, never both at once.
  */
 /** Marketplace-qualified plugin identity used to keep same-name plugins from different marketplaces apart in line results and Undo. */
 export type PluginTarget = { plugin?: string; marketName?: string; source?: string };
@@ -1383,12 +1385,16 @@ const samePluginTarget = (aim: Pick<LineAim, 'plugin' | 'marketName' | 'source'>
 export const pluginTargetKey = (aim: Pick<LineAim, 'plugin' | 'marketName' | 'source'>) => `${aim.plugin}@${aim.source ? sourceKey(aim.source) : aim.marketName}`;
 const sameEntry = (entry: { plugin: string; source?: string }, plugin: string, source?: string) =>
   entry.plugin === plugin && (!source || !entry.source || sameSource(entry.source, source));
-/** A line's result (one per plugin per marketplace); `rest`: its Undo is what an Undo didn't finish (notUndone), Undo the rest. */
-export interface LineResult { aim: LineAim; words: string; next: string; reloads?: ReloadItem[]; failed: boolean; profileLine?: string; undo?: () => void; rest?: true; told?: Outcome }
+/**
+ * A line's result (one per plugin per marketplace); `rest`: its Undo is what an Undo didn't finish (notUndone), Undo the rest; `at`:
+ * where it was pressed; `bound`: drawn on a line only there, as it landed while he was elsewhere, or its run reached tools beside its
+ * line's (a Library Off that took items placed alone elsewhere out), whose Undo stays where it was made.
+ */
+export interface LineResult { aim: LineAim; at?: ActionPlace; bound?: true; words: string; next: string; reloads?: ReloadItem[]; failed: boolean; profileLine?: string; undo?: () => void; rest?: true; told?: Outcome }
 let results: LineResult[] = [];
 /** The result a tool's line on an item shows now, if any (matrix.ts pluginLine, detailToolLine), qualified by marketplace (an absent target matches nothing). */
-export const resultOn = (tool: HarnessId, item: PartRef, from?: PluginTarget) =>
-  results.find(each => each.aim.tool === tool && samePart(each.aim.item, item) && samePluginTarget(each.aim, from) && !(each.told && app.outcome === each.told));
+export const resultOn = (tool: HarnessId, item: PartRef, from?: PluginTarget) => results.find(each => each.aim.tool === tool && samePart(each.aim.item, item)
+  && samePluginTarget(each.aim, from) && !(each.bound && !(each.at && atPlace(each.at))) && !(each.told && app.outcome === each.told));
 /** Moves a line result from its temporary header fallback onto its newly visible line (deferred Put only Find handoff). */
 export function moveResultToLine(tool: HarnessId, item: PartRef, from?: PluginTarget): boolean {
   const found = results.find(each => each.aim.tool === tool && samePart(each.aim.item, item) && samePluginTarget(each.aim, from));
@@ -1506,43 +1512,39 @@ async function runLine(click: LineClick): Promise<void> {
   // An install's notes: what it couldn't do beside it (marketplaces.ts promote: a copy placed alone there still in place).
   const notes = aim.act === 'install' ? mine.flatMap(step => (succeeded(step.report) ? step.report.notes ?? [] : [])) : [];
   const advice = reloadAdvice(settleReloads(pluginReloads(mine)), toolWays());
-  sayResult({ aim, words: [said, kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'].filter(Boolean).join(' '),
+  sayResult({ aim, ...(reachedOthers(result.done, aim) ? { bound: true as const } : {}), words: [said, kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'].filter(Boolean).join(' '),
     next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem, ...(undoes ? { undo: () => void undoLine(aim, result.before ?? null, back) } : {}) },
-    mine, { checkProfile: did, before: atStart }, headerNote, click.at);
+    click.at, mine, { checkProfile: did, before: atStart }, headerNote);
 }
 
 /**
- * A line's result kept (one per plugin), and said: on its line if that line is on screen now, else told on the page it was pressed on
- * (LineAim page; on a tool's tab, that tool and tab, `at`), with its Undo and next step there (withReloads: one next step either
- * way), naming its plugin for retire.
+ * A line's result kept (one per plugin), and said where it was pressed (`at`): on its line if that line is on screen there now, else
+ * in that place's header or band, or, once he has left it, in the status bar and held for his return (app.ts tellAt), with its Undo
+ * and next step (withReloads: one next step either way), naming its plugin for retire.
  */
-function sayResult(result: LineResult, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string, at = actionPlace()): void {
+function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string): void {
   const stale = resultLines(done).filter(line => line.staleMarketplace), words = [result.words, ...staleMarketplaceNotes(stale)].filter(Boolean).join(' ');
   const profileLine = check.checkProfile === false ? undefined : profileEndedLine(check.before);
-  const stored: LineResult = { ...result, words, ...(profileLine ? { profileLine } : {}) };
+  const here = atPlace(at);
+  const stored: LineResult = { ...result, at, ...(here ? {} : { bound: true as const }), words, ...(profileLine ? { profileLine } : {}) };
   results = [...results.filter(each => !samePluginTarget(each.aim, result.aim)), stored];
   rerender();
   const shown = [words, result.next].filter(Boolean).join(' ');
-  if (document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(result.aim))}"]`)) {
+  if (here && document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(result.aim))}"]`)) {
     announce([shown, profileLine].filter(Boolean).join(' '), false, undefined, undefined, profileLine ? shown : undefined);
     return;
   }
-  const told = { text: [result.words, headerNote].filter(Boolean).join(' '), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
-    ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: result.undo } } : {}) };
-  // Pressed on a tool's tab: told on that tab, or, once he has left it, said in the status bar and held there for his return (app.ts
-  // tellAt), its profile line already in its words (so the one told is the one kept).
-  if (at.page === 'harnesses') {
-    stored.told = withReloads(outcomeAt(at, profileLine ? { ...told, text: `${told.text} ${profileLine}`, profileLine } : told), pluginReloads(done));
-    tellAt(at, stored.told);
-    return;
-  }
-  stored.told = withReloads({ page: result.aim.page, ...told }, pluginReloads(done));
-  tell(stored.told, '', check);
-  stored.told = app.outcome;
+  // Its profile line in its words already, so the one told is the one kept (tellAt adds none).
+  const text = [result.words, headerNote, profileLine].filter(Boolean).join(' ');
+  stored.told = withReloads(outcomeAt(at, { text, ...(profileLine ? { profileLine } : {}), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
+    ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: result.undo } } : {}) }), pluginReloads(done));
+  tellAt(at, stored.told);
 }
 /** After Undo switch (app.ts restoreEvent): each plugin a held-profile press (on Profiles or in the status bar's menu) turned on and its Undo still stands for, on there now. */
 export const stillOnFromProfiles = () => results.filter(each => each.aim.fromProfile && each.undo && app.home?.pluginItems?.some(install => install.tool === each.aim.tool
   && install.plugin === each.aim.plugin && install.marketName === each.aim.marketName && !install.off)).map(each => ` ${each.aim.plugin} stays on in ${toolNames[each.aim.tool]}.`).join('');
+/** Whether a line's run changed tools beside its own (a Library Off from the last tool takes items placed alone elsewhere out). */
+const reachedOthers = (done: PluginDone[], aim: LineAim) => done.some(step => step.tool !== aim.tool && succeeded(step.report));
 /** The one key of the line a result is on: its tool and item (matrix.ts draws it as the result's data-result). */
 export const resultKey = (aim: Pick<LineAim, 'tool' | 'item'>) => `${aim.tool}:${aim.item.kind}:${aim.item.name.toLowerCase()}`;
 
@@ -1553,10 +1555,12 @@ function installedNow(aim: LineAim): string {
 }
 /**
  * A line's Undo: the Plugins page's own (marketplaces.ts undoTurn), its record put back, then its steps, in the home its act ran in;
- * the home and this page's view read again; said as its act's result was (it retires that result: an act on its plugin), with Undo
- * the rest for the steps it didn't finish (notUndone), as the Plugins page offers it.
+ * the home and this page's view read again; said where it was pressed as its act's result was (it retires that result: an act on its
+ * plugin), with Undo the rest for the steps it didn't finish (notUndone), as the Plugins page offers it. An install's Undo uninstalls
+ * there and leaves the marketplace added (plugins.ts uninstall), which it says.
  */
 const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[]) => busy('Undoing…', async () => {
+  const at = actionPlace();
   retire(aim.plugin, aim);
   const result = await api().undoPluginTurn(aim.source, aim.plugin, before, back, aim.home);
   setHome(await api().refresh());
@@ -1569,9 +1573,10 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[]) =>
   const words = result.stopped ?? (back.length ? resultSentence(resultLines(result.done, true), true) || (failures.length ? '' : 'Nothing changed.')
     : `Undone: Central Knot keeps ${aim.plugin} ${aim.act === 'keep-out' ? 'in' : 'out of'} ${where} again.`);
   const did = result.done.some(step => succeeded(step.report)) || (!result.stopped && !back.length), left = back.length ? notUndone(back, result.done) : [];
+  const stays = aim.act === 'install' && result.done.some(step => step.tool === aim.tool && step.report.outcome === 'uninstalled') ? 'The marketplace stays added there.' : '';
   const advice = reloadAdvice(settleReloads(pluginReloads(result.done)), toolWays());
-  sayResult({ aim, words: [words, ...failures].filter(Boolean).join(' '), next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !worked,
-    ...(left.length ? { undo: () => void undoLine(aim, before, left), rest: true as const } : {}) }, result.done, { checkProfile: did });
+  sayResult({ aim, ...(reachedOthers(result.done, aim) ? { bound: true as const } : {}), words: [words, stays, ...failures].filter(Boolean).join(' '), next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !worked,
+    ...(left.length ? { undo: () => void undoLine(aim, before, left), rest: true as const } : {}) }, at, result.done, { checkProfile: did });
 });
 
 // ---------- Whole-plugin Install from Library Find's "In plugins you don't have" (matrix.ts catalogRow) ----------

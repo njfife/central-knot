@@ -621,14 +621,16 @@ export interface Plan {
 export type Copies = Partial<Record<HarnessId, HarnessCopy>>;
 
 /**
- * The part of a plan that concerns one harness, which a pass that writes there alone carries out (librarypass.ts PassOptions
- * `writeIn`: a plugin's Put only and its Undo): its write, removal, kept copy and bookkeeping there, and an edit taken in from it or
- * its copy deleted by hand. Every other harness keeps what it holds, an owed write or removal included, for the next pass.
+ * The part of a plan that concerns some harnesses, which a pass that writes there alone carries out (librarypass.ts PassOptions
+ * `writeIn`: a plugin's Put only and its Undo; a tool's line's switch and its Undo, with the harnesses that read that one's folder):
+ * their writes, removals, kept copies and bookkeeping, and an edit taken in from one of them or a copy deleted there by hand. Every
+ * other harness keeps what it holds, an owed write or removal included, for the next pass.
  */
-export function planIn(made: Plan, harness: HarnessId): Plan {
-  const here = (list: HarnessId[]) => list.filter(each => each === harness);
-  return { ...made, takeIn: made.takeIn === harness ? harness : undefined, turnedOffBy: made.turnedOffBy === harness ? harness : undefined,
-    keep: made.keep.filter(each => each.harness === harness), write: here(made.write), remove: here(made.remove), forget: here(made.forget),
+export function planIn(made: Plan, harnesses: readonly HarnessId[]): Plan {
+  const here = (list: HarnessId[]) => list.filter(each => harnesses.includes(each));
+  const one = (harness?: HarnessId) => (harness && harnesses.includes(harness) ? harness : undefined);
+  return { ...made, takeIn: one(made.takeIn), turnedOffBy: one(made.turnedOffBy),
+    keep: made.keep.filter(each => harnesses.includes(each.harness)), write: here(made.write), remove: here(made.remove), forget: here(made.forget),
     current: here(made.current), ownCopy: here(made.ownCopy) };
 }
 

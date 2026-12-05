@@ -125,6 +125,7 @@ export async function readDisk(context: ShareContext, managed: HarnessId[]): Pro
     refuses: (item, tool) => disk.cannotTake(item, tool),
     lostShared: (item, tool) => lostShared(context, disk, item, tool),
     readers: (item, tool) => readers(context, disk, managed, item, tool),
+    folderReaders: tool => managed.filter(each => disk.readsFrom[each] === tool),
   };
   const sound: HarnessId[] = [];
   for (const tool of managed) if (await readOwnFolder(context, disk, tool, sharedAt, reads)) sound.push(tool);

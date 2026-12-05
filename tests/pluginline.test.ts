@@ -5,7 +5,7 @@
 // OpenCode or Antigravity, On, kept out, Off ("No copy while it is off."), held, or there another way (libraryrow.ts hasLine).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineControl, placeWhole, type LineFacts } from '../src/pluginline.ts';
+import { lineControl, placedInLibrary, placeWhole, type LineFacts } from '../src/pluginline.ts';
 import { DIRECTORY, FROM_DIRECTORY } from '../src/pluginstatus.ts';
 import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind } from '../src/types.ts';
 
@@ -96,15 +96,15 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
       alt: { act: 'install', label: 'Install whole plugin', title: 'Comes whole, with 1 agent and 1 command. Installs varo-risk in Copilot CLI. Its skills and MCP servers can then be switched off one by one.' } }],
   ['on a tab, the item not known: Install <plugin>, as in the Library', { ...lacks('claude-cli', 'agent', { ticked: false }), tab: true },
     { control: 'button', act: 'install', label: 'Install varo-risk', sentence: 'Comes whole, with 3 skills, 1 MCP server and 1 command', title: 'Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' }],
-  ['on a tab, a tool that takes no plugins: Put only <item> here, and the whole plugin’s placement said as the Library’s, not offered',
+  ['on a tab, a tool that takes no plugins: Put only <item> here, and the whole plugin’s placement not offered (the row says once where it is done)',
     { ...lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' } }), tab: true },
     { control: 'button', act: 'place', label: 'Put only handoff here', sentence: '', title: 'Puts only handoff into Pi, following varo-risk.', only: { kind: 'skill', key: 'handoff' },
-      libraryOnly: { text: 'All of varo-risk’s items: in the Library', title: 'Putting all of varo-risk’s items into Pi is done on this row in the Library.' } }],
-  ['on a tab, the same where the item is a name of his own there (no Put only): his name stays his, the whole placement said',
+      libraryOnly: true }],
+  ['on a tab, the same where the item is a name of his own there (no Put only): his name stays his, the whole placement not offered',
     { ...lacks('pi-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, yours: [{ kind: 'skill', name: 'handoff' }] }), tab: true },
-    { control: 'none', sentence: 'Your own handoff stays as it is.', libraryOnly: { text: 'All of varo-risk’s items: in the Library', title: 'Putting all of varo-risk’s items into Pi is done on this row in the Library.' } }],
-  ['on a tab, a tool that takes no plugins, the item not known: nothing to put alone, the whole placement said', { ...lacks('opencode-cli', 'skill', { ticked: false }), tab: true },
-    { control: 'none', sentence: '', libraryOnly: { text: 'All of varo-risk’s items: in the Library', title: 'Putting all of varo-risk’s items into OpenCode is done on this row in the Library.' } }],
+    { control: 'none', sentence: 'Your own handoff stays as it is.', libraryOnly: true }],
+  ['on a tab, a tool that takes no plugins, the item not known: nothing to put alone, the whole placement not offered', { ...lacks('opencode-cli', 'skill', { ticked: false }), tab: true },
+    { control: 'none', sentence: '', libraryOnly: true }],
   ['on a tab, no marketplace here lists it: as in the Library', { ...lacks('copilot-cli', 'agent', 'unlisted'), tab: true },
     { control: 'none', sentence: 'Can’t install here', title: 'Not installed in Copilot CLI. Its marketplace “varo” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.' }],
   ['on a tab, its catalog dropped it: as in the Library', { ...lacks('pi-cli', 'skill', { ticked: false, off: 'Pi: it is no longer offered in this marketplace.' }, { dropped: true }), tab: true },
@@ -236,6 +236,11 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
 ];
 
 for (const [name, facts, expected] of cases) test(`a tool’s line: ${name}`, () => assert.deepEqual(lineControl(facts), expected));
+
+test('on a tool’s tab, where the Library offers putting a plugin’s items into tools that take no plugins, the row says it once, naming those tools', () => {
+  assert.equal(placedInLibrary(['pi-cli', 'opencode-cli', 'antigravity-cli']), 'Putting its items into Pi, OpenCode or Antigravity is done in the Library ›');
+  assert.equal(placedInLibrary(['pi-cli']), 'Putting its items into Pi is done in the Library ›');
+});
 
 test('on a tool’s tab no line unticks the plugin’s box, and none offers the whole plugin’s placement: every example above, drawn on a tab', () => {
   for (const [name, facts] of cases) {

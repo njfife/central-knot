@@ -4627,7 +4627,7 @@ test('Library plugin line (sayResult): carries profileLine on LineResult when li
 
 test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), where no line is drawn: its result and Undo are told on Profiles, and so is that Undo’s', async t => {
   const { viewWith } = pluginProfileWorld(t);
-  app.page = 'library';
+  app.page = 'profiles';
   const prevCss = (globalThis as Record<string, unknown>).CSS;
   (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
   t.after(() => { (globalThis as Record<string, unknown>).CSS = prevCss; });
@@ -4637,7 +4637,7 @@ test('Turn the plugin on pressed on Profiles (profilespage.ts turnOnControl), wh
   t.mock.method(api, 'undoPluginTurn', async () => ({
     done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'plugin-off', changed: true, message: 'Off again.', runs: [] } }],
   }));
-  turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page: 'profiles' });
+  turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' } });
   await settled();
   await main.answer({
     done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on', report: { tool: 'codex-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],
@@ -4683,7 +4683,7 @@ test('Turn the plugin on pressed from the status-bar menu on Overview, Plugins, 
     app.item = page === 'library' ? 'notes' : undefined;
     app.home = homeWithPlugin();
     if (page === 'history') { app.history.state = 'ready'; app.history.data = [{ id: 'ev1', at: '2026-11-27T10:00:00.000Z', key: 'notes', item: 'notes', kind: 'on', losers: [], orderProved: true }]; }
-    turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page, fromProfile: true });
+    turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, fromProfile: true });
     await settled();
     await main.answer({
       done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on', report: { tool: 'codex-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],
@@ -4702,7 +4702,7 @@ test('Turn the plugin on pressed from the status-bar menu on Overview, Plugins, 
     else if (page === 'sessions') assert.ok(findById(sessionsPage(app.home), 'outcome-undo'), 'Sessions draws visible Undo button');
   }
   // A press without fromProfile (e.g., Library line) is NOT reported by stillOnFromProfiles even if page were 'profiles'.
-  turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' }, page: 'profiles' });
+  turnFromLine({ home: '/home', source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', act: 'let-in', item: { kind: 'skill', name: 'triage' } });
   await settled();
   await main.answer({
     done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on', report: { tool: 'codex-cli', outcome: 'plugin-on', changed: true, message: 'Turned on.', runs: [] } }],

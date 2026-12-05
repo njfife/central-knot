@@ -25666,8 +25666,8 @@ async function libraryFlow() {
       await aHeight(), await aRows(), await a.exists('#outcome-copy-claude-cli'), await a.exists('#header #outcome-reloads-fold'),
     ], [48, [{ text: 'Restart Claude desktop.', buttons: [] }], false, false]);
     await a.click(`#${rowPart('open', 'mcp', 'docs')}`);
-    check('Worked example 1: opened row says Restart Claude desktop without claude --continue',
-      (await a.text('.details-tool-line') ?? '').includes('Restart Claude desktop.') && !(await a.text('.details-tool-line') ?? '').includes('claude --continue'), await a.text('.details-tool-line'));
+    check('Worked example 1: the opened row’s line leaves the one reload step to the band above, which shows it',
+      !/Restart Claude desktop|claude --continue/.test(await a.text('.details-tool-line') ?? ''), await a.text('.details-tool-line'));
     for (const [label, size, railMode] of [['reload-ex1-app-860', SMALLEST, undefined], ['reload-ex1-app-1316-open', [1316, 819], false], ['reload-ex1-app-1316-rail', [1316, 819], true]]) {
       await sizeTo(a, ...size);
       if (railMode !== undefined && await a.run(`document.body.classList.contains('rail')`) !== railMode) await a.click('#sidebar-toggle');
@@ -35081,6 +35081,7 @@ async function tabWholeTurnFlow() {
   writeFileSync(join(data, 'sync-settings.json'), JSON.stringify({ syncOn: false }));
   const a = await launch(data, [], tools, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
   const { until, idle, act, outside, snap, settleData, harness, line, has, says, result, header } = tabSweep(a, home, market, data);
+  const placing = () => a.run(`document.querySelector('.details [id^="library-place-"]')?.textContent ?? null`);
   const notes = `${plugin}@ck-test-market/release-notes`, id = `${plugin}@ck-test-market`;
   const codexCopy = join(home, '.codex/skills/release-notes/SKILL.md'), copilotPut = join(home, '.copilot/skills/release-notes/SKILL.md');
   const enabledInClaude = () => jsonOrNothing(join(home, '.claude/settings.json'))?.enabledPlugins?.[id];
@@ -35143,8 +35144,12 @@ async function tabWholeTurnFlow() {
   // On Claude Code's Skills tab, release-notes opened (a Library item now): every line acts on its own tool.
   await harness('claude-cli', 'release-notes');
   await pictures('claude-tab-row-lines', '.details .details-tools');
-  same('Pi’s line on Claude Code’s tab: its own switch, the whole placement said as the Library’s, no button for it', await says('pi-cli'),
-    { text: '', said: ['All of release-helper’s items: in the Library', 'Putting all of release-helper’s items into Pi is done on this row in the Library.'], all: false, switch: true });
+  same('Pi’s line on Claude Code’s tab: its own switch, no button for the whole placement; the row says once, under its lines, where that is done',
+    [await says('pi-cli'), await placing()], [{ text: '', all: false, switch: true }, 'Putting its items into Pi, OpenCode or Antigravity is done in the Library ›']);
+  await a.click('.details [id^="library-place-"]');
+  await until(() => a.exists('.details [id^="line-all-"]'));
+  same('its link opens the row in the Library, where Pi’s line offers the whole placement', await a.text(await line('pi-cli', 'line-all')), 'Put all of release-helper’s items here');
+  await harness('claude-cli', 'release-notes');
   step = await act('Claude Code’s tab: Copilot CLI’s Put only release-notes here', await line('copilot-cli', 'line-skills'), () => existsSync(copilotPut));
   same('Put only writes Copilot CLI alone (and the records), the Library’s copy, and says so on its line',
     [outside(step.changed, 'copilot-cli'), readNow(copilotPut) === codexBytes, await result('copilot-cli', 'release-notes')], [[], true, 'release-notes: put in Copilot CLI.']);
@@ -35158,7 +35163,7 @@ async function tabWholeTurnFlow() {
   const installedSaid = await result('copilot-cli', 'release-notes') ?? '';
   same('its result names Copilot CLI alone', [/^release-helper: installed in Copilot CLI/.test(installedSaid), /Claude Code|Codex|Pi\b|OpenCode|Antigravity/.test(installedSaid)], [true, false]);
   undo = await act('Claude Code’s tab: its Undo', await line('copilot-cli', 'line-undo'), () => !copilotLists());
-  console.log(`sweep · its Undo says: ${JSON.stringify([await result('copilot-cli', 'release-notes'), await header()])}`);
+  same('its Undo says the marketplace stays added there', await result('copilot-cli', 'release-notes'), 'Undone: release-helper removed from Copilot CLI. The marketplace stays added there.');
   // Left in Copilot CLI: the marketplace it added (plugins.ts uninstall: it stays added there), its own record of plugins (now listing
   // none, where there was no file), and the stand-in's cached copy, which its uninstall leaves.
   same('its Undo uninstalls it from Copilot CLI alone: the marketplace still added there, nothing else outside Copilot CLI',
@@ -35193,8 +35198,8 @@ async function tabWholeTurnFlow() {
   // Antigravity its own switch, beside the whole placement said as the Library's; each its tool alone.
   for (const tool of ['pi-cli', 'opencode-cli', 'antigravity-cli']) {
     await harness('claude-cli', 'changelog-check');
-    same(`${tool}’s line on changelog-check: its switch, the whole placement said, no button for it`, await says(tool),
-      { text: '', said: ['All of release-helper’s items: in the Library', `Putting all of release-helper’s items into ${toolName(tool)} is done on this row in the Library.`], all: false, switch: true });
+    same(`${tool}’s line on changelog-check: its switch, no button for the whole placement, which the row says once`, [await says(tool), await placing()],
+      [{ text: '', all: false, switch: true }, 'Putting its items into Pi, OpenCode or Antigravity is done in the Library ›']);
     step = await act(`Claude Code’s tab: ${tool}’s switch for changelog-check`, await line(tool, 'enable'), before => !!changedPaths(before, snap())[tool]);
     same(`${tool}’s switch writes that tool alone`, outside(step.changed, tool), []);
     undo = await act(`Claude Code’s tab: its Undo (${tool})`, '#outcome-undo', backIn(step.before, tool));
@@ -35203,7 +35208,8 @@ async function tabWholeTurnFlow() {
   // A plugin's own row (in Claude Code by hand): Put only in each tool that takes no plugins, each a plugin of its own; then in Copilot CLI.
   for (const [tool, item] of [['pi-cli', 'pdf-reader'], ['opencode-cli', 'deploy-check'], ['antigravity-cli', 'lint-rules']]) {
     await harness('claude-cli', item);
-    same(`${tool}’s line on ${item}: Put only, the whole placement said, no button for it`, [await has(tool, 'line-skills'), (await says(tool))?.said?.[0], (await says(tool))?.all], [true, `All of ${{ 'pdf-reader': 'document-tools', 'deploy-check': 'deploy-kit', 'lint-rules': 'lint-kit' }[item]}’s items: in the Library`, false]);
+    same(`${tool}’s line on ${item}: Put only, no button for the whole placement, which the row says once`, [await has(tool, 'line-skills'), (await says(tool))?.all, await placing()],
+      [true, false, 'Putting its items into Pi, OpenCode or Antigravity is done in the Library ›']);
     step = await act(`Claude Code’s tab: ${tool}’s Put only ${item} here`, await line(tool, 'line-skills'), before => !!changedPaths(before, snap())[tool]);
     same(`${tool}’s Put only writes that tool alone, its result on its line`, [outside(step.changed, tool), await result(tool, item)], [[], `${item}: put in ${toolName(tool)}.`]);
     undo = await act(`Claude Code’s tab: its Undo (${tool})`, await line(tool, 'line-undo'), backIn(step.before, tool));
@@ -35263,6 +35269,25 @@ async function tabWholeTurnFlow() {
   same('sync on: its Undo leaves every tool as at the settled read', back(step, undo, 'claude-cli'), BACK);
   await a.run(`window.centralKnot.setSync(false).then(() => true)`);
 
+  // A line's own switch writes its tool alone, its Undo too, on a tab and in the Library alike: release-notes placed alone in Codex,
+  // Copilot CLI and Pi, the marketplace's copy changed and Codex's edited by hand (a pass bringing copies in line would take that edit
+  // into Copilot CLI's): Pi's Off leaves Copilot CLI's bytes as they are.
+  await harness('claude-cli', 'release-notes');
+  await act('Claude Code’s tab: Copilot CLI’s Put only release-notes here (kept)', await line('copilot-cli', 'line-skills'), () => existsSync(copilotPut));
+  await act('Claude Code’s tab: Pi’s switch (kept)', await line('pi-cli', 'enable'), before => !!changedPaths(before, snap())['pi-cli']);
+  writeFileSync(codexCopy, text('release-notes', 'A different edit in only Codex.'));
+  await a.click('#header-refresh');
+  await idle();
+  const copilotBytes = readNow(copilotPut);
+  for (const where of ['Claude Code’s tab', 'Library']) {
+    if (where === 'Library') { await openKind(a, 'skills'); await until(() => a.exists('[id^="open-skills-"][id$="release-notes"]')); if (!(await a.exists('.details .details-tool'))) await a.click('[id^="open-skills-"][id$="release-notes"]'); }
+    else await harness('claude-cli', 'release-notes');
+    step = await act(`${where}: Pi’s Off with Codex’s edit pending`, await line('pi-cli', 'enable'), before => !!changedPaths(before, snap())['pi-cli']);
+    same(`${where}: Pi’s Off writes Pi alone, Copilot CLI’s copy as it was`, [outside(step.changed, 'pi-cli'), readNow(copilotPut) === copilotBytes], [[], true]);
+    undo = await act(`${where}: its Undo`, '#outcome-undo', backIn(step.before, 'pi-cli'));
+    same(`${where}: its Undo puts Pi back, Copilot CLI’s copy still as it was`, [back(step, undo, 'pi-cli'), readNow(copilotPut) === copilotBytes], [BACK, true]);
+  }
+
   // A tab line's Turn the plugin on ticks the plugin's box for its tool: after it, the plugin page's whole Off then On leaves it on there.
   await openKind(a, 'skills');
   await until(() => a.exists(byId(rowPart('open', 'skills', 'release-notes'))));
@@ -35303,8 +35328,8 @@ async function tabWholeTurnFlow() {
   await a.click('[id^="open-agents-"][id$="release-reviewer"]');
   await until(() => a.exists('.details .details-tool'));
   same('release-reviewer’s Codex line says Not installed beside its Put only, and no line says use unknown alone',
-    [(await says('codex-cli'))?.text, await has('codex-cli', 'line-agents'), await a.run(`[...document.querySelectorAll('.details .details-usage')].some(el => el.textContent.trim() === 'use unknown')`)],
-    ['Not installed', true, false]);
+    [/^Not installed\b/.test((await says('codex-cli'))?.text ?? ''), await has('codex-cli', 'line-agents'), await a.run(`[...document.querySelectorAll('.details .details-usage')].some(el => el.textContent.trim() === 'use unknown')`)],
+    [true, true, false]);
   await pictures('library-release-reviewer-codex', '.details .details-tools');
   same('no page errors, a tool tab’s lines and their Undo', a.pageErrors, []);
   await a.quit();
@@ -35319,7 +35344,9 @@ async function tabWholeTurnFlow() {
  */
 function tabSweep(a, home, market, data) {
   const until = async (test, tries = 150) => { for (let at = 0; at < tries && !(await test()); at++) await wait(100); };
-  const idle = async () => { await until(() => a.run(`document.body.dataset.busy !== 'true' && !/(Waiting to|Installing|Putting|Removing|Turning|Uninstalling) /.test(document.querySelector('.details')?.textContent ?? '')`), 300); await a.settle(); };
+  // A line's words while its click waits or runs lead the line and end in "…" (pluginstate.ts lineBusy).
+  const idle = async () => { await until(() => a.run(`document.body.dataset.busy !== 'true' && ![...document.querySelectorAll('.details .details-tool-line')]
+    .some(el => /^(Waiting to|Installing|Putting|Removing|Turning|Uninstalling) .*…/.test(el.textContent.trim()))`), 300); await a.settle(); };
   const hashOf = path => createHash('sha256').update(readFileSync(path)).digest('hex');
   const filesIn = path => { const full = join(home, path); if (!existsSync(full)) return {}; return lstatSync(full).isDirectory() ? Object.fromEntries(Object.entries(tree(full)).map(([key, value]) => [`${path}/${key}`, value])) : { [path]: hashOf(full) }; };
   const groups = { 'claude-cli': ['.claude', '.claude.json'], 'copilot-cli': ['.copilot'], 'codex-cli': ['.codex'], 'pi-cli': ['.pi'], 'opencode-cli': ['.config/opencode'], 'antigravity-cli': ['.gemini'], shared: ['.agents'], records: ['.central-knot'] };
@@ -35376,8 +35403,8 @@ function tabSweep(a, home, market, data) {
     return byId(found);
   };
   const has = (tool, start) => a.run(`!!(${lineOf(tool)})?.querySelector('[id^="${start}-"]')`);
-  const says = tool => a.run(`(line => { const said = line?.querySelector('.details-tool-says .tone-muted[title]'); return line ? { text: line.querySelector('.details-tool-line')?.textContent?.trim() ?? '',
-    said: said ? [said.textContent, said.title] : null, all: !!line.querySelector('[id^="line-all-"]'), switch: !!line.querySelector('[role="switch"]') } : null; })(${lineOf(tool)})`);
+  const says = tool => a.run(`(line => (line ? { text: line.querySelector('.details-tool-line')?.textContent?.trim() ?? '',
+    all: !!line.querySelector('[id^="line-all-"]'), switch: !!line.querySelector('[role="switch"]') } : null))(${lineOf(tool)})`);
   const result = (tool, name) => a.run(`document.querySelector('[data-result="${tool}:skill:${name}"] .details-tool-result-text')?.textContent?.trim() ?? null`);
   const header = () => a.run(`document.querySelector('#header [data-outcome] .band-text')?.textContent?.trim() ?? null`);
   return { until, idle, act, outside, snap, settleData, harness, line, has, says, result, header };

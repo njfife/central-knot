@@ -3281,15 +3281,18 @@ test('active canonical plugin-linked row keeps Put all of <plugin>’s items her
   for (let round = 0; round < 10 && !turnCalls.length; round++) await new Promise(done => setImmediate(done));
   assert.deepEqual(turnCalls[0]?.slice(0, 5), ['/market', 'kit', 'let-in', 'pi-cli', '/tool-page-unit']);
   assert.equal(turnCalls[0]?.[5], undefined, 'whole placement sends no `only` item');
-  // On Copilot CLI's tab the same row's Pi line offers no whole placement: it says where that is done (the Library: its pass can write
-  // in other tools), beside Pi's own switch for the Library's item, which keeps its place.
+  // On Copilot CLI's tab the same row's Pi line offers no whole placement (its pass can write in other tools) beside Pi's own switch for
+  // the Library's item, which keeps its place; the row says once, under its lines, where it is done, a link that opens it in the Library.
   Object.assign(state, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'skills', visit: 96 });
   findById(itemsTable('skills', 'copilot-cli') as unknown as FakeNode, 'open-skills-triage')!.click();
   const tab = itemsTable('skills', 'copilot-cli') as unknown as FakeNode;
-  const piLine = findAll(tab, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Pi')!;
-  const piSaid = findNode(piLine, el => el.classList.contains('tone-muted') && el.attrs.title !== undefined);
-  assert.deepEqual([!!findById(tab, 'enable-skills-triage-pi-cli'), findById(tab, 'line-all-skills-triage-pi-cli'), piSaid && textOf(piSaid), piSaid?.attrs.title],
-    [true, undefined, 'All of kit’s items: in the Library', 'Putting all of kit’s items into Pi is done on this row in the Library.']);
+  const placing = findById(tab, 'library-place-skills-triage');
+  assert.deepEqual([!!findById(tab, 'enable-skills-triage-pi-cli'), findById(tab, 'line-all-skills-triage-pi-cli'), placing && textOf(placing)],
+    [true, undefined, 'Putting its items into Pi is done in the Library ›']);
+  press(placing);
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual([state.page, textOf(findById(libraryTable() as unknown as FakeNode, 'line-all-skills-triage-pi-cli')!)], ['library', 'Put all of kit’s items here'],
+    'its link opens this row in the Library, where Pi’s line offers it');
   pluginsView = null;
 });
 
@@ -4635,13 +4638,12 @@ test('on a tool’s tab every line acts on the tool it names: another tool’s w
     await settled();
     assert.deepEqual([sentToMain.plugins, turnCalls], [['listed-kit whole-off claude-cli /listed-mkt'], []]);
     // Uninstall… on each line whose tool has the plugin; Codex, which lacks it, puts only this skill or installs the whole plugin;
-    // Pi puts only this skill, and the whole plugin's placement is said as the Library's, with no button for it.
+    // Pi puts only this skill, with no button for the whole plugin's placement there: the row says once where that is done.
     assert.deepEqual(['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'].map(tool => !!findById(tab, `uninstall-${listedKey}-${tool}`)), [true, true, false, false]);
     assert.deepEqual([findById(tab, `line-${listedKey}-codex-cli`)?.attrs.role, textOf(findById(tab, `line-all-${listedKey}-codex-cli`)!)], ['switch', 'Install whole plugin']);
     assert.equal(textOf(findNode(lineIn(tab, 'Codex'), el => el.classList.contains('details-tool-line'))!), 'Not installed');
-    const piSaid = findNode(lineIn(tab, 'Pi'), el => el.classList.contains('tone-muted') && el.attrs.title !== undefined);
-    assert.deepEqual([findById(tab, `line-${listedKey}-pi-cli`)?.attrs.role, findById(tab, `line-all-${listedKey}-pi-cli`), piSaid && textOf(piSaid), piSaid?.attrs.title],
-      ['switch', undefined, 'All of listed-kit’s items: in the Library', 'Putting all of listed-kit’s items into Pi is done on this row in the Library.']);
+    assert.deepEqual([findById(tab, `line-${listedKey}-pi-cli`)?.attrs.role, findById(tab, `line-all-${listedKey}-pi-cli`), textOf(findById(tab, `library-place-${listedKey}`)!)],
+      ['switch', undefined, 'Putting its items into Pi is done in the Library ›']);
     // Put only from a tab is aimed at its tool alone, and its result, with its line not on screen, is told on that tool's tab.
     const target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' }, item = { kind: 'skill' as const, name: 'listed-a' };
     nextRefresh = async () => app.home!;
@@ -4651,7 +4653,7 @@ test('on a tool’s tab every line acts on the tool it names: another tool’s w
     assert.deepEqual(turnCalls[0]?.slice(0, 4), ['/listed-mkt', 'listed-kit', 'let-in', 'pi-cli']);
     assert.deepEqual([app.outcome?.page, app.outcome?.tool, app.outcome?.tab], ['harnesses', 'copilot-cli', 'skills']);
     app.outcome = undefined;
-    assert.equal(resultOn('pi-cli', item, target)?.aim.page, 'harnesses', 'its line’s result, once the header’s is closed, was pressed on Harnesses');
+    assert.deepEqual(resultOn('pi-cli', item, target)?.at, { home: app.home!.home, page: 'harnesses', tool: 'copilot-cli', tab: 'skills' }, 'its line’s result, once the header’s is closed, keeps where it was pressed');
     retire('listed-kit');
     // Pressed there and left for the Library before it ends: said in the status bar, not on the Library; told on that tab on his return.
     app.outcome = undefined;
@@ -4682,6 +4684,102 @@ test('on a tool’s tab every line acts on the tool it names: another tool’s w
   });
 });
 
+test('a line’s result lands where it was pressed: pressed on Claude Code’s tab, the row opened on Copilot CLI’s tab before it ends draws neither result nor Undo, and Claude Code’s tab tells it on return', async () => {
+  await wholePluginTab(async drawTab => {
+    const key = 'skills-listed-kit@listed-mkt/listed-a', target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' }, item = { kind: 'skill' as const, name: 'listed-a' };
+    const opened = (tool: HarnessId) => { if (!findById(drawTab('skills', tool), `line-${key}-pi-cli`)) press(findById(drawTab('skills', tool), `open-${key}`)); };
+    opened('claude-cli');
+    let release!: () => void;
+    const held = new Promise<void>(done => { release = done; });
+    nextTurnPlugin = async () => { await held; return { done: [] }; };
+    nextRefresh = async () => app.home!;
+    press(findById(drawTab('skills', 'claude-cli'), `line-${key}-pi-cli`));
+    await settled();
+    Object.assign(app, { harness: 'copilot-cli' });
+    opened('copilot-cli');
+    release();
+    for (let round = 0; round < 10; round++) await settled();
+    const copilotTab = drawTab('skills', 'copilot-cli');
+    assert.deepEqual([resultOn('pi-cli', item, target), findById(copilotTab, `line-undo-${key}-pi-cli`), app.outcome], [undefined, undefined, undefined]);
+    Object.assign(app, { harness: 'claude-cli' });
+    claimWaitingOutcome();
+    const told = app.outcome as Outcome | undefined;
+    assert.deepEqual([told?.tool, told?.tab, told?.act?.label], ['claude-cli', 'skills', 'Undo']);
+    nextTurnPlugin = undefined;
+    retire('listed-kit');
+  });
+});
+
+test('a result pressed in the Library whose run reached another tool too keeps its Undo there: the same line on a tool’s tab draws neither result nor Undo', async () => {
+  await wholePluginTab(async drawTab => {
+    const key = 'skills-listed-kit@listed-mkt/listed-a', target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' }, item = { kind: 'skill' as const, name: 'listed-a' };
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 530 });
+    openKind('skills');
+    press(findById(libraryTable() as unknown as FakeNode, `open-${key}`));
+    drawnTree = libraryTable() as unknown as FakeNode;
+    // Its run put the item in Pi and took a copy placed alone out of Codex (as a Library Off from the last tool does).
+    const step = (tool: HarnessId, outcome: string) => ({ source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool, action: 'plugin-on', report: { tool, outcome, changed: true, message: 'Done.', runs: [] } });
+    nextTurnPlugin = async () => ({ done: [step('pi-cli', 'installed'), step('codex-cli', 'uninstalled')], back: [{ source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool: 'pi-cli', action: 'plugin-off' }] });
+    nextRefresh = async () => app.home!;
+    press(findById(drawnTree, `line-${key}-pi-cli`));
+    for (let round = 0; round < 10 && !app.outcome?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
+    app.outcome = undefined;
+    assert.ok(resultOn('pi-cli', item, target)?.undo, 'in the Library its line has the result and its Undo');
+    Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 531 });
+    press(findById(drawTab('skills', 'claude-cli'), `open-${key}`));
+    const tab = drawTab('skills', 'claude-cli');
+    assert.deepEqual([resultOn('pi-cli', item, target), findById(tab, `line-undo-${key}-pi-cli`)], [undefined, undefined]);
+    nextTurnPlugin = undefined;
+    retire('listed-kit');
+  });
+});
+
+test('a Library item’s own link decides its plugin’s listing: installed from two marketplaces of one name, Codex’s line still puts it there and installs it, from the item’s', async () => {
+  const kitIn = (tool: HarnessId, source: string): NonNullable<HomeView['pluginItems']>[number] => ({ tool, plugin: 'kit', source, marketName: 'team', version: '1.0.0', off: false, listed: true,
+    items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage', keyName: 'triage' }] });
+  const others: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli'];
+  const fact = makeFact('triage', { on: true, except: others, copies: { 'pi-cli': makeCopy('triage') }, fromSource: { link: pluginLink('kit', 'team') },
+    plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['pi-cli'], ownCopy: [] } });
+  state.home = { ...makeFiveToolHome([fact], { triage: { ...makeItem('triage', true, others), applied: { 'pi-cli': 'h-triage' } } }, [kitIn('claude-cli', '/market-a'), kitIn('copilot-cli', '/market-b')]), readId: 133 } as HomeView;
+  const listing = (source: string, linked: boolean) => ({ source, name: 'team', origins: ['central-knot'], sourceLabel: source, kind: 'folder', plugins: [{ name: 'kit', description: '' }],
+    states: { kit: { [source === '/market-a' ? 'claude-cli' : 'copilot-cli']: { state: 'installed', version: '1.0.0' } } },
+    switches: { kit: { entry: { id: `kit${source}`, source, marketName: 'team', plugin: 'kit', on: true, except: ['codex-cli'] }, tools: { 'codex-cli': { wanted: false, has: 'none', takes: true } } } },
+    items: { kit: { lines: [{ kind: 'skill', key: 'triage', name: 'triage', ...(linked ? { state: 'linked', on: true, except: others } : { state: 'not-brought', why: 'another source has it' }) }], on: {}, of: {} } } });
+  pluginsView = { home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [listing('/market-a', true), listing('/market-b', false)] } as unknown as PluginsView;
+  market.read.data = pluginsView;
+  market.read.state = 'ready';
+  try {
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 133, outcome: undefined });
+    openKind('skills');
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-triage')!.click();
+    await new Promise(done => setImmediate(done));
+    const tree = libraryTable() as unknown as FakeNode;
+    const install = findById(tree, 'line-all-skills-triage-codex-cli');
+    assert.deepEqual([findById(tree, 'line-skills-triage-codex-cli')?.attrs.role, install && textOf(install)], ['switch', 'Install whole plugin']);
+    turnCalls.length = 0;
+    press(install);
+    for (let round = 0; round < 10 && !turnCalls.length; round++) await settled();
+    assert.deepEqual(turnCalls[0]?.slice(0, 4), ['/market-a', 'kit', 'let-in', 'codex-cli']);
+    retire('kit');
+  } finally { pluginsView = null; }
+});
+
+test('an opened row’s line leaves out the reload step the header’s band shows for one tool, and keeps it, apart, where the band folds several', async () => {
+  await wholePluginTab(async drawTab => {
+    const key = 'skills-listed-kit@listed-mkt/listed-a', plugin = 'listed-kit@listed-mkt';
+    const claudeLine = () => textOf(findNode(findAll(drawTab('skills', 'claude-cli'), el => el.classList.contains('details-tool'))
+      .find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Claude Code')!, el => el.classList.contains('details-tool-line'))!);
+    if (!findById(drawTab('skills', 'claude-cli'), `line-${key}-claude-cli`)) press(findById(drawTab('skills', 'claude-cli'), `open-${key}`));
+    const change = (tool: HarnessId) => ({ tool, kind: 'skill' as const, key: 'listed-a', on: true, plugin });
+    app.outcome = { page: 'harnesses', tool: 'claude-cli', tab: 'skills', text: 'Done.', band: true, reloads: [change('claude-cli')] };
+    assert.equal(claudeLine(), 'With the plugin · 1 other skill', 'one tool: the band shows its step, the line does not');
+    app.outcome = { page: 'harnesses', tool: 'claude-cli', tab: 'skills', text: 'Done.', band: true, reloads: [change('claude-cli'), change('codex-cli')] };
+    assert.match(claudeLine(), /^With the plugin · 1 other skill · In Claude Code, type \/reload-plugins\.$/, 'several, folded in the band: the line says its own, after a stop');
+    app.outcome = undefined;
+  });
+});
+
 test('a line pressed in the Library is aimed at the Library: its result told there, with no tab', async () => {
   await wholePluginTab(async () => {
     Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 520 });
@@ -4695,7 +4793,7 @@ test('a line pressed in the Library is aimed at the Library: its result told the
     for (let round = 0; round < 10 && !app.outcome?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
     assert.deepEqual([app.outcome?.page, app.outcome?.tool, app.outcome?.tab], ['library', undefined, undefined]);
     app.outcome = undefined;
-    assert.equal(resultOn('pi-cli', { kind: 'skill', name: 'listed-a' }, target)?.aim.page, 'library');
+    assert.equal(resultOn('pi-cli', { kind: 'skill', name: 'listed-a' }, target)?.at?.page, 'library');
     retire('listed-kit');
   });
 });
@@ -5839,7 +5937,7 @@ test('Find promotes exact uninstalled catalog hits above Results (outside counts
     // Same-name plugin items from two marketplaces never share a line result or Undo.
     nextTurnPlugin = async () => ({ done: [{ tool: 'codex-cli', plugin: 'audit-kit', report: { tool: 'codex-cli', outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }], back: [{ source: '/market-a', marketName: 'market-a', plugin: 'audit-kit', tool: 'codex-cli', action: 'uninstall' }] });
     nextRefresh = async () => home;
-    turnFromLine({ home: home.home, source: '/market-a', marketName: 'market-a', plugin: 'audit-kit', tool: 'codex-cli', act: 'install', item: { kind: 'skill', name: 'audit-check' }, page: 'library' });
+    turnFromLine({ home: home.home, source: '/market-a', marketName: 'market-a', plugin: 'audit-kit', tool: 'codex-cli', act: 'install', item: { kind: 'skill', name: 'audit-check' } });
     await settled();
     app.outcome = undefined;
     assert.ok(resultOn('codex-cli', { kind: 'skill', name: 'audit-check' }, { plugin: 'audit-kit', marketName: 'market-a', source: '/market-a' }), 'market-a sees its own line result');
@@ -6083,7 +6181,7 @@ test('line results and rendered Undo match two spellings of one source, never ma
 
     // 1. Open East's row and trigger a line action on East (source spelled as full HTTPS URL with capitals & .git).
     press(findById(drawLib(), 'open-agents-alpha@market-east/same-agent'));
-    turnFromLine({ home: home.home, source: eastListing, marketName: 'market-east', plugin: 'alpha', tool: 'copilot-cli', act: 'keep-out', item: { kind: 'agent', name: 'same-agent' }, page: 'library' });
+    turnFromLine({ home: home.home, source: eastListing, marketName: 'market-east', plugin: 'alpha', tool: 'copilot-cli', act: 'keep-out', item: { kind: 'agent', name: 'same-agent' } });
     await settled();
     assert.equal(app.outcome, undefined, 'line result stays on East’s visible line instead of falling back to header');
 

@@ -526,6 +526,12 @@ export interface Change {
   useHash?: string;
   /** Whether the page showed it On: a change made from an older read is refused if that no longer holds. */
   seenOn?: boolean;
+  /**
+   * A tool's line's switch on the item (matrix.ts libraryHarnessSwitch), on a tool's tab or in the Library: its pass writes or removes
+   * copies in that tool alone, and in the tools that read its folder (librarypass.ts PassOptions writeIn, readersToo), and its
+   * History entry keeps it, so its Undo does the same (HistoryEvent writeIn).
+   */
+  writeIn?: HarnessId;
   /** A library item: the version to make current (its hash), in every harness the item is on in. */
   version?: string;
   /** A library item: true deletes it from Central Knot (out of every harness; History can restore it); false restores a deleted one. */
@@ -689,6 +695,8 @@ export interface HistoryEvent {
   exceptOnly?: true;
   /** 'on' (`cause` 'switch', one tool): managed tools that also read that tool's skills folder at the click (skills.ts readers). */
   alsoRead?: HarnessId[];
+  /** 'on' / 'off' (`cause` 'switch') made by a tool's line's switch (Change writeIn): the tool it wrote in, where its Undo writes too. */
+  writeIn?: HarnessId;
   /**
    * A library item's: what made it happen, read by historyactions.ts alone. `switch`: the person's switch ('on' / 'off'). `found`:
    * a found item taken in by a click on Add ('on'; `winner`: where it was found). `sync-everything`: the same, taken in by the

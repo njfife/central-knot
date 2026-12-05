@@ -102,7 +102,7 @@ export function forgetHarnessInsUi() {
 /** Place captured when a base, instruction, or marketplace act starts (home, page, Harnesses tool and tab), so a late result lands where its click was made. */
 export interface ActionPlace { home?: string; page: Page; tool?: HarnessId; tab?: HarnessTab }
 export const actionPlace = (): ActionPlace => ({ home: state.home?.home, page: state.page, tool: state.page === 'harnesses' ? state.harness : undefined, tab: harnessTabShown() });
-const atPlace = (at: ActionPlace) => state.home?.home === at.home && state.page === at.page && (at.page !== 'harnesses' || (state.harness === at.tool && harnessTabShown() === at.tab));
+export const atPlace = (at: ActionPlace) => state.home?.home === at.home && state.page === at.page && (at.page !== 'harnesses' || (state.harness === at.tool && harnessTabShown() === at.tab));
 export const outcomeAt = (at: ActionPlace, fields: Omit<Outcome, 'page' | 'tab'>): Outcome =>
   ({ page: at.page, ...(at.page === 'harnesses' ? { tool: at.tool, tab: at.tab } : {}), ...fields });
 /** Result waiting at its place after landing while another place was open; claimed on return. */

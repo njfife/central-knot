@@ -171,6 +171,8 @@ export interface Disk<Entry extends Seen> {
   viaPlugin?: ThroughWhichPlugin;
   /** Skills: managed tools reading `harness`'s skills folder that would load `item` from there (skills.ts readers). */
   readers?(item: Wanted, harness: HarnessId): HarnessId[];
+  /** Skills: every managed tool that reads `harness`'s skills folder, whatever it holds (skills.ts SkillDisk readsFrom). */
+  folderReaders?(harness: HarnessId): HarnessId[];
 }
 /**
  * An item as Disk.held is told of it: its name, where it is wanted (library.ts wantedIn), what was applied where, and its
@@ -682,7 +684,7 @@ function choiceWrites(look: AnyLook, key: string): Record<string, HarnessId[]> {
  * What was asked of a pass for one item (a click, what Pull brings, or what a source holds), as the History entry it becomes:
  * begun when it is recorded, finished with the harnesses its plan writes or removes (`fill`: which of them it names).
  */
-type Asked = Pick<HistoryEvent, 'kind' | 'cause' | 'winner' | 'only' | 'wasExcept' | 'nowExcept' | 'exceptOnly' | 'alsoRead' | 'version' | 'previous' | 'foundIn' | 'foundFrom' | 'tookFrom' | 'link' | 'seen' | 'took' | 'deletionId'>
+type Asked = Pick<HistoryEvent, 'kind' | 'cause' | 'winner' | 'only' | 'wasExcept' | 'nowExcept' | 'exceptOnly' | 'alsoRead' | 'writeIn' | 'version' | 'previous' | 'foundIn' | 'foundFrom' | 'tookFrom' | 'link' | 'seen' | 'took' | 'deletionId'>
   & { losers?: HistoryEvent['losers']; fill?: 'written' | 'removed' };
 /**
  * What Pull brings for one item (gitrepo.ts): its name and content, and where the repo holds one harness's own part, that
@@ -712,8 +714,8 @@ export interface SourceRead<Content> extends SourceSeen {
 }
 interface Pass extends AnyLook {
   shelf: Shelf<unknown>;
-  /** The one harness this pass writes in (PassOptions writeIn), if one. */
-  writeIn?: HarnessId;
+  /** The harnesses this pass writes or removes copies in, where it is held to some (PassOptions writeIn, readersToo). */
+  within?: HarnessId[];
   /** The record as last saved, to save it again only when it changed. */
   saved: string;
   /** What was asked of this pass for each item (a click, or Pull), as the History entry it becomes. */
@@ -746,9 +748,15 @@ export interface PassOptions<Content> {
   resume?: boolean;
   /**
    * The one harness this pass writes or removes copies in (library.ts planIn: a plugin's Put only and its Undo, pluginlibrary.ts
-   * onlyRun, itemsBack): every other harness keeps what it holds, an owed write included, for the next pass.
+   * onlyRun, itemsBack; a tool's line's switch and its Undo, types.ts Change writeIn): every other harness keeps what it holds, an
+   * owed write included, for the next pass.
    */
   writeIn?: HarnessId;
+  /**
+   * With `writeIn`, the harnesses that read its folder too (Disk folderReaders: they load what it holds, so a copy leaving it gives
+   * such a reader that wants the item one of its own): a tool's line's switch and its Undo.
+   */
+  readersToo?: true;
   /** What Pull brings, by item (gitrepo.ts): each becomes that item's current version before the pass (pull). */
   pulled?: Map<string, Pulled<Content>>;
   /**
@@ -794,7 +802,8 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const look: AnyLook = await lookAt(kind, context, managed, library, settle);
   const asRead = context.kept && new Map(look.disk.unseen); // before this pass's guards note more on it (guardFolders)
   const store = (item: LibraryItem, hash: string, content: unknown) => kind.store(context, item, hash, content as C);
-  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, writeIn: options.writeIn, asked: new Map(), giveBack: new Map(), told: !!options.told,
+  const within = options.writeIn ? [options.writeIn, ...(options.readersToo ? look.disk.folderReaders?.(options.writeIn) ?? [] : [])] : undefined;
+  const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, within, asked: new Map(), giveBack: new Map(), told: !!options.told,
     takenIn: [], sourced: new Map(), results: [], unread: options.background ? [] : undefined, notices: [], writes: 0, made: [], followed: new Map() };
   await deletionsTold(pass);
   await letGo(pass, pass.recorded);
@@ -916,12 +925,12 @@ async function syncItem(pass: Pass, item: LibraryItem) {
   // Durable give-backs left pending from an earlier switch-off Undo (unread file or mid-batch interruption): settle
   // readable copies before `plan` runs so a newer user edit is never taken into the tombstone or removed.
   for (const [harness, hash] of Object.entries(item.deleted?.ruleUndo?.giveBack ?? {}) as [HarnessId, string][]) {
-    if (askedGiveBack[harness] || (pass.writeIn && pass.writeIn !== harness) || copies[harness]?.is !== 'present') continue;
+    if (askedGiveBack[harness] || (pass.within && !pass.within.includes(harness)) || copies[harness]?.is !== 'present') continue;
     if (slot[harness]?.hash === hash) clearGiveBack(harness);
     delete item.applied[harness];
   }
   const giveBack = pendingGiveBack(pass, item);
-  const made = pass.writeIn ? planIn(plan(item, copies), pass.writeIn) : plan(item, copies);
+  const made = pass.within ? planIn(plan(item, copies), pass.within) : plan(item, copies);
   const hadThroughShared = Object.keys(item.throughShared ?? {}) as HarnessId[], clicked = pass.asked.has(item.key);
   // A copy a take-in took over beside a plugin (takeIn): this plan leaves it in place, as the tool's own, and it is on record as
   // Central Knot's before any file changes, so the next pass removes it (telling History) and an Undo meanwhile gives it back.
@@ -955,7 +964,7 @@ async function syncItem(pass: Pass, item: LibraryItem) {
   // an Undo or durable give-back reports unreadable copies as held and restores missing originals safely when writable.
   for (const [harness, hash] of Object.entries(giveBack) as [HarnessId, string][]) {
     const copy = copies[harness], untouched = !made.write.includes(harness) && !made.remove.includes(harness);
-    if (!untouched || (pass.writeIn && pass.writeIn !== harness)) continue;
+    if (!untouched || (pass.within && !pass.within.includes(harness))) continue;
     if (copy?.is === 'unseen') {
       pass.results.push({ item: item.name, harness, outcome: 'held', message: copy.why });
       pass.giveBackFailed = true;
@@ -1247,7 +1256,10 @@ export async function restoreAll<C, E extends Seen, D extends Disk<E>>(
   });
   const passed = found.filter(past => !asked.some(each => each.past === past)).map(past => past.id);
   if (!asked.length) return { results: [], writes: 0, reloads: [], undid, passed };
-  const done = await runPass(kind, context, tools, asked.map(({ change }) => change), { only: new Set(asked.map(({ change }) => change.key)) });
+  // Entries a tool's line's switch made (HistoryEvent writeIn): their Undo writes where they did, and is recorded so in turn.
+  const writeIn = asked.every(({ past }) => past.writeIn && past.writeIn === asked[0]!.past.writeIn) ? asked[0]!.past.writeIn : undefined;
+  const done = await runPass(kind, context, tools, asked.map(({ change }) => (writeIn ? { ...change, writeIn } : change)),
+    { only: new Set(asked.map(({ change }) => change.key)), ...(writeIn ? { writeIn, readersToo: true as const } : {}) });
   const away = asked.flatMap(({ past }) => [...new Set([...past.losers, ...(past.tookFrom ?? [])].map(copy => copy.tool))]
     .filter(tool => !kind.harnesses(tools).includes(tool) && kind.harnesses([tool]).length).sort(byToolOrder)
     .map((tool): DestinationResult => ({ item: past.item, harness: tool, outcome: 'held', message: notManagedHere(tool) })));
@@ -1337,14 +1349,16 @@ function turn(pass: Pass, item: LibraryItem, asked: Change) {
       const alsoRead = onlyIn.length === 1 ? pass.disk.readers?.(item, onlyIn[0]!) : undefined;
       if (alsoRead?.length) entry.alsoRead = alsoRead;
     }
+    if (asked.writeIn) entry.writeIn = asked.writeIn;
     pass.asked.set(item.key, entry);
     return;
   }
   // Several managed harnesses at once: one entry with the keep-outs before and after; else the one changed, a managed one first.
   const moved = [...out, ...back].filter(tool => pass.managed.includes(tool)), only = moved[0] ?? out[0] ?? back[0];
-  if (moved.length > 1) pass.asked.set(item.key, { kind: out.length ? 'off' : 'on', cause: 'switch', exceptOnly: true, ...keptOuts, fill: out.length ? 'removed' : 'written' });
-  else if (only && out.includes(only)) pass.asked.set(item.key, { kind: 'off', cause: 'switch', only, fill: 'removed' });
-  else if (only) pass.asked.set(item.key, { kind: 'on', cause: 'switch', only, fill: 'written' });
+  const line = asked.writeIn ? { writeIn: asked.writeIn } : {};
+  if (moved.length > 1) pass.asked.set(item.key, { kind: out.length ? 'off' : 'on', cause: 'switch', exceptOnly: true, ...keptOuts, ...line, fill: out.length ? 'removed' : 'written' });
+  else if (only && out.includes(only)) pass.asked.set(item.key, { kind: 'off', cause: 'switch', only, ...line, fill: 'removed' });
+  else if (only) pass.asked.set(item.key, { kind: 'on', cause: 'switch', only, ...line, fill: 'written' });
 }
 
 /** What a click's refusal says, by why the take-in table leaves the key found; a click meets only these (library.ts takeInAnswer). */
