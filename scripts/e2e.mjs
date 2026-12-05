@@ -30132,7 +30132,8 @@ async function toolPageOffFlow() {
   const quiet = mark();
   await a.click('#header-refresh');
   await idle();
-  const noise = differs(quiet.files, snap()).filter(path => path.startsWith('data/'));
+  // With --shots, the pictures save the appearance they are taken in (app-settings.json): left out too.
+  const noise = [...differs(quiet.files, snap()).filter(path => path.startsWith('data/')), ...(shots ? ['data/app-settings.json'] : [])];
   same('a plain Refresh with Automatic sync off writes nothing in the home', differs(quiet.files, snap()).filter(path => !path.startsWith('data/')), []);
   console.log(`toolPageOffFlow: a plain Refresh changes, in the data folder: ${JSON.stringify(noise)}`);
 
