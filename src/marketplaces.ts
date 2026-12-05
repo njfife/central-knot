@@ -11,7 +11,7 @@ import { readShape } from './skillfiles.ts';
 import { skillCannotLoad } from './skills.ts';
 import { searchPath } from './platform.ts';
 import { failedFor, notUndone, reverse, runPlan, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
-import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, isAlone, newEntry, owedTo, readPluginRecord, savePluginRecord, withAlone, withEntry, withoutAloneTool, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
+import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, isAlone, isKeptOut, newEntry, owedTo, readPluginRecord, savePluginRecord, withAlone, withEntry, withoutAloneTool, withoutKeptOut, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
 import { findBinary, probeVersion } from './discovery.ts';
 import * as engine from './plugins.ts';
 import { suggestedMarketplaces, type SuggestedMarketplace } from './suggested.ts';
@@ -942,6 +942,11 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       return { done: [...items?.done ?? [], ...(stuck ? cleanup.done : [])], before: before ?? null, back: stuck ? [itemsOp] : [], ...(ended ? { stopped: ended } : {}) };
     }
     const putWritten = put && after !== before ? await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record) : undefined;
+    // Once its items are as the run left them: what an Off from a tool's own page kept out of its tool is marked on the entry
+    // (PluginEntry keptOut); the plugin's On, which lets them back (pluginlibrary.ts clickOn), and a tick of that tool clear it.
+    const kept = what === 'tool-off' && items?.kept?.length ? { ...after, keptOut: { ...after.keptOut, [tool!]: [...new Set([...after.keptOut?.[tool!] ?? [], ...items.kept])] } } : undefined;
+    const marks = kept ?? ((what === 'on' || what === 'let-in') && after.keptOut ? withoutKeptOut(after, what === 'let-in' ? tool : undefined) : undefined);
+    if (marks) await changeRecord(shown.home, now => withEntry(now, source, plugin, marks));
     // Whether the entry on disk changed, from the record each write was made on: a write never made changes nothing.
     const wrote = written ?? putWritten, recorded = wrote && JSON.stringify(entryOf(wrote, source, plugin)) !== JSON.stringify(after) ? { recorded: true as const } : {};
     if (items?.back) back.push(itemsOp);
@@ -1371,7 +1376,7 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
   const isEntry = (source: string, plugin: string) => (value: unknown): value is PluginEntry => {
     const entry = record(value);
     return !!entry && typeof entry.id === 'string' && engine.sameSource(String(entry.source), source) && entry.plugin === plugin && isName(entry.marketName) && typeof entry.on === 'boolean'
-      && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone);
+      && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut);
   };
   handle('plugins:undo-turn', async (source, plugin, before, back, home) => (open() && isText(source) && isName(plugin) && (before === null || isEntry(source, plugin)(before)) && Array.isArray(back) && back.length <= 50
     && everySlot(back, isBack(source, plugin)) && !badCleanup(back as PluginOp[], before as PluginEntry | null) && !badToolOff(back as PluginOp[])

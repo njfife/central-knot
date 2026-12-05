@@ -1,9 +1,11 @@
 // A whole plugin's one switch: what the home records of it, and the one table that decides what each managed tool is owed.
 //
 //   .central-knot/plugins.json   per plugin: `id`, the marketplace as added (`source`, `marketName`), `plugin`, `on`,
-//                                `except` (the tools it is kept out of) and `alone` (its items placed alone in a tool that
+//                                `except` (the tools it is kept out of), `alone` (its items placed alone in a tool that
 //                                takes plugins, where it isn't installed: library.ts A PLUGIN, PLACED ALONE; no part of the
-//                                table, which is the whole plugin's); per home: `tools`, the managed tools that
+//                                table, which is the whole plugin's) and `keptOut` (its items an Off from the own page of a
+//                                tool that takes none kept out of it, for its On to let back: withoutKeptOut clears them);
+//                                per home: `tools`, the managed tools that
 //                                are not new here (the first read puts every managed tool there but one an install waited
 //                                for; the automatic updates add a new tool after their first check for it; a tool managed
 //                                again leaves it), and `knows`, the tools it was written knowing (bringForward). Nothing
@@ -88,6 +90,12 @@ export interface PluginEntry {
    * keeps the field as read and leaves such a copy where it is.
    */
   alone?: Partial<Record<HarnessId, string[]>>;
+  /**
+   * By a tool that takes no plugins, its items an Off from that tool's own page kept out of it while the plugin went Off, because
+   * another tool holds them (`kind:key`, as `alone`; marketplaces.ts turn `tool-off`): the plugin's On lets that tool back into these
+   * alone (pluginlibrary.ts clickOn), then the mark goes, as it does when the tool's box is ticked. Absent: none.
+   */
+  keptOut?: Partial<Record<HarnessId, string[]>>;
 }
 /** plugins.json. */
 export interface PluginRecord {
@@ -187,16 +195,23 @@ export function withoutAloneTool<Entry extends Pick<PluginEntry, 'except' | 'alo
   const { [tool]: _gone, ...rest } = entry.alone ?? {}, { alone: _all, ...plain } = entry;
   return (Object.keys(rest).length ? { ...plain, alone: rest } : plain) as Entry;
 }
+/** The entry with the marks of what an Off from a tool's own page kept out of it (`keptOut`) gone: `tool`'s alone, or, with none, every tool's. */
+export function withoutKeptOut<Entry extends Pick<PluginEntry, 'keptOut'>>(entry: Entry, tool?: HarnessId): Entry {
+  const { keptOut, ...plain } = entry, rest = Object.entries(keptOut ?? {}).filter(([each]) => tool && each !== tool);
+  return (rest.length ? { ...plain, keptOut: Object.fromEntries(rest) } : plain) as Entry;
+}
 /**
  * Whether a value is an entry's `alone` as recorded (absent, or a plain record by tools that take plugins, each slot of a tool's
  * list an item once as `kind:key`, a kind the library holds and a key as the Library keys it and the page sends it: nonblank,
  * split at the first colon, so a key with a colon in it stays whole). The record's read and an Undo sent back by the page
- * (marketplaces.ts) both ask it; the read then drops a tool whose list is empty (aloneRead).
+ * (marketplaces.ts) both ask it; the read then drops a tool whose list is empty (aloneRead). `keptOut` is read alike, by tools that take none.
  */
-export function isAlone(value: unknown): value is PluginEntry['alone'] {
+export const isAlone = (value: unknown): value is PluginEntry['alone'] => isItemsByTool(value, takesPlugins);
+export const isKeptOut = (value: unknown): value is PluginEntry['keptOut'] => isItemsByTool(value, tool => harnessIds.includes(tool as HarnessId) && !takesPlugins(tool));
+function isItemsByTool(value: unknown, toolTakes: (tool: string) => boolean): boolean {
   if (value === undefined) return true;
   const byTool = plainRecord(value);
-  return !!byTool && Object.entries(byTool).every(([tool, ids]) => takesPlugins(tool) && Array.isArray(ids) && new Set(ids).size === ids.length && everySlot(ids, id => {
+  return !!byTool && Object.entries(byTool).every(([tool, ids]) => toolTakes(tool) && Array.isArray(ids) && new Set(ids).size === ids.length && everySlot(ids, id => {
     const at = typeof id === 'string' ? id.indexOf(':') : -1, kind = at > 0 ? (id as string).slice(0, at) : '', key = at > 0 ? (id as string).slice(at + 1) : '';
     return ['skill', 'agent', 'mcp'].includes(kind) && !!key.trim() && key.length <= 300 && itemKey(key) === key;
   }));
@@ -286,7 +301,7 @@ const recordPath = (home: string) => join(storeDirectory(home), 'plugins.json');
 const isEntry = (value: unknown): value is PluginEntry => {
   const entry = value as Partial<PluginEntry> | null;
   return !!entry && ['id', 'source', 'marketName', 'plugin'].every(field => typeof entry[field as keyof PluginEntry] === 'string')
-    && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone);
+    && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut);
 };
 
 /**

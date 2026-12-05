@@ -26,7 +26,7 @@ import { basename, join } from 'node:path';
 import { pluginItems, wasRead, type PluginKindRead } from './atlink.ts';
 import type { PluginFiles } from './catalogdetail.ts';
 import { keptBack } from './clickplan.ts';
-import { aloneIn, earlierRootName, fromLinkSinceTakeIn, itemKey, linkedTo, sourceAnswers, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
+import { aloneId, aloneIn, earlierRootName, fromLinkSinceTakeIn, itemKey, linkedTo, sourceAnswers, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
 import { copiesOf, dropFreshItems, firstPlacedOut, lookFor, restoreAll, takeHeld, unseenIn, type KindLibrary, type SourceRead } from './librarypass.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -193,12 +193,13 @@ const onThere = (looks: KindLooks, items: Linked[], tool: HarnessId) => items.fi
 // ---------- Running it ----------
 
 /**
- * What a plugin's switch asks of its items: every item On (`on`: its On and Add, which let its tools into an item already On that
- * another tool holds, as a tick does: clickOn) or Off (`off`: its Off, and an untick that
+ * What a plugin's switch asks of its items: every item On (`on`: its On and Add, which let each tool back into the items an Off from
+ * that tool's own page kept out of it, PluginEntry `keptOut`: clickOn) or Off (`off`: its Off, and an untick that
  * leaves the plugin Off); a tool's box ticked lets that tool in, in each item's `except` alone, and turns each item On (`on` and
  * `letIn`; an item that comes On from Off is kept out of every other tool: clickOn); a box unticked keeps that tool out (`outOf`);
- * Off from that tool's own page (`outOf` its one tool and `toolOff`) touches that tool alone: an item another managed tool it can
- * go to has stays On, kept out of that tool (clickOn), and the pass writes there alone. Or a read alone: the page's Update
+ * Off from that tool's own page (`outOf` its one tool and `toolOff`) touches that tool alone: an item another tool holds (any tool,
+ * managed or not, that can hold its kind and has Central Knot's copy of it) stays On, kept out of that tool (clickOn; the run's
+ * `kept`, where the plugin goes Off), and the pass writes there alone. Or a read alone: the page's Update
  * (`click`, which brings back a name of its own he deleted), the automatic check, and its install in a tool new here (`bring`, which counts as where the plugin is). Or Use the
  * plugin's (`take`, with `into` its one tool): a read of that one name, his taken in that tool (library.ts TAKE), and nothing else.
  * Or Put only one item (`only`, a box ticked with `into` its one tool: a tool's line, Put only <item> here): that item let into that
@@ -211,9 +212,10 @@ export type ItemsAsk = { into: HarnessId[]; on?: true; letIn?: true; fresh?: tru
 /**
  * A plugin's switch on its items (pluginrecord.ts rows 5 and 10, Update, a tool new here), one kind at a time: the plugin's
  * read first where the ask has one, then each item linked to it after that read clicked (clickOn), taken only while it is still
- * linked (types.ts Change forPlugin). Answers one report per tool named, and the items' states before, for the Undo.
+ * linked (types.ts Change forPlugin). Answers one report per tool named, and the items' states before, for the Undo (and, for an
+ * Off from a tool's own page that turns the plugin Off, the items it kept out of that tool: `kept`).
  */
-export async function runItems(context: ShareContext, tools: HarnessId[], entry: PluginEntry, ask: ItemsAsk, files: ItemFiles, op: Op): Promise<Ran & { back?: ItemState[]; created?: FreshItem[] }> {
+export async function runItems(context: ShareContext, tools: HarnessId[], entry: PluginEntry, ask: ItemsAsk, files: ItemFiles, op: Op): Promise<Ran & { back?: ItemState[]; created?: FreshItem[]; kept?: string[] }> {
   // Per-kind pre-source read preserving open problems and deleted tombstones (to prove genuine creation and avoid mutating an unreadable kind).
   const openedBefore = await openLibraries(context);
   const preKeys = new Map(openedBefore.filter(({ problem }) => !problem).map(({ kind, library }) => [kind, new Set(Object.keys(library.items))]));
@@ -237,6 +239,8 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const one = (each: SourceRead<unknown>, key: string) => ({ ...each, whole: false, names: new Map([...each.names].filter(([name]) => name === key)), take: new Set([key]) });
   const reads = taken ? read.filter(each => each.kind === taken.kind).map(each => one(each, taken.key)) : read.map(each => (bringsBack ? { ...each, bringBack: new Set(each.names.keys()) } : each));
   const results: Passed[] = [], passed = (kind: ItemKind, result: PassResult) => { results.push({ kind, result }); return !result.stopped; };
+  // An Off from a tool's own page that turns the plugin Off: the items it kept On but out of that tool (`kind:key`), for PluginEntry keptOut.
+  const kept: string[] = [];
   // Put only runs before plugins.json records `entry`, so pass it in-flight for pluginHolds to hold plugin-native tools identically.
   const ctx: ShareContext = only ? { ...context, extraPlugin: entry, kept: undefined } : context;
   /**
@@ -245,15 +249,18 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
    */
   const clickIn = async (kind: SourceKind, keys?: ReadonlySet<string>, writeIn?: HarnessId) => {
     const linked = (await linkedItems(ctx, entry.id)).filter(each => each.kind === kind.kind.kind && (!keys || keys.has(each.item.key)));
-    // A tool let in (a tick, or the plugin's On into an item another tool holds: clickOn) stays out of each item it has a copy of its own of
-    // (Central Knot never applied it there): never written over. An item placed in no tool is placed as the read places a name it
-    // makes: out of `outOf` and of each tool that has that name or can't be seen for sure (librarypass.ts firstPlacedOut).
-    const placing = 'into' in ask && (ask.letIn || linked.some(({ item }) => item.unplaced || (ask.on && item.on)));
+    const keptOut = (item: LibraryItem) => harnessIds.filter(tool => entry.keptOut?.[tool]?.includes(aloneId(kind.kind.kind, item.key)));
+    // A tool let in (a tick, or the plugin's On back into an item an Off kept out of it: clickOn) stays out of each item it has a
+    // copy of its own of (Central Knot never applied it there): never written over. An item placed in no tool is placed as the read
+    // places a name it makes: out of `outOf` and of each tool that has that name or can't be seen for sure (librarypass.ts firstPlacedOut).
+    const placing = 'into' in ask && (ask.letIn || linked.some(({ item }) => item.unplaced || (ask.on && keptOut(item).length > 0)));
     const disk = placing ? (await lookFor(kind.kind, ctx, tools)).look.disk : undefined;
     const own = (item: LibraryItem) => (tool: HarnessId) => ownCopy(disk?.byKey, item.key, tool, item);
     const first = (item: LibraryItem) => [...outOf, ...(disk ? firstPlacedOut(disk, kind.kind.harnesses(tools), item.key) : [])];
     const marked = (item: LibraryItem) => aloneIn(entry.alone, kind.kind.kind, item.key);
-    const clicks = linked.map(({ item }) => clickOn(ask, item, own(item), entry.id, first(item), marked(item), kind.kind.harnesses(harnessIds)));
+    const clicks = linked.map(({ item }) => clickOn(ask, item, own(item), entry.id, first(item), { marked: marked(item), holders: kind.kind.harnesses(harnessIds), keptOut: keptOut(item) }));
+    // An Off from a tool's own page that turns the plugin Off notes each item it kept On but newly out of that tool (PluginEntry keptOut).
+    if ('outOf' in ask && ask.toolOff && ask.off) kept.push(...linked.filter(({ item }, at) => clicks[at]!.on && !item.except.includes(ask.outOf[0]!)).map(({ item }) => aloneId(kind.kind.kind, item.key)));
     return !linked.length || passed(kind.kind.kind, await kind.apply(ctx, tools, clicks, { only: new Set(), writeIn }));
   };
   // Put only (onlyRun) stops before it changes anything where its tool has a copy of its own of the item: it never lands there.
@@ -321,7 +328,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const done = named.map((tool): PluginDone => ({ ...op, tool, report: refused ? { tool, outcome: 'held', message: `${refused.name}: ${refused.held}`, runs: [], changed: false }
     : only && !landed(tool) ? { tool, outcome: 'held', message: onlyWhy(tool), runs: [], changed: wroteIn(results, tool) }
     : reportIn(tool, ask, before, after, results, why(tool), !!files.problem, on(tool), of(tool), [left(tool), ticks].filter(Boolean).join(' ')) }));
-  return { ...ran(done, results), ...(undo.length ? { back: undo } : {}), ...(created.length ? { created } : {}) };
+  return { ...ran(done, results), ...(undo.length ? { back: undo } : {}), ...(created.length ? { created } : {}), ...(kept.length ? { kept } : {}) };
 }
 /** Whether a linked item is Put only's one item (ItemsAsk `only`), by its kind and key. */
 const isOnly = (only: Pick<YourName, 'kind' | 'key'>, { kind, item }: { kind: ItemKind; item: Pick<LibraryItem, 'key'> }) => kind === only.kind && item.key === only.key;
@@ -417,28 +424,32 @@ const ran = (done: PluginDone[], results: Passed[]): Ran => {
 };
 
 /**
- * The click a plugin's switch makes on one item linked to it (ItemsAsk); `own`: whether a tool has a copy of its own of it;
- * `placed`: the tools it is kept out of where it is placed for the first time (as a name the run makes would be: clickIn);
- * `marked`: the tools that take plugins where it is placed alone (PluginEntry `alone`); `holders`: every tool that can hold its kind,
- * managed or not. Put only's click (`putOnly`) has History keep the keep-outs before and after, so its entry's Undo puts back where
- * the item was kept out (librarypass.ts turn).
+ * Where an item stands for a plugin's click on it (clickIn): `marked`, the tools that take plugins where it is placed alone (PluginEntry
+ * `alone`); `holders`, every tool that can hold its kind, managed or not; `keptOut`, the tools an Off from their own page kept it out
+ * of (PluginEntry `keptOut`).
  */
-function clickOn(ask: ItemsAsk, item: LibraryItem, own: (tool: HarnessId) => boolean, id: string, placed: HarnessId[], marked: HarnessId[], holders: HarnessId[]): Change {
-  // Whether a tool outside `tools` holds it: one that can hold its kind, has Central Knot's copy and wants it, managed now or not.
-  const heldOutside = (tools: HarnessId[]) => holders.some(tool => !tools.includes(tool) && wantedIn(item, tool) && item.applied[tool] !== undefined);
-  // Off from a tool's own page: an item another tool holds stays On there, kept out of this tool alone.
-  const elsewhere = 'outOf' in ask && !!ask.toolOff && heldOutside(ask.outOf);
+type ItemAt = { marked: HarnessId[]; holders: HarnessId[]; keptOut: HarnessId[] };
+/**
+ * The click a plugin's switch makes on one item linked to it (ItemsAsk); `own`: whether a tool has a copy of its own of it;
+ * `placed`: the tools it is kept out of where it is placed for the first time (as a name the run makes would be: clickIn); `at`:
+ * where it stands (ItemAt). Put only's click (`putOnly`) has History keep the keep-outs before and after, so its entry's Undo puts
+ * back where the item was kept out (librarypass.ts turn).
+ */
+function clickOn(ask: ItemsAsk, item: LibraryItem, own: (tool: HarnessId) => boolean, id: string, placed: HarnessId[], at: ItemAt): Change {
+  // Off from a tool's own page: an item another tool holds (one that can hold its kind, has Central Knot's copy and wants it, managed
+  // now or not) stays On there, kept out of this tool alone.
+  const elsewhere = 'outOf' in ask && !!ask.toolOff && at.holders.some(tool => !ask.outOf.includes(tool) && wantedIn(item, tool) && item.applied[tool] !== undefined);
   const on = 'on' in ask ? true : 'off' in ask ? elsewhere : item.on;
   // A tick turns On only what it brings into its tool (pluginrecord.ts A TOOL'S BOX): an item Off till now is in no tool, so it
   // is kept out of every other one it could go to (with no installer, or placed alone there).
-  const reach = item.on ? item.except : [...new Set([...item.except, ...itemTools(harnessIds), ...marked])];
+  const reach = item.on ? item.except : [...new Set([...item.except, ...itemTools(harnessIds), ...at.marked])];
   // The plugin's On places an item placed in no tool (library.ts LibraryItem unplaced) as the read places a name it makes.
   const first = 'into' in ask && ask.on && !ask.letIn && item.unplaced ? [...new Set(placed)] : undefined;
-  // The plugin's On lets its tools into an item already On that another tool holds, as a tick does: one an Off from a tool's own page
-  // kept On there comes back where the plugin goes. Every other item keeps its own keep-outs.
-  const letIn = 'into' in ask && (!!ask.letIn || (!!ask.on && item.on && heldOutside(ask.into)));
-  const except = first ?? ('into' in ask && letIn ? reach.filter(tool => !ask.into.includes(tool) || own(tool))
-    : 'outOf' in ask && (!ask.off || elsewhere) ? [...new Set([...item.except, ...ask.outOf])] : item.except);
+  // The plugin's On lets each of its tools back into an item an Off from that tool's own page kept out of it, unless that tool has a
+  // copy of his own of it by then; every keep-out he set himself stays.
+  const back = 'into' in ask && ask.on && !ask.letIn ? at.keptOut.filter(tool => ask.into.includes(tool) && !own(tool)) : [];
+  const except = first ?? ('into' in ask && ask.letIn ? reach.filter(tool => !ask.into.includes(tool) || own(tool))
+    : 'outOf' in ask && (!ask.off || elsewhere) ? [...new Set([...item.except, ...ask.outOf])] : item.except.filter(tool => !back.includes(tool)));
   return { key: item.key, on, except, forPlugin: id, ...('into' in ask && ask.only ? { putOnly: true as const } : {}) };
 }
 

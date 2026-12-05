@@ -2632,6 +2632,31 @@ test('After Off from Pi’s own page, the plugin’s On, or Pi’s box ticked, p
   }
 });
 
+test('The plugin’s On after Off from Pi’s own page lets back into Pi only what that Off kept out of it: review, which he turned off in Pi on its own row, stays out; the Off’s Undo leaves no such mark', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+  try {
+    await mkdir(join(box.home, '.copilot'), { recursive: true });
+    await box.turn('let-in', 'pi-cli');
+    await box.only('notes', 'skill', 'copilot-cli');
+    await box.only('review', 'skill', 'copilot-cli');
+    const review = (await box.library()).skill.review!;
+    await applySkills(box.share, box.tools, [{ key: 'review', on: true, except: [...review.except, 'pi-cli'] }]);
+    assert.equal(await exists(box.pi('skills/review')), false, 'review off in Pi by its own row');
+    const record = await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
+    const undone = await box.turn('tool-off', 'pi-cli');
+    await box.undo(undone);
+    assert.equal(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), record, 'the Undo puts the entry back as it was, with no mark');
+    await box.turn('tool-off', 'pi-cli');
+    const marks = async () => (JSON.parse(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8')) as { plugins: { plugin: string; keptOut?: unknown }[] }).plugins.find(each => each.plugin === 'kit')?.keptOut;
+    assert.deepEqual(await marks(), { 'pi-cli': ['skill:notes'] }, 'the Off marks notes alone: review was out of Pi already, tools went Off');
+    await box.turn('on');
+    assert.equal(await marks(), undefined, 'the On, having let it back, clears the mark');
+    const inPi = Object.keys(await files(box.pi(''))).filter(path => path.startsWith('skills/')).sort();
+    assert.deepEqual([inPi.includes('skills/notes/SKILL.md'), inPi.includes('skills/tools/SKILL.md'), inPi.includes('skills/review/SKILL.md')], [true, true, false]);
+    assert.deepEqual([(await box.library()).skill.review!.except.includes('pi-cli'), await exists(join(box.home, '.copilot/skills/review/SKILL.md'))], [true, true]);
+  } finally { await box.cleanup(); }
+});
+
 test('After Off from Pi’s own page, Pi given a notes of its own by hand: the plugin’s On leaves that copy his, untouched, and notes kept out of Pi', async () => {
   const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
   try {
@@ -2736,8 +2761,14 @@ test('The page’s Off from a tool’s own page names its tool, and its Undo is 
     assert.deepEqual([(await turn('claude-cli')).stopped, (await turn('pi-cli')).stopped, (await turn(null)).stopped], ['Preview only here.', 'Preview only here.', 'That request was malformed, so nothing ran.']);
     const on = { source: box.root, marketName: 'team', plugin: 'kit', tool: 'claude-cli', action: 'plugin-on', toolOff: true };
     const items = { source: box.root, marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'], toolOff: true };
-    const undo = (back: unknown[]) => handlers.get('plugins:undo-turn')!(box.root, 'kit', null, back, box.home) as Promise<{ stopped?: string }>;
+    const undo = (back: unknown[], before: unknown = null) => handlers.get('plugins:undo-turn')!(box.root, 'kit', before, back, box.home) as Promise<{ stopped?: string }>;
     const state = { kind: 'skill', key: 'notes', on: true, except: ['opencode-cli'] };
+    // The entry an Undo puts back may carry what an Off from a tool's own page kept out of a tool that takes no plugins, and nothing else.
+    const entry = (keptOut: unknown) => ({ id: 'e1', source: box.root, marketName: 'team', plugin: 'kit', on: false, except: [], keptOut });
+    assert.equal((await undo([items], entry({ 'pi-cli': ['skill:notes'] }))).stopped, 'Preview only here.');
+    for (const keptOut of [{ 'claude-cli': ['skill:notes'] }, { 'pi-cli': ['notes'] }, { 'pi-cli': 'skill:notes' }]) {
+      assert.equal((await undo([items], entry(keptOut))).stopped, 'That request was malformed, so nothing ran.', JSON.stringify(keptOut));
+    }
     for (const back of [[on], [items], [{ ...items, items: [state, { ...state, key: 'review', unplaced: true }] }]]) assert.equal((await undo(back)).stopped, 'Preview only here.', JSON.stringify(back));
     // Only what that Off gives back: a plugin-on in a tool that takes plugins, or its items back in one that takes none, each as it was.
     for (const back of [[on, on], [on, { ...on, toolOff: undefined }], [{ ...on, action: 'plugin-off' }], [{ ...on, action: 'install' }], [{ ...on, toolOff: 'yes' }],
