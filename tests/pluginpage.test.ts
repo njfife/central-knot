@@ -5160,3 +5160,25 @@ test('each cell of the Whole plugin row names its tool to a screen reader: its b
   assert.equal(findById(page, 'puninstall-0-release-helper-claude-cli')!.attrs['aria-label'], 'Uninstall from Claude Code…');
   assert.equal(textOf(findById(page, 'puninstall-0-release-helper-claude-cli')), 'Uninstall…', 'the visible word stays');
 });
+
+test('a count under a box names what is on there, his own named (yours), past three names the first three and how many more', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  setup(tools);
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'doc-kit', version: '1.0.0', description: 'Docs.', folder: 'plugins/doc-kit' }],
+    states: { 'doc-kit': {} },
+    items: { 'doc-kit': {
+      lines: [], of: { 'pi-cli': 3, 'opencode-cli': 6 }, on: { 'pi-cli': 1, 'opencode-cli': 5 }, keptOut: { 'opencode-cli': 1 },
+      onNames: {
+        'pi-cli': [{ name: 'sql-reviewer', yours: true }],
+        'opencode-cli': [{ name: 'pdf-reader' }, { name: 'sql-reviewer', yours: true }, { name: 'table-clean', keptOut: true }, { name: 'charts' }, { name: 'slides' }],
+      },
+    } },
+  };
+  const base = baseView(tools, entry), sw = withSwitches(base, entry, { on: true, except: ['claude-cli'] });
+  const page = renderPage({ ...base, marketplaces: [sw] }, sw);
+  const pi = factOf(page, 'pi-cli')!, opencode = factOf(page, 'opencode-cli')!;
+  assert.deepEqual([textOf(pi), pi.attrs.title, pi.attrs['aria-description']], ['1 of 3', '1 of 3 on: sql-reviewer (yours)', '1 of 3 on: sql-reviewer (yours)']);
+  assert.deepEqual([textOf(opencode), opencode.attrs.title], ['4 of 6', '4 of 6 on: pdf-reader, sql-reviewer (yours), charts and 1 more'], 'one kept out by its own settings is not named');
+});

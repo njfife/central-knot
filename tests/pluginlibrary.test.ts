@@ -1097,7 +1097,8 @@ test('His case: his server maps meets the plugin’s maps of other content in Pi
       'the plugin’s, linked; his version kept; kept out of every tool but Pi, his copies there theirs now');
     assert.deepEqual((await box.taken()).map(event => [event.previous, event.version, event.took, event.losers.map(loser => loser.tool)]),
       [[his, maps.hash, { on: true, except: [], copies: { 'claude-cli': his, 'opencode-cli': his } }, ['pi-cli']]], 'one History entry, with the copy each let-go tool held');
-    assert.deepEqual([(await box.view()).items!.kit!.yours, (await box.view()).items!.kit!.on['pi-cli']], [undefined, 1], 'no clash left to say; the plugin’s maps is on in Pi');
+    assert.deepEqual([(await box.view()).items!.kit!.yours, (await box.view()).items!.kit!.on['pi-cli'], (await box.view()).items!.kit!.onNames?.['pi-cli']], [undefined, 1, [{ name: 'maps' }]],
+      'no clash left to say; the plugin’s maps is on in Pi, the one item counted there, by name');
     await box.undo(took);
     assert.deepEqual(await box.toolFiles(), before, 'every file as before the click');
     const back = await box.maps();
@@ -1129,6 +1130,7 @@ test('The plugin’s maps the same as his: nothing changes, no link, no write, n
     const items = (await box.view()).items!.kit!;
     assert.deepEqual([await box.toolFiles(), await mine(), await box.taken()], [before, his, []], 'his, as he had it, in every tool');
     assert.deepEqual([items.yours, items.on['pi-cli'], items.of['pi-cli'], (await box.view()).switches!.kit!.tools['pi-cli']!.has], [{ 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps', same: true }] }, 1, 1, 'items']);
+    assert.deepEqual(items.onNames?.['pi-cli'], [{ name: 'maps', yours: true }], 'the one counted on in Pi is his, by name');
     const { yourSaid } = await import('../src/pluginstatus.ts');
     assert.equal(yourSaid(items.yours!['pi-cli']![0]!, 'pi-cli'), 'maps is the same as yours, so yours stays.');
     await box.turn('off');

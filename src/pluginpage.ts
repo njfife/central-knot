@@ -115,9 +115,10 @@ const sameWords = (tool: HarnessId, one: string, other: string | undefined) => {
 /**
  * What a tool has of the plugin, as its cell in the Whole plugin row says it: one short fact under its box (`fact`: the version
  * installed, amber with the alert icon where it isn't the marketplace's; Off for a copy kept off; how many of its items are on, as
- * itemsOnWords counts them; or how many limits it has where it lacks it, a link to In each tool there), its hover the whole words;
- * and, for the row's (i) (`more`), the words a version comparison, a provenance, skills off, a copy not wanted or items its own
- * settings keep out add to the fact: a copy kept off says its installed version there only beside the marketplace's other one.
+ * itemsOnWords counts them, its hover naming them; or how many limits it has where it lacks it, a link to In each tool there), its
+ * hover the whole words; and, for the row's (i) (`more`), the words a version comparison, a provenance, skills off, a copy not
+ * wanted or items its own settings keep out add to the fact: a copy kept off says its installed version there only beside the
+ * marketplace's other one.
  * A zero or an absence is no fact (no "0 of 1"), its reason, if any, in `more`.
  */
 function toolFact({ entry, plugin, marketIndex, compareTo }: PageCtx, pageKey: string, tool: HarnessId, mark: ToolMark, words: string,
@@ -137,7 +138,10 @@ function toolFact({ entry, plugin, marketIndex, compareTo }: PageCtx, pageKey: s
   if (itemsThere(mark, tool)) {
     // As itemsOnWords counts them: those the tool's own settings keep out are not on.
     const items = entry.items?.[plugin.name], out = items?.keptOut?.[tool] ?? 0, on = (items?.on[tool] ?? 0) - out, all = itemsOnWords(entry, plugin.name, tool);
-    return { fact: on > 0 ? fact(`${on} of ${items?.of[tool] ?? 0}`, all) : null, more: out ? all : undefined };
+    // Its hover names them (types.ts PluginItemsView onNames: "1 of 3 on: sql-reviewer (yours)"), as itemsOnWords where none are named.
+    const named = items?.onNames?.[tool]?.filter(each => !each.keptOut).map(each => (each.yours ? `${each.name} (yours)` : each.name));
+    const title = named?.length ? `${on} of ${items?.of[tool] ?? 0} on: ${andList(named.length > 3 ? [...named.slice(0, 3), `${named.length - 3} more`] : named)}` : all;
+    return { fact: on > 0 ? fact(`${on} of ${items?.of[tool] ?? 0}`, title) : null, more: out ? all : undefined };
   }
   const limits = (mark === 'absent' || mark === 'missing') && components ? limitsIn(tool, components) : [];
   const said = mark === 'waits' && !updatesRun() ? 'Waits for automatic updates' : mark === 'absent' ? undefined : markWords(mark, tool);
