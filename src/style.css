@@ -3270,7 +3270,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* What Turn N off skips (matrix.ts unusedBand): a long name gives way with "…" (its whole on hover), its button stays in reach. */
 .usage-scope { flex: 0 1 auto; min-width: 0; max-width: clamp(140px, 30cqi, 340px); overflow: hidden; text-overflow: ellipsis; color: var(--ink-soft); white-space: nowrap; }
 .band-act.usage-act { flex-wrap: wrap; justify-content: flex-end; row-gap: 0; }
-@container content (width < 960px) { .usage-band:has(.usage-scope) { grid-template-columns: auto minmax(205px, 1fr) minmax(0, auto); } }
+/* Narrower, the scope takes the room the lead leaves free, uncapped; with too little, the button wraps under it. */
+@container content (width < 960px) { .usage-band:has(.usage-scope) { grid-template-columns: auto minmax(205px, 1fr) minmax(0, auto); } .usage-scope { max-width: none; } }
 .usage-counted-toggle { display: inline-flex; align-items: center; gap: 1px;
   font-size: 12px; line-height: 16px; color: var(--accent-ink); white-space: nowrap; }
 .usage-more { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 2px; color: var(--ink-soft); }

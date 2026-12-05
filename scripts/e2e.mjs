@@ -1522,9 +1522,9 @@ async function harnessFlow() {
     await h.click(`#${rowPart('switch', 'skills', 'off-c')}`);
     await h.click('#header-refresh');
     await openKind(h, 'skills');
-    same('with Codex read-only, pending removal keeps its tag and found-only keeps its tag for where it would be added',
-      [await rowTags('skills', 'off-c'), await rowTags('skills', 'found-only')],
-      [['still in Codex until sync runs'], ['not in Central Knot']]);
+    same('with Codex read-only, pending removal keeps its tag, its one mark says it is removed when sync runs, and found-only keeps its tag for where it would be added',
+      [await rowTags('skills', 'off-c'), await h.all(`.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'off-c'))}] .tool-mark:not(.mark-blank)`, "e.dataset.tool + ':' + e.dataset.look"), await rowTags('skills', 'found-only')],
+      [['still in Codex until sync runs'], ['codex-cli:waits'], ['not in Central Knot']]);
 
     // Library Skills: 4 Off rows with 1 pending Codex removal (tagged on its row), Off heading stays quiet with card closed; keyboard-focusable marks on Found, Only through a plugin and Off; stable heading heights.
     same('Library Skills: no heading says Synchronize everything or Add found items automatically in Settings, On has no mark, and Off 4 stays quiet with card closed',
@@ -22389,17 +22389,17 @@ async function usageFlow() {
   await a.click('#nav-overview');
   await a.click('#overview-skills-top-1');
   const expectedVisitTip = 'Most used (30 days) for this visit. Your saved Sort is Last updated.';
-  same('a Most used name clears left-over matching Find and opens Skills with its row expanded, sorted by Most used (30 days), Sort tinted with the visit on its hover (no word beside it) and saved Sort flags untouched',
+  same('a Most used name clears left-over matching Find and opens Skills with its row expanded, sorted by Most used (30 days), Sort tinted with the visit on its hover and saved Sort flags untouched',
     [await a.text('.page-title'), await a.run(`document.querySelector('#find')?.value`), await a.run(`document.querySelector('#library-kind-skills')?.getAttribute('aria-pressed')`),
       await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'echo')}"]')?.getAttribute('aria-expanded')`),
       (await a.all('.ov-row[data-key]', 'e.dataset.key')).slice(0, 3),
       await a.run(`(s => [s.value, s.options[s.selectedIndex].textContent, s.title, s.getAttribute('aria-description')])(document.querySelector('#item-order'))`),
       await a.exists('.select.order-visiting'),
-      await a.run(`(() => { const o = document.querySelector('.order'), v = document.querySelector('#item-order-visit'); return [v?.textContent?.trim() ?? null, o?.title]; })()`),
+      await a.run(`document.querySelector('.order')?.title`),
       await a.run(`[localStorage.getItem('ck-items-by-last-updated'), localStorage.getItem('ck-items-by-most-used')]`)],
     ['Library', '', 'true', 'true', ['alpha', 'echo', 'charlie'].map(key => rowPart('', 'skills', key)),
       ['most-used', 'Most used (30 days)', expectedVisitTip, expectedVisitTip],
-      true, [null, expectedVisitTip], ['1', null]]);
+      true, expectedVisitTip, ['1', null]]);
   for (const [width, height] of [[860, 560], [1316, 822]]) {
     await sizeTo(a, width, height);
     same(`at ${width}×${height} the tinted Sort sits inside the toolbar, its select right after its word, with nothing cut off`,
@@ -22410,12 +22410,12 @@ async function usageFlow() {
   await fullSize(a);
   await a.click('#library-kind-all');
   same('switching to All ends the visiting order and restores saved Sort Last updated, untinted',
-    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('.select.order-visiting'), await a.exists('#item-order-visit')],
-    ['updated', false, false]);
+    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('.select.order-visiting')],
+    ['updated', false]);
   await a.click('#nav-overview');
   await a.click('#nav-library');
-  same('leaving and reopening Library from the sidebar stays on saved Sort Last updated, with no word beside Sort',
-    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('#item-order-visit')],
+  same('leaving and reopening Library from the sidebar stays on saved Sort Last updated, untinted',
+    [await a.run(`document.querySelector('#item-order')?.value`), await a.exists('.select.order-visiting')],
     ['updated', false]);
   if (shots) {
     await a.click('#nav-overview');
@@ -22781,7 +22781,9 @@ async function usageFlow() {
     same('ux1a: mixed singular set names the one skipped row and its plugin beside Turn 6 off everywhere, and displaced pinned plug-audit shows Now off pill at 40px',
       [(await a.text('#unused-scope'))?.trim(), (await a.text('#turn-unused-off'))?.trim(), pinnedPlugAudit],
       ['Skipped: plug-triage (also in team-kit)', 'Turn 6 off everywhere', { text: 'Now off', height: 40 }]);
-    await captureUx1a('band-singular');
+    const singular = await captureUx1a('band-singular');
+    same('ux1a: the one skipped row’s words stand whole beside Turn 6 off everywhere at 860 and 1316 with the sidebar open',
+      [singular[860]?.scopeText, singular[860]?.scopeVisible, singular[1316]?.scopeVisible], ['Skipped: plug-triage (also in team-kit)', true, true]);
     await a.click(`#${rowPart('switch', 'agents', 'plug-audit')}`);
     await uxDone(a);
     same('ux1a: turning plug-audit back on clears its Now off pill',

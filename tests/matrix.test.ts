@@ -739,13 +739,16 @@ test('Library and its Files view keep all tool marks, pin grouped What the marks
 test('On the Library an Off item’s row draws no struck marks, only what differs (a copy still to leave); a plugin’s item off in one tool keeps its struck mark; the key leaves Off out', () => {
   setRenderer(() => {});
   const plan = (over: Partial<NonNullable<LibraryFacts['plan']>>) => ({ orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: [], ...over });
-  // Off and in no tool; Off with Codex's folder still to go when sync runs; On, with its plugin's copy off in Copilot CLI.
+  // Off and in no tool; Off with Codex's folder still to go when sync runs, and the same where that removal is held (Codex's
+  // folder can't be written just now: still in Codex until sync runs); On, with its plugin's copy off in Copilot CLI.
   const nowhere = makeFact('off-one');
   const leaving = makeFact('leaving-one', { copies: { 'codex-cli': makeCopy('leaving-one') }, plan: plan({ remove: ['codex-cli'] }) });
+  const held = makeFact('held-one', { copies: { 'codex-cli': makeCopy('held-one') }, cannot: { 'codex-cli': 'Codex’s skills folder can’t be written.' }, plan: plan({ remove: ['codex-cli'] }) });
   const plugOff = makeFact('plug-off', {
     copies: { 'claude-cli': makeCopy('plug-off') }, plugin: { 'copilot-cli': { plugin: 'other-kit', marketplace: 'team', off: true } }, plan: plan({ current: ['claude-cli'] }),
   });
-  app.home = makeFiveToolHome([nowhere, leaving, plugOff], { 'off-one': makeItem('off-one', false), 'leaving-one': makeItem('leaving-one', false), 'plug-off': makeItem('plug-off', true) });
+  app.home = makeFiveToolHome([nowhere, leaving, held, plugOff],
+    { 'off-one': makeItem('off-one', false), 'leaving-one': makeItem('leaving-one', false), 'held-one': makeItem('held-one', false), 'plug-off': makeItem('plug-off', true) });
   unpin();
   openKind('skills');
   const tree = libraryTable() as unknown as FakeNode;
@@ -756,12 +759,31 @@ test('On the Library an Off item’s row draws no struck marks, only what differ
   const label = findAll(findAll(tree, el => el.attrs['data-key'] === 'skills-off-one')[0], el => el.className.split(/\s+/).includes('tool-marks'))[0]!.attrs['aria-label'];
   for (const name of ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode']) assert.ok(label?.includes(`${name}: no copy while it is off.`), `its label still names ${name}: ${label}`);
   assert.deepEqual(drawn('leaving-one'), [['codex-cli', 'waits']], 'the copy still to leave Codex keeps its glyph');
+  assert.deepEqual(drawn('held-one'), [['codex-cli', 'waits']], 'a held removal is drawn as its tag says it: removed when sync runs, not can’t take it');
   assert.deepEqual(drawn('plug-off').find(([tool]) => tool === 'copilot-cli'), ['copilot-cli', 'off'], 'a plugin’s item off in Copilot CLI keeps its struck mark');
   const foot = findAll(tree, el => el.className.split(/\s+/).includes('legend-foot'))[0]!;
   (findById(foot, 'mark-legend') as unknown as { ontoggle: (e: { currentTarget: { open: boolean } }) => void }).ontoggle({ currentTarget: { open: true } });
   const keyed = findAll(findById(libraryTable() as unknown as FakeNode, 'mark-legend-body'), el => el.className.split(/\s+/).includes('legend-item')).map(el => textOf(el));
   assert.deepEqual(keyed, ['Has a copy', 'Off there', 'Removed when sync runs']);
   (findById(libraryTable() as unknown as FakeNode, 'mark-legend') as unknown as { ontoggle: (e: { currentTarget: { open: boolean } }) => void }).ontoggle({ currentTarget: { open: false } });
+});
+
+test('Each (?) on an opened row’s tool line opens its own card: an Off agent Pi has a copy of its own of, as a skill', () => {
+  setRenderer(() => {});
+  const base = makeFiveToolHome([], {});
+  const fact = makeFact('reviewer', { copies: { 'pi-cli': makeCopy('reviewer', 'h-own') }, plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: [], ownCopy: ['pi-cli'] } });
+  app.home = { ...base, agents: { ...base.agents, tools: FIVE, items: [fact], library: { reviewer: makeItem('reviewer', false) } } } as HomeView;
+  unpin();
+  Object.assign(app, { page: 'library', libraryKind: 'agents', libraryView: 'list', outcome: undefined, busy: undefined });
+  openKind('agents');
+  findById(libraryTable() as unknown as FakeNode, 'open-agents-reviewer')!.click();
+  const tree = libraryTable() as unknown as FakeNode;
+  const piLine = findAll(tree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Pi')!;
+  const marks = findAll(piLine, el => el.classList.contains('info-mark'));
+  assert.deepEqual(marks.map(mark => [mark.attrs.id, textOf(findById(tree, mark.attrs['aria-describedby']!)!)]), [
+    ['line-info-agents-reviewer-pi-cli', 'It is left alone while the agent is off; before it is written over, a copy Central Knot doesn’t have yet is kept as a version.'],
+    ['line-info-agents-reviewer-pi-cli-2', 'Pi has no agents: this is a skill file, with no context, tool limits or model of its own.'],
+  ]);
 });
 
 test('domstub maps hyphenated data-* attributes to camelCase dataset keys', () => {
@@ -2979,11 +3001,12 @@ test('Notices popover uses quiet Dismiss text links inside .notice-actions for b
 });
 
 test('A Find hit’s button names its plugin with what its plan does and where: Set up for a mix of acts, else Install, Turn on or Put its items; Add to Central Knot for one already in its tool', async () => {
-  const { catalogInstallWords } = await import('../src/matrix.ts');
+  const { catalogInstallParts } = await import('../src/matrix.ts');
   const plan = (targets: HarnessId[], what: 'on' | 'add' = 'on') => ({ canRun: true as const, what, targets, tip: '' });
   // Claude Code has an installed copy that is off: the plan turns it on there (pluginstatus.ts catalogInstallPlan).
   const offInClaude = (tool: HarnessId) => tool === 'claude-cli';
-  const said = (from: Parameters<typeof catalogInstallWords>[1], turnsOn = (_: HarnessId) => false) => catalogInstallWords('audit-kit', from, turnsOn);
+  // The button's words: the plugin's name between the parts (catalogRow).
+  const said = (from: Parameters<typeof catalogInstallParts>[0], turnsOn = (_: HarnessId) => false) => catalogInstallParts(from, turnsOn).join('audit-kit');
   // A mix: Claude Code and Codex install it, Pi gets its items (the hover names which).
   assert.equal(said(plan(['claude-cli', 'codex-cli', 'pi-cli'])), 'Set up audit-kit in 3 tools');
   assert.equal(said(plan(['claude-cli', 'codex-cli']), offInClaude), 'Set up audit-kit in 2 tools', 'turned on in one, installed in the other');
@@ -6739,9 +6762,9 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
   const orderBar = (tree: FakeNode) => findNode(tree, el => el.classList.contains('order'))!;
   const rowKeys = (tree: FakeNode) => findAll(tree, el => el.classList.contains('ov-row')).map(el => el.dataset.key);
   const expectedVisitNote = 'Most used (30 days) for this visit. Your saved Sort is Last updated.';
-  /** While a visiting order holds: Sort's select tinted, its hover saying so, and no word beside Sort. */
-  const visiting = (tree: FakeNode) => [!!findNode(tree, el => el.classList.contains('order-visiting')), findById(tree, 'item-order')?.attrs.title, findById(tree, 'item-order-visit')];
-  const VISITING = [true, expectedVisitNote, undefined];
+  /** While a visiting order holds: Sort's select tinted, its hover saying so. */
+  const visiting = (tree: FakeNode) => [!!findNode(tree, el => el.classList.contains('order-visiting')), findById(tree, 'item-order')?.attrs.title];
+  const VISITING = [true, expectedVisitNote];
   const expectedFindVisitTip = 'Best match while Find has text; Most used (30 days) for this visit comes back when Find is cleared';
   const expectedFindSavedTip = 'Best match while Find has text; the Sort you chose comes back when Find is cleared';
   const homeA = makeUsageHome('/visiting-order-home-a');
@@ -6760,7 +6783,6 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     assert.equal(selectedOpt(tree1)?.value, 'most-used');
     assert.equal(textOf(selectedOpt(tree1)), 'Most used (30 days)');
     assert.ok(findNode(tree1, el => el.classList.contains('order-visiting')), '.order-visiting present while visiting');
-    assert.equal(findById(tree1, 'item-order-visit'), undefined, 'no "This visit" beside Sort: the tint and the hover say it');
     assert.equal(orderBar(tree1).attrs.title, expectedVisitNote);
     assert.equal(sel1.attrs.title, expectedVisitNote);
     assert.equal(sel1.attrs['aria-description'], expectedVisitNote);
@@ -6790,7 +6812,6 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     assert.equal(orderBar(whileFind).attrs.title, expectedFindVisitTip);
     assert.equal(findSel.attrs.title, undefined);
     assert.equal(findSel.attrs['aria-description'], undefined);
-    assert.equal(findById(whileFind, 'item-order-visit'), undefined);
     assert.equal(findNode(whileFind, el => el.classList.contains('order-visiting')), undefined);
     const findInput2 = findById(whileFind, 'find') as FakeNode & { oninput?: (e: unknown) => void };
     findInput2.oninput?.({ target: { value: '' } });
@@ -6803,7 +6824,6 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     findById(afterFindClear, 'library-kind-all')!.click();
     const onAll = drawLib();
     assert.equal(selectedOpt(onAll)?.value, 'updated');
-    assert.equal(findById(onAll, 'item-order-visit'), undefined);
     assert.equal(findNode(onAll, el => el.classList.contains('order-visiting')), undefined);
     assert.equal(orderBar(onAll).attrs.title, 'The order of the rows under each heading');
     assert.equal(findById(onAll, 'item-order')?.attrs.title, 'Sort by');
@@ -6811,7 +6831,7 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     findById(onAll, 'library-kind-skills')!.click();
     const backToSkills = drawLib();
     assert.equal(selectedOpt(backToSkills)?.value, 'updated');
-    assert.equal(findById(backToSkills, 'item-order-visit'), undefined);
+    assert.equal(findNode(backToSkills, el => el.classList.contains('order-visiting')), undefined);
 
     // Non-visiting Find keeps the standard saved-Sort tooltip.
     const findInputPlain = findById(backToSkills, 'find') as FakeNode & { oninput?: (e: unknown) => void };
@@ -6831,7 +6851,7 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     findById(viaArrow, 'library-kind-mcp')!.click();
     const afterArrowSwitch = drawLib();
     assert.equal(selectedOpt(afterArrowSwitch)?.value, 'updated');
-    assert.equal(findById(afterArrowSwitch, 'item-order-visit'), undefined);
+    assert.equal(findNode(afterArrowSwitch, el => el.classList.contains('order-visiting')), undefined);
 
     // 5. Exit 2 (leave Library): navigate to Overview and back to Library drops visiting order.
     showPage('overview');
@@ -6841,7 +6861,7 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     showPage('library');
     const afterLeave = drawLib();
     assert.equal(selectedOpt(afterLeave)?.value, 'updated');
-    assert.equal(findById(afterLeave, 'item-order-visit'), undefined);
+    assert.equal(findNode(afterLeave, el => el.classList.contains('order-visiting')), undefined);
 
     // 6. Exit 3 (openKind without order on same visit) drops visiting order.
     showPage('overview');
@@ -6850,7 +6870,7 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     openKind('skills');
     const afterPlainOpen = drawLib();
     assert.equal(selectedOpt(afterPlainOpen)?.value, 'updated');
-    assert.equal(findById(afterPlainOpen, 'item-order-visit'), undefined);
+    assert.equal(findNode(afterPlainOpen, el => el.classList.contains('order-visiting')), undefined);
 
     // 7. Exit 4 (user picks a Sort in #item-order): picking 'name' clears all three orderFlags and drops the visit.
     showPage('overview');
@@ -6862,17 +6882,15 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     pickSel.onchange?.({ target: pickSel });
     const afterPick = drawLib();
     assert.equal(selectedOpt(afterPick)?.value, 'name');
-    assert.equal(findById(afterPick, 'item-order-visit'), undefined);
     assert.equal(findNode(afterPick, el => el.classList.contains('order-visiting')), undefined);
     assert.deepEqual([bag.get('ck-items-by-most-used'), bag.get('ck-items-by-last-used'), bag.get('ck-items-by-last-updated')], [undefined, undefined, undefined]);
 
-    // 8. Already saved as Most used: no .order-visiting, no #item-order-visit, normal tooltips.
+    // 8. Already saved as Most used: no .order-visiting, normal tooltips.
     bag.set('ck-items-by-most-used', '1');
     showPage('overview');
     openKind('skills', { key: 'echo', order: 'most-used' });
     const alreadyMost = drawLib();
     assert.equal(selectedOpt(alreadyMost)?.value, 'most-used');
-    assert.equal(findById(alreadyMost, 'item-order-visit'), undefined);
     assert.equal(findNode(alreadyMost, el => el.classList.contains('order-visiting')), undefined);
     assert.equal(orderBar(alreadyMost).attrs.title, 'The order of the rows under each heading');
     assert.equal(findById(alreadyMost, 'item-order')?.attrs.title, 'Sort by');
@@ -6889,7 +6907,7 @@ test('visiting order from Most used names and arrow keeps saved Sort untouched, 
     app.home = homeB;
     const onHomeB = drawLib();
     assert.equal(selectedOpt(onHomeB)?.value, 'updated');
-    assert.equal(findById(onHomeB, 'item-order-visit'), undefined);
+    assert.equal(findNode(onHomeB, el => el.classList.contains('order-visiting')), undefined);
 
     // (b) Home A was on Library, switch to Home B (Overview), click Most used name in Home B -> Home B's first Library draw keeps askedOrder.
     app.home = homeA;
@@ -6982,8 +7000,8 @@ test('openKind with key and order clears left-over matching Find so visiting ord
     const orderedTree = drawLib();
     assert.equal((findById(orderedTree, 'find') as FakeNode & { value?: string })?.value, '');
     assert.equal(selectedOpt(orderedTree)?.value, 'most-used');
-    assert.deepEqual([!!findNode(orderedTree, el => el.classList.contains('order-visiting')), findById(orderedTree, 'item-order')?.attrs.title, findById(orderedTree, 'item-order-visit')],
-      [true, 'Most used (30 days) for this visit. Your saved Sort is Last updated.', undefined], 'Sort tinted, the visit on its hover, no word beside it');
+    assert.deepEqual([!!findNode(orderedTree, el => el.classList.contains('order-visiting')), findById(orderedTree, 'item-order')?.attrs.title],
+      [true, 'Most used (30 days) for this visit. Your saved Sort is Last updated.'], 'Sort tinted, the visit on its hover');
     assert.equal(findNode(orderedTree, el => el.dataset.key === 'skills-echo')?.attrs['aria-expanded'], 'true');
   } finally {
     nextSearch = undefined;

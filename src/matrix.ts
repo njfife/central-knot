@@ -457,14 +457,18 @@ const elId = (part: string, row: ItemRow | PluginRow, ...within: string[]) => pa
 const toolsHead = (id: string, card: string, itemCol?: string) => h(`p.details-tools-head${itemCol ? '.details-tools-head-cols' : ''}`, { 'data-info-block': true },
   'In each tool', infoMark(id, 'In each tool', card), itemCol ? h('span.details-tools-col-item', {}, itemCol) : null);
 
-/** A tool's status line inside an opened row: short labels with optional clickable (?) infoMark cards (shared by details and pluginDetails). */
+/**
+ * A tool's status line inside an opened row: short labels with optional clickable (?) infoMark cards (shared by details and
+ * pluginDetails), each its own: the line's first card keeps the line's id, any after it on the line takes its number ("-2").
+ */
 function toolLineEl(row: ItemRow | PluginRow, tool: Tool, parts: DetailPart[]) {
-  let shown = '';
+  let shown = '', cards = 0;
   const prefix = isPluginRow(row) ? 'line-info-plugin' : 'line-info';
   return h('span.details-tool-line', { 'data-info-block': true }, parts.flatMap(part => {
     const sep = shown ? (/[.!?]$/.test(shown) ? ' ' : ' · ') : null;
     shown = part.text;
-    return [sep, part.title ? h('span', { title: part.title }, part.text) : part.text, part.card ? infoMark(elId(prefix, row, tool), part.text, part.card) : null];
+    const id = part.card ? `${elId(prefix, row, tool)}${cards++ ? `-${cards}` : ''}` : '';
+    return [sep, part.title ? h('span', { title: part.title }, part.text) : part.text, part.card ? infoMark(id, part.text, part.card) : null];
   }));
 }
 
@@ -2590,20 +2594,18 @@ function catalogGroup(t: Table, hits: SearchHit[], { section = 'catalog', title 
 }
 /**
  * What a Find hit's button says, from its plan (pluginstatus.ts catalogInstallPlan, whose hover says it tool by tool): its one
- * act, naming the plugin, and where, as the words before the plugin's name and after it (catalogInstallWords joins them; the
- * button cuts a long name alone between them). In each tool the plan acts in, the click turns on a copy installed there but off
- * (`turnsOn`), installs the plugin where the tool takes plugins, or puts its items alone where it takes none: one act for all
- * says it, a mix says Set up. With no tool to act in, the plugin, already in a tool, is added to Central Knot.
+ * act, naming the plugin, and where, as the words before the plugin's name and after it ("Set up " and " in 6 tools"; catalogRow
+ * puts the name between them and cuts a long name alone). In each tool the plan acts in, the click turns on a copy installed
+ * there but off (`turnsOn`), installs the plugin where the tool takes plugins, or puts its items alone where it takes none: one
+ * act for all says it, a mix says Set up. With no tool to act in, the plugin, already in a tool, is added to Central Knot.
  */
-function catalogInstallParts(plan: ReturnType<typeof catalogInstallState>, turnsOn: (tool: HarnessId) => boolean): [before: string, after: string] {
+export function catalogInstallParts(plan: ReturnType<typeof catalogInstallState>, turnsOn: (tool: HarnessId) => boolean): [before: string, after: string] {
   if (!plan.canRun) return ['Install ', ''];
   if (!plan.targets.length) return ['Add ', ' to Central Knot'];
   const where = plan.targets.length > 1 ? `in ${plan.targets.length} tools` : `in ${toolNames[plan.targets[0]!]}`;
   const acts = new Set(plan.targets.map(tool => (turnsOn(tool) ? 'on' : takesPlugins(tool) ? 'install' : 'items')));
   return acts.size > 1 ? ['Set up ', ` ${where}`] : acts.has('on') ? ['Turn ', ` on ${where}`] : acts.has('install') ? ['Install ', ` ${where}`] : ['Put ', `’s items ${where}`];
 }
-/** A Find hit's button's words ("Set up audit-kit in 6 tools"): catalogInstallParts around the plugin's name. */
-export const catalogInstallWords = (plugin: string, plan: ReturnType<typeof catalogInstallState>, turnsOn: (tool: HarnessId) => boolean) => catalogInstallParts(plan, turnsOn).join(plugin);
 /**
  * An item of the group: its kind's mark; its name, a link to its plugin's page in its marketplace (openPlugin; Back returns to
  * Find's text and the rows revealed, both kept in the view); its file mark; its plugin and marketplace; its text's excerpt or its
@@ -3378,6 +3380,7 @@ const keyWords = {
   on: 'Has a copy', 'plugin-off': 'Off there', none: 'No copy',
   'will-sync': 'Gets a copy when sync runs next',
   taken: 'Edited, becomes the current version', 'deleted-by-hand': 'Deleted there; turns off when sync runs', leaving: 'Removed when sync runs',
+  // 'off-in-ck' names an Off item's tool with no copy; drawsMark never draws it, so the key never shows these words.
   'kept-out': 'Kept out', 'off-in-ck': 'Off: Central Knot keeps it', unseen: 'Left as it is (its line says why)', 'cannot-take': TOOL_STATE_WORDS.cannot,
   'with-plugin': 'Gets it with its plugin (its line installs it)',
   'another-way': 'Has it another way, not from Central Knot', switched: 'Switched off in its own settings',
@@ -3420,8 +3423,10 @@ function libraryMark(lib: LibraryPage, skill: ItemRow, tool: Tool, shortPaths = 
   const raw = lib.say.harnessLine(skill, item, tool, names[tool]);
   const line = (shortPaths && is === 'unseen' ? shortUnseen(skill.kind, tool, raw, skill.unseen?.[tool]) : raw) || 'No copy while it is off.';
   const words = `${names[tool]}: ${lowerLead(line)}`;
-  // Off: a harness with no copy while Central Knot keeps the item is off there.
-  const drawn = is === 'none' && inLibrary(item) ? { look: 'off' as const, key: 'off-in-ck' as const } : libraryMarks[is];
+  // Off: a harness with no copy while Central Knot keeps the item is off there (drawn blank: drawsMark; its words stay in the
+  // row's label). A removal still owed there that it can't make just now is drawn as its row's tag says it: removed when sync runs.
+  const drawn = is === 'none' && inLibrary(item) ? { look: 'off' as const, key: 'off-in-ck' as const }
+    : is === 'cannot' && skill.plan?.remove.includes(tool as HarnessId) ? libraryMarks.leaving : libraryMarks[is];
   // Loaded there, but that tool's own switch turns it off: a mark of its own, whoever set the switch (libraryrow.ts `switchedOff`).
   const switched = skill.switchedOff?.includes(tool) && drawn.look === 'on' ? { look: 'held' as const, key: 'switched' as const, glyph: 'circle-off' as IconName } : undefined;
   return { ...(switched ?? drawn), state: is, words };

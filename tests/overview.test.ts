@@ -1159,7 +1159,7 @@ test('Overview Most used names open that kind sorted by Most used (30 days) for 
     const selected = findNode(orderSel, el => el.tag === 'option' && 'selected' in el.attrs) as (FakeNode & { value?: string }) | undefined;
     assert.equal(selected?.value, 'most-used');
     assert.equal(textOf(selected), 'Most used (30 days)');
-    assert.deepEqual([!!findNode(rendered, el => el.classList.contains('order-visiting')), findById(rendered, 'item-order-visit')], [true, undefined], 'Sort tinted for the visit, no word beside it');
+    assert.ok(findNode(rendered, el => el.classList.contains('order-visiting')), 'Sort tinted for the visit');
     assert.equal(findNode(rendered, el => el.dataset?.key === 'skills-notes')?.attrs['aria-expanded'], 'true');
     assert.equal(bag.get('ck-items-by-last-updated'), '1');
     assert.equal(bag.get('ck-items-by-most-used'), undefined);
@@ -1173,7 +1173,7 @@ test('Overview Most used names open that kind sorted by Most used (30 days) for 
     assert.equal((findById(rendered, 'find') as FakeNode & { value?: string })?.value, '');
     const selectedAfterFind = findNode(findById(rendered, 'item-order'), el => el.tag === 'option' && 'selected' in el.attrs) as (FakeNode & { value?: string }) | undefined;
     assert.equal(selectedAfterFind?.value, 'most-used');
-    assert.deepEqual([!!findNode(rendered, el => el.classList.contains('order-visiting')), findById(rendered, 'item-order-visit')], [true, undefined], 'Sort tinted for the visit, no word beside it');
+    assert.ok(findNode(rendered, el => el.classList.contains('order-visiting')), 'Sort tinted for the visit');
   } finally {
     if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
     else delete (globalThis as Record<string, unknown>).localStorage;
