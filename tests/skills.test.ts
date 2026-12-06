@@ -666,7 +666,7 @@ test('Turned on over a different copy made by hand in one tool: History says tha
     await turnOn(box);
     const on = (await historyOf(box)).at(-1)!;
     const { item } = await seen(box);
-    assert.equal(librarySentence(on, libraryWords.skills, tools, item)?.text, 'Turned on: put in all 3 tools. Codex’s own copy was written over and kept as a version.');
+    assert.equal(librarySentence(on, libraryWords.skills, tools, item)?.text, 'Turned on in all 3 tools. Codex’s own copy was written over and kept as a version.');
     const use = (await historyActions(box)).find(action => action.event.id === on.id && action.label === 'Use codex-cli’s');
     assert.ok(use, 'History offers that version');
     await use!.run();
@@ -1233,7 +1233,7 @@ test('A switch set in a tool is left exactly as it is: the folder stays and the 
     assert.ok(undoIt, 'History offers Undo on Clear the switch');
     await undoIt!.run();
     assert.equal(isDisabled(box.context, await readSwitchFile(box.context, 'codex-cli'), target), true);
-    assert.equal(librarySentence((await historyOf(box)).at(-1)!, libraryWords.skills, tools)?.text, 'Undone: Codex’s own switch has it off again.');
+    assert.equal(librarySentence((await historyOf(box)).at(-1)!, libraryWords.skills, tools)?.text, 'Off again in Codex’s settings.');
     assert.equal((await historyActions(box)).some(action => action.event.kind === 'switched'), false, 'and that entry is done');
     // Cleared again, then switched off again by hand: that Clear's Undo is no longer offered, and if sent it changes nothing.
     await clearSwitch(box.context, box.tools, 'notes', 'codex-cli');

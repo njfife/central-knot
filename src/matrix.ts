@@ -4683,18 +4683,19 @@ export function skillsBrowser(more: (skill: ItemRow) => { where: Node[]; content
   const layout = filesLayout(t, skill, where);
   // Its whole text on hover too, for a pane too narrow to show it.
   const paneStatus = switchStatus(t, skill);
-  const pluginOnly = plugged(t).rows.length;
-  const listTitle = pluginOnly ? `Your ${plural(all.length, 'skill')} (${plural(pluginOnly, 'plugin-only skill')} ${pluginOnly === 1 ? 'stays' : 'stay'} in the Library).` : undefined;
+  const pluginOnly = plugged(t).rows.length, listLabel = pluginOnly ? `Skills (${all.length} of ${all.length + pluginOnly})` : `Skills (${all.length})`;
+  const listTitle = pluginOnly ? `${plural(pluginOnly, 'skill')} only through a plugin ${pluginOnly === 1 ? 'isn’t' : 'aren’t'} listed here: the Library lists ${pluginOnly === 1 ? 'it' : 'them'}.` : undefined;
   const listToggle = view.filesListOpen
     ? button({ variant: 'outline', size: 'small', icon: 'file-text', label: 'Show file', name: `Show file: ${skill.name ?? skill.key}`, id: 'files-list-toggle', attrs: { 'aria-expanded': 'true', 'aria-controls': 'skills-list' }, onclick: () => closeFilesList(true) })
-    : button({ variant: 'outline', size: 'small', icon: 'list', label: `Your skills (${all.length})`, id: 'files-list-toggle', attrs: { 'aria-expanded': 'false', 'aria-controls': 'skills-list', ...(listTitle ? { title: listTitle, 'aria-description': listTitle } : {}) }, onclick: openFilesList });
+    : button({ variant: 'outline', size: 'small', icon: 'list', label: listLabel, id: 'files-list-toggle', attrs: { 'aria-expanded': 'false', 'aria-controls': 'skills-list', ...(listTitle ? { title: listTitle, 'aria-description': listTitle } : {}) }, onclick: openFilesList });
   // The result and its Undo are in the window's header, as on the table; the list and the skill's pane below it.
   return h('div.page', {}, bands(t), h(`div.split.files-split${view.filesListOpen ? '.files-list-open' : ''}`, {},
     h('div.list-column', {},
       h('div.toolbar.list-toolbar.fit-bar', {}, button({ variant: 'ghost', size: 'small', icon: 'arrow-left', ...backWords(), id: 'files-back', collapse: true, onclick: backFromFiles }), h('div.find', {}, icon('search', 16, 'find-glyph'), find), listToggle),
-      // The header rides inside the list's scroll area, so it has the rows' exact width, gutter and columns.
+      // The header rides inside the list's scroll area, so it has the rows' exact width, gutter and columns. It counts the list as
+      // the toggle does, which shows only in narrow content.
       h('div.scroll.list-scroll', { id: 'skills-list' },
-        h('div.list-head', { 'aria-hidden': 'true' }, h('span', {}, 'Skill')),
+        h('div.list-head', listTitle ? { title: listTitle, 'aria-description': listTitle } : {}, h('span', {}, listLabel)),
         list)),
     h('section.detail-column', { id: 'skill-detail', 'aria-label': 'Skill details' },
       // The skill's own switch comes first, before its name, as on its row.
