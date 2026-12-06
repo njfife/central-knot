@@ -1,8 +1,8 @@
 // Profiles: named sets of items, switched in one click (here, from the status bar, or from the menu bar or tray icon). The list
 // shows each profile, `· N tools` where it applies to fewer than every managed tool, and which are in use, or while none is, the
 // one in use by match before (while Apply or recovery can act on it) else the one last switched to, `Changed` (profileplan.ts profileNow: it is titled, picked and named in the status bar `Everyday ·
-// changed`, and opened by default) (folding to a one-line picker under 880 px); the open profile shows a short header line with its full preview behind `(?)` when the card adds a
-// clause, a `Changes N / All M` switch and folded `Tools (…)` summary toggle with its `(?)` on one controls row (expanding `#pf-tools-panel` inside the sticky header, mutually exclusive with per-item `ownTools`),
+// changed`, and opened by default) (folding to a one-line picker under 880 px); the open profile shows a short header line (for a switch that lists rows, one count link a
+// group: countLinks) with a `(?)` only for what it doesn't say, a `Changes / All M` switch and folded `Tools (…)` summary toggle with its `(?)` on one controls row (expanding `#pf-tools-panel` inside the sticky header, mutually exclusive with per-item `ownTools`),
 // a `More` actions menu (`Rename`, `Delete…`), defaulting not-in-use profiles to a pinned Changes view that only shows (no box or Tools: ticks are All's) grouped `Turns on`, `Still loads` (each row's cell saying where, or its head where all share one place), `Turns off`, then the tools-only changes in a closed fold headed by the tools every row leaves, `Out of Pi`, else `Changes tools` (profileplan.ts CHANGE_GROUPS, changeHead), each head counting the rows that change as it says, its count a link in the header's line (`#profile-count-<group>`, which goes there: jumpTo) (unified `listedChanges`; an ordinary preview holds its rows still while open, moving a row a Refresh moves to its group and appending newly changing rows, a row that stopped changing reading "No change", and reconciling profile-wide tool edits via `reconcileToolsPin`; a changed profile's follows the live plan once Apply is offered: syncPin), Find with kind jumps, a closed fold (`#pf-found`, shown in All and during active Find) of items found in tools not in Central Knot yet (with a soft note while open and writable, file marks, shared Add/Choose…, inline `libraryCopyQuestion` surface `'profiles'`, and `unseen` refusal reasons), and every item it can tick under its kind, each with its description after its name, muted and cut where
 // room runs out (whole on the name's hover): the library's items, each ticked one with its own tools behind a button that says
 // where it isn't (ownTools: one row open at a time), and when `switchesPluginItems` is true each plugin's item
@@ -972,7 +972,7 @@ function countLinks(profile: Profile, plan: Plan, changed: boolean, groups: Retu
     ...links.flatMap(link => [link, ' · ']), mark ? h('span.pf-mark-keep', {}, last, mark) : last);
 }
 
-/** The open profile: its header (short line with `(?)` when the card adds a clause, `Changes N / All M` and folded `Tools (…)` controls row, primary action and `More` menu, plus `#pf-tools-panel` inside the header when expanded), setup step when empty, Find, and the items. */
+/** The open profile: its header (short line, or count links, with `(?)` only for what they don't say, `Changes / All M` and folded `Tools (…)` controls row, primary action and `More` menu, plus `#pf-tools-panel` inside the header when expanded), setup step when empty, Find, and the items. */
 function profileDetail(profile: Profile) {
   const all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged);
   if (profileState.changes && (profileState.changes.profileId !== profile.id || profileState.changes.home !== state.home!.home)) profileState.changes = undefined;
