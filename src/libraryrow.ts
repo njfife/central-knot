@@ -146,17 +146,19 @@ export interface LibraryRow {
 export const PLUGIN_FOLLOWS = 'Copies placed here follow the plugin’s updates; a change you make to it here makes it your own, no longer the plugin’s.';
 /**
  * The card behind In each tool (?) when a plugin supplies the row (matrix.ts details and pluginDetails), in short paragraphs: what its
- * Whole plugin box means and does (`noPlugins`: the home's tools that take no plugins, where a tick puts its items), what its This
- * <kind> switch does (`kind`: the column's word), and, where a line shows it (`withPlugin`), what With plugin means; a library row's
- * `shared` sentence first, then the row's special-scope `switchNotes` and other `notes`, each once.
+ * Whole plugin box means and does (`noPlugins`: the home's tools that take no plugins, where a tick puts its items); what its This
+ * <kind> switch does (`kind`: the column's word): where a line has the item's own switch in a tool that has the plugin (`switching`),
+ * that tool's own setting, and elsewhere a placement alone; where a line shows it (`withPlugin`), what With plugin means; a library
+ * row's `shared` sentence first, then the row's special-scope `switchNotes` and other `notes`, each once.
  */
-export function pluginToolsCard(plugin: string, about: { item: string; kind: string; noPlugins: readonly string[]; withPlugin?: boolean; shared?: string;
-  switchNotes?: readonly string[]; notes?: readonly string[] }): string[] {
-  const { item, kind, noPlugins, withPlugin, shared, switchNotes = [], notes = [] } = about;
+export function pluginToolsCard(plugin: string, about: { item: string; kind: string; noPlugins: readonly string[]; withPlugin?: boolean; switching?: boolean;
+  shared?: string; switchNotes?: readonly string[]; notes?: readonly string[] }): string[] {
+  const { item, kind, noPlugins, withPlugin, switching, shared, switchNotes = [], notes = [] } = about;
   const there = noPlugins.length ? ` (in ${andList([...noPlugins])}: its items are there, following it)` : '';
   const whole = `Whole plugin: a ticked box means ${plugin} is in that tool and on${there}. Tick installs it${noPlugins.length ? ' or puts its items' : ''} there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.`;
-  const alone = `This ${kind}: the switch puts only ${item} in that tool or takes it out; a copy put in alone follows ${plugin}’s updates, and a change you make to it there makes it your own.`;
-  const lines = [shared ?? '', whole, alone, withPlugin ? 'With plugin: that tool loads it only with the whole plugin.' : '', ...switchNotes, ...notes].filter(Boolean);
+  const own = switching ? `This ${kind}, where ${plugin} is installed: the switch turns ${item} on or off in that tool’s own settings; the plugin’s files stay as they are.` : '';
+  const alone = `This ${kind}${switching ? ', elsewhere' : ''}: the switch puts only ${item} in that tool or takes it out; a copy put in alone follows ${plugin}’s updates, and a change you make to it there makes it your own.`;
+  const lines = [shared ?? '', whole, own, alone, withPlugin ? 'With plugin: that tool loads it only with the whole plugin.' : '', ...switchNotes, ...notes].filter(Boolean);
   return lines.filter((line, at) => lines.indexOf(line) === at);
 }
 

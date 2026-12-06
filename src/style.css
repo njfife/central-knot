@@ -1116,6 +1116,9 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 .pane-header-switched > .pane-title { flex: 1 1 auto; }
 .detail-switch { flex: none; display: flex; }
 .pane-title h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
+/* A plugin's item's name with its plugin's tag beside it (matrix.ts skillsBrowser), the tag shortening first. */
+.pane-title-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.pane-title-line > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .pane-title p { font-size: 12px; line-height: 16px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .detail-actions { display: flex; align-items: center; gap: 12px; margin-left: 16px; white-space: nowrap; }
 .detail-scroll { display: flex; flex-direction: column; gap: 24px; padding: 12px var(--pad-end) 12px 16px; user-select: text; }
@@ -2642,7 +2645,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .line-box:focus-visible > .cell-button { outline: 2px solid var(--focus); outline-offset: 1px; }
 .line-box:disabled { color: var(--ink-faint); cursor: default; }
 .line-box:disabled > .cell-button { opacity: .6; }
-/* Uninstall… beside it, in the same link colour, red under the pointer or focus. */
+/* Uninstall… after it, a dot between them so it never reads as the box's word, in the same link colour, red under the pointer or focus. */
+.line-cell > .meta-dot { margin: 0; }
 .line-cell .plugin-uninstall { height: auto; padding: 0; color: var(--accent-ink); }
 .line-cell .plugin-uninstall:is(:hover, :focus-visible):not(:disabled) { color: var(--danger); }
 /* A cell's word, its card on hover, a click or Enter (matrix.ts itemCell, wholeCell): With plugin, Plugin off, or the dash. */

@@ -51,7 +51,7 @@ import { readFlag, writeFlag } from './flags.ts';
 import { addLabel, asksWhichCopy, canAdd, copiesDiffer, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, isObservedOpenCodeReader, readersNow, switchDrawn, tabToolSwitch, TOOL_STATE_WORDS, toolSwitch, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
 import { copilotClearName, libraryPages, type LibraryPage } from './librarypages.ts';
 import { versionList, type VersionText } from './versionlist.ts';
-import { aloneTools, itemKey, listed, wantedIn, type ItemKind, type LibraryItem, type Version } from './library.ts';
+import { aloneId, aloneTools, itemKey, listed, wantedIn, type ItemKind, type LibraryItem, type Version } from './library.ts';
 import { fileButton, filePanel, itemFile, keepOpenFile, namesMarked, setFile, settleFileBox, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
 import { keptBack } from './clickplan.ts';
 import { addedUndo, entriesNow } from './historyactions.ts';
@@ -61,10 +61,10 @@ import { pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
 import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readPluginDetail, resultKey, resultOn, shownDetail, turnFromLine, viewCurrent, wantView, type LineAim, type PluginTarget } from './pluginstate.ts';
 import { boxLook, pluginTitle, uninstallControl } from './pluginparts.ts';
-import { lineControl, placesAloneAfterUninstall, placeWhole, type LineControl, type LineFacts } from './pluginline.ts';
+import { lineControl, placesAloneAfterUninstall, type LineControl, type LineFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, ownSwitch, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
-import { cantInstallAgain, copyOff, inUseIn, itemsAllIn, loadsKind, noSingleSwitch, pageOfPart, partOfPage, stateOf, waitsToMove } from './pluginstatus.ts';
+import { cantInstallAgain, copyOff, inUseIn, itemsAllIn, loadsKind, noSingleSwitch, pageOfPart, partOfPage, partWords, stateOf, waitsToMove } from './pluginstatus.ts';
 import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
@@ -100,12 +100,14 @@ const tagOf = (look: string, title: string, face: Child[], opens?: { id: string;
  * Plugins page's view lists it from `source`, else by its marketplace's name), the source to open it at and the tag's hover; else none.
  */
 function pagesOf(plugin: string, marketName: string, source?: string) {
-  const installs = (state.home?.pluginItems ?? []).filter(install => install.plugin === plugin && install.marketName === marketName);
-  const from = source ?? installs.find(install => install.listed)?.source, versions = new Set(installs.map(install => install.version));
+  const installs = installsOf(plugin, marketName), from = source ?? installs.find(install => install.listed)?.source, version = sharedVersion(installs);
   if (!installs.some(install => install.listed) && !listingOf(plugin, marketName, from)) return undefined;
-  const version = versions.size === 1 ? [...versions][0] : undefined;
   return { title: `${plugin}${version ? ` ${version}` : ''}, from ${marketName}. Opens its page.`, open: () => openPlugin({ source: from, plugin, marketplace: marketName }) };
 }
+/** A plugin's installs in the home on screen, every tool's. */
+const installsOf = (plugin: string, marketName: string) => (state.home?.pluginItems ?? []).filter(install => install.plugin === plugin && install.marketName === marketName);
+/** The version every one of a plugin's installs has ('' where none says one), or undefined where they differ. */
+const sharedVersion = (installs: InstalledPlugin[]) => { const versions = new Set(installs.map(install => install.version ?? '')); return versions.size > 1 ? undefined : [...versions][0] ?? ''; };
 
 // ---------- What a plugin installed whole brings (pluginrows.ts) ----------
 /** A table's plugin rows for the home on screen, every kind's together by name (itemrow.ts byName), and the installs whose copy couldn't be read, once each. */
@@ -134,15 +136,16 @@ const cantSwitchHere = (item: PluginItemAt) => cantSwitch(item) ?? (state.home ?
 /**
  * The item's switch in one tool, in an opened row, where a click changes only this item there (pluginline.ts): on or off, applied
  * at once, with the tool's own switch for one item or (a skill in Claude Code) the whole plugin's, which its line says first.
- * `row`: the row it is drawn in, whose kind, key and ids it takes; `byTool`: as switchPluginItem's.
+ * `row`: the row it is drawn in, whose kind, key and ids it takes; `byTool`: as switchPluginItem's; `also`: what its click does
+ * besides, said after (pluginLine offReaches: a whole plugin's Off in the Library from the last tool it is in use in).
  */
-function pluginItemSwitch(item: PluginItemAt, row: ItemRow | PluginRow, byTool = false) {
+function pluginItemSwitch(item: PluginItemAt, row: ItemRow | PluginRow, byTool = false, also = '') {
   const id = elId('enable', row, item.tool);
   const on = itemOn(item);
   const why = cantSwitchHere(item);
   return h('span.tool-switch', {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, on ? 'On' : 'Off'),
     // A plugin item's own switch writes no kind's record: the home's gate (cantSwitchHere asks it too).
-    toggle({ on, label: pluginItemLabel(item), disabled: why ?? writeOff(homeStops()), onchange: () => switchPluginItem(item, row, byTool), id }));
+    toggle({ on, label: also ? `${pluginItemLabel(item)} ${sentence(also)}.` : pluginItemLabel(item), disabled: why ?? writeOff(homeStops()), onchange: () => switchPluginItem(item, row, byTool), id }));
 }
 /**
  * A plugin's item's switch in its tool, in words: its state there, then what a click does (pluginswitch.ts clickWords) or why it
@@ -152,16 +155,18 @@ const pluginItemLabel = (item: PluginItemAt) => `${item.name} in ${names[item.to
 
 /** The tools a plugin is installed in, each with its version where they differ: "Claude Code 0.4.1 and Copilot CLI 0.5.0". */
 function installedIn(installs: InstalledPlugin[]) {
-  const one = new Set(installs.map(install => install.version)).size === 1;
+  const one = sharedVersion(installs) !== undefined;
   return andList([...installs].sort((first, second) => byToolOrder(first.tool, second.tool)).map(install => `${names[install.tool]}${!one && install.version ? ` ${install.version}` : ''}`));
 }
+/** For In each tool (?): each tool's version of a plugin, where they differ ("release-helper: Claude Code 0.4.1 and Copilot CLI 0.5.0."). */
+const versionsNote = (plugin: string, installs: InstalledPlugin[]) => (sharedVersion(installs) === undefined ? `${plugin}: ${installedIn(installs)}.` : undefined);
 /**
  * A plugin a library row's tag can't name, in one line (details: one a tool has the item through, other than the plugin its own link
  * names): "varo-risk 1.10.0 · in Claude Code and Copilot CLI · Its page" (a link, to look: each act is on its tool's line), each
  * tool's version where they differ.
  */
 function pluginStrip(plugin: string, marketName: string, installs: InstalledPlugin[], id: string) {
-  const versions = new Set(installs.map(install => install.version)), one = versions.size === 1 ? [...versions][0] : undefined, page = pagesOf(plugin, marketName);
+  const one = sharedVersion(installs), page = pagesOf(plugin, marketName);
   const link = page ? [h('button.inline-link', { type: 'button', id, onclick: (event: Event) => { event.stopPropagation(); page.open(); } }, 'Its page')] : [];
   const parts: Child[] = [`${plugin}${one ? ` ${one}` : ''}`, installs.length ? `in ${installedIn(installs)}` : 'installed in no tool here', ...link];
   return h('p.details-limits.details-note.details-part.plugin-strip', {}, icon('puzzle', 12, 'tone-muted'),
@@ -196,13 +201,16 @@ const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?
 
 /**
  * A tool's line on a plugin's item (pluginline.ts lineControl), in two cells: Whole plugin (wholeCell: the plugin's box there, as its
- * page draws it, whose click is the line's whole-plugin act, and Uninstall… where the tool has it installed whole: lineUninstall, its
- * question drawn under the line) and This <kind> (itemCell: the item's switch, Put only's Off switch, or a word with its card); between
- * them only what its click is doing, Copilot CLI's same-name servers and the reload step; then its result with its Undo (resultLine:
- * pluginstate.ts LineResult). Every box waits its turn in the page's list (turnFromLine). On a tool's tab (`t.tool`) every line acts on
- * the tool it names alone, as in the Library, but for one thing: a whole plugin's Off (a `turn`, or a whole-plugin switch) is applied
- * at once by that tool's own setting (switchPluginItem `byTool`). `t`: the table a plugin's row is drawn in, whose details a placement
- * keeps open (keepOpenAcross: Put only, Put all here).
+ * page draws it, whose click is the line's whole-plugin act, or read-only where no click there turns the plugin, and Uninstall… after
+ * it where the tool has it installed whole: lineUninstall, its question drawn under the line) and This <kind> (itemCell: the item's
+ * switch, Put only's Off switch, or a word with its card); between them only what its click is doing, Copilot CLI's same-name servers
+ * and the reload step; then its result with its Undo (resultLine: pluginstate.ts LineResult). Every box waits its turn in the page's
+ * list (turnFromLine), and the focus it had goes to its result (toResult). On a tool's tab (`t.tool`) every line acts on the tool it
+ * names alone, as in the Library, but for one thing: a whole plugin's Off (a `turn`, or a whole-plugin switch) is applied at once by
+ * that tool's own setting (switchPluginItem `byTool`). `t`: the table a plugin's row is drawn in, whose details a placement keeps open
+ * (keepOpenAcross: Put only, Put all items here). For the row's In each tool (?) card (pluginToolsCard): its notes (`switchNote`,
+ * `claudeNote`, `reachNote`), and what its This <kind> cell holds (`loadedWhole`, `switching`); `turnsWhole`: a click on it
+ * turns the whole plugin there (pluginrows.ts handledWhere).
  */
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t?: Table) {
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
@@ -248,7 +256,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const parts: DetailPart[] = [...(busy ? [{ text: busy }] : byNameNote ? [{ text: 'Same-name servers', card: byNameNote }] : []), ...(!result && reload ? [{ text: reload }] : [])];
   // A placement on a plugin's own row gives its items rows of their own: the details stay open on its item's (keepOpenAcross).
   const press = (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only']) => () => turnFromLine(aim(act, only),
-    toResult(row, facts.tool, elId(pressed, row, facts.tool), act === 'place' && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool, pressed) : undefined));
+    act === 'place' && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool, pressed) : undefined, toResult(row, facts.tool, elId(pressed, row, facts.tool)));
   const claudeNote = control.uninstallTitle;
   // Uninstall… is short in its cell; its name and hover say which plugin, from which tool, and Claude Code's whole-plugin note.
   if (uninstall) {
@@ -257,125 +265,166 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     uninstall.setAttribute('title', [full, claudeNote].filter(Boolean).join(' '));
     if (claudeNote) uninstall.setAttribute('aria-description', claudeNote);
   }
-  const cell: LineCell = { row, facts, asked, control, press, off, busy, uninstall };
+  // The Library's Off from the last tool the plugin is in use in, by its box or (a plugin that is this item alone) its switch, also
+  // takes its items placed alone in other tools out: said before the click, and in the card.
+  const reach = (control.control === 'button' && control.act === 'keep-out') || (!!whole && !t?.tool && itemOn(activeSwitch!)) ? offReaches(facts) : '';
+  const cell: LineCell = { row, facts, asked, control, press, off, busy, uninstall, reach };
+  const there = names[facts.tool];
   const switchNote = whole
-    ? `${names[facts.tool]}’s switch turns ${whole.replace(` in ${names[facts.tool]}`, '')}${facts.parts?.commands ? `, with its ${plural(facts.parts.commands, 'command')}` : ''}.`
+    ? `${there}’s switch turns ${whole.replace(` in ${there}`, '')}${facts.parts?.commands ? `, with its ${plural(facts.parts.commands, 'command')}` : ''}.`
     : byNameNote;
   return {
     parts, result, question, whole: wholeCell(cell), item: itemCell(cell, t), plugin: facts.plugin, switchNote, claudeNote,
+    reachNote: reach ? `${whole ? `Switching ${name} off in ${there}` : `Unticking ${there}’s box`} turns ${facts.plugin} off there; ${reach}.` : undefined,
     // A word under This <kind> that says the tool loads it only with the whole plugin (itemCell): the In each tool (?) card says what it means.
     loadedWhole: !!facts.through && control.control !== 'switch' && !ownSwitch(facts.through),
+    switching: control.control === 'switch' && !!facts.through && ownSwitch(facts.through),
+    turnsWhole: control.control === 'turn' || !!whole,
   };
 }
-/** What a tool's line's two cells are drawn from (pluginLine): its facts, as lineControl was asked them (`asked`), its control, its acts' press, and why they can't be pressed now. */
+/**
+ * What a tool's line's two cells are drawn from (pluginLine): its facts, as lineControl was asked them (`asked`), its control, its acts'
+ * press, why they can't be pressed now, and what the Library's Off there also turns off (`reach`: offReaches).
+ */
 interface LineCell {
-  row: ItemRow | PluginRow; facts: LineFact; asked: LineFacts; control: LineControl; off: boolean | string; busy?: string; uninstall: HTMLElement | null;
+  row: ItemRow | PluginRow; facts: LineFact; asked: LineFacts; control: LineControl; off: boolean | string; busy?: string; uninstall: HTMLElement | null; reach: string;
   press: (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only']) => () => void;
 }
 
+/** The Whole plugin box's verb where it puts a plugin's items in a tool that takes no plugins. */
+const PUT_ALL = 'Put all items here';
 /**
- * A tool's Whole plugin cell (pluginLine): the plugin's box there (wholeBox), whose click is the line's act on the whole plugin
- * (turnFromLine, or on a tab its turn by the tool's own setting), Uninstall… beside it where the tool has it installed whole; a dash
- * where nothing can be done for the plugin there, its reason on its card; no box where the line has no act on the plugin (an item
- * with a switch of its own, a copy that lacks it, an item that tool loads from no plugin, or the plugin's reading still to come).
+ * A tool's Whole plugin cell (pluginLine): the plugin's box there (wholeBox), as its page draws it. Its click is the line's act on the
+ * whole plugin (turnFromLine, or on a tab its turn by the tool's own setting), its hover what that does and, in the Library from the
+ * last tool the plugin is in use in, what its untick also turns off (`reach`). Where the tool has the plugin and no click there turns
+ * it (an item with a switch of its own, a copy that lacks the item, a listing that isn't here or can't be told), the same box drawn
+ * read-only, ticked while it is on, its hover saying what does act there (actsThere); a tool that takes no plugins with its items
+ * there, ticked or some (itemsThereBox). Uninstall… after it, set apart by a dot, where the tool has it installed whole. A dash, its
+ * reason on its card, where the tool lacks the plugin and nothing can be done for it there, or loads no such item from a plugin
+ * (notLoaded); nothing while the plugin's reading is still to come.
  */
-function wholeCell({ row, facts, control, press, off, busy, uninstall }: LineCell): HTMLElement {
-  const where = names[facts.tool], plugin = facts.plugin, through = facts.through, version = (through?.install ?? facts.installed)?.version;
-  const named = `${plugin}${version ? ` ${version}` : ''} in ${where}`, lacks = `${plugin} isn’t installed in ${where}.`, takesNone = `${where} takes no plugins.`;
+function wholeCell(cell: LineCell): HTMLElement {
+  const { row, facts, control, press, off, busy, uninstall, reach } = cell;
+  const where = names[facts.tool], plugin = facts.plugin, through = facts.through, has = through?.install ?? facts.installed;
+  const lacks = `${plugin} isn’t installed in ${where}.`, takesNone = `${where} takes no plugins.`;
+  // Where the tool has it, its box's hover says first its state there, with its version there.
+  const standing = has ? `${plugin}${has.version ? ` ${has.version}` : ''} in ${where}: ${has.off ? 'installed, turned off' : 'on'}.` : '';
   const id = (pressed: 'line' | 'line-all') => elId(pressed, row, facts.tool), why = busy ?? off;
   const dash = (reason: string) => infoMark(elId('line-why', row, facts.tool), `${plugin} in ${where}`, reason, { face: lookOf('cannot'), look: 'line-word' });
   let box: HTMLElement | null = null;
   if (control.control === 'turn' && through) {
-    box = wholeBox(id('line'), through.install.off ? 'unticked' : 'ticked', `${named}: ${through.install.off ? 'installed, turned off' : 'on'}. ${control.title}`,
+    box = wholeBox(id('line'), through.install.off ? 'unticked' : 'ticked', `${standing} ${control.title}`,
       () => switchPluginItem(through, row, true), busy ?? cantSwitchHere(through) ?? writeOff(homeStops()));
   } else if (control.control === 'button' && control.only) {
     // Beside Put only <item> here, the whole plugin's act where there is one (pluginline.ts LineControl `alt`), else why there is none.
     const alt = control.alt, act = alt?.act ?? 'place';
-    if (alt) box = wholeBox(id('line-all'), 'unticked', `${act === 'install' ? lacks : takesNone} ${alt.title}`, press(act, 'line-all'), why, act === 'install' ? 'Install' : 'Put all here');
+    if (alt) box = wholeBox(id('line-all'), 'unticked', `${act === 'install' ? lacks : takesNone} ${alt.title}`, press(act, 'line-all'), why, act === 'install' ? 'Install' : PUT_ALL);
     else if (typeof facts.box === 'object' && facts.box.off) box = dash(facts.box.off);
+    else if (notLoaded(facts)) box = dash(notLoadedWhy(facts, nameOf(row)));
   } else if (control.control === 'button') {
     const { act, title } = control;
-    const [state, lead, verb] = act === 'keep-out' ? ['ticked', `${named}: on.`] as const : act === 'let-in' ? ['unticked', `${named}: installed, turned off.`] as const
-      : act === 'install' ? ['unticked', lacks, 'Install'] as const : ['unticked', takesNone, 'Put all here'] as const;
-    box = wholeBox(id('line'), state, `${lead} ${title}${act === 'keep-out' ? offReaches(facts) : ''}`, press(act, 'line'), why, verb);
+    const [shown, lead, verb] = act === 'keep-out' ? ['ticked', standing] as const : act === 'let-in' ? ['unticked', standing] as const
+      : act === 'install' ? ['unticked', lacks, 'Install'] as const : ['unticked', takesNone, PUT_ALL] as const;
+    box = wholeBox(id('line'), shown, `${lead} ${title}${reach ? ` ${sentence(reach)}.` : ''}`, press(act, 'line'), why, verb);
   } else if (!takesPlugins(facts.tool) && typeof facts.box === 'object' && facts.box.ticked && !facts.box.off && !facts.dropped) {
     // Its items are there (on a plugin's own row, whose item isn't): ticked, or some of them; it unticks on the plugin's page.
-    const some = !!facts.entry && !itemsAllIn(facts.entry, plugin, facts.tool);
-    box = wholeBox(id('line'), some ? 'some' : 'ticked', `${some ? 'Some of ' : ''}${plugin}’s items are in ${where}, following the plugin.`);
-  } else if (control.control === 'none' && control.sentence && !facts.installed && !notLoaded(facts)) {
-    // Where the tool has it, its card says so first, with its version there, as a box's hover does.
-    const there = through ? `${named}: ${through.install.off ? 'installed, turned off' : 'on'}.` : '';
-    box = dash([there, control.sentence, control.title].filter(Boolean).map(text => (/[.!?]$/.test(text!) ? text : `${text}.`)).join(' '));
-  }
-  return h('span.line-cell.line-cell-whole', {}, box, uninstall);
+    box = itemsThereBox(id('line'), facts);
+  } else if (has) {
+    box = wholeBox(id('line'), has.off ? 'unticked' : 'ticked', [standing, actsThere(cell)].filter(Boolean).join(' '));
+  } else if (control.control === 'none' && control.sentence && !notLoaded(facts)) {
+    box = dash(asSentences(control.sentence, control.title));
+  } else if (notLoaded(facts)) box = dash(notLoadedWhy(facts, nameOf(row)));
+  return h('span.line-cell.line-cell-whole', {}, box, box && uninstall ? h('span.meta-dot', { 'aria-hidden': 'true' }, '·') : null, uninstall);
+}
+/**
+ * What acts on a plugin a tool has where no click on its line turns it (wholeCell's read-only box), in words: the item's own switch
+ * (that item alone) or a whole-plugin switch, or why the plugin can't be turned there from here (the line's `none` sentence), and
+ * Uninstall… where it is offered.
+ */
+function actsThere({ row, facts, control, uninstall }: LineCell): string {
+  const through = facts.through, kind = thisKind(kindOf(row));
+  const switched = control.control === 'switch' && through && !cantSwitchHere(through)
+    ? (wholeTurn(through) ? `This ${kind}’s switch turns the whole plugin off there.` : `This ${kind}’s switch turns ${nameOf(row)} alone on or off there.`) : '';
+  return asSentences(switched, through && control.control === 'none' ? asSentences(control.sentence, control.title) : '',
+    uninstall && !uninstall.hasAttribute('disabled') ? `Uninstall… removes it from ${names[facts.tool]}.` : '');
+}
+/** Sentences joined, each ended with a stop where it has none, empty ones left out. */
+const asSentences = (...texts: (string | undefined)[]) => texts.filter(Boolean).map(text => (/[.!?]$/.test(text!) ? text : `${text}.`)).join(' ');
+/** A tool that takes no plugins with a plugin's items there (its box on the plugin's page ticked): its box ticked, or some, read-only; it unticks on the plugin's page. */
+function itemsThereBox(id: string, facts: LineFact) {
+  const some = !!facts.entry && !itemsAllIn(facts.entry, facts.plugin, facts.tool);
+  return wholeBox(id, some ? 'some' : 'ticked', `${some ? 'Some of ' : ''}${facts.plugin}’s items are in ${names[facts.tool]}, following the plugin.`);
 }
 /** Whether a tool that takes plugins loads no item of this kind from a plugin, and has none of it (pluginline.ts install: Codex and an agent). */
 const notLoaded = (facts: LineFacts) => takesPlugins(facts.tool) && !loadsKind(facts.tool, facts.kind) && !facts.through && !facts.installed;
+/** Why a Whole plugin cell has no box where the tool loads no such item from a plugin (notLoaded). */
+const notLoadedWhy = (facts: LineFacts, item: string) =>
+  `${facts.plugin} isn’t installed in ${names[facts.tool]}, and ${names[facts.tool]} doesn’t load a plugin’s ${partWords[facts.kind][1]}, so installing it there wouldn’t bring ${item}.`;
 /** A box's face in the plugin page's look (pluginparts.ts boxLook). */
 const lookOf = (shown: Parameters<typeof boxLook>[0]) => { const { look, glyph } = boxLook(shown); return h(`span.cell-button.cell-box.${look}`, { 'aria-hidden': 'true' }, glyph()); };
 /**
- * The Whole plugin box on a tool's line, in the plugin page's look: a checkbox named by its state there and what a click does
- * (`words`, its hover too), with its verb inside it (Install, Put all here), so a click on either acts; `act`: its click, none where
- * the line has none; `off`: why it can't be clicked now, its hover then.
+ * The Whole plugin box on a tool's line, in the plugin page's look: a checkbox named by its verb (Install, Put all items here), drawn
+ * inside it so a click on either acts, its state there and what a click does (`words`, its hover); `act`: its click, none where the
+ * line has none (drawn disabled: read-only); `off`: why it can't be clicked now, its hover then.
  */
 function wholeBox(id: string, shown: 'ticked' | 'some' | 'unticked', words: string, act?: () => void, off: boolean | string = false, verb?: string) {
-  return h('button.line-box', { type: 'button', id, role: 'checkbox', 'aria-checked': shown === 'some' ? 'mixed' : String(shown === 'ticked'), 'aria-label': words, title: words,
+  return h('button.line-box', { type: 'button', id, role: 'checkbox', 'aria-checked': shown === 'some' ? 'mixed' : String(shown === 'ticked'), 'aria-label': verb ? `${verb}. ${words}` : words, title: words,
     disabled: !act || !!off, ...whyOff(off), onclick: (event: Event) => { event.stopPropagation(); if (act && !off) act(); } },
   lookOf(shown), verb ? h('span.line-box-verb', {}, verb) : null);
 }
 /**
- * What the Library's untick of a plugin's box in the last tool it is on in does besides, said before the click: that untick turns the
- * plugin Off (marketplaces.ts turn turnedEntry: the record On, and every other tool that uses it kept out of it), which turns its items
- * placed alone in other tools off too (`offAll`): those tools, and apart those whose placed copy is off already. '' otherwise.
+ * What the Library's Off of a plugin in the last tool it is in use in does besides, as a clause said before the click (its box's or
+ * whole-plugin switch's hover, and the card): that Off turns the plugin Off (marketplaces.ts turn turnedEntry: the record On, and every
+ * other tool that uses it kept out of it), which takes its items placed alone in other tools out too (`offAll`): those tools, and apart
+ * those whose placed copy is off already (library.ts wantedIn). '' where it reaches no other tool.
  */
 function offReaches(facts: LineFact): string {
   const record = facts.entry?.switches?.[facts.plugin]?.entry, tools = market.view?.tools ?? [];
   if (!facts.entry || !record?.on || !tools.filter(each => inUseIn(facts.entry!, facts.plugin, each)).every(each => each === facts.tool || record.except.includes(each))) return '';
   const placed = aloneTools(record.alone).filter(each => each !== facts.tool && tools.includes(each));
-  const onThere = (tool: HarnessId) => (record.alone?.[tool] ?? []).some(id => {
-    const at = id.indexOf(':'), item = state.home?.[pageOfPart[id.slice(0, at) as ItemKind]]?.library[id.slice(at + 1)];
-    return !!item && wantedIn(item, tool);
-  });
+  const onThere = (tool: HarnessId) => (['skill', 'agent', 'mcp'] as const).some(kind => Object.values(state.home?.[pageOfPart[kind]]?.library ?? {})
+    .some(item => !!record.alone?.[tool]?.includes(aloneId(kind, item.key)) && wantedIn(item, tool)));
   const on = placed.filter(onThere), already = placed.filter(tool => !on.includes(tool));
-  if (!placed.length) return '';
-  return ` It goes off everywhere${on.length ? `, and its items placed alone in ${toolsInWords(on)} go off too` : ''}${already.length ? `; this also affects its items placed alone in ${toolsInWords(already)}, off there already` : ''}.`;
+  return [on.length ? `its items placed alone in ${toolsInWords(on)} go off too` : '',
+    already.length ? `${on.length ? 'this' : 'it'} also affects its items placed alone in ${toolsInWords(already)}, off there already` : ''].filter(Boolean).join('; ');
 }
 /**
  * A tool's This <kind> cell (pluginLine): the item's own switch there (pluginItemSwitch), Put only's Off switch, or, where no click
- * there changes this item alone, a word with its card: With plugin (the tool loads it only with the whole plugin, on there), Plugin off
- * (installed and turned off there), or a dash (that tool's copy lacks it, it loads no such item of a plugin, or the plugin's other
- * items are there and this one isn't).
+ * there changes this item alone, a word with its card: With plugin (the tool loads it only with the whole plugin, on there: what turns
+ * it, or why nothing here can), Plugin off (installed and turned off there), or a dash (that tool's copy lacks it, it loads no such item
+ * of a plugin, or the plugin's other items are there and this one isn't).
  */
-function itemCell({ row, facts, asked, control, press, off }: LineCell, t?: Table): HTMLElement {
+function itemCell({ row, facts, asked, control, press, off, reach }: LineCell, t?: Table): HTMLElement {
   const where = names[facts.tool], item = nameOf(row), through = facts.through;
   const word = (face: Child[], card: string) => infoMark(elId('line-scope', row, facts.tool), `${item} in ${where}`, card, { face, look: 'line-word' });
   const ticked = !takesPlugins(facts.tool) && typeof facts.box === 'object' && facts.box.ticked;
+  const reason = control.control === 'none' ? asSentences(control.sentence, control.title) : '';
   let shown: HTMLElement | null = null;
   // On any tab, a switch that turns the whole plugin goes by that tool's own setting; an item's own switch keeps its route.
-  if (control.control === 'switch' && through) shown = pluginItemSwitch(through, row, !!t?.tool && !ownSwitch(through));
+  if (control.control === 'switch' && through) shown = pluginItemSwitch(through, row, !!t?.tool && !ownSwitch(through), reach);
   else if (control.control === 'button' && control.only) {
     const tip = t && !t.tool ? (typeof off === 'string' ? off : control.title) : undefined;
     shown = h('span.tool-switch', tip ? { title: tip } : {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, 'Off'),
-      toggle({ on: false, label: control.label, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
+      toggle({ on: false, label: control.label!, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
         onchange: press('place', 'line', control.only) }));
   } else if (through?.install.off) {
     const acts = control.control === 'turn' || (control.control === 'button' && control.act === 'let-in');
-    shown = word([icon('puzzle', 12), 'Plugin off'], `${through.install.plugin} is installed in ${where} and turned off, so ${item} is off there.${acts ? ' Tick its Whole plugin box to turn it on.' : control.sentence ? ` ${control.sentence}` : ''}`);
+    shown = word([icon('puzzle', 12), 'Plugin off'], `${through.install.plugin} is installed in ${where} and turned off, so ${item} is off there.${acts ? ' Tick its Whole plugin box to turn it on.' : reason ? ` ${reason}` : ''}`);
   } else if (through) {
+    // Its Whole plugin box turns it, where a click there acts; else (unlisted, ambiguous, held) why nothing here can.
     const alone = placesAloneAfterUninstall(through, asked) ? ' To have it here alone: Uninstall…, then this switch puts it in alone.' : '';
-    shown = word([icon('puzzle', 12), 'With plugin'], `On in ${where} with ${through.install.plugin}. ${noSingleSwitch(facts.tool, facts.kind)}, so ${item} turns on and off with the Whole plugin box.${alone}`);
+    const turns = control.control !== 'none' ? 'turns on and off with the Whole plugin box.' : `is on there while ${through.install.plugin} is.${reason ? ` ${reason}` : ''}`;
+    shown = word([icon('puzzle', 12), 'With plugin'], `On in ${where} with ${through.install.plugin}. ${noSingleSwitch(facts.tool, facts.kind)}, so ${item} ${turns}${alone}`);
   } else if (control.control === 'none' && (facts.installed || notLoaded(facts) || ticked)) shown = word([lookOf('cannot')], control.sentence);
   return h('span.line-cell.line-cell-item', {}, shown);
 }
 /**
- * After a line's act from a control that had the focus (or waited to get it back while its click ran), the focus goes to its result's
- * Undo, else its ×, else a control of its line, once the page is drawn (app.ts passFocus); then `then` (keepOpenAcross), run as
- * turnFromLine's `afterRead`.
+ * After a line's act from a control that had the focus (or waited to get it back while its click ran), whatever its result, the focus
+ * goes to that result's Undo, else its ×, else a control of its line, once the page is drawn (app.ts passFocus): run as its result is
+ * said (pluginstate.ts turnFromLine `focus`).
  */
-const toResult = (row: ItemRow | PluginRow, tool: HarnessId, pressed: string, then?: () => Promise<boolean> | undefined) => () => {
+const toResult = (row: ItemRow | PluginRow, tool: HarnessId, pressed: string) => () =>
   passFocus(pressed, [elId('line-undo', row, tool), elId('line-close', row, tool), pressed, elId('enable', row, tool), elId('line', row, tool)]);
-  return then?.();
-};
 
 /** A Put only handoff waiting for the Library's refreshed Find answer before migrating View.comparing (keepOpenAcross). */
 interface PendingOpen {
@@ -513,16 +562,17 @@ function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, 
 }
 
 /**
- * A line's result (pluginstate.ts LineResult) on the tool's line of a row's item, whatever row shows it: a line of its own under the
- * tool's (in the usage line's place), its mark, its words with the one next step, its Undo, and × to close it.
+ * A line's result (pluginstate.ts LineResult) on the tool's line of a row's item, whatever row shows it, or on this row's line for an
+ * Undo pressed there, whatever plugin the row names since (resultOn `row`): a line of its own under the tool's (in the usage line's
+ * place), its mark, its words with the one next step, its Undo, and × to close it.
  */
 function resultLine(row: ItemRow | PluginRow, tool: Tool, target?: PluginTarget) {
-  const said = resultOn(tool as HarnessId, { kind: partOfPage[kindOf(row)], name: nameOf(row) }, target);
+  const said = resultOn(tool as HarnessId, { kind: partOfPage[kindOf(row)], name: nameOf(row) }, target, idOf(row));
   if (!said) return null;
   const undoId = elId('line-undo', row, tool);
   const runUndo = () => {
     if (document.activeElement?.id === undoId) focusWhenDone([undoId, elId('line', row, tool), elId('enable', row, tool), elId('line-close', row, tool), elId('open', row)]);
-    said.undo!();
+    said.undo!(idOf(row));
   };
   const cmdItems = (said.reloads ?? []).filter(item => !!item.command);
   const plainNext = said.reloads?.length ? said.reloads.filter(item => !item.command).map(item => item.text).join(' ') : said.next;
@@ -602,8 +652,13 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
     return { tool, line: pluginLine(row, { ...lineFacts(row.kind, row.plugin, row.marketName, at, item, copy ? undefined : install), ...(row.folded?.[at] ? { shownOn: row.folded[at] } : {}) }, reload, t) };
   });
   const offEverywhere = !rowItems(row).some(itemOn), kind = thisKind(kindOf(row));
+  // The card says, too, where no listing here has the plugin, what handles it, with each tool's version where they differ; else those versions alone.
+  const installs = Object.values(row.installs).filter((install): install is InstalledPlugin => !!install);
   const card = pluginToolsCard(row.plugin, { item: row.name, kind, noPlugins: tools.filter(tool => !takesPlugins(tool as HarnessId)).map(tool => names[tool]),
-    withPlugin: lines.some(({ line }) => line.loadedWhole), switchNotes: lines.flatMap(({ line }) => line.switchNote ?? []), notes: lines.flatMap(({ line }) => line.claudeNote ?? []) });
+    withPlugin: lines.some(({ line }) => line.loadedWhole), switching: lines.some(({ line }) => line.switching),
+    switchNotes: lines.flatMap(({ line }) => line.switchNote ?? []),
+    notes: [...lines.flatMap(({ line }) => [line.claudeNote, line.reachNote]),
+      handledWhere(row, installedIn(installs), lines.some(({ line }) => line.turnsWhole)) || versionsNote(row.plugin, installs)].filter((note): note is string => !!note) });
   return h(`div.compare.details.details-plugin.details-grid${placement === 'row' ? '' : '.details-bare'}`, { role: 'region', 'aria-label': `Details for ${row.name}` },
     h('div.details-head', {},
       row.kind === 'mcp' && row.description ? h('dl.details-definition', {}, h('dt', {}, 'Type'), h('dd', {}, type === 'Command' ? 'Command (stdio)' : type), h('dt', {}, type === 'Command' ? 'Command' : 'URL'), h('dd.mono', {}, rest.join(' · ')))
@@ -612,7 +667,7 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
     tools.length ? toolsHead(elId('shared', row), card, kind) : null,
     h('div.details-tools.details-tools-plugin', {}, lines.map(({ tool, line }) => h('div.details-tool', {}, cellsLine(
       h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
-      toolSays(toolLineEl(row, tool, line.parts), null, line.result ? null : usageLine(t, row, tool, offEverywhere)), line.whole, line.item), line.result, line.question))));
+      toolSays(toolLineEl(row, tool, line.parts), line.result ? null : usageLine(t, row, tool, offEverywhere)), line.whole, line.item), line.result, line.question))));
 }
 /** Whether the header's band shows the result's reload steps itself (resultInHeader, reloadLines unfolded): a line repeats none of them. */
 const bandShowsReloads = () => !!state.outcome?.reloads?.length
@@ -636,7 +691,7 @@ function pluginRowEl(t: Table, row: PluginRow, heading: Role = 'plugins') {
       h('div.ov-managed', { role: 'cell' }, t.selectable ? tickOf(t, row) : pluginRowSwitch(t, row)),
       h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell', title: row.description ? `${row.name}: ${row.description}` : row.name },
         h('span.ov-name-main', {}, kindMark(t, kindOf(row)), h('span.ov-name-text', {}, row.name), fileButton(t, row), kindWord(t, kindOf(row), row.name)),
-        rowPluginTag(t, row, open && !fileOpen),
+        rowPluginTag(row, open && !fileOpen),
         open && !fileOpen ? null : aboutLine(t, row)),
       t.used ? usedCell(t, row, heading) : null,
       h('div.ov-marks', { role: 'cell' }, h('span.tool-marks', { role: 'img', 'aria-label': shown.map(tool => cellWords(row, tool as HarnessId)).join('. ') }, inColumns(t, shown, mark))),
@@ -647,17 +702,13 @@ function pluginRowEl(t: Table, row: PluginRow, heading: Role = 'plugins') {
 }
 
 /**
- * A plugin's row's tag (pluginTag); while the row is open (`opened`), a button to the plugin's page where a listing here has it, else
- * its hover says where it is installed and what handles it there (pluginrows.ts handledWhere: on a tool's tab, a line there turns an
- * item that tool loads whole).
+ * A plugin's row's tag (pluginTag); while the row is open (`opened`), a button to the plugin's page where a listing here has it. Where
+ * no listing here has it, what handles it is in the opened row's In each tool (?) card (pluginDetails: pluginrows.ts handledWhere).
  */
-function rowPluginTag(t: Table, row: PluginRow, opened: boolean) {
+function rowPluginTag(row: PluginRow, opened: boolean) {
   const installs = Object.values(row.installs).filter((install): install is InstalledPlugin => !!install);
   const page = opened ? pagesOf(row.plugin, row.marketName, installs.find(install => install.listed)?.source ?? installs.find(install => install.source)?.source) : undefined;
-  if (page) return pluginTag(row.plugin, page.title, { id: elId('open-whole', row), open: page.open });
-  const turnsHere = !!t.tool && installs.some(install => !!row.copies[install.tool] && !ownSwitch({ kind: row.kind, name: row.name, tool: install.tool, install }));
-  const handled = opened ? handledWhere(row, installedIn(installs), turnsHere) : '';
-  return pluginTag(row.plugin, handled ? `${insideTitle(row)}. ${handled}` : insideTitle(row));
+  return page ? pluginTag(row.plugin, page.title, { id: elId('open-whole', row), open: page.open }) : pluginTag(row.plugin, insideTitle(row));
 }
 
 /**
@@ -1647,7 +1698,7 @@ function rowPlugins(skill: ItemRow) {
   const link = skill.fromSource?.link ?? '', own = (each: { plugin: string; marketName: string }) => each.plugin === pluginOf(link) && each.marketName === pluginMarketOf(link);
   const named = Object.values(skill.plugin ?? {}).flatMap(given => (given ? [{ plugin: given.plugin, marketName: given.marketplace }] : [])).filter(each => !own(each));
   return named.filter((each, at) => named.findIndex(other => other.plugin === each.plugin && other.marketName === each.marketName) === at)
-    .map(each => ({ ...each, installs: (state.home?.pluginItems ?? []).filter(install => install.plugin === each.plugin && install.marketName === each.marketName) }));
+    .map(each => ({ ...each, installs: installsOf(each.plugin, each.marketName) }));
 }
 
 /**
@@ -3975,8 +4026,8 @@ function usageLine(t: Table, row: ItemRow | PluginRow, tool: Tool, offEverywhere
   const shown = usageLineWords(says, offEverywhere);
   return shown ? h('span.details-usage', { id }, shown.dated ? icon('history', 12, 'tone-muted') : null, shown.text) : null;
 }
-/** A tool's words on its line (line, alt links, usage), wrapping without clipping. */
-const toolSays = (line: HTMLElement, alt: HTMLElement | null, usage: HTMLElement | null) => h('span.details-tool-says', {}, line, alt, usage);
+/** A tool's words on its line (what it says, its usage), wrapping without clipping. */
+const toolSays = (line: HTMLElement, usage: HTMLElement | null) => h('span.details-tool-says', {}, line, usage);
 /** In an opened row, a use seen in a tool this page doesn't show (not managed here), which counts in the row's figure too. */
 const usageElsewhere = (t: Table, skill: ItemRow) => usageOf(t, skill).filter(each => !toolsFor(t, skill.kind).includes(each.tool) && each.sessions).map(each =>
   h('p.details-usage', { id: elId('usage', skill, each.tool) }, icon('history', 12, 'tone-muted'),
@@ -4256,25 +4307,36 @@ function mismatchesCanonical(skill: ItemRow, item: LibraryItem, plugin: string, 
 }
 
 /**
- * Put all here, the Whole plugin box beside an active canonical plugin-linked row's ordinary switch in an unticked no-native-plugin
- * tool, in the Library and on a tool's tab alike (it writes that tool alone: marketplaces.ts turn `heldTo`).
+ * The Whole plugin cell beside an On canonical plugin-linked row's own switch (detailToolLine), in the Library and on a tool's tab
+ * alike. In a tool that takes no plugins, the plugin's box there: ticked (or some) while its items are there, read-only (itemsThereBox);
+ * Put all items here while it is unticked, which writes that tool alone (marketplaces.ts turn `heldTo`), with the listing it acts on
+ * (`target`), and its words while it waits or runs (`busy`); else a dash with why its items can't go there (pluginline.ts place). In a
+ * tool that takes plugins where the item is placed alone (ItemRow aloneIn), a dash saying so.
  */
-function placeWholeAlt(skill: ItemRow, tool: Tool) {
-  const item = inLibrary(itemOf(skill)), at = item && !takesPlugins(tool) && !throughPluginHere(skill, tool) ? toolSwitch(skill, item, tool) : 'none';
-  if (!item?.on || (at !== 'switch' && at !== 'own-copy')) return undefined;
-  const link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
-  if (!plugin || !marketName) return undefined;
+function libraryWhole(skill: ItemRow, tool: Tool): { box: HTMLElement; busy?: string; target?: PluginTarget } | undefined {
+  const item = inLibrary(itemOf(skill)), link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
+  if (!item?.on || !plugin || !marketName) return undefined;
+  const dash = (reason: string) => ({ box: infoMark(elId('line-why', skill, tool), `${plugin} in ${names[tool]}`, reason, { face: lookOf('cannot'), look: 'line-word' }) });
+  if (takesPlugins(tool)) {
+    if (!skill.aloneIn?.includes(tool)) return undefined;
+    const installed = installsOf(plugin, marketName).some(install => install.tool === tool);
+    return dash(`${nameOf(skill)} is placed in ${names[tool]} on its own, not through ${plugin}${installed ? '' : ', which isn’t installed there'}.`);
+  }
+  const at = !throughPluginHere(skill, tool) ? toolSwitch(skill, item, tool) : 'none';
+  if (at !== 'switch' && at !== 'own-copy') return undefined;
   const proven = canonicalPluginSource(skill, item, plugin, marketName);
   const facts = lineFacts(partOfPage[skill.kind], plugin, marketName, tool as HarnessId, undefined, undefined, true, proven);
   if (!proven && facts.entry && mismatchesCanonical(skill, item, plugin, marketName, facts.entry)) return undefined;
-  const whole = placeWhole(facts);
-  if (!whole) return undefined;
+  if (typeof facts.box === 'object' && facts.box.ticked && !facts.box.off && !facts.dropped) return { box: itemsThereBox(elId('line-all', skill, tool), facts) };
+  const control = lineControl(facts);
+  if (control.control === 'none') return dash(asSentences(control.sentence, control.title));
+  if (control.control !== 'button') return undefined;
   const busy = lineBusy(plugin, marketName, tool as HarnessId);
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
   const aim: LineAim = { home: state.home!.home, source: facts.source!, marketName, plugin, tool: tool as HarnessId, act: 'place',
     item: { kind: facts.kind, name: nameOf(skill) }, ...(facts.yours?.length ? { yours: facts.yours } : {}) };
   const pressed = elId('line-all', skill, tool);
-  const box = wholeBox(pressed, 'unticked', `${names[tool]} takes no plugins. ${whole.title}`, () => turnFromLine(aim, toResult(skill, tool as HarnessId, pressed)), busy ?? off, 'Put all here');
+  const box = wholeBox(pressed, 'unticked', `${names[tool]} takes no plugins. ${control.title}`, () => turnFromLine(aim, undefined, toResult(skill, tool as HarnessId, pressed)), busy ?? off, PUT_ALL);
   return { box, busy, target: { plugin, marketName, source: facts.source } };
 }
 /** Proven marketplace-qualified plugin target for an ordinary library row linked to a plugin; undefined for personal or ambiguous items. */
@@ -4292,11 +4354,12 @@ function itemPluginTarget(skill: ItemRow, item: LibraryItem | undefined): Plugin
  * One tool's line in an item's details: its short labels and optional `(?)` cards from `libraryrow.ts detailLine` (or a plugin's
  * line from `pluginLine`, plus any reload step from the active click result), and its own controls, each applied at once: the item's
  * switch for that harness and what its kind adds there (libraryHarnessSwitch), or nothing where the tool has it through a plugin
- * whose copy isn't read; on a row from a plugin, its Whole plugin box too (`whole`: placeWholeAlt), the line drawn in two cells.
+ * whose copy isn't read; on a row from a plugin, its Whole plugin cell too (`whole`: libraryWhole), the line drawn in two cells, and
+ * what its card says of it (pluginLine's).
  */
 function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
   parts: DetailPart[]; item: HTMLElement | null; whole?: HTMLElement | null; result: HTMLElement | null; question?: HTMLElement | null;
-  plugin?: string; loadedWhole?: boolean; switchNote?: string; claudeNote?: string; ownNote?: string;
+  plugin?: string; loadedWhole?: boolean; switching?: boolean; switchNote?: string; claudeNote?: string; reachNote?: string; ownNote?: string;
 } {
   const plugged = rowPluginFacts(skill, tool), through = plugged?.through;
   const reload = state.outcome && outcomeShown(state.outcome, useTableShown()) && !bandShowsReloads()
@@ -4306,8 +4369,8 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool): {
   const canClear = tool === 'copilot-cli' && !throughPluginHere(skill, tool) && !!copilotClearName(skill);
   const parts = lib.say.detailLine(skill, item, tool, names[tool], own, canClear);
   const ownNote = own?.length && !parts.some(part => part.card) ? lib.words.own(own, names[tool]) || undefined : undefined;
-  // The whole placement beside its switch (placeWholeAlt), in the Library and on a tool's tab alike.
-  const whole = placeWholeAlt(skill, tool);
+  // The plugin's box beside its switch (libraryWhole), in the Library and on a tool's tab alike.
+  const whole = libraryWhole(skill, tool);
   if (whole?.busy) parts.push({ text: whole.busy });
   if (reload) parts.push({ text: reload });
   return {
@@ -4472,7 +4535,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
   const toolRow = (tool: Tool, line: ReturnType<typeof detailToolLine>, suppressOpenCodeMirror: boolean, inColumns: boolean) => {
     const parts = suppressOpenCodeMirror ? line.parts.filter(part => part.card || part.text !== 'OpenCode reads this copy too') : line.parts;
     const label = h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool]));
-    const says = toolSays(toolLineEl(skill, tool, parts), null, line.result ? null : usageLine(t, skill, tool, offEverywhere));
+    const says = toolSays(toolLineEl(skill, tool, parts), line.result ? null : usageLine(t, skill, tool, offEverywhere));
     return h('div.details-tool', {}, inColumns ? cellsLine(label, says, line.whole ?? null, line.item) : h('div.details-tool-head', {}, label, says, line.item),
       lib.toolNote?.(skill, tool as HarnessId),
       line.result, line.question);
@@ -4496,10 +4559,13 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
   // A row from a plugin (its link, or a line that is a plugin's): its lines in the plugin's columns, and its card says what they mean.
   const plugin = linkedPlugin ?? lines.find(([, line]) => line.plugin)?.[1].plugin;
   const switchNotes = lines.map(([, line]) => line.switchNote).filter((note): note is string => !!note);
-  const notes = [...lines.flatMap(([, line]) => [line.ownNote, line.claudeNote]).filter((note): note is string => !!note), ...(routineOff && !plugin ? [status] : [])];
+  // Its own plugin's versions where its tools' differ, as a plugin's row's card says them.
+  const linkedMarket = pluginMarketOf(skill.fromSource?.link ?? ''), versions = linkedPlugin && linkedMarket ? versionsNote(linkedPlugin, installsOf(linkedPlugin, linkedMarket)) : undefined;
+  const notes = [...lines.flatMap(([, line]) => [line.ownNote, line.claudeNote, line.reachNote]), versions].filter((note): note is string => !!note);
+  if (routineOff && !plugin) notes.push(status);
   const headCard = plugin
     ? pluginToolsCard(plugin, { item: nameOf(skill), kind: thisKind(skill.kind), noPlugins: tools.filter(tool => !takesPlugins(tool as HarnessId)).map(tool => names[tool]),
-      withPlugin: lines.some(([, line]) => line.loadedWhole), shared, switchNotes, notes })
+      withPlugin: lines.some(([, line]) => line.loadedWhole), switching: lines.some(([, line]) => line.switching), shared, switchNotes, notes })
     : [shared, ...switchNotes, ...notes].filter(Boolean).join(' ');
   return box(
     h('div.details-head', {},
@@ -4691,6 +4757,8 @@ export function skillsBrowser(more: (skill: ItemRow) => { where: Node[]; content
   const layout = filesLayout(t, skill, where);
   // Its whole text on hover too, for a pane too narrow to show it.
   const paneStatus = switchStatus(t, skill);
+  // A plugin's item keeps its plugin's tag beside its name, as its opened row does (sourceTag), the plugin's page a click away.
+  const heading = h('h2', {}, middle(skill.name ?? skill.key)), fromTag = pluginOf(skill.fromSource?.link ?? '') ? sourceTag(skill, false, true) : null;
   const pluginOnly = plugged(t).rows.length, listLabel = pluginOnly ? `Skills (${all.length} of ${all.length + pluginOnly})` : `Skills (${all.length})`;
   const listTitle = pluginOnly ? `${plural(pluginOnly, 'skill')} only through a plugin ${pluginOnly === 1 ? 'isn’t' : 'aren’t'} listed here: the Library lists ${pluginOnly === 1 ? 'it' : 'them'}.` : undefined;
   const listToggle = view.filesListOpen
@@ -4709,7 +4777,7 @@ export function skillsBrowser(more: (skill: ItemRow) => { where: Node[]; content
       // The skill's own switch comes first, before its name, as on its row.
       h('div.pane-header.pane-header-switched', {},
         h('div.detail-switch', {}, itemSwitch(t, skill, 'detail-')),
-        h('div.pane-title', {}, h('h2', {}, middle(skill.name ?? skill.key)), paneStatus ? h('p', { title: paneStatus }, paneStatus) : null)),
+        h('div.pane-title', {}, fromTag ? h('div.pane-title-line', {}, heading, fromTag) : heading, paneStatus ? h('p', { title: paneStatus }, paneStatus) : null)),
       // A wide pane puts the skill's details beside its files, as a plugin's page puts its README beside what it holds.
       h('div.scroll.detail-scroll', { id: 'detail-scroll' },
         h('div.detail-files', {}, ...contents),
