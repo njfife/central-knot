@@ -2668,7 +2668,7 @@ test('Clash box states kept-version consequence on the page, Use the plugin’s 
     state.outcome = undefined;
     undoAct!.run();
     for (let i = 0; i < 40 && !readOutcome(); i++) await new Promise(resolve => setTimeout(resolve, 10));
-    assert.equal(readOutcome()?.text, 'audit-check: kept out of OpenCode: its copy there was removed. Central Knot keeps it.');
+    assert.equal(readOutcome()?.text, 'audit-check: kept out of OpenCode; its copy there was removed. Central Knot keeps it.');
   } finally {
     delete api.look; delete api.plugins; delete api.history; delete api.applySkills; delete api.refresh; delete api.restore;
   }

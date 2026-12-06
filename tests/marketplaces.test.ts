@@ -773,7 +773,7 @@ test('On puts a plugin into every managed tool that takes it, by its route; a to
     assert.deepEqual(await box.acts('pdf'), { 'claude-cli': '', 'pi-cli': '' }, 'in line in both');
     // reviewer holds an agent alone, which Pi keeps as a skill of its name.
     const agent = await box.markets.turn(box.root, 'reviewer', 'on', undefined, box.home);
-    assert.deepEqual(agent.done.map(step => [step.tool, step.report.outcome, step.report.message]), [['claude-cli', 'installed', 'Installed.'], ['pi-cli', 'installed', '1 of its 1 items is on in Pi.']]);
+    assert.deepEqual(agent.done.map(step => [step.tool, step.report.outcome, step.report.message]), [['claude-cli', 'installed', 'Installed.'], ['pi-cli', 'installed', '1 agent is on in Pi.']]);
     const off = await box.markets.turn(box.root, 'pdf', 'off', undefined, box.home);
     assert.deepEqual(off.done.filter(step => step.report.changed).map(step => [step.tool, step.action]), [['claude-cli', 'plugin-off'], ['pi-cli', 'remove-items']]);
     assert.deepEqual([(await box.switchOf('pdf')).tools['claude-cli']!.has, await exists(box.piSkill('pdf'))], ['whole', false]);

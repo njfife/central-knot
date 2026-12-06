@@ -5122,7 +5122,7 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
       : origById(id)
   )) as typeof document.getElementById;
   try {
-    const full = 'Took over this home’s sync. Central Knot managed it before, and its settings folder wasn’t found, so History is kept for 30 days.';
+    const full = 'Took over this home. Central Knot managed it before. Its settings folder wasn’t found, so History is kept for 30 days.';
     announce(full, false);
     const btn = findById(mark, 'message-mark-btn');
     const card = findById(mark, 'message-mark-btn-card');
@@ -5148,7 +5148,7 @@ test('status bar message mark is keyboard-readable and fitStatusMessage toggles 
     assert.deepEqual([statusBox.classList.contains('message-cut'), statusBox.classList.contains('message-more')], [false, true]);
     // 4. Release-notes link overflows box -> .message-cut, and link stays reachable inside #message-mark-btn-card as a labelled region.
     let ranLink = 0;
-    announce('Updated to 0.7.0.', false, { label: 'Release notes', run: () => { ranLink++; } });
+    announce('Updated.', false, { label: 'Release notes', run: () => { ranLink++; } });
     link.hidden = false;
     Object.assign(statusBox, { scrollWidth: 210, clientWidth: 180 });
     appMod.fitStatusMessage!();
@@ -5320,7 +5320,7 @@ test('Undo of a one-tool switch on a plugin-linked skill checks only that tool, 
   app.outcome!.act!.run();
   await settled();
   assert.deepEqual([app.outcome?.warn, app.skillsResult?.results.filter(keptBack)], [false, []]);
-  assert.equal(app.outcome?.text, 'tdd: kept out of Pi: Pi has its own copy back, as before. Central Knot keeps it.');
+  assert.equal(app.outcome?.text, 'tdd: kept out of Pi, which has its own copy back, as before. Central Knot keeps it.');
 });
 
 test('listResult on History does not add extra kept-back problem bands from outcome rows', async t => {
@@ -5906,13 +5906,13 @@ test('Put only <item> here on Pi’s line: main gets Pi’s box ticked with that
   await settled();
   assert.equal(lineBusy('alpha', 'team', 'pi-cli'), 'Putting triage in Pi…');
   assert.deepEqual(sent[0]!.slice(2), ['let-in', 'pi-cli', '/home', { kind: 'skill', key: 'triage' }]);
-  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 items is on in Pi.')], before: alphaEntry, back: [] });
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 skills is on in Pi.')], before: alphaEntry, back: [] });
   assert.equal(app.outcome?.text, 'triage: put in Pi.');
   turnFromLine(aim);
   await settled();
   assert.deepEqual(sent[1]!.slice(2), ['let-in', 'pi-cli', '/home', undefined]);
-  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '3 of its 3 items are on in Pi.')], before: alphaEntry, back: [] });
-  assert.equal(app.outcome?.text, 'alpha: 3 of its 3 items are on in Pi.');
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '3 skills are on in Pi.')], before: alphaEntry, back: [] });
+  assert.equal(app.outcome?.text, 'alpha: 3 skills are on in Pi.');
   turnFromLine({ ...aim, only: { kind: 'skill', key: 'triage' } });
   await settled();
   await main.answer({ done: [step('pi-cli', 'install-items', 'held', 'triage: Pi has a skill of its own by that name.')], before: alphaEntry, back: [] });
@@ -5970,7 +5970,7 @@ test('Plugin click words, single-item lines, and Library plugin lines share one 
   closeRun();
   turnPlugin(entry, 'alpha', 'let-in', 'pi-cli', undefined, { kind: 'skill', key: 'triage', name: 'triage' });
   await settled();
-  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 items is on in Pi.')], before: null, back: [] });
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 skills is on in Pi.')], before: null, back: [] });
   assert.equal(words('alpha'), 'triage: put in Pi.');
   assert.equal(resultSentence(lastLines(), false), 'triage: put in Pi.');
 
@@ -5988,13 +5988,13 @@ test('Plugin click words, single-item lines, and Library plugin lines share one 
 
   turnFromLine({ ...baseAim, tool: 'pi-cli', act: 'place', only: { kind: 'skill', key: 'triage' } });
   await settled();
-  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 items is on in Pi.')], before: alphaEntry, back: [] });
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '1 of its 3 skills is on in Pi.')], before: alphaEntry, back: [] });
   assert.equal(resultOn('pi-cli', baseAim.item, baseAim)?.words, 'triage: put in Pi.');
 
   turnFromLine({ ...baseAim, tool: 'pi-cli', act: 'place' });
   await settled();
-  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '3 of its 3 items are on in Pi.')], before: alphaEntry, back: [] });
-  assert.equal(resultOn('pi-cli', baseAim.item, baseAim)?.words, 'alpha: 3 of its 3 items are on in Pi.');
+  await main.answer({ done: [step('pi-cli', 'install-items', 'installed', '3 skills are on in Pi.')], before: alphaEntry, back: [] });
+  assert.equal(resultOn('pi-cli', baseAim.item, baseAim)?.words, 'alpha: 3 skills are on in Pi.');
 
   turnFromLine({ ...baseAim, act: 'install' });
   await settled();
@@ -6014,7 +6014,7 @@ test('Marketplace row click notes match header verbs, tools, no-ops and partial 
   turnPlugin(entry, 'alpha', 'let-in', 'pi-cli');
   await settled();
   await main.answer({
-    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', message: 'Its item is on in Pi.', runs: [], changed: true } }],
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', message: '1 skill is on in Pi.', runs: [], changed: true } }],
     before: null,
     back: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }],
   });

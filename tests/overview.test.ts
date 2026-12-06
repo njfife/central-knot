@@ -828,7 +828,7 @@ test('startHome quiets only empty or benign no-change actual-home launches on Ov
       // Takeover with a routine read says only the take-over sentences (no "Opened ... Nothing changed." tail).
       state.page = 'overview';
       state.outcome = undefined;
-      const takeOverMsg = 'Took over this home’s sync. Central Knot managed it before, and its settings folder wasn’t found, so History is kept for as many days as Central Knot Alpha keeps it, and anything older is dropped at its next change.';
+      const takeOverMsg = 'Took over this home. Central Knot managed it before. Its settings folder wasn’t found, so History is kept for as long as Central Knot Alpha keeps it; older entries go at its next change.';
       startView = { ...home, mode: 'actual', label: 'This Mac’s home', snapshots: actualSnaps, tookOver: takeOverMsg } as unknown as HomeView;
       await startHome();
       assert.ok(state.outcome, 'takeover launch stores an Outcome');
@@ -837,8 +837,8 @@ test('startHome quiets only empty or benign no-change actual-home launches on Ov
       assert.equal(announcement.dataset.text, takeOverMsg, 'routine takeover omits "Opened ... Nothing changed." tail');
       const firstSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-first'));
       const restSpan = findNode(announcement, el => el.className.split(/\s+/).includes('said-rest'));
-      assert.equal(textOf(firstSpan), 'Took over this home’s sync.');
-      assert.match(textOf(restSpan), /History is kept for as many days/);
+      assert.equal(textOf(firstSpan), 'Took over this home.');
+      assert.match(textOf(restSpan), /History is kept for as long as/);
       assert.doesNotMatch(textOf(restSpan), /Nothing changed|Opened This Mac/);
 
       // Takeover with a non-routine read (sync notice) still keeps the read summary after the take-over sentences.
@@ -976,7 +976,7 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
   extraIds.set('status-message', box);
   extraIds.set('message-mark', mark);
   try {
-    const full = 'Took over this home’s sync. Central Knot managed it before, and its settings folder wasn’t found.';
+    const full = 'Took over this home. Central Knot managed it before. Its settings folder wasn’t found.';
     announce(full);
     assert.equal(mark.hidden, false);
     const btn = findById(mark, 'message-mark-btn');
@@ -1008,7 +1008,7 @@ test('paintStatusMessage builds a keyboard-readable infoMark and fitStatusMessag
 
     // A message with a link (e.g. Release notes) keeps that link reachable inside #message-mark-btn-card as a labelled region (not a tooltip).
     let openedNotes = 0;
-    announce('Updated to 0.7.0.', false, { label: 'Release notes', run: () => { openedNotes++; } });
+    announce('Updated.', false, { label: 'Release notes', run: () => { openedNotes++; } });
     const linkCard = findById(mark, 'message-mark-btn-card');
     assert.equal(linkCard?.attrs.role, 'region', 'card holding a link uses role="region" instead of tooltip');
     assert.equal(linkCard?.attrs['aria-label'], 'Status message', 'region card is labelled');

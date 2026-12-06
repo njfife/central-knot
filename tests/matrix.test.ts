@@ -2202,7 +2202,7 @@ test('Put all on a plugin’s row keeps its details open as Put only does, and t
     const all = findById(libraryTable() as unknown as FakeNode, `line-all-${from}-pi-cli`)!;
     assert.equal(textOf(all), 'Put all of kit’s items here');
     all.focus();
-    nextTurnPlugin = async () => ({ done: [{ tool: 'pi-cli', plugin: 'kit', report: { tool: 'pi-cli', outcome: 'installed', changed: true, message: '1 of its 1 items is on in Pi.', runs: [] } }],
+    nextTurnPlugin = async () => ({ done: [{ tool: 'pi-cli', plugin: 'kit', report: { tool: 'pi-cli', outcome: 'installed', changed: true, message: '1 skill is on in Pi.', runs: [] } }],
       back: [{ source: '/market', marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'], writeIn: 'pi-cli' }] });
     nextRefresh = async () => triagePutInCopilot(pluginItems, 66);
     try {
@@ -4847,7 +4847,7 @@ test('a line’s Undo says what its click put back: after Put only, the item it 
     nextRefresh = async () => app.home!;
     const undone = async (id: string, alone: boolean) => {
       if (!findById(drawTab('skills', 'claude-cli'), `${id}-${key}-pi-cli`)) press(findById(drawTab('skills', 'claude-cli'), `open-${key}`));
-      nextTurnPlugin = async () => ({ done: [{ ...op, action: 'install-items', report: report('installed', '1 of its 2 items is on in Pi.') }], before: null,
+      nextTurnPlugin = async () => ({ done: [{ ...op, action: 'install-items', report: report('installed', '1 of its 2 skills is on in Pi.') }], before: null,
         back: [{ ...op, action: 'items-back', items: [], tools: ['pi-cli'], writeIn: 'pi-cli', ...(alone ? { alone: true } : {}) }] });
       press(findById(drawTab('skills', 'claude-cli'), `${id}-${key}-pi-cli`));
       // Told in the tab's header, its line's row drawn anew; once that is closed, on its line.
@@ -7631,19 +7631,22 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
   try {
     openFiles('alpha', false);
 
-    // Initial state: focused reader (.files-split without .files-list-open), button "Your skills (2)" with no plugin-only tooltip, wherePaths uses .fold.details-paths.
+    // Initial state: focused reader (.files-split without .files-list-open), button "Skills (2)" with no hover for skills left out, wherePaths uses .fold.details-paths.
     const first = drawnTree!;
     const split = findNode(first, el => el.classList.contains('files-split'))!;
     assert.ok(split, 'Files view marks .split with .files-split');
     assert.equal(split.classList.contains('files-list-open'), false, 'narrow Files starts in focused reader mode');
     const toggleBtn = findById(first, 'files-list-toggle')!;
-    assert.equal(textOf(toggleBtn), 'Your skills (2)');
+    assert.equal(textOf(toggleBtn), 'Skills (2)');
     assert.equal(toggleBtn.attrs['aria-expanded'], 'false');
     assert.equal(toggleBtn.attrs['aria-controls'], 'skills-list');
-    assert.equal(toggleBtn.attrs.title, undefined, 'no plugin-only tooltip when 0 plugin-only skills exist');
+    assert.equal(toggleBtn.attrs.title, undefined, 'no hover when no skill only through a plugin is left out');
     assert.equal(toggleBtn.attrs['aria-description'], undefined);
+    // The list's head counts it as the toggle does (wide content shows the list and no toggle).
+    const head = (tree: FakeNode) => findNode(tree, el => el.classList.contains('list-head'))!;
+    assert.deepEqual([textOf(head(first)), head(first).attrs.title], ['Skills (2)', undefined]);
 
-    // With 1 and 2 standalone plugin-only skills, toggle keeps Your skills (2) and exposes matching title + aria-description (singular and plural).
+    // With 1 and 2 skills only through a plugin, the toggle counts the list against the Library's Skills and its hover says why (singular and plural).
     const prevPluginItems = state.home!.pluginItems;
     state.home = {
       ...state.home!,
@@ -7653,9 +7656,11 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
       }],
     } as HomeView;
     const onePluginBtn = findById(syncDraw(), 'files-list-toggle')!;
-    assert.equal(textOf(onePluginBtn), 'Your skills (2)');
-    assert.equal(onePluginBtn.attrs.title, 'Your 2 skills (1 plugin-only skill stays in the Library).');
+    assert.equal(textOf(onePluginBtn), 'Skills (2 of 3)');
+    assert.equal(onePluginBtn.attrs.title, '1 skill only through a plugin isn’t listed here: the Library lists it.');
     assert.equal(onePluginBtn.attrs['aria-description'], onePluginBtn.attrs.title);
+    const oneHead = head(drawnTree!);
+    assert.deepEqual([textOf(oneHead), oneHead.attrs.title, oneHead.attrs['aria-description']], ['Skills (2 of 3)', onePluginBtn.attrs.title, onePluginBtn.attrs.title]);
     state.home = {
       ...state.home!,
       pluginItems: [{
@@ -7667,9 +7672,10 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
       }],
     } as HomeView;
     const twoPluginBtn = findById(syncDraw(), 'files-list-toggle')!;
-    assert.equal(textOf(twoPluginBtn), 'Your skills (2)');
-    assert.equal(twoPluginBtn.attrs.title, 'Your 2 skills (2 plugin-only skills stay in the Library).');
+    assert.equal(textOf(twoPluginBtn), 'Skills (2 of 4)');
+    assert.equal(twoPluginBtn.attrs.title, '2 skills only through a plugin aren’t listed here: the Library lists them.');
     assert.equal(twoPluginBtn.attrs['aria-description'], twoPluginBtn.attrs.title);
+    assert.deepEqual([textOf(head(drawnTree!)), head(drawnTree!).attrs.title], ['Skills (2 of 4)', twoPluginBtn.attrs.title]);
     state.home = { ...state.home!, pluginItems: prevPluginItems } as HomeView;
     syncDraw();
 
@@ -7740,7 +7746,7 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
     assert.ok(alphaRow, 'reopening narrow list after Back shows alpha');
     assert.equal(alphaRow.classList.contains('selected'), true, 'alpha is selected in reopened narrow list');
 
-    // Typing a query that hides alpha, returning via Show file, and reopening Your skills also clears stale Find hiding alpha.
+    // Typing a query that hides alpha, returning via Show file, and reopening the list (Skills) also clears stale Find hiding alpha.
     (findById(drawnTree!, 'skills-find') as FakeNode & { oninput?: (e: unknown) => void }).oninput?.({ target: { value: 'beta' } });
     findById(drawnTree!, 'files-list-toggle')!.click();
     findById(drawnTree!, 'files-list-toggle')!.click();
