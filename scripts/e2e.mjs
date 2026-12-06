@@ -6726,15 +6726,6 @@ async function practiceFlow() {
       (await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', (await a.text('#plugins-undo'))?.trim() ?? '',
       await a.exists('#harness-tab-plugins[aria-selected="true"]'), (await harnessOpen(a))?.trim() ?? ''],
     ['plugin disable issue-tracker@ck-test-market --scope user', true, 'Off, kept installed', 'issue-tracker: turned off in Claude Code.', 'Undo', true, 'Claude Code']);
-  // The Claude Code tab's result and Undo stay off Codex's Plugins tab, and reappear on return: a tool's tab change keeps a run with
-  // its tab (app.ts leaveResults).
-  await a.click('#harness-codex-cli');
-  await a.click('#harness-tab-plugins');
-  const offOnCodex = [await a.exists('#plugins-result'), await a.exists('#plugins-undo'), await a.exists('#header .plugin-problems')];
-  await pickHarness(a, 'claude-cli');
-  const backOnClaude = [await a.exists('#plugins-result'), await a.exists('#plugins-undo')];
-  same('Claude Code Plugins tab result and Undo stay off Codex’s Plugins tab, and reappear on return',
-    [offOnCodex, backOnClaude], [[false, false, false], [true, true]]);
   writeFileSync(tabCalls, '');
   await a.run(`document.querySelector('#plugins-undo')?.focus()`);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
@@ -6746,6 +6737,15 @@ async function practiceFlow() {
       (await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', await a.exists('#header .reload-list'),
       await a.exists('#harness-tab-plugins[aria-selected="true"]'), focusAfterUndo],
     ['plugin enable issue-tracker@ck-test-market --scope user', 'true', 'Still installed', true, 'Undone: issue-tracker back on in Claude Code.', true, true, tabSwitchId]);
+  // The Claude Code tab's result is off Codex's Plugins tab, and another tool's tab is leaving Claude Code's: back there, it is gone
+  // (app.ts leaveResults, from harnesspage.ts goHarness before the tab changes).
+  await a.click('#harness-codex-cli');
+  await a.click('#harness-tab-plugins');
+  const offOnCodex = [await a.exists('#plugins-result'), await a.exists('#plugins-undo'), await a.exists('#header .plugin-problems')];
+  await pickHarness(a, 'claude-cli');
+  const backOnClaude = [await a.exists('#plugins-result'), await a.exists('#plugins-undo')];
+  same('Claude Code Plugins tab result and Undo stay off Codex’s Plugins tab, and are gone on return: the tab change left them',
+    [offOnCodex, backOnClaude], [[false, false, false], [false, false]]);
   // Plugin marketplaces shows its own run (document-tools's earlier failure still stands) and none of Claude Code's tab's: leaving that
   // page took its clean result (pluginstate.ts leaveRun).
   await a.click('#nav-plugins');
@@ -8844,7 +8844,7 @@ async function repoBaseFlow() {
   await until(async () => (await first.text('#announcement') ?? '').includes('Checked the repo: up to date.') && await first.exists('#repo-checked-note') && await first.exists('#repo-check:not([disabled])'));
   check('Check again while up to date announces up to date and says so beside the button',
     (await first.text('#announcement') ?? '').includes('Checked the repo: up to date.')
-    && (await first.text('#repo-checked-note'))?.trim() === 'Checked just now: nothing new.'
+    && (await first.text('#repo-checked-note'))?.trim() === 'Nothing new.'
     && await first.exists('#repo-check:not([disabled])'), await first.text('.repo-page'));
   await first.run(`document.activeElement?.blur?.()`);
   await shotAt(first, 'repo-check-result-860-light', SMALLEST, 'light');
@@ -15107,8 +15107,11 @@ esac
   // Off leaves his block byte for byte and adds a name-only rule, and On removes only that rule.
   const codexBoth = `# mine\n[marketplaces.ck-test-market]\nsource = ${JSON.stringify(market)}\n\n[plugins."document-tools@ck-test-market"]\nenabled = true\n\n[[skills.config]]\nname = "document-tools:pdf-reader"\npath = ${JSON.stringify(join(codexCopy, 'skills/pdf-reader/SKILL.md'))}\nenabled = false\n`;
   writeFileSync(codexConfig, codexBoth);
+  // Refresh is acting again: the last switch's clean result goes with it, its Undo too (pluginstate.ts markReread).
+  check('the last switch’s result is there before Refresh', await a.exists('#plugins-result'));
   await a.click('#header-refresh');
-  for (let tries = 0; tries < 60 && !((await a.text('#plugins-result')) ?? '').startsWith('Last change: '); tries++) await wait(100);
+  for (let tries = 0; tries < 60 && await a.exists('#plugins-result'); tries++) await wait(100);
+  same('Refresh takes the last switch’s clean result and its Undo', [await a.exists('#plugins-result'), await a.exists('#plugins-undo')], [false, false]);
   for (let tries = 0; tries < 60 && !(await a.exists(pdfSwitch)); tries++) await wait(100);
   same('a lone name+path enabled=false block shows the skill On on the page (as Codex loads it)', await a.run(`document.querySelector(${JSON.stringify(pdfSwitch)})?.getAttribute('aria-checked')`), 'true');
   await flipSkill(pdfSwitch, 'false');
@@ -29845,7 +29848,8 @@ async function headerResultFlow() {
   const places = () => a.run(`(() => { const h = document.querySelector('#header'), hb = h.getBoundingClientRect().bottom; return { row: Math.round(document.querySelector(${JSON.stringify(row(names[1]))}).getBoundingClientRect().top - hb), list: Math.round(document.querySelector('[id^="table-library-"]').getBoundingClientRect().top - hb), bar: h.querySelector('.header-bar').offsetHeight, titleVisible: (h.querySelector('.page-title')?.offsetWidth ?? 0) > 0 }; })()`);
   /** Show all (or Show less) as shown, and whether the result is shown whole; null where there is none on show. */
   const toggle = () => a.run(`(toggle => toggle && !toggle.hidden ? [toggle.textContent, toggle.getAttribute('aria-expanded')] : null)(document.querySelector('#problems-show-all'))`);
-  const lines = async () => (await a.all('#header .problem-text')).length;
+  /** The result's own problem lines, not the background's (their band is set apart: matrix.ts listResult, data-background). */
+  const lines = async () => (await a.all('#header .band:not([data-background]) .problem-text')).length;
   const dismiss = async () => { await a.run(`document.querySelector('#outcome-dismiss, #problems-dismiss')?.click()`); await a.settle(); };
   /** Both tools' skill folders, byte for byte; `asBefore` names only the paths that differ from `before`. */
   const files = () => Object.fromEntries([['claude', claude], ['copilot', copilot]].flatMap(([tool, folder]) => Object.entries(tree(folder)).map(([path, what]) => [`${tool}/${path}`, what])));
@@ -30048,7 +30052,7 @@ async function headerResultFlow() {
   await a.click(helper);
   await done();
   same('nine seconds on, the agent switched off: its own result, no reason and no Show all of the skills’',
-    [(await a.text(sentence))?.startsWith('helper is off'), await lines(), /reasons/.test((await toggle())?.[0] ?? '')], [true, 0, false]);
+    [(await a.text(sentence))?.startsWith('helper is off'), await lines(), /reasons/.test(await a.text('#header .band:not([data-background]) #problems-show-all') ?? '')], [true, 0, false]);
   await undo();
   same('its Undo: no reason of the skills’ either', [await a.text(sentence), await lines()], ['Undone: helper is as before.', 0]);
   // Refused in both tools, the skill is still Off in Central Knot: the run's Undo puts it back on with the agent.
@@ -30078,11 +30082,15 @@ async function headerResultFlow() {
     retries.every(line => /^Automatic sync still couldn’t remove Claude Code’s copy of .+\. Central Knot will try again\.$/.test(line)) && retries.includes(retry(names[5])), retries);
   await pictures('background-retry', [860, 600]);
   await pressOn('#problems-show-all');
-  // A click that went through, its result closed by its ×: the next read shows the background's lines again.
+  // A click that went through: its own result, and under it the background's lines set apart, in a band of their own with their own
+  // × (matrix.ts listResult). Its result closed by its ×, the next read shows them again.
   await a.click(helper);
   await done();
-  same('the agent switched off meanwhile: its own result, and no background line under it', [(await a.text(sentence))?.startsWith('helper is off'), await lines()], [true, 0]);
-  await dismiss();
+  same('the agent switched off meanwhile: its own result with no line of its own, then the background’s lines apart, in their own words with their own ×',
+    [(await a.text(sentence))?.startsWith('helper is off'), await lines(), (await a.text('#header [data-background] .problem-text'))?.startsWith('Automatic sync still couldn’t remove'),
+      await a.exists('#header [data-outcome] #outcome-dismiss'), await a.exists('#header [data-background] #problems-dismiss')], [true, 0, true, true, true]);
+  await pictures('with-background', [860, 600]);
+  await a.click('#outcome-dismiss');
   await a.click('#header-refresh');
   await done();
   check('its result closed by its ×, the next read shows the background’s lines again', (await a.text('#header .problem-text'))?.startsWith('Automatic sync still couldn’t remove'), await a.text('#header'));

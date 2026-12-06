@@ -373,12 +373,12 @@ test('Check again runs loadRepo(true), shows an in-sight quiet note that stays u
     await settled();
     assert.equal(repo.checking, false);
     assert.equal(announcement.textContent, 'Checked the repo: up to date.');
-    assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Checked just now: nothing new.');
+    assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Nothing new.');
     assert.equal(findById(rendered, 'repo-check')?.focused, 1, 'keyboard Check again returns focus to #repo-check when still up to date');
 
     // The note has no timer: it is still there a minute on.
     t.mock.timers.tick(60_000);
-    assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Checked just now: nothing new.', 'quiet note stays a minute on');
+    assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Nothing new.', 'quiet note stays a minute on');
   } finally {
     t.mock.timers.reset();
   }
@@ -417,7 +417,7 @@ test('Check again runs loadRepo(true), shows an in-sight quiet note that stays u
   assert.equal(findById(rendered, 'repo-check')?.attrs.disabled, undefined);
   assert.equal(findById(rendered, 'repo-check')?.focused, 1, 'keyboard focus lands once the joining read enables #repo-check');
   assert.equal(announcement.textContent, 'Checked the repo: up to date.');
-  assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Checked just now: nothing new.');
+  assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Nothing new.');
   // Leaving the page lets it go: the page opened again has none of it.
   showPage('library');
   showPage('repo');

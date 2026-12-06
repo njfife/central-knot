@@ -1425,10 +1425,11 @@ export function leaveResults(page = state.page) {
   // Another page, or another tool's page, ends the run of clicks (clicklist.ts) once they are carried out. A run still being
   // carried out goes on, whatever page is open meanwhile, and is said whole where its result belongs (sayRun).
   if (!clickList.running) endRun();
-  // Leaving a page (showPage calls this before the page changes) takes a plugin run's clean result in its header there, with its
-  // Undo, once the clicks are carried out (pluginstate.ts leaveRun). A tool's tab change calls this once its tab has changed
-  // (harnesspage.ts goHarness), so a tool's Plugins tab keeps its run until the Harnesses page is left from it.
-  if (!clickList.running && page !== state.page && resultInHeader()) leaveRun();
+  // Leaving a place takes a plugin run's clean result in its header there, with its Undo, once the clicks are carried out
+  // (pluginstate.ts leaveRun): a page (showPage) or a tool or tab on Harnesses (harnesspage.ts goHarness), each calling this before
+  // the place changes. Leaving Harnesses takes every tool's Plugins tab's, not only the one on screen.
+  const leavingHarnesses = state.page === 'harnesses' && page !== 'harnesses';
+  if (!clickList.running && (leavingHarnesses || resultInHeader())) leaveRun(leavingHarnesses);
   const carried = state.outcome?.carry ? { ...state.outcome, page, carry: false } : undefined;
   state.skillsResult = undefined; state.mcpResult = undefined; state.agentsResult = undefined;
   tell(carried);
@@ -1447,7 +1448,8 @@ export function showPage(page: Page, { repair = false, keepTable = false } = {})
   if (!repair) noteMove();
   // Plugins keep what they read while the person stays on them; every other page reads its data each time it opens.
   const stays = page === 'plugins' && state.page === 'plugins';
-  // A new page drops the last page’s result (plugin runs stay tied to their own place: pluginstate.ts pluginsResultPlace).
+  // A new page drops the last page’s result, and a plugin run's clean one in its header (pluginstate.ts leaveRun); a plugin run
+  // with a problem line, or in a band, stays tied to its own place (pluginstate.ts pluginsResultPlace).
   if (page !== state.page) leaveResults(page);
   if (state.page === 'profiles' && page !== 'profiles' && profileState.fromMenu) { profileState.changes = undefined; profileState.fromMenu = undefined; }
   if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); market.addOpen = false; if (page === 'harnesses' && !keepTable) resetTablesForHarness(); }

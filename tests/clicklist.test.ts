@@ -845,6 +845,27 @@ test('The background’s line for a failed removal stands while the view still o
   assert.deepEqual(backgroundProblems().map(({ problem, retried }) => [problem.item, retried]), [['a', false]]);
 });
 
+test('Under a result with no problem line of its own, the background’s lines show in their own band with their own ×, which closes them and leaves the result; under one with its own, they wait', t => {
+  onLibrary();
+  linkedHome(['a'], []);
+  const plan = (remove: string[]) => ({ orderProved: true, keep: [], write: [], remove, forget: [], current: [], ownCopy: [] });
+  (app.home!.skills.items as unknown as { key: string; plan?: unknown }[]).find(item => item.key === 'a')!.plan = plan(['claude-cli']);
+  const failed = { item: 'a', harness: 'claude-cli' as const, outcome: 'failed' as const, removal: true, of: 'skills' as const, message: 'Could not remove Claude Code’s copy yet. Central Knot will try again.' };
+  app.home!.sync.caughtUp = [failed];
+  app.home!.syncOn = true;
+  t.after(() => app.dismissed.delete(problemKey(failed)));
+  const background = 'Automatic sync still couldn’t remove Claude Code’s copy of a. Central Knot will try again.';
+  app.outcome = { page: 'library', band: true, text: 'b is off.', rows: [{ kind: 'skills', key: 'b' }] };
+  const drawn = listResult();
+  assert.deepEqual([drawn.length, textOf(drawn[0]).startsWith('b is off.'), textOf(drawn[1]).includes(background), !!findById(drawn[0], 'outcome-dismiss'), !!findById(drawn[1], 'problems-dismiss')],
+    [2, true, true, true, true], 'the result, then the background’s line in a band of its own, each with its ×');
+  findById(drawn[1], 'problems-dismiss').onclick({ stopPropagation() {} });
+  assert.deepEqual([app.outcome?.text, listResult().map(node => textOf(node)).join(' | ').includes(background)], ['b is off.', false], 'its × closes it and leaves the result');
+  app.dismissed.delete(problemKey(failed));
+  app.outcome = { page: 'library', band: true, warn: true, text: 'Didn’t go through in every tool: b.', reasons: ['b (Codex): Could not write Codex’s copy.'] };
+  assert.equal(listResult().map(node => textOf(node)).join(' | ').includes(background), false, 'under a result with a line of its own they wait');
+});
+
 test('A closed removal failure stays closed while owed, clears once no longer owed even with stale caughtUp, and returns if owed again', t => {
   onLibrary();
   const plan = (remove: string[]) => ({ orderProved: true, keep: [], write: [], remove, forget: [], current: [], ownCopy: [] });

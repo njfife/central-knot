@@ -1816,8 +1816,8 @@ function listBands(t: Table) {
 
 /**
  * A list page's last result, for the header (renderer.ts resultHere): its band, then its problem lines (what its click could not
- * do, then its reasons: app.ts Outcome), or else, with neither on show, what a background pass could not do (any kind's), until its
- * × closes them or a read no longer has them (app.ts setHome).
+ * do, then its reasons: app.ts Outcome), or else, with none of its own, what a background pass could not do (any kind's), until
+ * its × closes them or a read no longer has them (app.ts setHome): under a result, in a band of their own with their own ×.
  */
 export function listResult(): HTMLElement[] {
   // The last results, the page's: on the Library every kind's, whatever the segment, as a run there is one (app.ts placeNow);
@@ -1826,8 +1826,8 @@ export function listResult(): HTMLElement[] {
   const table = useTableShown(), kinds = !table ? (state.page === 'plugins' ? [...new Set((state.outcome?.rows ?? []).map(row => row.kind))] : []) : table.tool || !state.home ? table.kinds : heldKinds(state.home);
   const kept = kinds.flatMap(kind => (lastResult(kind)?.results ?? []).filter(keptBack).map(problem => ({ kind, problem })));
   const done = outcomeBand(), several = new Set([...kept.map(each => each.kind), ...(done ? state.outcome?.kinds ?? [] : [])]).size > 1;
-  // The background's lines wait while a result or a click's problem line is on show, and come back with the next read after it.
-  const background = !table || done || kept.length ? [] : backgroundProblems();
+  // The background's lines wait while a click's problem line is on show, and come back with the next read after it.
+  const background = !table || kept.length || (done && state.outcome?.reasons?.length) ? [] : backgroundProblems();
   // A tool's refusal is said in parts (problemLines): its kind where several, the item's name, then its tool and what failed—
   // except a lone partial Off refusal (`namesShortfall`), whose item and tool line 1 already names. A removal Automatic sync keeps
   // trying is said as its own, so it never reads as a click's result come back.
@@ -1837,18 +1837,22 @@ export function listResult(): HTMLElement[] {
     ? [`Automatic sync still couldn’t remove ${names[problem.harness!]}’s copy of `, h('strong.item-name', {}, problem.item), '. Central Knot will try again.'] : refusal(problem));
   const lines: (Child[] | string)[] = [...background.map(said), ...kept.map(({ kind, problem }) => (singleOff ? problem.message : refusal(problem, kind))),
     ...(done ? state.outcome?.reasons ?? [] : []).map(reason => (typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]]))];
-  // With no result above them, their × closes them and the click's result they belong to.
-  const close = () => { for (const { problem } of background) state.dismissed.add(problemKey(problem)); closeResult(); };
+  // Their × closes them; with no result above them, the click's result they belong to too.
+  const close = () => { for (const { problem } of background) state.dismissed.add(problemKey(problem)); if (done) rerender(); else closeResult(); };
   const advice = done ? staleMarketplaceNotes(state.outcome?.stale ?? []) : [];
   const of = done ? state.outcome : kept.length ? lastResult(kept[0]!.kind) : background[0]?.problem;
   const whole = of !== undefined && state.shownWhole === of;
   const reloadsAdvice = done && state.outcome?.reloads ? reloadAdvice(state.outcome.reloads, toolWays()) : undefined;
   // Expanded, Show less sits in the pinned first line beside Undo and ×; folded with no problem line, Show all follows the sentence when cut.
   if (done && (whole || (!lines.length && !advice.length))) done.querySelector(whole ? '.band-actions' : '.band-text')!.after(wholeToggle(of, 0));
-  const warned = !!(done && state.outcome?.warn);
-  const problem = lines.length || advice.length ? h('div.band', { role: 'status' }, warned ? null : icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of, advice, !whole), !done && whole ? wholeToggle(of, 0) : null, done ? null : closeButton(close, { id: 'problems-dismiss' })) : null;
+  // Under a result the background's lines are set apart, so they never read as its own: their mark and × in a band of their own.
+  const warned = !!(done && state.outcome?.warn) && !background.length, apart = !done || background.length > 0;
+  const problem = lines.length || advice.length ? h('div.band', { role: 'status', ...(background.length ? { 'data-background': '' } : {}) },
+    warned ? null : icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of, advice, !whole), !done && whole ? wholeToggle(of, 0) : null,
+    apart ? closeButton(close, { id: 'problems-dismiss' }) : null) : null;
   const reloads = reloadsAdvice ? reloadLines(reloadsAdvice, whole ? 'whole' : of!) : null;
-  return [done, problem, reloads].filter((band): band is HTMLElement => !!band);
+  // The background's band comes last under a result, after the result's own reload lines.
+  return (done && background.length ? [done, reloads, problem] : [done, problem, reloads]).filter((band): band is HTMLElement => !!band);
 }
 
 /**

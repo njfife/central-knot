@@ -479,8 +479,11 @@ export async function readPlugins(fresh = false, readId?: number, local = false)
 }
 export async function loadPlugins(fresh = false, readId?: number, local = false): Promise<void> { await readPlugins(fresh, readId, local); }
 
-/** The person had the tools read again (Refresh): each place's last run is only named from now on (its Undo stays), never restated over a page that may differ. */
-const markReread = () => { for (const [place, run] of runs) runs.set(place, { ...run, reread: true, profileLine: undefined }); };
+/**
+ * The person had the tools read again (Refresh), which is acting again: a clean run's result in the header goes, its Undo with it
+ * (cleanInHeader); every other place's last run is only named from now on (its Undo stays), never restated over a page that may differ.
+ */
+const markReread = () => { for (const [place, run] of runs) if (cleanInHeader(place)) clearRun(place); else runs.set(place, { ...run, reread: true, profileLine: undefined }); };
 
 /** Runs an action with the page saying what it is doing; a returned string is a lastRun's announcement, with any ended-profile line attached. */
 function act(activity: MarketActivity, work: () => Promise<string | void>) {
@@ -1264,16 +1267,22 @@ export const overRun = (outcome: Outcome | undefined): boolean => outcomeAtPlace
 export const outcomeReplacesRun = (outcome: Outcome | undefined): boolean =>
   overRun(outcome) && (!outcome!.act || !!outcome!.rows?.length || !!outcome!.band);
 const clearRun = (place: RunPlace = placeNow()) => { runs.delete(place); problems.delete(place); };
+/** Whether `place`'s run is said in the header with no problem line and no notes: the one that goes when he leaves it or reads again. */
+const cleanInHeader = (place: RunPlace): boolean => {
+  const last = runs.get(place);
+  return !onBand(place) && !!last && !problems.get(place) && !last.notes?.length && lastLines(place).every(line => line.ok);
+};
 /**
- * The run's result in the header, with no problem line and no notes, goes with its Undo when he leaves its page: asked by app.ts
- * leaveResults before the page changes, only where the result is in the header (matrix.ts resultInHeader). One with a problem line,
- * or said in a band, stays with its place.
+ * The run's clean result in the header (cleanInHeader) goes with its Undo when he leaves its place: asked by app.ts leaveResults
+ * before the place changes, a page or a tool or tab on Harnesses (a tool's Plugins tab is left by a tab change too). Leaving
+ * Harnesses (`everyTool`) takes every tool's Plugins tab's, not only the one on screen. One with a problem line, or said in a band,
+ * stays with its place.
  */
-export function leaveRun(): void {
+export function leaveRun(everyTool = false): void {
   const here = pluginsResultPlace();
-  const last = here ? runs.get(here) : undefined;
-  const goes = !!here && !!last && !problems.get(here) && !last.notes?.length && lastLines(here).every(line => line.ok);
-  if (goes) { endListNews(here); clearRun(here); }
+  for (const place of everyTool ? [...runs.keys()].filter(isHarnessPlugins) : here ? [here] : []) {
+    if (cleanInHeader(place)) { endListNews(place); clearRun(place); }
+  }
 }
 
 /** Whether the last run has anything to undo in the open home (including a record-only turn in `turns` with empty `back`). */

@@ -19,6 +19,7 @@ const { busy, leaveResults, setRenderer, showPage, state, tell } = await import(
 const { clickList } = await import('../src/clicklist.ts');
 const { ACTIVITIES, activeSelect, addMarketplace, browse, catalogInstallState, clearNotice, closeRun, declineMarketplace, endListNews, forgetMarketplace, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, onOpenAvailable, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
+const { goHarness } = await import('../src/harnesspage.ts');
 const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
 const { catalogDocs } = await import('../src/searchdocs.ts');
 const { owedTo } = await import('../src/pluginrecord.ts');
@@ -2200,11 +2201,65 @@ test('Leaving a page takes a plugin run’s clean result in its header, with its
     await run();
     leaveResults('library');
     assert.equal(market.lastRun?.done[0]?.report.outcome, 'installed', 'a run said in a band stays with its place');
+    // A tool's Plugins tab is a place: another tool or tab is leaving it (harnesspage.ts goHarness).
+    /** The run held for a tool's Plugins tab, looked at without moving there (no leaving). */
+    const runOn = (tool: HarnessId) => { Object.assign(state, { page: 'harnesses', harness: tool, harnessTab: 'plugins' }); return market.lastRun; };
+    runOn('claude-cli');
+    await run();
+    goHarness('pi-cli', 'plugins');
+    assert.equal(runOn('claude-cli'), undefined, 'another tool’s tab takes Claude Code’s tab’s clean result');
+    await run();
+    goHarness('pi-cli', 'skills');
+    assert.equal(runOn('claude-cli'), undefined, 'another tab of the same tool takes it too');
+    // Leaving Harnesses takes every tool's clean result, not only the one on screen (one a move left there without leaving it).
+    runOn('claude-cli');
+    await run();
+    state.harness = 'pi-cli';
+    showPage('library');
+    assert.equal(runOn('claude-cli'), undefined, 'leaving Harnesses takes Claude Code’s tab’s clean result, though Pi’s tab was on screen');
   } finally {
     delete api.turnPlugin;
     delete api.refresh;
     delete api.plugins;
     state.page = 'plugins';
+    resetMarket();
+  }
+});
+
+test('An explicit Refresh takes a plugin run’s clean result in the header, with its Undo; one with a problem line stays, named; a background read keeps both', async () => {
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'alpha', description: 'Alpha.' }], states: { alpha: {} },
+  };
+  const view = setupWorld(baseEntry, ['claude-cli', 'pi-cli']);
+  const entry = attachSwitches(view, baseEntry, {});
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+  let fails = false;
+  api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => ({
+    done: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'pi-cli', action: 'install-items',
+      report: fails ? failReport('pi-cli', 'Its folder couldn’t be written.') : okReport('pi-cli', 'installed', true) }],
+    before: null, back: fails ? [] : [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }], ...(fails ? {} : { recorded: true as const }),
+  });
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+  const run = async () => {
+    turnPlugin(entry, 'alpha', 'let-in');
+    for (let i = 0; i < 60 && market.clicks.some(click => click.state !== 'ended'); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  };
+  try {
+    await run();
+    await loadPlugins(false);
+    assert.deepEqual([market.lastRun?.done[0]?.plugin, canUndo()], ['alpha', true], 'a background read keeps a clean result and its Undo');
+    await loadPlugins(true);
+    assert.deepEqual([market.lastRun, canUndo()], [undefined, false], 'Refresh takes a clean result and its Undo');
+    fails = true;
+    await run();
+    await loadPlugins(true);
+    assert.deepEqual([market.lastRun?.done[0]?.report.outcome, market.lastRun?.reread], ['failed', true], 'Refresh keeps a result with a problem line, only named from now on');
+  } finally {
+    delete api.turnPlugin;
+    delete api.refresh;
+    delete api.plugins;
     resetMarket();
   }
 });
