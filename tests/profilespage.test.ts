@@ -4879,7 +4879,7 @@ test('In use, a row it leaves out that still loads says where at rest, in Change
     assert.equal(rowOf('skill:bench-runner'), undefined, 'Find hides it');
     findById(rowC(), 'profile-count-still')!.click();
     assert.deepEqual([!!rowOf('skill:bench-runner'), findNode(rendered, el => el.classList.contains('result-count')), walkActive()], [true, undefined, 'pf-skill:bench-runner'], 'Find cleared');
-    // A plugin’s item left out, on in Claude Code with its whole plugin: its cell, and its opened row, say so (preserving its companion note).
+    // A plugin’s item left out, on in Claude Code with its whole plugin: its cell says so, and its opened row folds the companion into the one Claude Code line.
     const base = homeWith([['claude-cli', { items: [{ kind: 'skill', name: 'triage', description: '' }, { kind: 'skill', name: 'sorter', description: 'Sorts the queue' }] } as Partial<InstalledPlugin>]]);
     app.home = { ...base, home: '/home-w22-loading' } as HomeView;
     profileState.open = 'work';
@@ -4887,8 +4887,8 @@ test('In use, a row it leaves out that still loads says where at rest, in Change
     const sorter = 'plugin:skill:alpha@team/sorter';
     assert.deepEqual([textOf(findById(rowC(), 'profile-count-still')), textOf(cellOf(sorter))], ['Still loads 1', 'Still loads in Claude Code']);
     const opened = openRow(sorter)!;
-    assert.deepEqual(all(opened, el => el.classList.contains('pf-details-line')).map(textOf), ['Sorts the queue', cellOf(sorter)?.attrs.title]);
-    assert.deepEqual(all(opened, el => el.classList.contains('pf-note')).map(textOf), ['Comes on in Claude Code too, with triage.']);
+    assert.deepEqual(all(opened, el => el.classList.contains('pf-details-line')).map(textOf), ['Sorts the queue', 'sorter stays on in Claude Code through alpha, with triage.']);
+    assert.deepEqual(all(opened, el => el.classList.contains('pf-note')).map(textOf), []);
     assert.match(cellOf(sorter)?.attrs.title ?? '', /^sorter .* in Claude Code.*\.$/);
     openRow(sorter);
     // An unticked plugin item still enabled in a tool left out of the in-use profile (Codex): its cell and opened row name Codex.
@@ -4986,4 +4986,204 @@ test('Found shows each row’s description, the words Find matched; only a Chang
   assert.doesNotMatch(css, /\n\.pf-desc \{[^}]*display: none/, 'no rule hides every description');
   const narrow = css.match(/@container content \(width < 880px\)\s*\{\n\s*\.profiles-split[\s\S]*?\n\}/)?.[0] ?? '';
   assert.match(narrow, /\.profiles-split \.profile-row-a \.profile-title-name \{ position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset\(50%\);/);
+});
+
+test('An unticked Claude Code sibling folds its companion into the single opened-row line in All (prospective when plugin is off, present when already on) while Changes keeps wholeNote where needed', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const notesId = 'plugin:skill:release-helper@team/release-notes';
+    const checkId = 'plugin:skill:release-helper@team/changelog-check';
+    const makeHome = (off: boolean, extraTools: [HarnessId, Partial<InstalledPlugin>][] = [], tools?: HarnessId[]) => {
+      const installs: [HarnessId, Partial<InstalledPlugin>][] = [
+        ['claude-cli', { plugin: 'release-helper', off, items: [
+          { kind: 'skill', name: 'release-notes', description: 'Drafts release notes.' },
+          { kind: 'skill', name: 'changelog-check', description: 'Checks CHANGELOG.md.' },
+        ] }],
+        ...extraTools,
+      ];
+      const base = homeWith(installs);
+      const profile: Profile = { id: 'rel', name: 'Release', items: [notesId], switchesPluginItems: true, ...(tools ? { tools, out: {} } : {}) };
+      return { ...base, home: `/home-w22-comes-${off}-${extraTools.length}`, profiles: { profiles: [profile], plugins: [] } } as unknown as HomeView;
+    };
+    // 1. Plugin currently OFF in Claude Code: previewing Release in All shows Turns on on changelog-check, and its opened row says "comes on … with release-notes." once (never "stays on", no duplicate pf-note).
+    app.home = makeHome(true);
+    app.page = 'profiles';
+    profileState.open = 'rel';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(cellOf(checkId)), cellOf(checkId)?.classList.contains('pf-state-moves')], ['Turns on', true]);
+    const openedOff = openRow(checkId)!;
+    assert.deepEqual([all(openedOff, el => el.classList.contains('pf-details-line')).map(textOf), all(openedOff, el => el.classList.contains('pf-note')).map(textOf)],
+      [['Checks CHANGELOG.md.', 'changelog-check comes on in Claude Code through release-helper, with release-notes.'], []]);
+    openRow(checkId);
+    // In Changes under Turns on, changelog-check keeps its wholeNote under its name.
+    findById(rendered, 'profile-changes')!.click();
+    assert.deepEqual(all(rowOf(checkId), el => el.classList.contains('pf-note')).map(textOf), ['Comes on in Claude Code too, with release-notes.']);
+    findById(rendered, 'profile-all-items')!.click();
+    // 2. Plugin already ON in Claude Code (in use): opened row says "stays on … with release-notes." once with no duplicate pf-note.
+    app.home = makeHome(false);
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(cellOf(checkId)), cellOf(checkId)?.classList.contains('pf-state-moves')], ['Still loads in Claude Code', false]);
+    const openedOn = openRow(checkId)!;
+    assert.deepEqual([all(openedOn, el => el.classList.contains('pf-details-line')).map(textOf), all(openedOn, el => el.classList.contains('pf-note')).map(textOf)],
+      [['Checks CHANGELOG.md.', 'changelog-check stays on in Claude Code through release-helper, with release-notes.'], []]);
+    openRow(checkId);
+    // Ticked sibling keeps its companion note in All.
+    const openedTicked = openRow(notesId)!;
+    assert.deepEqual([all(openedTicked, el => el.classList.contains('pf-details-line')).map(textOf), all(openedTicked, el => el.classList.contains('pf-note')).map(textOf)],
+      [['Drafts release notes.', 'Its tools follow release-helper.'], ['Keeps changelog-check on in Claude Code.']]);
+    openRow(notesId);
+    // 3. Multi-tool still-loading (Claude Code on + Codex excluded from profile Tools): qualifies companion as "in Claude Code".
+    app.home = makeHome(false, [['codex-cli', { plugin: 'release-helper', items: [
+      { kind: 'skill', name: 'release-notes', description: '' },
+      { kind: 'skill', name: 'changelog-check', description: '' },
+    ] }]], ['claude-cli']);
+    rendered = profilesPage() as unknown as FakeNode;
+    const openedMulti = openRow(checkId)!;
+    assert.deepEqual([all(openedMulti, el => el.classList.contains('pf-details-line')).map(textOf), all(openedMulti, el => el.classList.contains('pf-note')).map(textOf)],
+      [['Checks CHANGELOG.md.', 'changelog-check stays on in Claude Code and Codex through release-helper, with release-notes in Claude Code.'], []]);
+    openRow(checkId);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('In All on a switchable profile before switching, unticked still-loading rows show muted Still loads cells at rest; empty and wholly held profiles stay blank', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const notesId = 'plugin:skill:release-helper@team/release-notes';
+    const checkId = 'plugin:skill:release-helper@team/changelog-check';
+    const sqlId = 'plugin:agent:doc-kit@team/sql-reviewer';
+    const base = homeWith([
+      ['claude-cli', { plugin: 'release-helper', items: [{ kind: 'skill', name: 'release-notes', description: '' }, { kind: 'skill', name: 'changelog-check', description: '' }] }],
+      ['copilot-cli', { plugin: 'doc-kit', items: [{ kind: 'agent', name: 'sql-reviewer', description: '' }] }],
+    ]);
+    const home = {
+      ...base,
+      home: '/home-w22-all-still-rest',
+      skills: {
+        ...base.skills,
+        library: {
+          draft: { ...newItem('draft', 'draft'), on: false },
+          shared: { ...newItem('shared', 'shared'), on: false },
+        },
+        items: [{ key: 'shared', name: 'shared', description: '', on: false, except: [], cannot: {}, edited: [], copies: {},
+          loads: { 'copilot-cli': { root: '~/.agents/skills' } }, takeOver: { 'copilot-cli': { kind: 'shared', path: '~/.agents/skills/shared' } } }],
+      },
+      profiles: {
+        profiles: [
+          { id: 'focused', name: 'Focused', items: [notesId, 'skill:draft'], switchesPluginItems: true },
+          { id: 'empty', name: 'Empty', items: [], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    app.home = home;
+    app.page = 'profiles';
+    profileState.open = 'focused';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    // Focused is NOT in use (skill:draft turns on), so plan.said is truthy: unticked still-loading rows show muted Still loads cells at rest.
+    for (const [id, expectedText, expectedTitle] of [
+      [checkId, 'Still loads in Claude Code', 'changelog-check stays on in Claude Code through release-helper.'],
+      [sqlId, 'Still loads in Copilot CLI', 'sql-reviewer stays on in Copilot CLI through doc-kit.'],
+      ['skill:shared', 'Still loads in Copilot CLI, from the shared skills folder', 'shared still loads from the shared skills folder, in Copilot CLI.'],
+    ] as const) {
+      const cell = cellOf(id);
+      assert.deepEqual([textOf(cell), cell?.attrs.title, cell?.classList.contains('pf-state-moves'), cell?.classList.contains('pf-state-empty')],
+        [expectedText, expectedTitle, false, false], id);
+    }
+    // Empty profile: every cell stays blank.
+    profileState.open = 'empty';
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(cellOf(checkId)), textOf(cellOf(sqlId)), textOf(cellOf('skill:shared'))], ['', '', '']);
+    // Wholly held profile (can't switch, plan.said is empty): still-loading rows stay blank at rest.
+    const heldBase = homeWith([
+      ['codex-cli', { plugin: 'alpha', off: true, items: [{ kind: 'skill', name: 'triage', description: '' }] }],
+      ['copilot-cli', { plugin: 'doc-kit', items: [{ kind: 'agent', name: 'sql-reviewer', description: '' }] }],
+    ]);
+    heldBase.profiles.profiles = [{ id: 'held', name: 'Held', items: [triage], switchesPluginItems: true }];
+    app.home = { ...heldBase, home: '/home-w22-held-still' } as unknown as HomeView;
+    profileState.open = 'held';
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(cellOf(sqlId)), '');
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('Still loads N jump leaves a pinned Changes view for All after an external match + Refresh, and focuses the row disclosure when the checkbox is disabled', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    // 1. Everyday starts with skill:keep off so opening it pins Changes (Turns on 1), while bench-runner is unticked and still loads in Codex.
+    const before = walkLoading();
+    before.skills.library.keep = { ...before.skills.library.keep!, on: false };
+    app.home = { ...before, home: '/home-w22-jump-pin' } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.open = undefined;
+    profileState.changes = undefined;
+    openFromList('everyday');
+    assert.equal(!!profileState.changes, true, 'starts pinned in Changes');
+    // Outside Profiles, skill:keep turns on, then Refresh: Everyday is now in use, Changes stays pinned with "No change", and Row C offers Still loads 1.
+    app.home = { ...walkLoading(), home: '/home-w22-jump-pin' } as unknown as HomeView;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([!!profileState.changes, textOf(cellOf('skill:keep')), rowOf('skill:bench-runner'), textOf(findById(rowC(), 'profile-count-still'))],
+      [true, 'No change', undefined, 'Still loads 1']);
+    findById(rowC(), 'profile-count-still')!.click();
+    assert.deepEqual([profileState.changes, !!rowOf('skill:bench-runner'), walkActive()],
+      [undefined, true, 'pf-skill:bench-runner'], 'jump switches to All and focuses the first still-loading box');
+    // 2. Read-only home: checkboxes are disabled, so clicking Still loads 1 focuses the row's disclosure button (opener) instead.
+    const ro = walkLoading();
+    app.home = { ...ro, home: '/home-w22-jump-ro', sync: { ...ro.sync, access: { allowed: false, reason: 'Preview only.' } } } as unknown as HomeView;
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    (document as unknown as { activeElement: unknown }).activeElement = null;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'pf-skill:bench-runner')?.hasAttribute('disabled'), true);
+    findById(rowC(), 'profile-count-still')!.click();
+    assert.equal(walkActive(), 'pf-tools-skill:bench-runner', 'focus lands on opener when checkbox is disabled');
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; (document as unknown as { activeElement: unknown }).activeElement = null; }
+});
+
+test('An empty profile with an enabled Claude Code plugin shows plain 0 items without the whole-plugin (?) card', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const base = homeWith([['claude-cli', {}]]);
+    const skills = { ...base.skills, library: { notes: { ...newItem('notes', 'notes'), on: true } } };
+    app.home = {
+      ...base,
+      home: '/home-w22-empty-tip',
+      skills,
+      profiles: {
+        profiles: [
+          { id: 'empty', name: 'New profile', items: [], switchesPluginItems: true },
+          { id: 'older-empty', name: 'Older empty', items: [], switchesPluginItems: false },
+          { id: 'notes-only', name: 'Notes only', items: ['skill:notes'], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.changes = undefined;
+    // Empty new profile at rest, renaming, and deleting: 0 items with no (?) mark.
+    profileState.open = 'empty';
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(findById(rowC(), 'profile-preview')), findById(rendered, 'profile-preview-info')], ['0 items', undefined]);
+    profileState.renaming = 'empty';
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'profile-preview-info'), undefined, 'no stray (?) while renaming');
+    profileState.renaming = undefined;
+    profileState.confirmDelete = 'empty';
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(findById(rendered, 'profile-preview-info'), undefined, 'no stray (?) while deleting');
+    profileState.confirmDelete = undefined;
+    // Empty older profile keeps its own "Plugin items stay as they are." preview tip (no Claude Code whole-plugin rule).
+    profileState.open = 'older-empty';
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(textOf(findById(rendered, 'profile-preview-info-card')), '0 items. Plugin items stay as they are.');
+    // Switchable profile turning alpha off whole in Claude Code keeps CLAUDE_WHOLE_RULE in its (?) card.
+    profileState.open = 'notes-only';
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.match(textOf(findById(rendered, 'profile-preview-info-card')), /Claude Code takes a plugin whole/);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; profileState.renaming = undefined; profileState.confirmDelete = undefined; }
 });

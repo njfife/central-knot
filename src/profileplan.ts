@@ -44,7 +44,7 @@
 //   same counts (`switchDid`, `switchDidWords`), those that still load read from the view after it; History's line keeps its
 //   own (changeWords over entryTurns). `undoPlan`, `pluginUndo` and `copilotUndo` revert items still as left, never re-disabling a
 //   Copilot CLI name a server of his uses now (`onAfterUndo`, `copilotHasYours`), and `undoOffered` (`undoInHome`) is the one rule
-//   both History and the header ask. `itemRowState` and `pluginLiveState` word an item's live state for its row tooltip (`pluginRowState` gives the `Off · on in <Tool>` tag for an in-use plugin row). Dormant ids
+//   both History and the header ask. `itemRowState` and `pluginLiveState` word an item's live state for its row tooltip. Dormant ids
 //   stay skipped; plugin-linked library items belong to `pluginLive` (`pluginItemKey`), not `liveItems`; found-only rows no
 //   profile can tick are listed by `leftOutItems` (`FoundEntry`, worded by `leftOutWords`).
 import { aloneIn, earlierRootName, itemKey, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
@@ -542,18 +542,6 @@ export function pluginItemOn(item: PluginLive): boolean {
   return (switched.length ? switched : item.copies).some(copy => copy.on);
 }
 
-/**
- * The `Off · on in <Tool>` cell tag for an in-use plugin row (`profilespage.ts`) when off in every tool with its own switch for
- * it and on only by another server of its name or with its whole plugin, else `''`.
- */
-export function pluginRowState(profile: Pick<Profile, 'items' | 'switchesPluginItems'>, item: PluginLive): '' | `Off · on in ${string}` {
-  const switched = item.copies.filter(copy => copy.way === 'switch');
-  const own = switched.filter(copy => !copilotKeptOnBy(profile, item, copy));
-  if (!switched.length || !own.length || own.some(copy => copy.on)) return '';
-  const elsewhere = item.copies.find(copy => copy.on && (copy.way === 'whole' || switched.includes(copy)));
-  return elsewhere ? `Off · on in ${toolNames[elsewhere.tool]}` : '';
-}
-
 /** What a plugin item's row tooltip says for its live state now (`profilespage.ts`): `on`, `off`, or `on in <Tools>` where any copy is on. */
 export function pluginLiveState(item: PluginLive): string {
   const on = item.copies.filter(copy => copy.on);
@@ -866,9 +854,10 @@ const ownKeptLine = (item: Pick<LiveItem, 'name'>, kept: KeptOn) => {
   const how = keptHow(kept);
   return `${item.name} still loads ${kept.how === 'plugin' ? `${how} ` : how ? `${how}, ` : ''}in ${whereTools(kept.tools)}`;
 };
-/** One plugin's item a switch turns off that stays on elsewhere (`kept`, from keptOn), in a sentence: through its plugin, or just where. */
+/** One plugin's item a switch turns off that stays on or comes on elsewhere (`kept`, from keptOn), in a sentence: through its plugin, or just where. */
 const plugKeptLine = (item: Pick<PluginLive, 'name' | 'plugin'>, kept: KeptOn) => (kept.how === 'plugin'
-  ? `${item.name} stays on in ${whereTools(kept.tools)} through ${item.plugin}` : `${item.name} still loads in ${whereTools(kept.tools)}`);
+  ? `${item.name} ${kept.turnsOn ? 'comes' : 'stays'} on in ${whereTools(kept.tools)} through ${item.plugin}`
+  : `${item.name} ${kept.turnsOn ? 'comes on' : 'still loads'} in ${whereTools(kept.tools)}`);
 /**
  * Where an item a switch turns off is on after it (its keptOn tools), and how where every one loads it one way (keptHow): "in
  * Copilot CLI, through doc-kit", "in Copilot CLI, Codex, Pi and OpenCode, from the shared skills folder"; "on in Pi after switching"
@@ -1124,9 +1113,9 @@ export const stillWords = (kept: readonly KeptOn[], lead = String(kept.length)) 
   return `${lead} still ${kept.length === 1 ? 'loads' : 'load'} ${how ? `${how}, ` : ''}${keptPlace(kept)}`;
 };
 /**
- * One item a switch turns off somewhere, or an in-use profile leaves out, that a tool keeps on (stillLoadMap, leftLoading): how
+ * One item a switch turns off somewhere, or a profile leaves out, that a tool keeps on (stillLoadMap, leftLoading): how
  * (`kept`: keptOn), where (`place`: loadPlace), where it goes off and still loads (`offIn`: offInWords), its row cell words (`said`:
- * shared by listedChanges and in-use rows), and its sentence where it still loads (`text`: a Still loads row's hover and opened row).
+ * shared by listedChanges and switchable All rows), and its sentence where it still loads or comes on (`text`: a Still loads row's hover and opened row).
  */
 export interface StillLoads { kept: KeptOn; place: string; offIn: string; said: string; text: string }
 /**

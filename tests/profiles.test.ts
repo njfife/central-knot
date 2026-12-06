@@ -13,7 +13,7 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import { allItemsTipWords, allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginRowState, pluginStayNote, pluginUndo, retoolHead, retoolWords, saveProfileWords, statusMenuRows, stillLoadMap, stillWords, switchable, switchOffer, switchPlan, switchPreview, switchDid, switchDidWords, switchSaid, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
+import { allItemsTipWords, allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoading, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginStayNote, pluginUndo, retoolHead, retoolWords, saveProfileWords, statusMenuRows, stillLoadMap, stillWords, switchable, switchOffer, switchPlan, switchPreview, switchDid, switchDidWords, switchSaid, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pluginOnIn } from '../src/pluginrows.ts';
@@ -1647,11 +1647,11 @@ test('A skill that comes on in Claude Code with its plugin is said to be on ther
   } finally { await box.cleanup(); }
 });
 
-test('In use, the skills on in Claude Code with a ticked one are counted apart, and a skill on there only so reads "Off · on in Claude Code" where another tool has it off', () => {
+test('In use, the skills on in Claude Code with a ticked one are counted apart, and leftLoading gives "Still loads in Claude Code" where another tool has it off', () => {
   const claudeOnly = docsHome([docsIn('claude-cli')]), pdf = profile('Pdf', [pdfId]);
   assert.equal(switchPreview(pdf, homeItems(claudeOnly), pluginLive(claudeOnly)).card, 'In use · 1 item on, 1 more on in Claude Code with its plugin');
   const both = docsHome([docsIn('claude-cli'), docsIn('codex-cli', { skillsOff: ['spreadsheet'] })]);
-  assert.deepEqual([inUse([pdf], homeItems(both), pluginLive(both)), pluginRowState(pdf, pluginLive(both).find(item => item.id === sheetId)!)], [[pdf], 'Off · on in Claude Code']);
+  assert.deepEqual([inUse([pdf], homeItems(both), pluginLive(both)), leftLoading(pdf, homeItems(both), pluginLive(both)).get(sheetId)?.said], [[pdf], 'Still loads in Claude Code']);
 });
 
 test('Nothing is done in Claude Code for a plugin only in Codex; an unreadable Claude Code copy is held, and nothing is written there', () => {
@@ -3003,18 +3003,14 @@ test('Copilot shared name fix 3: exact words say the plugin’s server runs inst
   } finally { await box.cleanup(); }
 });
 
-test('Copilot shared name fix 4: pluginRowState lives in profileplan.ts and returns "Off · on in Copilot CLI" when off elsewhere and kept on by name in Copilot CLI', async () => {
+test('pluginLiveState names live copies across switchable and unswitchable tools, and copilotKeptOnBy prefers another named plugin over own', async () => {
   const issues = { kind: 'mcp' as const, name: 'issues', description: '' }, issuesId = 'plugin:mcp:document-tools@team-tools/issues';
   const mine = { ...row('issues'), copies: { 'copilot-cli': { folder: 'issues' } } } as unknown as LibraryFacts;
   const home = docsHome([docsIn('copilot-cli', { items: [issues] }), docsIn('codex-cli', { items: [issues], serversOff: ['issues'] }), docsIn('claude-cli', { items: [issues], serversOff: ['issues'] })], [], [['mcp', 'issues', true]], [mine]);
   const item = pluginLive(home).find(each => each.id === issuesId)!;
-  assert.equal(pluginRowState(profile('Mine', ['mcp:issues']), item), 'Off · on in Copilot CLI');
-  assert.equal(pluginLiveState(item), 'on in Copilot CLI');
-  assert.equal(pluginRowState(profile('Both', ['mcp:issues', issuesId]), item), '');
   assert.equal(pluginLiveState(item), 'on in Copilot CLI');
   const allOff = docsHome([docsIn('copilot-cli', { items: [issues], serversOff: ['issues'] }), docsIn('codex-cli', { items: [issues], serversOff: ['issues'] })], [], [], []);
   const offItem = pluginLive(allOff).find(each => each.id === issuesId)!;
-  assert.equal(pluginRowState(profile('Quiet', []), offItem), '');
   assert.equal(pluginLiveState(offItem), 'off');
   // Unswitchable copy on (Copilot CLI plugin agent `stays`) while switchable Claude Code copy is off: hover never says `off`.
   const reviewer = { kind: 'agent' as const, name: 'reviewer', description: '' };
@@ -4207,4 +4203,41 @@ test('Found’s line says what it holds and how many: Found, not added N, the ma
     title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.' });
   assert.deepEqual(leftOutWords(ofKinds('skill'), { find: 'draft', total: 5 }), { line: 'Found, not added 1',
     title: '1 skill matching “draft” isn’t in Central Knot yet (5 total). Open to add it to Central Knot before ticking in a profile.' });
+});
+
+test('leftLoading and stillLoadMap use prospective wording when kept.turnsOn is true, alongside already-on present wording', () => {
+  const mkPlugin = (off: boolean, withCodex = false): PluginLive[] => {
+    const install: InstalledPlugin = {
+      tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', listed: true, off,
+      items: [{ kind: 'skill', name: 'release-notes', description: '' }, { kind: 'skill', name: 'changelog-check', description: '' }],
+    };
+    return [
+      { id: 'plugin:skill:release-helper@team/release-notes', kind: 'skill', name: 'release-notes', plugin: 'release-helper', marketName: 'team',
+        copies: [{ tool: 'claude-cli', on: !off, way: 'whole', target: { kind: 'skill', name: 'release-notes', tool: 'claude-cli', install } }] },
+      { id: 'plugin:skill:release-helper@team/changelog-check', kind: 'skill', name: 'changelog-check', plugin: 'release-helper', marketName: 'team',
+        copies: [
+          { tool: 'claude-cli', on: !off, way: 'whole', target: { kind: 'skill', name: 'changelog-check', tool: 'claude-cli', install } },
+          ...(withCodex ? [{ tool: 'codex-cli' as const, on: true, way: 'switch' as const, target: { libraryKey: 'changelog-codex' } }] : []),
+        ] },
+    ];
+  };
+  const notesId = 'plugin:skill:release-helper@team/release-notes', checkId = 'plugin:skill:release-helper@team/changelog-check';
+  const prof = profile('Release', [notesId]);
+  // Plugin currently off in Claude Code: unticked sibling comes on through the plugin (never "stays on").
+  const offPlugs = mkPlugin(true), offPlan = pluginPlan(prof, offPlugs), offEntry = leftLoading(prof, [], offPlugs, offPlan).get(checkId);
+  assert.deepEqual([offEntry?.kept.turnsOn, offEntry?.text], [true, 'changelog-check comes on in Claude Code through release-helper']);
+  // Same when also turning off in Codex (stillLoadMap entry carries prospective wording too).
+  const mixedPlugs = mkPlugin(true, true), mixedPlan = pluginPlan(prof, mixedPlugs), mixedEntry = stillLoadMap(prof, [], mixedPlugs, undefined, mixedPlan).get(checkId);
+  assert.deepEqual([mixedEntry?.kept.turnsOn, mixedEntry?.text], [true, 'changelog-check comes on in Claude Code through release-helper']);
+  // Plugin already on in Claude Code: unticked sibling stays on through the plugin.
+  const onPlugs = mkPlugin(false), onPlan = pluginPlan(prof, onPlugs), onEntry = leftLoading(prof, [], onPlugs, onPlan).get(checkId);
+  assert.deepEqual([onEntry?.kept.turnsOn, onEntry?.text], [undefined, 'changelog-check stays on in Claude Code through release-helper']);
+  // Placed-alone copy turning on in Pi while turning off in Codex: prospective wording without "through <plugin>".
+  const placed: PluginLive = { id: 'plugin:skill:issue-tracker@team/triage', kind: 'skill', name: 'triage', plugin: 'issue-tracker', marketName: 'team',
+    copies: [
+      { tool: 'codex-cli', on: true, way: 'switch', target: { libraryKey: 'triage-codex' } },
+      { tool: 'pi-cli', on: false, way: 'switch', target: { libraryKey: 'triage-pi' } },
+    ] };
+  const placedPlan = [{ id: placed.id, on: ['pi-cli' as const], off: ['codex-cli' as const], held: [] }];
+  assert.equal(stillLoadMap(profile('Empty', []), [], [placed], undefined, placedPlan).get(placed.id)?.text, 'triage comes on in Pi');
 });

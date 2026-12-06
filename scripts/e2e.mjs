@@ -31315,7 +31315,6 @@ async function profilePluginsFlow() {
   same('with everything on, Work is in use, its badge on Row A, nothing left out still loading, and no redundant (?)', [(await a.text('#status-profile'))?.trim(), await a.text('.profile-row-a .profile-in-use'), await a.exists('#profile-preview'), await a.exists('#profile-preview-info')], ['Work', 'In use', false, false]);
   await newProfile(a, 'Quiet');
   await a.click(byId(`pf-${issuesId}`)); await done();
-  const keptOnNote = 'Comes on in Claude Code too, with issues.';
   same('before the click: Quiet turns triage off where Central Knot writes it, and its cell says it still loads in Claude Code (its sentence on hover), with no note under its name (its tag and cell say it); issues stays blank; the header’s one link counts it, with no (?)',
     [await a.text(`${row(triageId)} .pf-state`), await a.run(`document.querySelector('${row(triageId)} .pf-state').title`), await a.all(`${row(triageId)} .pf-note`, 'e.textContent'), await a.text(`${row(issuesId)} .pf-state`), await a.text('.profile-header p'), await a.exists('#profile-preview-info'), await a.run(`document.querySelector('${row(triageId)} .pf-tick')?.title?.includes('triage is on now.')`)],
     ['Still loads in Claude Code', 'triage stays on in Claude Code through issue-tracker.', [], '', 'Still loads 1', false, true]);
@@ -31361,8 +31360,9 @@ async function profilePluginsFlow() {
     ['Quiet', 'Still loads 1', 'triage stays on in Claude Code through issue-tracker.', 'Still loads in Claude Code', [],
       { issuesStateHidden: true, issuesOpener: true }]);
   await a.click(byId(`pf-tools-${triageId}`));
-  same('triage’s opened row says where it still loads through its plugin, and what it comes on with in Claude Code', await a.all(`${byId(`pf-row-details-${triageId}`)} .pf-details-line, ${byId(`pf-row-details-${triageId}`)} .pf-note`, 'e.textContent'),
-    ['Sorts new issues by area and urgency.', 'triage stays on in Claude Code through issue-tracker.', keptOnNote]);
+  same('triage’s opened row folds its companion into the single Claude Code line, with no duplicate note',
+    [await a.all(`${byId(`pf-row-details-${triageId}`)} .pf-details-line`, 'e.textContent'), await a.all(`${byId(`pf-row-details-${triageId}`)} .pf-note`, 'e.textContent')],
+    [['Sorts new issues by area and urgency.', 'triage stays on in Claude Code through issue-tracker, with issues.'], []]);
   await a.click(byId(`pf-tools-${triageId}`));
   check('the result says what it turned off and, read again, that Claude Code still loads it, with Undo switch', (await a.text('.band-done') ?? '').startsWith('Switched to Quiet: 1 item turned off in Codex and Pi; still in Claude Code (through issue-tracker).') && await a.exists('#outcome-undo'), await a.text('.bands'));
   if (a.inspect) {
@@ -32895,7 +32895,8 @@ async function claudeWholeFlow() {
   await a.click('#header-refresh');
 
   await newProfile(a, 'Mine');
-  same('a new profile with nothing in it, which can’t be switched to, has no Changes, no whole-plugin group and no Switch', [await a.exists('#profile-changes'), await a.exists('#pf-change-whole'), await a.exists('#profile-switch')], [false, false, false]);
+  same('a new profile with nothing in it, which can’t be switched to, has no Changes, no whole-plugin group, no Switch and no stray (?) on 0 items',
+    [await a.exists('#profile-changes'), await a.exists('#pf-change-whole'), await a.exists('#profile-switch'), await a.exists('#profile-preview-info')], [false, false, false, false]);
   await a.click(byId('pf-skill:notes')); await done();
   same('in All, no whole-plugin group (Changes holds it); the header’s (?) says the plugins it turns and their rule', [await a.exists('#pf-change-whole'), await a.exists('#profile-claude'), await a.text('#profile-preview-info-card')],
     [false, false, `Turns 3 plugins off in Claude Code. ${rule}`]);
@@ -32931,15 +32932,23 @@ async function claudeWholeFlow() {
   await newProfile(a, 'Writing');
   for (const box of ['pf-skill:notes', `pf-${id('write')}`]) { await a.click(byId(box)); await done(); }
   const comes = 'Comes on in Claude Code too, with write.';
-  same('before Writing: write’s opened row names writing-kit coming on with brainstorm and outline, each set in beneath it, its opened row saying what it comes on with, its box its own; header, Changes and card agree',
+  const detailLines = async name => {
+    await a.click(byId(`pf-tools-${id(name)}`));
+    const lines = await a.all(`${byId(`pf-row-details-${id(name)}`)} .pf-details-line`, 'e.textContent');
+    await a.click(byId(`pf-tools-${id(name)}`));
+    return lines;
+  };
+  same('before Writing: write’s opened row names writing-kit coming on with brainstorm and outline, each set in beneath it with one prospective line naming write and no duplicate note; header, Changes and card agree',
     [await a.text('.profile-header p'), await a.text('#profile-changes'), await a.text('#profile-preview-info-card'), await a.all('.pf-row[data-item^="plugin:skill:writing-kit"]', 'e.dataset.item'), await a.all('.pf-row.pf-beneath', 'e.dataset.item'),
-      await notes('write'), await notes('brainstorm'), await notes('outline'), await a.text(`${row('outline')} .pf-state`), await a.run(`document.querySelector('${row('outline')} input').checked`)],
+      await notes('write'), await detailLines('brainstorm'), await notes('brainstorm'), await detailLines('outline'), await notes('outline'), await a.text(`${row('outline')} .pf-state`), await a.run(`document.querySelector('${row('outline')} input').checked`)],
     ['Turns on 3', 'Changes', `Turns 1 plugin on in Claude Code. ${rule}`,
-      [id('write'), id('brainstorm'), id('outline')], [id('brainstorm'), id('outline')], ['Also turns brainstorm and outline on in Claude Code.'], [comes], [comes], 'Turns on', false]);
+      [id('write'), id('brainstorm'), id('outline')], [id('brainstorm'), id('outline')], ['Also turns brainstorm and outline on in Claude Code.'],
+      ['Lists ideas.', 'brainstorm comes on in Claude Code through writing-kit, with write.'], [], ['Orders them.', 'outline comes on in Claude Code through writing-kit, with write.'], [], 'Turns on', false]);
   await a.click('#profile-changes');
-  same('Writing Changes view lists all 3 turning-on rows under Turns on 3, then writing-kit coming on whole with brainstorm and outline',
-    [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-section-count', 'e.textContent'), await a.all('.pf-row[data-item]', 'e.dataset.item'), await band()],
-    [['Turns on', 'Whole plugins in Claude Code'], ['3', '1'], [id('brainstorm'), id('outline'), id('write')], ['Whole plugins in Claude Code', rule, ['writing-kit Turns on, with brainstorm and outline too']]]);
+  same('Writing Changes view lists all 3 turning-on rows under Turns on 3 (keeping the companion note on brought rows), then writing-kit coming on whole with brainstorm and outline',
+    [await a.all('.pf-section strong', 'e.textContent'), await a.all('.pf-section-count', 'e.textContent'), await a.all('.pf-row[data-item]', 'e.dataset.item'),
+      await a.all(`${row('brainstorm')} .pf-note`, 'e.textContent'), await a.all(`${row('outline')} .pf-note`, 'e.textContent'), await band()],
+    [['Turns on', 'Whole plugins in Claude Code'], ['3', '1'], [id('brainstorm'), id('outline'), id('write')], [comes], [comes], ['Whole plugins in Claude Code', rule, ['writing-kit Turns on, with brainstorm and outline too']]]);
   await a.click('#profile-all-items');
   same('a brought row’s box says what a switch does to it in Claude Code, off elsewhere, and its live state now', await a.run(`document.querySelector('${row('brainstorm')} label').title`),
     'Not in Writing: switching to it turns brainstorm off in each tool that can switch it, except Claude Code, where it comes on with its plugin. Click to put it in. brainstorm is off now.');
