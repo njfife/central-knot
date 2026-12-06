@@ -22173,11 +22173,15 @@ async function usageFlow() {
   for (let tries = 0; tries < 50 && !(await a.exists(`.ov-row[data-key="${rowPart('', 'skills', kit)}"]`)); tries++) await wait(100);
   await collectNow();
   for (let tries = 0; tries < 50 && (await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', kit)}"] .ov-used')?.textContent`)) !== '4 days ago'; tries++) await wait(100);
+  const closedKitCell = await a.run(`(cell => [cell?.textContent, cell?.getAttribute('title')])(document.querySelector('.ov-row[data-key="${rowPart('', 'skills', kit)}"] .ov-used'))`);
   await a.click(byId(rowPart('open', 'skills', kit)));
-  same('a plugin’s own row says its Sort’s figure with both figures on hover, and its opened row keeps Claude Code’s short line',
-    [await a.run(`(cell => [cell?.textContent, cell?.getAttribute('title')])(document.querySelector('.ov-row[data-key="${rowPart('', 'skills', kit)}"] .ov-used'))`),
+  same('a plugin’s own row says its Sort’s figure with both figures on hover (dropping Open the row once open), and its opened row keeps Claude Code’s short line',
+    [closedKitCell,
+      await a.run(`(cell => [cell?.textContent, cell?.getAttribute('title')])(document.querySelector('.ov-row[data-key="${rowPart('', 'skills', kit)}"] .ov-used'))`),
       (await a.text(`${byId(rowPart('usage', 'skills', kit, 'claude-cli'))}`))?.trim()],
-    [['4 days ago', 'Used 4 days ago · 1 session. Open the row for each tool’s figure.'], 'used 4 days ago · 1 session']);
+    [['4 days ago', 'Used 4 days ago · 1 session. Open the row for each tool’s figure.'],
+      ['4 days ago', 'Used 4 days ago · 1 session.'],
+      'used 4 days ago · 1 session']);
   await a.shot('usage-plugin-row');
   // Absent plugin copy whose history is wholly unread keeps Use unknown inline; Antigravity shows Use unknown (?); short history shows history from <date>.
   const codexSessions = join(home, '.codex/sessions'), agyDir = join(home, '.gemini'), piDir = join(home, '.pi'), openCodeDir = join(home, '.config/opencode');
