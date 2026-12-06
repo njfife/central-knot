@@ -119,6 +119,16 @@ const MARK_LOOKS: Record<ToolMark, { look: string; glyph: () => Element }> = {
   'not-known': { look: 'cell-differs', glyph: () => icon('circle-question-mark', 16) },
 };
 
+/**
+ * A box's look (style.css's cell classes) and its glyph, as the plugin's page draws it: `ticked` with its mark's (a check where none
+ * is given), `some` of its items there (a minus), `unticked` (empty), or `cannot` (a dash). Shared by toolBox and a tool's Whole plugin
+ * box on an opened row (matrix.ts pluginLine).
+ */
+export function boxLook(state: 'ticked' | 'some' | 'unticked' | 'cannot', mark: ToolMark = 'items'): { look: string; glyph: () => Element | null } {
+  if (state === 'some') return { look: MARK_LOOKS.items.look, glyph: () => icon('minus', 16) };
+  return state === 'ticked' ? MARK_LOOKS[mark] : state === 'cannot' ? MARK_LOOKS.cannot : { look: 'cell-absent', glyph: () => null };
+}
+
 /** Whether plugins change by themselves now: the automatic updates on, and Automatic sync on (pluginupdates.ts). */
 export const updatesRun = () => !!pluginUpdates.view?.on && !pluginUpdates.view.paused;
 
@@ -236,8 +246,7 @@ export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: Plugi
   const label = `${box.held ? words : `${words} ${off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`}${notes ? ` ${notes}` : ''}`;
   // Ticked with its items in full only where each is on there or the same as his (pluginstatus.ts itemsAllIn); else a dash, mixed.
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
-  const shown = some ? { ...MARK_LOOKS.items, glyph: () => icon('minus', 16) } : MARK_LOOKS[items ? 'items' : mark];
-  const { look, glyph } = box.ticked || box.held || mark === 'kept-off' ? shown : { look: 'cell-absent', glyph: () => null };
+  const { look, glyph } = boxLook(!(box.ticked || box.held || mark === 'kept-off') ? 'unticked' : some ? 'some' : 'ticked', items ? 'items' : mark);
   return workingCell(entry, plugin, tool, id) ?? waitingCell(entry, plugin, tool, id) ?? h('div.ov-cell', { role: 'cell' }, h(`button.cell-button.cell-box.${look}`, { type: 'button', id, role: 'checkbox', 'aria-checked': some ? 'mixed' : String(box.ticked),
     'aria-label': label, title: label, 'data-state': mark, disabled: !!off || pluginBusy(entry.source, plugin.name),
     onclick: () => { if (!off) turnPlugin(entry, plugin.name, box.ticked ? 'keep-out' : 'let-in', tool); } }, glyph()));
