@@ -237,7 +237,7 @@ export const useLatest = (left: Waiting[], inWalk = true) => busy('Choosing the 
   const done = latestDone(dated, undated, sent, still), reasons = switchReasons(plugged, plugins.left);
   if (choices || page === 'settings') focusWhenDone(choices ? 'outcome-undo' : 'setting-waiting-toggle');
   tellWritten({
-    page, band: true, ...(page === 'settings' ? { settingsBand: true } : {}), ...(choices ? { choices, stays: true } : {}),
+    page, band: true, ...(page === 'settings' ? { settingsBand: true } : {}), ...(choices ? { choices } : {}),
     ...done, warn: done.warn || reasons.length > 0, ...(reasons.length ? { reasons } : {}),
   }, [...sent.flatMap(({ keys, result }) => reloadsFor(result.reloads, keys)), ...(plugged ? pluginReloads(plugged.done) : [])]);
 });

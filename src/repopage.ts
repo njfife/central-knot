@@ -2,7 +2,7 @@
 // tools and Push to send this computer's. The page says which repo and commit are in use, when it last pulled and pushed, and
 // what differs each way; nothing moves until Pull or Push is clicked. Every row's mark opens the copy that differs under the row
 // (rowMark): this computer's, or the repo's own at the commit the page shows (filepanel.ts RepoTarget, gitrepo.ts repoItemFile).
-import { acting, announce, busy, FADE_MS, rerender, setHome, setSync, showPage, state, tell } from './app.ts';
+import { acting, announce, busy, rerender, setHome, setSync, showPage, state, tell } from './app.ts';
 import { button, closeButton, emptyState, fold, h, icon, infoCardId, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, repoFile, type FileMark } from './filepanel.ts';
 import { libraryKey } from './historyactions.ts';
@@ -29,26 +29,16 @@ export const repo = {
   confirmDisconnect: false,
   /** Whether the "What goes where" fold is open on this visit. */
   layoutOpen: false,
-  /** Whether an explicit Check again just found nothing new; clears after FADE_MS. */
+  /** Whether an explicit Check again just found nothing new. No timer: it goes at the next check, Connect, Pull, Push or Disconnect, a
+   * read that finds something to move, or leaving the page or the home. */
   checkedNote: false,
 };
 
-let checkedTimer: ReturnType<typeof setTimeout> | undefined;
 function clearCheckedNote(): void {
-  clearTimeout(checkedTimer);
-  checkedTimer = undefined;
   repo.checkedNote = false;
 }
 function showCheckedNote(): void {
-  clearTimeout(checkedTimer);
   repo.checkedNote = true;
-  checkedTimer = setTimeout(() => {
-    checkedTimer = undefined;
-    if (!repo.checkedNote) return;
-    repo.checkedNote = false;
-    rerender();
-  }, FADE_MS);
-  (checkedTimer as { unref?: () => void }).unref?.();
 }
 
 /**
@@ -565,7 +555,7 @@ function connectedPage(view: ConnectedRepoView) {
       phase === 'held' ? null
         : inSync && phase === 'branch-gone' ? h('div.repo-in-sync', {}, h('span', {}, `Push puts the branch ${view.branch} back in the repo.`), pushControl)
         : inSync && phase === 'newer-commit' ? h('div.repo-in-sync', {}, h('span', {}, 'The repo has a newer commit that changes nothing in your Library or base instructions. Pull to move to it.'), pullControl)
-        : phase === 'up-to-date' ? h('div.repo-in-sync', {}, showFolder, checkButton(locked || repo.checking), repo.checkedNote && !repo.checking ? h('span', { id: 'repo-checked-note' }, 'Checked just now: nothing new.') : null)
+        : phase === 'up-to-date' ? h('div.repo-in-sync', {}, showFolder, checkButton(locked || repo.checking), repo.checkedNote && !repo.checking ? h('span', { id: 'repo-checked-note' }, 'Nothing new.') : null)
         : inSync ? null
         : h('div.repo-sides', {},
           // When Pull moves none of the rows, the note under it explains the list, so no count beside it.

@@ -1,5 +1,5 @@
 // Git repo page (repopage.ts): per-state (?) card matching drawn buttons, Check again when up to date (in-sight quiet note
-// fading after FADE_MS, joined-check announcement and focus), the not-connected address hover and sign-in/Managed-set words,
+// staying until the next act there or leaving, joined-check announcement and focus), the not-connected address hover and sign-in/Managed-set words,
 // which copy each row's mark opens under the row (this computer's, or the repo's at the commit shown), a file let go on
 // Disconnect, and the shorter words: Push's hover when Pull comes first, a gone branch, removal rows.
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ const api: { repo: (check?: boolean) => Promise<RepoView | null>; repoItemFile: 
 };
 const { announcement } = installDom(api as unknown as Record<string, unknown>, { byId: id => findById(rendered, id) ?? null });
 
-const { FADE_MS, setRenderer, state: app } = await import('../src/app.ts');
+const { setRenderer, showPage, state: app } = await import('../src/app.ts');
 const { forgetRepoPrompts, loadRepo, repo, repoPage } = await import('../src/repopage.ts');
 
 const UP_TO_DATE_CARD = 'Nothing to pull or push. Check again asks the repo for new commits now.';
@@ -331,7 +331,7 @@ test('This computer is at names its commit without a time (Activity says when it
   assert.ok(latest!.querySelector('.repo-when'), 'Repo’s latest says when its commit was made');
 });
 
-test('Check again runs loadRepo(true), shows an in-sight quiet note that fades after FADE_MS, and lands focus and announcement after a joined check', async t => {
+test('Check again runs loadRepo(true), shows an in-sight quiet note that stays until Check again finds something new or the page is left, and lands focus and announcement after a joined check', async t => {
   app.page = 'repo';
   app.busy = undefined;
   setRenderer(() => { renderRepo(); });
@@ -373,14 +373,12 @@ test('Check again runs loadRepo(true), shows an in-sight quiet note that fades a
     await settled();
     assert.equal(repo.checking, false);
     assert.equal(announcement.textContent, 'Checked the repo: up to date.');
-    assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Checked just now: nothing new.');
+    assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Nothing new.');
     assert.equal(findById(rendered, 'repo-check')?.focused, 1, 'keyboard Check again returns focus to #repo-check when still up to date');
 
-    // Note fades after FADE_MS (matching app.ts).
-    t.mock.timers.tick(FADE_MS - 1);
-    assert.ok(findById(rendered, 'repo-checked-note'), 'quiet note stays until FADE_MS');
-    t.mock.timers.tick(1);
-    assert.equal(findById(rendered, 'repo-checked-note'), undefined, 'quiet note clears after FADE_MS');
+    // The note has no timer: it is still there a minute on.
+    t.mock.timers.tick(60_000);
+    assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Nothing new.', 'quiet note stays a minute on');
   } finally {
     t.mock.timers.reset();
   }
@@ -393,7 +391,7 @@ test('Check again runs loadRepo(true), shows an in-sight quiet note that fades a
   finishFetch!(nextView);
   await settled();
   assert.equal(findById(rendered, 'repo-check'), undefined, 'Check again disappears once changes are found');
-  assert.equal(findById(rendered, 'repo-checked-note'), undefined);
+  assert.equal(findById(rendered, 'repo-checked-note'), undefined, 'the quiet note goes when Check again finds something new');
   // The status bar says only that there is something to move: the state line and the buttons give the counts.
   assert.equal(announcement.textContent, 'Checked the repo: changes to pull or push.');
   assert.equal(findById(rendered, 'repo-state')?.focused, 1, 'keyboard Check again moves focus to #repo-state when #repo-check goes away');
@@ -419,7 +417,12 @@ test('Check again runs loadRepo(true), shows an in-sight quiet note that fades a
   assert.equal(findById(rendered, 'repo-check')?.attrs.disabled, undefined);
   assert.equal(findById(rendered, 'repo-check')?.focused, 1, 'keyboard focus lands once the joining read enables #repo-check');
   assert.equal(announcement.textContent, 'Checked the repo: up to date.');
-  assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Checked just now: nothing new.');
+  assert.equal(textOf(findById(rendered, 'repo-checked-note')), 'Nothing new.');
+  // Leaving the page lets it go: the page opened again has none of it.
+  showPage('library');
+  showPage('repo');
+  await settled();
+  assert.equal(findById(renderRepo(), 'repo-checked-note'), undefined, 'the quiet note goes when the page is left');
   forgetRepoPrompts(true);
 });
 
