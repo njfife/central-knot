@@ -17,7 +17,7 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
 
 const { busy, leaveResults, setRenderer, showPage, state, tell } = await import('../src/app.ts');
 const { clickList } = await import('../src/clicklist.ts');
-const { ACTIVITIES, activeSelect, addMarketplace, browse, catalogInstallState, clearNotice, closeRun, declineMarketplace, endListNews, fadeRun, forgetMarketplace, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, onOpenAvailable, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { ACTIVITIES, activeSelect, addMarketplace, browse, catalogInstallState, clearNotice, closeRun, declineMarketplace, endListNews, forgetMarketplace, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, onOpenAvailable, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
 const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
 const { catalogDocs } = await import('../src/searchdocs.ts');
@@ -1471,7 +1471,7 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
     assert.equal(textOf(findById(singleFolded[1], 'problems-show-all')), 'Show all', 'single failure with advice never says Show all 2 reasons');
     assert.equal(textOf(singleFolded[1]).includes(advice), true, 'single failure advice stays visible folded');
 
-    // 4. Stale advice disappears when its failing click is gone after Refresh (never blocks fadeRun).
+    // 4. Stale advice disappears when its failing click is gone after Refresh (never holds the run when its page is left: leaveRun).
     const bulkTurn = api.turnPlugin;
     api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => {
       const p = plugin as string;
@@ -1485,7 +1485,8 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
     endListNews('plugins');
     const afterRefresh = pluginsResult() as unknown as FakeNode[];
     assert.equal(afterRefresh.some(node => textOf(node).includes(advice)), false, 'advice vanishes when failing click leaves');
-    assert.equal(fadeRun(), true, 'clean remaining run fades without being held open by stale advice');
+    leaveResults('library');
+    assert.equal(market.lastRun, undefined, 'leaving the page takes the clean remaining run, not held there by stale advice');
     api.turnPlugin = bulkTurn;
 
     // 5. Library Find catalog install (publishCatalogOutcome) passes stale fact without counting advice as a reason.
@@ -2157,6 +2158,53 @@ test('declineMarketplace routes Undo via tellAt/runLine on Harnesses, preserves 
     delete api.instructions;
     delete api.instructionBase;
     delete api.sources;
+    resetMarket();
+  }
+});
+
+test('Leaving a page takes a plugin run’s clean result in its header, with its Undo (pluginstate.ts leaveRun); one with a problem line, and one in a band, stay with their place', async () => {
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'alpha', description: 'Alpha.' }], states: { alpha: {} },
+  };
+  const view = setupWorld(baseEntry, ['claude-cli', 'pi-cli']);
+  const entry = attachSwitches(view, baseEntry, {});
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+  let fails = false;
+  api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => ({
+    done: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'pi-cli', action: 'install-items',
+      report: fails ? failReport('pi-cli', 'Its folder couldn’t be written.') : okReport('pi-cli', 'installed', true) }],
+    before: null, back: fails ? [] : [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }], ...(fails ? {} : { recorded: true as const }),
+  });
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+  /** alpha's switch clicked on the page open, and carried out. */
+  const run = async () => {
+    turnPlugin(entry, 'alpha', 'let-in');
+    for (let i = 0; i < 60 && market.clicks.some(click => click.state !== 'ended'); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  };
+  try {
+    // Plugin marketplaces: a clean run's result and its Undo stay until the page is left.
+    await run();
+    assert.deepEqual([market.lastRun?.done[0]?.plugin, canUndo()], ['alpha', true]);
+    leaveResults('library');
+    assert.deepEqual([market.lastRun, canUndo()], [undefined, false], 'leaving Plugin marketplaces takes its clean result and its Undo');
+    // One with a problem line stays.
+    fails = true;
+    await run();
+    leaveResults('library');
+    assert.equal(market.lastRun?.done[0]?.report.outcome, 'failed', 'a result with a problem line stays with its place');
+    // Instructions says its run in a band: it stays too.
+    fails = false;
+    state.page = 'instructions';
+    await run();
+    leaveResults('library');
+    assert.equal(market.lastRun?.done[0]?.report.outcome, 'installed', 'a run said in a band stays with its place');
+  } finally {
+    delete api.turnPlugin;
+    delete api.refresh;
+    delete api.plugins;
+    state.page = 'plugins';
     resetMarket();
   }
 });

@@ -3,9 +3,9 @@
 // sidebar's update control kept), and drawing again on a change. On a list page the sync notices live in the header's 48px bar
 // and the last result in a full-width second row while it shows, each whole only in its card (resultHere says the rule). A redraw keeps what is selected, the scroll places and the
 // focus (render), Back and Forward put back a visit's scroll places (places.ts), and a press on a control it replaces still counts
-// (dom.ts keepClicksAcrossRedraws). A redraw replaces a text field, its Undo and an input method's word in progress with it, so the
-// result's time to go with nothing to clear (app.ts fadeNow) and a Git repo read that brings what is shown (repopage.ts loadRepo)
-// draw nothing, and the window's focus draws again except while an editor's text area has it (its listener, below). The page's
+// (dom.ts keepClicksAcrossRedraws). A redraw replaces a text field, its Undo and an input method's word in progress with it, so a
+// Git repo read that brings what is shown (repopage.ts loadRepo) draws nothing, and the window's focus draws again except while an
+// editor's text area has it (its listener, below). The page's
 // state and actions are app.ts's; each page is drawn by its own module (pages.ts and the *page.ts modules, matrix.ts for the item tables).
 import { settingsPage } from './settingspage.ts';
 import packageInfo from '../package.json' with { type: 'json' };

@@ -824,7 +824,7 @@ export const pluginBusy = (source: string, plugin: string) => !!app.busy || (cli
 
 /**
  * The latest list's rows are its news, true until the plugins change or are read again: they go at a new run, at any other
- * plugin action (act), when the header fades (fadeRun), at an item list's switch for a plugin's item (app.ts runSwitches), at the person's Refresh (app.ts
+ * plugin action (act), when its page is left (leaveRun), at an item list's switch for a plugin's item (app.ts runSwitches), at the person's Refresh (app.ts
  * readAgain) and with another home (resetMarket). A running list keeps them.
  */
 export function endListNews(place?: RunPlace): void {
@@ -1265,16 +1265,15 @@ export const outcomeReplacesRun = (outcome: Outcome | undefined): boolean =>
   overRun(outcome) && (!outcome!.act || !!outcome!.rows?.length || !!outcome!.band);
 const clearRun = (place: RunPlace = placeNow()) => { runs.delete(place); problems.delete(place); };
 /**
- * The run's result with no problem line goes by itself, as a list page's result in the header does (app.ts FADE_MS); its Undo with
- * it. Asked only where the result is in the header (app.ts fadeNow, by matrix.ts resultInHeader): one in a band stays. Answers
- * whether it went.
+ * The run's result in the header, with no problem line and no notes, goes with its Undo when he leaves its page: asked by app.ts
+ * leaveResults before the page changes, only where the result is in the header (matrix.ts resultInHeader). One with a problem line,
+ * or said in a band, stays with its place.
  */
-export function fadeRun(): boolean {
+export function leaveRun(): void {
   const here = pluginsResultPlace();
   const last = here ? runs.get(here) : undefined;
   const goes = !!here && !!last && !problems.get(here) && !last.notes?.length && lastLines(here).every(line => line.ok);
   if (goes) { endListNews(here); clearRun(here); }
-  return goes;
 }
 
 /** Whether the last run has anything to undo in the open home (including a record-only turn in `turns` with empty `back`). */
@@ -1653,7 +1652,7 @@ function publishCatalogOutcome(args: {
   ];
   const warn = !!result.stopped || failReasons.length > 0 || !readOk;
   const act = args.act?.(named);
-  tell(withReloads({ page, text, band: true, warn, ...(undo && !warn ? { fade: true } : {}), plugins: [pluginTargetKey({ plugin, source, marketName })], ...(reasons.length ? { reasons } : {}), ...(stale.length ? { stale } : {}), ...(act ? { act } : {}) }, pluginReloads(result.done)), '', { checkProfile: did });
+  tell(withReloads({ page, text, band: true, warn, plugins: [pluginTargetKey({ plugin, source, marketName })], ...(reasons.length ? { reasons } : {}), ...(stale.length ? { stale } : {}), ...(act ? { act } : {}) }, pluginReloads(result.done)), '', { checkProfile: did });
   return act;
 }
 

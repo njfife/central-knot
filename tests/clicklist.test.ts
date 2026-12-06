@@ -1,11 +1,10 @@
 // The page's one list of clicks (clicklist.ts), on the page's own code with a stand-in for main: each test clicks, then answers
 // main's calls one at a time and reads what the page holds in between. First the Plugins page's switch (pluginstate.ts
-// turnPlugin), then an item page's row switches (app.ts queueClick) and when their result goes by itself (app.ts FADE_MS); then,
-// on the same code, a background notice taken during a click or a home read, and when the rows a click pins are let go (app.ts pinnedRows, drawPage).
+// turnPlugin), then an item page's row switches (app.ts queueClick) and that their result stays until its ×, a newer result or
+// another page (app.ts closeResult, tell, leaveResults: no timer); then, on the same code, a background notice taken during a click
+// or a home read, and when the rows a click pins are let go (app.ts pinnedRows, drawPage).
 // A trap here: `t.mock.method` on a method a test has mocked already is undone oldest first, so the earlier mock is put back and
-// stays after the test. A `document.querySelector` left answering an element keeps a header result's fade rescheduling itself every
-// 250 ms (app.ts fadeNow, heldInHeader), and this file then never exits. Mock it once a test, and change its answer with
-// `mock.mockImplementation`.
+// stays after the test. Mock it once a test, and change its answer with `mock.mockImplementation`.
 import { mock, test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Change, HarnessId, HomeView, InstalledPlugin, InstructionFile, ItemNotice, MarketplaceView, PassResult, PluginTurn, PluginTurnResult, PluginsView, ProfileSwitchResult } from '../src/types.ts';
@@ -915,7 +914,7 @@ test('A newer result with an action of its own takes an older refusal’s place 
   assert.deepEqual(seen, [[false, true, false], [true, true, false]]);
 });
 
-test('A new run lets go every kind’s earlier click reasons: after two refusals stood past their 8 seconds, an agent switched with no problem has no reason and no problem line, and the skills’ notices stay', async t => {
+test('A new run lets go every kind’s earlier click reasons: after two refusals stood 9 seconds, past the time a click joins their run (clicklist.ts JOIN_MS), an agent switched with no problem has no reason and no problem line, and the skills’ notices stay', async t => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
     onLibrary();
@@ -1302,7 +1301,7 @@ test('A notice’s ask to flash a row lapses after its time, and a fresh ask the
   assert.equal(flashRequests.get('skills-standup'), Infinity);
 });
 
-test('A click 8 seconds after the run’s last click ended starts a new run, though a result with a problem line still shows', async () => {
+test('A click 8 seconds after the run’s last click ended starts a new run (clicklist.ts JOIN_MS); the run’s result shows until then', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
     onLibrary();
@@ -1356,31 +1355,48 @@ test('A run left for another page: its result is said in the status bar, never i
   assert.deepEqual([app.outcome, app.said.text], [undefined, 'a is off.']);
 });
 
-test('A result with no problem goes 8 seconds after the run’s last click has finished; one with a problem line stays', async () => {
+/** The result told last, read afresh (an assert that it is gone can't narrow later reads). */
+const lastSaid = () => app.outcome;
+test('A result stays, with its Undo, a minute after the run’s last click, and so does its Undo’s confirmation; each goes at its ×, a newer result or another page', async t => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
     onLibrary();
+    homeWith(t, ['a', 'b', 'c'].map(key => ({ kind: 'skills', key })));
     flip('a', false);
     flip('b', false);
     await settled();
-    await main.pass(did('a'));
-    // Nothing goes while clicks run.
-    mock.timers.tick(9000);
+    await main.pass(offMade('skills', 'a'));
+    mock.timers.tick(60_000);
     assert.equal(app.outcome?.text, '1 skill is off: a; 1 to go.');
-    await main.pass(did('b'));
-    mock.timers.tick(7999);
-    assert.equal(app.outcome?.text, '2 skills are off: a and b.');
-    mock.timers.tick(1);
-    assert.equal(app.outcome?.text, undefined);
+    await main.pass(offMade('skills', 'b'));
+    mock.timers.tick(60_000);
+    assert.deepEqual([app.outcome?.text, app.outcome?.act?.label], ['2 skills are off: a and b.', 'Undo']);
+    // Its Undo's confirmation stays a minute too, until its ×.
+    app.outcome!.act!.run();
+    await settled();
+    mock.timers.tick(60_000);
+    assert.equal(app.outcome?.text, 'Undone: a and b are as before.');
+    closeResult();
+    assert.equal(lastSaid(), undefined);
+    // A newer result takes the place of the one before it.
     flip('c', false);
     await settled();
-    await main.pass(refusedAsStale('c'));
+    await main.pass(offMade('skills', 'c'));
     mock.timers.tick(60_000);
-    assert.equal(app.outcome?.text, 'Didn’t go through in every tool: c changed since the page was read. Nothing was changed; read again.');
+    assert.equal(app.outcome?.text, 'c is off.');
+    flip('a', false);
+    await settled();
+    await main.pass(refusedAsStale('a'));
+    mock.timers.tick(60_000);
+    assert.equal(app.outcome?.text, 'Didn’t go through in every tool: a changed since the page was read. Nothing was changed; read again.');
+    // Another page lets it go, and the Library again has none of it.
+    showPage('history');
+    showPage('library');
+    assert.equal(lastSaid(), undefined);
   } finally { mock.timers.reset(); }
 });
 
-test('A result whose time runs out while a later click runs stays, and that click joins its run', async () => {
+test('A click 7 seconds after the run’s last click ended joins its run (clicklist.ts JOIN_MS), whose result then says both', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
     onLibrary();
@@ -1500,7 +1516,7 @@ test('A switch clicked on Codex’s Instructions tab is that tab’s alone, not 
   assert.equal(runHere(), undefined);
 });
 
-test('A result on Instructions stays past 8 seconds, as a band’s does; one on Plugins goes by itself, and takes nothing of Instructions’ with it', async () => {
+test('A run’s result stays a minute on Instructions and on Plugins; leaving Plugins takes Plugins’ clean result, and nothing of Instructions’', async () => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
     start();
@@ -1514,7 +1530,10 @@ test('A result on Instructions stays past 8 seconds, as a band’s does; one on 
     turnPlugin(entry, 'beta', 'on');
     await settled();
     await main.answer(installed('beta'));
-    mock.timers.tick(8000);
+    mock.timers.tick(60_000);
+    assert.equal(runHere()?.done[0]?.plugin, 'beta');
+    showPage('history');
+    onPage('plugins');
     assert.equal(runHere(), undefined);
     onPage('instructions');
     assert.equal(runHere()?.turn?.plugin, 'alpha');
@@ -2209,7 +2228,7 @@ test('A menu-bar profile switch whose view brings a fresh sync notice announces 
     ['Sync changed notes.', ['menu-deletion'], 'Switched to Focus: 1 item turned on.']);
 });
 
-test('A result that lands while the window is hidden does not fade until the window shows again', async t => {
+test('A result that lands while the window is hidden is still there a minute after the window shows again', async t => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
     onLibrary();
@@ -2224,17 +2243,15 @@ test('A result that lands while the window is hidden does not fade until the win
     assert.equal(app.outcome?.text, 'Switched to Focus: 1 item turned on.');
     (document as unknown as { hidden: boolean }).hidden = false;
     main.visibilityChange();
-    mock.timers.tick(7999);
+    mock.timers.tick(60_000);
     assert.equal(app.outcome?.text, 'Switched to Focus: 1 item turned on.');
-    mock.timers.tick(1);
-    assert.equal(app.outcome?.text, undefined);
   } finally {
     (document as unknown as { hidden: boolean }).hidden = false;
     mock.timers.reset();
   }
 });
 
-test('A clean profile Undo confirmation fades on Profiles as other Undo confirmations do; a warning, refusal or switch result stays', async t => {
+test('A clean profile Undo confirmation stays on Profiles a minute on, until its ×, as a warning, a refusal and a switch result do', async t => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   try {
     start();
@@ -2246,10 +2263,9 @@ test('A clean profile Undo confirmation fades on Profiles as other Undo confirma
     let reply: { results: never[]; harnessWrites: number; stopped?: string; switched?: { on: string[]; off: string[]; left: string[] }; reloads: never[] } = { results: [], harnessWrites: 1, switched: { on: [], off: ['notes'], left: [] }, reloads: [] };
     t.mock.method(api, 'restore', async () => reply);
     await restoreEvent('sw-2');
-    assert.deepEqual([outcome()?.text, outcome()?.fade], ['Undone: 1 item turned off.', true]);
-    mock.timers.tick(7999);
+    mock.timers.tick(60_000);
     assert.equal(outcome()?.text, 'Undone: 1 item turned off.');
-    mock.timers.tick(1);
+    closeResult();
     assert.equal(outcome(), undefined);
     reply = { results: [], harnessWrites: 0, switched: { on: [], off: ['notes'], left: ['standup'] }, reloads: [] };
     await restoreEvent('sw-2');
@@ -2780,7 +2796,7 @@ test('Use the latest for the rest in the walkthrough passes dated and undated it
   assert.deepEqual([walkingAt(), textOf(doneBand).includes('done'), textOf(doneBand).includes('1 skipped item still waits for a choice')], [undefined, true, true]);
 });
 
-test('Walkthrough Use the latest for the rest replaces the History hover, keeps stays + Undo in header with plugin-switch scope, and drops “Every item has a copy chosen” after Undo until Restore', async t => {
+test('Walkthrough Use the latest for the rest replaces the History hover, keeps its Undo in header with plugin-switch scope, and drops “Every item has a copy chosen” after Undo until Restore', async t => {
   onLibrary();
   const { takeIn } = differingPluginHome(t);
   const live = (key: string) => ({
@@ -2821,8 +2837,8 @@ test('Walkthrough Use the latest for the rest replaces the History hover, keeps 
   await main.pass({ results: [], writes: 2, made: ['ch-draft', 'ch-second'], reloads: [] });
   assert.equal(app.outcome?.act, undefined, 'useLatest stores no redundant act on Outcome');
   const drawnUndo = findById(listResult()[0], 'outcome-undo');
-  assert.deepEqual([app.outcome?.text, app.outcome?.stays, app.outcome?.history, textOf(drawnUndo), focusedId],
-    ['Used the latest copy for 2 items.', true, undefined, 'Undo all 2', 'outcome-undo']);
+  assert.deepEqual([app.outcome?.text, app.outcome?.history, textOf(drawnUndo), focusedId],
+    ['Used the latest copy for 2 items.', undefined, 'Undo all 2', 'outcome-undo']);
   assert.equal(drawnUndo?.attrs.title,
     'Take draft and second out of Central Knot again: each tool gets back what it had before. Plugin switches turned on with this press stay on.');
   assert.ok(textOf(walkthroughBand(['skills'], () => null)).includes('Every item has a copy chosen.'));
@@ -2843,8 +2859,8 @@ test('Walkthrough Use the latest for the rest replaces the History hover, keeps 
   await settled();
   assert.deepEqual(undoCalls[0], ['skills', ['ch-draft', 'ch-second'], '/home', false, 'chosen']);
   const drawnRestore = findById(listResult()[0], 'outcome-undo');
-  assert.deepEqual([app.outcome?.text, app.outcome?.stays, textOf(drawnRestore)],
-    ['draft and second are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.', true, 'Restore all 2']);
+  assert.deepEqual([app.outcome?.text, textOf(drawnRestore)],
+    ['draft and second are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.', 'Restore all 2']);
   const afterUndoWalk = textOf(walkthroughBand(['skills'], () => null));
   assert.equal(afterUndoWalk.includes('Every item has a copy chosen.'), false);
   assert.ok(afterUndoWalk.includes('No found item waits for a choice of copy now.'));
@@ -4836,7 +4852,7 @@ test('Library plugin line (sayResult): a result drawn on its line retires an old
   await settled();
   assert.deepEqual([told(), onLine('alpha'), onLine('beta'), !!resultOn('copilot-cli', { kind: 'agent', name: 'alpha-lead' }, aim('alpha'))?.undo], [undefined, true, true, true]);
   // An Undo's confirmation in this page's header goes too; a result on another page stays where it is.
-  app.outcome = { page: 'library', text: 'Undone: lint-kit’s items are out of Antigravity again.', band: true, fade: true };
+  app.outcome = { page: 'library', text: 'Undone: lint-kit’s items are out of Antigravity again.', band: true };
   turnFromLine(aim('gamma'));
   await settled();
   await main.answer(installed('gamma'));
@@ -4863,7 +4879,7 @@ test('Claude Code’s tab (sayResult): an older confirmation the header draws th
   const { viewWith, installed, aim, onLine, told } = pluginLineWorld(t, 'harnesses');
   t.mock.method(api, 'refresh', async () => viewWith(true));
   t.mock.method(document, 'querySelector', () => lineDrawn(100));
-  app.outcome = { page: 'harnesses', text: 'Undone: notes is as before.', band: true, fade: true };
+  app.outcome = { page: 'harnesses', text: 'Undone: notes is as before.', band: true };
   turnFromLine(aim('alpha'));
   await settled();
   await main.answer(installed('alpha'));

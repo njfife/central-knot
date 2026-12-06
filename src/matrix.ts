@@ -2978,7 +2978,7 @@ const withAllNames = (names: string[], make: (names: string[]) => string) => mak
 function deleteTicked(clicks: Click[], left: number) {
   stopSelecting();
   void applyByKind(clicks, deleted => withAllNames(rowNames(deleted), names => deletedWords(names, rowNouns(deleted.map(row => row.kind)), left)),
-    { now: 'deleted', withoutUndo: restoreWords, stays: true });
+    { now: 'deleted', withoutUndo: restoreWords });
 }
 /**
  * Turn on or Turn off in Select's bar: the clicks of the rows it takes (selectBar), each as its own switch would (rowClicks.on / rowClicks.off), one
@@ -2990,7 +2990,7 @@ function turnTicked(on: boolean, clicks: Click[], already: number, leaves: Liste
   const tools = state.home?.sync.managed ?? [];
   void applyByKind(clicks,
     (changed, stayed) => withAllNames(rowNames(changed), names => turnedWords(on, names, rowNouns(changed.map(row => row.kind)), on ? [] : stayed)),
-    { now: on ? 'on' : 'off', stays: true, reasons: whyLines(leaves), tail: turnTail(on, already, leaves.length),
+    { now: on ? 'on' : 'off', reasons: whyLines(leaves), tail: turnTail(on, already, leaves.length),
       failedRow: (name, failed) => `${name}: ${on ? 'not' : 'still'} in ${toolsPhrase(failed, tools)}` });
 }
 
