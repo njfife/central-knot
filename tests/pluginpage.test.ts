@@ -5297,7 +5297,7 @@ test('his own name with no row in the grid gets its take in the strip under the 
     { key: 'audit-check', name: 'audit-check', description: '', copies: { 'pi-cli': { hash: 'h1' }, 'opencode-cli': { hash: 'h1' } }, on: true, except: [], cannot: {}, edited: [] },
     { key: 'lint-check', name: 'lint-check', description: '', copies: { 'pi-cli': { hash: 'h2' } }, on: true, except: [], cannot: {}, edited: [] },
   ] as unknown as NonNullable<typeof state.home>['skills']['items'] } };
-  const own = (name: string) => ({ name, kind: 'skill' as const, key: name });
+  const own = (name: string) => ({ name, kind: 'skill' as const, key: name, hasCopy: true as const });
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }],
@@ -5713,13 +5713,13 @@ test('a row’s (i) only beside a switch that can’t be pressed: none on releas
   assert.deepEqual(lines, [`Copilot CLI, Codex, Pi, OpenCode and Antigravity: ${PREVIEW_ONLY}`], 'tools sharing one disabled reason group onto one line; Claude Code’s On is its own card');
 });
 
-/** audit-kit after its Pi tick met his own audit-check: a part row for it, a name of his in Pi and OpenCode (OpenCode's take held); `localInPi` controls whether Pi holds a confirmed local copy or it lives only in the Library. */
-function auditKitYours(withFiles = true, localInPi = true) {
+/** audit-kit after its Pi tick met his own audit-check: a part row for it, a name of his in Pi and OpenCode (OpenCode's take held); `localInPi` sets `YourName.hasCopy` and `homeHasInPi` (default `localInPi`) controls `state.home`'s copy snapshot. */
+function auditKitYours(withFiles = true, localInPi = true, homeHasInPi = localInPi) {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   setup(tools);
   state.home = { ...state.home!, skills: { ...state.home!.skills, items: [
-    { key: 'audit-check', name: 'audit-check', description: '', copies: localInPi ? { 'pi-cli': { hash: 'h-own' } } : { 'claude-cli': { hash: 'h-own' } }, on: true, except: localInPi ? [] : ['pi-cli'], cannot: {}, edited: [] },
-    { key: 'lint-check', name: 'lint-check', description: '', copies: localInPi ? { 'pi-cli': { hash: 'h-lint' } } : { 'claude-cli': { hash: 'h-lint' } }, on: true, except: localInPi ? [] : ['pi-cli'], cannot: {}, edited: [] },
+    { key: 'audit-check', name: 'audit-check', description: '', copies: homeHasInPi ? { 'pi-cli': { hash: 'h-own' } } : { 'claude-cli': { hash: 'h-own' } }, on: true, except: homeHasInPi ? [] : ['pi-cli'], cannot: {}, edited: [] },
+    { key: 'lint-check', name: 'lint-check', description: '', copies: homeHasInPi ? { 'pi-cli': { hash: 'h-lint' } } : { 'claude-cli': { hash: 'h-lint' } }, on: true, except: homeHasInPi ? [] : ['pi-cli'], cannot: {}, edited: [] },
   ] as unknown as NonNullable<typeof state.home>['skills']['items'] } };
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
@@ -5731,7 +5731,7 @@ function auditKitYours(withFiles = true, localInPi = true) {
         lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'not-brought', why: 'you keep your own' }],
         on: { 'pi-cli': 0, 'opencode-cli': 0 }, of: { 'pi-cli': 1, 'opencode-cli': 1 },
         yours: {
-          'pi-cli': [{ kind: 'skill', key: 'audit-check', name: 'audit-check' }],
+          'pi-cli': [{ kind: 'skill', key: 'audit-check', name: 'audit-check', ...(localInPi ? { hasCopy: true as const } : {}) }],
           'opencode-cli': [{ kind: 'skill', key: 'audit-check', name: 'audit-check', held: { why: 'OpenCode reads yours from another folder.' } }],
         },
       },
@@ -5758,6 +5758,7 @@ test('a name of his with a row is said on that row: Replace yours in Pi with the
   assert.ok(take, 'the take is on audit-check’s line');
   assert.deepEqual([textOf(take), take.attrs.title, take.attrs['aria-description'], take.attrs['aria-label']],
     ['Replace yours in Pi with the plugin’s', TAKE_SAID('Pi'), TAKE_SAID('Pi'), 'Replace yours in Pi with the plugin’s audit-check']);
+  assert.equal(take.attrs['aria-label']?.includes(textOf(take)), true, 'accessible name contains visible button label verbatim');
   assert.equal(findById(page, 'ptake-0-audit-kit-opencode-cli-skill-audit-check'), undefined, 'OpenCode’s take can’t land there: no button');
   assert.equal(cellCard(rowCellOf(page, 'skill:audit-check', 'pi-cli')), 'audit-check: you keep your own skill by that name, not the plugin’s.', 'Pi’s cell card states it once without repeating Not brought in');
   assert.equal(cellCard(rowCellOf(page, 'skill:audit-check', 'opencode-cli')), 'audit-check: you keep your own skill by that name, not the plugin’s. OpenCode reads yours from another folder.', 'and OpenCode’s states it once with why the take is held');
@@ -5781,7 +5782,7 @@ test('a name of his with a row is said on that row: Replace yours in Pi with the
 test('a name of his with no row (or a fallback Its items row with no cells) stays in the strip: confirmed local copy uses Replace yours; the same content says so, with no button', () => {
   const { view, entry } = auditKitYours(false, true);
   const items = entry.items!['audit-kit']!;
-  items.yours!['pi-cli'] = [...items.yours!['pi-cli']!, { kind: 'skill', key: 'lint-check', name: 'lint-check', same: true }];
+  items.yours!['pi-cli'] = [...items.yours!['pi-cli']!, { kind: 'skill', key: 'lint-check', name: 'lint-check', hasCopy: true, same: true }];
   const page = renderPage(view, entry);
   const fallbackRow = findNode(findNode(page, el => hasClass(el, 'plugin-items-section'))!, el => el.attrs['data-key'] === 'skill:audit-check')!;
   assert.ok(fallbackRow, 'audit-check is a fallback Its items row');
@@ -5802,7 +5803,8 @@ test('a name of his kept in the Library only (no local copy in Pi) avoids claimi
   const rowPage = renderPage(rowCase.view, rowCase.entry);
   const rowTake = findById(rowPage, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
   assert.deepEqual([textOf(rowTake), rowTake.attrs.title, rowTake.attrs['aria-description'], rowTake.attrs['aria-label']],
-    ['Use the plugin’s copy in Pi', TAKE_SAID_LIB('Pi'), TAKE_SAID_LIB('Pi'), 'Use the plugin’s audit-check in Pi']);
+    ['Use the plugin’s copy in Pi', TAKE_SAID_LIB('Pi'), TAKE_SAID_LIB('Pi'), 'Use the plugin’s copy in Pi: audit-check']);
+  assert.equal(rowTake.attrs['aria-label']?.includes(textOf(rowTake)), true, 'accessible name contains visible button label verbatim');
   assert.equal(cellCard(rowCellOf(rowPage, 'skill:audit-check', 'pi-cli')), 'audit-check: you keep your own skill by that name, not the plugin’s.');
   const stripCase = auditKitYours(false, false);
   stripCase.entry.items!['audit-kit']!.yours!['pi-cli'] = [...stripCase.entry.items!['audit-kit']!.yours!['pi-cli']!, { kind: 'skill', key: 'lint-check', name: 'lint-check', same: true }];
@@ -5815,6 +5817,39 @@ test('a name of his kept in the Library only (no local copy in Pi) avoids claimi
   ]);
   const stripTake = findById(stripPage, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
   assert.deepEqual([stripTake.attrs.title, stripTake.attrs['aria-description']], [TAKE_SAID_LIB('Pi'), TAKE_SAID_LIB('Pi')]);
+});
+
+test('take wording and strip lines follow YourName.hasCopy when app.home disagrees', () => {
+  // Fresh marketplace read sees a local copy in Pi (hasCopy: true) while app.home still has none.
+  const localRow = auditKitYours(true, true, false);
+  const localRowTake = findById(renderPage(localRow.view, localRow.entry), 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
+  assert.deepEqual([textOf(localRowTake), localRowTake.attrs.title, localRowTake.attrs['aria-description'], localRowTake.attrs['aria-label']],
+    ['Replace yours in Pi with the plugin’s', TAKE_SAID('Pi'), TAKE_SAID('Pi'), 'Replace yours in Pi with the plugin’s audit-check']);
+  const localStrip = auditKitYours(false, true, false);
+  localStrip.entry.items!['audit-kit']!.yours!['pi-cli'] = [...localStrip.entry.items!['audit-kit']!.yours!['pi-cli']!, { kind: 'skill', key: 'lint-check', name: 'lint-check', hasCopy: true, same: true }];
+  const localStripPage = renderPage(localStrip.view, localStrip.entry);
+  assert.deepEqual(findAll(findNode(localStripPage, el => hasClass(el, 'plugin-whole-strip'))!, el => hasClass(el, 'plugin-whole-yours')).map(textOf), [
+    'In Pi, you keep your own audit-check.Replace yours with the plugin’s audit-check',
+    'In Pi, lint-check is the same as yours, so yours stays.',
+    'OpenCode: audit-check: you keep your own skill by that name, not the plugin’s. OpenCode reads yours from another folder.',
+  ]);
+  assert.equal(findById(localStripPage, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!.attrs.title, TAKE_SAID('Pi'));
+
+  // Fresh marketplace read sees no local copy in Pi (hasCopy omitted) while app.home still carries a stale copy.
+  const libRow = auditKitYours(true, false, true);
+  const libRowTake = findById(renderPage(libRow.view, libRow.entry), 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
+  assert.deepEqual([textOf(libRowTake), libRowTake.attrs.title, libRowTake.attrs['aria-description'], libRowTake.attrs['aria-label']],
+    ['Use the plugin’s copy in Pi', TAKE_SAID_LIB('Pi'), TAKE_SAID_LIB('Pi'), 'Use the plugin’s copy in Pi: audit-check']);
+  assert.equal(libRowTake.attrs['aria-label']?.includes(textOf(libRowTake)), true, 'accessible name contains visible button label verbatim');
+  const libStrip = auditKitYours(false, false, true);
+  libStrip.entry.items!['audit-kit']!.yours!['pi-cli'] = [...libStrip.entry.items!['audit-kit']!.yours!['pi-cli']!, { kind: 'skill', key: 'lint-check', name: 'lint-check', same: true }];
+  const libStripPage = renderPage(libStrip.view, libStrip.entry);
+  assert.deepEqual(findAll(findNode(libStripPage, el => hasClass(el, 'plugin-whole-strip'))!, el => hasClass(el, 'plugin-whole-yours')).map(textOf), [
+    'In the Library, you keep your own audit-check.Use the plugin’s audit-check in Pi',
+    'In the Library, lint-check is the same as yours, so yours stays.',
+    'OpenCode: audit-check: you keep your own skill by that name, not the plugin’s. OpenCode reads yours from another folder.',
+  ]);
+  assert.equal(findById(libStripPage, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!.attrs.title, TAKE_SAID_LIB('Pi'));
 });
 
 test('a clash row comes down to its buttons: Replace Pi’s copy with the plugin’s, one per tool, no sentence on its line; the same on a fallback row', () => {

@@ -435,12 +435,8 @@ function yoursOnRows(entry: MarketplaceView, plugin: string, matched: Record<Ite
   return rows;
 }
 
-/** Whether `tool` holds a confirmed local copy of the user's own Library item (`name`) in the open home. */
-const hasOwnCopyIn = (name: YourName, tool: HarnessId) =>
-  !!app.home?.[pageOfPart[name.kind]]?.items.find(each => each.key === name.key)?.copies[tool];
-
 /** What taking the plugin's copy does, on its hover and to a screen reader, wherever it is drawn (its row or the strip). */
-const takeSaid = (name: YourName, tool: HarnessId, local: boolean) => (local
+const takeSaid = (name: YourName, tool: HarnessId) => (name.hasCopy
   ? `Puts the plugin’s ${name.name} in ${names[tool]} in place of yours. Yours is kept as a version, your other tools keep theirs, and Undo gives yours back.`
   : `Puts the plugin’s ${name.name} in ${names[tool]}. Your Library copy is kept as a version, your other tools keep theirs, and Undo gives yours back.`);
 
@@ -448,26 +444,26 @@ const takeSaid = (name: YourName, tool: HarnessId, local: boolean) => (local
  * Take button for a name of his in `tool` (`#ptake-…`, pluginstate.ts usePlugins): `look` and `label` as its place draws it,
  * `named` its accessible name where the label leaves out the item's.
  */
-function takeButton({ view, entry, plugin, marketIndex }: PageCtx, tool: HarnessId, name: YourName, local: boolean,
+function takeButton({ view, entry, plugin, marketIndex }: PageCtx, tool: HarnessId, name: YourName,
   look: Pick<Parameters<typeof button>[0], 'variant' | 'size'>, label: string, named?: string) {
-  const tip = takeSaid(name, tool, local);
+  const tip = takeSaid(name, tool);
   return button({ ...look, label, name: named, id: `ptake-${marketIndex}-${plugin.name}-${tool}-${name.kind}-${name.key}`, disabled: acting() || !view.canWrite,
     attrs: { title: tip, 'aria-description': tip }, onclick: () => void usePlugins(entry, plugin.name, tool, name) });
 }
 
 /**
  * Each name of his in a tool with no row in the grid (PageCtx yours), for the strip under the plugin's row: one he keeps (naming
- * the tool where a local copy is confirmed, else the Library), with its take button where it can land there; one the same as the
+ * the tool where `hasCopy` confirms a local copy, else the Library), with its take button where it can land there; one the same as the
  * plugin's; else, its take held, yourSaid led by the tool.
  */
 function yourLines(ctx: PageCtx, tool: HarnessId) {
   const where = names[tool], strip = (ctx.entry.items?.[ctx.plugin.name]?.yours?.[tool] ?? []).filter(name => !ctx.yours.has(`${name.kind}:${name.key}`));
   return strip.map(name => {
-    const local = hasOwnCopyIn(name, tool);
+    const local = !!name.hasCopy;
     return h('p.plugin-whole-yours', { 'data-tool': tool },
       usable(name) ? [
         `${local ? `In ${where}` : 'In the Library'}, you keep your own ${name.name}.`,
-        takeButton(ctx, tool, name, local, { size: 'small' }, local ? `Replace yours with the plugin’s ${name.name}` : `Use the plugin’s ${name.name} in ${where}`),
+        takeButton(ctx, tool, name, { size: 'small' }, local ? `Replace yours with the plugin’s ${name.name}` : `Use the plugin’s ${name.name} in ${where}`),
       ]
         : name.same ? `${local ? `In ${where}` : 'In the Library'}, ${yourSaid(name, tool)}` : toolSaid(tool, yourSaid(name, tool)));
   });
@@ -891,10 +887,10 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       const takes = cols.flatMap(tool => {
         const name = yours[tool];
         if (!name || !usable(name)) return [];
-        const where = names[tool], local = hasOwnCopyIn(name, tool);
+        const where = names[tool], local = !!name.hasCopy;
         const label = local ? `Replace yours in ${where} with the plugin’s` : `Use the plugin’s copy in ${where}`;
-        const named = local ? `${label} ${name.name}` : `Use the plugin’s ${name.name} in ${where}`;
-        return [takeButton(ctx, tool, name, local, { variant: 'link', size: 'micro' }, label, named)];
+        const named = local ? `${label} ${name.name}` : `${label}: ${name.name}`;
+        return [takeButton(ctx, tool, name, { variant: 'link', size: 'micro' }, label, named)];
       });
       const hasItemCells = resolved.some(({ tool, linked }) => !takesPlugins(tool) && holds(tool, kind) && !!linked);
       // Its Library copy waits for the page's Update: the row's Update waiting says so (pluginfiles.ts fileGroup), its note no more.

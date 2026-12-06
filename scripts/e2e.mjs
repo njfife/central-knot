@@ -17103,17 +17103,20 @@ async function foundOwnCopyPage() {
     [md('b', 'Plugin b.'), false, sharedMine, '1 of 2 on: b', [], true, [], '1 of 2 on: b', [], true, []]);
   await a.click('#plugin-back');
   // Worked example 2 (Library item On vs Off): confirmed local copy in Pi says Replace yours; Off (Library-only) says Use the plugin's copy in Pi; Pi's cell card states it once.
-  const takeOnRow = (key, id) => a.run(`[document.querySelector('.plugin-parts [data-key="skill:${key}"] .plugin-part-meta #${id}')?.textContent ?? null,
-    document.querySelector('.plugin-parts [data-key="skill:${key}"] .item-cell-why[data-tool="pi-cli"] .info-card')?.textContent ?? '']`);
+  const takeOnRow = (key, id) => a.run(`(() => {
+    const btn = document.querySelector('.plugin-parts [data-key="skill:${key}"] .plugin-part-meta #${id}');
+    return [btn?.textContent ?? null, btn?.getAttribute('aria-label') ?? null,
+      document.querySelector('.plugin-parts [data-key="skill:${key}"] .item-cell-why[data-tool="pi-cli"] .info-card')?.textContent ?? ''];
+  })()`);
   await openAndTick('kit-lib-on', 'pi-cli');
   same('his own Library skill (On, local copy in Pi) is said once, on its row: Replace yours in Pi with the plugin’s on its line, Pi’s cell’s card saying it is his once, nothing in the strip',
     [await reasonsOf('pi-cli'), ...await takeOnRow('lib-on', 'ptake-0-kit-lib-on-pi-cli-skill-lib-on')],
-    [[], 'Replace yours in Pi with the plugin’s', 'lib-on: you keep your own skill by that name, not the plugin’s.']);
+    [[], 'Replace yours in Pi with the plugin’s', 'Replace yours in Pi with the plugin’s lib-on', 'lib-on: you keep your own skill by that name, not the plugin’s.']);
   await a.click('#plugin-back');
   await openAndTick('kit-lib-off', 'pi-cli');
   same('his own Library skill (Off, kept in the Library only) is said once, on its row: Use the plugin’s copy in Pi on its line, Pi’s cell’s card saying it is his once, nothing in the strip',
     [await reasonsOf('pi-cli'), ...await takeOnRow('lib-tdd', 'ptake-0-kit-lib-off-pi-cli-skill-lib-tdd')],
-    [[], 'Use the plugin’s copy in Pi', 'lib-tdd: you keep your own skill by that name, not the plugin’s.']);
+    [[], 'Use the plugin’s copy in Pi', 'Use the plugin’s copy in Pi: lib-tdd', 'lib-tdd: you keep your own skill by that name, not the plugin’s.']);
   await a.click('#plugin-back');
   // Multi-clash row wrapping at 860×560 rail: kit-own with Pi's and OpenCode's own copies of tdd shows both Replace buttons, wrapping cleanly without cutting.
   for (let tries = 0; tries < 50 && !(await a.exists('#popen-0-kit-own')); tries++) await wait(100);

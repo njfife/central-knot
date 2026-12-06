@@ -1028,8 +1028,9 @@ export interface PluginItemsView { lines: PluginItemLine[]; on: Partial<Record<H
 /**
  * A name of a plugin's he has his own of, in one tool (PluginItemsView yours): Use the plugin's is offered there, but where it is
  * the same content (`same`) or the take can't land there (`held`: why, librarypass.ts takeHeld; `shared`: his through the shared skills folder).
+ * `hasCopy`: that tool holds a local copy of his own item on disk as this look read it.
  */
-export interface YourName { kind: ItemKind; key: string; name: string; same?: true; held?: { why: string; shared?: true } }
+export interface YourName { kind: ItemKind; key: string; name: string; hasCopy?: true; same?: true; held?: { why: string; shared?: true } }
 
 /**
  * One named part of a plugin (a skill, command, agent or instruction file): what it says it does, its whole file (SKILL.md,
