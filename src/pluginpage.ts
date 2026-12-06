@@ -33,7 +33,7 @@ import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHo
 import { COLUMN_GROUPS, boxVerdict, clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateLine, updateOps, updateReach, updatesRun } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey, type PluginOp } from './pluginplan.ts';
-import { DIRECTORY, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, viewStopped, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
+import { DIRECTORY, LOADED_LIVE, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, viewStopped, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { cellLook, gridHelpCard, rowReasons, type CellLook, type DrawnBox, type LinkedCellData } from './plugincell.ts';
 import { applyPluginOps, clickOn, hasCurrentDetail, market, onlyInstructionsNow, openLink, pluginBusy, readPlugins, shownDetail, toggleOpened, turnPlugin, usePlugins } from './pluginstate.ts';
@@ -117,11 +117,12 @@ const sameWords = (tool: HarnessId, one: string, other: string | undefined) => {
  * What a tool has of the plugin, as its cell in the plugin's row says it: at most one short fact under its box (`fact`: Off for a
  * copy kept off; how many of its items are on, as itemsOnWords counts them, its hover naming them; or how many limits it has where
  * it lacks it, a link to What works where there), never its version: its box's words carry that, and the row's update line says
- * what is behind. `more`: what its box's words (pluginstatus.ts toolMark: installed or off, its version, from the Anthropic Directory,
- * differs) leave out, for the end of its box's hover (wholeCell): skills off, Still installed, the marketplace's other version.
- * `whole`: what it has in full, for the row's (i) where its box can't be pressed: an installed copy's status, version, provenance,
- * a copy that differs and skills off (the Anthropic Directory left to the box's reason where the home can be written: boxOf,
- * cantUninstall), or the items its own settings keep out.
+ * what is behind. `more`: what its box's words (pluginstatus.ts toolMark: installed or off, its version, loaded live from the
+ * marketplace's folder, from the Anthropic Directory, differs) leave out, for the end of its box's hover (wholeCell): skills off,
+ * Still installed, the marketplace's other version. `whole`: what it has in full, for the row's (i) where its box can't be pressed:
+ * an installed copy's status, version, where it loads from (LOADED_LIVE) or came from (the Anthropic Directory, left to the box's
+ * reason where the home can be written: boxOf, cantUninstall), a copy that differs and skills off; or the items its own settings
+ * keep out.
  * A zero or an absence is no fact (no "0 of 1"), its reason, if any, in `more`.
  */
 function toolFact({ view, entry, plugin, marketIndex, compareTo }: PageCtx, pageKey: string, tool: HarnessId, mark: ToolMark, words: string,
@@ -132,7 +133,7 @@ function toolFact({ view, entry, plugin, marketIndex, compareTo }: PageCtx, page
     const other = marketplaceVersionNote(state.version, compareTo), stays = mark === 'stays' ? MARK_WORDS.stays : '';
     const skillsOff = state.skillsOff?.length ? `${plural(state.skillsOff.length, 'skill')} off` : '';
     const stale = copyStale(entry, plugin.name, tool, compareTo, shownDetail(pluginKey(entry.source, plugin.name)));
-    const extra = [state.directory && !view.canWrite ? 'from the Anthropic Directory' : '', stale ? 'differs from the marketplace’s copy' : '', skillsOff];
+    const extra = [state.live ? LOADED_LIVE : '', state.directory && !view.canWrite ? 'from the Anthropic Directory' : '', stale ? 'differs from the marketplace’s copy' : '', skillsOff];
     const whole = sentences([installedLine(state.version, extra, mark === 'kept-off' ? MARK_WORDS['kept-off'] : stays || 'Installed'), other]);
     return { fact: mark === 'kept-off' ? fact('Off', words) : null, more: sentences([stays, skillsOff, other]) || undefined, whole };
   }

@@ -5114,16 +5114,18 @@ test('the row’s (i) is drawn only where a box can’t be pressed or the home c
   const keptBase = { ...baseView(['claude-cli', 'codex-cli'], kept), canWrite: false }, keptSw = withSwitches(keptBase, kept, { on: true, except: ['codex-cli'] });
   assert.deepEqual(cardLines(renderPage({ ...keptBase, marketplaces: [keptSw] }, keptSw), 'pwhy-whole-0-kept'), [PREVIEW_ONLY, 'Claude Code: Installed · 1.0.0.']);
   // On a preview home, a copy kept off with no version known says no version; one still installed though kept out keeps its
-  // version and skills off beside that (the same version as the marketplace's, so the update line says nothing of it).
+  // version, where it loads from (Copilot CLI's copy loaded live from the marketplace's folder) and skills off beside that (the same
+  // version as the marketplace's, so the update line says nothing of it), as its box's words say them.
   setup(['claude-cli', 'copilot-cli']);
   const odd: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'odd', version: '1.0.0', description: 'Odd', folder: 'plugins/odd' }],
-    states: { odd: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/p', skillsOff: ['alpha'] } } },
+    states: { odd: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/p', live: true, skillsOff: ['alpha'] } } },
   } as unknown as MarketplaceView;
   const oddBase = { ...baseView(['claude-cli', 'copilot-cli'], odd), canWrite: false }, oddSw = withSwitches(oddBase, odd, { on: true, except: ['claude-cli', 'copilot-cli'] });
   assert.deepEqual(cardLines(renderPage({ ...oddBase, marketplaces: [oddSw] }, oddSw), 'pwhy-whole-0-odd'),
-    [PREVIEW_ONLY, 'Claude Code: Off, kept installed.', 'Copilot CLI: Still installed · 1.0.0 · 1 skill off.']);
+    [PREVIEW_ONLY, 'Claude Code: Off, kept installed.', 'Copilot CLI: Still installed · 1.0.0 · loaded live from the marketplace folder · 1 skill off.']);
+  assert.match(findById(renderPage({ ...oddBase, marketplaces: [oddSw] }, oddSw), 'pbox-0-odd-copilot-cli')!.attrs.title ?? '', /installed 1\.0\.0, loaded live from the marketplace folder\./, 'the words its box says');
   // A box that can be pressed: a copy kept off behind the marketplace ends its hover and its name with the marketplace's version
   // (its own words say it is off and its version), and no (i).
   const off = releaseHelper({ 'claude-cli': { state: 'installed', version: '0.4.1', path: '/tmp/c', off: true } });
