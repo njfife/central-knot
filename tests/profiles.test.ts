@@ -254,8 +254,8 @@ test('A switch that changes where items are says so from one list: the header’
   assert.deepEqual(listedChanges(profile('Plain', ['skill:notes']), live, []).on, [{ id: 'skill:notes', said: 'Turns on, not in Pi' }], 'the Library’s keep-out, for a profile with neither field');
   const noCodex: Profile = { ...profile('Focused', ['skill:dev', 'skill:pager', 'skill:notes']), tools: without('codex-cli'), out: {} };
   const listed = listedChanges(noCodex, live, []);
-  assert.deepEqual([listed.on, listed.off, listed.retooled], [[{ id: 'skill:notes', said: 'Turns on, not in Codex' }], [{ id: 'skill:old', said: 'Turns off' }], [{ id: 'skill:dev', said: 'Out of Codex' }]],
-    'pager is out of Codex already; notes turns on out of Codex, counted once, as on');
+  assert.deepEqual([listed.on, listed.off, listed.retooled], [[{ id: 'skill:notes', said: 'Turns on' }], [{ id: 'skill:old', said: 'Turns off' }], [{ id: 'skill:dev', said: 'Out of Codex' }]],
+    'pager is out of Codex already; notes turns on out of Codex (the profile’s Tools say so), counted once, as on');
   const words = switchPreview(noCodex, live, []);
   assert.deepEqual([words.line, words.card], ['Turns on 1 · Turns off 1 · Out of Codex 1', 'Switching turns 1 item on and 1 off. 1 item out of Codex'], 'the rows’ own words');
   const four: Profile = { ...noCodex, tools: ['claude-cli'], out: { 'skill:pager': [] } };
@@ -438,59 +438,59 @@ test('The Profiles page says what the Library lists that no profile can tick, it
     leftOutWords(Array.from({ length: 50 }, () => ({ kind: 'skill' as const }))),
   ];
   assert.deepEqual(words[0], {
-    line: '2 items in your tools aren’t in Central Knot yet',
+    line: 'Found, not added 2',
     title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.',
   });
   assert.deepEqual(words[1], {
-    line: '1 item in your tools isn’t in Central Knot yet',
+    line: 'Found, not added 1',
     title: '1 skill in your tools isn’t in Central Knot yet. Open to add it to Central Knot before ticking in a profile.',
   });
   assert.deepEqual(words[2], {
-    line: '1 item in your tools isn’t in Central Knot yet',
+    line: 'Found, not added 1',
     title: '1 MCP server in your tools isn’t in Central Knot yet. None can be added now. Open to see why.',
   });
   assert.deepEqual(words[3], {
-    line: '1 item in your tools isn’t in Central Knot yet',
+    line: 'Found, not added 1',
     title: '1 MCP server in your tools isn’t in Central Knot yet.',
   });
   assert.deepEqual(words[4], {
-    line: '5 items in your tools aren’t in Central Knot yet',
+    line: 'Found, not added 5',
     title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.',
   });
   assert.deepEqual(words[5], {
-    line: '5 items in your tools aren’t in Central Knot yet',
+    line: 'Found, not added 5',
     title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. Open to add those that can be added, then tick them here.',
   });
   assert.deepEqual(words[6], {
-    line: '5 items in your tools aren’t in Central Knot yet',
+    line: 'Found, not added 5',
     title: '4 skills and 1 agent in your tools aren’t in Central Knot yet. None can be added now. Open to see why.',
   });
   assert.deepEqual(words[7], {
-    line: '5 items in your tools aren’t in Central Knot yet',
+    line: 'Found, not added 5',
     title: '4 skills and 1 agent in your tools aren’t in Central Knot yet.',
   });
   assert.deepEqual(words[8], {
-    line: '1 item in your tools isn’t in Central Knot yet',
+    line: 'Found, not added 1',
     title: '1 skill in your tools isn’t in Central Knot yet. Add it to Central Knot before ticking in a profile.',
   });
   assert.deepEqual(words[9], {
-    line: '2 items in your tools aren’t in Central Knot yet',
+    line: 'Found, not added 2',
     title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet.',
   });
   assert.deepEqual(words[10], {
-    line: '2 items in your tools aren’t in Central Knot yet',
+    line: 'Found, not added 2',
     title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet.',
   });
   assert.deepEqual(words[11], {
-    line: '1 matching item in your tools isn’t in Central Knot yet',
+    line: 'Found, not added 1',
     title: '1 skill matching “draft” isn’t in Central Knot yet (5 total). Open to add it to Central Knot before ticking in a profile.',
   });
   assert.deepEqual(words[12], {
-    line: '1 matching item in your tools isn’t in Central Knot yet',
+    line: 'Found, not added 1',
     title: '1 skill matching “draft” isn’t in Central Knot yet (5 total). Add it to Central Knot before ticking in a profile.',
   });
   assert.deepEqual(words[13], {
-    line: '50 items in your tools aren’t in Central Knot yet',
+    line: 'Found, not added 50',
     title: '50 skills in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.',
   });
   for (const said of words) {
@@ -1038,7 +1038,7 @@ test('His worked example: an older profile opened, shown, ticked and saved keeps
     // (2) Opened: read as it is with nothing written, every tool ticked; it follows the Library, so it stays in use.
     const view = await homeNow(box), everyday = view.profiles.profiles[0]!;
     assert.deepEqual([everyday, toolsOf(everyday, box.tools)], [{ id: 'everyday', name: 'Everyday', items: all, switchesPluginItems: true }, box.tools]);
-    assert.deepEqual([switchPreview(everyday, homeItems(view), []).line, await text(box, '.central-knot/profiles.json')], ['In use · 4 on', format3]);
+    assert.deepEqual([switchPreview(everyday, homeItems(view), []).menu, await text(box, '.central-knot/profiles.json')], ['In use', format3]);
     // (3) Copilot CLI unticked in Focused coding: the first write of format 4, which first fills in each profile from the
     // Library's keep-outs for its ticked items, and says which others it filled in.
     const saved = await saveProfile(box.context, { id: 'focused', tools: without('copilot-cli') });
@@ -3241,23 +3241,23 @@ test('switchPreview gives the groups’ counts as the header line and the menu s
   checkBoth(switchPreview(profile('EmptyOld', [], false), liveList, plugs), '0 items', '0 items. Plugin items stay as they are.', true);
   checkBoth(switchPreview(profile('EmptyNew', [], true), liveList, plugs), '0 items', '0 items', false);
   const notesOn = docsHome([docsIn('claude-cli'), docsIn('codex-cli')], [], [['skill', 'notes', true], ['skill', 'pager', false]]);
+  // In use: the line says only what it leaves out that still loads (nothing here), the menu In use; the card says what it has on.
   checkBoth(switchPreview(profile('Legacy', ['skill:notes'], false), homeItems(notesOn), pluginLive(notesOn)),
-    'In use · 1 on, 1 off', 'In use · 1 item on, the other 1 of yours off. Plugin items stay as they are.', true);
-  // Plain managing in-use profile with off items has no (?) tip (card only adds "wherever they can be switched").
+    '', 'In use · 1 item on, the other 1 of yours off. Plugin items stay as they are.', false, 'In use');
   const plainInUse = docsHome([], [], [['skill', 'notes', true], ['skill', 'pager', false]]);
   checkBoth(switchPreview(profile('PlainInUse', ['skill:notes'], true), homeItems(plainInUse), []),
-    'In use · 1 on, 1 off', 'In use · 1 item on, the other 1 off wherever they can be switched', false);
+    '', 'In use · 1 item on, the other 1 off wherever they can be switched', false, 'In use');
   const allOnHome = docsHome([], [], [['skill', 'notes', true], ['skill', 'pager', true]]);
   checkBoth(switchPreview(profile('AllOn', ['skill:notes', 'skill:pager'], true), homeItems(allOnHome), []),
-    'In use · 2 on', 'In use · 2 items on', false);
+    '', 'In use · 2 items on', false, 'In use');
   const claudeOnly = docsHome([docsIn('claude-cli')]);
   checkBoth(switchPreview(profile('Pdf', [pdfId]), homeItems(claudeOnly), pluginLive(claudeOnly)),
-    'In use · 1 on, 1 with plugin', 'In use · 1 item on, 1 more on in Claude Code with its plugin', 'spreadsheet stays on in Claude Code through document-tools.');
+    'Still loads 1', 'In use · 1 item on, 1 more on in Claude Code with its plugin', 'spreadsheet stays on in Claude Code through document-tools.', 'In use · Still loads 1');
   const kit = (name: string, items: InstalledPlugin['items'], off = false): InstalledPlugin => ({ tool: 'claude-cli', plugin: name, marketName: 'team-tools', listed: true, items, ...(off ? { off } : {}) });
   const twoBrought = docsHome([kit('kit-a', [skill('a1'), skill('a2')]), kit('kit-b', [skill('b1'), skill('b2')])], [], [['skill', 'notes', false]]);
   checkBoth(switchPreview(profile('Two', ['plugin:skill:kit-a@team-tools/a1', 'plugin:skill:kit-b@team-tools/b1']), homeItems(twoBrought), pluginLive(twoBrought)),
-    'In use · 2 on, 2 with plugins, 1 off', 'In use · 2 items on, 2 more on in Claude Code with their plugins, the other 1 off wherever they can be switched',
-    'a2 stays on in Claude Code through kit-a; b2 stays on in Claude Code through kit-b.');
+    'Still loads 2', 'In use · 2 items on, 2 more on in Claude Code with their plugins, the other 1 off wherever they can be switched',
+    'a2 stays on in Claude Code through kit-a; b2 stays on in Claude Code through kit-b.', 'In use · Still loads 2');
   // Held profile: says why in view ("Can’t switch · <plugin> is off in <Tool>"), full sentence in card and tip; multiple plugins add "and 1 more".
   const offInCodex = docsHome([docsIn('codex-cli', { off: true })], [], [['skill', 'notes', true]]);
   const held = 'Not in use · document-tools is off in Codex, so 2 of its items can’t be switched from here';
@@ -3551,7 +3551,7 @@ test('switchPreview’s tip names up to three items on with their plugin while i
   assert.equal(prev.tip, undefined, 'each still-loading row says where; the links say how many');
   assert.equal(prev.card, 'Switching turns 1 item on; 2 still load through a plugin, across Claude Code and Copilot CLI');
 
-  // After switching (in use): In use · … (?) tip names 1–3 plugin skills staying on with a full stop while menu card keeps its concise form.
+  // After switching (in use): the (?) names the one to three it leaves out that still load, with a full stop, while the card says what is on.
   const afterOwn = [
     { ...own[0]!, on: true },
     { ...own[1]!, on: true },
@@ -3562,7 +3562,7 @@ test('switchPreview’s tip names up to three items on with their plugin while i
     plugs[1]!,
   ];
   const inUsePrev = switchPreview(profile('Focused coding', ['skill:keep', 'skill:bench', 'plugin:mcp:issue-tracker@team/tracker-api']), afterOwn, afterPlugs);
-  assert.equal(inUsePrev.tip, 'triage stays on in Claude Code through issue-tracker.');
+  assert.equal(inUsePrev.tip, 'release-reviewer still loads through release-helper in Copilot CLI; triage stays on in Claude Code through issue-tracker.');
   assert.equal(inUsePrev.card, 'In use · 3 items on, 1 more on in Claude Code with its plugin, the other 1 off wherever they can be switched');
 
   // Four or more: counted in one clause.
@@ -3836,10 +3836,10 @@ test('switchPreview.menu keeps status-bar menu subtitles concise while preservin
     { id: 'plugin:mcp:issue-tracker@team/tracker-api', kind: 'mcp', name: 'tracker-api', plugin: 'issue-tracker', marketName: 'team',
       copies: [{ tool: 'claude-cli', on: true, way: 'switch', target: { kind: 'mcp', name: 'tracker-api', tool: 'claude-cli', install: kitInstall } }] },
   ];
-  // 1. Empty, plain In use, and named In use (comesWith brought skill) all use concise 1-line menu while card stays full.
+  // 1. Empty, plain In use, and In use leaving out two that still load all use a concise 1-line menu while the card stays full.
   assert.equal(switchPreview(profile('Empty', []), live, plugs).menu, '0 items');
   const inUsePlain = switchPreview(profile('Everyday', ['skill:keep', 'agent:reviewer', 'plugin:skill:issue-tracker@team/triage', 'plugin:mcp:issue-tracker@team/tracker-api']), live, plugs);
-  assert.equal(inUsePlain.menu, 'In use · 4 on, 1 off');
+  assert.equal(inUsePlain.menu, 'In use');
   assert.equal(inUsePlain.card, 'In use · 4 items on, the other 1 off wherever they can be switched');
   const inUseNamedPlugs: PluginLive[] = [
     { ...plugs[0]!, copies: [{ ...plugs[0]!.copies[0]!, on: true }, { ...plugs[0]!.copies[1]!, on: false }] },
@@ -3847,7 +3847,7 @@ test('switchPreview.menu keeps status-bar menu subtitles concise while preservin
   ];
   const inUseNamed = switchPreview(profile('Focused', ['skill:keep', 'plugin:mcp:issue-tracker@team/tracker-api']),
     [{ ...live[0]!, on: true }, { ...live[1]!, on: false }, { ...live[2]!, on: false }], inUseNamedPlugs);
-  assert.equal(inUseNamed.menu, 'In use · 2 on, 1 with plugin, 2 off');
+  assert.equal(inUseNamed.menu, 'In use · Still loads 2');
   assert.ok(inUseNamed.tip?.includes('triage stays on in Claude Code through issue-tracker'));
 
   // 2. Plugin-kept switch: the menu's line counts each group (its expanded list says where those under Still loads load), Apply's
@@ -4147,4 +4147,57 @@ test('The result of a real switch counts those it turned off that still load apa
     assert.equal(await preview('Quiet'), 'Switching turns 1 item off; 2 still load across Claude Code and Codex');
     assert.equal(await result(quiet), '1 item turned off; 2 still load (triage in Claude Code, s1 in Codex)');
   } finally { await box.cleanup(); }
+});
+
+// ---------- The frame and the rows (Profiles redesign, step 2) ----------
+
+/** Walk 21's Focused coding once switched to, in use: keep and bench-runner on (out of Pi), the rest off; sql-reviewer still loads through doc-kit in Copilot CLI, and triage comes on in Claude Code with tracker-api. */
+function walkInUse() {
+  const { live, plugs, focused } = walkFocused();
+  const ticked = (id: string) => focused.items.includes(id);
+  const after = live.map(item => ({ ...item, on: ticked(item.id), except: ticked(item.id) ? ['pi-cli'] as HarnessId[] : [] }));
+  const plugsAfter: PluginLive[] = [{ ...plugs[0]!, copies: [plugs[0]!.copies[0]!, { ...plugs[0]!.copies[1]!, on: false }] }, plugs[1]!];
+  return { live: after, plugs: plugsAfter, focused };
+}
+
+test('An in-use profile says only how many it leaves out still load: Still loads N, else nothing; the menu In use, with it; its (?) names one to three, else counts where; the native card stays', () => {
+  const { live, plugs, focused } = walkInUse();
+  assert.equal(inUse([focused], live, plugs).length, 1, 'in use');
+  const two = switchPreview(focused, live, plugs);
+  assert.deepEqual([two.line, two.menu, two.tip], ['Still loads 2', 'In use · Still loads 2',
+    'sql-reviewer still loads through doc-kit in Copilot CLI; triage stays on in Claude Code through issue-tracker.']);
+  assert.match(two.card, /^In use · 3 items on, 1 more on in Claude Code with its plugin, the other 20 off wherever they can be switched$/, 'the native menus’ card as before');
+  // An unticked skill a tool reads from the shared skills folder, and a plugin’s agent Copilot CLI can’t switch alone: each once.
+  const helper: InstalledPlugin = { tool: 'copilot-cli', plugin: 'release-helper', marketName: 'team', listed: true, items: [{ kind: 'agent', name: 'reviewer', description: '' }] };
+  const reviewer: PluginLive = { id: 'plugin:agent:release-helper@team/reviewer', kind: 'agent', name: 'reviewer', plugin: 'release-helper', marketName: 'team',
+    copies: [{ tool: 'copilot-cli', on: true, way: 'stays', target: { kind: 'agent', name: 'reviewer', tool: 'copilot-cli', install: helper } }] };
+  const shared: LiveItem = { id: 'skill:s1', kind: 'skill', key: 's1', name: 's1', on: false, except: [], loadsElsewhere: [{ tool: 'codex-cli', way: 'shared' }] };
+  const four = switchPreview(focused, [...live, shared], [...plugs, reviewer]);
+  assert.deepEqual([four.line, four.menu, four.tip], ['Still loads 4', 'In use · Still loads 4', '4 still load across Claude Code, Copilot CLI and Codex.']);
+  const three = switchPreview(focused, [...live, shared], plugs);
+  assert.equal(three.tip, 'sql-reviewer still loads through doc-kit in Copilot CLI; s1 still loads from the shared skills folder, in Codex; triage stays on in Claude Code through issue-tracker.');
+  // An older profile leaves plugin items as they are: none of theirs is counted.
+  const older = { ...focused, switchesPluginItems: false };
+  assert.deepEqual([switchPreview(older, [...live, shared], [...plugs, reviewer]).line, switchPreview(older, [...live, shared], [...plugs, reviewer]).menu], ['Still loads 2', 'In use · Still loads 2']);
+  // Nothing left out still loads: no words at all, and no (?).
+  const plain = switchPreview(profile('Plain', ['skill:a']), [{ id: 'skill:a', kind: 'skill', key: 'a', name: 'a', on: true, except: [] }, { id: 'skill:b', kind: 'skill', key: 'b', name: 'b', on: false, except: [] }], []);
+  assert.deepEqual([plain.line, plain.menu, plain.tip, plain.card], ['', 'In use', undefined, 'In use · 1 item on, the other 1 off wherever they can be switched']);
+});
+
+test('A row turning on names only the tools its own choice leaves it out of, never one the profile’s Tools leave out', () => {
+  const library = libraryOf([['skill', 'bench', false], ['skill', 'keep', true]]);
+  const live = liveItems(library, new Set());
+  const noCodex: Profile = { ...profile('Focused', ['skill:bench', 'skill:keep']), tools: without('codex-cli'), out: {} };
+  assert.deepEqual(listedChanges(noCodex, live, []).on, [{ id: 'skill:bench', said: 'Turns on' }], 'Codex is the profile’s to leave out, said once by its Tools');
+  assert.deepEqual(listedChanges({ ...noCodex, out: { 'skill:bench': ['pi-cli'] } }, live, []).on, [{ id: 'skill:bench', said: 'Turns on, not in Pi' }], 'its own Tools leave out Pi');
+  assert.deepEqual(listedChanges(profile('Plain', ['skill:bench', 'skill:keep']), live.map(item => ({ ...item, except: item.id === 'skill:bench' ? ['codex-cli'] as HarnessId[] : [] })), []).on,
+    [{ id: 'skill:bench', said: 'Turns on, not in Codex' }], 'the Library’s keep-out, for a profile with neither field');
+});
+
+test('Found’s line says what it holds and how many: Found, not added N, the matches while Find has text; its hover as before', () => {
+  const ofKinds = (...kinds: ItemKind[]): Pick<FoundEntry, 'kind'>[] => kinds.map(kind => ({ kind }));
+  assert.deepEqual(leftOutWords(ofKinds('skill', 'mcp')), { line: 'Found, not added 2',
+    title: '1 skill and 1 MCP server in your tools aren’t in Central Knot yet. Open to add them to Central Knot before ticking in a profile.' });
+  assert.deepEqual(leftOutWords(ofKinds('skill'), { find: 'draft', total: 5 }), { line: 'Found, not added 1',
+    title: '1 skill matching “draft” isn’t in Central Knot yet (5 total). Open to add it to Central Knot before ticking in a profile.' });
 });
