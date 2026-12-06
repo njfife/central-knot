@@ -97,6 +97,11 @@ export const pluginKey = (source: string, plugin: string) => `${source}\u0000${p
 type OpSlot = Pick<PluginOp, 'source' | 'plugin' | 'tool' | 'skill' | 'part'> & { action?: PluginAction };
 /** A plugin's own change in a tool, and the switch of each of its skills, MCP servers and agents there, are separate choices. */
 const opKey = (op: OpSlot) => `${pluginKey(op.source, op.plugin)}\u0000${op.tool}\u0000${op.action === 'cleanup-items' ? CLEANUP_SLOT : isWhole(op.action) ? WHOLE_SLOT : switchSlot(op)}`;
+/** Exact identity of one reversal or run step (action + switch target + items-back payload/cleanup handle), so distinct steps on one plugin/tool never collide in notUndone or unreachedOps. */
+const itemStep = (op: PluginOp) => (op.action === 'items-back'
+  ? `${(op.items ?? []).map(s => `${s.kind}:${s.key}:${s.placedIn ?? ''}:${s.entry ?? ''}`).sort().join('\u0002')}\u0003${op.alone ? '1' : ''}\u0003${op.created ?? ''}\u0003${op.writeIn ?? ''}`
+  : op.action === 'cleanup-items' ? (op.cleanup ?? '') : '');
+const stepKey = (op: PluginOp, tool: HarnessId = op.tool) => `${pluginKey(op.source, op.plugin)}\u0000${tool}\u0000${op.action}\u0000${switchSlot(op)}\u0000${itemStep(op)}`;
 /** An item's switch's place among a tool's choices: a skill's name, or for an MCP server or agent its kind and name (no skill's name starts so). */
 const switchSlot = (op: Pick<PluginOp, 'skill' | 'part'>) => (op.part ? `\u0001${op.part.kind}\u0000${op.part.name}` : op.skill ?? '');
 /** The whole plugin's switch's place among a tool's choices: no skill has this name. */
@@ -321,8 +326,8 @@ export function shortOf(lines: ResultLine[], unreached: { source: string; plugin
   return { items: [...byKey([...lines.filter(line => !line.ok), ...unreached]).values()], of: byKey([...lines, ...unreached]).size };
 }
 
-/** The steps of a run that stopped before them: each operation, by plugin and tool, that left no report (LastRun unreached). */
-export const unreachedOps = (ops: PluginOp[], done: PluginDone[]) => ops.filter(op => !done.some(entry => opKey(entry) === opKey(op)));
+/** The steps of a run that stopped before them: each operation, by plugin, tool, action and item step, that left no report (LastRun unreached). */
+export const unreachedOps = (ops: PluginOp[], done: PluginDone[]) => ops.filter(op => (op.tools ?? [op.tool]).some(tool => !done.some(entry => stepKey(entry) === stepKey(op, tool))));
 
 /** resultParts as plain text, for the screen reader and the tooltip. */
 export const resultSentence = (lines: ResultLine[], undo: boolean, label = (part: { source: string; plugin: string }) => part.plugin, opts?: Parameters<typeof resultParts>[2]) =>
@@ -374,7 +379,7 @@ export function undoTitle(back: PluginOp[], { plugin, updated = false }: { plugi
  * names; what is left of it names only those it isn't settled in yet.
  */
 export const notUndone = (ops: PluginOp[], done: PluginDone[]): PluginOp[] => ops.flatMap(op => {
-  const settled = (tool: HarnessId) => done.some(entry => (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && opKey(entry) === opKey({ ...op, tool }));
+  const settled = (tool: HarnessId) => done.some(entry => (succeeded(entry.report) || (entry.action === 'items-back' && entry.report.outcome === 'held')) && stepKey(entry) === stepKey(op, tool));
   const left = (op.tools ?? [op.tool]).filter(tool => !settled(tool));
   return !left.length ? [] : op.tools ? [{ ...op, tool: left[0]!, tools: left }] : [op];
 });

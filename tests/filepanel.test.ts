@@ -54,7 +54,7 @@ const { dispatch } = installDom({
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first.
 await import('../src/settingspage.ts');
 const { setRenderer, state } = await import('../src/app.ts');
-const { bandMark, fileButton, filePanel, itemFile, keptFile, lookFile, pagePlace, placePanel, repoFile, versionFile } = await import('../src/filepanel.ts');
+const { bandMark, fileButton, filePanel, itemFile, keepOpenFile, keptFile, lookFile, pagePlace, placePanel, repoFile, versionFile } = await import('../src/filepanel.ts');
 
 const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
 const kind = { tools, items: [], library: {}, notices: [], gate: { state: 'open' }, unread: [], problems: [], access: { allowed: true } };
@@ -924,5 +924,135 @@ test('Files view draws file tabs, path and Show in folder, keeps multi-copy SKIL
     window.centralKnot.skillVersionFile = origVersion;
     window.centralKnot.skillFoundFile = origFound;
     Object.assign(state, { page: prevPage, libraryView: prevView, item: prevItem });
+  }
+});
+
+test('a pinned own-copy mark on a matching Library skill reads that tool’s folder with its root, names its copy in the head, and survives redraws and secondary tabs; differing copy, agent and server work too', async () => {
+  const { rowOf } = await import('../src/matrix.ts');
+  const origFound = window.centralKnot.skillFoundFile;
+  const origAgent = window.centralKnot.agentFile;
+  const origServer = window.centralKnot.serverEntry;
+  const calls: { skill: [string, string | undefined, string | undefined, string | undefined][]; agent: string[]; server: string[] } = { skill: [], agent: [], server: [] };
+  window.centralKnot.skillFoundFile = async (key: string, tool?: string, root?: string, file = 'SKILL.md') => {
+    calls.skill.push([key, tool, root, file]);
+    return {
+      files: ['SKILL.md', 'references/guide.md'],
+      directory: `/home/.pi/agent/skills/${key}`,
+      text: file === 'references/guide.md' ? `Pi guide for ${key}` : `Pi SKILL.md for ${key} (${root})`,
+    };
+  };
+  window.centralKnot.agentFile = async (_home: string, key: string, tool?: string) => {
+    calls.agent.push(`${key}:${tool}`);
+    return { files: ['SKILL.md'], directory: `/home/.pi/agent/skills/${key}`, text: `Pi agent ${key}` };
+  };
+  window.centralKnot.serverEntry = async (_home: string, key: string, tool?: string) => {
+    calls.server.push(`${key}:${tool}`);
+    return { files: ['settings.json'], directory: '/home/.pi/agent', holder: 'mcpServers', text: `{"pi":"${key}"}` };
+  };
+
+  try {
+    const base = homeAt('/tmp/filepanel-own-copy');
+    const allTools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+    const makeOwnHome = (piHash: string): HomeView => ({
+      ...base,
+      sync: { ...base.sync, managed: allTools, present: allTools },
+      snapshots: [
+        {
+          harness: 'pi-cli',
+          skills: [
+            { folder: 'a11y-check', directory: '/home/.pi/agent/skills/a11y-check', realDirectory: '/home/.pi/agent/skills/a11y-check', rootLabel: '~/.pi/agent/skills' },
+            { folder: 'a11y-check', directory: '/home/.pi/other/skills/a11y-check', realDirectory: '/home/.pi/other/skills/a11y-check', rootLabel: '~/.pi/other/skills' },
+          ],
+        },
+      ],
+      skills: {
+        ...base.skills,
+        tools: allTools,
+        items: [{
+          key: 'a11y-check', name: 'a11y-check', on: false,
+          copies: { 'pi-cli': 'own-copy' },
+          paths: { 'pi-cli': '/home/.pi/agent/skills/a11y-check' },
+          hashes: { 'pi-cli': piHash },
+          folderHashes: { '/home/.pi/agent/skills/a11y-check': piHash, '/home/.pi/other/skills/a11y-check': 'h-other' },
+          except: [],
+        }],
+        library: { 'a11y-check': { key: 'a11y-check', name: 'a11y-check', on: false, hash: 'h-same', ...stored } },
+      },
+      agents: {
+        ...base.agents,
+        tools: allTools,
+        items: [{ key: 'own-agent', name: 'own-agent', on: false, copies: { 'pi-cli': { hash: 'a-same', directory: '/home/.pi/agent/skills/own-agent/SKILL.md' } }, except: [] }],
+        library: { 'own-agent': { key: 'own-agent', name: 'own-agent', on: false, hash: 'a-same', ...stored } },
+      },
+      mcp: {
+        ...base.mcp,
+        tools: allTools,
+        items: [{ key: 'own-mcp', name: 'own-mcp', on: false, copies: { 'pi-cli': { hash: 'm-same', directory: '/home/.pi/agent/settings.json' } }, except: [] }],
+        library: { 'own-mcp': { key: 'own-mcp', name: 'own-mcp', on: false, hash: 'm-same', ...stored } },
+      },
+    } as unknown as HomeView);
+
+    // 1. Equal bytes (piHash === stored hash 'h-same'): mark resolves Pi's exact root, reads Pi's folder, names Pi's copy in head (not "current version"), survives keepOpenFile redraw and secondary tab switch.
+    state.home = makeOwnHome('h-same');
+    const tablePlace: { view: { openFile?: import('../src/filepanel.ts').OpenFile } } = { view: {} };
+    const skillTarget = rowOf('skills', 'a11y-check')!;
+    const mark = fileButton(tablePlace, skillTarget, 'own-pi-cli', 'pi-cli') as unknown as FakeNode | null;
+    assert.ok(mark, 'own-copy mark renders even when Pi’s copy matches stored hash');
+    assert.equal(mark!.attrs.title, 'Open Pi’s own copy of a11y-check');
+    assert.equal(mark!.attrs['aria-label'], 'Open Pi’s own copy of a11y-check');
+    mark!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    assert.deepEqual(calls.skill, [['a11y-check', 'pi-cli', '~/.pi/agent/skills', 'SKILL.md']]);
+
+    // Redraw reconciliation keeps the equal-bytes pinned copy open (no discard).
+    assert.ok(keepOpenFile(tablePlace, [skillTarget]), 'keepOpenFile preserves equal-bytes pinned copy across redraw');
+    assert.ok(tablePlace.view.openFile, 'openFile stays populated after keepOpenFile');
+    const panel1 = filePanel(tablePlace, skillTarget, tablePlace.view.openFile!, false) as unknown as FakeNode;
+    assert.deepEqual(allOf(panel1, el => el.classList.contains('file-open-now')).map(textOf), ['Pi’s copy (~/.pi/agent/skills)']);
+    assert.equal(textOf(findNode(panel1, el => el.tag === 'pre')), 'Pi SKILL.md for a11y-check (~/.pi/agent/skills)');
+    assert.match(textOf(findNode(panel1, el => el.classList.contains('file-open-foot'))), /\/home\/\.pi\/agent\/skills\/a11y-check\/SKILL\.md/);
+    assert.equal(findNode(panel1, el => el.tag === 'select'), undefined, 'pinned copy suppresses chooser');
+
+    // Secondary file tab switch preserves Pi's exact rootLabel and reads Pi's folder.
+    const tabs = allOf(panel1, el => el.classList.contains('file-tab'));
+    assert.deepEqual(tabs.map(textOf), ['SKILL.md', 'references/guide.md']);
+    tabs[1]!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    assert.deepEqual(calls.skill.at(-1), ['a11y-check', 'pi-cli', '~/.pi/agent/skills', 'references/guide.md']);
+    const panel2 = filePanel(tablePlace, skillTarget, tablePlace.view.openFile!, false) as unknown as FakeNode;
+    assert.equal(textOf(findNode(panel2, el => el.tag === 'pre')), 'Pi guide for a11y-check');
+    assert.match(textOf(findNode(panel2, el => el.classList.contains('file-open-foot'))), /\/home\/\.pi\/agent\/skills\/a11y-check\/references\/guide\.md/);
+
+    // 2. Differing bytes: still reads Pi's folder with Pi's copy in head.
+    state.home = makeOwnHome('h-diff');
+    tablePlace.view.openFile = undefined;
+    const diffTarget = rowOf('skills', 'a11y-check')!;
+    const diffMark = fileButton(tablePlace, diffTarget, 'own-pi-cli', 'pi-cli') as unknown as FakeNode;
+    diffMark.click();
+    await new Promise(resolve => setTimeout(resolve));
+    const diffPanel = filePanel(tablePlace, diffTarget, tablePlace.view.openFile!, false) as unknown as FakeNode;
+    assert.deepEqual(allOf(diffPanel, el => el.classList.contains('file-open-now')).map(textOf), ['Pi’s copy (~/.pi/agent/skills)']);
+    assert.equal(textOf(findNode(diffPanel, el => el.tag === 'pre')), 'Pi SKILL.md for a11y-check (~/.pi/agent/skills)');
+
+    // 3. Agent and MCP server own copies read through agentFile / serverEntry and show Pi's copy in head.
+    tablePlace.view.openFile = undefined;
+    const agentTarget = rowOf('agents', 'own-agent')!;
+    (fileButton(tablePlace, agentTarget, 'own-pi-cli', 'pi-cli') as unknown as FakeNode).click();
+    await new Promise(resolve => setTimeout(resolve));
+    const agentPanel = filePanel(tablePlace, agentTarget, tablePlace.view.openFile!, false) as unknown as FakeNode;
+    assert.deepEqual([calls.agent, allOf(agentPanel, el => el.classList.contains('file-open-now')).map(textOf), textOf(findNode(agentPanel, el => el.tag === 'pre'))],
+      [['own-agent:pi-cli'], ['Pi’s copy'], 'Pi agent own-agent']);
+
+    tablePlace.view.openFile = undefined;
+    const mcpTarget = rowOf('mcp', 'own-mcp')!;
+    (fileButton(tablePlace, mcpTarget, 'own-pi-cli', 'pi-cli') as unknown as FakeNode).click();
+    await new Promise(resolve => setTimeout(resolve));
+    const mcpPanel = filePanel(tablePlace, mcpTarget, tablePlace.view.openFile!, false) as unknown as FakeNode;
+    assert.deepEqual([calls.server, allOf(mcpPanel, el => el.classList.contains('file-open-now')).map(textOf), textOf(findNode(mcpPanel, el => el.tag === 'pre'))],
+      [['own-mcp:pi-cli'], ['Pi’s copy'], '{"pi":"own-mcp"}']);
+  } finally {
+    window.centralKnot.skillFoundFile = origFound;
+    window.centralKnot.agentFile = origAgent;
+    window.centralKnot.serverEntry = origServer;
   }
 });

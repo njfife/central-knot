@@ -528,10 +528,11 @@ test('A found skill only Codex has: OpenCode’s line says what is true before i
     const on = await seen(box);
     assert.match(on.fact!.anotherWay?.['opencode-cli'] ?? '', /^OpenCode reads Claude Code’s copy, in Claude Code’s skills folder\./);
     assert.equal(on.fact!.readsFrom?.['opencode-cli'], 'claude-cli');
-    assert.deepEqual(say.detailLine(on.row, on.item, 'opencode-cli', 'OpenCode'), [{
-      text: 'Reads Claude Code’s copy',
+    assert.deepEqual(say.detailLine(on.row, on.item, 'opencode-cli', 'OpenCode'), []);
+    assert.deepEqual(say.quietState(on.row, on.item, 'opencode-cli', 'OpenCode'), {
+      kind: 'via', from: 'claude-cli', word: 'Via Claude',
       card: 'OpenCode reads this skill from Claude Code’s folder; Central Knot writes nothing to OpenCode meanwhile.',
-    }]);
+    });
     // Claude Code's copy deleted by hand with no sync yet: OpenCode does not hold a live copy from Claude Code, so no short label.
     await rm(folderOf(box, 'claude-cli'), { recursive: true });
     const afterDelete = await seen(box);
@@ -1592,7 +1593,7 @@ test('A found row says “every tool” only when it is true: the tools it will 
     await put(box, 'claude-cli', { 'SKILL.md': 'Just text.\n' });
     const plain = await seen(box);
     assert.equal(statusLine(plain.row, plain.item, tools), 'Not in Central Knot · in Claude Code. Add it to keep it in Central Knot; Copilot CLI and Codex can’t take it (see below).');
-    assert.equal(addLabel(plain.row, plain.item, tools), 'Add notes to Central Knot; Copilot CLI and Codex can’t take it.');
+    assert.equal(addLabel(plain.row, plain.item, tools), 'Not in Central Knot · in Claude Code. Add notes to Central Knot; Copilot CLI and Codex can’t take it.');
     await rm(folderOf(box, 'claude-cli'), { recursive: true });
     const shared = join(box.home, '.agents/skills/notes');
     await mkdir(shared, { recursive: true });

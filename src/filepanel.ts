@@ -41,13 +41,13 @@ export interface OpenFile { id: string; token: string; file: string; copy?: { to
  * Where a file panel is drawn: the file open there (`view.openFile`), the tool whose copy it offers first (`tool`: a tool's tab's),
  * whether its panels begin with the item's name and say which version it is (`named`: a page's, pagePlace; versionWords),
  * whether a held item's mark opens only the version Central Knot stores (`storedOnly`: Harnesses' Manage question, no tool's
- * copy, chooser or path; its LeftOutTarget brings its own one tool's copy), what the place does as a file opens for an item (`opening`) and once one newly opened is read
- * (`reveal`). A table's say what a table does (matrix.ts fileHooks). `markOf`: the id of the mark its open file was opened at,
+ * copy, chooser or path; its LeftOutTarget brings its own one tool's copy), what the place does as a file opens for an item (`opening`),
+ * right after a newly opened file draws (`opened`), and once one newly opened is read (`reveal`). A table's say what a table does (matrix.ts fileHooks). `markOf`: the id of the mark its open file was opened at,
  * where it isn't the item's own (a page's).
  */
 export interface FilePlace {
   tool?: Tool; view: { openFile?: OpenFile }; named?: boolean; storedOnly?: boolean; embedded?: boolean;
-  opening?: (id: string, occurrenceId?: string) => void; reveal?: (id: string, occurrenceId?: string) => void; markOf?: (id: string) => string;
+  opening?: (id: string, occurrenceId?: string) => void; opened?: (id: string, occurrenceId?: string) => void; reveal?: (id: string, occurrenceId?: string) => void; markOf?: (id: string) => string;
 }
 
 
@@ -108,15 +108,18 @@ const liveDiffers = (t: FilePlace, target?: FileTarget): target is ItemRow => !t
 const storedOf = (t: FilePlace, target?: FileTarget): { hash: string } | undefined => (isKept(target) ? target
   : target?.kind === 'skills' || (isAgentRow(target) && !fileCopies(t, target).length) || isServerRow(target) ? inLibrary(itemOf(target as ItemRow)) : undefined);
 interface FileCopy { tool: HarnessId; rootLabel?: string; directory?: string; realDirectory?: string; hash?: string; version?: string; part?: string }
-/** Every copy a target holds in column order (tab's tool first), before skill/plugin deduplication; used by fileCopies and pinned tool lookup. */
-function rawCopies(t: FilePlace, target: FileTarget): FileCopy[] {
+/**
+ * Every copy a target holds in column order (tab's tool first), before skill/plugin deduplication; used by fileCopies
+ * and pinned tool lookup (`includeMatching`: keep matching library skills for pinned own-copy reads).
+ */
+function rawCopies(t: FilePlace, target: FileTarget, includeMatching = false): FileCopy[] {
   if (isLeftOut(target)) return [{ tool: target.tool }];
   if (isIssue(target)) return [{ tool: target.tool, rootLabel: target.rootLabel, directory: target.directory }];
   if (t.storedOnly) return [];
   if (isAgentRow(target)) return (toolsFor(t, 'agents') as HarnessId[]).filter(tool => target.paths?.[tool]).map(tool => ({ tool }));
   if (isServerRow(target)) return (toolsFor(t, 'mcp') as HarnessId[]).filter(tool => entryTools(target).includes(tool)).map(tool => ({ tool }));
   if (target.kind !== 'skills' && target.kind !== 'skill' && !isPluginPart(target)) return [];
-  if (target.kind === 'skills' && inLibrary(itemOf(target)) && !liveDiffers(t, target)) return [];
+  if (!includeMatching && target.kind === 'skills' && inLibrary(itemOf(target)) && !liveDiffers(t, target)) return [];
   const hashes = target.kind === 'skills' ? target.folderHashes : undefined;
   return (toolsFor(t, isPluginPart(target) ? pageOfPart[target.kind] : 'skills') as HarnessId[]).flatMap<FileCopy>(tool => target.kind === 'skill'
     ? (target.copies[tool]?.path ? [{ tool, part: target.copies[tool]!.path, realDirectory: target.copies[tool]!.realDirectory, version: target.installs[tool]?.version }] : [])
@@ -143,7 +146,7 @@ function fileCopies(t: FilePlace, target: FileTarget): FileCopy[] {
 }
 /** Resolves a representative tool's copy before skill deduplication (preferring the tool's active path where several roots hold one key). */
 const copyForTool = (t: FilePlace, target: FileTarget, pinTool: HarnessId): FileCopy | undefined => {
-  const raw = rawCopies(t, target).filter(copy => copy.tool === pinTool);
+  const raw = rawCopies(t, target, true).filter(copy => copy.tool === pinTool);
   const dir = !isCatalogHit(target) && !isKept(target) && !isLeftOut(target) && !isRepo(target) && !isLook(target) && !isIssue(target) && !isPluginRow(target) ? target.paths?.[pinTool] : undefined;
   return (dir ? raw.find(copy => copy.directory === dir) : undefined) ?? raw[0];
 };
@@ -170,7 +173,7 @@ export function keepOpenFile(t: FilePlace, shown: readonly FileTarget[]): FileTa
 /** Reloads an open inline file panel when its stored version, found copy, agent's or server's copy, plugin copy, marketplace copy or repo row's token changes (or its chosen copy disappears; a pinned copy closes instead of falling back). */
 function syncOpenFile(t: FilePlace, target: FileTarget, open: OpenFile) {
   if (open.pinned) {
-    const matched = open.copy && rawCopies(t, target).find(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel);
+    const matched = open.copy && rawCopies(t, target, true).find(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel);
     if (!matched) { t.view.openFile = undefined; return; }
     if (copyToken(matched) !== open.token) setFile(t, target, open.file, false, undefined, false, matched, { pinned: true, occurrenceId: open.occurrenceId });
     return;
@@ -216,7 +219,7 @@ const keptWho = (tool: HarnessId | readonly HarnessId[]) => (typeof tool === 'st
  * read brings nothing (`unread`, a tool's copy's too). A kept version's read brings nothing where it was let go (skillstore.ts
  * pruneDeleted, at History's days), and also where its file is there but can't be read: the read doesn't say which.
  */
-const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { version, shown }: { version?: string; shown?: string } = {}): { now: string[]; glyph?: IconName; file: boolean; open: string; owner: string; unread: string } => {
+const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { version, shown, pinned }: { version?: string; shown?: string; pinned?: boolean } = {}): { now: string[]; glyph?: IconName; file: boolean; open: string; owner: string; unread: string } => {
   if (isKept(target) && target.tool) {
     const who = `${keptWho(target.tool)}’s version`;
     return { now: nothing ? [who] : [who, 'kept'], file: !nothing, open: `Read ${who}`, owner: who, unread: 'Central Knot no longer keeps this version.' };
@@ -232,6 +235,7 @@ const versionWords = (t: FilePlace, target: FileTarget, nothing = false, { versi
     const copies = !shown ? fileCopies(t, target) : [], named = shown ?? (copies.length === 1 ? copyName(copies[0]!.tool) : undefined);
     return { now: named ? [named] : [], file: true, open: named ? `Open ${named}` : 'Open copies', owner: named ?? 'Tool’s copy', unread: 'Its file couldn’t be read.' };
   }
+  if (pinned && shown) return { now: [shown], file: true, open: `Open ${shown}`, owner: shown, unread: 'Its file couldn’t be read.' };
   return { now: ['current version'], file: true, open: 'Open the current version', owner: 'Central Knot’s current version', unread: 'Its file couldn’t be read.' };
 };
 /**
@@ -271,6 +275,7 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
   if (next) t.opening?.(next.id, next.occurrenceId);
   t.view.openFile = next;
   if (draw) rerender();
+  if (next && draw && (prev?.id !== next.id || prev?.occurrenceId !== next.occurrenceId)) t.opened?.(next.id, next.occurrenceId);
   if (!next && refocus && prev) document.getElementById(t.markOf?.(prev.id) ?? markId(prev.id, prev.occurrenceId))?.focus();
   if (!next) return;
   const load: Promise<PanelRead | null> = isRepo(target) ? readRepo(target, file)
@@ -304,16 +309,17 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
   });
 }
 /** A file mark: its id, its hover, whether its file is open, what a press does (a table's: fileButton; a page's: itemFile). */
-const markButton = (target: FileTarget, id: string, title: string, open: boolean, onclick: (event: Event) => void, namedCopy = false) => h('button.row-file-btn',
-  { type: 'button', id, title, 'aria-label': (isKept(target) && target.tool) || namedCopy ? `${title} of ${fileTargetName(target)}` : `Open file: ${fileTargetName(target)}`, 'aria-pressed': String(open), onclick }, icon('file-text', 14));
-/** Open file mark right after a row's name, an occurrence (e.g. a header notice), or pinned to one tool's copy on a copy-question card. */
+const markButton = (target: FileTarget, id: string, title: string, open: boolean, onclick: (event: Event) => void, namedCopy = false, fullLabel?: string) => h('button.row-file-btn',
+  { type: 'button', id, title, 'aria-label': fullLabel ?? ((isKept(target) && target.tool) || namedCopy ? `${title} of ${fileTargetName(target)}` : `Open file: ${fileTargetName(target)}`), 'aria-pressed': String(open), onclick }, icon('file-text', 14));
+/** Open file mark right after a row's name, an occurrence (e.g. a header notice), or pinned to one tool's copy on a copy-question card or own-copy line. */
 export function fileButton(t: FilePlace, target: FileTarget, occurrenceId?: string, pinTool?: HarnessId) {
   const copy = pinTool ? copyForTool(t, target, pinTool) : undefined;
   if (pinTool ? !copy : !hasFile(t, target)) return null;
   const id = fileTargetId(target), open = t.view.openFile?.id === id && t.view.openFile.occurrenceId === occurrenceId;
-  const title = pinTool ? versionWords(t, target, false, { shown: copyName(pinTool) }).open : 'Open file';
+  const ownTitle = pinTool && occurrenceId?.startsWith('own-') ? `Open ${toolNames[pinTool]}’s own copy of ${fileTargetName(target)}` : undefined;
+  const title = ownTitle ?? (pinTool ? versionWords(t, target, false, { shown: copyName(pinTool), pinned: true }).open : 'Open file');
   const pin = pinTool ? { pinned: true as const, occurrenceId } : occurrenceId !== undefined ? { occurrenceId } : undefined;
-  return markButton(target, markId(id, occurrenceId), title, open, event => setFile(t, open ? undefined : target, undefined, false, event, true, copy, pin), !!pinTool);
+  return markButton(target, markId(id, occurrenceId), title, open, event => setFile(t, open ? undefined : target, undefined, false, event, true, copy, pin), !!pinTool, ownTitle);
 }
 /**
  * A sentence naming items (libraryrow.ts takenInParts) with each name's mark after it (`markAt` its index), the name's last word,
@@ -344,12 +350,12 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
   const id = fileTargetId(target), name = fileTargetName(target);
   const offered = storedOf(t, target), stored = !!offered && !open.copy && !open.pinned;
   const copies = fileCopies(t, target);
-  const raw = open.pinned ? rawCopies(t, target) : copies;
+  const raw = open.pinned ? rawCopies(t, target, true) : copies;
   const activeAt = open.copy ? raw.findIndex(copy => copy.tool === open.copy!.tool && copy.rootLabel === open.copy!.rootLabel) : -1;
   const active = stored ? undefined : raw[activeAt >= 0 ? activeAt : 0];
   const copyLabel = (entry: FileCopy) => (entry.version ? `${copyName(entry.tool)} · ${entry.version}`
     : entry.rootLabel && raw.filter(other => other.tool === entry.tool).length > 1 ? `${copyName(entry.tool)} (${entry.rootLabel})` : copyName(entry.tool));
-  const words = versionWords(t, target, open.loaded === null, { version: copies.length > 1 ? undefined : active?.version, shown: active && copyLabel(active) });
+  const words = versionWords(t, target, open.loaded === null, { version: copies.length > 1 ? undefined : active?.version, shown: active && copyLabel(active), pinned: open.pinned });
   const tabs = open.files ?? [open.file];
   // A stored skill's version shows the path of a tool's copy that holds it unless the place is storedOnly; an agent's or a
   // server's definition has none; an agent's file and a server's settings file are the ones its read found (setFile).
@@ -594,7 +600,8 @@ export function settleFileBox(): void {
   // The notices card is as tall as its notices up to its cap (style.css .result-whole): the box may grow it up to that cap.
   const cap = inNotices ? parseFloat(getComputedStyle(scroller).maxHeight) : NaN, height = Number.isNaN(cap) ? sides.height : cap;
   const fit = () => {
-    const top = box.getBoundingClientRect().top, from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
+    const anchor = row?.closest?.('.ov-opened') ?? row;
+    const top = box.getBoundingClientRect().top, from = anchor ? anchor.getBoundingClientRect().top : sides.top - scroller.scrollTop;
     const room = Math.floor(height - sticky - (top - from) - end), under = Math.floor(sides.top + height - top - end);
     const limit = band && under >= 110 ? Math.min(room, under) : inNotices ? Math.max(160, room) : room;
     const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
@@ -610,7 +617,7 @@ export function settleFileBox(): void {
   lastFileBox = key ? { key, height: sides.height, width: sides.width } : undefined;
   if (tightened && before?.matches('.ov-row.ov-file-anchored') && box.parentElement?.matches('.details.details-file-only')) {
     const past = box.parentElement.getBoundingClientRect().bottom - sides.bottom;
-    const room = before.getBoundingClientRect().top - sides.top - (parseFloat(getComputedStyle(before).scrollMarginTop) || 0);
+    const room = (before.closest?.('.ov-opened') ?? before).getBoundingClientRect().top - sides.top - (parseFloat(getComputedStyle(before).scrollMarginTop) || 0);
     if (past > 0 && room > 0) { scroller.scrollTop += Math.min(past, room); fit(); }
   }
 }

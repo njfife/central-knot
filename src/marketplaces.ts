@@ -10,22 +10,25 @@ import { cannotHold } from './mcp.ts';
 import { readShape } from './skillfiles.ts';
 import { skillCannotLoad } from './skills.ts';
 import { searchPath } from './platform.ts';
+import { installedPartKey, installedStoppedParts, sameTakeApartConfirm, takeApartConfirm, takeApartSiblings } from './pluginline.ts';
+import { itemOffNow } from './pluginswitch.ts';
 import { failedFor, notUndone, reverse, runPlan, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
 import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, isAlone, isKeptOut, newEntry, owedTo, readPluginRecord, savePluginRecord, withAlone, withEntry, withoutAloneTool, withoutKeptOut, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
 import { findBinary, probeVersion } from './discovery.ts';
 import * as engine from './plugins.ts';
 import { suggestedMarketplaces, type SuggestedMarketplace } from './suggested.ts';
-import { cleanupFreshItems, holdsItem, itemTools, itemsBack, itemsView, lookAtKinds, noteUndoHistory, parseItems, placedBack, readPlugin, readUndoHistory, runItems, settleAlone, verifyFreshBeforeUndo, withItemsOf, type FreshCandidate, type ItemFiles, type ItemsAsk, type ItemState, type KindLooks } from './pluginlibrary.ts';
+import { cleanupFreshItems, hasPersonalCopy, hasStandaloneCopy, holdsItem, itemTools, itemsBack, itemsView, lookAtKinds, noteUndoHistory, parseItems, placedBack, readPlugin, readUndoHistory, runItems, settleAlone, verifyFreshBeforeUndo, withItemsOf, type FreshCandidate, type ItemFiles, type ItemsAsk, type ItemState, type KindLooks } from './pluginlibrary.ts';
+import { unseenIn } from './librarypass.ts';
 import { recordedIds } from './sourcestore.ts';
 import { holds, pluginTools, takesPlugins, type PluginTool } from './presence.ts';
 import { waysFrom } from './reload.ts';
-import { aloneTools, itemKey, wantedIn, type ItemKind } from './library.ts';
-import type { ActionReport, BundledView, Catalog, ListedReport, DesktopApp, CatalogPlugin, HarnessId, InstallState, InstalledCopy, MarketplaceView, PartRef, PluginActionResult, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, Snapshot, SyncNotice, YourName } from './types.ts';
+import { aloneId, aloneTools, itemKey, wantedIn, type ItemKind } from './library.ts';
+import type { ActionReport, BundledView, Catalog, ListedReport, DesktopApp, CatalogPlugin, HarnessId, InstallState, InstalledCopy, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginActionResult, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, Snapshot, SyncNotice, TakeApartConfirm, YourName } from './types.ts';
 import { harnessIds } from './harnesses.ts';
 import { errorCode, liftFirst, syncGate, writeDurably, type ShareContext } from './share.ts';
 import type { Listed } from './plugintext.ts';
 import { readRecord as readPartsRecord, type PartsRecord, type PluginNow } from './partsmigrate.ts';
-import { MARKET_UNREAD, NO_LONGER_OFFERED, SKILL_SWITCH_TESTED_FROM, blocked, cantInstallAgain, copyDiffers, partWords, firstReadWaits, heldReason, inUseIn, installId, keptOff, keptReason, marketTitle, notCarried, recordUnread, stateOf, toolNow, unavailable, uninstallsWhole, updateTools, validPartTarget, versionToCompare, waitsToMove } from './pluginstatus.ts';
+import { MARKET_UNREAD, NO_LONGER_OFFERED, SKILL_SWITCH_TESTED_FROM, blocked, cantInstallAgain, copyDiffers, partWords, firstReadWaits, heldReason, inUseIn, installId, keptOff, keptReason, marketTitle, notCarried, recordUnread, stateOf, toolNow, unavailable, uninstallFacts, uninstallsWhole, updateTools, validPartTarget, versionToCompare, waitsToMove } from './pluginstatus.ts';
 import { readLink } from './sourcelink.ts';
 import { everySlot, isFolder, isHttps, onlyAllowed, record, shortBuild } from './values.ts';
 import { leftOutSentence, pageNames, toPluginsLabel, toolName } from './words.ts';
@@ -261,8 +264,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const states = (await statesFor(ctx, tools, catalog, source, [item]))[item.name] ?? {};
     const copies = await Promise.all(Object.entries(states).map(async ([tool, state]) => {
       if (state?.state !== 'installed') return undefined;
-      const { skills, commands, agents, instructions, unread } = await installedContents(tool as HarnessId, state.path, item.entry, !!item.isMarketplaceRoot);
-      return [tool, { skills, commands, agents, instructions, version: state.version, ...(unread ? { unread } : {}), ...(state.ownSettings ? { ownSettings: state.ownSettings } : {}) }] as const;
+      const { skills, commands, agents, instructions, hooks, hooksUnread, mcpServers, lspServers, outputStyles, unread } = await installedContents(tool as HarnessId, state.path, item.entry, !!item.isMarketplaceRoot);
+      return [tool, { skills, commands, agents, instructions, hooks, ...(hooksUnread?.length ? { hooksUnread } : {}), mcpServers, lspServers, ...(outputStyles?.length ? { outputStyles } : {}), version: state.version, ...(unread ? { unread } : {}), ...(state.ownSettings ? { ownSettings: state.ownSettings } : {}) }] as const;
     }));
     return Object.fromEntries(copies.filter(copy => !!copy));
   }
@@ -517,7 +520,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     }
     if (!catalog?.root || !item) return null;
     if (local && item.remote && !(await access(engine.remoteCopyFolder(ctx, item.remote)).then(() => true, () => false))) return null;
-    const [offered, installed] = await Promise.all([offeredDetail(ctx, catalog.root, item, includeOffered), installedCopies(ctx, catalog, source, item)]);
+    const [offered, installed] = await Promise.all([offeredDetail(ctx, catalog.root, item, includeOffered, local), installedCopies(ctx, catalog, source, item)]);
     if (offered) return { ...offered, installed };
     // Files the marketplace can't give (an npm or pip package) may still be read from a tool that installed it.
     return Object.keys(installed).length ? { ...empty, installed } : null;
@@ -526,27 +529,29 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   /** Page detail request, including read-only offeredItems projection for unified part switches. */
   const detail = (source: string, plugin: string, local = false) => readDetail(source, plugin, local, true);
 
+  /** Projects offered items with per-tool MCP and skill loadability checks (shared by readOfferedItems and takeApart). */
+  const offeredFrom = (files: PluginFiles, parsed: NonNullable<ItemFiles['parsed']>) => projectOfferedItems(files, parsed, {
+    mcp: cannotHold,
+    skill: async (skillName, dir, tools) => {
+      const shape = await readShape(dir);
+      const cant: Partial<Record<HarnessId, string>> = {};
+      for (const tool of tools) { const why = skillCannotLoad(tool, skillName, shape); if (why) cant[tool] = why; }
+      return cant;
+    },
+  });
+
   /** Isolates offeredItems projection (pluginFiles -> pluginItems -> projectOfferedItems) so a deep read failure never discards preview/README/installed copies. */
   async function readOfferedItems(folder: string, entry: Record<string, unknown>, root: string, name: string) {
     try {
       const files = await pluginFiles(folder, entry, root);
       const parsed = await parseItems({ files, commitAt: '' }, name);
-      if (!parsed.parsed) return undefined;
-      return await projectOfferedItems(files, parsed.parsed, {
-        mcp: cannotHold,
-        skill: async (skillName, dir, tools) => {
-          const shape = await readShape(dir);
-          const cant: Partial<Record<HarnessId, string>> = {};
-          for (const tool of tools) { const why = skillCannotLoad(tool, skillName, shape); if (why) cant[tool] = why; }
-          return cant;
-        },
-      });
+      return parsed.parsed ? await offeredFrom(files, parsed.parsed) : undefined;
     } catch { return undefined; }
   }
 
   /** What the marketplace offers of one plugin: from its own folder, or read from the repository it is kept in. */
-  async function offeredDetail(ctx: engine.PluginContext, root: string, item: CatalogPlugin, includeOffered = false): Promise<PluginDetail | null> {
-    const where = await locate(ctx, root, item);
+  async function offeredDetail(ctx: engine.PluginContext, root: string, item: CatalogPlugin, includeOffered = false, local = false): Promise<PluginDetail | null> {
+    const where = await locate(ctx, root, item, local);
     // Nowhere to read it from: no detail at all. A repository that couldn't be read: an empty detail saying why.
     if ('problem' in where) return where.nowhere ? null : { ...empty, problem: where.problem };
     const [shown, offeredItems] = await Promise.all([
@@ -617,12 +622,12 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   // sync record is lifted (share.ts liftFirst: they can name a sixth tool), and in no tool whose Manage switch is off.
   /** Why nothing is done for the page: the home it was drawn for is not the one open (`home`, as the page sent it). */
   const notOpen = (home: unknown) => (home !== host.home()?.home ? 'The home on screen is not the one open. Nothing was changed. Read it again.' : undefined);
-  const guard = async (home: unknown, tools: readonly HarnessId[] = []) => {
+  const guard = async (home: unknown, tools: readonly HarnessId[] = [], lift = true) => {
     const away = notOpen(home);
     if (away) return away;
     const writing = await host.writeAccess(), share = host.share?.();
     if (!writing.allowed) return writing.reason ?? 'Writing isn’t allowed in this home, so nothing was changed.';
-    return (share && await liftFirst(share)) || leftOutOf(tools);
+    return (lift && share && await liftFirst(share)) || leftOutOf(tools);
   };
   /** Why nothing is written in these tools, if one of them is left out here: asked at the moment of writing (host.leftOut). */
   const leftOutOf = async (tools: readonly HarnessId[]) => {
@@ -850,17 +855,28 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * ItemsAsk `toolOff`). A box ticked for one tool, Put only and that Off write their items in that tool alone, their Undo too
    * (`heldTo`: ItemsAsk and PluginOp `writeIn`).
    */
-  async function turn(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>): Promise<PluginTurnResult> {
+  async function turn(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult> {
+    if (what === 'take-apart') return takeApart(source, plugin, tool, home, only, confirm);
     const checked = only && await onlyRefused(home, source, plugin, what, tool, only);
     if (checked && 'refused' in checked) return { stopped: checked.refused, done: [] };
-    const stopped = await guard(home);
+    const confirmUninstall = what === 'uninstall' && !!confirm;
+    const stopped = await guard(home, confirmUninstall && tool ? [tool] : [], !confirmUninstall);
     if (stopped) return { stopped, done: [] };
     const native = what === 'tool-off' && !!tool && takesPlugins(tool);
-    const { view: shown, known } = await look(false, undefined, source, checked ? { plugin, files: checked.files } : undefined, false, native);
+    const { view: shown, known } = await look(false, undefined, source, checked ? { plugin, files: checked.files } : undefined, false, native || confirmUninstall);
     const entry = shown.marketplaces.find(candidate => engine.sameSource(candidate.source, source));
     const listed = entry?.plugins.find(candidate => candidate.name === plugin);
     if (shown.switchProblem || !known.record) return { stopped: shown.switchProblem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
     if (!entry || !listed || (tool && !shown.tools.includes(tool))) return { stopped: 'It is no longer listed here, so nothing was changed. Read the page again.', done: [] };
+    if (confirmUninstall) {
+      const live = tool ? stateOf(entry, plugin, tool) : undefined;
+      if (known.unknown.includes(tool!) || !live || live.state !== 'installed' || live.off || live.directory || !uninstallsWhole(entry, plugin, tool!)
+        || cantInstallAgain(entry, plugin) || (live.ownSettings ?? false) !== confirm.ownSettings || (live.version ?? '') !== confirm.installedVersion) {
+        return { stopped: `What taking ${plugin} apart would do changed since this was read, so nothing was changed.`, changed: true, done: [] };
+      }
+      const liftStop = await guard(home, tool ? [tool] : []);
+      if (liftStop) return { stopped: liftStop, done: [] };
+    }
     if (what === 'uninstall' && !(tool && uninstallsWhole(entry, plugin, tool))) return { stopped: 'It can’t be uninstalled there, so nothing was changed. Read the page again.', done: [] };
     const before = entryOf(known.record, source, plugin);
     if (native) {
@@ -912,7 +928,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     if (offAll) itemsIn.push(...aloneTools(after.alone).filter(each => shown.tools.includes(each) && !itemsIn.includes(each)));
     // Written onto the record as it is then, so what a check wrote while this click was reading (a tool joining) stays. Put only's
     // waits for its item to be in its tool (below).
-    const written = after !== before && !checked ? await changeRecord(shown.home, now => withEntry(now, source, plugin, after)) : undefined;
+    const written = after !== before && !checked ? await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record) : undefined;
     const ran = ops.length ? await runPlan(ops, ownApi, String(home)) : { done: [] as PluginDone[] };
     // Uninstall's Undo puts it back as it was: the marketplace's copy installed (what the uninstall deleted with it staying deleted:
     // `deleted`), then turned off again where it was off; none where it can't be installed again (cantInstallAgain).
@@ -945,12 +961,30 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       const ended = cleanup?.stopped ?? items?.stopped;
       return { done: [...items?.done ?? [], ...(stuck ? cleanup.done : [])], before: before ?? null, back: stuck ? [itemsOp] : [], ...(ended ? { stopped: ended } : {}) };
     }
-    const putWritten = put && after !== before ? await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record) : undefined;
+    let putWritten: PluginRecord | undefined;
+    let saveError: string | undefined;
+    if (put && after !== before) {
+      try { putWritten = await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record); }
+      catch (error) { saveError = `It stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`; }
+    }
     // Once its items are as the run left them: what an Off from a tool's own page kept out of its tool is marked on the entry
     // (PluginEntry keptOut); the plugin's On, which lets them back (pluginlibrary.ts clickOn), and a tick of that tool clear it.
-    const kept = what === 'tool-off' && items?.kept?.length ? { ...after, keptOut: { ...after.keptOut, [tool!]: [...new Set([...after.keptOut?.[tool!] ?? [], ...items.kept])] } } : undefined;
-    const marks = kept ?? ((what === 'on' || what === 'let-in') && after.keptOut ? withoutKeptOut(after, what === 'let-in' ? tool : undefined) : undefined);
-    if (marks) await changeRecord(shown.home, now => withEntry(now, source, plugin, marks));
+    // Applied to the current record on disk so cleared `alone` marks from `promote` are never overwritten by a pre-promote snapshot.
+    const addKept = what === 'tool-off' && items?.kept?.length ? items.kept : undefined;
+    const clearKept = (what === 'on' && !!after.keptOut) || (what === 'let-in' && !!tool && !!after.keptOut?.[tool]);
+    if (!saveError && (addKept || clearKept)) {
+      try {
+        await changeRecord(shown.home, now => {
+          const cur = entryOf(now, source, plugin) ?? after;
+          const next = addKept
+            ? { ...cur, keptOut: { ...cur.keptOut, [tool!]: [...new Set([...cur.keptOut?.[tool!] ?? [], ...addKept])] } }
+            : withoutKeptOut(cur, what === 'let-in' ? tool : undefined);
+          return withEntry(now, source, plugin, next);
+        });
+      } catch (error) {
+        saveError = `It stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    }
     // Whether the entry on disk changed, from the record each write was made on: a write never made changes nothing.
     const wrote = written ?? putWritten, recorded = wrote && JSON.stringify(entryOf(wrote, source, plugin)) !== JSON.stringify(after) ? { recorded: true as const } : {};
     if (items?.back) back.push(itemsOp);
@@ -961,8 +995,165 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
         candidates: items.created.map(initial => ({ initial, phase: 'pending' })), completed: false,
       });
     }
-    const ended = ran.stopped ?? items?.stopped;
+    const ended = ran.stopped ?? items?.stopped ?? saveError;
     return { done: [...ran.done, ...(items?.done ?? []), ...held], before: before ?? null, back, ...recorded, ...(ended ? { stopped: ended } : {}) };
+  }
+
+  /**
+   * Take a plugin apart in Claude Code for one skill (`keep`): first `turn(..., 'uninstall', 'claude-cli')` (recording the
+   * entry before uninstalling and restoring it only if uninstall wrote it and then failed), then `turn(..., 'let-in',
+   * 'claude-cli', home, part)` for each other enabled eligible offered part (skills, agents, MCP servers). Preflight uses
+   * local-only, unsaved reads and defers format-2 sync-record migration so preflight and confirmation-drift refusals
+   * (including the options/version recheck on nested uninstall's own reread) write no files, records, or Git fetches; once
+   * uninstall succeeds, any placement failure or record-save error returns all accumulated placement reversals alongside the reinstall op.
+   */
+  async function takeApart(source: string, plugin: string, tool: HarnessId | undefined, home: unknown, keep?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult> {
+    if (tool !== 'claude-cli' || !keep || keep.kind !== 'skill' || !isText(keep.key, 300) || itemKey(keep.key) !== keep.key || (confirm !== undefined && !isTakeApartConfirm(confirm))) {
+      return { stopped: 'That request was malformed, so nothing ran.', done: [] };
+    }
+    const stopped = await guard(home, ['claude-cli'], false);
+    if (stopped) return { stopped, done: [] };
+    const CANNOT = 'It can’t be taken apart now, so nothing was changed. Read the page again.';
+    const { view: shown, known } = await look(false, undefined, source, undefined, true, true);
+    if (shown.switchProblem || !known.record) return { stopped: shown.switchProblem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
+    if (known.unknown.includes('claude-cli')) return { stopped: recordUnread('claude-cli'), done: [] };
+    if (!known.partsKnown) return { stopped: shown.partsWait ?? CANNOT, done: [] };
+    const entry = shown.marketplaces.find(candidate => engine.sameSource(candidate.source, source));
+    const listed = entry?.plugins.find(candidate => candidate.name === plugin);
+    if (!entry || !listed || entry.problem || !shown.tools.includes('claude-cli') || waitsToMove(entry, plugin)) {
+      return { stopped: entry?.problem ? `${entry.problem} Nothing was changed.` : CANNOT, done: [] };
+    }
+    const state = stateOf(entry, plugin, 'claude-cli');
+    if (state.state !== 'installed' || state.off || state.directory || !uninstallsWhole(entry, plugin, 'claude-cli') || cantInstallAgain(entry, plugin)) {
+      return { stopped: CANNOT, done: [] };
+    }
+    const ctx: engine.PluginContext = { ...(await context()), reads: new Map() };
+    const { catalog } = await catalogFor(ctx, entry.source, { counts: false, local: true });
+    const catItem = catalog?.plugins.find(each => each.name === plugin);
+    if (!catalog?.root || !catItem) return { stopped: CANNOT, done: [] };
+    const [installed, claudeCopies] = await Promise.all([
+      installedContents('claude-cli', state.path, catItem.entry ?? {}, !!catItem.isMarketplaceRoot),
+      engine.installedCopies(ctx, 'claude-cli').catch(() => undefined),
+    ]);
+    const claudeCopy = claudeCopies?.find(each => each.plugin === plugin && each.marketplace === entry.name);
+    const partSwitchesUnavailable = !claudeCopy || !!claudeCopy.partSwitchesHeld || !claudeCopy.contents;
+    if (installed.unread?.includes('skill') || !installed.skills.some(part => installedPartKey('skill', part.path, plugin) === keep.key)) {
+      return { stopped: CANNOT, done: [] };
+    }
+    const where = await locate(ctx, catalog.root, catItem, true);
+    if ('problem' in where) return { stopped: where.problem ? `${where.problem} Nothing was changed.` : CANNOT, done: [] };
+    const pluginFileSet = await pluginFiles(where.folder, where.entry, where.root).catch(() => undefined);
+    const files = pluginFileSet ? await parseItems({ files: pluginFileSet, commitAt: catalog.fetchedAt ?? '' }, plugin) : { commitAt: '', problem: 'Its files can’t be read.' };
+    if (!files.files || !files.parsed || !holdsItem(files, keep)) return { stopped: files.problem ? `${files.problem} Nothing was changed.` : CANNOT, done: [] };
+    const offered = await offeredFrom(files.files, files.parsed);
+    if (!offered.some(part => part.kind === 'skill' && part.key === keep.key && !part.unreadable && !part.leftOut && !part.cannot?.['claude-cli'])) {
+      return { stopped: CANNOT, done: [] };
+    }
+    const share = host.share?.();
+    if (!share) return { stopped: CANNOT, done: [] };
+    const looks = await lookAtKinds({ ...share, kept: undefined }, shown.tools);
+    const kindLookOf = (kind: ItemKind) => looks.find(each => each.kind.kind.kind === kind)!;
+    const skillKindLook = kindLookOf('skill'), skillLook = skillKindLook.look;
+    if (skillKindLook.problem) return { stopped: `${skillKindLook.problem} Nothing was changed.`, done: [] };
+    const keepUnseen = unseenIn(skillLook.disk, 'claude-cli', keep.key);
+    if (keepUnseen) return { stopped: `${keepUnseen} Nothing was changed.`, done: [] };
+    if (hasStandaloneCopy(skillLook, keep.key, 'claude-cli')) {
+      return { stopped: `${keep.key} already has its own copy in Claude Code, so taking ${plugin} apart wouldn’t turn it off there. Nothing was changed.`, done: [] };
+    }
+    const before = entryOf(known.record, entry.source, plugin);
+    const offInstall = { serversOff: claudeCopy?.serversOff, agentsOff: claudeCopy?.agentsOff, skillsOff: state.skillsOff?.map(each => each.skill) } as InstalledPlugin;
+    const isOff = (part: { kind: PartKind; name: string; key?: string }) =>
+      itemOffNow(offInstall, { kind: part.kind, name: part.name }) || (!!part.key && itemOffNow(offInstall, { kind: part.kind, name: part.key }));
+    const siblings = takeApartSiblings(offered, keep.key, part => {
+      const kindLook = kindLookOf(part.kind), diskLook = kindLook.look;
+      const item = diskLook.library.items[part.key], inLib = item && !item.deleted ? item : undefined;
+      return {
+        off: isOff(part),
+        unseen: !!kindLook.problem || !!unseenIn(diskLook.disk, 'claude-cli', part.key) || (part.kind !== 'skill' && partSwitchesUnavailable),
+        personal: hasPersonalCopy(diskLook, part.key, 'claude-cli', before?.id) || !!diskLook.disk.outside?.get(part.key)?.['claude-cli'] || (!!inLib && !inLib.source),
+        otherOwned: !!inLib && !!inLib.source && (!before?.id || inLib.source !== before.id),
+      };
+    });
+    if (!siblings.placed.length) return { stopped: `${plugin} has no other parts that can be put back alone in Claude Code, so nothing was changed.`, done: [] };
+    if (confirm) {
+      const offeredShown = await pluginDetail(where.folder, where.entry, where.root, !!catItem.folder && !!catItem.isMarketplaceRoot);
+      const installedCopy: InstalledCopy = {
+        skills: installed.skills, commands: installed.commands, agents: installed.agents, instructions: installed.instructions,
+        hooks: installed.hooks, ...(installed.hooksUnread?.length ? { hooksUnread: installed.hooksUnread } : {}),
+        mcpServers: installed.mcpServers, lspServers: installed.lspServers,
+        ...(installed.outputStyles?.length ? { outputStyles: installed.outputStyles } : {}),
+        version: state.version, ...(installed.unread ? { unread: installed.unread } : {}),
+        ...(state.ownSettings ? { ownSettings: state.ownSettings } : {}),
+      };
+      const detailLocal: PluginDetail = { ...offeredShown, offeredItems: offered, installed: { 'claude-cli': installedCopy } };
+      const { stoppedCannot, installedOnly } = installedStoppedParts(installedCopy, plugin, keep.key, offered, siblings.cannotPlace, isOff);
+      const currentConfirm = takeApartConfirm({
+        placed: siblings.placed, cannotPlace: stoppedCannot, installedOnly,
+        hooks: installed.hooks.length, hooksUnread: !!installed.hooksUnread?.length, commands: installed.commands.length,
+        lspServers: installed.lspServers, outputStyles: (installed.outputStyles ?? []).map(part => part.name),
+        uninstall: uninstallFacts(entry, listed, 'claude-cli', detailLocal),
+      });
+      if (!sameTakeApartConfirm(confirm, currentConfirm)) {
+        return { stopped: `What taking ${plugin} apart would do changed since this was read, so nothing was changed.`, changed: true, done: [] };
+      }
+    }
+    const removed = await turn(entry.source, plugin, 'uninstall', 'claude-cli', home, undefined, confirm);
+    if (removed.stopped || !removed.done.some(step => step.action === 'remove' && step.tool === 'claude-cli' && succeeded(step.report))) {
+      if (removed.recorded) await changeRecord(shown.home, now => withEntry(now, entry.source, plugin, removed.before ?? undefined));
+      return { done: removed.done, before: removed.before ?? null, back: [], ...(removed.stopped ? { stopped: removed.stopped } : {}), ...(removed.changed ? { changed: true as const } : {}) };
+    }
+    const done: PluginDone[] = [...removed.done], aloneOps: PluginOp[] = [];
+    const marketName = entry.name || removed.before?.marketName || '';
+    let firstStop: string | undefined;
+    for (const part of siblings.placed) {
+      let placed: PluginTurnResult;
+      try {
+        placed = await turn(entry.source, plugin, 'let-in', 'claude-cli', home, { kind: part.kind, key: part.key });
+      } catch (error) {
+        const msg = `It stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`;
+        firstStop ??= msg;
+        done.push({ source: entry.source, marketName, plugin, tool: 'claude-cli', action: 'install-items', part: { kind: part.kind, name: part.name }, report: { tool: 'claude-cli', outcome: 'failed', message: msg, runs: [] } });
+        break;
+      }
+      for (const step of placed.done) done.push({ ...step, part: { kind: part.kind, name: part.name } });
+      for (const op of placed.back ?? []) aloneOps.push(op);
+      if (placed.stopped) {
+        firstStop ??= placed.stopped;
+        if (!placed.done.length) {
+          done.push({ source: entry.source, marketName, plugin, tool: 'claude-cli', action: 'install-items', part: { kind: part.kind, name: part.name }, report: { tool: 'claude-cli', outcome: 'failed', message: placed.stopped, runs: [] } });
+        }
+        if (placed.done.some(step => succeeded(step.report)) || await guard(home, ['claude-cli'])) break;
+      }
+    }
+    const merged = mergeAloneBack(aloneOps);
+    const back = [...(merged ? [merged] : []), ...(removed.back ?? [])];
+    return { done, before: removed.before ?? null, back, ...(removed.recorded ? { recorded: true as const } : {}), ...(siblings.yours.length ? { yours: siblings.yours } : {}), ...(firstStop ? { stopped: firstStop } : {}) };
+  }
+
+  /** Merges sequential `alone` items-back ops in placement order into one op, keeping earliest snapshots and OR-ing `placedIn`. */
+  function mergeAloneBack(ops: readonly PluginOp[]): PluginOp | undefined {
+    if (!ops.length) return undefined;
+    const merged = new Map<string, ItemState>();
+    for (const op of ops) {
+      for (const state of op.items ?? []) {
+        const key = `${state.kind}:${state.key}`, prev = merged.get(key);
+        merged.set(key, prev ? { ...prev, ...(state.placedIn ? { placedIn: state.placedIn } : {}) } : { ...state });
+      }
+    }
+    return { ...ops[0]!, items: [...merged.values()] };
+  }
+
+  /** Strips settled `alone` items-back ops' `placedIn` entries from a `PluginEntry` so sync never re-writes already-removed copies before an Undo retry. */
+  function withoutAloneItems(entry: PluginEntry, ops: readonly PluginOp[]): PluginEntry {
+    if (!entry.alone) return entry;
+    const alone = { ...entry.alone };
+    for (const op of ops) {
+      const drop = new Set((op.items ?? []).filter(s => s.placedIn === op.tool).map(s => aloneId(s.kind, s.key)));
+      const kept = (alone[op.tool] ?? []).filter(id => !drop.has(id));
+      if (kept.length) alone[op.tool] = kept; else delete alone[op.tool];
+    }
+    const { alone: _old, ...rest } = entry;
+    return Object.keys(alone).length ? { ...rest, alone } : rest;
   }
 
   /**
@@ -1051,15 +1242,16 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       const verified = await verifyFreshBeforeUndo({ ...host.share(), kept: undefined }, handle.candidates, issuedItems);
       if (verified.problem) return { stopped: verified.problem, done: [] };
     }
-    // Put only's Undo (its `alone` step) runs with its entry still as the click left it (its mark; the plugin's id for each pass's
-    // let-go, so a copy changed there since is let go, never removed) and puts the entry back only once its items are back.
-    const putOnly = back.find(op => op.action === 'items-back' && op.alone), entryBack = () => changeRecord(String(home), now => withEntry(now, source, plugin, before ?? undefined));
-    if (!putOnly && !ownSetting && !(before === null && !current)) await entryBack();
+    // Put only's and take-apart's Undo (`alone` steps) run with the entry still as the click left it (its marks; the plugin's id
+    // for each pass's let-go, so a copy changed there since is let go, never removed) and put the entry back only once all items are back.
+    const aloneOps = back.filter(op => op.action === 'items-back' && op.alone), hasAlone = aloneOps.length > 0;
+    const entryBack = () => changeRecord(String(home), now => withEntry(now, source, plugin, before ?? undefined));
+    if (!hasAlone && !ownSetting && !(before === null && !current)) await entryBack();
     // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it, said for the tools its turn
     // named; then the tools' own steps. A restore that stopped, or failed in a tool, leaves its step for Undo the rest with nothing
-    // after it run and the entry as this Undo found it, so that retry finds the plugin's id again.
+    // after it run; any already-settled `alone` ops restore their keep-outs and are stripped from `alone` so sync never re-writes them.
     const items = back.filter(op => op.action === 'items-back'), tools = (await host.read()).tools;
-    const done: PluginDone[] = [];
+    const done: PluginDone[] = [], settledAlone: PluginOp[] = [];
     for (const op of items) if (id && host.share) {
       // With the entry as the click left it, read fresh: an item it placed alone is the library's to take out (plugins.ts pluginHolds).
       const share = { ...host.share(), kept: undefined, ...(current ? { extraPlugin: current } : {}) };
@@ -1070,13 +1262,18 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       if (!ran.stopped) done.push(...ran.done);
       if (ran.stopped || ran.done.some(step => step.report.outcome === 'failed')) {
         if (handle) handle.remaining = notUndone(handle.remaining, done);
-        if (!putOnly) await changeRecord(String(home), now => withEntry(now, source, plugin, current));
+        if (hasAlone && settledAlone.length) {
+          const trimmed = current ? withoutAloneItems(current, settledAlone) : undefined;
+          if (trimmed) await changeRecord(String(home), now => withEntry(now, source, plugin, trimmed));
+          for (const doneOp of settledAlone) await placedBack({ ...host.share(), kept: undefined }, id, doneOp.items ?? [], doneOp.tool);
+        } else if (!hasAlone) await changeRecord(String(home), now => withEntry(now, source, plugin, current));
         return { ...(ran.stopped ? { stopped: ran.stopped } : {}), done };
       }
+      if (op.alone) settledAlone.push(op);
     }
-    if (putOnly) {
+    if (hasAlone) {
       await entryBack();
-      if (id && host.share) await placedBack({ ...host.share(), kept: undefined }, id, putOnly.items ?? [], putOnly.tool);
+      if (id && host.share) for (const op of aloneOps) await placedBack({ ...host.share(), kept: undefined }, id, op.items ?? [], op.tool);
     }
     const installs = await runPlan(back.filter(op => op.action === 'install'), ownApi, String(home));
     for (const step of installs.done) {
@@ -1084,7 +1281,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       if (deleted) step.deleted = deleted;
     }
     if (installs.stopped || !installs.done.every(step => succeeded(step.report))) {
-      await changeRecord(String(home), now => withEntry(now, source, plugin, current));
+      const rollback = hasAlone && current ? withoutAloneItems(current, settledAlone) : current;
+      await changeRecord(String(home), now => withEntry(now, source, plugin, rollback));
       return { ...installs, done: [...done, ...installs.done] };
     }
     const rest = await runPlan(back.filter(op => op.action !== 'items-back' && op.action !== 'install' && op.action !== 'cleanup-items'), ownApi, String(home));
@@ -1164,12 +1362,15 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     return { reports: withoutFileBytes([await use.setPart(await context({ ways: true }), marketName, plugin, part, tool, on, source)]) };
   }
 
-  /** One tool's own switch for a whole installed plugin. `marketName` and `source` as for uninstall. */
+  /** One tool's own switch for a whole installed plugin. `marketName` and `source` as for uninstall. Turning on clears any Central Knot standalone copies recorded in `alone` (promote). */
   async function setWhole(source: string, marketName: string, plugin: string, tool: PluginTool, on: boolean, home: unknown): Promise<PluginActionResult> {
     const stopped = await guard(home, [tool]);
     if (stopped) return { stopped, reports: [] };
     const ctx = await context({ clis: true, ways: true });
-    return { reports: withoutFileBytes([await use.setWhole(ctx, marketName, plugin, tool, on, source)]) };
+    const report = await use.setWhole(ctx, marketName, plugin, tool, on, source);
+    const stays = on && succeeded(report) && source ? await promote(ctx, source, plugin, marketName, [tool]) : new Map<HarnessId, string>();
+    const said = stays.has(tool) ? { ...report, notes: [...report.notes ?? [], stays.get(tool)!] } : report;
+    return { reports: withoutFileBytes([said]) };
   }
 
   // ---------- The build's own marketplace in each tool's own list (ORG-03) ----------
@@ -1286,6 +1487,25 @@ const badCleanup = (back: PluginOp[], before: PluginEntry | null) => {
 /** The Undo of an Off from a tool's own page (PluginOp `toolOff`) is that one step alone, so it stays in its one tool. */
 const badToolOff = (back: PluginOp[]) => back.some(op => op.toolOff) && back.length !== 1;
 
+/** Validates confirmed take-apart material consequences sent from the renderer before uninstall. */
+const isBoundedList = (value: unknown, maxLen: number, maxText = 300): value is string[] =>
+  Array.isArray(value) && value.length <= maxLen && everySlot(value, entry => isText(entry, maxText));
+const isTakeApartConfirm = (value: unknown): value is TakeApartConfirm => {
+  const c = record(value);
+  return !!c
+    && isBoundedList(c.placed, 500) && c.placed.length > 0
+    && (typeof c.ownSettings === 'boolean' || c.ownSettings === 'unknown')
+    && typeof c.installedVersion === 'string' && c.installedVersion.length <= 200
+    && typeof c.offeredVersion === 'string' && c.offeredVersion.length <= 200
+    && (c.copy === 'same' || c.copy === 'differs' || c.copy === 'unknown')
+    && typeof c.hooks === 'number' && Number.isInteger(c.hooks) && c.hooks >= 0 && c.hooks <= 10_000
+    && typeof c.hooksUnread === 'boolean'
+    && typeof c.commands === 'number' && Number.isInteger(c.commands) && c.commands >= 0 && c.commands <= 10_000
+    && isBoundedList(c.lspServers, 500)
+    && isBoundedList(c.outputStyles, 500)
+    && isBoundedList(c.stoppedParts, 500);
+};
+
 /** A marketplace or plugin name as the tools accept it; anything else never reaches a command line. */
 const isName = (value: unknown): value is string => typeof value === 'string' && engine.SAFE_NAME.test(value);
 
@@ -1334,14 +1554,16 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
   // checked to be one a turn makes, for this plugin, before any runs.
   // Put only's item (`only`): one tool's let-in, and an item by its key as the Library keys it (library.ts itemKey), which an MCP server's name can be.
   // Off from a tool's own page (`tool-off`) names its tool.
-  const TURNS: PluginTurn[] = ['on', 'off', 'add', 'keep-out', 'let-in', 'uninstall', 'tool-off'];
+  const TURNS: PluginTurn[] = ['on', 'off', 'add', 'keep-out', 'let-in', 'uninstall', 'tool-off', 'take-apart'];
   const isOnly = (what: unknown, tool: unknown, only: unknown) => {
     const pick = record(only);
+    if (what === 'take-apart') return tool === 'claude-cli' && !!pick && pick.kind === 'skill' && isText(pick.key, 300) && itemKey(pick.key) === pick.key;
     return only == null || (what === 'let-in' && tool != null && !!pick && ['skill', 'agent', 'mcp'].includes(pick.kind as string) && isText(pick.key, 300) && itemKey(pick.key) === pick.key);
   };
-  handle('plugins:turn', async (source, plugin, what, tool, home, only) => (open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn)
-    && (tool == null ? what !== 'tool-off' : harnessIds.includes(tool as HarnessId)) && isOnly(what, tool, only)
-    ? markets.turn(source, plugin, what as PluginTurn, (tool ?? undefined) as HarnessId | undefined, home, (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined)
+  handle('plugins:turn', async (source, plugin, what, tool, home, only, confirm) => (open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn)
+    && (tool == null ? what !== 'tool-off' && what !== 'take-apart' : harnessIds.includes(tool as HarnessId)) && isOnly(what, tool, only)
+    && (what === 'take-apart' ? isTakeApartConfirm(confirm) : confirm == null)
+    ? markets.turn(source, plugin, what as PluginTurn, (tool ?? undefined) as HarnessId | undefined, home, (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined, (confirm ?? undefined) as TakeApartConfirm | undefined)
     : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
   const isBack = (source: string, plugin: string) => (op: unknown): op is PluginOp => {
     const step = record(op);
