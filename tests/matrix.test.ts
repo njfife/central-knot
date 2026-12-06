@@ -10607,3 +10607,233 @@ test('Let it load uses normal outline-button ink in style.css', () => {
   assert.match(letLoadRule, /color:\s*var\(--ink\)/, 'Let it load uses normal outline-button var(--ink)');
   assert.doesNotMatch(letLoadRule, /color:\s*var\(--ink-soft\)/, 'Let it load does not use muted var(--ink-soft)');
 });
+
+test('Select mode replaces disabled turn-on-below wording when every tool is excluded on an Off row', () => {
+  const prevHome = state.home, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  const allOut = makeFact('all-out', {
+    on: false,
+    except: SIX,
+    copies: {},
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: [], ownCopy: [] },
+  });
+  const allOutOwn = makeFact('all-out-own', {
+    on: false,
+    except: SIX,
+    copies: { 'pi-cli': makeCopy('all-out-own', 'h-pi') },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: [], ownCopy: ['pi-cli'] },
+  });
+  try {
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX },
+      skills: {
+        ...base.skills,
+        tools: SIX,
+        items: [allOut, allOutOwn],
+        library: {
+          'all-out': makeItem('all-out', false, SIX),
+          'all-out-own': makeItem('all-out-own', false, SIX),
+        },
+      },
+    } as unknown as HomeView;
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 426, outcome: undefined, busy: undefined });
+    openKind('skills');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-all-out')!.click();
+    startSelecting();
+    const allOutCard = textOf(findById(libraryTable() as unknown as FakeNode, 'shared-skills-all-out-card')!);
+    assert.doesNotMatch(allOutCard, /turn on in a tool below/, 'Select card never tells the user to press disabled tool switches');
+    assert.match(allOutCard, /Kept out of every tool\. Choose Done to change individual tools\./);
+    assert.equal((allOutCard.match(/Kept out of/g) ?? []).length, 1, 'Select card states all-excluded status once without repeating every tool name');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-all-out-own')!.click();
+    const ownCard = textOf(findById(libraryTable() as unknown as FakeNode, 'shared-skills-all-out-own-card')!);
+    assert.doesNotMatch(ownCard, /turn on in a tool below/);
+    assert.match(ownCard, /In Central Knot and Pi\. Kept out of every tool\. Choose Done to change individual tools\. Pi has a copy of its own\./);
+
+    stopSelecting();
+    const afterCard = textOf(findById(libraryTable() as unknown as FakeNode, 'shared-skills-all-out-own-card')!);
+    assert.doesNotMatch(afterCard, /Choose Done to change individual tools/);
+  } finally {
+    stopSelecting();
+    state.home = prevHome; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});
+
+test('Off-row own-copy switch warns only when turning the tool on will actually replace its copy', () => {
+  const prevHome = state.home, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  const bothWays = makeFact('both-ways', {
+    on: false,
+    copies: { 'claude-cli': makeCopy('both-ways', 'h-cl'), 'opencode-cli': makeCopy('both-ways', 'h-oc') },
+    anotherWay: { 'opencode-cli': 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s.' },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: [], ownCopy: ['claude-cli', 'opencode-cli'] },
+  });
+  const readsFromOwn = makeFact('reads-from-own', {
+    on: false,
+    copies: { 'opencode-cli': makeCopy('reads-from-own', 'h-oc') },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: [], ownCopy: ['opencode-cli'] },
+  });
+  const sameAndDiff = makeFact('same-and-diff', {
+    on: false,
+    copies: { 'pi-cli': makeCopy('same-and-diff', 'h-stored'), 'codex-cli': makeCopy('same-and-diff', 'h-codex-diff'), 'opencode-cli': makeCopy('same-and-diff', 'h-oc-only') },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: [], ownCopy: ['pi-cli', 'codex-cli', 'opencode-cli'] },
+  });
+  try {
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX },
+      skills: {
+        ...base.skills,
+        tools: SIX,
+        items: [bothWays, readsFromOwn, sameAndDiff],
+        library: {
+          'both-ways': { ...makeItem('both-ways', false), hash: 'h-stored' },
+          'reads-from-own': { ...makeItem('reads-from-own', false), hash: 'h-stored' },
+          'same-and-diff': { ...makeItem('same-and-diff', false), hash: 'h-stored' },
+        },
+      },
+    } as unknown as HomeView;
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 427, outcome: undefined, busy: undefined });
+    openKind('skills');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-both-ways')!.click();
+    const bothTree = libraryTable() as unknown as FakeNode;
+    assert.equal(findById(bothTree, 'enable-skills-both-ways-claude-cli')!.attrs['aria-label'],
+      'both-ways in Claude Code: off. Click to turn it on in Claude Code only. Claude Code’s own copy is kept as a version first.',
+      'ordinary own copy keeps version warning');
+    assert.equal(findById(bothTree, 'enable-skills-both-ways-opencode-cli')!.attrs['aria-label'],
+      'both-ways in OpenCode: off. Click to turn it on in OpenCode only.',
+      'OpenCode reading Claude Code’s copy omits false version warning because its own copy is left alone');
+
+    findById(bothTree, 'open-skills-reads-from-own')!.click();
+    const readsTree = libraryTable() as unknown as FakeNode;
+    assert.equal(findById(readsTree, 'enable-skills-reads-from-own-opencode-cli')!.attrs['aria-label'],
+      'reads-from-own in OpenCode: off. Click to turn it on in OpenCode only.',
+      'readsFrom own copy omits false version warning');
+
+    findById(readsTree, 'open-skills-same-and-diff')!.click();
+    const sameTree = libraryTable() as unknown as FakeNode;
+    assert.equal(findById(sameTree, 'enable-skills-same-and-diff-pi-cli')!.attrs['aria-label'],
+      'same-and-diff in Pi: off. Click to turn it on in Pi only.',
+      'same-content own copy omits false version warning because Central Knot leaves matching bytes in place');
+    assert.equal(findById(sameTree, 'enable-skills-same-and-diff-codex-cli')!.attrs['aria-label'],
+      'same-and-diff in Codex: off. Click to turn it on in Codex only. Codex’s own copy is kept as a version first.',
+      'differing own copy keeps version warning');
+    assert.equal(findById(sameTree, 'enable-skills-same-and-diff-opencode-cli')!.attrs['aria-label'],
+      'same-and-diff in OpenCode: off. Click to turn it on in OpenCode only. OpenCode’s own copy is kept as a version first.',
+      'standalone OpenCode own copy without anotherWay keeps version warning');
+  } finally {
+    state.home = prevHome; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});
+
+test('Used cell drops Open the row hover when open and omits Open the row for why without an unread-sessions fault', () => {
+  const prevHome = state.home, prevUsage = state.usage, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
+  const origStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const bag = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k: string) => bag.get(k) ?? null, setItem: (k: string, v: string) => { bag.set(k, String(v)); }, removeItem: (k: string) => { bag.delete(k); } },
+  });
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  const twoDaysAgo = new Date(Date.now() - 2 * DAY_MS - 3600_000).toISOString();
+  const usedRow = makeFact('used-row', {
+    on: true,
+    copies: { 'claude-cli': makeCopy('used-row') },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const noneRow = makeFact('none-row', {
+    on: true,
+    copies: { 'claude-cli': makeCopy('none-row') },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+  });
+  const noRecordRow = makeFact('no-record-row', {
+    on: true,
+    except: ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli'],
+    copies: { 'pi-cli': makeCopy('no-record-row'), 'opencode-cli': makeCopy('no-record-row') },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: ['pi-cli', 'opencode-cli'], ownCopy: [] },
+  });
+  const unreadRow = makeFact('unread-on-row', {
+    on: true,
+    except: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'],
+    copies: { 'codex-cli': makeCopy('unread-on-row') },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: ['codex-cli'], ownCopy: [] },
+  });
+  const usedTitleOf = (tree: FakeNode, key: string) => {
+    const rowEl = findAll(tree, el => el.attrs['data-key'] === `skills-${key}`)[0]!;
+    const cell = findNode(rowEl, el => el.classList.contains('ov-used'))!;
+    return { text: textOf(cell), title: cell.attrs.title };
+  };
+  try {
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX },
+      skills: {
+        ...base.skills,
+        tools: SIX,
+        items: [usedRow, noneRow, noRecordRow, unreadRow],
+        library: {
+          'used-row': makeItem('used-row', true),
+          'none-row': makeItem('none-row', true),
+          'no-record-row': makeItem('no-record-row', true, ['claude-cli', 'copilot-cli', 'codex-cli', 'antigravity-cli']),
+          'unread-on-row': makeItem('unread-on-row', true, ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']),
+        },
+      },
+    } as unknown as HomeView;
+    state.usage = {
+      state: 'ready', gen: 58,
+      data: {
+        at: new Date().toISOString(),
+        tools: [
+          { tool: 'claude-cli', sessions: 2, recent: 2, tells: { skill: 'sure', mcp: 'sure', agent: 'sure' }, used: [{ kind: 'skill', name: 'used-row', sessions: [1, 2], last: twoDaysAgo }] },
+          { tool: 'codex-cli', sessions: 0, recent: 0, unread: true, tells: { skill: 'sure', mcp: 'sure', agent: 'sure' }, used: [] },
+          { tool: 'pi-cli', sessions: 1, recent: 1, tells: { skill: 'seen', mcp: 'sure', agent: 'sure' }, used: [] },
+          { tool: 'opencode-cli', sessions: 0, recent: 0, tells: { skill: 'sure', mcp: 'sure', agent: 'sure' }, used: [] },
+        ],
+      },
+    };
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 428, outcome: undefined, busy: undefined });
+    openKind('skills');
+
+    // Switch to Last used so used-row displays its figure cell and hover.
+    const orderSel = findById(libraryTable() as unknown as FakeNode, 'item-order') as FakeNode & { onchange: (e: unknown) => void };
+    orderSel.onchange({ target: { value: 'used' } });
+    const closedTree = libraryTable() as unknown as FakeNode;
+
+    assert.deepEqual(usedTitleOf(closedTree, 'used-row'),
+      { text: '2 days ago', title: 'Used 2 days ago · 2 sessions. Open the row for each tool’s figure.' },
+      'closed used row keeps Open the row for each tool’s figure');
+    assert.deepEqual(usedTitleOf(closedTree, 'none-row'),
+      { text: 'no use seen', title: 'No use seen in 30 days. Open the row for each tool’s figure.' },
+      'closed unused row keeps Open the row for each tool’s figure');
+    assert.deepEqual(usedTitleOf(closedTree, 'no-record-row'),
+      { text: 'use unknown', title: 'No tool that has it on can tell whether it was used.' },
+      'closed use-unknown row with only not-sure/no-sessions on its tools omits untrue Open the row for why even while an absent tool is unread');
+    assert.deepEqual(usedTitleOf(closedTree, 'unread-on-row'),
+      { text: 'use unknown', title: 'No tool that has it on can tell whether it was used. Open the row for why.' },
+      'closed use-unknown row whose on-tool has an unread-sessions fault keeps Open the row for why');
+
+    // Opening each row drops Open the row for … from its Used cell hover.
+    findById(closedTree, 'open-skills-used-row')!.click();
+    assert.equal(usedTitleOf(libraryTable() as unknown as FakeNode, 'used-row').title, 'Used 2 days ago · 2 sessions.');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-none-row')!.click();
+    assert.equal(usedTitleOf(libraryTable() as unknown as FakeNode, 'none-row').title, 'No use seen in 30 days.');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-no-record-row')!.click();
+    assert.equal(usedTitleOf(libraryTable() as unknown as FakeNode, 'no-record-row').title, 'No tool that has it on can tell whether it was used.');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-unread-on-row')!.click();
+    assert.equal(usedTitleOf(libraryTable() as unknown as FakeNode, 'unread-on-row').title, 'No tool that has it on can tell whether it was used.');
+  } finally {
+    if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
+    else delete (globalThis as Record<string, unknown>).localStorage;
+    state.home = prevHome; state.usage = prevUsage; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});

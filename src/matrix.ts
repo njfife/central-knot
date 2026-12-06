@@ -3957,13 +3957,15 @@ function usedCell(t: Table, row: ItemRow | PluginRow, heading: Role) {
   if (!reading(t)) return h('div.ov-used.ov-used-pending', { role: 'cell' });
   const figure = figureOf(t, row);
   const facts = usageFactsOf(row);
-  if (!figure && facts && !onIn(facts, toolsFor(t, kindOf(row)) as HarnessId[]).length) return h('div.ov-used', { role: 'cell' });
+  const on = facts ? onIn(facts, toolsFor(t, kindOf(row)) as HarnessId[]) : [];
+  if (!figure && facts && !on.length) return h('div.ov-used', { role: 'cell' });
   const open = isOpenId(t.view, idOf(row));
   if (!open && !searching(t) && chosenOrder(t) === 'name' && t.view.filter !== 'unused'
     && (heading === 'found' || heading === 'plugins' || heading === 'off') && (!figure || 'noneSeen' in figure)) {
     return h('div.ov-used', { role: 'cell' });
   }
-  const { text, hover } = usedCellWords(figure, searching(t) ? 'name' : chosenOrder(t), t.view.filter === 'unused', lastUse(usageOf(t, row)) !== undefined);
+  const says = usageOf(t, row);
+  const { text, hover } = usedCellWords(figure, searching(t) ? 'name' : chosenOrder(t), t.view.filter === 'unused', lastUse(says) !== undefined);
   if (t.view.filter === 'unused' && !t.selectable && !isPluginRow(row) && inUnusedChip(t, row) && skippedByTurnOff(row)) {
     const { label, note } = unusedPluginSkip(row), open = t.view.comparing === idOf(row);
     const toggleRow = h('button.inline-link.ov-used-open', {
@@ -3974,7 +3976,8 @@ function usedCell(t: Table, row: ItemRow | PluginRow, heading: Role) {
     return h('div.ov-used.ov-used-skip', { role: 'cell', title: [hover, note].filter(Boolean).join(' ') },
       h('span.ov-used-skip-text', {}, label), toggleRow);
   }
-  const title = text ? `${hover} Open the row for ${figure ? 'each tool’s figure' : 'why'}.` : undefined;
+  const whyOpen = !open && (figure ? 'each tool’s figure' : on.some(tool => !!usageLineWords(says.find(each => each.tool === tool))?.unread) ? 'why' : '');
+  const title = text ? (whyOpen ? `${hover} Open the row for ${whyOpen}.` : hover) : undefined;
   return h(`div.ov-used${figure ? '' : '.ov-used-faint'}`, { role: 'cell', ...(title ? { title } : {}) }, text || null);
 }
 
@@ -4618,14 +4621,18 @@ function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: 
  * (skills.ts anotherWay: a reader keeps what it reads); an opened row's line
  * (libraryHarnessSwitch) and a tool's tab (tabSwitch) say the same. When kept out with its own copy, the middle already says
  * `Own copy`, so the switch face stays `Off` (keeping `running its own copy` in its label); kept out loading another way keeps
- * `Another way` beside the switch. On an Off row, a tool with its own copy notes that its own copy is kept as a version first.
+ * `Another way` beside the switch. On an Off row, a tool with its own copy that turning it on will replace notes that its own copy is kept as a version first.
  */
 function toolSwitchWords(lib: LibraryPage, skill: ItemRow, item: LibraryItem, tool: Tool) {
   const name = nameOf(skill), where = names[tool], reading = skill.readBy?.[tool as HarnessId] ?? [];
   const also = reading.length ? `${readsIt(reading)} from there too` : '', readers = also && `${also}.`;
   const out = item.except.includes(tool as HarnessId);
   if (!item.on) {
-    const ownCopy = harnessIs(skill, item, tool) === 'own-copy' ? ` ${where}’s own copy is kept as a version first.` : '';
+    // Only promise a saved version when turning this tool on will actually replace its own copy (library.ts wantedHere/decide leave another-way or same-content copies alone).
+    const replacesOwn = harnessIs(skill, item, tool) === 'own-copy'
+      && !skill.anotherWay?.[tool] && !skill.readsFrom?.[tool as HarnessId]
+      && !(item.hash && skill.hashes?.[tool] === item.hash);
+    const ownCopy = replacesOwn ? ` ${where}’s own copy is kept as a version first.` : '';
     return { word: 'Off', readers, label: `${name} in ${where}: off${out ? ', kept out' : ''}. Click to turn it on in ${also ? `${where}; ${also}` : `${where} only`}.${ownCopy}` };
   }
   const loads = loadingIn(skill, item, [tool]);
@@ -4742,10 +4749,12 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
   const linkedMarket = pluginMarketOf(skill.fromSource?.link ?? ''), versions = linkedPlugin && linkedMarket ? versionsNote(linkedPlugin, installsOf(linkedPlugin, linkedMarket)) : undefined;
   const notes = [...lines.flatMap(([, line]) => [line.ownNote, line.claudeNote, line.reachNote]), versions].filter((note): note is string => !!note);
   const selectOpen = !inFiles && !t.tool && selecting();
-  if (status && ((routineOff && !plugin) || selectOpen)) notes.push(status);
-  // In Select mode, disabled tool switches hide saved keep-outs on Off rows; carry their names in In each tool (?).
+  // In Select mode, disabled tool switches hide saved keep-outs on Off rows; carry their names in In each tool (?) and never point at disabled switches.
   const selectKeptOut = selectOpen && item && !item.on && !plugin ? tools.filter(tool => item.except.includes(tool as HarnessId)) : [];
-  if (selectKeptOut.length) notes.push(`Kept out of ${andList(selectKeptOut.map(tool => names[tool]))}.`);
+  const allOut = selectOpen && !!item && !item.on && tools.length > 0 && tools.every(tool => item.except.includes(tool as HarnessId));
+  const selectStatus = allOut ? status.replace('; turn on in a tool below.', '. Choose Done to change individual tools.') : status;
+  if (selectStatus && ((routineOff && !plugin) || selectOpen)) notes.push(selectStatus);
+  if (selectKeptOut.length && !allOut) notes.push(`Kept out of ${andList(selectKeptOut.map(tool => names[tool]))}.`);
   // On harness tabs, tabSwitch bypasses switchLabel: carry Off still-present and other-reader facts in In each tool (?).
   if (!inFiles && t.tool) notes.push(...offTabNotes(skill, itemOf(skill), tools));
   const headCard = plugin
