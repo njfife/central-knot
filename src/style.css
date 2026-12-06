@@ -867,22 +867,23 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-definition dd { color: var(--ink); overflow-wrap: anywhere; }
 /* Prose in the details keeps a reading measure; the details themselves and their file rows span the width. */
 .details-status, .details-limits, .details-note { max-width: var(--measure); }
-.details-tools-head { display: flex; align-items: center; gap: 4px; margin-bottom: -6px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
+/* Groups the column-heads bar with .details-tools (unclipped, while .details-tools keeps overflow: hidden) so sticky column heads release after the last tool line instead of sticking over Versions or Delete. */
+.details-tools-section { display: flex; flex-direction: column; gap: 2px; }
+.details-tools-head { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
 .details-tools-lead { display: inline-flex; align-items: center; gap: 4px; }
 /* A plugin's item: the heads of its lines' two cells, Whole plugin and This <kind>, each over its column: the lines' two last columns
    (.details-tools-plugin below), at their side padding and border, so they line up whatever the lines' first columns do. */
 .details-tools-head-cols { display: grid; grid-template-columns: minmax(0, 1fr) 148px 116px; column-gap: 0; align-items: center; padding: 0 13px; }
 .details-tools-col { padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
 /* Sticky column-heads bar under the 40px open head (inline) or at #dock-scroll's top (docked), opaque with a 1px bottom rule; never in Files view. */
-.ov-opened .details-tools-head { position: sticky; top: 40px; z-index: 2; padding-block: 3px; margin-block: -3px -5px; background: var(--picked); border-bottom: 1px solid var(--line); }
-.dock-scroll .details-tools-head { position: sticky; top: 0; z-index: 2; padding-block: 4px; margin-block: -4px -4px; background: var(--surface); border-bottom: 1px solid var(--line); }
-/* Reserve sticky head + column-heads clearance for scrolled lines, results, confirmations and keyboard-focused controls. */
+.ov-opened .details-tools-head { position: sticky; top: 40px; z-index: 2; padding-block: 3px; margin-top: -3px; background: var(--picked); border-bottom: 1px solid var(--line); }
+.dock-scroll .details-tools-head { position: sticky; top: 0; z-index: 2; padding-block: 4px; margin-top: -4px; background: var(--surface); border-bottom: 1px solid var(--line); }
+/* Reserve sticky head clearance across details (folds, actions, Delete confirmation), adding column-heads clearance only inside .details-tools. */
 .ov-opened { --opened-sticky-clear: 48px; }
-.ov-opened:has(> .details > .details-tools-head) { --opened-sticky-clear: 76px; }
-.dock-scroll:has(.details-tools-head) { --opened-sticky-clear: 36px; }
+.dock-scroll { --opened-sticky-clear: 8px; }
+.ov-opened .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 76px; }
+.dock-scroll .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 36px; }
 :is(.ov-opened, .dock-scroll) .details :is(.details-tool, .details-tool-result, .details-tool-results, .uninstall-ask, .delete-armed, button, a[href], input, select, summary) { scroll-margin-top: var(--opened-sticky-clear, 0px); }
-.ov-opened .details-tools-head :is(button, a[href]) { scroll-margin-top: 48px; }
-.dock-scroll .details-tools-head :is(button, a[href]) { scroll-margin-top: 8px; }
 /* A plugin's tag on an opened row, a button to its page (matrix.ts tagOf): the tag's own look, underlined under the pointer or focus. */
 button.row-tag-opens { appearance: none; padding: 0; border: 0; background: none; font-family: inherit; line-height: 20px; cursor: pointer; }
 button.row-tag-opens:is(:hover, :focus-visible) > .row-tag-text { text-decoration: underline; text-underline-offset: 3px; }
@@ -902,7 +903,7 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 .details-tool-actions .btn { height: 26px; font-size: 12px; }
 .details-limits { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--ink-soft); }
 .details-limits svg { flex: none; margin-top: 2px; }
-.details-tools + .details-limits { margin-top: -4px; }
+.details-tools-section + .details-limits { margin-top: -4px; }
 .details-tool-note { overflow-wrap: anywhere; }
 .details-extra { display: flex; flex-direction: column; gap: 4px; }
 .details-extra-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); }
@@ -2709,7 +2710,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .details.details-grid .details-tools-plugin .details-tool-head > .details-tool-label { padding-right: 6px; }
 }
 /* There (the dock's pane) the heads take the cells' narrower widths too: measured on the details, as wide as the lines' pane. */
-.details.details-grid:has(> .details-tools-plugin) { container: plugin-lines / inline-size; }
+.details.details-grid:has(> .details-tools-section > .details-tools-plugin) { container: plugin-lines / inline-size; }
 @container plugin-lines (max-width: 440px) { .details.details-grid .details-tools-head-cols { grid-template-columns: minmax(0, 1fr) 144px 92px; } }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 5px 8px; }
@@ -3158,7 +3159,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @media (max-height: 600px) {
   .harness-strip-bar { padding-block: 4px; }
   .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) { gap: 6px; padding-top: 8px; }
-  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tools-head { margin-bottom: -4px; }
   .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tool { padding-block: 5px; }
   .details-row-file .file-open-head, .details-row-file .file-open-foot { padding-block: 4px; }
   .details-row-file .file-open-box .content { padding-block: 6px; line-height: 16px; }

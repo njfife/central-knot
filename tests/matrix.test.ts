@@ -9028,15 +9028,18 @@ test('a line result concealed behind sticky opened-row heads is not counted inSi
     head.rect = { top: 100, bottom: 140, height: 40 };
     const details = makeElement('div');
     details.className = 'details';
+    const section = makeElement('div');
+    section.className = 'details-tools-section';
     const cols = makeElement('p');
     cols.className = 'details-tools-head';
     cols.rect = { top: 140, bottom: 167, height: 27 };
     const resEl = makeElement('p');
     resEl.className = 'details-tool-result';
-    details.append(cols, resEl);
+    section.append(cols, resEl);
+    details.append(section);
     opened.append(head, details);
     scroller.append(opened);
-    opened.querySelector = (sel: string) => (sel.includes('.ov-row.open') ? head : sel.includes('.details-tools-head') ? cols : null);
+    opened.querySelector = (sel: string) => (sel.includes('.ov-row.open') ? head : null);
 
     const prevQuery = document.querySelector;
     const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
@@ -9400,5 +9403,120 @@ test('toResult scrolls a preventScroll-restored line Undo clear below sticky ope
       if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
       else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
     }
+  });
+});
+
+test('clicking the file mark on a deeply scrolled opened row reveals the inline reader by scrolling upward to the wrapper natural top, while openRow never scrolls upward', async () => {
+  await withReleaseHelper(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const prevQuery = document.querySelector;
+    const prevWide = state.wide;
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '8px', position: 'sticky' });
+    const wire = (node: FakeNode) => {
+      const kids = node.children.filter((c): c is FakeNode => typeof c === 'object');
+      kids.forEach((c, i) => { (c as FakeNode & { nextElementSibling?: FakeNode | null }).nextElementSibling = kids[i + 1] ?? null; wire(c); });
+    };
+    const geom = { listTop: 100, listH: 360, rowNatTop: 40, rowH: 40, underH: 220, savedScroll: 420 };
+    let tree: FakeNode;
+    const applyGeometry = (scrollTop: number) => {
+      wire(tree);
+      const list = tree.querySelector('.scroll')!;
+      list.scrollTop = scrollTop;
+      list.rect = { top: geom.listTop, bottom: geom.listTop + geom.listH, height: geom.listH };
+      const row = tree.querySelector(`.ov-row[data-key="${RH_NOTES}"]`) as (FakeNode & { nextElementSibling?: FakeNode | null }) | null;
+      if (!row) return;
+      const natY = geom.listTop + geom.rowNatTop - scrollTop;
+      // Sticky open head clamps at list.top while .ov-opened keeps its natural (above-viewport) top.
+      row.rect = { top: Math.max(geom.listTop, natY), bottom: Math.max(geom.listTop, natY) + geom.rowH, height: geom.rowH };
+      const under = row.nextElementSibling;
+      if (under) under.rect = { top: natY + geom.rowH, bottom: natY + geom.rowH + geom.underH, height: geom.underH };
+      const opened = row.parent?.classList.contains('ov-opened') ? row.parent : null;
+      if (opened) opened.rect = { top: natY, bottom: natY + geom.rowH + (under ? geom.underH : 0), height: geom.rowH + (under ? geom.underH : 0) };
+    };
+    try {
+      state.wide = false;
+      releaseHelper({});
+      Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 1020, outcome: undefined, busy: undefined });
+      openKind('all');
+      setRenderer(() => { tree = libraryTable() as unknown as FakeNode; applyGeometry(geom.savedScroll); });
+      document.querySelector = ((sel: string) => tree.querySelector(sel)) as typeof document.querySelector;
+      tree = libraryTable() as unknown as FakeNode;
+      applyGeometry(0);
+      findById(tree, `open-${RH_NOTES}`)!.click();
+      frames.length = 0;
+
+      // 1. Deeply scrolled (scrollTop = 420, natTop = 40 -> natY = -280, reader wholly above list.top = 100): clicking file mark scrolls up to 40 - 8 = 32.
+      geom.rowNatTop = 40;
+      geom.savedScroll = 420;
+      applyGeometry(420);
+      findById(tree, `file-${RH_NOTES}`)!.click();
+      await new Promise(done => setImmediate(done));
+      for (const fn of frames.splice(0)) fn();
+      assert.equal(tree.querySelector('.scroll')!.scrollTop, 32, 'explicit file open from deeply scrolled pinned head scrolls up to wrapper natural top minus scroll-margin');
+
+      // 2. Near top of list (natTop = 0, scrollTop = 420): clamps cleanly at 0 instead of negative scrollTop.
+      findById(tree, `file-${RH_NOTES}`)!.click(); // close file
+      frames.length = 0;
+      geom.rowNatTop = 0;
+      geom.savedScroll = 420;
+      applyGeometry(420);
+      findById(tree, `file-${RH_NOTES}`)!.click();
+      await new Promise(done => setImmediate(done));
+      for (const fn of frames.splice(0)) fn();
+      assert.equal(tree.querySelector('.scroll')!.scrollTop, 0, 'explicit file open near top of list clamps scrollTop at 0');
+
+      // 3. Non-explicit openRow with room < 0 (natTop = 40, scrollTop = 40 -> room = -8): still never scrolls upward.
+      findById(tree, `open-${RH_NOTES}`)!.click(); // close row
+      frames.length = 0;
+      geom.rowNatTop = 40;
+      geom.savedScroll = 40;
+      geom.underH = 400;
+      applyGeometry(40);
+      findById(tree, `open-${RH_NOTES}`)!.click();
+      for (const fn of frames.splice(0)) fn();
+      assert.equal(tree.querySelector('.scroll')!.scrollTop, 40, 'openRow keeps never scrolling upward when room < 0');
+    } finally {
+      setRenderer(() => {});
+      state.wide = prevWide;
+      document.querySelector = prevQuery;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
+});
+
+test('details and pluginDetails wrap toolsHead and details-tools inside div.details-tools-section while leaving folds and actions outside', async () => {
+  await withReleaseHelper(async () => {
+    const ownSkill = makeFact('own-skill', { on: true, copies: { 'claude-cli': makeCopy('own-skill') } });
+    const ownItem = makeItem('own-skill', true);
+    releaseHelper({ skills: [ownSkill], library: { 'own-skill': ownItem } });
+
+    // 1. pluginDetails (PluginRow): toolsHead and .details-tools share div.details-tools-section directly inside .details.
+    const pluginTree = await openedIn(RH_NOTES);
+    const pluginDetailsEl = findNode(pluginTree, el => el.classList.contains('details'))!;
+    const pluginHeads = findNode(pluginDetailsEl, el => el.classList.contains('details-tools-head'))!;
+    const pluginTools = findNode(pluginDetailsEl, el => el.classList.contains('details-tools'))!;
+    assert.equal(pluginHeads.parent, pluginTools.parent, 'pluginDetails: toolsHead and .details-tools share one wrapper');
+    assert.equal(pluginHeads.parent?.tag, 'div');
+    assert.equal(pluginHeads.parent?.classList.contains('details-tools-section'), true, 'pluginDetails: wrapper has .details-tools-section');
+    assert.equal(pluginHeads.parent?.parent, pluginDetailsEl, 'pluginDetails: wrapper is a direct child of .details');
+
+    // 2. details (ItemRow with Versions fold and Delete… action): toolsHead + .details-tools inside .details-tools-section, folds + actions outside.
+    const itemTree = await openedIn('skills-own-skill');
+    const itemDetailsEl = findNode(itemTree, el => el.classList.contains('details'))!;
+    const itemHeads = findNode(itemDetailsEl, el => el.classList.contains('details-tools-head'))!;
+    const itemTools = findNode(itemDetailsEl, el => el.classList.contains('details-tools'))!;
+    const folds = findNode(itemDetailsEl, el => el.classList.contains('details-folds'))!;
+    const actions = findNode(itemDetailsEl, el => el.classList.contains('details-actions'))!;
+    assert.equal(itemHeads.parent, itemTools.parent, 'details: toolsHead and .details-tools share one wrapper');
+    assert.equal(itemHeads.parent?.tag, 'div');
+    assert.equal(itemHeads.parent?.classList.contains('details-tools-section'), true, 'details: wrapper has .details-tools-section');
+    assert.equal(itemHeads.parent?.parent, itemDetailsEl, 'details: wrapper is a direct child of .details');
+    assert.equal(folds.parent, itemDetailsEl, 'details-folds sits directly under .details outside .details-tools-section');
+    assert.equal(actions.parent, itemDetailsEl, 'details-actions sits directly under .details outside .details-tools-section');
   });
 });

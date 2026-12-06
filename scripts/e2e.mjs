@@ -35978,13 +35978,100 @@ async function pluginAloneFlow() {
   await stickyPair('library-row-past', async () => { await openKind(a, 'all'); if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn); await until(() => a.exists('.details .details-tool')); await scrollRowForSticky(rnRowSel, 'past'); });
   await stickyPair('tab-row-scrolled', async () => { await a.click('#nav-harnesses'); await a.click('#harness-claude-cli'); await a.click('#harness-tab-skills'); await until(() => a.exists(rnOpenBtn)); if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn); await until(() => a.exists('.details .details-tool')); await scrollRowForSticky(rnRowSel, 'scrolled'); });
 
-  // Reader open in details' place at 860×560 rail: outer scroll pins the 40px head while Back to details scrolls under it; Back focuses cleanly below sticky heads.
+  // Deep Versions scroll at 860×560 rail: column heads release once .details-tools scrolls past the open head, while .ov-row.open stays pinned,
+  // and clicking the pinned head's file mark reveals the inline reader in view without touching scroll offsets.
+  const versionsToggle = byId(rowPart('versions-toggle', 'skills', 'release-notes'));
+  const scrollIntoDeepVersions = async () => {
+    if (!(await a.exists('.details .versions'))) { await a.click(versionsToggle); await a.settle(); }
+    await a.run(`(() => { const more = [...document.querySelectorAll('.details button')].find(b => /Show \\d+ earlier version/.test(b.textContent ?? '')); more?.click(); })()`);
+    await a.settle();
+    return a.run(`(() => {
+      const row = document.querySelector(${JSON.stringify(rnRowSel)}), list = row?.closest('.scroll'), details = row?.nextElementSibling;
+      const tools = details?.querySelector('.details-tools');
+      if (!row || !list || !tools) return 0;
+      const lr = list.getBoundingClientRect();
+      const toolsBottomOff = tools.getBoundingClientRect().bottom - lr.top + list.scrollTop;
+      list.scrollTop = toolsBottomOff + 180;
+      return list.scrollTop;
+    })()`);
+  };
   await sizeTo(a, 860, 560);
   if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
   await openKind(a, 'all');
   if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn);
+  await until(() => a.exists('.details .details-tool'));
+  const deepScrollTop = await scrollIntoDeepVersions();
+  const inlineVersionsRelease = await a.run(`(() => {
+    const row = document.querySelector(${JSON.stringify(rnRowSel)}), list = row?.closest('.scroll'), details = row?.nextElementSibling;
+    const heads = details?.querySelector('.details-tools-head'), tools = details?.querySelector('.details-tools');
+    const versions = details?.querySelector('.details-folds'), toolBtn = tools?.querySelector('button');
+    const foldSummary = versions?.querySelector('summary'), deleteBtn = details?.querySelector('.details-actions button');
+    if (!row || !list || !heads || !tools || !versions || !toolBtn || !foldSummary || !deleteBtn) return { ok: false };
+    const lr = list.getBoundingClientRect(), rr = row.getBoundingClientRect(), hr = heads.getBoundingClientRect();
+    const tr = tools.getBoundingClientRect(), vr = versions.getBoundingClientRect();
+    return {
+      ok: true,
+      openHeadAtTop: Math.abs(rr.top - lr.top) <= 1,
+      toolsPastTop: tr.bottom <= rr.bottom + 1,
+      headsReleased: hr.bottom <= rr.bottom + 1,
+      versionsVisible: vr.bottom > rr.bottom + 40 && vr.top < lr.bottom,
+      toolMargin: getComputedStyle(toolBtn).scrollMarginTop,
+      foldMargin: getComputedStyle(foldSummary).scrollMarginTop,
+      deleteMargin: getComputedStyle(deleteBtn).scrollMarginTop,
+    };
+  })()`);
+  same('scrolling inline past tool lines into Versions releases column heads while keeping the open head pinned and sizing fold/action scroll-margin-top for the open head alone',
+    inlineVersionsRelease, { ok: true, openHeadAtTop: true, toolsPastTop: true, headsReleased: true, versionsVisible: true, toolMargin: '76px', foldMargin: '48px', deleteMargin: '48px' });
+  await stickyPair('library-versions-scrolled', async () => {
+    await openKind(a, 'all');
+    if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn);
+    await until(() => a.exists('.details .details-tool'));
+    await scrollIntoDeepVersions();
+  });
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await openKind(a, 'all');
+  if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn);
+  await until(() => a.exists('.details .details-tool'));
+  const deepBeforeFile = await scrollIntoDeepVersions();
   await a.click(byId(rowPart('file', 'skills', 'release-notes')));
   await until(() => a.exists('.details-file-only .file-open-box pre.content'));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const readerAfterDeepClick = await a.run(`(() => {
+    const row = document.querySelector(${JSON.stringify(rnRowSel)}), list = row?.closest('.scroll');
+    const back = document.getElementById(${JSON.stringify(rowPart('file-details', 'skills', 'release-notes'))});
+    const head = document.querySelector('.details-file-only .file-open-head');
+    const pre = document.querySelector('.details-file-only pre.content');
+    if (!row || !list || !back || !head || !pre) return { ok: false };
+    const lr = list.getBoundingClientRect(), rr = row.getBoundingClientRect(), br = back.getBoundingClientRect();
+    const fhr = head.getBoundingClientRect(), pr = pre.getBoundingClientRect();
+    return {
+      ok: true,
+      headInView: rr.top >= lr.top - 1 && rr.bottom <= lr.bottom + 1,
+      backInView: br.top >= rr.bottom - 1 && br.bottom <= lr.bottom + 1,
+      readerHeadInView: fhr.top >= rr.bottom - 1 && fhr.bottom <= lr.bottom + 1,
+      readerBodyInView: pr.top >= rr.bottom - 1 && pr.bottom > pr.top + 20 && pr.top < lr.bottom,
+      scrolledBackUp: list.scrollTop < ${deepBeforeFile} - 100,
+    };
+  })()`);
+  same('opening the file from the pinned head while scrolled deep into Versions reveals the reader in view',
+    readerAfterDeepClick, { ok: true, headInView: true, backInView: true, readerHeadInView: true, readerBodyInView: true, scrolledBackUp: true });
+  // Picture 5: library-reader-open (captured directly after clicking the pinned head's file mark from deep Versions).
+  await stickyPair('library-reader-open', async () => {
+    await openKind(a, 'all');
+    if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn);
+    if (await a.exists('.details-file-only')) { await a.click(byId(rowPart('file', 'skills', 'release-notes'))); await until(() => a.exists('.details .details-tool')); }
+    await scrollIntoDeepVersions();
+    await a.click(byId(rowPart('file', 'skills', 'release-notes')));
+    await until(() => a.exists('.details-file-only .file-open-box pre.content'));
+    await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  });
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  if (!(await a.exists('.details-file-only .file-open-box pre.content'))) {
+    await a.click(byId(rowPart('file', 'skills', 'release-notes')));
+    await until(() => a.exists('.details-file-only .file-open-box pre.content'));
+  }
   const readerStick = await a.run(`(() => {
     const row = document.querySelector(${JSON.stringify(rnRowSel)});
     const opened = row?.closest('.ov-opened');
@@ -36001,12 +36088,6 @@ async function pluginAloneFlow() {
   })()`);
   same('with the file reader open in details’ place, outer scroll pins the open head at the list’s top while Back to details scrolls under it',
     readerStick, { ok: true, preScrolled: true, outerScrolled: true, headAtTop: true, backUnderHead: true });
-  // Picture 5: library-reader-open.
-  await stickyPair('library-reader-open', async () => {
-    await a.run(`(() => { const row = document.querySelector(${JSON.stringify(rnRowSel)}), opened = row?.closest('.ov-opened'), list = row?.closest('.scroll'), pre = document.querySelector('.details-file-only pre.content'); if (opened && list) list.scrollTop = opened.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop + 36; if (pre) pre.scrollTop = 120; })()`);
-  });
-  await sizeTo(a, 860, 560);
-  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
   await a.run(`(() => { const row = document.querySelector(${JSON.stringify(rnRowSel)}); const opened = row?.closest('.ov-opened'); const list = row?.closest('.scroll'); if (opened && list) list.scrollTop = opened.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop; })()`);
   await a.click(byId(rowPart('file-details', 'skills', 'release-notes')));
   await until(() => a.exists('.details .details-tool'));
@@ -36017,11 +36098,10 @@ async function pluginAloneFlow() {
   })()`);
   same('Back to details restores focus inside details clear below the sticky head', afterBack, { inDetails: true, clearOfHead: true });
 
-  // Docked at 1316×822 rail: actual outer scroll in #dock-scroll sticks the column-heads line at #dock-scroll's top.
+  // Docked at 1316×822 rail: actual outer scroll in #dock-scroll sticks the column-heads line over tool lines and releases it past them into Versions.
   await sizeTo(a, 1316, 822);
   if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
   await until(() => a.exists('#dock-scroll .details-tools-head'));
-  const versionsToggle = byId(rowPart('versions-toggle', 'skills', 'release-notes'));
   if (!(await a.exists('#dock-scroll .versions'))) {
     await a.click(versionsToggle);
     await a.settle();
@@ -36054,6 +36134,37 @@ async function pluginAloneFlow() {
       await a.run(`(() => { const d = document.getElementById('dock-scroll'); if (d) d.scrollTop = 90; })()`);
       await a.settle();
       await a.shot(`docked-row-scrolled-1316-${look}`);
+    }
+    await setTheme('light');
+  }
+  const dockVersionsRelease = await a.run(`(() => {
+    const dock = document.getElementById('dock-scroll');
+    const heads = dock?.querySelector('.details-tools-head'), tools = dock?.querySelector('.details-tools');
+    const versions = dock?.querySelector('.details-folds'), toolBtn = tools?.querySelector('button');
+    const foldSummary = versions?.querySelector('summary'), deleteBtn = dock?.querySelector('.details-actions button');
+    if (!dock || !heads || !tools || !versions || !toolBtn || !foldSummary || !deleteBtn) return { ok: false };
+    const dr = dock.getBoundingClientRect();
+    const toolsBottomOff = tools.getBoundingClientRect().bottom - dr.top + dock.scrollTop;
+    dock.scrollTop = toolsBottomOff + 20;
+    const hr = heads.getBoundingClientRect(), tr = tools.getBoundingClientRect(), vr = versions.getBoundingClientRect();
+    return {
+      ok: true,
+      toolsPastTop: tr.bottom <= dr.top + 1,
+      headsReleased: hr.bottom <= dr.top + 1,
+      versionsVisible: vr.bottom > dr.top + 40 && vr.top < dr.bottom,
+      toolMargin: getComputedStyle(toolBtn).scrollMarginTop,
+      foldMargin: getComputedStyle(foldSummary).scrollMarginTop,
+      deleteMargin: getComputedStyle(deleteBtn).scrollMarginTop,
+    };
+  })()`);
+  same('at 1316×822 docked, scrolling past tool lines into Versions releases the column-heads line and sizes fold/action scroll-margin-top without it',
+    dockVersionsRelease, { ok: true, toolsPastTop: true, headsReleased: true, versionsVisible: true, toolMargin: '36px', foldMargin: '8px', deleteMargin: '8px' });
+  if (stickyShots) {
+    for (const look of ['dark', 'light']) {
+      await setTheme(look);
+      await a.run(`(() => { const d = document.getElementById('dock-scroll'), t = d?.querySelector('.details-tools'); if (d && t) d.scrollTop = t.getBoundingClientRect().bottom - d.getBoundingClientRect().top + d.scrollTop + 2; })()`);
+      await a.settle();
+      await a.shot(`docked-versions-scrolled-1316-${look}`);
     }
     await setTheme('light');
   }
@@ -36113,7 +36224,7 @@ async function pluginAloneFlow() {
     list.scrollTop = natTop + 110;
     document.getElementById(${JSON.stringify(rowPart('open', 'skills', 'release-notes'))})?.focus();
   })()`);
-  const tabFails = [];
+  const tabFails = [], tabToolIds = [], shiftTabToolIds = [];
   for (let step = 0; step < 18; step++) {
     await a.press('Tab');
     const checkStep = await a.run(`(() => {
@@ -36122,12 +36233,13 @@ async function pluginAloneFlow() {
       const list = el.closest('.scroll'), lr = list.getBoundingClientRect(), er = el.getBoundingClientRect();
       const head = el.closest('.ov-opened')?.querySelector(':scope > .ov-row.open');
       const cols = details.querySelector('.details-tools-head');
-      const inCols = !!cols?.contains(el);
+      const inTools = !!el.closest('.details-tools');
       const topClear = (head && getComputedStyle(head).position === 'sticky' ? head.getBoundingClientRect().height : 0)
-        + (!inCols && cols && getComputedStyle(cols).position === 'sticky' ? cols.getBoundingClientRect().height : 0);
-      return { inside: true, id: el.id, ok: er.top >= lr.top + topClear - 1 && er.bottom <= lr.bottom + 1, top: Math.round(er.top), minTop: Math.round(lr.top + topClear), bottom: Math.round(er.bottom), maxBottom: Math.round(lr.bottom) };
+        + (inTools && cols && getComputedStyle(cols).position === 'sticky' ? cols.getBoundingClientRect().height : 0);
+      return { inside: true, id: el.id, inTools, ok: er.top >= lr.top + topClear - 1 && er.bottom <= lr.bottom + 1, top: Math.round(er.top), minTop: Math.round(lr.top + topClear), bottom: Math.round(er.bottom), maxBottom: Math.round(lr.bottom) };
     })()`);
     if (!checkStep.inside) break;
+    if (checkStep.inTools && checkStep.id) tabToolIds.push(checkStep.id);
     if (!checkStep.ok) tabFails.push({ dir: 'Tab', ...checkStep });
   }
   for (let step = 0; step < 14; step++) {
@@ -36139,15 +36251,19 @@ async function pluginAloneFlow() {
       const list = el.closest('.scroll'), lr = list.getBoundingClientRect(), er = el.getBoundingClientRect();
       const head = el.closest('.ov-opened')?.querySelector(':scope > .ov-row.open');
       const cols = details.querySelector('.details-tools-head');
-      const inCols = !!cols?.contains(el);
+      const inTools = !!el.closest('.details-tools');
       const topClear = (head && getComputedStyle(head).position === 'sticky' ? head.getBoundingClientRect().height : 0)
-        + (!inCols && cols && getComputedStyle(cols).position === 'sticky' ? cols.getBoundingClientRect().height : 0);
-      return { inside: true, id: el.id, ok: er.top >= lr.top + topClear - 1 && er.bottom <= lr.bottom + 1, top: Math.round(er.top), minTop: Math.round(lr.top + topClear) };
+        + (inTools && cols && getComputedStyle(cols).position === 'sticky' ? cols.getBoundingClientRect().height : 0);
+      return { inside: true, id: el.id, inTools, ok: er.top >= lr.top + topClear - 1 && er.bottom <= lr.bottom + 1, top: Math.round(er.top), minTop: Math.round(lr.top + topClear) };
     })()`);
     if (!checkStep.inside) break;
+    if (checkStep.inTools && checkStep.id) shiftTabToolIds.push(checkStep.id);
     if (!checkStep.ok) tabFails.push({ dir: 'Shift+Tab', ...checkStep });
   }
-  same('Tab and Shift+Tab through the opened row’s lines keep every focused control wholly in view below the sticky heads', tabFails, []);
+  const namedToolControl = rowPart('line-all', 'skills', 'release-notes', 'pi-cli');
+  same('Tab and Shift+Tab through the opened row’s lines visit tool controls in both directions and keep every focused control wholly in view below the sticky heads',
+    { fails: tabFails, tabHitTool: tabToolIds.includes(namedToolControl), shiftTabHitTool: shiftTabToolIds.includes(namedToolControl) },
+    { fails: [], tabHitTool: true, shiftTabHitTool: true });
 
   // Last eligible Uninstall… line (Copilot CLI): open its question, verify Cancel is wholly in view below sticky heads, then uninstall so Copilot CLI returns to Put only Off switch.
   const copilotUninstall = byId(rowPart('uninstall', 'skills', 'release-notes', 'copilot-cli'));

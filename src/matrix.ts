@@ -677,10 +677,11 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
       row.kind === 'mcp' && row.description ? h('dl.details-definition', {}, h('dt', {}, 'Type'), h('dd', {}, type === 'Command' ? 'Command (stdio)' : type), h('dt', {}, type === 'Command' ? 'Command' : 'URL'), h('dd.mono', {}, rest.join(' · ')))
         : row.description ? h('p.details-description.details-description-whole', {}, row.description) : null,
       excerptLine(t, row)),
-    tools.length ? toolsHead(elId('shared', row), card, kind) : null,
-    h('div.details-tools.details-tools-plugin', {}, lines.map(({ tool, line }) => h('div.details-tool', {}, cellsLine(
-      h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
-      toolSays(toolLineEl(row, tool, line.parts), line.result ? null : usageLine(t, row, tool, offEverywhere)), line.whole, line.item), line.result, line.question))));
+    h('div.details-tools-section', {},
+      tools.length ? toolsHead(elId('shared', row), card, kind) : null,
+      h('div.details-tools.details-tools-plugin', {}, lines.map(({ tool, line }) => h('div.details-tool', {}, cellsLine(
+        h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool])),
+        toolSays(toolLineEl(row, tool, line.parts), line.result ? null : usageLine(t, row, tool, offEverywhere)), line.whole, line.item), line.result, line.question)))));
 }
 /** Whether the header's band shows the result's reload steps itself (resultInHeader, reloadLines unfolded): a line repeats none of them. */
 const bandShowsReloads = () => !!state.outcome?.reloads?.length
@@ -1602,17 +1603,18 @@ function markOpen(view: View, id: string | undefined) {
   if (view.openFile && (view.openFile.id === id || fileInDetails(view, view.comparing))) view.openFile = undefined;
   Object.assign(view, { comparing: id, openedOn: state.visit, openedAt: state.said.seq, opening: id ? ++openSeq : 0 });
 }
-/** Moves `list` the least needed to show `under`, never past `rowEl`'s natural top less its scroll margin, and never up. */
-function revealInline(rowEl: Element, under: Element, list: Element) {
+/** Moves `list` the least needed to show `under`, never past `rowEl`'s natural top less its scroll margin; scrolls upward only when `allowUp` (explicit file open from a scrolled head). */
+function revealInline(rowEl: Element, under: Element, list: Element, allowUp = false) {
   const box = list.getBoundingClientRect(), past = under.getBoundingClientRect().bottom - box.bottom;
   const room = rowAnchor(rowEl).getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0);
-  if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
+  if (allowUp && room < 0) list.scrollTop = Math.max(0, list.scrollTop + room);
+  else if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
 }
 /** On the next frame, shows the box under `id` (revealInline) if its row still has one there: not closed or docked meanwhile. */
-function revealUnderRow(id: string) {
+function revealUnderRow(id: string, allowUp = false) {
   requestAnimationFrame(() => {
     const rowEl = document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest('.scroll'), under = rowEl?.nextElementSibling;
-    if (rowEl && list && under?.classList.contains('details')) revealInline(rowEl, under, list);
+    if (rowEl && list && under?.classList.contains('details')) revealInline(rowEl, under, list, allowUp);
     settleAfterOwnScroll(id);
   });
 }
@@ -1662,7 +1664,7 @@ const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'reveal'> => ({
   },
   reveal: (id, occurrenceId) => {
     if (occurrenceId) requestAnimationFrame(() => document.querySelector(`.${occurrenceId.startsWith('walk-') ? 'band-walk' : 'details-differs'} .file-open-box`)?.scrollIntoView({ block: 'nearest' }));
-    else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(id);
+    else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(id, t.view.comparing === id);
   },
 });
 /** Opening a row's details brings them into view, so a choice below the fold is not missed. */
@@ -4618,10 +4620,11 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
       skill.description ? h('p.details-description.details-description-whole', {}, skill.description) : null,
       excerptLine(t, skill),
       rowPlugins(skill).map(({ plugin: other, marketName, installs }) => pluginStrip(other, marketName, installs, elId('strip', skill, other)))),
-    // What every tool shares of it, any tool-own settings without a state card, and any plugin/Claude Code guidance.
-    headCard.length && (tools.length > 1 || !!plugin || switchNotes.length > 0 || notes.length > 0)
-      ? toolsHead(elId('shared', skill), headCard, plugin ? thisKind(skill.kind) : undefined) : null,
-    h(`div.details-tools${plugin ? '.details-tools-plugin' : ''}`, {}, lines.map(([tool, line]) => toolRow(tool, line, openCodeRendered && tool === 'claude-cli', !!plugin)), usageElsewhere(t, skill)),
+    h('div.details-tools-section', {},
+      // What every tool shares of it, any tool-own settings without a state card, and any plugin/Claude Code guidance.
+      headCard.length && (tools.length > 1 || !!plugin || switchNotes.length > 0 || notes.length > 0)
+        ? toolsHead(elId('shared', skill), headCard, plugin ? thisKind(skill.kind) : undefined) : null,
+      h(`div.details-tools${plugin ? '.details-tools-plugin' : ''}`, {}, lines.map(([tool, line]) => toolRow(tool, line, openCodeRendered && tool === 'claude-cli', !!plugin)), usageElsewhere(t, skill))),
     folds.length ? h('div.details-folds', {}, folds) : null,
     skill.fromSource ? fromSourceLine(skill, skill.fromSource) : null,
     remove ? h('div.details-actions.details-danger', {}, remove) : null);

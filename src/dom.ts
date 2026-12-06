@@ -109,19 +109,18 @@ export function scrollIntoBox(element: Element | null | undefined, block: 'start
   } else box.scrollTop += rect.top - view.top - pad;
 }
 
-/** Height of any sticky opened-row head and column-heads bar obscuring the top of `element`’s scroll container (0 outside sticky opened rows or the dock). */
+/** Height of any sticky opened-row head and column-heads bar obscuring the top of `element`’s scroll container (0 outside sticky opened rows or the dock; column heads apply only inside `.details-tools-section`). */
 export function stickyTopClear(element: Element | null | undefined): number {
   if (!element || typeof getComputedStyle !== 'function') return 0;
   const stickyH = (bar: Element | null | undefined) => (bar && getComputedStyle(bar).position === 'sticky' ? Math.ceil(bar.getBoundingClientRect().height) : 0);
+  const cols = element.closest?.('.details-tools-section')?.querySelector('.details-tools-head');
+  const colsClear = cols && !cols.contains(element) ? stickyH(cols) : 0;
   const opened = element.closest?.('.ov-opened');
   if (opened) {
     const head = opened.querySelector(':scope > .ov-row.open');
-    if (head?.contains(element)) return 0;
-    const cols = opened.querySelector(':scope > .details > .details-tools-head');
-    return stickyH(head) + (cols && !cols.contains(element) && !element.closest?.('.details-head') ? stickyH(cols) : 0);
+    return head?.contains(element) ? 0 : stickyH(head) + colsClear;
   }
-  const cols = element.closest?.('#dock-scroll')?.querySelector('.details > .details-tools-head');
-  return cols && !cols.contains(element) && !element.closest?.('.details-head') ? stickyH(cols) : 0;
+  return element.closest?.('#dock-scroll') ? colsClear : 0;
 }
 
 /** The character offset in `text`'s whole text of the place (node, offset) inside it. */

@@ -89,6 +89,8 @@ test('stickyTopClear derives clearance from sticky opened-row head and column he
     detailsHead.className = 'details-head';
     const desc = makeElement('p');
     detailsHead.append(desc);
+    const section = makeElement('div');
+    section.className = 'details-tools-section';
     const cols = makeElement('p');
     cols.className = 'details-tools-head details-tools-head-cols';
     cols.rect = { top: 40, bottom: 67, height: 27 };
@@ -102,10 +104,11 @@ test('stickyTopClear derives clearance from sticky opened-row head and column he
     result.className = 'details-tool-result';
     line.append(result);
     tools.append(line);
-    details.append(detailsHead, cols, tools);
+    section.append(cols, tools);
+    details.append(detailsHead, section);
     opened.append(head, details);
-    // Support :scope direct-child queries in fake DOM.
-    opened.querySelector = (sel: string) => (sel.includes('.ov-row.open') ? head : sel.includes('.details-tools-head') ? cols : null);
+    // Support :scope direct-child query in fake DOM.
+    opened.querySelector = (sel: string) => (sel.includes('.ov-row.open') ? head : null);
 
     const asEl = (node: FakeNode) => node as unknown as Element;
     positions.set(head, 'sticky');
@@ -128,17 +131,113 @@ test('stickyTopClear derives clearance from sticky opened-row head and column he
     dock.className = 'scroll dock-scroll';
     const dockDetails = makeElement('div');
     dockDetails.className = 'details details-bare';
+    const dockSection = makeElement('div');
+    dockSection.className = 'details-tools-section';
     const dockCols = makeElement('p');
     dockCols.className = 'details-tools-head details-tools-head-cols';
     dockCols.rect = { top: 0, bottom: 29, height: 29 };
     const dockResult = makeElement('p');
     dockResult.className = 'details-tool-result';
-    dockDetails.append(dockCols, dockResult);
+    dockSection.append(dockCols, dockResult);
+    dockDetails.append(dockSection);
     dock.append(dockDetails);
-    dock.querySelector = (sel: string) => (sel.includes('.details-tools-head') ? dockCols : null);
     positions.set(dockCols, 'sticky');
     assert.equal(stickyTopClear(asEl(dockResult)), 29);
     assert.equal(stickyTopClear(asEl(dockCols)), 0);
+  } finally {
+    if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+    else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+  }
+});
+
+test('stickyTopClear counts column heads only inside details-tools-section and omits them for details-folds and details-actions below', () => {
+  const positions = new WeakMap<object, string>();
+  const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+  (globalThis as Record<string, unknown>).getComputedStyle = (el: object) => ({ position: positions.get(el) ?? 'static' });
+  try {
+    const opened = makeElement('div');
+    opened.className = 'ov-opened';
+    const head = makeElement('div');
+    head.className = 'ov-row open';
+    head.rect = { top: 0, bottom: 40, height: 40 };
+    const details = makeElement('div');
+    details.className = 'details';
+    const section = makeElement('div');
+    section.className = 'details-tools-section';
+    const cols = makeElement('p');
+    cols.className = 'details-tools-head details-tools-head-cols';
+    cols.rect = { top: 40, bottom: 67, height: 27 };
+    const colsInfo = makeElement('button');
+    cols.append(colsInfo);
+    const tools = makeElement('div');
+    tools.className = 'details-tools';
+    const line = makeElement('div');
+    line.className = 'details-tool';
+    const result = makeElement('p');
+    result.className = 'details-tool-result';
+    line.append(result);
+    tools.append(line);
+    section.append(cols, tools);
+    const folds = makeElement('div');
+    folds.className = 'details-folds';
+    const versionBtn = makeElement('button');
+    folds.append(versionBtn);
+    const actions = makeElement('div');
+    actions.className = 'details-actions details-danger';
+    const deleteBtn = makeElement('button');
+    actions.append(deleteBtn);
+    details.append(section, folds, actions);
+    opened.append(head, details);
+    // Match real DOM direct-child selectors on opened.
+    opened.querySelector = (sel: string) => {
+      if (sel === ':scope > .ov-row.open') return opened.children.find(c => typeof c === 'object' && (c as FakeNode).classList.contains('open')) as FakeNode ?? null;
+      if (sel === ':scope > .details > .details-tools-head') return details.children.find(c => typeof c === 'object' && (c as FakeNode).classList.contains('details-tools-head')) as FakeNode ?? null;
+      return null;
+    };
+
+    const asEl = (node: FakeNode) => node as unknown as Element;
+    positions.set(head, 'sticky');
+    positions.set(cols, 'sticky');
+    assert.equal(stickyTopClear(asEl(result)), 67, 'tool result inside details-tools-section clears head + column heads');
+    assert.equal(stickyTopClear(asEl(colsInfo)), 40, 'control inside column heads clears only row head');
+    assert.equal(stickyTopClear(asEl(versionBtn)), 40, 'control in details-folds below tools clears only row head');
+    assert.equal(stickyTopClear(asEl(deleteBtn)), 40, 'control in details-actions below tools clears only row head');
+
+    // Docked: column heads apply only inside details-tools-section, not in details-folds or details-actions.
+    const dock = makeElement('div');
+    dock.id = 'dock-scroll';
+    dock.className = 'scroll dock-scroll';
+    const dockDetails = makeElement('div');
+    dockDetails.className = 'details details-bare';
+    const dockSection = makeElement('div');
+    dockSection.className = 'details-tools-section';
+    const dockCols = makeElement('p');
+    dockCols.className = 'details-tools-head details-tools-head-cols';
+    dockCols.rect = { top: 0, bottom: 29, height: 29 };
+    const dockTools = makeElement('div');
+    dockTools.className = 'details-tools';
+    const dockResult = makeElement('p');
+    dockResult.className = 'details-tool-result';
+    dockTools.append(dockResult);
+    dockSection.append(dockCols, dockTools);
+    const dockFolds = makeElement('div');
+    dockFolds.className = 'details-folds';
+    const dockVersionBtn = makeElement('button');
+    dockFolds.append(dockVersionBtn);
+    const dockActions = makeElement('div');
+    dockActions.className = 'details-actions details-danger';
+    const dockDeleteBtn = makeElement('button');
+    dockActions.append(dockDeleteBtn);
+    dockDetails.append(dockSection, dockFolds, dockActions);
+    dock.append(dockDetails);
+    dock.querySelector = (sel: string) => (sel === '.details > .details-tools-head'
+      ? (dockDetails.children.find(c => typeof c === 'object' && (c as FakeNode).classList.contains('details-tools-head')) as FakeNode ?? null)
+      : null);
+    positions.set(dockCols, 'sticky');
+    assert.equal(stickyTopClear(asEl(dockResult)), 29, 'dock tool result inside details-tools-section clears column heads');
+    assert.equal(stickyTopClear(asEl(dockCols)), 0, 'dock column heads clear nothing');
+    assert.equal(stickyTopClear(asEl(dockVersionBtn)), 0, 'dock details-folds below tools clear nothing');
+    assert.equal(stickyTopClear(asEl(dockDeleteBtn)), 0, 'dock details-actions below tools clear nothing');
   } finally {
     if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
     else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
