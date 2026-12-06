@@ -26,12 +26,12 @@ import { aloneIn, itemKey, type ItemKind, type LibraryItem } from './library.ts'
 import { libraryPages } from './librarypages.ts';
 import { harnessIs, loadsFrom, rowClicks, switchDrawn, toolSwitch, type ToolSwitch } from './libraryrow.ts';
 import { groupBy } from './model.ts';
-import { differCopies, fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileCopy, type FileGroupState, type FileKind, type FilePart, type RowExtras } from './pluginfiles.ts';
+import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileCopy, type FileGroupState, type FileKind, type FilePart, type RowExtras, type UpdateEffect } from './pluginfiles.ts';
 import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHooksAbout } from './pluginoutcomes.ts';
-import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun, versionNote } from './pluginparts.ts';
+import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updateReach, updatesRun } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey, type PluginOp } from './pluginplan.ts';
-import { DIRECTORY, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, otherVersionsLine, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, viewStopped, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
+import { DIRECTORY, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, viewStopped, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { cellLook, gridHelpCard, rowReasons, type CellLook, type DrawnBox, type LinkedCellData } from './plugincell.ts';
 import { applyPluginOps, clickOn, hasCurrentDetail, market, onlyInstructionsNow, openLink, pluginBusy, readPlugins, shownDetail, toggleOpened, turnPlugin, usePlugins } from './pluginstate.ts';
@@ -416,24 +416,28 @@ const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, re
   !!entry.items?.[plugin]?.clashes?.some(clash => clash.clash === 'own' && clash.tool === tool && clash.kind === ref.kind && clash.key === ref.key);
 
 /**
- * State sentence for one PluginItemLine (used in both unified rows and the compact fallback Its items section). A line waiting
- * for the plugin's Update says what Update does, unless an adjacent Update that includes Library items stands beside it (`updateBeside`).
+ * State sentence for one PluginItemLine (used in both unified rows and the compact fallback Its items section). A line the page's
+ * Update would change says what that Update does to it where the Update reads its items (`itemsUpdate`: an update-items op among
+ * the page's; a click on it also brings back one deleted here, library.ts A PLUGIN), else only what waits; one whose row's Update
+ * waiting says its Library copy's update (`libraryWaits`) says nothing more of it.
  */
-function itemLineState(line: PluginItemLine, hasCells: boolean, tools: HarnessId[], updateBeside = false): string {
+function itemLineState(line: PluginItemLine, hasCells: boolean, tools: HarnessId[], itemsUpdate = false, libraryWaits = false): string {
   const out = hasCells ? [] : tools.filter(tool => holds(tool, line.kind) && line.except?.includes(tool)).map(tool => names[tool]);
   // A plugin's item is kept out of each tool a placement never put it in too (library.ts LibraryItem except): not in it.
   const where = line.on === false ? 'Off' : out.length ? `Not in ${andList(out)}` : '';
   const said = {
-    linked: where, update: updateBeside ? '' : 'An update is ready', going: 'No longer in the plugin',
+    linked: where, update: libraryWaits ? '' : 'An update is ready', going: 'No longer in the plugin',
     new: 'New in the plugin', removed: 'Removed by the plugin’s update, so it is off. Turning it on keeps it as yours',
-    deleted: 'Deleted here: tick to bring it back', 'not-brought': `Not brought in: ${line.why ?? ''}`,
+    deleted: `Deleted here: ${itemsUpdate ? 'Update or a tick brings it back' : 'tick to bring it back'}`, 'not-brought': `Not brought in: ${line.why ?? ''}`,
     alike: 'Yours, the same as the plugin’s: its switch leaves yours as it is',
   }[line.state];
-  const does = updateBeside ? undefined : (UPDATE_DOES as Partial<Record<PluginItemLine['state'], string>>)[line.state];
+  const does = itemsUpdate && !libraryWaits ? (UPDATE_DOES as Partial<Record<PluginItemLine['state'], string>>)[line.state] : undefined;
   return [does ? `${said}: ${does}` : said, line.state === 'update' ? where : ''].filter(Boolean).join(' · ');
 }
-/** What the plugin's Update does to a line waiting for it (itemLineState), which the page's own Update beside it can carry out. */
+/** What the page's Update does to a line waiting for it (itemLineState), where that Update reads the plugin's items. */
 const UPDATE_DOES = { update: 'Update brings it in', new: 'Update brings it in', going: 'Update turns it off' };
+/** Whether the page's Update reads the plugin's items (an update-items op): what it does to a waiting Library line. */
+const readsItems = (updates: PluginOp[]) => updateReach(updates).items;
 
 /** Library file mark for a linked or deleted item (used directly on residual Its items rows and as target/key for unified inline Library copy). */
 function libraryMark(line: PluginItemLine): FileMark | undefined {
@@ -455,7 +459,7 @@ interface PageCtx {
   detail?: PluginDetail;
   marketIndex: number;
   compareTo?: string;
-  /** What Update runs (pluginparts.ts updateOps; none where the home can't be written): the Whole plugin row and each waiting item's row. */
+  /** What Update runs (pluginparts.ts updateOps; none where the home can't be written): the Whole plugin row's one Update, and what a row says it does there (Update waiting, a waiting Library line). */
   updates: PluginOp[];
   /** Whole plugin box state computed once per tool per draw (never repeating plugin file comparisons per cell). */
   boxes: Partial<Record<HarnessId, DrawnBox>>;
@@ -630,7 +634,7 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
       const resolved = hasCells ? tools.map(tool => decideCell(ctx, 'fallback', line.kind, tool, { line })) : [];
       const clash = hasCells ? clashMeta(ctx, resolved, fallback) : { note: '', buttons: [] };
       const reasons = hasCells ? rowReasons(tools, resolved.map(cell => cell.look)) : [];
-      const whatText = [itemLineState(line, hasItemCells, itemTools), clash.note].filter(Boolean).join(' · ');
+      const whatText = [itemLineState(line, hasItemCells, itemTools, readsItems(ctx.updates)), clash.note].filter(Boolean).join(' · ');
       return [h(`li.plugin-outcome-row${hasCells ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`, { 'data-key': `${line.kind}:${line.key}` },
         h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, showLibraryActions(line)
           ? h('button.inline-link.plugin-part-link', { type: 'button', title: `Open ${line.name} in the Library`, onclick: () => openKind(pageOfPart[line.kind], { key: line.key }) }, h('code.plugin-name', {}, line.name))
@@ -696,9 +700,22 @@ const partList = (owner: string, parts: { name: string; text: string; mono?: boo
     label, body, part.source && part.sourceId ? hookSourceControls(part.source, part.sourceId) : null);
 }));
 
-/** Whether a part's differing-copy warning offers Update beside it (never on instruction files, and only when the existing plan updates one of those tools). */
-const canUpdateCopies = (updates: PluginOp[], kind: FileKind, copies: FileCopy[]) =>
-  kind !== 'instructions' && copies.some(copy => copy.tool && updates.some(op => op.action === 'update' && op.tool === copy.tool));
+/**
+ * What the page's Update does to a part's differing copy (pluginfiles.ts fileGroup's Update waiting), where it updates that copy's
+ * tool whole; never an instruction file, which no tool reads. A copy that differs at the listing's own path is brought to the
+ * marketplace's copy by any update there. Of a copy at another path (`moved`), or of a part the listing lacks (`listed`), only an
+ * update to another version is known to change it: a same-version update is offered and checked by the parts both list at one path
+ * (pluginstatus.ts copyStale, copyDiffers; plugins.ts contentUpdate), and what it does to the rest isn't known (a native reinstall
+ * can replace the whole copy). That update brings it in line, or removes it where its new version is known to lack the part: only in
+ * Claude Code, whose rules the listing is read by (catalogdetail.ts pluginContents); Copilot CLI and Codex read their own lists and
+ * manifests (catalogdetail.ts readAsFor), so there such a copy keeps its differs line.
+ */
+function updateDoes(updates: PluginOp[], compareTo: string | undefined, kind: FileKind, copy: FileCopy, listed: boolean): UpdateEffect | undefined {
+  if (kind === 'instructions' || !copy.tool || !updates.some(op => op.action === 'update' && op.tool === copy.tool)) return undefined;
+  if (listed && !copy.moved) return 'brings';
+  if (!versionDiffers(copy.version, compareTo)) return undefined;
+  return listed ? 'brings' : copy.tool === 'claude-cli' ? 'removes' : undefined;
+}
 
 interface GridSeen { skill: boolean; part: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy: boolean; pluginOff: boolean; dash: boolean; skillTools: Set<HarnessId> }
 
@@ -713,7 +730,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
   const canOffer = detail.offered && detail.offeredItems !== undefined && !detail.problem && !plugin.gone && !noLongerOffered(entry, plugin) && !waitsToMove(entry, plugin.name) && !onlyInstructionsNow(entry, plugin);
   const cols = view.tools;
   if (!cols.length && ![...matched.values()].some(row => !!row.line)) return undefined;
-  const updateBeside = (line: PluginItemLine) => line.state in UPDATE_DOES && ctx.updates.some(op => op.action === 'update-items');
+  const itemsUpdate = readsItems(ctx.updates);
   return {
     cols: cols.length || undefined,
     head: [],
@@ -749,17 +766,17 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
         rowReasonsSlot(`pwhy-row-${marketIndex}-${plugin.name}-${kind}-${toggleId.replace(/^pfile-/, '')}`, part.name, reasons)) : null;
       const clash = clashMeta(ctx, resolved, toggleId);
       const hasItemCells = resolved.some(({ tool, linked }) => !takesPlugins(tool) && holds(tool, kind) && !!linked);
-      const lineNote = match.line ? itemLineState(match.line, hasItemCells, allItemTools, updateBeside(match.line)) : '';
+      // Its Library copy waits for the page's Update: the row's Update waiting says so (pluginfiles.ts fileGroup), its note no more.
+      const libraryWaits = match.line?.state === 'update' && itemsUpdate;
+      const lineNote = match.line ? itemLineState(match.line, hasItemCells, allItemTools, itemsUpdate, libraryWaits) : '';
       const note = [lineNote, clash.note].filter(Boolean).join(' · ') || undefined;
-      const update = match.line && updateBeside(match.line) && !canUpdateCopies(ctx.updates, kind === 'mcp' ? 'mcp' : `${kind}s`, differCopies(part, !!ctx.detail?.offered))
-        ? updateButton(ctx.updates, `pupdate-item-${marketIndex}-${plugin.name}-${match.line.kind}-${match.line.key}`, { row: true, itemRow: true }) : null;
       const library = match.line && showLibraryActions(match.line) ? h('button.inline-link.plugin-part-link', {
         type: 'button', title: `Open ${match.line.name} in the Library`, 'aria-label': `Open ${match.line.name} in the Library`,
         onclick: () => openKind(pageOfPart[match.line!.kind], { key: match.line!.key }),
       }, 'Open in the Library') : null;
-      const linkActions = [...clash.buttons, update, library].filter((el): el is HTMLElement => !!el);
+      const linkActions = [...clash.buttons, library].filter((el): el is HTMLElement => !!el);
       const actions = linkActions.flatMap((el, i) => (i ? [h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·'), el] : [el]));
-      return { end, note, actions };
+      return { end, note, actions, ...(libraryWaits ? { libraryWaits: true as const } : {}) };
     },
   };
 }
@@ -792,15 +809,17 @@ function hookGroup(owner: string, groupId: string, marketName: string, plugin: s
   return rows.length ? h('div.plugin-group', {}, h('h4', headingId ? { id: headingId, tabindex: '-1' } : {}, `${title} (${rows.length})`), about ? h(`p.plugin-group-note${cantRun ? '.session-cant-run' : ''}`, {}, about) : null, partList(owner, rows)) : null;
 }
 
-/** Version note when the selected installed copy's version differs from the marketplace's or another eligible tool's. */
-function hookCopyNote(selected: InstalledPlugin, eligible: InstalledPlugin[], offered: string | undefined): string | undefined {
-  const others = eligible.filter(other => other !== selected && versionDiffers(other.version, selected.version)).map(other => ({ tool: other.tool, version: other.version! }));
-  const parts = [versionDiffers(selected.version, offered) ? `The marketplace has ${offered}.` : '', others.length ? `${otherVersionsLine(others)}.` : ''].filter(Boolean);
-  return parts.length ? `Runs ${names[selected.tool]}’s installed copy${selected.version ? ` (${selected.version})` : ''}. ${parts.join(' ')}` : undefined;
-}
+/** An installed copy that can run the hooks, with its version where known: "Claude Code (0.4.1)" (the chooser's "As …", or "Runs as …" alone). */
+const copyName = (install: InstalledPlugin) => `${names[install.tool]}${install.version ? ` (${install.version})` : ''}`;
 
-/** Hooks that can add text: runnable installed-copy rows (with any marketplace-only text hooks below), else marketplace View-source rows; returns its element and exact rendered row count. */
-function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: PluginView, detail: PluginDetail, owner: string, compareTo: string | undefined): { el: HTMLElement | null; count: number } {
+/**
+ * Hooks that can add text: runnable installed-copy rows (with the marketplace's text hooks the chosen copy doesn't run below,
+ * each tagged: "Not in <its version>" where that copy's own declarations lack it and its version is another than the
+ * marketplace's, "marketplace only" where they lack it otherwise, "Marketplace copy" where it declares it but takes no text from
+ * it or a hooks file of it couldn't be read), else marketplace View-source rows. Two runnable copies offer a chooser naming each
+ * with its version; one at another version than the marketplace's is named in the chooser's place ("Runs as …").
+ */
+function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: PluginView, detail: PluginDetail, owner: string, compareTo: string | undefined): HTMLElement | null {
   const installs = view.tools.flatMap(tool => {
     const st = stateOf(entry, plugin.name, tool);
     const item = st.state === 'installed' ? app.home?.pluginItems?.find(each => each.tool === tool && each.plugin === plugin.name && each.marketName === (st.directory ? DIRECTORY : entry.name)) : undefined;
@@ -824,9 +843,8 @@ function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: Plu
   const copilotAddsText = marketText.some(hook => addsText('copilot-cli', hook));
   const cantRun = unknown ? undefined : hookCantRunReason({ inAnyTool, installs, fingerprints: marketText.map(hookFingerprint), absentTools, copilotAddsText, noRunnableFallback: true });
   if (!eligible.length) {
-    const el = hookGroup(`${owner}\u0000session`, 'hook-source-session', entry.name, plugin.name, 'Hooks that can add text',
+    return hookGroup(`${owner}\u0000session`, 'hook-source-session', entry.name, plugin.name, 'Hooks that can add text',
       marketText, cantRun ?? sessionHooksAbout(componentsOf(entry, plugin) ?? componentsFrom(detail), nativeTools(view, entry, plugin.name), marketText), !!cantRun, 'plugin-sec-hooks');
-    return { el, count: el ? marketText.length : 0 };
   }
   const selected = eligible.find(each => each.install.tool === market.nav.hookTool) ?? eligible[0]!;
   const tool = selected.install.tool;
@@ -834,26 +852,22 @@ function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: Plu
     h('select', { id: 'plugin-hook-tool', 'aria-label': 'Run hooks as', onchange: (event: Event) => {
       market.nav.hookTool = (event.target as HTMLSelectElement).value as HarnessId;
       rerender();
-    } }, eligible.map(each => h('option', { value: each.install.tool, selected: each.install.tool === tool }, `As ${names[each.install.tool]}`))), icon('chevrons-up-down', 14)) : null;
-  const copy = hookCopyNote(selected.install, eligible.map(each => each.install), compareTo);
-  const seen = new Set(selected.rows.map(row => row.source.fingerprint));
-  const tag = compareTo && selected.install.version !== compareTo ? `${compareTo} only` : 'marketplace only';
+    } }, eligible.map(each => h('option', { value: each.install.tool, selected: each.install.tool === tool }, `As ${copyName(each.install)}`))), icon('chevrons-up-down', 14))
+    : versionDiffers(selected.install.version, compareTo) ? h('span.plugin-hook-as', { id: 'plugin-hook-copy' }, `Runs as ${copyName(selected.install)}`) : null;
+  const seen = new Set(selected.rows.map(row => row.source.fingerprint)), declared = new Set((selected.install.hooks ?? []).map(hookFingerprint));
+  const version = selected.install.version, lacks = version && compareTo && versionDiffers(version, compareTo) ? `Not in ${version}` : 'marketplace only';
   const marketRows = marketText.filter(hook => !seen.has(hookFingerprint(hook))).map((hook): TextHookRow => {
-    const command = hookLine(hook);
+    // What the copy lacks is known only where each of its hooks files was read.
+    const command = hookLine(hook), tag = declared.has(hookFingerprint(hook)) || selected.install.hooksUnread?.length ? 'Marketplace copy' : lacks;
     return { when: hookEventLabel(hook, addsText(tool, hook) ? tool : undefined), command, tag, source: marketRef(entry.name, plugin.name, hook, command) };
   });
-  const count = selected.rows.length + marketRows.length;
-  return {
-    count,
-    el: h('section.plugin-group.session-strip', { id: 'plugin-session-hooks', 'aria-label': 'Hooks that can add text' },
-      h('div.session-title-row', {}, h('h4.session-title', { id: 'plugin-sec-hooks', tabindex: '-1' }, `Hooks that can add text (${count})`),
-        infoMark('plugin-hooks-info', 'Hooks that can add text', hookStripHelp(tool, true)), picker),
-      copy ? h('p.plugin-group-note', {}, versionNote(copy)) : null,
-      h('p.session-run-warn', {}, hookRunWarn(tool)),
-      h('ul.session-hooks.plugin-session-hooks', {},
-        selected.rows.map((hook, row) => hookRow(hook, `hook-source-plugin-${tool}-${row}`)),
-        marketRows.map((hook, row) => hookRow(hook, `hook-source-session-${row}`)))),
-  };
+  return h('section.plugin-group.session-strip', { id: 'plugin-session-hooks', 'aria-label': 'Hooks that can add text' },
+    h('div.session-title-row', {}, h('h4.session-title', { id: 'plugin-sec-hooks', tabindex: '-1' }, `Hooks that can add text (${selected.rows.length + marketRows.length})`),
+      infoMark('plugin-hooks-info', 'Hooks that can add text', hookStripHelp(tool, true)), picker),
+    h('p.session-run-warn', {}, hookRunWarn(tool)),
+    h('ul.session-hooks.plugin-session-hooks', {},
+      selected.rows.map((hook, row) => hookRow(hook, `hook-source-plugin-${tool}-${row}`)),
+      marketRows.map((hook, row) => hookRow(hook, `hook-source-session-${row}`))));
 }
 
 /** Measured height of `grid`'s sticky header (0 when absent, stacked, or not sticky). */
@@ -976,19 +990,19 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
   const { view, entry, marketIndex, plugin, detail, compareTo } = ctx;
   const owner = pluginKey(entry.source, plugin.name);
   const section = (...children: (HTMLElement | null)[]) => h('section.plugin-section', {}, ...children);
-  if (reading) return { el: section(h('p.plugin-muted', {}, plugin.folder ? 'Reading…' : `Reading its files from ${plugin.from?.label ?? 'its repository'}…`)), jumps: [] as { id: string; label: string; count: number }[] };
+  if (reading) return { el: section(h('p.plugin-muted', {}, plugin.folder ? 'Reading…' : `Reading its files from ${plugin.from?.label ?? 'its repository'}…`)), jumps: [] as { id: string; label: string }[] };
   if (!detail) {
-    if (fallbackShowsProblem && !whyNotCarried(entry, plugin.name)) return { el: null, jumps: [] as { id: string; label: string; count: number }[] };
+    if (fallbackShowsProblem && !whyNotCarried(entry, plugin.name)) return { el: null, jumps: [] as { id: string; label: string }[] };
     return {
       el: section(h('p.plugin-muted', {}, whyNotCarried(entry, plugin.name) ? `Its files aren’t in ${entry.bundled!.app}, so what it holds can’t be shown here.`
         : plugin.folder ? 'Its files couldn’t be read.' : plugin.gone ? 'The marketplace no longer has its files, and no tool’s copy could be read.' : 'Its files live outside this marketplace and couldn’t be read, so what it holds shows once a tool installs it.')),
-      jumps: [] as { id: string; label: string; count: number }[],
+      jumps: [] as { id: string; label: string }[],
     };
   }
   const sessionHooks = sessionHookStrip(view, entry, plugin, detail, owner, compareTo);
   const otherHooks = detail.hooks.filter(hook => !addsTextSomewhere(hook));
   const otherEl = hookGroup(`${owner}\u0000hooks`, 'hook-source-other', entry.name, plugin.name, 'Other hooks', otherHooks, undefined, false, 'plugin-sec-other-hooks');
-  const empty = files.every(({ parts }) => !parts.length) && !sessionHooks.el && !detail.hooks.length && !detail.mcpServers.length && !detail.lspServers.length && !detail.bin;
+  const empty = files.every(({ parts }) => !parts.length) && !sessionHooks && !detail.hooks.length && !detail.mcpServers.length && !detail.lspServers.length && !detail.bin;
   const idFor = partIds(`pfile-${marketIndex}`);
   const fileState: FileGroupState = {
     detail: true,
@@ -1005,7 +1019,8 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
       toggleOpened(openKey);
       settleFilePreview(id, opening, fromClose);
     },
-    update: (kind, _part, copies, id) => (canUpdateCopies(ctx.updates, kind, copies) ? updateButton(ctx.updates, `${id}-update`, { row: true, itemRow: true, icon: true }) : null),
+    updateDoes: (kind, copy, listed) => updateDoes(ctx.updates, compareTo, kind, copy, listed),
+    updateTo: compareTo,
   };
   const partsOf = (kind: typeof NAMED_FILE_KINDS[number]) => files.find(each => each.kind === kind)!.parts;
   const skillsParts = partsOf('skills'), agentsParts = partsOf('agents'), commandsParts = partsOf('commands'), instructionsParts = partsOf('instructions');
@@ -1034,19 +1049,19 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
     empty && !detail.problem ? h('p.plugin-muted', {}, 'Nothing Central Knot recognizes: no skills, commands, agents, instruction files, hooks or servers.') : null,
     fileGroup(idFor, 'commands', commandsParts, detail.offered, fileState),
     fileGroup(idFor, 'instructions', instructionsParts, detail.offered, fileState),
-    sessionHooks.el,
+    sessionHooks,
     otherEl,
     detail.lspServers.length ? h('div.plugin-group', {}, h('h4', {}, `Language servers (${detail.lspServers.length})`), partList(`${owner}\u0000lsp`, detail.lspServers.map(name => ({ name, text: '' })))) : null,
     detail.bin ? h('div.plugin-group', {}, h('h4', {}, 'Programs'), partList(`${owner}\u0000bin`, [{ name: 'bin/', text: 'A folder of programs the plugin puts on the tool’s path.' }])) : null,
   ].filter((el): el is HTMLElement => !!el);
-  const jumps: { id: string; label: string; count: number }[] = [
-    ...(skillsParts.length ? [{ id: 'plugin-sec-skills', label: JUMP_LABELS.skills, count: skillsParts.length }] : []),
-    ...(agentsParts.length ? [{ id: 'plugin-sec-agents', label: JUMP_LABELS.agents, count: agentsParts.length }] : []),
-    ...(mcpParts.length ? [{ id: 'plugin-sec-mcp', label: 'MCP servers', count: mcpParts.length }] : []),
-    ...(commandsParts.length ? [{ id: 'plugin-sec-commands', label: JUMP_LABELS.commands, count: commandsParts.length }] : []),
-    ...(instructionsParts.length ? [{ id: 'plugin-sec-instructions', label: JUMP_LABELS.instructions, count: instructionsParts.length }] : []),
-    ...(sessionHooks.el ? [{ id: 'plugin-sec-hooks', label: 'Hooks', count: sessionHooks.count }]
-      : otherEl ? [{ id: 'plugin-sec-other-hooks', label: 'Hooks', count: otherHooks.length }] : []),
+  // Each section's heading counts its rows; its jump names it alone.
+  const jumps: { id: string; label: string }[] = [
+    ...(skillsParts.length ? [{ id: 'plugin-sec-skills', label: JUMP_LABELS.skills }] : []),
+    ...(agentsParts.length ? [{ id: 'plugin-sec-agents', label: JUMP_LABELS.agents }] : []),
+    ...(mcpParts.length ? [{ id: 'plugin-sec-mcp', label: 'MCP servers' }] : []),
+    ...(commandsParts.length ? [{ id: 'plugin-sec-commands', label: JUMP_LABELS.commands }] : []),
+    ...(instructionsParts.length ? [{ id: 'plugin-sec-instructions', label: JUMP_LABELS.instructions }] : []),
+    ...(sessionHooks ? [{ id: 'plugin-sec-hooks', label: 'Hooks' }] : otherEl ? [{ id: 'plugin-sec-other-hooks', label: 'Hooks' }] : []),
   ];
   return { jumps, grid, el: restChildren.length ? section(...restChildren) : null };
 }
@@ -1158,7 +1173,7 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
       plugin.description ? h('p.plugin-about', {}, plugin.description) : null,
       facts.length ? h('p.plugin-meta', {}, dotted(facts)) : null,
       contents.jumps.length > 1 ? h('nav.plugin-jumps', { 'aria-label': 'Jump to section' }, dotted(contents.jumps.map(jump =>
-        h('button.plugin-jump-link', { type: 'button', id: `pjump-${jump.id}`, onclick: () => jumpToSection(jump.id) }, `${jump.label} (${jump.count})`)))) : null,
+        h('button.plugin-jump-link', { type: 'button', id: `pjump-${jump.id}`, onclick: () => jumpToSection(jump.id) }, jump.label)))) : null,
       library ? h('p.plugin-meta', {}, library) : null),
     ownGrid,
     fallback,

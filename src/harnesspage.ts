@@ -308,7 +308,8 @@ function pluginRow({ entry, plugin, version, installId }: InstalledMarketPlugin,
   // Its id is the row's installed id: two plugins' names joined by a hyphen with their marketplaces' can be one string.
   const updates = market.view?.canWrite ? updateOps(market.view, entry, plugin).filter(op => op.tool === tool) : [];
   const update = updates.length ? updateButton(updates, `harness-plugin-update-${installId}`, { row: true }) : null;
-  const target = updates.some(op => op.action === 'update') ? versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name))) : undefined;
+  // The version is named for a whole-only update: beside its items' (an item placed alone here), the label keeps the Library.
+  const target = updates.every(op => op.action === 'update') ? versionToCompare(plugin, shownDetail(pluginKey(entry.source, plugin.name))) : undefined;
   const updateLabel = update && versionDiffers(version, target) ? update.querySelector('.btn-label') : null;
   if (updateLabel) updateLabel.textContent = `Update to ${target} in ${names[tool]}`;
   const switchSlot = h('span.harness-plugin-switch', control ? {} : { 'aria-hidden': 'true' }, control);
