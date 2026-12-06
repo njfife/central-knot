@@ -594,7 +594,8 @@ export function settleFileBox(): void {
   // The notices card is as tall as its notices up to its cap (style.css .result-whole): the box may grow it up to that cap.
   const cap = inNotices ? parseFloat(getComputedStyle(scroller).maxHeight) : NaN, height = Number.isNaN(cap) ? sides.height : cap;
   const fit = () => {
-    const top = box.getBoundingClientRect().top, from = row ? row.getBoundingClientRect().top : sides.top - scroller.scrollTop;
+    const anchor = row?.closest?.('.ov-opened') ?? row;
+    const top = box.getBoundingClientRect().top, from = anchor ? anchor.getBoundingClientRect().top : sides.top - scroller.scrollTop;
     const room = Math.floor(height - sticky - (top - from) - end), under = Math.floor(sides.top + height - top - end);
     const limit = band && under >= 110 ? Math.min(room, under) : inNotices ? Math.max(160, room) : room;
     const pre = [...box.querySelectorAll<HTMLElement>('pre.content')].at(-1), text = pre && getComputedStyle(pre);
@@ -610,7 +611,7 @@ export function settleFileBox(): void {
   lastFileBox = key ? { key, height: sides.height, width: sides.width } : undefined;
   if (tightened && before?.matches('.ov-row.ov-file-anchored') && box.parentElement?.matches('.details.details-file-only')) {
     const past = box.parentElement.getBoundingClientRect().bottom - sides.bottom;
-    const room = before.getBoundingClientRect().top - sides.top - (parseFloat(getComputedStyle(before).scrollMarginTop) || 0);
+    const room = (before.closest?.('.ov-opened') ?? before).getBoundingClientRect().top - sides.top - (parseFloat(getComputedStyle(before).scrollMarginTop) || 0);
     if (past > 0 && room > 0) { scroller.scrollTop += Math.min(past, room); fit(); }
   }
 }

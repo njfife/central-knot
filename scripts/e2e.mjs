@@ -3760,8 +3760,9 @@ async function agentInPi(a, practice) {
   for (let tries = 0; tries < 30 && !existsSync(piFile); tries++) await wait(100);
   check('an agent that is On lands in Pi as a skill, .pi/agent/skills/<name>.md, its name and description in front matter', existsSync(piFile) && /^---\nname: code-reviewer\ndescription: Reviews a change/.test(readFileSync(piFile, 'utf8')), existsSync(piFile) ? readFileSync(piFile, 'utf8').slice(0, 200) : 'no file');
   for (let tries = 0; tries < 30 && await cellState(a, 'agents', 'code-reviewer', 'pi-cli') !== 'current'; tries++) await wait(100);
+  const piClosedMark = await cellState(a, 'agents', 'code-reviewer', 'pi-cli');
   await a.click(`#${rowPart('open', 'agents', 'code-reviewer')}`);
-  same('its row has a Pi mark and a Pi line with its switch', [await cellState(a, 'agents', 'code-reviewer', 'pi-cli'), await a.exists(`#${rowPart('enable', 'agents', 'code-reviewer', 'pi-cli')}`)], ['current', true]);
+  same('its closed row has a Pi mark; opened, its head drops marks and its Pi line has its switch', [piClosedMark, await a.exists(`.ov-row.open[data-key="${rowPart('', 'agents', 'code-reviewer')}"] .ov-marks .tool-marks`), await a.exists(`#${rowPart('enable', 'agents', 'code-reviewer', 'pi-cli')}`)], ['current', false, true]);
   // His Pi list keeping every skill out, the agent put there before any inclusion was written: its Pi line says Pi doesn't load
   // it, and Let Pi load it lets it in, as a skill's does; its Undo takes the inclusion out again.
   const piSettings = join(practice, '.pi/agent/settings.json'), piList = () => jsonOrNothing(piSettings)?.skills;
@@ -4077,7 +4078,8 @@ async function practiceFlow() {
       ['Didn’t go through in every tool: notes is on in Copilot CLI and Codex; not in Claude Code.', `notes (Claude Code): Claude Code’s skills folder (${claudeSkills}) can’t be written. Once the folder’s permissions let it, Claude Code catches up when sync runs.`]);
     await a.click(`#${rowPart('version-current', 'skills', 'review', '1')}`);
     for (let tries = 0; tries < 30 && readNow(join(practice, '.codex/skills/review/SKILL.md')) !== reviewClaude; tries++) await wait(100);
-    same('Make current writes the earlier version everywhere it can; Claude Code’s write waits, and its mark says it can’t take it yet', [readNow(join(practice, '.codex/skills/review/SKILL.md')), readNow(join(practice, '.claude/skills/review/SKILL.md')), await cellState(a, 'skills', 'review', 'claude-cli')], [reviewClaude, reviewCopilot, 'cannot']);
+    await opened('review', false);
+    same('Make current writes the earlier version everywhere it can; Claude Code’s write waits, and its closed mark says it can’t take it yet', [readNow(join(practice, '.codex/skills/review/SKILL.md')), readNow(join(practice, '.claude/skills/review/SKILL.md')), await cellState(a, 'skills', 'review', 'claude-cli')], [reviewClaude, reviewCopilot, 'cannot']);
   } finally { chmodSync(claudeSkills, 0o755); }
   await a.click('#header-refresh');
   same('once the folder can be written, Claude Code catches up', [readNow(join(practice, '.claude/skills/review/SKILL.md')), existsSync(join(claudeSkills, 'notes/SKILL.md'))], [reviewClaude, true]);
@@ -4103,21 +4105,24 @@ async function practiceFlow() {
   writeFileSync(skillsRecordHere, skillsRecordGood);
   await a.click('#header-refresh');
   await a.click(clearSwitch);
-  same('Clear the switch clears it in Claude Code’s settings, and the mark is on again', [JSON.parse(readSwitches()[0]).skillOverrides?.['release-notes'], await offMarks(a, 'skills', 'release-notes')], [undefined, []]);
   await opened('release-notes', false);
+  same('Clear the switch clears it in Claude Code’s settings, and the mark is on again', [JSON.parse(readSwitches()[0]).skillOverrides?.['release-notes'], await offMarks(a, 'skills', 'release-notes')], [undefined, []]);
 
   // A tool's own switch in the opened row keeps the skill out of that tool alone: partial, which its tag and switch say. Its
   // Undo puts the same folder back.
   const standupOn = folders('standup');
   await opened('standup');
   await a.click(`#${rowPart('enable', 'skills', 'standup', 'codex-cli')}`);
-  same('Codex’s switch takes Codex’s folder out, leaves the others, and marks Codex as kept out', [folders('standup').map(Boolean), await cellState(a, 'skills', 'standup', 'codex-cli')], [[true, true, false], 'kept-out']);
-  same('the opened row head says in 2 of 3 tools (keeping full tooltip) and its switch shows it partial',
-    [await a.run(`(() => { const tag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'standup')}"] .row-tag'); return [tag?.textContent?.trim(), tag?.getAttribute('title') ?? '']; })()`),
+  same('the opened row head drops routine marks and place tag while its switch shows it partial',
+    [folders('standup').map(Boolean), await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'standup')}"] .ov-marks .tool-marks`),
+      await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'standup')}"] .row-tag`),
       await a.exists(`#${rowPart('switch', 'skills', 'standup')}.switch-partial`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'standup')}').title`)],
-    [['in 2 of 3 tools', 'Kept out of Codex. Its switch there, in the opened row, puts it back.'], true, 'standup: on in 2 of 3 tools. Click to take it out of every tool; Central Knot keeps it. Kept out of Codex.']);
+    [[true, true, false], false, false, true, 'standup: on in 2 of 3 tools. Click to take it out of every tool; Central Knot keeps it. Kept out of Codex.']);
   await opened('standup', false);
-  check('closing the row restores the full partial tag on the collapsed head', /in 2 of 3 tools · kept out of Codex/.test(await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'standup')}"]`) ?? ''));
+  same('closing the row restores Codex’s kept-out mark and the full partial tag with its tooltip on the collapsed head',
+    [await cellState(a, 'skills', 'standup', 'codex-cli'),
+      await a.run(`(() => { const tag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'standup')}"] .row-tag'); return [tag?.textContent?.trim(), tag?.getAttribute('title') ?? '']; })()`)],
+    ['kept-out', ['in 2 of 3 tools · kept out of Codex', 'Kept out of Codex. Its switch there, in the opened row, puts it back.']]);
   await a.click('#outcome-undo');
   same('its Undo puts Codex’s folder back as it was', folders('standup'), standupOn);
 
@@ -5767,13 +5772,14 @@ async function practiceFlow() {
   await opened('zz-1');
   same('an opened row and its details are one block: one background, one accent bar down both, no line under the row, under the pointer and with the focus in it', await openedRowLook(a, 'skills', 'zz-1'),
     ['pointer on the row', 'picked, accent 3px 0px 0px 0px inset', 'picked, accent 3px 0px 0px 0px inset', 'keyboard focus in the row', 'picked, accent 3px 0px 0px 0px inset']);
-  same('scrolled past an opened row, nothing of it stays in view', await a.run(`(() => {
+  same('the open head sticks at the table’s top while scrolled into its details', await a.run(`(() => {
     const row = document.querySelector('.ov-row.open[data-key="${rowPart('', 'skills', 'zz-1')}"]'), details = row.nextElementSibling, table = row.closest('.scroll'), area = table.getBoundingClientRect();
     const detailsTop = details.getBoundingClientRect().top - area.top + table.scrollTop;
     table.scrollTop = detailsTop + details.offsetHeight / 2;
-    const atTop = document.elementFromPoint(area.left + area.width / 2, area.top + 2);
-    return [table.scrollTop >= detailsTop ? 'scrolled past the row' : 'the table can’t scroll past the row', row.getBoundingClientRect().bottom < area.top + 1 && !atTop?.closest('.ov-row') ? 'the row out of view' : 'the row in view'];
-  })()`), ['scrolled past the row', 'the row out of view']);
+    const midAtTop = document.elementFromPoint(area.left + area.width / 2, area.top + 2);
+    const stuckMid = Math.abs(row.getBoundingClientRect().top - area.top) <= 1 && midAtTop?.closest('.ov-row') === row;
+    return [table.scrollTop >= detailsTop ? 'scrolled past the row' : 'the table can’t scroll past the row', stuckMid ? 'sticks in details' : 'not stuck'];
+  })()`), ['scrolled past the row', 'sticks in details']);
   await opened('zz-1', false);
   await fullSize(a);
   for (let n = 1; n <= 6; n++) rmSync(join(practice, `.claude/skills/zz-${n}`), { recursive: true, force: true });
@@ -6044,8 +6050,8 @@ async function practiceFlow() {
   await a.click(`#${rowPart('enable', 'agents', 'code-reviewer', 'codex-cli')}`);
   const openTagNow = await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'agents', 'code-reviewer')}"] .row-tag')?.textContent?.trim() ?? ''`);
   await a.click(`#${rowPart('open', 'agents', 'code-reviewer')}`);
-  same('Codex’s own switch takes Codex’s copy out, leaves the others, keeps open head compact (in 2 of 3 tools), and marks Codex as kept out on the closed row too',
-    [reviewerNow().map(text => text !== null), await cellState(a, 'agents', 'code-reviewer', 'codex-cli'), openTagNow, /kept out of Codex/.test(await agentRow('code-reviewer') ?? '')], [[true, true, false], 'kept-out', 'in 2 of 3 tools', true]);
+  same('Codex’s own switch takes Codex’s copy out, leaves the others, drops routine place tag on the open head, and restores Codex’s kept-out mark and tag on the closed row',
+    [reviewerNow().map(text => text !== null), await cellState(a, 'agents', 'code-reviewer', 'codex-cli'), openTagNow, /kept out of Codex/.test(await agentRow('code-reviewer') ?? '')], [[true, true, false], 'kept-out', '', true]);
   await a.click('#outcome-undo');
   same('its Undo puts Codex’s file back as it was', reviewerNow(), taken);
   // Delete from Central Knot is the one real delete (main.ts passes the click's `deleted` through): out of every harness and
@@ -6699,9 +6705,11 @@ async function practiceFlow() {
   const lineResult = () => a.run(`document.querySelector('[data-result="claude-cli:skill:triage"] .details-tool-result-text')?.textContent?.trim() ?? ''`);
   await a.click(wholeButton);
   for (let tries = 0; tries < 60 && !(await a.exists(lineUndo)); tries++) await wait(100);
+  const triageOffResult = await lineResult();
+  await opened('triage', false);
   check('the opened row’s button turns the plugin off through turn, with its result naming the same parts as the line before the click and Undo on Claude Code’s line',
     wholeOff() && await cellState(a, 'skills', 'triage', 'claude-cli') === 'plugin-off'
-    && (await lineResult()).startsWith('issue-tracker: turned off in Claude Code, with its 1 MCP server.'), [pluginSettingsNow(), triageLine, await lineResult()]);
+    && triageOffResult.startsWith('issue-tracker: turned off in Claude Code, with its 1 MCP server.'), [pluginSettingsNow(), triageLine, triageOffResult]);
   // The same off copy reads off with "Off, kept installed" on Claude Code's Plugins tab.
   await a.click('#nav-harnesses');
   await a.click('#harness-claude-cli');
@@ -6715,6 +6723,7 @@ async function practiceFlow() {
   await a.click(lineUndo);
   for (let tries = 0; tries < 60 && (wholeOff() || !/^Undone: issue-tracker/.test(await lineResult())); tries++) await wait(100);
   check('its line Undo turns the plugin back on there', !wholeOff() && /^Undone: issue-tracker back on in Claude Code\./.test(await lineResult()), [pluginSettingsNow(), await lineResult()]);
+  await opened('triage', false);
   // Turn the plugin off in place on Claude Code's Plugins tab: one disable command, record keeps Claude Code out, row reads Off, kept installed, header shows result with Undo on the same tab; Undo restores both.
   const tabCalls = join(scratch, 'tab-claude-calls.txt'), pluginsJson = join(practice, '.central-knot/plugins.json');
   writeFileSync(claudeStub, `#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.309 (Claude Code)" && exit 0\necho "$*" >> '${tabCalls}'\ncase "$*" in\n  "plugin disable issue-tracker@ck-test-market --scope user") printf '{"enabledPlugins":{"issue-tracker@ck-test-market":false}}' > "$HOME/.claude/settings.json" ;;\n  "plugin enable issue-tracker@ck-test-market --scope user") printf '%s' '${settingsAt}' > "$HOME/.claude/settings.json" ;;\n  *) exit 9 ;;\nesac\n`);
@@ -6855,7 +6864,8 @@ async function practiceFlow() {
   same('a plugin item’s switch that fails: its sentence names no reason; the reason is its problem line', [!!failedSwitch[1], !!failedSwitch[1] && (failedSwitch[0] ?? '').includes(failedSwitch[1].split(': ').at(-1))], [true, false]);
   await a.run(`document.querySelector('#outcome-dismiss')?.click()`); await a.settle();
   await a.click(`#${rowPart('enable', 'mcp', 'issues', 'claude-cli')}`);
-  for (let tries = 0; tries < 40 && (await cellState(a, 'mcp', 'issues', 'claude-cli')) !== 'plugin-off'; tries++) await wait(100);
+  for (let tries = 0; tries < 40 && (await a.run(`document.querySelector('#${rowPart('enable', 'mcp', 'issues', 'claude-cli')}')?.getAttribute('aria-checked')`)) !== 'false'; tries++) await wait(100);
+  await a.click(`#${rowPart('open', 'mcp', 'issues')}`);
   check('a click turns that one server off at once with Claude Code’s own switch, and the page says so, with Undo', JSON.stringify(JSON.parse(pluginSettingsNow() ?? '{}').deniedMcpServers) === '[{"serverName":"plugin:issue-tracker:issues"}]'
     && await cellState(a, 'mcp', 'issues', 'claude-cli') === 'plugin-off' && /issues is off in Claude Code\./.test(await a.text('#header') ?? '') && await a.exists('#outcome-undo-plugin'), [pluginSettingsNow(), await a.text('#header')]);
   await openKind(a, 'skills');
@@ -6866,7 +6876,8 @@ async function practiceFlow() {
   await fitsAtMinimum(a, 'a server a tool has through a plugin, opened');
   await a.shot('server-through-plugin-off');
   await a.click(`#${rowPart('enable', 'mcp', 'issues', 'claude-cli')}`);
-  for (let tries = 0; tries < 40 && (await cellState(a, 'mcp', 'issues', 'claude-cli')) !== 'plugin'; tries++) await wait(100);
+  for (let tries = 0; tries < 40 && (await a.run(`document.querySelector('#${rowPart('enable', 'mcp', 'issues', 'claude-cli')}')?.getAttribute('aria-checked')`)) !== 'true'; tries++) await wait(100);
+  await a.click(`#${rowPart('open', 'mcp', 'issues')}`);
   check('its switch turns it back on: the settings are as they were', (pluginSettingsNow() === pluginSettingsBefore || JSON.parse(pluginSettingsNow() ?? '{}').deniedMcpServers === undefined) && await cellState(a, 'mcp', 'issues', 'claude-cli') === 'plugin', pluginSettingsNow());
   await a.click('#outcome-undo-plugin');
   for (let tries = 0; tries < 40 && (await cellState(a, 'mcp', 'issues', 'claude-cli')) !== 'plugin-off'; tries++) await wait(100);
@@ -8074,8 +8085,7 @@ async function practiceFlow() {
       aboutOpen: !!row?.querySelector('.ov-name-about'),
       hasWholeDesc: !!document.querySelector('.details .details-description-whole'),
       hasCurrentLine: lines.some(line => /Has the current version/i.test(line)),
-      markTitle: document.querySelector('#${rowPart('cell', 'skills', 'standup', 'claude-cli')}')?.title ?? '',
-      marksLabelHasCurrent: /Claude Code: has the current version\./.test(row?.querySelector('.tool-marks')?.getAttribute('aria-label') ?? ''),
+      openMarksEmpty: !row?.querySelector('.ov-marks .tool-marks'),
       inEachToolMarks: document.querySelectorAll('.details .details-tools-head .info-mark').length,
       inEachToolLabel: mark?.getAttribute('aria-label') ?? null,
       inEachToolCard: card?.textContent?.trim() ?? null,
@@ -8091,22 +8101,21 @@ async function practiceFlow() {
   const armedSevenDays = (await a.text(`#${rowPart('delete-note', 'skills', 'standup')}`) ?? '').trim();
   await a.click(`#${rowPart('delete-cancel', 'skills', 'standup')}`);
   await opened('standup', false);
-  const standupClosedAgain = await a.exists(`${standupRowSel} .ov-name-about`);
-  same('opened standup row says each thing once: no row description while open (back on close), no current-version filler (mark title and aria-label keep it), one In each tool card, no versions or delete offer note, armed Delete names 7 days',
+  const standupClosedAgain = await a.run(`(() => { const row = document.querySelector(${JSON.stringify(standupRowSel)}); return [!!row?.querySelector('.ov-name-about'), document.querySelector('#${rowPart('cell', 'skills', 'standup', 'claude-cli')}')?.title ?? '', /Claude Code: has the current version\\./.test(row?.querySelector('.tool-marks')?.getAttribute('aria-label') ?? '')]; })()`);
+  same('opened standup row says each thing once: no row description or tool marks while open (both back on close), no current-version filler (closed mark title and aria-label keep it), one In each tool card, no versions or delete offer note, armed Delete names 7 days',
     [standupClosedAbout, standupMarkTitleBefore, /Claude Code: has the current version\./.test(standupMarksLabelBefore), standupOpenState, sharedCardOpens, armedSevenDays, standupClosedAgain],
     [true, 'Claude Code: has the current version.', true, {
       aboutOpen: false,
       hasWholeDesc: true,
       hasCurrentLine: false,
-      markTitle: 'Claude Code: has the current version.',
-      marksLabelHasCurrent: true,
+      openMarksEmpty: true,
       inEachToolMarks: 1,
       inEachToolLabel: 'About In each tool',
       inEachToolCard: 'Each tool it is on in gets the same folder: files as they are, scripts runnable.',
       versionsNote: false,
       deleteLabel: 'Delete…',
       deleteOfferNote: false,
-    }, true, 'Removed from Central Knot and every tool it manages. History can restore it for 7 days.', true]);
+    }, true, 'Removed from Central Knot and every tool it manages. History can restore it for 7 days.', [true, 'Claude Code: has the current version.', true]]);
   // Own-copy line stays whole, and an Off row's Codex switch still works.
   await a.click(`#${rowPart('switch', 'skills', 'standup')}`);
   const copilotOwnStandup = join(practice, '.copilot/skills/standup');
@@ -12129,7 +12138,7 @@ async function sharedCopiesFlow() {
   await openKind(a, 'skills');
   const row = `.ov-row[data-key="${rowPart('', 'skills', name)}"]`;
   const rowLineOf = tool => a.run(`[...document.querySelectorAll('.details-tool')].find(row => row.querySelector('strong')?.textContent === ${JSON.stringify(tool)})?.querySelector('.details-tool-line')?.textContent?.trim() ?? ''`);
-  const opened = async () => { if (await a.run(`document.querySelector('#${rowPart('open', 'skills', name)}')?.getAttribute('aria-expanded')`) !== 'true') await a.click(`#${rowPart('open', 'skills', name)}`); };
+  const opened = async (want = true) => { if ((await a.run(`document.querySelector('#${rowPart('open', 'skills', name)}')?.getAttribute('aria-expanded')`) === 'true') !== want) await a.click(`#${rowPart('open', 'skills', name)}`); };
   /** Copilot CLI's entry (a link, where it leads), the shared copy, Pi's own folder and Claude Code's, as they are on disk. */
   const onDisk = () => [lstatSync(join(copilot, name), { throwIfNoEntry: false })?.isSymbolicLink() ? `link:${readlinkSync(join(copilot, name))}` : existsSync(join(copilot, name, 'SKILL.md')) ? 'folder' : null,
     existsSync(join(agents, name, 'SKILL.md')), existsSync(join(pi, name, 'SKILL.md')), existsSync(join(claude, name, 'SKILL.md'))];
@@ -12143,6 +12152,7 @@ async function sharedCopiesFlow() {
   for (let tries = 0; tries < 40 && !(await switchOn(a, 'skills', name)); tries++) await wait(100);
   same('turning it on takes it in, gives Claude Code a copy, and leaves the link and the shared copy alone', onDisk(), [`link:${link}`, true, false, true]);
   check('the result says where it is on, and which tools have it another way', /opus-sol-loop is in Central Knot now, and on in Claude Code; Copilot CLI and Pi have it another way\./.test(await a.text('#header') ?? ''), await a.text('#header'));
+  await opened(false);
   same('Copilot CLI and Pi are marked as having it another way', [await cellState(a, 'skills', name, 'copilot-cli'), await cellState(a, 'skills', name, 'pi-cli')], ['another-way', 'another-way']);
   await opened();
   check('each of their lines says nothing of Central Knot’s goes there while it does', /Nothing of Central Knot’s goes there while it does\./.test(await rowLineOf('Pi')) && /Nothing of Central Knot’s goes there while it does\./.test(await rowLineOf('Copilot CLI')), [await rowLineOf('Pi'), await rowLineOf('Copilot CLI')]);
@@ -12158,7 +12168,9 @@ async function sharedCopiesFlow() {
   await a.shot('shared-take-over-armed');
   await a.click(`#${rowPart('take-over-confirm', 'skills', name, 'copilot-cli')}`);
   for (let tries = 0; tries < 40 && (onDisk()[1] || onDisk()[0] !== 'folder'); tries++) await wait(100);
+  await opened(false);
   same('confirmed, the shared copy goes, and Copilot CLI and Pi have Central Knot’s copy', [onDisk(), await cellState(a, 'skills', name, 'copilot-cli'), await cellState(a, 'skills', name, 'pi-cli')], [['folder', false, true, true], 'current', 'current']);
+  await opened();
   check('nothing staged is left in the shared folder', !readdirSync(join(home, '.agents')).some(entry => entry.startsWith('.ck-')) && !readdirSync(agents).some(entry => entry.startsWith('.ck-')), readdirSync(agents));
   await a.shot('shared-managed');
   // The installer puts the shared copy and Copilot CLI's link back in place of Central Knot's copies ("came back"): the
@@ -12169,7 +12181,9 @@ async function sharedCopiesFlow() {
   await a.click('#header-refresh');
   await wait(2200);
   await a.click('#header-refresh');
+  await opened(false);
   same('came back: still on, Copilot CLI and Pi have it another way, the link and the shared copy as the installer left them', [await switchOn(a, 'skills', name), await cellState(a, 'skills', name, 'copilot-cli'), await cellState(a, 'skills', name, 'pi-cli'), onDisk()], [true, 'another-way', 'another-way', [`link:${link}`, true, false, true]]);
+  await opened();
   await a.shot('shared-came-back');
   // Off takes out Claude Code's copy alone: Copilot CLI and Pi still read the shared copy, and the result says so, as their lines do.
   await a.click(`${row} .switch`);
@@ -12184,11 +12198,13 @@ async function sharedCopiesFlow() {
   await opened();
   const elsewhere = `Pi ${reads} Copilot CLI ${reads}`;
   same('the Off heading stays quiet without a live note', await headingSays(a, 'off'), 'Off1');
-  same('the Off row names the tools that still have it', await a.text(`${row} .row-tag`), 'another copy in Pi and Copilot CLI');
+  same('the opened Off row omits its routine place tag while details status says where the tools read it',
+    [await a.exists(`${row} .row-tag`), (await a.text('.details-status') ?? '').includes(elsewhere)], [false, true]);
+  await opened(false);
+  same('closing the Off row restores the place tag naming the tools that still have it', await a.text(`${row} .row-tag`), 'another copy in Pi and Copilot CLI');
   const tagTitle = await a.run(`document.querySelector(${JSON.stringify(`${row} .row-tag`)})?.title ?? ''`);
-  check('the Off row tag hover names the copies still read', tagTitle.includes(elsewhere), tagTitle);
-  check('the Off status says where the tools read it', (await a.text('.details-status') ?? '').includes(elsewhere), await a.text('.details-status'));
-  if (shots) { await sizeTo(a, 1280, 800); await a.shot('pi-skills-off'); await fullSize(a); }
+  check('the closed Off row tag hover names the copies still read', tagTitle.includes(elsewhere), tagTitle);
+  if (shots) { await opened(); await sizeTo(a, 1280, 800); await a.shot('pi-skills-off'); await fullSize(a); }
   await openKind(a, 'skills');
   await a.click(`${row} .switch`);
   for (let tries = 0; tries < 40 && !(await switchOn(a, 'skills', name)); tries++) await wait(100);
@@ -14663,13 +14679,19 @@ esac
   check('triage is one row on Skills, “from the plugin issue-tracker”, and Claude Code has it with the plugin', /from the plugin issue-tracker/.test(await a.text(`.ov-row[data-key="${rowPart('', 'skills', 'triage')}"]`) ?? '')
     && !(await a.exists(`.ov-row[data-key="${rowPart('', 'skills', 'issue-tracker@ck-test-market/triage')}"]`)), await a.text('.page'));
   // Under his pattern, the copy the On put in Pi is one Pi loads: the inclusion `pi config` writes follows his entries.
+  const closeTriage = async () => {
+    if ((await a.run(`document.querySelector('#${rowPart('open', 'skills', 'triage')}')?.getAttribute('aria-expanded')`)) === 'true') await a.click(`#${rowPart('open', 'skills', 'triage')}`);
+  };
+  await closeTriage();
   const offInPi = async () => (await offMarks(a, 'skills', 'triage')).includes('pi-cli');
   same('under his pattern, On let Pi load triage: the inclusion pi config writes, after his entries as they were, and no off mark for Pi', [piSkills(), await offInPi()], [[...hisList, '+skills/triage/SKILL.md'], false]);
   // As an earlier Central Knot left it, the copy there with no inclusion: the row says Pi doesn't load it, and Let Pi load it lets it in.
   writeFileSync(piSettings, `${JSON.stringify({ skills: hisList }, null, 2)}\n`);
   await a.click('#header-refresh');
+  await closeTriage();
+  const offClosed = await offInPi();
   if ((await a.run(`document.querySelector('#${rowPart('open', 'skills', 'triage')}')?.getAttribute('aria-expanded')`)) !== 'true') await a.click(`#${rowPart('open', 'skills', 'triage')}`);
-  check('with no inclusion, triage is off in Pi: its mark, its line, and Let Pi load it', await offInPi() && /Off in Pi’s settings/.test(await a.text('.details') ?? '') && await a.exists(`#${rowPart('clear-switch', 'skills', 'triage', 'pi-cli')}`), await a.text('.details'));
+  check('with no inclusion, triage is off in Pi: its mark, its line, and Let Pi load it', offClosed && /Off in Pi’s settings/.test(await a.text('.details') ?? '') && await a.exists(`#${rowPart('clear-switch', 'skills', 'triage', 'pi-cli')}`), await a.text('.details'));
   // The plugin's page counts what Pi loads: triage, which his list keeps out, is said apart.
   await a.click('#nav-plugins');
   if (!(await a.exists('#pbox-0-issue-tracker-pi-cli'))) await a.click('#popen-0-issue-tracker');
@@ -14681,6 +14703,7 @@ esac
   await openKind(a, 'skills');
   if ((await a.run(`document.querySelector('#${rowPart('open', 'skills', 'triage')}')?.getAttribute('aria-expanded')`)) !== 'true') await a.click(`#${rowPart('open', 'skills', 'triage')}`);
   await a.click(`#${rowPart('clear-switch', 'skills', 'triage', 'pi-cli')}`);
+  await closeTriage();
   same('Let Pi load it puts the inclusion back after his entries, and the mark is on', [piSkills(), await offInPi()], [[...hisList, '+skills/triage/SKILL.md'], false]);
   // A found skill his exact `-` keeps out of Pi, taken in by Add: its result says where it is on, which is not Pi.
   mkdirSync(join(home, '.claude/skills/kept-note'), { recursive: true });
@@ -26136,10 +26159,12 @@ async function libraryFlow() {
   await r3.click(`#${rowPart('add', 'skills', 'plug-row')}`);
   await r3.click(`#${rowPart('use', 'skills', 'plug-row', 'claude-cli')}`);
   await done(r3);
-  same('choosing Claude Code’s copy on the row takes plug-row in and turns Codex’s plugin skill on',
+  const plugRowOpenEmpty = !(await r3.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'plug-row')}"] .ov-marks .tool-marks`));
+  await r3.click(`#${rowPart('open', 'skills', 'plug-row')}`);
+  same('choosing Claude Code’s copy on the row takes plug-row in, drops open head marks once resolved, and turns Codex’s closed plugin skill mark on',
     [readNow(join(R3.claude, 'plug-row/SKILL.md')), readNow(join(R3.copilot, 'plug-row/SKILL.md')),
-      existsSync(join(codex3, 'plug-row')), /name = "team-pack:plug-row"[^[]*enabled = false/.test(readNow(codexToml3)), await cellState(r3, 'skills', 'plug-row', 'codex-cli')],
-    [plugRowEqual, plugRowEqual, false, false, 'plugin']);
+      existsSync(join(codex3, 'plug-row')), /name = "team-pack:plug-row"[^[]*enabled = false/.test(readNow(codexToml3)), plugRowOpenEmpty, await cellState(r3, 'skills', 'plug-row', 'codex-cli')],
+    [plugRowEqual, plugRowEqual, false, false, true, 'plugin']);
   same('no page errors, three-tool Undo and row-choice plugin checks', r3.pageErrors, []);
   await r3.quit();
 
@@ -26236,7 +26261,7 @@ async function libraryFlow() {
     line: el.querySelector('.details-tool-line')?.innerText?.trim() ?? '',
     word: el.querySelector('.tool-switch-word')?.textContent?.trim() ?? '',
     // Its hover's words, worked out as the pointer comes to it (what its click would end is its description too).
-    label: (sw => { sw?.dispatchEvent(new MouseEvent('mouseenter')); return sw?.getAttribute('title') ?? ''; })(el.querySelector('.tool-switch [role="switch"]')),
+    label: (sw => { sw?.dispatchEvent(new MouseEvent('mouseenter')); return sw?.getAttribute('title') ?? ''; })(el.querySelector('[role="switch"]')),
   }))`);
 
   o = await launch(O.data, [], O.real);
@@ -26346,10 +26371,14 @@ async function libraryFlow() {
   const openCodeSwitch = await o.run(`(() => { const line = [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label')?.textContent?.trim() === 'OpenCode');
     return !!line?.querySelector('[role="switch"]'); })()`);
   const claudeSwitchLabel = await o.run(`document.querySelector('#${rowPart('enable', 'skills', 'bench-runner', 'claude-cli')}')?.getAttribute('aria-label') ?? ''`);
-  same('skill on in Claude Code: only Claude Code gained files, short row tag says On in Claude Code · also read by OpenCode, OpenCode hides both Off switch and duplicate Another way word, On row drops bold summary while OpenCode’s line names Claude Code in short (the kept-out sentence its card), Claude Code drops the exact cardless mirror while keeping its switch aria-label, result says OpenCode reads it too, and status bar shows Everyday · changed without Row-2 profile strip',
+  const openRowTag = await o.text(`.ov-row[data-key="${rowPart('', 'skills', 'bench-runner')}"] .row-tag`);
+  await o.click(`#${rowPart('open', 'skills', 'bench-runner')}`);
+  const closedRowTag = await o.text(`.ov-row[data-key="${rowPart('', 'skills', 'bench-runner')}"] .row-tag`);
+  await o.click(`#${rowPart('open', 'skills', 'bench-runner')}`);
+  same('skill on in Claude Code: only Claude Code gained files, open head drops routine tag while closed row tag says On in Claude Code · also read by OpenCode, OpenCode hides both Off switch and duplicate Another way word, On row drops bold summary while OpenCode’s line names Claude Code in short (the kept-out sentence its card), Claude Code drops the exact cardless mirror while keeping its switch aria-label, result says OpenCode reads it too, and status bar shows Everyday · changed without Row-2 profile strip',
     [existsSync(join(O.home, '.claude/skills/bench-runner/SKILL.md')),
       claudeOnlyOthers.every(rel => JSON.stringify(skillsAfterClaude[rel]) === JSON.stringify(skillsBefore[rel])),
-      await o.text(`.ov-row[data-key="${rowPart('', 'skills', 'bench-runner')}"] .row-tag`),
+      openRowTag, closedRowTag,
       openCodeSwitch,
       await o.text('.details-status'),
       (await readToolLines(o)).find(entry => entry.tool === 'OpenCode')?.line, openCodeCard,
@@ -26359,7 +26388,7 @@ async function libraryFlow() {
       await o.exists('#header .band-profile'),
       (await o.text('#status-profile'))?.trim(),
       await o.exists(benchEnds)],
-    [true, true, 'On in Claude Code · also read by OpenCode', false, null, 'Reads Claude Code’s copy', 'Kept out of this tool, but OpenCode reads Claude Code’s copy. Keeping it out stops only a folder of Central Knot’s here.',
+    [true, true, null, 'On in Claude Code · also read by OpenCode', false, null, 'Reads Claude Code’s copy', 'Kept out of this tool, but OpenCode reads Claude Code’s copy. Keeping it out stops only a folder of Central Knot’s here.',
       '', true, 'bench-runner is on in Claude Code. OpenCode reads it too.', false, 'Everyday · changed', false]);
   const checkFitsAt860 = async (win, expected, shotName) => {
     await sizeTo(win, 860, 600);
@@ -27313,12 +27342,12 @@ async function libraryFlow() {
           g860.ord.aboutWidth > (rail ? 200 : 80), await c6.run(CUT_OFF)],
         [6, ['18px', '18px'], '1px', [24, 24], '16px', ['18px', '18px'], '1px', true, true, true, true, true, []]);
 
-      // Opened row + date/usage sort rows stay compact and in bounds.
+      // Opened row + date/usage sort rows stay compact and in bounds (open head leaves .ov-marks empty while keeping column alignment).
       await c6.click(`#${rowPart('open', 'skills', 'api-design')}`);
       const open860 = await rowBounds();
-      same(`at 860×560 (${rail ? 'rail' : 'sidebar open'}), opened 6-tool row keeps 18px marks and bounds inside viewport`,
-        [open860.ord.markSize, open860.ord.marksRightInRow, open860.ord.openInRow, open860.ord.noRowOverflow, await c6.run(CUT_OFF)],
-        [['18px', '18px'], true, true, true, []]);
+      same(`at 860×560 (${rail ? 'rail' : 'sidebar open'}), opened 6-tool row leaves .ov-marks empty, keeps chevron aligned with closed rows, and keeps bounds inside viewport`,
+        [open860.ord.markCount, open860.ord.openLeft === open860.plug.openLeft, open860.ord.openInRow, open860.ord.noRowOverflow, await c6.run(CUT_OFF)],
+        [0, true, true, true, []]);
       await c6.click(`#${rowPart('open', 'skills', 'api-design')}`);
       for (const order of ['updated', 'used']) {
         await c6.run(`(() => { const s = document.getElementById('item-order'); s.value = ${JSON.stringify(order)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -31200,8 +31229,9 @@ async function renamedSkillFlow() {
   await a.click(byId(rowPart('enable', 'skills', renamed, 'codex-cli')));
   for (let tries = 0; tries < 60 && readFileSync(config, 'utf8') === before; tries++) await wait(100);
   same('Codex’s box turns off pdf-tool with Codex’s own switch, and leaves the plugin on', readFileSync(config, 'utf8'), `${before}\n[[skills.config]]\nname = "document-tools:pdf-tool"\nenabled = false\n`);
+  await a.click(byId(rowPart('open', 'skills', renamed)));
   for (let tries = 0; tries < 60 && (await cellState(a, 'skills', renamed, 'codex-cli')) !== 'plugin-off'; tries++) await wait(100);
-  same('its Codex mark reads that switch; the plugin’s other skill is still on there', [await cellState(a, 'skills', renamed, 'codex-cli'), await cellState(a, 'skills', sheet, 'codex-cli')], ['plugin-off', 'plugin']);
+  same('its closed Codex mark reads that switch; the plugin’s other skill is still on there', [await cellState(a, 'skills', renamed, 'codex-cli'), await cellState(a, 'skills', sheet, 'codex-cli')], ['plugin-off', 'plugin']);
   same('no page errors', a.pageErrors, []);
   await a.quit();
 }
@@ -32787,14 +32817,15 @@ async function heldWholeInstallsPage() {
   await done();
   await openKind(a, 'skills');
   for (let tries = 0; tries < 50 && !(await a.exists(byId(rowPart('open', 'skills', 'triage')))); tries++) await wait(100);
+  const closedTriageMarks = [await cellState(a, 'skills', 'triage', 'claude-cli'), await cellState(a, 'skills', 'triage', 'codex-cli')];
   await a.click(byId(rowPart('open', 'skills', 'triage')));
   await sizeTo(a, 1316, 819);
   await a.settle();
   if (shots) await a.shot('held-whole-installs-row-1316');
-  same('Pi holds the first text again; Claude Code and Codex keep the second through the plugin, with their marks, and Claude Code’s whole-plugin button and Codex’s switch on the opened row',
-    [piText(), await cellState(a, 'skills', 'triage', 'claude-cli'), await cellState(a, 'skills', 'triage', 'codex-cli'),
+  same('Pi holds the first text again; Claude Code and Codex keep the second through the plugin, with their closed marks, and Claude Code’s whole-plugin button and Codex’s switch on the opened row',
+    [piText(), ...closedTriageMarks, await a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'triage')}"] .ov-marks .tool-marks`),
       await a.exists(byId(rowPart('line', 'skills', 'triage', 'claude-cli'))), await a.exists(byId(rowPart('enable', 'skills', 'triage', 'codex-cli')))],
-    [first.trim().split('\n').at(-1), 'plugin', 'plugin', true, true]);
+    [first.trim().split('\n').at(-1), 'plugin', 'plugin', false, true, true]);
   await fullSize(a);
   same('no page errors, the whole installs beside a version taken back', a.pageErrors, []);
   await a.quit();
@@ -33059,12 +33090,15 @@ async function stillLoadsFlow() {
 
   // His issues meets the plugin's in Pi: Use the plugin's takes the plugin's there, and his row counts the tools that load it.
   same('the marketplace is added', await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)}).then(result => result.problem ?? 'added')`), 'added');
-  /** His row as the Library shows it: its tags, and each tool's switch, ticked or not, with the word beside it. */
+  /** His row as the Library shows it: its closed tags (open head drops routine place tags), and each tool's switch, ticked or not, with the word beside it. */
   const rowNow = async (kind = 'mcp', key = 'issues') => {
     const opened = `#${rowPart('open', kind, key)}`;
     await openKind(a, kind);
-    if (await a.run(`document.querySelector('${opened}')?.getAttribute('aria-expanded')`) !== 'true') await a.click(opened);
-    return { tags: await a.all(`.ov-row[data-key="${rowPart('', kind, key)}"] .row-tag`),
+    if (await a.run(`document.querySelector('${opened}')?.getAttribute('aria-expanded')`) === 'true') await a.click(opened);
+    const tags = await a.all(`.ov-row[data-key="${rowPart('', kind, key)}"] .row-tag`);
+    const tagTitle = await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', kind, key)}"] .row-tag')?.title ?? null`);
+    await a.click(opened);
+    return { tags, tagTitle,
       tools: await a.all(`[id^="${rowPart('enable', kind, key)}-"]`, `[e.id.split('-${key}-')[1], e.getAttribute('aria-checked'), e.closest('.tool-switch')?.querySelector('.tool-switch-word')?.textContent]`) };
   };
   const asBefore = await rowNow();
@@ -33118,7 +33152,7 @@ async function stillLoadsFlow() {
   await a.click('#header-refresh');
   await done();
   const keptOut = await rowNow('skills', 'one');
-  const keptOutTitle = await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'one')}"] .row-tag')?.title ?? null`);
+  const keptOutTitle = keptOut.tagTitle;
   same('its row counts OpenCode, describes the reader truthfully without pointing to a removed switch, hides OpenCode’s contradictory Off switch and duplicate Another way word',
     [keptOut.tags, keptOutTitle, keptOut.tools.find(([tool]) => tool === 'opencode-cli') ?? null],
     [['in 5 of 5 tools · OpenCode has it another way'], 'OpenCode reads Claude Code’s copy.', null]);
@@ -34794,9 +34828,12 @@ async function libraryLinesFlow() {
   same('On, the same', [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('skills', 'incident-triage', 'claude-cli'))}))`),
       await label(allOf('skills', 'incident-triage', 'claude-cli')), await switchOn(a, 'skills', 'incident-triage')],
     [['switch', 'false', 'Put only incident-triage here'], 'Install', true]);
-  check('its switch’s result names only where it is on; the On row drops its bold summary; its marks say those tools get it with the plugin',
-    /incident-triage is on in Pi\./.test(await a.text('#header') ?? '') && !(await a.exists('.details-status'))
-    && await a.run(`['claude-cli', 'copilot-cli', 'codex-cli'].every(tool => document.getElementById(${JSON.stringify(rowPart('cell', 'skills', 'incident-triage'))} + '-' + tool)?.dataset.state === 'with-plugin')`), [await a.text('#header'), await a.text('.details-status')]);
+  const openResultHead = await a.text('#header'), openDetailsStatus = await a.text('.details-status');
+  await a.click(byId(rowPart('open', 'skills', 'incident-triage')));
+  const closedPluginMarks = await a.run(`['claude-cli', 'copilot-cli', 'codex-cli'].every(tool => document.getElementById(${JSON.stringify(rowPart('cell', 'skills', 'incident-triage'))} + '-' + tool)?.dataset.state === 'with-plugin')`);
+  await a.click(byId(rowPart('open', 'skills', 'incident-triage')));
+  check('its switch’s result names only where it is on; the On row drops its bold summary; its closed marks say those tools get it with the plugin',
+    /incident-triage is on in Pi\./.test(openResultHead ?? '') && !openDetailsStatus && closedPluginMarks, [openResultHead, openDetailsStatus, closedPluginMarks]);
   if (shots) for (const [width, height, rail] of [[...SMALLEST, true], [1316, 819, false], [2560, 1440, false]]) {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle');
@@ -35334,7 +35371,8 @@ async function pluginAloneFlow() {
   }
   await fitAt(860, 560, true, 'library');
   // Pictures (--shots) of the opened rows: release-notes in the Library and on Claude Code's tab, release-reviewer, an item of his own.
-  if (shots) {
+  const shotOnly = process.env.CK_SHOT_ONLY ? new Set(process.env.CK_SHOT_ONLY.split(',')) : null;
+  if (shots && !shotOnly) {
     await openedRowShots(a, 'library-plugin-row');
     await fitAt(860, 560, true, 'tab');
     await openedRowShots(a, 'tab-plugin-row');
@@ -35467,7 +35505,7 @@ async function pluginAloneFlow() {
     [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders, colsDock.tinted, colsDock.labelsWhole, colsDock.cellsWhole, await a.run(CUT_OFF)], [true, 'Whole plugin · This skill', true, ['1px'], true, true, [], []]);
   await a.click('#sidebar-toggle');
   await fullSize(a);
-  await openedRowShots(a, 'alone-copilot-before');
+  if (shots && !shotOnly) await openedRowShots(a, 'alone-copilot-before');
 
   // One click at 860×560 rail under Library Find (keyboard-focused button): release-notes alone in Copilot CLI; the plugin-only row folds into the canonical Library row, which stays ALREADY expanded (no manual reopen!),
   // with checked Copilot CLI switch, clickable /skills reload copy chip, visible line-local result + Undo (no duplicate header result!), keyboard focus moved to line Undo, and all 6 lines in view without manual scroll.
@@ -35496,7 +35534,7 @@ async function pluginAloneFlow() {
       allInView: !!list && lines.length === 6 && lines.every(el => { const r = el.getBoundingClientRect(); return r.top >= list.top - 1 && r.bottom <= list.bottom + 1; }),
     };
   })()`);
-  same('immediately after Put only at 860×560 (without scrolling), the opened row head says in 2 of 6 tools and all 6 tool lines stay in view', fitAfterPut860, { tag: 'in 2 of 6 tools', count: 6, allInView: true });
+  same('immediately after Put only at 860×560 (without scrolling), the opened row head drops its routine place tag and all 6 tool lines stay in view', fitAfterPut860, { tag: null, count: 6, allInView: true });
   const handoff = await a.run(`(() => {
     const srcGone = !document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', notes))}]');
     const destRow = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}]');
@@ -35519,7 +35557,7 @@ async function pluginAloneFlow() {
       focused: document.activeElement?.id ?? null,
     };
   })()`);
-  if (shots) await openedRowShots(a, 'put-only-result', `[data-result="copilot-cli:skill:release-notes"]`);
+  if (shots && !shotOnly) await openedRowShots(a, 'put-only-result', `[data-result="copilot-cli:skill:release-notes"]`);
   const added = Object.entries(copilotFiles()).filter(([path, is]) => copilotBefore[path] !== is).map(([path]) => path);
   same('put alone under Library Find keeps canonical row expanded without reopen, shows checked switch + clickable reload copy chip + visible line result & Undo with focus, and avoids duplicate header result',
     [added, readNow(join(home, 'copilot-calls.txt')), entry().alone, handoff],
@@ -35560,7 +35598,7 @@ async function pluginAloneFlow() {
       // Unanchored open canonical row wraps without inserting a stray leading · on its source tag.
       await a.run(`(() => { const s = document.querySelector('.ov-row.open[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}] .row-tag-source'); return s ? getComputedStyle(s, '::before').content : null; })()`)],
     [[true, true, true], ['Put all items here', 'Put all items here', 'Put all items here'], true, true, 'Whole plugin · This skill', true, true, 'none']);
-  await openedRowShots(a, 'alone-copilot-after');
+  if (shots && !shotOnly) await openedRowShots(a, 'alone-copilot-after');
   // Closed canonical row tag names ALL four confirmed-absent tools, including Codex (held by plugin, not in item.except), keeps a · separator before its source tag, and stays visibly inside 40px bounds at 860×560 sidebar open (Deliverable 2).
   await a.click(byId(rowPart('open', 'skills', 'release-notes')));
   const closedTag = await a.run(`(() => {
@@ -35607,7 +35645,7 @@ async function pluginAloneFlow() {
   await a.run(`(() => { const i = document.querySelector('#find'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await a.settle();
   await fullSize(a);
-  if (shots) await openedRowShots(a, 'alone-copilot-closed', `.ov-row[data-key="${rowPart('', 'skills', 'release-notes')}"]`);
+  if (shots && !shotOnly) await openedRowShots(a, 'alone-copilot-closed', `.ov-row[data-key="${rowPart('', 'skills', 'release-notes')}"]`);
   // Reopen and exercise line Undo by keyboard: removes standalone copy, restores plugins.json, and returns focus to a surviving enabled control in the canonical row.
   await a.click(byId(rowPart('open', 'skills', 'release-notes')));
   await until(() => a.exists(lineUndoSel));
@@ -35774,6 +35812,460 @@ async function pluginAloneFlow() {
     await measurePiHandoff(860, 528, false), { docked: false, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
   same('Pi Put only at wide 1728×520 reveals settled focused Undo inside independent #dock-scroll',
     await measurePiHandoff(1728, 520, true), { docked: true, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
+
+  // Sticky open head and column heads, lighter open head, measures, and switch word click.
+  // Seed extra Off skills below release-notes, an On own skill (code-review), a 60-line SKILL.md on release-notes across
+  // its plugin copies, and 12 distinct stored older versions so every scroll container (860×560, 1316×822, file reader,
+  // and 1316×822 docked #dock-scroll) genuinely scrolls while release-notes stays linked to release-helper.
+  const skillsRecord = join(home, '.central-knot/skills.json');
+  const seededSkills = JSON.parse(readFileSync(skillsRecord, 'utf8'));
+  for (let i = 9; i <= 20; i++) {
+    const slug = `zz-${String(i).padStart(2, '0')}`, versions = join(home, '.central-knot/items/skills', slug, 'versions');
+    const { hash } = await readTree(skill(versions, '_seed', text(slug)));
+    renameSync(join(versions, '_seed'), join(versions, hash));
+    seededSkills.items[slug] = { key: slug, name: slug, on: false, hash, versions: [{ hash, at: '2026-01-01T00:00:00.000Z', from: { how: 'found', harness: 'claude-cli' } }], except: [], applied: {}, own: {} };
+  }
+  const ownSlug = 'code-review', ownVersions = join(home, '.central-knot/items/skills', ownSlug, 'versions');
+  const ownBody = text(ownSlug, 'Checks a change for defects, regressions, and edge cases.');
+  const { hash: ownHash } = await readTree(skill(ownVersions, '_seed', ownBody));
+  renameSync(join(ownVersions, '_seed'), join(ownVersions, ownHash));
+  const ownTools = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  for (const dir of ['.claude/skills', '.copilot/skills', '.codex/skills', '.pi/agent/skills', '.config/opencode/skills', '.gemini/config/skills']) {
+    mkdirSync(join(home, dir, ownSlug), { recursive: true });
+    writeFileSync(join(home, dir, ownSlug, 'SKILL.md'), ownBody);
+  }
+  seededSkills.items[ownSlug] = { key: ownSlug, name: ownSlug, on: true, hash: ownHash, versions: [{ hash: ownHash, at: '2026-01-01T00:00:00.000Z', from: { how: 'found', harness: 'claude-cli' } }], except: [], applied: Object.fromEntries(ownTools.map(tool => [tool, ownHash])), own: {} };
+  const longBody = Array.from({ length: 60 }, (_, idx) => `Line ${idx + 1}: release note guideline for sticky reader scrolling.`).join('\n');
+  const longText = text('release-notes', longBody);
+  const longVersions = join(home, '.central-knot/items/skills/release-notes/versions');
+  const { hash: longHash } = await readTree(skill(longVersions, '_long', longText));
+  if (existsSync(join(longVersions, longHash))) rmSync(join(longVersions, '_long'), { recursive: true, force: true });
+  else renameSync(join(longVersions, '_long'), join(longVersions, longHash));
+  const rnItem = seededSkills.items['release-notes'];
+  if (rnItem) {
+    rnItem.hash = longHash;
+    if (rnItem.seen) rnItem.seen = longHash;
+    if (rnItem.versions?.[0]) rnItem.versions[0].hash = longHash;
+    else rnItem.versions = [{ hash: longHash, at: '2026-01-20T00:00:00.000Z', from: { how: 'found', harness: 'claude-cli' } }];
+    for (let v = 1; v <= 12; v++) {
+      const { hash: vh } = await readTree(skill(longVersions, `_v${v}`, text('release-notes', `${longBody}\nRevision ${v}.`)));
+      if (existsSync(join(longVersions, vh))) rmSync(join(longVersions, `_v${v}`), { recursive: true, force: true });
+      else renameSync(join(longVersions, `_v${v}`), join(longVersions, vh));
+      rnItem.versions.push({ hash: vh, at: `2026-01-${String(v + 1).padStart(2, '0')}T00:00:00.000Z`, from: { how: 'found', harness: 'claude-cli' } });
+    }
+  }
+  writeFileSync(skillsRecord, `${JSON.stringify(seededSkills, null, 2)}\n`);
+  for (const copy of [
+    inPlugin('skills/release-notes/SKILL.md'),
+    join(home, '.claude/plugins/cache/ck-test-market', plugin, '0.4.1/skills/release-notes/SKILL.md'),
+    join(home, '.copilot/installed-plugins/ck-test-market', plugin, 'skills/release-notes/SKILL.md'),
+  ]) if (existsSync(copy)) writeFileSync(copy, longText);
+  await a.click('#header-refresh');
+  await idle();
+
+  const rnKey = rowPart('', 'skills', 'release-notes');
+  const rnRowSel = `.ov-row[data-key=${JSON.stringify(rnKey)}]`;
+  const rnOpenBtn = byId(rowPart('open', 'skills', 'release-notes'));
+  const stickyShots = !!shots && (!shotOnly || shotOnly.has('opened-row-sticky'));
+  const setTheme = value => a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+  const stickyPair = async (name, setup) => {
+    if (!stickyShots) return;
+    for (const [width, height, look, rail] of [[860, 560, 'light', true], [1316, 822, 'dark', false]]) {
+      await sizeTo(a, width, height);
+      if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle');
+      await setTheme(look);
+      await setup(width, height, rail);
+      await a.settle();
+      await a.shot(`${name}-${width}-${look}`);
+    }
+    await setTheme('light');
+  };
+  const clickAtPoint = async (x, y) => {
+    await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+    await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+  };
+  const scrollRowForSticky = async (rowSel, mode) => a.run(`(() => {
+    const row = document.querySelector(${JSON.stringify(rowSel)});
+    const opened = row?.closest('.ov-opened'), list = row?.closest('.scroll'), details = row?.nextElementSibling;
+    const heads = details?.querySelector('.details-tools-head'), last = [...(details?.querySelectorAll('.details-tool') ?? [])].at(-1);
+    if (!row || !list || !details) return;
+    const lr = list.getBoundingClientRect();
+    const natTop = (opened ?? row).getBoundingClientRect().top - lr.top + list.scrollTop;
+    if (${JSON.stringify(mode)} === 'top') { list.scrollTop = Math.max(0, natTop - 8); return; }
+    if (${JSON.stringify(mode)} === 'past') {
+      const bottomOff = (opened ?? details).getBoundingClientRect().bottom - lr.top + list.scrollTop;
+      list.scrollTop = bottomOff + 40;
+      return;
+    }
+    const headsOff = heads ? heads.getBoundingClientRect().top - (opened ?? row).getBoundingClientRect().top : 40;
+    const headH = row.getBoundingClientRect().height;
+    const lastBottomOff = last ? last.getBoundingClientRect().bottom - lr.top + list.scrollTop : natTop + headH + 120;
+    list.scrollTop = Math.max(lastBottomOff - lr.height, natTop + Math.max(0, headsOff - headH) + 6);
+  })()`);
+  const stickyCheck = async (width, height, rail, where) => {
+    await sizeTo(a, width, height);
+    if ((await a.run(`document.body.classList.contains('rail')`)) !== rail) await a.click('#sidebar-toggle');
+    if (where === 'tab') { await a.click('#nav-harnesses'); await a.click('#harness-claude-cli'); await a.click('#harness-tab-skills'); }
+    else await openKind(a, 'all');
+    await until(() => a.exists(rnOpenBtn));
+    if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn);
+    await until(() => a.exists('.details .details-tool'));
+    await a.settle();
+    await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+    const result = await a.run(`(() => {
+      const row = document.querySelector(${JSON.stringify(rnRowSel)});
+      const opened = row?.closest('.ov-opened');
+      const list = row?.closest('.scroll');
+      const details = row?.nextElementSibling;
+      const heads = details?.querySelector('.details-tools-head');
+      const lines = [...(details?.querySelectorAll('.details-tool') ?? [])];
+      const last = lines.at(-1);
+      if (!row || !list || !details || !heads || !last) return { ready: false };
+      const lr = list.getBoundingClientRect();
+      const natTop = (opened ?? row).getBoundingClientRect().top - lr.top + list.scrollTop;
+      const headsOff = heads.getBoundingClientRect().top - (opened ?? row).getBoundingClientRect().top;
+      const headH = row.getBoundingClientRect().height;
+      const lastBottomOff = last.getBoundingClientRect().bottom - lr.top + list.scrollTop;
+      // Scroll until the last line's bottom meets the list's bottom (or at least past the description so both bars stick).
+      const targetScroll = Math.max(lastBottomOff - lr.height, natTop + Math.max(0, headsOff - headH) + 6);
+      list.scrollTop = targetScroll;
+      const wr = (opened ?? row).getBoundingClientRect();
+      const rr = row.getBoundingClientRect();
+      const hr = heads.getBoundingClientRect();
+      const nameRect = row.querySelector('.ov-name-text')?.getBoundingClientRect();
+      const fileRect = row.querySelector('.row-file-btn')?.getBoundingClientRect();
+      const nameCell = row.querySelector('.ov-name')?.getBoundingClientRect();
+      const overlaps = (a, b) => a.bottom > b.top + 1 && a.top < b.bottom - 1 && a.right > b.left + 1 && a.left < b.right - 1;
+      const controls = [...details.querySelectorAll('.details-tool :is(button, [role="switch"])')];
+      // Every control whose bottom lies below the heads line (i.e. in the unobscured lines area) must not intersect either sticky bar.
+      const covered = controls.filter(el => {
+        const cr = el.getBoundingClientRect();
+        return cr.height > 0 && cr.bottom > hr.bottom + 1 && cr.top < lr.bottom - 1 && (overlaps(cr, rr) || overlaps(cr, hr));
+      }).map(el => el.id || el.textContent.trim());
+      const headBg = getComputedStyle(row).backgroundColor;
+      const headsBg = getComputedStyle(heads).backgroundColor;
+      const headAtTop = Math.abs(rr.top - lr.top) <= 1;
+      const headsUnderHead = Math.abs(hr.top - rr.bottom) <= 1;
+      const nameVisible = !!(nameRect && nameCell && nameRect.top >= lr.top - 1 && nameRect.bottom <= rr.bottom + 1 && nameRect.right <= nameCell.right + 1);
+      const fileVisible = !!(fileRect && nameCell && fileRect.top >= lr.top - 1 && fileRect.bottom <= rr.bottom + 1 && fileRect.right <= nameCell.right + 1);
+      const marksEmpty = !row.querySelector('.ov-marks .tool-marks');
+      const noPlaceTag = !row.querySelector('.row-tag:not(.row-tag-source)');
+      const scrolledPastTop = wr.top < lr.top - 2;
+      // Scroll past the row's last line: the head must release and leave the list's top.
+      const wrapperBottomOff = (opened ?? details).getBoundingClientRect().bottom - lr.top + list.scrollTop;
+      list.scrollTop = wrapperBottomOff + 40;
+      const released = row.getBoundingClientRect().bottom <= lr.top + 1;
+      list.scrollTop = targetScroll;
+      return {
+        ready: true, wrapped: !!opened, headH: Math.round(headH), scrolledPastTop, headAtTop, headsUnderHead,
+        opaque: headBg !== 'rgba(0, 0, 0, 0)' && headsBg !== 'rgba(0, 0, 0, 0)',
+        covered, nameVisible, fileVisible, marksEmpty, noPlaceTag, released,
+      };
+    })()`);
+    return { ...result, cut: await a.run(CUT_OFF) };
+  };
+  for (const [width, height, rail] of [[860, 560, true], [860, 560, false], [1316, 822, false]]) {
+    for (const where of ['library', 'tab']) {
+      same(`sticky open head and column heads (${where}, ${width}×${height}, sidebar ${rail ? 'a rail' : 'open'}): head and heads stick, opaque, no in-view control covered, name and file mark visible, empty marks, no place tag, releases past last line`,
+        await stickyCheck(width, height, rail, where),
+        { ready: true, wrapped: true, headH: 40, scrolledPastTop: true, headAtTop: true, headsUnderHead: true, opaque: true, covered: [], nameVisible: true, fileVisible: true, marksEmpty: true, noPlaceTag: true, released: true, cut: [] });
+    }
+  }
+  // Pictures 1–4: library-row-top, library-row-scrolled, library-row-past, tab-row-scrolled.
+  await stickyPair('library-row-top', async () => { await openKind(a, 'all'); if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn); await until(() => a.exists('.details .details-tool')); await scrollRowForSticky(rnRowSel, 'top'); });
+  await stickyPair('library-row-scrolled', async () => { await openKind(a, 'all'); if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn); await until(() => a.exists('.details .details-tool')); await scrollRowForSticky(rnRowSel, 'scrolled'); });
+  await stickyPair('library-row-past', async () => { await openKind(a, 'all'); if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn); await until(() => a.exists('.details .details-tool')); await scrollRowForSticky(rnRowSel, 'past'); });
+  await stickyPair('tab-row-scrolled', async () => { await a.click('#nav-harnesses'); await a.click('#harness-claude-cli'); await a.click('#harness-tab-skills'); await until(() => a.exists(rnOpenBtn)); if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn); await until(() => a.exists('.details .details-tool')); await scrollRowForSticky(rnRowSel, 'scrolled'); });
+
+  // Reader open in details' place at 860×560 rail: outer scroll pins the 40px head while Back to details scrolls under it; Back focuses cleanly below sticky heads.
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await openKind(a, 'all');
+  if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn);
+  await a.click(byId(rowPart('file', 'skills', 'release-notes')));
+  await until(() => a.exists('.details-file-only .file-open-box pre.content'));
+  const readerStick = await a.run(`(() => {
+    const row = document.querySelector(${JSON.stringify(rnRowSel)});
+    const opened = row?.closest('.ov-opened');
+    const list = row?.closest('.scroll');
+    const back = document.getElementById(${JSON.stringify(rowPart('file-details', 'skills', 'release-notes'))});
+    const pre = document.querySelector('.details-file-only pre.content');
+    if (!row || !opened || !list || !back || !pre) return { ok: false };
+    const lr = list.getBoundingClientRect();
+    const natTop = opened.getBoundingClientRect().top - lr.top + list.scrollTop;
+    pre.scrollTop = 120;
+    list.scrollTop = natTop + 36;
+    const rr = row.getBoundingClientRect(), br = back.getBoundingClientRect();
+    return { ok: true, preScrolled: pre.scrollTop > 0, outerScrolled: opened.getBoundingClientRect().top < lr.top - 10, headAtTop: Math.abs(rr.top - lr.top) <= 1, backUnderHead: br.top < rr.bottom };
+  })()`);
+  same('with the file reader open in details’ place, outer scroll pins the open head at the list’s top while Back to details scrolls under it',
+    readerStick, { ok: true, preScrolled: true, outerScrolled: true, headAtTop: true, backUnderHead: true });
+  // Picture 5: library-reader-open.
+  await stickyPair('library-reader-open', async () => {
+    await a.run(`(() => { const row = document.querySelector(${JSON.stringify(rnRowSel)}), opened = row?.closest('.ov-opened'), list = row?.closest('.scroll'), pre = document.querySelector('.details-file-only pre.content'); if (opened && list) list.scrollTop = opened.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop + 36; if (pre) pre.scrollTop = 120; })()`);
+  });
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await a.run(`(() => { const row = document.querySelector(${JSON.stringify(rnRowSel)}); const opened = row?.closest('.ov-opened'); const list = row?.closest('.scroll'); if (opened && list) list.scrollTop = opened.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop; })()`);
+  await a.click(byId(rowPart('file-details', 'skills', 'release-notes')));
+  await until(() => a.exists('.details .details-tool'));
+  const afterBack = await a.run(`(() => {
+    const el = document.activeElement, list = el?.closest('.scroll'), row = document.querySelector(${JSON.stringify(rnRowSel)});
+    const lr = list?.getBoundingClientRect(), rr = row?.getBoundingClientRect(), er = el?.getBoundingClientRect();
+    return { inDetails: !!el?.closest('.details'), clearOfHead: !!(lr && rr && er && er.top >= rr.bottom - 1 && er.bottom <= lr.bottom + 1) };
+  })()`);
+  same('Back to details restores focus inside details clear below the sticky head', afterBack, { inDetails: true, clearOfHead: true });
+
+  // Docked at 1316×822 rail: actual outer scroll in #dock-scroll sticks the column-heads line at #dock-scroll's top.
+  await sizeTo(a, 1316, 822);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await until(() => a.exists('#dock-scroll .details-tools-head'));
+  const versionsToggle = byId(rowPart('versions-toggle', 'skills', 'release-notes'));
+  if (!(await a.exists('#dock-scroll .versions'))) {
+    await a.click(versionsToggle);
+    await a.settle();
+  }
+  await a.run(`(() => { const more = [...document.querySelectorAll('#dock-scroll button')].find(b => /Show \\d+ earlier version/.test(b.textContent ?? '')); more?.click(); })()`);
+  await a.settle();
+  const dockSticky = await a.run(`(() => {
+    const dock = document.getElementById('dock-scroll');
+    const heads = dock?.querySelector('.details-tools-head');
+    const head = dock?.querySelector('.details-head');
+    if (!dock || !heads) return { ok: false };
+    dock.scrollTop = 90;
+    const dr = dock.getBoundingClientRect(), hr = heads.getBoundingClientRect();
+    return {
+      ok: true,
+      canScroll: dock.scrollHeight > dock.clientHeight + 50,
+      scrolled: dock.scrollTop > 0,
+      headsAtTop: Math.abs(hr.top - dr.top) <= 1,
+      headAbove: !head || head.getBoundingClientRect().top < dr.top,
+      opaque: getComputedStyle(heads).backgroundColor !== 'rgba(0, 0, 0, 0)',
+    };
+  })()`);
+  same('at 1316×822 docked, scrolling #dock-scroll sticks the column-heads line at #dock-scroll’s top',
+    [dockSticky, await a.run(CUT_OFF)],
+    [{ ok: true, canScroll: true, scrolled: true, headsAtTop: true, headAbove: true, opaque: true }, []]);
+  // Picture 9: docked-row-scrolled.
+  if (stickyShots) {
+    for (const look of ['dark', 'light']) {
+      await setTheme(look);
+      await a.run(`(() => { const d = document.getElementById('dock-scroll'); if (d) d.scrollTop = 90; })()`);
+      await a.settle();
+      await a.shot(`docked-row-scrolled-1316-${look}`);
+    }
+    await setTheme('light');
+  }
+  if (await a.exists('#dock-scroll .versions')) await a.click(versionsToggle);
+
+  // Picture 8: library-own-row-scrolled (code-review opened and scrolled: sticky head and In each tool (?) head in view).
+  const ownRowSel = `.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', ownSlug))}]`;
+  const ownOpenBtn = byId(rowPart('open', 'skills', ownSlug));
+  await stickyPair('library-own-row-scrolled', async () => {
+    await openKind(a, 'all');
+    if (!(await a.exists(`${ownRowSel}.open`))) await a.click(ownOpenBtn);
+    await until(() => a.exists('.details .details-tool'));
+    await scrollRowForSticky(ownRowSel, 'scrolled');
+  });
+
+  // Measures at 860×560 rail: open from far down, last eligible Uninstall… question, Tab/Shift+Tab through lines, Jump to section, last-line result, concealed Undo header fallback, and switch word click.
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await openKind(a, 'all');
+  if (await a.exists(`${rnRowSel}.open`)) await a.click(rnOpenBtn);
+  if (await a.exists(`${ownRowSel}.open`)) await a.click(ownOpenBtn);
+  const farKey = rowPart('', 'skills', 'zz-18');
+  await a.run(`(() => { const l = document.querySelector('.scroll.matrix'); if (l) l.scrollTop = l.scrollHeight; })()`);
+  await a.click(byId(rowPart('open', 'skills', 'zz-18')));
+  await until(() => a.exists(`.ov-row.open[data-key=${JSON.stringify(farKey)}]`));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const farOpen = await a.run(`(() => {
+    const row = document.querySelector('.ov-row.open[data-key=${JSON.stringify(farKey)}]');
+    const list = row?.closest('.scroll'), details = row?.nextElementSibling;
+    const lr = list?.getBoundingClientRect(), rr = row?.getBoundingClientRect(), dr = details?.getBoundingClientRect();
+    return { rowInView: !!(lr && rr && rr.top >= lr.top - 1), detailsRevealed: !!(lr && dr && (dr.bottom <= lr.bottom + 1 || Math.abs(rr.top - lr.top - 8) <= 2)) };
+  })()`);
+  same('opening a row from far down the list at 860 reveals its whole details', farOpen, { rowInView: true, detailsRevealed: true });
+
+  // Open release-notes again: test Jump to section (settleSectionJump) while open.
+  await a.click(rnOpenBtn);
+  await until(() => a.exists(`${rnRowSel}.open`));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const jumpCheck = await a.run(`(() => { const j = document.querySelector('.section-jump'); return !!(j && !j.hidden && j.querySelector('#jump-off')); })()`);
+  await a.click('#jump-off');
+  await a.settle();
+  const afterJump = await a.run(`(() => {
+    const list = document.querySelector('.scroll.matrix'), off = list?.querySelector('.ov-section[data-section="off"]');
+    const row = document.querySelector(${JSON.stringify(rnRowSel)});
+    const lr = list?.getBoundingClientRect(), or = off?.getBoundingClientRect(), rr = row?.getBoundingClientRect();
+    return { landed: !!(lr && or && Math.abs(or.top - lr.top) <= 2), headReleased: !!(lr && rr && rr.bottom <= lr.top + 1) };
+  })()`);
+  same('Jump to section stays available while a row is open and lands the Off heading at the list’s top with the open head released',
+    [jumpCheck, afterJump], [true, { landed: true, headReleased: true }]);
+
+  // Scroll back to release-notes and test Tab + Shift+Tab through the lines (every focused control wholly below the heads line).
+  await a.run(`(() => {
+    const row = document.querySelector(${JSON.stringify(rnRowSel)});
+    const opened = row?.closest('.ov-opened'), list = row?.closest('.scroll');
+    const lr = list.getBoundingClientRect();
+    const natTop = (opened ?? row).getBoundingClientRect().top - lr.top + list.scrollTop;
+    list.scrollTop = natTop + 110;
+    document.getElementById(${JSON.stringify(rowPart('open', 'skills', 'release-notes'))})?.focus();
+  })()`);
+  const tabFails = [];
+  for (let step = 0; step < 18; step++) {
+    await a.press('Tab');
+    const checkStep = await a.run(`(() => {
+      const el = document.activeElement, details = document.querySelector(${JSON.stringify(rnRowSel)})?.nextElementSibling;
+      if (!el || !details?.contains(el)) return { inside: false };
+      const list = el.closest('.scroll'), lr = list.getBoundingClientRect(), er = el.getBoundingClientRect();
+      const head = el.closest('.ov-opened')?.querySelector(':scope > .ov-row.open');
+      const cols = details.querySelector('.details-tools-head');
+      const inCols = !!cols?.contains(el);
+      const topClear = (head && getComputedStyle(head).position === 'sticky' ? head.getBoundingClientRect().height : 0)
+        + (!inCols && cols && getComputedStyle(cols).position === 'sticky' ? cols.getBoundingClientRect().height : 0);
+      return { inside: true, id: el.id, ok: er.top >= lr.top + topClear - 1 && er.bottom <= lr.bottom + 1, top: Math.round(er.top), minTop: Math.round(lr.top + topClear), bottom: Math.round(er.bottom), maxBottom: Math.round(lr.bottom) };
+    })()`);
+    if (!checkStep.inside) break;
+    if (!checkStep.ok) tabFails.push({ dir: 'Tab', ...checkStep });
+  }
+  for (let step = 0; step < 14; step++) {
+    await a.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', modifiers: 8, windowsVirtualKeyCode: 9 });
+    await a.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', modifiers: 8, windowsVirtualKeyCode: 9 });
+    const checkStep = await a.run(`(() => {
+      const el = document.activeElement, details = document.querySelector(${JSON.stringify(rnRowSel)})?.nextElementSibling;
+      if (!el || !details?.contains(el)) return { inside: false };
+      const list = el.closest('.scroll'), lr = list.getBoundingClientRect(), er = el.getBoundingClientRect();
+      const head = el.closest('.ov-opened')?.querySelector(':scope > .ov-row.open');
+      const cols = details.querySelector('.details-tools-head');
+      const inCols = !!cols?.contains(el);
+      const topClear = (head && getComputedStyle(head).position === 'sticky' ? head.getBoundingClientRect().height : 0)
+        + (!inCols && cols && getComputedStyle(cols).position === 'sticky' ? cols.getBoundingClientRect().height : 0);
+      return { inside: true, id: el.id, ok: er.top >= lr.top + topClear - 1 && er.bottom <= lr.bottom + 1, top: Math.round(er.top), minTop: Math.round(lr.top + topClear) };
+    })()`);
+    if (!checkStep.inside) break;
+    if (!checkStep.ok) tabFails.push({ dir: 'Shift+Tab', ...checkStep });
+  }
+  same('Tab and Shift+Tab through the opened row’s lines keep every focused control wholly in view below the sticky heads', tabFails, []);
+
+  // Last eligible Uninstall… line (Copilot CLI): open its question, verify Cancel is wholly in view below sticky heads, then uninstall so Copilot CLI returns to Put only Off switch.
+  const copilotUninstall = byId(rowPart('uninstall', 'skills', 'release-notes', 'copilot-cli'));
+  const copilotCancel = byId(`${rowPart('uninstall', 'skills', 'release-notes', 'copilot-cli')}-cancel`);
+  const copilotConfirm = byId(`${rowPart('uninstall', 'skills', 'release-notes', 'copilot-cli')}-confirm`);
+  await until(() => a.exists(`${copilotUninstall}:not([disabled])`));
+  await a.click(copilotUninstall);
+  await until(() => a.exists(copilotCancel));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const uninstallGeom = await a.run(`(() => {
+    const cancel = document.querySelector(${JSON.stringify(copilotCancel)}), ask = cancel?.closest('.uninstall-ask');
+    const list = ask?.closest('.scroll'), head = ask?.closest('.ov-opened')?.querySelector(':scope > .ov-row.open');
+    const cols = ask?.closest('.details')?.querySelector('.details-tools-head');
+    if (!cancel || !ask || !list) return { ok: false };
+    const lr = list.getBoundingClientRect(), cr = cancel.getBoundingClientRect(), ar = ask.getBoundingClientRect();
+    const clear = (head ? head.getBoundingClientRect().height : 0) + (cols ? cols.getBoundingClientRect().height : 0);
+    return { ok: cr.top >= lr.top + clear - 1 && cr.bottom <= lr.bottom + 1 && ar.top >= lr.top + clear - 1 && ar.bottom <= lr.bottom + 1 };
+  })()`);
+  same('Uninstall… on the last eligible line opens with Cancel wholly in view and clear below the sticky heads', uninstallGeom, { ok: true });
+  // Picture 6: library-uninstall-ask-last-line.
+  await stickyPair('library-uninstall-ask-last-line', async () => { await scrollRowForSticky(rnRowSel, 'scrolled'); });
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await until(() => a.exists(`${copilotConfirm}:not([disabled])`));
+  await a.click(copilotConfirm);
+  await until(() => !readNow(join(home, '.copilot/config.json')).includes(`"${plugin}"`), 300);
+  await idle();
+
+  // Last line (Antigravity) result wholly in view below sticky heads.
+  const agyAll = allOf('skills', 'release-notes', 'antigravity-cli');
+  const agyUndo = byId(rowPart('line-undo', 'skills', 'release-notes', 'antigravity-cli'));
+  await until(() => a.exists(`${agyAll}:not([disabled])`));
+  await a.run(`document.querySelector(${JSON.stringify(agyAll)}).focus()`);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => a.exists(agyUndo), 200);
+  await idle();
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const lastLineResult = await a.run(`(() => {
+    const res = document.querySelector('[data-result="antigravity-cli:skill:release-notes"]');
+    const undo = document.querySelector(${JSON.stringify(agyUndo)});
+    const list = res?.closest('.scroll'), head = res?.closest('.ov-opened')?.querySelector(':scope > .ov-row.open');
+    const cols = res?.closest('.details')?.querySelector('.details-tools-head');
+    if (!res || !undo || !list) return { ok: false };
+    const lr = list.getBoundingClientRect(), rr = res.getBoundingClientRect(), ur = undo.getBoundingClientRect();
+    const clear = (head ? head.getBoundingClientRect().height : 0) + (cols ? cols.getBoundingClientRect().height : 0);
+    return { ok: rr.top >= lr.top + clear - 1 && rr.bottom <= lr.bottom + 1 && ur.top >= lr.top + clear - 1 && ur.bottom <= lr.bottom + 1, focused: document.activeElement?.id === undo.id };
+  })()`);
+  same('a line’s result on the last line (Antigravity) is wholly in view below the sticky heads with Undo focused', lastLineResult, { ok: true, focused: true });
+  // Picture 7: library-line-result.
+  await stickyPair('library-line-result', async () => { await scrollRowForSticky(rnRowSel, 'scrolled'); });
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+
+  // Concealed Undo behind the sticky heads: scroll Antigravity's line result behind the ~67px sticky heads (still below list.top!) and trigger Undo; inSight must reject it and show the header fallback.
+  await a.run(`(() => {
+    const res = document.querySelector('[data-result="antigravity-cli:skill:release-notes"]');
+    const list = res.closest('.scroll'), lr = list.getBoundingClientRect(), rr = res.getBoundingClientRect();
+    list.scrollTop += rr.top - (lr.top + 8);
+    document.querySelector(${JSON.stringify(agyUndo)})?.click();
+  })()`);
+  await until(() => a.exists('#header .band-text'), 200);
+  await idle();
+  same('an Undo whose line is concealed behind the sticky heads falls back to the header instead of hiding under them',
+    [await a.exists('#header .band-text'), await a.exists('[data-result="antigravity-cli:skill:release-notes"]')], [true, false]);
+  await a.click('#outcome-dismiss').catch(() => {});
+
+  // Switch word click: real pointer click on Off beside Copilot CLI's Put only switch puts release-notes in Copilot CLI; disabled does nothing; static With plugin word toggles nothing.
+  const copilotPut = act('skills', 'release-notes', 'copilot-cli');
+  await until(() => a.exists(`${copilotPut}:not([disabled])`));
+  await a.run(`(() => { const row = document.querySelector(${JSON.stringify(rnRowSel)}), list = row.closest('.scroll'), o = row.closest('.ov-opened') ?? row; list.scrollTop = o.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop; })()`);
+  await a.settle();
+  const wordHit = await a.run(`(() => {
+    const btn = document.querySelector(${JSON.stringify(copilotPut)});
+    const word = btn?.querySelector('.tool-switch-word');
+    const track = btn?.querySelector('.switch-track');
+    if (!btn || !word || !track) return null;
+    const r = word.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), wordCursor: getComputedStyle(word).cursor, trackCursor: getComputedStyle(track).cursor, ariaHidden: word.getAttribute('aria-hidden') };
+  })()`);
+  check('Copilot CLI’s Put only word sits inside the switch button with pointer cursor and aria-hidden',
+    !!wordHit && wordHit.wordCursor === 'pointer' && wordHit.trackCursor === 'pointer' && wordHit.ariaHidden === 'true', wordHit);
+  if (wordHit) await clickAtPoint(wordHit.x, wordHit.y);
+  await until(() => existsSync(standalone), 200);
+  await idle();
+  same('clicking the Off word beside Copilot CLI’s Put only switch puts release-notes in Copilot CLI', existsSync(standalone), true);
+  await a.click(byId(rowPart('line-undo', 'skills', 'release-notes', 'copilot-cli')));
+  await until(() => !existsSync(standalone), 200);
+  await idle();
+
+  // Disabled word click (Select mode): cursor not-allowed, clicking Off word does nothing.
+  await a.click('#library-select');
+  await a.settle();
+  const disabledWord = await a.run(`(() => {
+    const btn = document.querySelector(${JSON.stringify(copilotPut)});
+    const word = btn?.querySelector('.tool-switch-word');
+    if (!btn || !word) return null;
+    const r = word.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), disabled: btn.disabled, cursor: getComputedStyle(word).cursor };
+  })()`);
+  if (disabledWord) await clickAtPoint(disabledWord.x, disabledWord.y);
+  await a.settle();
+  same('clicking the Off word of a disabled switch does nothing', [disabledWord?.disabled, disabledWord?.cursor, existsSync(standalone)], [true, 'not-allowed', false]);
+  await a.click('#library-select');
+  await a.settle();
+
+  // Static word on a line with no switch (Claude Code's With plugin): not a switch, clicking it writes nothing.
+  const staticWord = await a.run(`(() => {
+    const mark = document.querySelector(${JSON.stringify(byId(rowPart('line-scope', 'skills', 'release-notes', 'claude-cli')))});
+    if (!mark) return null;
+    const r = mark.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), role: mark.getAttribute('role'), text: mark.textContent.trim() };
+  })()`);
+  const recordStaticBefore = readNow(record);
+  if (staticWord) await clickAtPoint(staticWord.x, staticWord.y);
+  await a.settle();
+  await a.press('Escape');
+  same('clicking the static With plugin word of a line with no switch does not act as a switch', [staticWord?.role, staticWord?.text, readNow(record) === recordStaticBefore], [null, 'With plugin', true]);
+
   await fullSize(a);
   same('no page errors, putting one item alone in Copilot CLI and Codex', a.pageErrors, []);
   await a.quit();
@@ -36859,13 +37351,14 @@ async function skillFileFlow() {
     await a.click(reviewBtn);
     await until(() => a.exists(`#${rowPart('files', 'skills', 'code-review')}`));
     same('expanded row file reader also offers Open in Files', await a.text(`#${rowPart('files', 'skills', 'code-review')}`), 'Open in Files');
-    // At 860×560 rail: scrolling the parent .ov-row off top still shows BOTH < Back to details AND the item name beside active SKILL.md tab.
+    // At 860×560 rail: scrolling the wrapper past top pins the sticky .ov-row head at top while showing Back to details and the item name beside active SKILL.md tab.
     await sizeTo(a, ...SMALLEST);
     if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
     const scrolledInline = await a.run(`(() => {
       const row = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]');
+      const opened = row.closest('.ov-opened');
       const scroller = row.closest('.scroll');
-      scroller.scrollTop = row.offsetTop + row.offsetHeight + 4;
+      scroller.scrollTop = (opened ?? row).offsetTop + row.offsetHeight + 4;
       const area = scroller.getBoundingClientRect();
       const rowBox = row.getBoundingClientRect();
       const back = document.querySelector('#${rowPart('file-details', 'skills', 'code-review')}')?.getBoundingClientRect();
@@ -36873,15 +37366,16 @@ async function skillFileFlow() {
       const itemBox = item?.getBoundingClientRect();
       const tab = document.querySelector('.file-open-box .file-tab[aria-selected="true"]');
       return {
-        parentOffTop: rowBox.bottom <= area.top + 2,
+        wrapperPastTop: !!opened && opened.getBoundingClientRect().top < area.top - 10,
+        headPinnedAtTop: Math.abs(rowBox.top - area.top) <= 1,
         backVisible: !!back && back.top >= area.top - 1 && back.bottom <= area.bottom + 1,
         itemName: item?.textContent?.trim() ?? null,
         itemVisible: !!itemBox && itemBox.top >= area.top - 1 && itemBox.bottom <= area.bottom + 1,
         activeTab: tab?.textContent?.trim() ?? null,
       };
     })()`);
-    same('at 860×560 rail, expanded inline reader keeps Back to details and code-review beside SKILL.md when parent row scrolls off top',
-      scrolledInline, { parentOffTop: true, backVisible: true, itemName: 'code-review', itemVisible: true, activeTab: 'SKILL.md' });
+    same('at 860×560 rail, expanded inline reader pins the sticky open head at top when scrolled past while keeping Back to details and code-review beside SKILL.md',
+      scrolledInline, { wrapperPastTop: true, headPinnedAtTop: true, backVisible: true, itemName: 'code-review', itemVisible: true, activeTab: 'SKILL.md' });
 
     // The Library's Skills count with no Find, Filter or From: the Files view's toggle counts its list against it.
     const librarySkills = await a.run(`(() => ({ count: document.querySelector('#library-kind-skills .kind-seg-count')?.textContent?.trim() ?? null,

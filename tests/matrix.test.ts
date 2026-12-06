@@ -3668,11 +3668,14 @@ test('W13: libraryHarnessSwitch hides contradictory Off switch for observed Open
   // toolSwitch itself is preserved unchanged.
   assert.equal(toolSwitch({ ...benchFact, hashes: { 'claude-cli': 'h-bench-runner' } }, benchItem, 'opencode-cli'), 'switch');
 
-  // Open bench-runner: OpenCode has no switch and no duplicate "Another way" state word (line already says Reads Claude Code's copy).
-  findById(libraryTable() as unknown as FakeNode, 'open-skills-bench-runner')!.click();
+  // Closed bench-runner shows "On in Claude Code · also read by OpenCode"; opened, it drops the routine place tag (the tool lines show both), OpenCode has no switch and no duplicate "Another way" state word (line already says Reads Claude Code's copy).
+  const closedTree = libraryTable() as unknown as FakeNode;
+  const closedBench = findAll(closedTree, el => el.attrs['data-key'] === 'skills-bench-runner')[0]!;
+  assert.equal(textOf(findNode(closedBench, el => el.classList.contains('row-tag'))), 'On in Claude Code · also read by OpenCode');
+  findById(closedTree, 'open-skills-bench-runner')!.click();
   const openTree = libraryTable() as unknown as FakeNode;
   const benchRow = findAll(openTree, el => el.attrs['data-key'] === 'skills-bench-runner')[0]!;
-  assert.equal(textOf(findNode(benchRow, el => el.classList.contains('row-tag'))), 'On in Claude Code · also read by OpenCode');
+  assert.equal(findNode(benchRow, el => el.classList.contains('row-tag')), undefined);
   assert.equal(findById(openTree, 'enable-skills-bench-runner-opencode-cli'), undefined, 'no contradictory Off switch for observed OpenCode reader');
   const openCodeTool = findAll(openTree, el => el.classList.contains('details-tool'))
     .find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'OpenCode')!;
@@ -5270,27 +5273,28 @@ test('opened plugin skill and agent: single-item placement an Off switch under T
     assert.equal(copilotCtrl.attrs['aria-label'], 'Put only release-notes here');
     assert.equal(copilotCtrl.attrs.title, 'Puts only release-notes into Copilot CLI, following release-helper.');
     assert.equal(copilotCtrl.attrs['aria-description'], 'Puts only release-notes into Copilot CLI, following release-helper.');
-    assert.equal(copilotCtrl.parent?.attrs.title, 'Puts only release-notes into Copilot CLI, following release-helper.', 'Library single-item span.tool-switch carries placement title so hovering Off shows tooltip');
+    assert.equal(copilotCtrl.classList.contains('tool-switch'), true, 'Library single-item button.tool-switch holds both word and track so hovering Off shows tooltip');
+    assert.equal(textOf(findNode(copilotCtrl, el => el.classList.contains('tool-switch-word'))!), 'Off');
     const copilotLine = findAll(tree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
     assert.equal(textOf(findNode(copilotLine, el => el.classList.contains('details-tool-line'))!), '');
     assert.equal(textOf(findById(cellOf(copilotLine, 'whole')!, `line-all-${skillRowId}-copilot-cli`)!), 'Install');
 
-    // Select mode preserves the disabled reason on the placement switch and its span.tool-switch wrapper.
+    // Select mode preserves the disabled reason on the native button.tool-switch holding both word and track.
     startSelecting();
     const selSwitch = findById(libraryTable() as unknown as FakeNode, `line-${skillRowId}-copilot-cli`)!;
     assert.equal(selSwitch.hasAttribute('disabled'), true);
     assert.equal(selSwitch.attrs['aria-label'], 'Put only release-notes here');
     assert.equal(selSwitch.attrs.title, 'Done ends selecting');
-    assert.equal(selSwitch.parent?.attrs.title, 'Done ends selecting', 'disabled Library span.tool-switch follows whyOff override');
+    assert.equal(selSwitch.classList.contains('tool-switch'), true, 'disabled Library button.tool-switch carries whyOff directly for both word and track');
     stopSelecting();
 
-    // On Claude Code's tab Copilot CLI's line acts as in the Library, on Copilot CLI alone: its Put only switch (titled on itself, its
-    // wrapper without the Library's hover), and Install under Whole plugin.
+    // On Claude Code's tab Copilot CLI's line acts as in the Library, on Copilot CLI alone: its Put only switch (native button.tool-switch titled on itself), and Install under Whole plugin.
     Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 202 });
     findById(itemsTable('skills', 'claude-cli') as unknown as FakeNode, `open-${skillRowId}`)!.click();
     const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
     const tabPut = findById(tabTree, `line-${skillRowId}-copilot-cli`)!;
-    assert.deepEqual([tabPut.attrs.role, tabPut.attrs.title, tabPut.parent?.attrs.title], ['switch', 'Puts only release-notes into Copilot CLI, following release-helper.', undefined]);
+    assert.deepEqual([tabPut.attrs.role, tabPut.classList.contains('tool-switch'), tabPut.attrs.title, tabPut.parent?.attrs.title],
+      ['switch', true, 'Puts only release-notes into Copilot CLI, following release-helper.', undefined]);
     const tabCopilotLine = findAll(tabTree, el => el.classList.contains('details-tool')).find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === 'Copilot CLI')!;
     assert.deepEqual([textOf(findNode(tabCopilotLine, el => el.classList.contains('details-tool-line'))!), textOf(findById(tabCopilotLine, `line-all-${skillRowId}-copilot-cli`)!)],
       ['', 'Install']);
@@ -5889,7 +5893,7 @@ test('W16 R1: plugin row In each tool card, Claude Code explanation on Uninstall
   Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 215, outcome: undefined, busy: undefined });
   openKind('skills');
   try {
-    // 1. Item 8: closed partial row shows "in 2 of 5 tools · kept out of Codex, Pi and OpenCode"; opened row shows "in 2 of 5 tools" while keeping tooltip.
+    // 1. Closed partial row shows "in 2 of 5 tools · kept out of Codex, Pi and OpenCode"; opened row drops routine place tag and tool marks while its tool lines are shown, and restores both when closed.
     const closedTree = libraryTable() as unknown as FakeNode;
     const closedPartial = findAll(closedTree, el => el.attrs['data-key'] === 'skills-partial')[0]!;
     const closedTag = findNode(closedPartial, el => el.classList.contains('row-tag'))!;
@@ -5897,9 +5901,14 @@ test('W16 R1: plugin row In each tool card, Claude Code explanation on Uninstall
     findById(closedTree, 'open-skills-partial')!.click();
     const openedTree = libraryTable() as unknown as FakeNode;
     const openedPartial = findAll(openedTree, el => el.attrs['data-key'] === 'skills-partial')[0]!;
-    const openedTag = findNode(openedPartial, el => el.classList.contains('row-tag'))!;
-    assert.equal(textOf(openedTag), 'in 2 of 5 tools');
-    assert.equal(openedTag.attrs.title, closedTag.attrs.title);
+    assert.equal(findNode(openedPartial, el => el.classList.contains('row-tag')), undefined);
+    assert.equal(findNode(openedPartial, el => el.classList.contains('ov-marks'))?.children.length, 0);
+    findById(openedTree, 'open-skills-partial')!.click();
+    const reclosedTree = libraryTable() as unknown as FakeNode;
+    const reclosedPartial = findAll(reclosedTree, el => el.attrs['data-key'] === 'skills-partial')[0]!;
+    const reclosedTag = findNode(reclosedPartial, el => el.classList.contains('row-tag'))!;
+    assert.equal(textOf(reclosedTag), 'in 2 of 5 tools · kept out of Codex, Pi and OpenCode');
+    assert.equal(reclosedTag.attrs.title, closedTag.attrs.title);
 
     // 2. Items 1, 2, 4 (usage in words), 5 (Plugin off on an off whole-plugin install):
     const skillRowId = 'skills-release-helper@team/release-notes';
@@ -8056,6 +8065,8 @@ test('an opened row is revealed never upward and not after it closed; an untouch
           under.offsetHeight = geom.underH;
           under.rect = { top: y + geom.rowH, bottom: y + geom.rowH + geom.underH, height: geom.underH };
         }
+        const opened = row.parent?.classList.contains('ov-opened') ? row.parent : null;
+        if (opened) opened.rect = { top: y, bottom: y + geom.rowH + (under ? geom.underH : 0), height: geom.rowH + (under ? geom.underH : 0) };
       }
     };
     // Mimic renderer.ts: replace page tree, runAfterLayout() while new scroller is at 0, then restore saved scrollTop.
@@ -8174,7 +8185,7 @@ test('an opened row is revealed never upward and not after it closed; an untouch
       redrawLikeRenderer(0);
       showRow('skills', 'release-helper@team/release-notes');
       const linked = drawnTree!.querySelector(`.ov-row[data-key="${id}"]`)!;
-      linked.scrollIntoView = () => { drawnTree!.querySelector('.scroll')!.scrollTop = 100; applyLayout(drawnTree!, 100); };
+      (linked.parent?.classList.contains('ov-opened') ? linked.parent : linked).scrollIntoView = () => { drawnTree!.querySelector('.scroll')!.scrollTop = 100; applyLayout(drawnTree!, 100); };
       flushFrames();
       assert.equal(listTop(), 100, 'the link scrolls its row up the list');
       geom.mainW = 804; geom.mainH = 500; geom.listH = 352;
@@ -8818,6 +8829,576 @@ test('a Whole plugin box with a verb is named by it first: its accessible name h
     for (const [tool, verb] of [['copilot-cli', 'Install'], ['pi-cli', 'Put all items here']] as const) {
       const box = findById(tree, `line-all-${RH_NOTES}-${tool}`)!;
       assert.deepEqual([textOf(box), box.attrs['aria-label']], [verb, `${verb}. ${box.attrs.title}`], tool);
+    }
+  });
+});
+
+// ---------- Opened row wrapper, lighter open head, clickable switch word, and unobscured inSight ----------
+
+test('opened rows under their row wrap head and details (or file) in div.ov-opened[role="none"]; docked, closed and standalone file rows do not', async () => {
+  await withReleaseHelper(async () => {
+    const partial = makeFact('partial', {
+      on: true,
+      copies: { 'claude-cli': makeCopy('partial'), 'copilot-cli': makeCopy('partial') },
+    });
+    const differs = makeFact('clash', {
+      on: false,
+      copies: { 'claude-cli': makeCopy('clash', 'a'), 'copilot-cli': makeCopy('clash', 'b') },
+      takeInAnswers: { click: { wait: 'choice' }, rule: { wait: 'choice' } },
+    });
+    const blocked = makeFact('blocked', {
+      on: false,
+      copies: {},
+      cannot: { 'claude-cli': 'Invalid name.' },
+    });
+    releaseHelper({
+      skills: [partial, differs, blocked],
+      library: { partial: makeItem('partial', true, ['codex-cli', 'pi-cli', 'opencode-cli']) },
+    });
+    const prevWide = state.wide;
+    try {
+      state.wide = false;
+      Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 990, outcome: undefined, busy: undefined });
+      openKind('all');
+      const draw = () => libraryTable() as unknown as FakeNode;
+      const rowOf = (tree: FakeNode, key: string) => findNode(tree, el => el.classList.contains('ov-row') && el.attrs['data-key'] === key)!;
+      const marksOf = (rowEl: FakeNode) => findNode(rowEl, el => el.classList.contains('ov-marks'))!;
+
+      // Closed rows are not wrapped and keep tool marks + place tag.
+      const closed = draw();
+      assert.equal(findAll(closed, el => el.classList.contains('ov-opened')).length, 0);
+      assert.equal(findAll(marksOf(rowOf(closed, 'skills-partial')), el => el.classList.contains('tool-marks')).length, 1);
+      assert.equal(textOf(findNode(rowOf(closed, 'skills-partial'), el => el.classList.contains('row-tag'))!), 'in 2 of 5 tools · kept out of Codex, Pi and OpenCode');
+
+      // Opened library item under its row: wrapped in div.ov-opened[role="none"] with empty .ov-marks cell and no routine place tag.
+      findById(closed, 'open-skills-partial')!.click();
+      const openItem = draw();
+      const partialRow = rowOf(openItem, 'skills-partial');
+      assert.equal(partialRow.parent?.classList.contains('ov-opened'), true);
+      assert.equal(partialRow.parent?.attrs.role, 'none');
+      assert.equal(partialRow.parent?.children.length, 2);
+      assert.equal((partialRow.parent?.children[1] as FakeNode).classList.contains('details'), true);
+      assert.equal(marksOf(partialRow).children.filter(Boolean).length, 0, 'open head keeps .ov-marks cell empty');
+      assert.equal(findNode(partialRow, el => el.classList.contains('row-tag')), undefined, 'open head drops routine place tag');
+
+      // Closing restores marks and place tag and unwraps.
+      findById(openItem, 'open-skills-partial')!.click();
+      const reclosed = draw();
+      assert.equal(findAll(reclosed, el => el.classList.contains('ov-opened')).length, 0);
+      assert.equal(findAll(marksOf(rowOf(reclosed, 'skills-partial')), el => el.classList.contains('tool-marks')).length, 1);
+      assert.equal(textOf(findNode(rowOf(reclosed, 'skills-partial'), el => el.classList.contains('row-tag'))!), 'in 2 of 5 tools · kept out of Codex, Pi and OpenCode');
+
+      // Standalone file opened from a closed row is NOT wrapped.
+      findById(reclosed, 'file-skills-partial')!.click();
+      const standaloneFile = draw();
+      assert.equal(findAll(standaloneFile, el => el.classList.contains('ov-opened')).length, 0);
+      assert.equal(findAll(marksOf(rowOf(standaloneFile, 'skills-partial')), el => el.classList.contains('tool-marks')).length, 1);
+      findById(standaloneFile, 'file-skills-partial')!.click();
+
+      // Opened row with file in details' place: wrapped in div.ov-opened holding [.ov-row.open.ov-file-anchored, .details.details-file-only], keeping marks and place tag.
+      findById(draw(), 'open-skills-partial')!.click();
+      findById(draw(), 'file-skills-partial')!.click();
+      const fileInRow = draw();
+      const fileRow = rowOf(fileInRow, 'skills-partial');
+      assert.equal(fileRow.parent?.classList.contains('ov-opened'), true);
+      assert.equal((fileRow.parent?.children[1] as FakeNode).classList.contains('details-file-only'), true);
+      assert.equal(findAll(marksOf(fileRow), el => el.classList.contains('tool-marks')).length, 1, 'file-in-details keeps marks');
+      assert.ok(findNode(fileRow, el => el.classList.contains('row-tag')), 'file-in-details keeps place tag');
+
+      // Opened plugin row under its row: wrapped in div.ov-opened, empty .ov-marks cell, plugin tag link kept.
+      findById(draw(), `open-${RH_NOTES}`)!.click();
+      const openPlugin = draw();
+      const pluginRow = rowOf(openPlugin, RH_NOTES);
+      assert.equal(pluginRow.parent?.classList.contains('ov-opened'), true);
+      assert.equal(pluginRow.parent?.attrs.role, 'none');
+      assert.equal((pluginRow.parent?.children[1] as FakeNode).classList.contains('details-plugin'), true);
+      assert.equal(marksOf(pluginRow).children.filter(Boolean).length, 0);
+      assert.equal(findById(pluginRow, `open-whole-${RH_NOTES}`)?.tag, 'button');
+
+      // Docked open row (state.wide = true): NOT wrapped in div.ov-opened; still drops marks/place tag while details are shown.
+      state.wide = true;
+      const dockedTree = draw();
+      assert.equal(findAll(dockedTree, el => el.classList.contains('ov-opened')).length, 0);
+      assert.equal(marksOf(rowOf(dockedTree, RH_NOTES)).children.filter(Boolean).length, 0);
+      state.wide = false;
+
+      // Copy chooser row: wrapped under its row, keeps div.ov-marks, copies differ, and place tag (no tool lines below to repeat them).
+      findById(draw(), 'open-skills-clash')!.click();
+      const chooserTree = draw();
+      const clashRow = rowOf(chooserTree, 'skills-clash');
+      assert.equal(clashRow.parent?.classList.contains('ov-opened'), true);
+      assert.equal(findAll(marksOf(clashRow), el => el.classList.contains('tool-marks')).length, 1, 'copy chooser keeps tool marks');
+      assert.equal(textOf(findById(clashRow, 'decide-skills-clash')!), 'copies differ');
+
+      // Found row that can't be added (empty status line): keeps "can’t be added" warning tag in the open head.
+      findById(draw(), 'open-skills-blocked')!.click();
+      const blockedTree = draw();
+      const blockedRow = rowOf(blockedTree, 'skills-blocked');
+      assert.equal(textOf(findNode(blockedRow, el => el.classList.contains('row-tag-warn'))!), 'can’t be added');
+      assert.equal(marksOf(blockedRow).children.filter(Boolean).length, 0);
+    } finally { state.wide = prevWide; }
+  });
+});
+
+test('open head on a non-Claude tool tab preserves Off reader forecasts absent from tool lines and drops ones already on the line', async () => {
+  await withReleaseHelper(async () => {
+    const plainOff = makeFact('plain-off', { on: false, readBy: { 'codex-cli': ['opencode-cli'] } });
+    const ownCopyOff = makeFact('own-off', { on: false, copies: { 'codex-cli': makeCopy('own-off') }, readBy: { 'codex-cli': ['opencode-cli'] } });
+    const pluginOff = makeFact('plug-off', { on: false, fromSource: { link: pluginLink('release-helper', 'team') }, readBy: { 'codex-cli': ['opencode-cli'] } });
+    releaseHelper({
+      alone: { 'codex-cli': ['skill:plug-off'] },
+      skills: [plainOff, ownCopyOff, pluginOff],
+      library: {
+        'plain-off': makeItem('plain-off', false),
+        'own-off': makeItem('own-off', false),
+        'plug-off': { ...makeItem('plug-off', false), source: 'rh-id' },
+      },
+    });
+    const tagsOf = (tree: FakeNode, key: string) => findAll(findNode(tree, el => el.classList.contains('ov-row') && el.attrs['data-key'] === key)!, el => el.classList.contains('row-tag') && !el.classList.contains('row-tag-source')).map(textOf);
+
+    const openPlain = await openedIn('skills-plain-off', { tool: 'codex-cli', kind: 'skills' });
+    assert.deepEqual(tagsOf(openPlain, 'skills-plain-off'), [], 'plain Off line already prints If on, OpenCode reads it too');
+
+    const openOwn = await openedIn('skills-own-off', { tool: 'codex-cli', kind: 'skills' });
+    assert.deepEqual(tagsOf(openOwn, 'skills-own-off'), ['If on, OpenCode reads it too'], 'own-copy Off line omits reader forecast so open head keeps it');
+
+    const openPlug = await openedIn('skills-plug-off', { tool: 'codex-cli', kind: 'skills' });
+    assert.deepEqual(tagsOf(openPlug, 'skills-plug-off'), ['If on, OpenCode reads it too'], 'plugin-linked Off line omits reader forecast so open head keeps it');
+  });
+});
+
+test('all four switch sites (pluginItemSwitch, Put only, libraryHarnessSwitch On/Off, and Files view) put the aria-hidden word inside the native button while static info marks stay unchanged', async () => {
+  await withReleaseHelper(async () => {
+    const ownOn = makeFact('own-on', { on: true, copies: { 'claude-cli': makeCopy('own-on'), 'codex-cli': makeCopy('own-on') } });
+    const ownOff = makeFact('own-off', { on: false });
+    releaseHelper({
+      copilot: 'whole',
+      skills: [ownOn, ownOff],
+      library: { 'own-on': makeItem('own-on', true), 'own-off': makeItem('own-off', false) },
+    });
+    const checkWordButton = (btn: FakeNode | undefined, expectedWord: string, label: string) => {
+      assert.ok(btn, `${label}: switch button drawn`);
+      assert.equal(btn!.tag, 'button', label);
+      assert.equal(btn!.classList.contains('tool-switch'), true, `${label}: button carries .tool-switch`);
+      assert.equal(btn!.attrs.role, 'switch', label);
+      const word = findNode(btn!, el => el.classList.contains('tool-switch-word'));
+      assert.equal(word?.parent, btn, `${label}: word sits directly inside native switch button`);
+      assert.equal(word?.attrs['aria-hidden'], 'true', label);
+      assert.equal(textOf(word), expectedWord, label);
+    };
+
+    // 1. pluginItemSwitch (Copilot CLI installed skill) & 2. Put only (Codex):
+    const pluginTree = await openedIn(RH_NOTES);
+    checkWordButton(findById(pluginTree, `enable-${RH_NOTES}-copilot-cli`), 'On', 'pluginItemSwitch');
+    checkWordButton(findById(pluginTree, `line-${RH_NOTES}-codex-cli`), 'Off', 'Put only');
+    // Static info mark (Claude Code With plugin) is not a switch button.
+    const staticMark = findById(pluginTree, `line-scope-${RH_NOTES}-claude-cli`)!;
+    assert.equal(staticMark.classList.contains('info-mark'), true);
+    assert.equal(staticMark.attrs.role, undefined);
+
+    // 3. libraryHarnessSwitch On & Off in Library table:
+    const onTree = await openedIn('skills-own-on');
+    checkWordButton(findById(onTree, 'enable-skills-own-on-codex-cli'), 'On', 'libraryHarnessSwitch On');
+    const offTree = await openedIn('skills-own-off');
+    checkWordButton(findById(offTree, 'enable-skills-own-off-codex-cli'), 'Off', 'libraryHarnessSwitch Off');
+
+    // 4. libraryHarnessSwitch reused in the Files view:
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'files', item: 'own-on', visit: 995 });
+    const filesTree = skillsBrowser(() => ({ where: [], contents: [] }), () => {}) as unknown as FakeNode;
+    checkWordButton(findById(filesTree, 'enable-skills-own-on-codex-cli'), 'On', 'Files view libraryHarnessSwitch');
+    Object.assign(state, { libraryView: 'list' });
+  });
+});
+
+test('a line result concealed behind sticky opened-row heads is not counted inSight and falls back to the header', async () => {
+  await wholePluginTab(async () => {
+    const target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' }, item = { kind: 'skill' as const, name: 'listed-a' };
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 996, outcome: undefined });
+    const op = (tool: HarnessId, action: string) => ({ source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool, action });
+    const step = (tool: HarnessId, action: string, outcome: string) => ({ ...op(tool, action), report: { tool, outcome, changed: true, message: 'Done.', runs: [] } });
+    const aim: LineAim = { home: app.home!.home, ...target, tool: 'claude-cli', act: 'keep-out', item };
+
+    const scroller = makeElement('div');
+    scroller.className = 'scroll matrix';
+    scroller.rect = { top: 100, bottom: 500, height: 400 };
+    const opened = makeElement('div');
+    opened.className = 'ov-opened';
+    const head = makeElement('div');
+    head.className = 'ov-row open';
+    head.rect = { top: 100, bottom: 140, height: 40 };
+    const details = makeElement('div');
+    details.className = 'details';
+    const cols = makeElement('p');
+    cols.className = 'details-tools-head';
+    cols.rect = { top: 140, bottom: 167, height: 27 };
+    const resEl = makeElement('p');
+    resEl.className = 'details-tool-result';
+    details.append(cols, resEl);
+    opened.append(head, details);
+    scroller.append(opened);
+    opened.querySelector = (sel: string) => (sel.includes('.ov-row.open') ? head : sel.includes('.details-tools-head') ? cols : null);
+
+    const prevQuery = document.querySelector;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const prevCSS = (globalThis as Record<string, unknown>).CSS;
+    (globalThis as Record<string, unknown>).CSS = { escape: (s: string) => s };
+    (globalThis as Record<string, unknown>).getComputedStyle = (el: object) => ({ position: el === head || el === cols ? 'sticky' : 'static' });
+    document.querySelector = ((sel: string) => (sel.includes('data-result=') ? resEl : null)) as typeof document.querySelector;
+    nextRefresh = async () => app.home!;
+    nextTurnPlugin = async () => ({ done: [step('claude-cli', 'plugin-off', 'plugin-off')], back: [op('claude-cli', 'plugin-on')] });
+    try {
+      // Concealed behind the 67px sticky head + column heads (top = 120 < 100 + 67): must fall back to header.
+      resEl.rect = { top: 120, bottom: 144, height: 24 };
+      turnFromLine(aim);
+      for (let i = 0; i < 10 && !app.outcome; i++) await settled();
+      assert.ok(app.outcome, 'concealed result triggers header fallback');
+
+      // Below the 67px sticky clearance (top = 170 >= 100 + 67): stays on line with no header fallback.
+      retire('listed-kit');
+      app.outcome = undefined;
+      resEl.rect = { top: 170, bottom: 194, height: 24 };
+      turnFromLine(aim);
+      for (let i = 0; i < 10 && !resultOn('claude-cli', item, target); i++) await settled();
+      assert.equal(app.outcome, undefined, 'unobscured result stays on its line');
+    } finally {
+      document.querySelector = prevQuery;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+      if (prevCSS === undefined) delete (globalThis as Record<string, unknown>).CSS;
+      else (globalThis as Record<string, unknown>).CSS = prevCSS;
+      nextRefresh = undefined;
+      nextTurnPlugin = undefined;
+      retire('listed-kit');
+    }
+  });
+});
+
+test('settleFileBox uses the .ov-opened wrapper natural top when a sticky open file head is clamped at viewport top', () => {
+  const doc = globalThis.document as unknown as { querySelector: (sel: string) => unknown };
+  const prevQuery = doc.querySelector;
+  const prevStyle = globalThis.getComputedStyle;
+  const scroller = { scrollTop: 80, clientWidth: 800, clientHeight: 400, getBoundingClientRect: () => ({ top: 100, bottom: 500, height: 400, width: 800 }), querySelector: () => null };
+  // Wrapper's natural top is scrolled 80px above the viewport (y = 20), while the sticky open row head is clamped at y = 100.
+  const opened = { getBoundingClientRect: () => ({ top: 20, bottom: 380, height: 360 }) };
+  const stickyRow = { matches: (sel: string) => sel === '.ov-row' || sel === '.ov-row.ov-file-anchored', closest: (sel: string) => (sel === '.ov-opened' ? opened : null), getBoundingClientRect: () => ({ top: 100, bottom: 140, height: 40 }) };
+  const panel = { matches: (sel: string) => sel.includes('.details-file-only'), previousElementSibling: stickyRow, getBoundingClientRect: () => ({ top: 60, bottom: 380, height: 320 }) };
+  const pre = { style: {} as Record<string, string>, scrollHeight: 800, offsetHeight: 200 };
+  const box = {
+    style: {} as Record<string, string>, offsetHeight: 240, clientHeight: 240, scrollHeight: 240, parentElement: panel,
+    closest: (sel: string) => (sel.includes('.scroll') ? scroller : null),
+    getBoundingClientRect: () => ({ top: 140, bottom: 380, height: 240 }),
+    querySelectorAll: (sel: string) => (sel === 'pre.content' ? [pre] : []),
+  };
+  doc.querySelector = (sel: string) => (sel === '.file-open-box' ? box : null);
+  globalThis.getComputedStyle = ((el: unknown) => (el === pre
+    ? { lineHeight: '18px', paddingTop: '8px', paddingBottom: '8px' }
+    : el === stickyRow ? { scrollMarginTop: '8px' } : { paddingBottom: '8px', scrollMarginBottom: '0px', maxHeight: 'none' })) as unknown as typeof getComputedStyle;
+  try {
+    settleFileBox();
+    // With natural top (20): top - from = 140 - 20 = 120 -> room = 400 - 120 - 8 = 272 -> maxHeight = '272px'.
+    // If stickyRow's clamped top (100) were used instead, top - from would be 40 -> room = 352px (80px too tall).
+    assert.equal(box.style.maxHeight, '272px');
+  } finally {
+    doc.querySelector = prevQuery;
+    globalThis.getComputedStyle = prevStyle;
+  }
+});
+
+test('settleSectionJump subtracts wrapped .ov-opened > .details height so Jump to stays hidden when closed rows fit', async () => {
+  await withLiveLibraryDom(async () => {
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    (globalThis as Record<string, unknown>).getComputedStyle = () => ({ marginTop: '0px', marginBottom: '0px', scrollMarginTop: '8px' });
+    try {
+      const { onSkill, library } = installFiveToolFixture();
+      const offSkill = makeFact('beta', { on: false });
+      state.home = makeFiveToolHome([onSkill, offSkill], { ...library, beta: makeItem('beta', false) });
+      Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 997, outcome: undefined, busy: undefined, wide: false });
+      openKind('all');
+      findById(libraryTable() as unknown as FakeNode, 'open-skills-alpha')!.click();
+      drawnTree = libraryTable() as unknown as FakeNode;
+      const prevQuery = document.querySelector;
+      const jump = findNode(drawnTree, el => el.classList.contains('section-jump'))! as FakeNode & { hidden: boolean; parentElement?: unknown };
+      const scroller = findNode(drawnTree, el => el.classList.contains('scroll'))! as FakeNode & { clientHeight: number };
+      const table = findNode(scroller, el => el.classList.contains('ov'))! as FakeNode & { offsetHeight: number };
+      const openDetails = findNode(drawnTree, el => el.classList.contains('details'))! as FakeNode & { offsetHeight: number };
+      const closedRow = findNode(drawnTree, el => el.classList.contains('ov-row') && !el.classList.contains('open'))! as FakeNode & { offsetHeight: number };
+      const openRowEl = findNode(drawnTree, el => el.classList.contains('ov-row') && el.classList.contains('open'))! as FakeNode & { offsetHeight: number };
+      assert.equal(openRowEl.parent?.classList.contains('ov-opened'), true);
+      assert.equal(openDetails.parent?.classList.contains('ov-opened'), true);
+      // Closed list is 200px (fits inside 400px scroller); open details add 320px -> table is 520px.
+      scroller.clientHeight = 400;
+      table.offsetHeight = 520;
+      closedRow.offsetHeight = 40;
+      openRowEl.offsetHeight = 40;
+      openDetails.offsetHeight = 320;
+      jump.parentElement = { querySelector: (sel: string) => (sel.includes('.scroll') ? scroller : null) };
+      scroller.querySelector = (sel: string) => (sel === '.ov' ? table : null);
+      table.querySelector = (sel: string) => (sel.includes(':not(.open)') ? closedRow : null);
+      table.querySelectorAll = (sel: string) => (sel.includes('.ov-opened > .details') ? [openDetails] : sel.includes('.ov-opened > .ov-row.open') ? [openRowEl] : []);
+      document.querySelector = ((sel: string) => (sel.includes('.section-jump') ? jump : prevQuery(sel))) as typeof document.querySelector;
+      try {
+        runAfterLayout();
+        assert.equal(jump.hidden, true, 'subtracting wrapped .ov-opened > .details leaves 200 <= 400 so Jump to stays hidden');
+      } finally {
+        document.querySelector = prevQuery;
+      }
+    } finally {
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
+});
+
+test('revealHandoff clears sticky heads via stickyTopClear and pulls up from the wrapper natural top via rowAnchor', async () => {
+  await withLiveLibraryDom(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    const runInlineCase = async (visit: number, readId: number, openedTop: number, resTop: number) => {
+      let headEl: FakeNode | null = null, colsEl: FakeNode | null = null;
+      (globalThis as Record<string, unknown>).getComputedStyle = (el: object) => ({
+        scrollMarginTop: '0px',
+        position: el === headEl || el === colsEl ? 'sticky' : 'static',
+      });
+      const applyGeometry = () => {
+        if (!drawnTree) return;
+        const rowEl = drawnTree.querySelector('.ov-row[data-key="skills-triage"]');
+        const opened = rowEl?.closest('.ov-opened');
+        const listEl = rowEl?.closest('.scroll');
+        const cols = opened ? findNode(opened, el => el.classList.contains('details-tools-head')) : null;
+        const resEl = drawnTree.querySelector('[data-result="copilot-cli:skill:triage"]');
+        const resBox = resEl?.closest('.details-tool-results') ?? resEl;
+        headEl = rowEl ?? null;
+        colsEl = cols ?? null;
+        if (listEl) { listEl.rect = { top: 150, bottom: 450, height: 300 }; listEl.scrollTop = 200; }
+        // Sticky open head clamped at list.top (150) while .ov-opened carries the natural top (`openedTop`).
+        if (rowEl) rowEl.rect = { top: 150, bottom: 190, height: 40 };
+        if (cols) cols.rect = { top: 190, bottom: 217, height: 27 };
+        if (opened) {
+          opened.rect = { top: openedTop, bottom: openedTop + 340, height: 340 };
+          opened.querySelector = (sel: string) => (sel.includes('.ov-row.open') ? (rowEl ?? null) : sel.includes('.details-tools-head') ? (cols ?? null) : null);
+        }
+        if (resBox) resBox.rect = { top: resTop, bottom: resTop + 26, height: 26 };
+      };
+      setRenderer(() => keepingFocus(() => { drawnTree = libraryTable() as unknown as FakeNode; applyGeometry(); }));
+      const pluginItems = kitOnlyInClaude(readId);
+      pluginsView!.marketplaces[0]!.states.kit!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/kit', version: '2.0.0' };
+      pluginsView!.marketplaces[0]!.switches!.kit!.tools['claude-cli'] = { wanted: true, has: 'whole', takes: true };
+      market.details.clear();
+      market.previous.clear();
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit, outcome: undefined, busy: undefined, wide: false });
+      openKind('skills');
+      const from = 'skills-kit@team/triage';
+      nextTurnPlugin = async () => ({ done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }], back: [] });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, readId + 1);
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await new Promise(done => setImmediate(done));
+      frames.length = 0;
+      press(findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`));
+      await settled();
+      applyGeometry();
+      for (const fn of frames.splice(0)) fn();
+      return drawnTree!.querySelector('.ov-row[data-key="skills-triage"]')!.closest('.scroll')!.scrollTop;
+    };
+    try {
+      // Result at y=170 is concealed behind sticky head+cols (150+67=217): must scroll up by ceil(217-170+4)=51 -> 149.
+      assert.equal(await runInlineCase(998, 998, 100, 170), 149, 'concealed handoff result scrolls clear below sticky heads');
+      // Result at y=240 is clear, while natural wrapper top (100) is 50px above list.top (150) with sticky row clamped at 150: pullUp scrolls up 50 -> 150.
+      assert.equal(await runInlineCase(999, 1001, 100, 240), 150, 'handoff pulls up from .ov-opened natural top rather than clamped sticky row');
+    } finally {
+      nextTurnPlugin = undefined;
+      nextRefresh = undefined;
+      pluginsView = null;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
+});
+
+test('lineUninstall scrolls an obscured confirmation box clear below sticky heads (inline and docked) and Back to details reveals the first details control below sticky head', async () => {
+  await withReleaseHelper(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const prevQuery = document.querySelector;
+    const prevGetById = document.getElementById;
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    const wire = (node: FakeNode) => {
+      const kids = node.children.filter((c): c is FakeNode => typeof c === 'object');
+      kids.forEach((c, i) => { (c as FakeNode & { nextElementSibling?: FakeNode | null }).nextElementSibling = kids[i + 1] ?? null; wire(c); });
+    };
+    releaseHelper({});
+    let tree: FakeNode;
+    let headEl: FakeNode | null = null, colsEl: FakeNode | null = null;
+    (globalThis as Record<string, unknown>).getComputedStyle = (el: object) => ({
+      scrollMarginTop: '8px',
+      position: el === headEl || el === colsEl ? 'sticky' : 'static',
+    });
+    const prevWide = state.wide;
+    try {
+      // 1. Inline Uninstall… with .uninstall-ask at y=165 behind 67px sticky heads (list.top=150): must scroll up by 150+67-165+4=56 -> 144.
+      state.wide = false;
+      Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 1005, outcome: undefined, busy: undefined });
+      openKind('all');
+      tree = libraryTable() as unknown as FakeNode;
+      findById(tree, `open-${RH_NOTES}`)!.click();
+      setRenderer(() => { tree = libraryTable() as unknown as FakeNode; wire(tree); });
+      tree = libraryTable() as unknown as FakeNode;
+      wire(tree);
+      tree.querySelector('.scroll')!.scrollTop = 200;
+      document.querySelector = ((sel: string) => tree.querySelector(sel)) as typeof document.querySelector;
+      document.getElementById = ((id: string) => findById(tree, id) ?? null) as unknown as typeof document.getElementById;
+      frames.length = 0;
+      findById(tree, `uninstall-${RH_NOTES}-claude-cli`)!.click();
+      const rowInline = tree.querySelector(`.ov-row[data-key="${RH_NOTES}"]`)!;
+      const opened = rowInline.closest('.ov-opened')!;
+      const list = rowInline.closest('.scroll')!;
+      const details = (rowInline as FakeNode & { nextElementSibling?: FakeNode }).nextElementSibling!;
+      const cols = findNode(details, el => el.classList.contains('details-tools-head'))!;
+      const ask = findById(tree, `uninstall-${RH_NOTES}-claude-cli-cancel`)!.closest('.uninstall-ask')!;
+      headEl = rowInline; colsEl = cols;
+      list.rect = { top: 150, bottom: 500, height: 350 }; list.scrollTop = 200;
+      rowInline.rect = { top: 150, bottom: 190, height: 40 };
+      cols.rect = { top: 190, bottom: 217, height: 27 };
+      opened.rect = { top: 80, bottom: 420, height: 340 };
+      details.rect = { top: 120, bottom: 420, height: 300 };
+      ask.rect = { top: 165, bottom: 205, height: 40 };
+      opened.querySelector = (sel: string) => (sel.includes('.ov-row.open') ? rowInline : sel.includes('.details-tools-head') ? cols : null);
+      for (const fn of frames.splice(0)) fn();
+      assert.equal(list.scrollTop, 144, 'inline Uninstall… scrolls obscured ask box clear below 67px sticky heads');
+
+      // 2. Docked Uninstall… with .uninstall-ask at y=160 behind 29px dock column heads (dock.top=150): must scroll up by 150+29-160+4=23 -> 77.
+      findById(tree, `uninstall-${RH_NOTES}-claude-cli-cancel`)!.click();
+      state.wide = true;
+      tree = libraryTable() as unknown as FakeNode;
+      wire(tree);
+      frames.length = 0;
+      findById(tree, `uninstall-${RH_NOTES}-claude-cli`)!.click();
+      const dock = findById(tree, 'dock-scroll')!;
+      const dockCols = findNode(dock, el => el.classList.contains('details-tools-head'))!;
+      const dockAsk = findById(tree, `uninstall-${RH_NOTES}-claude-cli-cancel`)!.closest('.uninstall-ask')!;
+      headEl = null; colsEl = dockCols;
+      dock.rect = { top: 150, bottom: 500, height: 350 }; dock.scrollTop = 100;
+      dockCols.rect = { top: 150, bottom: 179, height: 29 };
+      dockAsk.rect = { top: 160, bottom: 200, height: 40 };
+      dock.querySelector = (sel: string) => (sel.includes('.details-tools-head') ? dockCols : null);
+      for (const fn of frames.splice(0)) fn();
+      assert.equal(dock.scrollTop, 77, 'docked Uninstall… scrolls obscured ask box clear below 29px sticky column heads');
+
+      // 3. Back to details scrolls an obscured first focusable details control clear below the 40px sticky head and focuses with preventScroll.
+      state.wide = false;
+      tree = libraryTable() as unknown as FakeNode;
+      wire(tree);
+      findById(tree, `file-${RH_NOTES}`)!.click();
+      await new Promise(done => setImmediate(done));
+      tree = libraryTable() as unknown as FakeNode;
+      wire(tree);
+      const backBtn = findById(tree, `file-details-${RH_NOTES}`)!;
+      let focusedOpts: unknown;
+      setRenderer(() => {
+        tree = libraryTable() as unknown as FakeNode;
+        wire(tree);
+        const r = tree.querySelector(`.ov-row[data-key="${RH_NOTES}"]`)!;
+        const op = r.closest('.ov-opened')!;
+        const sc = r.closest('.scroll')!;
+        const dt = (r as FakeNode & { nextElementSibling?: FakeNode }).nextElementSibling!;
+        const cl = findNode(dt, el => el.classList.contains('details-tools-head'))!;
+        const firstBtn = findNode(dt, el => el.tag === 'button' && !el.disabled)!;
+        headEl = r; colsEl = cl;
+        sc.rect = { top: 150, bottom: 500, height: 350 }; sc.scrollTop = 100;
+        r.rect = { top: 150, bottom: 190, height: 40 };
+        cl.rect = { top: 190, bottom: 217, height: 27 };
+        firstBtn.rect = { top: 160, bottom: 180, height: 20 };
+        op.querySelector = (sel: string) => (sel.includes('.ov-row.open') ? r : sel.includes('.details-tools-head') ? cl : null);
+        dt.querySelector = () => firstBtn;
+        (firstBtn as FakeNode & { focus: (opts?: unknown) => void }).focus = opts => { focusedOpts = opts; };
+      });
+      document.querySelector = ((sel: string) => (sel.includes('+ .details')
+        ? (tree.querySelector(`.ov-row[data-key="${RH_NOTES}"]`) as (FakeNode & { nextElementSibling?: FakeNode }) | null)?.nextElementSibling ?? null
+        : tree.querySelector(sel))) as typeof document.querySelector;
+      backBtn.click();
+      // First focusable control is inside .details-tools-head (info mark) or .details-head -> clears 40px sticky head + 8px pad: 100 + (160 - (150 + 40) - 8) = 62.
+      assert.equal(tree.querySelector(`.ov-row[data-key="${RH_NOTES}"]`)!.closest('.scroll')!.scrollTop, 62, 'Back to details scrolls first details control clear below sticky head');
+      assert.deepEqual(focusedOpts, { preventScroll: true });
+    } finally {
+      setRenderer(() => {});
+      state.wide = prevWide;
+      document.querySelector = prevQuery;
+      document.getElementById = prevGetById;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
+});
+
+test('toResult scrolls a preventScroll-restored line Undo clear below sticky opened-row heads on the next frame', async () => {
+  await withReleaseHelper(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const prevQuery = document.querySelector;
+    const prevActive = Object.getOwnPropertyDescriptor(document, 'activeElement');
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    let headEl: FakeNode | null = null, colsEl: FakeNode | null = null, activeEl: FakeNode | null = null;
+    (globalThis as Record<string, unknown>).getComputedStyle = (el: object) => ({
+      position: el === headEl || el === colsEl ? 'sticky' : 'static',
+    });
+    Object.defineProperty(document, 'activeElement', { configurable: true, get: () => activeEl });
+    const prevWide = state.wide;
+    try {
+      state.wide = false;
+      releaseHelper({});
+      Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 1012, outcome: undefined, busy: undefined });
+      openKind('all');
+      let tree = libraryTable() as unknown as FakeNode;
+      findById(tree, `open-${RH_NOTES}`)!.click();
+      setRenderer(() => {
+        tree = libraryTable() as unknown as FakeNode;
+        const sc = tree.querySelector('.scroll');
+        if (sc) sc.rect = { top: 150, bottom: 500, height: 350 };
+        const res = tree.querySelector('[data-result]');
+        if (res) res.rect = { top: 240, bottom: 270, height: 30 };
+      });
+      document.querySelector = ((sel: string) => tree.querySelector(sel)) as typeof document.querySelector;
+      const op = { source: '/market', marketName: 'team', plugin: 'release-helper', tool: 'claude-cli' as HarnessId, action: 'plugin-off' };
+      nextTurnPlugin = async () => ({ done: [{ ...op, report: { tool: 'claude-cli', outcome: 'plugin-off', changed: true, message: 'Off.', runs: [] } }], back: [{ ...op, action: 'plugin-on' }] });
+      nextRefresh = async () => state.home!;
+      tree = libraryTable() as unknown as FakeNode;
+      frames.length = 0;
+      // Press Claude Code's Whole plugin box to run a line act that triggers toResult's focus handoff + rAF reveal.
+      press(findById(tree, `line-${RH_NOTES}-claude-cli`));
+      await settled();
+      const rowEl = tree.querySelector(`.ov-row[data-key="${RH_NOTES}"]`)!;
+      const opened = rowEl.closest('.ov-opened')!;
+      const list = rowEl.closest('.scroll')!;
+      const cols = findNode(opened, el => el.classList.contains('details-tools-head'))!;
+      const undo = findById(tree, `line-undo-${RH_NOTES}-claude-cli`)!;
+      const resBox = undo.closest('.details-tool-results') ?? undo.closest('.details-tool-result') ?? undo;
+      headEl = rowEl; colsEl = cols; activeEl = undo;
+      list.rect = { top: 150, bottom: 500, height: 350 }; list.scrollTop = 200;
+      rowEl.rect = { top: 150, bottom: 190, height: 40 };
+      cols.rect = { top: 190, bottom: 217, height: 27 };
+      resBox.rect = { top: 165, bottom: 195, height: 30 };
+      opened.querySelector = (sel: string) => (sel.includes('.ov-row.open') ? rowEl : sel.includes('.details-tools-head') ? cols : null);
+      for (const fn of frames.splice(0)) fn();
+      // Result box at y=165 behind 67px sticky heads (150+67=217) with pad 8 -> 200 + (165 - 217 - 8) = 140.
+      assert.equal(list.scrollTop, 140, 'toResult rAF reveals obscured focused line result clear below 67px sticky heads');
+    } finally {
+      setRenderer(() => {});
+      state.wide = prevWide;
+      nextTurnPlugin = undefined;
+      nextRefresh = undefined;
+      retire('release-helper');
+      document.querySelector = prevQuery;
+      if (prevActive) Object.defineProperty(document, 'activeElement', prevActive);
+      else delete (document as unknown as Record<string, unknown>).activeElement;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
     }
   });
 });

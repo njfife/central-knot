@@ -30,7 +30,7 @@
 // and `hasCurrentDetail`.
 import { acting, actionPlace, harnessTabShown, noteMove, outcomeAt, outcomeOnPage, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileUseLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, tellAt, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
 import { atPlace, type ActionPlace } from './app.ts';
-import { scrollIntoBox } from './dom.ts';
+import { scrollIntoBox, stickyTopClear } from './dom.ts';
 import { pluginReloads, reloadAdvice, settleReloads, type ReloadAdvice, type ReloadChange, type ReloadItem } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Turn } from './clicklist.ts';
 import { pin, placeIn } from './itemrow.ts';
@@ -1610,7 +1610,7 @@ function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], chec
 function inSight(drawn: Element): boolean {
   const whole = drawn.closest('.details-tool-results') ?? drawn;
   const at = whole.getBoundingClientRect(), box = whole.closest('.scroll')?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
-  return at.top >= box.top - 1 && at.bottom <= box.bottom + 1;
+  return at.top >= box.top + stickyTopClear(whole) - 1 && at.bottom <= box.bottom + 1;
 }
 /** After Undo switch (app.ts restoreEvent): each plugin a held-profile press (on Profiles or in the status bar's menu) turned on and its Undo still stands for, on there now. */
 export const stillOnFromProfiles = () => results.filter(each => each.aim.fromProfile && each.undo && app.home?.pluginItems?.some(install => install.tool === each.aim.tool

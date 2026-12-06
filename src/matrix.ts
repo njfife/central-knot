@@ -44,7 +44,7 @@ import { walkingAt, walkthroughBand } from './firstsetup.ts';
 import { focusWhenDone, hasOrWaitsFocus, noteMove, outcomeOnPage, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, harnessManaged, harnessPresent, harnessTabShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
 import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fold, h, icon, infoCardId, infoMark, middle,
-  pathText, runAfterLayout, scrollIntoBox, toggle, whyOff, withToolCount, type Child } from './dom.ts';
+  pathText, runAfterLayout, scrollIntoBox, stickyTopClear, toggle, whyOff, withToolCount, wordToggle, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
 import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, sameRow, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
@@ -143,9 +143,8 @@ function pluginItemSwitch(item: PluginItemAt, row: ItemRow | PluginRow, byTool =
   const id = elId('enable', row, item.tool);
   const on = itemOn(item);
   const why = cantSwitchHere(item);
-  return h('span.tool-switch', {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, on ? 'On' : 'Off'),
-    // A plugin item's own switch writes no kind's record: the home's gate (cantSwitchHere asks it too).
-    toggle({ on, label: also ? `${pluginItemLabel(item)} ${sentence(also)}.` : pluginItemLabel(item), disabled: why ?? writeOff(homeStops()), onchange: () => switchPluginItem(item, row, byTool), id }));
+  // A plugin item's own switch writes no kind's record: the home's gate (cantSwitchHere asks it too).
+  return wordToggle({ word: on ? 'On' : 'Off', on, label: also ? `${pluginItemLabel(item)} ${sentence(also)}.` : pluginItemLabel(item), disabled: why ?? writeOff(homeStops()), onchange: () => switchPluginItem(item, row, byTool), id });
 }
 /**
  * A plugin's item's switch in its tool, in words: its state there, then what a click does (pluginswitch.ts clickWords) or why it
@@ -405,10 +404,8 @@ function itemCell({ row, facts, asked, control, press, off, reach }: LineCell, t
   // On any tab, a switch that turns the whole plugin goes by that tool's own setting; an item's own switch keeps its route.
   if (control.control === 'switch' && through) shown = pluginItemSwitch(through, row, !!t?.tool && !ownSwitch(through), reach);
   else if (control.control === 'button' && control.only) {
-    const tip = t && !t.tool ? (typeof off === 'string' ? off : control.title) : undefined;
-    shown = h('span.tool-switch', tip ? { title: tip } : {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, 'Off'),
-      toggle({ on: false, label: control.label!, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
-        onchange: press('place', 'line', control.only) }));
+    shown = wordToggle({ word: 'Off', on: false, label: control.label!, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
+      onchange: press('place', 'line', control.only) });
   } else if (through?.install.off) {
     const acts = control.control === 'turn' || (control.control === 'button' && control.act === 'let-in');
     shown = word([icon('puzzle', 12), 'Plugin off'], `${through.install.plugin} is installed in ${where} and turned off, so ${item} is off there.${acts ? ' Tick its Whole plugin box to turn it on.' : reason ? ` ${reason}` : ''}`);
@@ -425,8 +422,17 @@ function itemCell({ row, facts, asked, control, press, off, reach }: LineCell, t
  * goes to that result's Undo, else its ×, else a control of its line, once the page is drawn (app.ts passFocus): run as its result is
  * said (pluginstate.ts turnFromLine `focus`).
  */
-const toResult = (row: ItemRow | PluginRow, tool: HarnessId, pressed: string) => () =>
-  passFocus(pressed, [elId('line-undo', row, tool), elId('line-close', row, tool), pressed, elId('enable', row, tool), elId('line', row, tool)]);
+const toResult = (row: ItemRow | PluginRow, tool: HarnessId, pressed: string) => () => {
+  const targets = [elId('line-undo', row, tool), elId('line-close', row, tool), pressed, elId('enable', row, tool), elId('line', row, tool)];
+  passFocus(pressed, targets);
+  // Focus restoration uses preventScroll: true (app.ts keepingFocus), so explicitly reveal the restored result/control clear below sticky heads.
+  requestAnimationFrame(() => {
+    const active = document.activeElement as HTMLElement | null;
+    if (!active || !targets.includes(active.id)) return;
+    const box = active.closest('.details-tool-results') ?? active.closest('.details-tool-result') ?? active;
+    scrollIntoBox(box, 'nearest', 8, stickyTopClear(box));
+  });
+};
 
 /** A Put only handoff waiting for the Library's refreshed Find answer before migrating View.comparing (keepOpenAcross). */
 interface PendingOpen {
@@ -455,20 +461,22 @@ function revealHandoff(pending: NonNullable<typeof handoffReveal>): boolean {
   const resScroller = resBox?.closest<HTMLElement>('.scroll'), track = resScroller ?? list;
   if (pending.scrollTop && (Math.abs(list.scrollTop - pending.scrollTop[0]) > 1 || Math.abs(track.scrollTop - pending.scrollTop[1]) > 1)) { handoffReveal = undefined; return false; }
   const before = resBox?.getBoundingClientRect(), trackTop = track.scrollTop;
-  const margin = parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0, lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect();
+  const clear = stickyTopClear(resBox);
+  const margin = parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0, lr = list.getBoundingClientRect(), rr = rowAnchor(rowEl).getBoundingClientRect();
   const pullUp = rr.top - margin < lr.top ? lr.top - (rr.top - margin) : 0;
   if (resBox && resScroller === list) {
-    const resRect = resBox.getBoundingClientRect();
-    if (resRect.bottom > lr.bottom) list.scrollTop += Math.ceil(Math.min(resRect.bottom - lr.bottom, Math.max(0, resRect.top - lr.top)));
+    const resRect = resBox.getBoundingClientRect(), topEdge = lr.top + clear;
+    if (resRect.bottom > lr.bottom) list.scrollTop += Math.ceil(Math.min(resRect.bottom - lr.bottom, Math.max(0, resRect.top - topEdge)));
+    else if (resRect.top < topEdge) list.scrollTop -= Math.ceil(topEdge - resRect.top + 4);
     else if (pullUp > 0) list.scrollTop -= Math.min(Math.ceil(pullUp), Math.floor(lr.bottom - resRect.bottom));
   } else {
     if (pullUp > 0) list.scrollTop -= Math.ceil(pullUp);
-    scrollIntoBox(resBox, 'nearest');
+    scrollIntoBox(resBox, 'nearest', 12, clear);
   }
   pending.scrollTop = [list.scrollTop, track.scrollTop];
   if (!pending.waitingDetail) handoffReveal = undefined;
   const moved = track.scrollTop - trackTop, box = track.getBoundingClientRect();
-  return !!before && before.top - moved >= box.top - 1 && before.bottom - moved <= box.bottom + 1;
+  return !!before && before.top - moved >= box.top + clear - 1 && before.bottom - moved <= box.bottom + 1;
 }
 /**
  * Completes a verified Put only handoff onto `to`, transferring focus and bringing the canonical row and its line result into view on
@@ -549,14 +557,16 @@ function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, 
       const id = idOf(row), inline = !!t && t.view.comparing === id && underRow(t, id) && (!!t.tool || state.libraryView === 'list');
       const savedTop = inline ? arm.closest?.('.scroll')?.scrollTop : undefined;
       prior?.call(arm, event);
-      if (inline) requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const ask = document.getElementById(`${arm.id}-cancel`)?.closest('.uninstall-ask');
+        if (!inline) { scrollIntoBox(ask, 'nearest', 4, stickyTopClear(ask)); return; }
         const rowEl = document.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest<HTMLElement>('.scroll');
         const under = rowEl?.nextElementSibling, box = list?.getBoundingClientRect();
         if (!rowEl || !under || !list || !box) return;
         if (savedTop !== undefined) list.scrollTop = savedTop;
-        const past = under.getBoundingClientRect().bottom - box.bottom, room = Math.max(0, rowEl.getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0));
+        const past = under.getBoundingClientRect().bottom - box.bottom, room = Math.max(0, rowAnchor(rowEl).getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0));
         if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
-        scrollIntoBox(document.getElementById(`${arm.id}-cancel`)?.closest('.uninstall-ask'), 'nearest', 4);
+        scrollIntoBox(ask, 'nearest', 4, stickyTopClear(ask));
       });
     };
   }
@@ -689,7 +699,7 @@ function pluginRowEl(t: Table, row: PluginRow, heading: Role = 'plugins') {
     Object.assign(drawn.dataset, { tool, look, state: { none: 'plugin-none', off: 'plugin-off' }[look as string] ?? 'plugin' });
     return drawn;
   };
-  return [
+  return openBox(
     h(`div.ov-row.ov-switch-row.unmanaged.ov-plugin-row${takeFlash(id) ? '.row-flash' : ''}${open ? '.open' : ''}${fileOpen ? '.ov-file-anchored' : ''}${t.used ? '.ov-usage' : ''}${tickedLook(t, row)}`, { role: 'row', 'data-key': id, 'aria-expanded': String(open), onclick: rowClick(t, row) },
       h('div.ov-managed', { role: 'cell' }, t.selectable ? tickOf(t, row) : pluginRowSwitch(t, row)),
       h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell', title: row.description ? `${row.name}: ${row.description}` : row.name },
@@ -697,11 +707,11 @@ function pluginRowEl(t: Table, row: PluginRow, heading: Role = 'plugins') {
         rowPluginTag(row, open && !fileOpen),
         open && !fileOpen ? null : aboutLine(t, row)),
       t.used ? usedCell(t, row, heading) : null,
-      h('div.ov-marks', { role: 'cell' }, h('span.tool-marks', { role: 'img', 'aria-label': shown.map(tool => cellWords(row, tool as HarnessId)).join('. ') }, inColumns(t, shown, mark))),
+      h('div.ov-marks', { role: 'cell' }, open && !fileOpen ? null : h('span.tool-marks', { role: 'img', 'aria-label': shown.map(tool => cellWords(row, tool as HarnessId)).join('. ') }, inColumns(t, shown, mark))),
       h('div.ov-open', { role: 'cell' }, openButton(t, row))),
     open && underRow(t, id) ? openedPart(t, row, 'row') : null,
     fileOpen && !open ? filePanel(t, row, t.view.openFile!, false, undefined, true) : null,
-  ];
+  );
 }
 
 /**
@@ -1010,7 +1020,8 @@ function openFromAway(view: View, id: string) {
   markOpen(view, id);
   rerender();
   requestAnimationFrame(() => {
-    document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'start' });
+    const rowEl = document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"]`);
+    if (rowEl) rowAnchor(rowEl).scrollIntoView({ block: 'start' });
     settleAfterOwnScroll(id);
   });
 }
@@ -1554,6 +1565,11 @@ function closeOpened(t: Table) {
   rerender();
 }
 
+/** Natural (unclamped) box for an open row: its `.ov-opened` wrapper where wrapped, else the row itself. */
+const rowAnchor = (rowEl: Element) => rowEl.closest?.('.ov-opened') ?? rowEl;
+/** Wraps an inline opened row and its under-row panel in `div.ov-opened` so the head sticks only across its details. */
+const openBox = (rowEl: HTMLElement, under: Child, soloFile: Child) =>
+  (under ? [h('div.ov-opened', { role: 'none' }, rowEl, under)] : [rowEl, soloFile]);
 /**
  * The open row's details in a panel beside the table: its name and a close button, then everything the inline details
  * show, so the item's actions sit with it and a wide window's width is used.
@@ -1586,10 +1602,10 @@ function markOpen(view: View, id: string | undefined) {
   if (view.openFile && (view.openFile.id === id || fileInDetails(view, view.comparing))) view.openFile = undefined;
   Object.assign(view, { comparing: id, openedOn: state.visit, openedAt: state.said.seq, opening: id ? ++openSeq : 0 });
 }
-/** Moves `list` the least needed to show `under`, never past `rowEl`'s top less its scroll margin, and never up. */
+/** Moves `list` the least needed to show `under`, never past `rowEl`'s natural top less its scroll margin, and never up. */
 function revealInline(rowEl: Element, under: Element, list: Element) {
   const box = list.getBoundingClientRect(), past = under.getBoundingClientRect().bottom - box.bottom;
-  const room = rowEl.getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0);
+  const room = rowAnchor(rowEl).getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0);
   if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
 }
 /** On the next frame, shows the box under `id` (revealInline) if its row still has one there: not closed or docked meanwhile. */
@@ -1625,7 +1641,7 @@ function settleOpenRow() {
     view: market.view, top, touched: false };
   if (prev && (prev.touched || Math.abs(top - prev.top) > 1)) { settledOpen = { ...now, touched: true }; return; }
   const shrank = prev && now.box !== prev.box && now.height < prev.height - 1, grew = prev && now.view !== prev.view && now.underH > prev.underH + 1;
-  const lr = list.getBoundingClientRect(), rr = rowEl.getBoundingClientRect(), inView = rr.bottom > lr.top && rr.top < lr.bottom;
+  const lr = list.getBoundingClientRect(), rr = rowAnchor(rowEl).getBoundingClientRect(), inView = rr.top + rowEl.getBoundingClientRect().height > lr.top && rr.top < lr.bottom;
   if (panel && prev && inView && (shrank || grew || !prev.inline)) revealInline(rowEl, panel, list);
   settledOpen = { ...now, top: list.scrollTop };
 }
@@ -1668,12 +1684,14 @@ function tabOffReaders(t: Table, skill: ItemRow, heading: Role): HarnessId[] | u
   const readers = skill.readBy?.[t.tool as HarnessId];
   return readers?.length ? readers : undefined;
 }
-/** A library item's tag after its name, when it isn't plainly on everywhere and its heading doesn't already say it (libraryrow.ts showsPlaceTag, placeTag). */
-function libraryTag(t: Table, skill: ItemRow, heading: Role, open = false) {
+/** A library item's tag after its name, when it isn't plainly on everywhere and its heading doesn't already say it (libraryrow.ts showsPlaceTag, placeTag). While open with tool lines (`dropPlace`), drops routine place counts and keeps unsaid warnings (“can’t be added”) and tab Off reader forecasts absent from the tool's line. */
+function libraryTag(t: Table, skill: ItemRow, heading: Role, open = false, dropPlace = false) {
   const item = itemOf(skill), tools = toolsFor(t, skill.kind);
   // Under Only through a plugin its tag says where it is on, as under On.
-  const tag = showsPlaceTag(heading === 'plugins' ? 'on' : heading, skill, item, tools) ? libraryPages[skill.kind].say.placeTag(skill, item, tools, leftOutTools(), heading === 'off', open) : undefined;
-  const offReaders = isClaudeSkills(t) ? undefined : tabOffReaders(t, skill, heading);
+  const raw = showsPlaceTag(heading === 'plugins' ? 'on' : heading, skill, item, tools) ? libraryPages[skill.kind].say.placeTag(skill, item, tools, leftOutTools(), heading === 'off', open) : undefined;
+  const tag = dropPlace && !raw?.warn ? undefined : raw;
+  const lineSaysReader = !!t.tool && !pluginOf(skill.fromSource?.link ?? '') && harnessIs(skill, inLibrary(item), t.tool) === 'none';
+  const offReaders = isClaudeSkills(t) || (dropPlace && lineSaysReader) ? undefined : tabOffReaders(t, skill, heading);
   const readerHint = offReaders?.length ? `If on, ${readsIt(offReaders)} too` : '';
   const readerTitle = offReaders?.length ? `If on in ${names[t.tool!]}, ${readsIt(offReaders)} from ${names[t.tool!]}’s skills folder too.` : '';
   if (!tag && !readerHint) return null;
@@ -1734,7 +1752,7 @@ function movedTag(t: Table, skill: ItemRow, heading: Role) {
 function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
   const id = idOf(skill), name = skill.name ?? skill.key, open = t.view.comparing === id && !fileInDetails(t.view, id);
   const closed = !isOpenId(t.view, id);
-  const libTag = libraryTag(t, skill, heading, open);
+  const libTag = libraryTag(t, skill, heading, open, open && !attention);
   const awayFound = (heading === 'away' || heading === 'unread') && drawnAsAdd(skill) && canAdd(skill);
   return h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell', title: skill.description ? `${name}: ${skill.description}` : name },
     h('span.ov-name-main', {}, kindMark(t, skill.kind),
@@ -3692,17 +3710,17 @@ function markLegend(t: Table, list: ItemRow[], plugins: PluginRow[]) {
 function row(t: Table, skill: ItemRow, heading: Role) {
   const id = idOf(skill), open = t.view.comparing === id, fileOpen = t.view.openFile?.id === id && !t.view.openFile.occurrenceId, when = dated(t);
   const live = t.tool && heading !== 'results' ? sectionOf(t, skill) : heading, moved = live !== heading, movedOn = moved && live === 'on';
-  return [
+  return openBox(
     h(`div.ov-row.ov-switch-row${takeFlash(id) ? '.row-flash' : ''}${skill.on ? '' : '.unmanaged'}${open ? '.open' : ''}${fileOpen ? '.ov-file-anchored' : ''}${moved ? `.ov-row-moved${movedOn ? '.ov-row-moved-on' : ''}` : ''}${when ? '.ov-dated' : ''}${t.used ? '.ov-usage' : ''}${tickedLook(t, skill)}`, { role: 'row', 'data-key': id, 'aria-expanded': String(open), onclick: rowClick(t, skill) },
       h('div.ov-managed', { role: 'cell' }, t.selectable ? tickOf(t, skill) : itemSwitch(t, skill)),
       nameCell(t, skill, differs(skill), heading),
       when ? whenCell(skill) : null,
       t.used ? usedCell(t, skill, heading) : null,
-      h('div.ov-marks', { role: 'cell' }, rowMarks(t, skill)),
+      h('div.ov-marks', { role: 'cell' }, open && !fileOpen && !differs(skill) ? null : rowMarks(t, skill)),
       h('div.ov-open', { role: 'cell' }, openButton(t, skill))),
     open && underRow(t, id) ? openedPart(t, skill, 'row') : null,
     fileOpen && !open ? rowFilePanel(t, skill, false, undefined, true) : null,
-  ];
+  );
 }
 
 // ---------- Usage, collected when a home opens and on Update (app.ts collectUsage; usagerow.ts says what it means for a row) ----------
@@ -4449,17 +4467,17 @@ function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: 
       pinRow(t, skill);
       click(onHere);
     };
-    return h('span.details-tool-actions', {}, own, h('span.tool-switch', {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, word),
-      toggle({
-        on: false, disabled: writeOff(kindStops(skill.kind)), id: elId('enable', skill, tool),
-        label, onchange: turnHere, attrs: endsOnHover(label, () => [onHere]),
-      })));
+    return h('span.details-tool-actions', {}, own, wordToggle({
+      word, on: false, disabled: writeOff(kindStops(skill.kind)), id: elId('enable', skill, tool),
+      label, onchange: turnHere, attrs: endsOnHover(label, () => [onHere]),
+    }));
   }
   // What its click sends once flipInHarness finds it as drawn: the hover's forecast of a profile it would end reads it (endsOnHover).
   const flipHere = { kind: skill.kind, changes: [rowClicks.inHarness(skill, item!, tool, !out)] };
-  return h('span.details-tool-actions', {}, own, h('span.tool-switch', {}, h('span.tool-switch-word', { 'aria-hidden': 'true' }, word),
-    toggle({ on: !out, disabled: writeOff(kindStops(skill.kind)), id: elId('enable', skill, tool), label, attrs: endsOnHover(label, () => [flipHere]),
-      onchange: () => { pinRow(t, skill); flipInHarness(skill.kind, skill.key, name, tool, switchDrawn(skill, item!, tool), { line: true }); } })));
+  return h('span.details-tool-actions', {}, own, wordToggle({
+    word, on: !out, disabled: writeOff(kindStops(skill.kind)), id: elId('enable', skill, tool), label, attrs: endsOnHover(label, () => [flipHere]),
+    onchange: () => { pinRow(t, skill); flipInHarness(skill.kind, skill.key, name, tool, switchDrawn(skill, item!, tool), { line: true }); },
+  }));
 }
 
 /**
@@ -4697,11 +4715,11 @@ function settleSectionJump(): void {
   if (!jump || !scroller || !table || !scroller.clientHeight) return;
   jump.hidden = true;
   const closedRow = table.querySelector<HTMLElement>(':scope > [role="rowgroup"] > .ov-row:not(.open)')?.offsetHeight ?? 40;
-  const open = [...table.querySelectorAll<HTMLElement>(':scope > [role="rowgroup"] > .details')].reduce((sum, panel) => {
+  const open = [...table.querySelectorAll<HTMLElement>(':scope > [role="rowgroup"] > .details, :scope > [role="rowgroup"] > .ov-opened > .details')].reduce((sum, panel) => {
     const s = getComputedStyle(panel);
     return sum + panel.offsetHeight + (parseFloat(s.marginTop) || 0) + (parseFloat(s.marginBottom) || 0);
   }, 0);
-  const grown = [...table.querySelectorAll<HTMLElement>(':scope > [role="rowgroup"] > .ov-row.open')].reduce((sum, r) => sum + Math.max(0, r.offsetHeight - closedRow), 0);
+  const grown = [...table.querySelectorAll<HTMLElement>(':scope > [role="rowgroup"] > .ov-row.open, :scope > [role="rowgroup"] > .ov-opened > .ov-row.open')].reduce((sum, r) => sum + Math.max(0, r.offsetHeight - closedRow), 0);
   const transient = (document.querySelector<HTMLElement>('#header .header-result')?.offsetHeight ?? 0)
     + (jump.parentElement?.querySelector<HTMLElement>(':scope > .legend-band, :scope > .legend-foot .legend-band')?.offsetHeight ?? 0);
   jump.hidden = table.offsetHeight - open - grown <= scroller.clientHeight + transient + 1;
@@ -4830,7 +4848,10 @@ function openedPart(t: Table, row: ItemRow | PluginRow, placement: 'row' | 'dock
   const back = () => {
     setFile(t);
     const shown = document.querySelector(`.ov-row[data-key="${CSS.escape(id)}"] + .details, #dock-scroll > .details`);
-    shown?.querySelector<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, a[href]')?.focus();
+    const target = shown?.querySelector<HTMLElement>('button:not(:disabled), select:not(:disabled), input:not(:disabled), summary, a[href]');
+    if (!target) return;
+    scrollIntoBox(target, 'nearest', 8, stickyTopClear(target));
+    target.focus({ preventScroll: true });
   };
   return rowFilePanel(t, row, placement === 'dock', h('button.inline-link.file-to-details', { type: 'button', id: partId('file-details', id),
     title: 'Closes the file', onclick: back }, icon('chevron-left', 12), 'Back to details'), placement === 'row');

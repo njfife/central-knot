@@ -702,8 +702,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
  * An opened row and its details under it are one block: one background, one 3px bar down the left of both (the warning colour
  * while its copy question is open: matrix.ts compareChoices) and no line between them; the block's line is under its details.
  * The row keeps the look under the pointer and with the keyboard's focus in it (its control's own ring shows where), and a
- * docked row (its details beside the table) has it too. It scrolls with the list like any row.
+ * docked row (its details beside the table) has it too. Inside .ov-opened its head sticks at the list's top while its details stay in view.
  */
+.ov-opened { scroll-margin-top: 8px; }
+.ov-opened > .ov-row.open { position: sticky; top: 0; z-index: 3; }
 .ov-row.open, .ov-row.open:hover, .ov-row.open:has(:focus-visible), .ov-row.ov-file-anchored, .ov-row.ov-file-anchored:hover, .ov-row.ov-file-anchored:has(:focus-visible), .details { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
 .ov-row.open:has(+ .details-differs), .details-differs { box-shadow: inset 3px 0 0 var(--warning); }
 .ov-head { position: sticky; top: 0; z-index: 3; height: 60px; background: var(--surface); font-size: 12px; font-weight: 500; color: var(--ink-soft); }
@@ -730,9 +732,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-page:not(.harness-tab-body) :where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name > :is(.row-tag:not(.row-tag-scope), .ov-name-main:has(.row-tag)) + .row-tag:not(.row-tag-scope)::before { content: "·"; margin-right: 8px; color: var(--ink-soft); flex: none; }
 .ov-page:not(.harness-tab-body) :where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name > :is(.row-tag:not(.row-tag-scope), .ov-name-main:has(.row-tag)) + .row-tag.row-tag-source::before { margin-right: 4px; }
 /*
- * A row's name cell gives way in order. The description shortens (and steps aside when cramped; see above). On collapsed
- * switch rows (and fixed-height file-anchored rows), .ov-name-fit stays on one 40px line so .ov-name-main keeps priority and
- * direct .row-tag chips shorten with ellipsis; unanchored open rows wrap so full tags stay visible.
+ * A row's name cell gives way in order. The description shortens (and steps aside when cramped; see above). On every
+ * switch row (closed, open, and file-anchored), .ov-name-fit stays on one 40px line so the sticky open head has a fixed
+ * height and direct .row-tag chips shorten with ellipsis.
  */
 .ov-name-fit { flex-wrap: wrap; align-content: flex-start; height: 40px; padding-left: 36px; position: relative; }
 .ov-name-fit .row-open { position: absolute; left: 10px; margin: 0; top: 11px; }
@@ -743,18 +745,14 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-name-fit.name-cut > .ov-name-main { max-width: max(50%, 280px); }
 .ov-name-fit.name-cut:not(:has(.row-tag, .row-now)) > .ov-name-main { max-width: max(50%, 380px); }
 .ov-name-fit > .row-tag, .ov-name-fit > .ov-name-about { line-height: 40px; }
-/* Collapsed switch rows (including fixed-height file-anchored rows) keep .ov-name-fit on one 40px line: the name group stays intact,
-   direct status/source tags shrink with ellipsis (full text stays in title), and never wrap below the 40px clip edge. */
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit { flex-wrap: nowrap; }
+/* Switch rows (open, closed, and file-anchored) keep .ov-name-fit on one 40px line: closed/file-anchored rows keep the name
+   group whole while tags shrink with ellipsis; open rows let both name and origin tag shrink so neither clips controls at 860. */
+.ov-switch-row > .ov-name-fit { flex-wrap: nowrap; }
 :where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 0 auto; max-width: 100%; }
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > svg { flex: none; }
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > .row-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* An opened row lets its name cell wrap so a plugin origin tag is never clipped out of view at 860. */
-.ov-row.open:not(.ov-file-anchored) { height: auto; min-height: 40px; }
-.ov-row.open:not(.ov-file-anchored) .ov-name-fit { height: auto; min-height: 40px; padding-block: 6px; row-gap: 2px; }
-.ov-row.open:not(.ov-file-anchored) .ov-name-fit > .ov-name-main { height: 28px; }
-.ov-row.open:not(.ov-file-anchored) .ov-name-fit > .row-tag { flex: 0 1 auto; line-height: 18px; white-space: normal; }
+.ov-switch-row.open:not(.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 1 auto; min-width: 0; }
+.ov-switch-row > .ov-name-fit > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > svg { flex: none; }
+.ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > .row-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-open { display: grid; place-items: center; width: 18px; height: 18px; margin-left: -6px; flex: none; border: 0; background: none; border-radius: 4px; cursor: pointer; color: inherit; }
 .row-open:hover, .file-tab:hover { background: var(--press); color: var(--ink); }
 /*
@@ -846,7 +844,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .dock-title { flex: 1; min-width: 0; }
 .dock-title h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
 .dock-title p { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.dock-scroll { padding: 12px var(--pad-end) 16px 16px; }
+.dock-scroll { padding: 0 var(--pad-end) 16px 16px; }
+.dock-scroll > .details { padding-top: 12px; }
 /* In the dock, what a tool says under its name (below: a narrow pane) sits close to it. */
 .dock .details-tool-head { row-gap: 2px; }
 
@@ -874,8 +873,18 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
    (.details-tools-plugin below), at their side padding and border, so they line up whatever the lines' first columns do. */
 .details-tools-head-cols { display: grid; grid-template-columns: minmax(0, 1fr) 148px 116px; column-gap: 0; align-items: center; padding: 0 13px; }
 .details-tools-col { padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+/* Sticky column-heads bar under the 40px open head (inline) or at #dock-scroll's top (docked), opaque with a 1px bottom rule; never in Files view. */
+.ov-opened .details-tools-head { position: sticky; top: 40px; z-index: 2; padding-block: 3px; margin-block: -3px -5px; background: var(--picked); border-bottom: 1px solid var(--line); }
+.dock-scroll .details-tools-head { position: sticky; top: 0; z-index: 2; padding-block: 4px; margin-block: -4px -4px; background: var(--surface); border-bottom: 1px solid var(--line); }
+/* Reserve sticky head + column-heads clearance for scrolled lines, results, confirmations and keyboard-focused controls. */
+.ov-opened { --opened-sticky-clear: 48px; }
+.ov-opened:has(> .details > .details-tools-head) { --opened-sticky-clear: 76px; }
+.dock-scroll:has(.details-tools-head) { --opened-sticky-clear: 36px; }
+:is(.ov-opened, .dock-scroll) .details :is(.details-tool, .details-tool-result, .details-tool-results, .uninstall-ask, .delete-armed, button, a[href], input, select, summary) { scroll-margin-top: var(--opened-sticky-clear, 0px); }
+.ov-opened .details-tools-head :is(button, a[href]) { scroll-margin-top: 48px; }
+.dock-scroll .details-tools-head :is(button, a[href]) { scroll-margin-top: 8px; }
 /* A plugin's tag on an opened row, a button to its page (matrix.ts tagOf): the tag's own look, underlined under the pointer or focus. */
-button.row-tag-opens { appearance: none; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
+button.row-tag-opens { appearance: none; padding: 0; border: 0; background: none; font-family: inherit; line-height: 20px; cursor: pointer; }
 button.row-tag-opens:is(:hover, :focus-visible) > .row-tag-text { text-decoration: underline; text-underline-offset: 3px; }
 button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .details-tools { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -2707,9 +2716,15 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-tool > .uninstall-ask > .band-text { flex: 1 1 280px; overflow-wrap: anywhere; }
 .details-tool > .uninstall-ask > .uninstall-ask-actions { flex-wrap: wrap; }
 .details-tool > .uninstall-ask .btn { padding: 0 8px; }
-.tool-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
-/* The app's switch, at its own size (the row's action-button height doesn't apply to it). */
-.details-tool-actions .tool-switch .switch { height: 18px; }
+/* A tool line's switch with its word inside the same native button (dom.ts wordToggle): clicking either flips the switch. */
+.tool-switch { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 12px; color: var(--ink-soft); cursor: pointer; }
+.tool-switch:disabled, .tool-switch[aria-disabled="true"] { cursor: not-allowed; }
+.tool-switch > .switch-track { position: relative; flex: none; width: 32px; height: 18px; border-radius: 999px; background: var(--switch-off); transition: background 140ms var(--ease); }
+.tool-switch[aria-checked="true"] > .switch-track { background: var(--switch-on); }
+.tool-switch[aria-checked="true"] .switch-knob { transform: translateX(14px); }
+.tool-switch:is(:disabled, [aria-disabled="true"]) > .switch-track { opacity: 0.4; }
+.tool-switch:focus-visible { outline: none; }
+.tool-switch:focus-visible > .switch-track { outline: 2px solid var(--focus); outline-offset: 2px; }
 .delete-armed { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 /* Cancel starts where the actions above it start ("Files and contents"), as a lone action in .details-actions does. */
 .delete-armed > .text-action:first-child { padding-left: 0; }
@@ -2729,7 +2744,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ov-page:not(.harness-tab-body) .details-tools-plugin .tool-switch > .tool-switch-word { color: var(--ink); font-weight: 500; }
 /* In a plugin's item's This <kind> cell, a switch's word takes no more room than it needs. */
 .line-cell .tool-switch-word { min-width: 0; }
-.ov-page:has(#select-bar) .tool-switch:has(> .switch:disabled) .tool-switch-word { opacity: 0.4; }
+.ov-page:has(#select-bar) .tool-switch:disabled > .tool-switch-word { opacity: 0.4; }
 /* A tool whose switch file can't be used says so where its switch would be. */
 .tool-switch-na { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-soft); }
 /* Remove runs at once and History keeps the copy: quiet until pointed at. A row without it keeps the same space. */
@@ -3313,6 +3328,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
    cells keep the full width so dates line up and the column holds its room); an opened row says each tool's (matrix.ts usageLine). */
 .ov-row.ov-switch-row.ov-usage { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
 .ov-row.ov-switch-row.ov-dated.ov-usage { grid-template-columns: auto minmax(0, 1fr) minmax(6.5em, auto) auto auto auto; }
+/* Keep the empty .ov-marks track on an open row the same width as closed rows' tool marks so columns stay aligned. */
+.ov-row.ov-switch-row.open > .ov-marks:empty { min-width: max(0px, calc(var(--tool-count, 0) * 24px - 2px)); }
+.harness-tab-body .ov-row.ov-switch-row.open > .ov-marks:empty { min-width: min(22px, calc(var(--tool-count, 0) * 22px)); }
+@container table (width < 840px) {
+  .ov-page:not(.harness-tab-body) .ov-row.ov-switch-row.open > .ov-marks:empty { min-width: max(0px, calc(var(--tool-count, 0) * 19px - 1px)); }
+}
 .ov-used { max-width: 16em; font-size: 12px; color: var(--ink-soft); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ov-usage:not(.ov-dated):has(> .ov-used:not(:empty)) .ov-name-about { padding-right: 16px; }
 .ov-dated .ov-used, .ov-used-pending { width: 16em; }

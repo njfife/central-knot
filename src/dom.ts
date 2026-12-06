@@ -109,6 +109,21 @@ export function scrollIntoBox(element: Element | null | undefined, block: 'start
   } else box.scrollTop += rect.top - view.top - pad;
 }
 
+/** Height of any sticky opened-row head and column-heads bar obscuring the top of `element`’s scroll container (0 outside sticky opened rows or the dock). */
+export function stickyTopClear(element: Element | null | undefined): number {
+  if (!element || typeof getComputedStyle !== 'function') return 0;
+  const stickyH = (bar: Element | null | undefined) => (bar && getComputedStyle(bar).position === 'sticky' ? Math.ceil(bar.getBoundingClientRect().height) : 0);
+  const opened = element.closest?.('.ov-opened');
+  if (opened) {
+    const head = opened.querySelector(':scope > .ov-row.open');
+    if (head?.contains(element)) return 0;
+    const cols = opened.querySelector(':scope > .details > .details-tools-head');
+    return stickyH(head) + (cols && !cols.contains(element) && !element.closest?.('.details-head') ? stickyH(cols) : 0);
+  }
+  const cols = element.closest?.('#dock-scroll')?.querySelector('.details > .details-tools-head');
+  return cols && !cols.contains(element) && !element.closest?.('.details-head') ? stickyH(cols) : 0;
+}
+
 /** The character offset in `text`'s whole text of the place (node, offset) inside it. */
 const offsetOf = (text: Element, node: Node, offset: number) => {
   const before = document.createRange();
@@ -254,6 +269,16 @@ export function keepSelection(): () => void {
 export function toggle({ on, mixed = false, partial = false, label, onchange, disabled = false, id, attrs = {} }: { on: boolean; mixed?: boolean; partial?: boolean; label: string; onchange: (on: boolean) => void; disabled?: boolean | string; id?: string; attrs?: Props }) {
   return h(`button.switch${partial ? '.switch-partial' : ''}`, { type: 'button', id, role: 'switch', 'aria-checked': mixed ? 'mixed' : String(on), 'aria-label': label, title: label, disabled: !!disabled, ...attrs, ...whyOff(disabled), onclick: (event: Event) => { event.stopPropagation(); onchange(mixed || !on); } },
     h('span.switch-knob'));
+}
+
+/**
+ * An on/off switch with its visible word (`word`, aria-hidden; `label` names the switch) inside the same native button, so clicking
+ * either the word or the track flips the switch while keeping redraw click recovery, focus, forecasts and disabled reasons on one control.
+ */
+export function wordToggle({ word, on, label, onchange, disabled = false, id, attrs = {} }: { word: string; on: boolean; label: string; onchange: (on: boolean) => void; disabled?: boolean | string; id?: string; attrs?: Props }) {
+  return h('button.tool-switch', { type: 'button', id, role: 'switch', 'aria-checked': String(on), 'aria-label': label, title: label, disabled: !!disabled, ...attrs, ...whyOff(disabled), onclick: (event: Event) => { event.stopPropagation(); onchange(!on); } },
+    h('span.tool-switch-word', { 'aria-hidden': 'true' }, word),
+    h('span.switch-track', { 'aria-hidden': 'true' }, h('span.switch-knob')));
 }
 
 /**
