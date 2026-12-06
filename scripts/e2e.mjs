@@ -3206,7 +3206,7 @@ async function openedRowShots(a, name, focus = '.ov-row[aria-expanded="true"]') 
 // still be visible within every clipping boundary outside it, up to the window. Also each region that scrolls sideways,
 // and each bar the app's own fitting (dom.ts fitBars) marks as still too wide.
 // Empty when everything fits. cutOff(selector) measures the elements `selector` finds in place of those controls.
-const cutOff = (selector = 'button, [role="switch"], input:not(.hidden-input), .chip, .ov-tool-head, .plugin-whole-label, .plugin-whole-fact') => `(() => {
+const cutOff = (selector = 'button, [role="switch"], input:not(.hidden-input), .chip, .ov-tool-head, .plugin-whole-fact') => `(() => {
   const out = [];
   const label = node => node.id || node.getAttribute('aria-label') || (node.textContent || '').trim().slice(0, 40) || String(node.className);
   const inside = (box, edge, axis) => axis === 'x' ? box.left >= edge.left - 1 && box.right <= edge.right + 1 : box.top >= edge.top - 1 && box.bottom <= edge.bottom + 1;
@@ -3575,7 +3575,7 @@ async function fitsAtMinimum(a, where, again = async () => {}) {
 }
 
 /**
- * How a plugin page's Whole plugin row lies at `size` with the sidebar open (or folded to its rail): whether its grid stacks; each
+ * How a plugin page's plugin row lies at `size` with the sidebar open (or folded to its rail): whether its grid stacks; each
  * cell in place (unstacked, its centre in its head name's slot; stacked, its tool's label shown); and the tools whose cell's words
  * run past it. The sidebar is put back; the size is left.
  */
@@ -3586,7 +3586,7 @@ async function wholeRowFit(a, size, rail = false) {
   const fit = await a.run(`(() => {
     const row = document.querySelector('.plugin-whole-row'), grid = row.closest('.plugin-grid');
     const cells = [...row.querySelectorAll('.plugin-whole-cell')], heads = [...grid.querySelectorAll(':scope > .plugin-grid-head .skill-switch-head')];
-    const stacked = getComputedStyle(grid.querySelector(':scope > .plugin-grid-head > .skill-switches')).display === 'none';
+    const stacked = getComputedStyle(grid.querySelector(':scope > .plugin-grid-head > :is(.skill-switches, .plugin-head-cols)')).display === 'none';
     const under = (cell, at) => { const c = cell.getBoundingClientRect(), h = heads[at]?.getBoundingClientRect(), mid = (c.left + c.right) / 2; return !!h && mid >= h.left && mid <= h.right; };
     const labelled = cell => getComputedStyle(cell, '::before').content.includes(cell.dataset.toolLabel);
     const runsPast = cell => { const c = cell.getBoundingClientRect(); return cell.scrollWidth > cell.clientWidth + 1
@@ -6504,9 +6504,10 @@ async function practiceFlow() {
   for (let tries = 0; tries < 50 && await a.exists(sparkSwitch); tries++) await wait(100);
   await a.click(issuePageLink);
   for (let tries = 0; tries < 30 && !(await a.exists('#pfile-0-skills-triage')); tries++) await wait(100);
-  // The whole words of what Claude Code has, on the hover of the fact under its box in the Whole plugin row.
-  const claudeHas = () => a.run(`document.querySelector('.plugin-whole-cell[data-tool="claude-cli"] .plugin-whole-fact')?.title ?? ''`);
-  check('the plugin page says which version Claude Code has', /Installed · 1\.9\.0\. Marketplace has 2\.0\.0/.test(await claudeHas()) && await a.text('.plugin-whole-cell[data-tool="claude-cli"] .plugin-whole-fact') === '1.9.0', await a.text('.plugin-whole-row'));
+  // What Claude Code has: the row's update line (the list's words), then its box's hover (its version; what else, at its end).
+  const claudeHas = () => a.run(`[document.querySelector('.plugin-whole-row .plugin-row-update .plugin-row-warning')?.textContent ?? '', document.getElementById('pbox-0-issue-tracker-claude-cli')?.title ?? ''].join(' | ')`);
+  check('the plugin page says which version Claude Code has, in its row’s update line and on its box’s hover, nothing under its box',
+    /^Claude Code has\u00a01\.9\.0 \| .*installed 1\.9\.0/.test(await claudeHas()) && !(await a.exists('.plugin-whole-cell[data-tool="claude-cli"] .plugin-whole-fact')), await claudeHas());
   // Claude Code is behind, so the page's one Update brings both rows in line: each says Update waiting after its name, its words on hover, no Update of its own.
   const waiting = id => a.run(`(() => {
     const btn = document.getElementById(${JSON.stringify(id)}), li = btn?.closest('li'), chip = btn?.querySelector('.plugin-file-name .plugin-file-waits');
@@ -6540,10 +6541,10 @@ async function practiceFlow() {
   const newCopy = join(practice, '.claude/plugins/cache/ck-test-market/issue-tracker/2.0.0');
   writeFileSync(claudeStub, `#!/bin/sh\n[ "$*" = "plugin update issue-tracker@ck-test-market --scope user" ] || exit 9\nmkdir -p '${newCopy}/skills/triage' && cp '${join(market, 'plugins/issue-tracker/skills/triage/SKILL.md')}' '${newCopy}/skills/triage/'\nprintf '{"version":2,"plugins":{"issue-tracker@ck-test-market":[{"scope":"user","installPath":"${newCopy}","version":"2.0.0"}]}}' > "$HOME/.claude/plugins/installed_plugins.json"\necho 'Plugin "issue-tracker" updated from 1.9.0 to 2.0.0 for scope user.'\n`);
   await a.click('#pupdate-0-issue-tracker');
-  for (let tries = 0; tries < 30 && !/Installed · 2\.0\.0/.test(await claudeHas()); tries++) await wait(100);
+  for (let tries = 0; tries < 30 && !/installed 2\.0\.0/.test(await claudeHas()); tries++) await wait(100);
   const announcementInSight = () => a.run(`(() => { const el = document.querySelector('#announcement'), btn = document.querySelector('#message-mark-btn'); if (!el) return null; const r = el.getBoundingClientRect(), mr = btn?.getBoundingClientRect(); return { text: el.dataset.text ?? '', visible: !el.classList.contains('visually-hidden') && ((r.width > 0 && r.height > 0) || (!!mr && mr.width > 0 && mr.height > 0)) }; })()`);
   const updateSaid = await announcementInSight();
-  check('the click updates it at once, read back from Claude Code’s record, says it can’t be undone in sight, and offers no Undo', /Installed · 2\.0\.0/.test(await claudeHas()) && !/Marketplace has/.test(await a.text('.plugin-whole-row') ?? '')
+  check('the click updates it at once, read back from Claude Code’s record, says it can’t be undone in sight, and offers no Undo', /installed 2\.0\.0/.test(await claudeHas()) && !/Claude Code has/.test(await a.text('.plugin-whole-row') ?? '')
     && !!updateSaid?.visible && /updated to 2\.0\.0 in Claude Code, which can’t be undone/i.test(updateSaid.text) && !(await a.exists('#plugins-undo')) && !(await a.exists('.plugin-whole-strip .plugin-click')), [await a.text('.plugin-whole-row'), updateSaid, await a.text('.bands')]);
   // The copy changes at the same version (2.0.0): once read again, the page says so and offers Update. Claude Code's own
   // update keeps its copy ("already at the latest"), so Update uninstalls it (keeping its data: --keep-data) and installs it again, and compares after.
@@ -6580,7 +6581,7 @@ async function practiceFlow() {
   for (let tries = 0; tries < 30 && !(await a.exists('.plugin-group')); tries++) await wait(100);
   check('a plugin page names what it holds', /release-notes[\s\S]*Drafts release notes/.test(await a.text('.plugin-page')) && (await a.text('.plugin-page')).includes('release-reviewer') && (await a.text('.plugin-page')).includes('echo checked'), await a.text('.plugin-page'));
   // Its AGENTS.md is listed, with the line that no tool reads it, and opens to its text; its start-of-session hooks are a group of
-  // their own, a row per command (the second with its arguments), apart from its other hooks; "In each tool" says what reaches
+  // their own, a row per command (the second with its arguments), apart from its other hooks; "What works where" says what reaches
   // each tool's sessions.
   const holds = await a.text('.plugin-page');
   const eventTitles = await a.all('.plugin-hook-event', '[e.textContent, e.title]');
@@ -6901,7 +6902,7 @@ async function practiceFlow() {
   same('an installed plugin’s skills each get a switch in the tool that has it, on', await a.all('.plugin-skills .switch[id^="pskill-"]', 'e.id + "=" + e.getAttribute("aria-checked")'), ['pskill-0-document-tools-pdf-reader-codex-cli=true', 'pskill-0-document-tools-spreadsheet-codex-cli=true']);
   await a.click('#pskill-0-document-tools-pdf-reader-codex-cli');
   check('a click turns it off at once, with Codex’s own switch, by name', readFileSync(codexConfig, 'utf8') === `${configBefore}\n[[skills.config]]\nname = "document-tools:pdf-reader"\nenabled = false\n`, readFileSync(codexConfig, 'utf8'));
-  check('and the page shows it off', await a.run(`document.querySelector('#pskill-0-document-tools-pdf-reader-codex-cli').getAttribute('aria-checked')`) === 'false' && /Installed (· [^·]+ )?· 1 skill off/.test(await a.text('.plugin-whole-row')) && /pdf-reader turned off in Codex/.test(await a.text('#header') ?? ''), await a.text('.plugin-page'));
+  check('and the page shows it off', await a.run(`document.querySelector('#pskill-0-document-tools-pdf-reader-codex-cli').getAttribute('aria-checked')`) === 'false' && /Installed (· [^·]+ )?· 1 skill off/.test(await a.run(`document.querySelector('.plugin-whole-cell[data-tool="codex-cli"] .cell-box')?.title ?? ''`)) && /pdf-reader turned off in Codex/.test(await a.text('#header') ?? ''), await a.text('.plugin-page'));
   // The Library’s skills shows the same switch in Codex's box for the plugin's skill.
   const pdfRow = 'document-tools@ck-test-market/pdf-reader';
   await openKind(a, 'skills');
@@ -10418,24 +10419,21 @@ async function fewToolsFlow() {
   await a.click('#header-refresh');
   for (let tries = 0; tries < 30 && !(await a.exists('#popen-0-document-tools')); tries++) await wait(100);
   await a.click('#popen-0-document-tools');
-  for (let tries = 0; tries < 30 && !(await a.exists('#pwhy-whole-0-document-tools')); tries++) await wait(100);
-  const box = await a.text('#pwhy-whole-0-document-tools-card');
+  for (let tries = 0; tries < 30 && !(await a.exists('#pbox-0-document-tools-claude-cli')); tries++) await wait(100);
+  const box = await a.run(`document.getElementById('pbox-0-document-tools-claude-cli')?.title ?? ''`);
   for (const [width, height] of [SMALLEST, [1728, 1117]]) {
     await a.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await wait(300);
     await a.shot(`app-only-plugin-${width}`);
-    await a.click('#pwhy-whole-0-document-tools');
-    check(`at ${width}×${height} the app-only plugin’s route, in the Whole plugin row’s (i), is not cut off`, await a.run(`(() => { const card = document.getElementById('pwhy-whole-0-document-tools-card'); const r = card.getBoundingClientRect(); return card.matches(':popover-open') && r.width > 0 && card.scrollWidth <= card.clientWidth + 1 && r.left >= 0 && r.right <= innerWidth; })()`));
-    await a.press('Escape');
-    await a.click('#plugin-tools-info');
-    check(`at ${width}×${height} the Whole plugin card with Cowork opens right by its row and fits above the status bar`, await a.run(`(() => { const card = document.getElementById('plugin-tools-info-card'); if (!card?.matches(':popover-open')) return false; const r = card.getBoundingClientRect(), head = document.querySelector('.plugin-whole-row').getBoundingClientRect(); const statusTop = document.getElementById('status')?.getBoundingClientRect().top ?? innerHeight; const byTrigger = (r.top >= head.bottom - 1 && r.top <= head.bottom + 16) || (r.bottom <= head.top + 1 && r.bottom >= head.top - 16); return r.width > 0 && card.scrollWidth <= card.clientWidth + 1 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= statusTop && byTrigger; })()`));
+    await a.click('#plugin-grid-info');
+    check(`at ${width}×${height} the key with Cowork opens right by the grid’s head, whole, and fits above the status bar`, await a.run(`(() => { const card = document.getElementById('plugin-grid-info-card'); if (!card?.matches(':popover-open')) return false; const r = card.getBoundingClientRect(), head = document.getElementById('plugin-grid-info').closest('[data-info-block]').getBoundingClientRect(); const statusTop = document.getElementById('status')?.getBoundingClientRect().top ?? innerHeight; const byTrigger = (r.top >= head.bottom - 1 && r.top <= head.bottom + 16) || (r.bottom <= head.top + 1 && r.bottom >= head.top - 16); return r.width > 0 && card.scrollWidth <= card.clientWidth + 1 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= statusTop && byTrigger; })()`));
     await a.press('Escape');
   }
   await a.send('Emulation.clearDeviceMetricsOverride');
-  check('with only Claude desktop, the Whole plugin row’s (i) names Claude Code’s route, its Code tab', box.startsWith('Claude Code: Through Claude desktop’s Code tab 2.1.317: ') && !box.includes('Only Claude desktop'), box);
-  same('the Whole plugin card carries the Cowork note with no standing line and no box for Cowork',
-    [await a.exists('#plugin-cowork-note'), await a.text('#plugin-tools-info-card'), (await a.all('.plugin-whole-cell', 'e.dataset.toolLabel')).every(name => !name.includes('Cowork'))],
-    [false, 'In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out. Cowork: add plugins in Claude desktop, under Customize › Plugins.', true]);
+  check('with only Claude desktop, Claude Code’s box ends its hover with its route, its Code tab', /Through Claude desktop’s Code tab 2\.1\.317: .+\.$/.test(box) && !box.includes('Only Claude desktop'), box);
+  same('the key carries what a box does first and the Cowork note last, with no standing line and no box for Cowork',
+    [await a.exists('#plugin-cowork-note'), await a.all('#plugin-grid-info-card .info-line', 'e.textContent').then(lines => [lines[0], lines.at(-1)]), (await a.all('.plugin-whole-cell', 'e.dataset.toolLabel')).every(name => !name.includes('Cowork'))],
+    [false, ['In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.', 'Cowork: add plugins in Claude desktop, under Customize › Plugins.'], true]);
   same('no page errors, few tools', a.pageErrors, []);
   await a.quit();
   // In the Practice copy (so it writes on every platform: a real home is preview only on Windows) the install runs through
@@ -14727,7 +14725,7 @@ esac
     const rereadFailed = !!document.querySelector('.plugins-page > .bands .reread-failed');
     const empty = document.querySelector('#plugins-scroll > p.empty')?.textContent?.trim() ?? null;
     const art = document.querySelector('article.plugin-page');
-    const heading = art?.querySelector('header.plugin-head h2')?.textContent?.trim() ?? null;
+    const heading = art?.querySelector('#plugin-title')?.textContent?.trim() ?? null;
     const muted = [...(art?.querySelectorAll('.plugin-section > p.plugin-muted') ?? [])].map(el => el.textContent?.trim() ?? '');
     const issuesRow = art?.querySelector('.plugin-parts [data-key="mcp:issues"]');
     const triageRow = art?.querySelector('.plugin-parts [data-key="skill:triage"]');
@@ -14784,11 +14782,11 @@ esac
   await a.click('#pupdate-0-issue-tracker');
   await done();
   same('Update brings issues up to date in Pi, and leaves triage as he has it', [(readNow(join(home, '.pi/agent/mcp.json')) ?? '').includes('--v2'), readFileSync(join(home, '.pi/agent/skills/triage/SKILL.md'), 'utf8').includes('Mine.')], [true, true]);
-  // His triage meets the plugin's under the Whole plugin row, led by Pi, with Use the plugin's beside it (library.ts TAKE). The tool
+  // His triage meets the plugin's under the plugin row, led by Pi, with Use the plugin's beside it (library.ts TAKE). The tool
   // files it can touch, read before the click, after it and after the header's Undo.
   const toolFiles = () => Object.fromEntries(['.pi/agent/skills/triage/SKILL.md', '.pi/agent/settings.json', '.pi/agent/mcp.json', '.claude.json', '.claude/settings.json', '.claude/plugins/installed_plugins.json'].map(path => [path, readNow(join(home, path))]));
   const take = '#ptake-0-issue-tracker-pi-cli-skill-triage';
-  // What Pi has (the hover of the fact under its box) and the strip under the Whole plugin row.
+  // What Pi has (the hover of the fact under its box) and the strip under the plugin row.
   const piLine = () => a.run(`[document.querySelector('.plugin-whole-cell[data-tool="pi-cli"] .plugin-whole-fact')?.title ?? '', document.querySelector('.plugin-whole-strip')?.textContent ?? '']`);
   for (let tries = 0; tries < 50 && !(await a.exists(take)); tries++) await wait(100);
   const piBox = () => a.run(`document.querySelector('#pbox-0-issue-tracker-pi-cli')?.getAttribute('aria-checked')`);
@@ -16824,7 +16822,7 @@ async function nameClashPage() {
     for (let tries = 0; tries < 100 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100);
     for (let tries = 0; tries < 50 && !(await a.exists('.plugin-whole-yours')); tries++) await wait(100);
     await a.settle();
-    if (name === 'same') same('his of the same content: a line led by Pi under the Whole plugin row, and its row says it is his, not the switch’s', [await a.text('.plugin-whole-yours[data-tool="pi-cli"]'), await a.text('.plugin-parts [data-key="agent:release-reviewer"] .plugin-part-note')],
+    if (name === 'same') same('his of the same content: a line led by Pi under the plugin row, and its row says it is his, not the switch’s', [await a.text('.plugin-whole-yours[data-tool="pi-cli"]'), await a.text('.plugin-parts [data-key="agent:release-reviewer"] .plugin-part-note')],
       ['Pi: release-reviewer is the same as yours, so yours stays.', 'Yours, the same as the plugin’s: its switch leaves yours as it is']);
     if (shots) await a.shot(`name-conflict-${name}-1316`);
     await a.click('#plugin-back');
@@ -16895,16 +16893,19 @@ async function foundOwnCopyPage() {
       await done();
     }
   };
-  // A tool in the Whole plugin row: what its cell says (the whole words on its fact's hover, else its line in the row's (i)); what
-  // else it says (the rest of its (i) line, and each name of his under the row, with what a take keeps); the buttons for it there.
+  // A tool in the plugin's row: what its cell says (the whole words on its fact's hover, else its line in the row's (i), which only a
+  // box that can't be pressed has); what else it says (the rest of its (i) line, and each name of his under the row, with what a take
+  // keeps); its box's hover, where a box that can be pressed ends with the rest; the buttons for it there.
   const toolSays = tool => a.run(`(() => {
     const cell = document.querySelector('.plugin-whole-cell[data-tool="${tool}"]'), lead = cell.dataset.toolLabel + ': ';
     const line = [...document.querySelectorAll('[id^="pwhy-whole-"][id$="-card"] .info-line')].map(e => e.textContent).find(t => t.startsWith(lead))?.slice(lead.length);
     const fact = cell.querySelector('.plugin-whole-fact')?.title, yours = [...document.querySelectorAll('.plugin-whole-yours[data-tool="${tool}"]')];
     const keeps = yours.length ? [...document.querySelectorAll('.plugin-whole-strip > .plugin-whole-hint')].map(e => e.textContent).filter(t => t.startsWith('Using the plugin’s')) : [];
-    return { state: fact ?? line ?? null, reasons: [...(fact && line ? [line] : []), ...yours.map(e => e.textContent), ...keeps], buttons: yours.flatMap(e => [...e.querySelectorAll('button.btn')].map(b => b.textContent)) };
+    return { state: fact ?? line ?? null, reasons: [...(fact && line ? [line] : []), ...yours.map(e => e.textContent), ...keeps], hover: cell.querySelector('.cell-box')?.title ?? '',
+      buttons: yours.flatMap(e => [...e.querySelectorAll('button.btn')].map(b => b.textContent)) };
   })()`);
   const reasonsOf = async tool => (await toolSays(tool)).reasons;
+  const hoverEnds = async (tool, words) => (await toolSays(tool)).hover.endsWith(` ${words}`);
   const stateOf = async tool => (await toolSays(tool)).state;
   const buttonsOf = async tool => (await toolSays(tool)).buttons;
   // Worked example 1 (one of two tools, some placed): OpenCode gets both items; Pi keeps its own tdd, and tdd's row offers one button to use the plugin's.
@@ -16928,7 +16929,7 @@ async function foundOwnCopyPage() {
         if (width === 1316 && await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
         await a.shot(`three-said-1-${theme}-${width}`);
         const clipped = await a.run(`(() => { const p = document.querySelector('.plugin-whole-cell[data-tool="pi-cli"]'); const r = p.getBoundingClientRect(); return r.right > window.innerWidth + 1 || p.scrollWidth > p.clientWidth + 1; })()`);
-        check(`Pi’s cell in the Whole plugin row fits without clipping at ${width}×${height} (${theme})`, !clipped);
+        check(`Pi’s cell in the plugin row fits without clipping at ${width}×${height} (${theme})`, !clipped);
       }
     }
     await a.run(`window.centralKnot.setAppearance('system')`);
@@ -17085,13 +17086,11 @@ async function foundOwnCopyPage() {
   await a.click('#plugin-back');
   // Worked example 3: found only in the shared skills folder, read by Pi and OpenCode: keeps next's exact sentence, no takeover button.
   await openAndTick('kit-shared', 'opencode-cli', 'pi-cli');
-  same('shared-folder-only found skill: untouched on disk, both boxes show the Library sentence with no action button',
+  same('shared-folder-only found skill: untouched on disk, both boxes end their hover with the Library sentence, with no action button and no (i)',
     [readNow(join(home, '.pi/agent/skills/b/SKILL.md')), existsSync(join(home, '.pi/agent/skills/shared-tdd')), readNow(sharedPath),
-      await stateOf('pi-cli'), await reasonsOf('pi-cli'), await buttonsOf('pi-cli'),
-      await stateOf('opencode-cli'), await reasonsOf('opencode-cli'), await buttonsOf('opencode-cli')],
-    [md('b', 'Plugin b.'), false, sharedMine,
-      '1 of 2 on: b', ['shared-tdd: Pi reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.'], [],
-      '1 of 2 on: b', ['shared-tdd: OpenCode reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.'], []]);
+      await stateOf('pi-cli'), await reasonsOf('pi-cli'), await hoverEnds('pi-cli', 'shared-tdd: Pi reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.'), await buttonsOf('pi-cli'),
+      await stateOf('opencode-cli'), await reasonsOf('opencode-cli'), await hoverEnds('opencode-cli', 'shared-tdd: OpenCode reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.'), await buttonsOf('opencode-cli')],
+    [md('b', 'Plugin b.'), false, sharedMine, '1 of 2 on: b', [], true, [], '1 of 2 on: b', [], true, []]);
   await a.click('#plugin-back');
   // Worked example 2 (Library item On, and Off): unchanged, Use the plugin's offered, no duplicate line.
   await openAndTick('kit-lib-on', 'pi-cli');
@@ -28660,10 +28659,11 @@ esac
   for (let tries = 0; tries < 100 && !(await a.exists('#popen-0-superpowers')); tries++) await wait(100);
   await a.click('#popen-0-superpowers');
   for (let tries = 0; tries < 100 && await a.run(`document.querySelector('#pbox-0-superpowers-codex-cli')?.dataset.state`) !== 'installed'; tries++) await wait(100);
-  same('on superpowers’ page, In each tool starts shut naming Copilot CLI’s limits (Copilot CLI first) and has no Hooks or Session text line for Codex',
-    [await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`), await a.text('#plugin-outcomes-toggle'), await a.text('.plugin-whole-cell[data-tool="codex-cli"] .plugin-whole-fact'),
+  same('on superpowers’ page, What works where starts shut naming Copilot CLI’s limits (Copilot CLI first) and has no Hooks or Session text line for Codex; Codex’s version is on its box’s hover, not under it',
+    [await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`), await a.text('#plugin-outcomes-toggle'),
+      await a.run(`(cell => [!!cell.querySelector('.plugin-whole-fact'), /installed 7\\.0\\.2/.test(cell.querySelector('.cell-box')?.title ?? '')])(document.querySelector('.plugin-whole-cell[data-tool="codex-cli"]'))`),
       await a.run(`[...document.querySelectorAll('.plugin-outcome-row')].map(row => [row.querySelector('.plugin-outcome-tools strong').textContent, [...row.querySelectorAll('.plugin-outcome-kind')].map(kind => kind.textContent)])`)],
-    [false, 'In each tool · limits in Copilot CLI', '7.0.2', [['Copilot CLI', ['Skills', 'Hooks', 'Session text']], ['Claude Code', ['Skills', 'Hooks', 'Session text']], ['Codex', ['Skills']]]]);
+    [false, 'What works where · limits in Copilot CLI', [false, true], [['Copilot CLI', ['Skills', 'Hooks', 'Session text']], ['Claude Code', ['Skills', 'Hooks', 'Session text']], ['Codex', ['Skills']]]]);
   // Its hooks group says the same of its hook: Codex is named as taking no text from it, and nothing is said of trusting it there.
   same('on superpowers’ page, the line under its hooks that can add text names Codex as taking text from none, with no wait for trust', await a.run(`[...document.querySelectorAll('.plugin-group')]
     .find(group => group.querySelector('h4')?.textContent.startsWith('Hooks that can add text'))?.querySelector('.plugin-group-note')?.textContent`),
@@ -28672,14 +28672,14 @@ esac
   const after = toolFolders();
   same('in the tools’ folders only the disable’s settings changed', Object.entries(after).flatMap(([folder, files]) => Object.keys({ ...files, ...before[folder] }).filter(path => files[path] !== before[folder][path]).map(path => join(folder, path))),
     ['.claude/settings.json']);
-  // A plugin whose only hooks run at Stop: In each tool says Copilot CLI and Codex aren't confirmed to run them, nothing of start-of-session hooks.
+  // A plugin whose only hooks run at Stop: What works where says Copilot CLI and Codex aren't confirmed to run them, nothing of start-of-session hooks.
   await a.click('#plugin-back');
   await a.click('#popen-0-stop-hooks');
   for (let tries = 0; tries < 100 && !(await a.exists('.plugin-outcome-row')); tries++) await wait(100);
-  same('a plugin with only Stop hooks: In each tool starts shut naming Copilot CLI and Codex (limited tools first) and says none is confirmed to run there',
+  same('a plugin with only Stop hooks: What works where starts shut naming Copilot CLI and Codex (limited tools first) and says none is confirmed to run there',
     [await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`), await a.text('#plugin-outcomes-toggle'),
       await a.run(`[...document.querySelectorAll('.plugin-outcome-row')].map(row => [row.querySelector('.plugin-outcome-tools strong').textContent, [...row.querySelectorAll('.plugin-outcome-item')].map(item => item.textContent)])`)],
-    [false, 'In each tool · limits in Copilot CLI and Codex', [['Copilot CLI', ['Hooks may not run: not confirmed in Copilot CLI']], ['Codex', ['Hooks may not run: not confirmed in Codex']], ['Claude Code', ['Hooks run; a hook that fails does not stop the install']]]]);
+    [false, 'What works where · limits in Copilot CLI and Codex', [['Copilot CLI', ['Hooks may not run: not confirmed in Copilot CLI']], ['Codex', ['Hooks may not run: not confirmed in Codex']], ['Claude Code', ['Hooks run; a hook that fails does not stop the install']]]]);
   if (shots) { await a.click('#plugin-outcomes-toggle'); await pictures('stop-hooks-each-tool', '.plugin-outcome-list', atTwo, true); }
   // The Overview's "—" for Pi's and OpenCode's plugins says on its (?) what their plugin pages do there: their items go in, not the plugin.
   await a.click('#nav-overview');
@@ -33050,7 +33050,7 @@ async function stillLoadsFlow() {
   await a.click('#pbox-0-issue-tracker-pi-cli');
   await done();
   const take = '#ptake-0-issue-tracker-pi-cli-mcp-issues';
-  check('the strip under the Whole plugin row offers Pi Use the plugin’s issues', await until(() => a.exists(take)), await a.text('.plugin-whole-strip'));
+  check('the strip under the plugin row offers Pi Use the plugin’s issues', await until(() => a.exists(take)), await a.text('.plugin-whole-strip'));
   await a.click(take);
   await done();
   const piIssues = () => jsonOrNothing(join(home, '.pi/agent/mcp.json'))?.mcpServers?.issues?.args, claudeIssues = () => jsonOrNothing(join(home, '.claude.json'))?.mcpServers?.issues?.args;
@@ -33079,7 +33079,7 @@ async function stillLoadsFlow() {
   // which reads Claude Code's skills folder, still loads his from there: a reader too, its switch unticked as before.
   await a.click('#nav-plugins');
   if (await a.exists('#popen-0-issue-tracker')) await a.click('#popen-0-issue-tracker');
-  check('the strip under the Whole plugin row offers Pi Use the plugin’s triage', await until(() => a.exists('#ptake-0-issue-tracker-pi-cli-skill-triage')), await a.text('.plugin-whole-strip'));
+  check('the strip under the plugin row offers Pi Use the plugin’s triage', await until(() => a.exists('#ptake-0-issue-tracker-pi-cli-skill-triage')), await a.text('.plugin-whole-strip'));
   await a.click('#ptake-0-issue-tracker-pi-cli-skill-triage');
   await done();
   const skillTaken = await rowNow('skills', 'triage');
@@ -38145,13 +38145,15 @@ async function skillFileFlow() {
 }
 
 /**
- * A plugin's own page says less and folds the rest: the Whole plugin row as the first row of its Items grid, its cells under the
- * tools' names (stacked, each labelled), its (?) (without Cowork when Claude desktop is absent) and its (i) opening clear of it, one
- * fact under each box, nothing under an absent box whose tick places items, Uninstall…'s question in the strip under the row,
- * standing words gone with Claude Code's whole-plugin rule on Skills (N) (?), Readme and In each tool folds starting shut (with In
- * each tool naming limited tools in its summary), opening by keyboard, keeping state across redraws, and clearing on any leave
- * (including a sidebar trip to Overview and back), MCP server entries opening pretty-printed in place, hidden narrow marketplace strip on a plugin's page, and instructions-only
- * advice without a jump. (Instruction files heading/card: practiceFlow; Cowork card: fewToolsFlow; kept-off data: pluginSwitchFlow.)
+ * A plugin's own page says less and folds the rest: the plugin's row as the first row of its Items grid, a group named by its h2,
+ * its cells under the tools' names (stacked, each labelled), the key in the grid's head (without Cowork when Claude desktop is
+ * absent) and the row's (i) opening clear of their blocks, no version under a box, nothing under an absent box whose tick places
+ * items, Uninstall…'s question in the strip under the row, standing words gone with Claude Code's whole-plugin rule on the key,
+ * Readme and What works where folds starting shut (What works where naming limited tools in its summary), opening by keyboard,
+ * keeping state across redraws, and clearing on any leave (including a sidebar trip to Overview and back), MCP server entries
+ * opening pretty-printed in place, hidden narrow marketplace strip on a plugin's page, and instructions-only advice without a
+ * jump; then on a six-tool home, the row's lead and the head over it (pluginRowLeads). (Instruction files heading/card:
+ * practiceFlow; Cowork in the key: fewToolsFlow; kept-off data: pluginSwitchFlow.)
  */
 async function pluginPageSaysLessFlow() {
   const home = join(scratch, 'home-plugin-says-less'), data = join(scratch, 'plugin-says-less-data'), market = join(scratch, 'market-plugin-says-less');
@@ -38185,7 +38187,7 @@ async function pluginPageSaysLessFlow() {
   put(join(market, 'plugins/agent-kit/README.md'), '# agent-kit\n\nDetailed documentation for agent-kit.\n');
   put(join(market, 'plugins/only-notes/CLAUDE.md'), 'Copy these conventions into your own instructions.\n');
 
-  // Stand-in CLIs in the made-up home; no Claude desktop here so the Whole plugin row's (?) shows its plain wording without Cowork.
+  // Stand-in CLIs in the made-up home; no Claude desktop here so the key shows its plain wording without Cowork.
   for (const [bin, ver] of [['claude', '2.1.322 (Claude Code)'], ['codex', 'codex-cli 0.142.3'], ['pi', 'pi 0.1.0'], ['opencode', 'opencode 1.19.5']]) {
     put(join(home, '.local/bin', bin), `#!/bin/sh\n[ "$1" = "--version" ] && echo "${ver}" && exit 0\nexit 9\n`);
     chmodSync(join(home, '.local/bin', bin), 0o755);
@@ -38198,7 +38200,7 @@ async function pluginPageSaysLessFlow() {
   const codexCache = join(home, '.codex/plugins/cache/ck-less-market/plain-kit/1.0.0');
   put(join(codexCache, 'skills/alpha/SKILL.md'), alphaMd);
   put(join(codexCache, 'skills/beta/SKILL.md'), betaMd);
-  // limited-kit is installed in Codex (Sequence 3): its installed box carries no limit note, while In each tool still names Codex's limit.
+  // limited-kit is installed in Codex (Sequence 3): its installed box carries no limit note, while What works where still names Codex's limit.
   const limitedCodexCache = join(home, '.codex/plugins/cache/ck-less-market/limited-kit/1.0.0');
   put(join(limitedCodexCache, 'skills/helper/SKILL.md'), skillMd('helper', 'Helps deploy.'));
   put(join(limitedCodexCache, 'commands/deploy.md'), '---\ndescription: Deploy a release.\n---\nRun deploy.\n');
@@ -38219,7 +38221,7 @@ async function pluginPageSaysLessFlow() {
     for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && text ? { text } : {}) });
     await a.settle();
   };
-  // The one fact under a tool's box in the Whole plugin row ('' where it shows none).
+  // The one fact under a tool's box in the plugin's row ('' where it shows none).
   const factUnder = tool => a.run(`document.querySelector('.plugin-whole-cell[data-tool="${tool}"] .plugin-whole-fact')?.textContent ?? ''`);
   const openCard = async id => {
     if (!(await a.exists(`#${id}`))) return null;
@@ -38242,23 +38244,23 @@ async function pluginPageSaysLessFlow() {
     ['3 parts', '2 parts', '1 part', 'Parts']);
   await openPluginPage('plain-kit');
 
-  // 1 & 3. The Whole plugin row's (?) card wording (no Cowork when Claude desktop is absent), opening clear of the row at 860 and 1316;
-  // under 880 px the marketplace strip hides on a plugin's page and returns on the list; the row's cells sit in the grid's columns.
-  same('the Whole plugin row has an infoMark whose card explains whole-plugin vs item boxes without Cowork when Claude desktop is absent',
-    [await a.exists('#plugin-cowork-note'), await openCard('plugin-tools-info')],
-    [false, [true, 'In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.']]);
+  // 1 & 3. The key in the grid's head says first what a box does (no Cowork when Claude desktop is absent), opening clear of the
+  // head at 860 and 1316; under 880 px the marketplace strip hides on a plugin's page and returns on the list; the row's cells sit in the grid's columns.
+  same('the key in the grid’s head says first what a box does, without Cowork when Claude desktop is absent',
+    [await a.exists('#plugin-cowork-note'), await openCard('plugin-grid-info').then(card => [card?.[0], card?.[1].split('\n')[0], /Cowork/.test(card?.[1] ?? '')])],
+    [false, [true, 'In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.', false]]);
   for (const [width, height, stripHidden] of [[...SMALLEST, true], [860, 560, true], [1316, 819, true]]) {
     await sizeTo(a, width, height);
     if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
-    await a.click('#plugin-tools-info');
+    await a.click('#plugin-grid-info');
     const placed = await a.run(`(() => {
-      const card = document.getElementById('plugin-tools-info-card');
+      const card = document.getElementById('plugin-grid-info-card');
       if (!card?.matches(':popover-open')) return { open: false };
       const r = card.getBoundingClientRect();
-      const head = document.querySelector('.plugin-whole-row').getBoundingClientRect();
-      const trigger = document.getElementById('plugin-tools-info').getBoundingClientRect();
+      const head = document.getElementById('plugin-grid-info').closest('[data-info-block]').getBoundingClientRect();
+      const trigger = document.getElementById('plugin-grid-info').getBoundingClientRect();
       const status = document.getElementById('status').getBoundingClientRect();
-      // Clear of the row (its data-info-block), right under it or right over it.
+      // Clear of the head (its data-info-block), right under it or right over it.
       const byTrigger = (r.top >= head.bottom - 1 && r.top <= head.bottom + 16) || (r.bottom <= head.top + 1 && r.bottom >= head.top - 16);
       const fitsWidth = r.left >= 0 && r.right <= innerWidth && card.scrollWidth <= card.clientWidth + 1;
       const clearsStatus = r.top >= 8 && r.bottom <= status.top - 8;
@@ -38267,22 +38269,23 @@ async function pluginPageSaysLessFlow() {
       return { open: true, byTrigger, fitsWidth, clearsStatus, hidden, ...(clearsStatus && byTrigger && fitsWidth ? {} : { cardTop: Math.round(r.top), cardBottom: Math.round(r.bottom), headBottom: Math.round(head.bottom), triggerBottom: Math.round(trigger.bottom), statusTop: Math.round(status.top) }) };
     })()`);
     await sendKey('Escape', 'Escape', 27);
-    same(`at ${width}×${height} the Whole plugin card opens right by its row, fits above the status bar, and marketplace strip hidden is ${stripHidden}`,
+    same(`at ${width}×${height} the key opens right by the grid’s head, fits above the status bar, and marketplace strip hidden is ${stripHidden}`,
       placed, { open: true, byTrigger: true, fitsWidth: true, clearsStatus: true, hidden: stripHidden });
   }
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
-  same('the Whole plugin row is the first row of the Items grid, a group named Whole plugin holding the switch, its (?) and every box',
+  same('the plugin’s row is the first row of the Items grid, a group named by its h2, holding the switch and every box, with no header above',
     await a.run(`(() => {
       const grid = document.querySelector('.plugin-grid[aria-label="Items"]'), row = grid?.querySelector(':scope > .plugin-grid-head')?.nextElementSibling;
-      return [!!row?.matches('.plugin-whole-row'), row?.getAttribute('role'), row?.getAttribute('aria-label'), !!row?.querySelector('#pswitch-page-0-plain-kit'), !!row?.querySelector('#plugin-tools-info'),
+      return [!!row?.matches('.plugin-whole-row'), row?.getAttribute('role'), document.getElementById(row?.getAttribute('aria-labelledby') ?? '')?.textContent, !!row?.querySelector('#pswitch-page-0-plain-kit'),
+        !!document.querySelector('header.plugin-head, #plugin-tools-info'),
         [...(row?.querySelectorAll('.plugin-whole-cell') ?? [])].map(cell => [cell.dataset.tool, !!cell.querySelector('#pbox-0-plain-kit-' + cell.dataset.tool)])];
     })()`),
-    [true, 'group', 'Whole plugin', true, true, [['claude-cli', true], ['codex-cli', true], ['pi-cli', true], ['opencode-cli', true]]]);
+    [true, 'group', 'plain-kit', true, false, [['claude-cli', true], ['codex-cli', true], ['pi-cli', true], ['opencode-cli', true]]]);
   await sizeTo(a, ...SMALLEST);
   if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
   await a.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
-  same('at 860 with the sidebar as a rail the Whole plugin row and the first item row show whole without scrolling',
+  same('at 860 with the sidebar as a rail the plugin’s row and the first item row show whole without scrolling',
     await a.run(`(() => {
       const sc = document.getElementById('plugins-scroll').getBoundingClientRect(), row = document.querySelector('.plugin-whole-row').getBoundingClientRect();
       const first = document.querySelector('.plugin-grid[aria-label="Items"] .plugin-parts > li').getBoundingClientRect();
@@ -38303,11 +38306,12 @@ async function pluginPageSaysLessFlow() {
   await openPluginPage('plain-kit');
   await fullSize(a);
 
-  // 2. Under each box one fact: Claude Code's and Codex's version; nothing under Pi's (unticked earlier) and OpenCode's (never
-  // installed); Uninstall… under Claude Code's box, inside its column.
-  same('Claude Code and Codex show their version under their boxes, Pi (unticked earlier) and OpenCode (never installed) nothing',
-    [await factUnder('claude-cli'), await factUnder('codex-cli'), await factUnder('pi-cli'), await factUnder('opencode-cli')],
-    ['1.0.0', '1.0.0', '', '']);
+  // 2. No version under a box: Claude Code's and Codex's boxes say theirs on their hover; nothing under Pi's (unticked earlier) and
+  // OpenCode's (never installed); Uninstall… under Claude Code's box, inside its column.
+  same('no box has words under it, Claude Code’s and Codex’s saying their version on their hover; Pi (unticked earlier) and OpenCode (never installed) nothing',
+    [await factUnder('claude-cli'), await factUnder('codex-cli'), await factUnder('pi-cli'), await factUnder('opencode-cli'),
+      await a.run(`['claude-cli', 'codex-cli'].map(tool => /installed 1\\.0\\.0/.test(document.getElementById('pbox-0-plain-kit-' + tool)?.title ?? ''))`)],
+    ['', '', '', '', [true, true]]);
   same('Uninstall… sits under Claude Code’s box, inside its column',
     await a.run(`(() => {
       const cell = document.querySelector('.plugin-whole-cell[data-tool="claude-cli"]'), box = cell.querySelector('.cell-box').getBoundingClientRect();
@@ -38349,15 +38353,15 @@ async function pluginPageSaysLessFlow() {
     [false, 'puninstall-0-plain-kit-claude-cli']);
   await fullSize(a);
 
-  // 5. Folds on plain-kit (plain outcomes only): Readme closed and In each tool closed at open without limits; keyboard opens/closes both; state survives redraws.
-  same('on a plain plugin, both In each tool (plain heading) and Readme start folded closed',
+  // 5. Folds on plain-kit (plain outcomes only): Readme closed and What works where closed at open without limits; keyboard opens/closes both; state survives redraws.
+  same('on a plain plugin, both What works where (plain heading) and Readme start folded closed',
     await a.run(`[document.getElementById('plugin-outcomes')?.open ?? null, document.getElementById('plugin-outcomes-toggle')?.textContent ?? null, document.getElementById('plugin-readme')?.open ?? null]`),
-    [false, 'In each tool', false]);
+    [false, 'What works where', false]);
   await a.run(`document.getElementById('plugin-readme-toggle')?.focus()`);
   await sendKey('Enter', 'Enter', 13, '\r');
   await a.run(`document.getElementById('plugin-outcomes-toggle')?.focus()`);
   await sendKey(' ', 'Space', 32, ' ');
-  same('keyboard Enter and Space open Readme and In each tool',
+  same('keyboard Enter and Space open Readme and What works where',
     await a.run(`[document.getElementById('plugin-outcomes')?.open ?? null, document.getElementById('plugin-readme')?.open ?? null]`),
     [true, true]);
   // Redraw while page stays open (open an instruction file, then close it): both folds keep their open state.
@@ -38369,7 +38373,7 @@ async function pluginPageSaysLessFlow() {
   await a.run(`document.getElementById('plugin-readme-toggle')?.focus()`);
   await sendKey('Enter', 'Enter', 13, '\r');
   await a.click('#pfile-0-AGENTS-md');
-  same('closing Readme by keyboard survives a subsequent redraw while In each tool stays open',
+  same('closing Readme by keyboard survives a subsequent redraw while What works where stays open',
     await a.run(`[document.getElementById('plugin-outcomes')?.open ?? null, document.getElementById('plugin-readme')?.open ?? null]`),
     [true, false]);
 
@@ -38386,7 +38390,7 @@ async function pluginPageSaysLessFlow() {
       await factUnder('pi-cli'), await factUnder('opencode-cli')],
     [true, true, true, true, '2 of 2', '2 of 2']);
 
-  // 3. Standing words are gone; Claude Code's whole-plugin rule is on the cell hover and row-end info mark.
+  // 3. Standing words are gone; Claude Code's whole-plugin rule is on the cell hover and the key.
   const pageText = await a.run(`document.querySelector('.plugin-page')?.innerText ?? ''`) ?? '';
   same('standing headings and tutorials are gone from the plugin page, and alpha and beta each appear once linked and on',
     [await a.run(`[...document.querySelectorAll('.plugin-page h3')].some(h => h.textContent === 'What it holds')`),
@@ -38397,13 +38401,13 @@ async function pluginPageSaysLessFlow() {
       await a.exists('.plugin-items-section'),
       await a.run(`['alpha', 'beta'].map(k => [document.querySelectorAll(\`[data-key="skill:\${k}"]\`).length, !!document.querySelector(\`.plugin-parts [data-key="skill:\${k}"] .plugin-part-link\`), document.querySelector(\`#pitem-0-plain-kit-pi-cli-skill-\${k}\`)?.getAttribute('aria-checked'), document.querySelector(\`#pitem-0-plain-kit-opencode-cli-skill-\${k}\`)?.getAttribute('aria-checked')])`)],
     [false, false, false, false, false, false, [[1, true, 'true', 'true'], [1, true, 'true', 'true']]]);
-  same('Skills (2) sits in .plugin-grid with Claude Code’s With plugin cell, dynamic Items (?) card, and no duplicate row-file-btn on unified alpha',
+  same('Skills (2) sits in .plugin-grid with Claude Code’s With plugin cell, the key naming what the grid drew after what a box does, and no duplicate row-file-btn on unified alpha',
     [await a.run(`[...document.querySelectorAll('.plugin-group h4')].some(h => h.textContent === 'Skills (2)')`),
       await a.text('.plugin-parts [data-key="skill:alpha"] .item-cell-why[data-tool="claude-cli"]'),
       await openCard('plugin-grid-info'),
       await a.exists('#plugin-skills-info'),
       await a.exists('.plugin-parts [data-key="skill:alpha"] .row-file-btn')],
-    [true, 'With plugin', [true, 'On an installed skill, a switch uses that tool’s own setting to turn that skill on or off.\nWhere this item is already in the Library, its switch turns it on or off in that tool, following plain-kit’s updates.\nWith plugin: active here with the whole plugin.'], false, false]);
+    [true, 'With plugin', [true, `${BOX_WORDS}\nOn an installed skill, a switch uses that tool’s own setting to turn that skill on or off.\nWhere this item is already in the Library, its switch turns it on or off in that tool, following plain-kit’s updates.\nWith plugin: active here with the whole plugin.`], false, false]);
   await a.click('#pfile-0-skills-alpha');
   await a.settle();
   same('opening unified alpha exposes Library copy inside its single reader copy selector',
@@ -38418,28 +38422,28 @@ async function pluginPageSaysLessFlow() {
     await a.run(`[document.getElementById('plugin-outcomes')?.open ?? null, document.getElementById('plugin-readme')?.open ?? null]`),
     [false, false]);
 
-  // Limited outcome installed in Codex (Sequence 3): In each tool starts shut naming Codex in its summary while Codex's installed box shows its version, no limit; Readme stays closed; ordinary absence shows nothing; single #plugin-grid-info replaces #plugin-skills-info.
+  // Limited outcome installed in Codex (Sequence 3): What works where starts shut naming Codex in its summary while Codex's installed box shows nothing under it, no limit; Readme stays closed; ordinary absence shows nothing; single #plugin-grid-info replaces #plugin-skills-info.
   await openPluginPage('limited-kit');
-  same('limited-kit keeps In each tool shut naming installed Codex in its summary (its version, no limit, under Codex’s installed box), keeps Readme closed, shows nothing under absent boxes, and uses #plugin-grid-info (no #plugin-skills-info)',
+  same('limited-kit keeps What works where shut naming installed Codex in its summary (nothing, no limit, under Codex’s installed box), keeps Readme closed, shows nothing under absent boxes, and uses #plugin-grid-info (no #plugin-skills-info)',
     [await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`),
       await a.text('#plugin-outcomes-toggle'),
       await factUnder('codex-cli'),
       await a.run(`document.getElementById('plugin-readme')?.open ?? null`),
       await factUnder('claude-cli'), await factUnder('pi-cli'), await factUnder('opencode-cli'),
       await a.exists('#plugin-skills-info'), await a.exists('#plugin-grid-info')],
-    [false, 'In each tool · limits in Codex', '1.0.0', false, '', '', '', false, true]);
+    [false, 'What works where · limits in Codex', '', false, '', '', '', false, true]);
   await a.run(`document.getElementById('plugin-outcomes-toggle')?.focus()`);
   await sendKey('Enter', 'Enter', 13, '\r');
   await a.click('#pfile-0-skills-helper');
-  same('opening In each tool by keyboard on limited-kit survives a redraw',
+  same('opening What works where by keyboard on limited-kit survives a redraw',
     await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`),
     true);
 
-  // Failed outcome + MCP entry: In each tool starts shut naming Codex; opening then leaving via sidebar resets it to shut; MCP server opens its formatted JSON entry.
+  // Failed outcome + MCP entry: What works where starts shut naming Codex; opening then leaving via sidebar resets it to shut; MCP server opens its formatted JSON entry.
   await openPluginPage('failed-kit');
-  same('failed-kit starts with In each tool shut naming Codex and Readme closed',
+  same('failed-kit starts with What works where shut naming Codex and Readme closed',
     [await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`), await a.text('#plugin-outcomes-toggle'), await a.run(`document.getElementById('plugin-readme')?.open ?? null`)],
-    [false, 'In each tool · limits in Codex', false]);
+    [false, 'What works where · limits in Codex', false]);
   await a.click('#pfile-0-mcp-rooter');
   same('clicking an MCP server row opens its formatted JSON entry under Entry · Marketplace',
     [await a.run(`document.getElementById('pfile-0-mcp-rooter')?.getAttribute('aria-expanded')`),
@@ -38452,26 +38456,26 @@ async function pluginPageSaysLessFlow() {
     ['false', false]);
   await a.run(`document.getElementById('plugin-outcomes-toggle')?.focus()`);
   await sendKey('Enter', 'Enter', 13, '\r');
-  same('opening In each tool on failed-kit opens the fold while staying on the page',
+  same('opening What works where on failed-kit opens the fold while staying on the page',
     await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`),
     true);
   await a.click('#nav-overview');
   await a.click('#nav-plugins');
   await until(() => a.run(`document.querySelector('.crumb-here')?.textContent === 'failed-kit' && !!document.getElementById('plugin-outcomes')`));
-  same('leaving failed-kit for Overview via the sidebar and returning clears fold state so In each tool starts shut again',
+  same('leaving failed-kit for Overview via the sidebar and returning clears fold state so What works where starts shut again',
     await a.run(`[document.getElementById('plugin-outcomes')?.open ?? null, document.getElementById('plugin-readme')?.open ?? null]`),
     [false, false]);
 
-  // Ignored-only outcome (agent in Codex): In each tool starts shut and names Codex from the same limitsIn predicate as Codex's box;
-  // Codex's limits link counts them under its box (the worst on its hover), opens In each tool (limited tools first), lands Codex in sight and flashes it, with the fold's toggle still working.
+  // Ignored-only outcome (agent in Codex): What works where starts shut and names Codex from the same limitsIn predicate as Codex's box;
+  // Codex's limits link counts them under its box (the worst on its hover), opens What works where (limited tools first), lands Codex in sight and flashes it, with the fold's toggle still working.
   await openPluginPage('agent-kit');
-  same('agent-kit (ignored in Codex) keeps In each tool shut, names Codex in its summary matching Codex’s limits link, and uses #plugin-grid-info (no #plugin-agents-info)',
+  same('agent-kit (ignored in Codex) keeps What works where shut, names Codex in its summary matching Codex’s limits link, and uses #plugin-grid-info (no #plugin-agents-info)',
     [await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`), await a.text('#plugin-outcomes-toggle'),
       await a.run(`(link => link && [link.textContent, link.title])(document.querySelector('.plugin-whole-cell[data-tool="codex-cli"] #plimit-0-agent-kit-codex-cli'))`),
       await a.run(`document.getElementById('plugin-readme')?.open ?? null`),
       await a.exists('#plugin-agents-info'),
       await openCard('plugin-grid-info')],
-    [false, 'In each tool · limits in Codex', ['1 limit', 'Agents are ignored. Opens In each tool at Codex’s limits.'], false, false, [true, 'Where agent-kit isn’t installed in a tool, an off switch puts only that item there, following agent-kit’s updates.']]);
+    [false, 'What works where · limits in Codex', ['1 limit', 'Agents are ignored. Opens What works where at Codex’s limits.'], false, false, [true, `${BOX_WORDS}\nWhere agent-kit isn’t installed in a tool, an off switch puts only that item there, following agent-kit’s updates.`]]);
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.click('.plugin-grid .plugin-file-toggle');
@@ -38491,7 +38495,7 @@ async function pluginPageSaysLessFlow() {
   await a.settle();
   await a.click('#plimit-0-agent-kit-codex-cli');
   await a.settle();
-  same('clicking Codex’s limit note opens In each tool with Codex first, scrolled into sight and flashed',
+  same('clicking Codex’s limit note opens What works where with Codex first, scrolled into sight and flashed',
     await a.run(`(() => {
       const sc = document.getElementById('plugins-scroll').getBoundingClientRect();
       const row = document.querySelector('.plugin-outcome-row[data-outcome-tools~="codex-cli"]');
@@ -38501,11 +38505,11 @@ async function pluginPageSaysLessFlow() {
     })()`),
     { open: true, order: ['Codex', 'Claude Code'], inSight: true, flashed: true });
   await a.click('#plugin-outcomes-toggle');
-  same('the fold’s own toggle still closes In each tool after opening from a limit note',
+  same('the fold’s own toggle still closes What works where after opening from a limit note',
     await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`), false);
   await a.run(`document.getElementById('plimit-0-agent-kit-codex-cli')?.focus()`);
   await sendKey('Enter', 'Enter', 13, '\r');
-  same('pressing Enter on Codex’s limit note opens In each tool, brings Codex into sight, flashes it and moves focus to its row',
+  same('pressing Enter on Codex’s limit note opens What works where, brings Codex into sight, flashes it and moves focus to its row',
     await a.run(`(() => {
       const sc = document.getElementById('plugins-scroll').getBoundingClientRect();
       const row = document.querySelector('.plugin-outcome-row[data-outcome-tools~="codex-cli"]');
@@ -38514,11 +38518,11 @@ async function pluginPageSaysLessFlow() {
     })()`),
     { open: true, inSight: true, flashed: true, focused: true });
   await a.click('#plugin-outcomes-toggle');
-  same('the fold’s own toggle closes In each tool again after keyboard activation',
+  same('the fold’s own toggle closes What works where again after keyboard activation',
     await a.run(`document.getElementById('plugin-outcomes')?.open ?? null`), false);
   await fullSize(a);
 
-  // Can't be turned off here (Anthropic Directory copy): its version under the box; the line and its reason in the row's (i), which opens by click and by keyboard.
+  // Can't be turned off here (Anthropic Directory copy): its box can't be pressed, so the row's (i) says its line, its reason and its version; it opens by click and by keyboard.
   const dirCache = join(home, '.claude/plugins/cache/anthropic-plugin-directory/dir-kit/1.0.0');
   put(join(dirCache, 'skills/dir-skill/SKILL.md'), skillMd('dir-skill', 'From directory.'));
   const installedFile = join(home, '.claude/plugins/installed_plugins.json');
@@ -38529,9 +38533,9 @@ async function pluginPageSaysLessFlow() {
   await done();
   await openPluginPage('dir-kit');
   await until(() => a.exists('#pwhy-whole-0-dir-kit'));
-  const dirWhy = 'Claude Code: Can’t be turned off here. Claude Code has its copy from the Anthropic Directory: update or uninstall it in Claude Code (/plugin).';
-  same('Can’t be turned off here: the version under Claude Code’s box, the line and the box’s reason in the row’s (i) opened by a click',
-    [await factUnder('claude-cli'), await openCard('pwhy-whole-0-dir-kit')], ['1.0.0', [true, dirWhy]]);
+  const dirWhy = 'Claude Code: Can’t be turned off here. Claude Code has its copy from the Anthropic Directory: update or uninstall it in Claude Code (/plugin). Installed · 1.0.0 · from the Anthropic Directory.';
+  same('Can’t be turned off here: nothing under Claude Code’s box; the line, the box’s reason and its version in the row’s (i) opened by a click',
+    [await factUnder('claude-cli'), await openCard('pwhy-whole-0-dir-kit')], ['', [true, dirWhy]]);
   // By keyboard: Tab from the control before it onto the (i) opens its card.
   await a.run(`(() => { const row = document.querySelector('.plugin-whole-row'), mark = document.getElementById('pwhy-whole-0-dir-kit');
     const all = [...row.querySelectorAll('button, [role="switch"], input')].filter(el => !el.disabled && el.offsetParent); all[all.indexOf(mark) - 1]?.focus(); })()`);
@@ -38556,8 +38560,8 @@ async function pluginPageSaysLessFlow() {
     [true, true, [['cannot', '–', 'SPAN', 'img'], ['cannot', '–', 'SPAN', 'img'], ['cannot', '–', 'SPAN', 'img'], ['cannot', '–', 'SPAN', 'img']]]);
   await openPluginPage('only-notes');
   await until(() => a.exists('#pfile-0-CLAUDE-md'));
-  same('uninstalled instructions-only plugin has no Whole plugin row nor a grid for one, and states the fact in the instruction files heading',
-    [await a.exists('.plugin-whole-row'),
+  same('uninstalled instructions-only plugin has no row nor a grid for one, its header in their place, and states the fact in the instruction files heading',
+    [await a.exists('.plugin-whole-row') || !(await a.exists('header.plugin-head #plugin-title')),
       await a.exists('#plugin-only-instructions'),
       await a.exists('#pswitch-page-0-only-notes'),
       await a.exists('.plugin-whole-grid'),
@@ -38585,6 +38589,116 @@ async function pluginPageSaysLessFlow() {
   await fullSize(a);
 
   same('no page errors, plugin page says less', a.pageErrors, []);
+  await a.quit();
+  await pluginRowLeads();
+}
+
+/** What a box does: the first line of the key in a plugin page's grid head (pluginpage.ts BOX_WORDS). */
+const BOX_WORDS = 'In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.';
+
+/**
+ * A plugin's row on a home of all six tools, as Walk 21's release-helper opens (release-kit: Claude Code has 0.4.1, the marketplace
+ * 0.5.0; Copilot CLI and Codex lack it, with limits): its lead (its name, the bare version with its author on hover and keyboard
+ * focus, its category, its description, what is behind with Update) and six boxes under the head's Jump to, key and column groups;
+ * at 860 with the sidebar as a rail and at 1316×822 the row and the first item row show without scrolling (how many of the first
+ * three item rows show, the head's height and the page's scroll height are printed), each cell inside its slot, each group over
+ * its tools' names, Jump to and the key in the sticky head; stacked at 860 with the sidebar open, each cell labelled; the key opens
+ * by a click and by keyboard; Tab on from the jumps onto an item switch lands it below the sticky head.
+ */
+async function pluginRowLeads() {
+  const home = join(scratch, 'home-row-leads'), data = join(scratch, 'row-leads-data'), market = join(scratch, 'market-row-leads');
+  const put = (path, content) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content); };
+  const md = (name, desc) => `---\nname: ${name}\ndescription: ${desc}\n---\n\nSteps for ${name}.\n`;
+  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  put(join(market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'ck-lead-market', plugins: [{ name: 'release-kit', source: './plugins/release-kit', version: '0.5.0',
+    description: 'Release notes, changelog check, reviewer agent, and session reminder hook.', author: { name: 'Release crew' }, category: 'development' }] }));
+  const hook = command => [{ hooks: [{ type: 'command', command }] }];
+  const files = {
+    'skills/changelog-check/SKILL.md': md('changelog-check', 'Checks that CHANGELOG.md matches the current release version.'),
+    'skills/release-notes/SKILL.md': md('release-notes', 'Drafts clear release notes grouped by user-visible changes.'),
+    'agents/release-reviewer.md': '---\nname: release-reviewer\ndescription: Reviews a release branch for missing migrations or broken links.\n---\nReview.\n',
+    'commands/cut-release.md': '---\ndescription: Walks through cutting a release tag.\n---\nCut.\n',
+    'AGENTS.md': 'Release conventions.\n',
+    'hooks/hooks.json': JSON.stringify({ hooks: { SessionStart: hook('echo start'), UserPromptSubmit: hook('echo "Check release checklist before tagging."'), PreToolUse: hook('echo checked') } }),
+  };
+  for (const [path, text] of Object.entries(files)) put(join(market, 'plugins/release-kit', path), text);
+  for (const [bin, ver] of [['claude', '2.1.322 (Claude Code)'], ['copilot', 'GitHub Copilot CLI 1.0.107.'], ['codex', 'codex-cli 0.167.0'], ['pi', 'pi 0.1.0'], ['opencode', 'opencode 1.19.5'], ['agy', '1.5.14']]) {
+    put(join(home, '.local/bin', bin), `#!/bin/sh\n[ "$1" = "--version" ] && echo "${ver}" && exit 0\nexit 9\n`);
+    chmodSync(join(home, '.local/bin', bin), 0o755);
+  }
+  for (const dir of ['.claude', '.copilot', '.codex', '.pi/agent', '.config/opencode', '.gemini/config']) mkdirSync(join(home, dir), { recursive: true });
+  // Claude Code's own copy at 0.4.1 (in its cache: Claude Code doesn't know the marketplace as a folder it loads live).
+  writeClaudeInstall(home, 'ck-lead-market', 'release-kit', '0.4.1', files);
+  put(join(home, '.central-knot/plugins.json'), JSON.stringify({ formatVersion: 1, tools: six, knows: six,
+    plugins: [{ id: 'release-kit-id', source: market, marketName: 'ck-lead-market', plugin: 'release-kit', on: true, except: six.slice(1) }] }, null, 2));
+  put(join(data, 'marketplaces.json'), JSON.stringify([market]));
+  put(join(data, 'app-settings.json'), JSON.stringify({ home: canWriteRealHome ? { mode: 'actual' } : { mode: 'custom', path: home }, closeExplained: true }));
+  const a = await launch(data, [], home, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  const until = async (fn, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await wait(100); } return false; };
+  const sendKey = async (key, code, vk) => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk }); await a.settle(); };
+  const setRail = async rail => { if (await a.run(`document.body.classList.contains('rail')`) !== rail) await a.click('#sidebar-toggle'); await a.settle(); };
+  await a.click('#nav-plugins');
+  await until(() => a.exists('#popen-0-release-kit'));
+  await a.click('#popen-0-release-kit');
+  await until(() => a.run(`!!document.querySelector('#pbox-0-release-kit-antigravity-cli') && !!document.querySelector('.plugin-skills') && !!document.getElementById('plugin-grid-info')`));
+  same('release-kit’s row leads with the plugin: its name, the bare version with its author on hover, its category, its description, then what is behind and Update; no header',
+    await a.run(`(() => { const lead = document.querySelector('.plugin-whole-row .plugin-lead'), version = lead?.querySelector('.plugin-row-version');
+      return [!!document.querySelector('header.plugin-head'), lead?.querySelector('h2')?.textContent, version?.textContent, version?.title, version?.tabIndex, lead?.querySelector('.plugin-chip')?.textContent,
+        lead?.querySelector('.plugin-about')?.textContent, lead?.querySelector('.plugin-row-update')?.innerText.replace(/\\s+/g, ' ').trim()]; })()`),
+    [false, 'release-kit', '0.5.0', 'The version the marketplace offers. By Release crew.', 0, 'development',
+      'Release notes, changelog check, reviewer agent, and session reminder hook.', 'Claude Code has 0.4.1 Update in Claude Code']);
+  // How the row and the head lie at the size given: the row and the first item row in the scroll area, how many of the first three
+  // item rows are, each cell and line of the lead within its box, each group over its tools' names, Jump to and the key in the sticky head.
+  const lies = () => a.run(`(() => {
+    const sc = document.getElementById('plugins-scroll'), box = sc.getBoundingClientRect(), row = document.querySelector('.plugin-whole-row'), grid = row.closest('.plugin-grid');
+    const head = grid.querySelector(':scope > .plugin-grid-head'), rows = [...document.querySelectorAll('.plugin-grid[aria-label="Items"] .plugin-parts > li.with-end')].slice(0, 3);
+    const inView = el => { const r = el.getBoundingClientRect(); return r.top >= box.top - 1 && r.bottom <= box.bottom + 1; };
+    const heads = [...head.querySelectorAll('.skill-switch-head')], groups = [...head.querySelectorAll('.plugin-head-group')], split = heads.findIndex(el => el.classList.contains('plugin-col-items-start'));
+    const over = (group, from, to) => { const g = group.getBoundingClientRect(), mid = (g.left + g.right) / 2; return mid >= from.getBoundingClientRect().left - 1 && mid <= to.getBoundingClientRect().right + 1; };
+    const fits = el => el.scrollWidth <= el.clientWidth + 1;
+    const lead = head.querySelector('.plugin-head-lead');
+    return {
+      rowInView: inView(row), firstItemInView: rows.length > 0 && inView(rows[0]),
+      cellsFit: [...row.querySelectorAll('.plugin-whole-cell')].every(fits) && [...row.querySelectorAll('.plugin-lead > *, .plugin-lead-line > *')].every(fits),
+      groupsOver: groups.length === 2 && split > 0 && over(groups[0], heads[0], heads[split - 1]) && over(groups[1], heads[split], heads.at(-1)),
+      leadInStickyHead: getComputedStyle(head).position === 'sticky' && !!lead && lead.textContent.startsWith('Jump to:') && !!lead.querySelector('#plugin-grid-info'),
+      measured: { itemRowsInView: rows.filter(inView).length, headHeight: Math.round(head.getBoundingClientRect().height), rowHeight: Math.round(row.getBoundingClientRect().height), scrollHeight: sc.scrollHeight },
+    };
+  })()`);
+  const fitsAt = async (label, size, rail) => {
+    await a.run(`window.centralKnot.setAppearance('light')`);
+    await sizeTo(a, ...size);
+    await setRail(rail);
+    await a.run(`document.getElementById('plugins-scroll').scrollTop = 0`);
+    await a.settle();
+    await a.shot(`row-leads-${size.join('x')}${rail ? '-rail' : ''}`);
+    const { measured, ...seen } = await lies();
+    console.log(`release-kit at ${size.join('×')}${rail ? ' (rail)' : ''}: ${measured.itemRowsInView} of the first three item rows in view; head ${measured.headHeight}px, row ${measured.rowHeight}px, scroll height ${measured.scrollHeight}px`);
+    same(label, seen, { rowInView: true, firstItemInView: true, cellsFit: true, groupsOver: true, leadInStickyHead: true });
+  };
+  await fitsAt('at 860 with the sidebar as a rail: the row and the first item row in view without scrolling, each cell within its slot, each group over its tools, Jump to and the key in the sticky head', SMALLEST, true);
+  await fitsAt('at 860×560 with the sidebar as a rail: the same', [860, 560], true);
+  await fitsAt('at 1316×822: the same', [1316, 822], false);
+  same('stacked at 860 with the sidebar open, each of the row’s cells labelled by its tool and nothing running past it', await wholeRowFit(a, SMALLEST), { stacked: true, inPlace: true, overflow: [] });
+  await sizeTo(a, 1316, 822);
+  await setRail(false);
+  // The key opens by a click and, from the last jump, by Tab.
+  await a.click('#plugin-grid-info');
+  same('the key opens by a click, what a box does first', await a.run(`(card => [card?.matches(':popover-open'), card?.querySelector('.info-line')?.textContent])(document.getElementById('plugin-grid-info-card'))`), [true, BOX_WORDS]);
+  await sendKey('Escape', 'Escape', 27);
+  await a.run(`document.querySelector('.plugin-head-lead .plugin-jumps button:last-of-type')?.focus()`);
+  await sendKey('Tab', 'Tab', 9);
+  same('Tab from the last jump onto the key opens it', await a.run(`[document.activeElement?.id, document.getElementById('plugin-grid-info-card')?.matches(':popover-open')]`), ['plugin-grid-info', true]);
+  await sendKey('Escape', 'Escape', 27);
+  // Tab on through the row onto the first item switch: it lands below the sticky head, in view.
+  for (let tries = 0; tries < 40 && !(await a.run(`/^pitem-/.test(document.activeElement?.id ?? '')`)); tries++) await sendKey('Tab', 'Tab', 9);
+  same('Tab on from the jumps onto an item switch lands it below the sticky head, in view', await a.run(`(() => {
+    const el = document.activeElement, r = el.getBoundingClientRect(), head = el.closest('.plugin-grid').querySelector(':scope > .plugin-grid-head').getBoundingClientRect(), sc = document.getElementById('plugins-scroll').getBoundingClientRect();
+    return [/^pitem-/.test(el.id), r.top >= head.bottom - 1, r.bottom <= sc.bottom + 1];
+  })()`), [true, true, true]);
+  await a.run(`window.centralKnot.setAppearance('system')`);
+  await fullSize(a);
+  same('no page errors, the row leads', a.pageErrors, []);
   await a.quit();
 }
 
@@ -38627,7 +38741,7 @@ async function pluginItemSwitchesFlow() {
   const cell = (kind, key, tool) => a.run(`(() => { const place = document.querySelector('[data-key="${kind}:${key}"] .skill-switches > .skill-switch[data-tool-label=${JSON.stringify(tool)}]');
     return place ? [place.textContent, place.title || place.querySelector('.switch, button')?.title || ''] : null; })()`);
   const words = (kind, key) => a.run(`document.querySelector('[data-key="${kind}:${key}"] :is(.plugin-part-note, .plugin-outcome-what)')?.textContent ?? ''`);
-  // What a tool has, as the hover of the fact under its box in the Whole plugin row says it.
+  // What a tool has, as the hover of the fact under its box in the plugin's row says it.
   const toolSays = tool => a.run(`document.querySelector('.plugin-whole-cell[data-tool="${tool}"] .plugin-whole-fact')?.title ?? null`);
   const header = () => a.text('#header [data-outcome] .band-text');
   const refresh = async () => { await a.click('#header-refresh'); await done(); };
@@ -38835,7 +38949,7 @@ async function pluginItemSwitchesFlow() {
   if (!railed) await a.click('#sidebar-toggle');
   // With 4 columns at 860 rail (~772px, 64px compact slots), the 64-letter name fits beside its switches with zero overflow; held to 680px it cuts with an ellipsis; held to 520px switches stack cleanly; held to 360px stacked name cuts cleanly.
   same('with 4 columns: at 860 rail the 64-letter name fits beside compact 64px switches and cuts with an ellipsis at 680px; held to 520px switches stack cleanly; held to 360px stacked name cuts cleanly', await a.run(`(() => {
-    const page = document.querySelector('.plugin-page'), grid = page.querySelector('.plugin-grid'), headCols = grid.querySelector('.plugin-grid-head > .skill-switches'), row = grid.querySelector('[data-key="skill:${long}"]'), name = row.querySelector('.plugin-name');
+    const page = document.querySelector('.plugin-page'), grid = page.querySelector('.plugin-grid'), headCols = grid.querySelector('.plugin-grid-head > :is(.skill-switches, .plugin-head-cols)'), row = grid.querySelector('[data-key="skill:${long}"]'), name = row.querySelector('.plugin-name');
     const fits = () => [...row.querySelectorAll('.skill-switch')].every(sw => sw.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1) && grid.scrollWidth <= grid.clientWidth + 1;
     const wide = [getComputedStyle(headCols).display !== 'none', getComputedStyle(name).textOverflow, fits()];
     page.style.width = '680px';
@@ -38944,7 +39058,7 @@ async function pluginItemSwitchesFlow() {
     await setRail(rail);
     const m = await b.run(`(() => {
       const grid = document.querySelector('.plugin-grid'), grp = grid.querySelector('.plugin-skills'), row = grp.querySelector('li.with-end');
-      const cols = grid.querySelector('.plugin-grid-head > .skill-switches'), toggle = row.querySelector('.plugin-file-toggle'), band = row.querySelector('.skill-switches');
+      const cols = grid.querySelector('.plugin-grid-head > :is(.skill-switches, .plugin-head-cols)'), toggle = row.querySelector('.plugin-file-toggle'), band = row.querySelector('.skill-switches');
       const tr = toggle.getBoundingClientRect(), br = band.getBoundingClientRect(), rr = row.getBoundingClientRect();
       const sws = [...band.querySelectorAll('.skill-switch')];
       const stacked = getComputedStyle(cols).display === 'none';
@@ -39458,7 +39572,7 @@ async function pluginItemSwitchesFlow() {
   await untilB(() => b.exists('#pfile-0-skills-release-notes .plugin-file-waits'));
   // release-notes waits for the page's one Update: Update waiting after its name and file mark (whole, the name uncut; under them
   // where the row is wide, so the description keeps its room; on the name's line where the row stacks), its words on hover and as
-  // the button's description; no differs line, no Update of its own; the Whole plugin row's Update names Claude Code and the Library
+  // the button's description; no differs line, no Update of its own; the plugin row's Update names Claude Code and the Library
   // on one line.
   const releaseNotesWaits = () => b.run(`(() => {
     const row = document.querySelector('[data-key="skill:release-notes"]'), btn = row?.querySelector('#pfile-0-skills-release-notes');
@@ -39587,7 +39701,7 @@ async function pluginItemSwitchesFlow() {
       itemsInView: true,
     }, []]);
 
-  // Hooks-only plugin (sprint-brief, Off in Claude Code): its own grid headed Plugin; the Whole plugin row's (i) says "Hooks only; <Tool> takes no plugins." for Pi, OpenCode, and Antigravity, with zero "Claude plugins" text.
+  // Hooks-only plugin (sprint-brief, Off in Claude Code): its own grid headed Plugin; the plugin row's (i) says "Hooks only; <Tool> takes no plugins." for Pi, OpenCode, and Antigravity, with zero "Claude plugins" text.
   await openB('sprint-brief');
   await untilB(() => b.exists('#pwhy-whole-0-sprint-brief'));
   same('hooks-only sprint-brief has the row in a grid of its own, and its (i) says Hooks only for Pi, OpenCode, and Antigravity, with no Claude plugins text',
