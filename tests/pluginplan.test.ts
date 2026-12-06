@@ -329,7 +329,7 @@ test('Item Undo results use possessive single-plugin grammar, plural grouped gra
   assert.doesNotMatch(planSource, /here\?:\s*\{/, 'dead here option removed from resultParts');
 });
 
-test('W22 take-apart: notUndone matches by action and item step so one succeeded alone items-back never drops a failed sibling items-back or an unrun install', () => {
+test('notUndone matches by action and item step so one succeeded alone items-back never drops a failed sibling items-back or an unrun install', () => {
   const stepA: PluginOp = {
     ...op('release-helper', 'claude-cli', 'items-back'),
     alone: true, writeIn: 'claude-cli', tools: ['claude-cli'],

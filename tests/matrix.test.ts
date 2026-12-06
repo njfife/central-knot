@@ -10027,7 +10027,7 @@ test('clicking the pinned head file mark on a scrolled copies-differ row scrolls
   });
 });
 
-test('W22 take-apart (Test 7): switch on Claude Code line in Library & Claude tab (not Copilot tab), Off opens question with Cancel/Escape refocus, Take apart calls main, cards explain it, and result/Undo + tab-disappearance fallback work', async () => {
+test('Take-apart switch on Claude Code line in Library & Claude tab (not Copilot tab): Off opens question with Cancel/Escape refocus, Take apart calls main, cards explain it, and result/Undo + tab-disappearance fallback work', async () => {
   await wholePluginTab(async drawTab => {
     const key = 'skills-listed-kit@listed-mkt/listed-a';
     const detailKey = '/listed-mkt\u0000listed-kit';

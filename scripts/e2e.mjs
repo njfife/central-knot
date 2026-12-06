@@ -36246,6 +36246,25 @@ async function pluginAloneFlow() {
   })()`);
   same('opening a row from far down the list at 860 reveals its whole details', farOpen, { rowInView: true, detailsRevealed: true });
 
+  // Static word on a line with no switch (Copilot CLI's With plugin on agent release-reviewer, while release-helper is installed there): not a switch, clicking it writes nothing.
+  await open('agents', 'release-reviewer');
+  const staticMarkSel = byId(rowPart('line-scope', 'agents', 'release-reviewer', 'copilot-cli'));
+  await until(() => a.exists(staticMarkSel), 40);
+  await a.run(`document.querySelector(${JSON.stringify(staticMarkSel)})?.scrollIntoView({ block: 'center' })`);
+  await a.settle();
+  const staticWord = await a.run(`(() => {
+    const mark = document.querySelector(${JSON.stringify(staticMarkSel)});
+    if (!mark) return null;
+    const r = mark.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), role: mark.getAttribute('role'), text: mark.textContent.trim() };
+  })()`);
+  const recordStaticBefore = readNow(record);
+  if (staticWord) await clickAtPoint(staticWord.x, staticWord.y);
+  await a.settle();
+  await a.press('Escape');
+  same('clicking the static With plugin word of a line with no switch does not act as a switch', [staticWord?.role, staticWord?.text, readNow(record) === recordStaticBefore], [null, 'With plugin', true]);
+  await openKind(a, 'all');
+
   // Open release-notes again: test Jump to section (settleSectionJump) while open.
   await a.click(rnOpenBtn);
   await until(() => a.exists(`${rnRowSel}.open`));
@@ -36415,23 +36434,6 @@ async function pluginAloneFlow() {
   same('clicking the Off word of a disabled switch does nothing', [disabledWord?.disabled, disabledWord?.cursor, existsSync(standalone)], [true, 'not-allowed', false]);
   await a.click('#library-select');
   await a.settle();
-
-  // Static word on a line with no switch (Claude Code's With plugin on an agent, which never offers take-apart): not a switch, clicking it writes nothing.
-  await openKind(a, 'agents');
-  await until(() => a.exists('[id^="open-agents-"][id$="release-reviewer"]'));
-  if (!(await a.exists('.ov-row.open [id^="open-agents-"][id$="release-reviewer"]'))) await a.click('[id^="open-agents-"][id$="release-reviewer"]');
-  await until(() => a.exists('[id^="line-scope-agents-"][id$="-claude-cli"]'));
-  const staticWord = await a.run(`(() => {
-    const mark = document.querySelector('[id^="line-scope-agents-"][id$="-claude-cli"]');
-    if (!mark) return null;
-    const r = mark.getBoundingClientRect();
-    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), role: mark.getAttribute('role'), text: mark.textContent.trim() };
-  })()`);
-  const recordStaticBefore = readNow(record);
-  if (staticWord) await clickAtPoint(staticWord.x, staticWord.y);
-  await a.settle();
-  await a.press('Escape');
-  same('clicking the static With plugin word of a line with no switch does not act as a switch', [staticWord?.role, staticWord?.text, readNow(record) === recordStaticBefore], [null, 'With plugin', true]);
 
   await fullSize(a);
   same('no page errors, putting one item alone in Copilot CLI and Codex', a.pageErrors, []);
@@ -36813,7 +36815,7 @@ async function tabWholeTurnFlow() {
   // A tab line's Turn the plugin on ticks the plugin's box for its tool: after it, the plugin page's whole Off then On leaves it on there.
   // (On changelog-check: release-notes, edited by hand in Codex while the marketplace's changed, is his own now, let go of the plugin.)
   await libraryRow('changelog-check');
-  await act('Library: Claude Code’s Turn the plugin off (its box unticked)', await line('claude-cli', 'line-skills'), () => enabledInClaude() === false);
+  await act('Library: Claude Code’s Turn the plugin off (its box unticked)', await line('claude-cli', 'line-all'), () => enabledInClaude() === false);
   await harness('claude-cli', 'changelog-check');
   same('off from the Library, Claude Code’s box on its tab is unticked, a tick turns it on', await a.run(`document.querySelector(${JSON.stringify(await line('claude-cli', 'line-skills'))})?.getAttribute('aria-checked')`), 'false');
   await act('Claude Code’s tab: its box ticked', await line('claude-cli', 'line-skills'), () => enabledInClaude() === true);
@@ -41576,14 +41578,14 @@ async function takeApartFlow() {
   await sizeTo(a, 860, 560);
   await focusClaudeLine();
   const relAsk = await askVisible();
-  console.log(`takeApartFlow · Walk 21 question: ${relAsk.text}`);
-  check('Walk 21 question has exact lead, hooks+command, plugin-folder warning, and Undo promise',
+  console.log(`takeApartFlow · release-helper question: ${relAsk.text}`);
+  check('release-helper question has exact lead, hooks+command, plugin-folder warning, and Undo promise',
     relAsk.text?.includes('Claude Code loads release-helper whole. To turn release-notes off alone, Central Knot uninstalls release-helper there and puts back changelog-check and release-reviewer under their bare names, each with its own switch.')
     && relAsk.text?.includes('OpenCode reads changelog-check from Claude Code’s skills folder too.')
     && relAsk.text?.includes('Its 2 hooks and 1 command stop.')
     && relAsk.text?.includes('A part that uses the plugin’s own folder may stop working.')
     && relAsk.text?.includes('Undo puts release-helper back whole.'), relAsk);
-  same('Walk 21 question and Claude Code line fit at 860×560 with zero cut-off',
+  same('release-helper question and Claude Code line fit at 860×560 with zero cut-off',
     [relAsk.lineInView, relAsk.askInView, relAsk.btns, await a.run(CUT_OFF)],
     [true, true, [{ text: 'Cancel', inView: true }, { text: 'Take apart', inView: true }], []]);
   await fullSize(a);

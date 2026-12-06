@@ -2127,7 +2127,7 @@ process.exit(0);
   };
 }
 
-test('W22 take-apart: detail() preserves installed hooks, MCP servers, LSP servers and output styles on InstalledCopy', async () => {
+test('Plugin detail preserves installed hooks, MCP servers, LSP servers and output styles on InstalledCopy', async () => {
   const box = await takeApartHome();
   try {
     const detail = await box.markets.detail(box.market, 'release-helper');
@@ -2140,7 +2140,7 @@ test('W22 take-apart: detail() preserves installed hooks, MCP servers, LSP serve
   } finally { await box.cleanup(); }
 });
 
-test('W22 take-apart (Test 1): records before uninstall with --keep-data, places each other eligible part, passes IPC undo-turn, and restores files byte-for-byte', { skip: process.platform === 'win32' }, async () => {
+test('Taking a plugin apart in Claude Code records before uninstall with --keep-data, places each other eligible part, passes IPC undo-turn, and restores files byte-for-byte', { skip: process.platform === 'win32' }, async () => {
   const box = await takeApartHome({ withRecord: true });
   try {
     const beforeClaudeJson = await readFile(join(box.home, '.claude.json'), 'utf8');
@@ -2179,7 +2179,8 @@ test('W22 take-apart (Test 1): records before uninstall with --keep-data, places
     assert.deepEqual(placedHistory.map(e => `${e.of}:${e.item}`).sort(), ['agent:release-reviewer', 'mcp:release-api', 'skill:changelog-check']);
     assert.equal(addedHistory.some(e => e.item === 'release-notes' || e.item === 'local-tool'), false, 'no History entry for target skill or left-out server');
 
-    // Undo round-trips through IPC `plugins:undo-turn` validation (passing isBack & 50-step cap) and restores byte-for-byte.
+    // back order is items-back (alone) first, then install; Undo round-trips through IPC `plugins:undo-turn` validation (passing isBack & 50-step cap) and restores byte-for-byte.
+    assert.deepEqual(result.back?.map(op => op.action), ['items-back', 'install'], 'back puts alone items-back before plugin install');
     const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
     const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
     registerMarketplaces({ handle: reg, handleNow: reg }, { ...box.host, writeAccess: async () => ({ allowed: false, reason: 'Preview only here.' }) });
@@ -2198,7 +2199,7 @@ test('W22 take-apart (Test 1): records before uninstall with --keep-data, places
   } finally { await box.cleanup(); }
 });
 
-test('W22 take-apart (Test 2): multi-alone placedBack, sibling removal failure retry, reinstall failure retry, hand-edited copy preserved, and 55-skill IPC undo limit', { skip: lockSkip || process.platform === 'win32' }, async () => {
+test('Take-apart Undo runs placedBack for every alone step, retries sibling removal and reinstall failures cleanly, preserves hand-edited copies, and stays under the 50-step IPC undo limit for 55 skills', { skip: lockSkip || process.platform === 'win32' }, async () => {
   // (a) Two separate alone items-back ops BOTH restore keep-outs on Undo.
   const boxA = await takeApartHome({ withRecord: true });
   try {
@@ -2292,7 +2293,7 @@ test('W22 take-apart (Test 2): multi-alone placedBack, sibling removal failure r
   } finally { await boxE.cleanup(); }
 });
 
-test('W22 take-apart (Test 3): every preflight refusal leaves every file and record byte-for-byte untouched, and failed uninstall restores plugins.json', { skip: process.platform === 'win32' }, async () => {
+test('Take-apart preflight refusals leave every file and record byte-for-byte untouched, and a failed uninstall restores plugins.json', { skip: process.platform === 'win32' }, async () => {
   // IPC & direct malformed requests: non-claude tool, missing only, non-skill only, non-canonical key -> refused without creating plugins.json.
   const box = await takeApartHome({ withRecord: false });
   try {
@@ -2385,7 +2386,7 @@ test('W22 take-apart (Test 3): every preflight refusal leaves every file and rec
   } finally { await boxFail.cleanup(); }
 });
 
-test('W22 take-apart (Test 4): placement failure in unwritable folder lets siblings land, reports failure, and accumulated Undo puts back everything done', { skip: lockSkip || process.platform === 'win32' }, async () => {
+test('Take-apart placement failure in an unwritable folder lets siblings land, reports failure, and accumulated Undo puts back everything done', { skip: lockSkip || process.platform === 'win32' }, async () => {
   const box = await takeApartHome({ withRecord: true });
   try {
     await mkdir(join(box.home, '.claude/agents'), { recursive: true });
@@ -2409,7 +2410,7 @@ test('W22 take-apart (Test 4): placement failure in unwritable folder lets sibli
   } finally { await box.cleanup(); }
 });
 
-test('W22 take-apart (Test 5): later box Install (let-in) reinstalls plugin, removes Central Knot’s placed copies, clears alone marks, leaves no duplicates, and keeps Library items', { skip: process.platform === 'win32' }, async () => {
+test('A later box Install (let-in) after take-apart reinstalls the plugin, removes Central Knot’s placed copies, clears alone marks, leaves no duplicates, and keeps Library items', { skip: process.platform === 'win32' }, async () => {
   const box = await takeApartHome({ withRecord: true });
   try {
     const taken = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
@@ -2430,7 +2431,7 @@ test('W22 take-apart (Test 5): later box Install (let-in) reinstalls plugin, rem
   } finally { await box.cleanup(); }
 });
 
-test('W22 take-apart: History Undo of one placed part removes only that copy, and a seeded 240-step random walk preserves content, byte-exact Undo and zero duplicate loads', { skip: process.platform === 'win32' }, async () => {
+test('History Undo of one placed part after take-apart removes only that copy, and a seeded 240-step random walk preserves content, byte-exact Undo and zero duplicate loads', { skip: process.platform === 'win32' }, async () => {
   // Part A: History Undo of one placed part after take-apart removes only that part in Claude Code.
   const boxH = await takeApartHome({ withRecord: true });
   try {
