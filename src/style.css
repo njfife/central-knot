@@ -869,8 +869,15 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* Prose in the details keeps a reading measure; the details themselves and their file rows span the width. */
 .details-status, .details-limits, .details-note { max-width: var(--measure); }
 .details-tools-head { display: flex; align-items: center; gap: 4px; margin-bottom: -6px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
-.details-tools-head-cols { width: 100%; }
-.details-tools-col-item { margin-left: auto; margin-right: 13px; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+.details-tools-lead { display: inline-flex; align-items: center; gap: 4px; }
+/* A plugin's item: the heads of its lines' two cells, Whole plugin and This <kind>, each over its column: the lines' two last columns
+   (.details-tools-plugin below), at their side padding and border, so they line up whatever the lines' first columns do. */
+.details-tools-head-cols { display: grid; grid-template-columns: minmax(0, 1fr) 148px 116px; column-gap: 0; align-items: center; padding: 0 13px; }
+.details-tools-col { padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+/* A plugin's tag on an opened row, a button to its page (matrix.ts tagOf): the tag's own look, underlined under the pointer or focus. */
+button.row-tag-opens { appearance: none; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
+button.row-tag-opens:is(:hover, :focus-visible) > .row-tag-text { text-decoration: underline; text-underline-offset: 3px; }
+button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .details-tools { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .details-tool { display: flex; flex-direction: column; gap: 4px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .details-tool:last-child { border-bottom: 0; }
@@ -880,14 +887,6 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* A tool's words on its line (matrix.ts toolSays): what it has, alternate links, then its use, wrapping without clipping. */
 .details-tool-says { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: 0; }
 .details-tool-says > .details-tool-line:empty { display: none; }
-.details-tool-links { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
-.details-tool-says :is(.details-tool-alt, .plugin-uninstall) { padding: 0; height: auto; text-align: start; text-decoration: underline; text-underline-offset: 3px; }
-/* One look for a line's acts: its own (.details-tool-act) and one on the whole plugin beside an item's switch (.details-tool-whole). */
-.details-tool-says :is(.details-tool-act, .details-tool-whole) { font-size: 12px; font-weight: 500; color: var(--accent-ink); text-decoration-color: color-mix(in oklab, var(--accent-ink) 45%, transparent); }
-.details-tool-says .plugin-uninstall { font-size: 12px; color: var(--ink); text-decoration-color: color-mix(in oklab, var(--ink-soft) 35%, transparent); }
-.details-tool-says .details-tool-alt:hover:not(:disabled), .details-tool-says .details-tool-alt:focus-visible:not(:disabled) { color: var(--accent-ink); text-decoration-color: currentColor; }
-.details-tool-says .plugin-uninstall:hover:not(:disabled), .details-tool-says .plugin-uninstall:focus-visible:not(:disabled) { color: var(--danger); text-decoration-color: currentColor; }
-.details-tool-says :is(.details-tool-alt, .plugin-uninstall):disabled { color: var(--ink-faint); text-decoration: none; }
 .details-tool-line .info-wrap { margin-left: 2px; vertical-align: middle; }
 .details-tool-line .info-mark { width: 18px; height: 18px; }
 .details-tool-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; }
@@ -1117,6 +1116,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .pane-header-switched > .pane-title { flex: 1 1 auto; }
 .detail-switch { flex: none; display: flex; }
 .pane-title h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
+/* A plugin's item's name with its plugin's tag beside it (matrix.ts skillsBrowser), the tag shortening first. */
+.pane-title-line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.pane-title-line > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .pane-title p { font-size: 12px; line-height: 16px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .detail-actions { display: flex; align-items: center; gap: 12px; margin-left: 16px; white-space: nowrap; }
 .detail-scroll { display: flex; flex-direction: column; gap: 24px; padding: 12px var(--pad-end) 12px 16px; user-select: text; }
@@ -2657,32 +2659,63 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Marker comments and code read as typed: no ligatures turning <!-- into an arrow. */
 .ins-preview, .ins-diff, .ins-text { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
 
-/* Every kind's and a plugin's items: every tool's row has the same three columns (tool, what it says, its own controls), so the controls line up. */
+/* Every kind's items: every tool's row has the same three columns (tool, what it says, its own controls), so the controls line up. */
 .details.details-grid .details-tool-head { grid-template-columns: 124px minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
 .details-tool-head > .details-tool-actions { display: inline-flex; align-items: center; gap: 12px; justify-self: end; }
-.details-tools-plugin .details-tool-head > .details-tool-actions { --tool-pad-y: 6px; align-self: stretch; min-width: 108px; margin: calc(0px - var(--tool-pad-y)) 0; padding: var(--tool-pad-y) 0 var(--tool-pad-y) 12px; border-left: 1px solid var(--line); justify-content: flex-end; }
-/* The Library's switch column, tinted; its shadow carries the tint over the line's 12px end padding to the card's edge. */
-.ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head > .details-tool-actions { --column-tint: color-mix(in oklab, var(--ink) 2.5%, var(--surface)); background: var(--column-tint); box-shadow: 12px 0 0 var(--column-tint); }
-@media (max-height: 600px) { .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tools-plugin .details-tool-head > .details-tool-actions { --tool-pad-y: 5px; } }
-.details-tools-plugin .details-tool:has(> :nth-child(2)) > .details-tool-head > .details-tool-actions { margin-bottom: 0; padding-bottom: 0; }
+/* A plugin's item (matrix.ts cellsLine): four columns, the tool, what it says, its Whole plugin cell and its This <kind> cell, the heads
+   line's too (.details-tools-head-cols); each cell a column of its own, tinted in the Library, a hairline before it. */
+.details.details-grid .details-tools-plugin .details-tool-head { grid-template-columns: 132px minmax(0, 1fr) 148px 116px; column-gap: 0; }
+.details-tools-plugin .details-tool-head > :is(.details-tool-label, .details-tool-says) { padding-right: 12px; }
+.details-tools-plugin .details-tool-head > .line-cell-whole { grid-column: 3; }
+.details-tools-plugin .details-tool-head > .line-cell-item { grid-column: 4; }
+.line-cell { --tool-pad-y: 6px; display: flex; align-items: center; gap: 8px; align-self: stretch; min-width: 0; margin: calc(0px - var(--tool-pad-y)) 0; padding: var(--tool-pad-y) 8px; border-left: 1px solid var(--line); }
+.line-cell > .details-tool-actions { margin-left: 0; }
+/* The Library's cells, tinted; the last one's shadow carries the tint over the line's 12px end padding to the card's edge. */
+.ov-page:not(.harness-tab-body) .line-cell { --column-tint: color-mix(in oklab, var(--ink) 2.5%, var(--surface)); background: var(--column-tint); }
+.ov-page:not(.harness-tab-body) .line-cell-item { box-shadow: 12px 0 0 var(--column-tint); }
+@media (max-height: 600px) { .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .line-cell { --tool-pad-y: 5px; } }
+.details-tools-plugin .details-tool:has(> :nth-child(2)) > .details-tool-head > .line-cell { margin-bottom: 0; padding-bottom: 0; }
+/* The Whole plugin box (matrix.ts wholeBox): the plugin page's box, and its verb inside the one button, in the link colour. */
+.line-box { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; font-family: inherit; font-size: 12px; font-weight: 500; color: var(--accent-ink); white-space: nowrap; cursor: pointer; }
+.line-box > .cell-button { flex: none; width: 26px; height: 22px; cursor: inherit; }
+.line-box:hover:not(:disabled) > .cell-button { border-color: var(--ink-faint); }
+.line-box:hover:not(:disabled) > .cell-button:not(.cell-on) { background: var(--hover); }
+.line-box:focus-visible { outline: none; }
+.line-box:focus-visible > .cell-button { outline: 2px solid var(--focus); outline-offset: 1px; }
+.line-box:disabled { color: var(--ink-faint); cursor: default; }
+.line-box:disabled > .cell-button { opacity: .6; }
+/* Uninstall… after it, a dot between them so it never reads as the box's word, in the same link colour, red under the pointer or focus. */
+.line-cell > .meta-dot { margin: 0; }
+.line-cell .plugin-uninstall { height: auto; padding: 0; color: var(--accent-ink); }
+.line-cell .plugin-uninstall:is(:hover, :focus-visible):not(:disabled) { color: var(--danger); }
+/* A cell's word, its card on hover, a click or Enter (matrix.ts itemCell, wholeCell): With plugin, Plugin off, or the dash. */
+.info-mark.line-word { gap: 4px; width: auto; height: 22px; padding: 0 2px; font-family: inherit; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
+.info-mark.line-word > .cell-button { width: 26px; height: 22px; }
 .details-tools { container-type: inline-size; }
 /* In a narrow pane (the dock, the Files view's details), a tool with two controls or more, and below 440px every tool, has its name and
    its controls on the first line and what it says, if anything, under them; a tool with one control keeps the three columns until then,
-   a short use or state beside its name. */
+   a short use or state beside its name. A plugin's item keeps its two cells in their columns, what a line says under them. */
 @container (max-width: 560px) {
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
-  .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { align-self: center; min-width: 0; margin-block: 0; padding-block: 0; padding-left: 0; border-left: 0; }
-  .ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head:has(> .details-tool-actions > :nth-child(2)) > .details-tool-actions { background: none; box-shadow: none; }
+  .details.details-grid .details-tools-plugin .details-tool-head { grid-template-columns: minmax(0, 1fr) 0 148px 116px; }
+  .details.details-grid .details-tools-plugin .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; padding-top: 4px; }
+  .details.details-grid .details-tools-plugin .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
 }
 @container (max-width: 440px) {
   .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
-  .details-tools-plugin .details-tool-head > .details-tool-actions { align-self: center; min-width: 0; margin-block: 0; padding-block: 0; padding-left: 0; border-left: 0; }
-  .ov-page:not(.harness-tab-body) .details-tools-plugin .details-tool-head > .details-tool-actions { background: none; box-shadow: none; }
+  .details.details-grid .details-tools-plugin .details-tool-head { grid-template-columns: minmax(0, 1fr) 0 144px 92px; }
+  /* Its cells and the tool's name a little tighter, so Put all items here fits beside each tool's whole name. */
+  .details-tools-plugin .line-cell { padding-inline: 6px; gap: 4px; }
+  .details-tools-plugin .line-box { gap: 4px; }
+  .details.details-grid .details-tools-plugin .details-tool-head > .details-tool-label { padding-right: 6px; }
 }
+/* There (the dock's pane) the heads take the cells' narrower widths too: measured on the details, as wide as the lines' pane. */
+.details.details-grid:has(> .details-tools-plugin) { container: plugin-lines / inline-size; }
+@container plugin-lines (max-width: 440px) { .details.details-grid .details-tools-head-cols { grid-template-columns: minmax(0, 1fr) 144px 92px; } }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 5px 8px; }
 .details-tool > .uninstall-ask > .band-text { flex: 1 1 280px; overflow-wrap: anywhere; }
@@ -2707,12 +2740,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-outside .details-note { overflow-wrap: anywhere; }
 .details-outside > .details-actions { margin-top: 0; }
 .tool-switch-word { min-width: 56px; text-align: right; }
-.ov-page:not(.harness-tab-body) .details-tools-plugin .tool-switch > .tool-switch-word:not(.tool-switch-word-own) { color: var(--ink); font-weight: 500; }
-/* Beside Uninstall… its word takes no more room than it needs, so the two sit as close as Uninstall… and a button do. */
-.details-tool-actions > .plugin-uninstall + .tool-switch > .tool-switch-word { min-width: 0; }
+.ov-page:not(.harness-tab-body) .details-tools-plugin .tool-switch > .tool-switch-word { color: var(--ink); font-weight: 500; }
+/* In a plugin's item's This <kind> cell, a switch's word takes no more room than it needs. */
+.line-cell .tool-switch-word { min-width: 0; }
 .ov-page:has(#select-bar) .tool-switch:has(> .switch:disabled) .tool-switch-word { opacity: 0.4; }
-/* A tool whose own settings switch the item off: that state, said in its own word in place of Central Knot's switch. */
-.tool-switch-word-own { min-width: 0; color: var(--ink-soft); white-space: nowrap; }
 /* A tool whose switch file can't be used says so where its switch would be. */
 .tool-switch-na { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-soft); }
 /* Remove runs at once and History keeps the copy: quiet until pointed at. A row without it keeps the same space. */
