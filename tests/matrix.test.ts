@@ -72,6 +72,7 @@ const { dispatch } = installDom({
     return { reports: [{ tool, outcome: on ? 'plugin-on' : 'plugin-off', changed: true, message: 'Done.', runs: [] }] };
   },
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
+  look: () => Promise.resolve(state.home ?? null),
   plugins: (fresh?: boolean, readId?: number) => (nextPlugins ? nextPlugins(fresh, readId) : Promise.resolve(pluginsView)),
   pluginDetail: (source: string, plugin: string) => (nextPluginDetail ? nextPluginDetail(source, plugin) : Promise.resolve(null)),
   undoPluginTurn: (...args: unknown[]) => (nextUndoPluginTurn ? nextUndoPluginTurn(...args) : Promise.resolve({ done: [] })),
@@ -10095,7 +10096,7 @@ test('Take-apart switch on Claude Code line in Library & Claude tab (not Copilot
       assert.equal(box?.attrs.role, 'checkbox', 'Whole plugin box moved to line-all-…-claude-cli (no duplicate id)');
       // In each tool (?) card explains Claude Code's take-apart switch.
       const card = findAll(findById(lib, `shared-${key}-card`)!, el => el.classList.contains('info-line')).map(textOf).join('\n');
-      assert.match(card, /This skill, in Claude Code:.*uninstalls listed-kit there and puts its other parts back alone/);
+      assert.match(card, /This skill, in Claude Code:.*uninstalls listed-kit there and puts the parts Claude Code can load separately back with their own switches\./);
 
       // 3. Clicking Off opens the question with zero calls to main; Cancel and Escape close it cleanly.
       turnCalls.length = 0;
@@ -10107,7 +10108,7 @@ test('Take-apart switch on Claude Code line in Library & Claude tab (not Copilot
       const ask = findNode(lib, el => el.classList.contains('uninstall-ask'));
       assert.ok(ask, 'confirmation question rendered under line');
       assert.match(textOf(ask), /Claude Code loads listed-kit whole\. To turn listed-a off alone, Central Knot uninstalls listed-kit there and puts back listed-b/);
-      assert.match(textOf(ask), /Its 2 hooks and 1 command stop\./);
+      assert.match(textOf(ask), /listed-kit’s 2 hooks and 1 command stop\./);
       const cancelBtn = findById(lib, `take-apart-${key}-claude-cli-cancel`)!;
       assert.ok(cancelBtn, 'Cancel button uses take-apart-…-cancel id');
       press(cancelBtn);
@@ -10149,12 +10150,15 @@ test('Take-apart switch on Claude Code line in Library & Claude tab (not Copilot
       const outcomeNow = () => app.outcome as Outcome | undefined;
       press(confirmBtn);
       for (let round = 0; round < 10 && !outcomeNow()?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
-      assert.deepEqual(turnCalls[0], ['/listed-mkt', 'listed-kit', 'take-apart', 'claude-cli', app.home!.home, { kind: 'skill', key: 'listed-a' }]);
-      assert.match(outcomeNow()?.text ?? '', /^listed-kit taken apart in Claude Code: listed-b put back alone; listed-a is off\. Its 2 hooks and 1 command stopped\./);
+      assert.deepEqual(turnCalls[0], ['/listed-mkt', 'listed-kit', 'take-apart', 'claude-cli', app.home!.home, { kind: 'skill', key: 'listed-a' }, {
+        placed: ['skill:listed-b'], ownSettings: false, installedVersion: '1.0.0', offeredVersion: '1.0.0', copy: 'same',
+        hooks: 2, hooksUnread: false, commands: 1, lspServers: [], outputStyles: [], stoppedParts: [],
+      }]);
+      assert.match(outcomeNow()?.text ?? '', /^listed-kit taken apart in Claude Code: listed-b put back alone; listed-a is off\. listed-kit’s 2 hooks and 1 command stopped\./);
       const target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' };
       app.outcome = undefined;
       const lineRes = resultOn('claude-cli', { kind: 'skill', name: 'listed-a' }, target);
-      assert.match(lineRes?.lineWords ?? '', /^Taken apart: listed-b put back alone; listed-a is off\. Its 2 hooks and 1 command stopped\./);
+      assert.match(lineRes?.lineWords ?? '', /^Taken apart: listed-b put back alone; listed-a is off\. listed-kit’s 2 hooks and 1 command stopped\./);
 
       // 5. Undo formats "Undone: listed-kit is installed in Claude Code again, whole."
       nextUndoPluginTurn = async () => ({
@@ -10192,6 +10196,162 @@ test('Take-apart switch on Claude Code line in Library & Claude tab (not Copilot
       nextPluginDetail = prevDetail;
       nextTurnPlugin = prevTurn;
       nextUndoPluginTurn = prevUndo;
+    }
+  });
+});
+
+test('Take-apart requires a fresh ownership read, never seeds stale personal names, reopens on changed consequences, avoids duplicate stop text, and keeps the Off-row plugin tag when expanded', async () => {
+  await wholePluginTab(async () => {
+    const key = 'skills-listed-kit@listed-mkt/listed-a';
+    const detailKey = '/listed-mkt\u0000listed-kit';
+    const hook = (event: string) => ({ declaredIn: 'hooks/hooks.json', event, at: 0 });
+    const named = (name: string, path: string) => ({ name, description: '', text: `---\nname: ${name}\n---\nBody\n`, path });
+    const detail: PluginDetail = {
+      offered: true,
+      skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')],
+      commands: [named('cut', 'commands/cut.md')],
+      agents: [],
+      instructions: [],
+      onlyInstructions: false,
+      hooks: [hook('PreToolUse'), hook('Stop')],
+      hooksByTool: { 'claude-cli': [hook('PreToolUse'), hook('Stop')] },
+      mcpServers: [],
+      mcpUsesPluginRoot: false,
+      lspServers: [],
+      bin: false,
+      version: '1.0.0',
+      offeredItems: [
+        { kind: 'skill', path: 'skills/listed-a', key: 'listed-a', name: 'listed-a' },
+        { kind: 'skill', path: 'skills/listed-b', key: 'listed-b', name: 'listed-b' },
+      ],
+      installed: {
+        'claude-cli': {
+          skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')],
+          commands: [named('cut', 'commands/cut.md')],
+          agents: [],
+          instructions: [],
+          hooks: [hook('PreToolUse'), hook('Stop')],
+          mcpServers: [],
+          lspServers: [],
+          version: '1.0.0',
+        },
+      },
+    };
+    const prevDetail = nextPluginDetail, prevTurn = nextTurnPlugin, prevLook = window.centralKnot.look;
+    const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
+    nextPluginDetail = async () => detail;
+    const listedEntry = listedMarketView.marketplaces.find(m => m.source === '/listed-mkt')!;
+    listedEntry.states['listed-kit']!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/listed-kit', version: '1.0.0' };
+    await loadPlugins(false, app.home!.readId);
+    market.details.set(detailKey, { reading: false, value: detail });
+    try {
+      Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 710, outcome: undefined });
+      openKind('skills');
+      let lib = drawLib();
+      press(findById(lib, `open-${key}`));
+      lib = drawLib();
+      setRenderer(() => { lib = drawLib(); });
+
+      // 1. Failed fresh ownership read (look rejects) MUST keep Take apart disabled and NOT fall back to old home.
+      (window.centralKnot as { look: unknown }).look = async () => { throw new Error('look failed'); };
+      press(findById(lib, `line-${key}-claude-cli`));
+      await settled();
+      lib = drawLib();
+      const disabledConfirm = findById(lib, `take-apart-${key}-claude-cli-confirm`);
+      assert.equal(disabledConfirm?.hasAttribute('disabled'), true, 'Take apart stays disabled when fresh ownership look() fails');
+      press(findById(lib, `take-apart-${key}-claude-cli-cancel`));
+      lib = drawLib();
+
+      // 2. When fresh look() succeeds and shows personal copy gone (even if old home had it), stale personal name is NOT seeded.
+      const prevItems = app.home!.skills.items;
+      const freshHomeClean = { ...app.home!, skills: { ...app.home!.skills, items: [...prevItems] } };
+      app.home = {
+        ...app.home!,
+        skills: {
+          ...app.home!.skills,
+          items: [...prevItems, makeFact('listed-b', { on: false, copies: { 'claude-cli': makeCopy('listed-b', 'mine') } })],
+        },
+      };
+      // Also make a second eligible skill so the row's switch is offered on the stale home while listed-b looks personal on the stale home.
+      const twoSiblingDetail: PluginDetail = {
+        ...detail,
+        skills: [...detail.skills, named('listed-c', 'skills/listed-c')],
+        offeredItems: [...detail.offeredItems!, { kind: 'skill', path: 'skills/listed-c', key: 'listed-c', name: 'listed-c' }],
+        installed: { 'claude-cli': { ...detail.installed!['claude-cli']!, skills: [...detail.installed!['claude-cli']!.skills, named('listed-c', 'skills/listed-c')] } },
+      };
+      nextPluginDetail = async () => twoSiblingDetail;
+      market.details.set(detailKey, { reading: false, value: twoSiblingDetail });
+      (window.centralKnot as { look: unknown }).look = async () => freshHomeClean;
+      lib = drawLib();
+      press(findById(lib, `line-${key}-claude-cli`));
+      await settled();
+      lib = drawLib();
+      const askClean = textOf(findNode(lib, el => el.classList.contains('uninstall-ask'))!);
+      assert.equal(askClean.includes('Your own listed-b'), false, `fresh ownership read must not seed stale personal names: ${askClean}`);
+      assert.match(askClean, /puts back listed-b and listed-c/);
+
+      // 3. Returning { changed: true } from turnPlugin refreshes and reopens the question with the Changed notice.
+      nextTurnPlugin = async () => ({ stopped: 'What taking listed-kit apart would do changed since this was read, so nothing was changed.', changed: true, done: [] });
+      nextRefresh = async () => freshHomeClean;
+      press(findById(lib, `take-apart-${key}-claude-cli-confirm`));
+      for (let round = 0; round < 12; round++) await settled();
+      lib = drawLib();
+      const reopened = findNode(lib, el => el.classList.contains('uninstall-ask'));
+      assert.ok(reopened, 'changed refusal reopens the confirmation question');
+      assert.match(textOf(reopened), /Changed since this was read; nothing was written\./);
+      press(findById(lib, `take-apart-${key}-claude-cli-cancel`));
+      lib = drawLib();
+
+      // 4. Stopped placement carrying same message in both result.stopped and failed install-items step prints it ONCE, and result names plugin instead of dangling "Its".
+      const opBase = { source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool: 'claude-cli' as HarnessId };
+      nextTurnPlugin = async () => ({
+        stopped: 'The home on screen is not the one open.',
+        done: [
+          { ...opBase, action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Uninstalled.', runs: [], changed: true } },
+          { ...opBase, action: 'install-items', part: { kind: 'skill', name: 'listed-b' }, report: { tool: 'claude-cli', outcome: 'failed', message: 'The home on screen is not the one open.', runs: [], changed: false } },
+        ],
+        before: { id: 'id-listed', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] },
+        back: [{ ...opBase, action: 'install' }],
+      });
+      press(findById(lib, `line-${key}-claude-cli`));
+      await settled();
+      lib = drawLib();
+      press(findById(lib, `take-apart-${key}-claude-cli-confirm`));
+      const outcomeNow = () => app.outcome as Outcome | undefined;
+      for (let round = 0; round < 10 && !outcomeNow()?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
+      const outcomeText = outcomeNow()?.text ?? '';
+      assert.equal((outcomeText.match(/The home on screen is not the one open/g) ?? []).length, 1, `header stop text must appear once, got: ${outcomeText}`);
+      app.outcome = undefined;
+      const resLine = resultOn('claude-cli', { kind: 'skill', name: 'listed-a' }, { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' });
+      const resText = resLine?.lineWords ?? '';
+      assert.equal((resText.match(/The home on screen is not the one open/g) ?? []).length, 1, `stop text must appear once, got: ${resText}`);
+      assert.match(resText, /listed-kit’s 2 hooks and 1 command stopped\./, `result names plugin explicitly: ${resText}`);
+      assert.equal(/\bIts /.test(resText), false, `no dangling "Its " in result: ${resText}`);
+      retire('listed-kit');
+
+      // 5. Expanded Off row whose plugin is back on in Claude Code keeps "on in Claude Code only, through its plugin" visible.
+      app.home = {
+        ...freshHomeClean,
+        skills: {
+          ...freshHomeClean.skills,
+          items: [makeFact('off-via-plugin', { on: false, plugin: { 'claude-cli': { plugin: 'listed-kit', marketplace: 'listed-mkt', source: '/listed-mkt' } }, fromSource: { link: 'plugin:listed-kit@listed-mkt' } })],
+          library: { 'off-via-plugin': makeItem('off-via-plugin', false) },
+        },
+        pluginItems: [],
+      };
+      lib = drawLib();
+      press(findById(lib, 'open-skills-off-via-plugin'));
+      lib = drawLib();
+      const offRow = findAll(lib, el => el.attrs['data-key'] === 'skills-off-via-plugin')[0]!;
+      const offTag = findNode(offRow, el => el.classList.contains('row-tag') && !el.classList.contains('row-tag-source'));
+      assert.equal(textOf(offTag), 'on in Claude Code only, through its plugin', 'expanded Off row keeps through-its-plugin qualification visible');
+    } finally {
+      setRenderer(() => {});
+      market.asking = undefined;
+      market.details.delete(detailKey);
+      nextPluginDetail = prevDetail;
+      nextTurnPlugin = prevTurn;
+      (window.centralKnot as { look: unknown }).look = prevLook;
     }
   });
 });

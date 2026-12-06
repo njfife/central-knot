@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { lineControl, placeWhole, takeApartAsk, type LineFacts } from '../src/pluginline.ts';
+import { pluginToolsCard } from '../src/libraryrow.ts';
 import { DIRECTORY, FROM_DIRECTORY } from '../src/pluginstatus.ts';
 import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind, PluginDetail } from '../src/types.ts';
 
@@ -477,14 +478,14 @@ test('Taking a plugin apart in Claude Code offers its switch only when every con
   const releaseText = takeApartAsk('release-helper', 'release-notes', ctrl.takeApart.plan as Parameters<typeof takeApartAsk>[2]);
   assert.equal(
     releaseText,
-    'Claude Code loads release-helper whole. To turn release-notes off alone, Central Knot uninstalls release-helper there and puts back changelog-check and release-reviewer under their bare names, each with its own switch. Its 2 hooks and 1 command stop. A part that uses the plugin’s own folder may stop working. Undo puts release-helper back whole.',
+    'Claude Code loads release-helper whole. To turn release-notes off alone, Central Knot uninstalls release-helper there and puts back changelog-check and release-reviewer under their own names, each with its own switch. release-helper’s 2 hooks and 1 command stop. A part that uses the plugin’s own folder may stop working. Undo puts release-helper back whole.',
   );
 
   // OpenCode readership of Claude Code's skills folder.
   const withOpenCode = lineControl({ ...releaseFacts, readers: ['opencode-cli'] } as unknown as LineFacts) as typeof ctrl;
   assert.match(takeApartAsk('release-helper', 'release-notes', withOpenCode.takeApart!.plan), /OpenCode reads changelog-check from Claude Code’s skills folder too\./);
 
-  // Rich plugin: 1 MCP server, left-out MCP server, personal copy, literal ${CLAUDE_PLUGIN_ROOT}, LSP + output style, version-only installed skill, saved options, newer version.
+  // Rich plugin: 1 MCP server, installed left-out MCP server, personal copy, literal ${CLAUDE_PLUGIN_ROOT}, LSP + output style, version-only installed skill, saved options, newer version.
   const richDetail: PluginDetail = {
     ...releaseDetail,
     skills: [
@@ -506,6 +507,10 @@ test('Taking a plugin apart in Claude Code offers its switch only when every con
           named('changelog-check', 'skills/changelog-check'),
           named('legacy-only', 'skills/legacy-only'),
         ],
+        mcpServers: [
+          { name: 'release-api', runs: 'npx', entry: '{}' },
+          { name: 'local-tool', runs: '${CLAUDE_PLUGIN_ROOT}/bin/local', entry: '{}' },
+        ],
         lspServers: ['rel-lsp'],
         outputStyles: [named('terse', 'output-styles/terse.md')],
         ownSettings: true,
@@ -521,15 +526,14 @@ test('Taking a plugin apart in Claude Code offers its switch only when every con
     uninstall: { cannot: undefined, app: undefined, version: '0.4.1', offered: '0.5.0', copy: 'same' as const, ownSettings: true as const },
   } as unknown as LineFacts) as typeof ctrl;
   const richText = takeApartAsk('release-helper', 'release-notes', richCtrl.takeApart!.plan);
-  assert.match(richText, /puts back changelog-check and release-api under their bare names, each with its own switch\./);
-  assert.match(richText, /Its 2 hooks, 1 command, 1 LSP server and 1 output style stop\./);
-  assert.match(richText, /release-api comes back under its own name and may need signing in again\./);
+  assert.match(richText, /puts back changelog-check and release-api under their own names, each with its own switch\./);
+  assert.match(richText, /release-helper’s 2 hooks, 1 command, 1 LSP server and 1 output style stop\./);
+  assert.match(richText, /release-api may need signing in again\./);
   assert.match(richText, /local-tool and legacy-only can’t be put back alone, and stop too\./);
   assert.match(richText, /Your own release-reviewer stays as it is\./);
   assert.match(richText, /changelog-check refers to \$\{CLAUDE_PLUGIN_ROOT\} and may stop working\./);
-  assert.match(richText, /Its saved options there are deleted for good\./);
-  assert.match(richText, /Undo gives 0\.5\.0; this 0\.4\.1 can’t be brought back\./);
-  assert.match(richText, /Undo puts release-helper back whole\.$/);
+  assert.match(richText, /release-helper’s saved options there are deleted for good\./);
+  assert.match(richText, /Undo puts release-helper back whole as 0\.5\.0 \(this 0\.4\.1 can’t be brought back\), without its saved options\.$/);
 
   // Two placed MCP servers -> plural grammar; edited copy (`differs`) + unknown saved options; comparing state.
   const twoMcpCtrl = lineControl({
@@ -541,13 +545,19 @@ test('Taking a plugin apart in Claude Code offers its switch only when every con
         { kind: 'mcp', path: 'mcp/api-a', key: 'api-a', name: 'api-a' },
         { kind: 'mcp', path: 'mcp/api-b', key: 'api-b', name: 'api-b' },
       ],
+      installed: {
+        'claude-cli': {
+          ...releaseDetail.installed!['claude-cli']!,
+          mcpServers: [{ name: 'api-a', runs: 'npx', entry: '{}' }, { name: 'api-b', runs: 'npx', entry: '{}' }],
+        },
+      },
     },
     uninstall: { cannot: undefined, app: undefined, version: '1.0.0', offered: '1.0.0', copy: 'differs' as const, ownSettings: 'unknown' as const },
   } as unknown as LineFacts) as typeof ctrl;
   const twoMcpText = takeApartAsk('release-helper', 'release-notes', twoMcpCtrl.takeApart!.plan);
-  assert.match(twoMcpText, /api-a and api-b come back under their own names and may need signing in again\./);
-  assert.match(twoMcpText, /Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether its saved options will be deleted\./);
-  assert.match(twoMcpText, /Undo gives the marketplace’s copy; the edits to this one are lost\./);
+  assert.match(twoMcpText, /api-a and api-b may need signing in again\./);
+  assert.match(twoMcpText, /Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether release-helper’s saved options will be deleted\./);
+  assert.match(twoMcpText, /Undo puts release-helper back whole from the marketplace \(edits to this copy are lost\)\.$/);
 
   const comparingCtrl = lineControl({
     ...releaseFacts,
@@ -555,13 +565,115 @@ test('Taking a plugin apart in Claude Code offers its switch only when every con
   } as unknown as LineFacts) as typeof ctrl;
   assert.equal(takeApartAsk('release-helper', 'release-notes', comparingCtrl.takeApart!.plan), 'Comparing Claude Code’s copy…');
 
-  // Direct zero-placed formatting fallback and unread hooks sentence.
+  // Unread installed hooks sentence names the plugin explicitly.
+  const unreadHooksCtrl = lineControl({
+    ...releaseFacts,
+    detail: {
+      ...releaseDetail,
+      installed: { 'claude-cli': { ...releaseDetail.installed!['claude-cli']!, hooks: [], hooksUnread: ['hooks/hooks.json'] } },
+    },
+  } as unknown as LineFacts) as typeof ctrl;
   assert.match(
-    takeApartAsk('release-helper', 'release-notes', { placed: [], mcpPlaced: [], cannotPlace: [], installedOnly: [], yours: [], usesPluginRoot: [], readers: [], hooks: 0, hooksUnread: true, commands: 0, lspServers: [], outputStyles: [] }),
-    /Its hooks couldn’t be read, so any hooks it has stop too\./,
+    takeApartAsk('release-helper', 'release-notes', unreadHooksCtrl.takeApart!.plan),
+    /release-helper’s hooks couldn’t be read, so any hooks it has stop too\./,
   );
-  assert.match(
-    takeApartAsk('release-helper', 'release-notes', { placed: [], mcpPlaced: [], cannotPlace: [], installedOnly: [], yours: [], usesPluginRoot: [], readers: [], hooks: 0, hooksUnread: false, commands: 0, lspServers: [], outputStyles: [] }),
-    /^Claude Code loads release-helper whole\. To turn release-notes off alone, Central Knot uninstalls release-helper there\. Undo puts release-helper back whole\.$/,
-  );
+});
+
+test('Take-apart counts losses strictly from the installed copy, respects per-part Off switches, uses clear non-dangling wording and one Undo sentence', () => {
+  const hook = (event: string) => ({ declaredIn: 'hooks/hooks.json', event, at: 0 });
+  const named = (name: string, path: string, text = `---\nname: ${name}\n---\nBody\n`) => ({ name, description: '', text, path });
+  const install: InstalledPlugin = {
+    tool: 'claude-cli', plugin: 'deploy-suite', marketName: 'team', version: '1.0.0', listed: true, source: '/m/team',
+    items: [
+      { kind: 'skill', name: 'deploy-check', description: '', path: 'skills/deploy-check', keyName: 'deploy-check' },
+      { kind: 'skill', name: 'smoke-test', description: '', path: 'skills/smoke-test', keyName: 'smoke-test' },
+      { kind: 'mcp', name: 'deploy-api', description: '' },
+      { kind: 'agent', name: 'releaser', description: '' },
+    ],
+    hooks: [hook('PreToolUse')],
+  };
+  const baseDetail: PluginDetail = {
+    offered: true,
+    skills: [named('deploy-check', 'skills/deploy-check'), named('smoke-test', 'skills/smoke-test'), named('extra-offered', 'skills/extra-offered')],
+    commands: [],
+    agents: [named('releaser', 'agents/releaser.md')],
+    instructions: [],
+    onlyInstructions: false,
+    hooks: [hook('PreToolUse')],
+    hooksByTool: { 'claude-cli': [hook('PreToolUse')] },
+    mcpServers: [{ name: 'deploy-api', runs: 'npx', entry: '{}' }],
+    mcpUsesPluginRoot: true,
+    lspServers: [],
+    outputStyles: [named('offered-only-style', 'output-styles/offered-only-style.md')],
+    bin: false,
+    version: '2.0.0',
+    offeredItems: [
+      { kind: 'skill', path: 'skills/deploy-check', key: 'deploy-check', name: 'deploy-check' },
+      { kind: 'skill', path: 'skills/smoke-test', key: 'smoke-test', name: 'smoke-test' },
+      { kind: 'skill', path: 'skills/extra-offered', key: 'extra-offered', name: 'extra-offered' },
+      { kind: 'mcp', path: 'mcp/deploy-api', key: 'deploy-api', name: 'deploy-api' },
+      { kind: 'mcp', path: 'mcp/future-local', key: 'future-local', name: 'future-local', leftOut: true },
+      { kind: 'agent', path: 'agents/releaser.md', key: 'releaser', name: 'releaser' },
+    ],
+    installed: {
+      'claude-cli': {
+        skills: [named('deploy-check', 'skills/deploy-check'), named('smoke-test', 'skills/smoke-test')],
+        commands: [],
+        agents: [named('releaser', 'agents/releaser.md')],
+        instructions: [],
+        hooks: [hook('PreToolUse')],
+        mcpServers: [{ name: 'deploy-api', runs: 'npx', entry: '{}' }],
+        lspServers: [],
+        version: '1.0.0',
+        ownSettings: true,
+      },
+    },
+  };
+  const facts: LineFacts = {
+    tool: 'claude-cli', kind: 'skill', plugin: 'deploy-suite', marketName: 'team',
+    through: { kind: 'skill', name: 'deploy-check', tool: 'claude-cli', install },
+    box: { ticked: true }, item: { name: 'deploy-check', key: 'deploy-check' },
+    uninstallOffered: true, offeredItems: baseDetail.offeredItems, detail: baseDetail,
+    uninstall: { cannot: undefined, app: undefined, version: '1.0.0', offered: '2.0.0', copy: 'same', ownSettings: true },
+  };
+
+  // 1. Offered-only unplaceable MCP server (future-local) and offered-only output style MUST NOT be reported as stopping.
+  const ctrl = lineControl(facts);
+  assert.ok(ctrl.takeApart);
+  const ask = takeApartAsk('deploy-suite', 'deploy-check', ctrl.takeApart.plan);
+  assert.equal(ask.includes('future-local'), false, 'offered-only unplaceable server never says it stops');
+  assert.equal(ask.includes('output style'), false, 'offered-only output style never counts as stopped when installed has none');
+  // 2. Newly offered sibling distinguished from installed ones being put back; no duplicate bare/own name phrasing.
+  assert.match(ask, /adds extra-offered from the marketplace/);
+  assert.equal(ask.includes('under their bare names'), false, 'uses one own-name phrase');
+  assert.match(ask, /deploy-api may need signing in again\./);
+  assert.equal(ask.includes('comes back under its own name'), false, 'no repeated own-name clause for MCP');
+  // 3. No dangling "Its " and exactly one Undo sentence carrying permanent loss + version diff.
+  assert.equal(/\bIts /.test(ask), false, `no dangling "Its " in confirmation: ${ask}`);
+  assert.match(ask, /deploy-suite’s 1 hook stops\./);
+  assert.match(ask, /deploy-suite’s saved options/);
+  assert.equal((ask.match(/\bUndo\b/g) ?? []).length, 1, `exactly one Undo sentence: ${ask}`);
+  assert.match(ask, /without its saved options\./);
+
+  // 4. Individually Off MCP server & agent skipped from placed/mcpPlaced, and all-Off refuses take-apart.
+  const offCtrl = lineControl({
+    ...facts,
+    through: { ...facts.through!, install: { ...install, serversOff: ['deploy-api'], agentsOff: ['releaser'] } },
+  });
+  assert.ok(offCtrl.takeApart);
+  assert.deepEqual(offCtrl.takeApart.plan.placed.map(p => p.key), ['smoke-test', 'extra-offered']);
+  assert.deepEqual(offCtrl.takeApart.plan.mcpPlaced, []);
+  const allOff = lineControl({
+    ...facts,
+    detail: {
+      ...baseDetail,
+      offeredItems: baseDetail.offeredItems!.filter(p => p.key !== 'smoke-test' && p.key !== 'extra-offered'),
+    },
+    through: { ...facts.through!, install: { ...install, serversOff: ['deploy-api'], agentsOff: ['releaser'] } },
+  });
+  assert.equal(allOff.takeApart, undefined, 'when every remaining sibling is individually Off, take-apart is not offered');
+
+  // 5. Help card phrasing (libraryrow.ts).
+  const card = pluginToolsCard('deploy-suite', { item: 'deploy-check', kind: 'skill', noPlugins: [], takeApart: true }).join('\n');
+  assert.match(card, /puts the parts Claude Code can load separately back with their own switches\./);
 });

@@ -45,7 +45,7 @@ import { yoursStay } from './pluginline.ts';
 import { takesPlugins } from './presence.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import { readInTurn, readInto, type Read } from './reads.ts';
-import type { HarnessId, MarketplaceView, PartRef, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, YourName } from './types.ts';
+import type { HarnessId, MarketplaceView, PartRef, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, TakeApartConfirm, YourName } from './types.ts';
 import { sameSource, sourceKey } from './values.ts';
 import { andList, toolNames } from './words.ts';
 
@@ -1357,16 +1357,19 @@ export interface LineAim {
   only?: Pick<YourName, 'kind' | 'key'>;
   /** Installed non-placeable parts that stop on take-apart ("2 hooks and 1 command"), captured before uninstall removes the copy. */
   stoppedParts?: string;
+  /** Confirmed take-apart material consequences verified by main immediately before uninstall. */
+  confirm?: TakeApartConfirm;
   fromProfile?: boolean;
 }
 /**
  * A line's click in the page's list (clicklist.ts), a run of its own: its line says it waits and runs (lineBusy). `afterRead`: what
  * the row it was pressed on does once the home is read again after a click that changed something, before that home is drawn
  * (matrix.ts keepOpenAcross), and, where it moved the row, whether the page's scroll to it then shows the result whole; `focus`: what
- * passes the focus its control had to its result, whatever that result (matrix.ts toResult), just before it is said; `at`: the place
+ * passes the focus its control had to its result, whatever that result (matrix.ts toResult), just before it is said; `onChanged`:
+ * reopens take-apart's confirmation question with refreshed facts when main refuses due to drifted consequences; `at`: the place
  * it was pressed, a tool's tab with its tool and tab (app.ts actionPlace), where sayResult tells it.
  */
-interface LineClick extends Turn { aim: LineAim; afterRead?: () => Promise<boolean> | undefined; focus?: () => void; at: ActionPlace }
+interface LineClick extends Turn { aim: LineAim; afterRead?: () => Promise<boolean> | undefined; focus?: () => void; onChanged?: () => boolean; at: ActionPlace }
 const isLineClick = (turn: Turn): turn is LineClick => 'aim' in turn;
 const LINE_WORDS: Record<LineAim['act'], { waiting: string; running: string; done: string; not: string }> = {
   install: { waiting: 'Waiting to install', running: 'Installing', done: 'Installed', not: 'Not installed in' },
@@ -1477,8 +1480,8 @@ export function lineBusy(plugin: string, marketName: string, tool: HarnessId): s
  * A line's click (pluginline.ts: Install the plugin, Put its items here, Turn the plugin on or off; from Profiles, its Turn the plugin on):
  * it joins the page's list as a run of its own, run in its turn by main as the plugin's box on its page is (marketplaces.ts turn).
  */
-export function turnFromLine(aim: LineAim, afterRead?: () => Promise<boolean> | undefined, focus?: () => void): void {
-  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, afterRead, focus, at: actionPlace(), work: () => runLine(click) };
+export function turnFromLine(aim: LineAim, afterRead?: () => Promise<boolean> | undefined, focus?: () => void, onChanged?: () => boolean): void {
+  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, afterRead, focus, onChanged, at: actionPlace(), work: () => runLine(click) };
   join(click);
   rerender();
 }
@@ -1496,7 +1499,10 @@ async function runLine(click: LineClick): Promise<void> {
   retire(aim.plugin, aim);
   rerender();
   const turnWhat: PluginTurn = aim.act === 'keep-out' || aim.act === 'uninstall' || aim.act === 'take-apart' ? aim.act : 'let-in';
-  const result = await api().turnPlugin(aim.source, aim.plugin, turnWhat, aim.tool, aim.home, aim.only)
+  const req = aim.confirm
+    ? api().turnPlugin(aim.source, aim.plugin, turnWhat, aim.tool, aim.home, aim.only, aim.confirm)
+    : api().turnPlugin(aim.source, aim.plugin, turnWhat, aim.tool, aim.home, aim.only);
+  const result = await req
     .catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
   if (!clickList.turns.includes(click)) return;
   // Every failure in its tool is said, once each (a Put only whose cleanup failed too has two).
@@ -1513,6 +1519,7 @@ async function runLine(click: LineClick): Promise<void> {
     showView(view);
     if (committed) revealed = click.afterRead?.();
   } catch { read = false; }
+  if (result.changed && click.onChanged?.()) return;
   const where = toolNames[aim.tool], words = LINE_WORDS[aim.act], ran = mine.length > 0 || !!result.stopped;
   const already = aim.act !== 'uninstall' && aim.act !== 'take-apart' && (!ran || (!problem && aim.act === 'keep-out' && !mine.some(step => step.report.changed)));
   // The record as the plugin's page reads it now: a click that ran nothing (the tool was already as it asked, since the line was
@@ -1532,12 +1539,14 @@ async function runLine(click: LineClick): Promise<void> {
     const body = placedNames.length ? `${andList(placedNames)} put back alone; ${aim.item.name} is off.` : `${aim.item.name} is off.`;
     const reasonOf = (s: PluginDone) => { const msg = s.report.message.replace(/\.$/, ''); return s.part && !msg.includes(s.part.name) ? `${s.part.name}: ${msg}` : msg; };
     const removedDel = mine.find(step => step.action === 'remove' && step.deleted && step.report.changed)?.deleted;
+    const stopMsg = result.stopped?.replace(/\.$/, '');
+    const stopCarried = !!stopMsg && failedSteps.some(step => step.report.message.replace(/\.$/, '') === stopMsg);
     const tails = [
       failedSteps.length ? `${failedSteps.length} couldn’t be put back: ${failedSteps.map(reasonOf).join('; ')}.` : '',
-      result.stopped ? `${result.stopped.replace(/\.$/, '')}.` : '',
+      stopMsg && !stopCarried ? `${stopMsg}.` : '',
       result.yours?.length ? yoursStay(result.yours) : '',
-      aim.stoppedParts ? `Its ${aim.stoppedParts} stopped.` : '',
-      removedDel === true ? 'Its saved options were deleted.' : removedDel === 'unknown' ? 'Its record couldn’t be read, so it isn’t known whether its saved options are still there.' : '',
+      aim.stoppedParts ? `${aim.plugin}’s ${aim.stoppedParts} stopped.` : '',
+      removedDel === true ? `${aim.plugin}’s saved options were deleted.` : removedDel === 'unknown' ? `Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether ${aim.plugin}’s saved options are still there.` : '',
     ].filter(Boolean);
     said = [`${aim.plugin} taken apart in ${where}: ${body}`, ...tails].join(' ');
     lineLead = [`Taken apart: ${body}`, ...tails].join(' ');
@@ -1564,8 +1573,8 @@ async function runLine(click: LineClick): Promise<void> {
     : stood ? `${toolNames[earlier.aim.tool]} stays ${stood}${undoes ? `; Undo is for ${where}` : ''}.`
     : undoes ? `Undo is for ${where}.` : '';
   const headerNote = problem ? lineBox(aim.plugin, aim.marketName, aim.source, aim.tool).words : undefined;
-  // An install's notes: what it couldn't do beside it (marketplaces.ts promote: a copy placed alone there still in place).
-  const notes = aim.act === 'install' ? mine.flatMap(step => (succeeded(step.report) ? step.report.notes ?? [] : [])) : [];
+  // An install's or turn-on's notes: what it couldn't do beside it (marketplaces.ts promote: a copy placed alone there still in place).
+  const notes = aim.act === 'install' || aim.act === 'let-in' ? mine.flatMap(step => (succeeded(step.report) ? step.report.notes ?? [] : [])) : [];
   const advice = reloadAdvice(settleReloads(pluginReloads(mine)), toolWays());
   const bound = reachedOthers(result.done, aim);
   const rest = [kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'];
@@ -1675,7 +1684,7 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wa
   const failures = resultLines(result.done, true).filter(line => !line.ok).map(line => line.text);
   const outOnly = !!aim.only && aim.act !== 'take-apart' && worked && result.done.length > 0;
   const reinstalled = aim.act === 'take-apart' && !result.stopped ? result.done.find(step => step.action === 'install' && step.tool === aim.tool && succeeded(step.report)) : undefined;
-  const restoredWhole = reinstalled ? `Undone: ${aim.plugin} is installed in ${where} again, whole${reinstalled.report.version ? ` (${reinstalled.report.version})` : ''}.${reinstalled.deleted === true ? ' Without its saved options.' : reinstalled.deleted === 'unknown' ? ' Its record couldn’t be read, so it isn’t known whether its saved options are still there.' : ''}` : undefined;
+  const restoredWhole = reinstalled ? `Undone: ${aim.plugin} is installed in ${where} again, whole${reinstalled.report.version ? ` (${reinstalled.report.version})` : ''}.${reinstalled.deleted === true ? ' Without its saved options.' : reinstalled.deleted === 'unknown' ? ` Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether ${aim.plugin}’s saved options are still there.` : ''}` : undefined;
   const words = result.stopped ?? (restoredWhole ?? (outOnly ? `Undone: ${aim.item.name} is out of ${where} again.`
     : back.length ? resultSentence(resultLines(result.done, true), true) || (failures.length ? '' : 'Nothing changed.')
     : `Undone: Central Knot keeps ${aim.plugin} ${aim.act === 'keep-out' ? 'in' : 'out of'} ${where} again.`));

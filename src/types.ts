@@ -318,9 +318,10 @@ export interface DesktopApi {
   updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
   /**
    * A whole plugin's switch (`on`, `off`), Add, or one tool's box on its page (`keep-out`, `let-in`): recorded first, then run as its table
-   * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here).
+   * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here);
+   * with `'take-apart'`, the skill to turn off alone, paired with `confirm` (confirmed material consequences checked before uninstall).
    */
-  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>): Promise<PluginTurnResult>;
+  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult>;
   /** The Undo of a turn: its record put back, then `back` run (marketplaces.ts undoTurn). */
   undoPluginTurn(source: string, plugin: string, before: PluginEntry | null, back: PluginOp[], home: string): Promise<{ stopped?: string; done: PluginDone[] }>;
   /** Use the plugin's: one name he has, the plugin's taken over his in one tool (marketplaces.ts take); its Undo is a turn's (undoPluginTurn). */
@@ -389,12 +390,27 @@ export interface PluginActionResult { stopped?: string; reports: ActionReport[] 
  * or taking a plugin apart in Claude Code for one skill (`take-apart`: uninstalls there, places each other eligible part alone).
  */
 export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off' | 'take-apart';
+/** Confirmed material consequences of taking a plugin apart in Claude Code, compared against fresh preflight facts before uninstall. */
+export interface TakeApartConfirm {
+  placed: string[];
+  ownSettings: boolean | 'unknown';
+  installedVersion: string;
+  offeredVersion: string;
+  copy: 'same' | 'differs' | 'unknown';
+  hooks: number;
+  hooksUnread: boolean;
+  commands: number;
+  lspServers: string[];
+  outputStyles: string[];
+  stoppedParts: string[];
+}
 /**
  * What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), its Undo (`back`),
  * whether it wrote the entry changed (`recorded`: its `except` alone counts, which a Undo with no steps puts back),
- * and any personal copies left untouched in Claude Code by `take-apart` (`yours`).
+ * any personal copies left untouched in Claude Code by `take-apart` (`yours`), and `changed` when `take-apart` refused
+ * because confirmed material consequences changed before uninstall.
  */
-export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[]; recorded?: true; yours?: PartRef[] }
+export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[]; recorded?: true; yours?: PartRef[]; changed?: true }
 
 // ---------- Managing skills across tools ----------
 

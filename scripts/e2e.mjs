@@ -6694,7 +6694,7 @@ async function practiceFlow() {
     && await a.text(triageUninstall) === 'Uninstall…'
     && triageUninstallTitle === `Uninstall issue-tracker from Claude Code… ${claudeExplain}`
     && triageUninstallDesc === claudeExplain
-    && triageSharedCard.includes('This skill, in Claude Code: switching triage off asks first, then uninstalls issue-tracker there and puts its other parts back alone, each with its own switch.')
+    && triageSharedCard.includes('This skill, in Claude Code: switching triage off asks first, then uninstalls issue-tracker there and puts the parts Claude Code can load separately back with their own switches.')
     && / Turns the whole plugin issue-tracker off in Claude Code, with its 1 MCP server\.$/.test(await a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.title`) ?? ''),
     [triageLine, triageSwitchState, await a.text(wholeButton), await a.text(triageUninstall), triageUninstallTitle, triageUninstallDesc, triageSharedCard, await a.run(`document.querySelector(${JSON.stringify(wholeButton)})?.title`)]);
   // A click on it goes through turnFromLine (keep-out), showing its result and Undo on Claude Code's line, and turns the plugin back on with Undo.
@@ -34573,7 +34573,7 @@ async function libraryLinesFlow() {
       'Put all items here',
       'Pi takes no plugins. Puts varo-incident-response’s skills, agents and MCP servers into Pi, following the plugin.', '',
       ['This skill, where varo-incident-response is installed: the switch turns incident-triage on or off in that tool’s own settings; the plugin’s files stay as they are.',
-        'This skill, in Claude Code: switching incident-triage off asks first, then uninstalls varo-incident-response there and puts its other parts back alone, each with its own switch.',
+        'This skill, in Claude Code: switching incident-triage off asks first, then uninstalls varo-incident-response there and puts the parts Claude Code can load separately back with their own switches.',
         'This skill, elsewhere: the switch puts only incident-triage in that tool or takes it out; a copy put in alone follows varo-incident-response’s updates, and a change you make to it there makes it your own.',
         'Claude Code loads plugins whole.']]);
   const triageOpened = await openedRowStats(a, row('skills', triage));
@@ -35642,7 +35642,7 @@ async function pluginAloneFlow() {
     [await Promise.all(['pi-cli', 'opencode-cli', 'antigravity-cli'].map(t => a.exists(byId(rowPart('enable', 'skills', 'release-notes', t))))),
       await Promise.all(['pi-cli', 'opencode-cli', 'antigravity-cli'].map(t => label(allOf('skills', 'release-notes', t)))),
       (await aloneToolsCard()).includes('a copy put in alone follows release-helper’s updates'),
-      (await aloneToolsCard()).includes('This skill, in Claude Code: switching release-notes off asks first, then uninstalls release-helper there and puts its other parts back alone, each with its own switch.'),
+      (await aloneToolsCard()).includes('This skill, in Claude Code: switching release-notes off asks first, then uninstalls release-helper there and puts the parts Claude Code can load separately back with their own switches.'),
       await a.run(`[...document.querySelectorAll('.details .details-tools-col')].map(el => el.textContent.trim()).join(' · ')`),
       await a.exists('.details .details-tools.details-tools-plugin'),
       await a.run(`!!document.querySelector(${JSON.stringify(allOf('skills', 'release-notes', 'pi-cli'))})?.closest('.line-cell-whole')`),
@@ -41584,9 +41584,10 @@ async function takeApartFlow() {
   const relAsk = await askVisible();
   console.log(`takeApartFlow · release-helper question: ${relAsk.text}`);
   check('release-helper question has exact lead, hooks+command, plugin-folder warning, and Undo promise',
-    relAsk.text?.includes('Claude Code loads release-helper whole. To turn release-notes off alone, Central Knot uninstalls release-helper there and puts back changelog-check and release-reviewer under their bare names, each with its own switch.')
+    relAsk.text?.includes('Claude Code loads release-helper whole. To turn release-notes off alone, Central Knot uninstalls release-helper there and puts back changelog-check and release-reviewer under their own names, each with its own switch.')
     && relAsk.text?.includes('OpenCode reads changelog-check from Claude Code’s skills folder too.')
-    && relAsk.text?.includes('Its 2 hooks and 1 command stop.')
+    && relAsk.text?.includes('release-helper’s 2 hooks and 1 command stop.')
+    && !/\bIts /.test(relAsk.text ?? '')
     && relAsk.text?.includes('A part that uses the plugin’s own folder may stop working.')
     && relAsk.text?.includes('Undo puts release-helper back whole.'), relAsk);
   same('release-helper question and Claude Code line fit at 860×560 with zero cut-off',
@@ -41615,14 +41616,17 @@ async function takeApartFlow() {
   const depAsk = await askVisible();
   console.log(`takeApartFlow · MCP+leftOut+saved question: ${depAsk.text}`);
   check('MCP/left-out/saved-options question draws every warning sentence',
-    depAsk.text?.includes('puts back smoke-test and deploy-api under their bare names, each with its own switch.')
+    depAsk.text?.includes('puts back smoke-test and deploy-api under their own names, each with its own switch.')
     && depAsk.text?.includes('OpenCode reads smoke-test from Claude Code’s skills folder too.')
-    && depAsk.text?.includes('Its 1 hook stops.')
-    && depAsk.text?.includes('deploy-api comes back under its own name and may need signing in again.')
+    && depAsk.text?.includes('deploy-suite’s 1 hook stops.')
+    && depAsk.text?.includes('deploy-api may need signing in again.')
+    && !depAsk.text?.includes('comes back under its own name')
     && depAsk.text?.includes('local-helper can’t be put back alone, and stops too.')
     && depAsk.text?.includes('Your own my-own stays as it is.')
-    && depAsk.text?.includes('Its saved options there are deleted for good.')
-    && depAsk.text?.includes('Undo puts deploy-suite back whole.'), depAsk);
+    && depAsk.text?.includes('deploy-suite’s saved options there are deleted for good.')
+    && depAsk.text?.includes('Undo puts deploy-suite back whole, without its saved options.')
+    && !/\bIts /.test(depAsk.text ?? '')
+    && (depAsk.text?.match(/\bUndo\b/g) ?? []).length === 1, depAsk);
   same('MCP/left-out/saved-options question fits at 860×560 with zero cut-off',
     [depAsk.lineInView, depAsk.askInView, depAsk.btns, await a.run(CUT_OFF)],
     [true, true, [{ text: 'Cancel', inView: true }, { text: 'Take apart', inView: true }], []]);
@@ -41664,7 +41668,8 @@ async function takeApartFlow() {
   });
   check('release-notes stays open showing Off switch on Claude Code line and Taken apart result with Undo',
     actResult?.includes('Taken apart: changelog-check and release-reviewer put back alone; release-notes is off.')
-    && actResult?.includes('Its 2 hooks and 1 command stopped.')
+    && actResult?.includes('release-helper’s 2 hooks and 1 command stopped.')
+    && !/\bIts /.test(actResult ?? '')
     && await a.exists('.details .details-tool-result [id^="line-undo-"]')
     && await a.run(`document.querySelector('[id^="enable-skills-release-notes-claude-cli"], [id^="line-skills-"][id$="-claude-cli"]')?.getAttribute('aria-checked') === 'false'`),
     { actResult });
@@ -41712,7 +41717,8 @@ async function takeApartFlow() {
     && JSON.stringify(normInstalled(readNow(join(home, '.claude/plugins/installed_plugins.json')))) === JSON.stringify(normInstalled(beforeActInstalled))
     && undoResult?.includes('Undone: release-helper is installed in Claude Code again, whole.')
     && await a.exists('[id^="uninstall-skills-"][id$="-claude-cli"]')
-    && await a.run(`document.querySelector('[id^="line-skills-"][id$="-claude-cli"]')?.getAttribute('aria-checked') === 'true'`),
+    && await a.run(`document.querySelector('[id^="line-skills-"][id$="-claude-cli"]')?.getAttribute('aria-checked') === 'true'`)
+    && await a.run(`document.querySelector('.ov-row[data-key="skills-release-notes"] .row-tag:not(.row-tag-source)')?.textContent?.trim() === 'on in Claude Code only, through its plugin'`),
     { undoResult, pluginsMatch: JSON.stringify(normPlugins(readNow(join(home, '.central-knot/plugins.json')))) === JSON.stringify(normPlugins(beforeActPlugins)) });
   await shotPair(a, 'take-apart-undone', focusClaudeLine);
   // Dismiss the Library Undo banner before switching to Claude Code's Skills tab for a clean tab screenshot.
@@ -41813,6 +41819,137 @@ async function takeApartFlow() {
     [true, false, false]);
   same('no page errors, takeApartFlow (sync on)', b.pageErrors, []);
   await b.quit();
+
+  // --- Part 3: R1 safety probes end-to-end (offered-only loss truth, stale-confirm refusal & reopen, Off siblings stay Off, Profiles Turn on clears standalone copies) ---
+  const env3 = setupHome('r1', false, true);
+  const depOffered = join(env3.market, 'plugins/deploy-suite');
+  const depInstFile = join(env3.home, '.claude/plugins/installed_plugins.json');
+  const depCache = () => jsonOrNothing(depInstFile)?.plugins?.['deploy-suite@ck-test-market']?.[0]?.installPath;
+  const depSettings = join(env3.home, '.claude/settings.json');
+  const depListing = join(env3.market, '.claude-plugin/marketplace.json');
+  // Patch standin.cjs so uninstall deletes pluginConfigs too (matching real Claude Code).
+  const standin3 = join(env3.tools, 'standin.cjs');
+  writeFileSync(standin3, readNow(standin3).replace("if (verb === 'uninstall') delete r.plugins[what];", `if (verb === 'uninstall') {
+    delete r.plugins[what];
+    const sf = p.join(H, '.claude/settings.json'), s = read(sf, {});
+    if (s.enabledPlugins) delete s.enabledPlugins[what];
+    if (s.pluginConfigs) delete s.pluginConfigs[what];
+    write(sf, s);
+  }`));
+  // Add agent releaser to both installed & offered, and offered-only unplaceable MCP server future-local ONLY to offered.
+  mkdirSync(join(depCache(), 'agents'), { recursive: true });
+  mkdirSync(join(depOffered, 'agents'), { recursive: true });
+  writeFileSync(join(depCache(), 'agents/releaser.md'), text('releaser', 'Releases builds.'));
+  writeFileSync(join(depOffered, 'agents/releaser.md'), text('releaser', 'Releases builds.'));
+  const mcpJson = jsonOrNothing(join(depOffered, '.mcp.json'));
+  mcpJson.mcpServers['future-local'] = { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/new.js'] };
+  writeFileSync(join(depOffered, '.mcp.json'), JSON.stringify(mcpJson, null, 2));
+  // Start with NO saved options so adding them while the question is open tests stale-confirm drift.
+  writeFileSync(depSettings, JSON.stringify({ enabledPlugins: { 'deploy-suite@ck-test-market': true } }, null, 2));
+  // Remove release-helper install & seed a profile naming deploy-suite so Profiles offers Turn on deploy-suite in Claude Code.
+  const inst3 = jsonOrNothing(depInstFile);
+  delete inst3.plugins['release-helper@ck-test-market'];
+  writeFileSync(depInstFile, JSON.stringify(inst3, null, 2));
+  const depId = 'deploy-suite@ck-test-market';
+  writeFileSync(join(env3.home, '.central-knot/profiles.json'), JSON.stringify({
+    formatVersion: 4,
+    profiles: [{ id: 'p-deploy', name: 'Needs deploy', items: ['deploy-check', 'smoke-test', 'my-own'].map(k => `plugin:skill:${depId}/${k}`).concat(['deploy-api', 'local-helper'].map(k => `plugin:mcp:${depId}/${k}`)), switchesPluginItems: true }],
+  }));
+  const c = await launch(env3.data, [], env3.tools, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
+  const sw3 = tabSweep(c, env3.home, env3.market, env3.data);
+  const idle3 = async () => {
+    await sw3.until(() => c.run(`document.body.dataset.busy !== 'true' && ![...document.querySelectorAll('.details .details-tool-line')]
+      .some(el => /^(Waiting to|Installing|Putting|Removing|Turning|Uninstalling|Taking apart) .*…/.test(el.textContent.trim()))`), 300);
+    await c.settle();
+  };
+  await sw3.settleData();
+  // Individually turn off deploy-api (MCP) and releaser (agent) in Claude Code.
+  for (const part of [{ kind: 'mcp', name: 'deploy-api' }, { kind: 'agent', name: 'releaser' }]) {
+    const res = await c.run(`window.centralKnot.setPluginPart(${JSON.stringify(env3.market)}, 'ck-test-market', 'deploy-suite', ${JSON.stringify(part)}, 'claude-cli', false, ${JSON.stringify(env3.home)})`);
+    check(`R1 probe: setPluginPart turned off ${part.name}`, res?.reports?.[0]?.outcome === 'part-off', res);
+  }
+  await c.click('#header-refresh');
+  await idle3();
+  await openKind(c, 'skills');
+  await sw3.until(() => c.exists(byId(rowPart('open', 'skills', deploy))));
+  await c.click(byId(rowPart('open', 'skills', deploy)));
+  const r1Switch = await sw3.line('claude-cli', 'line-skills', '-claude-cli');
+  await sw3.until(() => c.run(`document.querySelector(${JSON.stringify(r1Switch)})?.getAttribute('role') === 'switch'`));
+  await c.click(r1Switch);
+  const r1Confirm = byId(rowPart('take-apart', 'skills', deploy, 'claude-cli') + '-confirm');
+  await sw3.until(() => c.exists(`${r1Confirm}:not([disabled])`));
+  const r1AskBefore = await c.text('.details .uninstall-ask .band-text');
+  check('R1 probe: offered-only unplaceable future-local omitted and Off siblings stay off in question',
+    !r1AskBefore?.includes('future-local')
+    && !r1AskBefore?.includes('deploy-api may need signing in')
+    && r1AskBefore?.includes('releaser and deploy-api are already off in Claude Code and stay off.'), r1AskBefore);
+
+  // Drift while question is open: add saved options + add new skill extra + bump marketplace version to 2.0.0.
+  const curSet = jsonOrNothing(depSettings);
+  writeFileSync(depSettings, JSON.stringify({ ...curSet, pluginConfigs: { [depId]: { options: { channel: 'canary' } } } }, null, 2));
+  mkdirSync(join(depOffered, 'skills/extra'), { recursive: true });
+  writeFileSync(join(depOffered, 'skills/extra/SKILL.md'), text('extra', 'Newly offered extra skill.'));
+  const list3 = jsonOrNothing(depListing);
+  list3.plugins.find(p => p.name === 'deploy-suite').version = '2.0.0';
+  writeFileSync(depListing, JSON.stringify(list3, null, 2));
+
+  // Confirm with stale question -> refused, plugin & options untouched, question reopens with Changed notice and updated facts.
+  await c.click(r1Confirm);
+  await sw3.until(async () => (await c.text('.details .uninstall-ask .band-text'))?.includes('Changed since this was read; nothing was written.')
+    && await c.exists(`${r1Confirm}:not([disabled])`), 300);
+  const r1AskReopened = await c.text('.details .uninstall-ask .band-text');
+  same('R1 probe: stale confirm leaves plugin installed, saved options intact, and extra unplaced while reopening with updated consequences',
+    [!!depCache(), !!jsonOrNothing(depSettings)?.pluginConfigs?.[depId], existsSync(join(env3.home, '.claude/skills/extra/SKILL.md')),
+      r1AskReopened?.includes('adds extra from the marketplace'),
+      r1AskReopened?.includes('deploy-suite’s saved options there are deleted for good.'),
+      r1AskReopened?.includes('without its saved options.')],
+    [true, true, false, true, true, true]);
+
+  // Renew consent on reopened question -> smoke-test & extra land, individually-Off deploy-api & releaser stay Off.
+  await c.click(r1Confirm);
+  await sw3.until(() => !depCache() && existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')) && existsSync(join(env3.home, '.claude/skills/extra/SKILL.md')), 300);
+  await idle3();
+  same('R1 probe: individually Off siblings stay off on take-apart',
+    [existsSync(join(env3.home, '.claude/agents/releaser.md')), !!jsonOrNothing(join(env3.home, '.claude.json'))?.mcpServers?.['deploy-api']],
+    [false, false]);
+
+  // Undo restores plugin AND per-part Off switches.
+  await sw3.until(() => c.exists('.details .details-tool-result [id^="line-undo-"]'));
+  await c.click('.details .details-tool-result [id^="line-undo-"]');
+  await sw3.until(() => !!depCache() && !existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')), 300);
+  await idle3();
+  const afterUndoLook = await c.run('window.centralKnot.look()');
+  const restoredWhole = afterUndoLook.pluginItems.find(p => p.plugin === 'deploy-suite' && p.tool === 'claude-cli');
+  same('R1 probe: Undo restores previously-Off sibling switches', [restoredWhole?.serversOff, restoredWhole?.agentsOff], [['deploy-api'], ['releaser']]);
+
+  // Take apart again, manually reinstall & disable with sync off, then Profiles Turn on clears standalone copies.
+  const reSwitch = '[id^="line-skills-"][id$="-claude-cli"][role="switch"]';
+  await sw3.until(() => c.exists(reSwitch));
+  await c.click(reSwitch);
+  const reConfirm = '.details .uninstall-ask [id$="-confirm"]';
+  await sw3.until(() => c.exists(`${reConfirm}:not([disabled])`));
+  await c.click(reConfirm);
+  await sw3.until(() => !depCache() && existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')), 300);
+  await idle3();
+  for (const verb of ['install', 'disable']) {
+    const ran = spawnSync(join(env3.tools, '.local/bin/claude'), ['plugin', verb, depId, '--scope', 'user'], { env: { HOME: env3.home, PATH: '/usr/bin:/bin' } });
+    same(`R1 probe: manual ${verb} exit`, ran.status, 0);
+  }
+  await c.click('#header-refresh');
+  await idle3();
+  await c.click('#nav-profiles');
+  await sw3.until(() => c.exists('#profile-row-p-deploy'));
+  await sw3.until(() => c.exists('#profile-turn-on:not([disabled])'));
+  await c.click('#profile-turn-on');
+  await sw3.until(() => jsonOrNothing(depSettings)?.enabledPlugins?.[depId] === true && !existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')), 300);
+  await idle3();
+  same('R1 probe: Profiles Turn on enables plugin and clears standalone copies with zero duplicates',
+    [!!depCache(), jsonOrNothing(depSettings)?.enabledPlugins?.[depId] === true,
+      existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')),
+      existsSync(join(env3.home, '.claude/skills/extra/SKILL.md'))],
+    [true, true, false, false]);
+  same('no page errors, takeApartFlow (R1 probes)', c.pageErrors, []);
+  await c.quit();
 }
 
 const groups = [

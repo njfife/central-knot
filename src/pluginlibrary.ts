@@ -743,9 +743,12 @@ export async function settleAlone(context: ShareContext, tools: HarnessId[], ent
 
 // ---------- The page ----------
 
-/** Each kind's look at the home (librarypass.ts lookFor), made once for a whole Plugins view and read by every plugin's itemsView. */
+/** Each kind's look at the home (librarypass.ts lookFor), made once for a whole Plugins view and read by every plugin's itemsView, preserving any open `problem`. */
 export const lookAtKinds = (context: ShareContext, tools: readonly HarnessId[]) =>
-  Promise.all(sourceKinds().map(async kind => ({ kind, look: (await lookFor(kind.kind, context, tools)).look })));
+  Promise.all(sourceKinds().map(async kind => {
+    const { look, problem } = await lookFor(kind.kind, context, tools);
+    return { kind, look, ...(problem ? { problem } : {}) };
+  }));
 export type KindLooks = Awaited<ReturnType<typeof lookAtKinds>>;
 
 /**

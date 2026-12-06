@@ -2729,6 +2729,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-tool > .uninstall-ask > .band-text { flex: 1 1 280px; overflow-wrap: anywhere; }
 .details-tool > .uninstall-ask > .uninstall-ask-actions { flex-wrap: wrap; }
 .details-tool > .uninstall-ask .btn { padding: 0 8px; }
+.details-tool > .uninstall-ask.take-apart-ask { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; }
+.details-tool > .uninstall-ask.take-apart-ask > .band-text { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.details-tool > .uninstall-ask.take-apart-ask > .uninstall-ask-actions { justify-content: flex-start; }
 /* A tool line's switch with its word inside the same native button (dom.ts wordToggle): clicking either flips the switch. */
 .tool-switch { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 12px; color: var(--ink-soft); cursor: pointer; }
 .tool-switch:disabled, .tool-switch[aria-disabled="true"] { cursor: not-allowed; }

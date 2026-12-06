@@ -4,12 +4,14 @@
 import { randomUUID } from 'node:crypto';
 import { access, readFile, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { inside, installedContents, marketplacePage, pluginDetail, pluginFiles, projectOfferedItems, readmeIn, sourceLabel, type PluginFiles } from './catalogdetail.ts';
 import { cannotHold } from './mcp.ts';
 import { readShape } from './skillfiles.ts';
 import { skillCannotLoad } from './skills.ts';
 import { searchPath } from './platform.ts';
+import { installedPartKey, installedStoppedParts, sameTakeApartConfirm, takeApartConfirm, takeApartSiblings } from './pluginline.ts';
+import { itemOffNow } from './pluginswitch.ts';
 import { failedFor, notUndone, reverse, runPlan, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
 import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, isAlone, isKeptOut, newEntry, owedTo, readPluginRecord, savePluginRecord, withAlone, withEntry, withoutAloneTool, withoutKeptOut, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
 import { findBinary, probeVersion } from './discovery.ts';
@@ -21,12 +23,12 @@ import { recordedIds } from './sourcestore.ts';
 import { holds, pluginTools, takesPlugins, type PluginTool } from './presence.ts';
 import { waysFrom } from './reload.ts';
 import { aloneId, aloneTools, itemKey, wantedIn, type ItemKind } from './library.ts';
-import type { ActionReport, BundledView, Catalog, ListedReport, DesktopApp, CatalogPlugin, HarnessId, InstallState, InstalledCopy, MarketplaceView, PartRef, PluginActionResult, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, Snapshot, SyncNotice, YourName } from './types.ts';
+import type { ActionReport, BundledView, Catalog, ListedReport, DesktopApp, CatalogPlugin, HarnessId, InstallState, InstalledCopy, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginActionResult, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, Snapshot, SyncNotice, TakeApartConfirm, YourName } from './types.ts';
 import { harnessIds } from './harnesses.ts';
 import { errorCode, liftFirst, syncGate, writeDurably, type ShareContext } from './share.ts';
 import type { Listed } from './plugintext.ts';
 import { readRecord as readPartsRecord, type PartsRecord, type PluginNow } from './partsmigrate.ts';
-import { MARKET_UNREAD, NO_LONGER_OFFERED, SKILL_SWITCH_TESTED_FROM, blocked, cantInstallAgain, copyDiffers, partWords, firstReadWaits, heldReason, inUseIn, installId, keptOff, keptReason, marketTitle, notCarried, recordUnread, stateOf, toolNow, unavailable, uninstallsWhole, updateTools, validPartTarget, versionToCompare, waitsToMove } from './pluginstatus.ts';
+import { MARKET_UNREAD, NO_LONGER_OFFERED, SKILL_SWITCH_TESTED_FROM, blocked, cantInstallAgain, copyDiffers, partWords, firstReadWaits, heldReason, inUseIn, installId, keptOff, keptReason, marketTitle, notCarried, recordUnread, stateOf, toolNow, unavailable, uninstallFacts, uninstallsWhole, updateTools, validPartTarget, versionToCompare, waitsToMove } from './pluginstatus.ts';
 import { readLink } from './sourcelink.ts';
 import { everySlot, isFolder, isHttps, onlyAllowed, record, shortBuild } from './values.ts';
 import { leftOutSentence, pageNames, toPluginsLabel, toolName } from './words.ts';
@@ -853,8 +855,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * ItemsAsk `toolOff`). A box ticked for one tool, Put only and that Off write their items in that tool alone, their Undo too
    * (`heldTo`: ItemsAsk and PluginOp `writeIn`).
    */
-  async function turn(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>): Promise<PluginTurnResult> {
-    if (what === 'take-apart') return takeApart(source, plugin, tool, home, only);
+  async function turn(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult> {
+    if (what === 'take-apart') return takeApart(source, plugin, tool, home, only, confirm);
     const checked = only && await onlyRefused(home, source, plugin, what, tool, only);
     if (checked && 'refused' in checked) return { stopped: checked.refused, done: [] };
     const stopped = await guard(home);
@@ -971,20 +973,20 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
 
   /**
    * Take a plugin apart in Claude Code for one skill (`keep`): two existing acts in one click with one Undo —
-   * first `turn(..., 'uninstall', 'claude-cli')` (recording the entry before uninstalling, restoring it if uninstall fails),
-   * then `turn(..., 'let-in', 'claude-cli', home, part)` for each other eligible offered part (skills, agents, MCP servers).
-   * Preflight uses an unsaved read (`look(..., true)`) so every refusal leaves every file and `plugins.json` untouched.
-   * Placement `items-back` ops are merged into one consolidated `alone` op (preserving earliest pre-click item snapshots and
-   * keeping `back` within IPC's 50-step limit even for large plugins), followed by the uninstall's `back`.
+   * first `turn(..., 'uninstall', 'claude-cli')` (recording the entry before uninstalling, restoring it only if uninstall
+   * actually wrote it and then failed), then `turn(..., 'let-in', 'claude-cli', home, part)` for each other eligible
+   * offered part (skills, agents, MCP servers). Preflight uses strictly local-only, unsaved reads so every refusal leaves
+   * every file, Git cache, and `plugins.json` untouched; when `confirm` is given, compares confirmed material consequences
+   * against fresh preflight facts before uninstalling and returns `{ changed: true }` on drift.
    */
-  async function takeApart(source: string, plugin: string, tool: HarnessId | undefined, home: unknown, keep?: Pick<YourName, 'kind' | 'key'>): Promise<PluginTurnResult> {
-    if (tool !== 'claude-cli' || !keep || keep.kind !== 'skill' || !isText(keep.key, 300) || itemKey(keep.key) !== keep.key) {
+  async function takeApart(source: string, plugin: string, tool: HarnessId | undefined, home: unknown, keep?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult> {
+    if (tool !== 'claude-cli' || !keep || keep.kind !== 'skill' || !isText(keep.key, 300) || itemKey(keep.key) !== keep.key || (confirm !== undefined && !isTakeApartConfirm(confirm))) {
       return { stopped: 'That request was malformed, so nothing ran.', done: [] };
     }
     const stopped = await guard(home, ['claude-cli']);
     if (stopped) return { stopped, done: [] };
     const CANNOT = 'It can’t be taken apart now, so nothing was changed. Read the page again.';
-    const { view: shown, known } = await look(false, undefined, source, undefined, false, true);
+    const { view: shown, known } = await look(false, undefined, source, undefined, true, true);
     if (shown.switchProblem || !known.record) return { stopped: shown.switchProblem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
     if (known.unknown.includes('claude-cli')) return { stopped: recordUnread('claude-cli'), done: [] };
     if (!known.partsKnown) return { stopped: shown.partsWait ?? CANNOT, done: [] };
@@ -997,13 +999,22 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     if (state.state !== 'installed' || state.off || state.directory || !uninstallsWhole(entry, plugin, 'claude-cli') || cantInstallAgain(entry, plugin)) {
       return { stopped: CANNOT, done: [] };
     }
-    const ctx = await context(), { catalog } = await catalogFor(ctx, entry.source, { counts: false });
+    const ctx: engine.PluginContext = { ...(await context()), reads: new Map() };
+    const { catalog } = await catalogFor(ctx, entry.source, { counts: false, local: true });
     const catItem = catalog?.plugins.find(each => each.name === plugin);
-    const installed = await installedContents('claude-cli', state.path, catItem?.entry ?? {}, !!catItem?.isMarketplaceRoot);
-    if (installed.unread?.includes('skill') || !installed.skills.some(part => itemKey(part.path === '.' ? plugin : basename(part.path)) === keep.key)) {
+    if (!catalog?.root || !catItem) return { stopped: CANNOT, done: [] };
+    const [installed, claudeCopies] = await Promise.all([
+      installedContents('claude-cli', state.path, catItem.entry ?? {}, !!catItem.isMarketplaceRoot),
+      engine.installedCopies(ctx, 'claude-cli').catch(() => []),
+    ]);
+    const claudeCopy = claudeCopies.find(each => each.plugin === plugin && each.marketplace === entry.name);
+    if (installed.unread?.includes('skill') || !installed.skills.some(part => installedPartKey('skill', part.path, plugin) === keep.key)) {
       return { stopped: CANNOT, done: [] };
     }
-    const files = await parseItems(await itemFiles(ctx, entry.source, plugin), plugin);
+    const where = await locate(ctx, catalog.root, catItem, true);
+    if ('problem' in where) return { stopped: where.problem ? `${where.problem} Nothing was changed.` : CANNOT, done: [] };
+    const pluginFileSet = await pluginFiles(where.folder, where.entry, where.root).catch(() => undefined);
+    const files = pluginFileSet ? await parseItems({ files: pluginFileSet, commitAt: catalog.fetchedAt ?? '' }, plugin) : { commitAt: '', problem: 'Its files can’t be read.' };
     if (!files.files || !files.parsed || !holdsItem(files, keep)) return { stopped: files.problem ? `${files.problem} Nothing was changed.` : CANNOT, done: [] };
     const offered = await offeredFrom(files.files, files.parsed);
     if (!offered.some(part => part.kind === 'skill' && part.key === keep.key && !part.unreadable && !part.leftOut && !part.cannot?.['claude-cli'])) {
@@ -1012,35 +1023,71 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const share = host.share?.();
     if (!share) return { stopped: CANNOT, done: [] };
     const tools = (await host.read()).tools, looks = await lookAtKinds({ ...share, kept: undefined }, tools);
-    const lookOf = (kind: ItemKind) => looks.find(each => each.kind.kind.kind === kind)!.look;
-    const skillLook = lookOf('skill'), keepUnseen = unseenIn(skillLook.disk, 'claude-cli', keep.key);
+    const kindLookOf = (kind: ItemKind) => looks.find(each => each.kind.kind.kind === kind)!;
+    const skillKindLook = kindLookOf('skill'), skillLook = skillKindLook.look;
+    if (skillKindLook.problem) return { stopped: `${skillKindLook.problem} Nothing was changed.`, done: [] };
+    const keepUnseen = unseenIn(skillLook.disk, 'claude-cli', keep.key);
     if (keepUnseen) return { stopped: `${keepUnseen} Nothing was changed.`, done: [] };
     if (hasStandaloneCopy(skillLook, keep.key, 'claude-cli')) {
       return { stopped: `${keep.key} already has its own copy in Claude Code, so taking ${plugin} apart wouldn’t turn it off there. Nothing was changed.`, done: [] };
     }
     const before = entryOf(known.record, entry.source, plugin);
-    const eligible: { kind: ItemKind; key: string; name: string }[] = [], yours: PartRef[] = [];
-    for (const part of offered) {
-      if ((part.kind === 'skill' && part.key === keep.key) || !holds('claude-cli', part.kind) || part.unreadable || part.leftOut || part.cannot?.['claude-cli']) continue;
-      const diskLook = lookOf(part.kind), item = diskLook.library.items[part.key], inLib = item && !item.deleted ? item : undefined;
-      if (hasPersonalCopy(diskLook, part.key, 'claude-cli', before?.id) || !!diskLook.disk.outside?.get(part.key)?.['claude-cli'] || (!!inLib && !inLib.source)) {
-        yours.push({ kind: part.kind, name: part.name });
-      } else if (!inLib || (!!before?.id && inLib.source === before.id)) {
-        eligible.push({ kind: part.kind, key: part.key, name: part.name });
+    const offInstall = { serversOff: claudeCopy?.serversOff, agentsOff: claudeCopy?.agentsOff, skillsOff: state.skillsOff?.map(each => each.skill) } as InstalledPlugin;
+    const isOff = (part: { kind: PartKind; name: string; key?: string }) =>
+      itemOffNow(offInstall, { kind: part.kind, name: part.name }) || (!!part.key && itemOffNow(offInstall, { kind: part.kind, name: part.key }));
+    const siblings = takeApartSiblings(offered, keep.key, part => {
+      const kindLook = kindLookOf(part.kind), diskLook = kindLook.look;
+      const item = diskLook.library.items[part.key], inLib = item && !item.deleted ? item : undefined;
+      return {
+        off: isOff(part),
+        unseen: !!kindLook.problem || !!unseenIn(diskLook.disk, 'claude-cli', part.key) || (part.kind !== 'skill' && !!claudeCopy?.partSwitchesHeld),
+        personal: hasPersonalCopy(diskLook, part.key, 'claude-cli', before?.id) || !!diskLook.disk.outside?.get(part.key)?.['claude-cli'] || (!!inLib && !inLib.source),
+        otherOwned: !!inLib && !!inLib.source && (!before?.id || inLib.source !== before.id),
+      };
+    });
+    if (!siblings.placed.length) return { stopped: `${plugin} has no other parts that can be put back alone in Claude Code, so nothing was changed.`, done: [] };
+    if (confirm) {
+      const offeredShown = await pluginDetail(where.folder, where.entry, where.root, !!catItem.folder && !!catItem.isMarketplaceRoot);
+      const installedCopy: InstalledCopy = {
+        skills: installed.skills, commands: installed.commands, agents: installed.agents, instructions: installed.instructions,
+        hooks: installed.hooks, ...(installed.hooksUnread?.length ? { hooksUnread: installed.hooksUnread } : {}),
+        mcpServers: installed.mcpServers, lspServers: installed.lspServers,
+        ...(installed.outputStyles?.length ? { outputStyles: installed.outputStyles } : {}),
+        version: state.version, ...(installed.unread ? { unread: installed.unread } : {}),
+        ...(state.ownSettings ? { ownSettings: state.ownSettings } : {}),
+      };
+      const detailLocal: PluginDetail = { ...offeredShown, offeredItems: offered, installed: { 'claude-cli': installedCopy } };
+      const { stoppedCannot, installedOnly } = installedStoppedParts(installedCopy, plugin, keep.key, offered, siblings.cannotPlace, isOff);
+      const currentConfirm = takeApartConfirm({
+        placed: siblings.placed, cannotPlace: stoppedCannot, installedOnly,
+        hooks: installed.hooks.length, hooksUnread: !!installed.hooksUnread?.length, commands: installed.commands.length,
+        lspServers: installed.lspServers, outputStyles: (installed.outputStyles ?? []).map(part => part.name),
+        uninstall: uninstallFacts(entry, listed, 'claude-cli', detailLocal),
+      });
+      if (!sameTakeApartConfirm(confirm, currentConfirm)) {
+        return { stopped: `What taking ${plugin} apart would do changed since this was read, so nothing was changed.`, changed: true, done: [] };
       }
     }
-    if (!eligible.length) return { stopped: `${plugin} has no other parts that can be put back alone in Claude Code, so nothing was changed.`, done: [] };
     const removed = await turn(entry.source, plugin, 'uninstall', 'claude-cli', home);
     if (removed.stopped || !removed.done.some(step => step.action === 'remove' && step.tool === 'claude-cli' && succeeded(step.report))) {
-      await changeRecord(shown.home, now => withEntry(now, entry.source, plugin, removed.before ?? undefined));
+      if (removed.recorded) await changeRecord(shown.home, now => withEntry(now, entry.source, plugin, removed.before ?? undefined));
       return { done: removed.done, before: removed.before ?? null, back: [], ...(removed.stopped ? { stopped: removed.stopped } : {}) };
     }
     const done: PluginDone[] = [...removed.done], aloneOps: PluginOp[] = [];
     const marketName = entry.name || removed.before?.marketName || '';
     let firstStop: string | undefined;
-    for (const part of eligible) {
-      const placed = await turn(entry.source, plugin, 'let-in', 'claude-cli', home, { kind: part.kind, key: part.key });
+    for (const part of siblings.placed) {
+      let placed: PluginTurnResult;
+      try {
+        placed = await turn(entry.source, plugin, 'let-in', 'claude-cli', home, { kind: part.kind, key: part.key });
+      } catch (error) {
+        const msg = `It stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`;
+        firstStop ??= msg;
+        done.push({ source: entry.source, marketName, plugin, tool: 'claude-cli', action: 'install-items', part: { kind: part.kind, name: part.name }, report: { tool: 'claude-cli', outcome: 'failed', message: msg, runs: [] } });
+        break;
+      }
       for (const step of placed.done) done.push({ ...step, part: { kind: part.kind, name: part.name } });
+      for (const op of placed.back ?? []) aloneOps.push(op);
       if (placed.stopped) {
         firstStop ??= placed.stopped;
         if (!placed.done.length) {
@@ -1048,11 +1095,10 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
         }
         if (await guard(home, ['claude-cli'])) break;
       }
-      for (const op of placed.back ?? []) aloneOps.push(op);
     }
     const merged = mergeAloneBack(aloneOps);
     const back = [...(merged ? [merged] : []), ...(removed.back ?? [])];
-    return { done, before: removed.before ?? null, back, ...(removed.recorded ? { recorded: true as const } : {}), ...(yours.length ? { yours } : {}), ...(firstStop ? { stopped: firstStop } : {}) };
+    return { done, before: removed.before ?? null, back, ...(removed.recorded ? { recorded: true as const } : {}), ...(siblings.yours.length ? { yours: siblings.yours } : {}), ...(firstStop ? { stopped: firstStop } : {}) };
   }
 
   /** Merges sequential `alone` items-back ops in placement order into one op, keeping earliest snapshots and OR-ing `placedIn`. */
@@ -1287,12 +1333,15 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     return { reports: withoutFileBytes([await use.setPart(await context({ ways: true }), marketName, plugin, part, tool, on, source)]) };
   }
 
-  /** One tool's own switch for a whole installed plugin. `marketName` and `source` as for uninstall. */
+  /** One tool's own switch for a whole installed plugin. `marketName` and `source` as for uninstall. Turning on clears any Central Knot standalone copies recorded in `alone` (promote). */
   async function setWhole(source: string, marketName: string, plugin: string, tool: PluginTool, on: boolean, home: unknown): Promise<PluginActionResult> {
     const stopped = await guard(home, [tool]);
     if (stopped) return { stopped, reports: [] };
     const ctx = await context({ clis: true, ways: true });
-    return { reports: withoutFileBytes([await use.setWhole(ctx, marketName, plugin, tool, on, source)]) };
+    const report = await use.setWhole(ctx, marketName, plugin, tool, on, source);
+    const stays = on && succeeded(report) && source ? await promote(ctx, source, plugin, marketName, [tool]) : new Map<HarnessId, string>();
+    const said = stays.has(tool) ? { ...report, notes: [...report.notes ?? [], stays.get(tool)!] } : report;
+    return { reports: withoutFileBytes([said]) };
   }
 
   // ---------- The build's own marketplace in each tool's own list (ORG-03) ----------
@@ -1409,6 +1458,25 @@ const badCleanup = (back: PluginOp[], before: PluginEntry | null) => {
 /** The Undo of an Off from a tool's own page (PluginOp `toolOff`) is that one step alone, so it stays in its one tool. */
 const badToolOff = (back: PluginOp[]) => back.some(op => op.toolOff) && back.length !== 1;
 
+/** Validates confirmed take-apart material consequences sent from the renderer before uninstall. */
+const isBoundedList = (value: unknown, maxLen: number, maxText = 300): value is string[] =>
+  Array.isArray(value) && value.length <= maxLen && everySlot(value, entry => isText(entry, maxText));
+const isTakeApartConfirm = (value: unknown): value is TakeApartConfirm => {
+  const c = record(value);
+  return !!c
+    && isBoundedList(c.placed, 500) && c.placed.length > 0
+    && (typeof c.ownSettings === 'boolean' || c.ownSettings === 'unknown')
+    && typeof c.installedVersion === 'string' && c.installedVersion.length <= 200
+    && typeof c.offeredVersion === 'string' && c.offeredVersion.length <= 200
+    && (c.copy === 'same' || c.copy === 'differs' || c.copy === 'unknown')
+    && typeof c.hooks === 'number' && Number.isInteger(c.hooks) && c.hooks >= 0 && c.hooks <= 10_000
+    && typeof c.hooksUnread === 'boolean'
+    && typeof c.commands === 'number' && Number.isInteger(c.commands) && c.commands >= 0 && c.commands <= 10_000
+    && isBoundedList(c.lspServers, 500)
+    && isBoundedList(c.outputStyles, 500)
+    && isBoundedList(c.stoppedParts, 500);
+};
+
 /** A marketplace or plugin name as the tools accept it; anything else never reaches a command line. */
 const isName = (value: unknown): value is string => typeof value === 'string' && engine.SAFE_NAME.test(value);
 
@@ -1463,9 +1531,10 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
     if (what === 'take-apart') return tool === 'claude-cli' && !!pick && pick.kind === 'skill' && isText(pick.key, 300) && itemKey(pick.key) === pick.key;
     return only == null || (what === 'let-in' && tool != null && !!pick && ['skill', 'agent', 'mcp'].includes(pick.kind as string) && isText(pick.key, 300) && itemKey(pick.key) === pick.key);
   };
-  handle('plugins:turn', async (source, plugin, what, tool, home, only) => (open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn)
+  handle('plugins:turn', async (source, plugin, what, tool, home, only, confirm) => (open() && isText(source) && isName(plugin) && TURNS.includes(what as PluginTurn)
     && (tool == null ? what !== 'tool-off' && what !== 'take-apart' : harnessIds.includes(tool as HarnessId)) && isOnly(what, tool, only)
-    ? markets.turn(source, plugin, what as PluginTurn, (tool ?? undefined) as HarnessId | undefined, home, (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined)
+    && (what === 'take-apart' ? isTakeApartConfirm(confirm) : confirm == null)
+    ? markets.turn(source, plugin, what as PluginTurn, (tool ?? undefined) as HarnessId | undefined, home, (only ?? undefined) as Pick<YourName, 'kind' | 'key'> | undefined, (confirm ?? undefined) as TakeApartConfirm | undefined)
     : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
   const isBack = (source: string, plugin: string) => (op: unknown): op is PluginOp => {
     const step = record(op);
