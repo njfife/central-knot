@@ -30086,7 +30086,7 @@ async function headerResultFlow() {
   await pictures('background-retry', [860, 600]);
   await pressOn('#problems-show-all');
   // A click that went through: its own result, and under it the background's lines set apart, in a band of their own with their own
-  // × (matrix.ts listResult). Its result closed by its ×, the next read shows them again.
+  // × (matrix.ts listResult). Its result closed by its ×, they stay on show alone.
   await a.click(helper);
   await done();
   same('the agent switched off meanwhile: its own result with no line of its own, then the background’s lines apart, in their own words with their own ×',
@@ -30094,9 +30094,8 @@ async function headerResultFlow() {
       await a.exists('#header [data-outcome] #outcome-dismiss'), await a.exists('#header [data-background] #problems-dismiss')], [true, 0, true, true, true]);
   await pictures('with-background', [860, 600]);
   await a.click('#outcome-dismiss');
-  await a.click('#header-refresh');
-  await done();
-  check('its result closed by its ×, the next read shows the background’s lines again', (await a.text('#header .problem-text'))?.startsWith('Automatic sync still couldn’t remove'), await a.text('#header'));
+  check('its result closed by its ×, the background’s lines stay on show alone', !(await a.exists('#header [data-outcome]'))
+    && (await a.text('#header [data-background] .problem-text'))?.startsWith('Automatic sync still couldn’t remove'), await a.text('#header'));
   await a.click(helper);
   await done();
   // Back on (the Undo above put the third back already): Claude Code's copies never left.

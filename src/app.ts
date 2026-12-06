@@ -37,7 +37,7 @@ import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } fr
 import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileCameIntoUse, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
-import { closeRun, endListNews, forgetResults, leaveRun, loadPlugins, market, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
+import { closeRun, endListNews, forgetResults, leaveRun, loadPlugins, market, markReread, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
 import { resultLines, resultSentence, reverse, runPlan, staleMarketplaceNotes, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp, type ResultLine } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -1339,6 +1339,8 @@ export async function readAgain() {
     state.skillsResult = undefined;
     // Said first, so a page that leaves (setHome) adds its reason after what was read.
     setHome(view, { reload: false, say: taken => announce(readFound(taken), !taken.tookOver && readNothingChanged(taken)), refresh: true });
+    // Refresh is acting again: a plugin run's clean result in the header goes, wherever it was said (pluginstate.ts markReread).
+    markReread();
     read = true;
   }, { readsOnly: true });
   // Only a new read goes on to the page's own data: after a failure its message stays, and the page keeps what it showed.

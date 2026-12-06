@@ -470,9 +470,6 @@ export async function readPlugins(fresh = false, readId?: number, local = false)
     if (fresh) { market.readmes.clear(); forgetDetails(); }
     else for (const entry of market.view?.marketplaces ?? []) if (entry.kind === 'folder') market.readmes.delete(entry.source);
     if (!local) settleView();
-    // Only a Refresh the person clicked: the app's own reads after a change (the home read again, a background pass that
-    // saw the files it wrote) leave the result's sentence standing.
-    if (fresh) markReread();
   }
   rerender();
   return result;
@@ -480,10 +477,12 @@ export async function readPlugins(fresh = false, readId?: number, local = false)
 export async function loadPlugins(fresh = false, readId?: number, local = false): Promise<void> { await readPlugins(fresh, readId, local); }
 
 /**
- * The person had the tools read again (Refresh), which is acting again: a clean run's result in the header goes, its Undo with it
- * (cleanInHeader); every other place's last run is only named from now on (its Undo stays), never restated over a page that may differ.
+ * The person had the tools read again (Refresh: app.ts readAgain, once its read succeeded, on any page), which is acting again: a
+ * clean run's result in the header goes, its Undo with it (cleanInHeader); every other place's last run is only named from now on
+ * (its Undo stays), never restated over a page that may differ. The app's own reads (the home read again after a change, a
+ * background pass) leave every result standing.
  */
-const markReread = () => { for (const [place, run] of runs) if (cleanInHeader(place)) clearRun(place); else runs.set(place, { ...run, reread: true, profileLine: undefined }); };
+export const markReread = () => { for (const [place, run] of runs) if (cleanInHeader(place)) clearRun(place); else runs.set(place, { ...run, reread: true, profileLine: undefined }); };
 
 /** Runs an action with the page saying what it is doing; a returned string is a lastRun's announcement, with any ended-profile line attached. */
 function act(activity: MarketActivity, work: () => Promise<string | void>) {

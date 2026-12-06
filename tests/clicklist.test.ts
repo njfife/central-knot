@@ -862,6 +862,11 @@ test('Under a result with no problem line of its own, the background’s lines s
   findById(drawn[1], 'problems-dismiss').onclick({ stopPropagation() {} });
   assert.deepEqual([app.outcome?.text, listResult().map(node => textOf(node)).join(' | ').includes(background)], ['b is off.', false], 'its × closes it and leaves the result');
   app.dismissed.delete(problemKey(failed));
+  // A result's own advice (a tool's stale marketplace) stays in a band of the result's, apart from the background's.
+  app.outcome = { page: 'library', band: true, text: 'b is off.', stale: [{ tool: 'claude-cli', source: '/market', marketName: 'team', staleMarketplace: true, plugin: 'alpha', ok: false, text: '', short: '' }] };
+  const withAdvice = listResult(), apart = (node: unknown) => 'data-background' in (node as { attrs: Record<string, string> }).attrs;
+  assert.deepEqual([withAdvice.length, textOf(withAdvice[1]).startsWith('Claude Code uses its own copy of team'), apart(withAdvice[1]), apart(withAdvice[2]), textOf(withAdvice[2]).includes(background)],
+    [3, true, false, true, true], 'the result, its advice in a band of its own, then the background’s line apart');
   app.outcome = { page: 'library', band: true, warn: true, text: 'Didn’t go through in every tool: b.', reasons: ['b (Codex): Could not write Codex’s copy.'] };
   assert.equal(listResult().map(node => textOf(node)).join(' | ').includes(background), false, 'under a result with a line of its own they wait');
 });

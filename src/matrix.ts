@@ -1835,8 +1835,10 @@ export function listResult(): HTMLElement[] {
   const refusal = (problem: DestinationResult, kind?: PageKind): Child[] => [several && kind ? `${kindNouns[kind].title}: ` : '', h('strong.item-name', {}, problem.item), `${problem.harness ? ` (${names[problem.harness]})` : ''}: ${problem.message}`];
   const said = ({ problem, retried }: (typeof background)[number]): Child[] => (retried
     ? [`Automatic sync still couldn’t remove ${names[problem.harness!]}’s copy of `, h('strong.item-name', {}, problem.item), '. Central Knot will try again.'] : refusal(problem));
-  const lines: (Child[] | string)[] = [...background.map(said), ...kept.map(({ kind, problem }) => (singleOff ? problem.message : refusal(problem, kind))),
+  // The click's own lines (what it could not do, then its reasons), and the background's, which show only where it has none.
+  const own: (Child[] | string)[] = [...kept.map(({ kind, problem }) => (singleOff ? problem.message : refusal(problem, kind))),
     ...(done ? state.outcome?.reasons ?? [] : []).map(reason => (typeof reason === 'string' ? reason : [h('strong.item-name', {}, reason[0]), reason[1]]))];
+  const theirs = background.map(said);
   // Their × closes them; with no result above them, the click's result they belong to too.
   const close = () => { for (const { problem } of background) state.dismissed.add(problemKey(problem)); if (done) rerender(); else closeResult(); };
   const advice = done ? staleMarketplaceNotes(state.outcome?.stale ?? []) : [];
@@ -1844,15 +1846,17 @@ export function listResult(): HTMLElement[] {
   const whole = of !== undefined && state.shownWhole === of;
   const reloadsAdvice = done && state.outcome?.reloads ? reloadAdvice(state.outcome.reloads, toolWays()) : undefined;
   // Expanded, Show less sits in the pinned first line beside Undo and ×; folded with no problem line, Show all follows the sentence when cut.
-  if (done && (whole || (!lines.length && !advice.length))) done.querySelector(whole ? '.band-actions' : '.band-text')!.after(wholeToggle(of, 0));
-  // Under a result the background's lines are set apart, so they never read as its own: their mark and × in a band of their own.
-  const warned = !!(done && state.outcome?.warn) && !background.length, apart = !done || background.length > 0;
-  const problem = lines.length || advice.length ? h('div.band', { role: 'status', ...(background.length ? { 'data-background': '' } : {}) },
-    warned ? null : icon('triangle-alert', 14, 'tone-warning'), problemLines(lines, of, advice, !whole), !done && whole ? wholeToggle(of, 0) : null,
-    apart ? closeButton(close, { id: 'problems-dismiss' }) : null) : null;
+  if (done && (whole || (!own.length && !theirs.length && !advice.length))) done.querySelector(whole ? '.band-actions' : '.band-text')!.after(wholeToggle(of, 0));
+  // The click's own lines and advice in one band under its result (whose mark says any warning); with no result, its lines and ×.
+  const warned = !!(done && state.outcome?.warn);
+  const ownBand = own.length || advice.length ? h('div.band', { role: 'status' }, warned ? null : icon('triangle-alert', 14, 'tone-warning'),
+    problemLines(own, of, advice, !whole && !theirs.length), !done && whole ? wholeToggle(of, 0) : null,
+    done ? null : closeButton(() => closeResult(), { id: 'problems-dismiss' })) : null;
+  // The background's lines are set apart, so they never read as a click's own: their mark and × in a band of their own, last.
+  const theirBand = theirs.length ? h('div.band', { role: 'status', 'data-background': '' }, icon('triangle-alert', 14, 'tone-warning'),
+    problemLines(theirs, of, [], !whole), !done && whole ? wholeToggle(of, 0) : null, closeButton(close, { id: 'problems-dismiss' })) : null;
   const reloads = reloadsAdvice ? reloadLines(reloadsAdvice, whole ? 'whole' : of!) : null;
-  // The background's band comes last under a result, after the result's own reload lines.
-  return (done && background.length ? [done, reloads, problem] : [done, problem, reloads]).filter((band): band is HTMLElement => !!band);
+  return [done, ownBand, reloads, theirBand].filter((band): band is HTMLElement => !!band);
 }
 
 /**
