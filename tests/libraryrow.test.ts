@@ -1174,18 +1174,40 @@ test('An Off item’s switch names each tool its On puts it back in, only those 
   assert.equal(statusLine(row({}, {}, fromPlugin), fromPlugin, six), 'On puts it back in 3 of 6 tools.');
 });
 
-test('A plugin item’s In each tool (?) card: one paragraph for each column, With plugin where a line shows it, then its notes, each once', () => {
-  assert.deepEqual(pluginToolsCard('release-helper', { item: 'release-notes', kind: 'skill', noPlugins: ['Pi', 'OpenCode', 'Antigravity'], withPlugin: true }), [
+test('A plugin item’s In each tool (?) card: one paragraph for each visible switch route, With plugin where a line shows it, then its notes, each once', () => {
+  assert.deepEqual(pluginToolsCard('release-helper', { item: 'release-notes', kind: 'skill', noPlugins: ['Pi', 'OpenCode', 'Antigravity'], alone: true, withPlugin: true }), [
     'Whole plugin: a ticked box means release-helper is in that tool and on (in Pi, OpenCode and Antigravity: its items are there, following it). Tick installs it or puts its items there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.',
     'This skill: the switch puts only release-notes in that tool or takes it out; a copy put in alone follows release-helper’s updates, and a change you make to it there makes it your own.',
     'With plugin: that tool loads it only with the whole plugin.',
   ]);
   // Every tool takes plugins: no parenthesis, and a tick only installs; a Library row's shared sentence leads; notes after, each once.
-  assert.deepEqual(pluginToolsCard('tracker', { item: 'jira', kind: 'server', noPlugins: [], shared: 'Shared.', switchNotes: ['By name.'], notes: ['Whole.', 'Whole.'] }), [
+  assert.deepEqual(pluginToolsCard('tracker', { item: 'jira', kind: 'server', noPlugins: [], alone: true, shared: 'Shared.', switchNotes: ['By name.'], notes: ['Whole.', 'Whole.'] }), [
     'Shared.',
     'Whole plugin: a ticked box means tracker is in that tool and on. Tick installs it there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.',
     'This server: the switch puts only jira in that tool or takes it out; a copy put in alone follows tracker’s updates, and a change you make to it there makes it your own.',
     'By name.',
     'Whole.',
+  ]);
+  // Unlisted one-skill Claude Code plugin: only a whole-plugin switch is visible, no puts-only paragraph.
+  assert.deepEqual(pluginToolsCard('lone-tool', { item: 'lone', kind: 'skill', noPlugins: ['Pi'], wholeSwitch: true }), [
+    'Whole plugin: a ticked box means lone-tool is in that tool and on (in Pi: its items are there, following it). Tick installs it or puts its items there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.',
+    'This skill: the switch turns the whole plugin lone-tool off in that tool.',
+  ]);
+  // Only own-item switches visible (no Put-only/alone lines): no puts-only paragraph.
+  assert.deepEqual(pluginToolsCard('tracker', { item: 'jira', kind: 'server', noPlugins: [], switching: true }), [
+    'Whole plugin: a ticked box means tracker is in that tool and on. Tick installs it there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.',
+    'This server: the switch turns jira on or off in that tool’s own settings; the plugin’s files stay as they are.',
+  ]);
+  // No visible switch at all (e.g. unlisted multi-skill Claude Code plugin): omit every This <kind> switch paragraph.
+  assert.deepEqual(pluginToolsCard('release-helper', { item: 'release-notes', kind: 'skill', noPlugins: [], withPlugin: true }), [
+    'Whole plugin: a ticked box means release-helper is in that tool and on. Tick installs it there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.',
+    'With plugin: that tool loads it only with the whole plugin.',
+  ]);
+  // Both own-item and whole-plugin switches visible, plus Put-only elsewhere.
+  assert.deepEqual(pluginToolsCard('solo-kit', { item: 'solo', kind: 'skill', noPlugins: ['Pi'], switching: true, wholeSwitch: true, alone: true }), [
+    'Whole plugin: a ticked box means solo-kit is in that tool and on (in Pi: its items are there, following it). Tick installs it or puts its items there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.',
+    'This skill, where that tool switches one skill: the switch turns solo on or off in that tool’s own settings; the plugin’s files stay as they are.',
+    'This skill, where that tool has no single-skill switch: the switch turns the whole plugin solo-kit off in that tool.',
+    'This skill, elsewhere: the switch puts only solo in that tool or takes it out; a copy put in alone follows solo-kit’s updates, and a change you make to it there makes it your own.',
   ]);
 });

@@ -35094,10 +35094,13 @@ async function libraryLinesFlow() {
   await open('skills', 'lone-tool@other-market/lone');
   await openedRowShots(a, 'library-unlisted-row');
   const lineHover = tool => a.run(`(() => { const head = [...document.querySelectorAll('.details .details-tool-head')].find(each => each.querySelector('.details-tool-label strong')?.textContent === ${JSON.stringify(tool)}); return head?.querySelector('.details-tool-line [title]')?.title ?? null; })()`);
-  same('a marketplace not added here: its In each tool (?) card keeps its handling note (said once, reached by the keyboard), no button on Copilot CLI’s line, a dash under Whole plugin, why on its card',
+  const loneCard = await toolsCardText();
+  same('a marketplace not added here: its In each tool (?) card keeps its handling note (said once, reached by the keyboard), describes the visible whole-plugin switch instead of puts-only, no button on Copilot CLI’s line, a dash under Whole plugin, why on its card',
     [await a.exists(act('skills', 'lone-tool@other-market/lone', 'copilot-cli')), await lineOf('Copilot CLI'), await wordOf('Copilot CLI', 'whole'),
-      /marketplace “other-market”, which isn’t added in Central Knot/.test(await toolsCardText())],
-    [false, '', ['–', 'Can’t install here. Not installed in Copilot CLI. Its marketplace “other-market” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.'], true]);
+      /marketplace “other-market”, which isn’t added in Central Knot/.test(loneCard),
+      loneCard.includes('This skill: the switch turns the whole plugin lone-tool off in that tool.'),
+      loneCard.includes('puts only lone')],
+    [false, '', ['–', 'Can’t install here. Not installed in Copilot CLI. Its marketplace “other-market” isn’t added in Central Knot or in any tool here, so it can’t be installed from here.'], true, true, false]);
   const copilotCfgBeforeUnread = readNow(copilotConfig);
   writeFileSync(copilotConfig, JSON.stringify({ installedPlugins: [{ name: 'lone-tool', marketplace: 'other-market', version: '1.0.0', cache_path: join(home, '.copilot/installed-plugins/other-market/missing-lone'), enabled: true }] }));
   await a.click('#header-refresh');
