@@ -2325,6 +2325,16 @@ test('Take-apart preflight refusals leave every file and record byte-for-byte un
     assert.ok(noKeep.stopped, 'missing target skill refused');
     assert.deepEqual(await treeBytes(box.home), before, 'no plugins.json created on missing target refusal');
 
+    // Keep present in offered marketplace files, but absent from Claude Code's installed cache copy -> refused with nothing changed.
+    const installedKeep = join(box.cacheCopy, 'skills/release-notes/SKILL.md');
+    const origInstalledKeep = await readFile(installedKeep, 'utf8');
+    await rm(join(box.cacheCopy, 'skills/release-notes'), { recursive: true });
+    const beforeMissingInstalled = await treeBytes(box.home);
+    const missingInstalled = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(missingInstalled.stopped, 'It can’t be taken apart now, so nothing was changed. Read the page again.', 'missing installed target skill refused');
+    assert.deepEqual(await treeBytes(box.home), beforeMissingInstalled, 'missing installed target skill leaves everything untouched');
+    await put(installedKeep, origInstalledKeep);
+
     // Target skill already loads standalone in Claude Code -> refused, byte-for-byte untouched.
     await put(join(box.home, '.claude/skills/release-notes/SKILL.md'), '---\nname: release-notes\ndescription: Mine.\n---\nMine.\n');
     const beforeStandalone = await treeBytes(box.home);
@@ -2364,12 +2374,13 @@ test('Take-apart preflight refusals leave every file and record byte-for-byte un
     assert.match(zeroRefusal.stopped ?? '', /no other parts|Nothing was changed/);
     assert.deepEqual(await treeBytes(box.home), beforeZero, 'zero eligible siblings (incl. equal-content personal Library copy) leaves everything untouched');
 
-    // cantInstallAgain (plugin dropped from marketplace) -> refused.
+    // cantInstallAgain (plugin dropped from marketplace) -> refused by cantInstallAgain before reading offered files.
     await rm(join(box.home, '.claude/agents/release-reviewer.md'));
     const origMkt = await readFile(join(box.market, '.claude-plugin/marketplace.json'), 'utf8');
     await put(join(box.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'team', plugins: [] }));
     const beforeGone = await treeBytes(box.home);
-    assert.ok((await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' })).stopped);
+    const goneRes = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(goneRes.stopped, 'It can’t be taken apart now, so nothing was changed. Read the page again.', 'cantInstallAgain refuses with CANNOT');
     assert.deepEqual(await treeBytes(box.home), beforeGone);
     await put(join(box.market, '.claude-plugin/marketplace.json'), origMkt);
   } finally { await box.cleanup(); }
