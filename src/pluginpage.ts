@@ -703,15 +703,18 @@ const partList = (owner: string, parts: { name: string; text: string; mono?: boo
 /**
  * What the page's Update does to a part's differing copy (pluginfiles.ts fileGroup's Update waiting), where it updates that copy's
  * tool whole; never an instruction file, which no tool reads. A copy that differs at the listing's own path is brought to the
- * marketplace's copy by any update there. One at another path (`moved`), or of a part the marketplace doesn't list (`listed`), only
- * by an update to another version: an update at the marketplace's version (pluginstatus.ts copyStale) is judged by the parts both
- * list at one path (copyDiffers, plugins.ts contentUpdate), so it leaves such a copy as it is (one Codex lists by its manifest, say).
- * That update brings it in line, or removes it where the marketplace has no such part.
+ * marketplace's copy by any update there. Of a copy at another path (`moved`), or of a part the listing lacks (`listed`), only an
+ * update to another version is known to change it: a same-version update is offered and checked by the parts both list at one path
+ * (pluginstatus.ts copyStale, copyDiffers; plugins.ts contentUpdate), and what it does to the rest isn't known (a native reinstall
+ * can replace the whole copy). That update brings it in line, or removes it where its new version is known to lack the part: only in
+ * Claude Code, whose rules the listing is read by (catalogdetail.ts pluginContents); Copilot CLI and Codex read their own lists and
+ * manifests (catalogdetail.ts readAsFor), so there such a copy keeps its differs line.
  */
 function updateDoes(updates: PluginOp[], compareTo: string | undefined, kind: FileKind, copy: FileCopy, listed: boolean): UpdateEffect | undefined {
   if (kind === 'instructions' || !copy.tool || !updates.some(op => op.action === 'update' && op.tool === copy.tool)) return undefined;
   if (listed && !copy.moved) return 'brings';
-  return versionDiffers(copy.version, compareTo) ? (listed ? 'brings' : 'removes') : undefined;
+  if (!versionDiffers(copy.version, compareTo)) return undefined;
+  return listed ? 'brings' : copy.tool === 'claude-cli' ? 'removes' : undefined;
 }
 
 interface GridSeen { skill: boolean; part: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy: boolean; pluginOff: boolean; dash: boolean; skillTools: Set<HarnessId> }

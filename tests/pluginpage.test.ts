@@ -5438,4 +5438,13 @@ test('Update waiting says what the page’s Update does to each copy: brings a b
   assert.deepEqual(said('pfile-0-skills-old-one'), ['Only in Claude Code (0.4.1). Update above removes it from Claude Code.', undefined]);
   assert.deepEqual(said('pfile-0-skills-legacy'), ['Present in Claude Code (0.4.1). Update above removes it from Claude Code.', 'Present in Copilot CLI (0.6.0)']);
   assert.deepEqual(said('pfile-0-skills-codex-extra'), [undefined, 'Only in Codex (0.5.0)']);
+  // Codex behind too (0.4.1): Codex reads its own manifest, not the listing this page reads by Claude Code's rules, so whether
+  // 0.5.0 still has codex-extra for Codex isn't known: its differs line stays, never "removes it from Codex".
+  const behind: MarketplaceView = { ...switched, states: { 'release-helper': { ...switched.states['release-helper'], 'codex-cli': { state: 'installed', version: '0.4.1', path: '/tmp/cx' } } } };
+  const detail = (market.details.get('/markets/team\u0000release-helper') as { value: PluginDetail }).value;
+  market.details.set('/markets/team\u0000release-helper', { reading: false, value: { ...detail, installed: { ...detail.installed, 'codex-cli': { ...detail.installed!['codex-cli']!, version: '0.4.1' } } } as PluginDetail });
+  const older = renderPage({ ...base, marketplaces: [behind] }, behind);
+  const saidOlder = (id: string) => { const row = rowNamed(older, id); return [waitsOf(row)?.attrs.title, differsOf(row) ? textOf(differsOf(row)) : undefined]; };
+  assert.deepEqual(saidOlder('pfile-0-skills-codex-extra'), [undefined, 'Only in Codex (0.4.1)']);
+  assert.deepEqual(saidOlder('pfile-0-skills-old-one'), ['Only in Claude Code (0.4.1). Update above removes it from Claude Code.', undefined], 'Claude Code reads the listing’s way: its absence is known');
 });
