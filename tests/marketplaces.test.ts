@@ -2016,14 +2016,14 @@ async function takeApartHome(options: {
   };
   await copyTree(pluginDir, cacheCopy);
   await put(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({
-    team: { source: { source: 'directory', path: market }, installLocation: market },
+    team: { source: { source: 'git', url: market }, installLocation: market },
   }));
   await put(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({
     version: 2,
     plugins: { 'release-helper@team': [{ scope: 'user', installPath: cacheCopy, version: '1.0.0' }] },
   }));
   const settings: Record<string, unknown> = { enabledPlugins: { 'release-helper@team': true } };
-  if (options.savedOptions !== false) settings.pluginConfigs = { 'release-helper@team': { channel: 'stable' } };
+  if (options.savedOptions !== false) settings.pluginConfigs = { 'release-helper@team': { options: { channel: 'stable' } } };
   await put(join(home, '.claude/settings.json'), JSON.stringify(settings, null, 2));
   await put(join(home, '.claude.json'), JSON.stringify({ mcpServers: { preexisting: { command: 'echo', args: ['hi'] } } }, null, 2));
 
