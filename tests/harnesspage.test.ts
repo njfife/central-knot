@@ -618,7 +618,7 @@ test('a tool’s Plugins tab offers a plugin’s pending Update in that tool alo
   } finally { resetMarket(); }
 });
 
-test('Harnesses Plugins tab shows Update to <target> in <tool> when a known newer release exists (folder or cached external manifest), and keeps generic Update in <tool> for same-version content refreshes or unknown version', () => {
+test('Harnesses Plugins tab shows Update to <target> in <tool> when a known newer release exists (folder or cached external manifest), and keeps generic Update in <tool> for same-version content refreshes or unknown version, and the Library where its items come too', () => {
   resetMarket();
   drop(() => true);
   app.home = makeHome({ managed: ['claude-cli'] });
@@ -626,19 +626,24 @@ test('Harnesses Plugins tab shows Update to <target> in <tool> when a known newe
   const whole = { 'claude-cli': { wanted: true, has: 'whole', takes: true } };
   putPageData(market.read, {
     home: '/home', canWrite: true, tools: ['claude-cli'], clis: { 'claude-cli': true },
-    marketplaces: [mkMarket('/m1', 'team', [
+    marketplaces: [{ ...mkMarket('/m1', 'team', [
       { name: 'ext-ver', description: 'External newer manifest.', version: '0.4.1' } as never,
       { name: 'same-ver', description: 'Same version, changed content.', version: '1.0.0', folder: '/m1/plugins/same-ver' } as never,
       { name: 'no-ver', description: 'Unknown installed version.', version: '2.0.0', folder: '/m1/plugins/no-ver' } as never,
+      { name: 'mixed-ver', description: 'Behind, with an item placed alone here waiting too.', version: '0.5.0', folder: '/m1/plugins/mixed-ver' } as never,
     ], {
       'ext-ver': { 'claude-cli': { state: 'installed', version: '0.4.1', path: '/e1' } },
       'same-ver': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/s1' } },
       'no-ver': { 'claude-cli': { state: 'installed', path: '/n1' } },
+      'mixed-ver': { 'claude-cli': { state: 'installed', version: '0.4.1', path: '/m1i' } },
     }, {
       'ext-ver': { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'ext-ver', on: true, except: [] }, tools: whole },
       'same-ver': { entry: { id: 'e2', source: '/m1', marketName: 'team', plugin: 'same-ver', on: true, except: [] }, tools: whole },
       'no-ver': { entry: { id: 'e3', source: '/m1', marketName: 'team', plugin: 'no-ver', on: true, except: [] }, tools: whole },
-    })],
+      // An item placed alone in Claude Code before the install, its mark kept (the promotion couldn't settle): Claude Code's own
+      // ops are the whole plugin's update and its items' (pluginparts.ts updateOps), so its label keeps the Library.
+      'mixed-ver': { entry: { id: 'e4', source: '/m1', marketName: 'team', plugin: 'mixed-ver', on: true, except: [], alone: { 'claude-cli': ['skill:s'] } }, tools: whole },
+    }), items: { 'mixed-ver': { lines: [{ kind: 'skill', key: 's', name: 's', state: 'update', on: true, except: [] }], on: {}, of: {}, ready: true } } }],
   } as unknown as PluginsView);
   const diffDetail = (version: string | undefined) => ({
     offered: true, version, onlyInstructions: false,
@@ -653,6 +658,7 @@ test('Harnesses Plugins tab shows Update to <target> in <tool> when a known newe
     assert.equal(textOf(findById(rendered, 'harness-plugin-update-ext-ver@team')), 'Update to 0.5.0 in Claude Code');
     assert.equal(textOf(findById(rendered, 'harness-plugin-update-same-ver@team')), 'Update in Claude Code');
     assert.equal(textOf(findById(rendered, 'harness-plugin-update-no-ver@team')), 'Update in Claude Code');
+    assert.equal(textOf(findById(rendered, 'harness-plugin-update-mixed-ver@team')), 'Update in Claude Code and the Library', 'a mixed update keeps its scope: the version label is for a whole-only update');
   } finally { resetMarket(); }
 });
 
