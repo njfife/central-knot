@@ -8686,3 +8686,14 @@ test('a line’s result says what is now in the tool an earlier result was for: 
     retire('listed-kit');
   });
 });
+
+test('a Whole plugin box with a verb is named by it first: its accessible name holds the word it shows, then its hover', async () => {
+  await withReleaseHelper(async () => {
+    releaseHelper();
+    const tree = await openedIn(RH_NOTES);
+    for (const [tool, verb] of [['copilot-cli', 'Install'], ['pi-cli', 'Put all items here']] as const) {
+      const box = findById(tree, `line-all-${RH_NOTES}-${tool}`)!;
+      assert.deepEqual([textOf(box), box.attrs['aria-label']], [verb, `${verb}. ${box.attrs.title}`], tool);
+    }
+  });
+});

@@ -35434,13 +35434,15 @@ async function pluginAloneFlow() {
       tintToEdge: items.length > 0 && items.every(el => { const st = getComputedStyle(el); return st.boxShadow.includes(st.backgroundColor) && st.boxShadow.includes('12px 0px 0px'); }),
       clearBg: bgs.length === 1 && bgs[0] === 'rgba(0, 0, 0, 0)',
       labelsWhole: [...(tools?.querySelectorAll('.details-tool-label') ?? [])].every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height <= 22),
+      // Every cell's box, its verb (Install, Put all items here) and Uninstall… inside the cell, none running under the next column.
+      cellsWhole: cells.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent.trim()),
     };
   })()`);
   const cols860 = await pluginColsCheck('860');
   same('at 860×560 opened plugin row shows its heads over their columns, a hairline before each cell + subtle tint to the card’s edge, crisp interactive Off word beside the quiet With plugin, and every whole-plugin act a box of one look',
     [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.wholeLooksAsAct, cols860.interactiveWordWeight, cols860.interactiveStrongerThanOwn, cols860.rightAligned, cols860.borders, cols860.tinted, cols860.tintToEdge],
     ['Whole plugin · This skill', true, true, true, true, '500', true, true, ['1px'], true, true]);
-  same('the opened row’s two acts on Copilot CLI’s line fit at 860', await a.run(CUT_OFF), []);
+  same('the opened row’s two acts on Copilot CLI’s line fit at 860, every cell’s controls inside it', [await a.run(CUT_OFF), cols860.cellsWhole], [[], []]);
   // At 780×560 sidebar open (441–560px container width): single-control rows keep divider + tint.
   await sizeTo(a, 780, 560);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
@@ -35458,8 +35460,8 @@ async function pluginAloneFlow() {
   // In the <= 440px narrow dock (1316×822 rail), the two cells keep their columns under their heads, hairlines and tint.
   await a.click('#sidebar-toggle');
   const colsDock = await pluginColsCheck('dock');
-  same('in <= 440px dock, the two cells keep their columns under their heads, with their hairlines and tint, and each tool’s name whole on one line',
-    [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders, colsDock.tinted, colsDock.labelsWhole, await a.run(CUT_OFF)], [true, 'Whole plugin · This skill', true, ['1px'], true, true, []]);
+  same('in <= 440px dock, the two cells keep their columns under their heads, with their hairlines and tint, each tool’s name whole on one line, and every cell’s controls inside it',
+    [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders, colsDock.tinted, colsDock.labelsWhole, colsDock.cellsWhole, await a.run(CUT_OFF)], [true, 'Whole plugin · This skill', true, ['1px'], true, true, [], []]);
   await a.click('#sidebar-toggle');
   await fullSize(a);
   await openedRowShots(a, 'alone-copilot-before');
