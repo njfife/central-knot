@@ -24,7 +24,7 @@ import { clockTimesApart, dayAndTime } from './model.ts';
 import { agentsKeptIn, takesPlugins } from './presence.ts';
 import { linkLabel, pluginOf } from './sourcelink.ts';
 import type { Change, HarnessId, ItemNotice, LibraryFacts, PluginItemNotice, TakenInNotice } from './types.ts';
-import { andList, andParts, byToolOrder, deletedIn, harnessIds, kindNouns, pageNames, readsIt, sentence, toolName, toolsPhrase } from './words.ts';
+import { andList, andParts, byToolOrder, deletedIn, harnessIds, kindNouns, pageNames, readsIt, sentence, toolName, toolShortNames, toolsPhrase } from './words.ts';
 
 /** One part of a sentence naming items (`sentences().takenInParts`): plain text, or an item's name with its index in `notice.items`. */
 export type SentencePart = string | { index: number; name: string };
@@ -95,7 +95,7 @@ export const libraryWords = {
     switchedOff: {
       line: where => `${where} doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On.`,
       tag: (where, canClear = false) => (where === 'Copilot CLI' && canClear
-        ? 'Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings.'
+        ? 'Or turn it back on in Copilot CLI’s own settings.'
         : `Turn it back on in ${where ? `${where}’s` : 'that tool’s'} own settings.`),
       card: true,
     },
@@ -104,8 +104,10 @@ export const libraryWords = {
 
 // ---------- Where it stands, and each harness's mark ----------
 
-/** One piece of an opened row's tool line (sentences.detailLine): plain text, with an optional info-card text, or a reason on its hover (`title`). */
-export interface DetailPart { text: string; card?: string; title?: string }
+/** One piece of an opened row's tool line (sentences.detailLine): plain text, with an optional info-card text, reason hover, waits icon, own-copy mark, or reader ids. */
+export interface DetailPart { text: string; card?: string; title?: string; icon?: 'clock'; ownCopy?: true; readers?: readonly HarnessId[] }
+/** Quiet word standing in the switch's place when no switch or `Let it load` renders (`sentences.quietState`). */
+export interface QuietState { kind: 'via' | 'another-way' | 'switched-off' | 'cannot' | 'unseen'; word: string; card: string; from?: HarnessId }
 
 /** What the page knows of an item besides its library item (the kind's view gives it: types.ts LibraryFacts). */
 export interface LibraryRow {
@@ -278,7 +280,7 @@ export function keptByOff(row: LibraryRow, item: LibraryItem | undefined, tool: 
 export const hashesOf = (copies: LibraryFacts['copies']) => Object.fromEntries(Object.entries(copies).map(([tool, copy]) => [tool, copy!.hash]));
 
 const KEPT_FIRST = 'before it is written over, a copy Central Knot doesn’t have yet is kept as a version';
-/** Why a tool's copy of its own is left alone (`keptOut`: the item is On but kept out of that tool), after "Has a copy of its own": a closed row's mark and an opened row's (?). */
+/** Why a tool's copy of its own is left alone (`keptOut`: the item is On but kept out of that tool), after "Has a copy of its own" (closed-row mark) or "Own copy" (opened-row (?)). */
 const ownCopyWhy = (keptOut: boolean, noun: string) => `It is left alone while ${keptOut ? 'this tool is kept out' : `the ${noun} is off`}; ${KEPT_FIRST}.`;
 
 /** A found row's Add asks which copy to take in: the take-in table's answer for a click is to wait for a choice. A library item never asks. */
@@ -355,7 +357,7 @@ export const switchDrawn = (row: LibraryRow, item: LibraryItem | undefined, tool
   ({ at: toolSwitch(row, item, tool), is: harnessIs(row, item, tool), out: !!inLibrary(item)?.except.includes(tool as HarnessId) });
 export type SwitchDrawn = ReturnType<typeof switchDrawn>;
 /** A tool's own state in its word, where it stands in place of the switch (toolSwitch; `cannot` and `unseen` on a tool's tab: tabToolSwitch). */
-export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Its own copy', cannot: 'Can’t take it', unseen: 'Can’t read' } as const;
+export const TOOL_STATE_WORDS = { 'switched-off': 'Switched off', 'another-way': 'Another way', 'own-copy': 'Own copy', cannot: 'Can’t take it', unseen: 'Can’t read' } as const;
 /**
  * What stands in a row's switch place on one tool's own tab (matrix.ts tabSwitch): the tool switch (which already answers
  * `unseen` where the tool's copy can't be read), except where a switch would stand for a tool that reads another tool's copy
@@ -605,9 +607,16 @@ export function statusLine(row: LibraryRow, item: LibraryItem | undefined, tools
   return '';
 }
 
+/** Still-present and other-reader facts for an Off item's opened details on a harness tab, where the head switch bypasses switchLabel. */
+export function offTabNotes(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[]): string[] {
+  if (placeOf(item) !== 'off') return [];
+  const extra = offExtra(row, item, tools);
+  return [extra ? `${sentence(extra)}.` : '', ...otherReadLines(row, tools)].filter(Boolean);
+}
+
 /**
  * What the switch of an item in Central Knot says: where it stands, as its row's tag says it (offPlace; `leftOut` as offPlace's),
- * and what a click does. (A found item has Add instead: addLabel.)
+ * any outside readers, what a click does, and any kept-out tool's own copy. (A found item has Add instead: addLabel.)
  */
 export function switchLabel(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], leftOut: readonly string[] = []): string {
   const name = row.name ?? row.key;
@@ -616,21 +625,26 @@ export function switchLabel(row: LibraryRow, item: LibraryItem | undefined, tool
     const where = loads.loading.length < tools.length || said.length ? [` in ${loads.loading.length} of ${tools.length} tools`, ...said].join('; ') : '';
     return `${name}: on${where}. Click to take it out of every tool; Central Knot keeps it.`;
   }
-  const own = ownCopies(row, item, tools).filter(tool => !item?.except.includes(tool as HarnessId));
+  const allOwn = ownCopies(row, item, tools);
+  const own = allOwn.filter(tool => !item?.except.includes(tool as HarnessId));
+  const keptOutOwn = allOwn.filter(tool => item?.except.includes(tool as HarnessId));
   const kept = own.length === 1 ? 'has a copy of its own, which is' : 'have copies of their own, which are';
   const ownClause = own.length ? `; ${named(own, tools)} ${kept} kept as versions first` : '';
-  return `${name}: off, ${offPlace(row, item, tools, leftOut)}. ${offOnWords(item, tools, true, ownClause, row)}`;
+  const ownLeft = keptOutOwn.length ? `${sentence(named(keptOutOwn, tools))} ${keptOutOwn.length === 1 ? 'has a copy of its own' : 'have copies of their own'}.` : '';
+  return [`${name}: off, ${offPlace(row, item, tools, leftOut)}.`, ...otherReadLines(row, tools), offOnWords(item, tools, true, ownClause, row), ownLeft].filter(Boolean).join(' ');
 }
 
 /**
- * What a found item's Add says (its tooltip and accessible name): Add takes it into Central Knot and turns it on. `question`:
- * its copies differ, and the click opens or closes the question of which copy Central Knot takes in.
+ * What a found item's Add says (its tooltip and accessible name): where it is found, what Add found items automatically does
+ * when on (`everything`), and what a click does. `question`: its copies differ, opening or closing the copy question.
  */
-export function addLabel(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], question?: 'open' | 'closed'): string {
+export function addLabel(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[], question?: 'open' | 'closed', everything = false): string {
   const name = row.name ?? row.key;
   if (question) return `Choose copy of ${name}: its copies differ. Click to ${question === 'open' ? 'close the question' : 'choose which one Central Knot takes in'}.`;
   if (!canAdd(row)) return `Add ${name}: it can’t be added now; its line in the opened row says why.`;
-  return `Add ${name} to Central Knot${whereAdded(row, item, tools)}.`;
+  const differ = asksWhichCopy(row) ? ', with different copies' : '';
+  const rule = everything && row.takeInAnswers ? ruleSays(row.takeInAnswers.rule) : '';
+  return [`Not in Central Knot · ${foundWhere(row, item, tools)}${differ}.`, rule, `Add ${name} to Central Knot${whereAdded(row, item, tools)}.`].filter(Boolean).join(' ');
 }
 
 /**
@@ -704,27 +718,68 @@ export function sentences(words: RowWords) {
     return [hasLine(row, item, tool, where), off].filter(Boolean).join(' ');
   }
 
+  const WAITS_STATES: readonly HarnessIs[] = ['gets-it', 'edited', 'deleted-by-hand', 'leaving'];
+  /** Whether a library item's own line draws a toggle switch (shared with matrix.ts libraryHarnessSwitch). */
+  const drawsSwitch = (row: LibraryRow, item: LibraryItem | undefined, tool: string, hasSwitchPlace: boolean) => {
+    const inLib = inLibrary(item);
+    if (!hasSwitchPlace || !inLib || isObservedOpenCodeReader(row, inLib, tool)) return false;
+    const at = toolSwitch(row, inLib, tool);
+    return at === 'switch' || at === 'own-copy';
+  };
+  /**
+   * Quiet word standing in the switch's place when no switch or `Let it load` renders (`hasSwitchPlace` false when a plugin route
+   * suppresses the switch cell). Separates active `Via <ShortTool>` (`readsFrom`) from prospective folder forecasts.
+   */
+  function quietState(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string,
+    own: readonly string[] = [], canClear = false, hasSwitchPlace = true): QuietState | undefined {
+    if (!hasSwitchPlace || drawsSwitch(row, item, tool, hasSwitchPlace)) return undefined;
+    const inLib = inLibrary(item), is = harnessIs(row, item, tool);
+    if (is === 'unseen') return { kind: 'unseen', word: TOOL_STATE_WORDS.unseen, card: row.unseen![tool]! };
+    if (is === 'cannot') return { kind: 'cannot', word: TOOL_STATE_WORDS.cannot, card: row.cannot![tool]! };
+    if (row.switchedOff?.includes(tool) && words.switchedOff) {
+      if (canClear) return undefined;
+      const ownText = own.length ? words.own(own, where) : '';
+      const base = words.switchedOff.card ? `${words.switchedOff.line(where)} ${words.switchedOff.tag(where, false)}` : words.switchedOff.line(where);
+      return { kind: 'switched-off', word: TOOL_STATE_WORDS['switched-off'], card: [base, ownText].filter(Boolean).join(' ') };
+    }
+    if (is === 'another-way') {
+      const from = row.readsFrom?.[tool as HarnessId];
+      if (from) {
+        const keptOut = !!inLib?.on && !wantedIn(inLib, tool as HarnessId);
+        const card = keptOut ? hasLine(row, item, tool, where) : `${where} reads this ${noun} from ${toolName(from)}’s folder; Central Knot writes nothing to ${where} meanwhile.`;
+        return { kind: 'via', from, word: `Via ${toolShortNames[from]}`, card };
+      }
+      if (!readsFolderOf(row, tool)) return { kind: 'another-way', word: TOOL_STATE_WORDS['another-way'], card: hasLine(row, item, tool, where) };
+    }
+    return undefined;
+  }
+
   /**
    * Opened-row tool line (matrix.ts detailToolLine): short labels and optional `(?)` cards from the same `harnessIs`/`hasLine`
-   * facts as `harnessLine`, cutting standing filler while keeping action-needed and other outside-copy lines whole.
+   * facts as `harnessLine`, moving reasons behind quietState only when its replacement actually renders.
    */
   function detailLine(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string,
-    own: readonly string[] = [], canClear = false): DetailPart[] {
+    own: readonly string[] = [], canClear = false, hasSwitchPlace = true): DetailPart[] {
     const inLib = inLibrary(item), has = row.hashes?.[tool] !== undefined, is = harnessIs(row, item, tool);
+    const switched = drawsSwitch(row, item, tool, hasSwitchPlace);
+    const quiet = quietState(row, item, tool, where, own, canClear, hasSwitchPlace);
     const parts: DetailPart[] = [];
-    // Reading another tool's copy, kept out or not: one short label; kept out, the whole kept-out sentence is its card.
+    // Active reader of another tool's copy: omitted from the middle once Via <ShortTool> renders in the switch's place.
     const reads = is === 'another-way' ? row.readsFrom?.[tool as HarnessId] : undefined;
     if (reads) {
-      const from = toolName(reads), keptOut = !!inLib?.on && !wantedIn(inLib, tool as HarnessId);
-      parts.push({ text: `Reads ${from}’s copy`, card: keptOut ? hasLine(row, item, tool, where) : `${where} reads this skill from ${from}’s folder; Central Knot writes nothing to ${where} meanwhile.` });
+      if (quiet?.kind !== 'via') {
+        const from = toolName(reads), keptOut = !!inLib?.on && !wantedIn(inLib, tool as HarnessId);
+        parts.push({ text: `Reads ${from}’s copy`, card: keptOut ? hasLine(row, item, tool, where) : `${where} reads this ${noun} from ${from}’s folder; Central Knot writes nothing to ${where} meanwhile.` });
+      }
     } else if (is === 'none' && inLib) {
-      if (inLib.except.includes(tool as HarnessId)) parts.push({ text: 'Kept out' });
+      if (inLib.except.includes(tool as HarnessId) && !switched) parts.push({ text: 'Kept out' });
       const also = !inLib.on && !pluginOf(row.fromSource?.link ?? '') ? row.readBy?.[tool as HarnessId] : undefined;
       if (also?.length) parts.push({ text: `If on, ${readsIt(also)} too` });
     } else if (is === 'own-copy' && inLib) {
-      // A copy of its own: why it is left alone behind its (?), or, where the tool has it another way too, both.
-      parts.push({ text: 'Has a copy of its own', card: row.anotherWay?.[tool] ? hasLine(row, item, tool, where) : ownCopyWhy(inLib.on, noun) });
-    } else if (is !== 'current' && is !== 'kept-out') {
+      parts.push({ text: 'Own copy', card: row.anotherWay?.[tool] ? hasLine(row, item, tool, where) : ownCopyWhy(inLib.on, noun), ownCopy: true });
+    } else if (inLib && WAITS_STATES.includes(is)) {
+      parts.push({ text: 'Waits for sync', icon: 'clock', card: hasLine(row, item, tool, where) });
+    } else if (is !== 'current' && is !== 'kept-out' && quiet?.kind !== is) {
       const waits = !inLib && is === 'another-way' ? readsFolderOf(row, tool) : undefined;
       parts.push({ text: waits ? `Gets it from ${toolName(waits)}’s skills folder once it is on there.` : hasLine(row, item, tool, where) });
     }
@@ -734,16 +789,22 @@ export function sentences(words: RowWords) {
       const card = `${where} has no agents: this is a skill file, with no context, tool limits or model of its own.${turnsOff ? ` Deleting it in ${where} turns the agent off everywhere.` : ''}`;
       parts.push({ text: 'As a skill', card });
     }
-    if (row.switchedOff?.includes(tool) && words.switchedOff) {
+    if (row.switchedOff?.includes(tool) && words.switchedOff && quiet?.kind !== 'switched-off') {
       const card = words.switchedOff.card ? `${words.switchedOff.line(where)} ${words.switchedOff.tag(where, canClear)}` : undefined;
-      parts.push({ text: `Off in ${where}’s settings`, ...(card ? { card } : {}) });
+      parts.push({ text: canClear ? 'Off in its settings' : `Off in ${where}’s settings`, ...(card ? { card } : {}) });
     }
     const ownText = own.length ? words.own(own, where) : '';
-    const withCard = ownText ? [...parts].reverse().find(part => part.card) : undefined;
+    const withCard = ownText && quiet?.kind !== 'switched-off' ? [...parts].reverse().find(part => part.card) : undefined;
     if (withCard) withCard.card = `${withCard.card} ${ownText}`;
-    // The tools that read this tool's copy now (row.readsFrom), on its own line.
+    // Tools actively reading this tool's copy now (`row.readsFrom`): short label with card (plus giving sentence when On and wanted).
     const readers = (Object.keys(row.readsFrom ?? {}) as HarnessId[]).filter(reader => row.readsFrom![reader] === tool).sort(byToolOrder);
-    if (readers.length) parts.push({ text: `${andList(readers.map(toolName))} ${readers.length === 1 ? 'reads' : 'read'} this copy too` });
+    if (readers.length) {
+      const who = andList(readers.map(toolName));
+      const keeps = inLib?.on && wantedIn(inLib, tool as HarnessId) ? readers.filter(each => !inLib.except.includes(each) && !row.cannot?.[each]).map(toolName) : [];
+      const given = keeps.length === 1 ? ` Turning it off here gives ${keeps[0]} its own copy, so ${keeps[0]} keeps it.`
+        : keeps.length ? ` Turning it off here gives ${andList(keeps)} their own copies, so they keep it.` : '';
+      parts.push({ text: `Also read by ${who}`, card: `${who} ${readers.length === 1 ? 'reads' : 'read'} ${where}’s copy.${given}`, readers });
+    }
     return parts;
   }
   function hasLine(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string): string {
@@ -981,5 +1042,5 @@ export function sentences(words: RowWords) {
   const takenInWords = (notice: Pick<TakenInNotice, 'items' | 'from' | 'settingsChanged'>, options?: { lead?: boolean; names?: boolean }) =>
     takenInParts(notice, options).map(part => (typeof part === 'string' ? part : part.name)).join('');
 
-  return { harnessLine, detailLine, placeTag, said, noticeWords, takenInParts, takenInWords };
+  return { harnessLine, detailLine, quietState, placeTag, said, noticeWords, takenInParts, takenInWords };
 }

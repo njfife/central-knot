@@ -6,7 +6,7 @@
 // kind here as a library row (librarySwitch, libraryMark, libraryVersions, libraryDelete, …). Every place a kind is wired in
 // is in librarypass.ts's recipe; this is one.
 import { acting, rerender, selectOff, shownPath, skillAction, state, whyKindReadOnly, writeOff, type PageKind } from './app.ts';
-import { h, whyOff } from './dom.ts';
+import { button, h, whyOff } from './dom.ts';
 import { partId, rowId, type ItemRow } from './itemrow.ts';
 import type { NeutralServer } from './mcp.ts';
 import type { HarnessId } from './types.ts';
@@ -59,18 +59,25 @@ function serverParts(server: NeutralServer): { name: string; text: string; block
 /** A take-over that asks to be confirmed (it removes a copy other apps may read): its skill and tool, until another click. */
 let armed: string | undefined;
 /**
- * A skill's own actions on one tool's line, and an agent's in Pi (a skill there): "Let <tool> load it", which clears that tool's
- * own switch where it turns the item off (its line says so; History can undo it); and, for a skill, Take over, for a skill in Central Knot, where the tool has it through a link or
- * a copy in ~/.agents/skills (two clicks for the shared copy, which other apps may read; it has no Undo, and says so).
+ * A skill's own actions on one tool's line (and an agent's in Pi, or Copilot CLI's switched-off MCP server): "Let it load", a quiet
+ * outline micro button in the switch's place that clears that tool's own switch (its hover names the tool; History can undo it);
+ * and, for a skill, Take over, for a skill in Central Knot, where the tool has it through a link or a copy in ~/.agents/skills
+ * (two clicks for the shared copy, which other apps may read; it has no Undo, and says so).
  */
 function skillToolActions(row: ItemRow, tool: HarnessId): HTMLElement | null {
   const home = state.home, item = home?.skills.library[row.key], name = row.name ?? row.key, where = toolName(tool);
   if (!home) return null;
+  const stops = !!whyKindReadOnly(home, row.kind);
   const action = (label: string, id: string, title: string, run: () => void, { danger = false, keepInSelect = false } = {}) => {
     // A skill's write, as its row's other controls (app.ts writeOff); Cancel stays live in Select's mode.
-    const stops = !!whyKindReadOnly(home, row.kind);
     const disabled = keepInSelect ? !!acting() || stops : !!writeOff(stops);
     return h(`button.text-action${danger ? '.text-danger' : ''}`, { type: 'button', id, title, disabled, ...whyOff(keepInSelect ? undefined : selectOff()), onclick: (event: Event) => { event.stopPropagation(); run(); } }, label);
+  };
+  const loadButton = (id: string, title: string, run: () => void) => {
+    const btn = button({ variant: 'outline', size: 'micro', label: 'Let it load', id, disabled: !!writeOff(stops),
+      attrs: { title, 'aria-description': title, ...whyOff(selectOff()) }, onclick: (event: Event) => { event.stopPropagation(); run(); } });
+    btn.classList.add('let-load');
+    return btn;
   };
   if (row.kind === 'mcp') {
     const copyName = tool === 'copilot-cli' ? copilotClearName(row) : undefined;
@@ -78,11 +85,11 @@ function skillToolActions(row: ItemRow, tool: HarnessId): HTMLElement | null {
     const plugins = copilotSharedPlugins(copyName);
     const shared = plugins.length ? ` Also lets enabled Copilot CLI ${plugins.length === 1 ? 'plugin' : 'plugins'} ${andList(plugins)} load “${copyName}” (shared bare name).`
       : ` Applies to exact bare name “${copyName}” across Copilot CLI.`;
-    return h('span.details-tool-extra', {}, action('Let Copilot CLI load it', partId('clear-switch', rowId(row.kind, row.key), tool),
+    return h('span.details-tool-extra', {}, loadButton(partId('clear-switch', rowId(row.kind, row.key), tool),
       `Remove “${copyName}” from Copilot CLI’s disabledMcpServers list so Copilot CLI loads it again.${shared} History can undo it.`,
       () => void skillAction('clear-switch', row.key, tool, name, 'mcp', copyName)));
   }
-  const clear = row.switchedOff?.includes(tool) ? action(`Let ${where} load it`, partId('clear-switch', rowId(row.kind, row.key), tool),
+  const clear = row.switchedOff?.includes(tool) ? loadButton(partId('clear-switch', rowId(row.kind, row.key), tool),
     `Clear ${where}’s own switch for ${name}, so ${where} loads it again. History can undo it.`,
     () => void skillAction('clear-switch', row.key, tool, name, row.kind === 'agents' ? 'agents' : 'skills')) : null;
   // Only a skill in Central Knot takes a copy over: a found one is taken in first, by its switch.
@@ -95,7 +102,8 @@ function skillToolActions(row: ItemRow, tool: HarnessId): HTMLElement | null {
       : h('span.delete-armed', {}, action('Cancel', partId('take-over-cancel', rowId(row.kind, row.key), tool), 'Leave the copy where it is', () => { armed = undefined; rerender(); }, { keepInSelect: true }),
         action('Take over now', partId('take-over-confirm', rowId(row.kind, row.key), tool), `Remove the copy at ${shownPath(outside.path)}; it is kept as a version first if Central Knot doesn’t have that content. This has no Undo.`,
           () => { armed = undefined; void skillAction('take-over', row.key, tool, name); }, { danger: true }));
-  return clear || take ? h('span.details-tool-extra', {}, clear, take) : null;
+  // Take over stays before Let it load so Let it load sits in the switch's place at the line's right end.
+  return clear || take ? h('span.details-tool-extra', {}, take, clear) : null;
 }
 
 /**
@@ -116,11 +124,11 @@ const copilotSharedPlugins = (copyName: string) => [...new Set((state.home?.plug
   .filter(install => install.tool === 'copilot-cli' && !install.off && install.items.some(part => part.kind === 'mcp' && part.name === copyName))
   .map(install => install.plugin))].sort((a, b) => a.localeCompare(b));
 
-/** The bare server name `Let Copilot CLI load it` clears for a Copilot CLI switched-off standalone MCP server, if offered. */
+/** The bare server name `Let it load` clears for a Copilot CLI switched-off standalone MCP server, if offered. */
 export const copilotClearName = (row: ItemRow): string | undefined => (row.kind === 'mcp' && row.switchedOff?.includes('copilot-cli')
   ? state.home?.mcp.items.find(each => each.key === row.key)?.copies['copilot-cli']?.folder : undefined);
 
-/** Shared-bare-name warning under Copilot CLI's MCP line when Let Copilot CLI load it would also enable matching enabled plugins. */
+/** Shared-bare-name warning under Copilot CLI's MCP line when Let it load would also enable matching enabled plugins. */
 function copilotMcpOffNote(row: ItemRow, tool: HarnessId): HTMLElement | null {
   const ownName = tool === 'copilot-cli' ? copilotClearName(row) : undefined;
   const plugins = ownName ? copilotSharedPlugins(ownName) : [];

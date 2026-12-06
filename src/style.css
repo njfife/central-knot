@@ -899,8 +899,14 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 .details-tool-says > .details-tool-line:empty { display: none; }
 .details-tool-line .info-wrap { margin-left: 2px; vertical-align: middle; }
 .details-tool-line .info-mark { width: 18px; height: 18px; }
+.details-tool-line .row-file-btn { margin-left: 2px; vertical-align: middle; }
+.details-tool-waits { display: inline-flex; align-items: center; gap: 4px; }
+.details-tool-label .info-mark.line-word { padding: 0; font-size: inherit; color: var(--ink); }
+.details-tool-extra { display: inline-flex; align-items: center; gap: 8px; }
 .details-tool-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; }
 .details-tool-actions .btn { height: 26px; font-size: 12px; }
+.details-tool-actions .btn.let-load { height: 24px; color: var(--ink-soft); box-shadow: none; white-space: nowrap; }
+.details-tool-actions .btn.let-load:hover:not(:disabled) { color: var(--ink); }
 .details-limits { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--ink-soft); }
 .details-limits svg { flex: none; margin-top: 2px; }
 .details-tools-section + .details-limits { margin-top: -4px; }
@@ -914,15 +920,20 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 .details-path-tool { color: var(--ink-soft); }
 .details-path-line > .path-text { color: var(--ink); }
 .details-path-show { font-size: 12px; white-space: nowrap; }
-/* The folds under the tools' lines (Versions, Where each copy is or an MCP server's Settings files) share one line while closed;
-   an opened one takes the whole width, the other wrapping under it. */
-.details-folds { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; min-width: 0; }
+/* The foot under the tools' lines (Versions, Where each copy is / Settings files, source link, and Delete… at the right) shares one line
+   while closed, wrapping whole controls cleanly when narrow; an opened fold takes the whole width, the rest wrapping under it. */
+.details-folds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; min-width: 0; }
 .details-folds > .fold[open] { flex: 1 1 100%; min-width: 0; }
+.details-folds > .delete-quiet { margin-left: auto; }
+.details-source-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-soft); max-width: 100%; }
+.details-source-link > svg { flex: none; }
+.details-source-link:hover { color: var(--ink); }
 /* A closed fold's body is drawn (its controls stay in the page) but takes no room. */
 .details-folds > .fold:not([open]) > .fold-body { display: none; }
 .details-paths-body { font-size: 12px; color: var(--ink-soft); }
-/* A skill's own actions, together under its heading. */
+/* A skill's own actions (Files view tail, and armed Delete replacing the foot line). */
 .details-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 6px; }
+.details-actions.details-danger { margin-top: 0; }
 .details-actions > .text-action { padding-left: 0; padding-right: 0; }
 /* A skill's file, under its closed row or in its open row's details' place, there under "‹ Back to details", coloured as the details'
    own links on the picked row (.text-action) so it reads as well in the dark theme (filepanel.ts filePanel, matrix.ts openedPart). */

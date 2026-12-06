@@ -2580,7 +2580,7 @@ test('Profiles #pf-found: closed at rest, shared Add and gates, focus scope, and
     assert.ok(findNode(extraRow, el => el.classList.contains('row-file-btn')), 'readable found row draws a file mark');
     const addExtra = findById(rendered, 'pf-found-add-skills-extra') as FakeNode & { onmouseenter?: (e: unknown) => void };
     assert.ok(addExtra && textOf(addExtra) === 'Add', 'direct Add button rendered via foundAddButton');
-    assert.equal(addExtra.attrs.title, 'Add extra to Central Knot and put it in every tool.');
+    assert.equal(addExtra.attrs.title, 'Not in Central Knot · in Claude Code. Add extra to Central Knot and put it in every tool.');
     // Hover forecast warns that adding extra ends Everyday (which is in use).
     addExtra.onmouseenter?.({ currentTarget: addExtra });
     assert.match(addExtra.attrs.title ?? '', /Everyday/, 'endsOnHover forecasts ending the in-use profile on hover');
