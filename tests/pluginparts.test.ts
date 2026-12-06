@@ -479,3 +479,44 @@ test('markCell renders quiet On and Some text spans in Select mode while keeping
   assert.equal(fullStays.hasSvg, true);
   resetMarket();
 });
+
+test('updateLine: the list’s words for what is behind, then Update as a link with its icon; Update alone where only Library items wait; nothing where nothing is behind', async () => {
+  const { updateLine } = await import('../src/pluginparts.ts');
+  resetMarket();
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const entry: MarketplaceView = {
+    source: '/m/a', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'team',
+    plugins: [{ name: 'kit', version: '2.0.0', description: 'Kit.', components: parts({ skills: 1 }) }],
+    states: { kit: {
+      'claude-cli': { state: 'installed', version: '1.9.0', path: '/p/c' },
+      'copilot-cli': { state: 'installed', version: '2.0.0', path: '/p/p' },
+      'codex-cli': { state: 'installed', version: '1.9.0', path: '/p/x' },
+    } },
+  };
+  const view = buildView(tools, [entry], { entries: { kit: { on: true, except: [] } } });
+  const m = view.marketplaces[0]!, plugin = m.plugins[0]!;
+  const op = (tool: HarnessId, action: 'update' | 'update-items') => ({ source: '/m/a', marketName: 'team', plugin: 'kit', tool, action });
+  const line = updateLine(view, m, plugin, '2.0.0', [op('claude-cli', 'update'), op('codex-cli', 'update')], 'pupdate-0-kit') as unknown as FakeNode;
+  assert.ok(line.className.split(/\s+/).includes('plugin-row-update'));
+  const note = findNode(line, el => el.className.split(/\s+/).includes('plugin-row-warning'))!;
+  assert.equal(textOf(note), 'Claude Code and Codex have 1.9.0');
+  const update = findById(line, 'pupdate-0-kit')!;
+  assert.deepEqual([textOf(update), update.className.split(/\s+/).includes('plugin-row-update-btn')], ['Update in Claude Code and Codex', true]);
+  // Behind, but no Update to offer (Select, a home that can't change): the words alone.
+  const words = updateLine(view, m, plugin, '2.0.0', [], 'pupdate-0-kit') as unknown as FakeNode;
+  assert.deepEqual([textOf(words), findById(words, 'pupdate-0-kit')], ['Claude Code and Codex have 1.9.0', undefined]);
+  // Nothing behind: only its Library items wait, Update alone with no warning words; nothing to update either, no line.
+  const current = { ...entry, states: { kit: { 'claude-cli': { state: 'installed' as const, version: '2.0.0', path: '/p/c' } } } };
+  const currentView = buildView(tools, [current], { entries: { kit: { on: true, except: [] } } }), cm = currentView.marketplaces[0]!;
+  const items = updateLine(currentView, cm, plugin, '2.0.0', [op('pi-cli', 'update-items')], 'pupdate-0-kit') as unknown as FakeNode;
+  assert.deepEqual([findNode(items, el => el.className.split(/\s+/).includes('plugin-row-warning')), textOf(findById(items, 'pupdate-0-kit'))], [undefined, 'Update Library items']);
+  assert.equal(updateLine(currentView, cm, plugin, '2.0.0', [], 'pupdate-0-kit'), null);
+});
+
+test('the column groups: the names the list and a plugin’s page put over their tools, and the list’s titles', async () => {
+  const { COLUMN_GROUPS } = await import('../src/pluginparts.ts');
+  assert.deepEqual(COLUMN_GROUPS, {
+    whole: { name: 'Whole plugin', title: 'Installs or turns the whole plugin on or off.' },
+    items: { name: 'Plugin items', title: 'Puts its skills, agents and MCP servers in or takes them out.' },
+  });
+});

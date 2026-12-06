@@ -229,6 +229,8 @@ export function cantUninstall(view: PluginsView, entry: MarketplaceView, plugin:
 export const DIRECTORY = 'anthropic-plugin-directory';
 /** Why Central Knot leaves Claude Code's copy from the Anthropic Directory to Claude Code. */
 export const FROM_DIRECTORY = 'Claude Code has its copy from the Anthropic Directory: update or uninstall it in Claude Code (/plugin).';
+/** Where a copy loads from when its tool reads it from the marketplace's own folder (InstallState `live`): a box's words (toolMark), and the row's (i) on a plugin's page (pluginpage.ts toolFact). */
+export const LOADED_LIVE = 'loaded live from the marketplace folder';
 
 /** Whether the tool has the plugin's items: "has it" for Pi, OpenCode and Antigravity, as pluginlibrary.ts onIn counted it for the view. */
 export const itemsIn = (entry: MarketplaceView, plugin: string, tool: HarnessId) => !!entry.items?.[plugin]?.on[tool];
@@ -536,7 +538,7 @@ export function toolMark(view: PluginsView, entry: MarketplaceView, plugin: stri
     // ToolMark `kept-off` is any copy that is `off`, recorded or not (unlike `keptOff` above, which requires the record to keep the tool out).
     if (state.off) return { mark: 'kept-off', words: `Off in ${name}: still installed${state.version ? ` at ${state.version}` : ''}, with its data and settings.` };
     const version = state.version ? ` ${state.version}` : '';
-    const how = [state.live ? 'loaded live from the marketplace folder' : '', state.directory ? 'from the Anthropic Directory' : '', stale ? 'which differs from the marketplace’s copy' : ''].filter(Boolean).join(', ');
+    const how = [state.live ? LOADED_LIVE : '', state.directory ? 'from the Anthropic Directory' : '', stale ? 'which differs from the marketplace’s copy' : ''].filter(Boolean).join(', ');
     const words = `${name}: installed${version}${how ? `, ${how}` : ''}.`;
     if (unwanted) return { mark: 'stays', words: `${words}${unwanted}` };
     return { mark: outdated ? 'outdated' : 'installed', words: outdated ? `${words} An update is offered.` : words };

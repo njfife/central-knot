@@ -849,6 +849,8 @@ test('Marketplace outdated cell renders check glyph while inline Update button c
 
     const updateBtn = findById(page(), 'pupdate-0-issue-tracker')!;
     assert.ok(updateBtn.className.split(/\s+/).includes('plugin-row-update-btn'), 'marketplace row Update button carries warning icon class');
+    const behind = findNode(page(), n => n.className.split(/\s+/).includes('plugin-row-update'))!;
+    assert.equal(textOf(behind), 'Claude Code has\u00a01.9.0Update in Claude Code', 'the row’s update line: what is behind, then Update');
     const updSvg = findNode(updateBtn, n => n.className.includes('icon')) as (FakeNode & { innerHTML?: string }) | undefined;
     assert.ok(updSvg && String(updSvg.innerHTML ?? '').includes('refresh-cw') || String(updSvg?.innerHTML ?? '').includes('M3 12a9'), 'marketplace row Update button contains refresh-cw icon');
     let stopped = false;

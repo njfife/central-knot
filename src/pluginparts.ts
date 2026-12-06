@@ -1,7 +1,8 @@
 // Pieces the marketplace, plugin and Harnesses Plugins pages draw: the add box and suggested offers (`addBox`, `suggestions`), a plugin's switch and its click's line (clickNote), one box verdict
 // (`boxVerdict`) and tool partition (`pluginsForTool`) shared by `markCell`, `toolBox` and Harnesses, Uninstall… beside a tool's copy
-// (uninstallControl, a tool's Plugins tab and a tool's line in the Library too, matrix.ts pluginLine), Update, the link
-// to its items in the Library (libraryLink), a README, and "a · b · c" lines. The switch's, a box's and Uninstall's click wait their
+// (uninstallControl, a tool's Plugins tab and a tool's line in the Library too, matrix.ts pluginLine), Update and the line it ends
+// (updateLine), the link to its items in the Library (libraryLink), the names over the two kinds of tool column (COLUMN_GROUPS),
+// a README, and "a · b · c" lines. The switch's, a box's and Uninstall's click wait their
 // turn (pluginstate.ts turnPlugin); Update acts at once (applyPluginOps). What they say comes from pluginstatus.ts.
 import { acting, rerender, state as app } from './app.ts';
 import { button, closeButton, h, icon, infoCardId, infoMark, toggle, whyOff } from './dom.ts';
@@ -9,7 +10,7 @@ import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
 import { addMarketplace, applyPluginOps, clickOn, declineMarketplace, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
-import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, outdated, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
+import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, otherVersions, otherVersionsLine, outdated, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
 import type { Components, HarnessId, MarketplaceView, NamedPart, PluginView, PluginsView } from './types.ts';
 import { takesPlugins } from './presence.ts';
@@ -225,12 +226,14 @@ export const itemsThere = (mark: ToolMark, tool: HarnessId) => mark === 'items' 
 
 /**
  * One tool's box on the plugin's page (pluginstatus.ts boxOf: ticked, or off with why), whose click joins the page's list
- * (pluginstate.ts turnPlugin; what it records: pluginrecord.ts A TOOL'S BOX). Its name and tooltip say what a click will do.
+ * (pluginstate.ts turnPlugin; what it records: pluginrecord.ts A TOOL'S BOX). Its name and tooltip say what a click will do, then
+ * `notes`: what else the page has to say of that tool (pluginpage.ts wholeCell, which passes the `verdict` it read).
  */
-export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined) {
+export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined, notes?: string,
+  verdict = boxVerdict(view, entry, plugin, tool, offered)) {
   const id = `pbox-${marketIndex}-${plugin.name}-${tool}`;
-  const { mark, words, box, off } = boxVerdict(view, entry, plugin, tool, offered);
-  const label = box.held ? words : `${words} ${off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`;
+  const { mark, words, box, off } = verdict;
+  const label = `${box.held ? words : `${words} ${off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`}${notes ? ` ${notes}` : ''}`;
   // Ticked with its items in full only where each is on there or the same as his (pluginstatus.ts itemsAllIn); else a dash, mixed.
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
   const shown = some ? { ...MARK_LOOKS.items, glyph: () => icon('minus', 16) } : MARK_LOOKS[items ? 'items' : mark];
@@ -428,6 +431,29 @@ export function readme(body: string, name: string, descriptions: string[] = [], 
 
 /** A note in the warning tone with its icon: a tool on another version, or a copy that differs. */
 export const versionNote = (text: string | Node, extra = '') => h(`span.plugin-version-differs${extra}`, {}, icon('circle-alert', 12), text);
+
+/**
+ * What is behind, then Update, on a plugin's row on Plugins and in its row on its own page alike: the tools whose copy is
+ * another version than `compareTo` ("Claude Code has 0.4.1": pluginstatus.ts otherVersionsLine) or differs from the
+ * marketplace's at the same one (copyStale), in the warning tone, then Update for `updates` (updateButton, a link with its icon)
+ * where there are any. None where nothing is behind and there is nothing to update.
+ */
+export function updateLine(view: PluginsView, entry: MarketplaceView, plugin: PluginView, compareTo: string | undefined, updates: PluginOp[], id: string) {
+  const detail = shownDetail(pluginKey(entry.source, plugin.name));
+  const others = otherVersions(view, entry, plugin.name, compareTo);
+  const differing = view.tools.filter(tool => copyStale(entry, plugin.name, tool, compareTo, detail)).map(tool => names[tool]);
+  const behind = [others.length ? otherVersionsLine(others) : '', differing.length ? `${andList(differing)} ${differing.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : ''].filter(Boolean).join(', ');
+  if (!behind && !updates.length) return null;
+  return h('span.plugin-row-update', {},
+    behind ? versionNote(h('span', {}, behind.charAt(0).toUpperCase() + behind.slice(1)), '.plugin-row-warning') : null,
+    updates.length ? updateButton(updates, id, { row: true, icon: true }) : null);
+}
+
+/** The names over the two kinds of tool column, the list's head's and a plugin page's, with the list's titles. */
+export const COLUMN_GROUPS = {
+  whole: { name: 'Whole plugin', title: 'Installs or turns the whole plugin on or off.' },
+  items: { name: 'Plugin items', title: 'Puts its skills, agents and MCP servers in or takes them out.' },
+} as const;
 
 /** Parts joined with a quiet middle dot between them: "Version 1.2 · by Docs crew · productivity". */
 export const dotted = (parts: (string | Element)[]) => parts.flatMap((part, at) => (at ? [h('span.meta-dot', { 'aria-hidden': 'true' }, '·'), part] : [part]));
