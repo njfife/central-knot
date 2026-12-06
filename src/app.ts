@@ -43,7 +43,7 @@ import type { PluginEntry } from './pluginrecord.ts';
 import { nextDraft, typedDraft, unsaved, type InstructionDraft } from './drafts.ts';
 import { absentKindsIn, heldKinds, type HomeKind } from './presence.ts';
 import { pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
-import { changeWords, endedProfiles, leftLoadingAfter, profileNowIn, saveProfileWords, stillLoadAfter, switchOfferedIn, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
+import { changeWords, endedProfiles, leftLoadingAfter, profileNowIn, saveProfileWords, switchDid, switchOfferedIn, undoOffered, wholeCounts, wholeSaid } from './profileplan.ts';
 import { hasReloadAdvice, pluginReloads, reloadAdvice, reloadsFor, settleReloads, waysFrom, type ReloadChange } from './reload.ts';
 import { clickList, drop, endRun, join, runAt, type Run, type Turn } from './clicklist.ts';
 import { followView, readSavedSignin, type SigninChecks } from './mcpsignin.ts';
@@ -2561,35 +2561,35 @@ export const profileState = {
   /** The name as typed while renaming, kept across redraws. */
   draft: undefined as string | undefined,
   /** Pinned row ids while the Profiles page's Changes view is open, so the list holds still while it is open (`live`, a changed profile's, follows the live plan: profilespage.ts syncPin). */
-  changes: undefined as { home: string; profileId: string; on: string[]; off: string[]; retooled: string[]; live?: boolean } | undefined,
+  changes: undefined as { home: string; profileId: string; on: string[]; still: string[]; off: string[]; retooled: string[]; live?: boolean } | undefined,
   /** Profile id opened via the status bar menu's `See changes…`, clearing its Changes pin when leaving Profiles. */
   fromMenu: undefined as string | undefined,
 };
 
 /**
- * What a switch or its Undo did, as its band says it: what it turned On and Off (a switch's, with how many of those still load:
- * `still`, profileplan.ts stillLoadAfter, and each plugin it turned on or off whole in Claude Code: `whole`, profileplan.ts
+ * What a switch or its Undo did, as its band says it: what it turned On and Off (a switch's in its own words, `did`: profileplan.ts
+ * switchDid, those that still load counted apart; and each plugin it turned on or off whole in Claude Code: `whole`, profileplan.ts
  * wholeSaid), and what could not change.
  */
 function turnedOutcome(page: Page, lead: string, turned: NonNullable<ApplyResult['switched']> & Pick<ProfileSwitchResult, 'settingsChanged'>, results: DestinationResult[], reloads: readonly ReloadChange[],
-  { act, fade, still = '', whole = '', kept = '' }: { act?: Outcome['act']; fade?: boolean; still?: string; whole?: string; kept?: string } = {}) {
+  { act, fade, did, whole = '', kept = '' }: { act?: Outcome['act']; fade?: boolean; did?: string; whole?: string; kept?: string } = {}) {
   const leftSaid = `${turned.left.length ? ` ${andList(turned.left)} ${turned.left.length === 1 ? 'is' : 'are'} not as it asked: History says why.` : ''}${(turned.settingsChanged ?? []).map(said => ` ${said}`).join('')}`;
   // An Undo's plugin copies changed since the switch (profiles.ts undoSwitch), left as they are.
   const sinceSaid = turned.since?.length ? ` Left as ${turned.since.length === 1 ? 'it is' : 'they are'}: ${turned.since.join('; ')}.` : '';
   const notDone = results.length ? ` ${results.slice(0, 2).map(entry => entry.message).join(' ')}${results.length > 2 ? ' …' : ''}` : '';
   const warn = results.length > 0 || turned.left.length > 0 || !!turned.since?.length;
-  tellWritten({ page, band: true, fade: !!fade && !warn && !act, text: `${lead}: ${changeWords(turned, turned.plugins ?? { on: 0, off: 0 }, 'did', still) || 'nothing changed'}.${whole}${kept}${leftSaid}${sinceSaid}${notDone}`, warn, act }, reloads, false);
+  tellWritten({ page, band: true, fade: !!fade && !warn && !act, text: `${lead}: ${(did ?? changeWords(turned, turned.plugins ?? { on: 0, off: 0 }, 'did')) || 'nothing changed'}.${whole}${kept}${leftSaid}${sinceSaid}${notDone}`, warn, act }, reloads, false);
 }
 
 /**
- * What a switch did, read back from the view after it already in state.home: how many of the items it turned off still load
- * (profileplan.ts stillLoadAfter), each plugin it turned on or off whole in Claude Code (profileplan.ts wholeSaid), and Undo switch
- * only where History would offer it (profileplan.ts undoOffered).
+ * What a switch did, from its settled entry and the view after it already in state.home: its counts, those it turned off that still
+ * load counted apart and named (profileplan.ts switchDid), each plugin it turned on or off whole in Claude Code (profileplan.ts
+ * wholeSaid), and Undo switch only where History would offer it (profileplan.ts undoOffered).
  */
 const switchOutcome = (result: ProfileSwitchResult, page: Page, apply = !!result.profile?.applied) => {
   const applied = apply || !!result.profile?.applied;
   turnedOutcome(page, applied ? `Applied profile ${result.name}` : `Switched to ${result.name}`, { ...result, plugins: wholeCounts({ steps: result.profile?.wholeSteps }) }, result.results, result.reloads, {
-    still: result.profile && state.home ? stillLoadAfter(result.profile, state.home) : '', whole: result.profile && state.home ? wholeSaid(result.profile, state.home) : '',
+    did: result.profile && state.home ? switchDid(result.profile, state.home) : undefined, whole: result.profile && state.home ? wholeSaid(result.profile, state.home) : '',
     act: result.event && state.home && undoOffered(result, state.home)
       ? { label: applied ? 'Undo' : 'Undo switch', id: 'outcome-undo',
         title: applied ? 'Turns back each item this Apply changed, unless something changed it since.' : 'Turn back each item this switch changed, where it is still as the switch left it',
