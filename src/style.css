@@ -900,13 +900,14 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 .details-tool-line .info-wrap { margin-left: 2px; vertical-align: middle; }
 .details-tool-line .info-mark { width: 18px; height: 18px; }
 .details-tool-line .row-file-btn { margin-left: 2px; vertical-align: middle; }
-.details-tool-waits { display: inline-flex; align-items: center; gap: 4px; }
+.details-tool-waits { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
 .details-tool-label .info-mark.line-word { padding: 0; font-size: inherit; color: var(--ink); }
+.details-tool-label .info-mark.line-word > strong { text-decoration: underline dotted var(--ink-soft); text-underline-offset: 3px; }
 .details-tool-extra { display: inline-flex; align-items: center; gap: 8px; }
+.details-tool-state { display: inline-flex; align-items: center; height: 22px; padding: 0 2px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
 .details-tool-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; }
 .details-tool-actions .btn { height: 26px; font-size: 12px; }
-.details-tool-actions .btn.let-load { height: 24px; color: var(--ink-soft); box-shadow: none; white-space: nowrap; }
-.details-tool-actions .btn.let-load:hover:not(:disabled) { color: var(--ink); }
+.details-tool-actions .btn.let-load { height: 24px; color: var(--ink); box-shadow: none; white-space: nowrap; }
 .details-limits { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--ink-soft); }
 .details-limits svg { flex: none; margin-top: 2px; }
 .details-tools-section + .details-limits { margin-top: -4px; }

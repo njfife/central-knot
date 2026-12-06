@@ -48,7 +48,7 @@ import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fol
 import type { IconName } from './icons.ts';
 import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, sameRow, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
-import { addLabel, asksWhichCopy, canAdd, copiesDiffer, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, isObservedOpenCodeReader, offTabNotes, readersNow, switchDrawn, tabToolSwitch, TOOL_STATE_WORDS, toolSwitch, type QuietState, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
+import { addLabel, asksWhichCopy, canAdd, copiesDiffer, drawsLibrarySwitch, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, offTabNotes, readersNow, switchDrawn, tabToolSwitch, TOOL_STATE_WORDS, toolSwitch, type QuietState, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
 import { copilotClearName, libraryPages, type LibraryPage } from './librarypages.ts';
 import { versionList, type VersionText } from './versionlist.ts';
 import { aloneId, aloneTools, itemKey, listed, wantedIn, type ItemKind, type LibraryItem, type Version } from './library.ts';
@@ -1665,13 +1665,16 @@ afterLayout(() => requestAnimationFrame(settleOpenRow));
  * a row's own file mark closes an open copy question and opens the file alone (remembering it came from the open inline head so
  * `reveal` still scrolls upward); a card's mark (`occurrenceId`) keeps the question open and reveals the panel under its cards.
  */
-const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'reveal'> => {
+const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'opened' | 'reveal'> => {
   let fromOpenHead: string | undefined;
   return {
     opening: (id, occurrenceId) => {
       clearNoticeFile();
       fromOpenHead = !occurrenceId && t.view.comparing === id && underRow(t, id) ? id : undefined;
       if (fromOpenHead && asksCopy(t, id)) markOpen(t.view, undefined);
+    },
+    opened: (id, occurrenceId) => {
+      if (occurrenceId?.startsWith('own-') && fileInDetails(t.view, id)) focusCleared(document.getElementById(partId('file-details', id)));
     },
     reveal: (id, occurrenceId) => {
       const allowUp = fromOpenHead === id;
@@ -4094,13 +4097,12 @@ function usageState(t: Table, row: ItemRow | PluginRow, tool: Tool, offEverywher
   const shown = usageLineWords(says, offEverywhere);
   return { el: shown?.text ? h('span.details-usage', { id }, shown.dated ? icon('history', 12, 'tone-muted') : null, shown.text) : null, unread: shown?.unread };
 }
-/** A tool's label on an opened-row line; when its usage couldn't be read, carries the hover and a keyboard-focusable card on the tool name. */
+/** A tool's label on an opened-row line; when its usage couldn't be read, carries a dotted-underlined focusable infoMark card on the tool name. */
 function toolLabel(row: ItemRow | PluginRow, tool: Tool, unread?: string) {
   const tip = unread ? `${names[tool]}’s use couldn’t be read: ${unread}.` : undefined;
   if (!tip) return h('span.details-tool-label', {}, brandMark(tool, 14), h('strong', {}, names[tool]));
   const mark = infoMark(elId('usage-unread', row, tool), `${names[tool]} usage`, tip, { face: h('strong', {}, names[tool]), look: 'line-word' });
-  mark.querySelector('button')?.setAttribute('title', tip);
-  return h('span.details-tool-label', { title: tip, 'data-info-block': true }, brandMark(tool, 14), mark);
+  return h('span.details-tool-label', { 'data-info-block': true }, brandMark(tool, 14), mark);
 }
 /** A tool's words on its line (what it says, its usage), wrapping without clipping. */
 const toolSays = (line: HTMLElement, usage: HTMLElement | null) => h('span.details-tool-says', {}, line, usage);
@@ -4456,7 +4458,7 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool, inFiles = false): 
   return {
     parts, item: throughHere ? null : libraryHarnessSwitch(t, lib, skill, tool, quiet), whole: whole?.box,
     result: resultLine(skill, tool, whole?.target ?? itemPluginTarget(skill, item), shownRow(t, skill, inFiles)), ownNote,
-    aloneSwitch: !throughHere && drawsLibrarySwitch(skill, item, tool),
+    aloneSwitch: drawsLibrarySwitch(skill, item, tool, !throughHere),
     viaFrom: quiet?.kind === 'via' ? quiet.from : undefined,
   };
 }
@@ -4482,12 +4484,6 @@ export function flipInHarness(kind: PageKind, key: string, name: string, tool: s
   });
 }
 
-/** Whether a library item's own line draws a toggle switch for `tool` (libraryHarnessSwitch and detailToolLine share this rule). */
-function drawsLibrarySwitch(skill: ItemRow, item: LibraryItem | undefined, tool: Tool): boolean {
-  if (!item || isObservedOpenCodeReader(skill, item, tool)) return false;
-  const at = toolSwitch(skill, item, tool);
-  return at === 'switch' || at === 'own-copy';
-}
 /**
  * One harness's own switch for a library item, on its line in an opened row: on an On row, off keeps it out and on lets it in again;
  * on an Off row (not plugin-sourced), on turns it on in that tool only; either written in that tool alone (types.ts Change writeIn),
@@ -4495,10 +4491,14 @@ function drawsLibrarySwitch(skill: ItemRow, item: LibraryItem | undefined, tool:
  */
 function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: Tool, quiet?: QuietState) {
   const item = inLibrary(itemOf(skill)), own = lib.tool?.(skill, tool as HarnessId) ?? null;
-  // Where no switch acts, draw the kind's acts (Take over…, Let it load) and any quiet word (`Via <Tool>`, `Another way`, `Switched off`, `Can’t take it`, `Can’t read`).
+  // Where no switch acts, draw the kind's acts (Take over…, Let it load) and any quiet word (`Via <Tool>`, `Another way`, `Switched off`, `Can’t take it`, `Can’t read`, or Found `Has it`).
   if (!drawsLibrarySwitch(skill, item, tool)) {
-    const card = quiet ? (quiet.kind === 'unseen' ? shortUnseen(skill.kind, tool, quiet.card) ?? quiet.card : quiet.card) : '';
-    const stateWord = quiet ? infoMark(elId('line-state', skill, tool), `${quiet.word} (${names[tool]})`, card, { face: quiet.word, look: 'line-word' }) : null;
+    const card = quiet?.card ? (quiet.kind === 'unseen' ? shortUnseen(skill.kind, tool, quiet.card) ?? quiet.card : quiet.card) : '';
+    const stateWord = quiet
+      ? (card
+        ? infoMark(elId('line-state', skill, tool), `${quiet.word} (${names[tool]})`, card, { face: quiet.word, look: 'line-word' })
+        : h('span.details-tool-state', { id: elId('line-state', skill, tool) }, quiet.word))
+      : null;
     return own || stateWord ? h('span.details-tool-actions', { 'data-info-block': true }, own, stateWord) : null;
   }
   const name = nameOf(skill), out = item!.except.includes(tool as HarnessId);
@@ -4531,14 +4531,18 @@ function libraryHarnessSwitch(t: Table, lib: LibraryPage, skill: ItemRow, tool: 
  * what a click does, and the tools that read the copy it writes or removes there (`readBy`; `readers`, that sentence alone, which a
  * tab's switch keeps while its click is out), and on, that turning it off there gives each of them it is wanted in a copy of its own
  * (skills.ts anotherWay: a reader keeps what it reads); an opened row's line
- * (libraryHarnessSwitch) and a tool's tab (tabSwitch) say the same. Kept out, yet loading a copy Central Knot doesn't write there (a
- * take leaves his so: library.ts TAKE), its own or another tool's: said beside the switch, never as Off.
+ * (libraryHarnessSwitch) and a tool's tab (tabSwitch) say the same. When kept out with its own copy, the middle already says
+ * `Own copy`, so the switch face stays `Off` (keeping `running its own copy` in its label); kept out loading another way keeps
+ * `Another way` beside the switch. On an Off row, a tool with its own copy notes that its own copy is kept as a version first.
  */
 function toolSwitchWords(lib: LibraryPage, skill: ItemRow, item: LibraryItem, tool: Tool) {
   const name = nameOf(skill), where = names[tool], reading = skill.readBy?.[tool as HarnessId] ?? [];
   const also = reading.length ? `${readsIt(reading)} from there too` : '', readers = also && `${also}.`;
   const out = item.except.includes(tool as HarnessId);
-  if (!item.on) return { word: 'Off', readers, label: `${name} in ${where}: off${out ? ', kept out' : ''}. Click to turn it on in ${also ? `${where}; ${also}` : `${where} only`}.` };
+  if (!item.on) {
+    const ownCopy = harnessIs(skill, item, tool) === 'own-copy' ? ` ${where}’s own copy is kept as a version first.` : '';
+    return { word: 'Off', readers, label: `${name} in ${where}: off${out ? ', kept out' : ''}. Click to turn it on in ${also ? `${where}; ${also}` : `${where} only`}.${ownCopy}` };
+  }
   const loads = loadingIn(skill, item, [tool]);
   const runs = loads.own.length ? 'its own copy' : loads.another.length ? 'another way' : undefined;
   const plugin = !!pluginOf(skill.fromSource?.link ?? ''), now = out ? (plugin ? (runs ? `running ${runs}` : 'off') : `kept out${runs ? `, running ${runs}` : ''}`) : 'on';
@@ -4546,7 +4550,7 @@ function toolSwitchWords(lib: LibraryPage, skill: ItemRow, item: LibraryItem, to
   const given = keeps.length === 1 ? `Turning it off here gives ${keeps[0]} its own copy, so ${keeps[0]} keeps it.`
     : keeps.length ? `Turning it off here gives ${andList(keeps)} their own copies, so they keep it.` : '';
   const label = [`${name} in ${where}: ${now}.`, inHarnessDoes(where, out, lib.words.copy, plugin), readers, given].filter(Boolean).join(' ');
-  return { word: loads.own.length ? TOOL_STATE_WORDS['own-copy'] : loads.another.length ? TOOL_STATE_WORDS['another-way'] : out ? 'Off' : 'On', readers, label };
+  return { word: loads.another.length ? TOOL_STATE_WORDS['another-way'] : out ? 'Off' : 'On', readers, label };
 }
 
 /**
@@ -4644,7 +4648,6 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
   // Each tool's line, worked out before the head card, which says once what its lines offer or follow.
   const lines = tools.map(tool => [tool, detailToolLine(t, skill, tool, inFiles)] as const);
   const openCodeRendered = !inFiles && !t.tool && skill.kind === 'skills'
-    && isObservedOpenCodeReader(skill, item, 'opencode-cli')
     && lines.some(([tool, line]) => tool === 'opencode-cli' && line.viaFrom === 'claude-cli');
   const linkedPlugin = pluginOf(skill.fromSource?.link ?? ''), shared = inLibrary(itemOf(skill)) || canAdd(skill) ? lib.words.shared : undefined;
   // A row from a plugin (its link, or a line that is a plugin's): its lines in the plugin's columns, and its card says what they mean.
@@ -4653,7 +4656,11 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
   // Its own plugin's versions where its tools' differ, as a plugin's row's card says them.
   const linkedMarket = pluginMarketOf(skill.fromSource?.link ?? ''), versions = linkedPlugin && linkedMarket ? versionsNote(linkedPlugin, installsOf(linkedPlugin, linkedMarket)) : undefined;
   const notes = [...lines.flatMap(([, line]) => [line.ownNote, line.claudeNote, line.reachNote]), versions].filter((note): note is string => !!note);
-  if (routineOff && !plugin) notes.push(status);
+  const selectOpen = !inFiles && !t.tool && selecting();
+  if (status && ((routineOff && !plugin) || selectOpen)) notes.push(status);
+  // In Select mode, disabled tool switches hide saved keep-outs on Off rows; carry their names in In each tool (?).
+  const selectKeptOut = selectOpen && item && !item.on && !plugin ? tools.filter(tool => item.except.includes(tool as HarnessId)) : [];
+  if (selectKeptOut.length) notes.push(`Kept out of ${andList(selectKeptOut.map(tool => names[tool]))}.`);
   // On harness tabs, tabSwitch bypasses switchLabel: carry Off still-present and other-reader facts in In each tool (?).
   if (!inFiles && t.tool) notes.push(...offTabNotes(skill, itemOf(skill), tools));
   const headCard = plugin
@@ -4887,7 +4894,7 @@ function rowFilePanel(t: Table, row: ItemRow | PluginRow, bare: boolean, back?: 
   if (!t.tool) panel.className = `${panel.className} details-row-file`.trim();
   if (!isPluginRow(row) && libraryPages[row.kind].files && (inLibrary(itemOf(row)) || canAdd(row))) {
     const controls = panel.querySelector('.file-open-controls');
-    if (controls) controls.replaceChildren(smallAction('Open in Files', elId('files', row), () => openFiles(row.key), '.file-open-full'), ...controls.children);
+    if (controls) controls.replaceChildren(smallAction(t.view.openFile?.pinned ? 'Browse skill files' : 'Open in Files', elId('files', row), () => openFiles(row.key), '.file-open-full'), ...controls.children);
   }
   return panel;
 }

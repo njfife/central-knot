@@ -41,13 +41,13 @@ export interface OpenFile { id: string; token: string; file: string; copy?: { to
  * Where a file panel is drawn: the file open there (`view.openFile`), the tool whose copy it offers first (`tool`: a tool's tab's),
  * whether its panels begin with the item's name and say which version it is (`named`: a page's, pagePlace; versionWords),
  * whether a held item's mark opens only the version Central Knot stores (`storedOnly`: Harnesses' Manage question, no tool's
- * copy, chooser or path; its LeftOutTarget brings its own one tool's copy), what the place does as a file opens for an item (`opening`) and once one newly opened is read
- * (`reveal`). A table's say what a table does (matrix.ts fileHooks). `markOf`: the id of the mark its open file was opened at,
+ * copy, chooser or path; its LeftOutTarget brings its own one tool's copy), what the place does as a file opens for an item (`opening`),
+ * right after a newly opened file draws (`opened`), and once one newly opened is read (`reveal`). A table's say what a table does (matrix.ts fileHooks). `markOf`: the id of the mark its open file was opened at,
  * where it isn't the item's own (a page's).
  */
 export interface FilePlace {
   tool?: Tool; view: { openFile?: OpenFile }; named?: boolean; storedOnly?: boolean; embedded?: boolean;
-  opening?: (id: string, occurrenceId?: string) => void; reveal?: (id: string, occurrenceId?: string) => void; markOf?: (id: string) => string;
+  opening?: (id: string, occurrenceId?: string) => void; opened?: (id: string, occurrenceId?: string) => void; reveal?: (id: string, occurrenceId?: string) => void; markOf?: (id: string) => string;
 }
 
 
@@ -275,6 +275,7 @@ export function setFile(t: FilePlace, target?: FileTarget, asked?: string, refoc
   if (next) t.opening?.(next.id, next.occurrenceId);
   t.view.openFile = next;
   if (draw) rerender();
+  if (next && draw && (prev?.id !== next.id || prev?.occurrenceId !== next.occurrenceId)) t.opened?.(next.id, next.occurrenceId);
   if (!next && refocus && prev) document.getElementById(t.markOf?.(prev.id) ?? markId(prev.id, prev.occurrenceId))?.focus();
   if (!next) return;
   const load: Promise<PanelRead | null> = isRepo(target) ? readRepo(target, file)
