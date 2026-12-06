@@ -6555,7 +6555,7 @@ async function practiceFlow() {
   await a.click('#nav-plugins');
   if (!(await a.exists('#pfile-0-skills-triage'))) await a.click('#popen-0-issue-tracker');
   for (let tries = 0; tries < 30 && !/differs from the marketplace’s copy/.test(await claudeHas()); tries++) await wait(100);
-  same('a copy that differs at the same version says so, once, on its box’s hover, and offers Update', [/installed 2\.0\.0, which differs from the marketplace’s copy\./.test(await claudeHas()) && (await claudeHas()).split('differs from the marketplace’s copy').length === 2, await a.run(`document.querySelector('#pbox-0-issue-tracker-claude-cli')?.dataset.state`), await a.text('#pupdate-0-issue-tracker')], [true, 'outdated', 'Update in Claude Code']);
+  same('a copy that differs at the same version says so on the row’s update line and once on its box’s hover, and offers Update', [await claudeHas().then(has => { const [line, box] = has.split(' | '); return line === 'Claude Code differs from the marketplace’s copy' && /installed 2\.0\.0, which differs from the marketplace’s copy\./.test(box) && box.split('differs from the marketplace’s copy').length === 2; }), await a.run(`document.querySelector('#pbox-0-issue-tracker-claude-cli')?.dataset.state`), await a.text('#pupdate-0-issue-tracker')], [true, 'outdated', 'Update in Claude Code']);
   await a.click('#pupdate-0-issue-tracker');
   for (let tries = 0; tries < 30 && /differs from the marketplace’s copy/.test(await claudeHas()); tries++) await wait(100);
   const reinstallSaid = await announcementInSight();
