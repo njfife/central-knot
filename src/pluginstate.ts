@@ -1391,9 +1391,11 @@ const sameEntry = (entry: { plugin: string; source?: string }, plugin: string, s
 /**
  * A line's result (one per plugin per marketplace); `rest`: its Undo is what an Undo didn't finish (notUndone), Undo the rest; `at`:
  * where it was pressed; `bound`: drawn on a line only there, as it landed while he was elsewhere, or its run reached tools beside its
- * line's (a Library Off that took items placed alone elsewhere out), whose Undo stays where it was made.
+ * line's (a Library Off that took items placed alone elsewhere out), whose Undo stays where it was made. `lineWords`: what its line
+ * says where that differs from `words`, the header's, the status bar's and the announcement's (Put only's and its Undo's leave out the
+ * item, which its row names: "Put in Copilot CLI.").
  */
-export interface LineResult { aim: LineAim; at?: ActionPlace; bound?: true; words: string; next: string; reloads?: ReloadItem[]; failed: boolean; profileLine?: string; undo?: () => void; rest?: true; told?: Outcome }
+export interface LineResult { aim: LineAim; at?: ActionPlace; bound?: true; words: string; lineWords?: string; next: string; reloads?: ReloadItem[]; failed: boolean; profileLine?: string; undo?: () => void; rest?: true; told?: Outcome }
 let results: LineResult[] = [];
 /** The result a tool's line on an item shows now, if any (matrix.ts pluginLine, detailToolLine), qualified by marketplace (an absent target matches nothing). */
 export const resultOn = (tool: HarnessId, item: PartRef, from?: PluginTarget) => results.find(each => each.aim.tool === tool && samePart(each.aim.item, item)
@@ -1497,12 +1499,13 @@ async function runLine(click: LineClick): Promise<void> {
   // The tool's own words, without the "Not installed." its report leads with (plugins.ts install).
   const theirs = problem?.replace(/^Not (installed|uninstalled|put in|turned on|turned off)\.\s*/, '').replace(/\.$/, '');
   // A placement says what it put there and what it left, as its own report counts and names them (pluginlibrary.ts reportIn).
+  const placedOnly = !already && !problem && !!aim.only;
   const said = already
     ? (aim.act === 'keep-out'
       ? `${aim.plugin} was already off in ${where}${recordChanged ? '; Central Knot now keeps it out' : ''}.`
       : `${aim.plugin} was already in ${where}${recordChanged ? '; Central Knot now keeps it there' : ''}.`)
     : problem ? `${words.not} ${where}: ${theirs}.`
-    : aim.only ? `${aim.item.name}: put in ${where}.`
+    : placedOnly ? `${aim.item.name}: put in ${where}.`
     : aim.act === 'place' ? `${aim.plugin}: ${mine[0]!.report.message}`
     : aim.act === 'uninstall' ? (resultSentence(resultLines(mine, false), false) || `${aim.plugin}: wasn’t installed in ${where}.`)
     : `${aim.plugin}: ${words.done.toLowerCase()} in ${where}${aim.act === 'install' ? installedNow(aim) : also ? `, with its ${also}` : ''}.${aim.yours?.length ? ` ${yoursStay(aim.yours)}` : ''}`;
@@ -1520,7 +1523,8 @@ async function runLine(click: LineClick): Promise<void> {
   const notes = aim.act === 'install' ? mine.flatMap(step => (succeeded(step.report) ? step.report.notes ?? [] : [])) : [];
   const advice = reloadAdvice(settleReloads(pluginReloads(mine)), toolWays());
   const bound = reachedOthers(result.done, aim);
-  sayResult({ aim, ...(bound ? { bound } : {}), words: [said, kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'].filter(Boolean).join(' '),
+  const rest = [kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'];
+  sayResult({ aim, ...(bound ? { bound } : {}), words: [said, ...rest].filter(Boolean).join(' '), ...(placedOnly ? { lineWords: [`Put in ${where}.`, ...rest].filter(Boolean).join(' ') } : {}),
     next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem, ...(undoes ? { undo: () => void undoLine(aim, result.before ?? null, back, bound) } : {}) },
     click.at, mine, { checkProfile: did, before: atStart }, headerNote, revealed);
 }
@@ -1536,10 +1540,11 @@ async function runLine(click: LineClick): Promise<void> {
  * nowhere else (a catalog install's Undo); a line's result told there goes back to its own line, with its Undo.
  */
 function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string, revealed?: Promise<boolean>): void {
-  const stale = resultLines(done).filter(line => line.staleMarketplace), words = [result.words, ...staleMarketplaceNotes(stale)].filter(Boolean).join(' ');
+  const stale = resultLines(done).filter(line => line.staleMarketplace), notes = staleMarketplaceNotes(stale), words = [result.words, ...notes].filter(Boolean).join(' ');
   const profileLine = check.checkProfile === false ? undefined : profileUseLine(check.before);
   const here = atPlace(at);
-  const stored: LineResult = { ...result, at, ...(here ? {} : { bound: true as const }), words, ...(profileLine ? { profileLine } : {}) };
+  const stored: LineResult = { ...result, at, ...(here ? {} : { bound: true as const }), words, ...(result.lineWords ? { lineWords: [result.lineWords, ...notes].filter(Boolean).join(' ') } : {}),
+    ...(profileLine ? { profileLine } : {}) };
   results = [...results.filter(each => !samePluginTarget(each.aim, result.aim)), stored];
   rerender();
   const drawn = here ? document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(result.aim))}"]`) : null;
@@ -1604,14 +1609,16 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wa
   const worked = !result.stopped && result.done.every(step => succeeded(step.report)), where = toolNames[aim.tool];
   // An Undo with no step to run put only the record back (a click that ran nothing); one of Put only names its item, as its act did.
   const failures = resultLines(result.done, true).filter(line => !line.ok).map(line => line.text);
-  const words = result.stopped ?? (aim.only && worked && result.done.length ? `Undone: ${aim.item.name} is out of ${where} again.`
+  const outOnly = !!aim.only && worked && result.done.length > 0;
+  const words = result.stopped ?? (outOnly ? `Undone: ${aim.item.name} is out of ${where} again.`
     : back.length ? resultSentence(resultLines(result.done, true), true) || (failures.length ? '' : 'Nothing changed.')
     : `Undone: Central Knot keeps ${aim.plugin} ${aim.act === 'keep-out' ? 'in' : 'out of'} ${where} again.`);
   const did = result.done.some(step => succeeded(step.report)) || (!result.stopped && !back.length), left = back.length ? notUndone(back, result.done) : [];
   const stays = aim.act === 'install' && result.done.some(step => step.tool === aim.tool && step.report.outcome === 'uninstalled') ? 'The marketplace stays added there.' : '';
   const advice = reloadAdvice(settleReloads(pluginReloads(result.done)), toolWays());
   const bound = wasBound ?? reachedOthers(result.done, aim);
-  sayResult({ aim, ...(bound ? { bound } : {}), words: [words, stays, ...failures].filter(Boolean).join(' '), next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !worked,
+  sayResult({ aim, ...(bound ? { bound } : {}), words: [words, stays, ...failures].filter(Boolean).join(' '), ...(outOnly ? { lineWords: [`Undone: out of ${where} again.`, stays, ...failures].filter(Boolean).join(' ') } : {}),
+    next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !worked,
     ...(left.length ? { undo: () => void undoLine(aim, before, left, bound), rest: true as const } : {}) }, at, result.done, { checkProfile: did });
 });
 

@@ -557,7 +557,7 @@ test('An Off row offers one tool only: rowClicks.onOnly keeps every other tool o
   assert.equal(statusLine.length, 3, 'statusLine keeps only row, item, tools (optional everything=false; no dead _leftOut)');
   assert.deepEqual([switchLabel(row({}), offAll, six), switchLabel(row({}), offTwo, six), switchLabel(row({}), offOne, six), switchLabel(row({}), offNone, six)], [
     'reviewer: off, in Central Knot only. Click to put it in each tool that can take it.',
-    'reviewer: off, in Central Knot only. Click to put it back in 4 of 6 tools.',
+    'reviewer: off, in Central Knot only. Click to put it back in Claude Code, Copilot CLI, OpenCode and Antigravity.',
     'reviewer: off, in Central Knot only. Click to put it back in Claude Code.',
     'reviewer: off, in Central Knot only. Click to turn it on (kept out of every tool).',
   ]);
@@ -1116,7 +1116,7 @@ test('W13: placeTag emits "On in Claude Code · also read by OpenCode" under str
   assert.equal(showsPlaceTag('away', blocked, undefined, tools), true);
 });
 
-test('takenIn names active and awaiting folder readers from refreshed row facts and falls back for other ways; pluginToolsCard describes item-only switches and following conditionally', () => {
+test('takenIn names active and awaiting folder readers from refreshed row facts and falls back for other ways; an opened row’s place tag keeps its count', () => {
   const skills = sentences(libraryWords.skills);
   const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
   const activeReader: LibraryRow = { key: 'style-check', readsFrom: { 'opencode-cli': 'claude-cli' }, anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' } };
@@ -1128,25 +1128,6 @@ test('takenIn names active and awaiting folder readers from refreshed row facts 
   const sharedOther: LibraryRow = { key: 'notes', anotherWay: { 'copilot-cli': 'Copilot CLI also reads a copy at ~/.agents/skills.' } };
   assert.equal(skills.said.takenIn('notes', ['claude-cli'], six, undefined, ['copilot-cli'], sharedOther),
     'notes is in Central Knot now, and on in Claude Code; Copilot CLI has it another way.');
-
-  assert.equal(pluginToolsCard(undefined, { itemOnly: true, follows: 'release-helper' }),
-    'A switch here puts only this item in that tool; the copy follows release-helper’s updates. Hooks and commands come only with the whole plugin.');
-  assert.equal(pluginToolsCard(undefined, { itemOnly: true, itemSwitch: true, follows: 'release-helper' }),
-    'A switch here turns only this item on or off, or puts only this item in that tool; copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
-  assert.equal(pluginToolsCard(undefined, { itemSwitch: true, follows: 'release-helper' }),
-    'A switch here turns only this item on or off in that tool. Copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
-  assert.equal(pluginToolsCard(undefined, { itemSwitch: true }),
-    'A switch here turns only this item on or off in that tool. Hooks and commands come only with the whole plugin.');
-  assert.equal(pluginToolsCard(undefined, { follows: 'release-helper' }),
-    'Copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
-  assert.equal(pluginToolsCard(undefined),
-    'Hooks and commands come only with the whole plugin.');
-  assert.equal(pluginToolsCard(libraryWords.skills.shared, { itemOnly: true, itemSwitch: true, follows: 'release-helper', notes: ['Claude Code loads plugins whole: uninstall it to place just this skill here.'] }),
-    `${libraryWords.skills.shared} A switch here turns only this item on or off, or puts only this item in that tool; copies placed here follow release-helper’s updates, and a change you make to it here makes it your own. Hooks and commands come only with the whole plugin. Claude Code loads plugins whole: uninstall it to place just this skill here.`);
-  assert.equal(pluginToolsCard(libraryWords.skills.shared, { itemOnly: true, follows: 'release-helper' }),
-    `${libraryWords.skills.shared} A switch here puts only this item in that tool; the copy follows release-helper’s updates, and a change you make to it here makes it your own. Hooks and commands come only with the whole plugin.`);
-  assert.equal(pluginToolsCard(libraryWords.skills.shared, { itemSwitch: true, follows: 'release-helper' }),
-    `${libraryWords.skills.shared} A switch here turns only this item on or off in that tool. Copies placed here follow release-helper’s updates; a change you make to it here makes it your own. Hooks and commands come only with the whole plugin.`);
 
   // Opened row's placeTag keeps "in N of M tools" and full tooltip, omitting the tool list already shown on the lines below.
   const partialRow: LibraryRow = {
@@ -1162,29 +1143,6 @@ test('takenIn names active and awaiting folder readers from refreshed row facts 
   assert.equal(openedTag.title, closedTag.title);
 });
 
-test('W16 last list (Item 2): switch-scope pluginToolsCard leads with bare-name or whole-plugin switch notes and uses turns on or off wording', () => {
-  assert.equal(pluginToolsCard(undefined, { itemSwitch: true }),
-    'A switch here turns only this item on or off in that tool. Hooks and commands come only with the whole plugin.');
-  assert.equal(pluginToolsCard(undefined, { itemOnly: true, itemSwitch: true, follows: 'release-helper' }),
-    'A switch here turns only this item on or off, or puts only this item in that tool; copies placed here follow release-helper’s updates. Hooks and commands come only with the whole plugin.');
-  assert.equal(
-    (pluginToolsCard as (shared?: string, opts?: Record<string, unknown>) => string)(undefined, {
-      itemOnly: true,
-      follows: 'shared-docs',
-      switchNotes: ['Copilot CLI goes by the name, so any other server named “docs” there goes off too.'],
-    }),
-    'Copilot CLI goes by the name, so any other server named “docs” there goes off too. Other switches here put only this item in that tool; copies placed here follow shared-docs’s updates. Hooks and commands come only with the whole plugin.',
-  );
-  assert.equal(
-    (pluginToolsCard as (shared?: string, opts?: Record<string, unknown>) => string)(undefined, {
-      itemOnly: true,
-      follows: 'solo-kit',
-      switchNotes: ['Claude Code’s switch turns the whole plugin solo-kit off, with its 1 command.'],
-    }),
-    'Claude Code’s switch turns the whole plugin solo-kit off, with its 1 command. Other switches here put only this item in that tool; copies placed here follow solo-kit’s updates. Hooks and commands come only with the whole plugin.',
-  );
-});
-
 test('W16 last list (Item 4): switchLabel omits below while opened-row statusLine keeps below', () => {
   const offAll = item({ on: false, applied: {} });
   assert.equal(statusLine(row({}, {}, offAll), offAll, tools), 'On puts it in each tool below that can take it.');
@@ -1196,4 +1154,38 @@ test('W16 last list (Item 4): switchLabel omits below while opened-row statusLin
 test('W16 last list (Item 5): PLUGIN_FOLLOWS matches In each tool card after Put only in any tool', () => {
   assert.equal(PLUGIN_FOLLOWS, 'Copies placed here follow the plugin’s updates; a change you make to it here makes it your own, no longer the plugin’s.');
   assert.equal(fromSourceWords({ link: 'plugin:release-helper@team' }).tag?.title, PLUGIN_FOLLOWS);
+});
+
+test('An Off item’s switch names each tool its On puts it back in, only those that can take it: none that can’t, none whose plugin brings it there', () => {
+  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const off = (except: string[]) => item({ on: false, except: except as HarnessId[], applied: {} });
+  // From release-helper, placed alone in Copilot CLI, kept out of Claude Code, Codex and OpenCode: Copilot CLI, Pi and Antigravity.
+  const fromPlugin = off(['claude-cli', 'codex-cli', 'opencode-cli']);
+  assert.match(switchLabel(row({}, { fromSource: { link: 'plugin:release-helper@team' }, aloneIn: ['copilot-cli'] }, fromPlugin), fromPlugin, six),
+    / Click to put it back in Copilot CLI, Pi and Antigravity\.$/);
+  // Not placed alone in Copilot CLI: the plugin brings it there, so On doesn't; Codex can't take it: not named either.
+  assert.match(switchLabel(row({}, { fromSource: { link: 'plugin:release-helper@team' } }, fromPlugin), fromPlugin, six), / Click to put it back in Pi and Antigravity\.$/);
+  const ownOff = off(['claude-cli']);
+  assert.match(switchLabel(row({}, { cannot: { 'codex-cli': 'Codex can’t read it.' } }, ownOff), ownOff, six), / Click to put it back in Copilot CLI, Pi, OpenCode and Antigravity\.$/);
+  // One tool, and every tool, as before; the opened row's status line keeps its count.
+  const one = off(['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']);
+  assert.match(switchLabel(row({}, {}, one), one, six), / Click to put it back in Claude Code\.$/);
+  assert.match(switchLabel(row({}, {}, off([])), off([]), six), / Click to put it in each tool that can take it\.$/);
+  assert.equal(statusLine(row({}, {}, fromPlugin), fromPlugin, six), 'On puts it back in 3 of 6 tools.');
+});
+
+test('A plugin item’s In each tool (?) card: one paragraph for each column, With plugin where a line shows it, then its notes, each once', () => {
+  assert.deepEqual(pluginToolsCard('release-helper', { item: 'release-notes', kind: 'skill', noPlugins: ['Pi', 'OpenCode', 'Antigravity'], withPlugin: true }), [
+    'Whole plugin: a ticked box means release-helper is in that tool and on (in Pi, OpenCode and Antigravity: its items are there, following it). Tick installs it or puts its items there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.',
+    'This skill: the switch puts only release-notes in that tool or takes it out; a copy put in alone follows release-helper’s updates, and a change you make to it there makes it your own.',
+    'With plugin: that tool loads it only with the whole plugin.',
+  ]);
+  // Every tool takes plugins: no parenthesis, and a tick only installs; a Library row's shared sentence leads; notes after, each once.
+  assert.deepEqual(pluginToolsCard('tracker', { item: 'jira', kind: 'server', noPlugins: [], shared: 'Shared.', switchNotes: ['By name.'], notes: ['Whole.', 'Whole.'] }), [
+    'Shared.',
+    'Whole plugin: a ticked box means tracker is in that tool and on. Tick installs it there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.',
+    'This server: the switch puts only jira in that tool or takes it out; a copy put in alone follows tracker’s updates, and a change you make to it there makes it your own.',
+    'By name.',
+    'Whole.',
+  ]);
 });

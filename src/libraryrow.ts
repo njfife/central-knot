@@ -21,7 +21,7 @@
 // never something of its own.
 import { originWords, theVersion, wantedIn, type LibraryItem, type Plan, type TakeInAnswer, type Version, type VersionChange } from './library.ts';
 import { clockTimesApart, dayAndTime } from './model.ts';
-import { agentsKeptIn } from './presence.ts';
+import { agentsKeptIn, takesPlugins } from './presence.ts';
 import { linkLabel, pluginOf } from './sourcelink.ts';
 import type { Change, HarnessId, ItemNotice, LibraryFacts, PluginItemNotice, TakenInNotice } from './types.ts';
 import { andList, andParts, byToolOrder, deletedIn, harnessIds, kindNouns, pageNames, readsIt, sentence, toolName, toolsPhrase } from './words.ts';
@@ -142,24 +142,22 @@ export interface LibraryRow {
   aloneIn?: readonly string[];
 }
 
-/** How a plugin's placed item follows its plugin: one home for its row tag (fromSourceWords) and In each tool (?) (pluginToolsCard). */
+/** How a plugin's placed item follows its plugin, on its row tag's hover (fromSourceWords); In each tool (?) says it of the This <kind> switch (pluginToolsCard). */
 export const PLUGIN_FOLLOWS = 'Copies placed here follow the plugin’s updates; a change you make to it here makes it your own, no longer the plugin’s.';
 /**
- * The card behind In each tool (?) when a plugin supplies the row: plugin-only (`shared` omitted) or plugin-linked (`shared` first),
- * saying what each kind of switch on the row does (special-scope `switchNotes` first, then single-item / placement switches),
- * whether placed copies follow updates, that hooks and commands come only with the whole plugin, and any row notes.
+ * The card behind In each tool (?) when a plugin supplies the row (matrix.ts details and pluginDetails), in short paragraphs: what its
+ * Whole plugin box means and does (`noPlugins`: the home's tools that take no plugins, where a tick puts its items), what its This
+ * <kind> switch does (`kind`: the column's word), and, where a line shows it (`withPlugin`), what With plugin means; a library row's
+ * `shared` sentence first, then the row's special-scope `switchNotes` and other `notes`, each once.
  */
-export function pluginToolsCard(shared?: string, opts: { itemOnly?: boolean; itemSwitch?: boolean; follows?: string; switchNotes?: readonly string[]; notes?: readonly string[] } = {}): string {
-  const { itemOnly = false, itemSwitch = false, follows, switchNotes = [], notes = [] } = opts;
-  const subj = switchNotes.length ? 'Other switches here' : 'A switch here', more = switchNotes.length > 0;
-  const sw = itemOnly && itemSwitch ? `${subj} ${more ? 'turn' : 'turns'} only this item on or off, or ${more ? 'put' : 'puts'} only this item in that tool`
-    : itemOnly ? `${subj} ${more ? 'put' : 'puts'} only this item in that tool`
-    : itemSwitch ? `${subj} ${more ? 'turn' : 'turns'} only this item on or off in that tool.` : '';
-  const tail = follows ? `Copies placed here follow ${follows}’s updates${shared ? '; a change you make to it here makes it your own' : ''}.` : '';
-  const lead = itemOnly && follows
-    ? `${sw}; ${itemSwitch || more ? 'copies placed here follow' : 'the copy follows'} ${follows}’s updates${shared ? ', and a change you make to it here makes it your own' : ''}.`
-    : [sw ? (sw.endsWith('.') ? sw : `${sw}.`) : '', tail].filter(Boolean).join(' ');
-  return [shared, ...switchNotes, lead, 'Hooks and commands come only with the whole plugin.', ...notes].filter(Boolean).join(' ');
+export function pluginToolsCard(plugin: string, about: { item: string; kind: string; noPlugins: readonly string[]; withPlugin?: boolean; shared?: string;
+  switchNotes?: readonly string[]; notes?: readonly string[] }): string[] {
+  const { item, kind, noPlugins, withPlugin, shared, switchNotes = [], notes = [] } = about;
+  const there = noPlugins.length ? ` (in ${andList([...noPlugins])}: its items are there, following it)` : '';
+  const whole = `Whole plugin: a ticked box means ${plugin} is in that tool and on${there}. Tick installs it${noPlugins.length ? ' or puts its items' : ''} there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.`;
+  const alone = `This ${kind}: the switch puts only ${item} in that tool or takes it out; a copy put in alone follows ${plugin}’s updates, and a change you make to it there makes it your own.`;
+  const lines = [shared ?? '', whole, alone, withPlugin ? 'With plugin: that tool loads it only with the whole plugin.' : '', ...switchNotes, ...notes].filter(Boolean);
+  return lines.filter((line, at) => lines.indexOf(line) === at);
 }
 
 /**
@@ -167,11 +165,11 @@ export function pluginToolsCard(shared?: string, opts: { itemOnly?: boolean; ite
  * changed here, or a tool's copy unreadable: library.ts changedHere), or once the source removed it (`removed`: library.ts
  * REMOVED AT ITS SOURCE), the tag after its name; and the opened row's line, written around its link to Sources (`before`, the
  * link, `after`), which also says when nothing waits yet but the next change would (`nextWaits`: edited here, an older version
- * made current, or a Merge's result). A plugin's item has no link there: its plugin's strip on the opened row has its page (matrix.ts pluginStrip).
+ * made current, or a Merge's result). A plugin's item has no link there: its plugin's tag on the opened row opens its page (matrix.ts sourceTag).
  */
 export function fromSourceWords(from: NonNullable<LibraryFacts['fromSource']>): { tag?: { text: string; title: string }; before: string; after: string; page?: 'sources' } {
   const label = linkLabel(from.link);
-  // An item a plugin brought (library.ts A PLUGIN): its tag and In each tool (?) card share PLUGIN_FOLLOWS / pluginToolsCard (no standing paragraph).
+  // An item a plugin brought (library.ts A PLUGIN): its tag says PLUGIN_FOLLOWS (no standing paragraph; In each tool (?) says the rest: pluginToolsCard).
   if (pluginOf(from.link)) return { tag: { text: `from ${label}`, title: PLUGIN_FOLLOWS }, before: '', after: '' };
   if (from.removed) {
     const off = `${label} no longer has it: it is Off, and no longer from that source. Turn it on to use it again`;
@@ -563,13 +561,19 @@ const harnessesWhere = (row: LibraryRow, item: LibraryItem | undefined, tools: r
 /** The home's harnesses whose mark says they have a copy of their own, which Central Knot didn't put there (`own-copy`). */
 export const ownCopies = (row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[]) => harnessesWhere(row, item, tools, 'own-copy');
 
-/** Where turning an Off item On puts it back, given its kept-out tools, for statusLine and switchLabel. */
-function offOnWords(item: LibraryItem | undefined, tools: readonly string[], forSwitch: boolean, ownClause = ''): string {
+/**
+ * Where turning an Off item On puts it back, given its kept-out tools, for statusLine and switchLabel. The switch names those tools
+ * (`row`): only those On gives a copy, not one that can't take it (`cannot`), nor, for an item from a plugin, one that takes plugins
+ * it isn't placed alone in, where the plugin brings it (library.ts A PLUGIN).
+ */
+function offOnWords(item: LibraryItem | undefined, tools: readonly string[], forSwitch: boolean, ownClause = '', row?: LibraryRow): string {
   const back = tools.filter(tool => !item?.except.includes(tool as HarnessId));
   if (back.length === tools.length) return forSwitch ? `Click to put it in each tool that can take it${ownClause}.` : 'On puts it in each tool below that can take it.';
   if (!back.length) return forSwitch ? 'Click to turn it on (kept out of every tool).' : 'Kept out of every tool; turn on in a tool below.';
-  const place = back.length === 1 ? toolName(back[0]!) : `${back.length} of ${tools.length} tools`;
-  return forSwitch ? `Click to put it back in ${place}${ownClause}.` : `On puts it back in ${place}${back.length === 1 ? ' only' : ''}.`;
+  if (!forSwitch) return `On puts it back in ${back.length === 1 ? `${toolName(back[0]!)} only` : `${back.length} of ${tools.length} tools`}.`;
+  const viaPlugin = (tool: string) => !!pluginOf(row?.fromSource?.link ?? '') && takesPlugins(tool as HarnessId) && !row?.aloneIn?.includes(tool);
+  const goes = back.filter(tool => !row?.cannot?.[tool] && !viaPlugin(tool));
+  return goes.length ? `Click to put it back in ${andList(goes.map(toolName))}${ownClause}.` : `Click to turn it on${ownClause}.`;
 }
 
 /**
@@ -610,7 +614,7 @@ export function switchLabel(row: LibraryRow, item: LibraryItem | undefined, tool
   const own = ownCopies(row, item, tools).filter(tool => !item?.except.includes(tool as HarnessId));
   const kept = own.length === 1 ? 'has a copy of its own, which is' : 'have copies of their own, which are';
   const ownClause = own.length ? `; ${named(own, tools)} ${kept} kept as versions first` : '';
-  return `${name}: off, ${offPlace(row, item, tools, leftOut)}. ${offOnWords(item, tools, true, ownClause)}`;
+  return `${name}: off, ${offPlace(row, item, tools, leftOut)}. ${offOnWords(item, tools, true, ownClause, row)}`;
 }
 
 /**
