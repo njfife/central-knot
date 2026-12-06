@@ -2653,8 +2653,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .details.details-grid .details-tool-head { grid-template-columns: minmax(0, 1fr) auto; }
   .details.details-grid .details-tool-head > .details-tool-says { grid-row: 2; grid-column: 1 / -1; }
   .details.details-grid .details-tool-head > .details-tool-says:has(> .details-tool-line:empty):not(:has(> :not(.details-tool-line))) { display: none; }
-  .details.details-grid .details-tools-plugin .details-tool-head { grid-template-columns: minmax(0, 1fr) 0 148px 116px; }
+  .details.details-grid .details-tools-plugin .details-tool-head { grid-template-columns: minmax(0, 1fr) 0 120px 96px; }
 }
+/* There (the dock's pane) the heads take the cells' narrower widths too: measured on the details, as wide as the lines' pane. */
+.details.details-grid:has(> .details-tools-plugin) { container: plugin-lines / inline-size; }
+@container plugin-lines (max-width: 440px) { .details.details-grid .details-tools-head-cols { grid-template-columns: minmax(0, 1fr) 120px 96px; } }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 5px 8px; }
 .details-tool > .uninstall-ask > .band-text { flex: 1 1 280px; overflow-wrap: anywhere; }

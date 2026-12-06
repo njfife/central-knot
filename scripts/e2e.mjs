@@ -35397,6 +35397,7 @@ async function pluginAloneFlow() {
       tinted: bgs.length === 1 && bgs[0] !== 'rgba(0, 0, 0, 0)' && bgs[0] !== surfaceBg,
       tintToEdge: items.length > 0 && items.every(el => { const st = getComputedStyle(el); return st.boxShadow.includes(st.backgroundColor) && st.boxShadow.includes('12px 0px 0px'); }),
       clearBg: bgs.length === 1 && bgs[0] === 'rgba(0, 0, 0, 0)',
+      labelsWhole: [...(tools?.querySelectorAll('.details-tool-label') ?? [])].every(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height <= 22),
     };
   })()`);
   const cols860 = await pluginColsCheck('860');
@@ -35421,8 +35422,8 @@ async function pluginAloneFlow() {
   // In the <= 440px narrow dock (1316×822 rail), the two cells keep their columns under their heads, hairlines and tint.
   await a.click('#sidebar-toggle');
   const colsDock = await pluginColsCheck('dock');
-  same('in <= 440px dock, the two cells keep their columns under their heads, with their hairlines and tint',
-    [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders, colsDock.tinted, await a.run(CUT_OFF)], [true, 'Whole plugin · This skill', true, ['1px'], true, []]);
+  same('in <= 440px dock, the two cells keep their columns under their heads, with their hairlines and tint, and each tool’s name whole on one line',
+    [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders, colsDock.tinted, colsDock.labelsWhole, await a.run(CUT_OFF)], [true, 'Whole plugin · This skill', true, ['1px'], true, true, []]);
   await a.click('#sidebar-toggle');
   await fullSize(a);
   await openedRowShots(a, 'alone-copilot-before');
