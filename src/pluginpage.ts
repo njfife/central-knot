@@ -11,9 +11,11 @@
 // nothing to act on goes to the status bar (pluginspage.ts runLine, app.ts saidInStatusBar); Update and native item switches
 // under Items act at once (pluginstate.ts applyPluginOps). Skills, Agents and MCP servers share one full-width sticky item
 // grid (.plugin-grid; plugincell.ts cellLook decides every cell), with Its items (itemsSection) as the compact fallback when
-// detail is unavailable or residual lines aren't matched below: a linked item's switch and Use the plugin's copy on the row's
-// line are the Library row's own act (matrix.ts flipInHarness → libraryrow.ts rowClicks.inHarness), checked again by stillLinked
+// detail is unavailable or residual lines aren't matched below: a linked item's switch and a clash's Replace <Tool>'s copy on the
+// row's line are the Library row's own act (matrix.ts flipInHarness → libraryrow.ts rowClicks.inHarness), checked again by stillLinked
 // (itemCells → libraryrow.ts toolSwitch), while an unlinked/Off pre-install switch runs single-item placement (pluginstate.ts turnPlugin(..., only)).
+// A cell that is a word or a dash is a mark whose card says why (renderCell); the row's (i) is only for its switches that can't be
+// pressed. Each name of his is said once (yoursOnRows): on its row where the grid has one, else in the strip under the plugin's row.
 // Page-local UI state lives here while that plugin's page is drawn (cleared by afterPluginPageDrawn / plugin change):
 // fold state (shownFolds, drawnPlugin), open-preview resize tracking (lastOpenedFileId, lastPreviewBox, previewRaf),
 // and unified copy-selector coordination on the single pluginFiles place (unifiedCopyToggle, mapping open unified
@@ -165,7 +167,7 @@ function toolFact({ view, entry, plugin, marketIndex, compareTo }: PageCtx, page
  * to the strip under the row, `question`). What the cell doesn't say (why none of its items is on, why its box can't act, what it
  * has, shared-folder clashes, the desktop app its commands run through) ends its box's hover; where its box can't be pressed (its
  * effective verdict's `off`, pluginparts.ts boxVerdict), the row's (i) says it instead, led by the tool's name (`why`), its version
- * too, since a box that can't be pressed takes no keyboard focus. Each name of his goes to the strip (`yours`).
+ * too, since a box that can't be pressed takes no keyboard focus.
  */
 function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: Components) {
   const { view, entry, plugin, marketIndex, compareTo } = ctx;
@@ -204,7 +206,6 @@ function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: 
       uninstall ?? (question ? h('span.plugin-uninstall.plugin-uninstall-slot', { 'aria-hidden': 'true' }, 'Uninstall…') : null)),
     why: off && notes ? toolSaid(tool, notes) : undefined,
     off,
-    yours: yourLines(view, entry, plugin, tool, yours, marketIndex),
     question,
   };
 }
@@ -238,7 +239,7 @@ function leadLines(entry: MarketplaceView, plugin: PluginView, offered: string |
  * draws (`tools`). The row, a group named by the plugin's name: its lead (leadLines, with the plugin's switch: pluginparts.ts
  * pluginSwitch, or Add; then what is behind with Update, pluginparts.ts updateLine), a cell per tool in the head's slots
  * (wholeCell), and at its end an (i) only where a box can't be pressed or the home can't be changed.
- * The strip, only what is present: the click's note, the page's hints, each name of his with Use the plugin's (yourLines), and
+ * The strip, only what is present: the click's note, the page's hints, each name of his with no row in the grid (yourLines), and
  * the one open Uninstall question. Null where an instructions-only plugin is installed nowhere with nothing to say; with nothing
  * installed but something to say, the row has no switch and no cells. `compareTo` and `updates`: PageCtx's.
  */
@@ -254,7 +255,6 @@ function wholeRow(ctx: PageCtx, pageKey: string, components?: Components): { lea
   const note = clickNote(entry, plugin.name);
   if (suppressBoxes && !updates.length && !note && !notIncluded && !waiting.length) return null;
   const cells = suppressBoxes ? [] : view.tools.map(tool => wholeCell(ctx, pageKey, tool, components));
-  const offersTake = view.tools.some(tool => (entry.items?.[plugin.name]?.yours?.[tool] ?? []).some(usable));
   const behind = updateLine(view, entry, plugin, compareTo, updates, `pupdate-${marketIndex}-${plugin.name}`);
   const row = h('div.plugin-whole-row', { role: 'group', 'aria-labelledby': TITLE_ID, 'data-info-block': true },
     h('div.plugin-lead', {},
@@ -271,8 +271,7 @@ function wholeRow(ctx: PageCtx, pageKey: string, components?: Components): { lea
     waiting.length ? h('p.plugin-whole-hint', { id: 'plugin-parts-waiting' }, waitingWords(view, entry, plugin.name, waiting)) : null,
     // A plugin of instruction files alone: ticking a box would install files no tool reads.
     onlyIns ? h('p.plugin-whole-hint', { id: 'plugin-only-instructions' }, ONLY_INSTRUCTIONS) : null,
-    ...cells.flatMap(cell => cell.yours),
-    offersTake ? h('p.plugin-whole-hint', {}, 'Using the plugin’s keeps yours as a version, and your other tools keep their copies.') : null,
+    ...(cells.length ? view.tools.flatMap(tool => yourLines(ctx, tool)) : []),
     cells.find(cell => cell.question)?.question ?? null,
   ].filter((el): el is HTMLElement => !!el);
   return { lead: [row, ...(strip.length ? [h('div.plugin-whole-strip', {}, ...strip)] : [])], tools: cells.length ? view.tools : [] };
@@ -421,15 +420,53 @@ const clashLines = (plugin: PluginView, tool: HarnessId, shared: PluginItemClash
 
 /** Whether Use the plugin's is offered for a name of his: not the same as the plugin's, and its take can land there. */
 const usable = (name: YourName) => !name.same && !name.held;
+
 /**
- * Each name of his in a tool (pluginstatus.ts yourSaid), led by the tool's name, with Use the plugin's beside it where its take can
- * land there (pluginstate.ts usePlugins); the strip under the Whole plugin row draws them and says once what a take keeps (wholeRow).
+ * Each row of the item grid by its matched Library line (`kind:key`), with each name of his (PluginItemsView yours) of that kind and
+ * key, by tool: said on that row (groupColumns, renderCell). A name with no such row, or whose only row is a fallback Its items row
+ * (it has no cell for it), stays in the strip under the plugin's row (yourLines). Worked out once per draw (pluginPage).
  */
-function yourLines(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, yours: YourName[], marketIndex: number) {
-  const title = (name: YourName) => `Put the plugin’s ${name.name} in ${names[tool]} in place of yours. Undo gives yours back.`;
-  const use = (name: YourName) => button({ size: 'small', label: `Use the plugin’s ${name.name}`, id: `ptake-${marketIndex}-${plugin.name}-${tool}-${name.kind}-${name.key}`,
-    disabled: acting() || !view.canWrite, attrs: { title: title(name) }, onclick: () => void usePlugins(entry, plugin.name, tool, name) });
-  return yours.map(name => h('p.plugin-whole-yours', { 'data-tool': tool }, toolSaid(tool, yourSaid(name, tool)), usable(name) ? use(name) : null));
+function yoursOnRows(entry: MarketplaceView, plugin: string, matched: Record<ItemKind, Map<FilePart, MatchedPart>>) {
+  const rows = new Map((['skill', 'agent', 'mcp'] as const).flatMap(kind =>
+    [...matched[kind].values()].flatMap(row => (row.line ? [[`${kind}:${row.line.key}`, {} as Partial<Record<HarnessId, YourName>>] as const] : []))));
+  for (const [tool, yours] of Object.entries(entry.items?.[plugin]?.yours ?? {}) as [HarnessId, YourName[]][]) {
+    for (const name of yours) { const onRow = rows.get(`${name.kind}:${name.key}`); if (onRow) onRow[tool] = name; }
+  }
+  return rows;
+}
+
+/** What taking the plugin's copy does, on its hover and to a screen reader, wherever it is drawn (its row or the strip). */
+const takeSaid = (name: YourName, tool: HarnessId) => (name.hasCopy
+  ? `Puts the plugin’s ${name.name} in ${names[tool]} in place of yours. Yours is kept as a version, your other tools keep theirs, and Undo gives yours back.`
+  : `Puts the plugin’s ${name.name} in ${names[tool]}. Your Library copy is kept as a version, your other tools keep theirs, and Undo gives yours back.`);
+
+/**
+ * Take button for a name of his in `tool` (`#ptake-…`, pluginstate.ts usePlugins): `look` and `label` as its place draws it,
+ * `named` its accessible name where the label leaves out the item's.
+ */
+function takeButton({ view, entry, plugin, marketIndex }: PageCtx, tool: HarnessId, name: YourName,
+  look: Pick<Parameters<typeof button>[0], 'variant' | 'size'>, label: string, named?: string) {
+  const tip = takeSaid(name, tool);
+  return button({ ...look, label, name: named, id: `ptake-${marketIndex}-${plugin.name}-${tool}-${name.kind}-${name.key}`, disabled: acting() || !view.canWrite,
+    attrs: { title: tip, 'aria-description': tip }, onclick: () => void usePlugins(entry, plugin.name, tool, name) });
+}
+
+/**
+ * Each name of his in a tool with no row in the grid (PageCtx yours), for the strip under the plugin's row: one he keeps (naming
+ * the tool where `hasCopy` confirms a local copy, else the Library), with its take button where it can land there; one the same as the
+ * plugin's; else, its take held, yourSaid led by the tool.
+ */
+function yourLines(ctx: PageCtx, tool: HarnessId) {
+  const where = names[tool], strip = (ctx.entry.items?.[ctx.plugin.name]?.yours?.[tool] ?? []).filter(name => !ctx.yours.has(`${name.kind}:${name.key}`));
+  return strip.map(name => {
+    const local = !!name.hasCopy;
+    return h('p.plugin-whole-yours', { 'data-tool': tool },
+      usable(name) ? [
+        `${local ? `In ${where}` : 'In the Library'}, you keep your own ${name.name}.`,
+        takeButton(ctx, tool, name, { size: 'small' }, local ? `Replace yours with the plugin’s ${name.name}` : `Use the plugin’s ${name.name} in ${where}`),
+      ]
+        : name.same ? `${local ? `In ${where}` : 'In the Library'}, ${yourSaid(name, tool)}` : toolSaid(tool, yourSaid(name, tool)));
+  });
 }
 
 /** A plugin's page as one file panel place (filepanel.ts pagePlace): unified rows embed Library copy inside `.plugin-file`; fallback Its items rows open under their row. */
@@ -494,6 +531,8 @@ interface PageCtx {
   updates: PluginOp[];
   /** Whole plugin box state computed once per tool per draw (never repeating plugin file comparisons per cell). */
   boxes: Partial<Record<HarnessId, DrawnBox>>;
+  /** Each name of his on its row in the item grid, by the row's `kind:key`, then tool; the rest are in the strip (yoursOnRows, once per draw). */
+  yours: ReturnType<typeof yoursOnRows>;
 }
 
 interface MatchedPart { part: FilePart; offered?: OfferedPart; key?: string; isOffered: boolean; uniqueOffer: boolean; line?: PluginItemLine; file?: FileMark }
@@ -564,12 +603,22 @@ function decideCell(ctx: PageCtx, mode: 'unified' | 'fallback', kind: ItemKind, 
 }
 type ResolvedCell = ReturnType<typeof decideCell>;
 
-/** Renders one item cell in strictly one of three looks: live switch, quiet text, or inactive dash (`–`). */
-function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, look, linked, offer, line, part }: ResolvedCell, fallbackId: string): HTMLElement {
+/**
+ * Renders one item cell in strictly one of three looks: live switch, quiet word, or inactive dash (`–`). A word or a dash is a mark
+ * of its own (dom.ts infoMark, `#pcellwhy-<rowId>-<tool>`, reached by hover, focus and click; it acts on nothing): On or Off after
+ * the plugin mark where a plugin has it in that tool, its card the cell's reason, ending with what is said of a name of his there (`yours`).
+ */
+function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, look, linked, offer, line, part }: ResolvedCell, fallbackId: string, rowId: string, yours?: YourName): HTMLElement {
   const where = names[tool], pageKind = pageOfPart[kind];
   if (look.look !== 'switch') {
     const cls = look.look === 'quiet' ? (look.dataCell === 'plugin-off' ? '.item-cell-muted' : '.skill-switch-active') : '';
-    return h(`span.skill-switch.item-cell-why${cls}`, { title: look.hover, 'aria-label': look.hover, 'data-cell': look.dataCell, 'data-tool': tool, 'data-tool-label': where }, look.look === 'quiet' ? look.text : '–');
+    const word = look.look === 'quiet' ? look.text : '–', withMark = look.dataCell === 'with-plugin' || look.dataCell === 'plugin-off';
+    const card = !yours ? look.hover
+      : look.hover.startsWith('Not brought in: you keep your own') ? sentences([yourSaid(yours, tool)])
+      : sentences([look.hover, yourSaid(yours, tool)]);
+    return h(`span.skill-switch.item-cell-why${cls}`, { 'data-cell': look.dataCell, 'data-tool': tool, 'data-tool-label': where },
+      infoMark(`pcellwhy-${rowId}-${tool}`, `${line?.name ?? part?.name ?? ''} in ${where}${look.look === 'quiet' ? `: ${word}` : ''}`, card,
+        { face: withMark ? [icon('puzzle', 12, 'tone-faint'), word] : word, look: 'item-cell-mark' }));
   }
   const drawnHome = app.home?.home === view.home ? view.home : '', disabled = !!look.disabled;
   let attrs: Record<string, unknown> | undefined;
@@ -597,35 +646,33 @@ function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, lo
     look.alert ? icon('circle-alert', 13, 'skill-switch-alert') : null);
 }
 
-/** Fixed-width trailing slot holding one row-end reasons infoMark (omitted on all-live rows) so tool columns stay aligned. */
+/** Fixed-width trailing slot so tool columns stay aligned, holding the row's (i) where `reasons` has a line (an item row's: rowReasons, its switches that can't be pressed). */
 const rowReasonsSlot = (id: string, itemName: string, reasons: string[]) => (reasons.length
   ? h('span.plugin-row-why-slot', {}, infoMark(id, `${itemName} in each tool`, reasons, { face: icon('info', 13), look: 'plugin-row-why' }))
   : h('span.plugin-row-why-slot', { 'aria-hidden': 'true' }));
 
-/** Row-line clash strip derived from the same eligible tool list as the row's cells: kept-version sentence + one button per clashing tool. */
-function clashMeta({ view, entry, plugin, marketIndex }: PageCtx, cells: readonly ResolvedCell[], fallbackId: string) {
+/**
+ * A clash's buttons on the row's line, one per clashing tool among the row's cells: Replace <Tool>’s copy with the plugin’s, saying
+ * the replacement before the click; what is kept and Undo on its hover.
+ */
+function clashButtons({ view, entry, plugin, marketIndex }: PageCtx, cells: readonly ResolvedCell[], fallbackId: string): HTMLElement[] {
   const clashes = cells.filter((cell): cell is ResolvedCell & { look: Extract<CellLook, { look: 'quiet' }> & { clash: { disabled: boolean | string } } } =>
     cell.look.look === 'quiet' && !!cell.look.clash);
-  if (!clashes.length) return { note: '', buttons: [] as HTMLElement[] };
   const drawnHome = app.home?.home === view.home ? view.home : '';
-  const note = clashes.length === 1
-    ? `${names[clashes[0]!.tool]} has its own copy. Using the plugin’s copy keeps ${names[clashes[0]!.tool]}’s as a version.`
-    : `${andList(clashes.map(each => names[each.tool]))} have their own copies. Each replaced copy is kept as a version.`;
-  const buttons = clashes.map(({ tool, look, linked, line }) => {
+  return clashes.map(({ tool, look, linked, line }) => {
     const ref = line!, pageKind = pageOfPart[ref.kind], where = names[tool], dis = look.clash.disabled;
     const id = `pclash-${marketIndex}-${plugin.name}-${tool}-${ref.kind}-${ref.key}`;
     const title = dis ? (typeof dis === 'string' ? dis : !view.canWrite ? view.reason ?? PREVIEW_ONLY : 'Reading…')
       : `Replaces ${where}’s ${ref.name}; ${where}’s copy is kept as a version, and Undo puts it back.`;
     return button({
-      variant: 'link', size: 'micro', label: clashes.length === 1 ? 'Use the plugin’s copy' : `Use the plugin’s copy in ${where}`, id, disabled: !!dis,
-      attrs: { title, 'aria-label': `Use the plugin’s copy of ${ref.name} in ${where}`, 'aria-description': title },
+      variant: 'link', size: 'micro', label: `Replace ${where}’s copy with the plugin’s`, id, disabled: !!dis,
+      attrs: { title, 'aria-label': `Replace ${where}’s copy with the plugin’s ${ref.name}`, 'aria-description': title },
       onclick: () => linked?.drawn && !dis && flipInHarness(pageKind, ref.key, ref.name, tool, linked.drawn, {
         still: () => stillLinked(drawnHome, entry, plugin.name, ref, tool, { clash: true, switchId: id, fallbackId }),
         said: historySaid(pageKind, ref.key, ref.name, tool),
       }),
     });
   });
-  return { note, buttons };
 }
 
 /** What a box does, first in the key (leadHead) where the row has boxes. */
@@ -666,13 +713,15 @@ const jumpNav = (jumps: { id: string; label: string }[]) => h('nav.plugin-jumps'
 /**
  * The head of the grid that holds the plugin's row, filled once every grid is drawn: at its start Jump to and the jumps where
  * there are two or more (the words Jump to: left out where the columns are compact, style.css), then the key (`keyLines`: what a
- * box does, what the Items grid drew, Cowork's way), its words on its face where no jumps stand beside it; no title, the grid's
- * aria-label names it; at its end the column groups and the tools' names (headParts).
+ * box does, what the Items grid drew, Cowork's way), separated from the jumps as `Key (?)` (or `What the marks mean (?)` where no
+ * jumps stand beside it); no title, the grid's aria-label names it; at its end the column groups and the tools' names (headParts).
  */
 function leadHead(head: HTMLElement, jumps: { id: string; label: string }[], keyLines: string[], tools: HarnessId[]) {
-  const named = jumps.length > 1 ? {} : { face: ['What the marks mean', icon('circle-question-mark', 14)], look: 'plugin-key-named' };
-  head.append(...headParts([h('span.plugin-head-lead', {}, jumps.length > 1 ? [h('span.section-jump-lead', {}, 'Jump to:'), jumpNav(jumps)] : null,
-    keyLines.length ? infoMark('plugin-grid-info', 'what the marks mean', keyLines, named) : null)], tools, true).filter((el): el is HTMLElement => !!el));
+  const hasJumps = jumps.length > 1;
+  const named = { face: [hasJumps ? 'Key' : 'What the marks mean', icon('circle-question-mark', 14)], look: 'plugin-key-named' };
+  const key = keyLines.length ? infoMark('plugin-grid-info', 'what the marks mean', keyLines, named) : null;
+  head.append(...headParts([h('span.plugin-head-lead', {}, hasJumps ? [h('span.section-jump-lead', {}, 'Jump to:'), jumpNav(jumps)] : null,
+    key ? (hasJumps ? h('span.plugin-head-key', {}, key) : key) : null)], tools, true).filter((el): el is HTMLElement => !!el));
 }
 
 /**
@@ -701,19 +750,19 @@ function itemsSection(ctx: PageCtx, residual: ResidualRow[], tools: HarnessId[],
       const panel = open && open.mark === file ? open.panel : null;
       const fallback = file?.mark.id ?? 'plugin-items-info';
       const resolved = hasCells ? tools.map(tool => decideCell(ctx, 'fallback', line.kind, tool, { line })) : [];
-      const clash = hasCells ? clashMeta(ctx, resolved, fallback) : { note: '', buttons: [] };
+      const clashes = hasCells ? clashButtons(ctx, resolved, fallback) : [];
       const reasons = hasCells ? rowReasons(tools, resolved.map(cell => cell.look)) : [];
-      const whatText = [itemLineState(line, hasItemCells, itemTools, readsItems(ctx.updates)), clash.note].filter(Boolean).join(' · ');
+      const whatText = itemLineState(line, hasItemCells, itemTools, readsItems(ctx.updates)), rowId = `${marketIndex}-${plugin.name}-${line.kind}-${line.key}`;
       return [h(`li.plugin-outcome-row${hasCells ? '.with-end' : ''}${panel ? '.file-anchored' : ''}`, { 'data-key': `${line.kind}:${line.key}` },
         h('span.plugin-items-name', {}, `${partWords[line.kind][0]} `, showLibraryActions(line)
           ? h('button.inline-link.plugin-part-link', { type: 'button', title: `Open ${line.name} in the Library`, onclick: () => openKind(pageOfPart[line.kind], { key: line.key }) }, h('code.plugin-name', {}, line.name))
           : h('code.plugin-name', {}, line.name), file?.mark),
         h('span.plugin-outcome-what', {},
           whatText ? h('span.plugin-part-note', {}, whatText) : null,
-          clash.buttons.length ? h('span.plugin-part-actions', {}, dotted(clash.buttons)) : null),
+          clashes.length ? h('span.plugin-part-actions', {}, dotted(clashes)) : null),
         hasCells ? h('span.skill-switches', {},
-          ...resolved.map(cell => renderCell(ctx, line.kind, cell, fallback)),
-          rowReasonsSlot(`pwhy-item-${marketIndex}-${plugin.name}-${line.kind}-${line.key}`, line.name, reasons)) : null),
+          ...resolved.map(cell => renderCell(ctx, line.kind, cell, fallback, rowId)),
+          rowReasonsSlot(`pwhy-item-${rowId}`, line.name, reasons)) : null),
         panel ? h('li.plugin-item-file', {}, panel) : null];
     })) : null));
 }
@@ -790,7 +839,8 @@ interface GridSeen { skill: boolean; part: boolean; linked: boolean; placement: 
 
 /**
  * Unified RowExtras for Skills, Agents, and MCP servers inside `.plugin-grid`: decides each cell once per tool per row
- * via `decideCell` → `cellLook`, producing tool cells, row-end reasons mark, row-line clash strip, and Library actions.
+ * via `decideCell` → `cellLook`, producing tool cells, the row's (i) where a switch can't be pressed, the row line's buttons
+ * (a clash's, and Replace yours for a name of his on this row: PageCtx yours), and Open in the Library for its reader's head.
  */
 function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, MatchedPart>, open: { mark: FileMark; panel: HTMLElement } | undefined, seen: GridSeen): RowExtras | undefined {
   const { view, entry, plugin, marketIndex } = ctx, detail = ctx.detail!;
@@ -815,8 +865,9 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       };
     },
     row: (part, toggleId) => {
-      const match = matched.get(part)!;
+      const match = matched.get(part)!, line = match.line;
       const resolved = cols.map(tool => decideCell(ctx, 'unified', kind, tool, { match, canOffer, currentDetail }));
+      const rowId = `${marketIndex}-${plugin.name}-${kind}-${toggleId.replace(/^pfile-/, '')}`, yours = line ? ctx.yours.get(`${kind}:${line.key}`) ?? {} : {};
       for (const { tool, look } of resolved) {
         if (look.look === 'switch') {
           if (look.act === 'skill') { seen.skill = true; if (!look.disabled) seen.skillTools.add(tool); }
@@ -831,21 +882,24 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       }
       const reasons = rowReasons(cols, resolved.map(cell => cell.look));
       const end = cols.length ? h('span.skill-switches', {},
-        ...resolved.map(cell => renderCell(ctx, kind, cell, toggleId)),
-        rowReasonsSlot(`pwhy-row-${marketIndex}-${plugin.name}-${kind}-${toggleId.replace(/^pfile-/, '')}`, part.name, reasons)) : null;
-      const clash = clashMeta(ctx, resolved, toggleId);
+        ...resolved.map(cell => renderCell(ctx, kind, cell, toggleId, rowId, yours[cell.tool])),
+        rowReasonsSlot(`pwhy-row-${rowId}`, part.name, reasons)) : null;
+      const takes = cols.flatMap(tool => {
+        const name = yours[tool];
+        if (!name || !usable(name)) return [];
+        const where = names[tool], local = !!name.hasCopy;
+        const label = local ? `Replace yours in ${where} with the plugin’s` : `Use the plugin’s copy in ${where}`;
+        const named = local ? `${label} ${name.name}` : `${label}: ${name.name}`;
+        return [takeButton(ctx, tool, name, { variant: 'link', size: 'micro' }, label, named)];
+      });
       const hasItemCells = resolved.some(({ tool, linked }) => !takesPlugins(tool) && holds(tool, kind) && !!linked);
       // Its Library copy waits for the page's Update: the row's Update waiting says so (pluginfiles.ts fileGroup), its note no more.
-      const libraryWaits = match.line?.state === 'update' && itemsUpdate;
-      const lineNote = match.line ? itemLineState(match.line, hasItemCells, allItemTools, itemsUpdate, libraryWaits) : '';
-      const note = [lineNote, clash.note].filter(Boolean).join(' · ') || undefined;
-      const library = match.line && showLibraryActions(match.line) ? h('button.inline-link.plugin-part-link', {
-        type: 'button', title: `Open ${match.line.name} in the Library`, 'aria-label': `Open ${match.line.name} in the Library`,
-        onclick: () => openKind(pageOfPart[match.line!.kind], { key: match.line!.key }),
-      }, 'Open in the Library') : null;
-      const linkActions = [...clash.buttons, library].filter((el): el is HTMLElement => !!el);
-      const actions = linkActions.flatMap((el, i) => (i ? [h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·'), el] : [el]));
-      return { end, note, actions, ...(libraryWaits ? { libraryWaits: true as const } : {}) };
+      const libraryWaits = line?.state === 'update' && itemsUpdate;
+      const note = (line ? itemLineState(line, hasItemCells, allItemTools, itemsUpdate, libraryWaits) : '') || undefined;
+      const actions = dotted([...clashButtons(ctx, resolved, toggleId), ...takes]);
+      // Open in the Library is drawn in the head of the row's reader (pluginfiles.ts fileGroup) once its file is open: every row here has one.
+      const library = line && showLibraryActions(line) ? { name: line.name, open: () => openKind(pageOfPart[line.kind], { key: line.key }) } : undefined;
+      return { end, note, actions, library, ...(libraryWaits ? { libraryWaits: true as const } : {}) };
     },
   };
 }
@@ -1057,7 +1111,7 @@ function settleFilePreview(id: string, opening: boolean, fromClose?: boolean, ti
  * `el` (remaining parts section, if any), exact rendered jump targets in page order, and `gridLines`, what the grid's cells drew
  * (plugincell.ts gridHelpCard), for the key (leadHead).
  */
-function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAMED_FILE_KINDS[number]; parts: FilePart[] }[], mcpParts: FilePart[], matched: Record<ItemKind, Map<FilePart, MatchedPart>>, openFile: { mark: FileMark; panel: HTMLElement } | undefined, fallbackShowsProblem: boolean, lead: HTMLElement[] = []) {
+function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAMED_FILE_KINDS[number]; parts: FilePart[] }[], mcpParts: FilePart[], matched: Record<ItemKind, Map<FilePart, MatchedPart>>, openFile: { mark: FileMark; panel: HTMLElement } | undefined, fallbackShowsProblem: boolean, lead: HTMLElement[] = [], shortInstructions = false) {
   const { view, entry, marketIndex, plugin, detail, compareTo } = ctx;
   const owner = pluginKey(entry.source, plugin.name);
   const section = (...children: (HTMLElement | null)[]) => h('section.plugin-section', {}, ...children);
@@ -1118,7 +1172,7 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
     !grid ? statusNote : null,
     empty && !detail.problem ? h('p.plugin-muted', {}, 'Nothing Central Knot recognizes: no skills, commands, agents, instruction files, hooks or servers.') : null,
     fileGroup(idFor, 'commands', commandsParts, detail.offered, fileState),
-    fileGroup(idFor, 'instructions', instructionsParts, detail.offered, fileState),
+    fileGroup(idFor, 'instructions', instructionsParts, detail.offered, fileState, shortInstructions ? { head: [], suffix: '' } : undefined),
     sessionHooks,
     otherEl,
     detail.lspServers.length ? h('div.plugin-group', {}, h('h4', {}, `Language servers (${detail.lspServers.length})`), partList(`${owner}\u0000lsp`, detail.lspServers.map(name => ({ name, text: '' })))) : null,
@@ -1224,22 +1278,26 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   const nested = pluginFiles.embedded && openFile ? openFile.panel.querySelector('.file-copy-select')?.querySelector('select') : null;
   const target = openFile?.mark.target;
   if (nested && target) nested.setAttribute('aria-label', target.kind === 'mcp' || (target.kind === 'kept' && target.of === 'mcp') ? 'Library entry to show' : 'Library copy to show');
-  const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo, updates: view.canWrite ? updateOps(view, entry, plugin) : [], boxes: drawnBoxes(view, entry, plugin, compareTo) };
+  const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo, updates: view.canWrite ? updateOps(view, entry, plugin) : [],
+    boxes: drawnBoxes(view, entry, plugin, compareTo), yours: yoursOnRows(entry, plugin.name, matched) };
   // The plugin's row is the first row of the page's first item grid where that grid has every tool's column, else of a grid of its
   // own before it, so no tool loses its box: Its items has only the tools some residual line has cells in. Its grid's head leads
   // with it, filled once every grid is drawn (leadHead: the key names what the Items grid drew).
   const whole = wholeRow(ctx, pageKey, components);
+  // A plugin of instruction files alone with no row (installed nowhere): why there is nothing to tick, under its description.
+  const nothingToInstall = !whole && onlyInstructionsNow(entry, plugin) ? `Nothing to install: ${ONLY_INSTRUCTIONS.charAt(0).toLowerCase()}${ONLY_INSTRUCTIONS.slice(1)}` : '';
   const head = h('div.plugin-grid-head', { 'data-info-block': true }), lead = whole ? [head, ...whole.lead] : [];
   const fallbackHolds = !!whole && whole.tools.length > 0 && residualTools.length === view.tools.length && residualTools.every((tool, at) => tool === view.tools[at]);
   const fallback = itemsSection(ctx, residual, residualTools, openFile, consumed.size > 0, !!detail && (files.some(each => each.parts.length > 0) || mcpParts.length > 0), fallbackHolds ? lead : []);
-  const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile, !!fallback && !!items?.problem, !fallback && whole?.tools.length ? lead : []);
+  const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile, !!fallback && !!items?.problem, !fallback && whole?.tools.length ? lead : [], !!nothingToInstall);
   const ownGrid = whole && !(fallback ? fallbackHolds : contents.grid && whole.tools.length) ? wholeGrid(lead, whole.tools) : null;
   // Cowork has no box: with Claude desktop here, the key carries its way after what a box does.
   const boxes = !!whole?.tools.length, cowork = boxes && hasCowork(app.home?.snapshots ?? []) ? coworkWords.plugin : undefined;
   if (whole) leadHead(head, contents.jumps, [boxes ? BOX_WORDS : undefined, ...contents.gridLines, cowork].filter((line): line is string => !!line), whole.tools);
   return h('article.plugin-page', { 'aria-label': title },
     // Where the plugin has no row, its header says what the row's lead would.
-    whole ? null : h('header.plugin-head', {}, ...leadLines(entry, plugin, offered, null), contents.jumps.length > 1 ? jumpNav(contents.jumps) : null),
+    whole ? null : h('header.plugin-head', {}, ...leadLines(entry, plugin, offered, null),
+      nothingToInstall ? h('p.plugin-whole-hint', { id: 'plugin-nothing-to-install' }, nothingToInstall) : null, contents.jumps.length > 1 ? jumpNav(contents.jumps) : null),
     ownGrid,
     fallback,
     contents.grid,

@@ -804,12 +804,14 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
   }) : [];
   // Each name of his of a kind the tool holds (presence.ts holds) under each tool's box the plugin is wanted in, whatever else is
   // so: the same as his, or Use the plugin's but where its take can't land there (librarypass.ts takeHeld: his through the shared folder, say).
+  // `hasCopy` records whether that tool holds a local copy of his item on disk in this same look.
   const yours: Partial<Record<HarnessId, YourName[]>> = {};
   for (const tool of wanted) {
     const there = his.filter(({ line }) => holds(tool, line.kind));
     if (there.length) yours[tool] = await Promise.all(there.map(async ({ line: { kind, key, name, state }, item }): Promise<YourName> => {
       const plugins = reads?.find(each => each.kind === kind)?.names.get(key), held = plugins && 'content' in plugins ? await takeHeld(look(kind), item, tool, plugins.content) : undefined;
-      return { kind, key, name, ...(state === 'alike' ? { same: true as const } : held ? { held: { why: held.why, ...(held.throughShared ? { shared: true as const } : {}) } } : {}) };
+      const hasCopy = !!look(kind).disk.byKey.get(key)?.[tool];
+      return { kind, key, name, ...(hasCopy ? { hasCopy: true as const } : {}), ...(state === 'alike' ? { same: true as const } : held ? { held: { why: held.why, ...(held.throughShared ? { shared: true as const } : {}) } } : {}) };
     }));
   }
   const of = Object.fromEntries(itemTools(tools).map(tool => [tool, [...linked, ...his.map(({ line }) => line)].filter(({ kind }) => holds(tool, kind)).length]));

@@ -826,7 +826,7 @@ test('Every item of a plugin let go: its page still lists them, Pi says why none
     assert.deepEqual(await box.lines(), { 'skill:notes': 'not-brought' });
     const pi = (await box.view()).switches!.kit!.tools['pi-cli']!;
     assert.deepEqual([pi.act, pi.held], [undefined, KEEPS_NOTES], 'his own now: kept, said as a state, with Use the plugin’s beside it on the page');
-    assert.deepEqual((await box.view()).items!.kit!.yours, { 'pi-cli': [{ kind: 'skill', key: 'notes', name: 'notes' }] });
+    assert.deepEqual((await box.view()).items!.kit!.yours, { 'pi-cli': [{ kind: 'skill', key: 'notes', name: 'notes', hasCopy: true }] });
     assert.deepEqual((await box.markets.pendingUpdates(box.home)).ops, []);
   } finally { await box.cleanup(); }
 });
@@ -937,7 +937,7 @@ test('Pi has a found copy of one of the plugin’s skills (not in Central Knot) 
     await put(box.pi('skills/review/SKILL.md'), skill('review', 'mine edited'));
     await applySkills(box.share, box.tools, []);
     const afterLibOn = (await box.view()).items!.kit!;
-    assert.deepEqual([afterLibOn.clashes, afterLibOn.yours?.['pi-cli']], [[{ tool: 'pi-cli', kind: 'skill', key: 'notes', name: 'notes', clash: 'own' }], [{ kind: 'skill', key: 'review', name: 'review' }]]);
+    assert.deepEqual([afterLibOn.clashes, afterLibOn.yours?.['pi-cli']], [[{ tool: 'pi-cli', kind: 'skill', key: 'notes', name: 'notes', clash: 'own' }], [{ kind: 'skill', key: 'review', name: 'review', hasCopy: true }]]);
     await applySkills(box.share, box.tools, [{ key: 'review', on: false, except: [] }]);
     const afterLibOff = (await box.view()).items!.kit!;
     assert.deepEqual([afterLibOff.clashes, afterLibOff.yours?.['pi-cli']], [[{ tool: 'pi-cli', kind: 'skill', key: 'notes', name: 'notes', clash: 'own' }], [{ kind: 'skill', key: 'review', name: 'review' }]]);
@@ -950,6 +950,22 @@ test('Pi has a found copy of one of the plugin’s skills (not in Central Knot) 
     const items = (await solo.view()).items!.kit!;
     assert.deepEqual([items.notIn?.['pi-cli']?.reasons, items.notIn?.['pi-cli']?.nonClash, items.clashes], [[OWN], [], [{ tool: 'pi-cli', kind: 'skill', key: 'notes', name: 'notes', clash: 'own' }]]);
   } finally { await solo.cleanup(); }
+});
+
+test('itemsView carries hasCopy on each YourName from the same disk read: set for an applied copy, a copy switched off by the tool, or a fresh local copy on disk while Off; omitted when absent on disk', async () => {
+  const box = await kitHome({ tools: ['pi-cli'] });
+  try {
+    await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'mine'));
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: true, except: [] }]);
+    await box.turn('let-in', 'pi-cli');
+    assert.deepEqual((await box.view()).items!.kit!.yours!['pi-cli'], [{ kind: 'skill', key: 'notes', name: 'notes', hasCopy: true }]);
+    await put(box.pi('settings.json'), `${JSON.stringify({ skills: ['!*'] }, null, 2)}\n`);
+    assert.deepEqual((await box.view()).items!.kit!.yours!['pi-cli'], [{ kind: 'skill', key: 'notes', name: 'notes', hasCopy: true }]);
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: false, except: [] }]);
+    assert.deepEqual((await box.view()).items!.kit!.yours!['pi-cli'], [{ kind: 'skill', key: 'notes', name: 'notes' }]);
+    await put(box.pi('skills/notes/SKILL.md'), skill('notes', 'mine again'));
+    assert.deepEqual((await box.view()).items!.kit!.yours!['pi-cli'], [{ kind: 'skill', key: 'notes', name: 'notes', hasCopy: true }]);
+  } finally { await box.cleanup(); }
 });
 
 test('Pi reads his own found copy only from the shared skills folder: clashes and notIn/report carry shared, and Take over clears it', async () => {
@@ -1149,7 +1165,7 @@ test('His case: his server maps meets the plugin’s maps of other content in Pi
     const before = await box.toolFiles(), his = (await box.maps()).hash;
     const ticked = await box.turn('let-in', 'pi-cli');
     // Doing nothing: the plugin on, his maps untouched in every tool, the reason a state beside its action.
-    assert.deepEqual([await box.toolFiles(), (await box.maps()).source, (await box.view()).items!.kit!.yours], [before, undefined, { 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps' }] }]);
+    assert.deepEqual([await box.toolFiles(), (await box.maps()).source, (await box.view()).items!.kit!.yours], [before, undefined, { 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps', hasCopy: true }] }]);
     assert.deepEqual([(await box.view()).items!.kit!.on, (await box.view()).items!.kit!.of], [{ 'pi-cli': 0, 'opencode-cli': 0 }, { 'pi-cli': 1, 'opencode-cli': 1 }], 'its items for Pi: maps, not on there');
     assert.deepEqual([ticked.done.map(step => step.report.message), (await box.view()).switches!.kit!.tools['pi-cli']!.held],
       [['maps: you keep your own MCP server by that name, not the plugin’s.'], 'maps: you keep your own MCP server by that name, not the plugin’s.']);
@@ -1169,7 +1185,7 @@ test('His case: his server maps meets the plugin’s maps of other content in Pi
     assert.deepEqual(await box.toolFiles(), before, 'every file as before the click');
     const back = await box.maps();
     assert.deepEqual([back.source, back.on, back.except, back.hash], [undefined, true, [], his], 'his own again, On everywhere: not Off and still linked');
-    assert.deepEqual([(await box.view()).switches!.kit!.tools['pi-cli']!.has, (await box.view()).items!.kit!.yours], ['none', { 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps' }] }], 'Pi’s box unticked, the clash said again');
+    assert.deepEqual([(await box.view()).switches!.kit!.tools['pi-cli']!.has, (await box.view()).items!.kit!.yours], ['none', { 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps', hasCopy: true }] }], 'Pi’s box unticked, the clash said again');
   } finally { await box.cleanup(); }
 });
 
@@ -1195,7 +1211,7 @@ test('The plugin’s maps the same as his: nothing changes, no link, no write, n
     await box.update();
     const items = (await box.view()).items!.kit!;
     assert.deepEqual([await box.toolFiles(), await mine(), await box.taken()], [before, his, []], 'his, as he had it, in every tool');
-    assert.deepEqual([items.yours, items.on['pi-cli'], items.of['pi-cli'], (await box.view()).switches!.kit!.tools['pi-cli']!.has], [{ 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps', same: true }] }, 1, 1, 'items']);
+    assert.deepEqual([items.yours, items.on['pi-cli'], items.of['pi-cli'], (await box.view()).switches!.kit!.tools['pi-cli']!.has], [{ 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps', hasCopy: true, same: true }] }, 1, 1, 'items']);
     assert.deepEqual(items.onNames?.['pi-cli'], [{ name: 'maps', yours: true }], 'the one counted on in Pi is his, by name');
     const { yourSaid } = await import('../src/pluginstatus.ts');
     assert.equal(yourSaid(items.yours!['pi-cli']![0]!, 'pi-cli'), 'maps is the same as yours, so yours stays.');
@@ -1203,7 +1219,7 @@ test('The plugin’s maps the same as his: nothing changes, no link, no write, n
     assert.deepEqual([await box.toolFiles(), await mine()], [before, his], 'the plugin’s Off removes nothing of his');
     await box.turn('on');
     await put(join(box.kit, '.mcp.json'), JSON.stringify({ mcpServers: { maps: { command: 'npx', args: ['maps', '--v2'] } } }));
-    assert.deepEqual((await box.view()).items!.kit!.yours, { 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps' }] }, 'the plugin’s now differs: Use the plugin’s is offered');
+    assert.deepEqual((await box.view()).items!.kit!.yours, { 'pi-cli': [{ kind: 'mcp', key: 'maps', name: 'maps', hasCopy: true }] }, 'the plugin’s now differs: Use the plugin’s is offered');
   } finally { await box.cleanup(); }
 });
 
@@ -1267,7 +1283,7 @@ test('Three names of his at once: each has its action and its own way back; taki
     const library = await box.library();
     assert.deepEqual([!!library.mcp.maps!.source, !!library.skill.mapper!.source, !!library.skill.globe!.source], [true, false, true]);
     assert.equal(await readFile(box.pi('skills/mapper/SKILL.md'), 'utf8'), skill('mapper', 'mine'));
-    assert.deepEqual((await box.view()).items!.kit!.yours, { 'pi-cli': [{ kind: 'skill', key: 'mapper', name: 'mapper' }] });
+    assert.deepEqual((await box.view()).items!.kit!.yours, { 'pi-cli': [{ kind: 'skill', key: 'mapper', name: 'mapper', hasCopy: true }] });
   } finally { await box.cleanup(); }
 });
 
@@ -2005,7 +2021,7 @@ test('The plugin’s name is a skill of his own: the plugin’s root skill isn�
     await box.copy('root-fixture', pinOf('a'), { 'SKILL.md': skill('root-fixture', 'The plugin’s.') });
     const ran = await box.turnOf('root-fixture', 'let-in', 'pi-cli');
     assert.deepEqual(ran.done.map(step => step.report.message), ['root-fixture: you keep your own skill by that name, not the plugin’s.']);
-    assert.deepEqual((await box.view()).items!['root-fixture']!.yours, { 'pi-cli': [{ kind: 'skill', key: 'root-fixture', name: 'root-fixture' }] });
+    assert.deepEqual((await box.view()).items!['root-fixture']!.yours, { 'pi-cli': [{ kind: 'skill', key: 'root-fixture', name: 'root-fixture', hasCopy: true }] });
     const took = await box.markets.take(box.root, 'root-fixture', { kind: 'skill', key: 'root-fixture' }, 'pi-cli', box.home);
     assert.deepEqual(took.done.map(step => `${step.tool} ${step.report.outcome}`), ['pi-cli installed']);
     assert.equal(await readFile(box.pi('skills/root-fixture/SKILL.md'), 'utf8'), skill('root-fixture', 'The plugin’s.'));
