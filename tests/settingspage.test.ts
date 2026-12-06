@@ -718,7 +718,7 @@ test('Mixed-blocked real-file bulk Undo does not claim a blocked item went back 
     state.history.data = await readHistory(context);
     await chmod(soloClaude, 0o444);
     await chmod(claudeAgentsDir, 0o555);
-    state.outcome = { page: 'settings', band: true, settingsBand: true, stays: true, text: 'Used the latest copy for 1 item.', choices: { groups: [{ kind: 'agents', names: new Map([[soloMade[0]!, 'solo']]) }] } };
+    state.outcome = { page: 'settings', band: true, settingsBand: true, text: 'Used the latest copy for 1 item.', choices: { groups: [{ kind: 'agents', names: new Map([[soloMade[0]!, 'solo']]) }] } };
     draw();
     findById(rendered, 'outcome-undo')!.click();
     await waitIdle();

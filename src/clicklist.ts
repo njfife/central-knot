@@ -6,7 +6,7 @@
 // clicks wait or run, the page acts (app.ts acting): the writes it names are off and say why, the page stays live (it scrolls,
 // rows open, switches take clicks), and the background refresh waits: the home is read once when a run gives way to another run
 // or the list empties and anything owes it a read (app.ts readHomeOnce). A run of clicks, said once with one Undo, is decided here for both routes (runAt): a click
-// joins the run on its place while that run still has a click waiting or running, or within FADE_MS after its last click ended,
+// joins the run on its place while that run still has a click waiting or running, or within JOIN_MS after its last click ended,
 // unless something ended it (endRun: its result's ×, its Undo or any other action, another home; another page or tool's page
 // once the list's clicks are carried out: app.ts leaveResults).
 // Here: the list, the runs, a click's place in them, taking a waiting click back, and the state a row's switch is drawn in
@@ -14,7 +14,7 @@
 // on the row is drawn from it or takes it back, never the Library's switch of the same row, nor another tool's. Each route keeps its
 // own work, its row while its click waits (the item lists draw the new state; Plugins say "Waiting to…": pluginparts.ts clickNote)
 // and its result with its Undo (app.ts sayRun; pluginstate.ts market.lastRun).
-import { afterActing, clearWaitingOutcome, FADE_MS, homeReadOwed, readHomeOnce, rerender, showActing, type PageKind, type ProfilesBefore } from './app.ts';
+import { afterActing, clearWaitingOutcome, homeReadOwed, readHomeOnce, rerender, showActing, type PageKind, type ProfilesBefore } from './app.ts';
 import type { RowKey, Tool } from './itemrow.ts';
 
 /**
@@ -45,13 +45,15 @@ let open: Run | undefined;
 
 const unended = (run: Run) => clickList.turns.filter(turn => turn.run === run && turn.state !== 'ended');
 
+/** A click made within this time after its run's last click ended, on the same place, joins that run: one result, one Undo. */
+const JOIN_MS = 8_000;
 /**
- * The run a click made now on `place` joins: the open one there, while a click of it waits or runs or for FADE_MS after its
+ * The run a click made now on `place` joins: the open one there, while a click of it waits or runs or for JOIN_MS after its
  * last click ended; else a new one, and the clicks of earlier runs there that have ended leave the list. A run with no click
  * yet is new (the route clears what the last one said: pluginstate.ts turnPlugin).
  */
 export function runAt(place: string): Run {
-  if (open?.place === place && (unended(open).length || Date.now() - open.lastAt < FADE_MS)) return open;
+  if (open?.place === place && (unended(open).length || Date.now() - open.lastAt < JOIN_MS)) return open;
   drop(turn => turn.state === 'ended' && turn.run.place === place);
   return (open = { place, lastAt: 0 });
 }
