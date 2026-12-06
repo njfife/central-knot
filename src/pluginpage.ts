@@ -102,9 +102,8 @@ function openOutcomesFor(pageKey: string, tool: HarnessId, fromKeyboard = false)
   if (fromKeyboard) row.focus({ preventScroll: true });
 }
 
-/** "Installed · 1.2.0", then `more` ("differs from the marketplace’s copy", "1 skill off"). */
-const installedLine = (version: string | undefined, more: string[] = []) =>
-  [version ? `Installed · ${version}` : 'Installed', ...more].filter(Boolean).join(' · ');
+/** "Installed · 1.2.0", then `more` ("differs from the marketplace’s copy", "1 skill off"); `lead` in place of "Installed" ("Still installed"). */
+const installedLine = (version: string | undefined, more: string[] = [], lead = 'Installed') => [lead, version, ...more].filter(Boolean).join(' · ');
 
 /** Words as sentences, each ending in a stop: ["Installed · 0.4.1", "Marketplace has 0.5.0"] → "Installed · 0.4.1. Marketplace has 0.5.0." */
 const sentences = (parts: (string | undefined)[]) => parts.filter((part): part is string => !!part).map(part => (/[.!?…]$/.test(part) ? part : `${part}.`)).join(' ');
@@ -118,26 +117,24 @@ const sameWords = (tool: HarnessId, one: string, other: string | undefined) => {
  * What a tool has of the plugin, as its cell in the plugin's row says it: at most one short fact under its box (`fact`: Off for a
  * copy kept off; how many of its items are on, as itemsOnWords counts them, its hover naming them; or how many limits it has where
  * it lacks it, a link to What works where there), never its version: its box's words carry that, and the row's update line says
- * what is behind. `more`: the words a provenance, a copy that differs, skills off, a copy not wanted, or a copy kept off beside the
- * marketplace's other version add to its box's words (for the end of its box's hover, wholeCell); `whole`: what it has in full, an
- * installed copy's version or the items its own settings keep out, for the row's (i) where its box can't be pressed.
+ * what is behind. `more`: what its box's words (pluginstatus.ts toolMark: installed or off, its version, from the Anthropic Directory,
+ * differs) leave out, for the end of its box's hover (wholeCell): skills off, Still installed, the marketplace's other version.
+ * `whole`: what it has in full, for the row's (i) where its box can't be pressed: an installed copy's status, version, provenance,
+ * a copy that differs and skills off (the Anthropic Directory left to the box's reason where the home can be written: boxOf,
+ * cantUninstall), or the items its own settings keep out.
  * A zero or an absence is no fact (no "0 of 1"), its reason, if any, in `more`.
  */
-function toolFact({ entry, plugin, marketIndex, compareTo }: PageCtx, pageKey: string, tool: HarnessId, mark: ToolMark, words: string,
+function toolFact({ view, entry, plugin, marketIndex, compareTo }: PageCtx, pageKey: string, tool: HarnessId, mark: ToolMark, words: string,
   components?: Components): { fact: HTMLElement | null; more?: string; whole?: string } {
   const state = stateOf(entry, plugin.name, tool);
   const fact = (text: string, title: string) => h('span.plugin-whole-fact', { title, 'aria-description': title }, text);
   if (state.state === 'installed') {
-    const other = marketplaceVersionNote(state.version, compareTo);
-    if (mark === 'kept-off') {
-      const whole = sentences([`${MARK_WORDS['kept-off']} · ${state.version}`, other]);
-      return { fact: fact('Off', words), more: other && whole, whole };
-    }
+    const other = marketplaceVersionNote(state.version, compareTo), stays = mark === 'stays' ? MARK_WORDS.stays : '';
+    const skillsOff = state.skillsOff?.length ? `${plural(state.skillsOff.length, 'skill')} off` : '';
     const stale = copyStale(entry, plugin.name, tool, compareTo, shownDetail(pluginKey(entry.source, plugin.name)));
-    const extra = [state.directory ? 'from the Anthropic Directory' : '', stale ? 'differs from the marketplace’s copy' : '',
-      state.skillsOff?.length ? `${plural(state.skillsOff.length, 'skill')} off` : ''].filter(Boolean);
-    const whole = sentences([mark === 'stays' ? MARK_WORDS.stays : installedLine(state.version, extra), other]);
-    return { fact: null, more: extra.length || mark === 'stays' ? whole : undefined, whole };
+    const extra = [state.directory && !view.canWrite ? 'from the Anthropic Directory' : '', stale ? 'differs from the marketplace’s copy' : '', skillsOff];
+    const whole = sentences([installedLine(state.version, extra, mark === 'kept-off' ? MARK_WORDS['kept-off'] : stays || 'Installed'), other]);
+    return { fact: mark === 'kept-off' ? fact('Off', words) : null, more: sentences([stays, skillsOff, other]) || undefined, whole };
   }
   if (itemsThere(mark, tool)) {
     // As itemsOnWords counts them: those the tool's own settings keep out are not on.
@@ -171,7 +168,7 @@ function toolFact({ entry, plugin, marketIndex, compareTo }: PageCtx, pageKey: s
  */
 function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: Components) {
   const { view, entry, plugin, marketIndex, compareTo } = ctx;
-  const { mark, words, box, off } = boxVerdict(view, entry, plugin, tool, compareTo);
+  const verdict = boxVerdict(view, entry, plugin, tool, compareTo), { mark, words, box, off } = verdict;
   const items = entry.items?.[plugin.name], notIn = items?.notIn?.[tool];
   const why = !takesPlugins(tool) && components?.hooksOnly && mark === 'cannot' && !items?.lines.length ? [] : (notIn?.nonClash ?? notIn?.reasons ?? []);
   const shared = (items?.clashes ?? []).filter(clash => clash.tool === tool && clash.clash === 'shared');
@@ -183,7 +180,7 @@ function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: 
   // What its box can't say: why none of its items is on; nothing more beside his names or clashes; a held box's line, then its own
   // reason (boxOf `off`, the mark's words) once, where it says more than the line. A box that can't change a copy here (boxOf: a
   // `line` with its reason `off`, not held), or can't be pressed for another reason, says what the copy is too, its version with it;
-  // why no box can act in this view (viewStopped) is said once for every tool (wholeRow).
+  // why no box can act in this view (viewStopped) and an instructions-only plugin's reason are said once for every tool (wholeRow).
   let fact: HTMLElement | null = null, said: (string | undefined)[];
   if (why.length) said = why;
   else if (box.held && (yours.length || shared.length)) said = [];
@@ -192,7 +189,7 @@ function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: 
     const found = toolFact(ctx, pageKey, tool, mark, words, components);
     fact = found.fact;
     said = box.line && box.off ? [box.line, box.off, found.whole ?? other]
-      : off ? [off === viewStopped(view) ? undefined : off, found.whole ?? found.more] : [found.more];
+      : off ? [off === viewStopped(view) || off === ONLY_INSTRUCTIONS ? undefined : off, found.whole ?? found.more] : [found.more];
   }
   const via = view.via?.[tool] ? `Through ${view.via[tool]}: ${names[tool]}’s command-line tool wasn’t found, so its plugin commands run through ${view.via[tool]}.` : undefined;
   const lines = [...said, ...clashLines(plugin, tool, shared), via].filter((line): line is string => !!line);
@@ -201,10 +198,11 @@ function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: 
   // At a wide window no cell shows its tool's name (the head does, hidden from screen readers): Uninstall… names it.
   uninstall?.setAttribute('aria-label', `Uninstall from ${names[tool]}…`);
   return {
-    cell: h('div.skill-switch.plugin-whole-cell', { 'data-tool': tool, 'data-tool-label': names[tool] }, toolBox(view, entry, plugin, tool, marketIndex, compareTo, off ? undefined : notes), fact,
+    cell: h('div.skill-switch.plugin-whole-cell', { 'data-tool': tool, 'data-tool-label': names[tool] }, toolBox(view, entry, plugin, tool, marketIndex, compareTo, off ? undefined : notes, verdict), fact,
       // While its question is open, a hidden Uninstall… keeps the row's height.
       uninstall ?? (question ? h('span.plugin-uninstall.plugin-uninstall-slot', { 'aria-hidden': 'true' }, 'Uninstall…') : null)),
     why: off && notes ? toolSaid(tool, notes) : undefined,
+    off,
     yours: yourLines(view, entry, plugin, tool, yours, marketIndex),
     question,
   };
@@ -216,20 +214,20 @@ const TITLE_ID = 'plugin-title';
 /**
  * The plugin's first line and its description: `control` (its switch or Add, in its row), its name (the h2), its id where it has a
  * display name, the version the marketplace offers, bare, its author and licence on its hover and keyboard focus (on the face
- * where no version is known), its category, No longer offered, Website and its source; what leads its row, or its header
- * where it has none (pluginPage).
+ * where no version is known), its category, No longer offered, Its items in the Library (pluginparts.ts libraryLink), Website and
+ * its source; what leads its row, or its header where it has none (pluginPage).
  */
 function leadLines(entry: MarketplaceView, plugin: PluginView, offered: string | undefined, control: HTMLElement | null): (HTMLElement | null)[] {
   const by = [plugin.author && `By ${plugin.author}`, plugin.license && `Licence: ${plugin.license}`].filter((fact): fact is string => !!fact);
   const about = sentences(['The version the marketplace offers', ...by]);
   const version = offered ? h('span.plugin-row-version', { tabindex: '0', title: about, 'aria-description': about }, offered)
-    : by.length ? h('span.plugin-meta-facts', {}, [plugin.author && `By ${plugin.author}`, plugin.license].filter(Boolean).join(' · ')) : null;
+    : by.length ? h('span.plugin-meta-facts', {}, by.join(' · ')) : null;
   const source = !plugin.from ? null : plugin.from.url ? button({ variant: 'link', size: 'micro', label: plugin.from.label, id: 'plugin-source', onclick: () => openLink(plugin.from!.url!) })
     : h('span', {}, `From ${plugin.from.label}`);
   return [
     h('div.plugin-lead-line', {}, control, h('h2', { id: TITLE_ID }, pluginTitle(plugin)), plugin.displayName ? h('code.plugin-id', {}, plugin.name) : null, version,
       plugin.category ? h('span.plugin-chip', {}, plugin.category) : null, noLongerOffered(entry, plugin) ? h('span.plugin-chip.plugin-chip-gone', {}, 'No longer offered') : null,
-      plugin.homepage ? button({ variant: 'link', size: 'micro', label: 'Website', id: 'plugin-homepage', onclick: () => openLink(plugin.homepage!) }) : null, source),
+      libraryLink(entry, plugin, 'plugin-library', 'page'), plugin.homepage ? button({ variant: 'link', size: 'micro', label: 'Website', id: 'plugin-homepage', onclick: () => openLink(plugin.homepage!) }) : null, source),
     plugin.description ? h('p.plugin-about', {}, plugin.description) : null,
   ];
 }
@@ -237,8 +235,8 @@ function leadLines(entry: MarketplaceView, plugin: PluginView, offered: string |
 /**
  * The plugin's row and the strip under it (`lead`: what pluginPage puts first under its grid's head), and the tool columns it
  * draws (`tools`). The row, a group named by the plugin's name: its lead (leadLines, with the plugin's switch: pluginparts.ts
- * pluginSwitch, or Add; then what is behind with Update, pluginparts.ts updateLine, and Its items in the Library), a cell per
- * tool in the head's slots (wholeCell), and at its end an (i) only where a box can't be pressed or the home can't be changed.
+ * pluginSwitch, or Add; then what is behind with Update, pluginparts.ts updateLine), a cell per tool in the head's slots
+ * (wholeCell), and at its end an (i) only where a box can't be pressed or the home can't be changed.
  * The strip, only what is present: the click's note, the page's hints, each name of his with Use the plugin's (yourLines), and
  * the one open Uninstall question. Null where an instructions-only plugin is installed nowhere with nothing to say; with nothing
  * installed but something to say, the row has no switch and no cells. `compareTo` and `updates`: PageCtx's.
@@ -256,14 +254,15 @@ function wholeRow(ctx: PageCtx, pageKey: string, components?: Components): { lea
   if (suppressBoxes && !updates.length && !note && !notIncluded && !waiting.length) return null;
   const cells = suppressBoxes ? [] : view.tools.map(tool => wholeCell(ctx, pageKey, tool, components));
   const offersTake = view.tools.some(tool => (entry.items?.[plugin.name]?.yours?.[tool] ?? []).some(usable));
-  const behind = updateLine(view, entry, plugin, compareTo, updates, `pupdate-${marketIndex}-${plugin.name}`), library = libraryLink(entry, plugin, 'plugin-library', 'page');
+  const behind = updateLine(view, entry, plugin, compareTo, updates, `pupdate-${marketIndex}-${plugin.name}`);
   const row = h('div.plugin-whole-row', { role: 'group', 'aria-labelledby': TITLE_ID, 'data-info-block': true },
     h('div.plugin-lead', {},
-      ...leadLines(entry, plugin, offeredVersion(plugin, detail), suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`)),
-      behind || library ? h('div.plugin-lead-links', {}, h('span.plugin-lead-links-in', {}, behind, library ? h('span', {}, library) : null)) : null),
+      ...leadLines(entry, plugin, offeredVersion(plugin, detail), suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`)), behind),
     cells.length ? h('div.skill-switches', {}, cells.map(cell => cell.cell),
-      // Why no box can act in this view (a preview home, the plugins record's problem) is the same for every tool: said once, first.
-      rowReasonsSlot(`pwhy-whole-${marketIndex}-${plugin.name}`, pluginTitle(plugin), [viewStopped(view), ...cells.map(cell => cell.why)].filter((line): line is string => !!line))) : null);
+      // Why no box can act in this view (a preview home, the plugins record's problem), and an instructions-only plugin's reason, is
+      // the same for every tool: said once, first.
+      rowReasonsSlot(`pwhy-whole-${marketIndex}-${plugin.name}`, pluginTitle(plugin), [viewStopped(view), cells.some(cell => cell.off === ONLY_INSTRUCTIONS) ? ONLY_INSTRUCTIONS : undefined,
+        ...cells.map(cell => cell.why)].filter((line): line is string => !!line))) : null);
   const strip = [
     note,
     // A plugin a bundled build doesn't include says why here, on the page, once for every tool.
@@ -659,18 +658,21 @@ function headParts(left: (HTMLElement | null)[], tools: HarnessId[], grouped = f
 const gridHead = (title: string, tools: HarnessId[], info: HTMLElement | null = null) =>
   h('div.plugin-grid-head', { 'data-info-block': true }, ...headParts([h('h3', {}, title), info], tools));
 
-/** The page's jump links, each a section's name (contentsBlock `jumps`). */
-const jumpNav = (jumps: { id: string; label: string }[]) => h('nav.plugin-jumps', { 'aria-label': 'Jump to section' }, dotted(jumps.map(jump =>
+/** The page's jump links, each a section's name (contentsBlock `jumps`), a quiet dot before each but a line's first (style.css). */
+const jumpNav = (jumps: { id: string; label: string }[]) => h('nav.plugin-jumps', { 'aria-label': 'Jump to section' }, h('span.plugin-jumps-in', {}, jumps.map(jump =>
   h('button.plugin-jump-link', { type: 'button', id: `pjump-${jump.id}`, onclick: () => jumpToSection(jump.id) }, jump.label))));
 
 /**
  * The head of the grid that holds the plugin's row, filled once every grid is drawn: at its start Jump to and the jumps where
- * there are two or more, then the key (`keyLines`: what a box does, what the Items grid drew, Cowork's way); no title, the grid's
+ * there are two or more (the words Jump to: left out where the columns are compact, style.css), then the key (`keyLines`: what a
+ * box does, what the Items grid drew, Cowork's way), its words on its face where no jumps stand beside it; no title, the grid's
  * aria-label names it; at its end the column groups and the tools' names (headParts).
  */
-const leadHead = (head: HTMLElement, jumps: { id: string; label: string }[], keyLines: string[], tools: HarnessId[]) =>
+function leadHead(head: HTMLElement, jumps: { id: string; label: string }[], keyLines: string[], tools: HarnessId[]) {
+  const named = jumps.length > 1 ? {} : { face: ['What the marks mean', icon('circle-question-mark', 14)], look: 'plugin-key-named' };
   head.append(...headParts([h('span.plugin-head-lead', {}, jumps.length > 1 ? [h('span.section-jump-lead', {}, 'Jump to:'), jumpNav(jumps)] : null,
-    keyLines.length ? infoMark('plugin-grid-info', 'what the marks mean', keyLines) : null)], tools, true).filter((el): el is HTMLElement => !!el));
+    keyLines.length ? infoMark('plugin-grid-info', 'what the marks mean', keyLines, named) : null)], tools, true).filter((el): el is HTMLElement => !!el));
+}
 
 /**
  * Compact fallback Its items section: rendered ONLY when detail is loading/unavailable, items.problem exists,
@@ -1234,12 +1236,9 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   // Cowork has no box: with Claude desktop here, the key carries its way after what a box does.
   const boxes = !!whole?.tools.length, cowork = boxes && hasCowork(app.home?.snapshots ?? []) ? coworkWords.plugin : undefined;
   if (whole) leadHead(head, contents.jumps, [boxes ? BOX_WORDS : undefined, ...contents.gridLines, cowork].filter((line): line is string => !!line), whole.tools);
-  const library = whole ? null : libraryLink(entry, plugin, 'plugin-library', 'page');
   return h('article.plugin-page', { 'aria-label': title },
     // Where the plugin has no row, its header says what the row's lead would.
-    whole ? null : h('header.plugin-head', {}, ...leadLines(entry, plugin, offered, null),
-      contents.jumps.length > 1 ? jumpNav(contents.jumps) : null,
-      library ? h('div.plugin-lead-line', {}, library) : null),
+    whole ? null : h('header.plugin-head', {}, ...leadLines(entry, plugin, offered, null), contents.jumps.length > 1 ? jumpNav(contents.jumps) : null),
     ownGrid,
     fallback,
     contents.grid,

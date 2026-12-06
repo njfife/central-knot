@@ -2376,7 +2376,7 @@ test('Plugin page: the plugin’s row anchors its cards, clash button uses "Use 
   const titleOf = (tool: HarnessId) => findById(page, `pbox-0-rel-${tool}`)!.attrs.title ?? '';
   const lineOf = (name: string) => cardLines(page, 'pwhy-whole-0-rel').find(line => line.startsWith(`${name}: `)) ?? '';
   assert.deepEqual([titleOf('claude-cli'), titleOf('copilot-cli'), lineOf('Codex')].map(words => words.match(/Marketplace has 0\.5\.0/g)?.length), [1, 1, 1]);
-  assert.ok(titleOf('claude-cli').endsWith(' Off, kept installed · 0.4.1. Marketplace has 0.5.0.'), titleOf('claude-cli'));
+  assert.ok(titleOf('claude-cli').endsWith('. Marketplace has 0.5.0.') && !/Off, kept installed/.test(titleOf('claude-cli')), titleOf('claude-cli'));
   assert.ok(titleOf('copilot-cli').endsWith(' Still installed. Marketplace has 0.5.0.'), titleOf('copilot-cli'));
   assert.deepEqual(cardLines(page, 'pwhy-whole-0-rel').map(line => line.split(':')[0]), ['Codex'], 'the (i) holds only the box that can’t be pressed');
   assert.match(lineOf('Codex'), /^Codex: No Codex command-line tool here\. .+ Marketplace has 0\.5\.0\.$/);
@@ -4930,7 +4930,7 @@ const BOX_LINE = 'In Claude Code, Copilot CLI, and Codex, boxes install or turn 
 const WHOLE_HERE = 'These tools take a whole plugin: its box installs it or turns it on or off; an item’s switch acts on that item alone.';
 const ITEMS_GROUP = 'Puts its skills, agents and MCP servers in or takes them out.';
 
-test('the plugin row leads with the plugin: its switch, name, bare version (its author on hover), category, description, then what is behind with Update and Its items in the Library; no header above it', () => {
+test('the plugin row leads with the plugin: its switch, name, bare version (its author on hover), category and Its items in the Library on its first line, its description, then what is behind with Update; no header above it', () => {
   const { view, entry } = releaseHelper();
   linkLibrary();
   const page = renderPage(view, entry);
@@ -4939,8 +4939,9 @@ test('the plugin row leads with the plugin: its switch, name, bare version (its 
   const title = findNode(lead, el => el.tag === 'h2')!, version = findNode(lead, el => hasClass(el, 'plugin-row-version'))!;
   const chip = findNode(lead, el => hasClass(el, 'plugin-chip'))!, about = findNode(lead, el => hasClass(el, 'plugin-about'))!;
   const behind = findNode(lead, el => hasClass(el, 'plugin-row-update'))!, library = findById(lead, 'plugin-library')!;
-  const parts = [findById(lead, 'pswitch-page-0-release-helper'), title, version, chip, about, behind, findById(behind, 'pupdate-0-release-helper'), library];
-  assert.ok(ascending(inOrder(lead, parts)), `in order: switch, name, version, category, description, update line, Its items in the Library (${inOrder(lead, parts)})`);
+  const parts = [findById(lead, 'pswitch-page-0-release-helper'), title, version, chip, library, about, behind, findById(behind, 'pupdate-0-release-helper')];
+  assert.ok(ascending(inOrder(lead, parts)), `in order: switch, name, version, category, Its items in the Library, description, update line (${inOrder(lead, parts)})`);
+  assert.ok(hasClass(library.parent?.parent, 'plugin-lead-line') || hasClass(library.parent, 'plugin-lead-line'), 'Its items in the Library is on the first line');
   assert.deepEqual([textOf(title), textOf(version), version.attrs.title, version.attrs['aria-description'], version.attrs.tabindex, textOf(chip), textOf(about)],
     ['release-helper', '0.5.0', 'The version the marketplace offers. By Release crew.', 'The version the marketplace offers. By Release crew.', '0', 'development', 'Releases.']);
   assert.match(textOf(behind), /^Claude Code has 0\.4\.1/, 'the list’s own words for what is behind');
@@ -4950,11 +4951,12 @@ test('the plugin row leads with the plugin: its switch, name, bare version (its 
   assert.deepEqual([row.attrs.role, row.attrs['aria-label']], ['group', undefined]);
   assert.doesNotMatch(textOf(row), /Whole plugin/, 'no Whole plugin label beside the switch');
   assert.equal(findById(page, 'plugin-tools-info'), undefined, 'and no card of its own');
-  // Nothing behind: Its items in the Library stands alone on that line.
+  // Nothing behind: no update line at all, Its items in the Library still on the first line.
   const current = releaseHelper({ 'claude-cli': { state: 'installed', version: '0.5.0', path: '/tmp/c' } });
   linkLibrary();
   const plain = leadOf(renderPage(current.view, current.entry));
   assert.equal(findNode(plain, el => hasClass(el, 'plugin-row-update')), undefined);
+  assert.equal(gridChildren(plain).length, 2, 'its first line and its description, no third line');
   assert.equal(textOf(findById(plain, 'plugin-library')), 'Its items in the Library');
 });
 
@@ -4966,7 +4968,7 @@ test('a plugin with no version keeps its author and licence on the face, and Web
   const changed = { ...entry, plugins: [plugin] } as MarketplaceView;
   const lead = leadOf(renderPage({ ...view, marketplaces: [changed] }, changed));
   assert.equal(findNode(lead, el => hasClass(el, 'plugin-row-version')), undefined, 'no version to show');
-  assert.equal(textOf(findNode(lead, el => hasClass(el, 'plugin-meta-facts'))!), 'By Release crew · MIT');
+  assert.equal(textOf(findNode(lead, el => hasClass(el, 'plugin-meta-facts'))!), 'By Release crew · Licence: MIT');
   assert.ok(ascending(inOrder(lead, [findNode(lead, el => el.tag === 'h2'), findById(lead, 'plugin-homepage'), findById(lead, 'plugin-source'), findNode(lead, el => hasClass(el, 'plugin-about'))])),
     'Website and the source on the first line, before the description');
 });
@@ -5023,6 +5025,11 @@ test('the grid’s head that holds the row carries Jump to, the jumps and the ke
       for (let at: FakeNode | undefined = group; at; at = at.parent) assert.notEqual(at.attrs?.['aria-hidden'], 'true', 'a group’s words are not hidden from a screen reader');
     }
     assert.ok(findNode(head, el => hasClass(el, 'skill-switches') && el.attrs['aria-hidden'] === 'true'), 'the tool names under them stay as they were');
+    assert.equal(textOf(key), '', 'with jumps beside it, the key is its (?) alone');
+    // A page with one section: no jumps, and the key says its words.
+    const { view: sv, entry: se } = sprintBrief();
+    const lone = findById(renderPage(sv, se), 'plugin-grid-info')!;
+    assert.deepEqual([textOf(lone), lone.attrs['aria-label']], ['What the marks mean', 'About what the marks mean']);
     // A home whose tools all take plugins: no group line.
     const three = releaseHelper(undefined, undefined, ['claude-cli', 'copilot-cli', 'codex-cli']);
     assert.equal(findNode(renderPage(three.view, three.entry), el => hasClass(el, 'plugin-head-group')), undefined);
@@ -5077,7 +5084,9 @@ test('the row’s (i) is drawn only where a box can’t be pressed or the home c
   const { view, entry } = releaseHelper();
   const page = renderPage(view, entry);
   assert.equal(findById(page, 'pwhy-whole-0-release-helper'), undefined);
-  assert.doesNotMatch(findById(page, 'pbox-0-release-helper-claude-cli')!.attrs.title ?? '', /Installed · 0\.4\.1/);
+  const claudeTitle = findById(page, 'pbox-0-release-helper-claude-cli')!.attrs.title ?? '';
+  assert.doesNotMatch(claudeTitle, /Installed · 0\.4\.1/, 'its version is in its own words, not again');
+  assert.ok(claudeTitle.endsWith(' Marketplace has 0.5.0.'), `the marketplace’s version, which its words don’t say, ends its hover: ${claudeTitle}`);
   // sprint-brief: three boxes can't be pressed: the three Hooks only lines, the (i) named for the plugin.
   const { view: sv, entry: se } = sprintBrief();
   const sprint = renderPage(sv, se);
@@ -5093,7 +5102,7 @@ test('the row’s (i) is drawn only where a box can’t be pressed or the home c
   };
   const bothBase = baseView(['claude-cli', 'codex-cli'], both), bothSw = withSwitches(bothBase, both, { on: true, except: [] });
   const bothPage = renderPage({ ...bothBase, marketplaces: [bothSw] }, bothSw);
-  assert.deepEqual(cardLines(bothPage, 'pwhy-whole-0-both'), [`Claude Code: Can’t be turned off here. ${FROM_DIRECTORY} Installed · 1.0.0 · from the Anthropic Directory.`]);
+  assert.deepEqual(cardLines(bothPage, 'pwhy-whole-0-both'), [`Claude Code: Can’t be turned off here. ${FROM_DIRECTORY} Installed · 1.0.0.`], 'the Anthropic Directory said once');
   assert.ok((findById(bothPage, 'pbox-0-both-claude-cli')!.attrs.title ?? '').endsWith(FROM_DIRECTORY), 'its box still says why');
   // A preview home: the view's reason first, then what each tool has.
   setup(['claude-cli', 'codex-cli']);
@@ -5104,11 +5113,24 @@ test('the row’s (i) is drawn only where a box can’t be pressed or the home c
   };
   const keptBase = { ...baseView(['claude-cli', 'codex-cli'], kept), canWrite: false }, keptSw = withSwitches(keptBase, kept, { on: true, except: ['codex-cli'] });
   assert.deepEqual(cardLines(renderPage({ ...keptBase, marketplaces: [keptSw] }, keptSw), 'pwhy-whole-0-kept'), [PREVIEW_ONLY, 'Claude Code: Installed · 1.0.0.']);
-  // A box that can be pressed: a copy kept off beside the marketplace's other version ends its hover and its name, and no (i).
+  // On a preview home, a copy kept off with no version known says no version; one still installed though kept out keeps its
+  // version and skills off beside that (the same version as the marketplace's, so the update line says nothing of it).
+  setup(['claude-cli', 'copilot-cli']);
+  const odd: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'odd', version: '1.0.0', description: 'Odd', folder: 'plugins/odd' }],
+    states: { odd: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true }, 'copilot-cli': { state: 'installed', version: '1.0.0', path: '/tmp/p', skillsOff: ['alpha'] } } },
+  } as unknown as MarketplaceView;
+  const oddBase = { ...baseView(['claude-cli', 'copilot-cli'], odd), canWrite: false }, oddSw = withSwitches(oddBase, odd, { on: true, except: ['claude-cli', 'copilot-cli'] });
+  assert.deepEqual(cardLines(renderPage({ ...oddBase, marketplaces: [oddSw] }, oddSw), 'pwhy-whole-0-odd'),
+    [PREVIEW_ONLY, 'Claude Code: Off, kept installed.', 'Copilot CLI: Still installed · 1.0.0 · 1 skill off.']);
+  // A box that can be pressed: a copy kept off behind the marketplace ends its hover and its name with the marketplace's version
+  // (its own words say it is off and its version), and no (i).
   const off = releaseHelper({ 'claude-cli': { state: 'installed', version: '0.4.1', path: '/tmp/c', off: true } });
   const offPage = renderPage(off.view, off.entry), claudeBox = findById(offPage, 'pbox-0-release-helper-claude-cli')!;
   assert.equal(findById(offPage, 'pwhy-whole-0-release-helper'), undefined);
-  assert.ok((claudeBox.attrs.title ?? '').endsWith(' Off, kept installed · 0.4.1. Marketplace has 0.5.0.'), claudeBox.attrs.title);
+  assert.ok((claudeBox.attrs.title ?? '').endsWith('Undo turns it off again. Marketplace has 0.5.0.'), claudeBox.attrs.title);
+  assert.doesNotMatch(claudeBox.attrs.title ?? '', /Off, kept installed/);
   assert.equal(claudeBox.attrs['aria-label'], claudeBox.attrs.title, 'its name says it too');
 });
 
@@ -5200,8 +5222,8 @@ test('a plugin with no item grid gets a grid of its own, named Plugin, with the 
   assert.equal(findNode(page, el => /^pwhy-0-sprint-brief-/.test(el.attrs.id ?? '')), undefined, 'no (i) per tool');
 });
 
-test('an instructions-only plugin installed nowhere has no plugin row; one installed somewhere keeps it', () => {
-  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+test('an instructions-only plugin installed nowhere has no plugin row; one installed somewhere keeps it, its (i) saying once why the other boxes can’t be pressed', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
   const draw = (states: MarketplaceView['states'][string]) => {
     setup(tools);
     const entry: MarketplaceView = {
@@ -5219,6 +5241,7 @@ test('an instructions-only plugin installed nowhere has no plugin row; one insta
   assert.ok(wholeRowOf(installed), 'installed in Claude Code: the row stays');
   assert.ok(findById(wholeCellOf(installed, 'claude-cli')!, 'puninstall-0-style-notes-claude-cli'), 'with Uninstall… under its box');
   assert.equal(textOf(findById(installed, 'plugin-only-instructions')), 'No tool reads these files by itself.');
+  assert.deepEqual(cardLines(installed, 'pwhy-whole-0-style-notes'), ['No tool reads these files by itself.'], 'said once for Copilot CLI’s and Codex’s boxes');
 });
 
 test('the residual Its items grid takes the row when it is the first grid and has every tool’s column; a partial one gets a grid of the row’s own before it', () => {

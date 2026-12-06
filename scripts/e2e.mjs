@@ -6553,7 +6553,7 @@ async function practiceFlow() {
   await a.click('#nav-plugins');
   if (!(await a.exists('#pfile-0-skills-triage'))) await a.click('#popen-0-issue-tracker');
   for (let tries = 0; tries < 30 && !/differs from the marketplace’s copy/.test(await claudeHas()); tries++) await wait(100);
-  same('a copy that differs at the same version says so and offers Update', [/Installed · 2\.0\.0 · differs from the marketplace’s copy/.test(await claudeHas()), await a.run(`document.querySelector('#pbox-0-issue-tracker-claude-cli')?.dataset.state`), await a.text('#pupdate-0-issue-tracker')], [true, 'outdated', 'Update in Claude Code']);
+  same('a copy that differs at the same version says so, once, on its box’s hover, and offers Update', [/installed 2\.0\.0, which differs from the marketplace’s copy\./.test(await claudeHas()) && (await claudeHas()).split('differs from the marketplace’s copy').length === 2, await a.run(`document.querySelector('#pbox-0-issue-tracker-claude-cli')?.dataset.state`), await a.text('#pupdate-0-issue-tracker')], [true, 'outdated', 'Update in Claude Code']);
   await a.click('#pupdate-0-issue-tracker');
   for (let tries = 0; tries < 30 && /differs from the marketplace’s copy/.test(await claudeHas()); tries++) await wait(100);
   const reinstallSaid = await announcementInSight();
@@ -6902,7 +6902,7 @@ async function practiceFlow() {
   same('an installed plugin’s skills each get a switch in the tool that has it, on', await a.all('.plugin-skills .switch[id^="pskill-"]', 'e.id + "=" + e.getAttribute("aria-checked")'), ['pskill-0-document-tools-pdf-reader-codex-cli=true', 'pskill-0-document-tools-spreadsheet-codex-cli=true']);
   await a.click('#pskill-0-document-tools-pdf-reader-codex-cli');
   check('a click turns it off at once, with Codex’s own switch, by name', readFileSync(codexConfig, 'utf8') === `${configBefore}\n[[skills.config]]\nname = "document-tools:pdf-reader"\nenabled = false\n`, readFileSync(codexConfig, 'utf8'));
-  check('and the page shows it off', await a.run(`document.querySelector('#pskill-0-document-tools-pdf-reader-codex-cli').getAttribute('aria-checked')`) === 'false' && /Installed (· [^·]+ )?· 1 skill off/.test(await a.run(`document.querySelector('.plugin-whole-cell[data-tool="codex-cli"] .cell-box')?.title ?? ''`)) && /pdf-reader turned off in Codex/.test(await a.text('#header') ?? ''), await a.text('.plugin-page'));
+  check('and the page shows it off', await a.run(`document.querySelector('#pskill-0-document-tools-pdf-reader-codex-cli').getAttribute('aria-checked')`) === 'false' && / 1 skill off\./.test(await a.run(`document.querySelector('.plugin-whole-cell[data-tool="codex-cli"] .cell-box')?.title ?? ''`)) && /pdf-reader turned off in Codex/.test(await a.text('#header') ?? ''), await a.text('.plugin-page'));
   // The Library’s skills shows the same switch in Codex's box for the plugin's skill.
   const pdfRow = 'document-tools@ck-test-market/pdf-reader';
   await openKind(a, 'skills');
@@ -38562,7 +38562,7 @@ async function pluginPageSaysLessFlow() {
   await done();
   await openPluginPage('dir-kit');
   await until(() => a.exists('#pwhy-whole-0-dir-kit'));
-  const dirWhy = 'Claude Code: Can’t be turned off here. Claude Code has its copy from the Anthropic Directory: update or uninstall it in Claude Code (/plugin). Installed · 1.0.0 · from the Anthropic Directory.';
+  const dirWhy = 'Claude Code: Can’t be turned off here. Claude Code has its copy from the Anthropic Directory: update or uninstall it in Claude Code (/plugin). Installed · 1.0.0.';
   same('Can’t be turned off here: nothing under Claude Code’s box; the line, the box’s reason and its version in the row’s (i) opened by a click',
     [await factUnder('claude-cli'), await openCard('pwhy-whole-0-dir-kit')], ['', [true, dirWhy]]);
   // By keyboard: Tab from the control before it onto the (i) opens its card.
@@ -38685,8 +38685,15 @@ async function pluginRowLeads() {
     const heads = [...head.querySelectorAll('.skill-switch-head')], groups = [...head.querySelectorAll('.plugin-head-group')], split = heads.findIndex(el => el.classList.contains('plugin-col-items-start'));
     const over = (group, from, to) => { const g = group.getBoundingClientRect(), mid = (g.left + g.right) / 2; return mid >= from.getBoundingClientRect().left - 1 && mid <= to.getBoundingClientRect().right + 1; };
     const fits = el => el.scrollWidth <= el.clientWidth + 1;
-    const lead = head.querySelector('.plugin-head-lead');
+    const lead = head.querySelector('.plugin-head-lead'), nav = lead?.querySelector('.plugin-jumps'), navLeft = nav?.getBoundingClientRect().left ?? 0;
+    // No line of jumps starts with a visible dot: each line's first link starts at the jumps' left edge, its dot left of it, and the jumps clip.
+    const links = [...(nav?.querySelectorAll('.plugin-jump-link') ?? [])].map(el => el.getBoundingClientRect());
+    const lineStarts = [...new Set(links.map(r => Math.round(r.top)))].map(top => Math.min(...links.filter(r => Math.round(r.top) === top).map(r => r.left)));
+    const dotLeft = parseFloat(nav ? getComputedStyle(nav.querySelector('.plugin-jump-link'), '::before').left : '0');
+    const first = row.querySelector('.plugin-lead-line'), library = document.getElementById('plugin-library'), title = first?.querySelector('h2');
     return {
+      jumpToShown: getComputedStyle(head.querySelector('.section-jump-lead')).display !== 'none', noLineStartsWithADot: !!nav && getComputedStyle(nav).overflowX === 'clip' && dotLeft < -4 && lineStarts.every(left => Math.abs(left - navLeft) <= 1),
+      libraryOnFirstLine: !!library && first.contains(library), libraryBesideName: !!library && !!title && library.getBoundingClientRect().top < title.getBoundingClientRect().bottom,
       rowInView: inView(row), firstItemInView: rows.length > 0 && inView(rows[0]),
       cellsFit: [...row.querySelectorAll('.plugin-whole-cell')].every(fits) && [...row.querySelectorAll('.plugin-lead > *, .plugin-lead-line > *')].every(fits),
       groupsOver: groups.length === 2 && split > 0 && over(groups[0], heads[0], heads[split - 1]) && over(groups[1], heads[split], heads.at(-1)),
@@ -38694,7 +38701,7 @@ async function pluginRowLeads() {
       measured: { itemRowsInView: rows.filter(inView).length, headHeight: Math.round(head.getBoundingClientRect().height), rowHeight: Math.round(row.getBoundingClientRect().height), scrollHeight: sc.scrollHeight },
     };
   })()`);
-  const fitsAt = async (label, size, rail) => {
+  const fitsAt = async (label, size, rail, narrow) => {
     await a.run(`window.centralKnot.setAppearance('light')`);
     await sizeTo(a, ...size);
     await setRail(rail);
@@ -38703,11 +38710,12 @@ async function pluginRowLeads() {
     await a.shot(`row-leads-${size.join('x')}${rail ? '-rail' : ''}`);
     const { measured, ...seen } = await lies();
     console.log(`release-kit at ${size.join('×')}${rail ? ' (rail)' : ''}: ${measured.itemRowsInView} of the first three item rows in view; head ${measured.headHeight}px, row ${measured.rowHeight}px, scroll height ${measured.scrollHeight}px`);
-    same(label, seen, { rowInView: true, firstItemInView: true, cellsFit: true, groupsOver: true, leadInStickyHead: true });
+    same(label, seen, { jumpToShown: !narrow, noLineStartsWithADot: true, libraryOnFirstLine: true, libraryBesideName: !narrow,
+      rowInView: true, firstItemInView: true, cellsFit: true, groupsOver: true, leadInStickyHead: true });
   };
-  await fitsAt('at 860 with the sidebar as a rail: the row and the first item row in view without scrolling, each cell within its slot, each group over its tools, Jump to and the key in the sticky head', SMALLEST, true);
-  await fitsAt('at 860×560 with the sidebar as a rail: the same', [860, 560], true);
-  await fitsAt('at 1316×822: the same', [1316, 822], false);
+  await fitsAt('at 860 with the sidebar as a rail: the words Jump to: left out, no line of jumps led by a dot, Its items in the Library on the first line, the row and the first item row in view without scrolling, each cell within its slot, each group over its tools, the jumps and the key in the sticky head', SMALLEST, true, true);
+  await fitsAt('at 860×560 with the sidebar as a rail: the same', [860, 560], true, true);
+  await fitsAt('at 1316×822: Jump to: shown, Its items in the Library beside the name, the rest the same', [1316, 822], false, false);
   same('stacked at 860 with the sidebar open, each of the row’s cells labelled by its tool and nothing running past it', await wholeRowFit(a, SMALLEST), { stacked: true, inPlace: true, overflow: [] });
   await sizeTo(a, 1316, 822);
   await setRail(false);
@@ -38719,6 +38727,13 @@ async function pluginRowLeads() {
   await sendKey('Tab', 'Tab', 9);
   same('Tab from the last jump onto the key opens it', await a.run(`[document.activeElement?.id, document.getElementById('plugin-grid-info-card')?.matches(':popover-open')]`), ['plugin-grid-info', true]);
   await sendKey('Escape', 'Escape', 27);
+  // A box's words (what its tool has, what a click does) show on its keyboard focus too, under the row, not on hover alone.
+  await a.run(`document.getElementById('plimit-0-release-kit-codex-cli')?.focus()`);
+  await sendKey('Tab', 'Tab', 9);
+  same('Tab onto Pi’s box shows its words under the row', await a.run(`(() => {
+    const box = document.activeElement, tip = getComputedStyle(box, '::after');
+    return [box.id, box.matches(':focus-visible'), tip.content === JSON.stringify(box.title), tip.position, box.closest('.plugin-whole-row') ? getComputedStyle(box.closest('.plugin-whole-row')).position : null];
+  })()`), ['pbox-0-release-kit-pi-cli', true, true, 'absolute', 'relative']);
   // Tab on through the row onto the first item switch: it lands below the sticky head, in view.
   for (let tries = 0; tries < 40 && !(await a.run(`/^pitem-/.test(document.activeElement?.id ?? '')`)); tries++) await sendKey('Tab', 'Tab', 9);
   same('Tab on from the jumps onto an item switch lands it below the sticky head, in view', await a.run(`(() => {

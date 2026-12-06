@@ -1978,17 +1978,23 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A plugin's own page: its first line (pluginpage.ts leadLines), in its row or, where it has none, its header. */
 .plugin-lead-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; min-height: 26px; font-size: 12px; color: var(--ink-soft); }
 .plugin-lead-line h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 650; color: var(--ink); }
-/* The version's hover (its author and licence) shows on its keyboard focus too, as the list's tool heads show theirs. */
+/* The version's hover (its author and licence) and a tool box's (what that tool has, what a click does) show on keyboard focus too,
+   as the list's tool heads show theirs: the version's under it, a box's under the plugin's row, the row's width. */
 .plugin-lead-line > .plugin-row-version { position: relative; border-radius: 3px; }
 .plugin-lead-line > .plugin-row-version:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.plugin-lead-line > .plugin-row-version:focus-visible::after {
+.plugin-lead-line > .plugin-row-version:focus-visible::after, .plugin-whole-cell .cell-box:focus-visible::after {
   content: attr(title); position: absolute; top: calc(100% + 4px); left: 0; z-index: 10; width: max-content; max-width: 40ch;
   padding: 3px 7px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface); box-shadow: var(--overlay);
-  color: var(--ink); font-size: 11.5px; line-height: 15px; pointer-events: none;
+  color: var(--ink); font-size: 11.5px; font-weight: 400; line-height: 15px; text-align: left; pointer-events: none;
 }
+.plugin-whole-row .plugin-whole-cell, .plugin-whole-cell > .ov-cell, .plugin-whole-cell .cell-box { position: static; }
+.plugin-whole-cell .cell-box:focus-visible::after { top: calc(100% + 2px); left: 4px; right: 4px; width: auto; max-width: none; }
 .plugin-head > .plugin-jumps { margin-top: 6px; }
-.plugin-jumps { display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; font-size: 12px; }
-.plugin-jump-link { all: unset; color: var(--accent-ink); cursor: pointer; white-space: nowrap; }
+/* The jumps, a quiet dot before each: a line's first dot falls left of the jumps' box, which clips it. */
+.plugin-jumps { min-width: 0; overflow: clip; overflow-clip-margin: 3px; font-size: 12px; }
+.plugin-jumps-in { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 2px; margin-left: -12px; }
+.plugin-jump-link { all: unset; position: relative; margin-left: 12px; color: var(--accent-ink); cursor: pointer; white-space: nowrap; }
+.plugin-jump-link::before { content: "·"; position: absolute; left: -8px; color: var(--ink-faint); }
 .plugin-jump-link:hover { text-decoration: underline; }
 .plugin-jump-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .plugin-id { font-size: 12px; color: var(--ink-soft); }
@@ -1996,18 +2002,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-page { container: plugin / inline-size; }
 .plugin-section h3 { margin: 0; font-size: 14px; font-weight: 650; }
 /* The plugin's row (pluginpage.ts wholeRow): the first row of a plugin's item grid, its lead at the start (its first line, its
-   description, what is behind with Update and Its items in the Library) and each tool's cell in that tool's column (.skill-switch
+   description, what is behind with Update) and each tool's cell in that tool's column (.skill-switch
    slots, as the item rows under it), its (i) in the row-end slot. */
-.plugin-whole-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.plugin-whole-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .plugin-items-section > .plugin-whole-row { padding-right: 13px; }
 .plugin-lead { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .plugin-lead > .plugin-about { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--ink-soft); }
-/* What is behind with Update, then Its items in the Library: a quiet dot before each, the one at a line's start in the margin clipped. */
-.plugin-lead-links { max-width: 100%; overflow: clip; overflow-clip-margin: 3px; }
-.plugin-lead-links-in { display: flex; flex-wrap: wrap; align-items: baseline; margin-left: -14px; font-size: 12px; }
-.plugin-lead-links-in > * { position: relative; padding-left: 14px; }
-.plugin-lead-links-in > *::before { content: "·"; position: absolute; left: 5px; color: var(--ink-faint); }
-.plugin-lead-links .btn { height: auto; min-height: 0; padding: 0; font-size: 12px; }
 .plugin-whole-row > .skill-switches { align-items: flex-start; }
 .plugin-whole-cell { flex-direction: column; justify-content: flex-start; gap: 2px; min-width: 0; text-align: center; }
 .plugin-whole-fact { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); overflow-wrap: anywhere; }
@@ -2084,11 +2084,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* The head that holds the plugin's row: Jump to, the jumps and the key at its start, wrapping; over the tools, the list's column
    groups (each as wide as its tools, flex-grow set per group) with the list's thin rule between the two kinds. */
 .plugin-grid-head > .plugin-head-label { min-width: 0; }
-/* Jump to:, the jumps and the key flow as one line of text, wrapping between links. */
-.plugin-head-lead { display: block; min-width: 0; font-size: 12px; line-height: 18px; }
-.plugin-head-lead > .plugin-jumps { display: inline; }
-.plugin-head-lead > * + * { margin-left: 6px; }
-.plugin-head-lead > .info-wrap { vertical-align: middle; }
+/* Jump to:, the jumps (wrapping among themselves) and the key on one line; the key's words on its face where no jumps stand beside it. */
+.plugin-head-lead { display: flex; align-items: center; gap: 0 8px; min-width: 0; font-size: 12px; line-height: 18px; }
+.plugin-head-lead > .section-jump-lead { flex: none; }
+.info-mark.plugin-key-named { gap: 4px; width: auto; padding: 0 4px; font: inherit; }
 .plugin-head-cols { flex: none; display: flex; flex-direction: column; gap: 2px; }
 .plugin-grid-head .plugin-head-groups { display: flex; }
 .plugin-grid-head .plugin-head-group { flex-basis: 0; min-width: 0; padding: 0 2px 2px; font-size: 10px; font-weight: 600; line-height: 12px; color: var(--ink-soft); text-align: center; text-wrap: balance; }
@@ -2154,6 +2153,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container plugin (width < 840px) { .plugin-grid:is([data-cols="4"], [data-cols="5"]) { --compact: 1; } }
 @container plugin (width < 920px) { .plugin-grid[data-cols="6"] { --compact: 1; } }
 @container style(--compact: 1) {
+  .plugin-grid .plugin-head-lead > .section-jump-lead { display: none; }
   .plugin-grid > * { --slot-width: 68px; }
   .plugin-grid :is(.skill-switch, .skill-switch-head, .skill-switch-spacer) { width: var(--slot-width); }
   .plugin-grid .skill-switch-full { display: none; }

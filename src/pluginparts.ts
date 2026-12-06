@@ -227,11 +227,12 @@ export const itemsThere = (mark: ToolMark, tool: HarnessId) => mark === 'items' 
 /**
  * One tool's box on the plugin's page (pluginstatus.ts boxOf: ticked, or off with why), whose click joins the page's list
  * (pluginstate.ts turnPlugin; what it records: pluginrecord.ts A TOOL'S BOX). Its name and tooltip say what a click will do, then
- * `notes`: what else the page has to say of that tool (pluginpage.ts wholeCell).
+ * `notes`: what else the page has to say of that tool (pluginpage.ts wholeCell, which passes the `verdict` it read).
  */
-export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined, notes?: string) {
+export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined, notes?: string,
+  verdict = boxVerdict(view, entry, plugin, tool, offered)) {
   const id = `pbox-${marketIndex}-${plugin.name}-${tool}`;
-  const { mark, words, box, off } = boxVerdict(view, entry, plugin, tool, offered);
+  const { mark, words, box, off } = verdict;
   const label = `${box.held ? words : `${words} ${off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`}${notes ? ` ${notes}` : ''}`;
   // Ticked with its items in full only where each is on there or the same as his (pluginstatus.ts itemsAllIn); else a dash, mixed.
   const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
