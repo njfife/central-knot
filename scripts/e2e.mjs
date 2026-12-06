@@ -31266,9 +31266,9 @@ async function profilePluginsFlow() {
   await newProfile(a, 'Quiet');
   await a.click(byId(`pf-${issuesId}`)); await done();
   const keptOnNote = 'Comes on in Claude Code too, with issues.';
-  same('before the click: Quiet turns triage off where Central Knot writes it, and its cell says it still loads in Claude Code (its sentence on hover), its note why (it comes on with issues); issues stays blank; the header’s one link counts it, with no (?)',
+  same('before the click: Quiet turns triage off where Central Knot writes it, and its cell says it still loads in Claude Code (its sentence on hover), with no note under its name (its tag and cell say it); issues stays blank; the header’s one link counts it, with no (?)',
     [await a.text(`${row(triageId)} .pf-state`), await a.run(`document.querySelector('${row(triageId)} .pf-state').title`), await a.all(`${row(triageId)} .pf-note`, 'e.textContent'), await a.text(`${row(issuesId)} .pf-state`), await a.text('.profile-header p'), await a.exists('#profile-preview-info'), await a.run(`document.querySelector('${row(triageId)} .pf-tick')?.title?.includes('triage is on now.')`)],
-    ['Still loads in Claude Code', 'triage stays on in Claude Code through issue-tracker.', [keptOnNote], '', 'Still loads 1', false, true]);
+    ['Still loads in Claude Code', 'triage stays on in Claude Code through issue-tracker.', [], '', 'Still loads 1', false, true]);
   await pictures('profile-plugin-rows');
   // A profile for Codex alone leaves triage on in Claude Code (its plugin) and in Pi (a copy placed alone): the status bar's line
   // counts it under Still loads; the drawer's Still loads line says where, its sentence the name's title; none "via a plugin", no
@@ -31283,12 +31283,12 @@ async function profilePluginsFlow() {
     await sizeTo(a, width, height); await a.run(`window.centralKnot.setAppearance('${theme}')`);
     if (rail !== await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
     await a.settle(); await a.click('#status-profile'); await a.click('#status-profile-more-codex-alone');
-    same(`at ${width}×${height}, Codex alone: the line counts triage under Still loads, and the drawer’s line says it still loads in Claude Code and Pi, its sentence the name's title, no paragraph, nothing scrolling by itself or cut off`, [await a.run(`(() => {
+    same(`at ${width}×${height}, Codex alone: the line counts triage under Still loads, and the drawer’s line says it goes off in Codex and still loads in Claude Code and Pi, its sentence the name's title, no paragraph, nothing scrolling by itself or cut off`, [await a.run(`(() => {
       const li = [...document.querySelectorAll('#status-profile-changes-codex-alone .pf-menu-change-item')].find(each => each.querySelector('.pf-menu-change-name')?.textContent === 'triage');
       return [document.querySelector('#status-profile-codex-alone .pf-menu-preview')?.textContent ?? '', li?.title ?? '', li?.querySelector('.pf-menu-change-name')?.title ?? '',
         !!document.querySelector('#status-profile-changes-codex-alone .pf-menu-changes-note')];
     })()`), await a.run(menuLines('codex-alone')), await a.run(menuRowLook('codex-alone')), await a.run(CUT_OFF)],
-    [['Still loads 1', '', 'triage still loads in Claude Code and Pi.', false], { 'Still loads': ['triage in Claude Code and Pi'] }, MENU_ROW_OK, []]);
+    [['Still loads 1', '', 'triage still loads in Claude Code and Pi.', false], { 'Still loads': ['triage off in Codex; still in Claude Code and Pi'] }, MENU_ROW_OK, []]);
     await a.shot(`w19d-01c-profiles-menu-placed-copy-${width}-${theme}`);
     await a.press('Escape');
   }
@@ -31313,7 +31313,7 @@ async function profilePluginsFlow() {
       })()`)],
     ['Quiet', 'In use · 1 on, 1 with plugin', 'triage stays on in Claude Code through issue-tracker.', 'Off · on in Claude Code', [keptOnNote],
       { noState: false, triageTracks: 2, issuesTracks: 1, issuesSpans: true, issuesStateHidden: true }]);
-  check('the result says what it turned off and, read again, that Claude Code still loads it, with Undo switch', (await a.text('.band-done') ?? '').startsWith('Switched to Quiet: 1 item turned off where Central Knot writes it; it still loads (triage in Claude Code).') && await a.exists('#outcome-undo'), await a.text('.bands'));
+  check('the result says what it turned off and, read again, that Claude Code still loads it, with Undo switch', (await a.text('.band-done') ?? '').startsWith('Switched to Quiet: 1 item turned off in Codex and Pi; still in Claude Code (through issue-tracker).') && await a.exists('#outcome-undo'), await a.text('.bands'));
   if (a.inspect) {
     const menu = await mainHelpers(a.inspect);
     // A click on the profile in use changes nothing (main.ts switchFromMenu), so finding the ticked Quiet is a look, not a switch.
@@ -31673,7 +31673,8 @@ async function profilePluginsFlow() {
   // Lines an element's text takes on screen: the tops of its text's boxes (0 for hidden empty state cells).
   const lines = 'element => { const range = document.createRange(); range.selectNodeContents(element); return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size; }';
   same('at his window, real state cells and notes stay on one line while hidden blank state cells report zero lines', await a.run(`[...document.querySelectorAll('.pf-row[data-item]')].map(row => [row.dataset.item.split('/').at(-1), (${lines})(row.querySelector('.pf-state')), [...row.querySelectorAll('.pf-note')].map(${lines})])`),
-    [['skill:notes', 1, []], [long, 1, [1]], ['triage', 1, [1]], ['issues', 0, [1]]]);
+    // long and triage still load in Claude Code (Still loads rows): their cells say it, with no note under their names.
+    [['skill:notes', 1, []], [long, 1, []], ['triage', 1, []], ['issues', 0, [1]]]);
   await fullSize(a);
   await picture('profile-plugin-own-rows', 1316, 819);
   const copilotCopy = join(home, '.copilot/installed-plugins/ck-test-market/issue-tracker');
@@ -32526,14 +32527,14 @@ async function profilePluginsFlow() {
           triageTitle: triage?.querySelector('.pf-menu-change-name')?.title ?? '',
         };
       })()`);
-      same(`at ${width}×${height} light rail, 2-profile 22-change expanded menu has 1-line subtitles, one labelled line a group, triage under Still loads with where it stays on and its sentence its name's title, no paragraph or mark, zero inner/outer scroll, whole names, and no CUT_OFF`,
+      same(`at ${width}×${height} light rail, 2-profile 22-change expanded menu has 1-line subtitles, one labelled line a group, triage under Still loads with where it goes off and stays on and its sentence its name's title, no paragraph or mark, zero inner/outer scroll, whole names, and no CUT_OFF`,
         [compact, await b.run(menuLines('focused')), await b.run(menuRowLook('focused')), await b.run(CUT_OFF)],
         [{
           noSeeChanges: true, everydayLines: 1, focusedLines: 1,
           focusedPreview: 'Turns on 1 · Still loads 1 · Turns off 20',
           leftovers: 0, noOuterScroll: true, menuWidthOk: true, itemCount: 5,
           triageTitle: 'triage stays on in Claude Code through issue-tracker.',
-        }, { 'Turns on': ['many-22'], 'Still loads': ['triage in Claude Code, through issue-tracker'], 'Turns off': ['many-01, many-02, many-03 and 17 more'] }, MENU_ROW_OK, []]);
+        }, { 'Turns on': ['many-22'], 'Still loads': ['triage off in Copilot CLI and Codex; still in Claude Code (through issue-tracker)'], 'Turns off': ['many-01, many-02, many-03 and 17 more'] }, MENU_ROW_OK, []]);
       if (height === 560) await b.shot('w19d-01-profiles-menu-changes-860-light');
       await b.press('Escape');
       // Keyboard navigation round-trip: ArrowDown to Focused coding -> ArrowRight expands -> Tab through Switch & Open (no mark between:
@@ -32680,8 +32681,8 @@ async function profilePluginsFlow() {
         };
       })()`);
       const lines = await b.run(menuLines('crowded'));
-      same(`at ${width}×${height} (${theme}), a crowded menu (six profiles, 34 changes, 13 still loading, three of them long names) wraps the long profile name inside its row with no sideways scroll, names three of those that still load on one line with how many more and the one place they load, three of the rest and how many more, scrolls as a whole where the window is short (at 1316×822 it fits) and keeps both actions in view`,
-        [crowded, lines['Still loads']?.length, / and 10 more in Copilot CLI and Codex, from the shared skills folder$/.test(lines['Still loads']?.[0] ?? ''), / and \d+ more$/.test(lines['Turns off']?.[0] ?? ''),
+      same(`at ${width}×${height} (${theme}), a crowded menu (six profiles, 34 changes, 13 still loading, three of them long names) wraps the long profile name inside its row with no sideways scroll, names three of those that still load on one line with how many more and the one place they go off and load, three of the rest and how many more, scrolls as a whole where the window is short (at 1316×822 it fits) and keeps both actions in view`,
+        [crowded, lines['Still loads']?.length, / and 10 more off in Claude Code; still in Copilot CLI and Codex \(shared skills folder\)$/.test(lines['Still loads']?.[0] ?? ''), / and \d+ more$/.test(lines['Turns off']?.[0] ?? ''),
           await b.run(menuRowLook('crowded')), await b.run(CUT_OFF)],
         [{ profiles: 6, menuScrolls: height < 800, nameInRow: true }, 1, true, true, MENU_ROW_OK, []]);
       if (height === 560 && shots) await b.shot('w20c-crowded-menu-860-light');
@@ -32856,8 +32857,8 @@ async function claudeWholeFlow() {
   await a.click('#profile-switch'); await done();
   // What Claude Code needs to pick the plugin up (reload.ts) may follow the result's sentences.
   const result = await a.text('.band-done .band-text');
-  check('the switch turns writing-kit on in Claude Code alone, and its result says so in the Library’s words, with Undo', JSON.stringify(enabled()) === '[true,false,false]' && await a.exists('#outcome-undo')
-    && (result ?? '').startsWith('Switched to Writing: 1 item turned on. 1 plugin turned on in Claude Code. write is on in Claude Code. Its whole plugin writing-kit was turned on there, with its 2 other skills.'), [enabled(), result]);
+  check('the switch turns writing-kit on in Claude Code alone, and its result counts the three rows Changes listed and says so in the Library’s words, with Undo', JSON.stringify(enabled()) === '[true,false,false]' && await a.exists('#outcome-undo')
+    && (result ?? '').startsWith('Switched to Writing: 3 items turned on. 1 plugin turned on in Claude Code. write is on in Claude Code. Its whole plugin writing-kit was turned on there, with its 2 other skills.'), [enabled(), result]);
   same('in use, the header and its (?) card name the two skills on with their plugin', [await a.text('.profile-header p'), await a.text('#profile-preview-info-card')], ['In use · 2 on, 2 with plugin, 2 off', 'brainstorm stays on in Claude Code through writing-kit; outline stays on in Claude Code through writing-kit.']);
   await pictures('claude-whole-writing-result');
   await a.click('#outcome-undo'); await done();
@@ -32954,6 +32955,8 @@ async function stillLoadsFlow() {
   await a.click(byId('pf-mcp:issues'));
   await done();
   const sharedPlace = 'in Copilot CLI, Codex, Pi and OpenCode, from the shared skills folder';
+  // Where the four go off and still load, said once for them in Changes' head and the menu's line.
+  const sharedOff = 'off in Claude Code; still in Copilot CLI, Codex, Pi and OpenCode (shared skills folder)';
   const header = 'Switching turns 6 items off; 4 still load from the shared skills folder, in Copilot CLI, Codex, Pi and OpenCode';
   const rowsNow = async () => Object.fromEntries((await a.all('.pf-row[data-item^="skill:"]', `[e.dataset.item, [e.querySelector('.pf-state')?.textContent ?? '', e.querySelector('.pf-note')?.textContent ?? '']]`)).sort());
   same('the header’s links count the four that still load from the shared folder and the six others it turns off, with no (?); each of those four rows says where in its cell, nothing under its name, the six others Turns off',
@@ -32969,21 +32972,21 @@ async function stillLoadsFlow() {
   for (const [[width, height], theme] of [[[860, 560], 'light'], [[1316, 822], 'dark']]) {
     await sizeTo(a, width, height); await a.run(`window.centralKnot.setAppearance('${theme}')`); await a.settle();
     await a.click('#profile-count-still');
-    same(`at ${width}×${height} (${theme}), Still loads 4 takes Changes to its group: its head at the top of the list, under the sticky header where there is one, its title focused, the one place in the head and the cells blank`,
+    same(`at ${width}×${height} (${theme}), Still loads 4 takes Changes to its group: its head at the top of the list, under the sticky header where there is one, its title focused, the one place they go off and still load in the head and the cells blank`,
       await a.run(`(() => {
         const head = document.getElementById('pf-change-still'), split = document.getElementById('profiles-split'), scroller = getComputedStyle(split).overflowY === 'auto' ? split : document.getElementById('profile-scroll');
         const sticky = scroller === split ? document.querySelector('.profile-header').getBoundingClientRect().bottom : scroller.getBoundingClientRect().top;
         return { atTop: !!head && Math.abs(head.getBoundingClientRect().top - sticky) <= 2, focused: document.activeElement?.id, head: head?.textContent,
           cells: [...document.querySelectorAll('.pf-changes .pf-row[data-item^="skill:s-"] .pf-state')].map(el => el.textContent) };
       })()`),
-      { atTop: true, focused: 'pf-change-title-still', head: `Still loads4· ${sharedPlace}`, cells: ['', '', '', ''] });
+      { atTop: true, focused: 'pf-change-title-still', head: `Still loads4· ${sharedOff}`, cells: ['', '', '', ''] });
     await a.click('#profile-all-items');
     await a.click('#status-profile');
     const writingId = await a.run(`[...document.querySelectorAll('.pf-menu-row')].find(row => row.textContent.includes('Writing'))?.dataset.profileId ?? ''`);
     await a.click(byId(`status-profile-more-${writingId}`));
     same(`at ${width}×${height} (${theme}), Writing expanded in the status bar’s menu: one labelled line a group, the four that still load on one with where, the six others three named and counted; nothing scrolls by itself or is cut, both actions in view`,
       [await a.run(menuLines(writingId)), await a.run(menuRowLook(writingId)), await a.run(CUT_OFF)],
-      [{ 'Still loads': [`s-four, s-one, s-three and s-two ${sharedPlace}`], 'Turns off': ['five, four, one and 3 more'] }, MENU_ROW_OK, []]);
+      [{ 'Still loads': [`s-four, s-one, s-three and s-two ${sharedOff}`], 'Turns off': ['five, four, one and 3 more'] }, MENU_ROW_OK, []]);
     await a.press('Escape');
   }
   await a.run(`window.centralKnot.setAppearance('system')`); await fullSize(a);
@@ -33122,7 +33125,7 @@ async function stillLoadsFlow() {
   const kitBefore = plugin();
   await b.click('#profile-switch');
   await bDone();
-  const kitSaid = 'Switched to Quiet: 1 item turned off where Central Knot writes it; it still loads (triage in Claude Code).';
+  const kitSaid = 'Switched to Quiet: 1 item turned off in Codex; still in Claude Code (through issue-tracker).';
   check('its result says it, read again after the switch', (await b.text('.band-done') ?? '').startsWith(kitSaid), await b.text('.bands'));
   same('Codex’s folder of triage is gone; the plugin’s record, copy and settings are as they were', [codexTriage(), plugin()], [false, kitBefore]);
   await kitShot('plugin-still-loads-result');

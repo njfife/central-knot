@@ -3418,9 +3418,9 @@ test('Profiles truthful tool-exclusion pin reconciliation (reversible tool-only,
     app.home = mkPluginHome([plugProf], plugLib);
     rendered = profilesPage() as unknown as FakeNode;
     assert.deepEqual(itemsBySection(), {
-      'Turns on': ['skill:draft', 'plugin:skill:alpha@team/deploy'],
+      'Turns on': ['plugin:skill:alpha@team/deploy', 'skill:draft'],
       'Turns off': ['plugin:skill:alpha@team/triage'],
-    }, 'draft, left out since, remains pinned before profile-wide tool save');
+    }, 'draft, left out since, remains pinned, after the rows that change, before profile-wide tool save');
     // Untick Codex profile-wide: excluded-only plugin rows drop from Turns on / Turns off, while the held draft stays pinned and notes enters Out of Codex.
     findById(rendered, 'profile-tools-toggle')!.click();
     saveReply = () => {
@@ -3441,7 +3441,7 @@ test('Profiles truthful tool-exclusion pin reconciliation (reversible tool-only,
     (findById(rendered, 'pf-tool-codex-cli') as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: true } });
     await new Promise(done => setImmediate(done));
     assert.deepEqual(itemsBySection(), {
-      'Turns on': ['skill:draft', 'plugin:skill:alpha@team/deploy'],
+      'Turns on': ['plugin:skill:alpha@team/deploy', 'skill:draft'],
       'Turns off': ['plugin:skill:alpha@team/triage'],
     }, 're-ticking Codex restores excluded-only plugin rows in Changes');
     // Pure excluded-only plugin change (notes already out of Codex in library): unticking Codex drops the sole plugin change and clears the empty pin back to All.
@@ -4029,7 +4029,7 @@ test('Status-bar menu uses preview.menu (the card in its title), draws each grou
     const focusedDrawer = findById(statusNode, 'status-profile-changes-focused')!;
     const stillLine = all(focusedDrawer, el => el.classList.contains('pf-menu-changes-line'))[0]!;
     assert.deepEqual([textOf(stillLine), findNode(stillLine, el => el.classList.contains('pf-menu-change-name'))?.attrs.title, findNode(focusedDrawer, el => el.classList.contains('pf-menu-changes-note'))],
-      ['triage in Claude Code, through issue-tracker', 'triage stays on in Claude Code through issue-tracker.', undefined], 'triage leads with where it stays on, its sentence its title, no paragraph');
+      ['triage off in Codex; still in Claude Code (through issue-tracker)', 'triage stays on in Claude Code through issue-tracker.', undefined], 'triage, then where it goes off and stays on, its sentence its title, no paragraph');
     findById(statusNode, 'status-profile')!.click();
 
     // Changed profile Apply button: short visible label, contiguous accessible name, aria-describedby -> subtitle id, and concise preview.menu (preserving Claude Code whole-plugin warning).
@@ -4307,9 +4307,9 @@ test('Expanded status-bar menu says under Still loads where each loads, one line
       return all(group, el => el.classList.contains('pf-menu-changes-line')).map(textOf);
     };
     assert.deepEqual([lineTexts('Still loads'), lineTexts('Turns off')], [[
-      `shared-skill and ${longDup} · skill in Codex, from the shared skills folder`,
-      'sql-reviewer in Copilot CLI, through doc-kit',
-      'triage in Claude Code, through issue-tracker',
+      `shared-skill and ${longDup} · skill off in Claude Code, Copilot CLI and Pi; still in Codex (shared skills folder)`,
+      'sql-reviewer off in Claude Code, Codex and Pi; still in Copilot CLI (through doc-kit)',
+      'triage off in Codex; still in Claude Code (through issue-tracker)',
     ], [`ordinary, s1, s2 and 3 more`]]);
     // Each name under Still loads carries its sentence; the others their name (and kind where two share it); no card a name.
     const titles = all(drawer, el => el.classList.contains('pf-menu-change-name')).map(el => el.attrs.title);
@@ -4348,7 +4348,7 @@ test('Expanded status-bar menu says under Still loads where each loads, one line
     findById(statusNode, 'status-profile-more-codex-only')!.click();
     const partialDrawer = findById(statusNode, 'status-profile-changes-codex-only')!;
     const partialLine = all(partialDrawer, el => el.classList.contains('pf-menu-changes-line'))[0]!;
-    assert.deepEqual([textOf(partialLine), findNode(partialLine, el => el.classList.contains('pf-menu-change-name'))?.attrs.title], ['triage in Pi', 'triage still loads in Pi.']);
+    assert.deepEqual([textOf(partialLine), findNode(partialLine, el => el.classList.contains('pf-menu-change-name'))?.attrs.title], ['triage off in Codex; still in Pi', 'triage still loads in Pi.']);
     findById(statusNode, 'status-profile')!.click();
 
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
@@ -4536,7 +4536,7 @@ test('The status bar menu’s expanded row: each group its label and its lines, 
       all(drawer, el => el.classList.contains('pf-menu-changes-line')).map(textOf), all(off!, el => el.classList.contains('pf-menu-change-name')).map(textOf),
       all(statusNode, el => /^status-profile-changes-more-/.test(el.attrs?.id ?? '')).length, all(tagged(drawer)[2]!, el => el.tag === 'button').map(textOf)],
     [['pf-menu-changes-group', 'pf-menu-changes-group', 'pf-menu-changes-actions'], ['pf-menu-changes-head', 'pf-menu-changes-lines'],
-      ['triage in Claude Code, through issue-tracker', 's01, s02, s03 and 31 more'], ['s01', 's02', 's03'], 0, ['Switch to Focused coding', 'Open in Profiles…']]);
+      ['triage off in Codex; still in Claude Code (through issue-tracker)', 's01, s02, s03 and 31 more'], ['s01', 's02', 's03'], 0, ['Switch to Focused coding', 'Open in Profiles…']]);
     findById(statusNode, 'status-profile')!.click();
 
     // A name is never cut (it wraps inside itself); what sits under a list doesn't shrink.
@@ -4580,8 +4580,8 @@ test('The menu’s expanded row shows a line’s first three names and "and N mo
     const groups = all(findById(statusNode, 'status-profile-changes-focused')!, el => el.classList.contains('pf-menu-changes-group'));
     assert.deepEqual(groups.map(group => [textOf(findNode(group, el => el.classList.contains('pf-menu-changes-head'))), all(group, el => el.classList.contains('pf-menu-changes-line')).map(textOf)]), [
       ['Turns on', ['bench-runner']],
-      // The six that load in one place: one line, three names and how many more, then where (how they load too, all one way).
-      ['Still loads', ['o01, o02, o03 and 3 more in Codex, from the shared skills folder']],
+      // The six that load in one place: one line, three names and how many more, then where they go off and still load (how too, all one way).
+      ['Still loads', ['o01, o02, o03 and 3 more off in Claude Code and Pi; still in Codex (shared skills folder)']],
       ['Turns off', ['o07, o08, o09 and 13 more']],
       ['Out of Pi', ['r01, r02, r03 and 47 more']],
     ]);
@@ -4597,9 +4597,9 @@ test('The menu’s expanded row shows a line’s first three names and "and N mo
 // skills folder, issue-tracker's triage off in Codex while Claude Code keeps it on with its plugin, o01 to o05 off, and takes keep out of Pi.
 
 const walkTriage = 'plugin:skill:issue-tracker@team/triage', walkTracker = 'plugin:mcp:issue-tracker@team/tracker-api';
-function walkHome({ off = ['o01', 'o02', 'o03', 'o04', 'o05'], shared = ['s1', 's2'], on = {}, last, extra = [] }: { off?: string[]; shared?: string[]; on?: Record<string, boolean>; last?: string; extra?: Profile[] } = {}): HomeView {
+function walkHome({ off = ['o01', 'o02', 'o03', 'o04', 'o05'], shared = ['s1', 's2'], on = {}, except = {}, last, extra = [] }: { off?: string[]; shared?: string[]; on?: Record<string, boolean>; except?: Record<string, HarnessId[]>; last?: string; extra?: Profile[] } = {}): HomeView {
   const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
-  const libItem = (key: string) => ({ key, name: key, description: '', on: on[key] ?? key !== 'bench-runner', hash: 'h', versions: [], except: [], applied: {}, own: {} });
+  const libItem = (key: string) => ({ key, name: key, description: '', on: on[key] ?? key !== 'bench-runner', hash: 'h', versions: [], except: except[key] ?? [], applied: {}, own: {} });
   const sharedRow = (key: string) => ({ key, name: key, description: '', on: true, except: [], cannot: {}, edited: [], copies: {},
     loads: { 'codex-cli': { root: '~/.agents/skills' } }, takeOver: { 'codex-cli': { kind: 'shared', path: `~/.agents/skills/${key}` } } });
   const mine = ['keep', 'bench-runner', ...off, ...shared];
@@ -4634,7 +4634,7 @@ test('The header’s count links: one a group with rows, in order, its head and 
     assert.deepEqual([preview.attrs.role, preview.attrs['aria-label'], textOf(preview), ['on', 'still', 'off', 'retooled'].map(key => [textOf(link(key)), link(key)?.attrs.title ?? '']),
       !!findById(rendered, 'profile-preview-info'), textOf(findById(rendered, 'profile-changes')), findById(rendered, 'profile-changes')?.attrs.title],
     ['group', 'What switching changes', 'Turns on 1 · Still loads 3 · Turns off 5 · Out of Pi 1', [['Turns on 1', ''],
-      ['Still loads 3', 'Switching turns these off where Central Knot writes them; each still loads in the tools its row names.'], ['Turns off 5', ''],
+      ['Still loads 3', 'Switching turns these off where Central Knot writes them; each still loads in the tools named beside it.'], ['Turns off 5', ''],
       ['Out of Pi 1', 'Switching takes this one out of Pi; it stays on in your other tools.']], false, 'Changes', undefined]);
     // It opened on Changes: a click puts focus on its group's title.
     link('still')!.click();
@@ -4652,6 +4652,26 @@ test('The header’s count links: one a group with rows, in order, its head and 
     (findById(rendered, 'profile-find') as unknown as { oninput?: (e: unknown) => void }).oninput?.({ target: { value: 'o0' } });
     link('still')!.click();
     assert.deepEqual([(findById(rendered, 'profile-find') as unknown as { attrs: { value?: string } })?.attrs.value ?? '', walkActive()], ['', 'pf-change-title-still']);
+    // After a Refresh leaves o01 as No change, Find narrowed to it shows Turns off's head over that row alone: its link lands on a
+    // row it counts, so it clears Find.
+    app.home = walkHome({ on: { o01: false } });
+    rendered = profilesPage() as unknown as FakeNode;
+    (findById(rendered, 'profile-find') as unknown as { oninput?: (e: unknown) => void }).oninput?.({ target: { value: 'o01' } });
+    assert.deepEqual([textOf(findById(rendered, 'pf-change-off')), Object.keys(cellsNow())], ['Turns off0', ['skill:o01']]);
+    link('off')!.click();
+    assert.deepEqual([(findById(rendered, 'profile-find') as unknown as { attrs: { value?: string } })?.attrs.value ?? '', walkActive(), Object.keys(cellsNow()).includes('skill:o02')], ['', 'pf-change-title-off', true]);
+    // Where Still loads' rows all go off and still load in one place, its hover says that place.
+    app.home = walkHome({ extra: [{ id: 'shared', name: 'Shared', items: ['skill:keep', 'skill:o01', 'skill:o02', 'skill:o03', 'skill:o04', 'skill:o05', walkTriage, walkTracker], switchesPluginItems: true }] });
+    profileState.open = 'shared';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.equal(link('still')?.attrs.title, 'Switching turns these off in Claude Code and Pi; still in Codex (shared skills folder).');
+    // An item the switch takes out of the last tool it was in stays on in none: the hover ends after the tools it leaves.
+    app.home = walkHome({ except: { keep: ['claude-cli', 'codex-cli'] }, extra: [{ id: 'lone', name: 'Lone', items: ['skill:keep'], switchesPluginItems: true, tools: ['claude-cli', 'codex-cli'], out: { 'skill:keep': ['claude-cli', 'codex-cli'] } }] });
+    profileState.open = 'lone';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(link('retooled')), link('retooled')?.attrs.title], ['Out of Pi 1', 'Switching takes this one out of Pi.']);
     // In use, no links.
     profileState.open = 'everyday';
     profileState.changes = undefined;
@@ -4683,8 +4703,8 @@ test('Changes groups: Turns on, Still loads, Turns off, then the tools-only fold
     findById(rendered, 'profile-changes')!.click();
     assert.deepEqual(walkHeads(), [['pf-change-on', 'Turns on', '1'], ['pf-change-still', 'Still loads', '3'], ['pf-change-off', 'Turns off', '5'], ['pf-change-retooled', 'Out of Pi', '1']]);
     assert.deepEqual([cellsNow()['skill:s1'], cellsNow()[walkTriage], cellTitle('skill:s1'), cellTitle(walkTriage), notes('skill:s1'), notes(walkTriage)],
-      ['in Codex, from the shared skills folder', 'in Claude Code', 's1 still loads from the shared skills folder, in Codex.', 'triage stays on in Claude Code through issue-tracker.', [],
-        ['Comes on in Claude Code too, with tracker-api.']], 'no note says where it still loads again; triage keeps why Claude Code has it (wholeNote)');
+      ['in Codex, from the shared skills folder', 'in Claude Code', 's1 still loads from the shared skills folder, in Codex.', 'triage stays on in Claude Code through issue-tracker.', [], []],
+      'no note says where it still loads again, nor that triage comes on in Claude Code with tracker-api (its tag and place say it)');
     // The fold: closed, opened by its head, shut again.
     const fold = () => findById(rendered, 'pf-change-title-retooled')!;
     assert.deepEqual([fold().tag, fold().attrs['aria-expanded'], cellsNow()['skill:keep']], ['button', 'false', undefined]);
@@ -4702,16 +4722,17 @@ test('Changes groups: Turns on, Still loads, Turns off, then the tools-only fold
     // A Refresh that finds o02 now read from the shared folder in Codex too moves its row from Turns off to Still loads, so its link reaches it.
     app.home = walkHome({ on: { o01: false }, shared: ['s1', 's2', 'o02'] });
     rendered = profilesPage() as unknown as FakeNode;
+    // o01, held as No change, goes last in its group.
     assert.deepEqual([walkHeads().map(head => head[2]), Object.keys(cellsNow()), cellsNow()['skill:o02']], [['1', '4', '3', '1'],
-      ['skill:bench-runner', 'skill:s1', 'skill:s2', walkTriage, 'skill:o02', 'skill:o01', 'skill:o03', 'skill:o04', 'skill:o05'], 'in Codex, from the shared skills folder']);
-    // Where every row under Still loads loads in one place, the head says it and the cells are blank.
+      ['skill:bench-runner', 'skill:s1', 'skill:s2', walkTriage, 'skill:o02', 'skill:o03', 'skill:o04', 'skill:o05', 'skill:o01'], 'in Codex, from the shared skills folder']);
+    // Where every row under Still loads goes off and loads in one place, the head says both and the cells are blank.
     app.home = walkHome({ extra: [{ id: 'shared', name: 'Shared', items: ['skill:keep', 'skill:o01', 'skill:o02', 'skill:o03', 'skill:o04', 'skill:o05', walkTriage, walkTracker], switchesPluginItems: true }] });
     profileState.open = 'shared';
     profileState.changes = undefined;
     rendered = profilesPage() as unknown as FakeNode;
     findById(rendered, 'profile-changes')!.click();
     const still = findById(rendered, 'pf-change-still')!;
-    assert.deepEqual([textOf(still), cellsNow()['skill:s1'], cellsNow()['skill:s2']], ['Still loads2· in Codex, from the shared skills folder', '', '']);
+    assert.deepEqual([textOf(still), cellsNow()['skill:s1'], cellsNow()['skill:s2']], ['Still loads2· off in Claude Code and Pi; still in Codex (shared skills folder)', '', '']);
   } finally {
     setRenderer(() => {});
     profileState.open = undefined;
@@ -4737,9 +4758,10 @@ test('The status bar menu: a closed row counts the groups, its title is the card
     findById(statusNode, 'status-profile-more-focused')!.click();
     assert.deepEqual(linesOf('focused'), [
       ['Turns on', ['bench-runner']],
-      ['Still loads', ['s1 and s2 in Codex, from the shared skills folder', 'triage in Claude Code, through issue-tracker']],
+      ['Still loads', ['s1 and s2 off in Claude Code and Pi; still in Codex (shared skills folder)', 'triage off in Codex; still in Claude Code (through issue-tracker)']],
       ['Turns off', ['o01, o02, o03 and 2 more']],
       ['Out of Pi', ['keep']]]);
+    assert.equal(textOf(findById(statusNode, 'status-profile-changes-switch-focused')), 'Switch to Focused coding');
     assert.deepEqual([all(statusNode, el => el.classList.contains('pf-menu-changes-count')).length, all(statusNode, el => el.classList.contains('pf-menu-change-kept')).length,
       findNode(statusNode, el => el.classList.contains('pf-menu-change-name') && textOf(el) === 's1')?.attrs.title], [0, 0, 's1 still loads from the shared skills folder, in Codex.']);
     findById(statusNode, 'status-profile')!.click();
@@ -4749,6 +4771,14 @@ test('The status bar menu: a closed row counts the groups, its title is the card
     findById(statusNode, 'status-profile')!.click();
     findById(statusNode, 'status-profile-more-focused')!.click();
     assert.deepEqual(linesOf('focused')[2], ['Turns off', ['o01, o02, o03 and o04']]);
+    findById(statusNode, 'status-profile')!.click();
+    // A long name: the row above names it, so its Switch reads as the page's does.
+    const long = 'Incident response and on-call handover';
+    app.home = walkHome({ extra: [{ id: 'long', name: long, items: ['skill:keep', 'skill:bench-runner', walkTracker], switchesPluginItems: true, tools: ['claude-cli', 'codex-cli'], out: {} }] });
+    drawStatus();
+    findById(statusNode, 'status-profile')!.click();
+    findById(statusNode, 'status-profile-more-long')!.click();
+    assert.equal(textOf(findById(statusNode, 'status-profile-changes-switch-long')), 'Switch to this profile');
     findById(statusNode, 'status-profile')!.click();
   } finally {
     setRenderer(() => {});
@@ -4778,7 +4808,8 @@ test('Still loads in the expanded menu: up to four places, then three and "and N
     const more = findNode(group, el => el.classList.contains('pf-menu-changes-more'));
     const words = (node: FakeNode | undefined) => (node?.children ?? []).filter((kid): kid is string => typeof kid === 'string').join('');
     assert.deepEqual([all(group, el => el.classList.contains('pf-menu-changes-line')).map(textOf), words(more), !!findById(more, 'status-profile-kept-quiet-more'), textOf(findById(statusNode, 'status-profile-kept-quiet-more-card'))],
-      [['p1 in Claude Code, from the shared skills folder', 'p2 in Copilot CLI, from the shared skills folder', 'p3 in Codex, from the shared skills folder'], 'and 2 more', true,
+      [['p1 off in Copilot CLI, Codex, Pi and OpenCode; still in Claude Code (shared skills folder)', 'p2 off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (shared skills folder)',
+        'p3 off in Claude Code, Copilot CLI, Pi and OpenCode; still in Codex (shared skills folder)'], 'and 2 more', true,
         '2 still load from the shared skills folder, across Pi and OpenCode.']);
     findById(statusNode, 'status-profile')!.click();
   } finally {
