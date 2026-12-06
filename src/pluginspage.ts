@@ -15,9 +15,9 @@ import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
 import { pluginPage } from './pluginpage.ts';
-import { addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateButton, updateOps, updateReach, versionNote } from './pluginparts.ts';
+import { COLUMN_GROUPS, addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateLine, updateOps, updateReach } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, otherVersions, otherVersionsLine, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
+import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, matchesOpenPlugin, onlyInstructionsNow, openLink, outcomeReplacesRun, overRun, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
@@ -236,10 +236,7 @@ function pluginRow(
   const remoteFrom = left || plugin.components || detail?.offered ? '' : detail === undefined && reading?.reading && !reading.quiet ? 'Reading what it holds…' : plugin.from ? `From ${plugin.from.label}` : '';
   // A tool on another version than the marketplace offers is named on the row, so it shows without opening the plugin.
   const compareTo = versionToCompare(plugin, detail);
-  const others = otherVersions(view, entry, plugin.name, compareTo);
   const updates = view.canWrite ? updateOps(view, entry, plugin) : [];
-  const differing = view.tools.filter(tool => copyStale(entry, plugin.name, tool, compareTo, detail)).map(tool => names[tool]);
-  const behind = [others.length ? otherVersionsLine(others) : '', differing.length ? `${andList(differing)} ${differing.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : ''].filter(Boolean).join(', ');
   const open = () => browse({ plugin: plugin.name });
   const ticked = !!select && !cant && select.sel.ticked.has(plugin.name);
   const pick = (event: MouseEvent) => {
@@ -309,9 +306,7 @@ function pluginRow(
         return h('span.plugin-row-line', {}, about ? h('span.plugin-row-about', { title: about }, about) : null, meta);
       })(),
       // A tool on another version or with another copy, on its own line under that, with Update for every tool that is behind (omitted while selecting).
-      behind || (!select && updates.length) ? h('span.plugin-row-update', {},
-        behind ? versionNote(h('span', {}, behind.charAt(0).toUpperCase() + behind.slice(1)), '.plugin-row-warning') : null,
-        !select && updates.length ? updateButton(updates, `pupdate-${marketIndex}-${plugin.name}`, { row: true, icon: true }) : null) : null),
+      updateLine(view, entry, plugin, compareTo, select ? [] : updates, `pupdate-${marketIndex}-${plugin.name}`)),
     view.tools.map(tool => {
       const cell = markCell(view, entry, plugin, tool, marketIndex, compareTo, !!select);
       if (tool === firstItems) cell.className = `${cell.className} plugin-col-items-start`.trim();
@@ -479,8 +474,8 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
     ? h('div.ov-head.plugin-head-wrap', { role: 'rowgroup' },
       h('div.ov-row.plugin-head-row.plugin-head-groups', { role: 'row' },
         h('div.plugin-head-group-spacer', { role: 'columnheader', 'aria-hidden': 'true' }),
-        groupCell('Whole plugin', 3, nativeCount, 'Installs or turns the whole plugin on or off.'),
-        groupCell('Plugin items', 3 + nativeCount, itemCount, 'Puts its skills, agents and MCP servers in or takes them out.', '.plugin-col-items-start'),
+        groupCell(COLUMN_GROUPS.whole.name, 3, nativeCount, COLUMN_GROUPS.whole.title),
+        groupCell(COLUMN_GROUPS.items.name, 3 + nativeCount, itemCount, COLUMN_GROUPS.items.title, '.plugin-col-items-start'),
         h('div.ov-cell.plugin-row-go', { role: 'columnheader', 'aria-hidden': 'true' })),
       toolRow)
     : toolRow;
