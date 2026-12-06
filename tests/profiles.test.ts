@@ -4184,11 +4184,18 @@ test('An in-use profile says only how many it leaves out still load: Still loads
   assert.deepEqual([plain.line, plain.menu, plain.tip, plain.card], ['', 'In use', undefined, 'In use · 1 item on, the other 1 off wherever they can be switched']);
 });
 
-test('A row turning on names only the tools its own choice leaves it out of, never one the profile’s Tools leave out', () => {
+test('A row turning on names the tools its own choice leaves it out of, and one the profile’s Tools leave out only where no Out of link names it', () => {
   const library = libraryOf([['skill', 'bench', false], ['skill', 'keep', true]]);
   const live = liveItems(library, new Set());
   const noCodex: Profile = { ...profile('Focused', ['skill:bench', 'skill:keep']), tools: without('codex-cli'), out: {} };
-  assert.deepEqual(listedChanges(noCodex, live, []).on, [{ id: 'skill:bench', said: 'Turns on' }], 'Codex is the profile’s to leave out, said once by its Tools');
+  assert.deepEqual([listedChanges(noCodex, live, []).on, listedChanges(noCodex, live, []).retoolHead], [[{ id: 'skill:bench', said: 'Turns on' }], 'Out of Codex'],
+    'keep stays on out of Codex: the link names Codex once');
+  // Only bench: keep turns off, no item’s tools alone change, and no link names Codex, so the row does.
+  assert.deepEqual(listedChanges({ ...noCodex, items: ['skill:bench'] }, live, []).on, [{ id: 'skill:bench', said: 'Turns on, not in Codex' }], 'no link names it');
+  // keep leaves Codex and comes back in Pi: Row C’s link says Changes tools, not Out of Codex, so bench still names Codex.
+  const mixedLive = live.map(item => (item.id === 'skill:keep' ? { ...item, except: ['pi-cli'] as HarnessId[] } : item));
+  assert.deepEqual([listedChanges(noCodex, mixedLive, []).retoolHead, listedChanges(noCodex, mixedLive, []).on],
+    ['Changes tools', [{ id: 'skill:bench', said: 'Turns on, not in Codex' }]], 'Changes tools link names no tool, so bench does');
   assert.deepEqual(listedChanges({ ...noCodex, out: { 'skill:bench': ['pi-cli'] } }, live, []).on, [{ id: 'skill:bench', said: 'Turns on, not in Pi' }], 'its own Tools leave out Pi');
   assert.deepEqual(listedChanges(profile('Plain', ['skill:bench', 'skill:keep']), live.map(item => ({ ...item, except: item.id === 'skill:bench' ? ['codex-cli'] as HarnessId[] : [] })), []).on,
     [{ id: 'skill:bench', said: 'Turns on, not in Codex' }], 'the Library’s keep-out, for a profile with neither field');

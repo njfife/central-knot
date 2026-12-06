@@ -2781,6 +2781,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .profiles-split .pf-picker { display: inline-flex; }
   .profiles-split .profile-row-a .pane-title { flex: 1 1 0; }
   .profiles-split .profile-row-a .pane-title > h2:not(:has(.profile-changed-word)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+  .profiles-split .profile-row-a .profile-title-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* Profiles table: each library item with its box, and what a switch does to it */
@@ -2811,9 +2812,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-mark-keep > .row-file-btn { margin-left: 6px; vertical-align: middle; }
 .pf-main > .row-tag { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: break-word; align-items: flex-start; }
 .pf-main > .row-tag > svg { flex: none; margin-top: 2px; }
-/* A Changes row's description (profilespage.ts descLine): on the name's hover, and shown under it while the row has keyboard focus. */
-.pf-desc { display: none; flex: 1 0 100%; font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
-.pf-row:focus-within .pf-desc { display: block; }
+/* A Changes row's description (profilespage.ts descLine): on the name's hover, and shown under it while the row has keyboard focus; Found's stays shown. */
+.pf-desc { flex: 1 0 100%; font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.pf-row:not(:focus-within) .pf-desc { display: none; }
 /* An All row opened by its › (profilespage.ts details): under it, in its tint, its description, its own tools or why not, and notes. */
 .pf-row.pf-open { box-shadow: none; background: var(--hover); }
 .pf-row.pf-open.file-anchored { box-shadow: inset 3px 0 0 var(--accent); }
@@ -3086,6 +3087,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tool { padding-block: 5px; }
   .details-row-file .file-open-head, .details-row-file .file-open-foot { padding-block: 4px; }
   .details-row-file .file-open-box .content { padding-block: 6px; line-height: 16px; }
+  .pf-row.file-anchored > .details-file-only { scroll-margin-bottom: 24px; padding-bottom: 8px; }
+  .pf-row > .details-file-only .file-open-head, .pf-row > .details-file-only .file-open-foot { padding-block: 4px; }
+  .pf-row > .details-file-only .file-open-box .content { padding-block: 6px; line-height: 16px; }
   .harness-page:has(.harness-tab-body.ov-page) > .harness-bar { min-height: 38px; }
   .harness-page:has(.harness-tab-body.ov-page) > .harness-bar .harness-tab { padding-block: 5px; }
   .harness-page:has(.harness-tab-body.ov-page) .section-jump { padding-block: 3px; }
