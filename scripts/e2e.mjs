@@ -17849,7 +17849,7 @@ fs.writeFileSync(record, JSON.stringify(now));
     }
     const doneSays = await a.all('#notices-card .notice-done', 'e.textContent');
     same('two notices undone in one open card: every notice where it was after each, both places saying what was done',
-      [topsBefore.length, ...topsAfter, doneSays.length, doneSays.every(says => / undone: /.test(says))], [5, topsBefore, topsBefore, 2, true]);
+      [topsBefore.length, ...topsAfter, doneSays.length, doneSays.filter(says => !/^[^:]+: the version (before|from .+) is current again\b/.test(says) || says.includes('undone:'))], [5, topsBefore, topsBefore, 2, []]);
     if (shots) for (const [width, height] of [[860, 528], [1316, 819], [1728, 1117]]) {
       await sizeTo(a, width, height);
       for (const look of ['light', 'dark']) { await a.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: look }] }); await a.shot(`notices-two-undone-in-card-${width}-${look}`); }
@@ -36884,7 +36884,7 @@ async function skillFileFlow() {
     same('second Escape leaves narrow Files for expanded row on Library',
       [await a.exists('.files-split'), await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'code-review')}"]')?.getAttribute('aria-expanded')`)],
       [false, 'true']);
-    // Fresh from Library: open long skill in narrow Files, scroll down, open Your skills, click ← Library, then Forward restores reader scrollTop.
+    // Fresh from Library: open long skill in narrow Files, scroll down, open the Skills list, click ← Library, then Forward restores reader scrollTop.
     await a.click(`#${rowPart('files', 'skills', 'code-review')}`);
     const forwardTop = await a.run(`(() => { const d = document.getElementById('detail-scroll'); d.scrollTop = 180; return d.scrollTop; })()`);
     await a.click('#files-list-toggle');
@@ -36892,7 +36892,7 @@ async function skillFileFlow() {
     const leftViaBack = !(await a.exists('.files-split'));
     await a.run(`document.dispatchEvent(new MouseEvent('mouseup', { button: 4, bubbles: true, cancelable: true }))`);
     await a.settle();
-    same('Forward after ← Library from narrow Your skills restores reader scroll position',
+    same('Forward after ← Library from the narrow Skills list restores reader scroll position',
       [forwardTop > 0, leftViaBack, await a.text('#skill-detail h2'), await a.run(`document.getElementById('skills-list')?.offsetParent === null`), await a.run(`document.getElementById('detail-scroll')?.scrollTop`)],
       [true, true, 'code-review', true, forwardTop]);
     await a.press('Escape');
