@@ -9520,3 +9520,116 @@ test('details and pluginDetails wrap toolsHead and details-tools inside div.deta
     assert.equal(actions.parent, itemDetailsEl, 'details-actions sits directly under .details outside .details-tools-section');
   });
 });
+
+test('clicking the pinned head file mark on a scrolled copies-differ row scrolls upward to reveal the standalone reader, while a closed-row file click stays put', async () => {
+  await withReleaseHelper(async () => {
+    const prevRaf = globalThis.requestAnimationFrame;
+    const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+    const prevQuery = document.querySelector;
+    const prevWide = state.wide;
+    const frames: (() => void)[] = [];
+    globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+    (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '8px', position: 'sticky' });
+    const wire = (node: FakeNode) => {
+      const kids = node.children.filter((c): c is FakeNode => typeof c === 'object');
+      kids.forEach((c, i) => { (c as FakeNode & { nextElementSibling?: FakeNode | null }).nextElementSibling = kids[i + 1] ?? null; wire(c); });
+    };
+    const clash = makeFact('clash', {
+      on: false,
+      copies: { 'claude-cli': makeCopy('clash', 'a'), 'copilot-cli': makeCopy('clash', 'b') },
+      takeInAnswers: { click: { wait: 'choice' }, rule: { wait: 'choice' } },
+    });
+    const clashId = 'skills-clash';
+    const geom = { listTop: 100, listH: 360, rowNatTop: 40, rowH: 40, underH: 220, savedScroll: 420 };
+    let tree: FakeNode;
+    const applyGeometry = (scrollTop: number) => {
+      wire(tree);
+      const list = tree.querySelector('.scroll')!;
+      list.scrollTop = scrollTop;
+      list.rect = { top: geom.listTop, bottom: geom.listTop + geom.listH, height: geom.listH };
+      const row = tree.querySelector(`.ov-row[data-key="${clashId}"]`) as (FakeNode & { nextElementSibling?: FakeNode | null }) | null;
+      if (!row) return;
+      const natY = geom.listTop + geom.rowNatTop - scrollTop;
+      const opened = row.parent?.classList.contains('ov-opened') ? row.parent : null;
+      row.rect = opened
+        ? { top: Math.max(geom.listTop, natY), bottom: Math.max(geom.listTop, natY) + geom.rowH, height: geom.rowH }
+        : { top: natY, bottom: natY + geom.rowH, height: geom.rowH };
+      const under = row.nextElementSibling;
+      if (under) under.rect = { top: natY + geom.rowH, bottom: natY + geom.rowH + geom.underH, height: geom.underH };
+      if (opened) opened.rect = { top: natY, bottom: natY + geom.rowH + (under ? geom.underH : 0), height: geom.rowH + (under ? geom.underH : 0) };
+    };
+    try {
+      state.wide = false;
+      releaseHelper({ skills: [clash] });
+      for (const snap of state.home!.snapshots) {
+        if (snap.harness === 'claude-cli' || snap.harness === 'copilot-cli') {
+          const dir = `/home/.${snap.harness.split('-')[0]}/skills/clash`;
+          snap.skills = [{ folder: 'clash', directory: dir, realDirectory: dir, rootLabel: `~/.${snap.harness.split('-')[0]}/skills` } as typeof snap.skills[number]];
+        }
+      }
+      Object.assign(state, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 1025, outcome: undefined, busy: undefined });
+      openKind('all');
+      setRenderer(() => { tree = libraryTable() as unknown as FakeNode; applyGeometry(geom.savedScroll); });
+      document.querySelector = ((sel: string) => tree.querySelector(sel)) as typeof document.querySelector;
+      tree = libraryTable() as unknown as FakeNode;
+      applyGeometry(0);
+
+      // 1. Open the differing row, open a copy inside the question, scroll deeply so the head pins, then click the head's file mark.
+      findById(tree, `open-${clashId}`)!.click();
+      assert.ok(tree.querySelector('.ov-opened > .details-differs'), 'copies-differ row opens inline inside .ov-opened');
+      frames.length = 0;
+      findById(tree, `file-${clashId}-card-claude-cli`)!.click();
+      await new Promise(done => setImmediate(done));
+      frames.length = 0;
+      assert.ok(tree.querySelector('.details-differs .file-open-box'), 'card file mark opens the copy inside the question');
+
+      geom.rowNatTop = 40;
+      geom.savedScroll = 420;
+      applyGeometry(420);
+      findById(tree, `file-${clashId}`)!.click();
+      await new Promise(done => setImmediate(done));
+      for (const fn of frames.splice(0)) fn();
+      assert.equal(tree.querySelector('.details-differs'), null, 'head file mark closes the copy question');
+      assert.ok(tree.querySelector('.details-file-only'), 'head file mark opens the standalone reader');
+      assert.equal(tree.querySelector('.scroll')!.scrollTop, 32, 'pinned head file mark on scrolled copies-differ row scrolls upward to row natural top minus scroll-margin');
+
+      // 2. Close the standalone file, scroll deeply again, and click the closed row's file mark: must not scroll upward.
+      findById(tree, `file-${clashId}`)!.click();
+      frames.length = 0;
+      geom.rowNatTop = 40;
+      geom.savedScroll = 420;
+      applyGeometry(420);
+      findById(tree, `file-${clashId}`)!.click();
+      await new Promise(done => setImmediate(done));
+      for (const fn of frames.splice(0)) fn();
+      assert.ok(tree.querySelector('.details-file-only'), 'closed row opens standalone file');
+      assert.equal(tree.querySelector('.scroll')!.scrollTop, 420, 'closed-row file click keeps never scrolling upward');
+
+      // 3. Wide window (docked): a copies-differ row still opens inline, so its pinned head file mark scrolls upward and clamps at 0.
+      findById(tree, `file-${clashId}`)!.click();
+      frames.length = 0;
+      state.wide = true;
+      tree = libraryTable() as unknown as FakeNode;
+      applyGeometry(0);
+      findById(tree, `open-${clashId}`)!.click();
+      frames.length = 0;
+      findById(tree, `file-${clashId}-card-claude-cli`)!.click();
+      await new Promise(done => setImmediate(done));
+      frames.length = 0;
+      geom.rowNatTop = 0;
+      geom.savedScroll = 420;
+      applyGeometry(420);
+      findById(tree, `file-${clashId}`)!.click();
+      await new Promise(done => setImmediate(done));
+      for (const fn of frames.splice(0)) fn();
+      assert.equal(tree.querySelector('.scroll')!.scrollTop, 0, 'wide copies-differ pinned head file mark scrolls upward and clamps at 0');
+    } finally {
+      setRenderer(() => {});
+      state.wide = prevWide;
+      document.querySelector = prevQuery;
+      globalThis.requestAnimationFrame = prevRaf;
+      if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+      else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
+});

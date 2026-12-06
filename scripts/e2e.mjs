@@ -35979,7 +35979,7 @@ async function pluginAloneFlow() {
   await stickyPair('tab-row-scrolled', async () => { await a.click('#nav-harnesses'); await a.click('#harness-claude-cli'); await a.click('#harness-tab-skills'); await until(() => a.exists(rnOpenBtn)); if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn); await until(() => a.exists('.details .details-tool')); await scrollRowForSticky(rnRowSel, 'scrolled'); });
 
   // Deep Versions scroll at 860×560 rail: column heads release once .details-tools scrolls past the open head, while .ov-row.open stays pinned,
-  // and clicking the pinned head's file mark reveals the inline reader in view without touching scroll offsets.
+  // and clicking the pinned head's file mark reveals the inline reader in view without the test adjusting scroll after the click.
   const versionsToggle = byId(rowPart('versions-toggle', 'skills', 'release-notes'));
   const scrollIntoDeepVersions = async () => {
     if (!(await a.exists('.details .versions'))) { await a.click(versionsToggle); await a.settle(); }
@@ -36000,7 +36000,7 @@ async function pluginAloneFlow() {
   await openKind(a, 'all');
   if (!(await a.exists(`${rnRowSel}.open`))) await a.click(rnOpenBtn);
   await until(() => a.exists('.details .details-tool'));
-  const deepScrollTop = await scrollIntoDeepVersions();
+  await scrollIntoDeepVersions();
   const inlineVersionsRelease = await a.run(`(() => {
     const row = document.querySelector(${JSON.stringify(rnRowSel)}), list = row?.closest('.scroll'), details = row?.nextElementSibling;
     const heads = details?.querySelector('.details-tools-head'), tools = details?.querySelector('.details-tools');

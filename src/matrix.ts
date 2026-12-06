@@ -1654,19 +1654,25 @@ function settleAfterOwnScroll(id: string) {
 afterLayout(() => requestAnimationFrame(settleOpenRow));
 /**
  * A table as a file panel's place (filepanel.ts FilePlace): opening a file here closes any open notice file (`clearNoticeFile`);
- * a row's own file mark closes an open copy question and opens the file alone; a card's mark (`occurrenceId`) keeps the question
- * open and reveals the panel under its cards.
+ * a row's own file mark closes an open copy question and opens the file alone (remembering it came from the open inline head so
+ * `reveal` still scrolls upward); a card's mark (`occurrenceId`) keeps the question open and reveals the panel under its cards.
  */
-const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'reveal'> => ({
-  opening: (id, occurrenceId) => {
-    clearNoticeFile();
-    if (!occurrenceId && t.view.comparing === id && asksCopy(t, id)) markOpen(t.view, undefined);
-  },
-  reveal: (id, occurrenceId) => {
-    if (occurrenceId) requestAnimationFrame(() => document.querySelector(`.${occurrenceId.startsWith('walk-') ? 'band-walk' : 'details-differs'} .file-open-box`)?.scrollIntoView({ block: 'nearest' }));
-    else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(id, t.view.comparing === id);
-  },
-});
+const fileHooks = (t: Table): Pick<FilePlace, 'opening' | 'reveal'> => {
+  let fromOpenHead: string | undefined;
+  return {
+    opening: (id, occurrenceId) => {
+      clearNoticeFile();
+      fromOpenHead = !occurrenceId && t.view.comparing === id && underRow(t, id) ? id : undefined;
+      if (fromOpenHead && asksCopy(t, id)) markOpen(t.view, undefined);
+    },
+    reveal: (id, occurrenceId) => {
+      const allowUp = fromOpenHead === id;
+      fromOpenHead = undefined;
+      if (occurrenceId) requestAnimationFrame(() => document.querySelector(`.${occurrenceId.startsWith('walk-') ? 'band-walk' : 'details-differs'} .file-open-box`)?.scrollIntoView({ block: 'nearest' }));
+      else if (t.view.comparing !== id || underRow(t, id)) revealUnderRow(id, allowUp || t.view.comparing === id);
+    },
+  };
+};
 /** Opening a row's details brings them into view, so a choice below the fold is not missed. */
 function openRow(t: Table, row: ItemRow | PluginRow) {
   const id = idOf(row), view = t.view;
