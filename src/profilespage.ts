@@ -1213,7 +1213,7 @@ function menuChanges(profile: Profile, plan: Plan, all: LiveItem[], plugged: Plu
   const list = (items: (LiveItem | PluginLive)[]) => {
     const shown = capped(items), more = items.length - shown.length;
     const sep = (at: number) => (at === shown.length - 1 ? '' : at === shown.length - 2 && !more ? ' and' : ',');
-    return [...shown.flatMap((item, at) => [...(at ? [' '] : []), nameEl(item, sep(at))]), more ? ` and ${more} more` : ''];
+    return [...shown.flatMap((item, at) => [...(at ? [' '] : []), nameEl(item, sep(at))]), ...(more ? [' ', h('span.pf-menu-change-rest', {}, `and ${more} more`)] : [])];
   };
   const line = (...body: Child[]) => h('div.pf-menu-changes-line', {}, ...body);
   const lines = (key: ChangeGroup, items: (LiveItem | PluginLive)[]) => {

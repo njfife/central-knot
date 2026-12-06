@@ -4084,7 +4084,11 @@ test('Still loads reads the copies there: a placed copy deleted by hand keeps no
   const keep: LiveItem = { id: 'skill:keep', kind: 'skill', key: 'keep', name: 'keep', on: true, except: [] };
   const gonePi: PluginLive = { id: 'plugin:skill:kit@team/triage', kind: 'skill', name: 'triage', plugin: 'kit', marketName: 'team',
     copies: [{ tool: 'codex-cli', on: true, way: 'switch', target: { libraryKey: 'triage-codex' } }, { tool: 'pi-cli', on: true, way: 'switch', gone: true, target: { libraryKey: 'triage-pi' } }] };
-  assert.deepEqual(listedChanges(profile('Keep', ['skill:keep']), [keep], [gonePi]).still, [], 'Pi’s copy is gone: nothing still loads it');
+  // A profile for Codex alone leaves Pi's copy as it is: there, but on and gone (deleted by hand since), it keeps nothing on.
+  const codexOnly: Profile = { ...profile('Keep', ['skill:keep']), tools: ['codex-cli'] };
+  const present: PluginLive = { ...gonePi, copies: gonePi.copies.map(copy => ({ ...copy, gone: undefined })) };
+  assert.deepEqual([listedChanges(codexOnly, [keep], [present]).still.map(change => change.said), listedChanges(codexOnly, [keep], [gonePi]).still],
+    [['Still loads in Pi'], []], 'Pi’s copy is gone: nothing still loads it');
   const through = 'plugin:skill:kit@team/notes';
   const notes: LiveItem = { id: 'skill:notes', kind: 'skill', key: 'notes', name: 'notes', on: true, except: [],
     loadsElsewhere: [{ tool: 'claude-cli', way: 'plugin', through, plugin: 'kit' }, { tool: 'copilot-cli', way: 'plugin', through, plugin: 'kit' }] };

@@ -4699,6 +4699,11 @@ test('Changes groups: Turns on, Still loads, Turns off, then the tools-only fold
     app.home = walkHome({ on: { o01: false } });
     rendered = profilesPage() as unknown as FakeNode;
     assert.deepEqual([walkHeads()[2], cellsNow()['skill:o01'], textOf(findById(rendered, 'profile-count-off'))], [['pf-change-off', 'Turns off', '4'], 'No change', 'Turns off 4']);
+    // A Refresh that finds o02 now read from the shared folder in Codex too moves its row from Turns off to Still loads, so its link reaches it.
+    app.home = walkHome({ on: { o01: false }, shared: ['s1', 's2', 'o02'] });
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([walkHeads().map(head => head[2]), Object.keys(cellsNow()), cellsNow()['skill:o02']], [['1', '4', '3', '1'],
+      ['skill:bench-runner', 'skill:s1', 'skill:s2', walkTriage, 'skill:o02', 'skill:o01', 'skill:o03', 'skill:o04', 'skill:o05'], 'in Codex, from the shared skills folder']);
     // Where every row under Still loads loads in one place, the head says it and the cells are blank.
     app.home = walkHome({ extra: [{ id: 'shared', name: 'Shared', items: ['skill:keep', 'skill:o01', 'skill:o02', 'skill:o03', 'skill:o04', 'skill:o05', walkTriage, walkTracker], switchesPluginItems: true }] });
     profileState.open = 'shared';
