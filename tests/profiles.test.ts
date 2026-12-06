@@ -890,7 +890,7 @@ test('A link of his in Claude Code’s folder still loads after a switch in Clau
     const other = (await readProfiles(box.home)).profiles.find(each => each.name === 'Other')!;
     const switched = await switchProfile(box.context, box.tools, other.id, NO_PLUGINS);
     assert.deepEqual([header, switchDid(switched.profile!, await homeNow(box))],
-      ['Switching turns 1 item off in Copilot CLI and Codex; still in Claude Code and OpenCode', '1 item turned off in Copilot CLI and Codex; still in Claude Code and OpenCode']);
+      ['Switching turns 1 item off in Copilot CLI and Codex; still in Claude Code and OpenCode', '1 item turned off, not in Copilot CLI and Codex; still in Claude Code and OpenCode']);
   } finally { await box.cleanup(); }
 });
 
@@ -1869,9 +1869,9 @@ test('His triage in Codex, the same skill a plugin brings in Claude Code: a swit
   const { box, made, preview, result } = await kitHome();
   try {
     const quiet = await made('Quiet', ['skill:keep', kitId('skill', 'triage')]), before = await kitFiles(box);
-    // Where it goes off and where it still loads, the same before and after.
+    // Where it goes off and where it still loads; after, its copy gone, where it is not.
     assert.equal(await preview('Quiet'), 'Switching turns 1 item off in Codex; still in Claude Code (through kit)');
-    assert.equal(await result(quiet), '1 item turned off in Codex; still in Claude Code (through kit)');
+    assert.equal(await result(quiet), '1 item turned off, not in Codex; still in Claude Code (through kit)');
     assert.deepEqual([await bytes(folderOf(box, 'codex-cli', 'triage')), await kitFiles(box)], [undefined, before], 'Codex’s copy gone; the plugin as it was');
   } finally { await box.cleanup(); }
 });
@@ -2010,7 +2010,7 @@ test('His triage only in the shared folder turned off, the same skill through a 
   try {
     const quiet = await made('Quiet', ['skill:keep', kitId('skill', 'triage')]);
     assert.equal(await preview('Quiet'), 'Switching turns 1 item off in Claude Code; still in Codex (through kit)');
-    assert.equal(await result(quiet), '1 item turned off in Claude Code; still in Codex (through kit)');
+    assert.equal(await result(quiet), '1 item turned off, not in Claude Code; still in Codex (through kit)');
     const { tag, codex } = await triageRow(box);
     assert.deepEqual([tag?.text, codex.loads], ['on in Codex only, through its plugin', false]);
   } finally { await box.cleanup(); }
@@ -2034,7 +2034,7 @@ test('An MCP server and an agent of his that the plugin brings alike in Claude C
     // Bare ticks nothing of kit, so kit goes off in Claude Code: his server and agent, and kit's skill, server and agent.
     const one = 'Switching turns 1 item off in Codex; still in Claude Code (through kit)';
     assert.deepEqual([await preview('No tracker'), await preview('No reviewer'), await preview('Bare')], [one, one, 'Switching turns 5 items off. Turns 1 plugin off in Claude Code']);
-    assert.equal(await result(servers), '1 item turned off in Codex; still in Claude Code (through kit)');
+    assert.equal(await result(servers), '1 item turned off, not in Codex; still in Claude Code (through kit)');
   } finally { await box.cleanup(); }
 });
 

@@ -33128,7 +33128,7 @@ async function stillLoadsFlow() {
   const kitBefore = plugin();
   await b.click('#profile-switch');
   await bDone();
-  const kitSaid = 'Switched to Quiet: 1 item turned off in Codex; still in Claude Code (through issue-tracker).';
+  const kitSaid = 'Switched to Quiet: 1 item turned off, not in Codex; still in Claude Code (through issue-tracker).';
   check('its result says it, read again after the switch', (await b.text('.band-done') ?? '').startsWith(kitSaid), await b.text('.bands'));
   same('Codex’s folder of triage is gone; the plugin’s record, copy and settings are as they were', [codexTriage(), plugin()], [false, kitBefore]);
   await kitShot('plugin-still-loads-result');

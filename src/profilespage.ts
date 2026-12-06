@@ -562,9 +562,9 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
     const shown = [...changing, ...listed.filter(item => !changing.includes(item))];
     if (!shown.length) return [];
     const heading = changeHead(key, shown.map(item => item.id), plan.retools), count = changing.length;
-    // Where every Still loads row shown loads in one place, the rows are blank and its head says it once, with where they go off
-    // where they share that too (sharedOffIn).
-    const cells = key === 'still' ? new Set(shown.map(item => rowStateCell(profile, item, plan, heading).said)) : undefined;
+    // Where every Still loads row shown still loads (none held as No change) in one place, the rows are blank and its head says it
+    // once, with where they go off where they share that too (sharedOffIn).
+    const cells = key === 'still' && changing.length === shown.length ? new Set(shown.map(item => rowStateCell(profile, item, plan, heading).said)) : undefined;
     const cell = cells?.size === 1 ? [...cells][0]! : '';
     const place = cell && (sharedOffIn(shown.map(item => plan.changes.stillMap.get(item.id)!)) || cell);
     const fold = key === 'retooled', open = !fold || retoolsOpen || !!find;

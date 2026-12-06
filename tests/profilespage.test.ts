@@ -4212,7 +4212,7 @@ test('Expanded status-bar menu says under Still loads where each loads, one line
     const libItem = (key: string, on: boolean) => ({ key, name: key, description: '', on, hash: 'h', versions: [], except: [], applied: {}, own: {} });
     const sharedFact = (key: string) => ({
       key, name: key, description: '', on: true, except: [], cannot: {}, edited: [],
-      copies: {},
+      copies: { 'claude-cli': { hash: 'h' }, 'copilot-cli': { hash: 'h' }, 'pi-cli': { hash: 'h' } },
       loads: { 'codex-cli': { root: '~/.agents/skills' } },
       takeOver: { 'codex-cli': { kind: 'shared', path: `~/.agents/skills/${key}` } },
     });
@@ -4237,8 +4237,8 @@ test('Expanded status-bar menu says under Still loads where each loads, one line
     const skillsLib: Record<string, unknown> = {
       keep: libItem('keep', true),
       ordinary: libItem('ordinary', true),
-      'shared-skill': libItem('shared-skill', true),
-      [longDup]: libItem(longDup, true),
+      'shared-skill': { ...libItem('shared-skill', true), applied: { 'claude-cli': 'h', 'copilot-cli': 'h', 'pi-cli': 'h' } },
+      [longDup]: { ...libItem(longDup, true), applied: { 'claude-cli': 'h', 'copilot-cli': 'h', 'pi-cli': 'h' } },
     };
     for (let i = 1; i <= 4; i++) skillsLib[`s${i}`] = libItem(`s${i}`, true);
     const home: HomeView = {
@@ -4308,7 +4308,7 @@ test('Expanded status-bar menu says under Still loads where each loads, one line
     };
     assert.deepEqual([lineTexts('Still loads'), lineTexts('Turns off')], [[
       `shared-skill and ${longDup} · skill off in Claude Code, Copilot CLI and Pi; still in Codex (shared skills folder)`,
-      'sql-reviewer off in Claude Code, Codex and Pi; still in Copilot CLI (through doc-kit)',
+      'sql-reviewer off in Claude Code; still in Copilot CLI (through doc-kit)',
       'triage off in Codex; still in Claude Code (through issue-tracker)',
     ], [`ordinary, s1, s2 and 3 more`]]);
     // Each name under Still loads carries its sentence; the others their name (and kind where two share it); no card a name.
@@ -4559,10 +4559,10 @@ test('The menu’s expanded row shows a line’s first three names and "and N mo
     // Focused coding, Pi unticked: bench-runner turns on, o01 to o22 turn off (o01 to o06 still load from the shared folder in
     // Codex), r01 to r50 stay on and leave Pi.
     const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
-    const libItem = (key: string, on: boolean) => ({ key, name: key, description: '', on, hash: 'h', versions: [], except: [], applied: {}, own: {} });
+    const libItem = (key: string, on: boolean) => ({ key, name: key, description: '', on, hash: 'h', versions: [], except: [], applied: { 'claude-cli': 'h', 'pi-cli': 'h' }, own: {} });
     const keys = (lead: string, count: number) => Array.from({ length: count }, (_, at) => `${lead}${String(at + 1).padStart(2, '0')}`);
     const off = keys('o', 22), out = keys('r', 50);
-    const shared = (key: string) => ({ key, name: key, description: '', on: true, except: [], cannot: {}, edited: [], copies: {},
+    const shared = (key: string) => ({ key, name: key, description: '', on: true, except: [], cannot: {}, edited: [], copies: { 'claude-cli': { hash: 'h' }, 'pi-cli': { hash: 'h' } },
       loads: { 'codex-cli': { root: '~/.agents/skills' } }, takeOver: { 'codex-cli': { kind: 'shared', path: `~/.agents/skills/${key}` } } });
     const library = Object.fromEntries([['bench-runner', libItem('bench-runner', false)], ...[...off, ...out].map(key => [key, libItem(key, true)])]);
     const kind = (lib: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library: lib, gate: { state: 'ready' }, notices: [] });
@@ -4597,10 +4597,13 @@ test('The menu’s expanded row shows a line’s first three names and "and N mo
 // skills folder, issue-tracker's triage off in Codex while Claude Code keeps it on with its plugin, o01 to o05 off, and takes keep out of Pi.
 
 const walkTriage = 'plugin:skill:issue-tracker@team/triage', walkTracker = 'plugin:mcp:issue-tracker@team/tracker-api';
-function walkHome({ off = ['o01', 'o02', 'o03', 'o04', 'o05'], shared = ['s1', 's2'], on = {}, except = {}, last, extra = [] }: { off?: string[]; shared?: string[]; on?: Record<string, boolean>; except?: Record<string, HarnessId[]>; last?: string; extra?: Profile[] } = {}): HomeView {
+function walkHome({ off = ['o01', 'o02', 'o03', 'o04', 'o05'], shared = ['s1', 's2'], on = {}, except = {}, gone = [], last, extra = [] }: { off?: string[]; shared?: string[]; on?: Record<string, boolean>; except?: Record<string, HarnessId[]>; gone?: string[]; last?: string; extra?: Profile[] } = {}): HomeView {
   const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
-  const libItem = (key: string) => ({ key, name: key, description: '', on: on[key] ?? key !== 'bench-runner', hash: 'h', versions: [], except: except[key] ?? [], applied: {}, own: {} });
-  const sharedRow = (key: string) => ({ key, name: key, description: '', on: true, except: [], cannot: {}, edited: [], copies: {},
+  const libItem = (key: string) => ({ key, name: key, description: '', on: on[key] ?? key !== 'bench-runner', hash: 'h', versions: [], except: except[key] ?? [],
+    applied: shared.includes(key) ? { 'claude-cli': 'h', 'pi-cli': 'h' } : {}, own: {} });
+  // Central Knot's copies in Claude Code and Pi, but where his was removed by hand there (`gone`: Claude Code's); Codex reads the shared folder's.
+  const sharedRow = (key: string) => ({ key, name: key, description: '', on: true, except: [], cannot: {}, edited: [],
+    copies: { ...(gone.includes(key) ? {} : { 'claude-cli': { hash: 'h' } }), 'pi-cli': { hash: 'h' } },
     loads: { 'codex-cli': { root: '~/.agents/skills' } }, takeOver: { 'codex-cli': { kind: 'shared', path: `~/.agents/skills/${key}` } } });
   const mine = ['keep', 'bench-runner', ...off, ...shared];
   const kind = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
@@ -4660,6 +4663,14 @@ test('The header’s count links: one a group with rows, in order, its head and 
     assert.deepEqual([textOf(findById(rendered, 'pf-change-off')), Object.keys(cellsNow())], ['Turns off0', ['skill:o01']]);
     link('off')!.click();
     assert.deepEqual([(findById(rendered, 'profile-find') as unknown as { attrs: { value?: string } })?.attrs.value ?? '', walkActive(), Object.keys(cellsNow()).includes('skill:o02')], ['', 'pf-change-title-off', true]);
+    // The same for a Still loads row: s1 turned off by hand, Refresh, Find s1: its row reads No change, the head names no place,
+    // and Still loads' link clears Find.
+    app.home = walkHome({ on: { o01: false, s1: false } });
+    rendered = profilesPage() as unknown as FakeNode;
+    (findById(rendered, 'profile-find') as unknown as { oninput?: (e: unknown) => void }).oninput?.({ target: { value: 's1' } });
+    assert.deepEqual([textOf(findById(rendered, 'pf-change-still')), cellsNow()], ['Still loads0', { 'skill:s1': 'No change' }]);
+    link('still')!.click();
+    assert.deepEqual([(findById(rendered, 'profile-find') as unknown as { attrs: { value?: string } })?.attrs.value ?? '', walkActive()], ['', 'pf-change-title-still']);
     // Where Still loads' rows all go off and still load in one place, its hover says that place.
     app.home = walkHome({ extra: [{ id: 'shared', name: 'Shared', items: ['skill:keep', 'skill:o01', 'skill:o02', 'skill:o03', 'skill:o04', 'skill:o05', walkTriage, walkTracker], switchesPluginItems: true }] });
     profileState.open = 'shared';
@@ -4733,6 +4744,17 @@ test('Changes groups: Turns on, Still loads, Turns off, then the tools-only fold
     findById(rendered, 'profile-changes')!.click();
     const still = findById(rendered, 'pf-change-still')!;
     assert.deepEqual([textOf(still), cellsNow()['skill:s1'], cellsNow()['skill:s2']], ['Still loads2· off in Claude Code and Pi; still in Codex (shared skills folder)', '', '']);
+    // Their Claude Code copies removed by hand (with Automatic sync off): the switch takes them from Pi alone, and says only that.
+    app.home = walkHome({ gone: ['s1', 's2'], extra: [{ id: 'shared', name: 'Shared', items: ['skill:keep', 'skill:o01', 'skill:o02', 'skill:o03', 'skill:o04', 'skill:o05', walkTriage, walkTracker], switchesPluginItems: true }] });
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'profile-changes')!.click();
+    assert.deepEqual([textOf(findById(rendered, 'pf-change-still')), findById(rendered, 'profile-count-still')?.attrs.title],
+      ['Still loads2· off in Pi; still in Codex (shared skills folder)', 'Switching turns these off in Pi; still in Codex (shared skills folder).']);
+    // After the switch their copies are gone, so where it took them from can't be read back: the result says where they are not.
+    const { switchDid } = await import('../src/profileplan.ts');
+    assert.equal(switchDid({ toName: 'Shared', on: [], off: [{ id: 'skill:s1', name: 's1' }, { id: 'skill:s2', name: 's2' }] }, walkHome({ on: { s1: false, s2: false }, gone: ['s1', 's2'] })),
+      '2 items turned off, not in Claude Code and Pi; still in Codex (shared skills folder)');
   } finally {
     setRenderer(() => {});
     profileState.open = undefined;
@@ -4794,8 +4816,9 @@ test('Still loads in the expanded menu: up to four places, then three and "and N
     // Five of his still load, each by its own way in its own tool: five places.
     const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
     const keys = ['p1', 'p2', 'p3', 'p4', 'p5'];
-    const libItem = (key: string) => ({ key, name: key, description: '', on: true, hash: 'h', versions: [], except: [], applied: {}, own: {} });
-    const facts = (key: string, at: number) => ({ key, name: key, description: '', on: true, except: [], cannot: {}, edited: [], copies: {},
+    const libItem = (key: string) => ({ key, name: key, description: '', on: true, hash: 'h', versions: [], except: [], applied: Object.fromEntries(tools.map(tool => [tool, 'h'])), own: {} });
+    const facts = (key: string, at: number) => ({ key, name: key, description: '', on: true, except: [], cannot: {}, edited: [],
+      copies: Object.fromEntries(tools.filter((_, other) => other !== at).map(tool => [tool, { hash: 'h' }])),
       loads: { [tools[at]!]: { root: '~/.agents/skills' } }, takeOver: { [tools[at]!]: { kind: 'shared', path: `~/.agents/skills/${key}` } } });
     const kind = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
     app.home = { home: '/home-five-places', label: 'Home', mode: 'custom', sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
