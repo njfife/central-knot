@@ -2604,7 +2604,8 @@ api().onProfileSwitched(result => void applyMenuSwitch(result));
 
 /**
  * Saves a profile: only the fields given change. A new or restored profile opens (a new one with its name field ready to type); an
- * edit leaves the page where it is. Quiet by default; `band` shows `said` visibly on the page it was started on.
+ * edit leaves the page where it is. `band` shows `said` on the page it was started on; a save that ends the profile's use or fills in
+ * older profiles' tools says how it takes effect in the status bar (no band: the box shows the change); any other is quiet.
  */
 export const saveProfileDef = (profile: ProfileEdit, said?: string, band = false) => busy('Saving profile…', async page => {
   const wasInUse = !!profile.id && profileNowIn(state.home!).inUse.some(each => each.id === profile.id);
@@ -2617,8 +2618,8 @@ export const saveProfileDef = (profile: ProfileEdit, said?: string, band = false
   const after = profileNowIn(state.home!), afterInUse = !!saved && after.inUse.some(each => each.id === saved.id);
   const afterChanged = !!saved && after.changed?.id === saved.id;
   const mode = !saved ? 'other' : afterInUse ? 'in-use' : afterChanged ? (switchOfferedIn(state.home!, saved) ? 'apply' : 'in-use') : wasInUse && !switchOfferedIn(state.home!, saved) ? 'in-use' : 'other';
-  if (result.filled || (wasInUse && !afterInUse && !said)) tell({ page, band: true, text: saved ? saveProfileWords(saved.name, mode, !!result.filled) : 'Profile saved.' }, '', { checkProfile: false });
-  else if (band && said) tell({ page, band: true, text: said }, '', { checkProfile: false });
+  if (band && said) tell({ page, band: true, text: said }, '', { checkProfile: false });
+  else if (result.filled || (wasInUse && !afterInUse && !said)) announce(saved ? saveProfileWords(saved.name, mode, !!result.filled) : 'Profile saved.');
   else announce(said ?? (saved ? saveProfileWords(saved.name, mode) : 'Profile saved.'), true);
 });
 
