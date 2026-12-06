@@ -34,7 +34,7 @@ test('Undo right after taking in a found skill: the copies it made go, the tool 
     const { item } = await seen(box);
     assert.ok(!item || item.deleted, 'found again');
     const said = librarySentence((await historyOf(box)).at(-1)!, libraryWords.skills, box.tools);
-    assert.equal(said?.text, 'Undone: taken out of Central Knot again and removed from Copilot CLI and Codex; Claude Code keeps its own copy, as before. History keeps it.');
+    assert.equal(said?.text, 'Taken out of Central Knot again and removed from Copilot CLI and Codex; Claude Code keeps its own copy, as before. History keeps it.');
     await pass(box);
     assert.deepEqual(await everywhere(box), before, 'and a later pass leaves it so');
   } finally { await box.cleanup(); }
@@ -202,7 +202,7 @@ test('Undo of a chosen agent with Claude Code’s folder locked: Claude Code kee
     assert.deepEqual(undoEntry.gaveBack, ['codex-cli']);
     assert.equal(
       librarySentence(undoEntry, libraryWords.agents, box.tools)?.text,
-      'Undone: taken out of Central Knot again and removed from Copilot CLI; Codex keeps its own copy, as before. History keeps it.',
+      'Taken out of Central Knot again and removed from Copilot CLI; Codex keeps its own copy, as before. History keeps it.',
     );
     const { row, item } = await agent.seen(box);
     assert.ok(item?.deleted, 'item stays out of Central Knot');

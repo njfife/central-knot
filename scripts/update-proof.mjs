@@ -159,7 +159,7 @@ try {
   const after = await updatesOf(page);
   check('macOS restarted the app by itself, and it is the newer build', after.tag === newerTag && !oldPids.includes(running()[0]), { tag: after.tag, pids: running() });
   check('the restarted copy uses the throwaway home, not the real one', (await page.run(`document.querySelector('.status-home').title`)) === home, await page.run(`document.querySelector('.status-home').title`));
-  check('it says once that it is on the new version, with the release notes', /^Updated to /.test(await page.run(`document.getElementById('announcement').textContent`)) && await page.run(`!document.getElementById('said-link').hidden`), await page.run(`document.getElementById('announcement').textContent`));
+  check('it says once that it is on the new version, with the release notes', /^Updated\./.test(await page.run(`document.getElementById('announcement').textContent`)) && await page.run(`!document.getElementById('said-link').hidden`), await page.run(`document.getElementById('announcement').textContent`));
   check('the restarted copy is signed by the same team', !!installedTeam && codesignTeam(app) === installedTeam, codesignTeam(app));
   execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
   const settingsAfter = JSON.parse(readFileSync(join(environment.CK_TEST_USER_DATA, 'app-settings.json'), 'utf8'));

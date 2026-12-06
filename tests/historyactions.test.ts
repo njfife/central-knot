@@ -7,6 +7,7 @@ import { canUndoBatch, choiceUndoWords, doneWords, reversedWords, entriesNow, en
 import { libraryWords } from '../src/libraryrow.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
 import type { HarnessId, HistoryEvent, HomeView, LibraryFacts } from '../src/types.ts';
+import { toolNames } from '../src/words.ts';
 
 const tools = ['claude-cli', 'copilot-cli', 'codex-cli'];
 const at = '2026-11-08T09:20:00.000Z';
@@ -21,7 +22,7 @@ const asIs = { key: 'reviewer', on: true, except: [] };
 
 test('An Off entry offers Turn it on while the agent is Off, and nothing once it is On again', () => {
   const off = entry({ kind: 'off', cause: 'switch', losers: [{ tool: 'claude-cli', hash: 'b' }, { tool: 'codex-cli', hash: 'b' }] });
-  assert.equal(librarySentence(off, libraryWords.agents, tools)?.text, 'Turned off: removed from Claude Code and Codex. Central Knot keeps it.');
+  assert.equal(librarySentence(off, libraryWords.agents, tools)?.text, 'Turned off and removed from Claude Code and Codex. Central Knot keeps it.');
   assert.deepEqual(offered(off, item({ on: false })), ['Turn it on', { ...asIs, on: true }]);
   assert.equal(offered(off, item()), undefined);
 });
@@ -34,7 +35,7 @@ test('A copy deleted by hand says where, and its entry turns the agent on again'
 
 test('An On entry offers Turn it off while the agent is On; a found agent taken in says where it was found, and one Pull brought says so', () => {
   const on = entry({ kind: 'on', cause: 'switch', losers: tools.map(tool => ({ tool: tool as 'claude-cli', hash: 'b' })) });
-  assert.equal(librarySentence(on, libraryWords.agents, tools)?.text, 'Turned on: put in all 3 tools.');
+  assert.equal(librarySentence(on, libraryWords.agents, tools)?.text, 'Turned on in all 3 tools.');
   assert.deepEqual(offered(on, item()), ['Turn it off', { ...asIs, on: false }]);
   assert.equal(offered(on, item({ on: false })), undefined);
   const takenIn = entry({ kind: 'on', cause: 'found', winner: { tool: 'claude-cli', hash: 'a' }, losers: [{ tool: 'codex-cli', hash: '' }] });
@@ -46,12 +47,12 @@ test('An On entry offers Turn it off while the agent is On; a found agent taken 
 
 test('One harness’s switch: its entry turns that harness on or off again, while that would change something', () => {
   const out = entry({ kind: 'off', only: 'codex-cli', losers: [{ tool: 'codex-cli', hash: 'b' }] });
-  assert.equal(librarySentence(out, libraryWords.agents, tools)?.text, 'Kept out of Codex: its copy there was removed. Central Knot keeps it.');
+  assert.equal(librarySentence(out, libraryWords.agents, tools)?.text, 'Kept out of Codex; its copy there was removed. Central Knot keeps it.');
   assert.deepEqual(offered(out, item({ except: ['codex-cli', 'copilot-cli'] })), ['Turn it on in Codex', { ...asIs, except: ['copilot-cli'] }]);
   assert.equal(offered(out, item()), undefined, 'it is in Codex again');
   assert.equal(offered(out, item({ on: false, except: ['codex-cli'] })), undefined, 'the whole agent is off: its row’s switch comes first');
   const back = entry({ kind: 'on', only: 'codex-cli', losers: [{ tool: 'codex-cli', hash: 'b' }] });
-  assert.equal(librarySentence(back, libraryWords.agents, tools)?.text, 'Turned on in Codex: its file there is back.');
+  assert.equal(librarySentence(back, libraryWords.agents, tools)?.text, 'Turned on in Codex.');
   assert.deepEqual(offered(back, item()), ['Turn it off in Codex', { ...asIs, except: ['codex-cli'] }]);
   assert.equal(offered(back, item({ except: ['codex-cli'] })), undefined);
 });
@@ -93,7 +94,7 @@ test('A content change offers Undo: the version from before it made current, unl
   const pulledItem = item({ hash: 'p', versions: [{ hash: 'p', at, from: { how: 'pulled' } }, ...item().versions] });
   assert.match(librarySentence({ ...current, version: 'p' }, libraryWords.agents, tools, pulledItem)!.text, /^The version pulled from the Git repo \(.*\d:\d\d:\d\d.*\) was made current, in Claude Code\.$/);
   // An entry that undid another (that one's undoneBy names it) reads as an Undo, so the two never read alike.
-  assert.match(librarySentence(current, libraryWords.agents, tools, item({ hash: 'a' }), true)!.text, /^Undone: the version from .*\d:\d\d:\d\d.* is current again, in Claude Code\.$/);
+  assert.match(librarySentence(current, libraryWords.agents, tools, item({ hash: 'a' }), true)!.text, /^The version from .*\d:\d\d:\d\d.* is current again, in Claude Code\.$/);
   assert.deepEqual(offered(current, item({ hash: 'a' }))?.[1], { ...asIs, version: 'b' });
 });
 
@@ -163,9 +164,9 @@ test('A conflict with three or more losing tools formats them through options.to
   assert.equal(librarySentence(keptEdit, libraryWords.agents, six, undefined, false, { row: true, choices: true })?.text,
     librarySentence(keptEdit, libraryWords.agents, six, undefined, false, { row: true })?.text);
   assert.equal(librarySentence(onOver, libraryWords.agents, six, undefined, false, { row: true, choices: true })?.text,
-    'Turned on: put in Copilot CLI and Pi. Copilot CLI and Pi’s own copies were written over and kept as a version.');
+    'Turned on in Copilot CLI and Pi. Copilot CLI and Pi’s own copies were written over and kept as a version.');
   assert.equal(librarySentence(onOver, libraryWords.agents, six, undefined, false, { row: true })?.text,
-    'Turned on: put in Copilot CLI and Pi. Copilot CLI and Pi’s own copies were written over and kept as a version.');
+    'Turned on in Copilot CLI and Pi. Copilot CLI and Pi’s own copies were written over and kept as a version.');
   assert.equal(librarySentence(onOnlyOver, libraryWords.agents, six, undefined, false, { row: true, choices: true })?.text,
     'Turned on in Pi. Pi’s own copy was written over and kept as a version.');
   assert.equal(librarySentence(onOnlyOver, libraryWords.agents, six, undefined, false, { row: true })?.text,
@@ -189,7 +190,7 @@ test('A deletion offers Restore while the agent is deleted; every other entry of
   assert.equal(librarySentence(deleted, libraryWords.agents, tools)?.text, 'Deleted from Central Knot and removed from all 3 tools. History keeps it.');
   assert.equal(librarySentence(deleted, libraryWords.agents, tools, undefined, false, { row: true })?.text, 'Deleted from Central Knot and removed from all 3 tools.');
   const gaveBackDel = entry({ kind: 'deleted', losers: [{ tool: 'codex-cli', hash: 'b' }], gaveBack: ['claude-cli'] });
-  assert.equal(librarySentence(gaveBackDel, libraryWords.agents, tools, undefined, false, { row: true })?.text, 'Undone: taken out of Central Knot again and removed from Codex; Claude Code keeps its own copy, as before.');
+  assert.equal(librarySentence(gaveBackDel, libraryWords.agents, tools, undefined, false, { row: true })?.text, 'Taken out of Central Knot again and removed from Codex; Claude Code keeps its own copy, as before.');
   assert.deepEqual(offered(deleted, gone), ['Restore', { ...asIs, deleted: false }]);
   assert.equal(offered(deleted, item()), undefined, 'it is back already');
   assert.equal(offered(entry({ kind: 'edit', previous: 'a' }), gone), undefined);
@@ -408,7 +409,7 @@ test('Use the plugin’s (library.ts TAKE): its entry says what happened; its Un
   assert.deepEqual(offered(took, item())?.[0], 'Use the version before this', 'let go by an edit: his first version is not current');
   assert.equal(offered(took, item({ hash: 'a' })), undefined, 'his own again at his version: nothing to go back to');
   const undone = entry({ kind: 'current', cause: 'plugin-taken', previous: 'b', version: 'a', losers: [{ tool: 'claude-cli', hash: 'b' }] });
-  assert.equal(librarySentence(undone, libraryWords.agents, tools, item(), true)?.text, 'Undone: reviewer is yours again, in Claude Code.');
+  assert.equal(librarySentence(undone, libraryWords.agents, tools, item(), true)?.text, 'Your version is current again, in Claude Code.');
   assert.equal(offered(undone, item({ hash: 'a' })), undefined);
 });
 
@@ -424,9 +425,9 @@ test('An Off row turned on in one tool records wasExcept and nowExcept: exact Un
     'Turned on in Claude Code; OpenCode and Pi read it too; kept out of the rest.');
   // Plain switch On with alsoRead (keep-outs unchanged, left on in Claude Code alone): gains the reader clause.
   const plainAlso = entry({ kind: 'on', cause: 'switch', losers: [{ tool: 'claude-cli', hash: '' }], alsoRead: ['opencode-cli'] });
-  assert.equal(librarySentence(plainAlso, libraryWords.skills, tools)?.text, 'Turned on: put in Claude Code; OpenCode reads it too.');
+  assert.equal(librarySentence(plainAlso, libraryWords.skills, tools)?.text, 'Turned on in Claude Code; OpenCode reads it too.');
   assert.equal(librarySentence({ ...plainAlso, alsoRead: ['opencode-cli', 'pi-cli'] }, libraryWords.skills, tools)?.text,
-    'Turned on: put in Claude Code; OpenCode and Pi read it too.');
+    'Turned on in Claude Code; OpenCode and Pi read it too.');
   // While keep-outs still equal nowExcept (order-independent), Undo puts Off and the earlier keep-outs back exactly.
   assert.deepEqual(offered(onOnly, item({ except: [...onlyClaude].reverse() })), ['Undo', { key: 'reviewer', on: false, except: ['codex-cli', 'pi-cli'] }]);
   // Empty wasExcept (kept out of nothing before) still restores exact Undo.
@@ -448,14 +449,14 @@ test('An Off row turned on in one tool records wasExcept and nowExcept: exact Un
   // An entry where more than one keep-out changed leaving several tools on does not claim "every other tool" and still offers exact Undo while as left.
   const multiKeepOuts = entry({ kind: 'on', cause: 'switch', wasExcept: ['codex-cli'], nowExcept: ['codex-cli', 'pi-cli', 'antigravity-cli'],
     losers: [{ tool: 'claude-cli', hash: '' }, { tool: 'copilot-cli', hash: '' }] });
-  assert.equal(librarySentence(multiKeepOuts, libraryWords.skills, tools)?.text, 'Turned on: put in Claude Code and Copilot CLI.');
+  assert.equal(librarySentence(multiKeepOuts, libraryWords.skills, tools)?.text, 'Turned on in Claude Code and Copilot CLI.');
   assert.deepEqual(offered(multiKeepOuts, item({ except: ['codex-cli', 'pi-cli', 'antigravity-cli'] })),
     ['Undo', { key: 'reviewer', on: false, except: ['codex-cli'] }]);
   assert.deepEqual(offered(multiKeepOuts, item({ except: ['codex-cli'] })),
     ['Turn it off', { key: 'reviewer', on: false, except: ['codex-cli'] }]);
   // Undo's own Off entry records the reverse pair and can undo back to one tool while still as left.
   const undoEntry = entry({ kind: 'off', cause: 'switch', wasExcept: onlyClaude, nowExcept: ['codex-cli', 'pi-cli'], losers: [{ tool: 'claude-cli', hash: 'b' }] });
-  assert.equal(librarySentence(undoEntry, libraryWords.skills, tools)?.text, 'Turned off: removed from Claude Code. Central Knot keeps it.');
+  assert.equal(librarySentence(undoEntry, libraryWords.skills, tools)?.text, 'Turned off and removed from Claude Code. Central Knot keeps it.');
   assert.deepEqual(offered(undoEntry, item({ on: false, except: ['codex-cli', 'pi-cli'] })), ['Undo', { key: 'reviewer', on: true, except: onlyClaude }]);
   assert.equal(offered(undoEntry, item({ on: true, except: ['codex-cli', 'pi-cli'] })), undefined);
   // An older entry without wasExcept/nowExcept still offers plain Turn it off, leaving current keep-outs as they are.
@@ -474,8 +475,8 @@ test('Copilot CLI MCP cleared-switch History action works on Found and Library r
   });
   assert.equal(librarySentence(cleared, libraryWords.mcp, tools)?.text, 'Copilot CLI’s own switch for it was cleared: Copilot CLI loads it again.');
   assert.equal(librarySentence(cleared, libraryWords.mcp, ['claude-cli'])?.text, 'Copilot CLI’s own switch for it was cleared: Copilot CLI loads it again. Copilot CLI isn’t managed now.');
-  assert.equal(librarySentence(reversed, libraryWords.mcp, tools)?.text, 'Undone: Copilot CLI’s own switch has it off again.');
-  assert.equal(librarySentence(reversed, libraryWords.mcp, ['claude-cli'])?.text, 'Undone: Copilot CLI’s own switch has it off again. Copilot CLI isn’t managed now.');
+  assert.equal(librarySentence(reversed, libraryWords.mcp, tools)?.text, 'Off again in Copilot CLI’s settings.');
+  assert.equal(librarySentence(reversed, libraryWords.mcp, ['claude-cli'])?.text, 'Off again in Copilot CLI’s settings. Copilot CLI isn’t managed now.');
 
   const makeHome = (row: Partial<LibraryFacts> | undefined, managed: HarnessId[] = tools as HarnessId[], lib?: LibraryItem): Pick<HomeView, 'skills' | 'mcp' | 'agents' | 'sync'> => ({
     sync: { managed, present: managed, writes: {}, access: { allowed: true, reason: '' }, gate: { state: 'ready' }, caughtUp: [], arrived: [] },
@@ -520,4 +521,40 @@ test('Copilot CLI MCP cleared-switch History action works on Found and Library r
   assert.equal(actionOn(foundHome, { ...cleared, undoneBy: 'rev-1' }), undefined);
   assert.equal(actionOn(foundHome, { ...cleared, switched: [{ tool: 'copilot-cli', disabled: false }] }), undefined);
   assert.equal(actionOn(foundHome, reversed), undefined);
+});
+
+/**
+ * The sentences an Undo or a History action makes, each as History's row says it and as a result says it after the item's name
+ * (app.ts: the one-click Undo's band and sayLibraryAction join "<name>: " and lower the first letter). One entry per form.
+ */
+const followsName: [string, HistoryEvent, string, boolean?][] = [
+  ['on in one tool, placed there for the first time or again', entry({ kind: 'on', only: 'codex-cli', losers: [{ tool: 'codex-cli', hash: 'b' }] }), 'Turned on in Codex.'],
+  ['on (its switch)', entry({ kind: 'on', cause: 'switch', losers: tools.map(tool => ({ tool: tool as HarnessId, hash: 'b' })) }), 'Turned on in all 3 tools.'],
+  ['on (its switch), read by another tool too', entry({ kind: 'on', cause: 'switch', alsoRead: ['opencode-cli'], losers: [{ tool: 'claude-cli', hash: 'b' }, { tool: 'codex-cli', hash: 'b' }] }),
+    'Turned on in Claude Code and Codex; OpenCode reads it too.'],
+  ['kept out of one tool, which has its own copy back', entry({ kind: 'off', only: 'codex-cli', gaveBack: ['codex-cli'], losers: [] }), 'Kept out of Codex, which has its own copy back, as before. Central Knot keeps it.'],
+  ['kept out of one tool', entry({ kind: 'off', only: 'codex-cli', losers: [{ tool: 'codex-cli', hash: 'b' }] }), 'Kept out of Codex; its copy there was removed. Central Knot keeps it.'],
+  ['off (its switch)', entry({ kind: 'off', cause: 'switch', losers: [{ tool: 'claude-cli', hash: 'b' }, { tool: 'codex-cli', hash: 'b' }] }), 'Turned off and removed from Claude Code and Codex. Central Knot keeps it.'],
+  ['Keep mine’s Undo', entry({ kind: 'current', previous: 'b', version: 'b', losers: [] }),
+    'Yours stays current; the source’s version is no longer marked as declined or taken, and the source’s row says whether an update waits.'],
+  ['Use the plugin’s Undo', entry({ kind: 'current', cause: 'plugin-taken', previous: 'b', version: 'a', losers: [{ tool: 'claude-cli', hash: 'b' }] }), 'Your version is current again, in Claude Code.', true],
+  ['a version’s Undo', entry({ kind: 'current', previous: 'b', version: 'a', losers: [{ tool: 'claude-cli', hash: 'b' }] }), 'The version before is current again, in Claude Code.', true],
+  ['a take-in’s Undo', entry({ kind: 'deleted', gaveBack: ['claude-cli'], losers: [{ tool: 'codex-cli', hash: 'b' }] }),
+    'Taken out of Central Knot again and removed from Codex; Claude Code keeps its own copy, as before. History keeps it.'],
+  ['Let Copilot CLI load it’s Undo', entry({ kind: 'switched', cause: 'switch', only: 'copilot-cli', switched: [{ tool: 'copilot-cli', disabled: true, serverName: 'reviewer' }] }),
+    'Off again in Copilot CLI’s settings.'],
+];
+
+test('An Undo’s or a History action’s sentence reads after the item’s name: every form, in each kind’s words', () => {
+  for (const kind of ['agents', 'skills', 'mcp'] as const) {
+    for (const [form, event, said, undid] of followsName) assert.equal(librarySentence(event, libraryWords[kind], tools, undefined, undid)?.text, said, `${kind}: ${form}`);
+  }
+});
+
+test('None of those sentences has a colon in its words or starts with a tool’s name, so "<name>: <sentence>" has one colon and no lowered tool', () => {
+  for (const [form, event, , undid] of followsName) {
+    const text = librarySentence(event, libraryWords.skills, tools, undefined, undid)!.text;
+    assert.ok(!text.includes(': '), `${form}: ${text}`);
+    assert.ok(!Object.values(toolNames).some(name => text.startsWith(name)), `${form}: ${text}`);
+  }
 });

@@ -1449,7 +1449,7 @@ inBox('An edit saved between the read and the removal stays where it is, and bec
   assert.match(off.results.find(entry => entry.harness === 'claude-cli')!.message, /changed just now/);
   assert.match((await readOf(box, 'claude-cli'))!, /Edit late\./, 'the save is not lost');
   // History names the tools it was taken out of, not Claude Code, where it stays.
-  assert.equal(librarySentence((await historyOf(box)).at(-1)!, libraryWords.agents, tools)?.text, 'Turned off: removed from Copilot CLI and Codex. Central Knot keeps it.');
+  assert.equal(librarySentence((await historyOf(box)).at(-1)!, libraryWords.agents, tools)?.text, 'Turned off and removed from Copilot CLI and Codex. Central Knot keeps it.');
   await pass(box);
   assert.deepEqual([await readOf(box, 'claude-cli'), await versions(box)], [undefined, ['Edit late. (edited in Claude Code) *', 'Be brief. (found in Claude Code)']]);
 });
@@ -1465,7 +1465,7 @@ inBox('Turned On over Codex’s own file, which changes just as it is written: H
   const entry = (await historyOf(box)).at(-1)!;
   // The copy the click took over stays on record for its Undo; only the tools written are named as written.
   assert.deepEqual([entry.kind, entry.losers.map(loser => loser.tool), entry.tookFrom?.map(copy => copy.tool)], ['on', ['claude-cli', 'copilot-cli'], ['codex-cli']]);
-  assert.equal(librarySentence(entry, libraryWords.agents, tools)?.text, 'Turned on: put in Claude Code and Copilot CLI.');
+  assert.equal(librarySentence(entry, libraryWords.agents, tools)?.text, 'Turned on in Claude Code and Copilot CLI.');
   // Its Undo before the write happens: Codex's file, never written, stays as it is.
   await trial(box, async () => {
     await (await historyActions(box)).find(action => action.event.id === entry.id && action.label === 'Undo')!.run();
@@ -1520,7 +1520,7 @@ inBox('An Undo whose own file to give back changes just as it is given back: His
   await undo(box, turned, racing);
   const entry = (await historyOf(box)).at(-1)!;
   assert.deepEqual([entry.kind, entry.gaveBack], ['off', undefined]);
-  assert.equal(librarySentence(entry, libraryWords.agents, tools)?.text, 'Turned off: removed from Claude Code and Copilot CLI. Central Knot keeps it.');
+  assert.equal(librarySentence(entry, libraryWords.agents, tools)?.text, 'Turned off and removed from Claude Code and Copilot CLI. Central Knot keeps it.');
   assert.match((await readOf(box, 'codex-cli'))!, /Saved just then\./, 'what Codex saved stays');
 });
 
@@ -1529,7 +1529,7 @@ inBox('Turned on while Codex is left out: History names the tools it was put in,
   await turnOff(box);
   box.tools = ['claude-cli', 'copilot-cli'];
   await turnOn(box);
-  assert.equal(librarySentence((await historyOf(box)).at(-1)!, libraryWords.agents, tools)?.text, 'Turned on: put in Claude Code and Copilot CLI.');
+  assert.equal(librarySentence((await historyOf(box)).at(-1)!, libraryWords.agents, tools)?.text, 'Turned on in Claude Code and Copilot CLI.');
 });
 
 inBox('A removal that finds the copy changed since it was read waits for the next look: its result is held, not failed', async box => {
