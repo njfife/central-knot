@@ -127,6 +127,9 @@ export interface SentenceOptions { tools?: (touched: string[], inHome: string[])
  * the library whose general sentence still holds (historypage.ts describe). `homeTools`: the home's harnesses, so "all 3
  * tools" can be said, and an entry about one harness no longer among them says it isn't managed now. `item`: the item now, to name a version. `undid`: the entry is another's Undo (that one's `undoneBy`
  * names it), so it reads as one. `options`: History's row view omits redundant fillers and folds long tool lists; announcements keep the plain sentence.
+ * The sentences an Undo or a History action makes (on, off, current, a take-in's Undo, a switch's Undo) also follow the item's
+ * name in a result (app.ts undoClick's one-item Undo and sayLibraryAction, which lower the first letter), so none has a colon in
+ * its first words or starts with a tool's name.
  */
 export function librarySentence(
   event: HistoryEvent, words: RowWords, homeTools: string[], item?: LibraryItem, undid = false, options?: SentenceOptions,
@@ -161,8 +164,8 @@ export function librarySentence(
       if (event.cause === 'in-line' && event.only) return { glyph: 'circle-check', text: `Copied to ${where}.${away}` };
       if (event.cause === 'in-line') return { glyph: 'circle-check', text: `Written over in ${tools()} with the current version when sync reached ${event.losers.length === 1 ? 'it' : 'them'}; what was there is one of its versions.` };
       // A plugin's read brought it in with the plugin's On (library.ts A PLUGIN), into the tools it names, one where its pass was held to it.
-      if (event.cause === 'source') return { glyph: 'link-2', text: `Brought in from ${source}${also(': put in')}.` };
-      if (event.only) return { glyph: 'circle-check', text: `Turned on in ${where}${named(event.only) && !over.length ? `: its ${words.copy} there is back` : ''}.${overSaid}${gaveSaid}${away}` };
+      if (event.cause === 'source') return { glyph: 'link-2', text: `Brought in from ${source}${also(' and put in')}.` };
+      if (event.only) return { glyph: 'circle-check', text: `Turned on in ${where}.${overSaid}${gaveSaid}${away}` };
       const reads = event.alsoRead?.length ? `${readsIt(event.alsoRead)} too` : '';
       const onlyIn = event.cause === 'switch' && event.nowExcept ? harnessIds.filter(tool => !event.nowExcept!.includes(tool)) : [];
       if (onlyIn.length === 1) {
@@ -170,7 +173,7 @@ export function librarySentence(
         return { glyph: 'circle-check', text: `Turned on in ${toolName(onlyIn[0]!)}; ${rest}.${overSaid}${gaveSaid}` };
       }
       const said = {
-        switch: { glyph: 'circle-check', text: `Turned on${also(': put in')}${reads ? `; ${reads}` : ''}.` },
+        switch: { glyph: 'circle-check', text: `Turned on${also(' in')}${reads ? `; ${reads}` : ''}.` },
         found: { glyph: 'plus', text: `Found in ${from} and taken into Central Knot${also('; put in')}.` },
         'sync-everything': { glyph: 'plus', text: `Found in ${from} and added automatically to Central Knot${also('; put in')}.` },
         pulled: { glyph: 'git-branch', text: `Pulled from the Git repo into Central Knot${also('; put in')}.` },
@@ -179,8 +182,8 @@ export function librarySentence(
       return { glyph, text: `${text}${overSaid}${gaveSaid}` };
     }
     case 'off':
-      if (event.only && event.gaveBack?.includes(event.only)) return { glyph: 'circle-off', text: `Kept out of ${where}: ${where} has its own copy back, as before.${keeps}${away}` };
-      if (event.only) return { glyph: 'circle-off', text: `Kept out of ${where}${named(event.only) ? ': its copy there was removed' : ''}.${keeps}${gaveSaid}${away}` };
+      if (event.only && event.gaveBack?.includes(event.only)) return { glyph: 'circle-off', text: `Kept out of ${where}, which has its own copy back, as before.${keeps}${away}` };
+      if (event.only) return { glyph: 'circle-off', text: `Kept out of ${where}${named(event.only) ? '; its copy there was removed' : ''}.${keeps}${gaveSaid}${away}` };
       if (event.cause === 'deleted-by-hand') {
         const place = deletedIn(event.winner?.tool ?? '', event.sharedWay);
         return { glyph: 'trash-2', text: `Its copy was deleted in ${place}, so it was turned off${also(' and removed from')}.${keeps}` };
@@ -190,16 +193,16 @@ export function librarySentence(
       if (event.cause === 'source-dropped') return { glyph: 'link-2-off', text: `${source} no longer has it, so it is off${also(' and removed from')}, and no longer from that source.${keeps}` };
       // A pass no click asked took its copies out where it is off (or kept out): a tool managed again, a folder writable again.
       if (event.cause === 'in-line') return { glyph: 'circle-off', text: `Off in ${tools()}, so its ${words.copy} there was removed when sync reached ${event.losers.length === 1 ? 'it' : 'them'}.${keeps}` };
-      return { glyph: 'circle-off', text: `Turned off${also(': removed from')}.${gaveSaid}${keeps}` };
+      return { glyph: 'circle-off', text: `Turned off${also(' and removed from')}.${gaveSaid}${keeps}` };
     case 'current': {
       // The version as it was first kept says where the content came from; the entry that made it current again doesn't.
       const made = item?.versions.findLast(version => version.hash === event.version), when = made && item && versionClock(item, made);
       // An Undo that moved only `seen` back (Keep mine's, or a Replace's or Merge's at the version already current: librarypass.ts makeCurrent).
       if (event.previous !== undefined && event.previous === event.version) {
-        return { glyph: 'undo-2', text: 'Undone: yours stays current; the source’s version is no longer marked as declined or taken, and the source’s row says whether an update waits.' };
+        return { glyph: 'undo-2', text: 'Yours stays current; the source’s version is no longer marked as declined or taken, and the source’s row says whether an update waits.' };
       }
-      if (event.cause === 'plugin-taken') return { glyph: 'undo-2', text: `Undone: ${event.item} is yours again${also(', in')}.${gaveSaid}` };
-      if (undid) return { glyph: 'undo-2', text: `Undone: ${when ? `the version from ${when}` : 'the version before'} is current again${also(', in')}.` };
+      if (event.cause === 'plugin-taken') return { glyph: 'undo-2', text: `Your version is current again${also(', in')}.${gaveSaid}` };
+      if (undid) return { glyph: 'undo-2', text: `${when ? `The version from ${when}` : 'The version before'} is current again${also(', in')}.` };
       const subject = made ? `${made.from.harness ? whoseVersion([made.from.harness]) : `T${theVersion(made.from).slice(1)}`} (${when})` : 'An earlier version';
       return { glyph: 'undo-2', text: `${subject} was made current${also(', in')}.` };
     }
@@ -209,7 +212,7 @@ export function librarySentence(
       // Its copies a pass no click asked removed afterwards, where they were left (a tool managed again).
       if (event.cause === 'in-line') return { glyph: 'trash-2', text: `Deleted from Central Knot, so its ${words.copy} in ${tools()} was removed when sync reached ${event.losers.length === 1 ? 'it' : 'them'}. History can restore it.` };
       // The Undo of taking a found item in: out of Central Knot again, each tool it was found in keeping its own copy.
-      if (gave.length) return { glyph: 'undo-2', text: `Undone: taken out of Central Knot again${also(' and removed from')}; ${andList(gave)} ${gave.length === 1 ? 'keeps its own copy' : 'keep their own copies'}, as before.${historyKeeps}` };
+      if (gave.length) return { glyph: 'undo-2', text: `Taken out of Central Knot again${also(' and removed from')}; ${andList(gave)} ${gave.length === 1 ? 'keeps its own copy' : 'keep their own copies'}, as before.${historyKeeps}` };
       const how = pulled ? 'Removed in the Git repo, so Pull deleted it' : 'Deleted';
       return { glyph: pulled ? 'git-branch' : 'trash-2', text: `${how} from Central Knot${also(' and removed from')}.${historyKeeps}` };
     }
@@ -240,7 +243,7 @@ export function librarySentence(
       // Clear the switch's Undo turns the tool's switch off again (`cause` 'switch'); any other that turned a switch off is
       // from before the library (Disable): the general sentence says it.
       const again = event.cause === 'switch' && event.switched?.every(entry => entry.disabled) ? event.switched.map(entry => toolName(entry.tool)) : [];
-      if (again.length) return { glyph: 'undo-2', text: `Undone: ${andList(again)}’s own switch has it off again.${away}` };
+      if (again.length) return { glyph: 'undo-2', text: `Off again in ${andList(again)}’s settings.${away}` };
       const cleared = event.switched?.filter(entry => !entry.disabled).map(entry => toolName(entry.tool)) ?? [];
       if (event.switched?.some(entry => entry.disabled) || !cleared.length) return undefined;
       return { glyph: 'circle-check', text: `${andList(cleared)}’s own switch for it was cleared: ${cleared.length > 1 ? 'they load' : `${cleared[0]} loads`} it again.${away}` };
