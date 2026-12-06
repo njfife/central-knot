@@ -25,8 +25,8 @@ import { findById, findNode, installDom, makeElement, textOf, type FakeNode } fr
 let nextRefresh: (() => Promise<HomeView | null>) | undefined;
 let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; readId?: number; rows: { id: string; excerpt?: string; kind?: 'skill' | 'mcp' | 'agent'; item?: { kind: 'skill' | 'mcp' | 'agent'; name: string; description: string; plugin: string; marketName: string; source: string } }[] }>) | undefined;
 let searchPublished: (() => void) | undefined;
-let nextPlugins: ((fresh?: boolean, readId?: number) => Promise<unknown>) | undefined;
-let nextPluginDetail: ((source: string, plugin: string) => Promise<PluginDetail | null>) | undefined;
+let nextPlugins: ((fresh?: boolean, readId?: number, local?: boolean) => Promise<unknown>) | undefined;
+let nextPluginDetail: ((source: string, plugin: string, local?: boolean) => Promise<PluginDetail | null>) | undefined;
 let nextTurnPlugin: ((...args: unknown[]) => Promise<unknown>) | undefined;
 let nextUndoPluginTurn: ((...args: unknown[]) => Promise<unknown>) | undefined;
 let nextApplySkills: ((changes: Change[]) => Promise<unknown>) | undefined;
@@ -73,8 +73,8 @@ const { dispatch } = installDom({
   },
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
   look: () => Promise.resolve(state.home ?? null),
-  plugins: (fresh?: boolean, readId?: number) => (nextPlugins ? nextPlugins(fresh, readId) : Promise.resolve(pluginsView)),
-  pluginDetail: (source: string, plugin: string) => (nextPluginDetail ? nextPluginDetail(source, plugin) : Promise.resolve(null)),
+  plugins: (fresh?: boolean, readId?: number, local?: boolean) => (nextPlugins ? nextPlugins(fresh, readId, local) : Promise.resolve(pluginsView)),
+  pluginDetail: (source: string, plugin: string, local?: boolean) => (nextPluginDetail ? nextPluginDetail(source, plugin, local) : Promise.resolve(null)),
   undoPluginTurn: (...args: unknown[]) => (nextUndoPluginTurn ? nextUndoPluginTurn(...args) : Promise.resolve({ done: [] })),
   history: async () => ({ events: historyEvents }),
   // Every entry sent is taken back, as main's undoAdded does when none changed since; History then says each undone.
@@ -10154,11 +10154,11 @@ test('Take-apart switch on Claude Code line in Library & Claude tab (not Copilot
         placed: ['skill:listed-b'], ownSettings: false, installedVersion: '1.0.0', offeredVersion: '1.0.0', copy: 'same',
         hooks: 2, hooksUnread: false, commands: 1, lspServers: [], outputStyles: [], stoppedParts: [],
       }]);
-      assert.match(outcomeNow()?.text ?? '', /^listed-kit taken apart in Claude Code: listed-b put back alone; listed-a is off\. listed-kit’s 2 hooks and 1 command stopped\./);
+      assert.match(outcomeNow()?.text ?? '', /^listed-kit taken apart in Claude Code: listed-b placed; listed-a is off\. listed-kit’s 2 hooks and 1 command stopped\./);
       const target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' };
       app.outcome = undefined;
       const lineRes = resultOn('claude-cli', { kind: 'skill', name: 'listed-a' }, target);
-      assert.match(lineRes?.lineWords ?? '', /^Taken apart: listed-b put back alone; listed-a is off\. listed-kit’s 2 hooks and 1 command stopped\./);
+      assert.match(lineRes?.lineWords ?? '', /^Taken apart: listed-b placed; listed-a is off\. listed-kit’s 2 hooks and 1 command stopped\./);
 
       // 5. Undo formats "Undone: listed-kit is installed in Claude Code again, whole."
       nextUndoPluginTurn = async () => ({
@@ -10351,6 +10351,150 @@ test('Take-apart requires a fresh ownership read, never seeds stale personal nam
       market.details.delete(detailKey);
       nextPluginDetail = prevDetail;
       nextTurnPlugin = prevTurn;
+      (window.centralKnot as { look: unknown }).look = prevLook;
+    }
+  });
+});
+
+test('Take-apart drift refresh stays read-only, gates confirmation on unreadable target skills, names placed/stopped/unread-hook tails, and pairs the result icon with its text', async () => {
+  await wholePluginTab(async () => {
+    const key = 'skills-listed-kit@listed-mkt/listed-a';
+    const detailKey = '/listed-mkt\u0000listed-kit';
+    const hook = (event: string) => ({ declaredIn: 'hooks/hooks.json', event, at: 0 });
+    const named = (name: string, path: string) => ({ name, description: '', text: `---\nname: ${name}\n---\nBody\n`, path });
+    const detail: PluginDetail = {
+      offered: true,
+      skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')],
+      commands: [named('cut', 'commands/cut.md')],
+      agents: [named('listed-agent', 'agents/listed-agent.md')],
+      instructions: [],
+      onlyInstructions: false,
+      hooks: [hook('PreToolUse')],
+      hooksByTool: { 'claude-cli': [hook('PreToolUse')] },
+      mcpServers: [{ name: 'local-helper', runs: 'node', entry: '{}' }],
+      mcpUsesPluginRoot: true,
+      lspServers: [],
+      bin: false,
+      version: '1.0.0',
+      offeredItems: [
+        { kind: 'skill', path: 'skills/listed-a', key: 'listed-a', name: 'listed-a' },
+        { kind: 'skill', path: 'skills/listed-b', key: 'listed-b', name: 'listed-b' },
+        { kind: 'agent', path: 'agents/listed-agent.md', key: 'listed-agent', name: 'listed-agent' },
+        { kind: 'mcp', path: 'mcp/local-helper', key: 'local-helper', name: 'local-helper', leftOut: true },
+      ],
+      installed: {
+        'claude-cli': {
+          skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')],
+          commands: [named('cut', 'commands/cut.md')],
+          agents: [named('listed-agent', 'agents/listed-agent.md')],
+          instructions: [],
+          hooks: [],
+          hooksUnread: ['hooks/hooks.json'],
+          mcpServers: [{ name: 'local-helper', runs: 'node', entry: '{}' }],
+          lspServers: [],
+          version: '1.0.0',
+        },
+      },
+    };
+    const prevDetail = nextPluginDetail, prevTurn = nextTurnPlugin, prevPlugins = nextPlugins, prevRefresh = nextRefresh, prevLook = window.centralKnot.look;
+    const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
+    const detailLocals: (boolean | undefined)[] = [];
+    nextPluginDetail = async (_s, _p, local) => { detailLocals.push(local); return detail; };
+    const listedEntry = listedMarketView.marketplaces.find(m => m.source === '/listed-mkt')!;
+    listedEntry.states['listed-kit']!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/listed-kit', version: '1.0.0' };
+    await loadPlugins(false, app.home!.readId);
+    market.details.set(detailKey, { reading: false, value: detail });
+    try {
+      Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 715, outcome: undefined });
+      openKind('skills');
+      let lib = drawLib();
+      press(findById(lib, `open-${key}`));
+      lib = drawLib();
+      setRenderer(() => { lib = drawLib(); });
+
+      // 1. Target skills unreadable (unread / stopped gate / target unseen) MUST disable confirm even when an agent sibling is readable.
+      const baseHome = app.home!;
+      for (const [label, brokenHome] of [
+        ['skills unread includes claude-cli', { ...baseHome, skills: { ...baseHome.skills, unread: ['claude-cli' as HarnessId] } }],
+        ['skills gate stopped', { ...baseHome, skills: { ...baseHome.skills, gate: { state: 'stopped' as const, reason: 'skills.json unreadable' } } }],
+        ['target skill unseen in claude-cli', { ...baseHome, skills: { ...baseHome.skills, items: [...baseHome.skills.items, { ...makeFact('listed-a'), unseen: { 'claude-cli': 'Folder unreadable.' } }] } }],
+      ] as const) {
+        (window.centralKnot as { look: unknown }).look = async () => brokenHome;
+        press(findById(lib, `line-${key}-claude-cli`));
+        await settled();
+        lib = drawLib();
+        assert.equal(findById(lib, `take-apart-${key}-claude-cli-confirm`)?.hasAttribute('disabled'), true, `confirm stays disabled when ${label} despite readable agent sibling`);
+        press(findById(lib, `take-apart-${key}-claude-cli-cancel`));
+        lib = drawLib();
+      }
+
+      // 2. Drift refusal ({ changed: true }) uses read-only look() and local plugins(..., true) — NEVER calls refresh() or writable plugins().
+      let refreshCalls = 0, lookCalls = 0;
+      const pluginsCalls: (boolean | undefined)[] = [];
+      nextRefresh = async () => { refreshCalls++; return baseHome; };
+      nextPlugins = async (_fresh, _readId, local) => { pluginsCalls.push(local); return pluginsView; };
+      (window.centralKnot as { look: unknown }).look = async () => { lookCalls++; return { ...baseHome, readId: (baseHome.readId ?? 0) + 1 }; };
+      nextTurnPlugin = async () => ({ stopped: 'What taking listed-kit apart would do changed since this was read, so nothing was changed.', changed: true, done: [] });
+      press(findById(lib, `line-${key}-claude-cli`));
+      await settled();
+      lib = drawLib();
+      refreshCalls = 0; lookCalls = 0; pluginsCalls.length = 0; detailLocals.length = 0;
+      press(findById(lib, `take-apart-${key}-claude-cli-confirm`));
+      for (let round = 0; round < 12; round++) await settled();
+      lib = drawLib();
+      assert.equal(refreshCalls, 0, 'drift branch must never call api().refresh() (sync pass)');
+      assert.ok(lookCalls >= 1, 'drift branch reads home via read-only api().look()');
+      assert.ok(pluginsCalls.length >= 1 && pluginsCalls.every(local => local === true), `drift branch must call read-only plugins(..., true), got ${JSON.stringify(pluginsCalls)}`);
+      assert.ok(detailLocals.includes(true), `drift reopen refreshes detail read-only, got ${JSON.stringify(detailLocals)}`);
+      assert.match(textOf(findNode(lib, el => el.classList.contains('uninstall-ask'))!), /Changed since this was read; nothing was written\./);
+      press(findById(lib, `take-apart-${key}-claude-cli-cancel`));
+      lib = drawLib();
+
+      // 3. Successful take-apart result says "placed", includes aim.confirm.stoppedParts (local-helper) and hooksUnread, and pairs icon + text inside .details-tool-result-lead.
+      const opBase = { source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool: 'claude-cli' as HarnessId };
+      nextRefresh = async () => baseHome;
+      nextPlugins = async () => pluginsView;
+      nextTurnPlugin = async () => ({
+        done: [
+          { ...opBase, action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Uninstalled.', runs: [], changed: true } },
+          { ...opBase, action: 'install-items', part: { kind: 'skill', name: 'listed-b' }, report: { tool: 'claude-cli', outcome: 'installed', message: 'Put listed-b.', runs: [], changed: true } },
+          { ...opBase, action: 'install-items', part: { kind: 'agent', name: 'listed-agent' }, report: { tool: 'claude-cli', outcome: 'installed', message: 'Put listed-agent.', runs: [], changed: true } },
+        ],
+        before: { id: 'id-listed', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] },
+        back: [{ ...opBase, action: 'install' }],
+      });
+      press(findById(lib, `line-${key}-claude-cli`));
+      await settled();
+      lib = drawLib();
+      press(findById(lib, `take-apart-${key}-claude-cli-confirm`));
+      const outcomeNow = () => app.outcome as Outcome | undefined;
+      for (let round = 0; round < 10 && !outcomeNow()?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
+      const headerText = outcomeNow()?.text ?? '';
+      assert.match(headerText, /^listed-kit taken apart in Claude Code: listed-b and listed-agent placed; listed-a is off\./, `header uses "placed": ${headerText}`);
+      assert.match(headerText, /listed-kit’s hooks couldn’t be read, so any hooks it had stopped too\./, `header includes unread hooks: ${headerText}`);
+      assert.match(headerText, /local-helper stopped too\./, `header includes stoppedParts (local-helper): ${headerText}`);
+      app.outcome = undefined;
+      const lineRes = resultOn('claude-cli', { kind: 'skill', name: 'listed-a' }, { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' });
+      const resText = lineRes?.lineWords ?? '';
+      assert.match(resText, /^Taken apart: listed-b and listed-agent placed; listed-a is off\./, `result uses "placed": ${resText}`);
+      assert.equal(resText.includes('put back alone'), false, `result avoids "put back alone": ${resText}`);
+      assert.match(resText, /listed-kit’s hooks couldn’t be read, so any hooks it had stopped too\./, `result includes unread hooks: ${resText}`);
+      assert.match(resText, /local-helper stopped too\./, `result includes stoppedParts (local-helper): ${resText}`);
+      lib = drawLib();
+      const resultNode = findNode(lib, el => el.classList.contains('details-tool-result'));
+      const leadNode = resultNode ? findNode(resultNode, el => el.classList.contains('details-tool-result-lead')) : undefined;
+      assert.ok(leadNode, 'result pairs icon and text inside .details-tool-result-lead');
+      assert.ok(leadNode && findNode(leadNode, el => el.tag === 'svg'), '.details-tool-result-lead holds the icon');
+      assert.ok(leadNode && findNode(leadNode, el => el.classList.contains('details-tool-result-text')), '.details-tool-result-lead holds .details-tool-result-text');
+      retire('listed-kit');
+    } finally {
+      setRenderer(() => {});
+      market.asking = undefined;
+      market.details.delete(detailKey);
+      nextPluginDetail = prevDetail;
+      nextTurnPlugin = prevTurn;
+      nextPlugins = prevPlugins;
+      nextRefresh = prevRefresh;
       (window.centralKnot as { look: unknown }).look = prevLook;
     }
   });

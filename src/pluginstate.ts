@@ -384,11 +384,11 @@ function forgetDetails(): void {
  * A plugin's contents read again now, as its page reads them (the marketplace's copy and each tool's), for Uninstall…'s question to
  * compare the tool's copy with (pluginparts.ts uninstallControl); meanwhile its page shows the last read.
  */
-export function readAgainNow(source: string, plugin: string): void {
+export function readAgainNow(source: string, plugin: string, local = false): void {
   const key = pluginKey(source, plugin), last = market.details.get(key);
   if (last && !last.reading && last.value) market.previous.set(key, last.value);
   market.details.delete(key);
-  readInto(market.details, key, () => api().pluginDetail(source, plugin).catch(() => null), rerender);
+  readInto(market.details, key, () => (local ? api().pluginDetail(source, plugin, true) : api().pluginDetail(source, plugin)).catch(() => null), rerender);
 }
 
 /** A plugin's contents to show: the latest read, or while it is read again, the one before (undefined when never read). */
@@ -1510,16 +1510,31 @@ async function runLine(click: LineClick): Promise<void> {
   const problem = result.stopped ?? (failures.length ? failures.join(' ') : undefined);
   const tookApart = aim.act === 'take-apart' && mine.some(step => step.action === 'remove' && succeeded(step.report));
   const committed = tookApart || (!result.stopped && mine.some(step => succeeded(step.report)));
-  // The home and this page's view read again. A read that fails is said beside the result, so the line never stays "running".
+  // The home and this page's view read again. On a drift refusal (`result.changed`), stay strictly read-only so refusing
+  // never triggers a sync pass or write. A read that fails is said beside the result, so the line never stays "running".
   let read = true, revealed: Promise<boolean> | undefined;
-  try {
-    const [home, view] = await Promise.all([api().refresh(), api().plugins()]);
-    setHome(home);
-    if (view) viewFor = app.home?.readId;
-    showView(view);
-    if (committed) revealed = click.afterRead?.();
-  } catch { read = false; }
-  if (result.changed && click.onChanged?.()) return;
+  if (result.changed) {
+    try {
+      const home = await api().look();
+      if (home) setHome(home);
+      const view = await api().plugins(false, home?.readId, true);
+      if (view) {
+        viewFor = app.home?.readId;
+        putPageData(market.read, view);
+        markDetailsStale();
+        settleNav();
+      }
+    } catch { read = false; }
+    if (click.onChanged?.()) return;
+  } else {
+    try {
+      const [home, view] = await Promise.all([api().refresh(), api().plugins()]);
+      setHome(home);
+      if (view) viewFor = app.home?.readId;
+      showView(view);
+      if (committed) revealed = click.afterRead?.();
+    } catch { read = false; }
+  }
   const where = toolNames[aim.tool], words = LINE_WORDS[aim.act], ran = mine.length > 0 || !!result.stopped;
   const already = aim.act !== 'uninstall' && aim.act !== 'take-apart' && (!ran || (!problem && aim.act === 'keep-out' && !mine.some(step => step.report.changed)));
   // The record as the plugin's page reads it now: a click that ran nothing (the tool was already as it asked, since the line was
@@ -1536,16 +1551,20 @@ async function runLine(click: LineClick): Promise<void> {
     const placedSteps = mine.filter(step => step.action === 'install-items' && succeeded(step.report));
     const failedSteps = mine.filter(step => step.action === 'install-items' && !succeeded(step.report));
     const placedNames = placedSteps.map(step => step.part?.name).filter((n): n is string => !!n);
-    const body = placedNames.length ? `${andList(placedNames)} put back alone; ${aim.item.name} is off.` : `${aim.item.name} is off.`;
+    const body = placedNames.length ? `${andList(placedNames)} placed; ${aim.item.name} is off.` : `${aim.item.name} is off.`;
     const reasonOf = (s: PluginDone) => { const msg = s.report.message.replace(/\.$/, ''); return s.part && !msg.includes(s.part.name) ? `${s.part.name}: ${msg}` : msg; };
     const removedDel = mine.find(step => step.action === 'remove' && step.deleted && step.report.changed)?.deleted;
     const stopMsg = result.stopped?.replace(/\.$/, '');
     const stopCarried = !!stopMsg && failedSteps.some(step => step.report.message.replace(/\.$/, '') === stopMsg);
+    const stoppedNames = aim.confirm?.stoppedParts ?? [];
+    const hadStop = !!aim.stoppedParts, hadUnread = !!aim.confirm?.hooksUnread;
     const tails = [
       failedSteps.length ? `${failedSteps.length} couldn’t be put back: ${failedSteps.map(reasonOf).join('; ')}.` : '',
       stopMsg && !stopCarried ? `${stopMsg}.` : '',
       result.yours?.length ? yoursStay(result.yours) : '',
-      aim.stoppedParts ? `${aim.plugin}’s ${aim.stoppedParts} stopped.` : '',
+      hadStop ? `${aim.plugin}’s ${aim.stoppedParts} stopped.` : '',
+      hadUnread ? `${aim.plugin}’s hooks couldn’t be read, so any hooks it had stopped${hadStop ? ' too' : ''}.` : '',
+      stoppedNames.length ? `${andList(stoppedNames)} stopped${hadStop || hadUnread ? ' too' : ''}.` : '',
       removedDel === true ? `${aim.plugin}’s saved options were deleted.` : removedDel === 'unknown' ? `Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether ${aim.plugin}’s saved options are still there.` : '',
     ].filter(Boolean);
     said = [`${aim.plugin} taken apart in ${where}: ${body}`, ...tails].join(' ');

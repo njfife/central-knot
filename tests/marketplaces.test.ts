@@ -11,7 +11,7 @@ import { notUndone, resultLines, resultSentence, undoTitle, type PluginOp } from
 import * as engine from '../src/plugins.ts';
 import { FROM_DIRECTORY, WAITS_TO_MOVE, boxOf, foundIn, installsIn, recordUnread, toolMark } from '../src/pluginstatus.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
-import { entryOf, readPluginRecord } from '../src/pluginrecord.ts';
+import { entryOf, readPluginRecord, savePluginRecord } from '../src/pluginrecord.ts';
 import { readHistory } from '../src/history.ts';
 import { homePass } from '../src/homepass.ts';
 import { agentKind, applyAgents } from '../src/agents.ts';
@@ -2879,5 +2879,203 @@ test('Turning an already-installed disabled plugin on in Claude Code clears stan
     assert.equal(await stat(join(box.home, '.claude/agents/release-reviewer.md')).then(() => true, () => false), false, 'standalone agent cleared on Turn on');
     assert.equal(JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8')).mcpServers?.['release-api'], undefined, 'standalone MCP server cleared on Turn on');
     assert.equal(entryOf((await readPluginRecord(box.home)).record, box.market, 'release-helper')?.alone?.['claude-cli'], undefined, 'alone marks cleared on Turn on');
+  } finally { await box.cleanup(); }
+});
+
+test('Take-apart rechecks confirmed options and version on nested uninstall’s own reread before writing anything', { skip: process.platform === 'win32' }, async () => {
+  const validConfirm = {
+    placed: ['agent:release-reviewer', 'mcp:release-api', 'skill:changelog-check'],
+    ownSettings: false as boolean | 'unknown',
+    installedVersion: '1.0.0',
+    offeredVersion: '1.0.0',
+    copy: 'same' as const,
+    hooks: 2,
+    hooksUnread: false,
+    commands: 1,
+    lspServers: ['rel-lsp'],
+    outputStyles: ['terse'],
+    stoppedParts: ['local-tool'],
+  };
+
+  // (a) Saved options written during preflight (just before nested uninstall's own reread) -> refused with changed: true and zero writes.
+  const boxOpt = await takeApartHome({ withRecord: true, savedOptions: false });
+  try {
+    const beforeRec = await readFile(join(boxOpt.home, '.central-knot/plugins.json'), 'utf8');
+    let writesChecked = 0;
+    let injected = false;
+    const hostDrift: MarketplaceHost = {
+      ...boxOpt.host,
+      writeAccess: async () => {
+        if (++writesChecked === 3 && !injected) {
+          injected = true;
+          await put(join(boxOpt.home, '.claude/settings.json'), JSON.stringify({
+            enabledPlugins: { 'release-helper@team': true },
+            pluginConfigs: { 'release-helper@team': { options: { channel: 'canary' } } },
+          }, null, 2));
+        }
+        return { allowed: true };
+      },
+    };
+    const marketsDrift = createMarketplaces(hostDrift, boxOpt.use, []);
+    const res = await marketsDrift.turn(boxOpt.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxOpt.home, { kind: 'skill', key: 'release-notes' }, validConfirm);
+    assert.equal(injected, true, 'options injected right before nested uninstall reread');
+    assert.equal(res.changed, true, 'nested uninstall reread detects mid-preflight saved options and returns changed: true');
+    assert.equal(await readFile(join(boxOpt.home, '.central-knot/plugins.json'), 'utf8'), beforeRec, 'plugins.json untouched on nested drift refusal');
+    const settingsAfter = JSON.parse(await readFile(join(boxOpt.home, '.claude/settings.json'), 'utf8'));
+    assert.deepEqual(settingsAfter.pluginConfigs?.['release-helper@team']?.options, { channel: 'canary' }, 'mid-preflight saved options stay intact');
+    const instAfter = JSON.parse(await readFile(join(boxOpt.home, '.claude/plugins/installed_plugins.json'), 'utf8'));
+    assert.ok(instAfter.plugins?.['release-helper@team']?.length, 'plugin remains installed');
+  } finally { await boxOpt.cleanup(); }
+
+  // (b) Installed version changed during preflight (just before nested uninstall's own reread) -> refused with changed: true and zero writes.
+  const boxVer = await takeApartHome({ withRecord: true, savedOptions: false });
+  try {
+    const beforeRec = await readFile(join(boxVer.home, '.central-knot/plugins.json'), 'utf8');
+    let writesChecked = 0;
+    let bumped = false;
+    const hostVer: MarketplaceHost = {
+      ...boxVer.host,
+      writeAccess: async () => {
+        if (++writesChecked === 3 && !bumped) {
+          bumped = true;
+          const instPath = join(boxVer.home, '.claude/plugins/installed_plugins.json');
+          const inst = JSON.parse(await readFile(instPath, 'utf8'));
+          inst.plugins['release-helper@team'][0].version = '1.1.0';
+          await put(instPath, JSON.stringify(inst, null, 2));
+        }
+        return { allowed: true };
+      },
+    };
+    const marketsVer = createMarketplaces(hostVer, boxVer.use, []);
+    const res = await marketsVer.turn(boxVer.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxVer.home, { kind: 'skill', key: 'release-notes' }, validConfirm);
+    assert.equal(bumped, true, 'installed version bumped right before nested uninstall reread');
+    assert.equal(res.changed, true, 'nested uninstall reread detects mid-preflight version change and returns changed: true');
+    assert.equal(await readFile(join(boxVer.home, '.central-knot/plugins.json'), 'utf8'), beforeRec, 'plugins.json untouched on nested version drift');
+    const instAfter = JSON.parse(await readFile(join(boxVer.home, '.claude/plugins/installed_plugins.json'), 'utf8'));
+    assert.equal(instAfter.plugins?.['release-helper@team']?.[0]?.version, '1.1.0', 'updated plugin stays installed');
+  } finally { await boxVer.cleanup(); }
+});
+
+test('Take-apart attaches items-back reversal when saving plugins.json throws after a standalone file lands, and Undo removes the stray copy', { skip: process.platform === 'win32' }, async () => {
+  const box = await takeApartHome({ withRecord: true });
+  const origRename = fs.promises.rename;
+  try {
+    const beforeSkills = await treeBytes(join(box.home, '.claude/skills'));
+    const beforeRecord = await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
+    const pluginsPath = join(box.home, '.central-knot/plugins.json');
+    let threwOnSave = false;
+    fs.promises.rename = (async (oldPath: fs.PathLike, newPath: fs.PathLike) => {
+      if (!threwOnSave && String(newPath) === pluginsPath && await stat(join(box.home, '.claude/skills/changelog-check/SKILL.md')).then(() => true, () => false)) {
+        threwOnSave = true;
+        throw Object.assign(new Error('Simulated plugins.json save failure'), { code: 'EIO' });
+      }
+      return origRename.call(fs.promises, oldPath, newPath);
+    }) as typeof fs.promises.rename;
+    syncBuiltinESMExports();
+    const res = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    fs.promises.rename = origRename;
+    syncBuiltinESMExports();
+    assert.equal(threwOnSave, true, 'plugins.json save threw right after standalone skill landed');
+    assert.equal(await stat(join(box.home, '.claude/skills/changelog-check/SKILL.md')).then(() => true, () => false), true, 'standalone skill landed before plugins.json save failed');
+    assert.match(res.stopped ?? '', /Simulated plugins\.json save failure/, 'savePluginRecord failure surfaced in stopped');
+    assert.deepEqual(res.back?.map(op => op.action), ['items-back', 'install'], 'already-built itemsOp reversal returned alongside plugin install');
+    const undone = await box.markets.undoTurn(box.market, 'release-helper', res.before ?? null, res.back ?? [], box.home);
+    assert.equal(undone.stopped, undefined, 'Undo succeeds cleanly after save error');
+    assert.deepEqual(await treeBytes(join(box.home, '.claude/skills')), beforeSkills, 'Undo removes stray standalone skill before reinstalling plugin');
+    assert.equal(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), beforeRecord, 'plugins.json restored byte-for-byte');
+    assert.equal(JSON.parse(await readFile(join(box.home, '.claude/settings.json'), 'utf8')).enabledPlugins?.['release-helper@team'], true, 'plugin reinstalled whole');
+  } finally {
+    fs.promises.rename = origRename;
+    syncBuiltinESMExports();
+    await box.cleanup();
+  }
+});
+
+test('Take-apart preflight defers format-2 sync-record migration on refusal and reuses shown.tools without nonlocal host.read', { skip: process.platform === 'win32' }, async () => {
+  const box = await takeApartHome({ withRecord: true });
+  try {
+    const syncPath = join(box.home, '.central-knot/sync.json');
+    const gen = 'gen-fmt2-test';
+    await put(syncPath, `${JSON.stringify({ formatVersion: 2, generation: gen, owner: 'test', ownerName: 'Test', syncEverything: false }, null, 2)}\n`);
+    await put(box.share.settingsPath, `${JSON.stringify({ homes: { [box.home]: { generation: gen } } }, null, 2)}\n`);
+    // Standalone target copy triggers preflight refusal after lookAtKinds.
+    await put(join(box.home, '.claude/skills/release-notes/SKILL.md'), '---\nname: release-notes\ndescription: Mine.\n---\nMine.\n');
+    const beforeSync = await readFile(syncPath, 'utf8');
+    const readLocals: (boolean | undefined)[] = [];
+    const hostSpy: MarketplaceHost = {
+      ...box.host,
+      read: async (readId, local) => { readLocals.push(local); return box.host.read(readId, local); },
+    };
+    const marketsSpy = createMarketplaces(hostSpy, box.use, []);
+    const refused = await marketsSpy.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.match(refused.stopped ?? '', /already has its own copy|Nothing was changed/);
+    assert.equal(await readFile(syncPath, 'utf8'), beforeSync, 'format-2 sync.json must not be migrated on preflight refusal');
+    assert.equal(JSON.parse(await readFile(syncPath, 'utf8')).formatVersion, 2, 'formatVersion remains 2');
+    assert.ok(readLocals.length > 0 && readLocals.every(local => local === true), `preflight must reuse shown.tools without nonlocal host.read, got locals=${JSON.stringify(readLocals)}`);
+  } finally { await box.cleanup(); }
+});
+
+test('Take-apart excludes non-skill siblings instead of assuming On when installed-copy switch state cannot be read', { skip: process.platform === 'win32' }, async () => {
+  const box = await takeApartHome({ withRecord: true });
+  try {
+    // Turn release-api (MCP) and release-reviewer (agent) Off in Claude Code, then simulate installedCopies failing to find/read the copy.
+    await box.markets.setPart(box.market, 'team', 'release-helper', { kind: 'mcp', name: 'release-api' }, 'claude-cli', false, box.home);
+    await box.markets.setPart(box.market, 'team', 'release-helper', { kind: 'agent', name: 'release-reviewer' }, 'claude-cli', false, box.home);
+    // Remove changelog-check so ONLY non-skill siblings remain.
+    await rm(join(box.pluginDir, 'skills/changelog-check'), { recursive: true });
+    await rm(join(box.cacheCopy, 'skills/changelog-check'), { recursive: true });
+    const missingRoot = join(box.base, 'empty-claude-config');
+    await mkdir(missingRoot, { recursive: true });
+    let homeCalls = 0;
+    const hostFailCopies: MarketplaceHost = {
+      ...box.host,
+      home: () => {
+        // Call 1: guard/notOpen, Call 2: look context -> real home; Call 3: takeApart ctx for installedCopies -> missing config root so installedCopies returns [].
+        if (++homeCalls === 3) return { home: box.home, actual: true, overrides: { 'claude-cli': missingRoot } };
+        return { home: box.home, actual: true };
+      },
+    };
+    const marketsFail = createMarketplaces(hostFailCopies, box.use, []);
+    const before = await treeBytes(box.home);
+    const res = await marketsFail.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.match(res.stopped ?? '', /no other parts|Nothing was changed/, 'non-skill siblings excluded when installed-copy switch state is unavailable');
+    assert.deepEqual(await treeBytes(box.home), before, 'zero files written when only unavailable non-skill siblings exist');
+  } finally { await box.cleanup(); }
+});
+
+test('Turning a plugin on after take-apart keeps alone marks cleared when keptOut has an entry for another tool', { skip: process.platform === 'win32' }, async () => {
+  const { execFileSync } = await import('node:child_process');
+  const box = await takeApartHome({ withRecord: true });
+  try {
+    const taken = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(taken.stopped, undefined);
+    // Seed a Pi item in keptOut alongside Claude Code's alone marks.
+    const rec = (await readPluginRecord(box.home)).record!;
+    const entry = entryOf(rec, box.market, 'release-helper')!;
+    await savePluginRecord(box.home, {
+      ...rec,
+      plugins: rec.plugins.map(p => (p.id === entry.id ? { ...p, keptOut: { 'pi-cli': ['skill:release-notes'] } } : p)),
+    });
+    for (const verb of ['install', 'disable']) {
+      execFileSync(join(box.base, 'bin/claude'), ['plugin', verb, 'release-helper@team', '--scope', 'user'], { env: { PATH: process.env.PATH!, HOME: box.home } });
+    }
+    const turnedOn = await box.markets.turn(box.market, 'release-helper', 'let-in', 'claude-cli', box.home);
+    assert.equal(turnedOn.stopped, undefined);
+    const afterLetIn = entryOf((await readPluginRecord(box.home)).record, box.market, 'release-helper');
+    assert.equal(afterLetIn?.alone?.['claude-cli'], undefined, 'alone marks stay cleared after let-in Turn on even with Pi keptOut');
+    assert.deepEqual(afterLetIn?.keptOut, { 'pi-cli': ['skill:release-notes'] }, 'Pi keptOut stays preserved on Claude Code let-in');
+
+    // Also verify whole-plugin On clears both keptOut and keeps promote's cleared alone marks gone.
+    const rec2 = (await readPluginRecord(box.home)).record!;
+    await savePluginRecord(box.home, {
+      ...rec2,
+      plugins: rec2.plugins.map(p => (p.id === entry.id ? { ...p, on: false, alone: { 'claude-cli': ['skill:changelog-check'] }, keptOut: { 'pi-cli': ['skill:release-notes'] } } : p)),
+    });
+    execFileSync(join(box.base, 'bin/claude'), ['plugin', 'disable', 'release-helper@team', '--scope', 'user'], { env: { PATH: process.env.PATH!, HOME: box.home } });
+    const wholeOn = await box.markets.turn(box.market, 'release-helper', 'on', undefined, box.home);
+    assert.equal(wholeOn.stopped, undefined);
+    const afterWholeOn = entryOf((await readPluginRecord(box.home)).record, box.market, 'release-helper');
+    assert.equal(afterWholeOn?.alone?.['claude-cli'], undefined, 'alone marks stay cleared after whole-plugin On with keptOut');
+    assert.equal(afterWholeOn?.keptOut, undefined, 'keptOut cleared on whole-plugin On');
   } finally { await box.cleanup(); }
 });

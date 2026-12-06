@@ -3382,8 +3382,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-usage > svg { flex: none; align-self: center; }
 /* A line's result (matrix.ts pluginLine), in the usage line's place while it shows: its mark, its words, its Undo after them. */
 .details-tool-result { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; font-size: 12px; color: var(--ink); }
-.details-tool-result > svg { flex: none; align-self: center; }
+.details-tool-result-lead { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; }
+.details-tool-result-lead > svg { flex: none; margin-top: 2px; }
+.details-tool-result-text { min-width: 0; }
 .details-tool-result > .text-action, .details-tool-result > .btn { flex: none; }
+.details-tool-result > .text-action { padding-left: 0; }
 .details-tool-results { display: flex; flex-direction: column; gap: 2px; }
 .details-tool-results > .band-profile { padding-left: 18px; }
 .ov-switch-row > .ov-managed { justify-content: flex-start; }

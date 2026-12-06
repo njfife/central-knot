@@ -126,6 +126,8 @@ export interface LineFacts {
   uninstall?: ReturnType<typeof uninstallFacts>;
   /** Whether the target skill already has a standalone copy loaded in Claude Code (suppresses take-apart). */
   standaloneTarget?: boolean;
+  /** Whether Claude Code's target skills library/folder couldn't be read (suppresses take-apart). */
+  targetUnreadable?: boolean;
   /** Offered sibling parts owned by another source/plugin in Central Knot, so they cannot be placed alone by this plugin. */
   otherOwned?: PartRef[];
   /** Live Claude Code per-sibling state reader (ownership, other source, unseen destination), shared with main via `takeApartSiblings`. */
@@ -286,7 +288,7 @@ export function takeApartPlan(item: PluginItemAt, facts: LineFacts): TakeApartPl
   if (item.tool !== 'claude-cli' || item.kind !== 'skill' || item.install.off) return undefined;
   if (facts.tab && facts.tab !== true && facts.tab !== 'claude-cli') return undefined;
   if (cantSwitch(item) || !wholeTurn(item) || !bringsMore(item)) return undefined;
-  if (!facts.uninstallOffered || facts.standaloneTarget || typeof facts.box !== 'object' || !!facts.box.off) return undefined;
+  if (!facts.uninstallOffered || facts.standaloneTarget || facts.targetUnreadable || typeof facts.box !== 'object' || !!facts.box.off) return undefined;
   const detail = facts.detail, target = facts.item, offered = detail?.offeredItems;
   if (!target || !detail || !detail.offered || detail.problem || !Array.isArray(offered)) return undefined;
   const targetMatches = offered.filter(part => part.kind === 'skill' && part.key === target.key);
@@ -366,8 +368,7 @@ export function takeApartAskLines(plugin: string, item: string, plan: TakeApartP
   const lossesLine = [stopLine, unreadHooks, cant, mcp, folder].filter(Boolean).join(' ');
 
   const u = plan.uninstall;
-  const options = u?.ownSettings === true ? `${plugin}’s saved options there are deleted for good.`
-    : u?.ownSettings === 'unknown' ? `Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether ${plugin}’s saved options will be deleted.` : '';
+  const options = u?.ownSettings === 'unknown' ? `Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether ${plugin}’s saved options will be deleted.` : '';
   const undoBase = u && versionDiffers(u.version, u.offered) ? `Undo puts ${plugin} back whole as ${u.offered} (this ${u.version} can’t be brought back)`
     : u?.copy === 'differs' ? `Undo puts ${plugin} back whole from the marketplace (edits to this copy are lost)`
       : u?.copy === 'unknown' ? `Undo puts ${plugin} back whole from the marketplace (if this copy was edited, the edits are lost)`

@@ -41623,7 +41623,7 @@ async function takeApartFlow() {
     && !depAsk.text?.includes('comes back under its own name')
     && depAsk.text?.includes('local-helper can’t be put back alone, and stops too.')
     && depAsk.text?.includes('Your own my-own stays as it is.')
-    && depAsk.text?.includes('deploy-suite’s saved options there are deleted for good.')
+    && !depAsk.text?.includes('saved options there are deleted for good')
     && depAsk.text?.includes('Undo puts deploy-suite back whole, without its saved options.')
     && !/\bIts /.test(depAsk.text ?? '')
     && (depAsk.text?.match(/\bUndo\b/g) ?? []).length === 1, depAsk);
@@ -41667,12 +41667,22 @@ async function takeApartFlow() {
     outside: [],
   });
   check('release-notes stays open showing Off switch on Claude Code line and Taken apart result with Undo',
-    actResult?.includes('Taken apart: changelog-check and release-reviewer put back alone; release-notes is off.')
+    actResult?.includes('Taken apart: changelog-check and release-reviewer placed; release-notes is off.')
+    && !actResult?.includes('put back alone')
     && actResult?.includes('release-helper’s 2 hooks and 1 command stopped.')
     && !/\bIts /.test(actResult ?? '')
     && await a.exists('.details .details-tool-result [id^="line-undo-"]')
     && await a.run(`document.querySelector('[id^="enable-skills-release-notes-claude-cli"], [id^="line-skills-"][id$="-claude-cli"]')?.getAttribute('aria-checked') === 'false'`),
     { actResult });
+  await sizeTo(a, 860, 560);
+  await focusClaudeLine();
+  const resLeadLayout = await a.run(`(() => {
+    const svg = document.querySelector('.details .details-tool-result .details-tool-result-lead > svg')?.getBoundingClientRect();
+    const txt = document.querySelector('.details .details-tool-result .details-tool-result-lead > .details-tool-result-text')?.getBoundingClientRect();
+    return svg && txt ? { aligned: Math.abs(svg.top - txt.top) <= 6, beside: svg.right <= txt.left + 1, cutOff: ${CUT_OFF} } : null;
+  })()`);
+  same('take-apart result keeps icon beside text on line 1 at 860×560 with zero cut-off', resLeadLayout, { aligned: true, beside: true, cutOff: [] });
+  await fullSize(a);
   await shotPair(a, 'take-apart-result', focusClaudeLine);
 
   // 5. Inspect changelog-check (Library Skills) and release-reviewer (Library Agents) rows while taken apart.
@@ -41901,14 +41911,18 @@ async function takeApartFlow() {
   same('R1 probe: stale confirm leaves plugin installed, saved options intact, and extra unplaced while reopening with updated consequences',
     [!!depCache(), !!jsonOrNothing(depSettings)?.pluginConfigs?.[depId], existsSync(join(env3.home, '.claude/skills/extra/SKILL.md')),
       r1AskReopened?.includes('adds extra from the marketplace'),
-      r1AskReopened?.includes('deploy-suite’s saved options there are deleted for good.'),
+      !r1AskReopened?.includes('saved options there are deleted for good'),
       r1AskReopened?.includes('without its saved options.')],
     [true, true, false, true, true, true]);
 
-  // Renew consent on reopened question -> smoke-test & extra land, individually-Off deploy-api & releaser stay Off.
+  // Renew consent on reopened question -> smoke-test & extra land, individually-Off deploy-api & releaser stay Off, result names placed + local-helper stopped.
   await c.click(r1Confirm);
   await sw3.until(() => !depCache() && existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')) && existsSync(join(env3.home, '.claude/skills/extra/SKILL.md')), 300);
   await idle3();
+  const r1ResultText = await sw3.result('claude-cli', 'deploy-check');
+  check('R1 probe: deploy-suite take-apart result says placed and names local-helper stopped too',
+    r1ResultText?.includes('extra and smoke-test placed; deploy-check is off.')
+    && r1ResultText?.includes('local-helper stopped too.'), r1ResultText);
   same('R1 probe: individually Off siblings stay off on take-apart',
     [existsSync(join(env3.home, '.claude/agents/releaser.md')), !!jsonOrNothing(join(env3.home, '.claude.json'))?.mcpServers?.['deploy-api']],
     [false, false]);

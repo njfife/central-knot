@@ -532,7 +532,7 @@ test('Taking a plugin apart in Claude Code offers its switch only when every con
   assert.match(richText, /local-tool and legacy-only can’t be put back alone, and stop too\./);
   assert.match(richText, /Your own release-reviewer stays as it is\./);
   assert.match(richText, /changelog-check refers to \$\{CLAUDE_PLUGIN_ROOT\} and may stop working\./);
-  assert.match(richText, /release-helper’s saved options there are deleted for good\./);
+  assert.equal(richText.includes('saved options there are deleted for good'), false);
   assert.match(richText, /Undo puts release-helper back whole as 0\.5\.0 \(this 0\.4\.1 can’t be brought back\), without its saved options\.$/);
 
   // Two placed MCP servers -> plural grammar; edited copy (`differs`) + unknown saved options; comparing state.
@@ -651,7 +651,7 @@ test('Take-apart counts losses strictly from the installed copy, respects per-pa
   // 3. No dangling "Its " and exactly one Undo sentence carrying permanent loss + version diff.
   assert.equal(/\bIts /.test(ask), false, `no dangling "Its " in confirmation: ${ask}`);
   assert.match(ask, /deploy-suite’s 1 hook stops\./);
-  assert.match(ask, /deploy-suite’s saved options/);
+  assert.equal(ask.includes('saved options there are deleted for good'), false);
   assert.equal((ask.match(/\bUndo\b/g) ?? []).length, 1, `exactly one Undo sentence: ${ask}`);
   assert.match(ask, /without its saved options\./);
 
@@ -676,4 +676,46 @@ test('Take-apart counts losses strictly from the installed copy, respects per-pa
   // 5. Help card phrasing (libraryrow.ts).
   const card = pluginToolsCard('deploy-suite', { item: 'deploy-check', kind: 'skill', noPlugins: [], takeApart: true }).join('\n');
   assert.match(card, /puts the parts Claude Code can load separately back with their own switches\./);
+});
+
+test('Take-apart combines saved-options warning into the single Undo sentence without repeating it', () => {
+  const hook = (event: string) => ({ declaredIn: 'hooks/hooks.json', event, at: 0 });
+  const named = (name: string, path: string) => ({ name, description: '', text: `---\nname: ${name}\n---\nBody\n`, path });
+  const install: InstalledPlugin = {
+    tool: 'claude-cli', plugin: 'deploy-suite', marketName: 'team', version: '1.0.0', listed: true, source: '/m/team',
+    items: [
+      { kind: 'skill', name: 'deploy-check', description: '', path: 'skills/deploy-check', keyName: 'deploy-check' },
+      { kind: 'skill', name: 'smoke-test', description: '', path: 'skills/smoke-test', keyName: 'smoke-test' },
+    ],
+    hooks: [hook('PreToolUse')],
+  };
+  const detail: PluginDetail = {
+    offered: true,
+    skills: [named('deploy-check', 'skills/deploy-check'), named('smoke-test', 'skills/smoke-test')],
+    commands: [], agents: [], instructions: [], onlyInstructions: false,
+    hooks: [hook('PreToolUse')], hooksByTool: { 'claude-cli': [hook('PreToolUse')] },
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0',
+    offeredItems: [
+      { kind: 'skill', path: 'skills/deploy-check', key: 'deploy-check', name: 'deploy-check' },
+      { kind: 'skill', path: 'skills/smoke-test', key: 'smoke-test', name: 'smoke-test' },
+    ],
+    installed: {
+      'claude-cli': {
+        skills: [named('deploy-check', 'skills/deploy-check'), named('smoke-test', 'skills/smoke-test')],
+        commands: [], agents: [], instructions: [], hooks: [hook('PreToolUse')], mcpServers: [], lspServers: [], version: '1.0.0', ownSettings: true,
+      },
+    },
+  };
+  const ctrl = lineControl({
+    tool: 'claude-cli', kind: 'skill', plugin: 'deploy-suite', marketName: 'team',
+    through: { kind: 'skill', name: 'deploy-check', tool: 'claude-cli', install },
+    box: { ticked: true }, item: { name: 'deploy-check', key: 'deploy-check' },
+    uninstallOffered: true, offeredItems: detail.offeredItems, detail,
+    uninstall: { cannot: undefined, app: undefined, version: '1.0.0', offered: '1.0.0', copy: 'same', ownSettings: true },
+  });
+  assert.ok(ctrl.takeApart);
+  const ask = takeApartAsk('deploy-suite', 'deploy-check', ctrl.takeApart.plan);
+  assert.match(ask, /Undo puts deploy-suite back whole, without its saved options\./);
+  assert.equal(ask.includes('saved options there are deleted for good'), false, `redundant saved-options sentence must be dropped: ${ask}`);
+  assert.equal((ask.match(/saved options/g) ?? []).length, 1, `saved options mentioned once: ${ask}`);
 });

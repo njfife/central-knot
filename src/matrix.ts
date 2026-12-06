@@ -254,7 +254,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const asked: LineFacts = {
     ...facts, item: { name, key }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(rowSurvivesUninstall ? { rowSurvivesUninstall } : {}),
     ...(offeredItems ? { offeredItems } : {}), ...(detail ? { detail } : {}), ...(detail && entry && listedPlugin ? { uninstall: uninstallFacts(entry, listedPlugin, facts.tool, detail) } : {}),
-    ...(owned ? { standaloneTarget: owned.standaloneTarget, inspectSibling: owned.inspectSibling } : {}), ...(t?.tool ? { tab: t.tool as HarnessId } : {}),
+    ...(owned ? { standaloneTarget: owned.standaloneTarget, targetUnreadable: owned.targetUnreadable, inspectSibling: owned.inspectSibling } : {}), ...(t?.tool ? { tab: t.tool as HarnessId } : {}),
   };
   const control = lineControl(asked);
   const activeSwitch = control.control === 'switch' && facts.through && !cantSwitch(facts.through) ? facts.through : undefined;
@@ -610,10 +610,13 @@ function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, 
 let takeApartFresh: { key: string; seq: number; reading: boolean; home?: HomeView; failed?: boolean; changed?: boolean } | undefined;
 let takeApartSeq = 0;
 
-/** Projects Claude Code standalone target and per-sibling ownership/unread state from `home` for the shared `takeApartSiblings` rule. */
-function claudeTakeApartState(home: HomeView | undefined, plugin: string, marketName: string, targetKey: string): { standaloneTarget: boolean; inspectSibling: (part: OfferedPart) => SiblingFacts } {
+/** Projects Claude Code standalone target, target-skills readability, and per-sibling ownership/unread state from `home` for `takeApartSiblings`. */
+function claudeTakeApartState(
+  home: HomeView | undefined, plugin: string, marketName: string, targetKey: string,
+): { standaloneTarget: boolean; targetUnreadable: boolean; inspectSibling: (part: OfferedPart) => SiblingFacts } {
   const link = pluginLink(plugin, marketName);
-  const skillFact = home?.skills.items.find(each => each.key === targetKey);
+  const skillsPage = home?.skills, skillFact = skillsPage?.items.find(each => each.key === targetKey);
+  const targetUnreadable = !skillsPage || skillsPage.gate?.state === 'stopped' || !!skillsPage.unread?.includes('claude-cli') || !!skillFact?.unseen?.['claude-cli'];
   const standaloneTarget = !!skillFact && (!!skillFact.copies['claude-cli'] || !!skillFact.loads?.['claude-cli'] || !!skillFact.alsoLoads?.['claude-cli']);
   const inspectSibling = (part: OfferedPart): SiblingFacts => {
     const page = home?.[pageOfPart[part.kind]], fact = page?.items.find(each => each.key === part.key), lib = page?.library[part.key], inLib = lib && !lib.deleted ? lib : undefined;
@@ -623,7 +626,7 @@ function claudeTakeApartState(home: HomeView | undefined, plugin: string, market
     const hasOutside = !!fact && !fact.copies['claude-cli'] && (!!fact.loads?.['claude-cli'] || !!fact.alsoLoads?.['claude-cli']);
     return { unseen, personal: hasOwnCopy || hasOutside || (!!inLib && !inLib.source), otherOwned: !!inLib && !!inLib.source && !samePlugin };
   };
-  return { standaloneTarget, inspectSibling };
+  return { standaloneTarget, targetUnreadable, inspectSibling };
 }
 
 /**
@@ -643,7 +646,7 @@ function lineTakeApart(
   const setOpen = (want: boolean, changed = false) => {
     const savedTop = want ? inlineScrollTop(row, document.getElementById(switchId), t) : undefined;
     if (want) {
-      readAgainNow(entry.source, facts.plugin);
+      readAgainNow(entry.source, facts.plugin, changed);
       if (typeof window.centralKnot?.look === 'function') {
         const seq = ++takeApartSeq;
         takeApartFresh = { key: asks, seq, reading: true, ...(changed ? { changed: true } : {}) };
@@ -671,7 +674,7 @@ function lineTakeApart(
   const freshReaders = (Object.keys(freshReads) as HarnessId[]).filter(each => freshReads[each] === 'claude-cli');
   const freshPlan = !reading && freshDetail && freshOwn && freshThrough && !freshInstall!.off
     ? takeApartPlan(freshThrough, {
-      ...asked, standaloneTarget: freshOwn.standaloneTarget, inspectSibling: freshOwn.inspectSibling,
+      ...asked, standaloneTarget: freshOwn.standaloneTarget, targetUnreadable: freshOwn.targetUnreadable, inspectSibling: freshOwn.inspectSibling,
       yours: undefined, otherOwned: undefined, readers: freshReaders,
       detail: freshDetail, offeredItems: freshDetail.offeredItems, uninstall: uninstallFacts(entry, listedPlugin, 'claude-cli', freshDetail),
     })
@@ -723,8 +726,10 @@ function resultLine(row: ItemRow | PluginRow, tool: Tool, target?: PluginTarget,
         ...(extra.note ? [h('span.reload-row-note', {}, extra.note)] : []))]
       : [])),
   ]);
-  const main = h('p.details-tool-result', { 'data-result': resultKey(said.aim), 'data-result-plugin': pluginTargetKey(said.aim), 'data-failed': String(said.failed) }, icon(said.failed ? 'triangle-alert' : 'check', 12, said.failed ? 'tone-warning' : 'tone-success'),
-    h('span.details-tool-result-text', {}, [said.lineWords ?? said.words, plainNext].filter(Boolean).join(' ')),
+  const lead = h('span.details-tool-result-lead', {},
+    icon(said.failed ? 'triangle-alert' : 'check', 12, said.failed ? 'tone-warning' : 'tone-success'),
+    h('span.details-tool-result-text', {}, [said.lineWords ?? said.words, plainNext].filter(Boolean).join(' ')));
+  const main = h('p.details-tool-result', { 'data-result': resultKey(said.aim), 'data-result-plugin': pluginTargetKey(said.aim), 'data-failed': String(said.failed) }, lead,
     ...copyControls,
     said.undo ? smallAction(said.rest ? 'Undo the rest' : 'Undo', undoId, runUndo, '', selectOff() ?? !!acting()) : null,
     closeButton(() => closeLineResult(said), { id: elId('line-close', row, tool), label: 'Close this result' }));
