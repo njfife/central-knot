@@ -18,7 +18,7 @@ import { holds, takesPlugins } from './presence.ts';
 import { pluginLink } from './sourcelink.ts';
 import type { HarnessId, HomeView, InstalledPlugin, InstallState, LibraryFacts, MarketplaceView, OfferedPart, PluginDetail, PluginItem, PluginItemLine, PluginView, PluginsView } from './types.ts';
 import { nameOfFile, sameSource } from './values.ts';
-import { toolNames as names, toolShortNames as shortNames } from './words.ts';
+import { andList, toolNames as names, toolShortNames as shortNames } from './words.ts';
 
 /** Drawn state of a tool's checkbox under Whole plugin (including working, waiting, disabled, or suppressed). */
 export interface DrawnBox { canAct: boolean; reason?: string; boxBlocked?: boolean; boxOff?: string }
@@ -427,14 +427,22 @@ export function cellLook(input: CellInput): CellLook {
 }
 
 /**
- * The lines of a row's (i): one per switch that can't be pressed now (`disabled`), led by its tool; none where every switch can be.
+ * The lines of a row's (i): one per distinct reason among switches that can't be pressed now (`disabled`), tools sharing
+ * a reason grouped with `andList` in first-seen order; none where every switch can be.
  * A quiet word's or a dash's reason is not here: it is the card of that cell's own mark (pluginpage.ts renderCell).
  */
 export function rowReasons(tools: readonly HarnessId[], looks: readonly CellLook[]): string[] {
-  return tools.slice(0, looks.length).flatMap((tool, i) => {
+  const byReason = new Map<string, HarnessId[]>();
+  for (let i = 0; i < Math.min(tools.length, looks.length); i++) {
     const cell = looks[i]!;
-    return cell.look === 'switch' && cell.disabled && cell.rowReason ? [toolSaid(tool, cell.rowReason)] : [];
-  });
+    if (cell.look === 'switch' && cell.disabled && cell.rowReason) {
+      const group = byReason.get(cell.rowReason);
+      if (group) group.push(tools[i]!);
+      else byReason.set(cell.rowReason, [tools[i]!]);
+    }
+  }
+  return [...byReason.entries()].map(([reason, group]) =>
+    (group.length === 1 ? toolSaid(group[0]!, reason) : `${andList(group.map(tool => names[tool]))}: ${reason}`));
 }
 
 /** The key's item lines, each only where the grid drew it (installed switches, Library items, placement, On or Off beside the plugin mark, Yours, dashes). */
@@ -445,5 +453,5 @@ export const gridHelpCard = (pluginName: string, p: { skill: boolean; part?: boo
   p.placement && `Where ${pluginName} isn’t installed in a tool, an off switch puts only that item there, following ${pluginName}’s updates.`,
   (p.withPlugin || p.pluginOff) && 'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.',
   p.ownCopy && 'Yours: you keep your own item of that name in that tool.',
-  p.dash && '–: not here now. Hover or focus it for why.',
+  p.dash && '–: hover or focus a dash for details.',
 ].filter((line): line is string => !!line);

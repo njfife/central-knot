@@ -391,7 +391,7 @@ test('rowReasons omits enabled switches, words and dashes; gridHelpCard adapts t
   assert.match(card[2]!, /isn’t installed in a tool.*puts only that item there, following rel’s updates/);
   assert.match(card[3]!, /^On or Off beside the plugin mark:/);
   assert.equal(card[4], 'Yours: you keep your own item of that name in that tool.');
-  assert.equal(card[5], '–: not here now. Hover or focus it for why.');
+  assert.equal(card[5], '–: hover or focus a dash for details.');
   assert.deepEqual(gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: true, dash: false }), [
     'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.',
   ]);
@@ -1048,10 +1048,26 @@ test('rowReasons gives a row’s (i) a line only for a switch that can’t be pr
   assert.deepEqual([Object.hasOwn(word, 'rowReason'), Object.hasOwn(dash, 'rowReason')], [false, false], 'no second wording of a card');
 });
 
+test('rowReasons groups tools sharing one disabled-switch reason with andList in first-seen order', () => {
+  const damaged = 'The skills record is damaged. Nothing was written or deleted. Put the record back, then try again.';
+  const offer: NonNullable<CellInput['offer']> = { offered: { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' }, isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: true };
+  const fiveTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+  const five = fiveTools.map(tool => cellLook(makeInput({ tool, offer, cantChange: damaged })));
+  assert.deepEqual(rowReasons(fiveTools, five), [`Claude Code, Copilot CLI, Codex, Pi and OpenCode: ${damaged}`]);
+  const mixedTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'];
+  const mixed = [
+    cellLook(makeInput({ tool: 'claude-cli', offer, cantChange: 'Reason A' })),
+    cellLook(makeInput({ tool: 'copilot-cli', offer, cantChange: 'Reason B' })),
+    cellLook(makeInput({ tool: 'codex-cli', offer, cantChange: 'Reason A' })),
+    cellLook(makeInput({ tool: 'pi-cli', offer, cantChange: 'Pi’s own reason.' })),
+  ];
+  assert.deepEqual(rowReasons(mixedTools, mixed), ['Claude Code and Codex: Reason A', 'Copilot CLI: Reason B', 'Pi’s own reason.']);
+});
+
 test('the key’s item lines: On or Off beside the plugin mark once for either, Yours, and the dash, each only where the grid drew it', () => {
   const ON_OFF = 'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.';
   const YOURS = 'Yours: you keep your own item of that name in that tool.';
-  const DASH = '–: not here now. Hover or focus it for why.';
+  const DASH = '–: hover or focus a dash for details.';
   const drew = (seen: Partial<Parameters<typeof gridHelpCard>[1]>) => gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: false, dash: false, ...seen });
   assert.deepEqual(drew({ withPlugin: true, pluginOff: true, ownCopy: true, dash: true }), [ON_OFF, YOURS, DASH]);
   assert.deepEqual(drew({ withPlugin: true }), [ON_OFF]);

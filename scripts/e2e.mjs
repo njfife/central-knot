@@ -14795,8 +14795,8 @@ esac
   for (let tries = 0; tries < 50 && !(await a.exists(take)); tries++) await wait(100);
   const piBox = () => a.run(`document.querySelector('#pbox-0-issue-tracker-pi-cli')?.getAttribute('aria-checked')`);
   const [piHas, strip, onRow, piCard] = await piLine();
-  check('Pi: 1 of its 2 items, a part tick; triage his, said on its row: Pi’s cell’s card says so, Replace yours in Pi with the plugin’s on its line, nothing in the strip',
-    piHas === '1 of 2 on: issues' && !/triage/.test(strip) && onRow === 'Replace yours in Pi with the plugin’s' && /triage: you keep your own skill by that name, not the plugin’s\.$/.test(piCard) && await piBox() === 'mixed', [piHas, strip, onRow, piCard, await piBox()]);
+  check('Pi: 1 of its 2 items, a part tick; triage his, said on its row: Pi’s cell’s card says so once, Replace yours in Pi with the plugin’s on its line, nothing in the strip',
+    piHas === '1 of 2 on: issues' && !/triage/.test(strip) && onRow === 'Replace yours in Pi with the plugin’s' && piCard === 'triage: you keep your own skill by that name, not the plugin’s.' && await piBox() === 'mixed', [piHas, strip, onRow, piCard, await piBox()]);
   if (shots) for (const theme of ['light', 'dark']) {
     await a.run(`window.centralKnot.setAppearance('${theme}')`);
     for (const [width, height] of [SMALLEST, [1316, 819]]) { await sizeTo(a, width, height); await a.shot(`name-conflict-${theme}-${width}`); }
@@ -17099,18 +17099,18 @@ async function foundOwnCopyPage() {
       await stateOf('opencode-cli'), await reasonsOf('opencode-cli'), await hoverEnds('opencode-cli', 'shared-tdd: OpenCode reads yours from the shared skills folder, which Central Knot never writes. Take it over on its Library row to use the plugin’s.'), await buttonsOf('opencode-cli')],
     [md('b', 'Plugin b.'), false, sharedMine, '1 of 2 on: b', [], true, [], '1 of 2 on: b', [], true, []]);
   await a.click('#plugin-back');
-  // Worked example 2 (Library item On, and Off): unchanged, said once on its row, Replace yours in Pi with the plugin's offered there.
+  // Worked example 2 (Library item On vs Off): confirmed local copy in Pi says Replace yours; Off (Library-only) says Use the plugin's copy in Pi; Pi's cell card states it once.
   const takeOnRow = (key, id) => a.run(`[document.querySelector('.plugin-parts [data-key="skill:${key}"] .plugin-part-meta #${id}')?.textContent ?? null,
     document.querySelector('.plugin-parts [data-key="skill:${key}"] .item-cell-why[data-tool="pi-cli"] .info-card')?.textContent ?? '']`);
   await openAndTick('kit-lib-on', 'pi-cli');
-  same('his own Library skill (On) is said once, on its row: Replace yours in Pi with the plugin’s on its line, Pi’s cell’s card saying it is his, nothing in the strip',
+  same('his own Library skill (On, local copy in Pi) is said once, on its row: Replace yours in Pi with the plugin’s on its line, Pi’s cell’s card saying it is his once, nothing in the strip',
     [await reasonsOf('pi-cli'), ...await takeOnRow('lib-on', 'ptake-0-kit-lib-on-pi-cli-skill-lib-on')],
-    [[], 'Replace yours in Pi with the plugin’s', 'Not brought in: you keep your own. lib-on: you keep your own skill by that name, not the plugin’s.']);
+    [[], 'Replace yours in Pi with the plugin’s', 'lib-on: you keep your own skill by that name, not the plugin’s.']);
   await a.click('#plugin-back');
   await openAndTick('kit-lib-off', 'pi-cli');
-  same('his own Library skill (Off) is said once, on its row: Replace yours in Pi with the plugin’s on its line, Pi’s cell’s card saying it is his, nothing in the strip',
+  same('his own Library skill (Off, kept in the Library only) is said once, on its row: Use the plugin’s copy in Pi on its line, Pi’s cell’s card saying it is his once, nothing in the strip',
     [await reasonsOf('pi-cli'), ...await takeOnRow('lib-tdd', 'ptake-0-kit-lib-off-pi-cli-skill-lib-tdd')],
-    [[], 'Replace yours in Pi with the plugin’s', 'Not brought in: you keep your own. lib-tdd: you keep your own skill by that name, not the plugin’s.']);
+    [[], 'Use the plugin’s copy in Pi', 'lib-tdd: you keep your own skill by that name, not the plugin’s.']);
   await a.click('#plugin-back');
   // Multi-clash row wrapping at 860×560 rail: kit-own with Pi's and OpenCode's own copies of tdd shows both Replace buttons, wrapping cleanly without cutting.
   for (let tries = 0; tries < 50 && !(await a.exists('#popen-0-kit-own')); tries++) await wait(100);
@@ -38636,14 +38636,14 @@ async function pluginPageSaysLessFlow() {
     [true, true, [['cannot', '–', 'SPAN', 'img'], ['cannot', '–', 'SPAN', 'img'], ['cannot', '–', 'SPAN', 'img'], ['cannot', '–', 'SPAN', 'img']]]);
   await openPluginPage('only-notes');
   await until(() => a.exists('#pfile-0-CLAUDE-md'));
-  same('uninstalled instructions-only plugin has no row nor a grid for one, its header in their place saying why there is nothing to install, and states the fact in the instruction files heading',
+  same('uninstalled instructions-only plugin has no row nor a grid for one, its header in their place saying why there is nothing to install, and shortens the instruction files heading directly beneath it',
     [await a.exists('.plugin-whole-row') || !(await a.exists('header.plugin-head #plugin-title')),
       await a.exists('#plugin-only-instructions'),
       await a.text('#plugin-nothing-to-install'),
       await a.exists('#pswitch-page-0-only-notes'),
       await a.exists('.plugin-whole-grid'),
       await a.text('#plugin-sec-instructions')],
-    [false, false, 'Nothing to install: no tool reads these files by itself.', false, false, 'Instruction files (1), not read by themselves']);
+    [false, false, 'Nothing to install: no tool reads these files by itself.', false, false, 'Instruction files (1)']);
   await a.click('#pfile-0-CLAUDE-md');
   check('its instruction file opens right here on the plugin page', (await a.text('.plugin-file') ?? '').includes('Copy these conventions into your own instructions.'), await a.text('.plugin-page'));
 
@@ -38749,7 +38749,7 @@ async function pluginRowLeads() {
       rowInView: inView(row), firstItemInView: rows.length > 0 && inView(rows[0]),
       cellsFit: [...row.querySelectorAll('.plugin-whole-cell')].every(fits) && [...row.querySelectorAll('.plugin-lead > *, .plugin-lead-line > *')].every(fits),
       groupsOver: groups.length === 2 && split > 0 && over(groups[0], heads[0], heads[split - 1]) && over(groups[1], heads[split], heads.at(-1)),
-      leadInStickyHead: getComputedStyle(head).position === 'sticky' && !!lead && lead.textContent.startsWith('Jump to:') && !!lead.querySelector('#plugin-grid-info'),
+      leadInStickyHead: getComputedStyle(head).position === 'sticky' && !!lead && lead.textContent.startsWith('Jump to:') && lead.querySelector('.plugin-head-key #plugin-grid-info')?.textContent === 'Key',
       descriptionsFit: descs.length === 3 && descs.every(el => !!el && lineCount(el) <= (${narrow} ? 1 : 2) && el.title === el.textContent),
       noRowWhy: !document.querySelector('[id^="pwhy-row-"]'),
       measured: { descriptionLines: descs.map(el => (el ? lineCount(el) : null)), itemRowsInView: rows.filter(inView).length, thirdPastBottom: rows[2] ? Math.max(0, Math.round(rows[2].getBoundingClientRect().bottom - box.bottom)) : null,
@@ -38853,9 +38853,10 @@ async function pluginRowLeads() {
   await sendKey('Enter', 'Enter', 13);
   const whyEnter = (await markState()).slice(0, 2);
   await sendKey('Escape', 'Escape', 27);
-  same('at 860×560 rail with greyed skill switches, Tab reaches the row’s (i), Space and Enter open its card, and Escape closes keeping focus',
-    [/^pwhy-row-0-release-kit-skill-/.test(whyRow[0] ?? ''), whyRow[1], /Copilot CLI:.*skills record/i.test(whyRow[2]), whyClosed, whySpace, whyEnter],
-    [true, true, true, [whyRow[0], false], [whyRow[0], true], [whyRow[0], true]]);
+  const whyLineCount = await a.run(`document.querySelectorAll('#${whyRow[0]}-card .info-line').length`);
+  same('at 860×560 rail with greyed skill switches, Tab reaches the row’s (i), groups shared tool reasons onto one line, Space and Enter open its card, and Escape closes keeping focus',
+    [/^pwhy-row-0-release-kit-skill-/.test(whyRow[0] ?? ''), whyRow[1], whyLineCount, /^Copilot CLI, Codex, Pi, OpenCode and Antigravity:.*skills record/i.test(whyRow[2]), whyClosed, whySpace, whyEnter],
+    [true, true, 1, true, [whyRow[0], false], [whyRow[0], true], [whyRow[0], true]]);
   if (hadSkills !== undefined) put(skillsFile, hadSkills); else rmSync(skillsFile, { force: true });
   await a.run(`window.centralKnot.setAppearance('system')`);
   await fullSize(a);
@@ -39022,11 +39023,11 @@ async function pluginItemSwitchesFlow() {
   // Open in the Library is in the head of draft's opened file, before its copy chooser, never on its row's line.
   same('draft’s row has no Open in the Library on its line', await a.exists('.plugin-parts [data-key="skill:draft"] .plugin-part-meta .plugin-part-link'), false);
   await a.click('#pfile-0-skills-draft');
-  await until(() => a.exists('#pfile-0-skills-draft-library'));
-  same('draft’s opened file offers Open in the Library in its head, before its copy chooser', await a.run(`(() => { const link = document.getElementById('pfile-0-skills-draft-library'), copy = document.getElementById('pfile-copy-0-skills-draft');
+  await until(() => a.exists('#pfile-library-0-skills-draft'));
+  same('draft’s opened file offers Open in the Library in its head, before its copy chooser', await a.run(`(() => { const link = document.getElementById('pfile-library-0-skills-draft'), copy = document.getElementById('pfile-copy-0-skills-draft');
     return [link?.textContent, link?.title, !!link?.closest('.plugin-file-sticky'), !!copy && !!(link.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING)]; })()`),
     ['Open in the Library', 'Open draft in the Library', true, true]);
-  await a.click('#pfile-0-skills-draft-library');
+  await a.click('#pfile-library-0-skills-draft');
   await until(() => a.exists(`.ov-row.open[data-key="${rowPart('', 'skills', 'draft')}"]`));
   same('clicking draft’s Library link still opens draft in the Library', await a.all('.ov-row.open', 'e.dataset.key'), [rowPart('', 'skills', 'draft')]);
   await a.click('#nav-plugins');
@@ -39791,7 +39792,7 @@ async function pluginItemSwitchesFlow() {
   same('mixed update-waiting row has nothing cut off at 860×560 light rail', await b.run(CUT_OFF), []);
   // Open in the Library, in the head of release-notes' opened file, is drawn in the page's link colour (.inline-link's), in both themes.
   const libraryLinkColour = () => b.run(`(() => {
-    const link = document.getElementById('pfile-0-skills-release-notes-library');
+    const link = document.getElementById('pfile-library-0-skills-release-notes');
     const probe = document.createElement('button');
     probe.className = 'inline-link';
     document.querySelector('.plugin-page')?.append(probe);

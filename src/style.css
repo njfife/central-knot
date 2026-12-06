@@ -2086,10 +2086,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* The head that holds the plugin's row: Jump to, the jumps and the key at its start, wrapping; over the tools, the list's column
    groups (each as wide as its tools, flex-grow set per group) with the list's thin rule between the two kinds. */
 .plugin-grid-head > .plugin-head-label { min-width: 0; }
-/* Jump to:, the jumps (wrapping among themselves) and the key on one line; the key's words on its face where no jumps stand beside it. */
+/* Jump to:, the jumps (wrapping among themselves) and the key on one line; the key carries Key (?) beside jumps or its full words alone. */
 .plugin-head-lead { display: flex; align-items: center; gap: 0 8px; min-width: 0; font-size: 12px; line-height: 18px; }
 .plugin-head-lead > .section-jump-lead { flex: none; }
-.info-mark.plugin-key-named { gap: 4px; width: auto; padding: 0 4px; font: inherit; }
+.plugin-head-key { flex: none; display: inline-flex; align-items: center; padding-left: 8px; border-left: 1px solid var(--control-line); }
+.info-mark.plugin-key-named { gap: 4px; width: auto; padding: 0 4px; font: inherit; white-space: nowrap; }
 .plugin-head-cols { flex: none; display: flex; flex-direction: column; gap: 2px; }
 .plugin-grid-head .plugin-head-groups { display: flex; }
 .plugin-grid-head .plugin-head-group { flex-basis: 0; min-width: 0; padding: 0 2px 2px; font-size: 10px; font-weight: 600; line-height: 12px; color: var(--ink-soft); text-align: center; text-wrap: balance; }
@@ -2111,6 +2112,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts li > .plugin-part-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 1px 0 0 17px; min-width: 0; line-height: 1.3; }
 .plugin-part-sep { font-size: 11.5px; color: var(--ink-faint); }
 .plugin-part-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; max-width: 100%; }
+.plugin-part-actions > .meta-dot { margin: 0; font-size: 11.5px; }
 /* Open in the Library, in an opened row's reader head: a link in the page's link colour (.inline-link's), underlined on hover
    (.inline-link:hover) and keyboard focus. */
 .plugin-file-sticky-controls > .plugin-part-link { font-size: 11.5px; white-space: nowrap; }
@@ -2222,7 +2224,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts li.open { margin-bottom: 6px; }
 .plugin-file-toggle { all: unset; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; min-width: 0; padding: 3px 0; border-radius: 6px; cursor: pointer; }
 .plugin-file-toggle:hover { background: var(--hover); }
-.plugin-file-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.plugin-file-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .plugin-file-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink); }
 .plugin-file-name > .plugin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-file-name .icon { flex: none; color: var(--ink-soft); }

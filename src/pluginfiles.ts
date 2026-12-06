@@ -20,13 +20,14 @@ import { andList, toolNames as names } from './words.ts';
  */
 export interface RowExtras {
   title?: string;
+  suffix?: string;
   info?: string;
   cols?: number;
   head: (HTMLElement | null)[];
   rowKey?: (part: FilePart) => string | undefined;
   libraryCopy?: (part: FilePart, toggleId: string) => { label: string; active: boolean; panel?: HTMLElement; select: (showLibrary: boolean) => void } | undefined;
   row?: (part: FilePart, toggleId: string) => {
-    end?: HTMLElement | null; note?: string; actions?: (HTMLElement | null | undefined)[]; libraryWaits?: true; library?: { name: string; open: () => void };
+    end?: HTMLElement | null; note?: string; actions?: (Element | string | null | undefined)[]; libraryWaits?: true; library?: { name: string; open: () => void };
   };
 }
 
@@ -231,8 +232,9 @@ export function fileGroup(
   extras?: RowExtras,
 ) {
   if (!parts.length) return null;
-  const { title: baseTitle, suffix = '', info, file, mono } = fileKinds[kind];
+  const { title: baseTitle, suffix: baseSuffix = '', info, file, mono } = fileKinds[kind];
   const title = extras?.title ?? baseTitle;
+  const suffix = extras?.suffix ?? baseSuffix;
   const card = info ?? extras?.info;
   const infoPrefix = state.infoPrefix ?? 'plugin';
   const heading = h('h4', state.detail ? { id: `plugin-sec-${kind}`, tabindex: '-1' } : {}, `${title} (${parts.length})${suffix}`);
@@ -248,13 +250,14 @@ export function fileGroup(
       const idSuffix = id.replace(/^pfile-/, '');
       const previewId = `pfile-preview-${idSuffix}`;
       const closeId = `pfile-close-${idSuffix}`;
+      const libraryId = `pfile-library-${idSuffix}`;
       const closeLabel = `Close ${part.name} ${kind === 'mcp' ? 'entry' : 'file'}`;
       const differs = differsIn(part);
       const label = `${part.name}: ${file}`;
       const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
       const rowKey = extras?.rowKey?.(part);
       const { end, note, actions: rawActions, libraryWaits, library } = extras?.row?.(part, id) ?? {};
-      const actions = rawActions?.filter((item): item is HTMLElement => !!item) ?? [];
+      const actions = rawActions?.filter((item): item is Element | string => !!item) ?? [];
       const meta = note || actions.length
         ? h('div.plugin-part-meta', {},
           note ? h('span.plugin-part-note', {}, ...inlineMarkdown(note, openLink)) : null,
@@ -330,7 +333,7 @@ export function fileGroup(
                 liftedTabs,
                 liftedLead,
                 h('span.plugin-file-sticky-controls', {},
-                  library ? h('button.inline-link.plugin-part-link', { type: 'button', id: `${id}-library`, title: `Open ${library.name} in the Library`,
+                  library ? h('button.inline-link.plugin-part-link', { type: 'button', id: libraryId, title: `Open ${library.name} in the Library`,
                     'aria-label': `Open ${library.name} in the Library`, onclick: library.open }, 'Open in the Library') : null,
                   liftedHolder,
                   copySelect,

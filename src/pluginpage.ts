@@ -435,29 +435,42 @@ function yoursOnRows(entry: MarketplaceView, plugin: string, matched: Record<Ite
   return rows;
 }
 
-/** What Use the plugin's does, on its hover and to a screen reader, wherever it is drawn (its row or the strip). */
-const takeSaid = (name: YourName, tool: HarnessId) =>
-  `Puts the plugin’s ${name.name} in ${names[tool]} in place of yours. Yours is kept as a version, your other tools keep theirs, and Undo gives yours back.`;
+/** Whether `tool` holds a confirmed local copy of the user's own Library item (`name`) in the open home. */
+const hasOwnCopyIn = (name: YourName, tool: HarnessId) =>
+  !!app.home?.[pageOfPart[name.kind]]?.items.find(each => each.key === name.key)?.copies[tool];
+
+/** What taking the plugin's copy does, on its hover and to a screen reader, wherever it is drawn (its row or the strip). */
+const takeSaid = (name: YourName, tool: HarnessId, local: boolean) => (local
+  ? `Puts the plugin’s ${name.name} in ${names[tool]} in place of yours. Yours is kept as a version, your other tools keep theirs, and Undo gives yours back.`
+  : `Puts the plugin’s ${name.name} in ${names[tool]}. Your Library copy is kept as a version, your other tools keep theirs, and Undo gives yours back.`);
 
 /**
- * Use the plugin's for a name of his in `tool` (`#ptake-…`, pluginstate.ts usePlugins): `look` and `label` as its place draws it,
+ * Take button for a name of his in `tool` (`#ptake-…`, pluginstate.ts usePlugins): `look` and `label` as its place draws it,
  * `named` its accessible name where the label leaves out the item's.
  */
-function takeButton({ view, entry, plugin, marketIndex }: PageCtx, tool: HarnessId, name: YourName, look: Pick<Parameters<typeof button>[0], 'variant' | 'size'>,
-  label: string, named?: string) {
+function takeButton({ view, entry, plugin, marketIndex }: PageCtx, tool: HarnessId, name: YourName, local: boolean,
+  look: Pick<Parameters<typeof button>[0], 'variant' | 'size'>, label: string, named?: string) {
+  const tip = takeSaid(name, tool, local);
   return button({ ...look, label, name: named, id: `ptake-${marketIndex}-${plugin.name}-${tool}-${name.kind}-${name.key}`, disabled: acting() || !view.canWrite,
-    attrs: { title: takeSaid(name, tool), 'aria-description': takeSaid(name, tool) }, onclick: () => void usePlugins(entry, plugin.name, tool, name) });
+    attrs: { title: tip, 'aria-description': tip }, onclick: () => void usePlugins(entry, plugin.name, tool, name) });
 }
 
 /**
- * Each name of his in a tool with no row in the grid (PageCtx yours), for the strip under the plugin's row: one he keeps, with Use
- * the plugin's <name> where its take can land there; one the same as the plugin's; else, its take held, yourSaid led by the tool.
+ * Each name of his in a tool with no row in the grid (PageCtx yours), for the strip under the plugin's row: one he keeps (naming
+ * the tool where a local copy is confirmed, else the Library), with its take button where it can land there; one the same as the
+ * plugin's; else, its take held, yourSaid led by the tool.
  */
 function yourLines(ctx: PageCtx, tool: HarnessId) {
   const where = names[tool], strip = (ctx.entry.items?.[ctx.plugin.name]?.yours?.[tool] ?? []).filter(name => !ctx.yours.has(`${name.kind}:${name.key}`));
-  return strip.map(name => h('p.plugin-whole-yours', { 'data-tool': tool },
-    usable(name) ? [`In ${where}, you keep your own ${name.name}.`, takeButton(ctx, tool, name, { size: 'small' }, `Use the plugin’s ${name.name}`)]
-      : name.same ? `In ${where}, ${yourSaid(name, tool)}` : toolSaid(tool, yourSaid(name, tool))));
+  return strip.map(name => {
+    const local = hasOwnCopyIn(name, tool);
+    return h('p.plugin-whole-yours', { 'data-tool': tool },
+      usable(name) ? [
+        `${local ? `In ${where}` : 'In the Library'}, you keep your own ${name.name}.`,
+        takeButton(ctx, tool, name, local, { size: 'small' }, local ? `Replace yours with the plugin’s ${name.name}` : `Use the plugin’s ${name.name} in ${where}`),
+      ]
+        : name.same ? `${local ? `In ${where}` : 'In the Library'}, ${yourSaid(name, tool)}` : toolSaid(tool, yourSaid(name, tool)));
+  });
 }
 
 /** A plugin's page as one file panel place (filepanel.ts pagePlace): unified rows embed Library copy inside `.plugin-file`; fallback Its items rows open under their row. */
@@ -604,9 +617,11 @@ function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, lo
   if (look.look !== 'switch') {
     const cls = look.look === 'quiet' ? (look.dataCell === 'plugin-off' ? '.item-cell-muted' : '.skill-switch-active') : '';
     const word = look.look === 'quiet' ? look.text : '–', withMark = look.dataCell === 'with-plugin' || look.dataCell === 'plugin-off';
-    const card = yours ? sentences([look.hover, yourSaid(yours, tool)]) : look.hover;
+    const card = !yours ? look.hover
+      : look.hover.startsWith('Not brought in: you keep your own') ? sentences([yourSaid(yours, tool)])
+      : sentences([look.hover, yourSaid(yours, tool)]);
     return h(`span.skill-switch.item-cell-why${cls}`, { 'data-cell': look.dataCell, 'data-tool': tool, 'data-tool-label': where },
-      infoMark(`pcellwhy-${rowId}-${tool}`, `${line?.name ?? part?.name ?? ''} in ${where}: ${look.look === 'quiet' ? word : 'not here'}`, card,
+      infoMark(`pcellwhy-${rowId}-${tool}`, `${line?.name ?? part?.name ?? ''} in ${where}${look.look === 'quiet' ? `: ${word}` : ''}`, card,
         { face: withMark ? [icon('puzzle', 12, 'tone-faint'), word] : word, look: 'item-cell-mark' }));
   }
   const drawnHome = app.home?.home === view.home ? view.home : '', disabled = !!look.disabled;
@@ -702,13 +717,15 @@ const jumpNav = (jumps: { id: string; label: string }[]) => h('nav.plugin-jumps'
 /**
  * The head of the grid that holds the plugin's row, filled once every grid is drawn: at its start Jump to and the jumps where
  * there are two or more (the words Jump to: left out where the columns are compact, style.css), then the key (`keyLines`: what a
- * box does, what the Items grid drew, Cowork's way), its words on its face where no jumps stand beside it; no title, the grid's
- * aria-label names it; at its end the column groups and the tools' names (headParts).
+ * box does, what the Items grid drew, Cowork's way), separated from the jumps as `Key (?)` (or `What the marks mean (?)` where no
+ * jumps stand beside it); no title, the grid's aria-label names it; at its end the column groups and the tools' names (headParts).
  */
 function leadHead(head: HTMLElement, jumps: { id: string; label: string }[], keyLines: string[], tools: HarnessId[]) {
-  const named = jumps.length > 1 ? {} : { face: ['What the marks mean', icon('circle-question-mark', 14)], look: 'plugin-key-named' };
-  head.append(...headParts([h('span.plugin-head-lead', {}, jumps.length > 1 ? [h('span.section-jump-lead', {}, 'Jump to:'), jumpNav(jumps)] : null,
-    keyLines.length ? infoMark('plugin-grid-info', 'what the marks mean', keyLines, named) : null)], tools, true).filter((el): el is HTMLElement => !!el));
+  const hasJumps = jumps.length > 1;
+  const named = { face: [hasJumps ? 'Key' : 'What the marks mean', icon('circle-question-mark', 14)], look: 'plugin-key-named' };
+  const key = keyLines.length ? infoMark('plugin-grid-info', 'what the marks mean', keyLines, named) : null;
+  head.append(...headParts([h('span.plugin-head-lead', {}, hasJumps ? [h('span.section-jump-lead', {}, 'Jump to:'), jumpNav(jumps)] : null,
+    key ? (hasJumps ? h('span.plugin-head-key', {}, key) : key) : null)], tools, true).filter((el): el is HTMLElement => !!el));
 }
 
 /**
@@ -872,15 +889,18 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
         ...resolved.map(cell => renderCell(ctx, kind, cell, toggleId, rowId, yours[cell.tool])),
         rowReasonsSlot(`pwhy-row-${rowId}`, part.name, reasons)) : null;
       const takes = cols.flatMap(tool => {
-        const name = yours[tool], label = `Replace yours in ${names[tool]} with the plugin’s`;
-        return name && usable(name) ? [takeButton(ctx, tool, name, { variant: 'link', size: 'micro' }, label, `${label} ${name.name}`)] : [];
+        const name = yours[tool];
+        if (!name || !usable(name)) return [];
+        const where = names[tool], local = hasOwnCopyIn(name, tool);
+        const label = local ? `Replace yours in ${where} with the plugin’s` : `Use the plugin’s copy in ${where}`;
+        const named = local ? `${label} ${name.name}` : `Use the plugin’s ${name.name} in ${where}`;
+        return [takeButton(ctx, tool, name, local, { variant: 'link', size: 'micro' }, label, named)];
       });
       const hasItemCells = resolved.some(({ tool, linked }) => !takesPlugins(tool) && holds(tool, kind) && !!linked);
       // Its Library copy waits for the page's Update: the row's Update waiting says so (pluginfiles.ts fileGroup), its note no more.
       const libraryWaits = line?.state === 'update' && itemsUpdate;
       const note = (line ? itemLineState(line, hasItemCells, allItemTools, itemsUpdate, libraryWaits) : '') || undefined;
-      const linkActions = [...clashButtons(ctx, resolved, toggleId), ...takes];
-      const actions = linkActions.flatMap((el, i) => (i ? [h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·'), el] : [el]));
+      const actions = dotted([...clashButtons(ctx, resolved, toggleId), ...takes]);
       // Open in the Library is drawn in the head of the row's reader (pluginfiles.ts fileGroup) once its file is open: every row here has one.
       const library = line && showLibraryActions(line) ? { name: line.name, open: () => openKind(pageOfPart[line.kind], { key: line.key }) } : undefined;
       return { end, note, actions, library, ...(libraryWaits ? { libraryWaits: true as const } : {}) };
@@ -1095,7 +1115,7 @@ function settleFilePreview(id: string, opening: boolean, fromClose?: boolean, ti
  * `el` (remaining parts section, if any), exact rendered jump targets in page order, and `gridLines`, what the grid's cells drew
  * (plugincell.ts gridHelpCard), for the key (leadHead).
  */
-function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAMED_FILE_KINDS[number]; parts: FilePart[] }[], mcpParts: FilePart[], matched: Record<ItemKind, Map<FilePart, MatchedPart>>, openFile: { mark: FileMark; panel: HTMLElement } | undefined, fallbackShowsProblem: boolean, lead: HTMLElement[] = []) {
+function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAMED_FILE_KINDS[number]; parts: FilePart[] }[], mcpParts: FilePart[], matched: Record<ItemKind, Map<FilePart, MatchedPart>>, openFile: { mark: FileMark; panel: HTMLElement } | undefined, fallbackShowsProblem: boolean, lead: HTMLElement[] = [], shortInstructions = false) {
   const { view, entry, marketIndex, plugin, detail, compareTo } = ctx;
   const owner = pluginKey(entry.source, plugin.name);
   const section = (...children: (HTMLElement | null)[]) => h('section.plugin-section', {}, ...children);
@@ -1156,7 +1176,7 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
     !grid ? statusNote : null,
     empty && !detail.problem ? h('p.plugin-muted', {}, 'Nothing Central Knot recognizes: no skills, commands, agents, instruction files, hooks or servers.') : null,
     fileGroup(idFor, 'commands', commandsParts, detail.offered, fileState),
-    fileGroup(idFor, 'instructions', instructionsParts, detail.offered, fileState),
+    fileGroup(idFor, 'instructions', instructionsParts, detail.offered, fileState, shortInstructions ? { head: [], suffix: '' } : undefined),
     sessionHooks,
     otherEl,
     detail.lspServers.length ? h('div.plugin-group', {}, h('h4', {}, `Language servers (${detail.lspServers.length})`), partList(`${owner}\u0000lsp`, detail.lspServers.map(name => ({ name, text: '' })))) : null,
@@ -1268,16 +1288,16 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   // own before it, so no tool loses its box: Its items has only the tools some residual line has cells in. Its grid's head leads
   // with it, filled once every grid is drawn (leadHead: the key names what the Items grid drew).
   const whole = wholeRow(ctx, pageKey, components);
+  // A plugin of instruction files alone with no row (installed nowhere): why there is nothing to tick, under its description.
+  const nothingToInstall = !whole && onlyInstructionsNow(entry, plugin) ? `Nothing to install: ${ONLY_INSTRUCTIONS.charAt(0).toLowerCase()}${ONLY_INSTRUCTIONS.slice(1)}` : '';
   const head = h('div.plugin-grid-head', { 'data-info-block': true }), lead = whole ? [head, ...whole.lead] : [];
   const fallbackHolds = !!whole && whole.tools.length > 0 && residualTools.length === view.tools.length && residualTools.every((tool, at) => tool === view.tools[at]);
   const fallback = itemsSection(ctx, residual, residualTools, openFile, consumed.size > 0, !!detail && (files.some(each => each.parts.length > 0) || mcpParts.length > 0), fallbackHolds ? lead : []);
-  const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile, !!fallback && !!items?.problem, !fallback && whole?.tools.length ? lead : []);
+  const contents = contentsBlock(ctx, reading, files, mcpParts, matched, openFile, !!fallback && !!items?.problem, !fallback && whole?.tools.length ? lead : [], !!nothingToInstall);
   const ownGrid = whole && !(fallback ? fallbackHolds : contents.grid && whole.tools.length) ? wholeGrid(lead, whole.tools) : null;
   // Cowork has no box: with Claude desktop here, the key carries its way after what a box does.
   const boxes = !!whole?.tools.length, cowork = boxes && hasCowork(app.home?.snapshots ?? []) ? coworkWords.plugin : undefined;
   if (whole) leadHead(head, contents.jumps, [boxes ? BOX_WORDS : undefined, ...contents.gridLines, cowork].filter((line): line is string => !!line), whole.tools);
-  // A plugin of instruction files alone with no row (installed nowhere): why there is nothing to tick, under its description.
-  const nothingToInstall = onlyInstructionsNow(entry, plugin) ? `Nothing to install: ${ONLY_INSTRUCTIONS.charAt(0).toLowerCase()}${ONLY_INSTRUCTIONS.slice(1)}` : '';
   return h('article.plugin-page', { 'aria-label': title },
     // Where the plugin has no row, its header says what the row's lead would.
     whole ? null : h('header.plugin-head', {}, ...leadLines(entry, plugin, offered, null),
