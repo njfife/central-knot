@@ -152,6 +152,8 @@ export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab) {
   if (!next.tool) { if (state.harness) forgetManageQuestion(state.harness); state.harness = undefined; if (state.page !== 'harnesses') showPage('harnesses'); return; }
   if (state.page === 'harnesses' && next.tool === state.harness && (!next.tab || next.tab === state.harnessTab)) return;
   const from = state.harness;
+  // Another tool or tab leaves this one: what was said here goes before the place changes (app.ts leaveResults).
+  if (state.page === 'harnesses') leaveResults();
   if (from && next.tool !== from) forgetManageQuestion(from);
   forgetHarnessInsUi();
   resetAvailUi();
@@ -159,7 +161,7 @@ export function goHarness(tool: HarnessId | undefined, tab?: HarnessTab) {
   state.harness = next.tool;
   if (next.tab) state.harnessTab = next.tab;
   if (state.page !== 'harnesses') showPage('harnesses');
-  else { noteMove(); leaveResults(); claimWaitingOutcome(); rerender(); }
+  else { noteMove(); claimWaitingOutcome(); rerender(); }
   if (!restoring) document.querySelectorAll<HTMLElement>('.harness-page .scroll').forEach(el => el.scrollTo(0, 0));
 }
 

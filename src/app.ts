@@ -2,8 +2,9 @@
 // state (`state`), the page shown (showPage), what is said after a click (tell, tellAt, claimWaitingOutcome and clearWaitingOutcome for base,
 // instruction save/undo and marketplace results waiting at their place, announce; profileUseLine, via profilesBefore and profileplan.ts endedProfiles, gives `Everyday · changed`
 // (profileplan.ts profileNow: spoken with the result, and what is drawn of it is words.ts drawnProfileLine's) or words.ts profileLeftUse when an act ended every profile in use, and words.ts profileCameIntoUse when one brought
-// profiles into use where the status bar said No profile before it, called by withProfileUse and pluginstate.ts) and when a result goes by itself
-// (FADE_MS), the busy line (busy) and whether the page is acting (acting: busy, or a run of clicks: clicklist.ts); a click on an
+// profiles into use where the status bar said No profile before it, called by withProfileUse and pluginstate.ts) and what ends a result,
+// never a timer (its ×: closeResult; a newer one: tell; leaving its page: leaveResults), the busy line (busy) and whether the page is
+// acting (acting: busy, or a run of clicks: clicklist.ts); a click on an
 // item list sent to its kind's engine (carryOut, through kindPages), at once under busy (applyClick), one per kind as one
 // (applyByKind) or in its turn in the page's list (queueClick), its result kept for the page (lastResult), a run's said once
 // (sayRun), an Undo's kind by kind (undoClick); History's actions (restoreEvent), and Settings' added line's Undo, bulk copy-choice
@@ -36,7 +37,7 @@ import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } fr
 import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileCameIntoUse, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
 import { machineNames, pagePlatform, shownFromHome } from './machine.ts';
-import { closeRun, endListNews, fadeRun, forgetResults, loadPlugins, market, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
+import { closeRun, endListNews, forgetResults, leaveRun, loadPlugins, market, markReread, overRun, pluginTargetKey, resetMarket, retire, stillOnFromProfiles } from './pluginstate.ts';
 import { loadHookResults, pruneHookSources, resetHookSources } from './hooksourceview.ts';
 import { resultLines, resultSentence, reverse, runPlan, staleMarketplaceNotes, strayHolds, succeeded, type LastRun, type PluginDone, type PluginOp, type ResultLine } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -392,7 +393,6 @@ export function tell(outcome: Outcome | undefined, otherwise = '', options?: { c
   if (overRun(told) && !told?.refused) closeRun();
   if (!told) announce(otherwise);
   else { announce(spoken(told), !saidInStatusBar(told)); told.said = state.said.seq; }
-  fadeLater();
 }
 
 /** How each tool in the open home was found (CLI, desktop app, or both), for reload advice (reload.ts). */
@@ -402,29 +402,8 @@ const spoken = (outcome: Outcome) => [outcome.text, ...staleMarketplaceNotes(out
 /** One click's own result: where it left something undone it says so first, unless its sentence already names the shortfall (`namesShortfall`). */
 export const notDoneFirst = (outcome: Outcome): Outcome => (outcome.warn && !outcome.namesShortfall ? { ...outcome, text: `Didn’t go through in every tool: ${outcome.text}` } : outcome);
 
-/**
- * How long a result stays once the page stops acting, when it goes by itself: in a list page's header (matrix.ts resultInHeader),
- * one with no problem line that doesn't stay (Outcome stays), whose Undo stays in History (Plugins' run too, whose Undo goes with it: pluginstate.ts fadeRun); on
- * another page, an Undo's confirmation (Outcome fade).
- */
-export const FADE_MS = 8000;
-let fading: ReturnType<typeof setTimeout> | undefined;
+/** Whether the window shows: it has shown once (windowShown) and is not hidden (the Sessions page asks: sessionspage.ts). */
 export const windowVisible = () => windowShown && !document.hidden;
-/** The result's time starts again from now; none runs while the page acts (afterActing) or while the window is hidden. */
-function fadeLater(): void {
-  clearTimeout(fading);
-  if (!acting() && windowVisible()) fading = setTimeout(fadeNow, FADE_MS);
-}
-/** The pointer or the focus is in the header's result, or it is open as a card: it stays while so, and its time starts again after. */
-const heldInHeader = () => !!document.querySelector('.header-result:hover, .header-result:focus-within, .result-whole');
-function fadeNow(): void {
-  if (acting() || !windowVisible()) return;
-  if (heldInHeader()) { fading = setTimeout(() => (heldInHeader() ? fadeNow() : fadeLater()), 250); return; }
-  const outcome = state.outcome;
-  if (outcome?.fade || (outcome && resultInHeader() && !outcome.warn && !outcome.reasons?.length && !outcome.stays)) state.outcome = undefined;
-  // Drawn only when a result went: a redraw that changes nothing would replace a text field he is typing in, and its Undo.
-  if ((resultInHeader() && fadeRun()) || state.outcome !== outcome) rerender();
-}
 
 /** Paints the status bar's message from state.said (`shown` when given, else `text`, with that visible string as its tooltip and any spoken suffix visually hidden). */
 export function paintStatusMessage() {
@@ -547,12 +526,11 @@ export const showActing = () => {
   document.body.dataset.busy = String(!!acting());
   if (!acting()) sayBackgroundNews();
 };
-/** What follows any acting once it ends: a background refresh asked for meanwhile runs, the Git repo's count is read again (no fetch), and the result's time to go starts. */
+/** What follows any acting once it ends: a background refresh asked for meanwhile runs, and the Git repo's count is read again (no fetch). */
 export function afterActing() {
   if (!acting() && menuSyncHome) void syncNow(menuSyncHome);
   drainOwedRefresh();
   if (state.home) loadRepoSoon();
-  fadeLater();
 }
 
 /** What the page says when work stopped half way: the page may no longer show what is true. */
@@ -663,12 +641,8 @@ function accept(view: HomeView): HomeView {
 
 /** Whether the window has shown: false only after a start at sign-in with no window (main.ts startedHidden, the page's `start`), until it first shows. */
 let windowShown = new URLSearchParams(globalThis.location?.search).get('start') !== 'hidden';
-api().onWindowShown(() => { const first = !windowShown; windowShown = true; if (first) void collectUsage(); fadeLater(); });
-document.addEventListener('visibilitychange', () => {
-  if (!windowVisible()) return clearTimeout(fading);
-  fadeLater();
-  windowBack();
-});
+api().onWindowShown(() => { const first = !windowShown; windowShown = true; if (first) void collectUsage(); });
+document.addEventListener('visibilitychange', () => { if (windowVisible()) windowBack(); });
 
 /**
  * Collects usage: main's usage:read reads the tools' own session history on this computer, and nothing leaves it. By itself
@@ -859,7 +833,7 @@ async function carryOut(click: Click, page: Page): Promise<Done> {
   const own = click.changes.length ? reloadsFor(result.reloads, new Set(click.changes.map(change => change.key))) : result.reloads;
   const reloads = [...own, ...(plugged ? pluginReloads(plugged.done) : [])];
   return { kept, did: done, reloads, refused: done || !refusal ? undefined : refusal.message, changed, undo, along, beside, focus: click.focus?.(),
-    outcome: withReloads({ page, items: click.items, rows: click.rows, warn: warned || !!click.also?.length || !!refusal, ...(namesShortfall ? { namesShortfall: true } : {}), band: true, fade: click.undoing && !warned,
+    outcome: withReloads({ page, items: click.items, rows: click.rows, warn: warned || !!click.also?.length || !!refusal, ...(namesShortfall ? { namesShortfall: true } : {}), band: true,
       text, reasons: [...(done && refusal ? [refusal.message] : []), ...switchReasons(plugged, click.also)], ...(plugged?.stale.length ? { stale: plugged.stale } : {}), plugins: [...new Set([...back.map(pluginTag), ...turns.map(pluginTag)])], act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: () => void undoClick({ rows: changed, focus: click.focus, regroups: click.regroups, sentence: click.undoSentence }, [undo]) } }, reloads) };
 }
 
@@ -880,7 +854,7 @@ async function switchesOnly(click: Click, ops: PluginOp[], page: Page): Promise<
   const back = { kind: click.kind, items: click.items, rows: click.rows, changes: [], said: click.undone ?? '', undoing: true, pluginsOnly: true, plugins: { ops: ran.back, ...(ran.turns.length ? { turns: ran.turns } : {}) } };
   const reloads = pluginReloads(ran.done);
   return { did: ran.done.some(entry => succeeded(entry.report)), reloads, along: worked ? click.plugins?.said : undefined, undo,
-    outcome: withReloads({ page, items: click.items, rows: click.rows, text, reasons: switchReasons(ran, click.also), ...(ran.stale.length ? { stale: ran.stale } : {}), warn: !worked || !!click.also?.length, band: true, fade: click.undoing && worked,
+    outcome: withReloads({ page, items: click.items, rows: click.rows, text, reasons: switchReasons(ran, click.also), ...(ran.stale.length ? { stale: ran.stale } : {}), warn: !worked || !!click.also?.length, band: true,
       plugins: [...new Set([...ran.back.map(pluginTag), ...ran.turns.map(pluginTag)])], act: undo && { label: 'Undo', id: 'outcome-undo-plugin', title: 'Turn them back as they were', run: () => void applyClick(back) } }, reloads) };
 }
 
@@ -922,15 +896,15 @@ const stillRead = (rows: NamedRow[], among: NamedRow[]) => [...groupBy(rows, row
  * one, is no row changed: Done changed) and what tools still read another way of them (stillRead). Its result names the rows
  * that changed, and only they flash; one Undo, only when every click that changed something has one, puts them back (undoClick).
  * `now`: what the rows changed are, where the result counts them instead of naming them ("All 10 are off"); `withoutUndo`: what
- * it adds where it offers no Undo, given how many changed; `stays`: it stays until closed or replaced (Outcome stays); `reasons`:
+ * it adds where it offers no Undo, given how many changed; `reasons`:
  * extra problem lines after any failures (rows a bulk Turn skipped, with why); `tail`: counts appended on every path (rows already
  * in the asked state or skipped); `failedRow`: per-row reason line for each row kept back in one or more tools (when given, failed
  * rows are named there instead of counted as `now`).
  */
 type ByKindBatch = { clicks: Click[]; reasons?: string[]; tail?: string };
 export const applyByKind = (clicks: Click[] | (() => Promise<ByKindBatch | Outcome>), said: (changed: NamedRow[], stayed: string[]) => string,
-  { now = 'off', withoutUndo, stays, reasons: extra = [], tail, failedRow, exactUndo, unusedLeft }: {
-    now?: 'on' | 'off' | 'deleted'; withoutUndo?: (count: number) => string; stays?: boolean; reasons?: string[];
+  { now = 'off', withoutUndo, reasons: extra = [], tail, failedRow, exactUndo, unusedLeft }: {
+    now?: 'on' | 'off' | 'deleted'; withoutUndo?: (count: number) => string; reasons?: string[];
     tail?: string; failedRow?: (name: string, failedTools: HarnessId[]) => string; exactUndo?: boolean; unusedLeft?: RowKey[];
   } = {}) => busy('Applying…', async page => {
   const batch = typeof clicks === 'function' ? await clicks() : { clicks, reasons: extra, tail };
@@ -962,7 +936,7 @@ export const applyByKind = (clicks: Click[] | (() => Promise<ByKindBatch | Outco
   const after = !changed.length ? 'Nothing changed.' : through.length ? said(through, stillRead(through, all)) : failedRow ? '' : `${countedAs(changed.length, asked.length, now)}.`;
   const back = changed.length && !undo ? withoutUndo?.(changed.length) : undefined;
   const diffReasons = differed.map(row => `${rowNames([row], all)[0]}: ${DIFFERS_REASON}`);
-  tellWritten({ page, items: rowNames(changed), rows: changed, kinds: [...new Set(list.map(click => click.kind))], band: true, warn: parts.some(part => part.done.outcome.warn) || differed.length > 0, stays,
+  tellWritten({ page, items: rowNames(changed), rows: changed, kinds: [...new Set(list.map(click => click.kind))], band: true, warn: parts.some(part => part.done.outcome.warn) || differed.length > 0,
     ...(unusedLeft?.length && through.length > 0 ? { unusedLeft } : {}),
     text: [lead, after, endTail, back].filter(Boolean).join(' '), reasons: [...stops, ...went.flatMap(part => part.done.outcome.reasons ?? []), ...failedReasons, ...diffReasons, ...extraReasons],
     act: undo && { label: 'Undo', id: 'outcome-undo', title: 'Put back everything this did', run: undo } }, parts.flatMap(part => part.done.reloads), did.length > 0);
@@ -1209,7 +1183,7 @@ const undoClick = (about: UndoOf, parts: Undoable[]) => busy('Undoing…', async
   const singleMade = single && state.history.data?.find(each => each.id === state.history.data?.find(past => past.id === single.id)?.undoneBy);
   const singleView = singleKind ? state.home?.[singleKind] : undefined;
   const singleSaid = singleMade && singleKind && librarySentence(singleMade, libraryWords[singleKind], singleView?.tools ?? [], singleView?.library[libraryEntry(single!)!.key], true)?.text;
-  tellWritten({ page, items: all, rows: about.rows, warn: !undone, band: true, fade: undone, reasons, ...(unswitched?.stale.length ? { stale: unswitched.stale } : {}),
+  tellWritten({ page, items: all, rows: about.rows, warn: !undone, band: true, reasons, ...(unswitched?.stale.length ? { stale: unswitched.stale } : {}),
     text: singleSaid ? `${single!.item}: ${singleSaid.replace(/^./, first => first.toLowerCase())}` : undone ? `Undone: ${are(all)}.` : left.length && !short.size ? leftText : short.size ? `Not all of it could be undone${several && asBefore.length ? `; ${are(asBefore)}` : ''}.` : `Not all of ${fewNames(failed.length ? failed : all)} could be put back.` }, reloads, anyDid);
   for (const row of about.rows) flashRow(row);
   if (about.regroups) unpin();
@@ -1365,6 +1339,8 @@ export async function readAgain() {
     state.skillsResult = undefined;
     // Said first, so a page that leaves (setHome) adds its reason after what was read.
     setHome(view, { reload: false, say: taken => announce(readFound(taken), !taken.tookOver && readNothingChanged(taken)), refresh: true });
+    // Refresh is acting again: a plugin run's clean result in the header goes, wherever it was said (pluginstate.ts markReread).
+    markReread();
     read = true;
   }, { readsOnly: true });
   // Only a new read goes on to the page's own data: after a failure its message stays, and the page keeps what it showed.
@@ -1451,6 +1427,11 @@ export function leaveResults(page = state.page) {
   // Another page, or another tool's page, ends the run of clicks (clicklist.ts) once they are carried out. A run still being
   // carried out goes on, whatever page is open meanwhile, and is said whole where its result belongs (sayRun).
   if (!clickList.running) endRun();
+  // Leaving a place takes a plugin run's clean result in its header there, with its Undo, once the clicks are carried out
+  // (pluginstate.ts leaveRun): a page (showPage) or a tool or tab on Harnesses (harnesspage.ts goHarness), each calling this before
+  // the place changes. Leaving Harnesses takes every tool's Plugins tab's, not only the one on screen.
+  const leavingHarnesses = state.page === 'harnesses' && page !== 'harnesses';
+  if (!clickList.running && (leavingHarnesses || resultInHeader())) leaveRun(leavingHarnesses);
   const carried = state.outcome?.carry ? { ...state.outcome, page, carry: false } : undefined;
   state.skillsResult = undefined; state.mcpResult = undefined; state.agentsResult = undefined;
   tell(carried);
@@ -1469,7 +1450,8 @@ export function showPage(page: Page, { repair = false, keepTable = false } = {})
   if (!repair) noteMove();
   // Plugins keep what they read while the person stays on them; every other page reads its data each time it opens.
   const stays = page === 'plugins' && state.page === 'plugins';
-  // A new page drops the last page’s result (plugin runs stay tied to their own place: pluginstate.ts pluginsResultPlace).
+  // A new page drops the last page’s result, and a plugin run's clean one in its header (pluginstate.ts leaveRun); a plugin run
+  // with a problem line, or in a band, stays tied to its own place (pluginstate.ts pluginsResultPlace).
   if (page !== state.page) leaveResults(page);
   if (state.page === 'profiles' && page !== 'profiles' && profileState.fromMenu) { profileState.changes = undefined; profileState.fromMenu = undefined; }
   if (page !== state.page) { state.libraryView = 'list'; state.visit += 1; forgetRepoPrompts(); forgetSourcePrompts(); forgetHistoryFolds(); forgetManageQuestion(); market.addOpen = false; if (page === 'harnesses' && !keepTable) resetTablesForHarness(); }
@@ -1585,7 +1567,7 @@ export const restoreEvent = (eventId: string, choice?: string, choiceTools?: rea
     // A plugin a press on Profiles turned on stays on: its Undo is the press's own (pluginstate.ts stillOnFromProfiles).
     // An item it turned off that a tool still loads (his own copy there) is named among what it left.
     else if (result.switched) turnedOutcome(page, 'Undone', { ...result.switched, since: [...result.switched.since ?? [], ...(state.home && past.profile ? leftLoadingAfter(past.profile, state.home) : [])] },
-      result.results, result.reloads, { fade: true, kept: stillOnFromProfiles() });
+      result.results, result.reloads, { kept: stillOnFromProfiles() });
     return;
   }
   const everywhere = touchedToolsPhrase(where);
@@ -1695,7 +1677,6 @@ const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchU
     ...(rows.length === allRows.length ? { rows } : {}),
     band: true,
     ...(page === 'settings' || !chosen ? { settingsBand: true } : {}),
-    ...(chosen && act ? { stays: true } : {}),
     warn: stops.length + passed.length + notDone.length > 0,
     text,
     ...(reasons.length ? { reasons } : {}),
@@ -1829,10 +1810,6 @@ export interface Outcome {
   /** Appended profileUseLine words (`Everyday · changed`, or profileLeftUse's or profileCameIntoUse's sentence) when an act ended every profile in use or brought one into use from No profile; keeps the result in a band (saidInStatusBar), spoken whole, drawn without `Everyday · changed` (words.ts drawnProfileLine). */
   profileLine?: string;
   unusedLeft?: RowKey[];
-  /** The band goes after a few seconds: an Undo's confirmation. */
-  fade?: boolean;
-  /** It stays in the header until closed or replaced, problems or none: a Delete of many's, whose Undo is many History Restores (fadeNow). */
-  stays?: boolean;
   /** The plugins whose acts its Undo turns back (`plugin@source` or `plugin@marketName` via pluginTargetKey, or bare plugin name when unlisted): an act on one of them, from any page, retires it (pluginstate.ts retire). */
   plugins?: string[];
   undo?: { id: string; label: string };
@@ -2572,13 +2549,13 @@ export const profileState = {
  * wholeSaid), and what could not change.
  */
 function turnedOutcome(page: Page, lead: string, turned: NonNullable<ApplyResult['switched']> & Pick<ProfileSwitchResult, 'settingsChanged'>, results: DestinationResult[], reloads: readonly ReloadChange[],
-  { act, fade, did, whole = '', kept = '' }: { act?: Outcome['act']; fade?: boolean; did?: string; whole?: string; kept?: string } = {}) {
+  { act, did, whole = '', kept = '' }: { act?: Outcome['act']; did?: string; whole?: string; kept?: string } = {}) {
   const leftSaid = `${turned.left.length ? ` ${andList(turned.left)} ${turned.left.length === 1 ? 'is' : 'are'} not as it asked: History says why.` : ''}${(turned.settingsChanged ?? []).map(said => ` ${said}`).join('')}`;
   // An Undo's plugin copies changed since the switch (profiles.ts undoSwitch), left as they are.
   const sinceSaid = turned.since?.length ? ` Left as ${turned.since.length === 1 ? 'it is' : 'they are'}: ${turned.since.join('; ')}.` : '';
   const notDone = results.length ? ` ${results.slice(0, 2).map(entry => entry.message).join(' ')}${results.length > 2 ? ' …' : ''}` : '';
   const warn = results.length > 0 || turned.left.length > 0 || !!turned.since?.length;
-  tellWritten({ page, band: true, fade: !!fade && !warn && !act, text: `${lead}: ${(did ?? changeWords(turned, turned.plugins ?? { on: 0, off: 0 }, 'did')) || 'nothing changed'}.${whole}${kept}${leftSaid}${sinceSaid}${notDone}`, warn, act }, reloads, false);
+  tellWritten({ page, band: true, text: `${lead}: ${(did ?? changeWords(turned, turned.plugins ?? { on: 0, off: 0 }, 'did')) || 'nothing changed'}.${whole}${kept}${leftSaid}${sinceSaid}${notDone}`, warn, act }, reloads, false);
 }
 
 /**

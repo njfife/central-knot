@@ -742,9 +742,10 @@ test('Harnesses inline base review enforces locks, scopes save/undo, keeps confl
         switches: { alpha: { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'alpha', on: true, except: [] }, tools: { 'codex-cli': { wanted: true, has: 'whole', takes: true } } } },
       }],
     } as never);
+    // A run with a problem line, which stays with its tab when the tab is left (a clean one goes: pluginstate.ts leaveRun).
     apiHooks.turnPlugin = async () => ({
-      done: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'plugin-off', changed: true, message: 'Turned off.', runs: [] } }],
-      before: null, back: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on' }],
+      done: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'failed', message: 'Still on in Codex. It stopped with exit code 9.', runs: [] } }],
+      before: null, back: [],
     });
     turnPlugin(market.view!.marketplaces[0]!, 'alpha', 'keep-out', 'codex-cli');
     await flush();
@@ -881,9 +882,10 @@ test('late base save announces while away, preserves Plugins run, and waits with
         switches: { alpha: { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'alpha', on: true, except: [] }, tools: { 'codex-cli': { wanted: true, has: 'whole', takes: true } } } },
       }],
     } as never);
+    // A run with a problem line, which stays with its tab when the tab is left (a clean one goes: pluginstate.ts leaveRun).
     apiHooks.turnPlugin = async () => ({
-      done: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'plugin-off', changed: true, message: 'Turned off.', runs: [] } }],
-      before: null, back: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on' }],
+      done: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'failed', message: 'Still on in Codex. It stopped with exit code 9.', runs: [] } }],
+      before: null, back: [],
     });
     turnPlugin(market.view!.marketplaces[0]!, 'alpha', 'keep-out', 'codex-cli');
     await flush();
@@ -1462,9 +1464,10 @@ test('Harnesses Instructions tab settles another tool’s blocking draft in plac
         switches: { alpha: { entry: { id: 'e1', source: '/m1', marketName: 'team', plugin: 'alpha', on: true, except: [] }, tools: { 'codex-cli': { wanted: true, has: 'whole', takes: true } } } },
       }],
     } as never);
+    // A run with a problem line, which stays with its tab when the tab is left (a clean one goes: pluginstate.ts leaveRun).
     apiHooks.turnPlugin = async () => ({
-      done: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'plugin-off', changed: true, message: 'Turned off.', runs: [] } }],
-      before: null, back: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-on' }],
+      done: [{ source: '/m1', marketName: 'team', plugin: 'alpha', tool: 'codex-cli', action: 'plugin-off', report: { tool: 'codex-cli', outcome: 'failed', message: 'Still on in Codex. It stopped with exit code 9.', runs: [] } }],
+      before: null, back: [],
     });
     turnPlugin(market.view!.marketplaces[0]!, 'alpha', 'keep-out', 'codex-cli');
     await flush();
