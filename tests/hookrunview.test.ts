@@ -1235,7 +1235,8 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   assert.match(codexText, /echo codex-installed/);
   assert.match(codexText, /echo market-only/, 'marketplace-only text hook stays listed with View source');
   assert.match(codexText, /marketplace only/, 'same version as marketplace tags row as marketplace only');
-  assert.equal(dom.findAll(codexPage, n => (n.className ?? '').split(/\s+/).includes('plugin-version-differs')).length, 0, 'no sentence of versions under the hooks’ heading');
+  const codexHooks = dom.findAll(codexPage, n => n.attrs?.id === 'plugin-session-hooks')[0];
+  assert.equal(dom.findAll(codexHooks, n => (n.className ?? '').split(/\s+/).includes('plugin-version-differs')).length, 0, 'no sentence of versions under the hooks’ heading');
   const select = dom.findAll(codexPage, n => n.tag === 'select')[0];
   assert.ok(select, 'As <tool> selector shown when multiple eligible tools exist');
   assert.deepEqual(select.children.map((o: any) => dom.textOf(o)), ['As Claude Code (0.4.0)', 'As Codex (0.5.0)']);

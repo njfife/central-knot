@@ -1811,8 +1811,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .market-page > .market-page-about { margin: 0; }
 .market-about-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 12px; }
 .market-about-head .market-page-meta { margin: 0; }
-.market-page-meta, .plugin-meta { display: flex; flex-wrap: wrap; align-items: center; margin: 4px 0 0; font-size: 12px; color: var(--ink-soft); }
-.market-page-meta .btn, .plugin-meta .btn { height: auto; min-height: 0; padding: 0; font-size: 12px; }
+.market-page-meta { display: flex; flex-wrap: wrap; align-items: center; margin: 4px 0 0; font-size: 12px; color: var(--ink-soft); }
+.market-page-meta .btn, .plugin-lead-line .btn { height: auto; min-height: 0; padding: 0; font-size: 12px; }
 .meta-dot { margin: 0 6px; color: var(--ink-faint); }
 .market-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 14px 0 10px; border-bottom: 1px solid var(--line); }
 .plugins-page .market-tabs:has(+ .plugins-select-bar) { margin-bottom: 0; }
@@ -1943,8 +1943,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A tool behind the marketplace: the note, then Update for every such tool, wrapping under it when the name column is narrow. */
 .plugin-row-update { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
 .plugin-row-update > .btn { padding-inline: 0; }
-.plugin-row-update-btn > .icon,
-.plugin-page .plugin-whole-name > button[id^="pupdate-"] > .icon { color: var(--warning); }
+.plugin-row-update-btn > .icon { color: var(--warning); }
 /* Compact per-tool column tracks where wide names would squeeze the name column: one threshold per tool count (dom.ts data-tools). */
 @container market (width < 480px) { .plugin-table { --compact-cols: 1; } }
 @container market (width < 540px) { .plugin-table[data-tools="3"] { --compact-cols: 1; } }
@@ -1978,36 +1977,49 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* The key (in the Plugin heading's (?) card) draws each mark as the list does: plain, with no box. */
 .plugin-legend .legend-cell { border-color: transparent; background: transparent; }
 .plugin-legend .legend-cell .cannot-dash { transform: translateY(-1px); }
-/* A plugin's own page */
-.plugin-head h2 { display: inline; margin: 0 8px 0 0; font-size: 18px; font-weight: 650; }
-.plugin-jumps { display: flex; flex-wrap: wrap; align-items: center; row-gap: 2px; margin: 6px 0 0; font-size: 12px; }
-.plugin-jump-link { all: unset; color: var(--accent-ink); cursor: pointer; white-space: nowrap; }
+/* A plugin's own page: its first line (pluginpage.ts leadLines), in its row or, where it has none, its header. */
+.plugin-lead-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; min-height: 26px; font-size: 12px; color: var(--ink-soft); }
+.plugin-lead-line h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: 16px; font-weight: 650; color: var(--ink); }
+/* The version's hover (its author and licence) and a tool box's (what that tool has, what a click does) show on keyboard focus too,
+   as the list's tool heads show theirs: the version's under it, a box's under the plugin's row, the row's width. */
+.plugin-lead-line > .plugin-row-version { position: relative; border-radius: 3px; }
+.plugin-lead-line > .plugin-row-version:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.plugin-lead-line > .plugin-row-version:focus-visible::after, .plugin-whole-cell .cell-box:focus-visible::after {
+  content: attr(title); position: absolute; top: calc(100% + 4px); left: 0; z-index: 10; width: max-content; max-width: 40ch;
+  padding: 3px 7px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface); box-shadow: var(--overlay);
+  color: var(--ink); font-size: 11.5px; font-weight: 400; line-height: 15px; text-align: left; pointer-events: none;
+}
+.plugin-whole-row .plugin-whole-cell, .plugin-whole-cell > .ov-cell, .plugin-whole-cell .cell-box { position: static; }
+.plugin-whole-cell .cell-box:focus-visible::after { top: calc(100% + 2px); left: 4px; right: 4px; width: auto; max-width: none; }
+.plugin-head > .plugin-jumps { margin-top: 6px; }
+/* The jumps, a quiet dot before each: a line's first dot falls left of the jumps' box, which clips it. */
+.plugin-jumps { min-width: 0; overflow: clip; overflow-clip-margin: 3px; font-size: 12px; }
+.plugin-jumps-in { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 2px; margin-left: -12px; }
+.plugin-jump-link { all: unset; position: relative; margin-left: 12px; color: var(--accent-ink); cursor: pointer; white-space: nowrap; }
+.plugin-jump-link::before { content: "·"; position: absolute; left: -8px; color: var(--ink-faint); }
 .plugin-jump-link:hover { text-decoration: underline; }
 .plugin-jump-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .plugin-id { font-size: 12px; color: var(--ink-soft); }
 .plugin-name { display: inline-block; max-width: 100%; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11.5px; }
 .plugin-page { container: plugin / inline-size; }
 .plugin-section h3 { margin: 0; font-size: 14px; font-weight: 650; }
-/* The Whole plugin row (pluginpage.ts wholeRow): the first row of a plugin's item grid, its name and controls at the start and
-   each tool's cell in that tool's column (.skill-switch slots, as the item rows under it), its (i) in the row-end slot. */
-.plugin-whole-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+/* The plugin's row (pluginpage.ts wholeRow): the first row of a plugin's item grid, its lead at the start (its first line, its
+   description, what is behind with Update) and each tool's cell in that tool's column (.skill-switch
+   slots, as the item rows under it), its (i) in the row-end slot. */
+.plugin-whole-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 8px; padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .plugin-items-section > .plugin-whole-row { padding-right: 13px; }
-.plugin-whole-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; min-height: 28px; }
-.plugin-whole-label { font-size: 13px; font-weight: 650; white-space: nowrap; }
-/* Update goes onto the name's second line where it doesn't fit beside it, and its words wrap where even that is short: never cut. */
-.plugin-whole-name > .btn { max-width: 100%; height: auto; min-height: 26px; white-space: normal; text-align: left; }
+.plugin-lead { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.plugin-lead > .plugin-about { margin: 0; font-size: 12.5px; line-height: 18px; color: var(--ink-soft); }
 .plugin-whole-row > .skill-switches { align-items: flex-start; }
 .plugin-whole-cell { flex-direction: column; justify-content: flex-start; gap: 2px; min-width: 0; text-align: center; }
-.plugin-whole-fact { display: inline-flex; align-items: center; justify-content: center; gap: 3px; max-width: 100%; font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); overflow-wrap: anywhere; }
-.plugin-whole-fact > .icon { flex: none; }
-.plugin-whole-warn { color: var(--warning); }
+.plugin-whole-fact { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); overflow-wrap: anywhere; }
 .plugin-whole-cell > .plugin-limit-link { max-width: 100%; font-size: 11.5px; line-height: 1.25; text-align: center; }
 .plugin-whole-cell > .plugin-uninstall { height: auto; max-width: 100%; padding: 0; font-size: 11.5px; border-radius: 3px; }
 /* Under the row, only what is there: the click's note, the page's hints, each name of his with Use the plugin's, Uninstall's question. */
 .plugin-whole-strip { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px 4px 8px; border-bottom: 1px solid var(--line); }
 .plugin-whole-yours { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; max-width: 100%; margin: 0; font-size: 12px; color: var(--ink-soft); }
 .plugin-whole-yours > .btn { max-width: 100%; height: auto; min-height: 26px; padding: 2px 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
-/* The plugin's parts and In each tool sit beside the README from about 1100px of page; below that, one above the other. */
+/* The plugin's parts and What works where sit beside the README from about 1100px of page; below that, one above the other. */
 .plugin-columns { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 48px; }
 .plugin-column { min-width: 0; container: plugin-col / inline-size; }
 /* The plugin's parts get the larger share: their rows carry a description and a switch per tool, the README only prose. */
@@ -2071,6 +2083,17 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 }
 .plugin-grid-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
 .plugin-grid-head .skill-switch-short { white-space: nowrap; }
+/* The head that holds the plugin's row: Jump to, the jumps and the key at its start, wrapping; over the tools, the list's column
+   groups (each as wide as its tools, flex-grow set per group) with the list's thin rule between the two kinds. */
+.plugin-grid-head > .plugin-head-label { min-width: 0; }
+/* Jump to:, the jumps (wrapping among themselves) and the key on one line; the key's words on its face where no jumps stand beside it. */
+.plugin-head-lead { display: flex; align-items: center; gap: 0 8px; min-width: 0; font-size: 12px; line-height: 18px; }
+.plugin-head-lead > .section-jump-lead { flex: none; }
+.info-mark.plugin-key-named { gap: 4px; width: auto; padding: 0 4px; font: inherit; }
+.plugin-head-cols { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.plugin-grid-head .plugin-head-groups { display: flex; }
+.plugin-grid-head .plugin-head-group { flex-basis: 0; min-width: 0; padding: 0 2px 2px; font-size: 10px; font-weight: 600; line-height: 12px; color: var(--ink-soft); text-align: center; text-wrap: balance; }
+.plugin-grid-head .plugin-col-items-start { box-shadow: inset 1px 0 0 var(--control-line); }
 .plugin-grid :is(.plugin-group h4, .plugin-group-head, .plugin-parts > li, .plugin-items-list > li) { scroll-margin-top: calc(var(--plugin-grid-head, 40px) + 12px); }
 .plugin-row-why-slot { flex: none; width: 22px; display: inline-flex; justify-content: center; align-items: center; }
 .plugin-row-why { width: 20px; height: 20px; }
@@ -2106,6 +2129,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-items-list .plugin-item-file { padding: 4px 12px 10px; background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
 .plugin-items-list .plugin-item-file + .plugin-outcome-row { border-top: 1px solid var(--line); }
 .plugin-items-section > .plugin-grid-head { padding-right: 13px; }
+.plugin-items-section > .plugin-group-head { margin: 8px 4px 4px; }
 .plugin-items-name { display: flex; gap: 4px; align-items: center; min-width: 0; white-space: nowrap; }
 .plugin-items-name > .plugin-part-link, .plugin-items-name > code { min-width: 0; }
 .plugin-items-name > .row-file-btn { width: 20px; height: 20px; margin-left: 2px; }
@@ -2131,6 +2155,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container plugin (width < 840px) { .plugin-grid:is([data-cols="4"], [data-cols="5"]) { --compact: 1; } }
 @container plugin (width < 920px) { .plugin-grid[data-cols="6"] { --compact: 1; } }
 @container style(--compact: 1) {
+  .plugin-grid .plugin-head-lead > .section-jump-lead { display: none; }
   .plugin-grid > * { --slot-width: 68px; }
   .plugin-grid :is(.skill-switch, .skill-switch-head, .skill-switch-spacer) { width: var(--slot-width); }
   .plugin-grid .skill-switch-full { display: none; }
@@ -2155,7 +2180,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 }
 @container style(--stack: 1) {
   .plugin-grid > .plugin-grid-head { position: static; box-shadow: none; }
-  .plugin-grid > .plugin-grid-head > .skill-switches { display: none; }
+  .plugin-grid > .plugin-grid-head > :is(.skill-switches, .plugin-head-cols) { display: none; }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end { position: relative; grid-template-columns: minmax(0, 1fr); }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end > :is(.plugin-file-toggle, .plugin-part-differs, .plugin-part-meta, .plugin-outcome-what) { grid-column: 1 / -1; }
   .plugin-grid :is(.plugin-parts, .plugin-items-list) > li.with-end:has(.plugin-row-why) > :is(.plugin-file-toggle, .plugin-items-name) { margin-right: 26px; }
@@ -2167,9 +2192,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-grid .plugin-parts > li.with-end > .skill-switches > .plugin-row-why-slot { position: absolute; top: 6px; right: 4px; }
   .plugin-grid .plugin-items-list > li.with-end > .skill-switches > .plugin-row-why-slot { position: absolute; top: 8px; right: 12px; }
   .plugin-grid .plugin-row-why-slot:empty { display: none; }
-  /* The Whole plugin row stacks as an item row does: each cell labelled by its tool, its box, then its lines under the box. */
+  /* The plugin's row stacks as an item row does: each cell labelled by its tool, its box, then its lines under the box. */
   .plugin-grid > .plugin-whole-row { position: relative; grid-template-columns: minmax(0, 1fr); }
-  .plugin-grid > .plugin-whole-row:has(.plugin-row-why) > .plugin-whole-name { margin-right: 26px; }
+  .plugin-grid > .plugin-whole-row:has(.plugin-row-why) > .plugin-lead { margin-right: 26px; }
   .plugin-grid > .plugin-whole-row > .skill-switches { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 4px 0 2px; }
   .plugin-grid > .plugin-whole-row .plugin-whole-cell { display: grid; grid-template-columns: auto auto; justify-items: start; align-items: center; column-gap: 6px; row-gap: 2px; width: auto; text-align: left; }
   .plugin-grid > .plugin-whole-row .plugin-whole-cell::before { content: attr(data-tool-label); grid-row: 1; grid-column: 1; font-size: 11.5px; color: var(--ink-soft); white-space: nowrap; }
@@ -2220,7 +2245,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts > li > :is(.plugin-name, .plugin-hook-event):first-child { margin-left: 17px; }
 .plugin-hook-event { line-height: 18px; max-width: 240px; }
 /* Versions: the marketplace's beside a plugin's name; a tool with another version, in the warning tone */
-.plugin-row-version, .plugin-meta-version { font-size: 12px; font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.plugin-row-version, .plugin-meta-facts { font-size: 12px; font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 /* The icon keeps its own column, so a wrapped second line stays under the first line's text */
 .plugin-version-differs { display: inline-flex; align-items: baseline; gap: 4px; color: var(--warning); }
 .plugin-version-differs > .icon { flex: none; align-self: flex-start; margin-top: 2px; }
@@ -2305,7 +2330,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugins-page :is(.plugin-row-library, .plugin-row-meta > .plugin-click) { line-height: 15px; }
   .plugins-page .plugin-row-update { line-height: 15px; }
   .plugins-page .plugin-row-update > .btn { height: auto; padding-block: 0; line-height: 15px; }
-  .plugin-page :is(.plugin-about, .plugin-meta, .plugin-jumps) { margin-top: 2px; }
+  .plugin-head > :is(.plugin-about, .plugin-jumps) { margin-top: 2px; }
   .plugin-page .plugin-grid { margin-top: 10px; }
   .plugin-page .plugin-grid > .plugin-group:first-of-type { margin-top: 4px; }
 }
@@ -3270,7 +3295,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-auto-note .text-action { align-self: flex-start; }
 /* A plugin its marketplace dropped that a tool still has. */
 .plugin-chip-gone { border-color: color-mix(in oklab, var(--warning) 55%, var(--line)); color: var(--ink-soft); white-space: nowrap; font-weight: 500; }
-.plugin-head h2 .plugin-chip-gone { margin-left: 10px; vertical-align: middle; }
 .plugin-auto-new .text-action { padding: 0; }
 
 /* ---------- One switch per item (matrix.ts switchRow) ---------- */
