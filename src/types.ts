@@ -384,15 +384,17 @@ export interface PluginActionResult { stopped?: string; reports: ActionReport[] 
 /**
  * What a click on a whole plugin asks (DesktopApi.turnPlugin): its switch On or Off, Add, one tool's box on its page unticked
  * (`keep-out`: turned off there, kept installed where the tool can, and kept out) or ticked (`let-in`: let in, and turned on or
- * installed there), Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command), or
- * Off pressed on that tool's own page, its Plugins tab or its hooks' Turn off plugin (`tool-off`: that tool alone, marketplaces.ts turn).
+ * installed there), Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command),
+ * Off pressed on that tool's own page, its Plugins tab or its hooks' Turn off plugin (`tool-off`: that tool alone, marketplaces.ts turn),
+ * or taking a plugin apart in Claude Code for one skill (`take-apart`: uninstalls there, places each other eligible part alone).
  */
-export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off';
+export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off' | 'take-apart';
 /**
- * What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), its Undo (`back`), and
- * whether it wrote the entry changed (`recorded`: its `except` alone counts, which a Undo with no steps puts back).
+ * What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), its Undo (`back`),
+ * whether it wrote the entry changed (`recorded`: its `except` alone counts, which a Undo with no steps puts back),
+ * and any personal copies left untouched in Claude Code by `take-apart` (`yours`).
  */
-export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[]; recorded?: true }
+export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[]; recorded?: true; yours?: PartRef[] }
 
 // ---------- Managing skills across tools ----------
 
@@ -1106,6 +1108,8 @@ export interface PluginContents {
   /** Some server refers to ${CLAUDE_PLUGIN_ROOT}, which only Claude Code fills in. */
   mcpUsesPluginRoot: boolean;
   lspServers: string[];
+  /** Output styles declared under output-styles/ or the manifest's `outputStyles` (catalogdetail.ts pluginContents). */
+  outputStyles?: NamedPart[];
   /** A top-level bin/ folder (account routes refuse it). */
   bin: boolean;
   /** Its version: its plugin.json's, else its marketplace entry's, as Claude Code reads them. */
@@ -1134,7 +1138,9 @@ export interface PluginDetail extends PluginContents {
   installed?: Partial<Record<HarnessId, InstalledCopy>>;
 }
 /** What one tool has installed of a plugin, read from that tool's own copy, and the settings the tool keeps for it (InstallState ownSettings). */
-export type InstalledCopy = Pick<PluginContents, 'skills' | 'commands' | 'agents' | 'instructions' | 'version' | 'unread'> & { ownSettings?: true | 'unknown' };
+export type InstalledCopy = Pick<PluginContents, 'skills' | 'commands' | 'agents' | 'instructions' | 'version' | 'unread'>
+  & Partial<Pick<PluginContents, 'hooks' | 'hooksUnread' | 'mcpServers' | 'lspServers' | 'outputStyles'>>
+  & { ownSettings?: true | 'unknown' };
 
 export interface PluginsView {
   home: string;

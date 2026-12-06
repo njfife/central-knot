@@ -107,7 +107,7 @@ const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
 const { selecting, startSelecting, stopSelecting } = await import('../src/selection.ts');
 const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
-const { market, resultOn, retire, turnFromLine, turnPlugin } = await import('../src/pluginstate.ts');
+const { loadPlugins, market, resultOn, retire, turnFromLine, turnPlugin } = await import('../src/pluginstate.ts');
 const app = state;
 
 const findAll = (node: unknown, match: (el: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] => {
@@ -3880,7 +3880,6 @@ test('W13: Library installed Claude Code skill line shows Uninstall plugin… an
   }];
   let detailNow: PluginDetail | null = mkDetail([
     { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
-    { kind: 'skill', path: 'skills/changelog-check', key: 'changelog-check', name: 'changelog-check' },
   ]);
   nextPluginDetail = async () => detailNow;
   const rowKey = 'release-helper@team/release-notes';
@@ -6059,14 +6058,13 @@ test('W16 last list (Items 1, 2, 3): usage in words with no clock button, row he
   market.previous.clear();
   market.asking = undefined;
   setRenderer(() => { libraryTable(); });
-  nextPluginDetail = async () => ({
+  nextPluginDetail = async (_source, plugin) => ({
     skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
     mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false,
     offered: true,
-    offeredItems: [
-      { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
-      { kind: 'skill', path: 'skills/solo-skill', key: 'solo-skill', name: 'solo-skill' },
-    ],
+    offeredItems: plugin === 'solo-kit'
+      ? [{ kind: 'skill', path: 'skills/solo-skill', key: 'solo-skill', name: 'solo-skill' }]
+      : [{ kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' }],
   } as PluginDetail);
   Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 220, outcome: undefined, busy: undefined });
   openKind('skills');
@@ -10024,6 +10022,175 @@ test('clicking the pinned head file mark on a scrolled copies-differ row scrolls
       globalThis.requestAnimationFrame = prevRaf;
       if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
       else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    }
+  });
+});
+
+test('W22 take-apart (Test 7): switch on Claude Code line in Library & Claude tab (not Copilot tab), Off opens question with Cancel/Escape refocus, Take apart calls main, cards explain it, and result/Undo + tab-disappearance fallback work', async () => {
+  await wholePluginTab(async drawTab => {
+    const key = 'skills-listed-kit@listed-mkt/listed-a';
+    const detailKey = '/listed-mkt\u0000listed-kit';
+    const hook = (event: string) => ({ declaredIn: 'hooks/hooks.json', event, at: 0 });
+    const named = (name: string, path: string) => ({ name, description: '', text: `---\nname: ${name}\n---\nBody\n`, path });
+    const detail: PluginDetail = {
+      offered: true,
+      skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')],
+      commands: [named('cut', 'commands/cut.md')],
+      agents: [],
+      instructions: [],
+      onlyInstructions: false,
+      hooks: [hook('PreToolUse'), hook('Stop')],
+      hooksByTool: { 'claude-cli': [hook('PreToolUse'), hook('Stop')] },
+      mcpServers: [],
+      mcpUsesPluginRoot: false,
+      lspServers: [],
+      bin: false,
+      version: '1.0.0',
+      offeredItems: [
+        { kind: 'skill', path: 'skills/listed-a', key: 'listed-a', name: 'listed-a' },
+        { kind: 'skill', path: 'skills/listed-b', key: 'listed-b', name: 'listed-b' },
+      ],
+      installed: {
+        'claude-cli': {
+          skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')],
+          commands: [named('cut', 'commands/cut.md')],
+          agents: [],
+          instructions: [],
+          hooks: [hook('PreToolUse'), hook('Stop')],
+          mcpServers: [],
+          lspServers: [],
+          version: '1.0.0',
+        },
+      },
+    };
+    const prevDetail = nextPluginDetail;
+    const prevTurn = nextTurnPlugin;
+    const prevUndo = nextUndoPluginTurn;
+    nextPluginDetail = async () => detail;
+    market.details.set(detailKey, { reading: false, value: detail });
+    const listedEntry = listedMarketView.marketplaces.find(m => m.source === '/listed-mkt')!;
+    listedEntry.states['listed-kit']!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/listed-kit', version: '1.0.0' };
+    await loadPlugins(false, app.home!.readId);
+    market.details.set(detailKey, { reading: false, value: detail });
+    const prevReadId = app.home!.readId;
+    const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
+    try {
+      // 1. On Copilot CLI's tab: Claude Code's line keeps checkbox at line-…-claude-cli (no take-apart switch).
+      Object.assign(app, { page: 'harnesses', harness: 'copilot-cli', harnessTab: 'skills', visit: 700, outcome: undefined });
+      press(findById(drawTab('skills', 'copilot-cli'), `open-${key}`));
+      const copTab = drawTab('skills', 'copilot-cli');
+      assert.equal(findById(copTab, `line-${key}-claude-cli`)?.attrs.role, 'checkbox', 'Copilot CLI tab does not offer take-apart on Claude Code line');
+
+      // 2. On Library: Claude Code's line draws On switch at line-…-claude-cli and Whole plugin box at line-all-…-claude-cli.
+      Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 701, outcome: undefined });
+      openKind('skills');
+      let lib = drawLib();
+      press(findById(lib, `open-${key}`));
+      lib = drawLib();
+      const sw = findById(lib, `line-${key}-claude-cli`);
+      const box = findById(lib, `line-all-${key}-claude-cli`);
+      assert.ok(sw, 'take-apart switch drawn at line-…-claude-cli');
+      assert.deepEqual([sw.attrs.role, sw.attrs['aria-checked']], ['switch', 'true']);
+      assert.equal(box?.attrs.role, 'checkbox', 'Whole plugin box moved to line-all-…-claude-cli (no duplicate id)');
+      // In each tool (?) card explains Claude Code's take-apart switch.
+      const card = findAll(findById(lib, `shared-${key}-card`)!, el => el.classList.contains('info-line')).map(textOf).join('\n');
+      assert.match(card, /This skill, in Claude Code:.*uninstalls listed-kit there and puts its other parts back alone/);
+
+      // 3. Clicking Off opens the question with zero calls to main; Cancel and Escape close it cleanly.
+      turnCalls.length = 0;
+      setRenderer(() => { lib = drawLib(); });
+      press(sw);
+      await settled();
+      lib = drawLib();
+      assert.equal(turnCalls.length, 0, 'opening question makes no turnPlugin call');
+      const ask = findNode(lib, el => el.classList.contains('uninstall-ask'));
+      assert.ok(ask, 'confirmation question rendered under line');
+      assert.match(textOf(ask), /Claude Code loads listed-kit whole\. To turn listed-a off alone, Central Knot uninstalls listed-kit there and puts back listed-b/);
+      assert.match(textOf(ask), /Its 2 hooks and 1 command stop\./);
+      const cancelBtn = findById(lib, `take-apart-${key}-claude-cli-cancel`)!;
+      assert.ok(cancelBtn, 'Cancel button uses take-apart-…-cancel id');
+      press(cancelBtn);
+      lib = drawLib();
+      assert.equal(findNode(lib, el => el.classList.contains('uninstall-ask')), undefined, 'Cancel closes question');
+      assert.equal(turnCalls.length, 0, 'Cancel makes no main call');
+
+      // Re-open and close with Escape.
+      press(findById(lib, `line-${key}-claude-cli`));
+      await settled();
+      lib = drawLib();
+      const askEsc = findNode(lib, el => el.classList.contains('uninstall-ask'))!;
+      let stoppedProp = false;
+      (askEsc as unknown as { onkeydown?: (e: unknown) => void }).onkeydown?.({ key: 'Escape', stopPropagation: () => { stoppedProp = true; } });
+      lib = drawLib();
+      assert.equal(stoppedProp, true, 'Escape stops propagation');
+      assert.equal(findNode(lib, el => el.classList.contains('uninstall-ask')), undefined, 'Escape closes question');
+      assert.equal(turnCalls.length, 0, 'Escape makes no main call');
+
+      // 4. Confirm sends turnPlugin(..., 'take-apart', 'claude-cli', home, { kind: 'skill', key: 'listed-a' }) and formats result & Undo words.
+      press(findById(lib, `line-${key}-claude-cli`));
+      await settled();
+      lib = drawLib();
+      const confirmBtn = findById(lib, `take-apart-${key}-claude-cli-confirm`)!;
+      assert.ok(confirmBtn, 'Confirm button uses take-apart-…-confirm id');
+      const opBase = { source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool: 'claude-cli' as HarnessId };
+      nextTurnPlugin = async () => ({
+        done: [
+          { ...opBase, action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Uninstalled.', runs: [], changed: true } },
+          { ...opBase, action: 'install-items', part: { kind: 'skill', name: 'listed-b' }, report: { tool: 'claude-cli', outcome: 'installed', message: 'Put listed-b.', runs: [], changed: true } },
+        ],
+        before: { id: 'id-listed', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] },
+        back: [
+          { ...opBase, action: 'items-back', alone: true, writeIn: 'claude-cli', tools: ['claude-cli'], items: [] },
+          { ...opBase, action: 'install' },
+        ],
+      });
+      nextRefresh = async () => app.home!;
+      const outcomeNow = () => app.outcome as Outcome | undefined;
+      press(confirmBtn);
+      for (let round = 0; round < 10 && !outcomeNow()?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
+      assert.deepEqual(turnCalls[0], ['/listed-mkt', 'listed-kit', 'take-apart', 'claude-cli', app.home!.home, { kind: 'skill', key: 'listed-a' }]);
+      assert.match(outcomeNow()?.text ?? '', /^listed-kit taken apart in Claude Code: listed-b put back alone; listed-a is off\. Its 2 hooks and 1 command stopped\./);
+      const target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' };
+      app.outcome = undefined;
+      const lineRes = resultOn('claude-cli', { kind: 'skill', name: 'listed-a' }, target);
+      assert.match(lineRes?.lineWords ?? '', /^Taken apart: listed-b put back alone; listed-a is off\. Its 2 hooks and 1 command stopped\./);
+
+      // 5. Undo formats "Undone: listed-kit is installed in Claude Code again, whole."
+      nextUndoPluginTurn = async () => ({
+        done: [
+          { ...opBase, action: 'items-back', alone: true, report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Items back.', runs: [], changed: true } },
+          { ...opBase, action: 'install', report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true, version: '1.0.0' } },
+        ],
+      });
+      lineRes!.undo!();
+      for (let round = 0; round < 10 && !outcomeNow()?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
+      assert.match(outcomeNow()?.text ?? '', /^Undone: listed-kit is installed in Claude Code again, whole \(1\.0\.0\)\./);
+      app.outcome = undefined;
+      retire('listed-kit');
+
+      // 6. On Claude Code's Skills tab: take-apart switch offered; when the target row disappears after take-apart, Undo stays in the tab header.
+      Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 702, outcome: undefined });
+      market.details.set(detailKey, { reading: false, value: detail });
+      let claudeTab = drawTab('skills', 'claude-cli');
+      press(findById(claudeTab, `open-${key}`));
+      claudeTab = drawTab('skills', 'claude-cli');
+      assert.equal(findById(claudeTab, `line-${key}-claude-cli`)?.attrs.role, 'switch', 'Claude Code Skills tab offers take-apart switch');
+      setRenderer(() => { claudeTab = drawTab('skills', 'claude-cli'); });
+      press(findById(claudeTab, `line-${key}-claude-cli`));
+      await settled();
+      claudeTab = drawTab('skills', 'claude-cli');
+      nextRefresh = async () => ({ ...app.home!, readId: prevReadId + 5, pluginItems: app.home!.pluginItems!.filter(p => !(p.plugin === 'listed-kit' && p.tool === 'claude-cli')) });
+      press(findById(claudeTab, `take-apart-${key}-claude-cli-confirm`));
+      for (let round = 0; round < 10 && !outcomeNow()?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
+      assert.deepEqual([outcomeNow()?.page, outcomeNow()?.tool, outcomeNow()?.tab, outcomeNow()?.act?.label], ['harnesses', 'claude-cli', 'skills', 'Undo'], 'tab disappearance keeps Undo in Claude Code Skills tab header');
+      retire('listed-kit');
+    } finally {
+      setRenderer(() => {});
+      market.asking = undefined;
+      market.details.delete(detailKey);
+      nextPluginDetail = prevDetail;
+      nextTurnPlugin = prevTurn;
+      nextUndoPluginTurn = prevUndo;
     }
   });
 });

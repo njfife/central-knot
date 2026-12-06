@@ -7,16 +7,23 @@ import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createMarketplaces, registerMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
-import { resultLines, resultSentence, undoTitle } from '../src/pluginplan.ts';
+import { notUndone, resultLines, resultSentence, undoTitle, type PluginOp } from '../src/pluginplan.ts';
 import * as engine from '../src/plugins.ts';
 import { FROM_DIRECTORY, WAITS_TO_MOVE, boxOf, foundIn, installsIn, recordUnread, toolMark } from '../src/pluginstatus.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
+import { entryOf, readPluginRecord } from '../src/pluginrecord.ts';
+import { readHistory } from '../src/history.ts';
+import { homePass } from '../src/homepass.ts';
+import { agentKind, applyAgents } from '../src/agents.ts';
+import { applyServers, serverKind } from '../src/servers.ts';
 import { readProfiles } from '../src/profiles.ts';
 import { pluginLive, pluginPlan, wholeTurns, type PluginHome } from '../src/profileplan.ts';
+import { lockSkip, withLock } from './fslock.ts';
 import { slashPath } from './wincompat.ts';
 import { componentsFrom, outcomes } from '../src/pluginoutcomes.ts';
-import { applySkills, skillPluginFile } from '../src/skills.ts';
-import type { ActionReport, DesktopApp, HarnessId } from '../src/types.ts';
+import { applySkills, restoreSkill, skillKind, skillPluginFile } from '../src/skills.ts';
+import type { ShareContext } from '../src/share.ts';
+import type { ActionReport, DesktopApp, HarnessId, PluginTurn, PluginTurnResult } from '../src/types.ts';
 
 const put = async (path: string, text: string) => { await mkdir(dirname(path), { recursive: true }); await writeFile(path, text); };
 const marketplace = (root: string, name: string, plugins: string[]) => Promise.all([
@@ -1929,4 +1936,671 @@ test('detail projects authoritative offeredItems from pluginFiles -> pluginItems
       await chmod(locked, 0o644);
     }
   } finally { await box.cleanup(); }
+});
+
+// ---------- Wave 22: Take apart a plugin in Claude Code for one skill ----------
+
+/** Every regular file under `dir` mapped by normalized relative path to UTF-8 bytes. */
+async function treeBytes(dir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const walk = async (cur: string) => {
+    for (const entry of await readdir(cur, { withFileTypes: true }).catch(() => [])) {
+      const full = join(cur, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else if (entry.isFile()) out[slashPath(relative(dir, full))] = await readFile(full, 'utf8');
+    }
+  };
+  await walk(dir);
+  return out;
+}
+
+/**
+ * Stand-in made-up home with a release-helper-like plugin installed and On in Claude Code:
+ * - 2 skills (`release-notes`, `changelog-check`), 1 agent (`release-reviewer`),
+ * - 1 plain stdio MCP server (`release-api`), 1 left-out MCP server (`local-tool`, uses `${CLAUDE_PLUGIN_ROOT}`),
+ * - 2 hooks, 1 command (`cut-release`), 1 LSP server (`rel-lsp`), 1 output style (`terse`),
+ * - saved options (`pluginConfigs` in `.claude/settings.json`) and plugin data folder (`.claude/plugins/data/`).
+ * Uses real `engine.install` / `engine.uninstall` against a stand-in `claude` CLI script that logs every command
+ * and snapshots `.central-knot/plugins.json` at the exact moment `plugin uninstall` runs.
+ */
+async function takeApartHome(options: {
+  tools?: HarnessId[];
+  leftOut?: HarnessId[];
+  savedOptions?: boolean;
+  extraSkills?: number;
+  withRecord?: boolean;
+} = {}) {
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'ck-take-apart-')));
+  const home = join(base, 'home');
+  const market = join(base, 'market');
+  const pluginDir = join(market, 'plugins/release-helper');
+  const tools: HarnessId[] = [...(options.tools ?? ['claude-cli', 'pi-cli'])];
+  await mkdir(join(home, '.claude/plugins/data/release-helper@team'), { recursive: true });
+  await put(join(home, '.claude/plugins/data/release-helper@team/state.txt'), 'kept-by-keep-data\n');
+  await mkdir(join(home, '.pi/agent'), { recursive: true });
+
+  await put(join(market, '.claude-plugin/marketplace.json'), JSON.stringify({
+    name: 'team',
+    plugins: [{ name: 'release-helper', source: './plugins/release-helper', version: '1.0.0', description: 'Helps ship releases.' }],
+  }));
+  await put(join(pluginDir, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'release-helper', version: '1.0.0' }));
+  await put(join(pluginDir, 'skills/release-notes/SKILL.md'), '---\nname: release-notes\ndescription: Writes release notes.\n---\nWrite release notes.\n');
+  await put(join(pluginDir, 'skills/changelog-check/SKILL.md'), '---\nname: changelog-check\ndescription: Checks changelog.\n---\nCheck changelog.\n');
+  for (let i = 1; i <= (options.extraSkills ?? 0); i++) {
+    const k = `extra-skill-${String(i).padStart(2, '0')}`;
+    await put(join(pluginDir, `skills/${k}/SKILL.md`), `---\nname: ${k}\ndescription: Extra ${i}.\n---\nExtra ${i}.\n`);
+  }
+  await put(join(pluginDir, 'agents/release-reviewer.md'), '---\nname: release-reviewer\ndescription: Reviews releases.\n---\nReview the release.\n');
+  await put(join(pluginDir, 'commands/cut-release.md'), '---\nname: cut-release\ndescription: Cuts a release.\n---\nCut release.\n');
+  await put(join(pluginDir, 'output-styles/terse.md'), '---\nname: terse\ndescription: Terse output.\n---\nBe terse.\n');
+  await put(join(pluginDir, 'hooks/hooks.json'), JSON.stringify({
+    hooks: {
+      PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo check' }] }],
+      Stop: [{ hooks: [{ type: 'command', command: 'echo done' }] }],
+    },
+  }));
+  await put(join(pluginDir, '.mcp.json'), JSON.stringify({
+    mcpServers: {
+      'release-api': { command: 'npx', args: ['-y', 'release-api-mcp'] },
+      'local-tool': { command: '${CLAUDE_PLUGIN_ROOT}/bin/local-tool' },
+    },
+  }));
+  await put(join(pluginDir, '.lsp.json'), JSON.stringify({
+    'rel-lsp': { command: 'rel-lsp', args: ['--stdio'] },
+  }));
+
+  // Install copy in Claude Code cache matching the marketplace copy.
+  const cacheCopy = join(home, '.claude/plugins/cache/team/release-helper/1.0.0');
+  const copyTree = async (from: string, to: string) => {
+    for (const [rel, body] of Object.entries(await treeBytes(from))) await put(join(to, rel), body);
+  };
+  await copyTree(pluginDir, cacheCopy);
+  await put(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({
+    team: { source: { source: 'directory', path: market }, installLocation: market },
+  }));
+  await put(join(home, '.claude/plugins/installed_plugins.json'), JSON.stringify({
+    version: 2,
+    plugins: { 'release-helper@team': [{ scope: 'user', installPath: cacheCopy, version: '1.0.0' }] },
+  }));
+  const settings: Record<string, unknown> = { enabledPlugins: { 'release-helper@team': true } };
+  if (options.savedOptions !== false) settings.pluginConfigs = { 'release-helper@team': { channel: 'stable' } };
+  await put(join(home, '.claude/settings.json'), JSON.stringify(settings, null, 2));
+  await put(join(home, '.claude.json'), JSON.stringify({ mcpServers: { preexisting: { command: 'echo', args: ['hi'] } } }, null, 2));
+
+  // Stand-in claude CLI script that runs via Node (cross-tool, exact JSON + record snapshot at uninstall).
+  const binDir = join(base, 'bin');
+  const claudeBin = join(binDir, 'claude');
+  const logFile = join(base, 'claude-calls.log');
+  const recordAtUninstall = join(base, 'record-at-uninstall.json');
+  await mkdir(binDir, { recursive: true });
+  await writeFile(claudeBin, `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const home = process.env.HOME;
+fs.appendFileSync(${JSON.stringify(logFile)}, args.join(' ') + '\\n');
+const recPath = path.join(home, '.claude/plugins/installed_plugins.json');
+const setPath = path.join(home, '.claude/settings.json');
+const readJson = p => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return {}; } };
+const writeJson = (p, v) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v, null, 2)); };
+if (args[0] === 'plugin' && args[1] === 'uninstall') {
+  const ckRec = path.join(home, '.central-knot/plugins.json');
+  if (fs.existsSync(ckRec)) fs.writeFileSync(${JSON.stringify(recordAtUninstall)}, fs.readFileSync(ckRec, 'utf8'));
+  if (fs.existsSync(path.join(home, 'fail-uninstall'))) { console.error('Uninstall failed by test.'); process.exit(1); }
+  const id = args[2];
+  const inst = readJson(recPath);
+  if (inst.plugins) delete inst.plugins[id];
+  writeJson(recPath, inst);
+  const set = readJson(setPath);
+  if (set.enabledPlugins) delete set.enabledPlugins[id];
+  if (set.pluginConfigs) delete set.pluginConfigs[id];
+  writeJson(setPath, set);
+  if (!args.includes('--keep-data')) fs.rmSync(path.join(home, '.claude/plugins/data', id), { recursive: true, force: true });
+  console.log('Uninstalled ' + id);
+  process.exit(0);
+}
+if (args[0] === 'plugin' && args[1] === 'install') {
+  if (fs.existsSync(path.join(home, 'fail-install'))) { console.error('Install failed by test.'); process.exit(1); }
+  const id = args[2];
+  const [name, marketName] = id.split('@');
+  const dest = path.join(home, '.claude/plugins/cache', marketName, name, '1.0.0');
+  const src = path.join(${JSON.stringify(market)}, 'plugins', name);
+  const copyDir = (from, to) => {
+    fs.mkdirSync(to, { recursive: true });
+    for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+      const a = path.join(from, e.name), b = path.join(to, e.name);
+      if (e.isDirectory()) copyDir(a, b); else fs.copyFileSync(a, b);
+    }
+  };
+  copyDir(src, dest);
+  const inst = readJson(recPath);
+  inst.version = 2;
+  inst.plugins = { ...(inst.plugins || {}), [id]: [{ scope: 'user', installPath: dest, version: '1.0.0' }] };
+  writeJson(recPath, inst);
+  const set = readJson(setPath);
+  set.enabledPlugins = { ...(set.enabledPlugins || {}), [id]: true };
+  writeJson(setPath, set);
+  console.log('Installed ' + id);
+  process.exit(0);
+}
+if (args[0] === 'plugin' && (args[1] === 'disable' || args[1] === 'enable')) {
+  const id = args[2], on = args[1] === 'enable';
+  const set = readJson(setPath);
+  set.enabledPlugins = { ...(set.enabledPlugins || {}), [id]: on };
+  writeJson(setPath, set);
+  process.exit(0);
+}
+process.exit(0);
+`, { mode: 0o755 });
+
+  const share: ShareContext = { home, mode: 'custom', read: async () => [], build: 'test', settingsPath: join(base, 'settings.json'), realHome: join(base, 'real'), settleMs: 0 };
+  const host: MarketplaceHost = {
+    home: () => ({ home, actual: true }),
+    read: async () => ({ tools: [...tools], snapshots: [] }),
+    writeAccess: async () => ({ allowed: true }),
+    dataDir: join(base, 'data'),
+    pickFolder: async () => undefined,
+    openExternal: async () => {},
+    leftOut: async () => [...(options.leftOut ?? [])],
+    share: () => share,
+  };
+  const use: MarketplaceEngine = {
+    findClis: async () => ({ binaries: { 'claude-cli': claudeBin }, apps: {} }),
+    checkAccess: engine.checkAccess,
+    addMarketplace: async () => ({ outcome: 'added', message: 'Added.', runs: [] }),
+    readCatalog: engine.readCatalog,
+    readRemotePlugin: async () => ({ problem: 'not in tests' }),
+    install: engine.install,
+    uninstall: engine.uninstall,
+    update: engine.update,
+    setPart: engine.setPart,
+    setWhole: engine.setWhole,
+    setSkill: engine.setSkill,
+  };
+  const markets = createMarketplaces(host, use, []);
+  await markets.add(market);
+  if (options.withRecord) await markets.view();
+  return {
+    base, home, market, pluginDir, cacheCopy, share, host, use, markets, tools, logFile, recordAtUninstall,
+    calls: async () => (await readFile(logFile, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean),
+    cleanup: () => rm(base, { recursive: true, force: true }),
+  };
+}
+
+test('W22 take-apart: detail() preserves installed hooks, MCP servers, LSP servers and output styles on InstalledCopy', async () => {
+  const box = await takeApartHome();
+  try {
+    const detail = await box.markets.detail(box.market, 'release-helper');
+    const inst = detail?.installed?.['claude-cli'];
+    assert.ok(inst, 'installed Claude Code copy present');
+    assert.equal(inst.hooks?.length, 2, 'installed hooks preserved');
+    assert.deepEqual(inst.mcpServers?.map(s => s.name), ['local-tool', 'release-api'], 'installed MCP servers preserved');
+    assert.deepEqual(inst.lspServers, ['rel-lsp'], 'installed LSP servers preserved');
+    assert.deepEqual(inst.outputStyles?.map(s => s.name), ['terse'], 'installed output styles preserved');
+  } finally { await box.cleanup(); }
+});
+
+test('W22 take-apart (Test 1): records before uninstall with --keep-data, places each other eligible part, passes IPC undo-turn, and restores files byte-for-byte', { skip: process.platform === 'win32' }, async () => {
+  const box = await takeApartHome({ withRecord: true });
+  try {
+    const beforeClaudeJson = await readFile(join(box.home, '.claude.json'), 'utf8');
+    const beforeSkills = await treeBytes(join(box.home, '.claude/skills'));
+    const beforeAgents = await treeBytes(join(box.home, '.claude/agents'));
+    const beforeRecord = await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
+    const beforeHistory = (await readHistory(box.share)).length;
+
+    const result = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(result.stopped, undefined, 'no stop');
+    const calls = await box.calls();
+    assert.ok(calls.some(c => c === 'plugin uninstall release-helper@team --scope user --keep-data'), `uninstall used --keep-data: ${calls.join('; ')}`);
+    // Record was written BEFORE uninstall ran.
+    const recDuringUninstall = JSON.parse(await readFile(box.recordAtUninstall, 'utf8'));
+    const entryDuringUninstall = recDuringUninstall.plugins.find((e: { plugin: string }) => e.plugin === 'release-helper');
+    assert.equal(entryDuringUninstall?.on, false, 'record was updated before uninstall CLI ran');
+    assert.equal(await readFile(join(box.home, '.claude/plugins/data/release-helper@team/state.txt'), 'utf8'), 'kept-by-keep-data\n', 'plugin data preserved by --keep-data');
+
+    // Placed parts match marketplace bytes; release-notes and left-out local-tool are absent.
+    assert.equal(await readFile(join(box.home, '.claude/skills/changelog-check/SKILL.md'), 'utf8'), await readFile(join(box.pluginDir, 'skills/changelog-check/SKILL.md'), 'utf8'));
+    assert.equal(await readFile(join(box.home, '.claude/agents/release-reviewer.md'), 'utf8'), await readFile(join(box.pluginDir, 'agents/release-reviewer.md'), 'utf8'));
+    const claudeJsonAfter = JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8'));
+    assert.deepEqual(claudeJsonAfter.mcpServers['release-api'], { type: 'stdio', command: 'npx', args: ['-y', 'release-api-mcp'] });
+    assert.equal(claudeJsonAfter.mcpServers['local-tool'], undefined, 'left-out server absent');
+    assert.deepEqual(claudeJsonAfter.mcpServers.preexisting, { command: 'echo', args: ['hi'] }, 'existing server preserved');
+    assert.equal(await stat(join(box.home, '.claude/skills/release-notes')).then(() => true, () => false), false, 'target skill absent');
+
+    // plugins.json `alone` marks exactly the 3 placed parts.
+    const recAfter = (await readPluginRecord(box.home)).record;
+    const entryAfter = entryOf(recAfter, box.market, 'release-helper');
+    assert.deepEqual([...(entryAfter?.alone?.['claude-cli'] ?? [])].sort(), ['agent:release-reviewer', 'mcp:release-api', 'skill:changelog-check']);
+
+    // One placement History entry per placed part (held to Claude Code), and none for release-notes or local-tool.
+    const addedHistory = (await readHistory(box.share)).slice(beforeHistory);
+    const placedHistory = addedHistory.filter(e => e.kind === 'on');
+    assert.deepEqual(placedHistory.map(e => `${e.of}:${e.item}`).sort(), ['agent:release-reviewer', 'mcp:release-api', 'skill:changelog-check']);
+    assert.equal(addedHistory.some(e => e.item === 'release-notes' || e.item === 'local-tool'), false, 'no History entry for target skill or left-out server');
+
+    // Undo round-trips through IPC `plugins:undo-turn` validation (passing isBack & 50-step cap) and restores byte-for-byte.
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { ...box.host, writeAccess: async () => ({ allowed: false, reason: 'Preview only here.' }) });
+    const ipcUndo = await handlers.get('plugins:undo-turn')!(box.market, 'release-helper', result.before ?? null, result.back ?? [], box.home) as { stopped?: string };
+    assert.equal(ipcUndo.stopped, 'Preview only here.', 'IPC undo-turn accepted take-apart back (reached writeAccess guard)');
+    const undone = await box.markets.undoTurn(box.market, 'release-helper', result.before ?? null, result.back ?? [], box.home);
+    assert.equal(undone.stopped, undefined, `undoTurn succeeded: ${undone.stopped}`);
+    assert.equal(undone.done.every(s => s.report.outcome !== 'failed'), true);
+    assert.deepEqual(await treeBytes(join(box.home, '.claude/skills')), beforeSkills, 'skills folder byte-for-byte restored');
+    assert.deepEqual(await treeBytes(join(box.home, '.claude/agents')), beforeAgents, 'agents folder byte-for-byte restored');
+    assert.deepEqual(JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8')), JSON.parse(beforeClaudeJson), '.claude.json restored');
+    assert.equal(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), beforeRecord, 'plugins.json byte-for-byte restored');
+    const settingsAfterUndo = JSON.parse(await readFile(join(box.home, '.claude/settings.json'), 'utf8'));
+    assert.equal(settingsAfterUndo.enabledPlugins?.['release-helper@team'], true, 'plugin installed and on again');
+    assert.equal(settingsAfterUndo.pluginConfigs?.['release-helper@team'], undefined, 'saved options stayed deleted as warned');
+  } finally { await box.cleanup(); }
+});
+
+test('W22 take-apart (Test 2): multi-alone placedBack, sibling removal failure retry, reinstall failure retry, hand-edited copy preserved, and 55-skill IPC undo limit', { skip: lockSkip || process.platform === 'win32' }, async () => {
+  // (a) Two separate alone items-back ops BOTH restore keep-outs on Undo.
+  const boxA = await takeApartHome({ withRecord: true });
+  try {
+    await boxA.markets.turn(boxA.market, 'release-helper', 'uninstall', 'claude-cli', boxA.home);
+    const p1 = await boxA.markets.turn(boxA.market, 'release-helper', 'let-in', 'claude-cli', boxA.home, { kind: 'skill', key: 'changelog-check' });
+    const p2 = await boxA.markets.turn(boxA.market, 'release-helper', 'let-in', 'claude-cli', boxA.home, { kind: 'agent', key: 'release-reviewer' });
+    // Give both pre-existing non-claude except states via explicit two-op undoTurn (simulating pre-existing items with except: ['pi-cli']).
+    const op1: PluginOp = { ...p1.back![0]!, items: [{ kind: 'skill', key: 'changelog-check', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
+    const op2: PluginOp = { ...p2.back![0]!, items: [{ kind: 'agent', key: 'release-reviewer', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
+    const u = await boxA.markets.undoTurn(boxA.market, 'release-helper', p1.before ?? null, [op2, op1], boxA.home);
+    assert.equal(u.stopped, undefined);
+    const sk = (await skillKind.open(boxA.share)).library.items['changelog-check'];
+    const ag = (await agentKind.open(boxA.share)).library.items['release-reviewer'];
+    assert.equal(sk?.except.includes('claude-cli'), false, 'first alone op restored keep-out via placedBack');
+    assert.equal(ag?.except.includes('claude-cli'), false, 'second alone op restored keep-out via placedBack');
+  } finally { await boxA.cleanup(); }
+
+  // (b) Sibling removal failure -> Undo the rest retry preserves completed sibling's keep-out restoration and sync never re-writes it.
+  const boxB = await takeApartHome({ withRecord: true });
+  try {
+    const before = entryOf((await readPluginRecord(boxB.home)).record, boxB.market, 'release-helper')!;
+    const rmRes = await boxB.markets.turn(boxB.market, 'release-helper', 'uninstall', 'claude-cli', boxB.home);
+    const p1 = await boxB.markets.turn(boxB.market, 'release-helper', 'let-in', 'claude-cli', boxB.home, { kind: 'skill', key: 'changelog-check' });
+    const p2 = await boxB.markets.turn(boxB.market, 'release-helper', 'let-in', 'claude-cli', boxB.home, { kind: 'agent', key: 'release-reviewer' });
+    const op2: PluginOp = { ...p2.back![0]!, items: [{ kind: 'agent', key: 'release-reviewer', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
+    const op1: PluginOp = { ...p1.back![0]!, items: [{ kind: 'skill', key: 'changelog-check', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
+    const fullBack: PluginOp[] = [op2, op1, ...rmRes.back!];
+    // Lock ~/.claude/skills read-only so op2 (agent) succeeds while op1 (skill) fails removal.
+    const partial = await withLock(join(boxB.home, '.claude/skills'), 'dir-readonly', () => boxB.markets.undoTurn(boxB.market, 'release-helper', before, fullBack, boxB.home));
+    const left = notUndone(fullBack, partial.done);
+    assert.deepEqual(left.map(o => [o.action, o.items?.map(i => i.key)]), [['items-back', ['changelog-check']], ['install', undefined]], 'Undo the rest retains failed skill removal AND unrun install');
+    // Completed sibling (agent) already has its keep-out restored AND is stripped from alone so a sync pass never re-writes it.
+    assert.equal((await agentKind.open(boxB.share)).library.items['release-reviewer']?.except.includes('claude-cli'), false);
+    await homePass(boxB.share, boxB.tools, true);
+    assert.equal(await stat(join(boxB.home, '.claude/agents/release-reviewer.md')).then(() => true, () => false), false, 'sync between Undo and retry never re-wrote already-removed sibling');
+    // Now retry Undo the rest.
+    const retried = await boxB.markets.undoTurn(boxB.market, 'release-helper', before, left, boxB.home);
+    assert.equal(retried.stopped, undefined);
+    assert.deepEqual(notUndone(left, retried.done), [], 'retry settled everything');
+    assert.equal((await skillKind.open(boxB.share)).library.items['changelog-check']?.except.includes('claude-cli'), false);
+    assert.equal((await agentKind.open(boxB.share)).library.items['release-reviewer']?.except.includes('claude-cli'), false);
+  } finally { await boxB.cleanup(); }
+
+  // (c) Reinstall failure -> Undo the rest retry preserves keep-outs, clears alone so sync never re-writes, and retry finishes reinstall.
+  const boxC = await takeApartHome({ withRecord: true });
+  try {
+    const taken = await boxC.markets.turn(boxC.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxC.home, { kind: 'skill', key: 'release-notes' });
+    await put(join(boxC.home, 'fail-install'), '1');
+    const partial = await boxC.markets.undoTurn(boxC.market, 'release-helper', taken.before ?? null, taken.back ?? [], boxC.home);
+    const left = notUndone(taken.back ?? [], partial.done);
+    assert.deepEqual(left.map(o => o.action), ['install'], 'only failed install remains for Undo the rest');
+    const midRec = entryOf((await readPluginRecord(boxC.home)).record, boxC.market, 'release-helper');
+    assert.equal(midRec?.alone?.['claude-cli'], undefined, 'alone marks cleared after items removed so sync will not re-write');
+    await homePass(boxC.share, boxC.tools, true);
+    assert.equal(await stat(join(boxC.home, '.claude/skills/changelog-check')).then(() => true, () => false), false, 'sync before retry did not re-write removed skill');
+    await rm(join(boxC.home, 'fail-install'));
+    const retried = await boxC.markets.undoTurn(boxC.market, 'release-helper', taken.before ?? null, left, boxC.home);
+    assert.equal(retried.stopped, undefined);
+    assert.deepEqual(notUndone(left, retried.done), []);
+    assert.equal(JSON.parse(await readFile(join(boxC.home, '.claude/settings.json'), 'utf8')).enabledPlugins?.['release-helper@team'], true);
+  } finally { await boxC.cleanup(); }
+
+  // (d) Hand-edited placed copy in Claude Code preserved untouched on Undo while plugin reinstalls whole.
+  const boxD = await takeApartHome({ withRecord: true });
+  try {
+    const taken = await boxD.markets.turn(boxD.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxD.home, { kind: 'skill', key: 'release-notes' });
+    const editedBody = '---\nname: changelog-check\ndescription: Checks changelog.\n---\nHand-edited by user!\n';
+    await put(join(boxD.home, '.claude/skills/changelog-check/SKILL.md'), editedBody);
+    const undone = await boxD.markets.undoTurn(boxD.market, 'release-helper', taken.before ?? null, taken.back ?? [], boxD.home);
+    assert.equal(undone.stopped, undefined);
+    assert.equal(await readFile(join(boxD.home, '.claude/skills/changelog-check/SKILL.md'), 'utf8'), editedBody, 'hand-edited copy preserved untouched');
+    assert.equal(await stat(join(boxD.home, '.claude/agents/release-reviewer.md')).then(() => true, () => false), false, 'unedited sibling removed cleanly');
+    assert.deepEqual(notUndone(taken.back ?? [], undone.done), [], 'held edited copy is settled (no infinite Undo the rest)');
+    assert.equal(JSON.parse(await readFile(join(boxD.home, '.claude/settings.json'), 'utf8')).enabledPlugins?.['release-helper@team'], true, 'plugin reinstalled');
+  } finally { await boxD.cleanup(); }
+
+  // (e) 55-skill plugin take-apart + IPC undo-turn stays under the 50-step IPC cap.
+  const boxE = await takeApartHome({ withRecord: true, extraSkills: 55 });
+  try {
+    const taken = await boxE.markets.turn(boxE.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxE.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(taken.stopped, undefined);
+    assert.ok((taken.back?.length ?? 99) <= 50, `back length ${taken.back?.length} stays within IPC 50-step cap`);
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { ...boxE.host, writeAccess: async () => ({ allowed: false, reason: 'Preview only here.' }) });
+    const ipcUndo = await handlers.get('plugins:undo-turn')!(boxE.market, 'release-helper', taken.before ?? null, taken.back ?? [], boxE.home) as { stopped?: string };
+    assert.equal(ipcUndo.stopped, 'Preview only here.', '55-skill take-apart Undo accepted by IPC');
+    const undone = await boxE.markets.undoTurn(boxE.market, 'release-helper', taken.before ?? null, taken.back ?? [], boxE.home);
+    assert.equal(undone.stopped, undefined, '55-skill take-apart Undo succeeded');
+    assert.deepEqual(await treeBytes(join(boxE.home, '.claude/skills')), {}, 'all 56 placed skills removed on Undo');
+  } finally { await boxE.cleanup(); }
+});
+
+test('W22 take-apart (Test 3): every preflight refusal leaves every file and record byte-for-byte untouched, and failed uninstall restores plugins.json', { skip: process.platform === 'win32' }, async () => {
+  // IPC & direct malformed requests: non-claude tool, missing only, non-skill only, non-canonical key -> refused without creating plugins.json.
+  const box = await takeApartHome({ withRecord: false });
+  try {
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { ...box.host, writeAccess: async () => ({ allowed: false, reason: 'Preview only here.' }) });
+    const before = await treeBytes(box.home);
+    const ipcValid = await handlers.get('plugins:turn')!(box.market, 'release-helper', 'take-apart', 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' }) as PluginTurnResult;
+    assert.equal(ipcValid.stopped, 'Preview only here.', 'IPC accepts well-formed take-apart');
+    for (const [tool, only] of [
+      ['copilot-cli', { kind: 'skill', key: 'release-notes' }],
+      ['pi-cli', { kind: 'skill', key: 'release-notes' }],
+      [null, { kind: 'skill', key: 'release-notes' }],
+      ['claude-cli', undefined],
+      ['claude-cli', { kind: 'agent', key: 'release-reviewer' }],
+      ['claude-cli', { kind: 'mcp', key: 'release-api' }],
+      ['claude-cli', { kind: 'skill', key: 'Release-Notes' }],
+      ['claude-cli', { kind: 'skill', key: '' }],
+    ] as const) {
+      const ipc = await handlers.get('plugins:turn')!(box.market, 'release-helper', 'take-apart', tool, box.home, only) as PluginTurnResult;
+      assert.equal(ipc.stopped, 'That request was malformed, so nothing ran.', `IPC refused ${JSON.stringify([tool, only])}`);
+      const direct = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, (tool ?? undefined) as HarnessId | undefined, box.home, only as { kind: 'skill'; key: string } | undefined);
+      assert.equal(direct.stopped, 'That request was malformed, so nothing ran.', `direct refused ${JSON.stringify([tool, only])}`);
+    }
+    assert.deepEqual(await treeBytes(box.home), before, 'zero files or plugins.json created on malformed calls');
+
+    // Keep absent from offered files.
+    const noKeep = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'missing-skill' });
+    assert.ok(noKeep.stopped, 'missing target skill refused');
+    assert.deepEqual(await treeBytes(box.home), before, 'no plugins.json created on missing target refusal');
+
+    // Target skill already loads standalone in Claude Code -> refused, byte-for-byte untouched.
+    await put(join(box.home, '.claude/skills/release-notes/SKILL.md'), '---\nname: release-notes\ndescription: Mine.\n---\nMine.\n');
+    const beforeStandalone = await treeBytes(box.home);
+    const standaloneRefusal = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.match(standaloneRefusal.stopped ?? '', /already has its own copy|Nothing was changed/);
+    assert.deepEqual(await treeBytes(box.home), beforeStandalone);
+    await rm(join(box.home, '.claude/skills/release-notes'), { recursive: true });
+
+    // Installed but Off in Claude Code -> refused.
+    await put(join(box.home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'release-helper@team': false } }));
+    const beforeOff = await treeBytes(box.home);
+    assert.ok((await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' })).stopped);
+    assert.deepEqual(await treeBytes(box.home), beforeOff);
+    await put(join(box.home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'release-helper@team': true } }));
+
+    // Unreadable Claude Code plugin record -> refused.
+    const origInst = await readFile(join(box.home, '.claude/plugins/installed_plugins.json'), 'utf8');
+    await put(join(box.home, '.claude/plugins/installed_plugins.json'), '{ broken');
+    const beforeBroken = await treeBytes(box.home);
+    assert.ok((await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' })).stopped);
+    assert.deepEqual(await treeBytes(box.home), beforeBroken);
+
+    // Not installed in Claude Code -> refused.
+    await put(join(box.home, '.claude/plugins/installed_plugins.json'), JSON.stringify({ version: 2, plugins: {} }));
+    const beforeNotInst = await treeBytes(box.home);
+    assert.ok((await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' })).stopped);
+    assert.deepEqual(await treeBytes(box.home), beforeNotInst);
+    await put(join(box.home, '.claude/plugins/installed_plugins.json'), origInst);
+
+    // Zero eligible siblings (equal-content personal Library copy for changelog-check + personal copies for agent and MCP) -> refused!
+    await put(join(box.home, '.claude/skills/changelog-check/SKILL.md'), await readFile(join(box.pluginDir, 'skills/changelog-check/SKILL.md'), 'utf8'));
+    await applySkills(box.share, box.tools, [{ key: 'changelog-check', on: true, except: [] }]);
+    await put(join(box.home, '.claude/agents/release-reviewer.md'), '---\nname: release-reviewer\ndescription: Mine.\n---\nMine.\n');
+    await put(join(box.home, '.claude.json'), JSON.stringify({ mcpServers: { 'release-api': { command: 'mine' } } }));
+    const beforeZero = await treeBytes(box.home);
+    const zeroRefusal = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.match(zeroRefusal.stopped ?? '', /no other parts|Nothing was changed/);
+    assert.deepEqual(await treeBytes(box.home), beforeZero, 'zero eligible siblings (incl. equal-content personal Library copy) leaves everything untouched');
+
+    // cantInstallAgain (plugin dropped from marketplace) -> refused.
+    await rm(join(box.home, '.claude/agents/release-reviewer.md'));
+    const origMkt = await readFile(join(box.market, '.claude-plugin/marketplace.json'), 'utf8');
+    await put(join(box.market, '.claude-plugin/marketplace.json'), JSON.stringify({ name: 'team', plugins: [] }));
+    const beforeGone = await treeBytes(box.home);
+    assert.ok((await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' })).stopped);
+    assert.deepEqual(await treeBytes(box.home), beforeGone);
+    await put(join(box.market, '.claude-plugin/marketplace.json'), origMkt);
+  } finally { await box.cleanup(); }
+
+  // Failed uninstall restores plugins.json and returns back: [].
+  const boxFail = await takeApartHome({ withRecord: true });
+  try {
+    const beforeRec = await readFile(join(boxFail.home, '.central-knot/plugins.json'), 'utf8');
+    await put(join(boxFail.home, 'fail-uninstall'), '1');
+    const failed = await boxFail.markets.turn(boxFail.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxFail.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(failed.done.some(s => s.action === 'remove' && s.report.outcome === 'failed'), true, 'uninstall failure reported');
+    assert.deepEqual(failed.back, [], 'no Undo steps on failed uninstall');
+    assert.equal(await readFile(join(boxFail.home, '.central-knot/plugins.json'), 'utf8'), beforeRec, 'plugins.json restored after failed uninstall');
+  } finally { await boxFail.cleanup(); }
+});
+
+test('W22 take-apart (Test 4): placement failure in unwritable folder lets siblings land, reports failure, and accumulated Undo puts back everything done', { skip: lockSkip || process.platform === 'win32' }, async () => {
+  const box = await takeApartHome({ withRecord: true });
+  try {
+    await mkdir(join(box.home, '.claude/agents'), { recursive: true });
+    const beforeSkills = await treeBytes(join(box.home, '.claude/skills'));
+    const beforeRecord = await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
+    const taken = await withLock(join(box.home, '.claude/agents'), 'dir-readonly', () =>
+      box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' }));
+    // Skill and plain MCP server landed; agent failed.
+    assert.equal(await stat(join(box.home, '.claude/skills/changelog-check/SKILL.md')).then(() => true, () => false), true, 'skill landed');
+    assert.ok(JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8')).mcpServers['release-api'], 'MCP server landed');
+    const agentStep = taken.done.find(s => s.part?.kind === 'agent' && s.part.name === 'release-reviewer');
+    assert.ok(agentStep && agentStep.report.outcome !== 'installed', 'agent failure named in done');
+    assert.ok((taken.back?.length ?? 0) >= 2, 'accumulated Undo holds both placed copies and plugin reinstall');
+    // Undo puts back everything done.
+    const undone = await box.markets.undoTurn(box.market, 'release-helper', taken.before ?? null, taken.back ?? [], box.home);
+    assert.equal(undone.stopped, undefined);
+    assert.deepEqual(await treeBytes(join(box.home, '.claude/skills')), beforeSkills);
+    assert.equal(JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8')).mcpServers['release-api'], undefined);
+    assert.equal(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), beforeRecord);
+    assert.equal(JSON.parse(await readFile(join(box.home, '.claude/settings.json'), 'utf8')).enabledPlugins?.['release-helper@team'], true);
+  } finally { await box.cleanup(); }
+});
+
+test('W22 take-apart (Test 5): later box Install (let-in) reinstalls plugin, removes Central Knot’s placed copies, clears alone marks, leaves no duplicates, and keeps Library items', { skip: process.platform === 'win32' }, async () => {
+  const box = await takeApartHome({ withRecord: true });
+  try {
+    const taken = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(taken.stopped, undefined);
+    const installed = await box.markets.turn(box.market, 'release-helper', 'let-in', 'claude-cli', box.home);
+    assert.equal(installed.stopped, undefined);
+    assert.equal(installed.done.some(s => s.action === 'install' && s.report.outcome === 'installed'), true);
+    // Placed copies removed from Claude Code folders & .claude.json; no duplicate loads.
+    assert.equal(await stat(join(box.home, '.claude/skills/changelog-check')).then(() => true, () => false), false);
+    assert.equal(await stat(join(box.home, '.claude/agents/release-reviewer.md')).then(() => true, () => false), false);
+    assert.equal(JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8')).mcpServers['release-api'], undefined);
+    // alone marks cleared; Library items stay.
+    const entry = entryOf((await readPluginRecord(box.home)).record, box.market, 'release-helper');
+    assert.equal(entry?.alone?.['claude-cli'], undefined, 'alone marks cleared');
+    assert.ok((await skillKind.open(box.share)).library.items['changelog-check'], 'Library skill stays');
+    assert.ok((await agentKind.open(box.share)).library.items['release-reviewer'], 'Library agent stays');
+    assert.ok((await serverKind.open(box.share)).library.items['release-api'], 'Library MCP server stays');
+  } finally { await box.cleanup(); }
+});
+
+test('W22 take-apart: History Undo of one placed part removes only that copy, and a seeded 240-step random walk preserves content, byte-exact Undo and zero duplicate loads', { skip: process.platform === 'win32' }, async () => {
+  // Part A: History Undo of one placed part after take-apart removes only that part in Claude Code.
+  const boxH = await takeApartHome({ withRecord: true });
+  try {
+    const beforeH = (await readHistory(boxH.share)).length;
+    const taken = await boxH.markets.turn(boxH.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxH.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(taken.stopped, undefined);
+    const skillEntry = (await readHistory(boxH.share)).slice(beforeH).find(e => e.kind === 'on' && e.of === 'skill' && e.item === 'changelog-check');
+    assert.ok(skillEntry, 'History recorded changelog-check placement');
+    await restoreSkill(boxH.share, boxH.tools, skillEntry.id);
+    assert.equal(await stat(join(boxH.home, '.claude/skills/changelog-check')).then(() => true, () => false), false, 'History Undo took changelog-check out of Claude Code');
+    assert.equal(await stat(join(boxH.home, '.claude/agents/release-reviewer.md')).then(() => true, () => false), true, 'sibling agent stayed in Claude Code');
+    assert.ok(JSON.parse(await readFile(join(boxH.home, '.claude.json'), 'utf8')).mcpServers['release-api'], 'sibling MCP server stayed in Claude Code');
+  } finally { await boxH.cleanup(); }
+
+  // Part B: Seeded 240-step random walk (seeds 20261206 and 42424242, 120 steps each).
+  const seeds = [20261206, 42424242];
+  const counts: Record<string, number> = {};
+  const count = (op: string) => { counts[op] = (counts[op] ?? 0) + 1; };
+
+  for (const seed of seeds) {
+    let rng = seed >>> 0;
+    const next = () => { rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0; return rng / 0x100000000; };
+    const pick = <T,>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!;
+    const box = await takeApartHome({ withRecord: true });
+    try {
+      let syncOn = false;
+      let editSeq = 0;
+      const observedMarkers = new Set<string>();
+      const unsyncedEdits = new Map<string, string>();
+      let pendingUndo: {
+        result: PluginTurnResult;
+        skills: Record<string, string>;
+        agents: Record<string, string>;
+        claudeJson: unknown;
+        record: string;
+        dirty: boolean;
+      } | undefined;
+      const allParts = [
+        { kind: 'skill' as const, key: 'release-notes' },
+        { kind: 'skill' as const, key: 'changelog-check' },
+        { kind: 'agent' as const, key: 'release-reviewer' },
+        { kind: 'mcp' as const, key: 'release-api' },
+      ];
+      const diskPathFor = (part: typeof allParts[number]) =>
+        part.kind === 'skill' ? join(box.home, '.claude/skills', part.key, 'SKILL.md')
+          : part.kind === 'agent' ? join(box.home, '.claude/agents', `${part.key}.md`) : undefined;
+
+      for (let step = 0; step < 120; step++) {
+        const roll = next();
+        const op = pendingUndo && roll < 0.20 ? 'undo-take-apart'
+          : roll < 0.36 ? 'take-apart'
+          : roll < 0.48 ? 'box-install'
+          : roll < 0.56 ? 'plugin-off'
+          : roll < 0.64 ? 'plugin-on'
+          : roll < 0.72 ? 'put-only'
+          : roll < 0.78 ? 'part-switch-off'
+          : roll < 0.84 ? 'part-switch-on'
+          : roll < 0.90 ? 'refresh'
+          : roll < 0.94 ? 'toggle-sync'
+          : roll < 0.97 ? 'hand-edit'
+          : 'hand-delete';
+        count(op);
+
+        if (op === 'take-apart') {
+          const target = pick(['release-notes', 'changelog-check'] as const);
+          const skills = await treeBytes(join(box.home, '.claude/skills'));
+          const agents = await treeBytes(join(box.home, '.claude/agents'));
+          const claudeJson = JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8'));
+          const record = await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
+          const res = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: target });
+          if (!res.stopped && res.back?.length) pendingUndo = { result: res, skills, agents, claudeJson, record, dirty: false };
+        } else if (op === 'undo-take-apart' && pendingUndo) {
+          const snap = pendingUndo;
+          pendingUndo = undefined;
+          const u = await box.markets.undoTurn(box.market, 'release-helper', snap.result.before ?? null, snap.result.back ?? [], box.home);
+          assert.equal(u.stopped, undefined, `seed=${seed} step=${step} undo stopped: ${u.stopped}`);
+          if (!snap.dirty) {
+            assert.deepEqual(await treeBytes(join(box.home, '.claude/skills')), snap.skills, `seed=${seed} step=${step} skills restored byte-for-byte`);
+            assert.deepEqual(await treeBytes(join(box.home, '.claude/agents')), snap.agents, `seed=${seed} step=${step} agents restored byte-for-byte`);
+            assert.deepEqual(JSON.parse(await readFile(join(box.home, '.claude.json'), 'utf8')), snap.claudeJson, `seed=${seed} step=${step} .claude.json restored`);
+            assert.equal(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), snap.record, `seed=${seed} step=${step} plugins.json restored`);
+          }
+        } else if (op === 'box-install') {
+          await box.markets.turn(box.market, 'release-helper', 'let-in', 'claude-cli', box.home);
+          pendingUndo = undefined;
+        } else if (op === 'plugin-off') {
+          await box.markets.turn(box.market, 'release-helper', 'off', undefined, box.home);
+          pendingUndo = undefined;
+        } else if (op === 'plugin-on') {
+          await box.markets.turn(box.market, 'release-helper', 'on', undefined, box.home);
+          pendingUndo = undefined;
+        } else if (op === 'put-only') {
+          const part = pick(allParts);
+          await box.markets.turn(box.market, 'release-helper', 'let-in', 'claude-cli', box.home, part);
+          if (pendingUndo) pendingUndo.dirty = true;
+        } else if (op === 'part-switch-off' || op === 'part-switch-on') {
+          const part = pick(allParts);
+          const kindDef = part.kind === 'skill' ? skillKind : part.kind === 'agent' ? agentKind : serverKind;
+          const item = (await kindDef.open(box.share)).library.items[part.key];
+          if (item && !item.deleted) {
+            const wantOn = op === 'part-switch-on';
+            const nextExcept = wantOn ? item.except.filter(t => t !== 'claude-cli') : [...new Set([...item.except, 'claude-cli' as const])];
+            const change = { key: part.key, on: wantOn ? true : item.on, except: nextExcept };
+            if (part.kind === 'skill') await applySkills(box.share, box.tools, [change]);
+            else if (part.kind === 'agent') await applyAgents(box.share, box.tools, [change]);
+            else await applyServers(box.share, box.tools, [change]);
+            if (pendingUndo) pendingUndo.dirty = true;
+          }
+        } else if (op === 'refresh') {
+          await box.markets.view();
+          await homePass(box.share, box.tools, syncOn);
+        } else if (op === 'toggle-sync') {
+          syncOn = !syncOn;
+          if (syncOn) await homePass(box.share, box.tools, true);
+        } else if (op === 'hand-edit') {
+          const candidates = allParts.filter(p => p.kind !== 'mcp');
+          for (const part of candidates) {
+            const p = diskPathFor(part)!;
+            if (await stat(p).then(() => true, () => false)) {
+              const marker = `hand-edit-${seed}-${++editSeq}`;
+              const body = `---\nname: ${part.key}\ndescription: Edited.\n---\n${marker}\n`;
+              await put(p, body);
+              unsyncedEdits.set(p, marker);
+              if (pendingUndo) pendingUndo.dirty = true;
+              if (syncOn) await homePass(box.share, box.tools, true);
+              break;
+            }
+          }
+        } else if (op === 'hand-delete') {
+          for (const part of allParts.filter(p => p.kind !== 'mcp')) {
+            const p = diskPathFor(part)!;
+            if (await stat(p).then(() => true, () => false)) {
+              await rm(part.kind === 'skill' ? dirname(p) : p, { recursive: true, force: true });
+              unsyncedEdits.delete(p);
+              if (pendingUndo) pendingUndo.dirty = true;
+              if (syncOn) await homePass(box.share, box.tools, true);
+              break;
+            }
+          }
+        }
+
+        // Invariant 1: No Central Knot-owned copy sits beside an installed & enabled plugin in Claude Code once settled.
+        if (syncOn) await homePass(box.share, box.tools, true);
+        const instJson = JSON.parse(await readFile(join(box.home, '.claude/plugins/installed_plugins.json'), 'utf8'));
+        const setJson = JSON.parse(await readFile(join(box.home, '.claude/settings.json'), 'utf8'));
+        const pluginActive = !!instJson.plugins?.['release-helper@team']?.length && setJson.enabledPlugins?.['release-helper@team'] !== false;
+        const entry = entryOf((await readPluginRecord(box.home)).record, box.market, 'release-helper');
+        if (pluginActive && entry) {
+          for (const [kindDef, part] of [[skillKind, 'release-notes'], [skillKind, 'changelog-check'], [agentKind, 'release-reviewer'], [serverKind, 'release-api']] as const) {
+            const libItem = (await kindDef.open(box.share)).library.items[part];
+            if (libItem && !libItem.deleted && libItem.source === entry.id) {
+              assert.equal(libItem.applied['claude-cli'], undefined, `seed=${seed} step=${step} (${op}): no CK-owned ${part} applied beside active plugin`);
+            }
+          }
+        }
+
+        // Invariant 2: Every hand-edited content string (both unsynced on disk and every version Central Knot has ever stored) is never lost without a click way back.
+        if (observedMarkers.size || unsyncedEdits.size) {
+          const allStored = Object.values(await treeBytes(join(box.home, '.central-knot/items'))).join('\n');
+          for (const [path, marker] of [...unsyncedEdits]) {
+            const onDisk = await readFile(path, 'utf8').catch(() => '');
+            if (allStored.includes(marker)) { observedMarkers.add(marker); unsyncedEdits.delete(path); }
+            else assert.ok(onDisk.includes(marker), `seed=${seed} step=${step} (${op}): unsynced hand-edit ${marker} must stay on disk or be kept as a version`);
+          }
+          for (const marker of observedMarkers) {
+            assert.ok(allStored.includes(marker), `seed=${seed} step=${step} (${op}): observed hand-edit ${marker} stays in Central Knot versions`);
+          }
+        }
+      }
+    } finally { await box.cleanup(); }
+  }
+  assert.ok((counts['take-apart'] ?? 0) >= 15 && (counts['undo-take-apart'] ?? 0) >= 5 && (counts['box-install'] ?? 0) >= 10, `walk mix covered all ops: ${JSON.stringify(counts)}`);
 });

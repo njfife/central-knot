@@ -27,7 +27,7 @@ import { pluginItems, wasRead, type PluginKindRead } from './atlink.ts';
 import type { PluginFiles } from './catalogdetail.ts';
 import { keptBack } from './clickplan.ts';
 import { aloneId, aloneIn, earlierRootName, fromLinkSinceTakeIn, itemKey, linkedTo, sourceAnswers, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
-import { copiesOf, dropFreshItems, firstPlacedOut, lookFor, restoreAll, takeHeld, unseenIn, type KindLibrary, type SourceRead } from './librarypass.ts';
+import { copiesOf, dropFreshItems, firstPlacedOut, lookFor, restoreAll, takeHeld, unseenIn, type KindLibrary, type Look, type Seen, type SourceRead } from './librarypass.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import { pluginItemId, pluginItemKey } from './profileplan.ts';
@@ -270,7 +270,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     return !linked.length || passed(kind.kind.kind, await kind.apply(ctx, tools, clicks, { only: new Set(), writeIn }));
   };
   // Put only (onlyRun) stops before it changes anything where its tool has a copy of its own of the item: it never lands there.
-  const found = only && 'into' in ask ? await onlyThere(ctx, tools, only, ask.into[0]!) : undefined, blocked = !!found?.own;
+  const found = only && 'into' in ask ? await onlyThere(ctx, tools, only, ask.into[0]!, entry.id) : undefined, blocked = !!found?.own;
   const stopKind = (kind: ItemKind, stopped: string) => passed(kind, { stopped, results: [], writes: 0, reloads: [], notices: [], settling: false });
   if (only && !blocked) {
     const preProblem = preProblems.get(only.kind);
@@ -322,8 +322,8 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const madeOut = (tool: HarnessId) => (item: LibraryItem, kind: ItemKind) => item.except.includes(tool) && made.has(`${kind}:${item.name}`);
   const outs = (tool: HarnessId) => outsIn(tool, lines, after, madeOut(tool), heldByShared(looks, tool));
   const why = (tool: HarnessId) => files.problem ?? notInWhy(tool, entry.plugin, outs(tool)).join(' ');
-  // Put only: whether its one item is on in the tool (his of the same content counts, as for the box), and if not, why that item isn't.
-  const landed = (tool: HarnessId) => !!only && onThere(looks, [...after, ...alike].filter(each => isOnly(only, each)), tool) > 0;
+  // Put only: whether its one item is on in the tool (his of the same content counts for items-only tools, never for plugin tools' `alone` marks), and if not, why that item isn't.
+  const landed = (tool: HarnessId) => !!only && onThere(looks, (takesPlugins(tool) ? after : [...after, ...alike]).filter(each => isOnly(only, each)), tool) > 0;
   const onlyWhy = (tool: HarnessId) => {
     const mine = blocked ? [{ key: only!.key, name: onlyName(read, only!), kind: only!.kind, out: 'own' as const }] : outs(tool).filter(out => isOnly(only!, { kind: out.kind, item: out }));
     return mine.length ? notInWhy(tool, entry.plugin, mine).join(' ') : `${onlyName(read, only!)} isn’t on in ${toolNames[tool]}.`;
@@ -354,13 +354,21 @@ const onlyName = (reads: SourceRead<unknown>[], only: Pick<YourName, 'kind' | 'k
 /** Whether `tool` has a copy of its own of an item (Central Knot never applied it there; `item`: its record, if it has one), as its look (`disk`) found it. */
 const ownCopy = (disk: Map<string, Partial<Record<HarnessId, unknown>>> | undefined, key: string, tool: HarnessId, item?: Pick<LibraryItem, 'applied'>) =>
   !!disk?.get(key)?.[tool] && item?.applied[tool] === undefined;
+/** Whether `tool` already has a standalone copy of `key` on disk (own folder or outside link/shared folder). */
+export const hasStandaloneCopy = (look: Pick<Look<unknown, Seen>, 'disk'>, key: string, tool: HarnessId): boolean =>
+  !!look.disk.byKey.get(key)?.[tool] || !!look.disk.outside?.get(key)?.[tool];
+/** Whether `tool` already holds a personal or other-source copy of `key` on disk (including an equal-content `alike` Library item). */
+export function hasPersonalCopy(look: Pick<Look<unknown, Seen>, 'disk' | 'library'>, key: string, tool: HarnessId, entryId?: string): boolean {
+  const item = look.library.items[key], inLib = item && !item.deleted ? item : undefined;
+  return ownCopy(look.disk.byKey, key, tool, inLib) || (!!look.disk.byKey.get(key)?.[tool] && !!inLib && (!inLib.source || inLib.source !== entryId));
+}
 /**
  * What `tool` has of Put only's item, asked before anything is changed: any copy (`there`), and whether it is a copy of its own,
  * which Put only never writes over (`own`).
  */
-async function onlyThere(context: ShareContext, tools: HarnessId[], only: Pick<YourName, 'kind' | 'key'>, tool: HarnessId) {
+async function onlyThere(context: ShareContext, tools: HarnessId[], only: Pick<YourName, 'kind' | 'key'>, tool: HarnessId, entryId?: string) {
   const { look } = await lookFor(sourceKinds().find(each => each.kind.kind === only.kind)!.kind, context, tools);
-  return { there: !!look.disk.byKey.get(only.key)?.[tool], own: ownCopy(look.disk.byKey, only.key, tool, look.library.items[only.key]) };
+  return { there: !!look.disk.byKey.get(only.key)?.[tool], own: takesPlugins(tool) ? hasPersonalCopy(look, only.key, tool, entryId) : ownCopy(look.disk.byKey, only.key, tool, look.library.items[only.key]) };
 }
 
 /**
@@ -564,7 +572,7 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
     const kept = [...said('held'), ...(mine?.kept ?? [])];
     const outcome = failed.length ? 'failed' : kept.length ? 'held' : has ? 'installed' : 'uninstalled';
     const message = [...failed, ...kept].join(' ') || `Its items are as they were in ${toolNames[tool]}.`;
-    return { ...op, tool, report: { tool, outcome, message, runs: [], changed, ...(reloads.length ? { reloads } : {}) } };
+    return { ...op, ...(states.length ? { items: states } : {}), ...(writeIn ? { writeIn } : {}), tool, report: { tool, outcome, message, runs: [], changed, ...(reloads.length ? { reloads } : {}) } };
   });
   return ran(done, results);
 }
@@ -703,7 +711,7 @@ export async function placedBack(context: ShareContext, id: string, states: Item
     if (!mine.length) continue;
     const { library, problem } = await kind.kind.open(context, true);
     if (problem) continue;
-    const back = mine.filter(state => { const item = library.items[state.key]; return !!item && !item.deleted && item.source === id && item.except.includes(tool); });
+    const back = mine.filter(state => { const item = library.items[state.key]; return !!item && !item.deleted && item.source === id && item.applied[tool] === undefined && item.except.includes(tool); });
     for (const state of back) library.items[state.key]!.except = [...state.except];
     if (back.length) await kind.kind.save(context.home, library);
   }

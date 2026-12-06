@@ -55,16 +55,16 @@ import { aloneId, aloneTools, itemKey, listed, wantedIn, type ItemKind, type Lib
 import { fileButton, filePanel, itemFile, keepOpenFile, namesMarked, setFile, settleFileBox, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
 import { keptBack } from './clickplan.ts';
 import { addedUndo, entriesNow } from './historyactions.ts';
-import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, MarketplaceView, PluginItemNotice, PluginTextView, SearchHit, SyncGate, SyncNotice } from './types.ts';
+import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, MarketplaceView, OfferedPart, PartRef, PluginDetail, PluginItemNotice, PluginTextView, SearchHit, SyncGate, SyncNotice } from './types.ts';
 import type { HarnessId, InstalledPlugin, PartKind, TakenInNotice, UsageReading } from './types.ts';
-import { linkLabel, pluginMarketOf, pluginOf } from './sourcelink.ts';
+import { linkLabel, pluginLink, pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
-import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readPluginDetail, resultKey, resultOn, shownDetail, turnFromLine, viewCurrent, wantView, type LineAim, type PluginTarget, type RowOpening } from './pluginstate.ts';
+import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readAgainNow, readPluginDetail, resultKey, resultOn, shownDetail, turnFromLine, viewCurrent, wantView, type LineAim, type PluginTarget, type RowOpening } from './pluginstate.ts';
 import { boxLook, pluginTitle, uninstallControl } from './pluginparts.ts';
-import { lineControl, placesAloneAfterUninstall, type LineControl, type LineFacts } from './pluginline.ts';
+import { lineControl, placesAloneAfterUninstall, stoppedPartsWords, takeApartAsk, takeApartPlan, type LineControl, type LineFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, ownSwitch, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
-import { cantInstallAgain, copyOff, inUseIn, itemsAllIn, loadsKind, noSingleSwitch, pageOfPart, partOfPage, partWords, stateOf, waitsToMove } from './pluginstatus.ts';
+import { cantInstallAgain, copyOff, inUseIn, itemsAllIn, loadsKind, noSingleSwitch, pageOfPart, partOfPage, partWords, stateOf, uninstallFacts, waitsToMove } from './pluginstatus.ts';
 import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
@@ -214,24 +214,26 @@ const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?
 function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t?: Table, inFiles = false) {
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
   const readsFrom = facts.kind === 'skill' ? state.home?.skills.readsFrom ?? {} : {}, readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === facts.tool);
-  const name = nameOf(row);
+  const name = nameOf(row), key = libraryKeyOf(row);
   const target: PluginTarget = { plugin: facts.plugin, marketName: facts.marketName, source: facts.source ?? (isPluginRow(row) ? pluginRowSource(row, facts.tool) : facts.through?.install.source) };
   const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool, target, shownRow(t, row, inFiles));
-  const aim = (act: LineAim['act'], only?: LineAim['only']): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
-    item: { kind: facts.kind, name }, ...(facts.yours?.length ? { yours: facts.yours } : {}), ...(only ? { only } : {}) });
+  const aim = (act: LineAim['act'], only?: LineAim['only'], stoppedParts?: string): LineAim => ({ home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
+    item: { kind: facts.kind, name }, ...(facts.yours?.length ? { yours: facts.yours } : {}), ...(only ? { only } : {}), ...(stoppedParts ? { stoppedParts } : {}) });
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
-  const [uninstall, question] = lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall')), t);
+  const [uninstall, uninstallQuestion] = lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall')), t);
   const entry = facts.entry, listedPlugin = entry?.plugins.find(each => each.name === facts.plugin);
   const toolState = entry && stateOf(entry, facts.plugin, facts.tool);
   const exactListing = viewCurrent() && !!entry && !!listedPlugin && !entry.stale && !entry.problem
     && !cantInstallAgain(entry, facts.plugin) && !waitsToMove(entry, facts.plugin)
     && !!toolState && toolState.state === 'installed' && !toolState.directory;
-  const uninstallOffered = exactListing && ((!!uninstall && !uninstall.hasAttribute('disabled')) || !!question);
+  const uninstallOffered = exactListing && ((!!uninstall && !uninstall.hasAttribute('disabled')) || !!uninstallQuestion);
   const rowSurvivesUninstall = isPluginRow(row)
     ? Object.keys(row.copies).some(other => other !== facts.tool)
     : !!inLibrary(itemOf(row)) && pluginOf(row.fromSource?.link ?? '') === facts.plugin && pluginMarketOf(row.fromSource?.link ?? '') === facts.marketName;
   let offeredItems: LineFacts['offeredItems'];
-  if (uninstallOffered && rowSurvivesUninstall && facts.tool === 'claude-cli' && facts.kind === 'skill' && facts.through
+  let detail: PluginDetail | undefined;
+  const mayTakeApartHere = !t?.tool || t.tool === 'claude-cli';
+  if (uninstallOffered && (rowSurvivesUninstall || mayTakeApartHere) && facts.tool === 'claude-cli' && facts.kind === 'skill' && facts.through
     && !state.home?.[kindOf(row)].unread?.includes(facts.tool)) {
     const detailKey = pluginKey(entry!.source, facts.plugin), ready = hasCurrentDetail(detailKey);
     const reveal = handoffReveal?.to === idOf(row) ? handoffReveal : undefined;
@@ -242,10 +244,15 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
       reveal.waitingDetail = undefined;
       requestAnimationFrame(() => revealHandoff(reveal));
     }
-    const detail = ready ? shownDetail(detailKey) : undefined;
-    if (detail && detail.offered && !detail.problem) offeredItems = detail.offeredItems;
+    const read = ready ? shownDetail(detailKey) : undefined;
+    if (read && read.offered && !read.problem) { detail = read; offeredItems = read.offeredItems; }
   }
-  const asked: LineFacts = { ...facts, item: { name, key: libraryKeyOf(row) }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(rowSurvivesUninstall ? { rowSurvivesUninstall } : {}), ...(offeredItems ? { offeredItems } : {}), ...(t?.tool ? { tab: true as const } : {}) };
+  const owned = detail && facts.tool === 'claude-cli' && facts.kind === 'skill' ? claudeOwnership(state.home, facts.plugin, facts.marketName, key, offeredItems, facts.yours) : undefined;
+  const asked: LineFacts = {
+    ...facts, item: { name, key }, ...(readers.length ? { readers } : {}), ...(uninstallOffered ? { uninstallOffered } : {}), ...(rowSurvivesUninstall ? { rowSurvivesUninstall } : {}),
+    ...(offeredItems ? { offeredItems } : {}), ...(detail ? { detail } : {}), ...(detail && entry && listedPlugin ? { uninstall: uninstallFacts(entry, listedPlugin, facts.tool, detail) } : {}),
+    ...(owned ? { standaloneTarget: owned.standaloneTarget, yours: owned.yours, otherOwned: owned.otherOwned } : {}), ...(t?.tool ? { tab: t.tool as HarnessId } : {}),
+  };
   const control = lineControl(asked);
   const activeSwitch = control.control === 'switch' && facts.through && !cantSwitch(facts.through) ? facts.through : undefined;
   const whole = activeSwitch ? wholeTurn(activeSwitch) : undefined;
@@ -253,9 +260,11 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     ? copilotByName(activeSwitch.name, !itemOn(activeSwitch)) : undefined;
   // Between the cells: what its click is doing, Copilot CLI's same-name servers, and the reload step until its result says it.
   const parts: DetailPart[] = [...(busy ? [{ text: busy }] : byNameNote ? [{ text: 'Same-name servers', card: byNameNote }] : []), ...(!result && reload ? [{ text: reload }] : [])];
-  // A placement on a plugin's own row gives its items rows of their own: the details stay open on its item's (keepOpenAcross).
-  const press = (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only']) => () => turnFromLine(aim(act, only),
-    act === 'place' && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool, pressed) : undefined, toResult(row, facts.tool, elId(pressed, row, facts.tool)));
+  // A placement or take-apart on a plugin's own row gives its items rows of their own: the details stay open on its item's (keepOpenAcross).
+  const press = (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only'], stoppedParts?: string) => () => turnFromLine(aim(act, only, stoppedParts),
+    (act === 'place' || act === 'take-apart') && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool, pressed, act === 'take-apart') : undefined, toResult(row, facts.tool, elId(pressed, row, facts.tool)));
+  const [openTakeApart, takeApartQuestion] = lineTakeApart(row, facts, asked, listedPlugin, !!off, stoppedParts => press('take-apart', 'line', { kind: 'skill', key }, stoppedParts)(), t);
+  const question = uninstallQuestion ?? takeApartQuestion;
   const claudeNote = control.uninstallTitle;
   // Uninstall… is short in its cell; its name and hover say which plugin, from which tool, and Claude Code's whole-plugin note.
   if (uninstall) {
@@ -267,7 +276,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   // The Library's Off from the last tool the plugin is in use in, by its box or (a plugin that is this item alone) its switch, also
   // takes its items placed alone in other tools out: said before the click, and in the card.
   const reach = (control.control === 'button' && control.act === 'keep-out') || (!!whole && !t?.tool && itemOn(activeSwitch!)) ? offReaches(facts) : '';
-  const cell: LineCell = { row, facts, asked, control, press, off, busy, uninstall, reach };
+  const cell: LineCell = { row, facts, asked, control, press, off, busy, uninstall, reach, openTakeApart };
   const there = names[facts.tool];
   const switchNote = whole
     ? `${there}’s switch turns ${whole.replace(` in ${there}`, '')}${facts.parts?.commands ? `, with its ${plural(facts.parts.commands, 'command')}` : ''}.`
@@ -276,10 +285,11 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     parts, result, question, whole: wholeCell(cell), item: itemCell(cell, t), plugin: facts.plugin, switchNote, claudeNote,
     reachNote: reach ? `${whole ? `Switching ${name} off in ${there}` : `Unticking ${there}’s box`} turns ${facts.plugin} off there; ${reach}.` : undefined,
     // A word under This <kind> that says the tool loads it only with the whole plugin (itemCell): the In each tool (?) card says what it means.
-    loadedWhole: !!facts.through && control.control !== 'switch' && !ownSwitch(facts.through),
+    loadedWhole: !!facts.through && control.control !== 'switch' && !control.takeApart && !ownSwitch(facts.through),
     switching: control.control === 'switch' && !!facts.through && ownSwitch(facts.through),
     wholeSwitch: control.control === 'switch' && !!facts.through && !ownSwitch(facts.through),
     aloneSwitch: control.control === 'button' && !!control.only,
+    takeApartSwitch: !!control.takeApart,
     turnsWhole: control.control === 'turn' || !!whole,
   };
 }
@@ -289,7 +299,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
  */
 interface LineCell {
   row: ItemRow | PluginRow; facts: LineFact; asked: LineFacts; control: LineControl; off: boolean | string; busy?: string; uninstall: HTMLElement | null; reach: string;
-  press: (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only']) => () => void;
+  press: (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only'], stoppedParts?: string) => () => void;
+  openTakeApart?: () => void;
 }
 
 /** The Whole plugin box's verb where it puts a plugin's items in a tool that takes no plugins. */
@@ -314,7 +325,7 @@ function wholeCell(cell: LineCell): HTMLElement {
   const dash = (reason: string) => infoMark(elId('line-why', row, facts.tool), `${plugin} in ${where}`, reason, { face: lookOf('cannot'), look: 'line-word' });
   let box: HTMLElement | null = null;
   if (control.control === 'turn' && through) {
-    box = wholeBox(id('line'), through.install.off ? 'unticked' : 'ticked', `${standing} ${control.title}`,
+    box = wholeBox(id(control.takeApart ? 'line-all' : 'line'), through.install.off ? 'unticked' : 'ticked', `${standing} ${control.title}`,
       () => switchPluginItem(through, row, true), busy ?? cantSwitchHere(through) ?? writeOff(homeStops()));
   } else if (control.control === 'button' && control.only) {
     // Beside Put only <item> here, the whole plugin's act where there is one (pluginline.ts LineControl `alt`), else why there is none.
@@ -323,10 +334,10 @@ function wholeCell(cell: LineCell): HTMLElement {
     else if (typeof facts.box === 'object' && facts.box.off) box = dash(facts.box.off);
     else if (notLoaded(facts)) box = dash(notLoadedWhy(facts, nameOf(row)));
   } else if (control.control === 'button') {
-    const { act, title } = control;
+    const { act, title } = control, slot = control.takeApart ? 'line-all' : 'line';
     const [shown, lead, verb] = act === 'keep-out' ? ['ticked', standing] as const : act === 'let-in' ? ['unticked', standing] as const
       : act === 'install' ? ['unticked', lacks, 'Install'] as const : ['unticked', takesNone, PUT_ALL] as const;
-    box = wholeBox(id('line'), shown, `${lead} ${title}${reach ? ` ${sentence(reach)}.` : ''}`, press(act, 'line'), why, verb);
+    box = wholeBox(id(slot), shown, `${lead} ${title}${reach ? ` ${sentence(reach)}.` : ''}`, press(act, slot), why, verb);
   } else if (!takesPlugins(facts.tool) && typeof facts.box === 'object' && facts.box.ticked && !facts.box.off && !facts.dropped) {
     // Its items are there (on a plugin's own row, whose item isn't): ticked, or some of them; it unticks on the plugin's page.
     box = itemsThereBox(id('line'), facts);
@@ -395,7 +406,7 @@ function offReaches(facts: LineFact): string {
  * it, or why nothing here can), Plugin off (installed and turned off there), or a dash (that tool's copy lacks it, it loads no such item
  * of a plugin, or the plugin's other items are there and this one isn't).
  */
-function itemCell({ row, facts, asked, control, press, off, reach }: LineCell, t?: Table): HTMLElement {
+function itemCell({ row, facts, asked, control, press, off, reach, openTakeApart }: LineCell, t?: Table): HTMLElement {
   const where = names[facts.tool], item = nameOf(row), through = facts.through;
   const word = (face: Child[], card: string) => infoMark(elId('line-scope', row, facts.tool), `${item} in ${where}`, card, { face, look: 'line-word' });
   const ticked = !takesPlugins(facts.tool) && typeof facts.box === 'object' && facts.box.ticked;
@@ -406,6 +417,9 @@ function itemCell({ row, facts, asked, control, press, off, reach }: LineCell, t
   else if (control.control === 'button' && control.only) {
     shown = wordToggle({ word: 'Off', on: false, label: control.label!, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.title, 'aria-description': control.title },
       onchange: press('place', 'line', control.only) });
+  } else if (control.takeApart && openTakeApart) {
+    shown = wordToggle({ word: 'On', on: true, label: control.takeApart.title, disabled: off, id: elId('line', row, facts.tool), attrs: { title: control.takeApart.title, 'aria-description': control.takeApart.title },
+      onchange: openTakeApart });
   } else if (through?.install.off) {
     const acts = control.control === 'turn' || (control.control === 'button' && control.act === 'let-in');
     shown = word([icon('puzzle', 12), 'Plugin off'], `${through.install.plugin} is installed in ${where} and turned off, so ${item} is off there.${acts ? ' Tick its Whole plugin box to turn it on.' : reason ? ` ${reason}` : ''}`);
@@ -438,6 +452,7 @@ const toResult = (row: ItemRow | PluginRow, tool: HarnessId, pressed: string) =>
 interface PendingOpen {
   view: View; from: string; to: string; key: string; pluginRowKey: string; kind: PageKind; part: PartKind;
   name: string; tool: HarnessId; target: PluginTarget; fromBtnId: string; hadFocus: boolean; visit: number; home: string; readId: number; openedAt: number; find: string;
+  qualifiedLink?: string;
 }
 let pendingOpen: PendingOpen | undefined;
 /** The table currently on screen matching `t`'s view (Library segment kinds may have changed while a click ran), or undefined if the view was left. */
@@ -488,11 +503,12 @@ function completeHandoff(cur: Table, to: string, part: PartKind, name: string, t
   const pending = handoffReveal = { view: cur.view, to, result: resultKey({ tool, item: { kind: part, name } }), visit: state.visit, home: state.home?.home ?? '' };
   return new Promise(done => requestAnimationFrame(() => done(revealHandoff(pending))));
 }
-/** Whether a Find-deferred handoff still matches the current home read, visit, open source row and folded replacement. */
+/** Whether a Find-deferred handoff still matches the current home read, visit, open source row and folded (or take-apart qualified) replacement. */
 const holdsPending = (p: PendingOpen, view: View) =>
   p.view === view && view.comparing === p.from && view.openedAt === p.openedAt
   && state.visit === p.visit && !!state.home && state.home.home === p.home && state.home.readId === p.readId
-  && view.find === p.find && !!pageRows(state.home, p.kind).folded.get(p.key)?.some(each => each.key === p.pluginRowKey);
+  && view.find === p.find && (!!pageRows(state.home, p.kind).folded.get(p.key)?.some(each => each.key === p.pluginRowKey)
+    || (!!p.qualifiedLink && state.home[p.kind].items.some(each => each.key === p.key && each.fromSource?.link === p.qualifiedLink)));
 /** Resolves a Find-deferred handoff once the refreshed search answer lands (askAgain): 'moved', 'dropped' (needs redraw to close stale source), or 'none'. */
 function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
   const p = pendingOpen;
@@ -510,23 +526,19 @@ function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
   return 'moved';
 }
 /**
- * A placement on a plugin's row's line (Put only, Put all of its items here, Put its <kinds> here) gives its item a row of its own in
- * the Library, into which the plugin's row is folded once the home is read again (pluginrows.ts pageRows `folded`). Its click runs this as that home lands, before it is drawn (pluginstate.ts
- * runLine `afterRead`): the details open on the plugin's row open on the item's row instead, only while the plugin's row is still the
- * one opened (as it was at the press), on that visit and home, the plugin's row folded into the item's, and the item's row drawn in
- * the current table; if Library Find still holds a stale answer carrying the old row id, it defers until the refreshed answer lands.
- * The focus the pressed button had (`pressed`: its id's start, `line` or `line-all`) goes to its line's Undo (or another surviving
- * control in the row), and its result is brought into view. Where it moved the row now, answers whether its result is wholly in view
- * after that (completeHandoff: pluginstate.ts sayResult places the result by it); undefined where it gave up or defers (the result is
- * then measured as any is).
+ * A placement or take-apart on a plugin's row's line gives its item a row of its own in the Library, into which the plugin's row
+ * is folded (or, for take-apart once uninstalled everywhere, replaced by the canonical Library row linked to that plugin@marketplace).
+ * Its click runs this as that home lands, before it is drawn (pluginstate.ts runLine `afterRead`).
  */
-function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId, pressed: 'line' | 'line-all' = 'line'): () => Promise<boolean> | undefined {
+function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId, pressed: 'line' | 'line-all' = 'line', takeApart = false): () => Promise<boolean> | undefined {
   const from = idOf(row), key = libraryKeyOf(row), kind = kindOf(row), to = rowId(kind, key), visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
-  const fromBtnId = elId(pressed, row, tool), name = nameOf(row);
+  const fromBtnId = elId(pressed, row, tool), name = nameOf(row), qualifiedLink = takeApart ? pluginLink(row.plugin, row.marketName) : undefined;
   return () => {
     const cur = currentTableFor(t), view = t.view;
     if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return undefined;
-    if (!pageRows(state.home, kind).folded.get(key)?.some(each => each.key === row.key)) return undefined;
+    const folded = !!pageRows(state.home, kind).folded.get(key)?.some(each => each.key === row.key);
+    const qualified = !!qualifiedLink && state.home[kind].items.some(each => each.key === key && each.fromSource?.link === qualifiedLink);
+    if (!folded && !qualified) return undefined;
     if (drawnRows(cur, pinnedHere(cur)).shown.some(each => idOf(each) === to)) {
       pendingOpen = undefined;
       return completeHandoff(cur, to, row.kind, name, tool, fromBtnId);
@@ -536,10 +548,26 @@ function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId, pressed: 'lin
     const stale = !ans || findAnswer.state === 'reading' || (ans.readId !== undefined ? ans.readId < state.home.readId : ans.hits.has(from));
     if (searching(cur) && dest && picked(cur, dest) && stale) {
       const target: PluginTarget = { plugin: row.plugin, marketName: row.marketName, source: pluginRowSource(row, tool) };
-      pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find };
+      pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find, ...(qualifiedLink ? { qualifiedLink } : {}) };
     }
     return undefined;
   };
+}
+
+/** Shared sticky reveal for an inline confirmation band under a tool line (lineUninstall and lineTakeApart). */
+function revealAsk(row: ItemRow | PluginRow, askId: string, t: Table | undefined, savedTop: number | undefined): void {
+  const id = idOf(row), inline = !!t && t.view.comparing === id && underRow(t, id) && (!!t.tool || state.libraryView === 'list');
+  requestAnimationFrame(() => {
+    const ask = document.getElementById(`${askId}-cancel`)?.closest('.uninstall-ask');
+    if (!inline) { scrollIntoBox(ask, 'nearest', 4, stickyTopClear(ask)); return; }
+    const rowEl = document.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest<HTMLElement>('.scroll');
+    const under = rowEl?.nextElementSibling, box = list?.getBoundingClientRect();
+    if (!rowEl || !under || !list || !box) return;
+    if (savedTop !== undefined) list.scrollTop = savedTop;
+    const past = under.getBoundingClientRect().bottom - box.bottom, room = Math.max(0, rowAnchor(rowEl).getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0));
+    if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
+    scrollIntoBox(ask, 'nearest', 4, stickyTopClear(ask));
+  });
 }
 
 /**
@@ -557,20 +585,76 @@ function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, 
       const id = idOf(row), inline = !!t && t.view.comparing === id && underRow(t, id) && (!!t.tool || state.libraryView === 'list');
       const savedTop = inline ? arm.closest?.('.scroll')?.scrollTop : undefined;
       prior?.call(arm, event);
-      requestAnimationFrame(() => {
-        const ask = document.getElementById(`${arm.id}-cancel`)?.closest('.uninstall-ask');
-        if (!inline) { scrollIntoBox(ask, 'nearest', 4, stickyTopClear(ask)); return; }
-        const rowEl = document.querySelector<HTMLElement>(`.ov-row[data-key="${CSS.escape(id)}"]`), list = rowEl?.closest<HTMLElement>('.scroll');
-        const under = rowEl?.nextElementSibling, box = list?.getBoundingClientRect();
-        if (!rowEl || !under || !list || !box) return;
-        if (savedTop !== undefined) list.scrollTop = savedTop;
-        const past = under.getBoundingClientRect().bottom - box.bottom, room = Math.max(0, rowAnchor(rowEl).getBoundingClientRect().top - box.top - (parseFloat(getComputedStyle(rowEl).scrollMarginTop) || 0));
-        if (past > 0 && room > 0) list.scrollTop += Math.min(past, room);
-        scrollIntoBox(ask, 'nearest', 4, stickyTopClear(ask));
-      });
+      revealAsk(row, arm.id, t, savedTop);
     };
   }
   return [arm, question];
+}
+
+/** Fresh home ownership snapshot fetched when take-apart's confirmation question opens, without triggering a full view reload. */
+let takeApartFresh: { key: string; reading: boolean; home?: HomeView } | undefined;
+
+/** Computes Claude Code standalone target + personal/other-source ownership facts from `home` for take-apart eligibility and question text. */
+function claudeOwnership(home: HomeView | undefined, plugin: string, marketName: string, targetKey: string, offeredItems?: OfferedPart[], baseYours?: PartRef[]) {
+  const link = pluginLink(plugin, marketName);
+  const skillFact = home?.skills.items.find(each => each.key === targetKey);
+  const standaloneTarget = !!skillFact && (!!skillFact.copies['claude-cli'] || !!skillFact.loads?.['claude-cli'] || !!skillFact.alsoLoads?.['claude-cli']);
+  const yours: PartRef[] = [...(baseYours ?? [])], otherOwned: PartRef[] = [];
+  for (const part of Array.isArray(offeredItems) ? offeredItems : []) {
+    const page = home?.[pageOfPart[part.kind]], fact = page?.items.find(each => each.key === part.key), lib = page?.library[part.key], inLib = lib && !lib.deleted ? lib : undefined;
+    const samePlugin = fact?.fromSource?.link === link;
+    const hasOwn = !!fact && (!samePlugin ? (!!fact.copies['claude-cli'] || !!fact.loads?.['claude-cli'] || !!fact.alsoLoads?.['claude-cli'] || (!!inLib && !inLib.source)) : (!!fact.copies['claude-cli'] && fact.copies['claude-cli']!.hash !== inLib?.hash));
+    if (hasOwn && !yours.some(y => y.kind === part.kind && y.name.toLowerCase() === part.name.toLowerCase())) yours.push({ kind: part.kind, name: part.name });
+    else if (!!inLib && !!inLib.source && !samePlugin) otherOwned.push({ kind: part.kind, name: part.name });
+  }
+  return { standaloneTarget, yours, otherOwned };
+}
+
+/**
+ * Confirmation question for taking a plugin apart in Claude Code for one skill (shares `market.asking` and `.band.uninstall-ask`
+ * with `lineUninstall`): opens with fresh detail (`readAgainNow`) and fresh disk ownership (`window.centralKnot.look`), revalidates
+ * `takeApartPlan` before enabling `Take apart`, focuses Cancel, and restores focus to the switch on Cancel or Escape.
+ */
+function lineTakeApart(row: ItemRow | PluginRow, facts: LineFact, asked: LineFacts, listedPlugin: MarketplaceView['plugins'][number] | undefined, off: boolean, confirm: (stoppedParts: string) => void, t?: Table): [(() => void) | undefined, HTMLElement | null] {
+  const entry = facts.entry;
+  if (!entry || !listedPlugin || facts.tool !== 'claude-cli' || facts.kind !== 'skill' || !facts.through) return [undefined, null];
+  const detailKey = pluginKey(entry.source, facts.plugin), key = libraryKeyOf(row);
+  const asks = `take-apart\u0000${detailKey}\u0000${key}\u0000claude-cli`, id = elId('take-apart', row, 'claude-cli'), switchId = elId('line', row, 'claude-cli');
+  const setOpen = (want: boolean) => {
+    const rowKeyId = idOf(row), inline = !!t && t.view.comparing === rowKeyId && underRow(t, rowKeyId) && (!!t.tool || state.libraryView === 'list');
+    const savedTop = want && inline ? document.getElementById(switchId)?.closest?.('.scroll')?.scrollTop : undefined;
+    if (want) {
+      readAgainNow(entry.source, facts.plugin);
+      if (typeof window.centralKnot?.look === 'function') {
+        takeApartFresh = { key: asks, reading: true };
+        void window.centralKnot.look().then(fresh => { if (takeApartFresh?.key === asks) { takeApartFresh = { key: asks, reading: false, home: fresh ?? undefined }; rerender(); } },
+          () => { if (takeApartFresh?.key === asks) { takeApartFresh = { key: asks, reading: false }; rerender(); } });
+      } else takeApartFresh = { key: asks, reading: false };
+    } else if (takeApartFresh?.key === asks) takeApartFresh = undefined;
+    market.asking = want ? asks : undefined;
+    rerender();
+    const targetEl = document.getElementById(want ? `${id}-cancel` : switchId);
+    (targetEl && !targetEl.hasAttribute('disabled') ? targetEl : document.getElementById('library-select') ?? document.getElementById('find'))?.focus();
+    if (want) revealAsk(row, id, t, savedTop);
+  };
+  if (market.asking !== asks) return [() => setOpen(true), null];
+  if (!market.details.has(detailKey)) readAgainNow(entry.source, facts.plugin);
+  const read = market.details.get(detailKey), reading = !read || read.reading || (takeApartFresh?.key === asks && takeApartFresh.reading);
+  const freshHome = takeApartFresh?.key === asks && takeApartFresh.home ? takeApartFresh.home : state.home;
+  const freshDetail = reading ? undefined : read.value;
+  const stillOn = !freshHome?.pluginItems || freshHome.pluginItems.some(inst => inst.tool === 'claude-cli' && inst.plugin === facts.plugin && inst.marketName === facts.marketName && !inst.off);
+  const freshOwn = freshDetail ? claudeOwnership(freshHome, facts.plugin, facts.marketName, key, freshDetail.offeredItems, facts.yours) : undefined;
+  const freshPlan = !reading && freshDetail && stillOn
+    ? takeApartPlan(facts.through, { ...asked, ...(freshOwn ?? {}), detail: freshDetail, offeredItems: freshDetail.offeredItems, uninstall: uninstallFacts(entry, listedPlugin, 'claude-cli', freshDetail) })
+    : undefined;
+  const words = reading ? 'Comparing Claude Code’s copy…' : freshPlan ? takeApartAsk(pluginTitle(listedPlugin), nameOf(row), freshPlan) : 'It can’t be taken apart now. Read the page again.';
+  const okBtn = button({ variant: 'outline', size: 'small', label: 'Take apart', id: `${id}-confirm`, disabled: off || reading || !freshPlan,
+    onclick: () => { market.asking = undefined; if (takeApartFresh?.key === asks) takeApartFresh = undefined; confirm(freshPlan ? stoppedPartsWords(freshPlan) : ''); } });
+  okBtn.classList.add('delete-now');
+  const q = h('div.band.uninstall-ask', { role: 'alert', onkeydown: (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); } } },
+    h('span.band-text', {}, words),
+    h('span.uninstall-ask-actions', {}, button({ variant: 'outline', size: 'small', label: 'Cancel', id: `${id}-cancel`, onclick: () => setOpen(false) }), okBtn));
+  return [() => setOpen(true), q];
 }
 
 /**
@@ -673,6 +757,7 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
   const card = pluginToolsCard(row.plugin, { item: row.name, kind, noPlugins: tools.filter(tool => !takesPlugins(tool as HarnessId)).map(tool => names[tool]),
     withPlugin: lines.some(({ line }) => line.loadedWhole), switching: lines.some(({ line }) => line.switching),
     wholeSwitch: lines.some(({ line }) => line.wholeSwitch), alone: lines.some(({ line }) => line.aloneSwitch),
+    takeApart: lines.some(({ line }) => line.takeApartSwitch),
     switchNotes: lines.flatMap(({ line }) => line.switchNote ?? []),
     notes: [...lines.flatMap(({ line }) => [line.claudeNote, line.reachNote]),
       handledWhere(row, installedIn(installs), lines.some(({ line }) => line.turnsWhole)) || versionsNote(row.plugin, installs)].filter((note): note is string => !!note) });
@@ -4438,7 +4523,7 @@ function itemPluginTarget(skill: ItemRow, item: LibraryItem | undefined): Plugin
  */
 function detailToolLine(t: Table, skill: ItemRow, tool: Tool, inFiles = false): {
   parts: DetailPart[]; item: HTMLElement | null; whole?: HTMLElement | null; result: HTMLElement | null; question?: HTMLElement | null;
-  plugin?: string; loadedWhole?: boolean; switching?: boolean; wholeSwitch?: boolean; aloneSwitch?: boolean; switchNote?: string; claudeNote?: string; reachNote?: string; ownNote?: string; viaFrom?: HarnessId;
+  plugin?: string; loadedWhole?: boolean; switching?: boolean; wholeSwitch?: boolean; aloneSwitch?: boolean; takeApartSwitch?: boolean; switchNote?: string; claudeNote?: string; reachNote?: string; ownNote?: string; viaFrom?: HarnessId;
 } {
   const plugged = rowPluginFacts(skill, tool), through = plugged?.through;
   const reload = state.outcome && outcomeShown(state.outcome, useTableShown()) && !bandShowsReloads()
@@ -4659,7 +4744,8 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row'): HTMLEl
   const headCard = plugin
     ? pluginToolsCard(plugin, { item: nameOf(skill), kind: thisKind(skill.kind), noPlugins: tools.filter(tool => !takesPlugins(tool as HarnessId)).map(tool => names[tool]),
       withPlugin: lines.some(([, line]) => line.loadedWhole), switching: lines.some(([, line]) => line.switching),
-      wholeSwitch: lines.some(([, line]) => line.wholeSwitch), alone: lines.some(([, line]) => line.aloneSwitch), shared, switchNotes, notes })
+      wholeSwitch: lines.some(([, line]) => line.wholeSwitch), alone: lines.some(([, line]) => line.aloneSwitch),
+      takeApart: lines.some(([, line]) => line.takeApartSwitch), shared, switchNotes, notes })
     : [shared, ...switchNotes, ...notes].filter(Boolean).join(' ');
   const foot = inFiles
     ? [folds.length ? h('div.details-folds', {}, folds) : null, source]

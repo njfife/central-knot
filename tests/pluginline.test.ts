@@ -5,9 +5,9 @@
 // OpenCode or Antigravity, On, kept out, Off ("No copy while it is off."), held, or there another way (libraryrow.ts hasLine).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineControl, placeWhole, type LineFacts } from '../src/pluginline.ts';
+import { lineControl, placeWhole, takeApartAsk, type LineFacts } from '../src/pluginline.ts';
 import { DIRECTORY, FROM_DIRECTORY } from '../src/pluginstatus.ts';
-import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind } from '../src/types.ts';
+import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind, PluginDetail } from '../src/types.ts';
 
 /** varo-risk as a tool has it installed: skills `handoff`, `review` and `notes`, MCP server `jira`, agent `lead` (none in Codex, which loads no plugin agents). */
 const installed = (tool: HarnessId, more: Partial<InstalledPlugin> = {}): InstalledPlugin => ({
@@ -375,4 +375,189 @@ test('W16 last list (Item 3): Claude Code uninstall invitation requires a surviv
   const keptOff = { ...through('claude-cli', 'skill', 'handoff', { off: true }), box: { ticked: false }, parts: offeredParts, offeredItems, item: { name: 'handoff', key: 'handoff' }, uninstallOffered: true };
   assert.equal(titleOf({ ...keptOff, rowSurvivesUninstall: false }), 'Claude Code loads plugins whole.');
   assert.equal(titleOf({ ...keptOff, rowSurvivesUninstall: true }), 'Claude Code loads plugins whole: uninstall it to place just this skill here.');
+});
+
+test('W22 take-apart (Test 6): offers the take-apart switch only when every condition holds, keeps With plugin when any single condition fails, and builds exact question sentences from installed & offered inventory', () => {
+  const hook = (event: string) => ({ declaredIn: 'hooks/hooks.json', event, at: 0 });
+  const named = (name: string, path: string, text = `---\nname: ${name}\n---\nBody\n`) => ({ name, description: '', text, path });
+  const releaseInstall: InstalledPlugin = {
+    tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', version: '1.0.0', listed: true, source: '/m/team',
+    items: [
+      { kind: 'skill', name: 'release-notes', description: '', path: 'skills/release-notes', keyName: 'release-notes' },
+      { kind: 'skill', name: 'changelog-check', description: '', path: 'skills/changelog-check', keyName: 'changelog-check' },
+      { kind: 'agent', name: 'release-reviewer', description: '' },
+    ],
+    hooks: [hook('PreToolUse'), hook('Stop')],
+  };
+  const walk21Detail: PluginDetail = {
+    offered: true,
+    skills: [named('release-notes', 'skills/release-notes'), named('changelog-check', 'skills/changelog-check')],
+    commands: [named('cut-release', 'commands/cut-release.md')],
+    agents: [named('release-reviewer', 'agents/release-reviewer.md')],
+    instructions: [],
+    onlyInstructions: false,
+    hooks: [hook('PreToolUse'), hook('Stop')],
+    hooksByTool: { 'claude-cli': [hook('PreToolUse'), hook('Stop')] },
+    mcpServers: [],
+    mcpUsesPluginRoot: false,
+    lspServers: [],
+    bin: false,
+    version: '1.0.0',
+    offeredItems: [
+      { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
+      { kind: 'skill', path: 'skills/changelog-check', key: 'changelog-check', name: 'changelog-check' },
+      { kind: 'agent', path: 'agents/release-reviewer.md', key: 'release-reviewer', name: 'release-reviewer' },
+    ],
+    installed: {
+      'claude-cli': {
+        skills: [named('release-notes', 'skills/release-notes'), named('changelog-check', 'skills/changelog-check')],
+        commands: [named('cut-release', 'commands/cut-release.md')],
+        agents: [named('release-reviewer', 'agents/release-reviewer.md')],
+        instructions: [],
+        hooks: [hook('PreToolUse'), hook('Stop')],
+        mcpServers: [],
+        lspServers: [],
+        version: '1.0.0',
+      },
+    },
+  };
+  const walk21Facts = {
+    tool: 'claude-cli' as const,
+    kind: 'skill' as const,
+    plugin: 'release-helper',
+    marketName: 'team',
+    through: { kind: 'skill' as const, name: 'release-notes', tool: 'claude-cli' as const, install: releaseInstall },
+    box: { ticked: true },
+    item: { name: 'release-notes', key: 'release-notes' },
+    uninstallOffered: true,
+    offeredItems: walk21Detail.offeredItems,
+    detail: walk21Detail,
+    uninstall: { cannot: undefined, app: undefined, version: '1.0.0', offered: '1.0.0', copy: 'same' as const, ownSettings: false as const },
+  };
+  const ctrl = lineControl(walk21Facts as LineFacts) as ReturnType<typeof lineControl> & { takeApart?: { title: string; plan: unknown } };
+  assert.ok(ctrl.takeApart, 'takeApart switch offered for Walk 21 release-helper in Library');
+  assert.match(ctrl.takeApart.title, /^release-notes in Claude Code: on, with release-helper\. Off takes release-helper apart there.*so release-notes can be off alone; it asks first\.$/);
+  assert.equal(ctrl.uninstallTitle, 'Claude Code loads plugins whole.');
+  // Offered on Claude Code's tab, NOT on Codex's or Copilot CLI's tab!
+  const claudeTab = lineControl({ ...walk21Facts, tab: 'claude-cli' } as unknown as LineFacts) as typeof ctrl;
+  assert.ok(claudeTab.takeApart, 'takeApart offered on Claude Code tab');
+  assert.equal(claudeTab.control, 'turn');
+  const codexTab = lineControl({ ...walk21Facts, tab: 'codex-cli' } as unknown as LineFacts) as typeof ctrl;
+  assert.equal(codexTab.takeApart, undefined, 'Codex tab keeps With plugin (no take-apart)');
+  const copilotTab = lineControl({ ...walk21Facts, tab: 'copilot-cli' } as unknown as LineFacts) as typeof ctrl;
+  assert.equal(copilotTab.takeApart, undefined, 'Copilot CLI tab keeps With plugin (no take-apart)');
+
+  // Every condition alone false -> takeApart NOT offered!
+  const noCases: [string, Record<string, unknown>][] = [
+    ['uninstallOffered false', { uninstallOffered: false }],
+    ['standaloneTarget true', { standaloneTarget: true }],
+    ['plugin off', { through: { ...walk21Facts.through, install: { ...releaseInstall, off: true } }, box: { ticked: false } }],
+    ['single item (!bringsMore)', { through: { ...walk21Facts.through, install: { ...releaseInstall, items: [releaseInstall.items[0]!], hooks: [] } } }],
+    ['box off', { box: { ticked: true, off: 'Preview only.' } }],
+    ['box unlisted', { box: 'unlisted' }],
+    ['missing detail', { detail: undefined }],
+    ['detail not offered', { detail: { ...walk21Detail, offered: false } }],
+    ['detail problem', { detail: { ...walk21Detail, problem: 'Unreadable' } }],
+    ['target missing from offeredItems', { detail: { ...walk21Detail, offeredItems: walk21Detail.offeredItems!.slice(1) } }],
+    ['target unreadable', { detail: { ...walk21Detail, offeredItems: [{ ...walk21Detail.offeredItems![0]!, unreadable: 'bad' }, ...walk21Detail.offeredItems!.slice(1)] } }],
+    ['target leftOut', { detail: { ...walk21Detail, offeredItems: [{ ...walk21Detail.offeredItems![0]!, leftOut: true }, ...walk21Detail.offeredItems!.slice(1)] } }],
+    ['target cannot claude-cli', { detail: { ...walk21Detail, offeredItems: [{ ...walk21Detail.offeredItems![0]!, cannot: { 'claude-cli': 'bad' } }, ...walk21Detail.offeredItems!.slice(1)] } }],
+    ['zero eligible siblings (all personal copies)', { yours: [{ kind: 'skill', name: 'changelog-check' }, { kind: 'agent', name: 'release-reviewer' }] }],
+    ['zero eligible siblings (all leftOut)', { detail: { ...walk21Detail, offeredItems: [walk21Detail.offeredItems![0]!, { kind: 'mcp', path: 'mcp/local', key: 'local', name: 'local', leftOut: true }] } }],
+    ['zero eligible siblings (owned by another source)', { otherOwned: [{ kind: 'skill', name: 'changelog-check' }, { kind: 'agent', name: 'release-reviewer' }] }],
+    ['target missing from installed Claude copy', { detail: { ...walk21Detail, installed: { 'claude-cli': { ...walk21Detail.installed!['claude-cli']!, skills: [named('changelog-check', 'skills/changelog-check')] } } } }],
+  ];
+  for (const [label, override] of noCases) {
+    const res = lineControl({ ...walk21Facts, ...override } as unknown as LineFacts) as typeof ctrl;
+    assert.equal(res.takeApart, undefined, `must NOT offer take-apart when ${label}`);
+  }
+
+  // takeApartAsk sentences across all scenarios.
+  assert.equal(typeof takeApartAsk, 'function', 'takeApartAsk exported');
+  const walk21Text = takeApartAsk('release-helper', 'release-notes', ctrl.takeApart.plan as Parameters<typeof takeApartAsk>[2]);
+  assert.equal(
+    walk21Text,
+    'Claude Code loads release-helper whole. To turn release-notes off alone, Central Knot uninstalls release-helper there and puts back changelog-check and release-reviewer under their bare names, each with its own switch. Its 2 hooks and 1 command stop. A part that uses the plugin’s own folder may stop working. Undo puts release-helper back whole.',
+  );
+
+  // OpenCode readership of Claude Code's skills folder.
+  const withOpenCode = lineControl({ ...walk21Facts, readers: ['opencode-cli'] } as unknown as LineFacts) as typeof ctrl;
+  assert.match(takeApartAsk('release-helper', 'release-notes', withOpenCode.takeApart!.plan), /OpenCode reads changelog-check from Claude Code’s skills folder too\./);
+
+  // Rich plugin: 1 MCP server, left-out MCP server, personal copy, literal ${CLAUDE_PLUGIN_ROOT}, LSP + output style, version-only installed skill, saved options, newer version.
+  const richDetail: PluginDetail = {
+    ...walk21Detail,
+    skills: [
+      named('release-notes', 'skills/release-notes'),
+      named('changelog-check', 'skills/changelog-check', '---\nname: changelog-check\n---\nRun ${CLAUDE_PLUGIN_ROOT}/check.sh\n'),
+    ],
+    offeredItems: [
+      { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
+      { kind: 'skill', path: 'skills/changelog-check', key: 'changelog-check', name: 'changelog-check' },
+      { kind: 'agent', path: 'agents/release-reviewer.md', key: 'release-reviewer', name: 'release-reviewer' },
+      { kind: 'mcp', path: 'mcp/release-api', key: 'release-api', name: 'release-api' },
+      { kind: 'mcp', path: 'mcp/local-tool', key: 'local-tool', name: 'local-tool', leftOut: true },
+    ],
+    installed: {
+      'claude-cli': {
+        ...walk21Detail.installed!['claude-cli']!,
+        skills: [
+          named('release-notes', 'skills/release-notes'),
+          named('changelog-check', 'skills/changelog-check'),
+          named('legacy-only', 'skills/legacy-only'),
+        ],
+        lspServers: ['rel-lsp'],
+        outputStyles: [named('terse', 'output-styles/terse.md')],
+        ownSettings: true,
+        version: '0.4.1',
+      },
+    },
+  };
+  const richCtrl = lineControl({
+    ...walk21Facts,
+    detail: richDetail,
+    offeredItems: richDetail.offeredItems,
+    yours: [{ kind: 'agent', name: 'release-reviewer' }],
+    uninstall: { cannot: undefined, app: undefined, version: '0.4.1', offered: '0.5.0', copy: 'same' as const, ownSettings: true as const },
+  } as unknown as LineFacts) as typeof ctrl;
+  const richText = takeApartAsk('release-helper', 'release-notes', richCtrl.takeApart!.plan);
+  assert.match(richText, /puts back changelog-check and release-api under their bare names, each with its own switch\./);
+  assert.match(richText, /Its 2 hooks, 1 command, 1 LSP server and 1 output style stop\./);
+  assert.match(richText, /release-api comes back under its own name and may need signing in again\./);
+  assert.match(richText, /local-tool and legacy-only can’t be put back alone, and stop too\./);
+  assert.match(richText, /Your own release-reviewer stays as it is\./);
+  assert.match(richText, /changelog-check refers to \$\{CLAUDE_PLUGIN_ROOT\} and may stop working\./);
+  assert.match(richText, /Its saved options there are deleted for good\./);
+  assert.match(richText, /Undo gives 0\.5\.0; this 0\.4\.1 can’t be brought back\./);
+  assert.match(richText, /Undo puts release-helper back whole\.$/);
+
+  // Two placed MCP servers -> plural grammar; edited copy (`differs`) + unknown saved options; comparing state.
+  const twoMcpCtrl = lineControl({
+    ...walk21Facts,
+    detail: {
+      ...walk21Detail,
+      offeredItems: [
+        { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
+        { kind: 'mcp', path: 'mcp/api-a', key: 'api-a', name: 'api-a' },
+        { kind: 'mcp', path: 'mcp/api-b', key: 'api-b', name: 'api-b' },
+      ],
+    },
+    uninstall: { cannot: undefined, app: undefined, version: '1.0.0', offered: '1.0.0', copy: 'differs' as const, ownSettings: 'unknown' as const },
+  } as unknown as LineFacts) as typeof ctrl;
+  const twoMcpText = takeApartAsk('release-helper', 'release-notes', twoMcpCtrl.takeApart!.plan);
+  assert.match(twoMcpText, /api-a and api-b come back under their own names and may need signing in again\./);
+  assert.match(twoMcpText, /Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether its saved options will be deleted\./);
+  assert.match(twoMcpText, /Undo gives the marketplace’s copy; the edits to this one are lost\./);
+
+  const comparingCtrl = lineControl({
+    ...walk21Facts,
+    uninstall: { cannot: undefined, app: undefined, version: '1.0.0', offered: '1.0.0', copy: 'comparing' as const, ownSettings: false as const },
+  } as unknown as LineFacts) as typeof ctrl;
+  assert.equal(takeApartAsk('release-helper', 'release-notes', comparingCtrl.takeApart!.plan), 'Comparing Claude Code’s copy…');
+
+  // Direct zero-placed formatting fallback.
+  assert.match(
+    takeApartAsk('release-helper', 'release-notes', { placed: [], mcpPlaced: [], cannotPlace: [], installedOnly: [], yours: [], usesPluginRoot: [], readers: [], hooks: 0, hooksUnread: false, commands: 0, lspServers: [], outputStyles: [] }),
+    /^Claude Code loads release-helper whole\. To turn release-notes off alone, Central Knot uninstalls release-helper there\. Undo puts release-helper back whole\.$/,
+  );
 });

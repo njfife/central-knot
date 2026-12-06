@@ -22,30 +22,49 @@
 // (profilespage.ts wayPast); which of a library row's lines are a plugin's (matrix.ts rowPluginFacts: in a tool that takes plugins and
 // lacks it, and in Pi, OpenCode and Antigravity while the item is Off, where Put all items here puts them there again after its Undo);
 // and the others, the library's own (libraryrow.ts detailLine).
+import { itemKey } from './library.ts';
 import { limitsIn } from './pluginoutcomes.ts';
-import { DIRECTORY, FROM_DIRECTORY, limitNote, loadsKind, partWords, samePart } from './pluginstatus.ts';
+import { DIRECTORY, FROM_DIRECTORY, limitNote, loadsKind, ownSettingsWords, partWords, samePart, uninstallFacts, versionDiffers } from './pluginstatus.ts';
 import { cantSwitch, ownSwitch, wholeTurn, type PluginItemAt } from './pluginswitch.ts';
 import { holds, takesPlugins } from './presence.ts';
+import { nameOfFile } from './values.ts';
 import { andList, readsIt, toolNames as names } from './words.ts';
-import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind, PartRef, YourName } from './types.ts';
+import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind, PartRef, PluginDetail, YourName } from './types.ts';
 
 /**
  * What a line's button does: install the plugin, put its items in a tool that takes no plugins, or turn the whole plugin off or on
  * there as its box on the plugin's page does (`keep-out`, `let-in`).
  */
 export type LineAct = 'install' | 'place' | 'keep-out' | 'let-in';
+/** What taking a plugin apart in Claude Code for one skill will place, leave behind, and stop (reused by hover and confirmation). */
+export interface TakeApartPlan {
+  placed: OfferedPart[];
+  mcpPlaced: OfferedPart[];
+  cannotPlace: OfferedPart[];
+  installedOnly: string[];
+  yours: PartRef[];
+  usesPluginRoot: string[];
+  readers: HarnessId[];
+  hooks: number;
+  hooksUnread: boolean;
+  commands: number;
+  lspServers: string[];
+  outputStyles: string[];
+  uninstall?: ReturnType<typeof uninstallFacts>;
+}
 /**
  * A line's control. A button's `only`: its placement puts that one item in, drawn as an Off switch named `label` (Put only <item> here:
  * matrix.ts pluginLine; marketplaces.ts turn, pluginlibrary.ts ItemsAsk `only`); `alt`: the whole plugin's act beside it, without
  * `only` (install it in a tool that takes plugins, else put all its items there: the line's Whole plugin box); `uninstallTitle`: Claude
- * Code's whole-plugin explanation placed on Uninstall… and in the row's In each tool (?) card (matrix.ts pluginLine).
+ * Code's whole-plugin explanation placed on Uninstall… and in the row's In each tool (?) card (matrix.ts pluginLine); `takeApart`:
+ * Claude Code's one-skill take-apart switch and its plan, reused by hover and the confirmation question.
  */
 export type LineControl = ({ control: 'switch' }
   | { control: 'button'; act: LineAct; title: string; only?: Pick<YourName, 'kind' | 'key'>; label?: string; alt?: LineAlt }
   /** On a tool's tab, the whole plugin's turn by the item's switch's click (pluginswitch.ts click), by that tool's own setting alone (matrix.ts switchPluginItem `byTool`). */
   | { control: 'turn'; title: string }
   /** `title`: the reason behind a short `sentence`, on its hover. */
-  | { control: 'none'; sentence: string; title?: string }) & { uninstallTitle?: string };
+  | { control: 'none'; sentence: string; title?: string }) & { uninstallTitle?: string; takeApart?: { title: string; plan: TakeApartPlan } };
 export type LineAlt = { title: string; act?: LineAct };
 /**
  * A tool's box on the plugin's page, as pluginstatus.ts boxOf answers it: ticked, and off with why, and why in short where it has it
@@ -85,11 +104,19 @@ export interface LineFacts {
   rowSurvivesUninstall?: boolean;
   /** Authoritative offered-item evidence from a current marketplace detail read, used to verify exact key, readability and tool eligibility. */
   offeredItems?: OfferedPart[];
+  /** Current plugin detail read (installed + offered inventory), used to evaluate and describe taking a plugin apart in Claude Code. */
+  detail?: PluginDetail;
+  /** Uninstall facts for this tool's installed copy (saved options, version/edit diffs), reused by take-apart's confirmation question. */
+  uninstall?: ReturnType<typeof uninstallFacts>;
+  /** Whether the target skill already has a standalone copy loaded in Claude Code (suppresses take-apart). */
+  standaloneTarget?: boolean;
+  /** Offered sibling parts owned by another source/plugin in Central Knot, so they cannot be placed alone by this plugin. */
+  otherOwned?: PartRef[];
   /**
-   * On a tool's tab; unset in the Library. There every line acts on its own tool alone: a whole plugin's Off by that tool's own setting
-   * (`turn`), never by the plugin's box, its On by the box ticked for that tool alone where a listing here has it (hasIt).
+   * On a tool's tab (that tool's id, or `true` in unit tests); unset in the Library. There every line acts on its own tool alone:
+   * a whole plugin's Off by that tool's own setting (`turn`), never by the plugin's box, its On by the box ticked for that tool alone where a listing here has it (hasIt).
    */
-  tab?: true;
+  tab?: HarnessId | true;
   /** What the tool has installed isn't known: its own record of its plugins can't be read (its mark on the plugin's page `unknown`). */
   unknownHere?: boolean;
   /** The listing's catalog was read and no longer lists the plugin, which a tool still has (pluginstatus.ts cantInstallAgain `gone`). */
@@ -136,10 +163,119 @@ function claudeSkillNote(item: PluginItemAt, facts: LineFacts): string | undefin
   return placesAloneAfterUninstall(item, facts) ? 'Claude Code loads plugins whole: uninstall it to place just this skill here.' : 'Claude Code loads plugins whole.';
 }
 
+const pathBase = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
+const installedPartKey = (kind: 'skill' | 'agent', path: string, plugin: string) =>
+  itemKey(path === '.' ? plugin : kind === 'agent' ? nameOfFile(pathBase(path)) : pathBase(path));
+
+/**
+ * Pure plan for taking a plugin apart in Claude Code for one skill (Library and Claude Code's tab only):
+ * uses the installed copy's inventory for what stops (hooks, commands, LSP servers, output styles, version-only parts,
+ * saved options) and the offered copy's inventory for what comes back alone. Returns undefined when any gate fails or
+ * zero eligible siblings can be placed. Reused for offering the switch, its hover, and the confirmation question.
+ */
+export function takeApartPlan(item: PluginItemAt, facts: LineFacts): TakeApartPlan | undefined {
+  if (item.tool !== 'claude-cli' || item.kind !== 'skill' || item.install.off) return undefined;
+  if (facts.tab && facts.tab !== true && facts.tab !== 'claude-cli') return undefined;
+  if (cantSwitch(item) || !wholeTurn(item) || !bringsMore(item)) return undefined;
+  if (!facts.uninstallOffered || facts.standaloneTarget || typeof facts.box !== 'object' || !!facts.box.off) return undefined;
+  const detail = facts.detail, target = facts.item, offered = detail?.offeredItems;
+  if (!target || !detail || !detail.offered || detail.problem || !Array.isArray(offered)) return undefined;
+  const targetMatches = offered.filter(part => part.kind === 'skill' && part.key === target.key);
+  const targetOffered = targetMatches.length === 1 ? targetMatches[0] : undefined;
+  if (!targetOffered || targetOffered.unreadable || targetOffered.leftOut || targetOffered.cannot?.['claude-cli']) return undefined;
+  const inst = detail.installed?.['claude-cli'];
+  if (inst && (inst.unread?.includes('skill') || !inst.skills.some(part => installedPartKey('skill', part.path, facts.plugin) === target.key))) return undefined;
+  const isPersonal = (part: OfferedPart) => (facts.yours ?? []).some(y => samePart(y, { kind: part.kind, name: part.name }) || samePart(y, { kind: part.kind, name: part.key }));
+  const isOther = (part: OfferedPart) => (facts.otherOwned ?? []).some(o => samePart(o, { kind: part.kind, name: part.name }) || samePart(o, { kind: part.kind, name: part.key }));
+  const placed: OfferedPart[] = [], cannotPlace: OfferedPart[] = [], yours: PartRef[] = [];
+  for (const part of offered) {
+    if (part.kind === 'skill' && part.key === target.key) continue;
+    if (!holds('claude-cli', part.kind) || part.unreadable || part.leftOut || part.cannot?.['claude-cli'] || isOther(part)) {
+      cannotPlace.push(part);
+    } else if (isPersonal(part)) {
+      yours.push({ kind: part.kind, name: part.name });
+    } else {
+      placed.push(part);
+    }
+  }
+  if (!placed.length) return undefined;
+  const mcpPlaced = placed.filter(part => part.kind === 'mcp');
+  const installedOnly: string[] = [];
+  if (inst) {
+    for (const s of inst.skills) {
+      const key = installedPartKey('skill', s.path, facts.plugin);
+      if (key !== target.key && !offered.some(part => part.kind === 'skill' && part.key === key)) installedOnly.push(s.name);
+    }
+    for (const a of inst.agents) {
+      const key = installedPartKey('agent', a.path, facts.plugin);
+      if (!offered.some(part => part.kind === 'agent' && part.key === key)) installedOnly.push(a.name);
+    }
+    for (const m of inst.mcpServers ?? []) {
+      const key = itemKey(m.name);
+      if (!offered.some(part => part.kind === 'mcp' && part.key === key)) installedOnly.push(m.name);
+    }
+  }
+  const usesPluginRoot = placed.filter(part => {
+    const body = part.kind === 'skill' ? detail.skills.find(s => s.path === part.path)?.text
+      : part.kind === 'agent' ? detail.agents.find(a => a.path === part.path)?.text : undefined;
+    return !!body?.includes('${CLAUDE_PLUGIN_ROOT}');
+  }).map(part => part.name);
+  return {
+    placed, mcpPlaced, cannotPlace, installedOnly, yours, usesPluginRoot,
+    readers: placed.some(part => part.kind === 'skill') ? (facts.readers ?? []) : [],
+    hooks: inst?.hooks !== undefined ? inst.hooks.length : (detail.hooksByTool?.['claude-cli'] ?? detail.hooks).length,
+    hooksUnread: !!(inst?.hooksUnread?.length),
+    commands: (inst?.commands ?? detail.commands).length,
+    lspServers: inst?.lspServers ?? detail.lspServers,
+    outputStyles: (inst?.outputStyles ?? detail.outputStyles ?? []).map(part => part.name),
+    ...(facts.uninstall ? { uninstall: facts.uninstall } : {}),
+  };
+}
+
+/** Counted list of installed parts that stop when a plugin is uninstalled ("2 hooks and 1 command", "1 LSP server and 1 output style"). */
+export const stoppedPartsWords = (plan: Pick<TakeApartPlan, 'hooks' | 'commands' | 'lspServers' | 'outputStyles'>): string =>
+  andList([counted(plan.hooks, 'hook'), counted(plan.commands, 'command'), counted(plan.lspServers.length, 'LSP server'), counted(plan.outputStyles.length, 'output style')].filter(Boolean));
+
+/** Confirmation question shown under Claude Code's line before taking a plugin apart for one skill. */
+export function takeApartAsk(plugin: string, item: string, plan: TakeApartPlan): string {
+  if (plan.uninstall?.copy === 'comparing') return 'Comparing Claude Code’s copy…';
+  const placedNames = plan.placed.map(part => part.name);
+  const lead = plan.placed.length === 1
+    ? `Claude Code loads ${plugin} whole. To turn ${item} off alone, Central Knot uninstalls ${plugin} there and puts back ${placedNames[0]} under its bare name, with its own switch.`
+    : plan.placed.length > 1
+      ? `Claude Code loads ${plugin} whole. To turn ${item} off alone, Central Knot uninstalls ${plugin} there and puts back ${andList(placedNames)} under their bare names, each with its own switch.`
+      : `Claude Code loads ${plugin} whole. To turn ${item} off alone, Central Knot uninstalls ${plugin} there.`;
+  const placedSkills = plan.placed.filter(part => part.kind === 'skill');
+  const readers = placedSkills.length && plan.readers.length
+    ? `${andList(plan.readers.map(tool => names[tool]))} ${plan.readers.length === 1 ? 'reads' : 'read'} ${placedSkills.length === 1 ? `${placedSkills[0]!.name} from ` : ''}Claude Code’s skills folder too.` : '';
+  const stopped = stoppedPartsWords(plan), stoppedCount = plan.hooks + plan.commands + plan.lspServers.length + plan.outputStyles.length;
+  const stopLine = stopped ? `Its ${stopped} ${stoppedCount === 1 ? 'stops' : 'stop'}.` : '';
+  const unreadHooks = plan.hooksUnread ? 'Its hooks couldn’t be read, so any hooks it has stop too.' : '';
+  const mcp = plan.mcpPlaced.length === 1
+    ? `${plan.mcpPlaced[0]!.name} comes back under its own name and may need signing in again.`
+    : plan.mcpPlaced.length > 1
+      ? `${andList(plan.mcpPlaced.map(part => part.name))} come back under their own names and may need signing in again.` : '';
+  const cantNames = [...plan.cannotPlace.map(part => part.name), ...plan.installedOnly];
+  const cant = cantNames.length ? `${andList(cantNames)} can’t be put back alone, and ${cantNames.length === 1 ? 'stops' : 'stop'} too.` : '';
+  const mine = plan.yours.length ? yoursStay(plan.yours) : '';
+  const folder = plan.usesPluginRoot.length
+    ? `${andList(plan.usesPluginRoot)} ${plan.usesPluginRoot.length === 1 ? 'refers' : 'refer'} to \${CLAUDE_PLUGIN_ROOT} and may stop working.`
+    : plan.placed.length ? 'A part that uses the plugin’s own folder may stop working.' : '';
+  const u = plan.uninstall;
+  const options = u?.ownSettings === true ? `${capital(ownSettingsWords('claude-cli'))} there are deleted for good.`
+    : u?.ownSettings === 'unknown' ? `Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether ${ownSettingsWords('claude-cli')} will be deleted.` : '';
+  const diff = u && versionDiffers(u.version, u.offered) ? `Undo gives ${u.offered}; this ${u.version} can’t be brought back.`
+    : u?.copy === 'differs' ? 'Undo gives the marketplace’s copy; the edits to this one are lost.'
+      : u?.copy === 'unknown' ? 'Undo gives the marketplace’s copy; if this one was edited, the edits are lost.' : '';
+  return [lead, readers, stopLine, unreadHooks, mcp, cant, mine, folder, options, diff, `Undo puts ${plugin} back whole.`].filter(Boolean).join(' ');
+}
+
 function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   const { box, marketName } = facts;
-  const tool = names[item.tool], plugin = item.install.plugin, note = claudeSkillNote(item, facts);
-  const reply = <T extends LineControl>(ctrl: T): T => (note ? { ...ctrl, uninstallTitle: note } : ctrl);
+  const tool = names[item.tool], plugin = item.install.plugin, plan = takeApartPlan(item, facts);
+  const takeApart = plan ? { title: `${facts.item!.name} in Claude Code: on, with ${plugin}. Off takes ${plugin} apart there and puts back ${andList(plan.placed.map(part => part.name))} alone, so ${facts.item!.name} can be off alone; it asks first.`, plan } : undefined;
+  const note = takeApart ? 'Claude Code loads plugins whole.' : claudeSkillNote(item, facts);
+  const reply = <T extends LineControl>(ctrl: T): T => ({ ...ctrl, ...(note ? { uninstallTitle: note } : {}), ...(takeApart ? { takeApart } : {}) });
   // On any tool's tab, an item a tool loads only whole: its line turns the plugin off by that tool's own setting for its installed id
   // alone (matrix.ts switchPluginItem `byTool`), whatever lists it, so no line on a tab unticks the plugin's box (keep-out).
   const asSwitch = !!facts.tab && !ownSwitch(item);

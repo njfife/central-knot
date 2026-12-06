@@ -328,3 +328,34 @@ test('Item Undo results use possessive single-plugin grammar, plural grouped gra
   assert.doesNotMatch(planSource, /\bcapitalized\b/, 'dead capitalized helper removed with dead here option');
   assert.doesNotMatch(planSource, /here\?:\s*\{/, 'dead here option removed from resultParts');
 });
+
+test('W22 take-apart: notUndone matches by action and item step so one succeeded alone items-back never drops a failed sibling items-back or an unrun install', () => {
+  const stepA: PluginOp = {
+    ...op('release-helper', 'claude-cli', 'items-back'),
+    alone: true, writeIn: 'claude-cli', tools: ['claude-cli'],
+    items: [{ kind: 'skill', key: 'changelog-check', on: false, except: ['pi-cli'], unplaced: true, placedIn: 'claude-cli' }],
+  };
+  const stepB: PluginOp = {
+    ...op('release-helper', 'claude-cli', 'items-back'),
+    alone: true, writeIn: 'claude-cli', tools: ['claude-cli'],
+    items: [{ kind: 'agent', key: 'release-reviewer', on: false, except: ['pi-cli'], unplaced: true, placedIn: 'claude-cli' }],
+  };
+  const reinstall: PluginOp = { ...op('release-helper', 'claude-cli', 'install'), deleted: true };
+  const done: PluginDone[] = [
+    { ...stepA, report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Its items are as they were in Claude Code.', runs: [], changed: true } },
+    { ...stepB, report: { tool: 'claude-cli', outcome: 'failed', message: 'release-reviewer: Read-only folder.', runs: [], changed: false } },
+  ];
+  const left = notUndone([stepA, stepB, reinstall], done);
+  assert.deepEqual(left.map(entry => [entry.action, entry.items?.map(i => i.key)]), [
+    ['items-back', ['release-reviewer']],
+    ['install', undefined],
+  ], 'failed sibling items-back and unrun install both remain for Undo the rest');
+  // Once both items-back ops settle (one held because user edited it, one uninstalled), an unrun/failed install STILL remains.
+  const doneAllItems: PluginDone[] = [
+    { ...stepA, report: { tool: 'claude-cli', outcome: 'held', message: 'changelog-check: changed in Claude Code since it was put there.', runs: [], changed: false } },
+    { ...stepB, report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Its items are as they were in Claude Code.', runs: [], changed: true } },
+    { ...reinstall, report: { tool: 'claude-cli', outcome: 'failed', message: 'Network unreachable.', runs: [], changed: false } },
+  ];
+  assert.deepEqual(notUndone([stepA, stepB, reinstall], doneAllItems).map(entry => entry.action), ['install'], 'settled items-back never drops failed install');
+  assert.deepEqual(unreachedOps([stepA, stepB, reinstall], done).map(entry => entry.action), ['install'], 'unreachedOps distinguishes install from completed items-back');
+});

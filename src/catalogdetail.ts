@@ -394,6 +394,7 @@ export async function pluginContents(folder: string, entry: Record<string, unkno
   const servers = await section(root, folder, declared.mcpServers, 'mcpServers', '.mcp.json');
   const lsp = (await section(root, folder, declared.lspServers, 'lspServers', '.lsp.json')).values;
   const skillsUnread: string[] = [], agentsUnread: string[] = [];
+  const outputStyles = await markdownIn(root, folder, listedPaths(folder, join(folder, 'output-styles'), own.outputStyles, added.outputStyles));
   const read: Omit<PluginContents, 'onlyInstructions'> = {
     skills: await skillsOf(folder, entry, root, readAs, skillsUnread),
     commands: await markdownIn(root, folder, listedOr(folder, manifests, 'commands')),
@@ -403,6 +404,7 @@ export async function pluginContents(folder: string, entry: Record<string, unkno
     mcpServers: serverList(servers.values),
     mcpUsesPluginRoot: JSON.stringify(servers.values).includes('${CLAUDE_PLUGIN_ROOT}'),
     lspServers: Object.keys(lsp).sort(),
+    ...(outputStyles.length ? { outputStyles } : {}),
     bin: (await listInside(root, folder)).includes('bin'),
     version: text(declared.version) || undefined,
   };
@@ -446,7 +448,7 @@ const KNOWN_FIELDS = new Set(['$schema', 'name', 'displayName', 'version', 'desc
  * false, as does a folder that can't be listed or a link.
  */
 async function holdsOnlyInstructions(root: string, folder: string, declared: Record<string, unknown>, read: Omit<PluginContents, 'onlyInstructions'>): Promise<boolean> {
-  const partsRead = read.skills.length + read.commands.length + read.agents.length + read.hooks.length + read.mcpServers.length + read.lspServers.length;
+  const partsRead = read.skills.length + read.commands.length + read.agents.length + read.hooks.length + read.mcpServers.length + read.lspServers.length + (read.outputStyles?.length ?? 0);
   if (!read.instructions.length || partsRead || read.bin || Object.keys(declared).some(field => !KNOWN_FIELDS.has(field))) return false;
   const instructionFiles = new Set(read.instructions.map(file => join(folder, file.path)));
   const holdsNothingElse = async (dir: string, level: number): Promise<boolean> => {

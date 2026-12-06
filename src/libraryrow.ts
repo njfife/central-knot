@@ -153,17 +153,18 @@ export const PLUGIN_FOLLOWS = 'Copies placed here follow the plugin’s updates;
  * turning the whole plugin off; `alone`: Put-only or Library switch); where a line shows it (`withPlugin`), what With plugin means;
  * a library row's `shared` sentence first, then the row's special-scope `switchNotes` and other `notes`, each once.
  */
-export function pluginToolsCard(plugin: string, about: { item: string; kind: string; noPlugins: readonly string[]; withPlugin?: boolean; switching?: boolean; wholeSwitch?: boolean; alone?: boolean;
+export function pluginToolsCard(plugin: string, about: { item: string; kind: string; noPlugins: readonly string[]; withPlugin?: boolean; switching?: boolean; wholeSwitch?: boolean; alone?: boolean; takeApart?: boolean;
   shared?: string; switchNotes?: readonly string[]; notes?: readonly string[] }): string[] {
-  const { item, kind, noPlugins, withPlugin, switching, wholeSwitch, alone, shared, switchNotes = [], notes = [] } = about;
+  const { item, kind, noPlugins, withPlugin, switching, wholeSwitch, alone, takeApart, shared, switchNotes = [], notes = [] } = about;
   const there = noPlugins.length ? ` (in ${andList([...noPlugins])}: its items are there, following it)` : '';
   const whole = `Whole plugin: a ticked box means ${plugin} is in that tool and on${there}. Tick installs it${noPlugins.length ? ' or puts its items' : ''} there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.`;
   const ownWhere = wholeSwitch ? `, where that tool switches one ${kind}` : alone ? `, where ${plugin} is installed` : '';
   const own = switching ? `This ${kind}${ownWhere}: the switch turns ${item} on or off in that tool’s own settings; the plugin’s files stay as they are.` : '';
   const wholeWhere = switching ? `, where that tool has no single-${kind} switch` : alone ? `, where ${plugin} is installed` : '';
   const wholeOnly = wholeSwitch ? `This ${kind}${wholeWhere}: the switch turns the whole plugin ${plugin} off in that tool.` : '';
-  const aloneLine = alone ? `This ${kind}${switching || wholeSwitch ? ', elsewhere' : ''}: the switch puts only ${item} in that tool or takes it out; a copy put in alone follows ${plugin}’s updates, and a change you make to it there makes it your own.` : '';
-  const lines = [shared ?? '', whole, own, wholeOnly, aloneLine, withPlugin ? 'With plugin: that tool loads it only with the whole plugin.' : '', ...switchNotes, ...notes].filter(Boolean);
+  const takeApartLine = takeApart ? `This ${kind}, in Claude Code: switching ${item} off asks first, then uninstalls ${plugin} there and puts its other parts back alone, each with its own switch.` : '';
+  const aloneLine = alone ? `This ${kind}${switching || wholeSwitch || takeApart ? ', elsewhere' : ''}: the switch puts only ${item} in that tool or takes it out; a copy put in alone follows ${plugin}’s updates, and a change you make to it there makes it your own.` : '';
+  const lines = [shared ?? '', whole, own, wholeOnly, takeApartLine, aloneLine, withPlugin ? 'With plugin: that tool loads it only with the whole plugin.' : '', ...switchNotes, ...notes].filter(Boolean);
   return lines.filter((line, at) => lines.indexOf(line) === at);
 }
 
