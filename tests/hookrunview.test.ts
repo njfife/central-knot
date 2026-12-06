@@ -1220,7 +1220,7 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   market.details.set('/markets/team\u0000broken-one', { reading: false, value: singleHookDetail });
   market.details.set('/markets/team\u0000copilot-only', { reading: false, value: detail });
 
-  // Arriving from Codex selects Codex, shows Codex hook, trust note, single standing warning, new copy-note wording, As <tool>, and marketplace-only text hooks below.
+  // Arriving from Codex selects Codex, shows Codex hook, trust note, single standing warning, As <tool> (<version>) with no sentence of versions, and marketplace-only text hooks below.
   market.nav = { source: '/markets/team', tab: 'plugins', plugin: 'helper', find: '', category: undefined, hookTool: 'codex-cli' } as any;
   const entry = makeEntry({
     helper: {
@@ -1235,10 +1235,10 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   assert.match(codexText, /echo codex-installed/);
   assert.match(codexText, /echo market-only/, 'marketplace-only text hook stays listed with View source');
   assert.match(codexText, /marketplace only/, 'same version as marketplace tags row as marketplace only');
-  assert.match(codexText, /Runs Codex’s installed copy \(0\.5\.0\)\. Claude Code has\u00a00\.4\.0\./);
+  assert.equal(dom.findAll(codexPage, n => (n.className ?? '').split(/\s+/).includes('plugin-version-differs')).length, 0, 'no sentence of versions under the hooks’ heading');
   const select = dom.findAll(codexPage, n => n.tag === 'select')[0];
   assert.ok(select, 'As <tool> selector shown when multiple eligible tools exist');
-  assert.deepEqual(select.children.map((o: any) => dom.textOf(o)), ['As Claude Code', 'As Codex']);
+  assert.deepEqual(select.children.map((o: any) => dom.textOf(o)), ['As Claude Code (0.4.0)', 'As Codex (0.5.0)']);
   assert.equal(dom.findAll(codexPage, n => 'data-hook-run' in (n.attrs ?? {})).length, 1, 'Run it on installed text hook only, not on marketplace-only or Other hooks');
   const helpCard = dom.findAll(codexPage, n => n.id === 'plugin-hooks-info-card')[0];
   assert.equal(dom.textOf(helpCard), hookStripHelp('codex-cli', true));
@@ -1254,8 +1254,8 @@ test('Plugin page runs installed hooks, keeps marketplace-only text hooks View s
   assert.equal(dom.findAll(claudeRows[1], n => 'data-hook-run' in (n.attrs ?? {})).length, 0, 'marketplace-only row keeps View source alone');
   assert.equal(dom.findAll(claudeRows[1], n => 'data-hook-source' in (n.attrs ?? {})).length, 1);
   assert.match(dom.textOf(claudeRows[1]), /echo market-only/);
-  assert.match(dom.textOf(claudeRows[1]), /0\.5\.0 only/, 'marketplace-only row carries version tag after its command');
-  assert.match(dom.textOf(claudePage), /Runs Claude Code’s installed copy \(0\.4\.0\)\. The marketplace has 0\.5\.0\./);
+  assert.match(dom.textOf(claudeRows[1]), /Not in 0\.4\.0/, 'marketplace-only row carries the chosen copy’s version tag after its command');
+  assert.doesNotMatch(dom.textOf(claudePage), /installed copy \(0\.4\.0\)|The marketplace has 0\.5\.0/);
   assert.doesNotMatch(dom.textOf(claudePage), /\/hooks command/);
 
   // Not installed (its items in Pi alone too: Pi runs no plugin's hooks), off covering all hooks, and single missing CLI each explain why; off-without-text, unreadable, and mixed causes omit the reason line.

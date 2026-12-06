@@ -6509,14 +6509,15 @@ async function practiceFlow() {
   // The whole words of what Claude Code has, on the hover of the fact under its box in the Whole plugin row.
   const claudeHas = () => a.run(`document.querySelector('.plugin-whole-cell[data-tool="claude-cli"] .plugin-whole-fact')?.title ?? ''`);
   check('the plugin page says which version Claude Code has', /Installed · 1\.9\.0\. Marketplace has 2\.0\.0/.test(await claudeHas()) && await a.text('.plugin-whole-cell[data-tool="claude-cli"] .plugin-whole-fact') === '1.9.0', await a.text('.plugin-whole-row'));
-  check('a skill only an installed copy has says where it is outside its file button beside Update', await a.run(`(() => {
-    const btn = document.getElementById('pfile-0-skills-old-triage'), diff = btn?.closest('li')?.querySelector('.plugin-part-differs');
-    return !!btn && !btn.textContent.includes('Only in Claude Code') && !!diff?.textContent.includes('Only in Claude Code (1.9.0)') && diff?.querySelector('#pfile-0-skills-old-triage-update')?.textContent?.trim() === 'Update whole plugin in Claude Code';
-  })()`), await a.text('.plugin-page'));
-  check('a closed skill row names the tool whose copy differs outside its file button beside Update', await a.run(`(() => {
-    const btn = document.getElementById('pfile-0-skills-triage'), diff = btn?.closest('li')?.querySelector('.plugin-part-differs');
-    return !!btn && !btn.textContent.includes('differs from the marketplace') && !!diff?.textContent.includes('Claude Code (1.9.0) differs from the marketplace’s copy') && diff?.querySelector('#pfile-0-skills-triage-update')?.textContent?.trim() === 'Update whole plugin in Claude Code';
-  })()`), await a.text('.plugin-page'));
+  // Claude Code is behind, so the page's one Update brings both rows in line: each says Update waiting after its name, its words on hover, no Update of its own.
+  const waiting = id => a.run(`(() => {
+    const btn = document.getElementById(${JSON.stringify(id)}), li = btn?.closest('li'), chip = btn?.querySelector('.plugin-file-name .plugin-file-waits');
+    return [chip?.textContent?.trim() ?? null, chip?.title ?? null, btn?.getAttribute('aria-description') ?? null, !!li?.querySelector('.plugin-part-differs'), !!li?.querySelector('[id^="pupdate-"], [id$="-update"]')];
+  })()`);
+  same('a skill only an installed copy has says Update waiting after its name, where it is on hover, with no Update of its own', await waiting('pfile-0-skills-old-triage'),
+    ['Update waiting', 'Only in Claude Code (1.9.0). Update above removes it from Claude Code.', 'Only in Claude Code (1.9.0). Update above removes it from Claude Code.', false, false]);
+  same('a closed skill row whose copy differs says Update waiting after its name, the tool on hover, with no Update of its own', await waiting('pfile-0-skills-triage'),
+    ['Update waiting', 'Claude Code (1.9.0) differs from the marketplace’s copy. Update above brings it to 2.0.0 in Claude Code.', 'Claude Code (1.9.0) differs from the marketplace’s copy. Update above brings it to 2.0.0 in Claude Code.', false, false]);
   await a.click('#pfile-0-skills-triage');
   same('a skill opens its SKILL.md as written, one block per version that differs', await a.all('.plugin-file .content-block', '[e.querySelector(".content-owner")?.textContent, e.querySelector("pre").textContent]'),
     [['SKILL.md · Marketplace (2.0.0)', readFileSync(join(market, 'plugins/issue-tracker/skills/triage/SKILL.md'), 'utf8')], ['SKILL.md · Claude Code (1.9.0)', '---\nname: triage\ndescription: Sorts new issues.\n---\n\nThe old steps.\n']]);
@@ -14745,11 +14746,12 @@ esac
       muted,
       issuesNote: issuesRow?.querySelector('.plugin-part-note')?.textContent?.trim() ?? null,
       triageNote: triageRow?.querySelector('.plugin-part-note')?.textContent?.trim() ?? null,
+      issuesWaits: issuesRow?.querySelector('.plugin-file-waits')?.textContent?.trim() ?? null,
       issuesText: issuesRow?.textContent?.trim() ?? null,
       triageText: triageRow?.textContent?.trim() ?? null,
       unifiedKeys: [...(art?.querySelectorAll('.plugin-parts [data-key]') ?? [])].map(el => el.getAttribute('data-key')),
       residualKeys: [...(art?.querySelectorAll('.plugin-items-section [data-key]') ?? [])].map(el => el.getAttribute('data-key')),
-      issueActions: acts ? [...acts.children].map(el => (el.id?.startsWith('pupdate-item-') ? 'update'
+      issueActions: acts ? [...acts.children].map(el => (/^pupdate-|-update$/.test(el.id ?? '') ? 'update'
         : el.classList.contains('plugin-part-sep') ? \`sep:\${el.getAttribute('aria-hidden')}:\${el.textContent}\`
         : el.classList.contains('plugin-part-link') ? 'library'
         : el.classList.contains('row-file-btn') ? 'file' : el.tagName)) : [],
@@ -14766,17 +14768,18 @@ esac
   writeFileSync(join(market, 'plugins/issue-tracker/.mcp.json'), JSON.stringify({ mcpServers: { issues: { command: 'npx', args: ['-y', '@example/issues-mcp', '--v2'] } } }));
   await a.click('#header-refresh');
   // Poll one atomic snapshot (bounded 30 s deadline) reading marketplace status from outside the article alongside both rows and exact actions.
-  const expectedIssueActions = ['update', 'sep:true:·', 'library'];
+  const expectedIssueActions = ['library'];
   const postReady = snap => !!snap && !snap.busy && !snap.readingMarket && snap.heading === 'issue-tracker'
     && snap.hasUpdate
     && snap.issuesNote === null
+    && snap.issuesWaits === 'Update waiting'
     && /Not brought in: you keep your own/.test(snap.triageNote ?? '')
     && JSON.stringify(snap.issueActions) === JSON.stringify(expectedIssueActions);
   const postDeadline = Date.now() + 30_000;
   let post = await detailSnap();
   while (!postReady(post) && Date.now() < postDeadline) { await wait(100); post = await detailSnap(); }
-  check('its page omits redundant update-ready text beside Update on issues, and says triage is his own', postReady(post), post);
-  check('co-present Update and Open in the Library on issues’ row are separated by a decorative middle dot without a second file button',
+  check('its page says Update waiting after issues’ name, with no update-ready text, and says triage is his own', postReady(post), post);
+  check('issues’ row offers Open in the Library alone: no Update of its own, no second file button',
     JSON.stringify(post.issueActions) === JSON.stringify(expectedIssueActions),
     { actual: post.issueActions, expected: expectedIssueActions, snapshot: post });
   await pictures('plugin-items-page');
@@ -16782,9 +16785,9 @@ async function rootSkillPage() {
   await a.click('#nav-plugins');
   if (!(await a.exists('#plugin-back'))) await a.click('#popen-0-root-fixture');
   for (let tries = 0; tries < 100 && !(await a.exists('#pupdate-0-root-fixture')); tries++) await wait(100);
-  same('its page offers Update for it, on its row too, omits redundant update-ready text, and shows no Use the plugin’s', [await a.text('.plugin-parts [data-key="skill:root-fixture"] .plugin-part-note'), await a.exists('#pupdate-0-root-fixture'),
-    await a.exists('.plugin-parts [data-key="skill:root-fixture"] [id^="pupdate-item-0-root-fixture-skill-"]'), await a.exists('.plugin-whole-yours')],
-    [null, true, true, false]);
+  same('its page offers Update for it, its row saying Update waiting with no update-ready text and no Update of its own, and shows no Use the plugin’s', [await a.text('.plugin-parts [data-key="skill:root-fixture"] .plugin-part-note'), await a.exists('#pupdate-0-root-fixture'),
+    await a.exists('.plugin-parts [data-key="skill:root-fixture"] [id^="pupdate-"]'), await a.text('.plugin-parts [data-key="skill:root-fixture"] .plugin-file-waits'), await a.exists('.plugin-whole-yours')],
+    [null, true, false, 'Update waiting', false]);
   await a.click('#pupdate-0-root-fixture');
   await busy();
   same('Update brings the plugin’s second text back', await seen(), [['root-fixture'], ['skill:root-fixture'], 'Second root text.']);
@@ -29501,13 +29504,13 @@ async function hookRunFlow() {
   await a.click('#header-refresh');
   await steady();
   await waitFor(`!!document.querySelector('#plugin-session-hooks button[data-hook-run]')`);
-  same('plugin page shows single standing warning, copy-note wording, and plugin sentence inside (?)',
-    [await a.text('#plugin-session-hooks .session-run-warn'), await a.text('#plugin-session-hooks .plugin-version-differs'),
+  same('plugin page shows single standing warning, no sentence of versions, and plugin sentence inside (?)',
+    [await a.text('#plugin-session-hooks .session-run-warn'), await a.exists('#plugin-session-hooks .plugin-version-differs'),
       await a.run(`document.getElementById('plugin-hooks-info-card')?.textContent ?? ''`)],
-    [runWarn, 'Runs Claude Code’s installed copy (0.4.1). The marketplace has 0.5.0.', helpCardText]);
-  same('arriving from Claude Code selects As Claude Code and lists all three eligible tools',
+    [runWarn, false, helpCardText]);
+  same('arriving from Claude Code selects As Claude Code and lists all three eligible tools, each with its copy’s version',
     await a.run(`(() => { const s = document.getElementById('plugin-hook-tool'); return [s?.value, [...(s?.options ?? [])].map(o => o.textContent)]; })()`),
-    ['claude-cli', ['As Claude Code', 'As Copilot CLI', 'As Codex']]);
+    ['claude-cli', ['As Claude Code (0.4.1)', 'As Copilot CLI (0.4.1)', 'As Codex (0.4.1)']]);
   same('plugin page shows installed runnable row first, marketplace-only text row below with version tag and View source alone, and Other hooks View source alone',
     await a.run(`(() => {
       const rows = [...document.querySelectorAll('#plugin-session-hooks .session-hook')].map(r => [
@@ -29521,7 +29524,7 @@ async function hookRunFlow() {
     })()`),
     ['Hooks that can add text (2)', [
       ['${CLAUDE_PLUGIN_ROOT}/hooks/hello.sh', ['When a session starts'], true, true],
-      ['echo "Marketplace only text"', ['When you send a prompt', '0.5.0 only'], false, true],
+      ['echo "Marketplace only text"', ['When you send a prompt', 'Not in 0.4.1'], false, true],
     ], 0, 1]);
   await pictures('plugin-hooks-before', '#plugin-session-hooks', bothSizes);
   await pictures('plugin-hooks-market-extra', '#plugin-session-hooks', [[860, 560, false]]);
@@ -29684,7 +29687,7 @@ async function hookRunFlow() {
   await waitFor(`document.querySelector('.crumb-here')?.textContent === 'release-helper' && !!document.querySelector('#plugin-session-hooks button[data-hook-run]')`);
   same('without Codex CLI, As Codex disappears and Claude Code and Copilot CLI remain runnable',
     await a.run(`(() => { const s = document.getElementById('plugin-hook-tool'); return [[...(s?.options ?? [])].map(o => o.textContent), document.querySelector('#plugin-session-hooks .session-command')?.textContent]; })()`),
-    [['As Claude Code', 'As Copilot CLI'], '${CLAUDE_PLUGIN_ROOT}/hooks/hello.sh']);
+    [['As Claude Code (0.4.1)', 'As Copilot CLI (0.4.1)'], '${CLAUDE_PLUGIN_ROOT}/hooks/hello.sh']);
   await a.click('#nav-hooks');
   await waitFor(`!!document.querySelector('#session-codex-cli')`);
   await steady();
@@ -39156,7 +39159,7 @@ async function pluginItemSwitchesFlow() {
       mcpCloseLabel: document.querySelector('#pfile-close-0-mcp-release-mcp')?.getAttribute('aria-label') ?? null,
     })`),
     {
-      jumps: [['pjump-plugin-sec-skills', 'Skills (2)'], ['pjump-plugin-sec-agents', 'Agents (1)'], ['pjump-plugin-sec-mcp', 'MCP servers (1)']],
+      jumps: [['pjump-plugin-sec-skills', 'Skills'], ['pjump-plugin-sec-agents', 'Agents'], ['pjump-plugin-sec-mcp', 'MCP servers']],
       skillMark: true, agentMark: true, mcpMark: true, mcpCloseLabel: 'Close release-mcp entry',
     });
   await b.run(`document.getElementById('pjump-plugin-sec-mcp').focus()`);
@@ -39348,7 +39351,7 @@ async function pluginItemSwitchesFlow() {
     })()`),
     {
       heading: 'Agents (1)',
-      jump: 'Agents (1)',
+      jump: 'Agents',
       rowCount: 1,
       claudeAgentSwitch: ['ppart-0-release-helper-agent-release-reviewer-claude-cli', 'true'],
       claudeMcpSwitch: ['ppart-0-release-helper-mcp-release-mcp-claude-cli', 'true'],
@@ -39457,44 +39460,41 @@ async function pluginItemSwitchesFlow() {
   put(join(home6, '.copilot/agents/sql-reviewer.agent.md'), '---\nname: sql-reviewer\ndescription: My Copilot SQL reviewer.\n---\nMine.\n');
   writeClaudeInstall(home6, 'ck-six-market', 'plain-six', '0.9.0', { 'skills/quick-check/SKILL.md': md('quick-check', 'Old quick check.') });
   await b.click('#header-refresh'); await doneB();
-  await untilB(() => b.exists('#pfile-0-skills-release-notes-update'));
-  // Desktop 1316×822: Open in the Library aligns horizontally with .plugin-part-differs under description column.
+  await untilB(() => b.exists('#pfile-0-skills-release-notes .plugin-file-waits'));
+  // release-notes waits for the page's one Update: Update waiting after its name and file mark (whole, the name uncut; under them
+  // where the row is wide, so the description keeps its room; on the name's line where the row stacks), its words on hover and as
+  // the button's description; no differs line, no Update of its own; the Whole plugin row's Update names Claude Code and the Library
+  // on one line.
+  const releaseNotesWaits = () => b.run(`(() => {
+    const row = document.querySelector('[data-key="skill:release-notes"]'), btn = row?.querySelector('#pfile-0-skills-release-notes');
+    const chip = btn?.querySelector('.plugin-file-name > .plugin-file-waits'), name = btn?.querySelector('.plugin-file-name > .plugin-name');
+    const mark = btn?.querySelector('.plugin-file-name > .plugin-file-mark'), body = btn?.querySelector('.plugin-part-body');
+    const panel = document.getElementById('pupdate-0-release-helper'), label = panel?.querySelector('.btn-label') ?? panel;
+    const range = document.createRange(); if (label) range.selectNodeContents(label);
+    const cr = chip?.getBoundingClientRect(), nr = name?.getBoundingClientRect(), mr = mark?.getBoundingClientRect(), br = body?.getBoundingClientRect();
+    const beside = !!cr && !!nr && cr.top < nr.bottom - 1 && cr.bottom > nr.top + 1 && cr.left >= nr.right;
+    const under = !!cr && !!nr && cr.top >= nr.bottom - 1 && Math.abs(cr.left - nr.left) <= 1;
+    return {
+      waits: chip?.textContent?.trim() ?? null, title: chip?.title ?? null, described: btn?.getAttribute('aria-description') ?? null,
+      note: row?.querySelector('.plugin-part-note')?.textContent?.trim() ?? null, differs: !!row?.querySelector('.plugin-part-differs'),
+      rowUpdate: !!row?.querySelector('[id^="pupdate-"], [id$="-update"]'), rowFileBtns: row?.querySelectorAll('.row-file-btn').length ?? -1, hasLibraryLink: !!row?.querySelector('.plugin-part-link'),
+      panelLabel: panel?.textContent?.trim() ?? null, panelOneLine: new Set([...range.getClientRects()].filter(r => r.width > 0).map(r => Math.round(r.top))).size === 1,
+      placed: under ? 'under' : beside ? 'beside' : null, chipWhole: !!chip && chip.scrollWidth <= chip.clientWidth + 1,
+      // Beside the name and mark, the description starts right after them, never after the chip.
+      descAfterName: !!br && !!mr && (br.top >= mr.bottom - 1 || br.left <= mr.right + 32),
+      nameWhole: !!name && name.scrollWidth <= name.clientWidth + 1, font115: !!chip && getComputedStyle(chip).fontSize === '11.5px',
+    };
+  })()`);
+  // Claude Code's 0.4.1 is the marketplace's version, edited: its Update brings it to the marketplace's copy, not to a version.
+  const waitsWords = 'Claude Code (0.4.1) differs from the marketplace’s copy. An update is ready for its Library copy. Update above brings it to the marketplace’s copy in Claude Code and the Library.';
+  const waitsSeen = placed => ({ waits: 'Update waiting', title: waitsWords, described: waitsWords, note: null, differs: false, rowUpdate: false, rowFileBtns: 0, hasLibraryLink: true,
+    panelLabel: 'Update in Claude Code and the Library', panelOneLine: true, placed, chipWhole: true, descAfterName: true, nameWhole: true, font115: true });
   await sizeTo(b, 1316, 822); await setRail(false);
-  same('on desktop 1316×822, .plugin-part-meta (Open in the Library) aligns horizontally with .plugin-part-differs',
-    await b.run(`(() => {
-      const row = document.querySelector('[data-key="skill:release-notes"]');
-      const differs = row?.querySelector('.plugin-part-differs')?.getBoundingClientRect();
-      const meta = row?.querySelector('.plugin-part-meta')?.getBoundingClientRect();
-      return !!differs && !!meta && Math.abs(meta.left - differs.left) <= 1;
-    })()`), true);
+  same('on desktop 1316×822, release-notes says Update waiting under its name, its description keeping its room, its words on hover, and the page’s one Update names Claude Code and the Library on one line', await releaseNotesWaits(), waitsSeen('under'));
   await b.run(`window.centralKnot.setAppearance('light')`);
   await sizeTo(b, 860, 560); await setRail(true);
-  same('mixed update-waiting release-notes omits An update is ready, names the whole plugin’s tool and its Library items (Update plugin (Claude Code) and Library items, as the panel’s Update says) on one full-width line below switches and above metadata with 11.5px secondary weight, and has zero .row-file-btn',
-    await b.run(`(() => {
-      const row = document.querySelector('[data-key="skill:release-notes"]');
-      const upd = row?.querySelector('#pfile-0-skills-release-notes-update');
-      const differs = row?.querySelector('.plugin-part-differs');
-      const warn = differs?.querySelector('.plugin-version-differs');
-      const meta = row?.querySelector('.plugin-part-meta');
-      const switches = row?.querySelector('.skill-switches');
-      const note = row?.querySelector('.plugin-part-note');
-      const link = row?.querySelector('.plugin-part-link');
-      const dr = differs?.getBoundingClientRect(), wr = warn?.getBoundingClientRect(), ur = upd?.getBoundingClientRect();
-      const mr = meta?.getBoundingClientRect(), sr = switches?.getBoundingClientRect();
-      return {
-        note: note?.textContent?.trim() ?? null,
-        updateLabel: upd?.textContent?.trim() ?? null,
-        panelLabel: document.getElementById('pupdate-0-release-helper')?.textContent?.trim() ?? null,
-        rowFileBtns: row?.querySelectorAll('.row-file-btn').length ?? -1,
-        hasLibraryLink: !!link,
-        fullWidth: !!dr && !!mr && Math.abs(dr.left - mr.left) <= 1 && Math.abs(dr.width - mr.width) <= 1,
-        belowSwitches: !!dr && !!sr && dr.top >= sr.bottom - 1,
-        aboveMeta: !!dr && !!mr && dr.bottom <= mr.top + 1,
-        oneLine: !!wr && !!ur && ur.top < wr.bottom - 1 && ur.bottom > wr.top + 1,
-        font115: !!differs && !!upd && getComputedStyle(differs).fontSize === '11.5px' && getComputedStyle(upd).fontSize === '11.5px',
-      };
-    })()`),
-    { note: null, updateLabel: 'Update plugin (Claude Code) and Library items', panelLabel: 'Update plugin (Claude Code) and Library items', rowFileBtns: 0, hasLibraryLink: true, fullWidth: true, belowSwitches: true, aboveMeta: true, oneLine: true, font115: true });
+  same('at 860×560 light rail, release-notes says Update waiting on its name’s line with no update-ready text, no differs line and no Update of its own, and the page’s Update stays on one line',
+    await releaseNotesWaits(), waitsSeen('beside'));
   same('mixed update-waiting row has nothing cut off at 860×560 light rail', await b.run(CUT_OFF), []);
   // Open in the Library is drawn in the page's link colour (.inline-link's), in both themes.
   const libraryLinkColour = () => b.run(`(() => {
@@ -39517,15 +39517,17 @@ async function pluginItemSwitchesFlow() {
   await releaseNotesShots(860, 'light');
   await b.run(`window.centralKnot.setAppearance('dark')`); await sizeTo(b, 1316, 819); await setRail(false); await b.settle();
   same('Open in the Library under release-notes is in the link colour, dark', await libraryLinkColour(), true);
-  same('at 1316×819 dark, release-notes’ Update stays on its line and nothing is cut off', [await b.run(`(() => {
-    const row = document.querySelector('[data-key="skill:release-notes"]');
-    const wr = row?.querySelector('.plugin-version-differs')?.getBoundingClientRect(), ur = row?.querySelector('#pfile-0-skills-release-notes-update')?.getBoundingClientRect();
-    return !!wr && !!ur && ur.top < wr.bottom - 1 && ur.bottom > wr.top + 1;
-  })()`), await b.run(CUT_OFF)], [true, []]);
+  same('at 1316×819 dark, release-notes’ Update waiting stays under its name, the page’s Update on one line, and nothing is cut off', [await releaseNotesWaits(), await b.run(CUT_OFF)], [waitsSeen('under'), []]);
   await releaseNotesShots(1316, 'dark');
   await b.run(`window.centralKnot.setAppearance('light')`); await sizeTo(b, 860, 560); await setRail(true); await b.settle();
   // Single [📄] reader on mixed release-notes exposes Plugin copies / Library copy selector and deduplicates .file-open-head without a second ×.
-  await b.click('#pfile-0-skills-release-notes'); await b.settle();
+  // Opened from the keyboard (its file button focused, Enter), the row says inside its file what Update waiting's hover says.
+  await b.run(`document.getElementById('pfile-0-skills-release-notes').focus()`);
+  for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined });
+  await b.settle();
+  await untilB(() => b.exists('#pfile-preview-0-skills-release-notes'));
+  same('opened by the keyboard, release-notes says inside its file why it waits, as its chip’s hover does',
+    await b.run(`document.querySelector('#pfile-preview-0-skills-release-notes .plugin-file-waits-why')?.textContent?.trim() ?? null`), waitsWords);
   same('release-notes reader offers Plugin copies and Library copy in its sticky header selector',
     await b.run(`[...document.querySelectorAll('#pfile-copy-0-skills-release-notes option')].map(o => [o.value, o.textContent.trim()])`),
     [['plugin', 'Plugin copies'], ['library', 'Library copy']]);
