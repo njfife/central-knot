@@ -4571,10 +4571,10 @@ export function skillsBrowser(more: (skill: ItemRow) => { where: Node[]; content
   // Its whole text on hover too, for a pane too narrow to show it.
   const paneStatus = switchStatus(t, skill);
   const pluginOnly = plugged(t).rows.length;
-  const listTitle = pluginOnly ? `Your ${plural(all.length, 'skill')} (${plural(pluginOnly, 'plugin-only skill')} ${pluginOnly === 1 ? 'stays' : 'stay'} in the Library).` : undefined;
+  const listTitle = pluginOnly ? `${plural(pluginOnly, 'skill')} only through a plugin ${pluginOnly === 1 ? 'isn’t' : 'aren’t'} listed here: the Library lists ${pluginOnly === 1 ? 'it' : 'them'}.` : undefined;
   const listToggle = view.filesListOpen
     ? button({ variant: 'outline', size: 'small', icon: 'file-text', label: 'Show file', name: `Show file: ${skill.name ?? skill.key}`, id: 'files-list-toggle', attrs: { 'aria-expanded': 'true', 'aria-controls': 'skills-list' }, onclick: () => closeFilesList(true) })
-    : button({ variant: 'outline', size: 'small', icon: 'list', label: `Your skills (${all.length})`, id: 'files-list-toggle', attrs: { 'aria-expanded': 'false', 'aria-controls': 'skills-list', ...(listTitle ? { title: listTitle, 'aria-description': listTitle } : {}) }, onclick: openFilesList });
+    : button({ variant: 'outline', size: 'small', icon: 'list', label: pluginOnly ? `Skills (${all.length} of ${all.length + pluginOnly})` : `Skills (${all.length})`, id: 'files-list-toggle', attrs: { 'aria-expanded': 'false', 'aria-controls': 'skills-list', ...(listTitle ? { title: listTitle, 'aria-description': listTitle } : {}) }, onclick: openFilesList });
   // The result and its Undo are in the window's header, as on the table; the list and the skill's pane below it.
   return h('div.page', {}, bands(t), h(`div.split.files-split${view.filesListOpen ? '.files-list-open' : ''}`, {},
     h('div.list-column', {},

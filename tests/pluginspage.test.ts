@@ -800,7 +800,7 @@ test('A tool’s box clicked on the list: its result sits after the row’s part
     states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
   };
   const view = makeView([entry], tools);
-  api.turnPlugin = async () => ({ done: [{ source: '/markets/team', marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', message: '2 of its 2 items are on in Pi.', runs: [], changed: true } }], before: null, back: [] });
+  api.turnPlugin = async () => ({ done: [{ source: '/markets/team', marketName: 'team', plugin: 'kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', message: '2 skills are on in Pi.', runs: [], changed: true } }], before: null, back: [] });
   api.plugins = async () => view;
   api.refresh = async () => state.home;
   try {
@@ -1456,7 +1456,7 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     call = 0;
     nextTurn = async () => (++call === 1
       ? {
-        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'opencode-cli', action: 'install-items', report: { tool: 'opencode-cli', outcome: 'installed', changed: true, message: 'Its item is on in OpenCode.', runs: [] } }],
+        done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'opencode-cli', action: 'install-items', report: { tool: 'opencode-cli', outcome: 'installed', changed: true, message: '1 skill is on in OpenCode.', runs: [] } }],
         before: null,
         back: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'opencode-cli', action: 'items-back', items: [{ kind: 'skill', key: 'audit-check', on: false, except: ['opencode-cli'], unplaced: true }], tools: ['opencode-cli'] }],
         recorded: true,
@@ -1485,7 +1485,7 @@ test('Honest blocked Pi clash Undo: genuine no-op offers no Undo, surviving prio
     // 5. Partial placement (changed: true) keeps ordinary Undo, not Undo Library preparation.
     closeRun();
     nextTurn = async () => ({
-      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', changed: true, message: '1 of its 2 items is on in Pi.', runs: [] } }],
+      done: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'install-items', report: { tool: 'pi-cli', outcome: 'installed', changed: true, message: '1 of its 2 skills is on in Pi.', runs: [] } }],
       before: null,
       back: [{ source: '/markets/team', marketName: 'team', plugin: 'audit-kit', tool: 'pi-cli', action: 'items-back', items: [{ kind: 'skill', key: 'other', on: false, except: ['pi-cli'], unplaced: true }], tools: ['pi-cli'] }],
       recorded: true,

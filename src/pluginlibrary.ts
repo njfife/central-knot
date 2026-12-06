@@ -39,8 +39,9 @@ import { sourceKinds, type SourceKind } from './sources.ts';
 import { recordedIds } from './sourcestore.ts';
 import type { Change, HarnessId, HistoryEvent, PassResult, PluginItemClash, PluginItemLine, PluginItemsView, SyncNotice, YourName } from './types.ts';
 import { harnessIds } from './harnesses.ts';
-import { notInWhy, type ItemOut } from './pluginstatus.ts';
-import { andList, toolNames } from './words.ts';
+import { notInWhy, pageOfPart, type ItemOut } from './pluginstatus.ts';
+import { andList, kindNouns, toolNames } from './words.ts';
+import { plural } from './model.ts';
 
 /** The managed tools a plugin's items go to as library items: those with no plugin installer (Pi, OpenCode, Antigravity). */
 export const itemTools = (tools: readonly HarnessId[]) => tools.filter(tool => !takesPlugins(tool));
@@ -332,12 +333,13 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   // A take that can't land says why, and nothing changed. What is on in each tool, and of how many, is counted as the box counts it
   // (onThere, and the view's `of`: the kinds the tool holds).
   const refused = sourced.find(({ said }) => said.held)?.said, his = sourced.filter(({ said }) => said.answer === 'differs');
-  const of = (tool: HarnessId) => [...after, ...alike, ...his].filter(({ kind }) => holds(tool, kind)).length;
+  const kinds = (tool: HarnessId) => [...after, ...alike, ...his].filter(({ kind }) => holds(tool, kind)).map(({ kind }) => kind);
+  const of = (tool: HarnessId) => kinds(tool).length;
   const on = (tool: HarnessId) => onThere(looks, [...after, ...(!('outOf' in ask) && entry.on && !entry.except.includes(tool) ? alike : [])], tool);
   const ticks = await movedTicks(context, entry, before, after, moved, folder);
   const done = named.map((tool): PluginDone => ({ ...op, tool, report: refused ? { tool, outcome: 'held', message: `${refused.name}: ${refused.held}`, runs: [], changed: false }
     : only && !landed(tool) ? { tool, outcome: 'held', message: onlyWhy(tool), runs: [], changed: wroteIn(results, tool) }
-    : reportIn(tool, ask, before, after, results, why(tool), !!files.problem, on(tool), of(tool), [left(tool), ticks].filter(Boolean).join(' ')) }));
+    : reportIn(tool, ask, before, after, results, why(tool), !!files.problem, on(tool), kinds(tool), [left(tool), ticks].filter(Boolean).join(' ')) }));
   return { ...ran(done, results), ...(undo.length ? { back: undo } : {}), ...(created.length ? { created } : {}), ...(kept.length ? { kept } : {}) };
 }
 /** Whether a linked item is Put only's one item (ItemsAsk `only`), by its kind and key. */
@@ -463,17 +465,26 @@ function clickOn(ask: ItemsAsk, item: LibraryItem, own: (tool: HarnessId) => boo
   return { key: item.key, on, except, forPlugin: id, ...('into' in ask && ask.only ? { putOnly: true as const } : {}) };
 }
 
+/** The plugin's items a tool holds, by kind in the Library's order: counted, "2 skills and 1 agent", or listed, "skills and agents" ("skill" for one). */
+const kindsSaid = (kinds: ItemKind[], counted: boolean) => andList((Object.keys(pageOfPart) as ItemKind[]).flatMap(kind => {
+  const count = kinds.filter(each => each === kind).length, { one, many } = kindNouns[pageOfPart[kind]];
+  return !count ? [] : [counted ? plural(count, one, many) : kinds.length === 1 ? one : many];
+}));
+
 /**
- * One tool's report of a run on a plugin's items: how many of its `of` are on there now (onThere), and whether the run changed what
+ * One tool's report of a run on a plugin's items: how many of `kinds` (one per item of the plugin's the tool holds: its skills,
+ * MCP servers and agents, never its commands, instructions or hooks) are on there now (onThere), and whether the run changed what
  * it has. `why`: why none is on there, the plugin's files unreadable (`unread`) or each item's reason (notInWhy). `more`: what the
  * report says after every message: why the others aren't on where some are (notInWhy), and what the run says of profiles (movedTicks).
  */
-function reportIn(tool: HarnessId, ask: ItemsAsk, before: Linked[], after: Linked[], results: Passed[], why: string, unread: boolean, on: number, of: number, more?: string): PluginDone['report'] {
-  const has = on > 0, name = toolNames[tool];
+function reportIn(tool: HarnessId, ask: ItemsAsk, before: Linked[], after: Linked[], results: Passed[], why: string, unread: boolean, on: number, kinds: ItemKind[], more?: string): PluginDone['report'] {
+  const has = on > 0, name = toolNames[tool], of = kinds.length;
   const changed = onIn(after, tool) > 0 !== onIn(before, tool) > 0 || wroteIn(results, tool);
   // Why an item its pass held in the tool isn't there yet (it waits for the shared skills folder, say), each reason once.
   const held = new Set(results.flatMap(({ result }) => result.results.filter(each => each.harness === tool && keptBack(each) && after.some(({ item }) => item.name === each.item)).map(each => each.message)));
-  const said = [`${on} of its ${of} items ${on === 1 ? 'is' : 'are'} on in ${name}.`, ...held].join(' ');
+  const howMany = !of ? `Nothing of it goes in ${name}.` : on === of ? `${kindsSaid(kinds, true)} ${of === 1 ? 'is' : 'are'} on in ${name}.`
+    : `${on} of its ${of} ${kindsSaid(kinds, false)} ${on === 1 || of === 1 ? 'is' : 'are'} on in ${name}.`;
+  const said = [howMany, ...held].join(' ');
   // Its notes: what the run also changed in the tool's own settings with its items' copies (Pi's list: librarypass.ts Kind.follow).
   const notes = results.flatMap(({ result }) => result.results.flatMap(each => (each.harness === tool && each.settingsChanged ? [each.settingsChanged] : [])));
   const reloads = reloadsIn(results, tool);

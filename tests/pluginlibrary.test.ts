@@ -265,7 +265,7 @@ test('kit of one skill and one agent ticked for Antigravity: the result counts w
   try {
     const ticked = await box.turn('let-in', 'antigravity-cli');
     assert.deepEqual([ticked.done.filter(step => step.tool === 'antigravity-cli').map(step => step.report.message), itemsOnWords(await box.view(), 'kit', 'antigravity-cli')],
-      [['1 of its 1 items is on in Antigravity.'], 'Its item is on']);
+      [['1 skill is on in Antigravity.'], 'Its item is on']);
   } finally { await box.cleanup(); }
 });
 
@@ -889,7 +889,7 @@ test('Pi’s own copy gone since, the plugin Off and On again: kept out of Pi, s
     await box.turn('off');
     assert.deepEqual(await box.piSays(await box.turn('on')), { report: [`held: ${KEPT}`], box: 'empty, a tick acts' });
     assert.deepEqual((await box.view()).items!.kit!.notIn!['pi-cli']!.reasons, [KEPT], 'the page says it under Pi’s box');
-    assert.deepEqual((await box.piSays(await box.turn('let-in', 'pi-cli'))).report, ['installed: 1 of its 1 items is on in Pi.']);
+    assert.deepEqual((await box.piSays(await box.turn('let-in', 'pi-cli'))).report, ['installed: 1 skill is on in Pi.']);
   } finally { await box.cleanup(); }
 });
 
@@ -1043,8 +1043,42 @@ test('On while the shared skills folder can’t be read: the skills wait in Pi, 
     await put(join(box.home, '.agents/skills'), 'Not a folder.\n');
     const pi = (await box.turn('on')).done.find(step => step.tool === 'pi-cli')!.report;
     assert.equal(await exists(box.pi('skills/notes')), false);
-    assert.match(pi.message, /^2 of its 5 items are on in Pi\. Pi waits for the shared skills folder \(.*\) to be back: nothing is written there until then\. local: it names a plugin’s own folder or settings, which only Claude Code fills in/);
+    assert.match(pi.message, /^2 of its 5 skills, MCP servers and agents are on in Pi\. Pi waits for the shared skills folder \(.*\) to be back: nothing is written there until then\. local: it names a plugin’s own folder or settings, which only Claude Code fills in/);
   } finally { await box.cleanup(); }
+});
+
+/** kit holding two skills, notes and review, the agent helper, and hooks, which Pi doesn't take. */
+async function skillsAgentHooks() {
+  const box = await kitHome();
+  for (const path of ['extra', '.mcp.json']) await rm(join(box.kit, path), { recursive: true, force: true });
+  await put(join(box.kit, '.claude-plugin/plugin.json'), JSON.stringify({ name: 'kit' }));
+  await put(join(box.kit, 'hooks/hooks.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'echo start' }] }] } }));
+  return box;
+}
+const piReport = async (done: Promise<{ done: { tool: HarnessId; report: { message: string } }[] }>) => (await done).done.find(step => step.tool === 'pi-cli')!.report.message;
+
+test('Pi’s result counts what it holds of the plugin by kind, in the Library’s order, never its hooks: all on, then one kept out', async () => {
+  const box = await skillsAgentHooks();
+  try {
+    assert.equal(await piReport(box.turn('on')), '2 skills and 1 agent are on in Pi.');
+  } finally { await box.cleanup(); }
+  const own = await skillsAgentHooks();
+  try {
+    await put(own.pi('skills/review/SKILL.md'), skill('review', 'mine'));
+    assert.equal(await piReport(own.turn('on')), '2 of its 3 skills and agents are on in Pi. Pi has its own review.');
+  } finally { await own.cleanup(); }
+});
+
+test('A one-skill plugin in Pi: its result names the one skill, on or, held, none on', async () => {
+  const box = await notesOnly();
+  try {
+    assert.equal(await piReport(box.turn('on')), '1 skill is on in Pi.');
+  } finally { await box.cleanup(); }
+  const held = await notesOnly();
+  try {
+    await put(join(held.home, '.agents/skills'), 'Not a folder.\n');
+    assert.match(await piReport(held.turn('on')), /^0 of its 1 skill is on in Pi\. Pi waits for the shared skills folder \(.*\) to be back: nothing is written there until then\.$/);
+  } finally { await held.cleanup(); }
 });
 
 test('A plugin with no skill, agent or MCP server: nothing of it goes into Pi, and its page says what it brings stays with the tools that take plugins', async () => {
@@ -1102,7 +1136,7 @@ test('His case: his server maps meets the plugin’s maps of other content in Pi
     assert.deepEqual([ticked.done.map(step => step.report.message), (await box.view()).switches!.kit!.tools['pi-cli']!.held],
       [['maps: you keep your own MCP server by that name, not the plugin’s.'], 'maps: you keep your own MCP server by that name, not the plugin’s.']);
     const took = await box.take('mcp', 'maps');
-    assert.deepEqual(took.done.map(step => `${step.tool} ${step.report.outcome}: ${step.report.message}`), ['pi-cli installed: 1 of its 1 items is on in Pi.']);
+    assert.deepEqual(took.done.map(step => `${step.tool} ${step.report.outcome}: ${step.report.message}`), ['pi-cli installed: 1 MCP server is on in Pi.']);
     const after = await box.toolFiles();
     assert.deepEqual([piMaps(after).args, after.claude, after['opencode/opencode.json']], [['maps-of-kit'], before.claude, before['opencode/opencode.json']],
       'Pi has the plugin’s entry; Claude Code and OpenCode keep his, untouched');
@@ -1139,7 +1173,7 @@ test('The plugin’s maps the same as his: nothing changes, no link, no write, n
   try {
     const mine = async () => { const { source, hash, on, except, versions } = await box.maps(); return { source, hash, on, except, versions }; };
     const before = await box.toolFiles(), his = await mine();
-    assert.deepEqual((await box.turn('let-in', 'pi-cli')).done.map(step => [step.report.outcome, step.report.message]), [['installed', '1 of its 1 items is on in Pi.']], 'the tick goes through: his counts on');
+    assert.deepEqual((await box.turn('let-in', 'pi-cli')).done.map(step => [step.report.outcome, step.report.message]), [['installed', '1 MCP server is on in Pi.']], 'the tick goes through: his counts on');
     await box.update();
     const items = (await box.view()).items!.kit!;
     assert.deepEqual([await box.toolFiles(), await mine(), await box.taken()], [before, his, []], 'his, as he had it, in every tool');
@@ -1414,7 +1448,7 @@ test('Plugin take’s Undo with Pi’s folder locked leaves Pi’s entry unchang
       { item: 'maps', harness: 'pi-cli', outcome: 'held', message: 'Couldn’t put Pi’s own copy back: it keeps the copy it has.' },
     ]);
     const entry = (await readHistory(box.share)).find(event => event.id === undone.made?.[0])!;
-    assert.equal(librarySentence(entry, libraryWords.mcp, box.tools)?.text, 'Undone: maps is yours again.');
+    assert.equal(librarySentence(entry, libraryWords.mcp, box.tools)?.text, 'Your version is current again.');
     await applyServers(box.share, box.tools, [], { background: true });
     await applyServers(box.share, box.tools, [], { background: true });
     assert.equal(await readFile(box.pi('mcp.json'), 'utf8'), piBeforeUndo, 'Pi’s file stays unchanged');
@@ -2178,6 +2212,19 @@ test('Put only notes in Pi with the plugin placed in OpenCode, review deleted an
       'review stays deleted, tools keeps its version and its keep-out; notes is let into Pi');
     await box.undo(put1);
     assert.deepEqual([await files(box.pi('')), await files(join(box.home, '.config/opencode')), (await box.library()).skill.notes!.except], [pi, openCode, ['pi-cli']]);
+  } finally { await box.cleanup(); }
+});
+
+test('Put only notes in Pi, where it has never been: History says it was turned on in Pi, not that a copy came back', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(box.home, '.config/opencode'), { recursive: true });
+    await box.turn('let-in', 'opencode-cli');
+    assert.equal(await exists(box.pi('skills/notes')), false, 'never in Pi');
+    const put1 = await box.only('notes');
+    assert.equal(put1.done.find(step => step.tool === 'pi-cli')?.report.outcome, 'installed');
+    const placed = (await readHistory(box.share)).findLast(event => event.key === 'notes' && event.kind === 'on');
+    assert.deepEqual([placed?.only, librarySentence(placed!, libraryWords.skills, box.tools)?.text], ['pi-cli', 'Turned on in Pi.']);
   } finally { await box.cleanup(); }
 });
 

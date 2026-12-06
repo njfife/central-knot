@@ -556,7 +556,7 @@ test('Keep mine, its Undo, then Merge: the Undo moves only the source’s versio
     assert.deepEqual([undo.label, undo.help, undo.change.version], ['Undo', 'Take back Keep mine: yours stays current, and the source’s version is no longer marked as declined', mine]);
     const undone = await restoreSkill(box.context, box.tools, entry.id);
     assert.deepEqual([undone.stopped, (await itemOf(box, 'notes'))!.hash, await toolTexts(box), await notices(box, 'notes')], [undefined, mine, before, ['wait', true]]);
-    assert.equal((await sentences(box, 'notes')).at(-1), 'Undone: yours stays current; the source’s version is no longer marked as declined or taken, and the source’s row says whether an update waits.');
+    assert.equal((await sentences(box, 'notes')).at(-1), 'Yours stays current; the source’s version is no longer marked as declined or taken, and the source’s row says whether an update waits.');
     assert.equal(doneWords(entry), 'Undone');
     // Neither entry offers anything now: Keep mine's Undo is used, and its own entry's way back is Keep mine on the row.
     const [kept, back] = (await readHistory(box.context)).slice(-2), item = (await itemOf(box, 'notes'))!;
@@ -797,7 +797,7 @@ test('Turned On again, the revert: the notice goes, the next read changes nothin
     assert.deepEqual(done.results.filter(entry => entry.outcome === 'written').map(entry => entry.harness), managed);
     assert.deepEqual([await toolBody(box, 'claude-cli', 'notes'), await toolBody(box, 'copilot-cli', 'notes'), (await everywhere(box))['codex-cli']], ['First.', 'First.', undefined]);
     assert.ok((await itemOf(box, 'notes'))!.versions.some(version => version.from.how === 'was-in' && version.from.harness === 'copilot-cli'), 'the copy made by hand is a version');
-    assert.equal((await sentences(box, 'notes')).at(-1), 'Turned on: put in Claude Code and Copilot CLI. Copilot CLI’s own copy was written over and kept as a version.');
+    assert.equal((await sentences(box, 'notes')).at(-1), 'Turned on in Claude Code and Copilot CLI. Copilot CLI’s own copy was written over and kept as a version.');
     assert.equal(await fromSourceOf(box), undefined);
     assert.deepEqual(answered(await checkSource(box.context, async () => managed, id, inTurn)), [], 'the read leaves it: it is no longer from the source');
     assert.deepEqual([(await itemOf(box, 'notes'))!.on, await fromSourceOf(box)], [true, undefined]);
