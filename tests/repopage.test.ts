@@ -331,7 +331,7 @@ test('This computer is at names its commit without a time (Activity says when it
   assert.ok(latest!.querySelector('.repo-when'), 'Repo’s latest says when its commit was made');
 });
 
-test('Check again runs loadRepo(true), shows an in-sight quiet note that stays until Check again finds something new, Pull or leaving the page, and lands focus and announcement after a joined check', async t => {
+test('Check again runs loadRepo(true), shows an in-sight quiet note that stays until Check again finds something new or the page is left, and lands focus and announcement after a joined check', async t => {
   app.page = 'repo';
   app.busy = undefined;
   setRenderer(() => { renderRepo(); });
