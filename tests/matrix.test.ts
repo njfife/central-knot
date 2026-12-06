@@ -5656,11 +5656,11 @@ test('opened Library row usage keeps recent use and unread faults inline, draws 
     const claudeUsage = findById(onTree, 'usage-skills-active-claude-cli')!;
     assert.match(textOf(claudeUsage), /^used 2 days ago · 4 sessions$/);
     assert.equal(findById(claudeUsage, 'usage-info-skills-active-claude-cli'), undefined);
-    // Unread fault moves off the line to Codex's label hover and focusable card (no inline use unknown).
+    // Unread fault moves off the line to Codex's focusable label card (no inline use unknown, no redundant native title).
     assert.equal(findById(onTree, 'usage-skills-active-codex-cli'), undefined);
     const codexUnreadCard = findById(onTree, 'usage-unread-skills-active-codex-cli-card')!;
     assert.equal(textOf(codexUnreadCard), 'Codex’s use couldn’t be read: 2 session files couldn’t be read.');
-    assert.equal(findById(onTree, 'usage-unread-skills-active-codex-cli')?.attrs.title, 'Codex’s use couldn’t be read: 2 session files couldn’t be read.');
+    assert.equal(findById(onTree, 'usage-unread-skills-active-codex-cli')?.attrs.title, undefined);
     // Older recorded date stays inline with a decorative clock (NO button); a tool that has it on and can't tell its use (Pi) says nothing (an unknown is a blank); kept-out / zero use (OpenCode) stays blank.
     const copilotUsage = findById(onTree, 'usage-skills-active-copilot-cli')!;
     assert.equal(findById(onTree, 'usage-info-skills-active-copilot-cli'), undefined);
@@ -5686,7 +5686,7 @@ test('opened Library row usage keeps recent use and unread faults inline, draws 
     assert.equal(findById(offPlugTree, 'usage-skills-quiet-kit@team/quiet-plug-codex-cli'), undefined);
     const plugUnreadBtn = findById(offPlugTree, 'usage-unread-skills-quiet-kit@team/quiet-plug-codex-cli')!;
     assert.equal(plugUnreadBtn.tag, 'button', 'pluginDetails unread fault renders keyboard-focusable infoMark on tool name');
-    assert.equal(plugUnreadBtn.attrs.title, 'Codex’s use couldn’t be read: 2 session files couldn’t be read.');
+    assert.equal(plugUnreadBtn.attrs.title, undefined);
     assert.equal(textOf(findById(offPlugTree, 'usage-unread-skills-quiet-kit@team/quiet-plug-codex-cli-card')!), 'Codex’s use couldn’t be read: 2 session files couldn’t be read.');
   } finally {
     state.usage = prevUsage;
@@ -5735,7 +5735,7 @@ test('Copilot CLI switched-off MCP line drops gear button, folds own settings in
       'Also enables “docs” in Copilot CLI plugin shared-docs (shared bare name).');
     // Copilot CLI's own tools setting goes at the end of its state's (?) card (with Let it load beside it); Claude Code's timeout goes into In each tool (?).
     assert.equal(textOf(findById(tree, 'line-info-mcp-docs-copilot-cli-card')!),
-      'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.');
+      'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use Let it load here, or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.');
     assert.equal(textOf(findById(tree, 'shared-mcp-docs-card')!),
       'Command, arguments, environment, or URL and headers are shared; the rest stays in each tool’s file. Claude Code keeps its own “timeout” setting.');
     // Older-use date stays inline beside Copilot CLI's non-empty line with decorative clock and NO clock button.
@@ -9650,12 +9650,13 @@ test('own-item opened rows draw quiet words in the switch’s place, Let it load
     assert.match(piBtn.attrs.title ?? '', /^Clear Pi’s own switch for states-skill/);
     assert.equal(textOf(findNode(lineByTool(statesTree, 'Pi'), el => el.classList.contains('details-tool-line'))!), 'Off in its settings');
 
-    // Usage read errors: no "use unknown" on the line; dated unread keeps "last used ..."; tool label has title AND keyboard-focusable infoMark card.
+    // Usage read errors: no "use unknown" on the line; dated unread keeps "last used ..."; tool label drops redundant native title and keeps keyboard-focusable infoMark card.
     assert.equal(findById(statesTree, 'usage-skills-states-skill-codex-cli'), undefined, 'undated unread usage omits inline use unknown');
     const codexUnreadMark = findById(statesTree, 'usage-unread-skills-states-skill-codex-cli')!;
     const codexUnreadCard = findById(statesTree, 'usage-unread-skills-states-skill-codex-cli-card')!;
     const codexLabel = findNode(lineByTool(statesTree, 'Codex'), el => el.classList.contains('details-tool-label'))!;
-    assert.equal(codexLabel.attrs.title, 'Codex’s use couldn’t be read: its sessions couldn’t be read.');
+    assert.equal(codexLabel.attrs.title, undefined);
+    assert.equal(codexUnreadMark.attrs.title, undefined);
     assert.ok(codexUnreadMark && codexUnreadMark.tag === 'button', 'usage unread has keyboard-focusable mark');
     assert.equal(textOf(codexUnreadCard), 'Codex’s use couldn’t be read: its sessions couldn’t be read.');
     const claudeUsage = findById(statesTree, 'usage-skills-states-skill-claude-cli')!;
@@ -9671,7 +9672,7 @@ test('own-item opened rows draw quiet words in the switch’s place, Let it load
     assert.ok(copClear.classList.contains('btn') && copClear.classList.contains('outline') && copClear.classList.contains('micro'));
     assert.match(copClear.attrs.title ?? '', /^Remove “docs” from Copilot CLI’s disabledMcpServers list/);
     assert.equal(textOf(findById(docsTree, 'line-info-mcp-docs-copilot-cli-card')!),
-      'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.');
+      'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use Let it load here, or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.');
     const codexSwitched = findById(docsTree, 'line-state-mcp-docs-codex-cli')!;
     assert.equal(textOf(codexSwitched), 'Switched off');
     assert.equal(textOf(findById(docsTree, 'line-state-mcp-docs-codex-cli-card')!),
@@ -9694,11 +9695,11 @@ test('own-item opened rows draw quiet words in the switch’s place, Let it load
     assert.equal(addBtn.attrs.title,
       'Not in Central Knot · in Claude Code. Central Knot adds it automatically when sync runs. Add found-rule to Central Knot and put it in every tool.');
 
-    // 5. On row kept out of Pi with Pi's own copy: switch face uses TOOL_STATE_WORDS['own-copy'] ('Own copy'), hover keeps grammar.
+    // 5. On row kept out of Pi with Pi's own copy: middle names Own copy, switch face stays Off, hover keeps grammar.
     findById(libraryTable() as unknown as FakeNode, 'open-skills-own-kept')!.click();
     const ownKeptTree = libraryTable() as unknown as FakeNode;
     const piToggle = findById(ownKeptTree, 'enable-skills-own-kept-pi-cli')!;
-    assert.equal(textOf(findNode(piToggle, el => el.classList.contains('tool-switch-word'))!), 'Own copy');
+    assert.equal(textOf(findNode(piToggle, el => el.classList.contains('tool-switch-word'))!), 'Off');
     assert.match(piToggle.attrs['aria-label'] ?? '', /own-kept in Pi: kept out, running its own copy\./);
   } finally {
     state.home = prevHome; state.usage = prevUsage; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
@@ -10193,4 +10194,416 @@ test('W22 take-apart (Test 7): switch on Claude Code line in Library & Claude ta
       nextUndoPluginTurn = prevUndo;
     }
   });
+});
+
+test('entering an inline own-copy reader focuses Back to details without stealing focus on secondary tab switches', async () => {
+  const prevHome = state.home, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit, prevWide = state.wide;
+  const origFound = window.centralKnot.skillFoundFile;
+  const prevGetById = document.getElementById;
+  const prevQuery = document.querySelector;
+  const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+  let tree: FakeNode;
+  const focused: { id: string; preventScroll?: boolean }[] = [];
+  window.centralKnot.skillFoundFile = async (key: string, _tool?: string, _root?: string, file = 'SKILL.md') => ({
+    files: ['SKILL.md', 'notes.md'],
+    directory: `/home/.pi/agent/skills/${key}`,
+    text: file === 'notes.md' ? 'Pi notes body' : 'Pi SKILL body',
+  });
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  try {
+    state.wide = false;
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX },
+      snapshots: [{ harness: 'pi-cli', skills: [{ folder: 'a11y-check', directory: '/home/.pi/agent/skills/a11y-check', realDirectory: '/home/.pi/agent/skills/a11y-check', rootLabel: '~/.pi/agent/skills' }] }],
+      skills: {
+        ...base.skills,
+        tools: SIX,
+        items: [{
+          ...makeFact('a11y-check', {
+            on: false,
+            copies: { 'pi-cli': { ...makeCopy('a11y-check'), hash: 'h-pi-diff', directory: '/home/.pi/agent/skills/a11y-check', rootLabel: '~/.pi/agent/skills' } },
+            plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: [], ownCopy: ['pi-cli'] },
+          }),
+          folderHashes: { '/home/.pi/agent/skills/a11y-check': 'h-pi-diff' },
+        }],
+        library: { 'a11y-check': { ...makeItem('a11y-check', false), hash: 'h-stored' } },
+      },
+    } as unknown as HomeView;
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 420, outcome: undefined, busy: undefined });
+    openKind('skills');
+    const attach = (node: FakeNode) => {
+      const scroller = findNode(node, el => el.classList.contains('scroll')) as (FakeNode & { scrollTop: number; getBoundingClientRect?: () => unknown }) | undefined;
+      if (scroller) { scroller.scrollTop = 180; scroller.getBoundingClientRect = () => ({ top: 100, bottom: 500, left: 0, right: 800, width: 800, height: 400 }); }
+      for (const id of ['file-details-skills-a11y-check', 'file-skills-a11y-check-own-pi-cli']) {
+        const el = findById(node, id) as (FakeNode & { getBoundingClientRect?: () => unknown; focus?: (opts?: { preventScroll?: boolean }) => void }) | undefined;
+        if (el) {
+          el.getBoundingClientRect = () => ({ top: 120, bottom: 140, left: 100, right: 220, width: 120, height: 20 });
+          el.focus = (opts?: { preventScroll?: boolean }) => { focused.push({ id, preventScroll: opts?.preventScroll }); };
+        }
+      }
+      return node;
+    };
+    const redraw = () => { tree = attach(libraryTable() as unknown as FakeNode); return tree; };
+    setRenderer(() => { redraw(); });
+    document.getElementById = ((id: string) => findById(tree, id) ?? null) as typeof document.getElementById;
+    document.querySelector = ((sel: string) => (sel.includes('.details') ? findNode(tree, el => el.classList.contains('details')) ?? null : null)) as typeof document.querySelector;
+    (globalThis as Record<string, unknown>).getComputedStyle = (el: FakeNode) => ({ position: el.classList?.contains('open') || el.classList?.contains('details-tools-head') ? 'sticky' : 'static', scrollMarginTop: '0px' });
+
+    redraw();
+    findById(tree!, 'open-skills-a11y-check')!.click();
+    focused.length = 0;
+    findById(tree!, 'file-skills-a11y-check-own-pi-cli')!.click();
+    assert.deepEqual(focused, [{ id: 'file-details-skills-a11y-check', preventScroll: true }],
+      'entering inline own-copy reader moves keyboard focus to Back to details via focusCleared');
+    await new Promise(done => setImmediate(done));
+    redraw();
+
+    // Switching secondary tab inside the same pinned copy does not steal focus back to Back to details.
+    focused.length = 0;
+    const notesTab = findAll(tree!, el => el.classList.contains('file-tab')).find(el => textOf(el) === 'notes.md')!;
+    notesTab.click();
+    await new Promise(done => setImmediate(done));
+    redraw();
+    assert.deepEqual(focused, [], 'switching secondary tab does not jump focus back to Back to details');
+
+    // Back restores focus to the originating own-copy mark.
+    findById(tree!, 'file-details-skills-a11y-check')!.click();
+    assert.deepEqual(focused, [{ id: 'file-skills-a11y-check-own-pi-cli', preventScroll: true }]);
+  } finally {
+    setRenderer(() => {});
+    window.centralKnot.skillFoundFile = origFound;
+    document.getElementById = prevGetById;
+    document.querySelector = prevQuery;
+    if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+    else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    state.home = prevHome; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit; state.wide = prevWide;
+  }
+});
+
+test('pinned tool-copy reader labels its Files link Browse skill files while unpinned row readers keep Open in Files', async () => {
+  const prevHome = state.home, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
+  const origFound = window.centralKnot.skillFoundFile;
+  window.centralKnot.skillFoundFile = async (key: string, _tool?: string, _root?: string, file = 'SKILL.md') => ({
+    files: ['SKILL.md', 'notes.md'],
+    directory: `/home/.pi/agent/skills/${key}`,
+    text: file === 'notes.md' ? 'Pi notes body' : 'Pi SKILL body',
+  });
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  try {
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX },
+      snapshots: [{ harness: 'pi-cli', skills: [{ folder: 'a11y-check', directory: '/home/.pi/agent/skills/a11y-check', realDirectory: '/home/.pi/agent/skills/a11y-check', rootLabel: '~/.pi/agent/skills' }] }],
+      skills: {
+        ...base.skills,
+        tools: SIX,
+        items: [{
+          ...makeFact('a11y-check', {
+            on: false,
+            copies: { 'pi-cli': { ...makeCopy('a11y-check'), hash: 'h-pi-diff', directory: '/home/.pi/agent/skills/a11y-check', rootLabel: '~/.pi/agent/skills' } },
+            plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: [], ownCopy: ['pi-cli'] },
+          }),
+          folderHashes: { '/home/.pi/agent/skills/a11y-check': 'h-pi-diff' },
+        }],
+        library: { 'a11y-check': { ...makeItem('a11y-check', false), hash: 'h-stored' } },
+      },
+    } as unknown as HomeView;
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 4201, outcome: undefined, busy: undefined });
+    openKind('skills');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-a11y-check')!.click();
+    findById(libraryTable() as unknown as FakeNode, 'file-skills-a11y-check-own-pi-cli')!.click();
+    await new Promise(done => setImmediate(done));
+    const pinnedTree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findById(pinnedTree, 'files-skills-a11y-check')!), 'Browse skill files',
+      'pinned tool-copy reader labels its Files link Browse skill files');
+
+    findById(pinnedTree, 'file-details-skills-a11y-check')!.click();
+    findById(libraryTable() as unknown as FakeNode, 'file-skills-a11y-check')!.click();
+    await new Promise(done => setImmediate(done));
+    assert.equal(textOf(findById(libraryTable() as unknown as FakeNode, 'files-skills-a11y-check')!), 'Open in Files',
+      'unpinned row file reader keeps Open in Files');
+  } finally {
+    window.centralKnot.skillFoundFile = origFound;
+    state.home = prevHome; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});
+
+test('Select mode keeps found-sync forecast and saved keep-out names reachable in the focusable In each tool card', () => {
+  const prevHome = state.home, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  const deletedFound = makeFact('old-draft', {
+    on: false,
+    copies: { 'claude-cli': makeCopy('old-draft') },
+    takeInAnswers: {
+      click: { take: { harness: 'claude-cli', hash: 'h-old-draft', at: 0 }, chosen: false },
+      rule: { leave: 'deleted' },
+    },
+  });
+  const offKept = makeFact('bench-runner', {
+    on: false,
+    except: ['codex-cli', 'pi-cli'],
+    copies: {},
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: [], ownCopy: [] },
+  });
+  try {
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX, syncEverything: true },
+      skills: {
+        ...base.skills,
+        tools: SIX,
+        items: [deletedFound, offKept],
+        library: { 'bench-runner': makeItem('bench-runner', false, ['codex-cli', 'pi-cli']) },
+      },
+    } as unknown as HomeView;
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 421, outcome: undefined, busy: undefined });
+    openKind('skills');
+
+    // Outside Select mode, In each tool (?) does not duplicate the deleted-found forecast or saved keep-out list.
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-old-draft')!.click();
+    assert.doesNotMatch(textOf(findById(libraryTable() as unknown as FakeNode, 'shared-skills-old-draft-card')!), /will not be added by itself again/);
+
+    // In Select mode, checkbox replaces Add and disables tool switches, so In each tool (?) carries both.
+    startSelecting();
+    const selFoundTree = libraryTable() as unknown as FakeNode;
+    const foundCard = textOf(findById(selFoundTree, 'shared-skills-old-draft-card')!);
+    assert.match(foundCard, /Not in Central Knot · in Claude Code\./);
+    assert.match(foundCard, /It was deleted from Central Knot, so it will not be added by itself again\./);
+
+    findById(selFoundTree, 'open-skills-bench-runner')!.click();
+    const selOffTree = libraryTable() as unknown as FakeNode;
+    const offCard = textOf(findById(selOffTree, 'shared-skills-bench-runner-card')!);
+    assert.match(offCard, /On puts it back in 4 of 6 tools\./);
+    assert.match(offCard, /Kept out of Codex and Pi\./);
+
+    // Leaving Select mode removes the Select-only forecast and saved keep-out sentence from In each tool (?).
+    stopSelecting();
+    const afterOffCard = textOf(findById(libraryTable() as unknown as FakeNode, 'shared-skills-bench-runner-card')!);
+    assert.doesNotMatch(afterOffCard, /Kept out of Codex and Pi\./);
+    assert.doesNotMatch(afterOffCard, /On puts it back in 4 of 6 tools\./);
+  } finally {
+    stopSelecting();
+    state.home = prevHome; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});
+
+test('ordinary On and Found skills suppress Also read by OpenCode whenever OpenCode draws Via Claude, and Found rows put Has it on the right with blank absent lines', () => {
+  const prevHome = state.home, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  const onOrdinary = makeFact('code-review', {
+    on: true,
+    copies: {
+      'claude-cli': makeCopy('code-review'), 'copilot-cli': makeCopy('code-review'),
+      'codex-cli': makeCopy('code-review'), 'pi-cli': makeCopy('code-review'), 'antigravity-cli': makeCopy('code-review'),
+    },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'antigravity-cli'], ownCopy: [] },
+  });
+  const onWaiting = makeFact('wait-review', {
+    on: true,
+    copies: { 'claude-cli': makeCopy('wait-review'), 'codex-cli': makeCopy('wait-review', 'h-edit') },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    plan: { orderProved: true, takeIn: 'codex-cli', write: ['claude-cli'], remove: [], keep: [], forget: [], current: [], ownCopy: [] },
+  });
+  const foundDraft = makeFact('found-draft', {
+    on: false,
+    copies: { 'claude-cli': makeCopy('found-draft') },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    takeInAnswers: {
+      click: { take: { harness: 'claude-cli', hash: 'h-found-draft', at: 0 }, chosen: false },
+      rule: { take: { harness: 'claude-cli', hash: 'h-found-draft', at: 0 }, chosen: false },
+    },
+  });
+  try {
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX },
+      skills: {
+        ...base.skills,
+        tools: SIX,
+        items: [onOrdinary, onWaiting, foundDraft],
+        library: { 'code-review': makeItem('code-review', true), 'wait-review': makeItem('wait-review', true) },
+      },
+    } as unknown as HomeView;
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 422, outcome: undefined, busy: undefined });
+    openKind('skills');
+    const lineOf = (tree: FakeNode, label: string) => findAll(tree, el => el.classList.contains('details-tool'))
+      .find(el => textOf(findNode(el, n => n.classList.contains('details-tool-label'))!) === label)!;
+
+    // Ordinary On skill (OpenCode NOT in except): Via Claude on OpenCode suppresses Also read by OpenCode on Claude Code.
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-code-review')!.click();
+    const onTree = libraryTable() as unknown as FakeNode;
+    assert.equal(textOf(findById(onTree, 'line-state-skills-code-review-opencode-cli')!), 'Via Claude');
+    assert.equal(textOf(findNode(lineOf(onTree, 'Claude Code'), el => el.classList.contains('details-tool-line'))!), '',
+      'ordinary On skill suppresses Also read by OpenCode when OpenCode renders Via Claude');
+
+    // Waiting On skill: suppresses only Also read by OpenCode while keeping Waits for sync on Claude Code.
+    findById(onTree, 'open-skills-wait-review')!.click();
+    const waitTree = libraryTable() as unknown as FakeNode;
+    const waitClaudeLine = findNode(lineOf(waitTree, 'Claude Code'), el => el.classList.contains('details-tool-line'))!;
+    assert.equal(textOf(findNode(waitClaudeLine, el => el.classList.contains('details-tool-waits'))!), 'Waits for sync',
+      'waiting On skill keeps Waits for sync');
+    assert.doesNotMatch(textOf(waitClaudeLine), /Also read by OpenCode/,
+      'waiting On skill suppresses Also read by OpenCode while keeping Waits for sync');
+
+    // Found skill: suppresses Also read by OpenCode, puts quiet Has it on Claude Code's right column, leaves absent lines blank.
+    findById(waitTree, 'open-skills-found-draft')!.click();
+    const foundTree = libraryTable() as unknown as FakeNode;
+    const claudeFound = lineOf(foundTree, 'Claude Code');
+    assert.equal(textOf(findNode(claudeFound, el => el.classList.contains('details-tool-line'))!), '',
+      'found skill Claude Code middle is clean (no Has it. and no Also read by OpenCode)');
+    const hasItEl = findById(claudeFound, 'line-state-skills-found-draft-claude-cli')!;
+    assert.ok(hasItEl && hasItEl.tag === 'span' && hasItEl.classList.contains('details-tool-state'), 'Has it renders as quiet non-button state span in right column');
+    assert.equal(textOf(hasItEl), 'Has it');
+    assert.equal(textOf(findById(foundTree, 'line-state-skills-found-draft-opencode-cli')!), 'Via Claude');
+    for (const absent of ['Copilot CLI', 'Codex', 'Pi', 'Antigravity']) {
+      const absentRow = lineOf(foundTree, absent);
+      assert.equal(textOf(findNode(absentRow, el => el.classList.contains('details-tool-line'))!), '', `${absent}: no repeated No copy filler`);
+      assert.equal(findNode(absentRow, el => el.classList.contains('details-tool-actions')), undefined, `${absent}: right column stays quiet/blank`);
+    }
+  } finally {
+    state.home = prevHome; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});
+
+test('kept-out own-copy switch face says Off while loading another way keeps Another way', () => {
+  const prevHome = state.home, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  const onKeptOwn = makeFact('kept-own', {
+    on: true,
+    except: ['pi-cli', 'codex-cli'],
+    copies: { 'claude-cli': makeCopy('kept-own'), 'pi-cli': makeCopy('kept-own', 'h-pi-own') },
+    anotherWay: { 'codex-cli': 'Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s.' },
+    loads: { 'codex-cli': { folder: 'kept-own', name: 'kept-own', skillFile: '/home/.agents/skills/kept-own/SKILL.md', switchedOff: false } },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: ['claude-cli'], ownCopy: ['pi-cli'] },
+  });
+  try {
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX },
+      skills: {
+        ...base.skills,
+        tools: SIX,
+        items: [onKeptOwn],
+        library: { 'kept-own': makeItem('kept-own', true, ['pi-cli', 'codex-cli']) },
+      },
+    } as unknown as HomeView;
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 423, outcome: undefined, busy: undefined });
+    openKind('skills');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-kept-own')!.click();
+    const keptTree = libraryTable() as unknown as FakeNode;
+    const piSwitch = findById(keptTree, 'enable-skills-kept-own-pi-cli')!;
+    assert.equal(textOf(findNode(piSwitch, el => el.classList.contains('tool-switch-word'))!), 'Off',
+      'kept-out switch face says Off when middle already names Own copy');
+    assert.match(piSwitch.attrs['aria-label'] ?? '', /kept-own in Pi: kept out, running its own copy\./);
+    const codexSwitch = findById(keptTree, 'enable-skills-kept-own-codex-cli')!;
+    assert.equal(textOf(findNode(codexSwitch, el => el.classList.contains('tool-switch-word'))!), 'Another way',
+      'kept-out switch loading another way keeps Another way');
+  } finally {
+    state.home = prevHome; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});
+
+test('Off-row tool switches warn when that tool has an own copy that will be kept as a version first', () => {
+  const prevHome = state.home, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  const offOwn = makeFact('a11y-check', {
+    on: false,
+    except: ['copilot-cli'],
+    copies: { 'pi-cli': makeCopy('a11y-check', 'h-pi'), 'copilot-cli': makeCopy('a11y-check', 'h-cop') },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: [], ownCopy: ['pi-cli', 'copilot-cli'] },
+  });
+  try {
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX },
+      skills: {
+        ...base.skills,
+        tools: SIX,
+        items: [offOwn],
+        library: { 'a11y-check': makeItem('a11y-check', false, ['copilot-cli']) },
+      },
+    } as unknown as HomeView;
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 424, outcome: undefined, busy: undefined });
+    openKind('skills');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-a11y-check')!.click();
+    const offTree = libraryTable() as unknown as FakeNode;
+    assert.equal(findById(offTree, 'enable-skills-a11y-check-pi-cli')!.attrs['aria-label'],
+      'a11y-check in Pi: off. Click to turn it on in Pi only. Pi’s own copy is kept as a version first.');
+    assert.equal(findById(offTree, 'enable-skills-a11y-check-copilot-cli')!.attrs['aria-label'],
+      'a11y-check in Copilot CLI: off, kept out. Click to turn it on in Copilot CLI only. Copilot CLI’s own copy is kept as a version first.');
+    assert.equal(findById(offTree, 'enable-skills-a11y-check-codex-cli')!.attrs['aria-label'],
+      'a11y-check in Codex: off. Click to turn it on in Codex only.');
+  } finally {
+    state.home = prevHome; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});
+
+test('unreadable usage tool label removes redundant native titles while keeping focusable card and dotted-underline CSS cue', () => {
+  const prevHome = state.home, prevUsage = state.usage, prevPage = state.page, prevKind = state.libraryKind, prevVisit = state.visit;
+  const SIX: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const base = makeFiveToolHome([], {});
+  const skill = makeFact('unread-row', {
+    on: true,
+    copies: { 'claude-cli': makeCopy('unread-row'), 'codex-cli': makeCopy('unread-row') },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: ['claude-cli', 'codex-cli'], ownCopy: [] },
+  });
+  try {
+    state.home = {
+      ...base,
+      sync: { ...base.sync, managed: SIX, present: SIX },
+      skills: { ...base.skills, tools: SIX, items: [skill], library: { 'unread-row': makeItem('unread-row', true) } },
+    } as unknown as HomeView;
+    state.usage = {
+      state: 'ready', gen: 57,
+      data: {
+        at: new Date().toISOString(),
+        tools: [{ tool: 'codex-cli', sessions: 0, recent: 0, unread: true, tells: { skill: 'sure', mcp: 'sure', agent: 'sure' }, used: [] }],
+      },
+    };
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 425, outcome: undefined, busy: undefined });
+    openKind('skills');
+
+    findById(libraryTable() as unknown as FakeNode, 'open-skills-unread-row')!.click();
+    const tree = libraryTable() as unknown as FakeNode;
+    const codexUnreadBtn = findById(tree, 'usage-unread-skills-unread-row-codex-cli')!;
+    const codexLabel = findAll(tree, el => el.classList.contains('details-tool-label'))
+      .find(el => textOf(findNode(el, n => n.tag === 'strong')!) === 'Codex')!;
+    assert.equal(codexLabel.attrs.title, undefined, 'span.details-tool-label omits redundant native title');
+    assert.equal(codexUnreadBtn.attrs.title, undefined, 'usage-unread infoMark button omits redundant native title');
+    assert.equal(codexUnreadBtn.attrs['aria-label'], 'About Codex usage');
+    assert.equal(textOf(findById(tree, 'usage-unread-skills-unread-row-codex-cli-card')!),
+      'Codex’s use couldn’t be read: its sessions couldn’t be read.');
+    const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.details-tool-label\s+\.info-mark\.line-word\s*>\s*strong\s*\{[^}]*text-decoration:\s*underline\s+dotted/,
+      'unreadable usage tool name carries dotted underline visual cue');
+  } finally {
+    state.home = prevHome; state.usage = prevUsage; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});
+
+test('Waits for sync aligns vertically with its (?) mark in style.css', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.details-tool-waits\s*\{[^}]*vertical-align:\s*middle/,
+    'Waits for sync aligns vertically on the same axis as (?)');
+});
+
+test('Let it load uses normal outline-button ink in style.css', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const letLoadRule = css.match(/\.details-tool-actions\s+\.btn\.let-load\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(letLoadRule, /color:\s*var\(--ink\)/, 'Let it load uses normal outline-button var(--ink)');
+  assert.doesNotMatch(letLoadRule, /color:\s*var\(--ink-soft\)/, 'Let it load does not use muted var(--ink-soft)');
 });

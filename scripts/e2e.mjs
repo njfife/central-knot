@@ -5896,9 +5896,9 @@ async function practiceFlow() {
   const mcpOffShared = rowPart('copilot-off-shared', 'mcp', 'docs', 'copilot-cli');
   const mcpOwnMark = rowPart('own-info', 'mcp', 'docs', 'copilot-cli');
   const mcpClearBtn = `#${rowPart('clear-switch', 'mcp', 'docs', 'copilot-cli')}`;
-  same('its line says Off in its settings with own settings appended to its card (no gear, no History aside, no hand-edit note)',
-    await a.run(`[document.querySelector('#${mcpOffMark}')?.closest('.details-tool-line')?.innerText?.replace(/\\s+/g, ' ').trim() ?? '', document.querySelector('#${mcpOffMark}-card')?.textContent?.trim() ?? '', document.querySelector('#${mcpOwnMark}')?.tagName ?? null, !!document.querySelector('#${mcpOffNote}')]`),
-    ['Off in its settings', 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.', null, false]);
+  same('its line says Off in its settings with own settings appended to its card (no gear, no History aside, no hand-edit note), and Let it load uses normal outline-button ink',
+    await a.run(`[document.querySelector('#${mcpOffMark}')?.closest('.details-tool-line')?.innerText?.replace(/\\s+/g, ' ').trim() ?? '', document.querySelector('#${mcpOffMark}-card')?.textContent?.trim() ?? '', document.querySelector('#${mcpOwnMark}')?.tagName ?? null, !!document.querySelector('#${mcpOffNote}'), getComputedStyle(document.querySelector(${JSON.stringify(mcpClearBtn)})).color === getComputedStyle(document.body).color]`),
+    ['Off in its settings', 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use Let it load here, or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.', null, false, true]);
   const preClearScope = await a.run(`[document.querySelector(${JSON.stringify(mcpClearBtn)})?.textContent?.trim() ?? '', document.querySelector(${JSON.stringify(mcpClearBtn)})?.getAttribute('title') ?? '', document.querySelector('#${mcpOffShared}')?.textContent?.trim() ?? '', !!document.querySelector('#${rowPart('clear-switch', 'mcp', 'docs', 'claude-cli')}'), !!document.querySelector('#${rowPart('clear-switch', 'mcp', 'docs', 'codex-cli')}')]`);
   check('inline Let it load names exact bare copy and enabled shared Copilot plugin (not case-differing or disabled plugins, nor other tools)',
     preClearScope[0] === 'Let it load' && preClearScope[1].includes('“docs”') && preClearScope[1].includes('shared-docs') && !/case-docs|later-docs/.test(preClearScope[1])
@@ -10659,9 +10659,36 @@ async function openCodeFlow() {
     ['another-way', 'own-copy', 'another-way', 'own-copy', 'none']);
   await a.click(`#${rowPart('open', 'skills', 'notes')}`);
   const openCodeState = rowPart('line-state', 'skills', 'notes', 'opencode-cli');
-  same('a skill OpenCode reads in Claude Code’s folder shows Via Claude in the switch place with its card',
-    await a.run(`[document.querySelector('#${openCodeState}')?.textContent?.trim() ?? '', document.querySelector('#${openCodeState}-card')?.textContent?.trim() ?? '']`),
-    ['Via Claude', 'OpenCode reads this skill from Claude Code’s folder; Central Knot writes nothing to OpenCode meanwhile.']);
+  const claudeFoundState = rowPart('line-state', 'skills', 'notes', 'claude-cli');
+  same('found skill OpenCode reads in Claude Code’s folder shows Via Claude and puts Has it on Claude Code’s right without Also read by OpenCode',
+    await a.run(`(() => {
+      const claude = [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label strong')?.textContent?.trim() === 'Claude Code');
+      return [
+        document.querySelector('#${openCodeState}')?.textContent?.trim() ?? '',
+        document.querySelector('#${openCodeState}-card')?.textContent?.trim() ?? '',
+        claude?.querySelector('.details-tool-line')?.textContent?.trim() ?? '',
+        document.querySelector('#${claudeFoundState}')?.tagName ?? null,
+        document.querySelector('#${claudeFoundState}')?.textContent?.trim() ?? '',
+      ];
+    })()`),
+    ['Via Claude', 'OpenCode reads this skill from Claude Code’s folder; Central Knot writes nothing to OpenCode meanwhile.', '', 'SPAN', 'Has it']);
+  await a.click(`#${rowPart('open', 'skills', 'oc-only')}`);
+  const ocOnlyState = rowPart('line-state', 'skills', 'oc-only', 'opencode-cli');
+  same('found skill leaves absent tool lines blank without repeated No copy filler while present tool says Has it on the right',
+    await a.run(`(() => {
+      const lineOf = name => [...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label strong')?.textContent?.trim() === name);
+      const claude = lineOf('Claude Code'), oc = lineOf('OpenCode');
+      return [
+        !!claude,
+        claude?.querySelector('.details-tool-line')?.textContent?.trim() ?? '',
+        !!claude?.querySelector('.details-tool-actions'),
+        oc?.querySelector('.details-tool-line')?.textContent?.trim() ?? '',
+        document.querySelector('#${ocOnlyState}')?.textContent?.trim() ?? '',
+        (document.querySelector('#${ocOnlyState}-card')?.textContent?.trim() ?? '').includes('both ways'),
+      ];
+    })()`),
+    [true, '', false, '', 'Has it', true]);
+  await a.click(`#${rowPart('open', 'skills', 'notes')}`);
   await fitsAtMinimum(a, 'Skills with OpenCode, a skill open');
   await pictures(a, 'opencode-skill-open');
   const view = await a.run('window.centralKnot.refresh()');
@@ -10732,12 +10759,13 @@ async function openCodeFlow() {
   await p.click(`#${rowPart('add', 'skills', 'notes')}`);
   same('a skill OpenCode reads in Claude Code’s folder gets no second copy in OpenCode', [existsSync(join(mine, 'skills/notes')), await cellState(p, 'skills', 'notes', 'opencode-cli')], [false, 'another-way']);
   if (await p.run(`document.querySelector('#${rowPart('open', 'skills', 'notes')}')?.getAttribute('aria-expanded')`) !== 'true') await p.click(`#${rowPart('open', 'skills', 'notes')}`);
-  same('OpenCode’s line shows Via Claude with its card, has no switch there, and its settings are untouched',
+  same('OpenCode’s line shows Via Claude with its card, Claude Code suppresses duplicate Also read by OpenCode, OpenCode has no switch, and its settings are untouched',
     [await p.run(`document.querySelector('#${openCodeState}')?.textContent?.trim() ?? ''`),
       await p.text(`#${openCodeState}-card`),
+      await p.run(`([...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label strong')?.textContent?.trim() === 'Claude Code')?.querySelector('.details-tool-line')?.textContent?.trim() ?? '')`),
       await p.exists(`#${rowPart('enable', 'skills', 'notes', 'opencode-cli')}`),
       readNow(join(mine, 'opencode.json')) === settingsBefore],
-    ['Via Claude', 'OpenCode reads this skill from Claude Code’s folder; Central Knot writes nothing to OpenCode meanwhile.', false, true]);
+    ['Via Claude', 'OpenCode reads this skill from Claude Code’s folder; Central Knot writes nothing to OpenCode meanwhile.', '', false, true]);
   // Its server goes to the other tools in their own forms, values as they are.
   await openKind(p, 'mcp');
   await p.click(`#${rowPart('add', 'mcp', 'oc-docs')}`);
@@ -22161,11 +22189,13 @@ async function usageFlow() {
   try {
     await a.click('#header-refresh');
     await collectNow();
+    const codexUnreadBtn = byId(rowPart('usage-unread', 'skills', kit, 'codex-cli'));
     const codexUnreadCard = byId(`${rowPart('usage-unread', 'skills', kit, 'codex-cli')}-card`);
     for (let tries = 0; tries < 80 && !/couldn’t be read/.test(await a.text(codexUnreadCard) ?? ''); tries++) await wait(100);
-    same('absent plugin copy with wholly unread history reports unread reason on Codex’s label card instead of inline use unknown',
-      [await a.exists(byId(rowPart('usage', 'skills', kit, 'codex-cli'))), (await a.text(codexUnreadCard))?.trim()],
-      [false, 'Codex’s use couldn’t be read: its sessions couldn’t be read.']);
+    same('absent plugin copy with wholly unread history reports unread reason on Codex’s dotted-underlined label card with no redundant native title',
+      [await a.exists(byId(rowPart('usage', 'skills', kit, 'codex-cli'))), (await a.text(codexUnreadCard))?.trim(),
+        await a.run(`(() => { const b = document.querySelector(${JSON.stringify(codexUnreadBtn)}), s = b?.querySelector('strong'), st = s && getComputedStyle(s); return [b?.getAttribute('title'), b?.closest('.details-tool-label')?.getAttribute('title'), st?.textDecorationLine, st?.textDecorationStyle]; })()`)],
+      [false, 'Codex’s use couldn’t be read: its sessions couldn’t be read.', [null, null, 'underline', 'dotted']]);
     await a.click(byId(rowPart('open', 'skills', 'standup')));
     const agyId = rowPart('usage', 'skills', 'standup', 'antigravity-cli');
     const piId = rowPart('usage', 'skills', 'standup', 'pi-cli');
@@ -33131,9 +33161,9 @@ async function stillLoadsFlow() {
   const piIssues = () => jsonOrNothing(join(home, '.pi/agent/mcp.json'))?.mcpServers?.issues?.args, claudeIssues = () => jsonOrNothing(join(home, '.claude.json'))?.mcpServers?.issues?.args;
   same('Pi runs the plugin’s issues; Claude Code keeps his', [piIssues(), claudeIssues()], [['-y', '@example/issues-mcp'], mine.args]);
   const taken = await rowNow();
-  same('his row counts the five tools that load it, four running their own copies; beside OpenCode’s switch, unticked as before, that it runs its own copy; Pi’s On',
+  same('his row counts the five tools that load it, four running their own copies; OpenCode’s switch says Off beside its Own copy middle; Pi’s On',
     [taken.tags.filter(tag => !tag.startsWith('from')), taken.tools], [['in 5 of 5 tools · 4 run their own copies'],
-      [['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Own copy']]]);
+      [['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Off']]]);
   // Claude Code, Copilot CLI and Codex take the plugin itself, and it isn't placed alone there (library.ts A PLUGIN, PLACED ALONE):
   // each line is the plugin's, Install <plugin> keeping his own, never a switch the plugin would hold back.
   const lineIn = name => a.run(`(() => { const head = [...document.querySelectorAll('.details .details-tool-head')].find(each => each.querySelector('.details-tool-label strong')?.textContent === ${JSON.stringify(name)}); const box = head?.querySelector('.line-cell-whole .line-box');
@@ -37966,18 +37996,23 @@ async function skillFileFlow() {
     await a.click(byId(rowPart('open', 'skills', 'a11y-check')));
     const piOwnMark = byId(rowPart('file', 'skills', 'a11y-check', 'own-pi-cli'));
     await until(() => a.exists(piOwnMark));
-    same('a11y-check opened Off with Pi’s own copy shows Own copy ▤ with Pi’s title and no bold status line', [
+    same('a11y-check opened Off with Pi’s own copy shows Own copy ▤ with Pi’s title, warns on Pi’s Off switch, and omits bold status line', [
       await a.exists('.details-status'),
       await a.run(`document.querySelector(${JSON.stringify(piOwnMark)})?.title ?? null`),
-    ], [false, 'Open Pi’s own copy of a11y-check']);
-    await a.click(piOwnMark);
+      await a.run(`document.querySelector('#${rowPart('enable', 'skills', 'a11y-check', 'pi-cli')}')?.getAttribute('aria-label') ?? null`),
+    ], [false, 'Open Pi’s own copy of a11y-check', 'a11y-check in Pi: off. Click to turn it on in Pi only. Pi’s own copy is kept as a version first.']);
+    await a.run(`document.querySelector(${JSON.stringify(piOwnMark)})?.focus()`);
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await a.settle();
     await until(async () => (await a.text('.file-open-box pre.content') ?? '').includes('Pi-only accessibility checklist line.'));
-    same('Own copy ▤ opens Pi’s SKILL.md in details’ place with Pi’s copy head and Pi’s path', [
+    same('Enter on Own copy ▤ moves focus to Back to details, labels Files link Browse skill files, and opens Pi’s SKILL.md with Pi’s copy head and path', [
       await a.exists(byId(rowPart('file-details', 'skills', 'a11y-check'))),
+      await a.run(`document.activeElement?.id ?? null`),
+      (await a.text(byId(rowPart('files', 'skills', 'a11y-check'))))?.trim(),
       (await a.text('.file-open-box .file-open-now'))?.trim(),
       (await a.text('.file-open-box pre.content') ?? '').includes('Pi-only accessibility checklist line.'),
       (await a.text('.file-open-foot .path-text'))?.trim(),
-    ], [true, 'Pi’s copy', true, `${prefix}/.pi/agent/skills/a11y-check/SKILL.md`]);
+    ], [true, rowPart('file-details', 'skills', 'a11y-check'), 'Browse skill files', 'Pi’s copy', true, `${prefix}/.pi/agent/skills/a11y-check/SKILL.md`]);
     await a.run(`([...document.querySelectorAll('.file-open-box .file-tab')].find(tab => tab.textContent.trim() === 'notes.md'))?.click()`);
     await until(async () => (await a.text('.file-open-box pre.content') ?? '').includes('Extra Pi-only reference.'));
     await a.click('#header-refresh');

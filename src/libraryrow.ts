@@ -95,7 +95,7 @@ export const libraryWords = {
     switchedOff: {
       line: where => `${where} doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On.`,
       tag: (where, canClear = false) => (where === 'Copilot CLI' && canClear
-        ? 'Or turn it back on in Copilot CLI’s own settings.'
+        ? 'Use Let it load here, or turn it back on in Copilot CLI’s own settings.'
         : `Turn it back on in ${where ? `${where}’s` : 'that tool’s'} own settings.`),
       card: true,
     },
@@ -106,8 +106,8 @@ export const libraryWords = {
 
 /** One piece of an opened row's tool line (sentences.detailLine): plain text, with an optional info-card text, reason hover, waits icon, own-copy mark, or reader ids. */
 export interface DetailPart { text: string; card?: string; title?: string; icon?: 'clock'; ownCopy?: true; readers?: readonly HarnessId[] }
-/** Quiet word standing in the switch's place when no switch or `Let it load` renders (`sentences.quietState`). */
-export interface QuietState { kind: 'via' | 'another-way' | 'switched-off' | 'cannot' | 'unseen'; word: string; card: string; from?: HarnessId }
+/** Quiet word standing in the switch's place when no switch or `Let it load` renders (`sentences.quietState`); `card` is omitted when plain text needs no card (Found `Has it`). */
+export interface QuietState { kind: 'via' | 'another-way' | 'switched-off' | 'cannot' | 'unseen' | 'own-copy'; word: string; card?: string; from?: HarnessId }
 
 /** What the page knows of an item besides its library item (the kind's view gives it: types.ts LibraryFacts). */
 export interface LibraryRow {
@@ -352,6 +352,13 @@ export function toolSwitch(row: LibraryRow, item: LibraryItem | undefined, tool:
   if (is === 'unseen') return 'unseen';
   if (!lib.on || !lib.except.includes(tool as HarnessId)) return row.switchedOff?.includes(tool) ? 'switched-off' : is === 'another-way' ? 'another-way' : 'switch';
   return is === 'own-copy' || loadsFrom(row, lib, tool) === 'elsewhere' ? 'own-copy' : 'switch';
+}
+/** Whether a library item's own line draws a toggle switch for `tool` (shared by detailLine, quietState and matrix.ts). */
+export function drawsLibrarySwitch(row: LibraryRow, item: LibraryItem | undefined, tool: string, hasSwitchPlace = true): boolean {
+  const inLib = inLibrary(item);
+  if (!hasSwitchPlace || !inLib || isObservedOpenCodeReader(row, inLib, tool)) return false;
+  const at = toolSwitch(row, inLib, tool);
+  return at === 'switch' || at === 'own-copy';
 }
 /** A tool's switch as a page drew it: the rule's answer, the tool's mark and whether it was kept out, which its click finds again before it acts (matrix.ts flipInHarness). */
 export const switchDrawn = (row: LibraryRow, item: LibraryItem | undefined, tool: string) =>
@@ -720,20 +727,14 @@ export function sentences(words: RowWords) {
   }
 
   const WAITS_STATES: readonly HarnessIs[] = ['gets-it', 'edited', 'deleted-by-hand', 'leaving'];
-  /** Whether a library item's own line draws a toggle switch (shared with matrix.ts libraryHarnessSwitch). */
-  const drawsSwitch = (row: LibraryRow, item: LibraryItem | undefined, tool: string, hasSwitchPlace: boolean) => {
-    const inLib = inLibrary(item);
-    if (!hasSwitchPlace || !inLib || isObservedOpenCodeReader(row, inLib, tool)) return false;
-    const at = toolSwitch(row, inLib, tool);
-    return at === 'switch' || at === 'own-copy';
-  };
   /**
    * Quiet word standing in the switch's place when no switch or `Let it load` renders (`hasSwitchPlace` false when a plugin route
-   * suppresses the switch cell). Separates active `Via <ShortTool>` (`readsFrom`) from prospective folder forecasts.
+   * suppresses the switch cell). Separates active `Via <ShortTool>` (`readsFrom`) from prospective folder forecasts, and places
+   * Found `Has it` in the right column (with a card only when `anotherWay` coexists).
    */
   function quietState(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string,
     own: readonly string[] = [], canClear = false, hasSwitchPlace = true): QuietState | undefined {
-    if (!hasSwitchPlace || drawsSwitch(row, item, tool, hasSwitchPlace)) return undefined;
+    if (!hasSwitchPlace || drawsLibrarySwitch(row, item, tool, hasSwitchPlace)) return undefined;
     const inLib = inLibrary(item), is = harnessIs(row, item, tool);
     if (is === 'unseen') return { kind: 'unseen', word: TOOL_STATE_WORDS.unseen, card: row.unseen![tool]! };
     if (is === 'cannot') return { kind: 'cannot', word: TOOL_STATE_WORDS.cannot, card: row.cannot![tool]! };
@@ -752,17 +753,22 @@ export function sentences(words: RowWords) {
       }
       if (!readsFolderOf(row, tool)) return { kind: 'another-way', word: TOOL_STATE_WORDS['another-way'], card: hasLine(row, item, tool, where) };
     }
+    if (!inLib && is === 'own-copy') {
+      const card = row.anotherWay?.[tool] ? hasLine(row, item, tool, where) : undefined;
+      return { kind: 'own-copy', word: 'Has it', ...(card ? { card } : {}) };
+    }
     return undefined;
   }
 
   /**
    * Opened-row tool line (matrix.ts detailToolLine): short labels and optional `(?)` cards from the same `harnessIs`/`hasLine`
-   * facts as `harnessLine`, moving reasons behind quietState only when its replacement actually renders.
+   * facts as `harnessLine`, moving reasons behind quietState only when its replacement actually renders, and leaving absent
+   * Found-row lines blank (the Add forecast lives on Add and In each tool).
    */
   function detailLine(row: LibraryRow, item: LibraryItem | undefined, tool: string, where: string,
     own: readonly string[] = [], canClear = false, hasSwitchPlace = true): DetailPart[] {
     const inLib = inLibrary(item), has = row.hashes?.[tool] !== undefined, is = harnessIs(row, item, tool);
-    const switched = drawsSwitch(row, item, tool, hasSwitchPlace);
+    const switched = drawsLibrarySwitch(row, item, tool, hasSwitchPlace);
     const quiet = quietState(row, item, tool, where, own, canClear, hasSwitchPlace);
     const parts: DetailPart[] = [];
     // Active reader of another tool's copy: omitted from the middle once Via <ShortTool> renders in the switch's place.
@@ -780,7 +786,7 @@ export function sentences(words: RowWords) {
       parts.push({ text: 'Own copy', card: row.anotherWay?.[tool] ? hasLine(row, item, tool, where) : ownCopyWhy(inLib.on, noun), ownCopy: true });
     } else if (inLib && WAITS_STATES.includes(is)) {
       parts.push({ text: 'Waits for sync', icon: 'clock', card: hasLine(row, item, tool, where) });
-    } else if (is !== 'current' && is !== 'kept-out' && quiet?.kind !== is) {
+    } else if (is !== 'current' && is !== 'kept-out' && is !== 'none' && quiet?.kind !== is) {
       const waits = !inLib && is === 'another-way' ? readsFolderOf(row, tool) : undefined;
       parts.push({ text: waits ? `Gets it from ${toolName(waits)}’s skills folder once it is on there.` : hasLine(row, item, tool, where) });
     }
