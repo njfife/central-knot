@@ -391,17 +391,17 @@ export function updateReach(ops: PluginOp[]): { whole: string[]; items: boolean 
 
 /**
  * Update for these ops (updateReach); a click runs them at once. Its label names where the click writes. The plugin updated
- * whole: "Update in Claude Code" (past two tools counted, each named in its accessible name). With its Library items too:
- * "Update in Claude Code and the Library", since that click also changes the plugin's items in the Library and, through them,
- * every tool they are placed in, which one tool's name would leave unsaid. Its items alone: "Update Library items". `row`: on a
- * list row; `icon`: the refresh icon in the link.
+ * whole: "Update in Claude Code", "Update in Claude Code, Copilot CLI and Codex". With its Library items too: "Update in Claude
+ * Code, Codex and the Library", since that click also changes the plugin's items in the Library and, through them, every tool they
+ * are placed in, which the tools' names alone would leave unsaid. Past three places the tools are counted ("Update in 3 tools and
+ * the Library"), each named in its accessible name. Its items alone: "Update Library items". `row`: on a list row; `icon`: the
+ * refresh icon in the link.
  */
 export function updateButton(ops: PluginOp[], id: string, { row = false, disabled = false, icon: showIcon = !row }: { row?: boolean; disabled?: boolean; icon?: boolean } = {}) {
   const { whole: wholeTools, items } = updateReach(ops), whole = andList(wholeTools);
   const title = [whole && `Updates it in ${whole} now. An update can’t be undone.`, items && 'Brings its Library items up to date from the plugin now; History can undo each.'];
-  // Beside the Library two whole tools are counted too, so the label never has two "and"s.
-  const counted = wholeTools.length > (items ? 1 : 2), where = counted ? `${wholeTools.length} tools` : whole;
-  const label = items ? (whole ? `Update in ${where} and the Library` : 'Update Library items') : `Update in ${where}`;
+  const places = [...wholeTools, ...(items ? ['the Library'] : [])], counted = places.length > 3;
+  const label = !whole ? 'Update Library items' : `Update in ${counted ? `${wholeTools.length} tools${items ? ' and the Library' : ''}` : andList(places)}`;
   // On a list row it is a link, so the row keeps its height, and a click on it doesn't open the plugin.
   const control = button({ variant: row ? 'link' : 'outline', size: row ? 'micro' : 'small', icon: showIcon ? 'refresh-cw' : undefined, id, disabled: disabled || acting(),
     label, name: counted ? `${label}: ${whole}` : undefined, attrs: { title: title.filter(Boolean).join(' ') },

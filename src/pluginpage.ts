@@ -26,9 +26,9 @@ import { aloneIn, itemKey, type ItemKind, type LibraryItem } from './library.ts'
 import { libraryPages } from './librarypages.ts';
 import { harnessIs, loadsFrom, rowClicks, switchDrawn, toolSwitch, type ToolSwitch } from './libraryrow.ts';
 import { groupBy } from './model.ts';
-import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileCopy, type FileGroupState, type FileKind, type FilePart, type RowExtras } from './pluginfiles.ts';
+import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileCopy, type FileGroupState, type FileKind, type FilePart, type RowExtras, type UpdateEffect } from './pluginfiles.ts';
 import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHooksAbout } from './pluginoutcomes.ts';
-import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updatesRun } from './pluginparts.ts';
+import { clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateButton, updateOps, updateReach, updatesRun } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey, type PluginOp } from './pluginplan.ts';
 import { DIRECTORY, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, viewStopped, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
@@ -419,25 +419,25 @@ const hasOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, re
  * State sentence for one PluginItemLine (used in both unified rows and the compact fallback Its items section). A line the page's
  * Update would change says what that Update does to it where the Update reads its items (`itemsUpdate`: an update-items op among
  * the page's; a click on it also brings back one deleted here, library.ts A PLUGIN), else only what waits; one whose row's Update
- * waiting says its Library copy's update (`onChip`) says nothing more of it.
+ * waiting says its Library copy's update (`libraryWaits`) says nothing more of it.
  */
-function itemLineState(line: PluginItemLine, hasCells: boolean, tools: HarnessId[], itemsUpdate = false, onChip = false): string {
+function itemLineState(line: PluginItemLine, hasCells: boolean, tools: HarnessId[], itemsUpdate = false, libraryWaits = false): string {
   const out = hasCells ? [] : tools.filter(tool => holds(tool, line.kind) && line.except?.includes(tool)).map(tool => names[tool]);
   // A plugin's item is kept out of each tool a placement never put it in too (library.ts LibraryItem except): not in it.
   const where = line.on === false ? 'Off' : out.length ? `Not in ${andList(out)}` : '';
   const said = {
-    linked: where, update: onChip ? '' : 'An update is ready', going: 'No longer in the plugin',
+    linked: where, update: libraryWaits ? '' : 'An update is ready', going: 'No longer in the plugin',
     new: 'New in the plugin', removed: 'Removed by the plugin’s update, so it is off. Turning it on keeps it as yours',
     deleted: `Deleted here: ${itemsUpdate ? 'Update or a tick brings it back' : 'tick to bring it back'}`, 'not-brought': `Not brought in: ${line.why ?? ''}`,
     alike: 'Yours, the same as the plugin’s: its switch leaves yours as it is',
   }[line.state];
-  const does = itemsUpdate && !onChip ? (UPDATE_DOES as Partial<Record<PluginItemLine['state'], string>>)[line.state] : undefined;
+  const does = itemsUpdate && !libraryWaits ? (UPDATE_DOES as Partial<Record<PluginItemLine['state'], string>>)[line.state] : undefined;
   return [does ? `${said}: ${does}` : said, line.state === 'update' ? where : ''].filter(Boolean).join(' · ');
 }
 /** What the page's Update does to a line waiting for it (itemLineState), where that Update reads the plugin's items. */
 const UPDATE_DOES = { update: 'Update brings it in', new: 'Update brings it in', going: 'Update turns it off' };
 /** Whether the page's Update reads the plugin's items (an update-items op): what it does to a waiting Library line. */
-const readsItems = (updates: PluginOp[]) => updates.some(op => op.action === 'update-items');
+const readsItems = (updates: PluginOp[]) => updateReach(updates).items;
 
 /** Library file mark for a linked or deleted item (used directly on residual Its items rows and as target/key for unified inline Library copy). */
 function libraryMark(line: PluginItemLine): FileMark | undefined {
@@ -459,7 +459,7 @@ interface PageCtx {
   detail?: PluginDetail;
   marketIndex: number;
   compareTo?: string;
-  /** What Update runs (pluginparts.ts updateOps; none where the home can't be written): the Whole plugin row and each waiting item's row. */
+  /** What Update runs (pluginparts.ts updateOps; none where the home can't be written): the Whole plugin row's one Update, and what a row says it does there (Update waiting, a waiting Library line). */
   updates: PluginOp[];
   /** Whole plugin box state computed once per tool per draw (never repeating plugin file comparisons per cell). */
   boxes: Partial<Record<HarnessId, DrawnBox>>;
@@ -700,9 +700,19 @@ const partList = (owner: string, parts: { name: string; text: string; mono?: boo
     label, body, part.source && part.sourceId ? hookSourceControls(part.source, part.sourceId) : null);
 }));
 
-/** Whether the page's Update brings a part's differing copy in line: it updates that copy's tool whole (never an instruction file, which no tool reads). */
-const updateCovers = (updates: PluginOp[], kind: FileKind, copy: FileCopy) =>
-  kind !== 'instructions' && !!copy.tool && updates.some(op => op.action === 'update' && op.tool === copy.tool);
+/**
+ * What the page's Update does to a part's differing copy (pluginfiles.ts fileGroup's Update waiting), where it updates that copy's
+ * tool whole; never an instruction file, which no tool reads. A copy that differs at the listing's own path is brought to the
+ * marketplace's copy by any update there. One at another path (`moved`), or of a part the marketplace doesn't list (`listed`), only
+ * by an update to another version: an update at the marketplace's version (pluginstatus.ts copyStale) is judged by the parts both
+ * list at one path (copyDiffers, plugins.ts contentUpdate), so it leaves such a copy as it is (one Codex lists by its manifest, say).
+ * That update brings it in line, or removes it where the marketplace has no such part.
+ */
+function updateDoes(updates: PluginOp[], compareTo: string | undefined, kind: FileKind, copy: FileCopy, listed: boolean): UpdateEffect | undefined {
+  if (kind === 'instructions' || !copy.tool || !updates.some(op => op.action === 'update' && op.tool === copy.tool)) return undefined;
+  if (listed && !copy.moved) return 'brings';
+  return versionDiffers(copy.version, compareTo) ? (listed ? 'brings' : 'removes') : undefined;
+}
 
 interface GridSeen { skill: boolean; part: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy: boolean; pluginOff: boolean; dash: boolean; skillTools: Set<HarnessId> }
 
@@ -796,15 +806,15 @@ function hookGroup(owner: string, groupId: string, marketName: string, plugin: s
   return rows.length ? h('div.plugin-group', {}, h('h4', headingId ? { id: headingId, tabindex: '-1' } : {}, `${title} (${rows.length})`), about ? h(`p.plugin-group-note${cantRun ? '.session-cant-run' : ''}`, {}, about) : null, partList(owner, rows)) : null;
 }
 
-/** Which installed copy runs the hooks, with its version where known: "As Claude Code (0.4.1)". */
-const runsAs = (install: InstalledPlugin) => `As ${names[install.tool]}${install.version ? ` (${install.version})` : ''}`;
+/** An installed copy that can run the hooks, with its version where known: "Claude Code (0.4.1)" (the chooser's "As …", or "Runs as …" alone). */
+const copyName = (install: InstalledPlugin) => `${names[install.tool]}${install.version ? ` (${install.version})` : ''}`;
 
 /**
  * Hooks that can add text: runnable installed-copy rows (with the marketplace's text hooks the chosen copy doesn't run below,
  * each tagged: "Not in <its version>" where that copy's own declarations lack it and its version is another than the
  * marketplace's, "marketplace only" where they lack it otherwise, "Marketplace copy" where it declares it but takes no text from
- * it), else marketplace View-source rows. Two runnable copies offer a chooser naming each with its version; one at another
- * version than the marketplace's is named in the chooser's place.
+ * it or a hooks file of it couldn't be read), else marketplace View-source rows. Two runnable copies offer a chooser naming each
+ * with its version; one at another version than the marketplace's is named in the chooser's place ("Runs as …").
  */
 function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: PluginView, detail: PluginDetail, owner: string, compareTo: string | undefined): HTMLElement | null {
   const installs = view.tools.flatMap(tool => {
@@ -839,12 +849,13 @@ function sessionHookStrip(view: PluginsView, entry: MarketplaceView, plugin: Plu
     h('select', { id: 'plugin-hook-tool', 'aria-label': 'Run hooks as', onchange: (event: Event) => {
       market.nav.hookTool = (event.target as HTMLSelectElement).value as HarnessId;
       rerender();
-    } }, eligible.map(each => h('option', { value: each.install.tool, selected: each.install.tool === tool }, runsAs(each.install)))), icon('chevrons-up-down', 14))
-    : versionDiffers(selected.install.version, compareTo) ? h('span.plugin-hook-as', { id: 'plugin-hook-copy' }, runsAs(selected.install)) : null;
+    } }, eligible.map(each => h('option', { value: each.install.tool, selected: each.install.tool === tool }, `As ${copyName(each.install)}`))), icon('chevrons-up-down', 14))
+    : versionDiffers(selected.install.version, compareTo) ? h('span.plugin-hook-as', { id: 'plugin-hook-copy' }, `Runs as ${copyName(selected.install)}`) : null;
   const seen = new Set(selected.rows.map(row => row.source.fingerprint)), declared = new Set((selected.install.hooks ?? []).map(hookFingerprint));
   const version = selected.install.version, lacks = version && compareTo && versionDiffers(version, compareTo) ? `Not in ${version}` : 'marketplace only';
   const marketRows = marketText.filter(hook => !seen.has(hookFingerprint(hook))).map((hook): TextHookRow => {
-    const command = hookLine(hook), tag = declared.has(hookFingerprint(hook)) ? 'Marketplace copy' : lacks;
+    // What the copy lacks is known only where each of its hooks files was read.
+    const command = hookLine(hook), tag = declared.has(hookFingerprint(hook)) || selected.install.hooksUnread?.length ? 'Marketplace copy' : lacks;
     return { when: hookEventLabel(hook, addsText(tool, hook) ? tool : undefined), command, tag, source: marketRef(entry.name, plugin.name, hook, command) };
   });
   return h('section.plugin-group.session-strip', { id: 'plugin-session-hooks', 'aria-label': 'Hooks that can add text' },
@@ -1005,7 +1016,8 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
       toggleOpened(openKey);
       settleFilePreview(id, opening, fromClose);
     },
-    covers: (kind, copy) => updateCovers(ctx.updates, kind, copy),
+    updateDoes: (kind, copy, listed) => updateDoes(ctx.updates, compareTo, kind, copy, listed),
+    updateTo: compareTo,
   };
   const partsOf = (kind: typeof NAMED_FILE_KINDS[number]) => files.find(each => each.kind === kind)!.parts;
   const skillsParts = partsOf('skills'), agentsParts = partsOf('agents'), commandsParts = partsOf('commands'), instructionsParts = partsOf('instructions');

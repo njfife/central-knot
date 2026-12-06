@@ -8,7 +8,7 @@ import { reloadButton, showInFolder } from './matrix.ts';
 import { matchToolParts } from './plugincell.ts';
 import { versionNote } from './pluginparts.ts';
 import { openLink } from './pluginstate.ts';
-import { comparableText, prettyJson } from './pluginstatus.ts';
+import { comparableText, prettyJson, versionDiffers } from './pluginstatus.ts';
 import type { HarnessId, PluginDetail } from './types.ts';
 import { andList, toolNames as names } from './words.ts';
 
@@ -62,9 +62,16 @@ export interface FileGroupState {
   infoPrefix?: string;
   /** Plugin detail page: adds focusable section heading ids, [📄] document triggers and sticky preview headers with × close across all five readable kinds. */
   detail?: boolean;
-  /** Whether the page's Update brings this differing copy in line (pluginpage.ts updateCovers): said by Update waiting, not its differs line. */
-  covers?: (kind: FileKind, copy: FileCopy) => boolean;
+  /**
+   * What the page's Update does to a differing copy (pluginpage.ts updateDoes; `listed`: the marketplace's copy has the part), said by
+   * Update waiting instead of its differs line, and the version it brings copies to (`updateTo`).
+   */
+  updateDoes?: (kind: FileKind, copy: FileCopy, listed: boolean) => UpdateEffect | undefined;
+  updateTo?: string;
 }
+
+/** What the page's Update does to a differing copy: brings it in line, or removes it (a part the version it updates to doesn't list). */
+export type UpdateEffect = 'brings' | 'removes';
 
 /** Each kind of part with a file or entry: its group heading, optional heading suffix, info card and mono description, and what its block is called above its text. */
 const fileKinds: Record<FileKind, { title: string; file: string; suffix?: string; info?: string; mono?: true }> = {
@@ -139,27 +146,35 @@ export const differCopies = (part: FilePart, offeredRead: boolean, differs = dif
   return offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : [];
 };
 
-/** Which of `copies` (differCopies') differ, sit in another folder or at another path, or exist only in installed copies, in words. */
-const differsWords = (kind: FileKind, differs: FileCopy[], copies: FileCopy[]) => {
+/**
+ * Which of `copies` (some or all of differCopies' `holders`) differ, sit in another folder or at another path, or exist only in
+ * installed copies, in words: "Only in" where they are every copy that has it, "Present in" where they are some.
+ */
+const differsWords = (kind: FileKind, differs: FileCopy[], copies: FileCopy[], holders: FileCopy[]) => {
   const moved = copies.filter(copy => copy.moved), differing = differs.filter(copy => copies.includes(copy));
   const parts: string[] = [];
   if (differing.length) parts.push(`${holdersLine(differing)} ${differing.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy${moved.length ? '.' : ''}`);
   if (moved.length) parts.push(`In ${holdersLine(moved)} this ${kind === 'agents' ? 'agent sits at another path.' : 'skill sits in another folder.'}`);
-  return parts.length ? parts.join(' ') : `Only in ${holdersLine(copies)}`;
+  return parts.length ? parts.join(' ') : `${copies.length < holders.length ? 'Present in' : 'Only in'} ${holdersLine(copies)}`;
 };
-/** Under a closed row's description, in the warning tone: differsWords for `copies` (fileGroup's: those no Update on the page brings in line). */
-const differsNote = (kind: FileKind, differs: FileCopy[], copies: FileCopy[]) => (copies.length ? versionNote(differsWords(kind, differs, copies)) : null);
+/** Under a closed row's description, in the warning tone: differsWords for `copies` (fileGroup's: those no Update on the page changes). */
+const differsNote = (kind: FileKind, differs: FileCopy[], copies: FileCopy[], holders: FileCopy[]) => (copies.length ? versionNote(differsWords(kind, differs, copies, holders)) : null);
 
 /**
- * Update waiting's hover, where the page's Update would change a row: the differences it brings in line (`covered`), its Library
- * copy's update (`library`), then where the Update writes for it, as its label names places ("… updates it in Claude Code and the
- * Library."). Empty where neither waits.
+ * Update waiting's words, where the page's Update would change a row: the differences it changes (`effects`), its Library copy's
+ * update (`library`), then what the Update does there: brings it to `updateTo` (to the marketplace's copy where a copy it brings is
+ * at that version already, edited) in each tool and the Library, removes it from each tool whose new version lacks it. Empty where
+ * neither waits.
  */
-function updateWaitingWords(kind: FileKind, differs: FileCopy[], covered: FileCopy[], library: boolean): string {
+function updateWaitingWords(kind: FileKind, differs: FileCopy[], holders: FileCopy[], effects: Map<FileCopy, UpdateEffect>, library: boolean, updateTo?: string): string {
+  const covered = holders.filter(copy => effects.has(copy));
   if (!covered.length && !library) return '';
-  const where = [...new Set(covered.map(copy => copy.who)), ...(library ? ['the Library'] : [])];
-  return [covered.length ? differsWords(kind, differs, covered).replace(/([^.])$/, '$1.') : '', library ? 'An update is ready for its Library copy.' : '',
-    `Update above updates it in ${andList(where)}.`].filter(Boolean).join(' ');
+  const brought = covered.filter(copy => effects.get(copy) === 'brings'), removed = covered.filter(copy => effects.get(copy) === 'removes');
+  const to = updateTo && brought.every(copy => versionDiffers(copy.version, updateTo)) ? updateTo : 'the marketplace’s copy';
+  const does = [brought.length || library ? `brings it to ${to} in ${andList([...new Set(brought.map(copy => copy.who)), ...(library ? ['the Library'] : [])])}` : '',
+    removed.length ? `removes it from ${andList([...new Set(removed.map(copy => copy.who))])}` : ''].filter(Boolean);
+  return [covered.length ? differsWords(kind, differs, covered, holders).replace(/([^.])$/, '$1.') : '', library ? 'An update is ready for its Library copy.' : '',
+    `Update above ${does.join(' and ')}.`].filter(Boolean).join(' ');
 }
 
 /** Holder-labelled path footer with Show in folder and Copy path for each real local file sharing one text block. */
@@ -197,7 +212,8 @@ export function partIds(prefix: string) {
  * One group of skills, commands, agents, instruction files or MCP servers, with its heading suffix and info card where it has them (fileKinds, or extras.info for skills). A row
  * opens its file as written (or its parsed MCP entry formatted as JSON), in the view the Library's Files view gives a standalone SKILL.md, each text named by who holds it, and
  * a text that differs from the marketplace's in the warning tone. A closed row says which tools' copies differ: by Update waiting after its name where the page's Update
- * brings them in line (`state.covers`) or brings its Library copy up to date (`extras.row`'s libraryWaits), else under its description. A description stays at two lines, since the file holds it whole.
+ * changes them (`state.updateDoes`) or brings its Library copy up to date (`extras.row`'s libraryWaits), its words on hover and at the top of the opened file, else under
+ * its description. A description stays at two lines, since the file holds it whole.
  * `idFor` gives each part its element id; `offeredRead` says the marketplace's own copy was read (see differsNote);
  * `state` supplies open/toggle callbacks and an optional info-card id prefix (`infoPrefix`, defaulting to `'plugin'`);
  * `extras` adds the group's inline switches, Library actions and state notes (see groupColumns).
@@ -241,10 +257,11 @@ export function fileGroup(
           note && actions.length ? h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·') : null,
           actions.length ? h('span.plugin-part-actions', {}, actions) : null)
         : null;
-      // What differs is said once: by Update waiting where the page's Update brings it in line, else under the description.
-      const copies = differCopies(part, offeredRead, differs), covered = copies.filter(copy => !!state.covers?.(kind, copy));
-      const waiting = updateWaitingWords(kind, differs, covered, !!libraryWaits);
-      const differ = differsNote(kind, differs, copies.filter(copy => !covered.includes(copy)));
+      // What differs is said once: by Update waiting where the page's Update changes it, else under the description.
+      const copies = differCopies(part, offeredRead, differs), listed = part.copies.some(copy => copy.marketplace);
+      const effects = new Map(copies.flatMap(copy => { const does = state.updateDoes?.(kind, copy, listed); return does ? [[copy, does] as const] : []; }));
+      const waiting = updateWaitingWords(kind, differs, copies, effects, !!libraryWaits, state.updateTo);
+      const differ = differsNote(kind, differs, copies.filter(copy => !effects.has(copy)), copies);
       const differRow = differ ? h('div.plugin-part-differs', {}, differ) : null;
       const libCopy = docPreview && open ? extras?.libraryCopy?.(part, id) : undefined;
       const pluginCopy = part.copies.length > 1 ? 'Plugin copies' : 'Plugin copy';
@@ -313,6 +330,7 @@ export function fileGroup(
                   copySelect,
                   closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, { id: closeId, label: closeLabel, title: closeLabel })))
               : null,
+            waiting ? h('p.plugin-file-waits-why', {}, versionNote(waiting)) : null,
             libCopy?.active && libCopy.panel ? libCopy.panel
               : fileBlocks(`${id}-text`, label, part.copies, (holders, distinct) => fileCaption(kind, holders, distinct), { named: true, warn: isOdd, same: comparableText, footer: (holders, blockIndex) => fileFooter(id, holders, blockIndex) }))
           : null,

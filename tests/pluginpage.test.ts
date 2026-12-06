@@ -971,7 +971,7 @@ test('A waiting item’s row says Update waiting after its name, the page’s ow
     const draft = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!, polish = findNode(page, el => el.attrs['data-key'] === 'skill:polish')!;
     const waits = findNode(draft, el => hasClass(el, 'plugin-file-waits'));
     assert.deepEqual([textOf(waits), waits?.attrs.title, textOf(findById(page, 'pupdate-0-trio')), findNode(draft, el => el.className.includes('plugin-part-note')), findAll(page, el => (el.attrs.id ?? '').startsWith('pupdate-')).length],
-      ['Update waiting', 'An update is ready for its Library copy. Update above updates it in the Library.', 'Update Library items', undefined, 1]);
+      ['Update waiting', 'An update is ready for its Library copy. Update above brings it to 1.0.0 in the Library.', 'Update Library items', undefined, 1]);
     assert.equal(findNode(polish, el => hasClass(el, 'plugin-file-waits')), undefined);
     const readOnly = renderPage({ ...base, canWrite: false, marketplaces: [switched] }, switched);
     assert.deepEqual([findAll(readOnly, el => hasClass(el, 'plugin-file-waits')).length, textOf(findNode(findNode(readOnly, el => el.attrs['data-key'] === 'skill:draft')!, el => el.className.includes('plugin-part-note')))],
@@ -2495,13 +2495,13 @@ test('Plugin page file rows: a copy the page’s Update brings in line says Upda
   const triageLi = findNode(page, el => el.tag === 'li' && !!findById(el, 'pfile-0-skills-triage'))!;
   const triageWaits = findNode(triageToggle, el => hasClass(el, 'plugin-file-waits'));
   assert.deepEqual([textOf(triageWaits), triageWaits?.attrs.title, triageToggle.attrs['aria-description'], findNode(triageLi, el => hasClass(el, 'plugin-part-differs'))],
-    ['Update waiting', 'Copilot CLI (2.0.0) differs from the marketplace’s copy. Update above updates it in Copilot CLI.', 'Copilot CLI (2.0.0) differs from the marketplace’s copy. Update above updates it in Copilot CLI.', undefined]);
-  assert.equal(textOf(findById(page, 'pupdate-0-tracker')), 'Update in 2 tools and the Library', 'the page’s one Update counts the 2 whole installs beside the Library');
+    ['Update waiting', 'Copilot CLI (2.0.0) differs from the marketplace’s copy. Update above brings it to 2.1.0 in Copilot CLI.', 'Copilot CLI (2.0.0) differs from the marketplace’s copy. Update above brings it to 2.1.0 in Copilot CLI.', undefined]);
+  assert.equal(textOf(findById(page, 'pupdate-0-tracker')), 'Update in Claude Code, Copilot CLI and the Library', 'the page’s one Update names the 2 whole installs and the Library');
 
   // 2. Row with both differs AND line.state === 'update': one Update waiting says both; no Update on the row.
   const waitingLi = findNode(page, el => el.tag === 'li' && !!findById(el, 'pfile-0-skills-waiting'))!;
   assert.equal(findNode(waitingLi, el => hasClass(el, 'plugin-file-waits'))?.attrs.title,
-    'Copilot CLI (2.0.0) differs from the marketplace’s copy. An update is ready for its Library copy. Update above updates it in Copilot CLI and the Library.');
+    'Copilot CLI (2.0.0) differs from the marketplace’s copy. An update is ready for its Library copy. Update above brings it to 2.1.0 in Copilot CLI and the Library.');
   assert.equal(findAll(page, el => el.tag === 'li' && !!findNode(el, child => (child.attrs.id ?? '').startsWith('pupdate-') || (child.attrs.id ?? '').endsWith('-update'))).length, 0, 'no Update on any row');
 
   // 3. Instructions row with differs keeps its warning: no tool reads it, so no Update brings it in line.
@@ -3799,7 +3799,7 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     assert.equal(agentRows1.length, 1);
     // Claude Code is behind, so the page's Update brings its copy in line: said by Update waiting, in the agent's words.
     assert.deepEqual([findNode(agentRows1[0]!, n => hasClass(n, 'plugin-part-differs')), findNode(agentRows1[0]!, n => hasClass(n, 'plugin-file-waits'))?.attrs.title],
-      [undefined, 'In Claude Code (1.0.0) this agent sits at another path. Update above updates it in Claude Code.']);
+      [undefined, 'In Claude Code (1.0.0) this agent sits at another path. Update above brings it to 2.0.0 in Claude Code.']);
     const claudeCell = findById(agentRows1[0]!, 'ppart-0-review-kit-agent-reviewer-claude-cli')!;
     assert.ok(claudeCell, 'moved installed Claude Code agent renders live part switch');
     assert.equal(claudeCell.attrs['aria-checked'], 'true');
@@ -3852,7 +3852,7 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const row2 = findNode(page2, n => n.tag === 'li' && !!findById(n, 'pfile-0-agents-new-md'))!;
     // Both are behind, so the page's Update brings their copies in line: said by Update waiting, in the agent's words.
     assert.deepEqual([findNode(row2, n => hasClass(n, 'plugin-part-differs')), findNode(row2, n => hasClass(n, 'plugin-file-waits'))?.attrs.title],
-      [undefined, 'In Copilot CLI (1.0.0) and Codex (1.0.0) this agent sits at another path. Update above updates it in Copilot CLI and Codex.']);
+      [undefined, 'In Copilot CLI (1.0.0) and Codex (1.0.0) this agent sits at another path. Update above brings it to 2.0.0 in Copilot CLI and Codex.']);
     const copCell = findNode(row2, n => n.attrs['data-tool'] === 'copilot-cli')!;
     assert.equal(copCell.attrs['data-cell'], 'with-plugin');
     assert.equal(textOf(copCell), 'With plugin');
@@ -4318,19 +4318,19 @@ test('Update-waiting unified rows leave their waiting to Update waiting after th
     const waitsTitle = (row: FakeNode) => findNode(row, el => hasClass(el, 'plugin-file-waits'))?.attrs.title;
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('plugin-part-note')), undefined, 'update-waiting row omits redundant An update is ready when Update waiting says it');
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('row-file-btn')), undefined, 'unified row has zero .row-file-btn controls');
-    assert.equal(waitsTitle(rnRow), 'Claude Code (1.0.0) differs from the marketplace’s copy. An update is ready for its Library copy. Update above updates it in Claude Code and the Library.');
+    assert.equal(waitsTitle(rnRow), 'Claude Code (1.0.0) differs from the marketplace’s copy. An update is ready for its Library copy. Update above brings it to 2.0.0 in Claude Code and the Library.');
 
     // Off update-waiting row keeps "Off" alone (omitting redundant "An update is ready"); its Update waiting names the Library alone.
     const offRow = rowOf('off-waiting');
     assert.equal(textOf(findNode(offRow, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'Off');
-    assert.equal(waitsTitle(offRow), 'An update is ready for its Library copy. Update above updates it in the Library.');
+    assert.equal(waitsTitle(offRow), 'An update is ready for its Library copy. Update above brings it to 2.0.0 in the Library.');
 
     // Whole-only plan (items.ready = false): the page's Update reads no items, so the line says only what waits, and Update waiting names Claude Code alone.
     const wholeOnlyEntry: MarketplaceView = { ...sw, items: { rel: { ...sw.items!.rel!, ready: undefined } } };
     const wholeOnlyPage = renderPage({ ...base, marketplaces: [wholeOnlyEntry] }, wholeOnlyEntry);
     const wholeOnlyRn = findNode(wholeOnlyPage, el => el.attrs['data-key'] === 'skill:release-notes')!;
     assert.equal(textOf(findNode(wholeOnlyRn, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'An update is ready');
-    assert.equal(waitsTitle(wholeOnlyRn), 'Claude Code (1.0.0) differs from the marketplace’s copy. Update above updates it in Claude Code.');
+    assert.equal(waitsTitle(wholeOnlyRn), 'Claude Code (1.0.0) differs from the marketplace’s copy. Update above brings it to 2.0.0 in Claude Code.');
 
     // Open single [📄] reader on release-notes (2 plugin copies -> "Plugin copies" + "Library copy", includes chevron icon).
     page = redraw();
@@ -4414,13 +4414,13 @@ test('Update-waiting unified rows leave their waiting to Update waiting after th
     dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false });
 
     // CSS assertions: Open in the Library in the page's link colour (.inline-link's; no colour of its own, none on hover or focus)
-    // + wrapping track-constrained row Update buttons.
+    // + wrapping track-constrained row buttons (Use the plugin’s copy).
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
     const linkRules = [...css.matchAll(/([^{}]*\.plugin-part-actions\s*>\s*\.plugin-part-link[^{}]*)\{([^}]*)\}/g)].map(([, selector, body]) => [selector!.trim(), body!.trim()]);
     assert.deepEqual(linkRules.filter(([, body]) => /(^|;|\s)color:/.test(body!)), [], 'Open in the Library takes .inline-link’s colour');
     assert.ok(linkRules.some(([selector, body]) => /:focus-visible/.test(selector!) && /text-decoration:\s*underline/.test(body!)), 'keyboard focus underlines it');
     assert.match(css, /\.plugin-part-actions\s*>\s*\.btn\s*\{[^}]*white-space:\s*normal/);
-    assert.match(css, /\.plugin-parts\s+li\s*>\s*\.plugin-part-differs\s*>\s*\.btn\s*(?:,\s*\.plugin-part-actions\s*>\s*\.btn\s*)?\{[^}]*white-space:\s*normal/);
+    assert.doesNotMatch(css, /\.plugin-part-differs\s*>\s*\.btn/, 'no rule is left for an Update in the differs line');
   } finally {
     setRenderer(() => {});
     delete api.skillVersionFile;
@@ -5286,10 +5286,10 @@ test('an item the page’s Update would change says Update waiting after its nam
   const page = waitingRelease().page();
   const notes = rowNamed(page, 'pfile-0-skills-release-notes'), button = findById(page, 'pfile-0-skills-release-notes')!;
   const chip = waitsOf(notes);
-  const both = 'Claude Code (0.4.1) differs from the marketplace’s copy. An update is ready for its Library copy. Update above updates it in Claude Code and the Library.';
+  const both = 'Claude Code (0.4.1) differs from the marketplace’s copy. An update is ready for its Library copy. Update above brings it to 0.5.0 in Claude Code and the Library.';
   assert.deepEqual([textOf(chip), chip?.attrs.title, button.attrs['aria-description'], differsOf(notes), noteOf(notes)], ['Update waiting', both, both, undefined, undefined]);
   assert.equal(findNode(button, el => hasClass(el, 'plugin-file-name'))!.children.at(-1), chip, 'inside the row’s file button, after its name and file mark');
-  const claudeOnly = 'Claude Code (0.4.1) differs from the marketplace’s copy. Update above updates it in Claude Code.';
+  const claudeOnly = 'Claude Code (0.4.1) differs from the marketplace’s copy. Update above brings it to 0.5.0 in Claude Code.';
   for (const id of ['pfile-0-agents-release-reviewer-md', 'pfile-0-commands-ship-md']) {
     const row = rowNamed(page, id);
     assert.deepEqual([textOf(waitsOf(row)), waitsOf(row)?.attrs.title, differsOf(row)], ['Update waiting', claudeOnly, undefined], id);
@@ -5355,13 +5355,13 @@ test('the jump links name each section without counts; each heading keeps its co
   assert.deepEqual(findAll(findNode(others, el => hasClass(el, 'plugin-jumps'))!, el => el.tag === 'button').map(el => [el.attrs.id, textOf(el)]).at(-1), ['pjump-plugin-sec-other-hooks', 'Hooks']);
 });
 
-test('the hooks name each copy’s version, not a sentence: As <Tool> (<version>), and a hook the chosen copy lacks says so', () => {
+test('the hooks name each copy’s version, not a sentence: As <Tool> (<version>), and a hook the chosen copy lacks says so where all its hooks files were read', () => {
   const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
   const start = { declaredIn: '/m/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo start' } };
   const prompt = { declaredIn: '/m/hooks.json', event: 'UserPromptSubmit', at: 1, launch: { shell: 'echo prompt' } };
-  const draw = (copies: { tool: HarnessId; version: string; hooks: typeof start[] }[], hookTool?: HarnessId) => {
+  const draw = (copies: { tool: HarnessId; version: string; hooks: typeof start[]; hooksUnread?: string[] }[], hookTool?: HarnessId) => {
     setup(tools);
-    state.home = { ...baseHome(tools), mode: 'actual', pluginItems: copies.map(({ tool, version, hooks }) => ({ tool, plugin: 'release-helper', marketName: 'team', version, items: [], listed: true, source: '/markets/team', hooks })) } as unknown as typeof state.home;
+    state.home = { ...baseHome(tools), mode: 'actual', pluginItems: copies.map(({ tool, version, hooks, hooksUnread }) => ({ tool, plugin: 'release-helper', marketName: 'team', version, items: [], listed: true, source: '/markets/team', hooks, ...(hooksUnread ? { hooksUnread } : {}) })) } as unknown as typeof state.home;
     market.nav = { source: '/markets/team', tab: 'plugins', plugin: 'release-helper', find: '', category: undefined, hookTool } as typeof market.nav;
     const entry: MarketplaceView = {
       source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
@@ -5382,8 +5382,60 @@ test('the hooks name each copy’s version, not a sentence: As <Tool> (<version>
     [['As Claude Code (0.4.1)', 'As Codex (0.5.0)'], ['', 'Not in 0.4.1'], 0, undefined], 'Claude Code’s copy chosen first; its declarations lack the prompt hook');
   assert.deepEqual(draw([{ tool: 'claude-cli', version: '0.4.1', hooks: [start] }, { tool: 'codex-cli', version: '0.5.0', hooks: [start] }], 'codex-cli').tags, ['', 'marketplace only'], 'the chosen copy at the marketplace’s version');
   const one = draw([{ tool: 'claude-cli', version: '0.4.1', hooks: [start] }]);
-  assert.deepEqual([textOf(one.copy), findAll(one.strip, el => el.tag === 'select').length, one.tags], ['As Claude Code (0.4.1)', 0, ['', 'Not in 0.4.1']]);
+  assert.deepEqual([textOf(one.copy), findAll(one.strip, el => el.tag === 'select').length, one.tags], ['Runs as Claude Code (0.4.1)', 0, ['', 'Not in 0.4.1']]);
+  // A hooks file of that copy couldn't be read: what it lacks isn't known, so nothing says so.
+  assert.deepEqual(draw([{ tool: 'claude-cli', version: '0.4.1', hooks: [start], hooksUnread: ['/tmp/claude-cli/hooks/more.json'] }]).tags, ['', 'Marketplace copy']);
   assert.equal(draw([{ tool: 'claude-cli', version: '0.5.0', hooks: [start] }]).copy, undefined, 'one copy at the marketplace’s version: nothing in the chooser’s place');
   // Copilot CLI's copy declares the prompt hook but takes no text from it: its absence from the rows is not established.
   assert.deepEqual(draw([{ tool: 'copilot-cli', version: '0.4.1', hooks: [start, prompt] }]).tags, ['', 'Marketplace copy']);
+});
+
+test('an opened row the page’s Update would change says why it waits inside its file, for a keyboard as for a pointer', () => {
+  const { page } = waitingRelease();
+  market.opened.add('/markets/team\u0000release-helper\u0000skills\u0000skills/release-notes');
+  try {
+    const row = rowNamed(page(), 'pfile-0-skills-release-notes');
+    const why = findNode(findNode(row, el => hasClass(el, 'plugin-file'))!, el => hasClass(el, 'plugin-file-waits-why'));
+    assert.equal(textOf(why), 'Claude Code (0.4.1) differs from the marketplace’s copy. An update is ready for its Library copy. Update above brings it to 0.5.0 in Claude Code and the Library.');
+    assert.equal(findNode(rowNamed(page(), 'pfile-0-skills-drafts'), el => hasClass(el, 'plugin-file-waits-why')), undefined, 'a closed row, or one nothing waits on, says nothing more');
+  } finally { afterPluginPageDrawn(); }
+});
+
+/**
+ * Each copy as the page's Update treats it: Claude Code's at 0.4.1 (behind the marketplace's 0.5.0: its update brings what both
+ * list to 0.5.0 and drops what 0.5.0 doesn't list), Codex's at 0.5.0 with edited (a same-version update rewrites the parts both
+ * list, never one Codex lists by its own rules: codex-extra, or moved, at another path), Copilot CLI's at 0.6.0 (nothing updates it).
+ */
+test('Update waiting says what the page’s Update does to each copy: brings a behind or edited copy to its version, removes a part the new version lacks; a same-version copy’s own part keeps its differs line; Only in names every holder, Present in a subset', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  setup(tools);
+  const skill = (name: string, text: string, path = `skills/${name}`) => ({ name, description: `${name}.`, text, path });
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'release-helper', version: '0.5.0', description: 'Releases.', folder: 'plugins/release-helper' }],
+    states: { 'release-helper': {
+      'claude-cli': { state: 'installed', version: '0.4.1', path: '/tmp/c' },
+      'copilot-cli': { state: 'installed', version: '0.6.0', path: '/tmp/cp' },
+      'codex-cli': { state: 'installed', version: '0.5.0', path: '/tmp/cx' },
+    } },
+  } as unknown as MarketplaceView;
+  market.details.set('/markets/team\u0000release-helper', { reading: false, value: {
+    skills: [skill('edited', '# E v2'), skill('moved', '# M')], agents: [], commands: [], instructions: [],
+    installed: {
+      'claude-cli': { version: '0.4.1', skills: [skill('edited', '# E v2'), skill('moved', '# M', 'skills/old-moved'), skill('old-one', '# Old'), skill('legacy', '# L')], agents: [], commands: [], instructions: [] },
+      'copilot-cli': { version: '0.6.0', skills: [skill('legacy', '# L')], agents: [], commands: [], instructions: [] },
+      'codex-cli': { version: '0.5.0', skills: [skill('edited', '# E v1'), skill('moved', '# M', 'skills/old-moved'), skill('codex-extra', '# X')], agents: [], commands: [], instructions: [] },
+    },
+    onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '0.5.0', offered: true,
+    offeredItems: ['edited', 'moved'].map(key => ({ kind: 'skill', path: `skills/${key}`, key, name: key })),
+  } as unknown as PluginDetail });
+  const base = baseView(tools, entry), switched = withSwitches(base, entry, { on: true, except: [] });
+  const page = renderPage({ ...base, marketplaces: [switched] }, switched);
+  assert.equal(textOf(findById(page, 'pupdate-0-release-helper')), 'Update in Claude Code and Codex');
+  const said = (id: string) => { const row = rowNamed(page, id); return [waitsOf(row)?.attrs.title, differsOf(row) ? textOf(differsOf(row)) : undefined]; };
+  assert.deepEqual(said('pfile-0-skills-edited'), ['Codex (0.5.0) differs from the marketplace’s copy. Update above brings it to the marketplace’s copy in Codex.', undefined]);
+  assert.deepEqual(said('pfile-0-skills-moved'), ['In Claude Code (0.4.1) this skill sits in another folder. Update above brings it to 0.5.0 in Claude Code.', 'In Codex (0.5.0) this skill sits in another folder.']);
+  assert.deepEqual(said('pfile-0-skills-old-one'), ['Only in Claude Code (0.4.1). Update above removes it from Claude Code.', undefined]);
+  assert.deepEqual(said('pfile-0-skills-legacy'), ['Present in Claude Code (0.4.1). Update above removes it from Claude Code.', 'Present in Copilot CLI (0.6.0)']);
+  assert.deepEqual(said('pfile-0-skills-codex-extra'), [undefined, 'Only in Codex (0.5.0)']);
 });
