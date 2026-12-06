@@ -98,9 +98,9 @@ test('History folds all-tools and conflict losers, leaves unrecorded and zero-lo
 
   for (const [id, text, opened] of [
     ['unrecorded', 'Deleted in Claude Code, then removed from the other tools it synced to.'],
-    ['all-six', 'Turned off: removed from all 6 tools', 'Claude Code, Copilot CLI, Codex, Pi, OpenCode and Antigravity'],
+    ['all-six', 'Turned off and removed from all 6 tools', 'Claude Code, Copilot CLI, Codex, Pi, OpenCode and Antigravity'],
     ['del-five', 'Deleted from Central Knot and removed from 5 of 6 tools', 'Claude Code, Copilot CLI, Pi, OpenCode and Antigravity'],
-    ['on-over', 'Turned on: put in 5 of 6 tools — Claude Code’s own copy was written over and kept as a version.', 'Claude Code, Copilot CLI, Pi, OpenCode and Antigravity'],
+    ['on-over', 'Turned on in 5 of 6 tools — Claude Code’s own copy was written over and kept as a version.', 'Claude Code, Copilot CLI, Pi, OpenCode and Antigravity'],
     ['lib-conflict', 'Codex’s edit was the latest, so it became the current version.'],
     ['lib-conflict-gone', 'Codex’s edit was the latest, so it became the current version. Edits from 3 of 6 tools are kept as versions.', 'Copilot CLI, Pi and OpenCode'],
     ['legacy-conflict', 'Codex’s edit won over edits in 3 tools', 'Copilot CLI, Pi and old-cli'],
@@ -150,7 +150,7 @@ test('History version fold: shared-tool line, file mark per kept version, 1-choi
     findById(page, 'history-on-one-claude-cli')?.attrs.title,
     findById(page, 'history-on-pair-copilot-cli')?.attrs.title,
   ], ['Use Pi’s version', 'Make Pi’s version of reviewer the current one', 'Read Pi’s version', 'Codex’s edit was the latest, so it became the current version.',
-    'Turned on: put in Claude Code. Claude Code’s own copy was written over and kept as a version.',
+    'Turned on in Claude Code. Claude Code’s own copy was written over and kept as a version.',
     'Make Claude Code’s version of reviewer the current one',
     'Make Copilot CLI and Pi’s version of reviewer the current one']);
   page = openFold(page, 'history-versions-fold-on-two');
@@ -431,7 +431,7 @@ test('History Undo of Use the plugin’s with a held give-back shows the warning
   assert.ok(band, 'warning band renders on History');
   assert.equal(!!findNode(band, el => el.classList.contains('tone-warning')), true, 'band shows warning icon');
   assert.equal(findById(band, 'outcome-undo'), undefined, 'plugin-taken Undo has no Restore button');
-  assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'maps: undone: maps is yours again. Couldn’t put Pi’s own copy back: it keeps the copy it has.');
+  assert.equal(textOf(findNode(band, el => el.classList.contains('band-text'))), 'maps: your version is current again. Couldn’t put Pi’s own copy back: it keeps the copy it has.');
   // A non-History status-bar warning (e.g. Plugins’ feed check) stays in the status bar.
   assert.equal(saidInStatusBar({ page: 'plugins', item: 'team', warn: true, text: 'Newer team couldn’t be used. The ones here stay in use.' }), true);
   onRestore = undefined;

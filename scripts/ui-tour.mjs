@@ -1966,7 +1966,7 @@ if (wanted('updates')) {
   const settings = join(scratch, 'data', 'app-settings.json');
   writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(settings, 'utf8')), update: { tag: 'v0.5.0-preview.5', page: 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.5', from: 'v0.5.0-preview.4' } }));
   await fresh(as('v0.5.0-preview.5'), true);
-  await waitFor(a, `/now on/.test(document.getElementById('announcement').textContent)`, 10000);
+  await waitFor(a, `/^Updated\\./.test(document.getElementById('announcement').textContent)`, 10000);
   await shot(a, 'updated', 'Opened again as 0.5.0 preview 5: the status bar says once that it is on the new version, with "Release notes".');
   for (const [width, height] of [[860, 560], [1728, 1117]]) { await size(width, height); await shot(a, `updated-${width}`, `The same at ${width}×${height}.`); }
   await size(1280, 800);
@@ -2018,7 +2018,7 @@ if (wanted('updates')) {
   await waitFor(a, `document.querySelector('#update-control')?.dataset.look === 'held'`, 30000);
   await shot(a, 'narrow-held', 'Downloaded and prepared; an unsaved instructions draft is waiting, so the control is the outlined "Restart to update…", with the warning mark. The message is only its mark at this width (its words are the mark’s tooltip, and the control’s).');
   await reopen('v0.5.0-preview.5', { update: { tag: 'v0.5.0-preview.5', page: 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.5', from: 'v0.5.0-preview.4' } });
-  await waitFor(a, `/now on/.test(document.getElementById('announcement').textContent)`, 10000);
+  await waitFor(a, `/^Updated\\./.test(document.getElementById('announcement').textContent)`, 10000);
   await shot(a, 'narrow-updated', 'Opened again as 0.5.0 preview 5 at 860×560, the profile still in use: the version alone at the end, and the note that it is on the new version as its mark.');
   await a.click('#nav-settings');
   await shot(a, 'narrow-settings-updated', 'Settings at 860×560 on that launch: the Updates row says it was updated, with the release notes.');
@@ -2711,7 +2711,7 @@ if (wanted('sources')) {
   await a.click('.source-row button[id^="source-keep-"]'); await busyDone(); await a.settle();
   await atEverySize('kept', 'Clicked Keep mine on deslop’s line: the band says deslop stays as you have it, and the source’s version no longer waits: it is kept as a version, and the source’s next change is compared with it, with Undo keep mine and that each change can be seen or undone in History; deslop’s line says In Central Knot, On, with no Merge, Replace or Keep mine', false, '.source-row');
   await a.click('#outcome-undo'); await busyDone(); await a.settle();
-  await atEverySize('kept-undone', 'Clicked Undo keep mine: the status bar says deslop: undone: yours stays current; the source’s version is no longer marked as declined or taken, and the source’s row says whether an update waits; deslop’s line waits again, with Merge, Replace and Keep mine', false, '.source-row');
+  await atEverySize('kept-undone', 'Clicked Undo keep mine: the status bar says deslop: yours stays current; the source’s version is no longer marked as declined or taken, and the source’s row says whether an update waits; deslop’s line waits again, with Merge, Replace and Keep mine', false, '.source-row');
   await a.click('.source-row button[id^="source-replace-"]'); await busyDone(); await a.settle();
   await atEverySize('replaced', 'Clicked Replace on deslop’s line: the band says deslop has the source’s version, now in all 3 tools, and the one it had is kept as a version, with Undo the replace, Open Skills, and that each change can be seen or undone in History; deslop’s line says In Central Knot, On, with no Replace', false, '.source-row');
   // A line added in Claude Code, and the source's description changed: lines apart, so Merge puts them together.

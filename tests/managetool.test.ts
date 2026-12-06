@@ -485,7 +485,7 @@ test('An entry about one tool offers nothing while that tool is not managed, and
     const offered = libraryAction(entry, item, { managed, pending: [] })?.label, said = librarySentence(entry, libraryWords.skills, managed, item)?.text;
     await restoreSkill(b.context, managed, entry.id);
     assert.deepEqual([offered, said, (await b.history()).find(event => event.id === entry.id)?.undoneBy, !!(await b.read(CODEX.skill)), (await b.items()).skills.notes.except],
-      [undefined, 'Turned on in Codex: its folder there is back. Codex isn’t managed now.', undefined, true, []]);
+      [undefined, 'Turned on in Codex. Codex isn’t managed now.', undefined, true, []]);
   } finally { await b.cleanup(); }
 });
 
