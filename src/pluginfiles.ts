@@ -12,7 +12,11 @@ import { comparableText, prettyJson } from './pluginstatus.ts';
 import type { HarnessId, PluginDetail } from './types.ts';
 import { andList, toolNames as names } from './words.ts';
 
-/** What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part one row callback returning end cells, note and sibling actions, plus row key and optional inline Library-copy selector. */
+/**
+ * What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part
+ * one row callback returning end cells, note, sibling actions and whether the page's Update brings its Library copy up to date
+ * (`libraryWaits`, said by the row's Update waiting), plus row key and optional inline Library-copy selector.
+ */
 export interface RowExtras {
   title?: string;
   info?: string;
@@ -20,7 +24,7 @@ export interface RowExtras {
   head: (HTMLElement | null)[];
   rowKey?: (part: FilePart) => string | undefined;
   libraryCopy?: (part: FilePart, toggleId: string) => { label: string; active: boolean; panel?: HTMLElement; select: (showLibrary: boolean) => void } | undefined;
-  row?: (part: FilePart, toggleId: string) => { end?: HTMLElement | null; note?: string; actions?: (HTMLElement | null | undefined)[] };
+  row?: (part: FilePart, toggleId: string) => { end?: HTMLElement | null; note?: string; actions?: (HTMLElement | null | undefined)[]; libraryWaits?: true };
 }
 
 /** One copy of a part's file: who holds it (the marketplace or a tool), at which version, its text, and its real local file path when on disk. */
@@ -58,8 +62,8 @@ export interface FileGroupState {
   infoPrefix?: string;
   /** Plugin detail page: adds focusable section heading ids, [📄] document triggers and sticky preview headers with × close across all five readable kinds. */
   detail?: boolean;
-  /** Optional Update control rendered beside a row's differing-copy warning outside the file-toggle button. */
-  update?: (kind: FileKind, part: FilePart, copies: FileCopy[], id: string) => HTMLElement | null | undefined;
+  /** Whether the page's Update brings this differing copy in line (pluginpage.ts updateCovers): said by Update waiting, not its differs line. */
+  covers?: (kind: FileKind, copy: FileCopy) => boolean;
 }
 
 /** Each kind of part with a file or entry: its group heading, optional heading suffix, info card and mono description, and what its block is called above its text. */
@@ -128,22 +132,35 @@ export function differsIn(part: FilePart): FileCopy[] {
 const fileCaption = (kind: FileKind, holders: FileCopy[], distinct: number) =>
   `${fileKinds[kind].file} · ${distinct === 1 && holders.length > 1 ? 'the same in ' : ''}${holdersLine(holders)}`;
 
-/** Copies that trigger a differing-copy, moved-folder, or "Only in …" warning (shared with pluginpage.ts to suppress duplicate Update controls). */
+/** Copies that trigger a differing-copy, moved-folder, or "Only in …" warning: what a row says, by Update waiting or its differs line (fileGroup). */
 export const differCopies = (part: FilePart, offeredRead: boolean, differs = differsIn(part)): FileCopy[] => {
   const moved = part.copies.filter(copy => copy.moved);
   if (differs.length || moved.length) return [...new Set([...differs, ...moved])];
   return offeredRead && !part.copies.some(copy => copy.marketplace) ? part.copies : [];
 };
 
-/** Under a closed row's description: which tools' copies differ, sit in another folder or at another path, or exist only in installed copies. */
-const differsNote = (kind: FileKind, differs: FileCopy[], copies: FileCopy[]) => {
-  if (!copies.length) return null;
-  const moved = copies.filter(copy => copy.moved);
+/** Which of `copies` (differCopies') differ, sit in another folder or at another path, or exist only in installed copies, in words. */
+const differsWords = (kind: FileKind, differs: FileCopy[], copies: FileCopy[]) => {
+  const moved = copies.filter(copy => copy.moved), differing = differs.filter(copy => copies.includes(copy));
   const parts: string[] = [];
-  if (differs.length) parts.push(`${holdersLine(differs)} ${differs.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy${moved.length ? '.' : ''}`);
+  if (differing.length) parts.push(`${holdersLine(differing)} ${differing.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy${moved.length ? '.' : ''}`);
   if (moved.length) parts.push(`In ${holdersLine(moved)} this ${kind === 'agents' ? 'agent sits at another path.' : 'skill sits in another folder.'}`);
-  return versionNote(parts.length ? parts.join(' ') : `Only in ${holdersLine(copies)}`);
+  return parts.length ? parts.join(' ') : `Only in ${holdersLine(copies)}`;
 };
+/** Under a closed row's description, in the warning tone: differsWords for `copies` (fileGroup's: those no Update on the page brings in line). */
+const differsNote = (kind: FileKind, differs: FileCopy[], copies: FileCopy[]) => (copies.length ? versionNote(differsWords(kind, differs, copies)) : null);
+
+/**
+ * Update waiting's hover, where the page's Update would change a row: the differences it brings in line (`covered`), its Library
+ * copy's update (`library`), then where the Update writes for it, as its label names places ("… updates it in Claude Code and the
+ * Library."). Empty where neither waits.
+ */
+function updateWaitingWords(kind: FileKind, differs: FileCopy[], covered: FileCopy[], library: boolean): string {
+  if (!covered.length && !library) return '';
+  const where = [...new Set(covered.map(copy => copy.who)), ...(library ? ['the Library'] : [])];
+  return [covered.length ? differsWords(kind, differs, covered).replace(/([^.])$/, '$1.') : '', library ? 'An update is ready for its Library copy.' : '',
+    `Update above updates it in ${andList(where)}.`].filter(Boolean).join(' ');
+}
 
 /** Holder-labelled path footer with Show in folder and Copy path for each real local file sharing one text block. */
 function fileFooter(id: string, holders: FileCopy[], blockIndex: number): HTMLElement | null {
@@ -179,7 +196,8 @@ export function partIds(prefix: string) {
 /**
  * One group of skills, commands, agents, instruction files or MCP servers, with its heading suffix and info card where it has them (fileKinds, or extras.info for skills). A row
  * opens its file as written (or its parsed MCP entry formatted as JSON), in the view the Library's Files view gives a standalone SKILL.md, each text named by who holds it, and
- * a text that differs from the marketplace's in the warning tone. A closed row says which tools' copies differ. A description stays at two lines, since the file holds it whole.
+ * a text that differs from the marketplace's in the warning tone. A closed row says which tools' copies differ: by Update waiting after its name where the page's Update
+ * brings them in line (`state.covers`) or brings its Library copy up to date (`extras.row`'s libraryWaits), else under its description. A description stays at two lines, since the file holds it whole.
  * `idFor` gives each part its element id; `offeredRead` says the marketplace's own copy was read (see differsNote);
  * `state` supplies open/toggle callbacks and an optional info-card id prefix (`infoPrefix`, defaulting to `'plugin'`);
  * `extras` adds the group's inline switches, Library actions and state notes (see groupColumns).
@@ -215,7 +233,7 @@ export function fileGroup(
       const label = `${part.name}: ${file}`;
       const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
       const rowKey = extras?.rowKey?.(part);
-      const { end, note, actions: rawActions } = extras?.row?.(part, id) ?? {};
+      const { end, note, actions: rawActions, libraryWaits } = extras?.row?.(part, id) ?? {};
       const actions = rawActions?.filter((item): item is HTMLElement => !!item) ?? [];
       const meta = note || actions.length
         ? h('div.plugin-part-meta', {},
@@ -223,8 +241,11 @@ export function fileGroup(
           note && actions.length ? h('span.plugin-part-sep', { 'aria-hidden': 'true' }, '·') : null,
           actions.length ? h('span.plugin-part-actions', {}, actions) : null)
         : null;
-      const copies = differCopies(part, offeredRead, differs), differ = differsNote(kind, differs, copies);
-      const differRow = differ ? h('div.plugin-part-differs', {}, differ, state.update?.(kind, part, copies, id) ?? null) : null;
+      // What differs is said once: by Update waiting where the page's Update brings it in line, else under the description.
+      const copies = differCopies(part, offeredRead, differs), covered = copies.filter(copy => !!state.covers?.(kind, copy));
+      const waiting = updateWaitingWords(kind, differs, covered, !!libraryWaits);
+      const differ = differsNote(kind, differs, copies.filter(copy => !covered.includes(copy)));
+      const differRow = differ ? h('div.plugin-part-differs', {}, differ) : null;
       const libCopy = docPreview && open ? extras?.libraryCopy?.(part, id) : undefined;
       const pluginCopy = part.copies.length > 1 ? 'Plugin copies' : 'Plugin copy';
       const copySelect = libCopy ? h('span.select.file-copy-select.plugin-file-copy-select', {},
@@ -263,12 +284,14 @@ export function fileGroup(
             'aria-expanded': String(open),
             ...(open ? { 'aria-controls': previewId } : {}),
             title: `${open ? 'Hide' : 'Show'} ${label}`,
+            ...(waiting ? { 'aria-description': waiting } : {}),
             onclick: () => state.toggle(kind, part.key, id),
           },
           h('span.plugin-file-name', {},
             docPreview
               ? [h('code.plugin-name', { title: part.name }, part.name), h(`span.plugin-file-mark${open ? '.open' : ''}`, { 'aria-hidden': 'true' }, icon('file-text', 13))]
-              : [icon(open ? 'chevron-down' : 'chevron-right', 13), h('code.plugin-name', { title: part.name }, part.name)]),
+              : [icon(open ? 'chevron-down' : 'chevron-right', 13), h('code.plugin-name', { title: part.name }, part.name)],
+            waiting ? h('span.plugin-file-waits', { title: waiting }, versionNote('Update waiting')) : null),
           h(
             'span.plugin-part-body',
             {},

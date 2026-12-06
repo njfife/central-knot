@@ -943,7 +943,7 @@ test('Plugin page handles constructor skill key in empty Library, surfaces front
   assert.deepEqual(findAll(fallback, el => !!el.attrs['data-key']).map(el => el.attrs['data-key']), ['mcp:orphan'], 'only unmatched residual line falls back to Its items');
 });
 
-test('A waiting item’s row carries the page’s own Update beside its words, named as the header names it, its words leaving the act to it; a row with nothing to bring in has none', async () => {
+test('A waiting item’s row says Update waiting after its name, the page’s own Update the one to press, its words leaving the act to it; a row with nothing to bring in has none', async () => {
   const { updateOps } = await import('../src/pluginparts.ts');
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   setup(tools);
@@ -969,14 +969,13 @@ test('A waiting item’s row carries the page’s own Update beside its words, n
   try {
     const page = renderPage({ ...base, marketplaces: [switched] }, switched);
     const draft = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!, polish = findNode(page, el => el.attrs['data-key'] === 'skill:polish')!;
-    const inline = findById(draft, 'pupdate-item-0-trio-skill-draft')!;
-    assert.deepEqual([textOf(inline), textOf(findById(page, 'pupdate-0-trio')), inline.attrs.title, findNode(draft, el => el.className.includes('plugin-part-note'))],
-      ['Update Library items', 'Update Library items', findById(page, 'pupdate-0-trio')!.attrs.title, undefined]);
-    assert.ok(findNode(draft, el => el.className.includes('plugin-part-actions') && !!findById(el, 'pupdate-item-0-trio-skill-draft')), 'among the row’s actions, outside its file toggle');
-    assert.equal(findNode(polish, el => (el.id ?? '').startsWith('pupdate-item-')), undefined);
+    const waits = findNode(draft, el => hasClass(el, 'plugin-file-waits'));
+    assert.deepEqual([textOf(waits), waits?.attrs.title, textOf(findById(page, 'pupdate-0-trio')), findNode(draft, el => el.className.includes('plugin-part-note')), findAll(page, el => (el.attrs.id ?? '').startsWith('pupdate-')).length],
+      ['Update waiting', 'An update is ready for its Library copy. Update above updates it in the Library.', 'Update Library items', undefined, 1]);
+    assert.equal(findNode(polish, el => hasClass(el, 'plugin-file-waits')), undefined);
     const readOnly = renderPage({ ...base, canWrite: false, marketplaces: [switched] }, switched);
-    assert.deepEqual([findById(readOnly, 'pupdate-item-0-trio-skill-draft'), textOf(findNode(findNode(readOnly, el => el.attrs['data-key'] === 'skill:draft')!, el => el.className.includes('plugin-part-note')))],
-      [undefined, 'An update is ready: Update brings it in'], 'a home that can’t be written offers no Update, and its words say what Update does');
+    assert.deepEqual([findAll(readOnly, el => hasClass(el, 'plugin-file-waits')).length, textOf(findNode(findNode(readOnly, el => el.attrs['data-key'] === 'skill:draft')!, el => el.className.includes('plugin-part-note')))],
+      [0, 'An update is ready'], 'a home that can’t be written offers no Update, and its words say only what waits');
     // No tool here holds its items: their read runs in the first item tool (Pi), which gets none of them, so no tool is named.
     const unheld: MarketplaceView = { ...switched, items: { trio: { ...switched.items!.trio!, on: {}, of: {} } } };
     const ops = updateOps({ ...base, marketplaces: [unheld] }, unheld, unheld.plugins[0]!);
@@ -1603,7 +1602,7 @@ test('Outdated detail toolBox uses normal green cell-synced check visual while h
   assert.match(boxDoes(view, switched, 'issue-tracker', 'claude-cli', 'outdated', true), /kept installed/);
 });
 
-test('Unified plugin rows hide Open in the Library and Library [file] mark only on stagedByPutOnly siblings, keep used/Off/deleted access, and put a middle dot strictly between co-present Update and Library links', () => {
+test('Unified plugin rows hide Open in the Library and Library [file] mark only on stagedByPutOnly siblings, keep used/Off/deleted access, and draw no Update of their own', () => {
   const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
   setup(tools);
   const fromPlugin = { link: 'plugin:kit@team', label: 'plugin kit', removed: false };
@@ -1690,8 +1689,9 @@ test('Unified plugin rows hide Open in the Library and Library [file] mark only 
   assert.ok(findNode(rowOf('staged-sib'), el => el.className.includes('plugin-file-toggle')), 'staged sibling keeps plugin file disclosure');
   assert.ok(findById(rowOf('staged-sib'), 'pitem-0-kit-pi-cli-skill-staged-sib'), 'staged sibling keeps item switch');
 
-  // Staged sibling with an update: Update-only, no Library controls, no inner separator.
-  assert.deepEqual(actionSummary('staged-upd'), { hasLink: false, hasFileBtn: false, hasUpdate: true, innerSeps: [], order: ['update'] });
+  // Staged sibling with an update: no Library controls and no Update of its own; Update waiting after its name says the page's.
+  assert.deepEqual(actionSummary('staged-upd'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.equal(textOf(findNode(rowOf('staged-upd'), el => hasClass(el, 'plugin-file-waits'))), 'Update waiting');
 
   // Identically kept-out previously used / legacy item: Library link only (Library copy folded into single reader), no leading dot.
   assert.deepEqual(actionSummary('used-kept'), { hasLink: true, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: ['library'] });
@@ -1699,8 +1699,9 @@ test('Unified plugin rows hide Open in the Library and Library [file] mark only 
   // Genuine standalone item even when globally Off: Library link only, no leading dot.
   assert.deepEqual(actionSummary('alone-off'), { hasLink: true, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: ['library'] });
 
-  // Co-present Update + Library: exact order Update, ·, Open in the Library (Library copy folded into single reader).
-  assert.deepEqual(actionSummary('live-upd'), { hasLink: true, hasFileBtn: false, hasUpdate: true, innerSeps: [['true', '·']], order: ['update', 'sep', 'library'] });
+  // Waiting with a Library link: Open in the Library alone among its actions (Library copy folded into single reader), Update waiting after its name.
+  assert.deepEqual(actionSummary('live-upd'), { hasLink: true, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: ['library'] });
+  assert.equal(textOf(findNode(rowOf('live-upd'), el => hasClass(el, 'plugin-file-waits'))), 'Update waiting');
 
   // Deleted item: no separate row-file-btn on unified row; kept Library copy stays accessible inside the opened single reader.
   assert.deepEqual(actionSummary('del-sib'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
@@ -1710,8 +1711,9 @@ test('Unified plugin rows hide Open in the Library and Library [file] mark only 
     ['Plugin copy', 'Last kept Library copy'], 'deleted unified row keeps kept-file access inside reader');
   market.opened.delete('/markets/team\u0000kit\u0000skills\u0000skills/del-sib');
 
-  // New item with Update: Update-only, no inner dot.
-  assert.deepEqual(actionSummary('brand-new'), { hasLink: false, hasFileBtn: false, hasUpdate: true, innerSeps: [], order: ['update'] });
+  // New item: no actions; its words say what the page's Update does to it.
+  assert.deepEqual(actionSummary('brand-new'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.equal(textOf(findNode(rowOf('brand-new'), el => hasClass(el, 'plugin-part-note'))), 'New in the plugin: Update brings it in');
 });
 
 test('Its items loading fallback hides live Library name link and [file] mark for stagedByPutOnly rows while keeping plain names, switches, and deleted kept-file access', () => {
@@ -2143,16 +2145,16 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
   assert.equal(findById(mcpGrp, 'pitem-0-rel-codex-cli-mcp-tracker')?.attrs['aria-checked'], 'false', 'uninstalled offered Codex MCP renders live put-only switch');
   assert.equal(findById(mcpGrp, 'pitem-0-rel-claude-cli-mcp-tracker'), undefined, 'installed Claude Code uses ppart-*, never standalone pitem-*');
   assert.ok(findById(mcpGrp, 'pitem-0-rel-pi-cli-mcp-tracker'), 'Pi keeps MCP item switch');
-  // Section jump strip matches rendered groups & counts in page order (Skills · Agents · MCP servers · Commands · Instructions · Hooks) and focuses target h4.
+  // Section jump strip matches rendered groups in page order (Skills · Agents · MCP servers · Commands · Instructions · Hooks) and focuses target h4.
   const jumpNav = findNode(p1, n => n.className.split(/\s+/).includes('plugin-jumps'))!;
   const jumpBtns = findAll(jumpNav, n => n.tag === 'button');
   assert.deepEqual(jumpBtns.map(b => [b.attrs.id, textOf(b)]), [
-    ['pjump-plugin-sec-skills', 'Skills (2)'],
-    ['pjump-plugin-sec-agents', 'Agents (1)'],
-    ['pjump-plugin-sec-mcp', 'MCP servers (1)'],
-    ['pjump-plugin-sec-commands', 'Commands (1)'],
-    ['pjump-plugin-sec-instructions', 'Instructions (1)'],
-    ['pjump-plugin-sec-hooks', 'Hooks (2)'],
+    ['pjump-plugin-sec-skills', 'Skills'],
+    ['pjump-plugin-sec-agents', 'Agents'],
+    ['pjump-plugin-sec-mcp', 'MCP servers'],
+    ['pjump-plugin-sec-commands', 'Commands'],
+    ['pjump-plugin-sec-instructions', 'Instructions'],
+    ['pjump-plugin-sec-hooks', 'Hooks'],
   ]);
   const mcpHeading = findById(p1, 'plugin-sec-mcp')!;
   assert.equal(mcpHeading.attrs.tabindex, '-1');
@@ -2297,9 +2299,9 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
     findNode(ag4, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'codex-cli')!.attrs['data-cell']], ['–', 'not-installed']);
   const jumps4 = findAll(findNode(p4, n => n.className.split(/\s+/).includes('plugin-jumps'))!, n => n.tag === 'button');
   assert.deepEqual(jumps4.map(b => [b.attrs.id, textOf(b)]), [
-    ['pjump-plugin-sec-skills', 'Skills (2)'],
-    ['pjump-plugin-sec-agents', 'Agents (1)'],
-    ['pjump-plugin-sec-other-hooks', 'Hooks (1)'],
+    ['pjump-plugin-sec-skills', 'Skills'],
+    ['pjump-plugin-sec-agents', 'Agents'],
+    ['pjump-plugin-sec-other-hooks', 'Hooks'],
   ], 'missing groups omitted and Hooks jumps to Other hooks when text hooks are absent');
 
   // 5. Unavailable detail renders no jump strip; sibling skills named notes / notes-preview / notes-close keep disjoint preview & close IDs with exact focus return.
@@ -2437,7 +2439,7 @@ test('Plugin page: the Whole plugin row anchors its cards, clash button uses "Us
   assert.doesNotMatch(textOf(notesPage), /copy the text into your own instructions/);
 });
 
-test('Plugin page file rows: differing-copy warning sits outside file toggle beside Update naming all update tools, hides when non-updatable/instructions/read-only, and never duplicates row Update', () => {
+test('Plugin page file rows: a copy the page’s Update brings in line says Update waiting after the name, naming where it writes; an instruction file and a read-only home keep the differs line, with no Update on any row', () => {
   const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli'];
   setup(tools);
   const comp = { skills: 2, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
@@ -2487,34 +2489,33 @@ test('Plugin page file rows: differing-copy warning sits outside file toggle bes
   };
   market.details.set('/markets/team\u0000tracker', { reading: false, value: detail });
 
-  // 1. Writable multi-tool update (Claude Code + Copilot CLI + Pi items): differs warning is OUTSIDE toggle, Update counts the 2 whole installs beside Library items and carries irreversible notice.
+  // 1. Writable multi-tool update (Claude Code + Copilot CLI + Pi items): Copilot CLI's differing copy is the page's Update's to bring in line, said after the name, not under it.
   const page = renderPage({ ...v0, marketplaces: [sw] }, sw, 0);
   const triageToggle = findById(page, 'pfile-0-skills-triage')!;
-  assert.doesNotMatch(textOf(triageToggle), /differs from the marketplace’s copy/, 'differs warning moved out of file toggle button');
   const triageLi = findNode(page, el => el.tag === 'li' && !!findById(el, 'pfile-0-skills-triage'))!;
-  const differsWrap = findNode(triageLi, el => el.className.split(/\s+/).includes('plugin-part-differs'))!;
-  assert.ok(differsWrap, 'sibling .plugin-part-differs exists on row');
-  assert.match(textOf(differsWrap), /Copilot CLI \(2\.0\.0\) differs from the marketplace’s copy/);
-  const differsUpdate = findById(differsWrap, 'pfile-0-skills-triage-update')!;
-  assert.equal(textOf(differsUpdate), 'Update plugin (2 tools) and Library items', 'mixed whole + items plan names the plugin’s whole installs and its Library items');
-  assert.match(differsUpdate.attrs.title ?? '', /An update can’t be undone\./);
+  const triageWaits = findNode(triageToggle, el => hasClass(el, 'plugin-file-waits'));
+  assert.deepEqual([textOf(triageWaits), triageWaits?.attrs.title, triageToggle.attrs['aria-description'], findNode(triageLi, el => hasClass(el, 'plugin-part-differs'))],
+    ['Update waiting', 'Copilot CLI (2.0.0) differs from the marketplace’s copy. Update above updates it in Copilot CLI.', 'Copilot CLI (2.0.0) differs from the marketplace’s copy. Update above updates it in Copilot CLI.', undefined]);
+  assert.equal(textOf(findById(page, 'pupdate-0-tracker')), 'Update in 2 tools and the Library', 'the page’s one Update counts the 2 whole installs beside the Library');
 
-  // 2. Row with both differs AND line.state === 'update' (UPDATE_DOES): no duplicate Update button in .plugin-part-actions!
+  // 2. Row with both differs AND line.state === 'update': one Update waiting says both; no Update on the row.
   const waitingLi = findNode(page, el => el.tag === 'li' && !!findById(el, 'pfile-0-skills-waiting'))!;
-  assert.ok(findById(waitingLi, 'pfile-0-skills-waiting-update'), 'waiting row keeps differs Update button');
-  assert.equal(findById(waitingLi, 'pupdate-item-0-tracker-skill-waiting'), undefined, 'no duplicate row Update button in .plugin-part-actions');
+  assert.equal(findNode(waitingLi, el => hasClass(el, 'plugin-file-waits'))?.attrs.title,
+    'Copilot CLI (2.0.0) differs from the marketplace’s copy. An update is ready for its Library copy. Update above updates it in Copilot CLI and the Library.');
+  assert.equal(findAll(page, el => el.tag === 'li' && !!findNode(el, child => (child.attrs.id ?? '').startsWith('pupdate-') || (child.attrs.id ?? '').endsWith('-update'))).length, 0, 'no Update on any row');
 
-  // 3. Instructions row with differs gets NO Update button (only the warning).
+  // 3. Instructions row with differs keeps its warning: no tool reads it, so no Update brings it in line.
   const instrLi = findNode(page, el => el.tag === 'li' && !!findById(el, 'pfile-0-README-md'))!;
   const instrDiffers = findNode(instrLi, el => el.className.split(/\s+/).includes('plugin-part-differs'))!;
-  assert.ok(instrDiffers, 'instructions row still renders differs warning in .plugin-part-differs');
-  assert.equal(findNode(instrDiffers, el => el.tag === 'button'), undefined, 'instructions row does not offer Update');
+  assert.equal(textOf(instrDiffers), 'Copilot CLI (2.0.0) differs from the marketplace’s copy', 'instructions row still renders differs warning in .plugin-part-differs');
+  assert.deepEqual([findNode(instrDiffers, el => el.tag === 'button'), findNode(instrLi, el => hasClass(el, 'plugin-file-waits'))], [undefined, undefined]);
 
-  // 4. Read-only view (canWrite: false) renders differs warning without Update button.
+  // 4. Read-only view (canWrite: false) renders differs warning, nothing waiting.
   const roPage = renderPage({ ...v0, canWrite: false, marketplaces: [sw] }, sw, 0);
   const roLi = findNode(roPage, el => el.tag === 'li' && !!findById(el, 'pfile-0-skills-triage'))!;
   const roDiffers = findNode(roLi, el => el.className.split(/\s+/).includes('plugin-part-differs'))!;
-  assert.equal(findNode(roDiffers, el => el.tag === 'button'), undefined, 'read-only view omits Update button');
+  assert.match(textOf(roDiffers), /Copilot CLI \(2\.0\.0\) differs from the marketplace’s copy/);
+  assert.deepEqual([findNode(roDiffers, el => el.tag === 'button'), findNode(roLi, el => hasClass(el, 'plugin-file-waits'))], [undefined, undefined], 'read-only view offers nothing');
 });
 
 test('Plugin page item switch: toggling a linked item uses "<item>: taken out of / put in <Tool>."', async () => {
@@ -3149,7 +3150,7 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     assert.equal(findNode(foldGroup, n => n.className.includes('plugin-file-mark')), undefined, 'inline fold keeps chevron instead of file mark');
   });
 
-  await t.test('row-line clash strip handles 1 tool, 2+ tools, and disabled state; partial box drops Untick tail; item-row Update names plan', () => {
+  await t.test('row-line clash strip handles 1 tool, 2+ tools, and disabled state; partial box drops Untick tail; Update names its plan', () => {
     const tools: HarnessId[] = ['pi-cli', 'opencode-cli', 'antigravity-cli'];
     setup(tools);
     const link = 'plugin:clash-kit@team';
@@ -3199,12 +3200,11 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     // Partial box omits Untick tail.
     const piBoxState = textOf(wholeCellOf(page, 'pi-cli'));
     assert.doesNotMatch(piBoxState, /Untick to turn its items off here/);
-    // Item-row Update naming by plan.
+    // Update naming by plan.
     const wholeOp = { source: '/m', marketName: 'team', plugin: 'clash-kit', tool: 'claude-cli' as const, action: 'update' as const };
     const itemOp = { source: '/m', marketName: 'team', plugin: 'clash-kit', tool: 'pi-cli' as const, action: 'update-items' as const };
-    assert.equal(textOf(updateButton([wholeOp], 'u1', { row: true, itemRow: true }) as unknown as FakeNode), 'Update whole plugin in Claude Code');
-    assert.equal(textOf(updateButton([itemOp], 'u2', { row: true, itemRow: true }) as unknown as FakeNode), 'Update Library items');
-    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true, itemRow: true }) as unknown as FakeNode), 'Update plugin (Claude Code) and Library items');
+    assert.equal(textOf(updateButton([itemOp], 'u2', { row: true }) as unknown as FakeNode), 'Update Library items');
+    assert.equal(textOf(updateButton([wholeOp, itemOp], 'u3', { row: true }) as unknown as FakeNode), 'Update in Claude Code and the Library');
     assert.equal(textOf(updateButton([wholeOp], 'u4') as unknown as FakeNode), 'Update in Claude Code');
     // Disabled clash buttons remain in strip with real reason.
     const roPage = renderPage({ ...b, canWrite: false, reason: 'Preview only', marketplaces: [sw] }, sw);
@@ -3794,12 +3794,12 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const sw1 = withSwitches(b1, entry1, { on: true, except: [] });
     let page1 = renderPage({ ...b1, marketplaces: [sw1] }, sw1);
     assert.equal(textOf(findById(page1, 'plugin-sec-agents')!), 'Agents (1)');
-    assert.equal(textOf(findById(page1, 'pjump-plugin-sec-agents')!), 'Agents (1)');
+    assert.equal(textOf(findById(page1, 'pjump-plugin-sec-agents')!), 'Agents');
     const agentRows1 = findAll(page1, n => n.tag === 'li' && !!findById(n, 'pfile-0-agents-new-md'));
     assert.equal(agentRows1.length, 1);
-    const differs1 = findNode(agentRows1[0]!, n => n.className.split(/\s+/).includes('plugin-part-differs'))!;
-    assert.equal(textOf(findNode(differs1, n => n.className.split(/\s+/).includes('plugin-version-differs'))!),
-      'In Claude Code (1.0.0) this agent sits at another path.');
+    // Claude Code is behind, so the page's Update brings its copy in line: said by Update waiting, in the agent's words.
+    assert.deepEqual([findNode(agentRows1[0]!, n => hasClass(n, 'plugin-part-differs')), findNode(agentRows1[0]!, n => hasClass(n, 'plugin-file-waits'))?.attrs.title],
+      [undefined, 'In Claude Code (1.0.0) this agent sits at another path. Update above updates it in Claude Code.']);
     const claudeCell = findById(agentRows1[0]!, 'ppart-0-review-kit-agent-reviewer-claude-cli')!;
     assert.ok(claudeCell, 'moved installed Claude Code agent renders live part switch');
     assert.equal(claudeCell.attrs['aria-checked'], 'true');
@@ -3848,11 +3848,11 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const sw2 = withSwitches(b2, entry2, { on: true, except: [] });
     const page2 = renderPage({ ...b2, marketplaces: [sw2] }, sw2);
     assert.equal(textOf(findById(page2, 'plugin-sec-agents')!), 'Agents (1)');
-    assert.equal(textOf(findById(page2, 'pjump-plugin-sec-agents')!), 'Agents (1)');
+    assert.equal(textOf(findById(page2, 'pjump-plugin-sec-agents')!), 'Agents');
     const row2 = findNode(page2, n => n.tag === 'li' && !!findById(n, 'pfile-0-agents-new-md'))!;
-    const differs2 = findNode(row2, n => n.className.split(/\s+/).includes('plugin-part-differs'))!;
-    assert.equal(textOf(findNode(differs2, n => n.className.split(/\s+/).includes('plugin-version-differs'))!),
-      'In Copilot CLI (1.0.0) and Codex (1.0.0) this agent sits at another path.');
+    // Both are behind, so the page's Update brings their copies in line: said by Update waiting, in the agent's words.
+    assert.deepEqual([findNode(row2, n => hasClass(n, 'plugin-part-differs')), findNode(row2, n => hasClass(n, 'plugin-file-waits'))?.attrs.title],
+      [undefined, 'In Copilot CLI (1.0.0) and Codex (1.0.0) this agent sits at another path. Update above updates it in Copilot CLI and Codex.']);
     const copCell = findNode(row2, n => n.attrs['data-tool'] === 'copilot-cli')!;
     assert.equal(copCell.attrs['data-cell'], 'with-plugin');
     assert.equal(textOf(copCell), 'With plugin');
@@ -4213,7 +4213,7 @@ test('Switching copy selector on an earlier open preview updates which reader vi
   }
 });
 
-test('Update-waiting unified rows omit redundant waiting note when Library update is beside them, fold Library copy into the single file reader with one Escape owner, and keep fallback Its items independent', async () => {
+test('Update-waiting unified rows leave their waiting to Update waiting after the name, fold Library copy into the single file reader with one Escape owner, and keep fallback Its items independent', async () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   setup(tools);
   state.page = 'plugins';
@@ -4313,22 +4313,24 @@ test('Update-waiting unified rows omit redundant waiting note when Library updat
     let page = redraw();
     const rowOf = (k: string) => findNode(page, el => el.attrs['data-key'] === `skill:${k}`)!;
 
-    // Mixed update on release-notes: no "An update is ready" note, truthful named button, zero .row-file-btn on unified row.
+    // Mixed update on release-notes: no "An update is ready" note, Update waiting naming both places the page's Update writes for it, zero .row-file-btn on unified row.
     const rnRow = rowOf('release-notes');
-    assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('plugin-part-note')), undefined, 'update-waiting row omits redundant An update is ready when Library update is beside it');
+    const waitsTitle = (row: FakeNode) => findNode(row, el => hasClass(el, 'plugin-file-waits'))?.attrs.title;
+    assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('plugin-part-note')), undefined, 'update-waiting row omits redundant An update is ready when Update waiting says it');
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('row-file-btn')), undefined, 'unified row has zero .row-file-btn controls');
-    assert.equal(textOf(findById(rnRow, 'pfile-0-skills-release-notes-update')!), 'Update plugin (Claude Code) and Library items');
+    assert.equal(waitsTitle(rnRow), 'Claude Code (1.0.0) differs from the marketplace’s copy. An update is ready for its Library copy. Update above updates it in Claude Code and the Library.');
 
-    // Off update-waiting row keeps "Off" alone (omitting redundant "An update is ready").
+    // Off update-waiting row keeps "Off" alone (omitting redundant "An update is ready"); its Update waiting names the Library alone.
     const offRow = rowOf('off-waiting');
     assert.equal(textOf(findNode(offRow, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'Off');
-    assert.equal(textOf(findById(offRow, 'pupdate-item-0-rel-skill-off-waiting')!), 'Update plugin (Claude Code) and Library items');
+    assert.equal(waitsTitle(offRow), 'An update is ready for its Library copy. Update above updates it in the Library.');
 
-    // Whole-only plan (items.ready = false) MUST keep "An update is ready: Update brings it in" because no adjacent button updates Library items!
+    // Whole-only plan (items.ready = false): the page's Update reads no items, so the line says only what waits, and Update waiting names Claude Code alone.
     const wholeOnlyEntry: MarketplaceView = { ...sw, items: { rel: { ...sw.items!.rel!, ready: undefined } } };
     const wholeOnlyPage = renderPage({ ...base, marketplaces: [wholeOnlyEntry] }, wholeOnlyEntry);
     const wholeOnlyRn = findNode(wholeOnlyPage, el => el.attrs['data-key'] === 'skill:release-notes')!;
-    assert.equal(textOf(findNode(wholeOnlyRn, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'An update is ready: Update brings it in');
+    assert.equal(textOf(findNode(wholeOnlyRn, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'An update is ready');
+    assert.equal(waitsTitle(wholeOnlyRn), 'Claude Code (1.0.0) differs from the marketplace’s copy. Update above updates it in Claude Code.');
 
     // Open single [📄] reader on release-notes (2 plugin copies -> "Plugin copies" + "Library copy", includes chevron icon).
     page = redraw();
@@ -5209,4 +5211,179 @@ test('a count under a box names what is on there, his own named (yours), past th
   const pi = factOf(page, 'pi-cli')!, opencode = factOf(page, 'opencode-cli')!;
   assert.deepEqual([textOf(pi), pi.attrs.title, pi.attrs['aria-description']], ['1 of 3', '1 of 3 on: sql-reviewer (yours)', '1 of 3 on: sql-reviewer (yours)']);
   assert.deepEqual([textOf(opencode), opencode.attrs.title], ['4 of 6', '4 of 6 on: pdf-reader, sql-reviewer (yours), charts and 1 more'], 'one kept out by its own settings is not named');
+});
+
+/**
+ * release-helper in Walk 21's update-waiting state: the marketplace at 0.5.0, Claude Code's copy at 0.4.1 (behind, so the page's
+ * Update updates it whole) and Copilot CLI's at 0.6.0 (newer: nothing updates it); release-notes linked in Pi and OpenCode with its
+ * Library line waiting (`lines`), Claude Code's copy of it differing. drafts differs only in Copilot CLI's copy, mixed in both, and
+ * release-reviewer, ship and GUIDE.md in Claude Code's. `lines` and `parts` add Library lines and the marketplace's skills.
+ */
+function waitingRelease({ lines = [], parts = [], canWrite = true, hooks = [] }: { lines?: Record<string, unknown>[]; parts?: string[]; canWrite?: boolean; hooks?: Record<string, unknown>[] } = {}) {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli'];
+  setup(tools);
+  state.page = 'plugins';
+  const fromPlugin = { link: 'plugin:release-helper@team', label: 'plugin release-helper', removed: false };
+  const keys = ['release-notes', ...parts];
+  state.home = {
+    ...baseHome(tools),
+    readId: 31,
+    skills: {
+      tools, notices: [], gate: { state: 'open' },
+      items: keys.map(key => ({ key, name: key, copies: { 'pi-cli': { hash: `h-${key}`, at: 1 }, 'opencode-cli': { hash: `h-${key}`, at: 1 } }, paths: {}, cannot: {}, fromSource: fromPlugin,
+        plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['pi-cli', 'opencode-cli'] } })),
+      library: Object.fromEntries(keys.map(key => [key, { key, name: key, hash: `h-${key}`, on: true, except: [], applied: { 'pi-cli': `h-${key}`, 'opencode-cli': `h-${key}` }, source: 'plugin-release-helper',
+        versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }] }])),
+    },
+  } as unknown as typeof state.home;
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'release-helper', version: '0.5.0', description: 'Releases.', folder: 'plugins/release-helper' }],
+    states: { 'release-helper': {
+      'claude-cli': { state: 'installed', version: '0.4.1', path: '/tmp/c' },
+      'copilot-cli': { state: 'installed', version: '0.6.0', path: '/tmp/cp' },
+    } },
+    items: { 'release-helper': {
+      onNames: {}, on: { 'pi-cli': 1, 'opencode-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1 }, ready: true,
+      lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'update', on: true, except: [] }, ...lines],
+    } },
+  } as unknown as MarketplaceView;
+  const skill = (name: string, text: string) => ({ name, description: `${name}.`, text, path: `skills/${name}` });
+  market.details.set('/markets/team\u0000release-helper', { reading: false, value: {
+    skills: [skill('release-notes', '# Notes v2'), skill('drafts', '# Drafts v2'), skill('mixed', '# Mixed v2'), ...parts.map(name => skill(name, `# ${name}`))],
+    agents: [{ name: 'release-reviewer', description: 'Reviews.', text: '# Review v2', path: 'agents/release-reviewer.md' }],
+    commands: [{ name: 'ship', description: 'Ship.', text: 'Ship v2', path: 'commands/ship.md' }],
+    instructions: [{ name: 'GUIDE.md', description: 'Guide.', text: '# Guide v2', path: 'GUIDE.md' }],
+    installed: {
+      'claude-cli': { version: '0.4.1', skills: [skill('release-notes', '# Notes v1'), skill('drafts', '# Drafts v2'), skill('mixed', '# Mixed v1')],
+        agents: [{ name: 'release-reviewer', description: 'Reviews.', text: '# Review v1', path: 'agents/release-reviewer.md' }],
+        commands: [{ name: 'ship', description: 'Ship.', text: 'Ship v1', path: 'commands/ship.md' }],
+        instructions: [{ name: 'GUIDE.md', description: 'Guide.', text: '# Guide v1', path: 'GUIDE.md' }] },
+      'copilot-cli': { version: '0.6.0', skills: [skill('release-notes', '# Notes v2'), skill('drafts', '# Drafts v3'), skill('mixed', '# Mixed v3')], agents: [], commands: [], instructions: [] },
+    },
+    onlyInstructions: false, hooks, hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '0.5.0', offered: true,
+    offeredItems: [...['release-notes', 'drafts', 'mixed', ...parts].map(key => ({ kind: 'skill', path: `skills/${key}`, key, name: key })),
+      { kind: 'agent', path: 'agents/release-reviewer.md', key: 'release-reviewer', name: 'release-reviewer' }],
+  } as unknown as PluginDetail });
+  const base = { ...baseView(tools, entry), canWrite };
+  const switched = withSwitches(base, entry, { on: true, except: [] });
+  const view = { ...base, marketplaces: [switched] } as PluginsView;
+  return { view, entry: switched, page: () => renderPage(view, switched) };
+}
+const rowNamed = (page: FakeNode, id: string) => findNode(page, el => el.tag === 'li' && !!findById(el, id))!;
+const waitsOf = (row: FakeNode) => findNode(row, el => hasClass(el, 'plugin-file-waits'));
+const differsOf = (row: FakeNode) => findNode(row, el => hasClass(el, 'plugin-part-differs'));
+const noteOf = (row: FakeNode) => { const note = findNode(row, el => hasClass(el, 'plugin-part-note')); return note ? textOf(note) : undefined; };
+
+test('a plugin’s page draws Update once: the Whole plugin row’s, naming where it writes; no item row draws one', () => {
+  const page = waitingRelease().page();
+  const updates = findAll(page, el => (el.attrs.id ?? '').startsWith('pupdate-'));
+  assert.deepEqual(updates.map(el => [el.attrs.id, textOf(el)]), [['pupdate-0-release-helper', 'Update in Claude Code and the Library']]);
+  assert.equal(findAll(page, el => el.tag === 'li' && !!findNode(el, child => (child.attrs.id ?? '').endsWith('-update'))).length, 0, 'no row holds an Update of its own');
+});
+
+test('an item the page’s Update would change says Update waiting after its name, its hover naming what that Update brings in line; a copy it doesn’t cover keeps its differs line', () => {
+  const page = waitingRelease().page();
+  const notes = rowNamed(page, 'pfile-0-skills-release-notes'), button = findById(page, 'pfile-0-skills-release-notes')!;
+  const chip = waitsOf(notes);
+  const both = 'Claude Code (0.4.1) differs from the marketplace’s copy. An update is ready for its Library copy. Update above updates it in Claude Code and the Library.';
+  assert.deepEqual([textOf(chip), chip?.attrs.title, button.attrs['aria-description'], differsOf(notes), noteOf(notes)], ['Update waiting', both, both, undefined, undefined]);
+  assert.equal(findNode(button, el => hasClass(el, 'plugin-file-name'))!.children.at(-1), chip, 'inside the row’s file button, after its name and file mark');
+  const claudeOnly = 'Claude Code (0.4.1) differs from the marketplace’s copy. Update above updates it in Claude Code.';
+  for (const id of ['pfile-0-agents-release-reviewer-md', 'pfile-0-commands-ship-md']) {
+    const row = rowNamed(page, id);
+    assert.deepEqual([textOf(waitsOf(row)), waitsOf(row)?.attrs.title, differsOf(row)], ['Update waiting', claudeOnly, undefined], id);
+  }
+  // Copilot CLI's newer copy is no update's: said apart, as before, beside Claude Code's that the Update covers.
+  const mixed = rowNamed(page, 'pfile-0-skills-mixed');
+  assert.deepEqual([waitsOf(mixed)?.attrs.title, textOf(differsOf(mixed))], [claudeOnly, 'Copilot CLI (0.6.0) differs from the marketplace’s copy']);
+  const drafts = rowNamed(page, 'pfile-0-skills-drafts');
+  assert.deepEqual([waitsOf(drafts), textOf(differsOf(drafts)), findById(page, 'pfile-0-skills-drafts')!.attrs['aria-description']],
+    [undefined, 'Copilot CLI (0.6.0) differs from the marketplace’s copy', undefined]);
+  // An instruction file no tool reads: its difference stays said, never Update waiting.
+  const guide = rowNamed(page, 'pfile-0-GUIDE-md');
+  assert.deepEqual([waitsOf(guide), textOf(differsOf(guide))], [undefined, 'Claude Code (0.4.1) differs from the marketplace’s copy']);
+  // A home that can't be written has no Update: each difference is said as before, and nothing waits.
+  const preview = waitingRelease({ canWrite: false }).page();
+  const previewNotes = rowNamed(preview, 'pfile-0-skills-release-notes');
+  assert.deepEqual([findAll(preview, el => hasClass(el, 'plugin-file-waits')).length, textOf(differsOf(previewNotes)), noteOf(previewNotes)],
+    [0, 'Claude Code (0.4.1) differs from the marketplace’s copy', 'An update is ready']);
+});
+
+test('a waiting Library line says what the page’s Update does to it, only where that Update reads its items', () => {
+  const lines = [
+    { kind: 'skill', key: 'brand-new', name: 'brand-new', state: 'new' },
+    { kind: 'skill', key: 'old-one', name: 'old-one', state: 'going', on: true, except: [] },
+    { kind: 'skill', key: 'gone-here', name: 'gone-here', state: 'deleted' },
+    { kind: 'skill', key: 'off-waiting', name: 'off-waiting', state: 'update', on: false, except: [] },
+  ];
+  const said = (page: FakeNode) => Object.fromEntries(['brand-new', 'old-one', 'gone-here', 'off-waiting', 'release-notes'].map(key => {
+    const row = findNode(page, el => el.attrs['data-key'] === `skill:${key}`)!;
+    const what = findNode(row, el => hasClass(el, 'plugin-part-note'));
+    return [key, what ? textOf(what) : undefined];
+  }));
+  const fixture = () => waitingRelease({ lines, parts: ['brand-new', 'gone-here', 'off-waiting'] });
+  assert.deepEqual(said(fixture().page()), {
+    'brand-new': 'New in the plugin: Update brings it in',
+    'old-one': 'No longer in the plugin: Update turns it off',
+    'gone-here': 'Deleted here: Update or a tick brings it back',
+    'off-waiting': 'Off',
+    'release-notes': undefined,
+  });
+  // Nothing reads its items (a home that can't be written): each says only what waits.
+  assert.deepEqual(said(waitingRelease({ lines, parts: ['brand-new', 'gone-here', 'off-waiting'], canWrite: false }).page()), {
+    'brand-new': 'New in the plugin',
+    'old-one': 'No longer in the plugin',
+    'gone-here': 'Deleted here: tick to bring it back',
+    'off-waiting': 'An update is ready · Off',
+    'release-notes': 'An update is ready',
+  });
+});
+
+test('the jump links name each section without counts; each heading keeps its count', () => {
+  const start = { declaredIn: '/m/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo hi' } };
+  const check = { declaredIn: '/m/hooks.json', event: 'PreToolUse', at: 1, launch: { shell: 'echo check' } };
+  const page = waitingRelease({ hooks: [start, check] }).page();
+  const jumps = findAll(findNode(page, el => hasClass(el, 'plugin-jumps'))!, el => el.tag === 'button');
+  assert.deepEqual(jumps.map(el => [el.attrs.id, textOf(el)]), [
+    ['pjump-plugin-sec-skills', 'Skills'], ['pjump-plugin-sec-agents', 'Agents'], ['pjump-plugin-sec-commands', 'Commands'],
+    ['pjump-plugin-sec-instructions', 'Instructions'], ['pjump-plugin-sec-hooks', 'Hooks'],
+  ]);
+  assert.deepEqual(['plugin-sec-skills', 'plugin-sec-agents', 'plugin-sec-commands', 'plugin-sec-hooks', 'plugin-sec-other-hooks'].map(id => textOf(findById(page, id))),
+    ['Skills (3)', 'Agents (1)', 'Commands (1)', 'Hooks that can add text (1)', 'Other hooks (1)']);
+  const others = waitingRelease({ hooks: [check] }).page();
+  assert.deepEqual(findAll(findNode(others, el => hasClass(el, 'plugin-jumps'))!, el => el.tag === 'button').map(el => [el.attrs.id, textOf(el)]).at(-1), ['pjump-plugin-sec-other-hooks', 'Hooks']);
+});
+
+test('the hooks name each copy’s version, not a sentence: As <Tool> (<version>), and a hook the chosen copy lacks says so', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const start = { declaredIn: '/m/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo start' } };
+  const prompt = { declaredIn: '/m/hooks.json', event: 'UserPromptSubmit', at: 1, launch: { shell: 'echo prompt' } };
+  const draw = (copies: { tool: HarnessId; version: string; hooks: typeof start[] }[], hookTool?: HarnessId) => {
+    setup(tools);
+    state.home = { ...baseHome(tools), mode: 'actual', pluginItems: copies.map(({ tool, version, hooks }) => ({ tool, plugin: 'release-helper', marketName: 'team', version, items: [], listed: true, source: '/markets/team', hooks })) } as unknown as typeof state.home;
+    market.nav = { source: '/markets/team', tab: 'plugins', plugin: 'release-helper', find: '', category: undefined, hookTool } as typeof market.nav;
+    const entry: MarketplaceView = {
+      source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'release-helper', version: '0.5.0', description: 'Releases.', folder: 'plugins/release-helper' }],
+      states: { 'release-helper': Object.fromEntries(copies.map(({ tool, version }) => [tool, { state: 'installed', version, path: `/tmp/${tool}` }])) },
+    } as unknown as MarketplaceView;
+    market.details.set('/markets/team\u0000release-helper', { reading: false, value: {
+      skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [start, prompt], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '0.5.0', offered: true,
+    } as unknown as PluginDetail });
+    const base = baseView(tools, entry), switched = withSwitches(base, entry, { on: true, except: [] });
+    const strip = findById(renderPage({ ...base, marketplaces: [switched] }, switched), 'plugin-session-hooks')!;
+    const tags = findAll(strip, el => el.className === 'session-hook').map(row => findAll(row, el => hasClass(el, 'session-when')).map(textOf).slice(1).join(''));
+    return { strip, tags, options: findAll(strip, el => el.tag === 'option').map(textOf), copy: findById(strip, 'plugin-hook-copy') };
+  };
+  const two = draw([{ tool: 'claude-cli', version: '0.4.1', hooks: [start] }, { tool: 'codex-cli', version: '0.5.0', hooks: [start] }]);
+  assert.deepEqual([two.options, two.tags, findAll(two.strip, el => hasClass(el, 'plugin-version-differs')).length, two.copy],
+    [['As Claude Code (0.4.1)', 'As Codex (0.5.0)'], ['', 'Not in 0.4.1'], 0, undefined], 'Claude Code’s copy chosen first; its declarations lack the prompt hook');
+  assert.deepEqual(draw([{ tool: 'claude-cli', version: '0.4.1', hooks: [start] }, { tool: 'codex-cli', version: '0.5.0', hooks: [start] }], 'codex-cli').tags, ['', 'marketplace only'], 'the chosen copy at the marketplace’s version');
+  const one = draw([{ tool: 'claude-cli', version: '0.4.1', hooks: [start] }]);
+  assert.deepEqual([textOf(one.copy), findAll(one.strip, el => el.tag === 'select').length, one.tags], ['As Claude Code (0.4.1)', 0, ['', 'Not in 0.4.1']]);
+  assert.equal(draw([{ tool: 'claude-cli', version: '0.5.0', hooks: [start] }]).copy, undefined, 'one copy at the marketplace’s version: nothing in the chooser’s place');
+  // Copilot CLI's copy declares the prompt hook but takes no text from it: its absence from the rows is not established.
+  assert.deepEqual(draw([{ tool: 'copilot-cli', version: '0.4.1', hooks: [start, prompt] }]).tags, ['', 'Marketplace copy']);
 });

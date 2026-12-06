@@ -350,31 +350,30 @@ test('shared addBox and suggestions render open/collapsed forms, restore focus o
   }
 });
 
-test('updateButton: the label names the tools the plugin is updated in whole and calls its items “Library items” (a read of them reaches wherever each is placed), the same on the panel and an item row; and markCell renders read-only spans during Select', async () => {
+test('updateButton: the label names where the click writes, the tools the plugin is updated in whole and “the Library” where its items come too (a read of them reaches wherever each is placed), the same on the panel and a list row; and markCell renders read-only spans during Select', async () => {
   const { updateButton } = await import('../src/pluginparts.ts');
   const op = (tool: HarnessId, action: 'update' | 'update-items') => ({ source: '/m', marketName: 'team', plugin: 'kit', tool, action });
   const panel = (ops: ReturnType<typeof op>[]) => updateButton(ops, 'u0') as unknown as FakeNode;
-  const row = (ops: ReturnType<typeof op>[]) => updateButton(ops, 'u1', { row: true, itemRow: true }) as unknown as FakeNode;
+  const row = (ops: ReturnType<typeof op>[]) => updateButton(ops, 'u1', { row: true }) as unknown as FakeNode;
   const said = (button: FakeNode) => [textOf(button), button.attrs['aria-label']];
   // One update: the whole plugin in Claude Code, its Library items read again (in Pi and OpenCode, which hold them). Both buttons
-  // name the two objects; the tools of the items' read are not named, here or in the hover.
+  // name Claude Code and the Library; the tools of the items' read are not named, here or in the hover.
   const plan = [op('claude-cli', 'update'), op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')];
-  assert.deepEqual([said(panel(plan)), said(row(plan))], [['Update plugin (Claude Code) and Library items', undefined], ['Update plugin (Claude Code) and Library items', undefined]]);
+  assert.deepEqual([said(panel(plan)), said(row(plan))], [['Update in Claude Code and the Library', undefined], ['Update in Claude Code and the Library', undefined]]);
   assert.equal(row(plan).attrs.title, 'Updates it in Claude Code now. An update can’t be undone. Brings its Library items up to date from the plugin now; History can undo each.');
   // With Library items, two whole installs are counted, so the label has one "and"; its accessible name names them.
-  assert.deepEqual(said(row([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('pi-cli', 'update-items')])),
-    ['Update plugin (2 tools) and Library items', 'Update plugin (2 tools) and Library items: Claude Code and Copilot CLI']);
+  assert.deepEqual(said(panel([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('pi-cli', 'update-items')])),
+    ['Update in 2 tools and the Library', 'Update in 2 tools and the Library: Claude Code and Copilot CLI']);
   // Library items alone: no tool named, on the panel as on the row.
   assert.deepEqual([said(panel([op('pi-cli', 'update-items')])), said(row([op('pi-cli', 'update-items'), op('opencode-cli', 'update-items')]))],
     [['Update Library items', undefined], ['Update Library items', undefined]]);
   assert.equal(panel([op('pi-cli', 'update-items')]).attrs.title, 'Brings its Library items up to date from the plugin now; History can undo each.');
-  // The whole plugin alone: the panel says where; an item row says it is the whole plugin (never this item alone). Past two tools
-  // counted, each named in the accessible name.
+  // The whole plugin alone: where, on the panel as on the row. Past two tools counted, each named in the accessible name.
   assert.deepEqual([said(panel([op('claude-cli', 'update')])), said(row([op('claude-cli', 'update')]))],
-    [['Update in Claude Code', undefined], ['Update whole plugin in Claude Code', undefined]]);
-  assert.deepEqual(said(row([op('claude-cli', 'update'), op('copilot-cli', 'update')])), ['Update whole plugin in Claude Code and Copilot CLI', undefined]);
-  assert.deepEqual([said(panel([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update')])), said(row([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update')]))],
-    [['Update in 3 tools', 'Update in 3 tools: Claude Code, Copilot CLI and Codex'], ['Update whole plugin in 3 tools', 'Update whole plugin in 3 tools: Claude Code, Copilot CLI and Codex']]);
+    [['Update in Claude Code', undefined], ['Update in Claude Code', undefined]]);
+  assert.deepEqual(said(panel([op('claude-cli', 'update'), op('copilot-cli', 'update')])), ['Update in Claude Code and Copilot CLI', undefined]);
+  assert.deepEqual(said(panel([op('claude-cli', 'update'), op('copilot-cli', 'update'), op('codex-cli', 'update')])),
+    ['Update in 3 tools', 'Update in 3 tools: Claude Code, Copilot CLI and Codex']);
   assert.equal(panel([op('claude-cli', 'update'), op('copilot-cli', 'update')]).attrs.title, 'Updates it in Claude Code and Copilot CLI now. An update can’t be undone.');
 
   resetMarket();
