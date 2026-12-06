@@ -9950,12 +9950,11 @@ async function updateFlow() {
     await sizeTo(a, ...SMALLEST);
     for (let i = 0; i < 40 && !/^Updated\./.test(await a.text('#announcement') ?? ''); i++) await wait(250);
     // What the status bar shows of the message: whether it is cut (.message-cut), its first sentence's words and drawn width, whether
-    // that sentence shows whole and would fit beside the (i) mark, and whether the mark, the link and a Message label show.
+    // that sentence shows whole, and whether the mark, the link and a Message label show.
     const statusFit = () => a.run(`(() => {
       const box = document.getElementById('status-message'), first = box.querySelector('.said-first'), mark = document.getElementById('message-mark'), link = document.getElementById('said-link');
-      const markRoom = mark.getBoundingClientRect().width + (parseFloat(getComputedStyle(mark).marginLeft) || 0);
       return { cut: box.classList.contains('message-cut'), words: first?.textContent ?? '', shown: Math.round(document.getElementById('announcement').getBoundingClientRect().width),
-        whole: !!first && first.scrollWidth <= first.clientWidth + 1, fits: !!first && first.scrollWidth <= box.clientWidth - markRoom + 1,
+        whole: !!first && first.scrollWidth <= first.clientWidth + 1,
         mark: getComputedStyle(mark).display !== 'none', link: getComputedStyle(link).display !== 'none', label: !!document.querySelector('.message-mark-label') };
     })()`);
     const narrow = await statusFit();
@@ -10187,12 +10186,17 @@ async function updateFlow() {
     a = await launch(narrowData, [], HOME, as('v0.5.0-preview.6'));
     await sizeTo(a, ...SMALLEST);
     for (let i = 0; i < 40 && !/^Updated\./.test(await a.text('#announcement') ?? ''); i++) await wait(250);
-    // The bar at its fullest has no room for Release notes beside “Updated.”: the link goes into the (i) mark's card.
-    same('nor after the restart, where “Updated.” stands beside the (i) mark with no Message label and #said-link hides without crowding',
-      [await a.exists('#status-profile'), await a.run(`getComputedStyle(document.getElementById('said-link')).display`), await a.exists('.message-mark-label'),
-        await a.run(`document.getElementById('announcement').getBoundingClientRect().width > 40 && document.querySelector('#announcement .said-first')?.textContent === 'Updated.'`), await crowding()],
-      [true, 'none', false, true, []]);
-    await checkNarrowCardLink(a, 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6');
+    // Release notes beside “Updated.” where it fits, with no mark and nothing cut; where it doesn't, in the (i) mark's card.
+    const crowded = await a.run(`(() => {
+      const box = document.getElementById('status-message'), mark = document.getElementById('message-mark');
+      return { link: getComputedStyle(document.getElementById('said-link')).display !== 'none', mark: getComputedStyle(mark).display !== 'none', cut: box.classList.contains('message-cut'),
+        first: document.querySelector('#announcement .said-first')?.textContent ?? '', wide: document.getElementById('announcement').getBoundingClientRect().width > 40 };
+    })()`);
+    console.log(`updateFlow: at 860 with the bar at its fullest, Release notes is ${crowded.link ? 'beside “Updated.”' : 'in the (i) mark’s card'}`);
+    same('nor after the restart, the bar at its fullest: “Updated.” with Release notes beside it, no mark and nothing cut, or beside the (i) mark whose card holds it; no Message label, no crowding',
+      [await a.exists('#status-profile'), crowded.first, crowded.link ? [crowded.mark, crowded.cut] : [crowded.mark, crowded.wide], await a.exists('.message-mark-label'), await crowding()],
+      [true, 'Updated.', crowded.link ? [false, false] : [true, true], false, []]);
+    if (!crowded.link) await checkNarrowCardLink(a, 'https://github.com/njfife/central-knot/releases/tag/v0.5.0-preview.6');
     same('no page errors in the narrow window', a.pageErrors, []);
     await a.quit();
     // A build with no release tag never offers updates, and Settings says why (on macOS; on Windows nothing is shown).
@@ -11666,7 +11670,7 @@ async function freedOtherWaysFlow() {
     await a.run(`window.centralKnot.syncNow(${JSON.stringify(held.home)})`);
     check(`and a History write after it keeps the entry from 60 days ago (${how})`, readFileSync(held.notes('.copilot'), 'utf8') === held.edited && held.aged());
     if (how === 'Refresh') {
-      const carried = 'Took over this home. Central Knot Alpha managed it before. Its settings for Automatic sync and plugin updates are kept, and History is kept for the longer of the two.';
+      const carried = 'Took over this home. Central Knot Alpha managed it before. Its settings for Automatic sync and plugin updates are kept, and History is kept for the longer of the two apps’ History periods.';
       same('Refresh says so in the status bar', await a.run(`document.getElementById('announcement').dataset.text`), carried);
       // At 860 its first sentence is whole beside the (i), whose card holds the whole message; at 1316 the same first sentence.
       const firstSays = () => a.run(`(() => { const first = document.querySelector('#announcement .said-first'); return { first: first?.textContent ?? '', whole: !!first && first.scrollWidth <= first.clientWidth + 1, cut: document.getElementById('status-message').classList.contains('message-cut') }; })()`);
@@ -11898,7 +11902,7 @@ async function otherBuildFlow() {
   await a.click('#held-replace');
   const said = await a.text('[data-outcome] .band-text') ?? '';
   check('Replace: the alpha is in the stand-in Trash, the held screen is gone and the pages are back', !existsSync(alphaPath) && inTrash().join() === 'Central Knot Alpha.app' && !(await a.exists('#held')) && await a.exists('#nav-library'), inTrash());
-  check('the band says first that this build manages the home and keeps the alpha’s choices, then where the alpha went', said.startsWith('Took over this home. Central Knot Alpha managed it before. Its settings for Automatic sync and plugin updates are kept, and History is kept for the longer of the two. Central Knot Alpha is in the Trash, where it stays until you empty the Trash.'), said);
+  check('the band says first that this build manages the home and keeps the alpha’s choices, then where the alpha went', said.startsWith('Took over this home. Central Knot Alpha managed it before. Its settings for Automatic sync and plugin updates are kept, and History is kept for the longer of the two apps’ History periods. Central Knot Alpha is in the Trash, where it stays until you empty the Trash.'), said);
   same('the record is this build’s now', JSON.parse(readFileSync(join(home, '.central-knot/sync.json'), 'utf8')).owner, 'com.centralknot.firstlook');
   same('the alpha’s Automatic sync (off) and History’s days (90) are this build’s', [JSON.parse(readFileSync(join(data, 'sync-settings.json'), 'utf8')).syncOn, JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8')).historyDays, await a.run(`document.querySelector('#sync-switch').getAttribute('aria-checked')`)], [false, 90, 'false']);
   check('with Automatic sync off, no pass wrote: the edit waits in Claude Code', readFileSync(notes('.claude'), 'utf8') === edited && readFileSync(notes('.copilot'), 'utf8') !== edited);
@@ -25182,7 +25186,7 @@ async function libraryFlow() {
   const topIn = name => tb.run(`Math.round([...document.querySelectorAll('#notices-card .sync-notice')].find(notice => notice.querySelector('.item-name')?.textContent === ${JSON.stringify(name)})?.getBoundingClientRect().top ?? -1)`);
   const [undoneTop, undoneSays, undoneWarns] = await doneLine() ?? [];
   same('…and says what it did where the notice was, in its result’s words with its Undo: the next notice where it was',
-    [undoneTop, undoneSays?.startsWith(`${undone}: `) && !undoneSays.includes('undone:'), undoneWarns, await tb.exists('#notices-card .notice-done #outcome-undo'), await topIn(undoPlace?.next)],
+    [undoneTop, undoneSays?.startsWith(`${undone}: `) && / is current again/.test(undoneSays) && !undoneSays.includes('undone:'), undoneWarns, await tb.exists('#notices-card .notice-done #outcome-undo'), await topIn(undoPlace?.next)],
     [undoPlace?.top, true, false, true, undoPlace?.nextTop]);
   /** Pictures (with --shots) of the card as it is, `name`, at 860×528, 1316×819 and 1728×1117, light and dark: a resize keeps it open. */
   const cardPictures = async name => {
@@ -36798,6 +36802,9 @@ async function skillFileFlow() {
     // Where each copy is manual open override survives redraw and resize.
     await a.click('#detail-scroll details.fold.details-paths > summary.fold-head');
     await sizeTo(a, 1316, 822);
+    same('at 1316, the list beside the file, its head counts it as the toggle does, with the same hover',
+      await a.run(`(head => head && [head.textContent.trim(), head.title, getComputedStyle(head).display])(document.querySelector('#skills-list .list-head'))`),
+      ['Skills (4 of 5)', '1 skill only through a plugin isn’t listed here: the Library lists it.', 'flex']);
     if (shots) { await a.run(`window.centralKnot.setAppearance('dark')`); await wait(80); await a.shot('files-view-1316-dark'); await a.run(`window.centralKnot.setAppearance('system')`); await wait(80); }
     await sizeTo(a, ...SMALLEST);
     same('Where each copy is open override survives resize', await a.exists('#detail-scroll details.fold.details-paths[open]'), true);

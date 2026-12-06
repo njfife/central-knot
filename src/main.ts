@@ -964,7 +964,7 @@ async function takeOverHome(carry: boolean): Promise<string | undefined> {
   const kept = found && await keepSettingsOf(named.owner, true);
   log(`sync: took over ${current!.home}’s record from ${taken.from}${kept ? ', keeping its settings' : ' (its settings folder wasn’t found)'}`);
   await remember(shared, named.generation);
-  return kept ? `Took over this home. ${taken.from} managed it before. Its settings for Automatic sync and plugin updates are kept, and History is kept for the longer of the two.`
+  return kept ? `Took over this home. ${taken.from} managed it before. Its settings for Automatic sync and plugin updates are kept, and History is kept for the longer of the two apps’ History periods.`
     : `Took over this home. ${taken.from} managed it before. Its settings folder wasn’t found, so History is kept for as long as ${own.name} keeps it; `
       + 'older entries go at its next change.';
 }

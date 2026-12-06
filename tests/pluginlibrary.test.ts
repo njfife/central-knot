@@ -1037,6 +1037,24 @@ test('itemsView clashes carries structured own and shared clashes for none place
   } finally { await some.cleanup(); }
 });
 
+test('Three skills into Pi, one on, Pi’s own copy of the second and another source’s name for the third: the result counts all three, each reason after', async () => {
+  const box = await notesOnly();
+  try {
+    await put(join(box.root, '.claude-plugin/marketplace.json'), JSON.stringify({
+      name: 'team',
+      plugins: [{ name: 'kit', source: './plugins/kit', version: '1.0.0' }, { name: 'rival', source: './plugins/rival', version: '1.0.0' }],
+    }));
+    await put(join(box.root, 'plugins/rival/skills/other-one/SKILL.md'), skill('other-one', 'from rival'));
+    await put(join(box.kit, 'skills/MyNotes/SKILL.md'), skill('MyNotes', 'from kit'));
+    await put(join(box.kit, 'skills/other-one/SKILL.md'), skill('other-one', 'from kit'));
+    await put(box.pi('skills/MyNotes/SKILL.md'), skill('MyNotes', 'mine in pi'));
+    await box.markets.turn(box.root, 'rival', 'on', undefined, box.home);
+    const pi = (await box.turn('on')).done.find(step => step.tool === 'pi-cli')!.report.message;
+    assert.match(pi, /^1 of its 3 skills is on in Pi\. /);
+    assert.ok(pi.includes('Pi has its own MyNotes.') && pi.includes('other-one: another source has a skill by that name here'), pi);
+  } finally { await box.cleanup(); }
+});
+
 test('On while the shared skills folder can’t be read: the skills wait in Pi, which reads that folder, so its report counts the items there now and says why, then why the server local isn’t there', async () => {
   const box = await kitHome();
   try {
@@ -4066,7 +4084,7 @@ test('A box ticked for Pi alone brings a skill new in the marketplace: its Histo
     const openCode = await files(join(box.home, '.config/opencode'));
     await box.turn('let-in', 'pi-cli');
     const made = (await readHistory(box.share)).find(event => event.key === 'fresh' && event.kind === 'on');
-    assert.deepEqual([made?.cause, made?.only, made?.writeIn, librarySentence(made!, libraryWords.skills, box.tools)?.text], ['source', 'pi-cli', 'pi-cli', 'Brought in from the plugin kit: put in Pi.'],
+    assert.deepEqual([made?.cause, made?.only, made?.writeIn, librarySentence(made!, libraryWords.skills, box.tools)?.text], ['source', 'pi-cli', 'pi-cli', 'Brought in from the plugin kit and put in Pi.'],
       'History says where it came from and the one tool it went into');
     await restoreSkill(box.share, box.tools, made!.id);
     const out = (await box.library()).skill.fresh!;

@@ -164,7 +164,7 @@ export function librarySentence(
       if (event.cause === 'in-line' && event.only) return { glyph: 'circle-check', text: `Copied to ${where}.${away}` };
       if (event.cause === 'in-line') return { glyph: 'circle-check', text: `Written over in ${tools()} with the current version when sync reached ${event.losers.length === 1 ? 'it' : 'them'}; what was there is one of its versions.` };
       // A plugin's read brought it in with the plugin's On (library.ts A PLUGIN), into the tools it names, one where its pass was held to it.
-      if (event.cause === 'source') return { glyph: 'link-2', text: `Brought in from ${source}${also(': put in')}.` };
+      if (event.cause === 'source') return { glyph: 'link-2', text: `Brought in from ${source}${also(' and put in')}.` };
       if (event.only) return { glyph: 'circle-check', text: `Turned on in ${where}.${overSaid}${gaveSaid}${away}` };
       const reads = event.alsoRead?.length ? `${readsIt(event.alsoRead)} too` : '';
       const onlyIn = event.cause === 'switch' && event.nowExcept ? harnessIds.filter(tool => !event.nowExcept!.includes(tool)) : [];

@@ -7642,6 +7642,9 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
     assert.equal(toggleBtn.attrs['aria-controls'], 'skills-list');
     assert.equal(toggleBtn.attrs.title, undefined, 'no hover when no skill only through a plugin is left out');
     assert.equal(toggleBtn.attrs['aria-description'], undefined);
+    // The list's head counts it as the toggle does (wide content shows the list and no toggle).
+    const head = (tree: FakeNode) => findNode(tree, el => el.classList.contains('list-head'))!;
+    assert.deepEqual([textOf(head(first)), head(first).attrs.title], ['Skills (2)', undefined]);
 
     // With 1 and 2 skills only through a plugin, the toggle counts the list against the Library's Skills and its hover says why (singular and plural).
     const prevPluginItems = state.home!.pluginItems;
@@ -7656,6 +7659,8 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
     assert.equal(textOf(onePluginBtn), 'Skills (2 of 3)');
     assert.equal(onePluginBtn.attrs.title, '1 skill only through a plugin isn’t listed here: the Library lists it.');
     assert.equal(onePluginBtn.attrs['aria-description'], onePluginBtn.attrs.title);
+    const oneHead = head(drawnTree!);
+    assert.deepEqual([textOf(oneHead), oneHead.attrs.title, oneHead.attrs['aria-description']], ['Skills (2 of 3)', onePluginBtn.attrs.title, onePluginBtn.attrs.title]);
     state.home = {
       ...state.home!,
       pluginItems: [{
@@ -7670,6 +7675,7 @@ test('skillsBrowser toggles narrow single-pane files list, preserves reader scro
     assert.equal(textOf(twoPluginBtn), 'Skills (2 of 4)');
     assert.equal(twoPluginBtn.attrs.title, '2 skills only through a plugin aren’t listed here: the Library lists them.');
     assert.equal(twoPluginBtn.attrs['aria-description'], twoPluginBtn.attrs.title);
+    assert.deepEqual([textOf(head(drawnTree!)), head(drawnTree!).attrs.title], ['Skills (2 of 4)', twoPluginBtn.attrs.title]);
     state.home = { ...state.home!, pluginItems: prevPluginItems } as HomeView;
     syncDraw();
 

@@ -330,10 +330,11 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   };
   // Where some are on and not all, why the others aren't, each named: what the report says after its count.
   const left = (tool: HarnessId) => (on(tool) > 0 && on(tool) < of(tool) && outs(tool).length ? notInWhy(tool, entry.plugin, outs(tool)).join(' ') : '');
-  // A take that can't land says why, and nothing changed. What is on in each tool, and of how many, is counted as the box counts it
-  // (onThere, and the view's `of`: the kinds the tool holds).
-  const refused = sourced.find(({ said }) => said.held)?.said, his = sourced.filter(({ said }) => said.answer === 'differs');
-  const kinds = (tool: HarnessId) => [...after, ...alike, ...his].filter(({ kind }) => holds(tool, kind)).map(({ kind }) => kind);
+  // A take that can't land says why, and nothing changed. What is on in each tool is counted as the box counts it (onThere); of
+  // how many, of the kinds the tool holds: the items linked to the plugin, his of the same content, and each name of the plugin's
+  // that his own or another source's item has (the view's `of` leaves another source's out).
+  const refused = sourced.find(({ said }) => said.held)?.said, notBrought = sourced.filter(({ said }) => said.answer === 'differs' || said.answer === 'another');
+  const kinds = (tool: HarnessId) => [...after, ...alike, ...notBrought].filter(({ kind }) => holds(tool, kind)).map(({ kind }) => kind);
   const of = (tool: HarnessId) => kinds(tool).length;
   const on = (tool: HarnessId) => onThere(looks, [...after, ...(!('outOf' in ask) && entry.on && !entry.except.includes(tool) ? alike : [])], tool);
   const ticks = await movedTicks(context, entry, before, after, moved, folder);
