@@ -14,8 +14,9 @@ import { andList, toolNames as names } from './words.ts';
 
 /**
  * What a group's rows add beside them (see fileGroup): an optional heading card, column count, lines above the list, and per part
- * one row callback returning end cells, note, sibling actions and whether the page's Update brings its Library copy up to date
- * (`libraryWaits`, said by the row's Update waiting), plus row key and optional inline Library-copy selector.
+ * one row callback returning end cells, note, sibling actions, whether the page's Update brings its Library copy up to date
+ * (`libraryWaits`, said by the row's Update waiting) and its item's Library row (`library`: Open in the Library, drawn in the
+ * head of its opened file), plus row key and optional inline Library-copy selector.
  */
 export interface RowExtras {
   title?: string;
@@ -24,7 +25,9 @@ export interface RowExtras {
   head: (HTMLElement | null)[];
   rowKey?: (part: FilePart) => string | undefined;
   libraryCopy?: (part: FilePart, toggleId: string) => { label: string; active: boolean; panel?: HTMLElement; select: (showLibrary: boolean) => void } | undefined;
-  row?: (part: FilePart, toggleId: string) => { end?: HTMLElement | null; note?: string; actions?: (HTMLElement | null | undefined)[]; libraryWaits?: true };
+  row?: (part: FilePart, toggleId: string) => {
+    end?: HTMLElement | null; note?: string; actions?: (HTMLElement | null | undefined)[]; libraryWaits?: true; library?: { name: string; open: () => void };
+  };
 }
 
 /** One copy of a part's file: who holds it (the marketplace or a tool), at which version, its text, and its real local file path when on disk. */
@@ -213,7 +216,8 @@ export function partIds(prefix: string) {
  * opens its file as written (or its parsed MCP entry formatted as JSON), in the view the Library's Files view gives a standalone SKILL.md, each text named by who holds it, and
  * a text that differs from the marketplace's in the warning tone. A closed row says which tools' copies differ: by Update waiting after its name where the page's Update
  * changes them (`state.updateDoes`) or brings its Library copy up to date (`extras.row`'s libraryWaits), its words on hover and at the top of the opened file, else under
- * its description. A description stays at two lines, since the file holds it whole.
+ * its description. A closed row's description stays at two lines (one in the compact grid); opening lifts the compact one-line
+ * clamp back to two lines so a long description never pushes the opened reader off-screen.
  * `idFor` gives each part its element id; `offeredRead` says the marketplace's own copy was read (see differsNote);
  * `state` supplies open/toggle callbacks and an optional info-card id prefix (`infoPrefix`, defaulting to `'plugin'`);
  * `extras` adds the group's inline switches, Library actions and state notes (see groupColumns).
@@ -249,7 +253,7 @@ export function fileGroup(
       const label = `${part.name}: ${file}`;
       const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
       const rowKey = extras?.rowKey?.(part);
-      const { end, note, actions: rawActions, libraryWaits } = extras?.row?.(part, id) ?? {};
+      const { end, note, actions: rawActions, libraryWaits, library } = extras?.row?.(part, id) ?? {};
       const actions = rawActions?.filter((item): item is HTMLElement => !!item) ?? [];
       const meta = note || actions.length
         ? h('div.plugin-part-meta', {},
@@ -326,6 +330,8 @@ export function fileGroup(
                 liftedTabs,
                 liftedLead,
                 h('span.plugin-file-sticky-controls', {},
+                  library ? h('button.inline-link.plugin-part-link', { type: 'button', id: `${id}-library`, title: `Open ${library.name} in the Library`,
+                    'aria-label': `Open ${library.name} in the Library`, onclick: library.open }, 'Open in the Library') : null,
                   liftedHolder,
                   copySelect,
                   closeButton(event => { event.stopPropagation(); state.toggle(kind, part.key, id, true); }, { id: closeId, label: closeLabel, title: closeLabel })))

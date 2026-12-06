@@ -124,7 +124,7 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   assert.equal(r2Prev.disabled, PREVIEW_ONLY);
   assert.equal(r2Prev.rowReason, PREVIEW_ONLY);
 
-  // Structurally blocked installed skill (On -> With plugin; Off -> dash cannot).
+  // Structurally blocked installed skill (On -> On beside the plugin mark; Off -> dash cannot).
   const entryBlocked = baseEntry({
     states: {
       rel: {
@@ -135,14 +135,14 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   });
   const r3 = cellLook(makeInput({ entry: entryBlocked, tool: 'codex-cli', pluginItems: [baseInstall('codex-cli')] }));
   assert.equal(r3.look, 'quiet');
-  assert.deepEqual([r3.dataCell, r3.text], ['with-plugin', 'With plugin']);
+  assert.deepEqual([r3.dataCell, r3.text], ['with-plugin', 'On']);
   assert.match(r3.hover, /config\.toml/);
   const r4 = cellLook(makeInput({ entry: entryBlocked, tool: 'copilot-cli', pluginItems: [baseInstall('copilot-cli', { skillsOff: ['notes'] })] }));
   assert.equal(r4.look, 'dash');
   assert.equal(r4.dataCell, 'cannot');
   assert.equal(r4.hover, offByBareName('notes'));
 
-  // Unsafe skill name on Copilot (On -> With plugin) & missing CLI (Off -> dash cannot).
+  // Unsafe skill name on Copilot (On -> On) & missing CLI (Off -> dash cannot).
   const unsafePart: FilePart = { key: 'skills/bad', name: 'bad name!', description: '', copies: [{ who: 'Marketplace', text: '', marketplace: true }] };
   const entryUnsafe = baseEntry({ states: { rel: { 'copilot-cli': { state: 'installed', path: '/tmp/g', skills: ['bad name!'] } } } });
   const r3Unsafe = cellLook(makeInput({ entry: entryUnsafe, tool: 'copilot-cli', part: unsafePart, pluginItems: [baseInstall('copilot-cli', { items: [{ kind: 'skill', name: 'bad name!', path: 'skills/bad', description: '' }] })] }));
@@ -177,11 +177,11 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   assert.equal(r6Agent.hover, 'The copy Claude Code has installed has no agent named “rev”.');
   assert.equal(r6Mcp.hover, 'The copy Claude Code has installed has no MCP server named “tracker”.');
 
-  // Claude skill / Copilot agent active -> With plugin + no single switch + drawnBox advice ONLY when drawnBox.canAct.
+  // Claude skill / Copilot agent active -> On + no single switch + drawnBox advice ONLY when drawnBox.canAct.
   const r7Act = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli')], drawnBox: ACT_BOX }));
   assert.equal(r7Act.look, 'quiet');
-  assert.equal(r7Act.text, 'With plugin');
-  assert.match(r7Act.hover, /No switch for a single skill here; its box under Whole plugin turns rel off\./);
+  assert.equal(r7Act.text, 'On');
+  assert.match(r7Act.hover, /No switch for a single skill here; its box above turns rel off\./);
   const r7Working = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli')], drawnBox: { canAct: false, reason: 'Running that tool’s own command…' } }));
   assert.equal(r7Working.look, 'quiet');
   assert.match(r7Working.hover, /Running that tool’s own command…/);
@@ -206,22 +206,21 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   assert.equal(rPartialMcp.look, 'dash');
   assert.equal(rPartialMcp.dataCell, 'not-known');
   assert.equal(rPartialMcp.hover, 'Claude Code’s installed copy of rel: its MCP servers can’t be read.');
-  assert.deepEqual(rowReasons(['claude-cli'], [rPartialMcp]), ['Claude Code: its installed MCP servers can’t be read.']);
 
   // Codex agent while installed (On and Off) -> dash ignored.
   const entryCodex = baseEntry({ states: { rel: { 'codex-cli': { state: 'installed', path: '/tmp/x', off: true } } } });
   const r10 = cellLook(makeInput({ entry: entryCodex, tool: 'codex-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('codex-cli', { off: true })] }));
   assert.equal(r10.look, 'dash');
   assert.equal(r10.dataCell, 'ignored');
-  assert.match(r10.hover, /currently off under Whole plugin/);
+  assert.match(r10.hover, /\(turned off there now\)/);
 
-  // Installed & Off -> quiet Plugin off, boxTail respects drawnBox.canAct; conflicting st.off vs !install.off -> not-known.
+  // Installed & Off -> quiet Off, boxTail respects drawnBox.canAct; conflicting st.off vs !install.off -> not-known.
   const entryOff = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true } } } });
   const r11 = cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: true })], drawnBox: OFF_BOX }));
   assert.equal(r11.look, 'quiet');
   assert.equal(r11.dataCell, 'plugin-off');
-  assert.equal(r11.text, 'Plugin off');
-  assert.equal(r11.hover, 'rel is off in Claude Code. Its box under Whole plugin turns the plugin on.');
+  assert.equal(r11.text, 'Off');
+  assert.equal(r11.hover, 'rel is off in Claude Code. Its box above turns the plugin on.');
   const r11Conflict = cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: undefined })], drawnBox: OFF_BOX }));
   assert.equal(r11Conflict.look, 'dash');
   assert.equal(r11Conflict.dataCell, 'not-known');
@@ -243,7 +242,7 @@ test('cellLook covers installed native skill, agent, and MCP states with positiv
   const r14 = cellLook(makeInput({ entry: entryAbsent, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, drawnBox: OFF_BOX }));
   assert.equal(r14.look, 'dash');
   assert.equal(r14.dataCell, 'not-installed');
-  assert.equal(r14.hover, 'Not installed in Claude Code. Its box under Whole plugin installs rel.');
+  assert.equal(r14.hover, 'Not installed in Claude Code. Its box above installs rel.');
 });
 
 test('cellLook handles moved and renamed skills, unreadable offers, conflicting detail/install reads, and linked, placement, and another-way states', () => {
@@ -255,7 +254,7 @@ test('cellLook handles moved and renamed skills, unreadable offers, conflicting 
   assert.equal(rMoved.look, 'switch');
   assert.equal(rMoved.id, 'pskill-0-rel-moved-codex-cli');
 
-  // Renamed skill at matching path: active -> static With plugin; off -> dash switched-off; never a switch!
+  // Renamed skill at matching path: active -> static On; off -> dash switched-off; never a switch!
   const pdfPart: FilePart = { key: 'skills/pdf', name: 'pdf-reader', description: '', copies: [{ who: 'Marketplace', text: '', marketplace: true }] };
   const entryRenOn = baseEntry({ states: { rel: { 'codex-cli': { state: 'installed', path: '/tmp/x', skills: ['pdf-tool'] } } } });
   const renInstOn = baseInstall('codex-cli', { items: [{ kind: 'skill', name: 'pdf-tool', path: 'skills/pdf', description: '' }] });
@@ -320,22 +319,22 @@ test('cellLook handles moved and renamed skills, unreadable offers, conflicting 
   assert.equal(r17Unread.look, 'dash');
   assert.equal(r17Unread.hover, 'Pi can’t take notes: SKILL.md is too large.');
 
-  // Clash-eligible own-copy vs non-clash own-copy (both draw quiet Own copy).
+  // Clash-eligible own-copy vs non-clash own-copy (both draw quiet Yours).
   const clashLinked: LinkedCellData = {
     row: baseRow(), item: baseLibItem(), cell: 'own-copy', drawn: { at: 'own-copy', out: true, is: 'own-copy' }, copyWord: 'folder', clashEligible: true,
   };
   const r18 = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: clashLinked }));
   assert.equal(r18.look, 'quiet');
-  assert.deepEqual([r18.text, r18.dataCell], ['Own copy', 'own-copy']);
+  assert.deepEqual([r18.text, r18.dataCell], ['Yours', 'own-copy']);
   assert.deepEqual(r18.clash, { disabled: false });
-  assert.match(r18.hover, /Use the plugin’s copy, on this row, replaces it\./);
+  assert.match(r18.hover, /The button on this row replaces it with the plugin’s\./);
   const r18Dis = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: clashLinked, cantChange: PREVIEW_ONLY }));
   assert.equal(r18Dis.look, 'quiet');
   assert.deepEqual(r18Dis.clash, { disabled: PREVIEW_ONLY });
-  assert.doesNotMatch(r18Dis.hover, /Use the plugin’s copy, on this row, replaces it/);
+  assert.doesNotMatch(r18Dis.hover, /The button on this row replaces it/);
   const r19 = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: { ...clashLinked, clashEligible: false } }));
   assert.equal(r19.look, 'quiet');
-  assert.equal(r19.text, 'Own copy');
+  assert.equal(r19.text, 'Yours');
   assert.equal(r19.clash, undefined);
 
   // anotherWay observed load vs off-plugin hold vs switched-off vs whole-plugin hold.
@@ -347,7 +346,7 @@ test('cellLook handles moved and renamed skills, unreadable offers, conflicting 
   const r20OffHold = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: { ...linkedSw, row: offHoldRow, cell: 'another-way' } }));
   assert.equal(r20OffHold.look, 'quiet');
   assert.equal(r20OffHold.dataCell, 'plugin-off');
-  assert.equal(r20OffHold.text, 'Plugin off');
+  assert.equal(r20OffHold.text, 'Off');
   const swOffWayRow = baseRow({ anotherWay: { 'pi-cli': 'Switched off.' }, loads: { 'pi-cli': { folder: 'notes', name: 'notes', skillFile: '/a', switchedOff: true } } });
   const r20SwOff = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: { ...linkedSw, row: swOffWayRow, cell: 'another-way' } }));
   assert.equal(r20SwOff.look, 'dash');
@@ -367,7 +366,7 @@ test('cellLook handles moved and renamed skills, unreadable offers, conflicting 
   assert.equal(r23Fb.hover, 'Claude Code doesn’t hold notes alone.');
 });
 
-test('rowReasons omits enabled switches and avoids repeating tool names; gridHelpCard adapts to rendered cell kinds', () => {
+test('rowReasons omits enabled switches, words and dashes; gridHelpCard adapts to rendered cell kinds', () => {
   const allLive = [
     cellLook(makeInput({ tool: 'pi-cli', offer: { offered: { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' }, isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: true } })),
     cellLook(makeInput({ tool: 'opencode-cli', offer: { offered: { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' }, isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: true } })),
@@ -383,22 +382,18 @@ test('rowReasons omits enabled switches and avoids repeating tool names; gridHel
     cellLook(makeInput({ tool: 'antigravity-cli', kind: 'agent', part: AGENT_PART })),
     cellLook(makeInput({ tool: 'pi-cli', offer: { offered: { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' }, isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: false } })),
   ];
-  assert.deepEqual(rowReasons(['claude-cli', 'antigravity-cli', 'pi-cli'], mixed), [
-    'Claude Code: on with rel. No switch for a single skill here; its box under Whole plugin turns rel off.',
-    'Antigravity takes no agents.',
-    'Pi: Reading…',
-  ]);
+  assert.deepEqual(rowReasons(['claude-cli', 'antigravity-cli', 'pi-cli'], mixed), ['Pi: Reading…']);
 
   const card = gridHelpCard('rel', { skill: true, linked: true, placement: true, withPlugin: true, ownCopy: true, dash: true });
   assert.equal(card.length, 6);
   assert.match(card[0]!, /installed skill/);
   assert.match(card[1]!, /already in the Library.*following rel’s updates/);
   assert.match(card[2]!, /isn’t installed in a tool.*puts only that item there, following rel’s updates/);
-  assert.match(card[3]!, /^With plugin:/);
-  assert.equal(card[4], 'Own copy: this tool has its own item of that name.');
-  assert.equal(card[5], '–: hover a dash, or open the row’s info mark, to see why.');
+  assert.match(card[3]!, /^On or Off beside the plugin mark:/);
+  assert.equal(card[4], 'Yours: you keep your own item of that name in that tool.');
+  assert.equal(card[5], '–: not here now. Hover or focus it for why.');
   assert.deepEqual(gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: true, dash: false }), [
-    'With plugin: active here with the whole plugin.',
+    'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.',
   ]);
   assert.deepEqual(gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: false, dash: false }), []);
 });
@@ -427,7 +422,6 @@ test('cellLook says not all its skills/agents could be read when another item of
   assert.equal(rPartialSkill.look, 'dash');
   assert.equal(rPartialSkill.dataCell, 'not-known');
   assert.equal(rPartialSkill.hover, 'Claude Code’s installed copy of rel: not all its skills could be read.');
-  assert.deepEqual(rowReasons(['claude-cli'], [rPartialSkill]), ['Claude Code: not all its installed skills could be read.']);
 
   // One agent readable beside one unread agent -> "not all its agents could be read."
   const partialAgentInst = baseInstall('claude-cli', {
@@ -438,14 +432,12 @@ test('cellLook says not all its skills/agents could be read when another item of
   assert.equal(rPartialAgent.look, 'dash');
   assert.equal(rPartialAgent.dataCell, 'not-known');
   assert.equal(rPartialAgent.hover, 'Claude Code’s installed copy of rel: not all its agents could be read.');
-  assert.deepEqual(rowReasons(['claude-cli'], [rPartialAgent]), ['Claude Code: not all its installed agents could be read.']);
 
   // Zero readable agents with unread: ['agent'] -> "its agents can’t be read."
   const noAgentInst = baseInstall('claude-cli', { items: [], unread: ['agent'] });
   const rNoAgent = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [noAgentInst] }));
   assert.equal(rNoAgent.look, 'dash');
   assert.equal(rNoAgent.hover, 'Claude Code’s installed copy of rel: its agents can’t be read.');
-  assert.deepEqual(rowReasons(['claude-cli'], [rNoAgent]), ['Claude Code: its installed agents can’t be read.']);
 });
 
 test('cellLook says couldn’t be confirmed right now when home install record is absent without an observed read failure', () => {
@@ -510,13 +502,11 @@ test('cellLook says it sits in another folder (skill) or at another path (agent)
   assert.equal(codexOnV1.look, 'dash');
   assert.equal(codexOnV1.dataCell, 'not-in-copy');
   assert.equal(codexOnV1.hover, 'In Codex it sits in another folder.');
-  assert.deepEqual(rowReasons(['codex-cli'], [codexOnV1]), ['Codex: sits in another folder.']);
 
   const copilotOnV2 = cellLook(makeInput({ entry: skillEntry, tool: 'copilot-cli', kind: 'skill', part: v2Skill, detail: twoSkillDetail, pluginItems: skillInstalls }));
   assert.equal(copilotOnV2.look, 'dash');
   assert.equal(copilotOnV2.dataCell, 'not-in-copy');
   assert.equal(copilotOnV2.hover, 'In Copilot CLI it sits in another folder.');
-  assert.deepEqual(rowReasons(['copilot-cli'], [copilotOnV2]), ['Copilot CLI: sits in another folder.']);
 
   // Partial unread on skills still yields not-known instead of other-folder.
   const unreadSkillDetail: PluginDetail = {
@@ -562,13 +552,11 @@ test('cellLook says it sits in another folder (skill) or at another path (agent)
   assert.equal(copilotAgentOnOld.look, 'dash');
   assert.equal(copilotAgentOnOld.dataCell, 'not-in-copy');
   assert.equal(copilotAgentOnOld.hover, 'In Copilot CLI it sits at another path.');
-  assert.deepEqual(rowReasons(['copilot-cli'], [copilotAgentOnOld]), ['Copilot CLI: sits at another path.']);
 
   const claudeAgentOnNew = cellLook(makeInput({ entry: agentEntry, tool: 'claude-cli', kind: 'agent', part: newAgent, detail: twoAgentDetail, pluginItems: agentInstalls }));
   assert.equal(claudeAgentOnNew.look, 'dash');
   assert.equal(claudeAgentOnNew.dataCell, 'not-in-copy');
   assert.equal(claudeAgentOnNew.hover, 'In Claude Code it sits at another path.');
-  assert.deepEqual(rowReasons(['claude-cli'], [claudeAgentOnNew]), ['Claude Code: sits at another path.']);
 
   // Agent kindUnread and detailCopy/install hasName disagreement both stay not-known.
   const unreadAgentDetail: PluginDetail = {
@@ -618,7 +606,6 @@ test('cellLook names duplicate installed skills or agents explicitly instead of 
     assert.equal(cell.look, 'dash');
     assert.equal(cell.dataCell, 'not-known');
     assert.equal(cell.hover, wantSkill);
-    assert.deepEqual(rowReasons(['copilot-cli'], [cell]), [wantSkill]);
   }
 
   const revListing: FilePart = { key: 'agents/reviewer.md', name: 'reviewer', description: '', copies: [{ who: 'Marketplace', text: '# Rev', marketplace: true }] };
@@ -649,10 +636,9 @@ test('cellLook names duplicate installed skills or agents explicitly instead of 
   assert.equal(agentCell.look, 'dash');
   assert.equal(agentCell.dataCell, 'not-known');
   assert.equal(agentCell.hover, wantAgent);
-  assert.deepEqual(rowReasons(['claude-cli'], [agentCell]), [wantAgent]);
 });
 
-test('rowReasons builds non-repeating lines directly across every cell kind', () => {
+test('a word’s or a dash’s card says its reason in full across every cell kind, its tool named once, and none reaches the row’s (i)', () => {
   const entryInst = baseEntry({
     states: {
       rel: {
@@ -677,35 +663,36 @@ test('rowReasons builds non-repeating lines directly across every cell kind', ()
 
   const cases: [HarnessId, ReturnType<typeof cellLook>, string][] = [
     ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli')] })),
-      'Claude Code: on with rel. No switch for a single skill here; its box under Whole plugin turns rel off.'],
+      'On in Claude Code with rel. No switch for a single skill here; its box above turns rel off.'],
     ['codex-cli', cellLook(makeInput({ entry: entryInst, tool: 'codex-cli', kind: 'skill', part: pdfPart, pluginItems: [baseInstall('codex-cli', { items: [{ kind: 'skill', name: 'pdf-tool', path: 'skills/pdf', description: '' }] })] })),
-      'Codex: on with rel (as “pdf-tool”). Its box under Whole plugin turns rel off.'],
+      'On in Codex with rel (as “pdf-tool”). Its box above turns rel off.'],
     ['codex-cli', cellLook(makeInput({ entry: entryCantSwitch, tool: 'codex-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('codex-cli')] })),
-      `Codex: on with rel. ${INLINE_SKILLS_CONFIG}`],
+      `On in Codex with rel. ${INLINE_SKILLS_CONFIG}`],
     ['claude-cli', cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: true })] })),
-      'Claude Code: rel is off. Its box under Whole plugin turns the plugin on.'],
+      'rel is off in Claude Code. Its box above turns the plugin on.'],
     ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli', { agentsOff: ['rev'], unread: ['agent'] })] })),
-      'Claude Code: off in its own settings while rel is on.'],
+      'Off in Claude Code’s own settings while rel is on.'],
     ['codex-cli', cellLook(makeInput({ entry: entryRenOff, tool: 'codex-cli', kind: 'skill', part: pdfPart, pluginItems: [baseInstall('codex-cli', { items: [{ kind: 'skill', name: 'pdf-tool', path: 'skills/pdf', description: '' }], skillsOff: ['pdf-tool'] })] })),
-      'Codex: off in its own settings while rel is on (installed as “pdf-tool”).'],
+      'Off in Codex’s own settings while rel is on (installed as “pdf-tool”).'],
     ['claude-cli', cellLook(makeInput({ entry: entryAbsent, tool: 'claude-cli', kind: 'mcp', part: MCP_PART })),
-      'Claude Code: not installed. Its box under Whole plugin installs rel.'],
+      'Not installed in Claude Code. Its box above installs rel.'],
     ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { items: [] })] })),
-      'Claude Code: installed copy has no skill named “notes”.'],
+      'The copy Claude Code has installed has no skill named “notes”.'],
     ['codex-cli', cellLook(makeInput({ entry: entryOtherFolder, tool: 'codex-cli', kind: 'skill', part: v1Skill, detail: otherFolderDetail, pluginItems: [baseInstall('codex-cli', { items: [{ kind: 'skill', name: 'notes', path: 'skills/v2/notes', description: '' }] })] })),
-      'Codex: sits in another folder.'],
+      'In Codex it sits in another folder.'],
     ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { items: [{ kind: 'skill', name: 'other', path: 'skills/other', description: '' }], unread: ['skill'] })] })),
-      'Claude Code: not all its installed skills could be read.'],
+      'Claude Code’s installed copy of rel: not all its skills could be read.'],
     ['claude-cli', cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('claude-cli', { items: [], unread: ['mcp'] })] })),
-      'Claude Code: its installed MCP servers can’t be read.'],
+      'Claude Code’s installed copy of rel: its MCP servers can’t be read.'],
     ['copilot-cli', cellLook(makeInput({
       entry: entryInst, view: baseView(entryInst, { clis: { 'claude-cli': true, 'copilot-cli': false, 'codex-cli': true } }),
       tool: 'copilot-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('copilot-cli', { skillsOff: ['notes'] })],
-    })), 'Copilot CLI: off. Copilot CLI’s command-line tool wasn’t found, and its plugin skill switch is its `copilot skill` command, so it can’t run.'],
+    })), 'Off in Copilot CLI. Copilot CLI’s command-line tool wasn’t found, and its plugin skill switch is its `copilot skill` command, so it can’t run.'],
   ];
 
   for (const [tool, cell, want] of cases) {
-    assert.deepEqual(rowReasons([tool], [cell]), [want]);
+    assert.deepEqual(cell.look === 'switch' ? cell.label : cell.hover, want);
+    assert.deepEqual(rowReasons([tool], [cell]), [], 'its card, not the row’s (i)');
   }
 });
 
@@ -729,11 +716,11 @@ test('cellLook linkedLook renders an On plugin-linked item with an unreadable to
   assert.deepEqual(fallback, { look: 'dash', dataCell: 'not-known', hover: 'Pi’s skills couldn’t be read just now.' });
 });
 
-test('cellLook handles uninstalled native Own copy, put-only placement, linked switches, SSE cannot, wholeBlock, and absent-offer fallback', () => {
+test('cellLook handles uninstalled native Yours, put-only placement, linked switches, SSE cannot, wholeBlock, and absent-offer fallback', () => {
   const entryAbsent = baseEntry({ states: { rel: { 'claude-cli': { state: 'not-installed' }, 'copilot-cli': { state: 'not-installed' }, 'codex-cli': { state: 'not-installed' } } } });
   const emptyKind = { items: [], library: {}, unread: [] };
 
-  // Uninstalled Claude Code agent where user already has their own active copy -> quiet Own copy (not not-installed dash).
+  // Uninstalled Claude Code agent where user already has their own active copy -> quiet Yours (not not-installed dash).
   const sqlPart: FilePart = { key: 'agents/sql-reviewer.md', name: 'sql-reviewer', description: '', copies: [{ who: 'Marketplace', text: '# SQL', marketplace: true }] };
   const sqlOffer: NonNullable<CellInput['offer']> = {
     offered: { kind: 'agent', path: 'agents/sql-reviewer.md', key: 'sql-reviewer', name: 'sql-reviewer' },
@@ -753,7 +740,7 @@ test('cellLook handles uninstalled native Own copy, put-only placement, linked s
   };
   const rOwnClaude = cellLook(makeInput({ entry: entryAbsent, tool: 'claude-cli', kind: 'agent', part: sqlPart, offer: sqlOffer, home: ownAgentHome }));
   assert.equal(rOwnClaude.look, 'quiet');
-  assert.deepEqual([rOwnClaude.dataCell, rOwnClaude.text], ['own-copy', 'Own copy']);
+  assert.deepEqual([rOwnClaude.dataCell, rOwnClaude.text], ['own-copy', 'Yours']);
   assert.match(rOwnClaude.hover, /Claude Code has its own copy of sql-reviewer/);
 
   // Uninstalled offered stdio/http MCP in Codex -> live Off put-only switch; linked -> live linked switch; SSE cannot -> dash cannot.
@@ -834,7 +821,7 @@ test('cellLook draws live part switches for installed MCP servers and Claude Cod
     }
   }
 
-  // Installed Claude Code agent (on & off) -> live part switch; Copilot CLI agent stays static With plugin (noSingle).
+  // Installed Claude Code agent (on & off) -> live part switch; Copilot CLI agent stays static On (noSingle).
   const claudeAgentOn = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli')] }));
   assert.equal(claudeAgentOn.look, 'switch');
   assert.equal(claudeAgentOn.act, 'part');
@@ -846,21 +833,21 @@ test('cellLook draws live part switches for installed MCP servers and Claude Cod
   assert.equal(claudeAgentOff.state, 'off');
   const copilotAgent = cellLook(makeInput({ entry: entryInst, tool: 'copilot-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('copilot-cli')] }));
   assert.equal(copilotAgent.look, 'quiet');
-  assert.equal(copilotAgent.text, 'With plugin');
+  assert.equal(copilotAgent.text, 'On');
   assert.match(copilotAgent.hover, /No switch for a single agent here/);
 
-  // Codex serversHeld -> static With plugin (active) or dash cannot (off).
+  // Codex serversHeld -> static On (active) or dash cannot (off).
   const heldReason = 'Codex’s config.toml sets this plugin’s MCP servers in a form Central Knot doesn’t edit.';
   const codexHeldOn = cellLook(makeInput({ entry: entryInst, tool: 'codex-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('codex-cli', { serversHeld: { tracker: heldReason } })] }));
   assert.equal(codexHeldOn.look, 'quiet');
-  assert.equal(codexHeldOn.text, 'With plugin');
+  assert.equal(codexHeldOn.text, 'On');
   assert.match(codexHeldOn.hover, /doesn’t edit/);
   const codexHeldOff = cellLook(makeInput({ entry: entryInst, tool: 'codex-cli', kind: 'mcp', part: MCP_PART, pluginItems: [baseInstall('codex-cli', { serversOff: ['tracker'], serversHeld: { tracker: heldReason } })] }));
   assert.equal(codexHeldOff.look, 'dash');
   assert.equal(codexHeldOff.dataCell, 'cannot');
   assert.match(codexHeldOff.hover, /doesn’t edit/);
 
-  // Renamed installed agent (!exactName) -> static With plugin / switched-off.
+  // Renamed installed agent (!exactName) -> static On / switched-off.
   const renDetail: PluginDetail = {
     skills: [], commands: [], agents: [{ name: 'rev', description: '', text: '# Rev', path: 'agents/rev.md' }],
     instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
@@ -887,14 +874,14 @@ test('cellLook draws live part switches for installed MCP servers and Claude Cod
   // Partial installed agent listing (unread includes 'agent' even though rev was read) stays static rather than drawing an actionable switch.
   const partialAgent = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('claude-cli', { unread: ['agent'] })] }));
   assert.equal(partialAgent.look, 'quiet');
-  assert.equal(partialAgent.text, 'With plugin');
+  assert.equal(partialAgent.text, 'On');
 
   // Overlong (>200 chars) or blank installed part name stays static rather than drawing a guaranteed-refusal switch.
   const longName = 'a'.repeat(201);
   const longPart: FilePart = { key: `mcp/${longName}`, name: longName, description: '', copies: [{ who: 'Marketplace', text: '{}', marketplace: true }] };
   const overlongMcp = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: longPart, pluginItems: [baseInstall('claude-cli', { items: [{ kind: 'mcp', name: longName, description: '' }] })] }));
   assert.equal(overlongMcp.look, 'quiet');
-  assert.equal(overlongMcp.text, 'With plugin');
+  assert.equal(overlongMcp.text, 'On');
 
   // Anthropic Directory alias supplies bound marketName, plugin, and source ('' when unlisted) in target.
   const dirEntry = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/dir', directory: 'bound-alias@anthropic-plugin-directory' } } } });
@@ -905,25 +892,25 @@ test('cellLook draws live part switches for installed MCP servers and Claude Cod
   assert.deepEqual((dirCell as { target?: unknown }).target, { source: '', marketName: 'anthropic-plugin-directory', plugin: 'bound-alias', part: { kind: 'agent', name: 'rev' } });
 });
 
-test('cellLook returns quiet Plugin off cells for off plugins and gridHelpCard adapts to part switches and Plugin off', () => {
+test('cellLook returns quiet Off cells for off plugins and gridHelpCard adapts to part switches and Off', () => {
   const entryOff = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true } } } });
   const offCell = cellLook(makeInput({ entry: entryOff, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: true })], drawnBox: OFF_BOX }));
   assert.equal(offCell.look, 'quiet');
   assert.equal(offCell.dataCell, 'plugin-off');
-  assert.equal(offCell.text, 'Plugin off');
-  assert.equal(offCell.hover, 'rel is off in Claude Code. Its box under Whole plugin turns the plugin on.');
+  assert.equal(offCell.text, 'Off');
+  assert.equal(offCell.hover, 'rel is off in Claude Code. Its box above turns the plugin on.');
 
   const offHoldRow = baseRow({ anotherWay: { 'pi-cli': 'Pi has it with the plugin other, turned off there, so no separate copy is placed there.' }, plugin: { 'pi-cli': { plugin: 'other', marketplace: 'team', off: true } } });
   const linkedSw: LinkedCellData = { row: offHoldRow, item: baseLibItem(), cell: 'another-way', copyWord: 'folder', clashEligible: false };
   const offHold = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: linkedSw }));
   assert.equal(offHold.look, 'quiet');
   assert.equal(offHold.dataCell, 'plugin-off');
-  assert.equal(offHold.text, 'Plugin off');
+  assert.equal(offHold.text, 'Off');
 
   const helpWithPart = gridHelpCard('rel', { skill: true, part: true, linked: false, placement: false, withPlugin: false, pluginOff: true, dash: false } as Parameters<typeof gridHelpCard>[1]);
   assert.deepEqual(helpWithPart, [
     'On an installed item, a switch uses that tool’s own setting to turn it on or off.',
-    'Plugin off: a plugin that provides this item is turned off in this tool.',
+    'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.',
   ]);
 });
 
@@ -959,19 +946,19 @@ test('real Claude Code settings reader with commented JSONC and matching deny ru
 
     const entryInst = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', version: '1.0.0', path: cache } } } });
     const agentCell = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'agent', part: AGENT_PART, pluginItems }));
-    assert.equal(agentCell.look, 'dash', 'commented settings.json never offers a live On switch or claims With plugin for a denied agent');
+    assert.equal(agentCell.look, 'dash', 'commented settings.json never offers a live On switch or claims On beside the plugin mark for a denied agent');
     assert.equal(agentCell.dataCell, 'not-known');
     assert.match(agentCell.hover, /Claude Code’s settings\.json/);
 
     const mcpCell = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, pluginItems }));
-    assert.equal(mcpCell.look, 'dash', 'commented settings.json never offers a live On switch or claims With plugin for a denied MCP server');
+    assert.equal(mcpCell.look, 'dash', 'commented settings.json never offers a live On switch or claims On beside the plugin mark for a denied MCP server');
     assert.equal(mcpCell.dataCell, 'not-known');
     assert.match(mcpCell.hover, /Claude Code’s settings\.json/);
 
-    // Claude Code skills have no per-skill switch in settings.json, so skills remain With plugin.
+    // Claude Code skills have no per-skill switch in settings.json, so skills remain On beside the plugin mark.
     const skillCell = cellLook(makeInput({ entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems }));
     assert.equal(skillCell.look, 'quiet');
-    assert.equal(skillCell.text, 'With plugin');
+    assert.equal(skillCell.text, 'On');
 
     // Direct setPart still refuses cleanly and leaves the commented JSONC file untouched.
     const report = await setPart(context, 'team', 'rel', { kind: 'agent', name: 'rev' }, 'claude-cli', false, '/markets/team');
@@ -1020,4 +1007,56 @@ test('findInstalledPlugin and cellLook bind regular part switches to entry.sourc
   assert.equal(dirCell.look, 'switch');
   assert.equal(dirCell.act, 'part');
   assert.deepEqual((dirCell as { target?: unknown }).target, { source: 'https://github.com/anthropics/claude-plugins-official', marketName: 'anthropic-plugin-directory', plugin: 'bound-alias', part: { kind: 'agent', name: 'rev' } });
+});
+
+// ---------- A cell's face, its card, the row's (i) and the key (the plugin page, step 3) ----------
+
+test('a cell’s face is On or Off where a plugin decides it in that tool, Yours for his own copy; its hover names the box above, and Codex’s agents say the plugin is turned off there', () => {
+  const faceOf = (cell: ReturnType<typeof cellLook>) => (cell.look === 'quiet' ? [cell.dataCell, cell.text, cell.hover] : cell.look === 'dash' ? [cell.look, cell.dataCell, cell.hover] : [cell.look, cell.id]);
+  const installed = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c' } } } });
+  assert.deepEqual(faceOf(cellLook(makeInput({ entry: installed, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli')], drawnBox: ACT_BOX }))),
+    ['with-plugin', 'On', 'On in Claude Code with rel. No switch for a single skill here; its box above turns rel off.']);
+  const kept = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c', off: true } } } });
+  assert.deepEqual(faceOf(cellLook(makeInput({ entry: kept, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli', { off: true })], drawnBox: ACT_BOX }))),
+    ['plugin-off', 'Off', 'rel is off in Claude Code. Its box above turns the plugin on.']);
+  // Another plugin that has it in Pi, turned off there: Off beside the plugin mark too.
+  const otherOff = baseRow({ anotherWay: { 'pi-cli': 'Pi has it with the plugin other, turned off there, so no separate copy is placed there.' }, plugin: { 'pi-cli': { plugin: 'other', marketplace: 'team', off: true } } });
+  const viaOther = cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: { row: otherOff, item: baseLibItem(), cell: 'another-way', copyWord: 'folder', clashEligible: false } }));
+  assert.deepEqual(faceOf(viaOther).slice(0, 2), ['plugin-off', 'Off']);
+  const absent = baseEntry({ states: { rel: { 'claude-cli': { state: 'not-installed' } } } });
+  assert.deepEqual(faceOf(cellLook(makeInput({ entry: absent, tool: 'claude-cli', kind: 'mcp', part: MCP_PART, drawnBox: ACT_BOX }))),
+    ['dash', 'not-installed', 'Not installed in Claude Code. Its box above installs rel.']);
+  const codexOff = baseEntry({ states: { rel: { 'codex-cli': { state: 'installed', path: '/tmp/x', off: true } } } });
+  assert.deepEqual(faceOf(cellLook(makeInput({ entry: codexOff, tool: 'codex-cli', kind: 'agent', part: AGENT_PART, pluginItems: [baseInstall('codex-cli', { off: true })] }))),
+    ['dash', 'ignored', 'Codex ignores a plugin’s agents while rel is installed there (turned off there now).']);
+  // His own copy in Pi, which Use the plugin's copy can replace or not: Yours either way.
+  const own: LinkedCellData = { row: baseRow(), item: baseLibItem(), cell: 'own-copy', drawn: { at: 'own-copy', out: true, is: 'own-copy' }, copyWord: 'folder', clashEligible: true };
+  assert.deepEqual(faceOf(cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: own }))).slice(0, 2), ['own-copy', 'Yours']);
+  assert.deepEqual(faceOf(cellLook(makeInput({ tool: 'pi-cli', line: baseLine(), linked: { ...own, clashEligible: false } }))).slice(0, 2), ['own-copy', 'Yours']);
+});
+
+test('rowReasons gives a row’s (i) a line only for a switch that can’t be pressed now, led by its tool; a word’s or a dash’s reason is that cell’s own card', () => {
+  const offer: NonNullable<CellInput['offer']> = { offered: { kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' }, isOffered: true, uniqueOffer: true, canOffer: true, currentDetail: true };
+  const installed = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c' } } } });
+  const word = cellLook(makeInput({ entry: installed, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli')], drawnBox: ACT_BOX }));
+  const dash = cellLook(makeInput({ tool: 'antigravity-cli', kind: 'agent', part: AGENT_PART }));
+  const live = cellLook(makeInput({ tool: 'pi-cli', offer }));
+  const greyed = cellLook(makeInput({ tool: 'opencode-cli', offer: { ...offer, currentDetail: false } }));
+  assert.deepEqual([word.look, dash.look, live.look, greyed.look], ['quiet', 'dash', 'switch', 'switch']);
+  assert.deepEqual(rowReasons(['claude-cli', 'antigravity-cli'], [word, dash]), [], 'a row of words and dashes has no (i)');
+  assert.deepEqual(rowReasons(['claude-cli', 'antigravity-cli', 'pi-cli', 'opencode-cli'], [word, dash, live, greyed]), ['OpenCode: Reading…'], 'only the greyed switch, led by its tool');
+  assert.deepEqual([Object.hasOwn(word, 'rowReason'), Object.hasOwn(dash, 'rowReason')], [false, false], 'no second wording of a card');
+});
+
+test('the key’s item lines: On or Off beside the plugin mark once for either, Yours, and the dash, each only where the grid drew it', () => {
+  const ON_OFF = 'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.';
+  const YOURS = 'Yours: you keep your own item of that name in that tool.';
+  const DASH = '–: not here now. Hover or focus it for why.';
+  const drew = (seen: Partial<Parameters<typeof gridHelpCard>[1]>) => gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: false, dash: false, ...seen });
+  assert.deepEqual(drew({ withPlugin: true, pluginOff: true, ownCopy: true, dash: true }), [ON_OFF, YOURS, DASH]);
+  assert.deepEqual(drew({ withPlugin: true }), [ON_OFF]);
+  assert.deepEqual(drew({ pluginOff: true }), [ON_OFF]);
+  assert.deepEqual(drew({ ownCopy: true }), [YOURS]);
+  assert.deepEqual(drew({ dash: true }), [DASH]);
+  assert.deepEqual(drew({}), []);
 });
