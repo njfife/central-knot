@@ -1200,12 +1200,10 @@ if (wanted('plugin-skills')) {
   // Codex's switch is its config.toml, so its CLI is only asked its version (the switch is offered from a tested build).
   writeFileSync(join(HOME, '.local/bin/codex'), `#!/bin/sh\n[ "$1" = "--version" ] && echo "codex-cli 0.167.0" && exit 0\nexit 9\n`, { mode: 0o755 });
   writeFileSync(join(HOME, '.local/bin/copilot'), `#!/bin/sh\n[ "$1" = "--version" ] && echo "GitHub Copilot CLI 1.0.108." && exit 0\nS="$HOME/.copilot/settings.json"\ncase "$1 $2" in\n  "skill disable") printf '{"extraKnownMarketplaces":${known},"disabledSkills":["%s"]}' "$3" > "$S" ;;\n  "skill enable") printf '${copilotSettings([])}' > "$S" ;;\n  *) exit 9 ;;\nesac\n`, { mode: 0o755 });
-  // The switches' result goes by itself 8 s after the clicks, its Undo with it (app.ts FADE_MS), but stays while the pointer
-  // is on it. The pictures between the clicks and Undo take longer than that, so for each of them the pointer rests on its words.
+  // The pictures between the clicks and Undo show the pointer resting on the result's words.
   const onResult = () => middleOf('#plugins-result .toolbar-result-text');
   // A resize moves the result from under the pointer, so the pointer is put back on it at once. Twice: at 2560×1440, larger than
-  // a laptop's screen, the first move after a resize lands elsewhere (measured on a 1728×1117 Mac), and the result then went
-  // whenever its 8 s came round in that moment.
+  // a laptop's screen, the first move after a resize lands elsewhere (measured on a 1728×1117 Mac).
   const restOnResult = async () => { for (let move = 0; move < 2; move++) { await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...(await onResult()) }); await wait(60); } };
   const sizeHeld = async (width, height) => { await a.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: width > 2000 ? 1 : 2, mobile: false }); await restOnResult(); await a.settle(); };
   const at860 = async (name, caption, held = false) => {

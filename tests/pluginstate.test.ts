@@ -15,10 +15,11 @@ installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
   byId: id => (renderedRoot ? findById(renderedRoot, id) : undefined),
 });
 
-const { busy, leaveResults, setRenderer, showPage, state, tell } = await import('../src/app.ts');
+const { busy, leaveResults, readAgain, setRenderer, showPage, state, tell } = await import('../src/app.ts');
 const { clickList } = await import('../src/clicklist.ts');
-const { ACTIVITIES, activeSelect, addMarketplace, browse, catalogInstallState, clearNotice, closeRun, declineMarketplace, endListNews, fadeRun, forgetMarketplace, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, onOpenAvailable, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
+const { ACTIVITIES, activeSelect, addMarketplace, browse, catalogInstallState, clearNotice, closeRun, declineMarketplace, endListNews, forgetMarketplace, harnessInstallId, harnessSwitchId, installCatalogPlugin, loadPlugins, market, marketWhere, onOpenAvailable, overRun, pluginLabel, resetMarket, retire, startPluginSelect, turnPlugin, turnPluginsBulk, undoLabel, undoLast, undoOps, canUndo, lastLines } = await import('../src/pluginstate.ts');
 const { pluginsPage, pluginsResult } = await import('../src/pluginspage.ts');
+const { goHarness } = await import('../src/harnesspage.ts');
 const { bulkPluginCheck, catalogInstallPlan, ONLY_INSTRUCTIONS, recordUnread, toolNow } = await import('../src/pluginstatus.ts');
 const { catalogDocs } = await import('../src/searchdocs.ts');
 const { owedTo } = await import('../src/pluginrecord.ts');
@@ -1471,7 +1472,7 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
     assert.equal(textOf(findById(singleFolded[1], 'problems-show-all')), 'Show all', 'single failure with advice never says Show all 2 reasons');
     assert.equal(textOf(singleFolded[1]).includes(advice), true, 'single failure advice stays visible folded');
 
-    // 4. Stale advice disappears when its failing click is gone after Refresh (never blocks fadeRun).
+    // 4. Stale advice disappears when its failing click is gone after Refresh (never holds the run when its page is left: leaveRun).
     const bulkTurn = api.turnPlugin;
     api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => {
       const p = plugin as string;
@@ -1485,7 +1486,8 @@ test('Bulk Turn on partial failure names two plugins once with “Their items”
     endListNews('plugins');
     const afterRefresh = pluginsResult() as unknown as FakeNode[];
     assert.equal(afterRefresh.some(node => textOf(node).includes(advice)), false, 'advice vanishes when failing click leaves');
-    assert.equal(fadeRun(), true, 'clean remaining run fades without being held open by stale advice');
+    leaveResults('library');
+    assert.equal(market.lastRun, undefined, 'leaving the page takes the clean remaining run, not held there by stale advice');
     api.turnPlugin = bulkTurn;
 
     // 5. Library Find catalog install (publishCatalogOutcome) passes stale fact without counting advice as a reason.
@@ -2157,6 +2159,121 @@ test('declineMarketplace routes Undo via tellAt/runLine on Harnesses, preserves 
     delete api.instructions;
     delete api.instructionBase;
     delete api.sources;
+    resetMarket();
+  }
+});
+
+test('Leaving a page takes a plugin run’s clean result in its header, with its Undo (pluginstate.ts leaveRun); one with a problem line, and one in a band, stay with their place', async () => {
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'alpha', description: 'Alpha.' }], states: { alpha: {} },
+  };
+  const view = setupWorld(baseEntry, ['claude-cli', 'pi-cli']);
+  const entry = attachSwitches(view, baseEntry, {});
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+  let fails = false;
+  api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => ({
+    done: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'pi-cli', action: 'install-items',
+      report: fails ? failReport('pi-cli', 'Its folder couldn’t be written.') : okReport('pi-cli', 'installed', true) }],
+    before: null, back: fails ? [] : [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }], ...(fails ? {} : { recorded: true as const }),
+  });
+  api.refresh = async () => state.home;
+  api.plugins = async () => market.view;
+  /** alpha's switch clicked on the page open, and carried out. */
+  const run = async () => {
+    turnPlugin(entry, 'alpha', 'let-in');
+    for (let i = 0; i < 60 && market.clicks.some(click => click.state !== 'ended'); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  };
+  try {
+    // Plugin marketplaces: a clean run's result and its Undo stay until the page is left.
+    await run();
+    assert.deepEqual([market.lastRun?.done[0]?.plugin, canUndo()], ['alpha', true]);
+    leaveResults('library');
+    assert.deepEqual([market.lastRun, canUndo()], [undefined, false], 'leaving Plugin marketplaces takes its clean result and its Undo');
+    // One with a problem line stays.
+    fails = true;
+    await run();
+    leaveResults('library');
+    assert.equal(market.lastRun?.done[0]?.report.outcome, 'failed', 'a result with a problem line stays with its place');
+    // Instructions says its run in a band: it stays too.
+    fails = false;
+    state.page = 'instructions';
+    await run();
+    leaveResults('library');
+    assert.equal(market.lastRun?.done[0]?.report.outcome, 'installed', 'a run said in a band stays with its place');
+    // A tool's Plugins tab is a place: another tool or tab is leaving it (harnesspage.ts goHarness).
+    /** The run held for a tool's Plugins tab, looked at without moving there (no leaving). */
+    const runOn = (tool: HarnessId) => { Object.assign(state, { page: 'harnesses', harness: tool, harnessTab: 'plugins' }); return market.lastRun; };
+    runOn('claude-cli');
+    await run();
+    goHarness('pi-cli', 'plugins');
+    assert.equal(runOn('claude-cli'), undefined, 'another tool’s tab takes Claude Code’s tab’s clean result');
+    await run();
+    goHarness('claude-cli', 'skills');
+    assert.equal(runOn('claude-cli'), undefined, 'another tab of the same tool takes it too');
+    // Leaving Harnesses takes every tool's clean result, not only the one on screen (one a move left there without leaving it).
+    runOn('claude-cli');
+    await run();
+    state.harness = 'pi-cli';
+    showPage('library');
+    assert.equal(runOn('claude-cli'), undefined, 'leaving Harnesses takes Claude Code’s tab’s clean result, though Pi’s tab was on screen');
+  } finally {
+    delete api.turnPlugin;
+    delete api.refresh;
+    delete api.plugins;
+    state.page = 'plugins';
+    resetMarket();
+  }
+});
+
+test('An explicit Refresh takes a plugin run’s clean result in the header, with its Undo, on Plugin marketplaces and on a tool’s Plugins tab; one with a problem line stays, named; a background read keeps both', async () => {
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'alpha', description: 'Alpha.' }], states: { alpha: {} },
+  };
+  const view = setupWorld(baseEntry, ['claude-cli', 'pi-cli']);
+  const entry = attachSwitches(view, baseEntry, {});
+  putPageData(market.read, { ...view, marketplaces: [entry] });
+  let fails = false;
+  api.turnPlugin = async (source: unknown, plugin: unknown): Promise<PluginTurnResult> => ({
+    done: [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'pi-cli', action: 'install-items',
+      report: fails ? failReport('pi-cli', 'Its folder couldn’t be written.') : okReport('pi-cli', 'installed', true) }],
+    before: null, back: fails ? [] : [{ source: source as string, marketName: 'team', plugin: plugin as string, tool: 'pi-cli', action: 'items-back', items: [], tools: ['pi-cli'] }], ...(fails ? {} : { recorded: true as const }),
+  });
+  // Read again as main answers it: the home with what its passes caught up on (none here).
+  api.refresh = async () => ({ ...state.home!, sync: { ...state.home!.sync, caughtUp: [] } });
+  api.plugins = async () => market.view;
+  // A tool's tab reads its instruction file with the plugins (app.ts loadPageData).
+  api.instructions = async () => [];
+  api.instructionBase = async () => null;
+  const run = async () => {
+    turnPlugin(entry, 'alpha', 'let-in');
+    for (let i = 0; i < 60 && market.clicks.some(click => click.state !== 'ended'); i++) await new Promise(resolve => setTimeout(resolve, 5));
+  };
+  try {
+    await run();
+    await loadPlugins(false);
+    assert.deepEqual([market.lastRun?.done[0]?.plugin, canUndo()], ['alpha', true], 'a background read keeps a clean result and its Undo');
+    await readAgain();
+    assert.deepEqual([market.lastRun, canUndo()], [undefined, false], 'Refresh on Plugin marketplaces takes a clean result and its Undo');
+    fails = true;
+    await run();
+    await readAgain();
+    assert.deepEqual([market.lastRun?.done[0]?.report.outcome, market.lastRun?.reread], ['failed', true], 'Refresh keeps a result with a problem line, only named from now on');
+    // Claude Code's Plugins tab reads plugins without fetching each marketplace anew (app.ts loadPageData): its Refresh ends it too.
+    fails = false;
+    Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'plugins' });
+    await run();
+    assert.deepEqual([market.lastRun?.place, canUndo()], ['claude-cli', true]);
+    await readAgain();
+    assert.deepEqual([market.lastRun, canUndo()], [undefined, false], 'Refresh on Claude Code’s Plugins tab takes its clean result and its Undo');
+  } finally {
+    delete api.turnPlugin;
+    delete api.refresh;
+    delete api.plugins;
+    delete api.instructions;
+    delete api.instructionBase;
+    state.page = 'plugins';
     resetMarket();
   }
 });

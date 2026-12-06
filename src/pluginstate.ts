@@ -470,17 +470,19 @@ export async function readPlugins(fresh = false, readId?: number, local = false)
     if (fresh) { market.readmes.clear(); forgetDetails(); }
     else for (const entry of market.view?.marketplaces ?? []) if (entry.kind === 'folder') market.readmes.delete(entry.source);
     if (!local) settleView();
-    // Only a Refresh the person clicked: the app's own reads after a change (the home read again, a background pass that
-    // saw the files it wrote) leave the result's sentence standing.
-    if (fresh) markReread();
   }
   rerender();
   return result;
 }
 export async function loadPlugins(fresh = false, readId?: number, local = false): Promise<void> { await readPlugins(fresh, readId, local); }
 
-/** The person had the tools read again (Refresh): each place's last run is only named from now on (its Undo stays), never restated over a page that may differ. */
-const markReread = () => { for (const [place, run] of runs) runs.set(place, { ...run, reread: true, profileLine: undefined }); };
+/**
+ * The person had the tools read again (Refresh: app.ts readAgain, once its read succeeded, on any page), which is acting again: a
+ * clean run's result in the header goes, its Undo with it (cleanInHeader); every other place's last run is only named from now on
+ * (its Undo stays), never restated over a page that may differ. The app's own reads (the home read again after a change, a
+ * background pass) leave every result standing.
+ */
+export const markReread = () => { for (const [place, run] of runs) if (cleanInHeader(place)) clearRun(place); else runs.set(place, { ...run, reread: true, profileLine: undefined }); };
 
 /** Runs an action with the page saying what it is doing; a returned string is a lastRun's announcement, with any ended-profile line attached. */
 function act(activity: MarketActivity, work: () => Promise<string | void>) {
@@ -824,7 +826,7 @@ export const pluginBusy = (source: string, plugin: string) => !!app.busy || (cli
 
 /**
  * The latest list's rows are its news, true until the plugins change or are read again: they go at a new run, at any other
- * plugin action (act), when the header fades (fadeRun), at an item list's switch for a plugin's item (app.ts runSwitches), at the person's Refresh (app.ts
+ * plugin action (act), when its page is left (leaveRun), at an item list's switch for a plugin's item (app.ts runSwitches), at the person's Refresh (app.ts
  * readAgain) and with another home (resetMarket). A running list keeps them.
  */
 export function endListNews(place?: RunPlace): void {
@@ -1264,17 +1266,22 @@ export const overRun = (outcome: Outcome | undefined): boolean => outcomeAtPlace
 export const outcomeReplacesRun = (outcome: Outcome | undefined): boolean =>
   overRun(outcome) && (!outcome!.act || !!outcome!.rows?.length || !!outcome!.band);
 const clearRun = (place: RunPlace = placeNow()) => { runs.delete(place); problems.delete(place); };
+/** Whether `place`'s run is said in the header with no problem line and no notes: the one that goes when he leaves it or reads again. */
+const cleanInHeader = (place: RunPlace): boolean => {
+  const last = runs.get(place);
+  return !onBand(place) && !!last && !problems.get(place) && !last.notes?.length && lastLines(place).every(line => line.ok);
+};
 /**
- * The run's result with no problem line goes by itself, as a list page's result in the header does (app.ts FADE_MS); its Undo with
- * it. Asked only where the result is in the header (app.ts fadeNow, by matrix.ts resultInHeader): one in a band stays. Answers
- * whether it went.
+ * The run's clean result in the header (cleanInHeader) goes with its Undo when he leaves its place: asked by app.ts leaveResults
+ * before the place changes, a page or a tool or tab on Harnesses (a tool's Plugins tab is left by a tab change too). Leaving
+ * Harnesses (`everyTool`) takes every tool's Plugins tab's, not only the one on screen. One with a problem line, or said in a band,
+ * stays with its place.
  */
-export function fadeRun(): boolean {
+export function leaveRun(everyTool = false): void {
   const here = pluginsResultPlace();
-  const last = here ? runs.get(here) : undefined;
-  const goes = !!here && !!last && !problems.get(here) && !last.notes?.length && lastLines(here).every(line => line.ok);
-  if (goes) { endListNews(here); clearRun(here); }
-  return goes;
+  for (const place of everyTool ? [...runs.keys()].filter(isHarnessPlugins) : here ? [here] : []) {
+    if (cleanInHeader(place)) { endListNews(place); clearRun(place); }
+  }
 }
 
 /** Whether the last run has anything to undo in the open home (including a record-only turn in `turns` with empty `back`). */
@@ -1653,7 +1660,7 @@ function publishCatalogOutcome(args: {
   ];
   const warn = !!result.stopped || failReasons.length > 0 || !readOk;
   const act = args.act?.(named);
-  tell(withReloads({ page, text, band: true, warn, ...(undo && !warn ? { fade: true } : {}), plugins: [pluginTargetKey({ plugin, source, marketName })], ...(reasons.length ? { reasons } : {}), ...(stale.length ? { stale } : {}), ...(act ? { act } : {}) }, pluginReloads(result.done)), '', { checkProfile: did });
+  tell(withReloads({ page, text, band: true, warn, plugins: [pluginTargetKey({ plugin, source, marketName })], ...(reasons.length ? { reasons } : {}), ...(stale.length ? { stale } : {}), ...(act ? { act } : {}) }, pluginReloads(result.done)), '', { checkProfile: did });
   return act;
 }
 

@@ -3542,8 +3542,6 @@ const lastLineWhole = (a, pre) => a.run(`(() => {
   return { words: range.toString(), scrolls: pre.scrollHeight > pre.clientHeight,
     whole: line.top >= Math.max(box.top, view.top) && line.bottom <= Math.min(box.bottom, view.bottom, status.top) + 0.5 };
 })()`);
-/** Longer than a result without Undo stays in the header (app.ts FADE_MS). */
-const FADE_WAIT = 9000;
 
 /**
  * Each row of the sidebar (a page, a home, the update control) that shows less than its full height: under the edge of a list
@@ -4017,9 +4015,9 @@ async function practiceFlow() {
   check('the result says no tool has it, in one sentence, with Undo', /notes is off: no tool has it\.(?! Central Knot)/.test(await a.text('.band-done') ?? '') && await a.exists('#outcome-undo'), await a.text('.bands'));
   await a.click('#outcome-undo');
   same('Undo puts each folder back, byte for byte', [folders('notes'), await switchOn(a, 'skills', 'notes')], [notesOn, true]);
-  check('and says so in the same strip, which goes after a few seconds', /^Undone: notes is as before\./.test(await a.text('.band-done') ?? '') && !(await statusBarShows()), [await a.text('.bands'), await statusBarShows()]);
-  for (let tries = 0; tries < 80 && await a.exists('.band-done'); tries++) await wait(100);
-  check('…and leaves nothing behind in the status bar', !(await a.exists('.band-done')) && !(await statusBarShows()), [await a.text('.bands'), await statusBarShows()]);
+  check('and says so in the same strip, which stays until its ×', /^Undone: notes is as before\./.test(await a.text('.band-done') ?? '') && !(await statusBarShows()), [await a.text('.bands'), await statusBarShows()]);
+  await a.click('#outcome-dismiss');
+  check('…its × closes it, and it leaves nothing behind in the status bar', !(await a.exists('.band-done')) && !(await statusBarShows()), [await a.text('.bands'), await statusBarShows()]);
   // A skill already the same in every tool is taken in with nothing written. Delete from Central Knot takes it out of every
   // tool and off the page.
   const sameDirs = ['.claude/skills', '.copilot/skills', '.codex/skills'].map(root => join(practice, root, 'same-everywhere'));
@@ -6729,17 +6727,6 @@ async function practiceFlow() {
       (await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', (await a.text('#plugins-undo'))?.trim() ?? '',
       await a.exists('#harness-tab-plugins[aria-selected="true"]'), (await harnessOpen(a))?.trim() ?? ''],
     ['plugin disable issue-tracker@ck-test-market --scope user', true, 'Off, kept installed', 'issue-tracker: turned off in Claude Code.', 'Undo', true, 'Claude Code']);
-  // The Claude Code tab's result and Undo stay off Plugin marketplaces (where document-tools's earlier failure still stands) and Codex's Plugins tab, and reappear on return.
-  await a.click('#nav-plugins');
-  const offOnPlugins = [(await a.text('#plugins-result .toolbar-result-text'))?.includes('issue-tracker') ?? false, await a.exists('#plugins-undo'), await a.exists('#header .plugin-problems')];
-  await a.click('#nav-harnesses');
-  await a.click('#harness-codex-cli');
-  await a.click('#harness-tab-plugins');
-  const offOnCodex = [await a.exists('#plugins-result'), await a.exists('#plugins-undo'), await a.exists('#header .plugin-problems')];
-  await pickHarness(a, 'claude-cli');
-  const backOnClaude = [await a.exists('#plugins-result'), await a.exists('#plugins-undo')];
-  same('Claude Code Plugins tab result and Undo stay off Plugin marketplaces and Codex’s Plugins tab, and reappear on return',
-    [offOnPlugins, offOnCodex, backOnClaude], [[false, false, true], [false, false, false], [true, true]]);
   writeFileSync(tabCalls, '');
   await a.run(`document.querySelector('#plugins-undo')?.focus()`);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
@@ -6751,6 +6738,20 @@ async function practiceFlow() {
       (await a.text('#plugins-result .toolbar-result-text'))?.trim() ?? '', await a.exists('#header .reload-list'),
       await a.exists('#harness-tab-plugins[aria-selected="true"]'), focusAfterUndo],
     ['plugin enable issue-tracker@ck-test-market --scope user', 'true', 'Still installed', true, 'Undone: issue-tracker back on in Claude Code.', true, true, tabSwitchId]);
+  // The Claude Code tab's result is off Codex's Plugins tab, and another tool's tab is leaving Claude Code's: back there, it is gone
+  // (app.ts leaveResults, from harnesspage.ts goHarness before the tab changes).
+  await a.click('#harness-codex-cli');
+  await a.click('#harness-tab-plugins');
+  const offOnCodex = [await a.exists('#plugins-result'), await a.exists('#plugins-undo'), await a.exists('#header .plugin-problems')];
+  await pickHarness(a, 'claude-cli');
+  const backOnClaude = [await a.exists('#plugins-result'), await a.exists('#plugins-undo')];
+  same('Claude Code Plugins tab result and Undo stay off Codex’s Plugins tab, and are gone on return: the tab change left them',
+    [offOnCodex, backOnClaude], [[false, false, false], [false, false]]);
+  // Plugin marketplaces shows its own run (document-tools's earlier failure still stands) and none of Claude Code's tab's: leaving that
+  // page took its clean result (pluginstate.ts leaveRun).
+  await a.click('#nav-plugins');
+  same('Plugin marketplaces shows its own problem line, and none of Claude Code’s tab’s result or Undo',
+    [(await a.text('#plugins-result .toolbar-result-text'))?.includes('issue-tracker') ?? false, await a.exists('#plugins-undo'), await a.exists('#header .plugin-problems')], [false, false, true]);
   // A problem made on Plugin marketplaces stays off Codex's Plugins tab and reappears on Plugin marketplaces.
   await a.click('#nav-plugins');
   if (!(await a.exists('#marketplace-source'))) await a.click('#open-add-marketplace');
@@ -6769,7 +6770,8 @@ async function practiceFlow() {
   if (await a.exists('#report-dismiss')) await a.click('#report-dismiss');
   if (await a.exists('#close-add-marketplace')) await a.click('#close-add-marketplace');
   if (await a.exists('#plugin-back')) await a.click('#plugin-back');
-  // Turning another plugin on from Plugin marketplaces with a tool failure keeps its problem line and Undo across a click on Claude Code's Plugins tab.
+  // Turning another plugin on from Plugin marketplaces with a tool failure keeps its problem line and Undo across a click on Claude Code's
+  // Plugins tab; that tab's clean result goes when its page is left (pluginstate.ts leaveRun), so its switch turns the plugin back on.
   const starterSwitch = '#pswitch-0-starter-skills';
   for (let tries = 0; tries < 50 && !(await a.exists(starterSwitch)); tries++) await wait(100);
   await a.click(starterSwitch);
@@ -6790,12 +6792,10 @@ async function practiceFlow() {
   await a.click('#harness-tab-plugins');
   for (let tries = 0; tries < 50 && !(await a.exists(tabSwitch)); tries++) await wait(100);
   const claudeUndoKept = await a.exists('#plugins-undo');
-  same('a click on Claude Code’s Plugins tab keeps Plugin marketplaces’ result, Undo and problem line for another plugin, and vice versa',
-    [pluginsRunBefore, pluginsRunAfter, claudeUndoKept], [[true, true], [true, true, true], true]);
-  if (await a.exists('#plugins-undo')) {
-    await a.click('#plugins-undo');
-    for (let tries = 0; tries < 60 && ((await a.run(`document.querySelector(${JSON.stringify(tabSwitch)})?.getAttribute('aria-checked')`)) !== 'true' || (await a.run(`document.body.dataset.busy`)) === 'true'); tries++) await wait(100);
-  }
+  same('a click on Claude Code’s Plugins tab keeps Plugin marketplaces’ result, Undo and problem line for another plugin; the tab’s clean result went when its page was left',
+    [pluginsRunBefore, pluginsRunAfter, claudeUndoKept], [[true, true], [true, true, true], false]);
+  await a.click(tabSwitch);
+  for (let tries = 0; tries < 60 && ((await a.run(`document.querySelector(${JSON.stringify(tabSwitch)})?.getAttribute('aria-checked')`)) !== 'true' || (await a.run(`document.body.dataset.busy`)) === 'true'); tries++) await wait(100);
   rmSync(tabCalls, { force: true });
   await openKind(a, 'skills');
   writeFileSync(claudeStub, stubBefore);
@@ -6907,9 +6907,11 @@ async function practiceFlow() {
   await openKind(a, 'skills');
   for (let tries = 0; tries < 40 && await cellState(a, 'skills', pdfRow, 'codex-cli') !== 'plugin-off'; tries++) await wait(100);
   same('on the Library’s skills its Codex box shows it off, the plugin’s other skill on', [await cellState(a, 'skills', pdfRow, 'codex-cli'), await cellState(a, 'skills', 'document-tools@ck-test-market/spreadsheet', 'codex-cli')], ['plugin-off', 'plugin']);
+  // Back on the plugin's page, its result and Undo went with leaving the page (pluginstate.ts leaveRun): its switch turns it back on.
   await a.click('#nav-plugins');
-  await a.click('#plugins-undo');
-  same('Undo turns it back on: config.toml is as it was', [readFileSync(codexConfig, 'utf8') === configBefore, await a.run(`document.querySelector('#pskill-0-document-tools-pdf-reader-codex-cli').getAttribute('aria-checked')`)], [true, 'true']);
+  same('back on the plugin’s page, the result and its Undo went with leaving it', await a.exists('#plugins-undo'), false);
+  await a.click('#pskill-0-document-tools-pdf-reader-codex-cli');
+  same('its switch turns it back on: config.toml is as it was', [readFileSync(codexConfig, 'utf8') === configBefore, await a.run(`document.querySelector('#pskill-0-document-tools-pdf-reader-codex-cli').getAttribute('aria-checked')`)], [true, 'true']);
   same('nothing on the plugin pages waited for a later click: no Apply, no Discard, no chosen switch', await a.run('window.ckWaiting'), []);
   // Shared Profiles check & pictures at 860: same-named own & plugin skills (folded and different-text), long name + long `from` label, and 60-line file open under 880 px.
   {
@@ -8843,7 +8845,7 @@ async function repoBaseFlow() {
   await until(async () => (await first.text('#announcement') ?? '').includes('Checked the repo: up to date.') && await first.exists('#repo-checked-note') && await first.exists('#repo-check:not([disabled])'));
   check('Check again while up to date announces up to date and says so beside the button',
     (await first.text('#announcement') ?? '').includes('Checked the repo: up to date.')
-    && (await first.text('#repo-checked-note'))?.trim() === 'Checked just now: nothing new.'
+    && (await first.text('#repo-checked-note'))?.trim() === 'Nothing new.'
     && await first.exists('#repo-check:not([disabled])'), await first.text('.repo-page'));
   await first.run(`document.activeElement?.blur?.()`);
   await shotAt(first, 'repo-check-result-860-light', SMALLEST, 'light');
@@ -13582,7 +13584,7 @@ async function firstSetupFlow() {
     [await d.text('[data-outcome] .band-text'), await d.all('[data-outcome] .band-actions button', 'e.id + " " + e.textContent'), existsSync(join(third.codex, 'notes'))],
     ['The ‘Add found items automatically’ setting is on. Nothing is added until you press Sync once or turn on Automatic sync.', ['outcome-sync-once Sync once', 'outcome-undo Undo'], false]);
   await shotAt(d, '06-after-yes-sync-off-860-light', SMALLEST, 'light');
-  // The Overview's result is a band above its cards, which stays until acted on or closed: past the header's 8 seconds.
+  // The Overview's result is a band above its cards, which stays until acted on or closed.
   await wait(10000);
   same('ten seconds on, the Overview’s band and its Sync once are still there', [await d.exists('.page > .bands [data-outcome]'), await d.exists('#outcome-sync-once')], [true, true]);
   if (shots) { await sizeTo(d, 860, 600); await d.shot('result-overview-setup-offer-860'); await fullSize(d); }
@@ -14171,9 +14173,9 @@ async function draftFlow() {
   await a.click('#header-refresh'); await openKind(a, 'skills'); await a.click('#nav-instructions');
   await until(async () => (await says(codexText)) === codex0.trimEnd());
 
-  // While a tool's editor has the focus, the fade with nothing to clear, a Git repo read that changes nothing and the window's focus
-  // draw nothing (app.ts fadeNow, repopage.ts loadRepo, renderer.ts's focus listener): the editor stays the same box, so its Undo
-  // goes on, and so does a word an input method is composing. Any other redraw still replaces it, its caret and scroll kept (above).
+  // While a tool's editor has the focus, a Git repo read that changes nothing and the window's focus draw nothing (repopage.ts
+  // loadRepo, renderer.ts's focus listener): the editor stays the same box, so its Undo goes on, and so does a word an input method
+  // is composing. Any other redraw still replaces it, its caret and scroll kept (above).
   await a.click('#ins-edit-codex-cli');
   const editorNow = `document.querySelector('#ins-text-codex-cli')`;
   /** Waits until the editor has stayed the same box for 300 ms: the read a click starts draws the page again when it lands. */
@@ -14208,9 +14210,9 @@ async function draftFlow() {
   same('a word an input method is composing, the window getting the focus back meanwhile: once committed, the editor holds the word, not its letters before it',
     await a.run(`${editorNow}.value`), composedIn.slice(0, caret) + '你' + composedIn.slice(caret));
   await undo();
-  // Refresh ends by starting the result's 8 s to go (app.ts FADE_MS) and a read of the Git repo 1.5 s later (app.ts afterActing).
-  // With no result to clear and the repo as it was, neither draws: a word typed just after Refresh is still undone after both. The
-  // word must come before the read: Refresh again, three times at most, until the editor is steady soon enough after it ends.
+  // Refresh ends by starting a read of the Git repo 1.5 s later (app.ts afterActing). With the repo as it was, it doesn't draw: a
+  // word typed just after Refresh is still undone after it. The word must come before the read: Refresh again, three times at
+  // most, until the editor is steady soon enough after it ends.
   const refreshed = () => a.run(`new Promise(done => {
     const watch = new MutationObserver(() => { if (document.body.dataset.busy === 'false') { watch.disconnect(); done(Date.now()); } });
     watch.observe(document.body, { attributeFilter: ['data-busy'] }); document.querySelector('#header-refresh').click(); })`);
@@ -14220,14 +14222,10 @@ async function draftFlow() {
   const afterRefresh = await typedThenUndone(async () => {
     await wait(Math.max(0, idleAt + 2500 - Date.now()));
     through.repoRead = await sameEditor();
-    await a.run(`(${editorNow}.ckSame = true)`);
-    await wait(Math.max(0, idleAt + 9000 - Date.now()));
-    through.fade = await sameEditor();
   });
   same('the Git repo read 1.5 s after Refresh, the repo as it was, draws nothing: the word was typed before it, and the editor is the same box',
     [typedAt < 1400, through.repoRead], [true, true]);
-  same('the result’s time to go 8 s after Refresh, with nothing to clear, draws nothing: the editor is the same box', through.fade, true);
-  same('and Undo, after both, takes away the word typed just after Refresh', afterRefresh[1], true);
+  same('and Undo, after it, takes away the word typed just after Refresh', afterRefresh[1], true);
   // Closed; where a check above failed and left words in it, through its discard question, so the checks below start as they would.
   await a.press('Escape');
   if (await a.exists('#ins-discard-codex-cli')) await a.click('#ins-discard-codex-cli');
@@ -15112,8 +15110,11 @@ esac
   // Off leaves his block byte for byte and adds a name-only rule, and On removes only that rule.
   const codexBoth = `# mine\n[marketplaces.ck-test-market]\nsource = ${JSON.stringify(market)}\n\n[plugins."document-tools@ck-test-market"]\nenabled = true\n\n[[skills.config]]\nname = "document-tools:pdf-reader"\npath = ${JSON.stringify(join(codexCopy, 'skills/pdf-reader/SKILL.md'))}\nenabled = false\n`;
   writeFileSync(codexConfig, codexBoth);
+  // Refresh is acting again: the last switch's clean result goes with it, its Undo too (pluginstate.ts markReread).
+  check('the last switch’s result is there before Refresh', await a.exists('#plugins-result'));
   await a.click('#header-refresh');
-  for (let tries = 0; tries < 60 && !((await a.text('#plugins-result')) ?? '').startsWith('Last change: '); tries++) await wait(100);
+  for (let tries = 0; tries < 60 && await a.exists('#plugins-result'); tries++) await wait(100);
+  same('Refresh takes the last switch’s clean result and its Undo', [await a.exists('#plugins-result'), await a.exists('#plugins-undo')], [false, false]);
   for (let tries = 0; tries < 60 && !(await a.exists(pdfSwitch)); tries++) await wait(100);
   same('a lone name+path enabled=false block shows the skill On on the page (as Codex loads it)', await a.run(`document.querySelector(${JSON.stringify(pdfSwitch)})?.getAttribute('aria-checked')`), 'true');
   await flipSkill(pdfSwitch, 'false');
@@ -17244,21 +17245,10 @@ fs.writeFileSync(record, JSON.stringify(now));
   await a.click('#header-refresh');
   same('Refresh puts them under On', await sectionsNow(a, 'mcp'), [['on', servers], ['found', found]]);
   // Four rows at the top of a long list: click 1 opens Row 2 cleanly; clicks 2–4 at fixed points 150 ms apart while the banner is
-  // open move 0px, each drawn Off at once, scroll stays 0, and after the 8s fade the list returns to its exact quiet top.
+  // open move 0px, each drawn Off at once, scroll stays 0, and once the result is closed the list returns to its exact quiet top.
   const atTop = ['srv-03', 'srv-04', 'srv-05', 'srv-06'], topBefore = await placesNow(table, 'data-key'), topStates = await states('.ov-row[data-key]');
   const resultIn = () => a.run(`document.querySelector('#header [data-outcome]') ? 'header' : document.querySelector('[data-outcome]') ? 'elsewhere' : 'none'`), drawnAtOnce = [];
-  // Sample in the renderer, from the idle draw of the fourth click. Screenshots and CDP round trips can take
-  // part of the result's eight seconds before the driver even gets to its assertion.
   const fourOff = '4 MCP servers are off: srv-03, srv-04, srv-05 and srv-06.';
-  await a.run(`(() => {
-    const result = () => document.querySelector('#header [data-outcome] .band-text')?.textContent;
-    const ended = new MutationObserver(() => {
-      if (document.body.dataset.busy === 'true' || result() !== ${JSON.stringify(fourOff)}) return;
-      ended.disconnect();
-      setTimeout(() => { window.ckResultAtSevenSeconds = result(); }, 7000);
-    });
-    ended.observe(document.body, { attributes: true, attributeFilter: ['data-busy'] });
-  })()`);
   await clickAt(await middleOf(`#${rowPart('switch', 'mcp', atTop[0])}`));
   drawnAtOnce.push(await a.run(`document.activeElement?.getAttribute('aria-checked')`));
   await done();
@@ -17274,11 +17264,10 @@ fs.writeFileSync(record, JSON.stringify(now));
       topWithBanner.top - topBefore.top, ['srv-03', 'srv-08'].map(key => topAfter.at[rowPart('', 'mcp', key)]), topAfter.scroll, await resultIn(), await headerSays()],
     [atTop.map(() => 'false'), atTop.map(key => rowPart('', 'mcp', key)), [],
       topBannerH, ['srv-03', 'srv-08'].map(key => topWithBanner.at[rowPart('', 'mcp', key)]), topBefore.scroll, 'header', fourOff]);
-  // A result with no problem goes by itself 8 seconds after the run's last click, and every row returns to its exact quiet place.
-  const headerResult = '#header .header-result', deadline = performance.now() + 30000;
-  while (await a.exists(headerResult) && performance.now() < deadline) await wait(100);
-  same('the result is still in the header seven seconds after the last click ends', await a.run('window.ckResultAtSevenSeconds'), fourOff);
-  same('a result with no problem goes by itself, and every row returns to its quiet place, to the pixel',
+  // Its × closes the result, and every row returns to its exact quiet place.
+  const headerResult = '#header .header-result';
+  await a.click('#outcome-dismiss');
+  same('its × closes the result, and every row returns to its quiet place, to the pixel',
     [await a.exists(headerResult), await placesNow(table, 'data-key')], [false, topBefore]);
   // Keyboard Space on a closed row holds it in place with visible focus, Tab reaches the next row's switch in view, and Put in order regroups it.
   const sendKey = async (key, code, vk) => {
@@ -17424,8 +17413,6 @@ fs.writeFileSync(record, JSON.stringify(now));
     [three.map(key => inClaude().includes(key)), await switchOn(a, 'mcp', 'srv-35'), await headerSays(), await a.all('#header .problem-text')], [[false, false, false], false, '1 of 3 didn’t go through in every tool: srv-35. 2 MCP servers are off: srv-34 and srv-36.', ['srv-35 changed since the page was read. Nothing was changed; read again.']]);
   // The run's one result at the four sizes: it stays (it has a problem line), so it is pictured whole.
   for (const [width, height] of [SMALLEST, [1728, 1117], [2560, 1440], [1280, 800]]) { await sizeTo(a, width, height); await a.shot(`rows-mcp-run-result-${width}`); }
-  await wait(9000);
-  check('a result with a problem line stays past the 8 seconds', await a.exists('#header .problem-line'));
   await a.run(`document.querySelector('#outcome-dismiss')?.click()`);
   // A run left for another page carries on there; its result is said in the status bar, never in that page's header.
   // Instructions read once first: while a run holds main, the page shows that read (a page keeps its data while it reads again).
@@ -24513,8 +24500,7 @@ async function libraryFlow() {
   if (main) { check('the skill’s write lands first, and the page shows it: its row flashes', await until(async () => (await a.run('window.flashedRows')).includes(ids[0]))); same('once the first write has landed, the three rows keep their places below the header', await tops(), wasRel); }
   await a.run(`document.getElementById('library-kind-skills').click()`);
   await done(a);
-  // The result goes by itself 8 s after it lands unless the pointer or the focus is in it (app.ts heldInHeader): the focus waits
-  // on its Undo, as a keyboard's would, through the steps to the Undo below, which a loaded runner can take longer than 8 s over.
+  // The focus waits on the result's Undo, as a keyboard's would, through the steps to the Undo below.
   check('the run’s result offers its Undo, which takes the focus', await a.run(`(undo => { undo?.focus(); return !!undo && document.activeElement === undo; })(document.querySelector('#outcome-undo'))`));
   // Its debugger let go too: a main process with one still attached doesn't quit.
   if (main) { await main.restore('agents:apply'); main.close(); }
@@ -27529,8 +27515,6 @@ async function selectFlow() {
     [[], 'Deleted 10 skills: alpha, bravo, charlie, delta, echo, foxtrot, golf, hotel, india and juliet. 3 not deleted.', true, 'Select', false]);
   same('none of the ten is listed', (await a.all('.ov-row[data-key]', 'e.dataset.key')).filter(key => names.some(name => key === id(name))), []);
   await pictures('result');
-  await wait(FADE_WAIT);
-  same('the result stays past the time a result goes by itself', await a.exists('#outcome-undo'), true);
   // 8. Undo: all ten back, each tool's copy as before.
   await a.click('#outcome-undo');
   await done();
@@ -27638,8 +27622,6 @@ async function selectFlow() {
     [['alpha', 'bravo', 'charlie', 'delta', 'echo'].map(inAllTools), await headerResultWords(a), (await a.text('#status-profile'))?.trim(), await a.exists('#outcome-undo'), await word(), await a.exists('#select-bar'), historyBefore() - histCount0],
     [[[], [], [], [], []], 'Turned off 3 skills: alpha, bravo and charlie. 2 were already off.', 'Everyday · changed', true, 'Select', false, 3]);
   await bulkShots('turn-off-result');
-  await wait(FADE_WAIT);
-  same('Turn off result stays until closed', await a.exists('#outcome-undo'), true);
   await a.click('#outcome-undo');
   await done();
   same('Undo puts the three back in the same tools as before (alpha still out of Codex), and Everyday in use',
@@ -29869,7 +29851,8 @@ async function headerResultFlow() {
   const places = () => a.run(`(() => { const h = document.querySelector('#header'), hb = h.getBoundingClientRect().bottom; return { row: Math.round(document.querySelector(${JSON.stringify(row(names[1]))}).getBoundingClientRect().top - hb), list: Math.round(document.querySelector('[id^="table-library-"]').getBoundingClientRect().top - hb), bar: h.querySelector('.header-bar').offsetHeight, titleVisible: (h.querySelector('.page-title')?.offsetWidth ?? 0) > 0 }; })()`);
   /** Show all (or Show less) as shown, and whether the result is shown whole; null where there is none on show. */
   const toggle = () => a.run(`(toggle => toggle && !toggle.hidden ? [toggle.textContent, toggle.getAttribute('aria-expanded')] : null)(document.querySelector('#problems-show-all'))`);
-  const lines = async () => (await a.all('#header .problem-text')).length;
+  /** The result's own problem lines, not the background's (their band is set apart: matrix.ts listResult, data-background). */
+  const lines = async () => (await a.all('#header .band:not([data-background]) .problem-text')).length;
   const dismiss = async () => { await a.run(`document.querySelector('#outcome-dismiss, #problems-dismiss')?.click()`); await a.settle(); };
   /** Both tools' skill folders, byte for byte; `asBefore` names only the paths that differ from `before`. */
   const files = () => Object.fromEntries([['claude', claude], ['copilot', copilot]].flatMap(([tool, folder]) => Object.entries(tree(folder)).map(([path, what]) => [`${tool}/${path}`, what])));
@@ -29928,11 +29911,6 @@ async function headerResultFlow() {
   same('Show all: the sentence whole, as a card below .header-bar, Show less pinned in Row 1, nothing of it hidden, .header-bar 48px and .page-title visible',
     [await linesOf(sentence) > 2, await toggle(), await toggleInFirstLine(), await inView('#problems-show-all'), await hidden(), await places()], [true, ['Show less', 'true'], true, true, [], quiet]);
   await pictures('long-success-whole', [860, 600]);
-  // Opened, it stays whatever the pointer and the focus do, past the 8 seconds in which a folded success goes.
-  await mouse(a, 'mouseMoved', await middle(row(names[6])), 0);
-  await a.run(`document.activeElement?.blur()`);
-  await wait(9000);
-  same('an opened success stays past its 8 seconds, the pointer and the focus elsewhere', await toggle(), ['Show less', 'true']);
   // A press on Find where it shows below the open card folds the card, and Find has the focus.
   const findAt = await freePoint('#find');
   if (findAt) { await mouse(a, 'mouseMoved', findAt, 0); await mouse(a, 'mousePressed', findAt, 1); await mouse(a, 'mouseReleased', findAt, 0); await done(); }
@@ -29960,6 +29938,34 @@ async function headerResultFlow() {
     [57, 57, 57, true, true, true, 'false']);
   await clickRun([names[1], names[2], names[6]]);
   asBefore('fixed-point stability cleanup restores all copies', before);
+
+  // No timer takes a result away (app.ts closeResult, leaveResults): a switch's result and its Undo are there 20 seconds on, the
+  // pointer and the focus elsewhere, and so is its Undo's confirmation, until its ×; another page and back, a result is gone.
+  const lookAway = async () => { await a.run(`document.activeElement?.blur()`); await mouse(a, 'mouseMoved', await middle(row(names[6])), 0); };
+  const switchIs = name => a.run(`document.querySelector(${JSON.stringify(switchOf(name))}).getAttribute('aria-checked')`);
+  await dismiss();
+  await clickRun(names.slice(0, 1));
+  await lookAway();
+  await wait(20_000);
+  same('20 seconds after a switch, the pointer and the focus elsewhere: its result and its Undo are there, its × in view',
+    [await a.text(sentence), await a.exists('#outcome-undo'), await inView('#outcome-dismiss')], [`${names[0]} is off: no tool has it.`, true, true]);
+  await shotPair(a, 'library-result-later', lookAway);
+  await undo();
+  await lookAway();
+  await wait(20_000);
+  same('…its Undo puts it back, and the Undo’s confirmation is there 20 seconds on, its × in view',
+    [await switchIs(names[0]), await a.text(sentence), await inView('#outcome-dismiss')], ['true', `Undone: ${names[0]} is as before.`, true]);
+  await shotPair(a, 'library-undone-later', lookAway);
+  if (shots) await sizeTo(a, 860, 600);
+  await dismiss();
+  same('…and its × closes it', await a.exists('#header [data-outcome]'), false);
+  await clickRun(names.slice(0, 1));
+  await a.click('#nav-history');
+  await openKind(a, 'all');
+  same('a switch’s result, then another page and back: it is gone', await a.exists('#header [data-outcome]'), false);
+  await clickRun(names.slice(0, 1));
+  same('the switch back on', await switchIs(names[0]), 'true');
+  await dismiss();
 
   // A run of four Offs, two of them skills both tools still read another way (Claude Code through its link, Copilot CLI in the
   // shared folder): after what went through, one sentence names the two and the tools that still read them, with no warning.
@@ -30036,7 +30042,8 @@ async function headerResultFlow() {
   await clickRun(four.slice(0, 2));
   same('the three switched back on', await fourOn(), ['true', 'true', 'true', 'true']);
 
-  // A result's reasons are its own run's. Two refusals left up past the 8 seconds between runs, then the agent switched with no
+  // A result's reasons are its own run's. Two refusals left up past the 8 seconds a click joins their run in (clicklist.ts
+  // JOIN_MS), then the agent switched with no
   // problem: its result has no reason and no Show all of theirs; then a run of a refused skill and the agent, and its Undo, which
   // leaves no line of the run's refusal.
   await dismiss();
@@ -30048,7 +30055,7 @@ async function headerResultFlow() {
   await a.click(helper);
   await done();
   same('nine seconds on, the agent switched off: its own result, no reason and no Show all of the skills’',
-    [(await a.text(sentence))?.startsWith('helper is off'), await lines(), /reasons/.test((await toggle())?.[0] ?? '')], [true, 0, false]);
+    [(await a.text(sentence))?.startsWith('helper is off'), await lines(), /reasons/.test(await a.text('#header .band:not([data-background]) #problems-show-all') ?? '')], [true, 0, false]);
   await undo();
   same('its Undo: no reason of the skills’ either', [await a.text(sentence), await lines()], ['Undone: helper is as before.', 0]);
   // Refused in both tools, the skill is still Off in Central Knot: the run's Undo puts it back on with the agent.
@@ -30078,16 +30085,17 @@ async function headerResultFlow() {
     retries.every(line => /^Automatic sync still couldn’t remove Claude Code’s copy of .+\. Central Knot will try again\.$/.test(line)) && retries.includes(retry(names[5])), retries);
   await pictures('background-retry', [860, 600]);
   await pressOn('#problems-show-all');
-  // A click that went through, its result gone by itself after its 8 seconds: the next read shows the background's lines again.
+  // A click that went through: its own result, and under it the background's lines set apart, in a band of their own with their own
+  // × (matrix.ts listResult). Its result closed by its ×, they stay on show alone.
   await a.click(helper);
   await done();
-  same('the agent switched off meanwhile: its own result, and no background line under it', [(await a.text(sentence))?.startsWith('helper is off'), await lines()], [true, 0]);
-  await a.run(`document.activeElement?.blur()`);
-  await mouse(a, 'mouseMoved', await middle(row(names[6])), 0);
-  await wait(9000);
-  await a.click('#header-refresh');
-  await done();
-  check('its result gone by itself, the next read shows the background’s lines again', (await a.text('#header .problem-text'))?.startsWith('Automatic sync still couldn’t remove'), await a.text('#header'));
+  same('the agent switched off meanwhile: its own result with no line of its own, then the background’s lines apart, in their own words with their own ×',
+    [(await a.text(sentence))?.startsWith('helper is off'), await lines(), (await a.text('#header [data-background] .problem-text'))?.startsWith('Automatic sync still couldn’t remove'),
+      await a.exists('#header [data-outcome] #outcome-dismiss'), await a.exists('#header [data-background] #problems-dismiss')], [true, 0, true, true, true]);
+  await pictures('with-background', [860, 600]);
+  await a.click('#outcome-dismiss');
+  check('its result closed by its ×, the background’s lines stay on show alone', !(await a.exists('#header [data-outcome]'))
+    && (await a.text('#header [data-background] .problem-text'))?.startsWith('Automatic sync still couldn’t remove'), await a.text('#header'));
   await a.click(helper);
   await done();
   // Back on (the Undo above put the third back already): Claude Code's copies never left.
@@ -30289,6 +30297,37 @@ async function headerResultFlow() {
   await undo();
   chmodSync(claude, 0o755);
 
+  // Plugin marketplaces: a plugin's switch's result keeps its Undo 20 seconds on; another page and back, it is gone (pluginstate.ts
+  // leaveRun). kit's marketplace, and a stand-in Claude Code that switches it (on the app's own PATH), come only now, with
+  // Automatic sync still on: the checks above keep the home they had. kit is put back on after.
+  const market = join(scratch, 'result-market');
+  for (const [path, body] of [['.claude-plugin/marketplace.json', JSON.stringify({ name: 'local-market', owner: { name: 'Me' }, plugins: [{ name: 'kit', source: './plugins/kit', version: '1.0.0', description: 'A kit.' }] })],
+    ['plugins/kit/skills/zulu/SKILL.md', text('zulu', 'Plugin skill.')]]) { mkdirSync(dirname(join(market, path)), { recursive: true }); writeFileSync(join(market, path), body); }
+  writeFileSync(join(home, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'local-market': { source: { source: 'directory', path: market } } }));
+  writeFileSync(join(home, '.claude/settings.json'), JSON.stringify({ enabledPlugins: { 'kit@local-market': true } }));
+  claudeCli(real);
+  same('kit’s marketplace is added', await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)}).then(result => result.problem ?? 'added')`), 'added');
+  await a.click('#nav-plugins');
+  // kit, in Claude Code before its marketplace was known here, is found: Add takes it in, and its switch takes Add's place.
+  check('kit is found, with Add', await until(() => a.exists('#padd-0-kit')), await a.text('.page'));
+  await a.click('#padd-0-kit');
+  await done();
+  check('kit’s switch is there', await until(() => a.exists('#pswitch-0-kit')), await a.text('.page'));
+  await a.click('#pswitch-0-kit');
+  await done();
+  await a.run(`document.activeElement?.blur()`);
+  await mouse(a, 'mouseMoved', { x: 4, y: 300 }, 0);
+  await wait(20_000);
+  same('Plugin marketplaces, 20 seconds after kit’s switch, the pointer and the focus elsewhere: its result and its Undo are there, its × in view',
+    [(await a.text('#plugins-result'))?.startsWith('kit: turned off in Claude Code.'), await a.exists('#plugins-undo'), await inView('#report-dismiss')], [true, true, true]);
+  await shotPair(a, 'plugins-result-later', () => mouse(a, 'mouseMoved', { x: 4, y: 300 }, 0));
+  await a.click('#nav-library');
+  await a.click('#nav-plugins');
+  same('…another page and back: its result and its Undo are gone', [await a.exists('#plugins-result'), await a.exists('#plugins-undo')], [false, false]);
+  await a.click('#pswitch-0-kit');
+  await done();
+  same('kit back on in Claude Code', JSON.parse(readFileSync(join(home, '.claude/settings.json'), 'utf8')).enabledPlugins, { 'kit@local-market': true });
+
   // Automatic sync off: the band between the toolbar and the list ("Automatic sync is off…") keeps its one line whatever waits, so
   // these clicks move no row. Claude Code's folder read-only, each Off leaves a change waiting (its copy there owed): with one, three
   // and five long names waiting, and after Sync once, the second row and the list are where they were with none waiting; Sync once,
@@ -30439,11 +30478,6 @@ async function toolPageOffFlow() {
   const enabled = () => JSON.parse(readNow(join(home, '.claude/settings.json')) || '{}').enabledPlugins?.[id];
   const said = async () => (await a.text('#plugins-result .toolbar-result-text')) ?? (await a.text('#plugins-result .band-text')) ?? '';
   const undoThen = async test => { await a.click('#plugins-undo'); await until(test, 300); await idle(); };
-  /** The pointer on the header's result, as a person reading it holds it there: it would go by itself after FADE_MS (app.ts fadeNow). */
-  const holdResult = async () => {
-    const at = await a.run(`(() => { const box = document.querySelector('.header-result')?.getBoundingClientRect(); return box ? [box.x + box.width / 2, box.y + box.height / 2] : null; })()`);
-    if (at) await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at[0], y: at[1] });
-  };
   /** Pictures after a click: 860×560 light and 1316×822 dark, nothing cut off, the result's Undo in sight. */
   const pictures = async (tag, prep = async () => {}) => {
     for (const [size, theme] of [[SMALLEST, 'light'], [[1316, 822], 'dark']]) {
@@ -30504,7 +30538,6 @@ async function toolPageOffFlow() {
     [['true', null], 'Turns it off in Claude Code, kept installed. Undo turns it on.']);
   let from = mark();
   await a.click(helperSwitch);
-  await holdResult();
   await until(() => enabled() === false);
   await idle();
   const claudeOff = await said();
@@ -30566,7 +30599,6 @@ async function toolPageOffFlow() {
     [['true', null], 'Click to turn pi-kit’s items off in Pi. Undo restores what was on.']);
   from = mark();
   await a.click(kitSwitch);
-  await holdResult();
   await until(() => !existsSync(join(home, '.pi/agent/skills/kit-a/SKILL.md')) && !existsSync(join(home, '.pi/agent/skills/kit-b/SKILL.md')), 300);
   await idle();
   const piOff = await said(), piChanged = since(from);
@@ -30588,7 +30620,6 @@ async function toolPageOffFlow() {
     await until(() => a.exists(`${sw}:not([disabled])`));
     from = mark();
     await a.click(sw);
-    await holdResult();
     await until(async () => (await switchState(sw))?.[0] === 'false', 300);
     await idle();
     const off = await said();
@@ -30612,7 +30643,6 @@ async function toolPageOffFlow() {
     await idle();
     from = mark();
     await a.click(sw);
-    await holdResult();
     await until(async () => (await switchState(sw))?.[0] === 'false' || !(await a.exists(sw)), 300);
     await idle();
     const changed = since(from);
@@ -30639,7 +30669,6 @@ async function toolPageOffFlow() {
   await until(() => a.exists(`${helperSwitch}:not([disabled])`));
   from = mark();
   await a.click(helperSwitch);
-  await holdResult();
   await until(() => enabled() === false);
   await idle();
   const syncOff = since(from);
