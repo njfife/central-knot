@@ -25,6 +25,10 @@ const wholeRowOf = (page: FakeNode) => findNode(page, el => hasClass(el, 'plugin
 const wholeCellOf = (page: FakeNode, tool: HarnessId) => findNode(wholeRowOf(page)!, el => hasClass(el, 'plugin-whole-cell') && el.attrs['data-tool'] === tool);
 const factOf = (page: FakeNode, tool: HarnessId) => findNode(wholeCellOf(page, tool)!, el => hasClass(el, 'plugin-whole-fact'));
 const cardLines = (page: FakeNode, id: string) => findAll(findById(page, `${id}-card`), el => hasClass(el, 'info-line')).map(textOf);
+/** An item cell's mark where it is a word or a dash (pluginpage.ts renderCell), its face (else the cell's text), and its card. */
+const markOf = (cell: FakeNode | undefined) => findNode(cell, el => el.tag === 'button' && hasClass(el, 'info-mark'));
+const faceOf = (cell: FakeNode | undefined) => textOf(markOf(cell) ?? cell);
+const cellCard = (cell: FakeNode | undefined) => textOf(findNode(cell, el => hasClass(el, 'info-card')));
 
 const dom = installDom(new Proxy(api, { get: (target, name) => target[name as string] }), {
   userAgent: 'Linux',
@@ -233,8 +237,8 @@ test('Its items file marks open/close inline panels, Pi’s box counts its items
     // Another-way cells show compact short reasons with full text on hover.
     const draftWhy = findAll(rowOf('skill:draft'), el => el.attrs['data-cell'] === 'another-way')[0]!;
     const sharedWhy = findAll(rowOf('skill:shared-skill'), el => el.attrs['data-cell'] === 'another-way')[0]!;
-    assert.deepEqual([textOf(draftWhy), draftWhy.attrs.title], ['Via Claude', claudeWay]);
-    assert.deepEqual([textOf(sharedWhy), sharedWhy.attrs.title], ['Shared copy', sharedWay]);
+    assert.deepEqual([faceOf(draftWhy), cellCard(draftWhy)], ['Via Claude', claudeWay]);
+    assert.deepEqual([faceOf(sharedWhy), cellCard(sharedWhy)], ['Shared copy', sharedWay]);
 
     // itemSwitch forecasts profile-ending clicks on hover.
     const draftSwitch = findById(page, 'pitem-0-trio-pi-cli-skill-draft') as FakeNode & { onmouseenter?: (e: unknown) => void };
@@ -318,9 +322,9 @@ test('Its items heading has a (?) saying its lines are Central Knot’s copies, 
   assert.equal(textOf(findById(head, 'plugin-items-info-card')),
     'Central Knot’s copies of the plugin’s skills, agents and MCP servers, turned on one by one in tools that take no plugins.');
 
-  // Antigravity takes no agents: its place on checker's line draws – with the full sentence on hover and to a screen reader.
+  // Antigravity takes no agents: its place on checker's line draws – as a mark whose card has the full sentence (hover, focus, click).
   const noKind = findAll(section, el => el.attrs['data-cell'] === 'not-supported');
-  assert.deepEqual(noKind.map(cell => [textOf(cell), cell.attrs.title, cell.attrs['aria-label']]), [['–', 'Antigravity takes no agents.', 'Antigravity takes no agents.']]);
+  assert.deepEqual(noKind.map(cell => [faceOf(cell), cellCard(cell), markOf(cell)?.attrs['aria-label']]), [['–', 'Antigravity takes no agents.', 'About checker in Antigravity']]);
 });
 
 test('Refused flipInHarness on an item switch still refreshes plugins so clashes and counts update immediately', async () => {
@@ -649,10 +653,10 @@ test('Pre-install gates suppress placement for unreadable/left-out/duplicate/SSE
   const ownRow = findNode(page, n => n.attrs['data-key'] === 'skill:own-skill')!;
   assert.ok(ownRow, 'own-skill row has data-key');
   const ownCell = (tool: HarnessId) => findAll(ownRow, n => n.className.split(/\s+/).includes('skill-switch') && n.attrs['data-tool'] === tool)[0];
-  assert.deepEqual([textOf(ownCell('claude-cli')), ownCell('claude-cli').attrs['data-cell']], ['Own copy', 'own-copy'], 'Claude Code direct own copy draws quiet Own copy');
-  assert.deepEqual([textOf(ownCell('pi-cli')), ownCell('pi-cli').attrs['data-cell']], ['Own copy', 'own-copy'], 'Pi direct own copy draws quiet Own copy');
-  assert.equal(textOf(ownCell('opencode-cli')), 'Via Claude', 'OpenCode readsFrom shows compact Via Claude');
-  assert.equal(textOf(ownCell('antigravity-cli')), '–', 'Antigravity kind-level unread does not offer a switch');
+  assert.deepEqual([faceOf(ownCell('claude-cli')), ownCell('claude-cli').attrs['data-cell']], ['Yours', 'own-copy'], 'Claude Code direct own copy draws quiet Yours');
+  assert.deepEqual([faceOf(ownCell('pi-cli')), ownCell('pi-cli').attrs['data-cell']], ['Yours', 'own-copy'], 'Pi direct own copy draws quiet Yours');
+  assert.equal(faceOf(ownCell('opencode-cli')), 'Via Claude', 'OpenCode readsFrom shows compact Via Claude');
+  assert.equal(faceOf(ownCell('antigravity-cli')), '–', 'Antigravity kind-level unread does not offer a switch');
 
   // Non-offered detail suppresses placement even for otherwise clean skills.
   market.details.set('/markets/team\u0000edge-kit', { reading: false, value: { ...detail, offered: false, skills: [{ name: 'ok', description: 'Ok.', text: '# Ok', path: 'skills/ok' }], offeredItems: undefined } });
@@ -731,8 +735,8 @@ test('Unified post-install view omits duplicate .plugin-items-section when all l
     // Sibling controls (never nested button inside button) and single [📄] file trigger per unified row.
     const draftRow = findNode(page, el => el.attrs['data-key'] === 'skill:draft')!;
     const fileToggle = findNode(draftRow, el => el.className.includes('plugin-file-toggle'))!;
-    const libLink = findNode(draftRow, el => el.className.includes('plugin-part-link'))!;
-    assert.ok(fileToggle && libLink);
+    assert.ok(fileToggle);
+    assert.equal(findNode(draftRow, el => el.className.includes('plugin-part-link')), undefined, 'Open in the Library is in its reader’s head, not on the row');
     assert.equal(findById(draftRow, 'file-skills-draft'), undefined, 'unified row folds Library copy into the single [📄] reader');
     assert.equal(findNode(fileToggle, el => el.tag === 'button' && el !== fileToggle), undefined, 'no nested button inside file toggle');
 
@@ -835,8 +839,8 @@ test('Plugin page handles constructor skill key in empty Library, surfaces front
   assert.equal(findById(ctorPage, 'pitem-0-ctor-kit-antigravity-cli-skill-plain-md')?.attrs['aria-checked'], 'false', 'frontmatter-less skill keeps Antigravity Off switch');
   const plainRow = findNode(ctorPage, el => el.attrs['data-key'] === 'skill:plain-md')!;
   const plainCell = (tool: HarnessId) => findAll(plainRow, el => el.className.split(/\s+/).includes('skill-switch') && el.attrs['data-tool'] === tool)[0];
-  assert.match(plainCell('pi-cli')?.attrs.title ?? '', /YAML frontmatter/);
-  assert.match(plainCell('opencode-cli')?.attrs.title ?? '', /YAML frontmatter/);
+  assert.match(cellCard(plainCell('pi-cli')), /YAML frontmatter/);
+  assert.match(cellCard(plainCell('opencode-cli')), /YAML frontmatter/);
 
   // 2. Positive eligibility: offered: true with offeredItems: undefined suppresses speculative pre-install switches.
   market.details.set('/markets/team\u0000ctor-kit', { reading: false, value: { ...ctorDetail, offeredItems: undefined } });
@@ -1034,9 +1038,9 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
     const page2 = renderPage({ ...instBase, marketplaces: [instSw] }, instSw);
     assert.equal(findById(page2, 'pitem-0-release-helper-claude-cli-skill-release-notes'), undefined, 'installed Claude Code never gets standalone switch');
     assert.equal(findById(page2, 'pitem-0-release-helper-copilot-cli-skill-release-notes'), undefined, 'kept-off Copilot CLI never gets standalone switch');
-    assert.equal(findById(page2, 'pskill-0-release-helper-release-notes-copilot-cli'), undefined, 'kept-off Copilot CLI draws quiet Plugin off, not locked pskill-*');
+    assert.equal(findById(page2, 'pskill-0-release-helper-release-notes-copilot-cli'), undefined, 'kept-off Copilot CLI draws quiet Off, not locked pskill-*');
     const copRowCell = findNode(findNode(page2, n => n.attrs['data-key'] === 'skill:release-notes')!, n => n.attrs['data-tool'] === 'copilot-cli')!;
-    assert.deepEqual([textOf(copRowCell), copRowCell.attrs['data-cell']], ['Plugin off', 'plugin-off']);
+    assert.deepEqual([faceOf(copRowCell), copRowCell.attrs['data-cell']], ['Off', 'plugin-off']);
     assert.ok(findById(page2, 'pskill-0-release-helper-release-notes-codex-cli'), 'installed Codex retains pskill-*');
     assert.equal(findById(page2, 'pitem-0-release-helper-codex-cli-agent-release-reviewer'), undefined, 'installed Codex agent never gets standalone switch even with stale alone');
 
@@ -1187,7 +1191,7 @@ test('Plugin page offers native standalone switches (Skills: Claude/Copilot/Code
     assert.equal(appliedSkills.length, 1, 'stale click after whole install appeared is refused without applying');
     assert.match(state.outcome?.text ?? '', /changed since the page was read/);
 
-    // Own copy appearing on globally-Off owned row blocks implicit takeover (quiet Its own copy).
+    // His own copy appearing on globally-Off owned row blocks implicit takeover (quiet Its own copy).
     state.home = {
       ...state.home!,
       skills: {
@@ -1565,7 +1569,7 @@ test('Outdated detail toolBox uses normal green cell-synced check visual while h
   assert.match(boxDoes(view, switched, 'issue-tracker', 'claude-cli', 'outdated', true), /kept installed/);
 });
 
-test('Unified plugin rows hide Open in the Library and Library [file] mark only on stagedByPutOnly siblings, keep used/Off/deleted access, and draw no Update of their own', () => {
+test('Unified plugin rows draw Open in the Library in their opened reader’s head, never on the row, and not for stagedByPutOnly siblings; they keep used/Off/deleted access and draw no Update of their own', () => {
   const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
   setup(tools);
   const fromPlugin = { link: 'plugin:kit@team', label: 'plugin kit', removed: false };
@@ -1646,28 +1650,42 @@ test('Unified plugin rows hide Open in the Library and Library [file] mark only 
           : c.className.includes('row-file-btn') ? 'file' : c.tag) : [],
     };
   };
+  /** Whether its opened reader's head offers Open in the Library (its file opened for one draw). */
+  const libraryInReader = (key: string) => {
+    const opened = `/markets/team\u0000kit\u0000skills\u0000skills/${key}`;
+    market.opened.add(opened);
+    const link = findById(renderPage({ ...base, marketplaces: [switched] }, switched), `pfile-library-0-skills-${key}`);
+    market.opened.delete(opened);
+    return !!link && textOf(link) === 'Open in the Library';
+  };
 
   // Fresh staged sibling: no Open in the Library, no Library file mark, keeps file disclosure & switch.
   assert.deepEqual(actionSummary('staged-sib'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.equal(libraryInReader('staged-sib'), false);
   assert.ok(findNode(rowOf('staged-sib'), el => el.className.includes('plugin-file-toggle')), 'staged sibling keeps plugin file disclosure');
   assert.ok(findById(rowOf('staged-sib'), 'pitem-0-kit-pi-cli-skill-staged-sib'), 'staged sibling keeps item switch');
 
   // Staged sibling with an update: no Library controls and no Update of its own; Update waiting after its name says the page's.
   assert.deepEqual(actionSummary('staged-upd'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.equal(libraryInReader('staged-upd'), false);
   assert.equal(textOf(findNode(rowOf('staged-upd'), el => hasClass(el, 'plugin-file-waits'))), 'Update waiting');
 
-  // Identically kept-out previously used / legacy item: Library link only (Library copy folded into single reader), no leading dot.
-  assert.deepEqual(actionSummary('used-kept'), { hasLink: true, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: ['library'] });
+  // Identically kept-out previously used / legacy item: no actions on its row; Open in the Library in its reader's head (Library copy folded into single reader).
+  assert.deepEqual(actionSummary('used-kept'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.equal(libraryInReader('used-kept'), true);
 
-  // Genuine standalone item even when globally Off: Library link only, no leading dot.
-  assert.deepEqual(actionSummary('alone-off'), { hasLink: true, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: ['library'] });
+  // Genuine standalone item even when globally Off: Open in the Library in its reader's head only.
+  assert.deepEqual(actionSummary('alone-off'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.equal(libraryInReader('alone-off'), true);
 
-  // Waiting with a Library link: Open in the Library alone among its actions (Library copy folded into single reader), Update waiting after its name.
-  assert.deepEqual(actionSummary('live-upd'), { hasLink: true, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: ['library'] });
+  // Waiting with a Library link: Open in the Library in its reader's head, Update waiting after its name.
+  assert.deepEqual(actionSummary('live-upd'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.equal(libraryInReader('live-upd'), true);
   assert.equal(textOf(findNode(rowOf('live-upd'), el => hasClass(el, 'plugin-file-waits'))), 'Update waiting');
 
   // Deleted item: no separate row-file-btn on unified row; kept Library copy stays accessible inside the opened single reader.
   assert.deepEqual(actionSummary('del-sib'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.equal(libraryInReader('del-sib'), false, 'a deleted line has no Library row to open');
   market.opened.add('/markets/team\u0000kit\u0000skills\u0000skills/del-sib');
   const delOpenPage = renderPage({ ...base, marketplaces: [switched] }, switched);
   assert.deepEqual(findAll(findById(delOpenPage, 'pfile-copy-0-skills-del-sib')!, el => el.tag === 'option').map(textOf),
@@ -1676,6 +1694,7 @@ test('Unified plugin rows hide Open in the Library and Library [file] mark only 
 
   // New item: no actions; its words say what the page's Update does to it.
   assert.deepEqual(actionSummary('brand-new'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
+  assert.equal(libraryInReader('brand-new'), false);
   assert.equal(textOf(findNode(rowOf('brand-new'), el => hasClass(el, 'plugin-part-note'))), 'New in the plugin: Update brings it in');
 });
 
@@ -1921,32 +1940,32 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
     ['Claude Code', 'Copilot CLI', 'Codex', 'Pi', 'OpenCode', 'Antigravity']);
   const skillsGrp = findAll(grid, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')) === 'Skills (1)')!;
   const claudeSkillCell = findNode(skillsGrp, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'claude-cli')!;
-  assert.equal(textOf(claudeSkillCell), 'Plugin off');
+  assert.equal(faceOf(claudeSkillCell), 'Off');
   assert.equal(claudeSkillCell.attrs['data-cell'], 'plugin-off');
   assert.equal(claudeSkillCell.attrs['data-tool-label'], 'Claude Code');
-  assert.match(claudeSkillCell.attrs['aria-label'] ?? '', /audit-kit is off in Claude Code/i);
+  assert.match(cellCard(claudeSkillCell), /audit-kit is off in Claude Code/i);
   const gridCard = textOf(findById(page, 'plugin-grid-info-card'));
   assert.match(gridCard, /following audit-kit’s updates/);
-  assert.match(gridCard, /Plugin off: a plugin that provides this item is turned off in this tool\./);
-  assert.match(gridCard, /–: hover a dash, or open the row’s info mark, to see why\./);
+  assert.match(gridCard, /On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here\./);
+  assert.match(gridCard, /–: hover or focus a dash for details\./);
   assert.equal(findById(page, 'plugin-skills-info-card'), undefined);
   assert.equal(findById(page, 'plugin-agents-info-card'), undefined);
 
-  // 3. Agents (1): quiet Plugin off (Claude off), live standalone switches (Copilot/Codex uninstalled, Pi/OpenCode), dash not-supported (Antigravity).
+  // 3. Agents (1): quiet Off (Claude off), live standalone switches (Copilot/Codex uninstalled, Pi/OpenCode), dash not-supported (Antigravity).
   const agentsGrp = findAll(grid, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')) === 'Agents (1)')!;
   const agentCell = (tool: HarnessId) => findNode(agentsGrp, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
-  assert.equal(textOf(agentCell('claude-cli')), 'Plugin off');
+  assert.equal(faceOf(agentCell('claude-cli')), 'Off');
   assert.equal(agentCell('claude-cli').attrs['data-cell'], 'plugin-off');
   assert.equal(agentCell('claude-cli').attrs['data-tool-label'], 'Claude Code');
-  assert.match(agentCell('claude-cli').attrs['aria-label'] ?? '', /audit-kit is off in Claude Code/i);
+  assert.match(cellCard(agentCell('claude-cli')), /audit-kit is off in Claude Code/i);
   assert.ok(findById(agentsGrp, 'pitem-0-audit-kit-copilot-cli-agent-reviewer'), 'uninstalled Copilot CLI offers standalone agent switch');
   assert.ok(findById(agentsGrp, 'pitem-0-audit-kit-codex-cli-agent-reviewer'), 'uninstalled Codex retains standalone agent switch');
-  assert.equal(textOf(agentCell('antigravity-cli')), '–');
+  assert.equal(faceOf(agentCell('antigravity-cli')), '–');
   assert.equal(agentCell('antigravity-cli').attrs['data-cell'], 'not-supported');
   assert.equal(agentCell('antigravity-cli').attrs['data-tool-label'], 'Antigravity');
-  assert.match(agentCell('antigravity-cli').attrs['aria-label'] ?? '', /Antigravity takes no agents/i);
+  assert.match(cellCard(agentCell('antigravity-cli')), /Antigravity takes no agents/i);
 
-  // 4. Installed native-only home with positive installed-copy evidence shows With plugin (Claude/Copilot) and Ignored (Codex) cells in Individual agents, keeping Agents (?).
+  // 4. Installed native-only home with positive installed-copy evidence shows On (Claude/Copilot) and Ignored (Codex) cells in Individual agents, keeping Agents (?).
   const nativeOnly: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
   setup(nativeOnly);
   state.home = {
@@ -1984,15 +2003,15 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   const nAgentsGrp = findAll(npage, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')) === 'Agents (1)')!;
   const nAgentCell = (tool: HarnessId) => findNode(nAgentsGrp, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
   assert.equal(findById(nAgentsGrp, 'ppart-0-audit-kit-agent-reviewer-claude-cli')?.attrs['aria-checked'], 'true', 'installed Claude Code agent renders live part switch');
-  assert.equal(textOf(nAgentCell('copilot-cli')), 'With plugin');
+  assert.equal(faceOf(nAgentCell('copilot-cli')), 'On');
   assert.equal(nAgentCell('copilot-cli').attrs['data-cell'], 'with-plugin');
   const nCodexCell = nAgentCell('codex-cli');
-  assert.equal(textOf(nCodexCell), '–');
+  assert.equal(faceOf(nCodexCell), '–');
   assert.equal(nCodexCell.attrs['data-cell'], 'ignored');
   assert.equal(nCodexCell.attrs['data-tool-label'], 'Codex');
-  assert.match(nCodexCell.attrs['aria-label'] ?? '', /Codex ignores a plugin’s agents/i);
+  assert.match(cellCard(nCodexCell), /Codex ignores a plugin’s agents/i);
   const nativeGridCard = textOf(findById(npage, 'plugin-grid-info-card'));
-  assert.match(nativeGridCard, /With plugin: active here with the whole plugin\./);
+  assert.match(nativeGridCard, /On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here\./);
   assert.doesNotMatch(nativeGridCard, /unplaced item/, 'installed-only native view does not claim unplaced placement switches');
 
   // 4b. Open skill & agent previews include always-visible sticky title + × closeButton (with disjoint pfile-preview-/pfile-close- IDs) and [📄] document mark inside pfile-* trigger.
@@ -2013,7 +2032,7 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   market.opened.delete('/markets/team\u0000audit-kit\u0000skills\u0000skills/audit-check');
   market.opened.delete('/markets/team\u0000audit-kit\u0000agents\u0000agents/reviewer.md');
   const cssW14 = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-  assert.match(cssW14, /\.plugin-part-actions\s*>\s*\.plugin-part-link\s*\{[^}]*white-space:\s*nowrap/, 'Open in the Library stays on one line');
+  assert.match(cssW14, /\.plugin-file-sticky-controls\s*>\s*\.plugin-part-link\s*\{[^}]*white-space:\s*nowrap/, 'Open in the Library stays on one line');
   assert.match(cssW14, /\.plugin-page\s+\.plugin-file-sticky\s*\{[^}]*display:\s*flex[^}]*position:\s*sticky/, 'sticky preview title with close is visible at all heights');
   assert.match(cssW14, /\.plugin-parts\s+li\.open:not\(\.plugin-file-doc\)\s+\.plugin-part-what/, 'detail skill/agent preview keeps row description clamped so sticky bar stays in view');
   const shortMedia = cssW14.slice(cssW14.indexOf('@media (max-height: 600px)'));
@@ -2101,7 +2120,7 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
   const mcpGrp = findAll(p1, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('MCP servers'))!;
   const mcpCell = (tool: HarnessId) => findNode(mcpGrp, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
   assert.equal(findById(mcpGrp, 'ppart-0-rel-mcp-tracker-claude-cli')?.attrs['aria-checked'], 'true', 'installed Claude Code MCP renders live part switch');
-  assert.deepEqual([textOf(mcpCell('copilot-cli')), mcpCell('copilot-cli').attrs['data-cell']], ['Plugin off', 'plugin-off']);
+  assert.deepEqual([faceOf(mcpCell('copilot-cli')), mcpCell('copilot-cli').attrs['data-cell']], ['Off', 'plugin-off']);
   assert.equal(findById(mcpGrp, 'pitem-0-rel-codex-cli-mcp-tracker')?.attrs['aria-checked'], 'false', 'uninstalled offered Codex MCP renders live put-only switch');
   assert.equal(findById(mcpGrp, 'pitem-0-rel-claude-cli-mcp-tracker'), undefined, 'installed Claude Code uses ppart-*, never standalone pitem-*');
   assert.ok(findById(mcpGrp, 'pitem-0-rel-pi-cli-mcp-tracker'), 'Pi keeps MCP item switch');
@@ -2137,13 +2156,13 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
   const p2 = renderPage({ ...b2, marketplaces: [sw2] }, sw2);
   const ag2 = findAll(p2, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')) === 'Agents (1)')!;
   const ag2Cell = (tool: HarnessId) => findNode(ag2, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
-  assert.deepEqual([textOf(ag2Cell('claude-cli')), ag2Cell('claude-cli').attrs['data-cell'], ag2Cell('claude-cli').attrs.title],
+  assert.deepEqual([faceOf(ag2Cell('claude-cli')), ag2Cell('claude-cli').attrs['data-cell'], cellCard(ag2Cell('claude-cli'))],
     ['–', 'held', 'Claude Code has a different marketplace named “team”.']);
-  assert.deepEqual([textOf(ag2Cell('copilot-cli')), ag2Cell('copilot-cli').attrs['data-cell'], ag2Cell('copilot-cli').attrs.title],
+  assert.deepEqual([faceOf(ag2Cell('copilot-cli')), ag2Cell('copilot-cli').attrs['data-cell'], cellCard(ag2Cell('copilot-cli'))],
     ['–', 'not-known', 'Copilot CLI lists it, but its files are not where it records them.']);
-  assert.deepEqual([textOf(ag2Cell('codex-cli')), ag2Cell('codex-cli').attrs['data-cell']], ['–', 'ignored']);
+  assert.deepEqual([faceOf(ag2Cell('codex-cli')), ag2Cell('codex-cli').attrs['data-cell']], ['–', 'ignored']);
 
-  // 3. Unread record guards: installed Claude with unreadable settings (pluginRecordsUnread / ownSettings: 'unknown', while owed.has === 'whole'), unread installed+off Copilot (e.g. unreadable config.json with live off folder), and unread/unrecorded Codex NEVER claim With plugin, plugin-off, or not-installed.
+  // 3. Unread record guards: installed Claude with unreadable settings (pluginRecordsUnread / ownSettings: 'unknown', while owed.has === 'whole'), unread installed+off Copilot (e.g. unreadable config.json with live off folder), and unread/unrecorded Codex NEVER claim On, Off, or not-installed.
   state.home = { ...baseHome(allTools), pluginRecordsUnread: ['claude-cli', 'copilot-cli'] } as unknown as typeof state.home;
   const entry3: MarketplaceView = {
     ...entry1,
@@ -2164,17 +2183,17 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
   const ag3 = findAll(p3, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')) === 'Agents (1)')!;
   const mcp3Cell = (tool: HarnessId) => findNode(mcp3, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
   const ag3Cell = (tool: HarnessId) => findNode(ag3, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
-  assert.equal(textOf(mcp3Cell('claude-cli')), '–', 'unreadable Claude settings never claims With plugin');
-  assert.deepEqual([textOf(mcp3Cell('copilot-cli')), mcp3Cell('copilot-cli').attrs['data-cell']], ['–', 'not-known'], 'unread installed+off Copilot never claims plugin-off on MCP');
-  assert.deepEqual([textOf(ag3Cell('copilot-cli')), ag3Cell('copilot-cli').attrs['data-cell']], ['–', 'not-known'], 'unread installed+off Copilot never claims plugin-off on Agents');
-  assert.deepEqual([textOf(mcp3Cell('codex-cli')), mcp3Cell('codex-cli').attrs['data-cell']], ['–', 'not-known'], 'unread Codex switch record never offers placement or claims not-installed');
+  assert.equal(faceOf(mcp3Cell('claude-cli')), '–', 'unreadable Claude settings never claims On');
+  assert.deepEqual([faceOf(mcp3Cell('copilot-cli')), mcp3Cell('copilot-cli').attrs['data-cell']], ['–', 'not-known'], 'unread installed+off Copilot never claims plugin-off on MCP');
+  assert.deepEqual([faceOf(ag3Cell('copilot-cli')), ag3Cell('copilot-cli').attrs['data-cell']], ['–', 'not-known'], 'unread installed+off Copilot never claims plugin-off on Agents');
+  assert.deepEqual([faceOf(mcp3Cell('codex-cli')), mcp3Cell('codex-cli').attrs['data-cell']], ['–', 'not-known'], 'unread Codex switch record never offers placement or claims not-installed');
   // Unoffered static fallback with omitted unrecorded state also never claims not-installed.
   market.details.set('/markets/team\u0000rel', { reading: false, value: { ...detail, offered: false, offeredItems: undefined } });
   const sw3Static = withSwitches(b3, entry3, { on: true, except: [] });
   const p3Static = renderPage({ ...b3, marketplaces: [sw3Static] }, sw3Static);
   const mcp3Static = findAll(p3Static, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('MCP servers'))!;
   const codexStatic = findNode(mcp3Static, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'codex-cli')!;
-  assert.deepEqual([textOf(codexStatic), codexStatic.attrs['data-cell']], ['–', 'not-known'], 'omitted unrecorded state never claims not-installed on static fallback');
+  assert.deepEqual([faceOf(codexStatic), codexStatic.attrs['data-cell']], ['–', 'not-known'], 'omitted unrecorded state never claims not-installed on static fallback');
   market.details.set('/markets/team\u0000rel', { reading: false, value: detail });
   // Unread absent Copilot also never claims not-installed.
   const entry3b: MarketplaceView = { ...entry1, states: { rel: { 'copilot-cli': { state: 'not-installed' } } } };
@@ -2182,12 +2201,12 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
   const sw3b = withSwitches(b3b, entry3b);
   const p3b = renderPage({ ...b3b, marketplaces: [sw3b] }, sw3b);
   const mcp3b = findAll(p3b, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')).startsWith('MCP servers'))!;
-  assert.deepEqual([textOf(findNode(mcp3b, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'copilot-cli')!),
+  assert.deepEqual([faceOf(findNode(mcp3b, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'copilot-cli')!),
     findNode(mcp3b, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'copilot-cli')!.attrs['data-cell']],
     ['–', 'not-known'], 'unreadable absent Copilot never claims not-installed');
   state.home = baseHome(allTools) as unknown as typeof state.home;
 
-  // 3b. Positive installed-copy evidence: items present in installed v1 copy draw live switches or With plugin, while v2-only items absent from installed v1 copy draw dash not-in-copy (never With plugin); installed-but-off Copilot stays quiet Plugin off.
+  // 3b. Positive installed-copy evidence: items present in installed v1 copy draw live switches or On, while v2-only items absent from installed v1 copy draw dash not-in-copy (never On); installed-but-off Copilot stays quiet Off.
   state.home = {
     ...baseHome(allTools),
     pluginItems: [
@@ -2223,18 +2242,18 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
     const li = findNode(grp, n => n.tag === 'li' && n.attrs['data-key'] === key)!;
     return findNode(li, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === tool)!;
   };
-  // Held in installed v1 copy -> With plugin on Claude skill, live part switch on Claude agent, quiet Plugin off on Copilot off copy.
-  assert.equal(textOf(rowCell(skv2, 'skill:release-notes', 'claude-cli')), 'With plugin');
-  assert.match(rowCell(skv2, 'skill:release-notes', 'claude-cli').attrs.title ?? '', /On in Claude Code with rel\. No switch for a single skill here; its box under Whole plugin turns rel off\./);
+  // Held in installed v1 copy -> On on Claude skill, live part switch on Claude agent, quiet Off on Copilot off copy.
+  assert.equal(faceOf(rowCell(skv2, 'skill:release-notes', 'claude-cli')), 'On');
+  assert.match(cellCard(rowCell(skv2, 'skill:release-notes', 'claude-cli')), /On in Claude Code with rel\. No switch for a single skill here; its box above turns rel off\./);
   assert.equal(findById(agv2, 'ppart-0-rel-agent-release-reviewer-claude-cli')?.attrs['aria-checked'], 'true', 'installed Claude Code agent draws live part switch');
-  assert.deepEqual([textOf(rowCell(agv2, 'agent:release-reviewer', 'copilot-cli')), rowCell(agv2, 'agent:release-reviewer', 'copilot-cli').attrs['data-cell']], ['Plugin off', 'plugin-off']);
-  // Absent from installed v1 copy (v2-only skill/agent) -> truthful dash not-in-copy in Claude Code, while off Copilot stays quiet Plugin off.
-  assert.deepEqual([textOf(rowCell(skv2, 'skill:changelog-check', 'claude-cli')), rowCell(skv2, 'skill:changelog-check', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
-  assert.equal(rowCell(skv2, 'skill:changelog-check', 'claude-cli').attrs.title, 'The copy Claude Code has installed has no skill named “changelog-check”.');
-  assert.deepEqual([textOf(rowCell(agv2, 'agent:v2-agent', 'claude-cli')), rowCell(agv2, 'agent:v2-agent', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
-  assert.equal(rowCell(agv2, 'agent:v2-agent', 'claude-cli').attrs.title, 'The copy Claude Code has installed has no agent named “v2-agent”.');
-  assert.deepEqual([textOf(rowCell(agv2, 'agent:v2-agent', 'copilot-cli')), rowCell(agv2, 'agent:v2-agent', 'copilot-cli').attrs['data-cell']], ['Plugin off', 'plugin-off']);
-  assert.match(rowCell(agv2, 'agent:v2-agent', 'copilot-cli').attrs.title ?? '', /rel is off in Copilot CLI\. Its box under Whole plugin turns the plugin on\./);
+  assert.deepEqual([faceOf(rowCell(agv2, 'agent:release-reviewer', 'copilot-cli')), rowCell(agv2, 'agent:release-reviewer', 'copilot-cli').attrs['data-cell']], ['Off', 'plugin-off']);
+  // Absent from installed v1 copy (v2-only skill/agent) -> truthful dash not-in-copy in Claude Code, while off Copilot stays quiet Off.
+  assert.deepEqual([faceOf(rowCell(skv2, 'skill:changelog-check', 'claude-cli')), rowCell(skv2, 'skill:changelog-check', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
+  assert.equal(cellCard(rowCell(skv2, 'skill:changelog-check', 'claude-cli')), 'The copy Claude Code has installed has no skill named “changelog-check”.');
+  assert.deepEqual([faceOf(rowCell(agv2, 'agent:v2-agent', 'claude-cli')), rowCell(agv2, 'agent:v2-agent', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
+  assert.equal(cellCard(rowCell(agv2, 'agent:v2-agent', 'claude-cli')), 'The copy Claude Code has installed has no agent named “v2-agent”.');
+  assert.deepEqual([faceOf(rowCell(agv2, 'agent:v2-agent', 'copilot-cli')), rowCell(agv2, 'agent:v2-agent', 'copilot-cli').attrs['data-cell']], ['Off', 'plugin-off']);
+  assert.match(cellCard(rowCell(agv2, 'agent:v2-agent', 'copilot-cli')), /rel is off in Copilot CLI\. Its box above turns the plugin on\./);
   state.home = baseHome(allTools) as unknown as typeof state.home;
 
   // 4. Absent native skill and Codex agent with NO standalone route (offered: false) show dash not-installed when recorded absent + known read; missing groups omitted and Hooks falls back to Other hooks when text hooks are absent.
@@ -2253,9 +2272,9 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
   const p4 = renderPage({ ...b4, marketplaces: [sw4] }, sw4);
   const sk4 = findAll(p4, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')) === 'Skills (2)')!;
   const ag4 = findAll(p4, n => n.className.split(/\s+/).includes('plugin-group')).find(g => textOf(findNode(g, n => n.tag === 'h4')) === 'Agents (1)')!;
-  assert.deepEqual([textOf(findNode(sk4, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'claude-cli')!),
+  assert.deepEqual([faceOf(findNode(sk4, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'claude-cli')!),
     findNode(sk4, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'claude-cli')!.attrs['data-cell']], ['–', 'not-installed']);
-  assert.deepEqual([textOf(findNode(ag4, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'codex-cli')!),
+  assert.deepEqual([faceOf(findNode(ag4, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'codex-cli')!),
     findNode(ag4, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'codex-cli')!.attrs['data-cell']], ['–', 'not-installed']);
   const jumps4 = findAll(findNode(p4, n => n.className.split(/\s+/).includes('plugin-jumps'))!, n => n.tag === 'button');
   assert.deepEqual(jumps4.map(b => [b.attrs.id, textOf(b)]), [
@@ -2311,7 +2330,7 @@ test('W15 Plugin page truthful static states (MCP 6-column, unread/held/not-know
   }
 });
 
-test('Plugin page: the plugin’s row anchors its cards, clash button uses "Use the plugin’s copy", Marketplace version ends the box’s hover where it can be pressed and is in the row’s (i) where it can’t, and instruction/all-in words are shortened', () => {
+test('Plugin page: the plugin’s row anchors its cards, clash button says Replace <Tool>’s copy with the plugin’s, Marketplace version ends the box’s hover where it can be pressed and is in the row’s (i) where it can’t, and instruction/all-in words are shortened', () => {
   const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
   setup(tools);
   const comp = { skills: 2, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
@@ -2381,11 +2400,11 @@ test('Plugin page: the plugin’s row anchors its cards, clash button uses "Use 
   assert.deepEqual(cardLines(page, 'pwhy-whole-0-rel').map(line => line.split(':')[0]), ['Codex'], 'the (i) holds only the box that can’t be pressed');
   assert.match(lineOf('Codex'), /^Codex: No Codex command-line tool here\. .+ Marketplace has 0\.5\.0\.$/);
 
-  // Own-copy clash button reads "Use the plugin’s copy" with replacement/version/Undo hover and descriptive aria-label.
+  // Own-copy clash button says the replacement, its tool named, with version/Undo hover and the item named to a screen reader.
   const clashBtn = findById(page, 'pclash-0-rel-opencode-cli-skill-alpha')!;
-  assert.equal(textOf(clashBtn), 'Use the plugin’s copy');
+  assert.equal(textOf(clashBtn), 'Replace OpenCode’s copy with the plugin’s');
   assert.equal(clashBtn.attrs.title, 'Replaces OpenCode’s alpha; OpenCode’s copy is kept as a version, and Undo puts it back.');
-  assert.equal(clashBtn.attrs['aria-label'], 'Use the plugin’s copy of alpha in OpenCode');
+  assert.equal(clashBtn.attrs['aria-label'], 'Replace OpenCode’s copy with the plugin’s alpha');
 
   // Instruction files heading reads ", not read by themselves".
   assert.match(textOf(page), /Instruction files \(1\), not read by themselves/);
@@ -2540,7 +2559,7 @@ test('Plugin page item switch: toggling a linked item uses "<item>: taken out of
   }
 });
 
-test('Clash box states kept-version consequence on the page, Use the plugin’s copy says "put in" after a clash, and item switch Undo uses History’s sentence', async () => {
+test('A clash says the replacement on its button and the kept version on its hover, Replace Pi’s copy says "put in" after a clash, and item switch Undo uses History’s sentence', async () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   setup(tools);
   const comp = { skills: 1, commands: 0, agents: 0, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
@@ -2580,13 +2599,13 @@ test('Clash box states kept-version consequence on the page, Use the plugin’s 
   const v = { ...v0, marketplaces: [sw] };
   const page = renderPage(v, sw, 0);
   assert.deepEqual(cardLines(page, 'pwhy-whole-0-audit-kit'), ['Pi: Has its own audit-check.'], 'the plugin row’s (i) keeps the clash line compact');
-  assert.doesNotMatch(textOf(wholeRowOf(page)), /keeps Pi’s as a version/, 'kept-version consequence lives on the item’s row and hover instead of crowding the plugin row');
+  assert.doesNotMatch(textOf(wholeRowOf(page)), /kept as a version/, 'kept-version consequence lives on the button’s hover instead of crowding the plugin row');
   const auditMeta = findNode(findNode(page, el => el.attrs['data-key'] === 'skill:audit-check')!, el => el.className.includes('plugin-part-meta'))!;
-  assert.match(textOf(auditMeta), /Pi has its own copy\. Using the plugin’s copy keeps Pi’s as a version\./, 'row states kept-version consequence on the page');
+  assert.equal(textOf(auditMeta), 'Replace Pi’s copy with the plugin’s', 'the row’s line says the replacement on its button, no sentence beside it');
   const clashBtn = findById(page, 'pclash-0-audit-kit-pi-cli-skill-audit-check')!;
   assert.equal(clashBtn.attrs['aria-description'], 'Replaces Pi’s audit-check; Pi’s copy is kept as a version, and Undo puts it back.');
 
-  // Clicking Use the plugin’s copy says "audit-check: put in Pi. Pi’s own copy is kept as a version."
+  // Clicking Replace Pi’s copy with the plugin’s says "audit-check: put in Pi. Pi’s own copy is kept as a version."
   state.page = 'plugins';
   state.outcome = undefined;
   const readOutcome = () => state.outcome;
@@ -2637,7 +2656,7 @@ test('Clash box states kept-version consequence on the page, Use the plugin’s 
   }
 });
 
-test('Uninstalled instructions-only plugin has no plugin row, and says it holds only instruction files at their heading', () => {
+test('Uninstalled instructions-only plugin has no plugin row, explains why under its description, and shortens its instruction files heading', () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
   setup(tools);
   const uninstalledEntry: MarketplaceView = {
@@ -2653,7 +2672,7 @@ test('Uninstalled instructions-only plugin has no plugin row, and says it holds 
   });
   const page = renderPage({ ...v0, marketplaces: [sw] }, sw, 0);
   assert.equal(wholeRowOf(page), undefined, 'no plugin row when uninstalled');
-  assert.equal(textOf(findById(page, 'plugin-sec-instructions')), 'Instruction files (1), not read by themselves');
+  assert.equal(textOf(findById(page, 'plugin-sec-instructions')), 'Instruction files (1)');
 });
 
 test('Shared differCopies helper and CSS column-wrapping and stripe-sharing rules hold', async () => {
@@ -2671,7 +2690,7 @@ test('Shared differCopies helper and CSS column-wrapping and stripe-sharing rule
   assert.equal((css.match(/repeating-linear-gradient\(135deg, var\(--switch-on\)/g) ?? []).length, 2, 'legend stripe shares light and dark gradients without duplication');
 });
 
-test('Last-list checks: clash consequence sits on the clashing item row with consistent copy name, turnAloneOn uses put in, agents card stays local, and single-section pages omit jump bar', async () => {
+test('Last-list checks: a clash’s button sits on the clashing item row with consistent copy name, turnAloneOn uses put in, agents card stays local, and single-section pages omit jump bar', async () => {
   const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli'];
   setup(tools);
   const comp = { skills: 2, commands: 0, agents: 1, hooks: false, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: [], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
@@ -2730,12 +2749,12 @@ test('Last-list checks: clash consequence sits on the clashing item row with con
   });
   const page = renderPage({ ...v0, marketplaces: [sw] }, sw, 0);
 
-  // Item 3: Pi's box shows "1 of its 2 items is on..." (no box.line), yet tdd's item row carries the kept-version consequence beside Use the plugin's copy, while alpha's row does not.
+  // Item 3: Pi's box shows "1 of its 2 items is on..." (no box.line), yet tdd's item row carries Replace Pi's copy with the plugin's, its hover the kept version, while alpha's row does not.
   const tddRow = findNode(page, el => el.attrs['data-key'] === 'skill:tdd')!;
   const alphaRow = findNode(page, el => el.attrs['data-key'] === 'skill:alpha')!;
-  assert.ok(findById(tddRow, 'pclash-0-kit-own-pi-cli-skill-tdd'), 'tdd row renders Use the plugin’s copy');
-  assert.match(textOf(tddRow), /Using the plugin’s copy keeps Pi’s as a version\./);
-  assert.doesNotMatch(textOf(alphaRow), /keeps Pi’s as a version/);
+  const tddClash = findById(tddRow, 'pclash-0-kit-own-pi-cli-skill-tdd')!;
+  assert.deepEqual([textOf(tddClash), tddClash.attrs.title], ['Replace Pi’s copy with the plugin’s', 'Replaces Pi’s tdd; Pi’s copy is kept as a version, and Undo puts it back.']);
+  assert.doesNotMatch(textOf(alphaRow), /Replace Pi’s copy/);
 
   // Item 3 consistent copy name on Whole plugin box when held (single-item clash).
   const singleEntry: MarketplaceView = {
@@ -2762,7 +2781,7 @@ test('Last-list checks: clash consequence sits on the clashing item row with con
   const singlePage = renderPage({ ...sv0, marketplaces: [ssw] }, ssw, 0);
   assert.deepEqual(cardLines(singlePage, 'pwhy-whole-0-audit-kit'), ['Pi: Has its own tdd.']);
 
-  // Item 6: Items (?) and With plugin cell hover stay local without sending him to the Library.
+  // Item 6: the key and an On cell’s card stay local without sending him to the Library.
   const installedEntry: MarketplaceView = {
     ...entry,
     states: { 'kit-own': { 'claude-cli': { state: 'installed', path: '/tmp/claude/kit-own', version: '1.0.0' } } },
@@ -2933,18 +2952,18 @@ test('installed plugin cells require positive evidence: absent, unreadable, miss
     ],
   } as unknown as typeof state.home;
 
-  await t.test('older installed copy lacking skill/agent/MCP draws dash not-in-copy (never disabled On switch or With plugin)', () => {
+  await t.test('older installed copy lacking skill/agent/MCP draws dash not-in-copy (never disabled On switch or On)', () => {
     state.home = home1;
     market.details.set('/markets/team\u0000ev-kit', { reading: false, value: detail });
     const p1 = renderPage({ ...b1, marketplaces: [sw1] }, sw1);
     assert.equal(!!findById(p1, 'pskill-0-ev-kit-v2-skill-copilot-cli'), false, 'absent skill in Copilot CLI never renders a pskill-* switch');
-    assert.deepEqual([textOf(cellOf(p1, 'skill:v2-skill', 'copilot-cli')), cellOf(p1, 'skill:v2-skill', 'copilot-cli').attrs['data-cell']], ['–', 'not-in-copy']);
-    assert.deepEqual([textOf(cellOf(p1, 'skill:v2-skill', 'claude-cli')), cellOf(p1, 'skill:v2-skill', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
-    assert.deepEqual([textOf(cellOf(p1, 'agent:v2-agent', 'claude-cli')), cellOf(p1, 'agent:v2-agent', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
-    assert.deepEqual([textOf(cellOf(p1, 'mcp:v2-mcp', 'claude-cli')), cellOf(p1, 'mcp:v2-mcp', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
+    assert.deepEqual([faceOf(cellOf(p1, 'skill:v2-skill', 'copilot-cli')), cellOf(p1, 'skill:v2-skill', 'copilot-cli').attrs['data-cell']], ['–', 'not-in-copy']);
+    assert.deepEqual([faceOf(cellOf(p1, 'skill:v2-skill', 'claude-cli')), cellOf(p1, 'skill:v2-skill', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
+    assert.deepEqual([faceOf(cellOf(p1, 'agent:v2-agent', 'claude-cli')), cellOf(p1, 'agent:v2-agent', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
+    assert.deepEqual([faceOf(cellOf(p1, 'mcp:v2-mcp', 'claude-cli')), cellOf(p1, 'mcp:v2-mcp', 'claude-cli').attrs['data-cell']], ['–', 'not-in-copy']);
   });
 
-  await t.test('individually switched-off Claude agent and Copilot MCP draw Off part switches while confirmed active items draw live switches or With plugin', () => {
+  await t.test('individually switched-off Claude agent and Copilot MCP draw Off part switches while confirmed active items draw live switches or On', () => {
     state.home = home1;
     market.details.set('/markets/team\u0000ev-kit', { reading: false, value: detail });
     const p1 = renderPage({ ...b1, marketplaces: [sw1] }, sw1);
@@ -2955,16 +2974,16 @@ test('installed plugin cells require positive evidence: absent, unreadable, miss
     assert.equal(findById(p1, 'ppart-0-ev-kit-mcp-kept-mcp-claude-cli')?.attrs['aria-checked'], 'true');
   });
 
-  await t.test('renamed Codex skill at matching path draws truthful static With plugin instead of broken row-name switch', () => {
+  await t.test('renamed Codex skill at matching path draws truthful static On instead of broken row-name switch', () => {
     state.home = home1;
     market.details.set('/markets/team\u0000ev-kit', { reading: false, value: detail });
     const p1 = renderPage({ ...b1, marketplaces: [sw1] }, sw1);
     assert.equal(!!findById(p1, 'pskill-0-ev-kit-pdf-reader-codex-cli'), false, 'renamed skill never draws broken row-name switch');
-    assert.deepEqual([textOf(cellOf(p1, 'skill:pdf', 'codex-cli')), cellOf(p1, 'skill:pdf', 'codex-cli').attrs['data-cell']], ['With plugin', 'with-plugin']);
-    assert.match(cellOf(p1, 'skill:pdf', 'codex-cli').attrs.title ?? '', /pdf-tool/);
+    assert.deepEqual([faceOf(cellOf(p1, 'skill:pdf', 'codex-cli')), cellOf(p1, 'skill:pdf', 'codex-cli').attrs['data-cell']], ['On', 'with-plugin']);
+    assert.match(cellCard(cellOf(p1, 'skill:pdf', 'codex-cli')), /pdf-tool/);
   });
 
-  await t.test('unreadable copy, missing files, conflicting install.off, and unobserved installs draw dash not-known (never With plugin)', () => {
+  await t.test('unreadable copy, missing files, conflicting install.off, and unobserved installs draw dash not-known (never On)', () => {
     state.home = {
       ...baseHome(allTools),
       pluginItems: [
@@ -2975,18 +2994,18 @@ test('installed plugin cells require positive evidence: absent, unreadable, miss
     } as unknown as typeof state.home;
     market.details.set('/markets/team\u0000ev-kit', { reading: false, value: detail });
     const p2 = renderPage({ ...b1, marketplaces: [sw1] }, sw1);
-    assert.deepEqual([textOf(cellOf(p2, 'mcp:kept-mcp', 'claude-cli')), cellOf(p2, 'mcp:kept-mcp', 'claude-cli').attrs['data-cell']], ['–', 'not-known']);
-    assert.match(cellOf(p2, 'mcp:kept-mcp', 'claude-cli').attrs.title ?? '', /copy can’t be read/);
-    assert.deepEqual([textOf(cellOf(p2, 'mcp:kept-mcp', 'copilot-cli')), cellOf(p2, 'mcp:kept-mcp', 'copilot-cli').attrs['data-cell']], ['–', 'not-known']);
-    assert.match(cellOf(p2, 'mcp:kept-mcp', 'copilot-cli').attrs.title ?? '', /installed files are missing/);
-    assert.deepEqual([textOf(cellOf(p2, 'mcp:kept-mcp', 'codex-cli')), cellOf(p2, 'mcp:kept-mcp', 'codex-cli').attrs['data-cell']], ['–', 'not-known']);
+    assert.deepEqual([faceOf(cellOf(p2, 'mcp:kept-mcp', 'claude-cli')), cellOf(p2, 'mcp:kept-mcp', 'claude-cli').attrs['data-cell']], ['–', 'not-known']);
+    assert.match(cellCard(cellOf(p2, 'mcp:kept-mcp', 'claude-cli')), /copy can’t be read/);
+    assert.deepEqual([faceOf(cellOf(p2, 'mcp:kept-mcp', 'copilot-cli')), cellOf(p2, 'mcp:kept-mcp', 'copilot-cli').attrs['data-cell']], ['–', 'not-known']);
+    assert.match(cellCard(cellOf(p2, 'mcp:kept-mcp', 'copilot-cli')), /installed files are missing/);
+    assert.deepEqual([faceOf(cellOf(p2, 'mcp:kept-mcp', 'codex-cli')), cellOf(p2, 'mcp:kept-mcp', 'codex-cli').attrs['data-cell']], ['–', 'not-known']);
 
     state.home = { ...baseHome(allTools), pluginItems: [] } as unknown as typeof state.home;
     market.details.set('/markets/team\u0000ev-kit', { reading: false, value: { ...detail, installed: undefined } });
     const pUnobs = renderPage({ ...b1, marketplaces: [sw1] }, sw1);
-    assert.deepEqual([textOf(cellOf(pUnobs, 'skill:old-skill', 'claude-cli')), cellOf(pUnobs, 'skill:old-skill', 'claude-cli').attrs['data-cell']], ['–', 'not-known']);
-    assert.deepEqual([textOf(cellOf(pUnobs, 'agent:kept-agent', 'claude-cli')), cellOf(pUnobs, 'agent:kept-agent', 'claude-cli').attrs['data-cell']], ['–', 'not-known']);
-    assert.deepEqual([textOf(cellOf(pUnobs, 'mcp:kept-mcp', 'claude-cli')), cellOf(pUnobs, 'mcp:kept-mcp', 'claude-cli').attrs['data-cell']], ['–', 'not-known']);
+    assert.deepEqual([faceOf(cellOf(pUnobs, 'skill:old-skill', 'claude-cli')), cellOf(pUnobs, 'skill:old-skill', 'claude-cli').attrs['data-cell']], ['–', 'not-known']);
+    assert.deepEqual([faceOf(cellOf(pUnobs, 'agent:kept-agent', 'claude-cli')), cellOf(pUnobs, 'agent:kept-agent', 'claude-cli').attrs['data-cell']], ['–', 'not-known']);
+    assert.deepEqual([faceOf(cellOf(pUnobs, 'mcp:kept-mcp', 'claude-cli')), cellOf(pUnobs, 'mcp:kept-mcp', 'claude-cli').attrs['data-cell']], ['–', 'not-known']);
   });
 
   await t.test('Anthropic Directory alias install resolves via bound id in pluginItems', () => {
@@ -3016,7 +3035,7 @@ test('installed plugin cells require positive evidence: absent, unreadable, miss
     assert.equal(findById(pd, 'ppart-0-ev-kit-agent-kept-agent-claude-cli')?.attrs['aria-checked'], 'false');
   });
 
-  await t.test('anotherWay off-plugin hold with no observed load draws quiet Plugin off instead of quiet Another way', () => {
+  await t.test('anotherWay off-plugin hold with no observed load draws quiet Off instead of quiet Another way', () => {
     market.details.set('/markets/team\u0000ev-kit', { reading: false, value: detail });
     state.home = {
       ...baseHome(allTools),
@@ -3034,16 +3053,16 @@ test('installed plugin cells require positive evidence: absent, unreadable, miss
     const bh = baseView(allTools, holdEntry);
     const swh = withSwitches(bh, holdEntry);
     const ph = renderPage({ ...bh, marketplaces: [swh] }, swh);
-    assert.deepEqual([textOf(cellOf(ph, 'skill:old-skill', 'pi-cli')), cellOf(ph, 'skill:old-skill', 'pi-cli').attrs['data-cell']], ['Plugin off', 'plugin-off']);
+    assert.deepEqual([faceOf(cellOf(ph, 'skill:old-skill', 'pi-cli')), cellOf(ph, 'skill:old-skill', 'pi-cli').attrs['data-cell']], ['Off', 'plugin-off']);
   });
 });
 
-test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clash strip, row-end reasons mark, unified file marks, partial box trim, and item-row Update naming', async t => {
+test('Plugin page renders full-width sticky .plugin-grid, 3 looks, a clash’s buttons on the row’s line, the row’s (i) only beside a greyed switch, unified file marks, partial box trim, and item-row Update naming', async t => {
   const allTools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
   const { updateButton } = await import('../src/pluginparts.ts');
   const { fileGroup, partIds } = await import('../src/pluginfiles.ts');
 
-  await t.test('single .plugin-grid above .plugin-columns, sticky .plugin-grid-head, 3 looks, zero padlocks, row-end reasons mark, and unified [file] marks on all 5 kinds', () => {
+  await t.test('single .plugin-grid above .plugin-columns, sticky .plugin-grid-head, 3 looks, zero padlocks, no (i) where every switch can be pressed, and unified [file] marks on all 5 kinds', () => {
     setup(allTools);
     const detail: PluginDetail = {
       skills: [{ name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' }],
@@ -3095,14 +3114,14 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     assert.equal(findById(page, 'plugin-agents-info'), undefined, 'no #plugin-agents-info');
     assert.deepEqual(findAll(grid!, n => n.tag === 'h4').map(textOf), ['Skills (1)', 'Agents (1)', 'MCP servers (1)']);
     assert.equal(findNode(grid!, n => n.className.includes('skill-switch-stuck')), undefined, 'zero .skill-switch-stuck');
-    assert.equal(findById(grid!, 'pskill-0-rel-release-notes-copilot-cli'), undefined, 'off plugin skill renders quiet Plugin off, not locked switch');
+    assert.equal(findById(grid!, 'pskill-0-rel-release-notes-copilot-cli'), undefined, 'off plugin skill renders quiet Off, not locked switch');
     const copSkill = findNode(findNode(grid!, n => n.attrs['data-key'] === 'skill:release-notes')!, n => n.attrs['data-tool'] === 'copilot-cli')!;
-    assert.deepEqual([textOf(copSkill), copSkill.attrs['data-cell']], ['Plugin off', 'plugin-off']);
+    assert.deepEqual([faceOf(copSkill), copSkill.attrs['data-cell']], ['Off', 'plugin-off']);
     const agyAgent = findNode(findNode(grid!, n => n.attrs['data-key'] === 'agent:release-reviewer')!, n => n.attrs['data-tool'] === 'antigravity-cli')!;
-    assert.deepEqual([textOf(agyAgent), agyAgent.attrs['data-cell']], ['–', 'not-supported']);
-    assert.equal(agyAgent.attrs.tabindex, undefined, 'static cells stay out of Tab');
+    assert.deepEqual([faceOf(agyAgent), agyAgent.attrs['data-cell']], ['–', 'not-supported']);
+    assert.equal(markOf(agyAgent)?.tag, 'button', 'a dash is a mark of its own, reached by Tab');
     const whyMark = findNode(findNode(grid!, n => n.attrs['data-key'] === 'skill:release-notes')!, n => n.className.split(/\s+/).includes('plugin-row-why'));
-    assert.ok(whyMark, 'row with non-live cells renders one row-end reasons mark');
+    assert.equal(whyMark, undefined, 'a row of words, dashes and switches that can be pressed has no (i)');
     assert.ok(findById(page, 'pfile-close-0-commands-cut-release-md'), 'Commands open with sticky close');
     assert.ok(findById(page, 'pfile-close-0-AGENTS-md'), 'Instructions open with sticky close');
     const mcpClose = findById(page, 'pfile-close-0-mcp-tracker');
@@ -3113,7 +3132,7 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     assert.equal(findNode(foldGroup, n => n.className.includes('plugin-file-mark')), undefined, 'inline fold keeps chevron instead of file mark');
   });
 
-  await t.test('row-line clash strip handles 1 tool, 2+ tools, and disabled state; partial box drops Untick tail; Update names its plan', () => {
+  await t.test('a clash’s buttons on the row’s line handle 2+ tools and the disabled state; partial box drops Untick tail; Update names its plan', () => {
     const tools: HarnessId[] = ['pi-cli', 'opencode-cli', 'antigravity-cli'];
     setup(tools);
     const link = 'plugin:clash-kit@team';
@@ -3156,10 +3175,10 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     const page = renderPage({ ...b, marketplaces: [sw] }, sw);
     const row = findNode(page, n => n.attrs['data-key'] === 'skill:tdd')!;
     const meta = findNode(row, n => n.className.split(/\s+/).includes('plugin-part-meta'))!;
-    assert.match(textOf(meta), /Pi and OpenCode have their own copies\. Each replaced copy is kept as a version\./);
-    assert.equal(textOf(findById(meta, 'pclash-0-clash-kit-pi-cli-skill-tdd')!), 'Use the plugin’s copy in Pi');
-    assert.equal(textOf(findById(meta, 'pclash-0-clash-kit-opencode-cli-skill-tdd')!), 'Use the plugin’s copy in OpenCode');
-    assert.equal(textOf(findNode(row, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'pi-cli')!), 'Own copy');
+    assert.doesNotMatch(textOf(meta), /kept as a version/, 'no sentence beside the buttons');
+    assert.equal(textOf(findById(meta, 'pclash-0-clash-kit-pi-cli-skill-tdd')!), 'Replace Pi’s copy with the plugin’s');
+    assert.equal(textOf(findById(meta, 'pclash-0-clash-kit-opencode-cli-skill-tdd')!), 'Replace OpenCode’s copy with the plugin’s');
+    assert.equal(faceOf(findNode(row, n => n.className.split(/\s+/).includes('item-cell-why') && n.attrs['data-tool'] === 'pi-cli')!), 'Yours');
     // Partial box omits Untick tail.
     const piBoxState = textOf(wholeCellOf(page, 'pi-cli'));
     assert.doesNotMatch(piBoxState, /Untick to turn its items off here/);
@@ -3176,7 +3195,7 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     assert.equal(roBtn.attrs.title, 'Preview only');
   });
 
-  await t.test('fallback Its items uses .plugin-grid with 3 looks, row-line clash strip (enabled & disabled), and row-end reasons mark', () => {
+  await t.test('fallback Its items uses .plugin-grid with 3 looks, a clash’s button on the row’s line (enabled & disabled), and the row’s (i) only beside a greyed switch', () => {
     const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
     setup(tools);
     const link = 'plugin:fb-kit@team';
@@ -3218,16 +3237,17 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, row-line clas
     const row = findNode(fb, n => n.attrs['data-key'] === 'agent:audit')!;
     const piCell = findNode(row, n => n.attrs['data-tool'] === 'pi-cli')!;
     const agyCell = findNode(row, n => n.attrs['data-tool'] === 'antigravity-cli')!;
-    assert.deepEqual([textOf(piCell), piCell.attrs['data-cell']], ['Own copy', 'own-copy']);
-    assert.deepEqual([textOf(agyCell), agyCell.attrs['data-cell']], ['–', 'not-supported']);
+    assert.deepEqual([faceOf(piCell), piCell.attrs['data-cell']], ['Yours', 'own-copy']);
+    assert.deepEqual([faceOf(agyCell), agyCell.attrs['data-cell']], ['–', 'not-supported']);
     const what = findNode(row, n => n.className.split(/\s+/).includes('plugin-outcome-what'))!;
     assert.ok(findById(what, 'pclash-0-fb-kit-pi-cli-agent-audit'), 'fallback clash button sits on row line in .plugin-outcome-what');
-    assert.match(textOf(what), /Pi has its own copy\. Using the plugin’s copy keeps Pi’s as a version\./);
-    assert.ok(findById(row, 'pwhy-item-0-fb-kit-agent-audit'), 'fallback row renders trailing row-end reasons mark');
+    assert.equal(textOf(what), 'Replace Pi’s copy with the plugin’s');
+    assert.equal(findById(row, 'pwhy-item-0-fb-kit-agent-audit'), undefined, 'no (i) where every switch can be pressed');
     const roPage = renderPage({ ...b, canWrite: false, reason: 'Preview only', marketplaces: [sw] }, sw);
     const roClash = findById(roPage, 'pclash-0-fb-kit-pi-cli-agent-audit')!;
     assert.ok('disabled' in roClash.attrs, 'disabled fallback clash button stays in strip');
     assert.equal(roClash.attrs.title, 'Preview only');
+    assert.deepEqual(cardLines(roPage, 'pwhy-item-0-fb-kit-agent-audit'), ['OpenCode: Preview only'], 'the greyed switch gets the row’s (i)');
   });
 });
 
@@ -3396,9 +3416,8 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
       const row = findNode(page, n => n.tag === 'li' && !!findById(n, toggleId))!;
       const cell = findNode(row, n => n.attrs['data-tool'] === 'copilot-cli')!;
       assert.equal(cell.attrs['data-cell'], 'not-known', `${toggleId} reports not-known when copy has two same-name skills`);
-      assert.equal(cell.attrs.title, 'Copilot CLI’s installed copy has more than one skill named “pdf-reader”.');
-      assert.match(textOf(findNode(row, n => n.className.split(/\s+/).includes('info-card'))!), /Copilot CLI’s installed copy has more than one skill named “pdf-reader”\./);
-      assert.doesNotMatch(textOf(findNode(row, n => n.className.split(/\s+/).includes('info-card'))!), /couldn’t be confirmed right now/);
+      assert.equal(cellCard(cell), 'Copilot CLI’s installed copy has more than one skill named “pdf-reader”.');
+      assert.doesNotMatch(cellCard(cell), /couldn’t be confirmed right now/);
     }
 
     // Two different tools holding the same installed-only name at distinct paths each get their switch once, on their own file's row.
@@ -3437,15 +3456,13 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     assert.ok(findById(v1Row, 'pskill-0-doc-kit-pdf-reader-copilot-cli'), 'Copilot CLI switch lands on v1 row with its file');
     const codexV1 = findNode(v1Row, n => n.attrs['data-tool'] === 'codex-cli')!;
     assert.equal(codexV1.attrs['data-cell'], 'not-in-copy');
-    assert.equal(codexV1.attrs.title, 'In Codex it sits in another folder.');
-    assert.match(textOf(findNode(v1Row, n => n.className.split(/\s+/).includes('info-card'))!), /Codex: sits in another folder\./);
-    assert.doesNotMatch(textOf(findNode(v1Row, n => n.className.split(/\s+/).includes('info-card'))!), /has no skill named|Codex: In Codex/);
+    assert.equal(cellCard(codexV1), 'In Codex it sits in another folder.');
+    assert.doesNotMatch(cellCard(codexV1), /has no skill named|Codex: In Codex/);
     assert.ok(findById(v2Row, 'pskill-0-doc-kit-pdf-reader-codex-cli'), 'Codex switch lands on v2 row with its file');
     const copilotV2 = findNode(v2Row, n => n.attrs['data-tool'] === 'copilot-cli')!;
     assert.equal(copilotV2.attrs['data-cell'], 'not-in-copy');
-    assert.equal(copilotV2.attrs.title, 'In Copilot CLI it sits in another folder.');
-    assert.match(textOf(findNode(v2Row, n => n.className.split(/\s+/).includes('info-card'))!), /Copilot CLI: sits in another folder\./);
-    assert.doesNotMatch(textOf(findNode(v2Row, n => n.className.split(/\s+/).includes('info-card'))!), /has no skill named|Copilot CLI: In Copilot CLI/);
+    assert.equal(cellCard(copilotV2), 'In Copilot CLI it sits in another folder.');
+    assert.doesNotMatch(cellCard(copilotV2), /has no skill named|Copilot CLI: In Copilot CLI/);
   });
 
   await t.test('installed copy with unparseable .mcp.json or unreadable skill/agent file names only the unread kind instead of absent or whole copy', async () => {
@@ -3506,18 +3523,18 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
         const mcpRow = findNode(page, n => n.tag === 'li' && n.attrs['data-key'] === 'mcp:relay')!;
         const mcpCell = cellOf(page, 'mcp:relay', 'claude-cli');
         assert.equal(mcpCell.attrs['data-cell'], 'not-known', 'unparseable .mcp.json reports not-known, never not-in-copy');
-        assert.equal(mcpCell.attrs.title, 'Claude Code’s installed copy of partial-kit: its MCP servers can’t be read.');
-        assert.match(textOf(findNode(mcpRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code: its installed MCP servers can’t be read\./);
-        assert.equal(cellOf(page, 'skill:good', 'claude-cli').attrs['data-cell'], 'with-plugin', 'readable skill stays With plugin');
+        assert.equal(cellCard(mcpCell), 'Claude Code’s installed copy of partial-kit: its MCP servers can’t be read.');
+        assert.equal(findNode(mcpRow, n => hasClass(n, 'plugin-row-why')), undefined, 'its reason is its cell’s card, not a row’s (i)');
+        assert.equal(cellOf(page, 'skill:good', 'claude-cli').attrs['data-cell'], 'with-plugin', 'readable skill stays On');
         if (withFsLock) {
           const lockedSkillRow = findNode(page, n => n.tag === 'li' && n.attrs['data-key'] === 'skill:locked')!;
           const lockedSkill = cellOf(page, 'skill:locked', 'claude-cli');
           const lockedAgent = cellOf(page, 'agent:locked-agent', 'claude-cli');
           assert.equal(lockedSkill.attrs['data-cell'], 'not-known', 'unreadable skill reports not-known, never not-in-copy');
-          assert.equal(lockedSkill.attrs.title, 'Claude Code’s installed copy of partial-kit: not all its skills could be read.');
-          assert.match(textOf(findNode(lockedSkillRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code: not all its installed skills could be read\./);
+          assert.equal(cellCard(lockedSkill), 'Claude Code’s installed copy of partial-kit: not all its skills could be read.');
+          assert.equal(findNode(lockedSkillRow, n => hasClass(n, 'plugin-row-why')), undefined, 'its reason is its cell’s card, not a row’s (i)');
           assert.equal(lockedAgent.attrs['data-cell'], 'not-known', 'unreadable agent reports not-known, never not-in-copy');
-          assert.equal(lockedAgent.attrs.title, 'Claude Code’s installed copy of partial-kit: its agents can’t be read.');
+          assert.equal(cellCard(lockedAgent), 'Claude Code’s installed copy of partial-kit: its agents can’t be read.');
         }
       };
 
@@ -3552,10 +3569,10 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const page = renderPage({ ...b, marketplaces: [sw] }, sw);
     const piCell = cellOf(page, 'skill:bad-skill', 'pi-cli');
     assert.equal(piCell.attrs['data-cell'], 'cannot');
-    assert.equal(piCell.attrs.title, 'Pi can’t take bad-skill: SKILL.md is larger than Central Knot reads.');
+    assert.equal(cellCard(piCell), 'Pi can’t take bad-skill: SKILL.md is larger than Central Knot reads.');
   });
 
-  await t.test('own active copy draws quiet Own copy, Items help describes dashes truthfully, and empty grid omits empty help card', () => {
+  await t.test('own active copy draws quiet Yours, Items help describes dashes truthfully, and empty grid omits empty help card', () => {
     setup(allTools);
     const detail: PluginDetail = {
       skills: [], commands: [],
@@ -3583,11 +3600,11 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const sw = withSwitches(b, entry, { on: true, except: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
     const page = renderPage({ ...b, marketplaces: [sw] }, sw);
     const piCell = cellOf(page, 'agent:sql-reviewer', 'pi-cli');
-    assert.deepEqual([textOf(piCell), piCell.attrs['data-cell']], ['Own copy', 'own-copy']);
+    assert.deepEqual([faceOf(piCell), piCell.attrs['data-cell']], ['Yours', 'own-copy']);
     const gridHelp = textOf(findById(page, 'plugin-grid-info-card')!);
     assert.doesNotMatch(gridHelp, /–:\s*not active here/);
-    assert.match(gridHelp, /Own copy: this tool has its own item of that name\./);
-    assert.match(gridHelp, /–:.*info mark/);
+    assert.match(gridHelp, /Yours: you keep your own item of that name in that tool\./);
+    assert.match(gridHelp, /–: hover or focus a dash for details\./);
 
     // With zero tool columns, Items grid renders without an empty Items (?) help button or card.
     setup([]);
@@ -3652,13 +3669,12 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const page = renderPage({ ...b, marketplaces: [sw] }, sw);
     const hasActive = (tool: HarnessId) => cellOf(page, 'skill:release-notes', tool).className.split(/\s+/).includes('skill-switch-active');
     assert.deepEqual(allTools.map(hasActive), [true, false, false, true, true, false],
-      'only active cells (With plugin, Own copy, ON switch) carry .skill-switch-active; dashes and OFF switches stay muted');
-    const rowNode = findNode(page, n => n.tag === 'li' && n.attrs['data-key'] === 'skill:release-notes')!;
-    const reasons = textOf(findNode(rowNode, n => n.className.split(/\s+/).includes('info-card'))!);
-    assert.match(reasons, /Claude Code: on with rel-kit\. No switch for a single skill here; its box under Whole plugin turns rel-kit off\./);
-    assert.match(reasons, /Copilot CLI: rel-kit is off\. Its box under Whole plugin turns the plugin on\./);
-    assert.match(reasons, /Pi has its own copy of release-notes, which stays as it is\./);
-    assert.doesNotMatch(reasons, /Claude Code: On in Claude Code|Codex:/);
+      'only active cells (On, Yours, ON switch) carry .skill-switch-active; dashes and OFF switches stay muted');
+    // Each word's reason is its own card, its tool named once; the row has no (i), every switch on it can be pressed.
+    assert.equal(cellCard(cellOf(page, 'skill:release-notes', 'claude-cli')), 'On in Claude Code with rel-kit. No switch for a single skill here; its box above turns rel-kit off.');
+    assert.equal(cellCard(cellOf(page, 'skill:release-notes', 'copilot-cli')), 'rel-kit is off in Copilot CLI. Its box above turns the plugin on.');
+    assert.equal(cellCard(cellOf(page, 'skill:release-notes', 'pi-cli')), 'Pi has its own copy of release-notes, which stays as it is.');
+    assert.equal(findAll(page, n => (n.attrs.id ?? '').startsWith('pwhy-row-')).length, 0);
     // Residual fallback Its items alongside matched unified items uses its residual help copy.
     assert.match(textOf(findById(page, 'plugin-items-info-card')!), /aren’t listed in its files below\.$/);
 
@@ -3818,11 +3834,11 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
       [undefined, 'In Copilot CLI (1.0.0) and Codex (1.0.0) this agent sits at another path. Update above brings it to 2.0.0 in Copilot CLI and Codex.']);
     const copCell = findNode(row2, n => n.attrs['data-tool'] === 'copilot-cli')!;
     assert.equal(copCell.attrs['data-cell'], 'with-plugin');
-    assert.equal(textOf(copCell), 'With plugin');
-    assert.match(copCell.attrs.title ?? '', /No switch for a single agent here;/);
+    assert.equal(faceOf(copCell), 'On');
+    assert.match(cellCard(copCell), /No switch for a single agent here;/);
     const codexCell = findNode(row2, n => n.attrs['data-tool'] === 'codex-cli')!;
     assert.equal(codexCell.attrs['data-cell'], 'ignored');
-    assert.equal(textOf(codexCell), '–');
+    assert.equal(faceOf(codexCell), '–');
     assert.doesNotMatch(textOf(page2), /Only in Copilot CLI|Only in Codex|couldn’t be confirmed right now/);
   });
 
@@ -3862,13 +3878,11 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     assert.equal(findById(oldRow, 'ppart-0-review-kit-agent-reviewer-claude-cli')?.attrs['aria-checked'], 'true');
     const copOnOld = findNode(oldRow, n => n.attrs['data-tool'] === 'copilot-cli')!;
     assert.equal(copOnOld.attrs['data-cell'], 'not-in-copy');
-    assert.equal(copOnOld.attrs.title, 'In Copilot CLI it sits at another path.');
-    assert.match(textOf(findNode(oldRow, n => n.className.split(/\s+/).includes('info-card'))!), /Copilot CLI: sits at another path\./);
+    assert.equal(cellCard(copOnOld), 'In Copilot CLI it sits at another path.');
     assert.equal(findNode(newRow, n => n.attrs['data-tool'] === 'copilot-cli')!.attrs['data-cell'], 'with-plugin');
     const claudeOnNew = findNode(newRow, n => n.attrs['data-tool'] === 'claude-cli')!;
     assert.equal(claudeOnNew.attrs['data-cell'], 'not-in-copy');
-    assert.equal(claudeOnNew.attrs.title, 'In Claude Code it sits at another path.');
-    assert.match(textOf(findNode(newRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code: sits at another path\./);
+    assert.equal(cellCard(claudeOnNew), 'In Claude Code it sits at another path.');
 
     // Duplicate installed agents named reviewer in Claude Code beside listing agents/reviewer.md.
     const dupDetail: PluginDetail = {
@@ -3906,7 +3920,7 @@ test('Plugin page cell evidence, unreadable offers, own-copy display, and empty 
     const listingRow = findNode(pageDup, n => n.tag === 'li' && !!findById(n, 'pfile-0-agents-reviewer-md'))!;
     const dupCell = findNode(listingRow, n => n.attrs['data-tool'] === 'claude-cli')!;
     assert.equal(dupCell.attrs['data-cell'], 'not-known');
-    assert.equal(dupCell.attrs.title, 'Claude Code’s installed copy has more than one agent named “reviewer”.');
+    assert.equal(cellCard(dupCell), 'Claude Code’s installed copy has more than one agent named “reviewer”.');
     assert.match(textOf(findNode(listingRow, n => n.className.split(/\s+/).includes('info-card'))!), /Claude Code’s installed copy has more than one agent named “reviewer”\./);
   });
 });
@@ -4376,10 +4390,10 @@ test('Update-waiting unified rows leave their waiting to Update waiting after th
     assert.ok(findById(residualPanel, 'file-close-skills-residual-gone'), 'residual fallback panel keeps its own close button');
     dom.dispatch('keydown', { key: 'Escape', defaultPrevented: false });
 
-    // CSS assertions: Open in the Library in the page's link colour (.inline-link's; no colour of its own, none on hover or focus)
-    // + wrapping track-constrained row buttons (Use the plugin’s copy).
+    // CSS assertions: Open in the Library (in an opened row's reader head) in the page's link colour (.inline-link's; no colour of its
+    // own, none on hover or focus) + wrapping track-constrained row buttons (Replace <Tool>’s copy with the plugin’s).
     const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
-    const linkRules = [...css.matchAll(/([^{}]*\.plugin-part-actions\s*>\s*\.plugin-part-link[^{}]*)\{([^}]*)\}/g)].map(([, selector, body]) => [selector!.trim(), body!.trim()]);
+    const linkRules = [...css.matchAll(/([^{}]*\.plugin-file-sticky-controls\s*>\s*\.plugin-part-link[^{}]*)\{([^}]*)\}/g)].map(([, selector, body]) => [selector!.trim(), body!.trim()]);
     assert.deepEqual(linkRules.filter(([, body]) => /(^|;|\s)color:/.test(body!)), [], 'Open in the Library takes .inline-link’s colour');
     assert.ok(linkRules.some(([selector, body]) => /:focus-visible/.test(selector!) && /text-decoration:\s*underline/.test(body!)), 'keyboard focus underlines it');
     assert.match(css, /\.plugin-part-actions\s*>\s*\.btn\s*\{[^}]*white-space:\s*normal/);
@@ -4498,8 +4512,8 @@ test('Plugin page renders a not-known dash (no live switch) for an On plugin-lin
   assert.equal(findById(page, 'pitem-0-trio-pi-cli-skill-draft'), undefined, 'unreadable linked tool renders no live switch');
   const cell = findNode(page, n => n.attrs['data-tool'] === 'pi-cli' && n.attrs['data-cell'] === 'not-known')!;
   assert.ok(cell, 'unreadable linked tool renders a not-known dash cell');
-  assert.equal(textOf(cell), '–');
-  assert.equal(cell.attrs.title, reason);
+  assert.equal(faceOf(cell), '–');
+  assert.equal(cellCard(cell), reason);
 });
 
 test('Plugin page live part switch clicks setPluginPart with bound Anthropic Directory target, keeps whole box on, and Undo restores it', async () => {
@@ -4575,7 +4589,7 @@ test('Plugin page live part switch clicks setPluginPart with bound Anthropic Dir
   }
 });
 
-test('Plugin page renders muted Plugin off cells without .skill-switch-active and updates Items (?) help without dash note', () => {
+test('Plugin page renders muted Off cells without .skill-switch-active and updates Items (?) help without dash note', () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
   setup(tools);
   state.home = {
@@ -4599,11 +4613,11 @@ test('Plugin page renders muted Plugin off cells without .skill-switch-active an
   const page = renderPage({ ...base, marketplaces: [sw] }, sw);
   const cell = findNode(page, n => n.attrs['data-tool'] === 'claude-cli' && n.attrs['data-cell'] === 'plugin-off')!;
   assert.ok(cell, 'renders data-cell="plugin-off"');
-  assert.equal(textOf(cell), 'Plugin off');
-  assert.ok(cell.className.split(/\s+/).includes('item-cell-muted'), 'Plugin off carries .item-cell-muted');
-  assert.equal(cell.className.split(/\s+/).includes('skill-switch-active'), false, 'Plugin off never carries .skill-switch-active');
+  assert.equal(faceOf(cell), 'Off');
+  assert.ok(cell.className.split(/\s+/).includes('item-cell-muted'), 'Off carries .item-cell-muted');
+  assert.equal(cell.className.split(/\s+/).includes('skill-switch-active'), false, 'Off never carries .skill-switch-active');
   const card = textOf(findById(page, 'plugin-grid-info-card')!);
-  assert.match(card, /Plugin off: a plugin that provides this item is turned off in this tool\./);
+  assert.match(card, /On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here\./);
   assert.doesNotMatch(card, /–: hover a dash/);
 });
 
@@ -5025,11 +5039,12 @@ test('the grid’s head that holds the row carries Jump to, the jumps and the ke
       for (let at: FakeNode | undefined = group; at; at = at.parent) assert.notEqual(at.attrs?.['aria-hidden'], 'true', 'a group’s words are not hidden from a screen reader');
     }
     assert.ok(findNode(head, el => hasClass(el, 'skill-switches') && el.attrs['aria-hidden'] === 'true'), 'the tool names under them stay as they were');
-    assert.equal(textOf(key), '', 'with jumps beside it, the key is its (?) alone');
+    assert.ok(findNode(left, el => hasClass(el, 'plugin-head-key') && !!findById(el, 'plugin-grid-info')), 'with jumps beside it, the key sits inside .plugin-head-key separated from the last jump');
+    assert.equal(textOf(key), 'Key', 'with jumps beside it, the key labels itself Key beside (?)');
     // A page with one section: no jumps, and the key says its words.
     const { view: sv, entry: se } = sprintBrief();
-    const lone = findById(renderPage(sv, se), 'plugin-grid-info')!;
-    assert.deepEqual([textOf(lone), lone.attrs['aria-label']], ['What the marks mean', 'About what the marks mean']);
+    const lonePage = renderPage(sv, se), lone = findById(lonePage, 'plugin-grid-info')!;
+    assert.deepEqual([textOf(lone), lone.attrs['aria-label'], findNode(lonePage, el => hasClass(el, 'plugin-head-key'))], ['What the marks mean', 'About what the marks mean', undefined]);
     // A home whose tools all take plugins: no group line.
     const three = releaseHelper(undefined, undefined, ['claude-cli', 'copilot-cli', 'codex-cli']);
     assert.equal(findNode(renderPage(three.view, three.entry), el => hasClass(el, 'plugin-head-group')), undefined);
@@ -5275,10 +5290,14 @@ test('the residual Its items grid takes the row when it is the first grid and ha
   assert.ok(findById(wholeCellOf(partial, 'claude-cli')!, 'puninstall-0-doc-kit-claude-cli'), 'and its Uninstall…');
 });
 
-test('his own name in Pi gets Use the plugin’s in the strip under the row, led by Pi, and what that keeps is said once', () => {
+test('his own name with no row in the grid gets its take in the strip under the row, naming the tool where a local copy is confirmed; what a take keeps is on its hover', () => {
   const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
   setup(tools);
-  const own = (name: string) => ({ name, kind: 'skill' as const, key: name });
+  state.home = { ...state.home!, skills: { ...state.home!.skills, items: [
+    { key: 'audit-check', name: 'audit-check', description: '', copies: { 'pi-cli': { hash: 'h1' }, 'opencode-cli': { hash: 'h1' } }, on: true, except: [], cannot: {}, edited: [] },
+    { key: 'lint-check', name: 'lint-check', description: '', copies: { 'pi-cli': { hash: 'h2' } }, on: true, except: [], cannot: {}, edited: [] },
+  ] as unknown as NonNullable<typeof state.home>['skills']['items'] } };
+  const own = (name: string) => ({ name, kind: 'skill' as const, key: name, hasCopy: true as const });
   const entry: MarketplaceView = {
     source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
     plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }],
@@ -5291,10 +5310,10 @@ test('his own name in Pi gets Use the plugin’s in the strip under the row, led
   const kids = gridChildren(findNode(page, el => hasClass(el, 'plugin-grid'))!);
   assert.equal(kids.indexOf(strip), kids.indexOf(wholeRowOf(page)!) + 1, 'the strip sits right under the row');
   const lines = findAll(strip, el => hasClass(el, 'plugin-whole-yours'));
-  assert.deepEqual(lines.map(line => textOf(line).split(':')[0]), ['Pi', 'Pi', 'OpenCode']);
-  assert.ok(findById(strip, 'ptake-0-audit-kit-pi-cli-skill-audit-check'));
-  assert.ok(findById(strip, 'ptake-0-audit-kit-opencode-cli-skill-audit-check'));
-  assert.equal(textOf(strip).split('Using the plugin’s keeps yours as a version, and your other tools keep their copies.').length - 1, 1, 'said once');
+  assert.deepEqual(lines.map(line => [line.attrs['data-tool'], textOf(line).split(',')[0]]), [['pi-cli', 'In Pi'], ['pi-cli', 'In Pi'], ['opencode-cli', 'In OpenCode']]);
+  assert.equal(textOf(findById(strip, 'ptake-0-audit-kit-pi-cli-skill-audit-check')), 'Replace yours with the plugin’s audit-check');
+  assert.equal(textOf(findById(strip, 'ptake-0-audit-kit-opencode-cli-skill-audit-check')), 'Replace yours with the plugin’s audit-check');
+  assert.doesNotMatch(textOf(strip), /Using the plugin’s keeps/, 'no sentence for what a take keeps: each button’s hover says it');
   assert.equal(findNode(wholeRowOf(page)!, el => hasClass(el, 'plugin-whole-yours')), undefined, 'not in a cell');
 });
 
@@ -5642,4 +5661,379 @@ test('Update waiting says what the page’s Update does to each copy: brings a b
   const saidOlder = (id: string) => { const row = rowNamed(older, id); return [waitsOf(row)?.attrs.title, differsOf(row) ? textOf(differsOf(row)) : undefined]; };
   assert.deepEqual(saidOlder('pfile-0-skills-codex-extra'), [undefined, 'Only in Codex (0.4.1)']);
   assert.deepEqual(saidOlder('pfile-0-skills-old-one'), ['Only in Claude Code (0.4.1). Update above removes it from Claude Code.', undefined], 'Claude Code reads the listing’s way: its absence is known');
+});
+
+// ---------- The plugin page's cells and rows: a cell's word is its own mark, a name of his is said once ----------
+
+const PUZZLE_PATH = 'M15.39 4.39';
+const gridRowOf = (page: FakeNode, row: string) => findNode(page, el => el.tag === 'li' && (el.attrs['data-key'] === row || el.children.some(child => (child as FakeNode | undefined)?.attrs?.id === row)))!;
+/** A grid row's cell in one tool, the row named by its `kind:key` or its file's toggle id. */
+const rowCellOf = (page: FakeNode, row: string, tool: HarnessId) => findNode(gridRowOf(page, row), el => hasClass(el, 'skill-switch') && el.attrs['data-tool'] === tool)!;
+/** release-helper with Claude Code's 0.4.1 read: its skill on there with the plugin, its agent's own switch there; its parts offered alone elsewhere. */
+function releaseHelperRead(view = releaseHelper()) {
+  (state.home as unknown as { pluginItems: unknown[] }).pluginItems = [{ tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', version: '0.4.1', listed: true,
+    items: [{ kind: 'skill', name: 'release-notes', path: 'skills/release-notes', description: '' }, { kind: 'agent', name: 'release-reviewer', keyName: 'release-reviewer', description: '' }] }];
+  const detail = (market.details.get('/markets/team\u0000release-helper') as { value: PluginDetail }).value;
+  detail.offeredItems = [{ kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' }, { kind: 'agent', path: 'agents/release-reviewer.md', key: 'release-reviewer', name: 'release-reviewer' }];
+  return view;
+}
+
+test('a cell’s word is a mark of its own: On beside the plugin mark, or a dash, reached by hover, focus and click, its card the cell’s reason', () => {
+  const { view, entry } = releaseHelperRead();
+  const page = renderPage(view, entry);
+  const on = rowCellOf(page, 'pfile-0-skills-release-notes', 'claude-cli'), onMark = markOf(on)!;
+  assert.deepEqual([on.attrs['data-cell'], on.attrs['data-tool-label'], on.attrs.title, on.attrs['aria-label']], ['with-plugin', 'Claude Code', undefined, undefined], 'the slot keeps its data, no title or name of its own');
+  assert.equal(onMark.attrs.id, 'pcellwhy-0-release-helper-skill-0-skills-release-notes-claude-cli');
+  assert.equal(textOf(onMark), 'On');
+  assert.ok(String((findNode(onMark, el => el.tag === 'svg') as { innerHTML?: string } | undefined)?.innerHTML ?? '').includes(PUZZLE_PATH), 'the Library’s plugin mark before On');
+  assert.equal(onMark.attrs['aria-label'], 'About release-notes in Claude Code: On');
+  assert.equal(cellCard(on), 'On in Claude Code with release-helper. No switch for a single skill here; its box above turns release-helper off.');
+  const dash = rowCellOf(page, 'pfile-0-agents-release-reviewer-md', 'antigravity-cli'), dashMark = markOf(dash)!;
+  assert.deepEqual([textOf(dashMark), dashMark.attrs['aria-label'], cellCard(dash)], ['–', 'About release-reviewer in Antigravity', 'Antigravity takes no agents.']);
+  assert.equal(findNode(dashMark, el => el.tag === 'svg'), undefined, 'a dash has no plugin mark');
+  assert.deepEqual([dash.attrs.title, dash.attrs['aria-label']], [undefined, undefined]);
+  // An unreadable-copy dash also avoids asserting absence in its accessible name while keeping its card specific.
+  (state.home as unknown as { pluginItems: unknown[] }).pluginItems = [{ tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', version: '0.4.1', listed: true, problem: 'Unreadable', items: [] }];
+  const unreadPage = renderPage(view, entry);
+  const unreadDash = rowCellOf(unreadPage, 'pfile-0-skills-release-notes', 'claude-cli'), unreadMark = markOf(unreadDash)!;
+  assert.deepEqual([textOf(unreadMark), unreadMark.attrs['aria-label']], ['–', 'About release-notes in Claude Code']);
+  assert.match(cellCard(unreadDash), /can’t be read\./);
+  // A switch stays a switch: its cell holds no mark.
+  assert.equal(markOf(rowCellOf(page, 'pfile-0-agents-release-reviewer-md', 'claude-cli')), undefined);
+});
+
+test('a row’s (i) only beside a switch that can’t be pressed: none on release-helper as it opens; on a preview home, greyed switches sharing one reason group onto one line', () => {
+  const { view, entry } = releaseHelperRead();
+  const rowWhys = (page: FakeNode) => findAll(page, el => /^pwhy-(row|item)-/.test(el.attrs.id ?? ''));
+  assert.deepEqual(rowWhys(renderPage(view, entry)), [], 'no (i) at any item row’s end');
+  const preview = renderPage({ ...view, canWrite: false, reason: PREVIEW_ONLY }, entry);
+  const notesWhy = rowWhys(preview).find(el => (el.attrs.id ?? '').includes('release-notes'))!;
+  assert.ok(notesWhy, 'release-notes’ greyed switches get the row’s (i)');
+  const lines = cardLines(preview, notesWhy.attrs.id!);
+  assert.deepEqual(lines, [`Copilot CLI, Codex, Pi, OpenCode and Antigravity: ${PREVIEW_ONLY}`], 'tools sharing one disabled reason group onto one line; Claude Code’s On is its own card');
+});
+
+/** audit-kit after its Pi tick met his own audit-check: a part row for it, a name of his in Pi and OpenCode (OpenCode's take held); `localInPi` sets `YourName.hasCopy` and `homeHasInPi` (default `localInPi`) controls `state.home`'s copy snapshot. */
+function auditKitYours(withFiles = true, localInPi = true, homeHasInPi = localInPi) {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  setup(tools);
+  state.home = { ...state.home!, skills: { ...state.home!.skills, items: [
+    { key: 'audit-check', name: 'audit-check', description: '', copies: homeHasInPi ? { 'pi-cli': { hash: 'h-own' } } : { 'claude-cli': { hash: 'h-own' } }, on: true, except: homeHasInPi ? [] : ['pi-cli'], cannot: {}, edited: [] },
+    { key: 'lint-check', name: 'lint-check', description: '', copies: homeHasInPi ? { 'pi-cli': { hash: 'h-lint' } } : { 'claude-cli': { hash: 'h-lint' } }, on: true, except: homeHasInPi ? [] : ['pi-cli'], cannot: {}, edited: [] },
+  ] as unknown as NonNullable<typeof state.home>['skills']['items'] } };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'audit-kit', version: '1.0.0', description: 'Audit.', folder: 'plugins/audit-kit' }],
+    states: { 'audit-kit': {} },
+    items: {
+      'audit-kit': {
+        onNames: {},
+        lines: [{ kind: 'skill', key: 'audit-check', name: 'audit-check', state: 'not-brought', why: 'you keep your own' }],
+        on: { 'pi-cli': 0, 'opencode-cli': 0 }, of: { 'pi-cli': 1, 'opencode-cli': 1 },
+        yours: {
+          'pi-cli': [{ kind: 'skill', key: 'audit-check', name: 'audit-check', ...(localInPi ? { hasCopy: true as const } : {}) }],
+          'opencode-cli': [{ kind: 'skill', key: 'audit-check', name: 'audit-check', held: { why: 'OpenCode reads yours from another folder.' } }],
+        },
+      },
+    },
+  };
+  if (withFiles) {
+    market.details.set('/markets/team\u0000audit-kit', { reading: false, value: {
+      skills: [{ name: 'audit-check', description: 'Checks PRs.', text: '# Audit', path: 'skills/audit-check' }],
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+      offeredItems: [{ kind: 'skill', path: 'skills/audit-check', key: 'audit-check', name: 'audit-check' }],
+    } as unknown as PluginDetail });
+  }
+  const base = baseView(tools, entry), sw = withSwitches(base, entry, { on: true, except: ['claude-cli'] });
+  return { view: { ...base, marketplaces: [sw] } as PluginsView, entry: sw };
+}
+const TAKE_SAID = (tool: string) => `Puts the plugin’s audit-check in ${tool} in place of yours. Yours is kept as a version, your other tools keep theirs, and Undo gives yours back.`;
+const TAKE_SAID_LIB = (tool: string) => `Puts the plugin’s audit-check in ${tool}. Your Library copy is kept as a version, your other tools keep theirs, and Undo gives yours back.`;
+
+test('a name of his with a row is said on that row: Replace yours in Pi with the plugin’s when Pi holds a local copy, deduplicated reason in its cell’s card, nothing in the strip', async () => {
+  const { view, entry } = auditKitYours(true, true);
+  const page = renderPage(view, entry);
+  const row = findNode(page, el => el.attrs['data-key'] === 'skill:audit-check')!;
+  const take = findById(findNode(row, el => hasClass(el, 'plugin-part-meta'))!, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
+  assert.ok(take, 'the take is on audit-check’s line');
+  assert.deepEqual([textOf(take), take.attrs.title, take.attrs['aria-description'], take.attrs['aria-label']],
+    ['Replace yours in Pi with the plugin’s', TAKE_SAID('Pi'), TAKE_SAID('Pi'), 'Replace yours in Pi with the plugin’s audit-check']);
+  assert.equal(take.attrs['aria-label']?.includes(textOf(take)), true, 'accessible name contains visible button label verbatim');
+  assert.equal(findById(page, 'ptake-0-audit-kit-opencode-cli-skill-audit-check'), undefined, 'OpenCode’s take can’t land there: no button');
+  assert.equal(cellCard(rowCellOf(page, 'skill:audit-check', 'pi-cli')), 'audit-check: you keep your own skill by that name, not the plugin’s.', 'Pi’s cell card states it once without repeating Not brought in');
+  assert.equal(cellCard(rowCellOf(page, 'skill:audit-check', 'opencode-cli')), 'audit-check: you keep your own skill by that name, not the plugin’s. OpenCode reads yours from another folder.', 'and OpenCode’s states it once with why the take is held');
+  const strip = findNode(page, el => hasClass(el, 'plugin-whole-strip'));
+  assert.equal(findNode(strip, el => hasClass(el, 'plugin-whole-yours')), undefined, 'no line for it in the strip');
+  assert.doesNotMatch(textOf(page), /Using the plugin’s keeps yours/);
+  const calls: unknown[][] = [];
+  api.takePluginItem = async (...args: unknown[]) => { calls.push(args); return { done: [] }; };
+  api.plugins = async () => null;
+  api.look = async () => state.home;
+  setRenderer(() => {});
+  try {
+    take.click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(calls.map(args => [args[1], args[2], args[3]]), [['audit-kit', { kind: 'skill', key: 'audit-check' }, 'pi-cli']], 'usePlugins for Pi and that name');
+  } finally {
+    delete api.takePluginItem;
+  }
+});
+
+test('a name of his with no row (or a fallback Its items row with no cells) stays in the strip: confirmed local copy uses Replace yours; the same content says so, with no button', () => {
+  const { view, entry } = auditKitYours(false, true);
+  const items = entry.items!['audit-kit']!;
+  items.yours!['pi-cli'] = [...items.yours!['pi-cli']!, { kind: 'skill', key: 'lint-check', name: 'lint-check', hasCopy: true, same: true }];
+  const page = renderPage(view, entry);
+  const fallbackRow = findNode(findNode(page, el => hasClass(el, 'plugin-items-section'))!, el => el.attrs['data-key'] === 'skill:audit-check')!;
+  assert.ok(fallbackRow, 'audit-check is a fallback Its items row');
+  assert.equal(findNode(fallbackRow, el => hasClass(el, 'skill-switches')), undefined, 'the fallback row has no tool cells, so its take stays in the strip');
+  const lines = findAll(findNode(page, el => hasClass(el, 'plugin-whole-strip'))!, el => hasClass(el, 'plugin-whole-yours'));
+  assert.deepEqual(lines.map(textOf), [
+    'In Pi, you keep your own audit-check.Replace yours with the plugin’s audit-check',
+    'In Pi, lint-check is the same as yours, so yours stays.',
+    'OpenCode: audit-check: you keep your own skill by that name, not the plugin’s. OpenCode reads yours from another folder.',
+  ]);
+  const take = findById(page, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
+  assert.deepEqual([take.attrs.title, take.attrs['aria-description']], [TAKE_SAID('Pi'), TAKE_SAID('Pi')]);
+  assert.doesNotMatch(textOf(page), /Using the plugin’s keeps yours/, 'each button’s hover says what a take keeps');
+});
+
+test('a name of his kept in the Library only (no local copy in Pi) avoids claiming replacement on both its row and the strip', () => {
+  const rowCase = auditKitYours(true, false);
+  const rowPage = renderPage(rowCase.view, rowCase.entry);
+  const rowTake = findById(rowPage, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
+  assert.deepEqual([textOf(rowTake), rowTake.attrs.title, rowTake.attrs['aria-description'], rowTake.attrs['aria-label']],
+    ['Use the plugin’s copy in Pi', TAKE_SAID_LIB('Pi'), TAKE_SAID_LIB('Pi'), 'Use the plugin’s copy in Pi: audit-check']);
+  assert.equal(rowTake.attrs['aria-label']?.includes(textOf(rowTake)), true, 'accessible name contains visible button label verbatim');
+  assert.equal(cellCard(rowCellOf(rowPage, 'skill:audit-check', 'pi-cli')), 'audit-check: you keep your own skill by that name, not the plugin’s.');
+  const stripCase = auditKitYours(false, false);
+  stripCase.entry.items!['audit-kit']!.yours!['pi-cli'] = [...stripCase.entry.items!['audit-kit']!.yours!['pi-cli']!, { kind: 'skill', key: 'lint-check', name: 'lint-check', same: true }];
+  const stripPage = renderPage(stripCase.view, stripCase.entry);
+  const lines = findAll(findNode(stripPage, el => hasClass(el, 'plugin-whole-strip'))!, el => hasClass(el, 'plugin-whole-yours'));
+  assert.deepEqual(lines.map(textOf), [
+    'In the Library, you keep your own audit-check.Use the plugin’s audit-check in Pi',
+    'In the Library, lint-check is the same as yours, so yours stays.',
+    'OpenCode: audit-check: you keep your own skill by that name, not the plugin’s. OpenCode reads yours from another folder.',
+  ]);
+  const stripTake = findById(stripPage, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
+  assert.deepEqual([stripTake.attrs.title, stripTake.attrs['aria-description']], [TAKE_SAID_LIB('Pi'), TAKE_SAID_LIB('Pi')]);
+});
+
+test('take wording and strip lines follow YourName.hasCopy when app.home disagrees', () => {
+  // Fresh marketplace read sees a local copy in Pi (hasCopy: true) while app.home still has none.
+  const localRow = auditKitYours(true, true, false);
+  const localRowTake = findById(renderPage(localRow.view, localRow.entry), 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
+  assert.deepEqual([textOf(localRowTake), localRowTake.attrs.title, localRowTake.attrs['aria-description'], localRowTake.attrs['aria-label']],
+    ['Replace yours in Pi with the plugin’s', TAKE_SAID('Pi'), TAKE_SAID('Pi'), 'Replace yours in Pi with the plugin’s audit-check']);
+  const localStrip = auditKitYours(false, true, false);
+  localStrip.entry.items!['audit-kit']!.yours!['pi-cli'] = [...localStrip.entry.items!['audit-kit']!.yours!['pi-cli']!, { kind: 'skill', key: 'lint-check', name: 'lint-check', hasCopy: true, same: true }];
+  const localStripPage = renderPage(localStrip.view, localStrip.entry);
+  assert.deepEqual(findAll(findNode(localStripPage, el => hasClass(el, 'plugin-whole-strip'))!, el => hasClass(el, 'plugin-whole-yours')).map(textOf), [
+    'In Pi, you keep your own audit-check.Replace yours with the plugin’s audit-check',
+    'In Pi, lint-check is the same as yours, so yours stays.',
+    'OpenCode: audit-check: you keep your own skill by that name, not the plugin’s. OpenCode reads yours from another folder.',
+  ]);
+  assert.equal(findById(localStripPage, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!.attrs.title, TAKE_SAID('Pi'));
+
+  // Fresh marketplace read sees no local copy in Pi (hasCopy omitted) while app.home still carries a stale copy.
+  const libRow = auditKitYours(true, false, true);
+  const libRowTake = findById(renderPage(libRow.view, libRow.entry), 'ptake-0-audit-kit-pi-cli-skill-audit-check')!;
+  assert.deepEqual([textOf(libRowTake), libRowTake.attrs.title, libRowTake.attrs['aria-description'], libRowTake.attrs['aria-label']],
+    ['Use the plugin’s copy in Pi', TAKE_SAID_LIB('Pi'), TAKE_SAID_LIB('Pi'), 'Use the plugin’s copy in Pi: audit-check']);
+  assert.equal(libRowTake.attrs['aria-label']?.includes(textOf(libRowTake)), true, 'accessible name contains visible button label verbatim');
+  const libStrip = auditKitYours(false, false, true);
+  libStrip.entry.items!['audit-kit']!.yours!['pi-cli'] = [...libStrip.entry.items!['audit-kit']!.yours!['pi-cli']!, { kind: 'skill', key: 'lint-check', name: 'lint-check', same: true }];
+  const libStripPage = renderPage(libStrip.view, libStrip.entry);
+  assert.deepEqual(findAll(findNode(libStripPage, el => hasClass(el, 'plugin-whole-strip'))!, el => hasClass(el, 'plugin-whole-yours')).map(textOf), [
+    'In the Library, you keep your own audit-check.Use the plugin’s audit-check in Pi',
+    'In the Library, lint-check is the same as yours, so yours stays.',
+    'OpenCode: audit-check: you keep your own skill by that name, not the plugin’s. OpenCode reads yours from another folder.',
+  ]);
+  assert.equal(findById(libStripPage, 'ptake-0-audit-kit-pi-cli-skill-audit-check')!.attrs.title, TAKE_SAID_LIB('Pi'));
+});
+
+test('a clash row comes down to its buttons: Replace Pi’s copy with the plugin’s, one per tool, no sentence on its line; the same on a fallback row', () => {
+  const tools: HarnessId[] = ['pi-cli', 'opencode-cli', 'antigravity-cli'];
+  const draw = (clashTools: HarnessId[], canWrite = true) => {
+    setup(tools);
+    const link = 'plugin:clash-kit@team';
+    const item = { key: 'tdd', name: 'tdd', on: true, hash: 'h1', except: ['pi-cli', 'opencode-cli'], applied: { 'antigravity-cli': 'h1' }, own: {}, versions: [{ hash: 'h1', at: '2026-01-01T00:00:00Z', from: { how: 'source', link } }], source: link };
+    state.home = { ...baseHome(tools), skills: { tools, notices: [], library: { tdd: item }, gate: { state: 'open' },
+      items: [{ key: 'tdd', name: 'tdd', copies: { 'pi-cli': { hash: 'h-pi' }, 'opencode-cli': { hash: 'h-oc' }, 'antigravity-cli': { hash: 'h1' } }, paths: {}, cannot: {}, fromSource: { link },
+        plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['pi-cli', 'opencode-cli'], current: ['antigravity-cli'] } }] } } as unknown as typeof state.home;
+    const entry: MarketplaceView = {
+      source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'clash-kit', version: '1.0.0', description: 'Clash.', folder: 'plugins/clash-kit' }],
+      states: { 'clash-kit': {} },
+      items: { 'clash-kit': { onNames: {}, on: { 'antigravity-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
+        lines: [{ kind: 'skill', key: 'tdd', name: 'tdd', state: 'linked', on: true, except: ['pi-cli', 'opencode-cli'] }],
+        clashes: clashTools.map(tool => ({ tool, kind: 'skill' as const, key: 'tdd', name: 'tdd', clash: 'own' as const })) } },
+    };
+    market.details.set('/markets/team\u0000clash-kit', { reading: false, value: {
+      skills: [{ name: 'tdd', description: 'TDD.', text: '# TDD', path: 'skills/tdd' }],
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+      offeredItems: [{ kind: 'skill', path: 'skills/tdd', key: 'tdd', name: 'tdd' }],
+    } as unknown as PluginDetail });
+    const b = baseView(tools, entry), sw = withSwitches(b, entry, { on: true, except: [] });
+    return renderPage({ ...b, canWrite, marketplaces: [sw] }, sw);
+  };
+  const lineOf = (page: FakeNode) => findNode(findNode(page, el => el.attrs['data-key'] === 'skill:tdd')!, el => hasClass(el, 'plugin-part-meta'))!;
+  const two = draw(['pi-cli', 'opencode-cli']);
+  assert.equal(textOf(lineOf(two)), 'Replace Pi’s copy with the plugin’s·Replace OpenCode’s copy with the plugin’s', 'its buttons alone');
+  assert.equal(findAll(lineOf(two), el => hasClass(el, 'meta-dot')).length, 1, 'row actions reuse dotted (.meta-dot)');
+  const pi = findById(two, 'pclash-0-clash-kit-pi-cli-skill-tdd')!;
+  assert.deepEqual([pi.attrs.title, pi.attrs['aria-description'], pi.attrs['aria-label']],
+    ['Replaces Pi’s tdd; Pi’s copy is kept as a version, and Undo puts it back.', 'Replaces Pi’s tdd; Pi’s copy is kept as a version, and Undo puts it back.', 'Replace Pi’s copy with the plugin’s tdd']);
+  const one = draw(['pi-cli']);
+  assert.equal(textOf(lineOf(one)), 'Replace Pi’s copy with the plugin’s', 'one clash names its tool too');
+  assert.match(cellCard(rowCellOf(one, 'skill:tdd', 'pi-cli')), /^Pi has its own copy of tdd\. The button on this row replaces it with the plugin’s\.$/, 'its cell’s card points at the button by what it does');
+  // A fallback Its items row: the same button, no sentence.
+  const tools2: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  setup(tools2);
+  const link = 'plugin:fb-kit@team';
+  state.home = { ...baseHome(tools2), readId: 3, agents: { tools: tools2, notices: [], gate: { state: 'open' },
+    library: { audit: { key: 'audit', name: 'audit', hash: 'h1', on: true, except: ['pi-cli'], applied: { 'opencode-cli': 'h1' }, source: 'plug-fb', versions: [{ hash: 'h1', at: '2026-12-01T00:00:00Z' }] } },
+    items: [{ key: 'audit', name: 'audit', copies: { 'pi-cli': { hash: 'own-pi', at: 1 }, 'opencode-cli': { hash: 'h1', at: 1 } }, paths: {}, cannot: {}, fromSource: { link, label: 'fb-kit' },
+      plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['pi-cli'], current: ['opencode-cli'] } }] } } as unknown as typeof state.home;
+  const fbEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'fb-kit', version: '1.0.0', description: 'Fallback.', folder: 'plugins/fb-kit' }],
+    states: { 'fb-kit': {} },
+    items: { 'fb-kit': { onNames: {}, on: { 'opencode-cli': 1 }, of: { 'pi-cli': 1, 'opencode-cli': 1 },
+      lines: [{ kind: 'agent', key: 'audit', name: 'audit', state: 'linked', on: true, except: ['pi-cli'] }],
+      clashes: [{ tool: 'pi-cli', kind: 'agent', key: 'audit', name: 'audit', clash: 'own' }] } },
+  };
+  market.details.set('/markets/team\u0000fb-kit', { reading: false, value: null });
+  const fbBase = baseView(tools2, fbEntry), fbSw = withSwitches(fbBase, fbEntry, { on: true, except: ['claude-cli', 'antigravity-cli'] });
+  const fb = renderPage({ ...fbBase, marketplaces: [fbSw] }, fbSw);
+  const what = findNode(findNode(fb, el => el.attrs['data-key'] === 'agent:audit')!, el => hasClass(el, 'plugin-outcome-what'))!;
+  assert.equal(textOf(what), 'Replace Pi’s copy with the plugin’s');
+  assert.ok(findById(what, 'pclash-0-fb-kit-pi-cli-agent-audit'));
+});
+
+test('Open in the Library is in the reader’s head, not on the row: its click opens the Library at the item; a fallback row’s name still does', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  const fromPlugin = { link: 'plugin:kit@team', label: 'plugin kit', removed: false };
+  state.home = { ...baseHome(tools), readId: 4, skills: { tools, notices: [], gate: { state: 'open' },
+    items: ['notes', 'gone'].map(key => ({ key, name: key, copies: {}, paths: {}, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] } })),
+    library: Object.fromEntries(['notes', 'gone'].map(key => [key, { key, name: key, hash: `h-${key}`, on: true, except: ['pi-cli'], applied: {}, source: 'plugin-kit', versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }] }])) } } as unknown as typeof state.home;
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'kit', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit' }],
+    states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+    items: { kit: { onNames: {}, on: {}, of: { 'pi-cli': 2 }, ready: true, lines: [
+      { kind: 'skill', key: 'notes', name: 'notes', state: 'linked', on: true, except: ['pi-cli'] },
+      { kind: 'skill', key: 'gone', name: 'gone', state: 'removed' },
+    ] } },
+  };
+  market.details.set('/markets/team\u0000kit', { reading: false, value: {
+    skills: [{ name: 'notes', description: 'Notes.', text: '# Notes', path: 'skills/notes' }],
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    offeredItems: [{ kind: 'skill', path: 'skills/notes', key: 'notes', name: 'notes' }],
+  } as unknown as PluginDetail });
+  const base = baseView(tools, entry), sw = withSwitches(base, entry, { on: true, except: ['pi-cli'] });
+  const shut = renderPage({ ...base, marketplaces: [sw] }, sw);
+  const row = (page: FakeNode) => findNode(page, el => el.attrs['data-key'] === 'skill:notes')!;
+  assert.equal(findNode(row(shut), el => hasClass(el, 'plugin-part-link')), undefined, 'no Open in the Library on the row');
+  assert.equal(findById(shut, 'pfile-library-0-skills-notes'), undefined, 'nor anywhere while its file is shut');
+  market.opened.add('/markets/team\u0000kit\u0000skills\u0000skills/notes');
+  const open = renderPage({ ...base, marketplaces: [sw] }, sw);
+  const head = findNode(row(open), el => hasClass(el, 'plugin-file-sticky'))!;
+  const link = findById(head, 'pfile-library-0-skills-notes')!;
+  assert.deepEqual([textOf(link), link.attrs.title, link.attrs['aria-label']], ['Open in the Library', 'Open notes in the Library', 'Open notes in the Library']);
+  const controls = findNode(head, el => hasClass(el, 'plugin-file-sticky-controls'))!;
+  const copy = findById(head, 'pfile-copy-0-skills-notes');
+  assert.ok(ascending(inOrder(controls, [link, copy])), 'before the copy chooser');
+  assert.equal(findNode(findNode(row(open), el => hasClass(el, 'plugin-part-meta')), el => hasClass(el, 'plugin-part-link')), undefined, 'still none on the row’s line');
+  link.click();
+  assert.deepEqual([state.page, state.libraryKind], ['library', 'skills'], 'the same click: the Library at notes');
+  // Independent of the copy chooser: a placed line without a Library file mark still draws Open in the Library in its reader's head.
+  state.home = { ...state.home!, skills: { ...state.home!.skills, items: [], library: {} } };
+  const noChooser = renderPage({ ...base, marketplaces: [sw] }, sw);
+  const noChooserHead = findNode(row(noChooser), el => hasClass(el, 'plugin-file-sticky'))!;
+  assert.equal(findById(noChooserHead, 'pfile-copy-0-skills-notes'), undefined, 'no copy chooser when no Library file mark');
+  assert.equal(textOf(findById(noChooserHead, 'pfile-library-0-skills-notes')!), 'Open in the Library', 'Open in the Library still drawn in the reader’s head');
+  // A fallback Its items row keeps its name as the way to the Library.
+  const fallbackName = findNode(findNode(open, el => el.attrs['data-key'] === 'skill:gone'), el => hasClass(el, 'plugin-part-link'));
+  assert.ok(fallbackName, 'a fallback row’s name still opens the Library');
+});
+
+test('Open in the Library link id does not collide with a sibling skill named <name>-library, keeping close focus restoration on the second skill trigger', () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  setup(tools);
+  const fromPlugin = { link: 'plugin:kit@team', label: 'plugin kit', removed: false };
+  const keys = ['notes', 'notes-library'];
+  state.home = { ...baseHome(tools), readId: 5, skills: { tools, notices: [], gate: { state: 'open' },
+    items: keys.map(key => ({ key, name: key, copies: {}, paths: {}, cannot: {}, fromSource: fromPlugin, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] } })),
+    library: Object.fromEntries(keys.map(key => [key, { key, name: key, hash: `h-${key}`, on: true, except: ['pi-cli'], applied: {}, source: 'plugin-kit', versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }] }])) } } as unknown as typeof state.home;
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'kit', version: '1.0.0', description: 'Kit.', folder: 'plugins/kit' }],
+    states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+    items: { kit: { onNames: {}, on: {}, of: { 'pi-cli': 2 }, lines: keys.map(key => ({ kind: 'skill' as const, key, name: key, state: 'linked' as const, on: true, except: ['pi-cli'] })) } },
+  };
+  market.details.set('/markets/team\u0000kit', { reading: false, value: {
+    skills: keys.map(key => ({ name: key, description: `${key} desc.`, text: `# ${key}`, path: `skills/${key}` })),
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true,
+    offeredItems: keys.map(key => ({ kind: 'skill', path: `skills/${key}`, key, name: key })),
+  } as unknown as PluginDetail });
+  const base = baseView(tools, entry), sw = withSwitches(base, entry, { on: true, except: ['pi-cli'] });
+  const view = { ...base, marketplaces: [sw] };
+  market.opened.add('/markets/team\u0000kit\u0000skills\u0000skills/notes');
+  market.opened.add('/markets/team\u0000kit\u0000skills\u0000skills/notes-library');
+  setRenderer(() => { renderPage(view, sw); });
+  try {
+    const bothOpen = renderPage(view, sw);
+    const ids = findAll(bothOpen, el => typeof el.attrs.id === 'string').map(el => el.attrs.id as string);
+    assert.equal(new Set(ids).size, ids.length, `all element ids stay unique: ${ids.filter((id, i) => ids.indexOf(id) !== i).join(', ')}`);
+    assert.ok(findById(bothOpen, 'pfile-library-0-skills-notes'), 'first skill Library link uses pfile-library- prefix');
+    assert.ok(findById(bothOpen, 'pfile-library-0-skills-notes-library'), 'second skill Library link uses pfile-library- prefix');
+    findById(bothOpen, 'pfile-close-0-skills-notes-library')!.click();
+    const afterClose = renderedRoot!;
+    const secondTrigger = findAll(afterClose, el => hasClass(el, 'plugin-file-toggle')).find(el => el.attrs.id === 'pfile-0-skills-notes-library')!;
+    const firstLibLink = findById(afterClose, 'pfile-library-0-skills-notes');
+    assert.equal(secondTrigger.focused, 1, 'closing notes-library restores focus to notes-library’s trigger, not notes’ Library link');
+    assert.equal(firstLibLink?.focused ?? 0, 0, 'notes’ Library link does not steal focus');
+  } finally {
+    setRenderer(() => {});
+  }
+});
+
+test('an instructions-only plugin installed nowhere says why there is nothing to install under its description and shortens its heading; one installed keeps its row, strip line and full heading', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+  const draw = (states: MarketplaceView['states'][string]) => {
+    setup(tools);
+    const entry: MarketplaceView = {
+      source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+      plugins: [{ name: 'style-notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/style-notes', onlyInstructions: true }],
+      states: { 'style-notes': states },
+    };
+    market.details.set('/markets/team\u0000style-notes', { reading: false, value: { skills: [], commands: [], agents: [], instructions: [{ name: 'CLAUDE.md', description: '', text: 'Rules.', path: 'CLAUDE.md' }], onlyInstructions: true, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true } });
+    const base = baseView(tools, entry), sw = withSwitches(base, entry);
+    return renderPage({ ...base, marketplaces: [sw] }, sw);
+  };
+  const nowhere = draw({});
+  const header = findNode(nowhere, el => el.tag === 'header')!;
+  const about = findNode(header, el => hasClass(el, 'plugin-about'))!, why = findById(header, 'plugin-nothing-to-install')!;
+  assert.equal(textOf(why), 'Nothing to install: no tool reads these files by itself.');
+  assert.ok(ascending(inOrder(header, [about, why])), 'under its description');
+  assert.equal(textOf(findById(nowhere, 'plugin-sec-instructions')), 'Instruction files (1)', 'drops the repeated clause beneath #plugin-nothing-to-install');
+  const installed = draw({ 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } });
+  assert.ok(wholeRowOf(installed), 'a row where it is installed');
+  assert.equal(textOf(findById(installed, 'plugin-only-instructions')), 'No tool reads these files by itself.');
+  assert.equal(findById(installed, 'plugin-nothing-to-install'), undefined, 'no second sentence');
+  assert.equal(textOf(findById(installed, 'plugin-sec-instructions')), 'Instruction files (1), not read by themselves', 'keeps the clause when #plugin-nothing-to-install is not shown');
+});
+
+test('descriptions by width, focus rings, and key divider: compact 1-line clamp, bounded doc summary, unoverlapping file-toggle focus ring, and separated grid key', () => {
+  const compact = cssBlock('@container style(--compact: 1)', '.plugin-grid .item-cell-why');
+  assert.match(compact, /li\.with-end:not\(\.open\)\s*>\s*\.plugin-file-toggle\s*>\s*\.plugin-part-body\s*>\s*\.plugin-part-what\s*\{[^}]*-webkit-line-clamp:\s*1/, 'one line at the compact width, a closed row only');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.plugin-part-what\s*\{[^}]*-webkit-line-clamp:\s*2/, 'two lines elsewhere (and when a document row opens, keeping the sticky reader bar in view)');
+  assert.match(css, /\.plugin-parts\s+li\.open:not\(\.plugin-file-doc\)\s+\.plugin-part-what\s*\{[^}]*-webkit-line-clamp:\s*unset/, 'non-document rows unclamp whole when opened');
+  const markRule = css.match(/\.info-mark\.item-cell-mark\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.doesNotMatch(markRule, /cursor:\s*default/, 'interactive cell mark inherits pointer cursor from .info-mark');
+  assert.match(css, /\.plugin-file-toggle:focus-visible\s*\{[^}]*outline-offset:\s*2px/, 'file-toggle focus ring stays clear of row text');
+  assert.match(css, /\.plugin-head-key\s*\{[^}]*border-left:/, 'grid key beside jump links is separated by a subtle hairline');
 });

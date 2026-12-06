@@ -2,7 +2,7 @@
 // stands, what each harness's mark says, when its switch asks which copy, and the click each control sends.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FOLDED_VERSIONS, PLUGIN_FOLLOWS, TOOL_STATE_WORDS, addLabel, asksWhichCopy, copiesDiffer, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, pluginToolsCard, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, tabToolSwitch, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
+import { FOLDED_VERSIONS, PLUGIN_FOLLOWS, TOOL_STATE_WORDS, addLabel, asksWhichCopy, copiesDiffer, drawsLibrarySwitch, waitsForSync, canAdd, fromSourceWords, inHarnessDoes, isObservedOpenCodeReader, pluginToolsCard, rowClicks, foldVersions, harnessIs, loadsFrom, madeFrom, placeOf, libraryWords, ruleSays, sentences, showsPlaceTag, statusLine, stillIn, stillReadWords, switchLabel, switchedOffWords, tabToolSwitch, toolSwitch, versionChange, versionOrigin, type LibraryRow } from '../src/libraryrow.ts';
 import { readAgainst, wordDiff } from '../src/diff.ts';
 import { newItem, plan, takeInAnswer, type Copies, type FoundKey, type LibraryItem } from '../src/library.ts';
 import { anyOn, kindSource } from '../src/itemrow.ts';
@@ -252,7 +252,7 @@ test('The status line drops the bold On summary, keeps Off without an Off · pre
 test('The switch says what a click does: off everywhere, or on everywhere; a found agent’s Add says it takes it in, or asks which copy', () => {
   assert.equal(switchLabel(...withItem({ 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' }, item()), tools), 'reviewer: on. Click to take it out of every tool; Central Knot keeps it.');
   assert.equal(switchLabel(...withItem({ 'codex-cli': 'x' }, item({ on: false, applied: {} })), tools), 'reviewer: off, in Central Knot and Codex. Click to put it in each tool that can take it; Codex has a copy of its own, which is kept as versions first.');
-  assert.equal(addLabel(row({ 'claude-cli': 'a' }), undefined, tools), 'Add reviewer to Central Knot and put it in every tool.');
+  assert.equal(addLabel(row({ 'claude-cli': 'a' }), undefined, tools), 'Not in Central Knot · in Claude Code. Add reviewer to Central Knot and put it in every tool.');
   assert.equal(addLabel(row({ 'claude-cli': 'a', 'codex-cli': 'x' }), undefined, tools, 'closed'), 'Choose copy of reviewer: its copies differ. Click to choose which one Central Knot takes in.');
   assert.equal(addLabel(row({ 'claude-cli': 'a', 'codex-cli': 'x' }), undefined, tools, 'open'), 'Choose copy of reviewer: its copies differ. Click to close the question.');
   // The two tools it is in have their copies (a copy missing where Central Knot put one was deleted by hand: no tool loads it there).
@@ -642,17 +642,17 @@ test('Opened-row tool lines (detailLine) drop standing filler while closed-row m
   assert.deepEqual(skills.detailLine(row({ 'claude-cli': 'b', 'copilot-cli': 'b' }, {}, out), out, 'codex-cli', 'Codex'), []);
   assert.equal(skills.harnessLine(row({ 'claude-cli': 'b', 'copilot-cli': 'b' }, {}, out), out, 'codex-cli', 'Codex'),
     'Kept out of this tool. Central Knot keeps its folder for when you turn it on here.');
-  // Off row (ordinary and plugin-sourced): Kept out where in except, blank otherwise; readBy names readers before the click on ordinary Off rows only (never plugin-sourced or On rows).
+  // Off row: ordinary Off row drops Kept out from the middle (its Off switch hover carries "kept out"); plugin-sourced Off row (no switch) keeps Kept out; readBy names readers before the click on ordinary Off rows only.
   const offTwo = item({ on: false, except: ['codex-cli', 'pi-cli'], applied: {} });
   const plainOff = row({}, {}, offTwo);
-  assert.deepEqual(skills.detailLine(plainOff, offTwo, 'codex-cli', 'Codex'), [{ text: 'Kept out' }]);
+  assert.deepEqual(skills.detailLine(plainOff, offTwo, 'codex-cli', 'Codex'), []);
   assert.deepEqual(skills.detailLine(plainOff, offTwo, 'claude-cli', 'Claude Code'), []);
   const offWithReader = row({}, { readBy: { 'claude-cli': ['opencode-cli'] } }, offTwo);
   assert.deepEqual(skills.detailLine(offWithReader, offTwo, 'claude-cli', 'Claude Code'), [{ text: 'If on, OpenCode reads it too' }]);
   assert.deepEqual(skills.detailLine(offWithReader, offTwo, 'opencode-cli', 'OpenCode'), []);
   const offClaudeOut = item({ on: false, except: ['claude-cli'], applied: {} });
   assert.deepEqual(skills.detailLine(row({}, { readBy: { 'claude-cli': ['opencode-cli'] } }, offClaudeOut), offClaudeOut, 'claude-cli', 'Claude Code'),
-    [{ text: 'Kept out' }, { text: 'If on, OpenCode reads it too' }]);
+    [{ text: 'If on, OpenCode reads it too' }]);
   assert.deepEqual(skills.detailLine(row({}, { readBy: { 'claude-cli': ['opencode-cli', 'pi-cli'] } }, offTwo), offTwo, 'claude-cli', 'Claude Code'),
     [{ text: 'If on, OpenCode and Pi read it too' }]);
   assert.deepEqual(skills.detailLine(row(all, { readBy: { 'claude-cli': ['opencode-cli'] } }, onItem), onItem, 'claude-cli', 'Claude Code'), []);
@@ -662,24 +662,41 @@ test('Opened-row tool lines (detailLine) drop standing filler while closed-row m
   assert.deepEqual(skills.detailLine(pluginOff, offTwo, 'pi-cli', 'Pi'), [{ text: 'Kept out' }]);
   assert.deepEqual(skills.detailLine(pluginOff, offTwo, 'claude-cli', 'Claude Code'), []);
   assert.equal(skills.harnessLine(pluginOff, offTwo, 'pi-cli', 'Pi'), 'No copy while it is off.');
-  // Found row with no copy keeps its line; a tool waiting on another's folder reads readBy (not the sentence text).
-  assert.deepEqual(skills.detailLine(row({ 'claude-cli': 'a' }), undefined, 'codex-cli', 'Codex'), [{ text: 'No copy. Adding it puts it here.' }]);
+  // Found row with no copy omits middle filler (closed-row harnessLine keeps it); a tool waiting on another's folder reads readBy (not the sentence text).
+  assert.deepEqual(skills.detailLine(row({ 'claude-cli': 'a' }), undefined, 'codex-cli', 'Codex'), []);
+  assert.equal(skills.harnessLine(row({ 'claude-cli': 'a' }), undefined, 'codex-cli', 'Codex'), 'No copy. Adding it puts it here.');
   assert.deepEqual(skills.detailLine(row({ 'codex-cli': 'a' }, { anotherWay: { 'opencode-cli': 'Any wording.' }, readBy: { 'claude-cli': ['opencode-cli'] } }), undefined, 'opencode-cli', 'OpenCode'),
     [{ text: 'Gets it from Claude Code’s skills folder once it is on there.' }]);
-  // Reads another tool's folder (skills.ts anotherWay -> readsFrom): short label with T1.10 card; kept-out another-way, link, shared folder, and non-CK copy stay whole.
+  // Active folder reader moves behind Via <ShortTool> in quietState (omitted from detailLine when switch place renders; kept in detailLine only when no switch place renders); closed-row harnessLine stays whole.
   const opencodeReads = row({ 'claude-cli': 'b' }, {
     anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
     readsFrom: { 'opencode-cli': 'claude-cli' },
   }, onItem);
-  assert.deepEqual(skills.detailLine(opencodeReads, onItem, 'opencode-cli', 'OpenCode'), [{
-    text: 'Reads Claude Code’s copy',
+  assert.deepEqual(skills.detailLine(opencodeReads, onItem, 'opencode-cli', 'OpenCode'), []);
+  assert.deepEqual(skills.quietState(opencodeReads, onItem, 'opencode-cli', 'OpenCode'), {
+    kind: 'via', from: 'claude-cli', word: 'Via Claude',
     card: 'OpenCode reads this skill from Claude Code’s folder; Central Knot writes nothing to OpenCode meanwhile.',
-  }]);
+  });
   assert.equal(skills.harnessLine(opencodeReads, onItem, 'opencode-cli', 'OpenCode'),
     'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder. Nothing of Central Knot’s goes there while it does.');
-  // Kept out, yet reading Claude Code's copy: the same short label, kept-out card uses wayPhrase (no "another way" for folder readers).
+  // Kept out, yet reading Claude Code's copy: where observed (`loads`), no switch renders so Via Claude stands in the switch's place with the kept-out card and detailLine is empty (kept in detailLine only if switch place is suppressed or a switch renders).
   const opencodeKeptOut = item({ except: ['opencode-cli'], applied: { 'claude-cli': 'b' } });
+  const opencodeObserved = row({ 'claude-cli': 'b' }, {
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': { folder: 'notes', name: 'notes', skillFile: '/home/.claude/skills/notes/SKILL.md', in: 'claude-cli', switchedOff: false } },
+  }, onItem);
   assert.deepEqual(skills.detailLine(opencodeReads, opencodeKeptOut, 'opencode-cli', 'OpenCode'), [{
+    text: 'Reads Claude Code’s copy',
+    card: 'Kept out of this tool, but OpenCode reads Claude Code’s copy. Keeping it out stops only a folder of Central Knot’s here.',
+  }]);
+  assert.equal(skills.quietState(opencodeReads, opencodeKeptOut, 'opencode-cli', 'OpenCode'), undefined);
+  assert.deepEqual(skills.detailLine(opencodeObserved, opencodeKeptOut, 'opencode-cli', 'OpenCode'), []);
+  assert.deepEqual(skills.quietState(opencodeObserved, opencodeKeptOut, 'opencode-cli', 'OpenCode'), {
+    kind: 'via', from: 'claude-cli', word: 'Via Claude',
+    card: 'Kept out of this tool, but OpenCode reads Claude Code’s copy. Keeping it out stops only a folder of Central Knot’s here.',
+  });
+  assert.deepEqual(skills.detailLine(opencodeObserved, opencodeKeptOut, 'opencode-cli', 'OpenCode', [], false, false), [{
     text: 'Reads Claude Code’s copy',
     card: 'Kept out of this tool, but OpenCode reads Claude Code’s copy. Keeping it out stops only a folder of Central Knot’s here.',
   }]);
@@ -692,21 +709,33 @@ test('Opened-row tool lines (detailLine) drop standing filler while closed-row m
   const codexSharedOut = item({ except: ['codex-cli'], applied: { 'claude-cli': 'b' } });
   assert.equal(skills.harnessLine(row({}, { anotherWay: { 'codex-cli': 'Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s.' } }, codexSharedOut), codexSharedOut, 'codex-cli', 'Codex'),
     'Kept out of this tool, but Codex has it another way. Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s. Keeping it out stops only a folder of Central Knot’s here.');
-  assert.deepEqual(skills.detailLine(row(all, { readsFrom: { 'opencode-cli': 'claude-cli' } }, onItem), onItem, 'claude-cli', 'Claude Code'), [{ text: 'OpenCode reads this copy too' }]);
+  assert.deepEqual(skills.detailLine(row(all, { readsFrom: { 'opencode-cli': 'claude-cli' } }, onItem), onItem, 'claude-cli', 'Claude Code'), [{
+    text: 'Also read by OpenCode',
+    card: 'OpenCode reads Claude Code’s copy. Turning it off here gives OpenCode its own copy, so OpenCode keeps it.',
+    readers: ['opencode-cli'],
+  }]);
   const twoRead = row(all, { readsFrom: { 'opencode-cli': 'claude-cli', 'pi-cli': 'claude-cli' } }, onItem);
-  assert.deepEqual(skills.detailLine(twoRead, onItem, 'claude-cli', 'Claude Code'), [{ text: 'Pi and OpenCode read this copy too' }]);
+  assert.deepEqual(skills.detailLine(twoRead, onItem, 'claude-cli', 'Claude Code'), [{
+    text: 'Also read by Pi and OpenCode',
+    card: 'Pi and OpenCode read Claude Code’s copy. Turning it off here gives Pi and OpenCode their own copies, so they keep it.',
+    readers: ['pi-cli', 'opencode-cli'],
+  }]);
   const notCkCopy = row({}, { anotherWay: { 'opencode-cli': 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s.' } }, onItem);
-  assert.deepEqual(skills.detailLine(notCkCopy, onItem, 'opencode-cli', 'OpenCode'), [{
-    text: 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s. Nothing of Central Knot’s goes there while it does.',
-  }]);
+  assert.deepEqual(skills.detailLine(notCkCopy, onItem, 'opencode-cli', 'OpenCode'), []);
+  assert.deepEqual(skills.quietState(notCkCopy, onItem, 'opencode-cli', 'OpenCode'), {
+    kind: 'another-way', word: 'Another way',
+    card: 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s. Nothing of Central Knot’s goes there while it does.',
+  });
   const sharedWay = row({}, { anotherWay: { 'codex-cli': 'Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s.' } }, onItem);
-  assert.deepEqual(skills.detailLine(sharedWay, onItem, 'codex-cli', 'Codex'), [{
-    text: 'Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s. Nothing of Central Knot’s goes there while it does.',
-  }]);
+  assert.deepEqual(skills.detailLine(sharedWay, onItem, 'codex-cli', 'Codex'), []);
+  assert.deepEqual(skills.quietState(sharedWay, onItem, 'codex-cli', 'Codex'), {
+    kind: 'another-way', word: 'Another way',
+    card: 'Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s. Nothing of Central Knot’s goes there while it does.',
+  });
   // Own switch & own settings kept; closed mark keeps whole own-switch sentence.
   assert.match(servers.harnessLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI'),
     /It is switched off in Copilot CLI’s own settings: Copilot CLI doesn’t start it\. Central Knot leaves that switch as it is/);
-  // Kept-whole states: own-copy, gets-it, edited, deleted-by-hand, leaving, cannot, unseen, both-ways; current with anotherWay stays blank.
+  // Shortened middle states: own-copy (with ownCopy mark flag), waits states (clock + Waits for sync), unseen behind Can't read; current with anotherWay stays blank.
   const bothWays: LibraryRow = {
     key: 'notes',
     hashes: { 'claude-cli': 'b', 'opencode-cli': 'x' },
@@ -714,34 +743,39 @@ test('Opened-row tool lines (detailLine) drop standing filler while closed-row m
     readsFrom: { 'opencode-cli': 'claude-cli' },
     plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['opencode-cli'], current: ['claude-cli'] },
   };
-  // A copy of its own beside the way it has it too: the short label, and both behind its (?).
+  // A copy of its own beside the way it has it too: short Own copy label + ownCopy mark flag, and both behind its (?).
   assert.deepEqual(skills.detailLine(bothWays, onItem, 'opencode-cli', 'OpenCode'), [{
-    text: 'Has a copy of its own', card: skills.harnessLine(bothWays, onItem, 'opencode-cli', 'OpenCode'),
+    text: 'Own copy', card: skills.harnessLine(bothWays, onItem, 'opencode-cli', 'OpenCode'), ownCopy: true,
   }]);
   assert.match(skills.detailLine(bothWays, onItem, 'opencode-cli', 'OpenCode')[0]!.card!, /^OpenCode reads Claude Code’s copy.* has it both ways\.$/);
   const currentWithOther: LibraryRow = { key: 'notes', hashes: all, anotherWay: { 'claude-cli': 'Extra note.' }, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: ['claude-cli'] } };
   assert.deepEqual(skills.detailLine(currentWithOther, onItem, 'claude-cli', 'Claude Code'), []);
-  // A copy of its own: the short label, why it is left alone behind its (?); the closed row's mark keeps the whole sentence.
+  // A copy of its own: short Own copy + ownCopy mark flag, why it is left alone behind its (?); the closed row's mark keeps the whole sentence.
   const ownCopyItem = item({ on: false, applied: {} }), keptFirst = 'before it is written over, a copy Central Knot doesn’t have yet is kept as a version.';
   assert.deepEqual(skills.detailLine(row({ 'codex-cli': 'x' }, {}, ownCopyItem), ownCopyItem, 'codex-cli', 'Codex'), [
-    { text: 'Has a copy of its own', card: `It is left alone while the skill is off; ${keptFirst}` },
+    { text: 'Own copy', card: `It is left alone while the skill is off; ${keptFirst}`, ownCopy: true },
   ]);
   assert.equal(skills.harnessLine(row({ 'codex-cli': 'x' }, {}, ownCopyItem), ownCopyItem, 'codex-cli', 'Codex'), `Has a copy of its own. It is left alone while the skill is off; ${keptFirst}`);
   const keptOut = item({ except: ['codex-cli'], applied: { 'claude-cli': 'b', 'copilot-cli': 'b' } }), theirs = row({ 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'x' }, {}, keptOut);
-  assert.deepEqual(agents.detailLine(theirs, keptOut, 'codex-cli', 'Codex'), [{ text: 'Has a copy of its own', card: `It is left alone while this tool is kept out; ${keptFirst}` }]);
+  assert.deepEqual(agents.detailLine(theirs, keptOut, 'codex-cli', 'Codex'), [{ text: 'Own copy', card: `It is left alone while this tool is kept out; ${keptFirst}`, ownCopy: true }]);
   // A server's own settings in that tool join the same card, not lost beside it.
   assert.deepEqual(servers.detailLine(theirs, keptOut, 'codex-cli', 'Codex', ['timeout']), [
-    { text: 'Has a copy of its own', card: `It is left alone while this tool is kept out; ${keptFirst} Codex keeps its own “timeout” setting.` },
+    { text: 'Own copy', card: `It is left alone while this tool is kept out; ${keptFirst} Codex keeps its own “timeout” setting.`, ownCopy: true },
   ]);
   const waiting = { 'claude-cli': 'b', 'copilot-cli': 'c', 'codex-cli': 'b' };
   for (const [tool, where] of [['claude-cli', 'Claude Code'], ['copilot-cli', 'Copilot CLI']] as const) {
-    assert.deepEqual(agents.detailLine(row(waiting, {}, onItem), onItem, tool, where), [{ text: agents.harnessLine(row(waiting, {}, onItem), onItem, tool, where) }]);
+    assert.deepEqual(agents.detailLine(row(waiting, {}, onItem), onItem, tool, where), [{ text: 'Waits for sync', icon: 'clock', card: agents.harnessLine(row(waiting, {}, onItem), onItem, tool, where) }]);
   }
   const deletedRow = row({ 'copilot-cli': 'b', 'codex-cli': 'b' }, {}, onItem);
-  assert.deepEqual(agents.detailLine(deletedRow, onItem, 'claude-cli', 'Claude Code'), [{ text: agents.harnessLine(deletedRow, onItem, 'claude-cli', 'Claude Code') }]);
-  assert.deepEqual(agents.detailLine(deletedRow, onItem, 'copilot-cli', 'Copilot CLI'), [{ text: agents.harnessLine(deletedRow, onItem, 'copilot-cli', 'Copilot CLI') }]);
+  assert.deepEqual(agents.detailLine(deletedRow, onItem, 'claude-cli', 'Claude Code'), [{ text: 'Waits for sync', icon: 'clock', card: agents.harnessLine(deletedRow, onItem, 'claude-cli', 'Claude Code') }]);
+  assert.deepEqual(agents.detailLine(deletedRow, onItem, 'copilot-cli', 'Copilot CLI'), [{ text: 'Waits for sync', icon: 'clock', card: agents.harnessLine(deletedRow, onItem, 'copilot-cli', 'Copilot CLI') }]);
   const unseenWhy = { unseen: { 'copilot-cli': 'Copilot CLI’s file could not be read.' } };
-  assert.deepEqual(agents.detailLine(row(all, unseenWhy, onItem), onItem, 'copilot-cli', 'Copilot CLI'), [{ text: unseenWhy.unseen['copilot-cli'] }]);
+  assert.deepEqual(agents.detailLine(row(all, unseenWhy, onItem), onItem, 'copilot-cli', 'Copilot CLI'), []);
+  assert.deepEqual(agents.quietState(row(all, unseenWhy, onItem), onItem, 'copilot-cli', 'Copilot CLI'), {
+    kind: 'unseen', word: 'Can’t read', card: unseenWhy.unseen['copilot-cli'],
+  });
+  // When switch place is suppressed (plugin route), unseen stays in detailLine.
+  assert.deepEqual(agents.detailLine(row(all, unseenWhy, onItem), onItem, 'copilot-cli', 'Copilot CLI', [], false, false), [{ text: unseenWhy.unseen['copilot-cli'] }]);
 });
 
 test('Pi agent detailLine shows As a skill (?) only where Pi holds the file, not when deleted by hand or still waiting', () => {
@@ -752,55 +786,57 @@ test('Pi agent detailLine shows As a skill (?) only where Pi holds the file, not
   const shortCard = 'Pi has no agents: this is a skill file, with no context, tool limits or model of its own.';
   const card = `${shortCard} Deleting it in Pi turns the agent off everywhere.`;
   assert.deepEqual(agents.detailLine(piRow, withPi, 'pi-cli', 'Pi'), [{ text: 'As a skill', card }]);
-  assert.deepEqual(agents.detailLine({ ...piRow, switchedOff: ['pi-cli'] }, withPi, 'pi-cli', 'Pi'), [{ text: 'As a skill', card }, { text: 'Off in Pi’s settings' }]);
+  assert.deepEqual(agents.detailLine({ ...piRow, switchedOff: ['pi-cli'] }, withPi, 'pi-cli', 'Pi', [], true), [{ text: 'As a skill', card }, { text: 'Off in its settings' }]);
+  assert.deepEqual(agents.quietState({ ...piRow, switchedOff: ['pi-cli'] }, withPi, 'pi-cli', 'Pi'), { kind: 'switched-off', word: 'Switched off', card: 'Pi doesn’t load it.' });
   // Leaving and Pi's own copy: deleting it in Pi does not turn the agent off everywhere, so the card omits that sentence.
   const piLeaving: LibraryRow = { key: 'reviewer', hashes: { ...all, 'pi-cli': 'b' }, plan: { orderProved: true, write: [], remove: ['pi-cli'], keep: [], forget: [], ownCopy: [], current: ['claude-cli', 'copilot-cli', 'codex-cli'] } };
   const keptOutPi = item({ except: ['pi-cli'], applied: { ...onItem.applied, 'pi-cli': 'b' } });
-  assert.deepEqual(agents.detailLine(piLeaving, keptOutPi, 'pi-cli', 'Pi'), [{ text: agents.harnessLine(piLeaving, keptOutPi, 'pi-cli', 'Pi') }, { text: 'As a skill', card: shortCard }]);
+  assert.deepEqual(agents.detailLine(piLeaving, keptOutPi, 'pi-cli', 'Pi'), [{ text: 'Waits for sync', icon: 'clock', card: agents.harnessLine(piLeaving, keptOutPi, 'pi-cli', 'Pi') }, { text: 'As a skill', card: shortCard }]);
   const piOwnOff = item({ on: false, applied: {} });
   const piOwnRow: LibraryRow = { key: 'reviewer', hashes: { 'pi-cli': 'x' }, plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['pi-cli'], current: [] } };
   assert.deepEqual(agents.detailLine(piOwnRow, piOwnOff, 'pi-cli', 'Pi'), [
-    { text: 'Has a copy of its own', card: 'It is left alone while the agent is off; before it is written over, a copy Central Knot doesn’t have yet is kept as a version.' },
+    { text: 'Own copy', card: 'It is left alone while the agent is off; before it is written over, a copy Central Knot doesn’t have yet is kept as a version.', ownCopy: true },
     { text: 'As a skill', card: shortCard },
   ]);
-  assert.deepEqual(agents.detailLine({ key: 'reviewer', hashes: { 'pi-cli': 'x' } }, undefined, 'pi-cli', 'Pi'), [{ text: 'Has it.' }, { text: 'As a skill', card: shortCard }]);
+  assert.deepEqual(agents.detailLine({ key: 'reviewer', hashes: { 'pi-cli': 'x' } }, undefined, 'pi-cli', 'Pi'), [{ text: 'As a skill', card: shortCard }]);
+  assert.deepEqual(agents.quietState({ key: 'reviewer', hashes: { 'pi-cli': 'x' } }, undefined, 'pi-cli', 'Pi'), { kind: 'own-copy', word: 'Has it' });
   const piDeleted: LibraryRow = { key: 'reviewer', hashes: all, plan: { orderProved: true, write: [], remove: ['claude-cli', 'copilot-cli', 'codex-cli'], keep: [], forget: [], ownCopy: [], current: [], turnedOffBy: 'pi-cli' } };
-  assert.deepEqual(agents.detailLine(piDeleted, withPi, 'pi-cli', 'Pi'), [{ text: agents.harnessLine(piDeleted, withPi, 'pi-cli', 'Pi') }]);
+  assert.deepEqual(agents.detailLine(piDeleted, withPi, 'pi-cli', 'Pi'), [{ text: 'Waits for sync', icon: 'clock', card: agents.harnessLine(piDeleted, withPi, 'pi-cli', 'Pi') }]);
   const piPending: LibraryRow = { key: 'reviewer', hashes: all, plan: { orderProved: true, write: ['pi-cli'], remove: [], keep: [], forget: [], ownCopy: [], current: ['claude-cli', 'copilot-cli', 'codex-cli'] } };
-  assert.deepEqual(agents.detailLine(piPending, onItem, 'pi-cli', 'Pi'), [{ text: 'Gets it when sync runs next.' }]);
-  assert.deepEqual(agents.detailLine({ key: 'reviewer', hashes: all, cannot: { 'pi-cli': 'Pi already has a skill named reviewer.' } }, onItem, 'pi-cli', 'Pi'),
-    [{ text: 'Pi already has a skill named reviewer.' }]);
+  assert.deepEqual(agents.detailLine(piPending, onItem, 'pi-cli', 'Pi'), [{ text: 'Waits for sync', icon: 'clock', card: 'Gets it when sync runs next.' }]);
+  assert.deepEqual(agents.detailLine({ key: 'reviewer', hashes: all, cannot: { 'pi-cli': 'Pi already has a skill named reviewer.' } }, onItem, 'pi-cli', 'Pi'), []);
+  assert.deepEqual(agents.quietState({ key: 'reviewer', hashes: all, cannot: { 'pi-cli': 'Pi already has a skill named reviewer.' } }, onItem, 'pi-cli', 'Pi'), {
+    kind: 'cannot', word: 'Can’t take it', card: 'Pi already has a skill named reviewer.',
+  });
   assert.deepEqual(agents.detailLine(row({}, {}, item({ on: false, applied: {} })), item({ on: false, applied: {} }), 'pi-cli', 'Pi'), []);
 });
 
-test('MCP server Off in settings carries a card naming Copilot CLI’s action only when explicitly offered, appends own settings to the state card, and omits standalone gear parts', () => {
+test('MCP server Off in settings carries Off in its settings (?) beside Let it load, moves non-clearable switched-off behind Switched off quietState, and omits standalone gear parts', () => {
   const skills = sentences(libraryWords.skills), servers = sentences(libraryWords.mcp);
   const all = { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' }, onItem = item();
   assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', ['tools'], true), [
     {
-      text: 'Off in Copilot CLI’s settings',
-      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use “Let Copilot CLI load it” here to clear it, or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.',
+      text: 'Off in its settings',
+      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use Let it load here, or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.',
     },
   ]);
-  // canClear defaults to false (no third rule checking row.hashes).
-  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI'), [
-    {
-      text: 'Off in Copilot CLI’s settings',
-      card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Copilot CLI’s own settings.',
-    },
-  ]);
+  // canClear defaults to false (no third rule checking row.hashes): moves behind Switched off quietState with the full card.
+  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI'), []);
+  assert.deepEqual(servers.quietState(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI'), {
+    kind: 'switched-off', word: 'Switched off',
+    card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Copilot CLI’s own settings.',
+  });
   // Line without a state (?) card emits no standalone gear part for own settings (matrix.ts puts it in In each tool (?)).
   assert.deepEqual(servers.detailLine(row(all, {}, onItem), onItem, 'claude-cli', 'Claude Code', ['timeout']), []);
-  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['codex-cli'] }, onItem), onItem, 'codex-cli', 'Codex'), [
-    {
-      text: 'Off in Codex’s settings',
-      card: 'Codex doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Codex’s own settings.',
-    },
-  ]);
+  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['codex-cli'] }, onItem), onItem, 'codex-cli', 'Codex'), []);
+  assert.deepEqual(servers.quietState(row(all, { switchedOff: ['codex-cli'] }, onItem), onItem, 'codex-cli', 'Codex'), {
+    kind: 'switched-off', word: 'Switched off',
+    card: 'Codex doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Codex’s own settings.',
+  });
   assert.equal(servers.placeTag(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, tools)?.title,
     'Switched off in Copilot CLI’s own settings: each tool’s own switch, which Central Knot leaves as it is. Turn it back on in that tool’s own settings.');
-  assert.deepEqual(skills.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI'), [
-    { text: 'Off in Copilot CLI’s settings' },
+  assert.deepEqual(skills.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', [], true), [
+    { text: 'Off in its settings' },
   ]);
 });
 
@@ -1210,4 +1246,152 @@ test('A plugin item’s In each tool (?) card: one paragraph for each visible sw
     'This skill, where that tool has no single-skill switch: the switch turns the whole plugin solo-kit off in that tool.',
     'This skill, elsewhere: the switch puts only solo in that tool or takes it out; a copy put in alone follows solo-kit’s updates, and a change you make to it there makes it your own.',
   ]);
+});
+
+test('Opened-row middle notes shorten own-copy, readers, waits-for-sync and switched-off, drop Kept out when an Off switch renders, and move found/Off clauses into addLabel and switchLabel', () => {
+  const skills = sentences(libraryWords.skills), agents = sentences(libraryWords.agents), servers = sentences(libraryWords.mcp);
+  const all = { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' };
+  const onItem = item(), offAll = item({ on: false, applied: {} });
+  const six = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+
+  // 1. TOOL_STATE_WORDS['own-copy'] reads Own copy.
+  assert.equal(TOOL_STATE_WORDS['own-copy'], 'Own copy');
+
+  // 2. own-copy on a Library item: short Own copy with its card and ownCopy marker.
+  const ownOffRow: LibraryRow = {
+    key: 'a11y-check', name: 'a11y-check', hashes: { 'pi-cli': 'x' },
+    plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: ['pi-cli'], current: [] },
+  };
+  assert.deepEqual(skills.detailLine(ownOffRow, offAll, 'pi-cli', 'Pi'), [{
+    text: 'Own copy',
+    card: 'It is left alone while the skill is off; before it is written over, a copy Central Knot doesn’t have yet is kept as a version.',
+    ownCopy: true,
+  }]);
+
+  // 3. Kept-out tool on an ordinary Off row drops Kept out from middle; plugin-sourced Off row (no switch) keeps Kept out.
+  const offTwo = item({ on: false, except: ['codex-cli', 'pi-cli'], applied: {} });
+  assert.deepEqual(skills.detailLine(row({}, {}, offTwo), offTwo, 'codex-cli', 'Codex'), []);
+  const pluginOff = row({}, { fromSource: { link: 'plugin:kit@market' } }, offTwo);
+  assert.deepEqual(skills.detailLine(pluginOff, offTwo, 'pi-cli', 'Pi'), [{ text: 'Kept out' }]);
+
+  // 4. Readers: Also read by OpenCode with card (including giving sentence when On and reader is wanted; without when reader is kept out).
+  const onReaders = row(all, { readsFrom: { 'opencode-cli': 'claude-cli' } }, onItem);
+  assert.deepEqual(skills.detailLine(onReaders, onItem, 'claude-cli', 'Claude Code'), [{
+    text: 'Also read by OpenCode',
+    card: 'OpenCode reads Claude Code’s copy. Turning it off here gives OpenCode its own copy, so OpenCode keeps it.',
+    readers: ['opencode-cli'],
+  }]);
+  const keptOutOc = item({ except: ['opencode-cli'], applied: { 'claude-cli': 'b' } });
+  assert.deepEqual(skills.detailLine(row({ 'claude-cli': 'b' }, { readsFrom: { 'opencode-cli': 'claude-cli' } }, keptOutOc), keptOutOc, 'claude-cli', 'Claude Code'), [{
+    text: 'Also read by OpenCode',
+    card: 'OpenCode reads Claude Code’s copy.',
+    readers: ['opencode-cli'],
+  }]);
+
+  // 5. Waits-for-sync states (gets-it, edited, deleted-by-hand, leaving): clock + Waits for sync + today's hasLine card.
+  const edited = row({ 'claude-cli': 'b', 'copilot-cli': 'c', 'codex-cli': 'b' }, {}, onItem);
+  assert.deepEqual(agents.detailLine(edited, onItem, 'copilot-cli', 'Copilot CLI'), [{
+    text: 'Waits for sync', icon: 'clock', card: agents.harnessLine(edited, onItem, 'copilot-cli', 'Copilot CLI'),
+  }]);
+  assert.deepEqual(agents.detailLine(edited, onItem, 'claude-cli', 'Claude Code'), [{
+    text: 'Waits for sync', icon: 'clock', card: agents.harnessLine(edited, onItem, 'claude-cli', 'Claude Code'),
+  }]);
+  const deletedByHand = row({ 'copilot-cli': 'b', 'codex-cli': 'b' }, {}, onItem);
+  assert.deepEqual(agents.detailLine(deletedByHand, onItem, 'claude-cli', 'Claude Code'), [{
+    text: 'Waits for sync', icon: 'clock', card: agents.harnessLine(deletedByHand, onItem, 'claude-cli', 'Claude Code'),
+  }]);
+  assert.deepEqual(agents.detailLine(deletedByHand, onItem, 'copilot-cli', 'Copilot CLI'), [{
+    text: 'Waits for sync', icon: 'clock', card: agents.harnessLine(deletedByHand, onItem, 'copilot-cli', 'Copilot CLI'),
+  }]);
+
+  // 6. switched-off: beside Let it load (canClear=true) -> Off in its settings with card omitting old button instruction while keeping own-settings alternative; without Let it load -> empty (Switched off quiet word carries it).
+  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', ['tools'], true), [{
+    text: 'Off in its settings',
+    card: 'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use Let it load here, or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.',
+  }]);
+  assert.deepEqual(servers.detailLine(row(all, { switchedOff: ['codex-cli'] }, onItem), onItem, 'codex-cli', 'Codex'), []);
+  assert.deepEqual(skills.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', [], true), [{
+    text: 'Off in its settings',
+  }]);
+
+  // 7. addLabel: found item with copies that differ + rule on, and plain found item with cannot (no "(see below)").
+  const diffFound = row({ 'claude-cli': 'a', 'codex-cli': 'x' });
+  assert.equal(addLabel(diffFound, undefined, tools, undefined, true),
+    'Not in Central Knot · in Claude Code and Codex, with different copies. Its copies differ. Choose which one to add. Add reviewer to Central Knot and put it in every tool.');
+  const cannotFound = row({ 'claude-cli': 'a' }, { cannot: { 'codex-cli': 'Codex can’t take it.' } });
+  assert.equal(addLabel(cannotFound, undefined, tools, undefined, true),
+    'Not in Central Knot · in Claude Code. Central Knot adds it automatically when sync runs. Add reviewer to Central Knot and put it in Copilot CLI; Codex can’t take it.');
+
+  // 8. switchLabel: a11y-check names Pi's own copy, and Off rows with outside readers or kept-out own copies name them too.
+  assert.equal(switchLabel(ownOffRow, offAll, six),
+    'a11y-check: off, in Central Knot and Pi. Click to put it in each tool that can take it; Pi has a copy of its own, which is kept as versions first.');
+  const offWithReader: LibraryRow = {
+    key: 'a11y-check', name: 'a11y-check',
+    anotherWay: { 'opencode-cli': 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s.' },
+    loads: { 'opencode-cli': { in: 'claude-cli', folder: 'a11y-check', name: 'a11y-check', skillFile: '/home/.claude/skills/a11y-check/SKILL.md', switchedOff: false } },
+  };
+  assert.equal(switchLabel(offWithReader, offAll, six),
+    'a11y-check: off, in Central Knot and OpenCode. OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s. Click to put it in each tool that can take it.');
+  const offKeptOutOwn = item({ on: false, except: ['pi-cli'], applied: {} });
+  assert.equal(switchLabel(ownOffRow, offKeptOutOwn, six),
+    'a11y-check: off, in Central Knot and Pi. Click to put it back in Claude Code, Copilot CLI, Codex, OpenCode and Antigravity. Pi has a copy of its own.');
+});
+
+test('Copilot CLI MCP Off-in-settings card uses grammatical Let it load sentence without an orphaned Or', () => {
+  const servers = sentences(libraryWords.mcp);
+  const all = { 'claude-cli': 'b', 'copilot-cli': 'b', 'codex-cli': 'b' }, onItem = item();
+  const [part] = servers.detailLine(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', ['tools'], true);
+  assert.equal(part?.text, 'Off in its settings');
+  assert.equal(part?.card,
+    'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Use Let it load here, or turn it back on in Copilot CLI’s own settings. Copilot CLI keeps its own “tools” setting.');
+  assert.doesNotMatch(part?.card ?? '', /\. Or turn it back on/);
+  // Without canClear, quietState carries Switched off with the plain own-settings sentence.
+  const quiet = servers.quietState(row(all, { switchedOff: ['copilot-cli'] }, onItem), onItem, 'copilot-cli', 'Copilot CLI', [], false);
+  assert.equal(quiet?.card,
+    'Copilot CLI doesn’t start it. Central Knot leaves that switch as it is, so it is still off there after Off and On. Turn it back on in Copilot CLI’s own settings.');
+});
+
+test('Found rows drop repeated No copy middle filler and move Has it to quietState when switch place renders', () => {
+  const skills = sentences(libraryWords.skills), agents = sentences(libraryWords.agents);
+  const foundSkill = row({ 'claude-cli': 'a' });
+  // Absent tools on a found row stay quiet in detailLine & quietState, while closed-row harnessLine keeps the full tooltip.
+  assert.deepEqual(skills.detailLine(foundSkill, undefined, 'codex-cli', 'Codex'), []);
+  assert.equal(skills.quietState(foundSkill, undefined, 'codex-cli', 'Codex'), undefined);
+  assert.equal(skills.harnessLine(foundSkill, undefined, 'codex-cli', 'Codex'), 'No copy. Adding it puts it here.');
+  // Present tool on a found row moves Has it into quietState (no card unless anotherWay coexists) and empties the middle.
+  assert.deepEqual(skills.detailLine(foundSkill, undefined, 'claude-cli', 'Claude Code'), []);
+  assert.deepEqual(skills.quietState(foundSkill, undefined, 'claude-cli', 'Claude Code'), { kind: 'own-copy', word: 'Has it' });
+  assert.equal(skills.harnessLine(foundSkill, undefined, 'claude-cli', 'Claude Code'), 'Has it.');
+  // Found agent in Pi keeps As a skill (?) in the middle while Has it moves to quietState (or stays in detailLine if hasSwitchPlace=false).
+  const foundPiAgent: LibraryRow = { key: 'reviewer', hashes: { 'pi-cli': 'x' } };
+  assert.deepEqual(agents.detailLine(foundPiAgent, undefined, 'pi-cli', 'Pi').map(p => p.text), ['As a skill']);
+  assert.deepEqual(agents.quietState(foundPiAgent, undefined, 'pi-cli', 'Pi'), { kind: 'own-copy', word: 'Has it' });
+  assert.deepEqual(agents.detailLine(foundPiAgent, undefined, 'pi-cli', 'Pi', [], false, false).map(p => p.text), ['Has it.', 'As a skill']);
+  // Found copy that also has anotherWay keeps its both-ways card on Has it.
+  const bothWaysFound: LibraryRow = { key: 'notes', hashes: { 'codex-cli': 'x' }, anotherWay: { 'codex-cli': 'Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s.' } };
+  assert.deepEqual(skills.quietState(bothWaysFound, undefined, 'codex-cli', 'Codex'), {
+    kind: 'own-copy', word: 'Has it',
+    card: 'Codex also reads a copy at ~/.agents/skills, which is not Central Knot’s. It also has a folder of its own, which Central Knot leaves alone: it has it both ways.',
+  });
+  // Prospective reader on a found row still explains that it gets it from Claude Code once added.
+  assert.deepEqual(skills.detailLine(row({ 'codex-cli': 'a' }, { anotherWay: { 'opencode-cli': 'Any wording.' }, readBy: { 'claude-cli': ['opencode-cli'] } }), undefined, 'opencode-cli', 'OpenCode'),
+    [{ text: 'Gets it from Claude Code’s skills folder once it is on there.' }]);
+});
+
+test('drawsLibrarySwitch is exported from libraryrow.ts and encodes one shared switch-visibility rule', () => {
+  const onItem = item();
+  const keptOutOwn = item({ except: ['pi-cli'], applied: { 'claude-cli': 'b' } });
+  const observedOc = row({ 'claude-cli': 'b' }, {
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': { folder: 'notes', name: 'notes', skillFile: '/home/.claude/skills/notes/SKILL.md', in: 'claude-cli', switchedOff: false } },
+  }, onItem);
+  const ocOut = item({ except: ['opencode-cli'], applied: { 'claude-cli': 'b' } });
+  assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'b' }, {}, onItem), onItem, 'claude-cli'), true, 'normal switch draws');
+  assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'b' }, {}, onItem), onItem, 'claude-cli', false), false, 'hasSwitchPlace=false suppresses switch');
+  assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'a' }), undefined, 'claude-cli'), false, 'found item draws no switch');
+  assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'b', 'pi-cli': 'x' }, {}, keptOutOwn), keptOutOwn, 'pi-cli'), true, 'kept-out own-copy still draws switch');
+  assert.equal(drawsLibrarySwitch(observedOc, ocOut, 'opencode-cli'), false, 'observed OpenCode reader hides switch');
+  assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'b' }, { cannot: { 'codex-cli': 'No.' } }, onItem), onItem, 'codex-cli'), false, 'cannot hides switch');
+  assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'b' }, { switchedOff: ['codex-cli'] }, onItem), onItem, 'codex-cli'), false, 'switched-off hides switch');
 });

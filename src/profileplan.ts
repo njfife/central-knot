@@ -34,15 +34,17 @@
 //   Central Knot writes them that a copy it doesn't write keeps loading (a plugin's among them, while the switch turns that plugin's
 //   item nowhere there): which, how and where (`keptOn`, `stillLoadMap`; how: `keptHow`; where, in the rows' words: `loadPlace`;
 //   where they go off and still load, said once for several: `offInWords`, `sharedOffIn`; several counted in one sentence:
-//   `stillWords`). A plugin's item goes among those turned on or off as `plugUp` says. `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
-//   `{ line, menu, card, tip?, forecast? }`: the groups' heads and counts (`line`, the header's links; `menu`, the status bar's row,
+//   `stillWords`); what a profile leaves out that still loads, switched to or in use, is `leftLoading`'s. A plugin's item goes among
+//   those turned on or off as `plugUp` says. `switchPreview` (`PLUGIN_ITEMS_STAY`, `pluginStayNote`) gives
+//   `{ line, menu, card, tip?, forecast? }`: in use, how many it leaves out still load ("Still loads 2", `leftLoading`); else the
+//   groups' heads and counts (`line`, the header's links; `menu`, the status bar's row,
 //   the card for a plugin item turned both ways or a profile that leaves plugin items alone while plugin items turn); the native
 //   menus' sentence, which `switchSaid` gives Switch too (`card`: what it counts, those that still load apart); the `(?)` for what
 //   the links don't say (`tip`); Apply to my tools' row naming four or fewer (`forecast`). A switch's result says what it did in the
 //   same counts (`switchDid`, `switchDidWords`), those that still load read from the view after it; History's line keeps its
 //   own (changeWords over entryTurns). `undoPlan`, `pluginUndo` and `copilotUndo` revert items still as left, never re-disabling a
 //   Copilot CLI name a server of his uses now (`onAfterUndo`, `copilotHasYours`), and `undoOffered` (`undoInHome`) is the one rule
-//   both History and the header ask. `itemRowState` and `pluginLiveState` word an item's live state for its row tooltip (`pluginRowState` gives the `Off · on in <Tool>` tag for an in-use plugin row). Dormant ids
+//   both History and the header ask. `itemRowState` and `pluginLiveState` word an item's live state for its row tooltip. Dormant ids
 //   stay skipped; plugin-linked library items belong to `pluginLive` (`pluginItemKey`), not `liveItems`; found-only rows no
 //   profile can tick are listed by `leftOutItems` (`FoundEntry`, worded by `leftOutWords`).
 import { aloneIn, earlierRootName, itemKey, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
@@ -164,8 +166,9 @@ export function leftOutItems(home: HomeView): FoundEntry[] {
 }
 
 /**
- * The Profiles page's Found fold summary (`line`) and hover (`title`) for `items` (leftOutItems, optionally narrowed by Find);
- * undefined when `items` is empty. Ends after the count when no add action is available (`readOnly`, or opened with none addable).
+ * The Profiles page's Found fold summary (`line`: "Found, not added 5", the matches while Find has text) and hover (`title`) for
+ * `items` (leftOutItems, optionally narrowed by Find); undefined when `items` is empty. The hover ends after the count when no add
+ * action is available (`readOnly`, or opened with none addable).
  */
 export function leftOutWords(
   items: readonly Pick<FoundEntry, 'kind'>[],
@@ -182,11 +185,10 @@ export function leftOutWords(
       : options?.open ? `Add ${one ? 'it' : 'an item'} to Central Knot before ticking in a profile.`
         : addable >= items.length ? `Open to add ${one ? 'it' : 'them'} to Central Knot before ticking in a profile.`
           : 'Open to add those that can be added, then tick them here.';
-  const lineLead = options?.find ? `${items.length} matching ${one ? 'item' : 'items'}` : plural(items.length, 'item');
   const titleLead = options?.find ? `${breakdown} matching “${options.find}”` : `${breakdown} in your tools`;
   const more = options?.find && options.total && options.total > items.length ? ` (${options.total} total)` : '';
   return {
-    line: `${lineLead} in your tools ${verb} in Central Knot yet`,
+    line: `Found, not added ${items.length}`,
     title: `${titleLead} ${verb} in Central Knot yet${more}.${help ? ` ${help}` : ''}`,
   };
 }
@@ -540,18 +542,6 @@ export function pluginItemOn(item: PluginLive): boolean {
   return (switched.length ? switched : item.copies).some(copy => copy.on);
 }
 
-/**
- * The `Off · on in <Tool>` cell tag for an in-use plugin row (`profilespage.ts`) when off in every tool with its own switch for
- * it and on only by another server of its name or with its whole plugin, else `''`.
- */
-export function pluginRowState(profile: Pick<Profile, 'items' | 'switchesPluginItems'>, item: PluginLive): '' | `Off · on in ${string}` {
-  const switched = item.copies.filter(copy => copy.way === 'switch');
-  const own = switched.filter(copy => !copilotKeptOnBy(profile, item, copy));
-  if (!switched.length || !own.length || own.some(copy => copy.on)) return '';
-  const elsewhere = item.copies.find(copy => copy.on && (copy.way === 'whole' || switched.includes(copy)));
-  return elsewhere ? `Off · on in ${toolNames[elsewhere.tool]}` : '';
-}
-
 /** What a plugin item's row tooltip says for its live state now (`profilespage.ts`): `on`, `off`, or `on in <Tools>` where any copy is on. */
 export function pluginLiveState(item: PluginLive): string {
   const on = item.copies.filter(copy => copy.on);
@@ -864,9 +854,10 @@ const ownKeptLine = (item: Pick<LiveItem, 'name'>, kept: KeptOn) => {
   const how = keptHow(kept);
   return `${item.name} still loads ${kept.how === 'plugin' ? `${how} ` : how ? `${how}, ` : ''}in ${whereTools(kept.tools)}`;
 };
-/** One plugin's item a switch turns off that stays on elsewhere (`kept`, from keptOn), in a sentence: through its plugin, or just where. */
+/** One plugin's item a switch turns off that stays on or comes on elsewhere (`kept`, from keptOn), in a sentence: through its plugin, or just where. */
 const plugKeptLine = (item: Pick<PluginLive, 'name' | 'plugin'>, kept: KeptOn) => (kept.how === 'plugin'
-  ? `${item.name} stays on in ${whereTools(kept.tools)} through ${item.plugin}` : `${item.name} still loads in ${whereTools(kept.tools)}`);
+  ? `${item.name} ${kept.turnsOn ? 'comes' : 'stays'} on in ${whereTools(kept.tools)} through ${item.plugin}`
+  : `${item.name} ${kept.turnsOn ? 'comes on' : 'still loads'} in ${whereTools(kept.tools)}`);
 /**
  * Where an item a switch turns off is on after it (its keptOn tools), and how where every one loads it one way (keptHow): "in
  * Copilot CLI, through doc-kit", "in Copilot CLI, Codex, Pi and OpenCode, from the shared skills folder"; "on in Pi after switching"
@@ -889,11 +880,6 @@ export const offInWords = (kept: KeptOn, plugin = kept.plugin, notIn?: readonly 
 /** The one place (offInWords) every one of `still` goes off and still loads in, else '': where they are said once. */
 export const sharedOffIn = (still: readonly { offIn?: string }[]) => (still.every(each => each.offIn === still[0]?.offIn) ? still[0]?.offIn ?? '' : '');
 
-/** Names 1–3 items that still load or stay on through a plugin/copy elsewhere; undefined for 0 or 4+. */
-function namedKept(own: { item: Pick<LiveItem, 'name'>; kept: KeptOn }[], plug: { item: Pick<PluginLive, 'name' | 'plugin'>; kept: KeptOn }[]): string | undefined {
-  if (own.length + plug.length < 1 || own.length + plug.length > 3) return undefined;
-  return [...own.map(({ item, kept }) => ownKeptLine(item, kept)), ...plug.map(({ item, kept }) => plugKeptLine(item, kept))].join('; ');
-}
 
 /**
  * A switch's first sentence: what it turns, or turned, of the items it counts (turnsWords) with each it turns both ways (`both`),
@@ -1055,8 +1041,9 @@ export const changeGroups = (changes: ListedChanges) => CHANGE_GROUPS.filter(key
  * Code, and a plugin's item turned on in one tool and off in another, among them: plugUp), `still` (those it turns off where Central
  * Knot writes them that a tool still loads), `off`, and `retooled` (his items it leaves On kept out elsewhere: toolsChanged, headed
  * `retoolHead`); plugin rows follow `listedPlugins`. Each with its cell words (`said`: one of his turning On kept out of a managed
- * tool, by the profile or the Library, says where it won't be; a still row, where it still loads: loadPlace, a plugin's own leaving
- * its plugin to its tag). `stillMap`: stillLoadMap, by id, each item it turns off somewhere that stays on elsewhere: every Still
+ * tool by its own choice, the Library's, or the profile's `tools` wherever no `Out of <Tool>` link names that tool says where it
+ * won't be; a still row uses `StillLoads.said`: loadPlace, a plugin's own leaving its plugin to its tag). Only the Profiles page
+ * reads `said`; the menus and switchPreview read the groups, their counts and names. `stillMap`: stillLoadMap, by id, each item it turns off somewhere that stays on elsewhere: every Still
  * loads row's, and a Turns on row's it turns off in another tool. The one rule read by Profiles, the status bar menu, and `switchPreview`.
  */
 export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
@@ -1066,11 +1053,13 @@ export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginIt
     return { said, ...(full !== said ? { full } : {}) };
   };
   const stillMap = stillLoadMap(profile, live, plugins, turns, plugs), tooled = toolsChanged(turns);
+  const retooledList = retools(tooled), linkedOut = leftByAll(retooledList) ?? [];
   const on: RowChange[] = turns.on.map(item => {
-    const notIn = (effectiveOut(profile, item) ?? item.except).filter(tool => !item.managed || item.managed.includes(tool));
+    // A tool the profile's own Tools leave out is dropped here only where an `Out of <Tool>` link already names it.
+    const notIn = (effectiveOut(profile, item) ?? item.except).filter(tool => (!item.managed || item.managed.includes(tool)) && (appliesIn(profile, tool) || !linkedOut.includes(tool)));
     return { id: item.id, ...(notIn.length ? words('Turns on, not in', [], notIn) : { said: 'Turns on' }) };
   });
-  const off: RowChange[] = turns.off.map(item => ({ id: item.id, said: stillMap.has(item.id) ? `Still loads ${stillMap.get(item.id)!.place}` : 'Turns off' }));
+  const off: RowChange[] = turns.off.map(item => ({ id: item.id, said: stillMap.get(item.id)?.said ?? 'Turns off' }));
   const retooled: RowChange[] = tooled.map(({ item, to }) => ({ id: item.id, ...words('Out of', item.except, to) }));
   for (const item of listedPlugins(profile, plugins)) {
     const turn = plugs.find(each => each.id === item.id);
@@ -1079,10 +1068,10 @@ export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginIt
     const part = (dir: 'on' | 'off', list: HarnessId[]) => `turns ${dir}${list.length < item.copies.length ? ` in ${andList(list.map(tool => toolNames[tool]))}` : ''}`;
     const text = [up.length && part('on', up), down.length && part('off', down)].filter(Boolean).join('; ');
     const stays = !plugUp(turn) && stillMap.get(item.id);
-    (plugUp(turn) ? on : off).push({ id: item.id, said: stays ? `Still loads in ${whereTools(stays.kept.tools)}` : `${text.charAt(0).toUpperCase()}${text.slice(1)}` });
+    (plugUp(turn) ? on : off).push({ id: item.id, said: stays ? stays.said : `${text.charAt(0).toUpperCase()}${text.slice(1)}` });
   }
   const still = off.filter(change => stillMap.has(change.id)), rest = off.filter(change => !stillMap.has(change.id));
-  return { on, still, off: rest, retooled, retoolHead: retoolHead(retools(tooled)), stillMap, byId: new Map([...on, ...still, ...rest, ...retooled].map(change => [change.id, change])) };
+  return { on, still, off: rest, retooled, retoolHead: retoolHead(retooledList), stillMap, byId: new Map([...on, ...still, ...rest, ...retooled].map(change => [change.id, change])) };
 }
 
 /** Profiles' `All N` hover: how many of the N rows are his own Library items and how many plugin items (or why none are), and that found items are counted apart. */
@@ -1092,10 +1081,26 @@ export function allItemsTipWords(ownCount: number, pluginCount: number, excluded
   return foundCount > 0 ? `${base}. Found items counted separately.` : base;
 }
 
-const keptEntries = (turns: Turns, plugs: PluginTurn[], plugins: PluginLive[]) => ({
-  own: turns.off.map(item => ({ item, kept: keptOn(item, plugs) })).filter(each => each.kept.tools.length),
-  plug: plugs.filter(turn => turn.off.length).map(turn => { const item = plugins.find(each => each.id === turn.id)!; return { item, kept: keptOn(item, plugs) }; }).filter(each => each.kept.tools.length),
+/** His items and plugins' items (`own`, `plug`), each with what keeps it on (keptOn, given the plugin items a switch turns: `plugs`), where that is a tool. */
+type KeptEntries = { own: { item: LiveItem; kept: KeptOn }[]; plug: { item: PluginLive; kept: KeptOn }[] };
+const keptEach = <Item extends LiveItem | PluginLive>(items: readonly Item[], plugs: readonly PluginTurn[]) =>
+  items.map(item => ({ item, kept: keptOn(item, plugs) })).filter(each => each.kept.tools.length > 0);
+/** Those a switch turns off (his: `turns.off`; a plugin's: those its turn turns off somewhere) that a tool keeps on. */
+const keptEntries = (turns: Turns, plugs: PluginTurn[], plugins: PluginLive[]): KeptEntries => ({
+  own: keptEach(turns.off, plugs),
+  plug: keptEach(plugs.filter(turn => turn.off.length).map(turn => plugins.find(each => each.id === turn.id)!), plugs),
 });
+/**
+ * What a profile leaves out that a tool still loads, by id, as stillLoadMap gives each: his items it doesn't tick, and where it
+ * chooses plugin items (listedPlugins; an older profile leaves them as they are) a plugin's it doesn't tick, each with a copy a tool
+ * keeps on (keptOn, given the plugin items a switch to it turns: `plugs`; none while it is in use): a skill Claude Code brings with
+ * its whole plugin, a copy a tool has no switch for or can't switch now. Read once per id, from the copies there: the in-use
+ * profile's `Still loads N` and its (?) (switchPreview), and an opened row on Profiles.
+ */
+export function leftLoading(profile: Pick<Profile, 'items' | 'switchesPluginItems'>, live: LiveItem[], plugins: PluginLive[], plugs: readonly PluginTurn[] = []): Map<string, StillLoads> {
+  const left = <Item extends { id: string }>(items: readonly Item[]) => items.filter(item => !profile.items.includes(item.id));
+  return stillLoads({ own: keptEach(left(live), plugs), plug: keptEach(left(listedPlugins(profile, plugins)), plugs) });
+}
 
 /** Where those that still load are on after the switch: their tools, each once, "in" them where all load in the same ones, else "across" them. */
 const keptPlace = (kept: readonly Pick<KeptOn, 'tools'>[]) => `${kept.every(each => sameTools(each.tools, kept[0]!.tools)) ? 'in' : 'across'} ${whereTools(kept.flatMap(each => each.tools))}`;
@@ -1108,23 +1113,25 @@ export const stillWords = (kept: readonly KeptOn[], lead = String(kept.length)) 
   return `${lead} still ${kept.length === 1 ? 'loads' : 'load'} ${how ? `${how}, ` : ''}${keptPlace(kept)}`;
 };
 /**
- * One item a switch turns off somewhere that a tool keeps on (stillLoadMap): how (`kept`: keptOn), where (`place`: loadPlace), where it
- * goes off and still loads (`offIn`: offInWords) and its sentence where it still loads (`text`: a Still loads row's hover).
+ * One item a switch turns off somewhere, or a profile leaves out, that a tool keeps on (stillLoadMap, leftLoading): how
+ * (`kept`: keptOn), where (`place`: loadPlace), where it goes off and still loads (`offIn`: offInWords), its row cell words (`said`:
+ * shared by listedChanges and switchable All rows), and its sentence where it still loads or comes on (`text`: a Still loads row's hover and opened row).
  */
-export interface StillLoads { kept: KeptOn; place: string; offIn: string; text: string }
+export interface StillLoads { kept: KeptOn; place: string; offIn: string; said: string; text: string }
 /**
  * The items a switch turns off somewhere that stay on elsewhere (keptEntries), by id: how, where, naming the plugin they load
- * through (`place`), where they go off too (`offIn`), and the sentence a hover gives (`text`: ownKeptLine, plugKeptLine). One the
+ * through (`place`), where they go off too (`offIn`), their row cell words (`said`), and the sentence a hover gives (`text`: ownKeptLine, plugKeptLine). One the
  * switch also turns on in a tool (`turnsOn`) is a Turns on row (listedChanges); every other is a Still loads row.
  */
 export function stillLoadMap(profile: Pick<Profile, 'items' | 'switchesPluginItems' | 'tools' | 'out'>, live: LiveItem[], plugins: PluginLive[],
   turns = switchPlan(profile, live), plugs = pluginPlan(profile, plugins)): Map<string, StillLoads> {
-  const { own, plug } = keptEntries(turns, plugs, plugins);
-  return new Map([
-    ...own.map(({ item, kept }) => [item.id, { kept, place: loadPlace(kept), offIn: offInWords(kept), text: ownKeptLine(item, kept) }] as const),
-    ...plug.map(({ item, kept }) => [item.id, { kept, place: loadPlace(kept, item.plugin), offIn: offInWords(kept, item.plugin), text: plugKeptLine(item, kept) }] as const),
-  ]);
+  return stillLoads(keptEntries(turns, plugs, plugins));
 }
+/** Each entry's StillLoads, by id (stillLoadMap, leftLoading). */
+const stillLoads = ({ own, plug }: KeptEntries) => new Map<string, StillLoads>([
+  ...own.map(({ item, kept }) => { const place = loadPlace(kept); return [item.id, { kept, place, offIn: offInWords(kept), said: `Still loads ${place}`, text: ownKeptLine(item, kept) }] as const; }),
+  ...plug.map(({ item, kept }) => [item.id, { kept, place: loadPlace(kept, item.plugin), offIn: offInWords(kept, item.plugin), said: `Still loads in ${whereTools(kept.tools)}`, text: plugKeptLine(item, kept) }] as const),
+]);
 
 /**
  * What the Profiles page's header (`line`, its count links' words, with `tip` in its `(?)`), a profile's row in the status bar's
@@ -1136,7 +1143,8 @@ export interface PreviewWords { line: string; menu: string; card: string; tip?: 
 /**
  * What the Profiles page's header, a profile's row in the status bar's menu, the native profile menus and Apply to my tools' row
  * say for `profile`, from the same rules (`listedChanges`, `switchSaid`, `inUse`): whether it is in use, empty, what switching
- * changes, or why it can't switch. `line` and `menu`: the groups with rows, each its head and count (changeGroups), joined by " · ",
+ * changes, or why it can't switch. In use, `line` is how many it leaves out still load (leftLoading: "Still loads 2", else ''),
+ * `menu` "In use" with it, `tip` naming one to three or saying where more load (stillWords), `card` what it has on. Else `line` and `menu`: the groups with rows, each its head and count (changeGroups), joined by " · ",
  * `menu` adding the plugins it turns whole in Claude Code; with no row listed, the plugins or plugin items it turns; `menu` is the
  * card for a plugin item turned both ways, or a profile that leaves plugin items alone while plugin items turn. `card`: switchSaid.
  * `tip`: what the links don't say, the plugins turned whole in Claude Code and an older profile's note (pluginStayNote).
@@ -1154,10 +1162,11 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
     const one = new Set(brought.map(item => `${item.plugin}@${item.marketName}`)).size === 1;
     const more = brought.length ? `, ${brought.length} more on in Claude Code with ${brought.length === 1 ? 'its' : 'their'} plugin${one ? '' : 's'}` : '';
     const rest = !others ? '' : profile.switchesPluginItems ? `, the other ${others} off wherever they can be switched` : `, the other ${others} of yours off`;
-    const parts = [`${count} on`, brought.length ? `${brought.length} with ${one ? 'plugin' : 'plugins'}` : '', others ? `${others} off` : ''].filter(Boolean);
-    const line = `In use · ${parts.join(', ')}`, card = `In use · ${plural(count, 'item')} on${more}${rest}${keep}`, plain = `In use · ${plural(count, 'item')} on${rest}`;
-    const named = namedKept([], brought.map(item => ({ item, kept: { tools: ['claude-cli'], how: 'plugin' as const } })));
-    return named ? { line, menu: line, card, tip: `${named}.${keep ? ` ${keep.slice(2)}` : ''}` } : pack(line, card, plain);
+    const card = `In use · ${plural(count, 'item')} on${more}${rest}${keep}`;
+    // The page and the status bar say only what it leaves out that still loads (leftLoading), once each: naming one to three.
+    const loading = [...leftLoading(profile, live, plugins).values()], line = loading.length ? `Still loads ${loading.length}` : '';
+    const tip = loading.length > 3 ? `${stillWords(loading.map(each => each.kept))}.` : loading.length ? `${loading.map(each => each.text).join('; ')}.` : '';
+    return { line, menu: line ? `In use · ${line}` : 'In use', card, ...(tip ? { tip } : {}) };
   }
   const listed = listedChanges(profile, live, plugins, turns, plugs), wholeCount = wholeCounts({ installs: whole });
   const said = switchSaid(profile, live, plugins, turns, plugs, whole, listed);

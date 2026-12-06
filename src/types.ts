@@ -318,9 +318,10 @@ export interface DesktopApi {
   updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
   /**
    * A whole plugin's switch (`on`, `off`), Add, or one tool's box on its page (`keep-out`, `let-in`): recorded first, then run as its table
-   * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here).
+   * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here);
+   * with `'take-apart'`, the skill to turn off alone, paired with `confirm` (confirmed material consequences checked before uninstall).
    */
-  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>): Promise<PluginTurnResult>;
+  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult>;
   /** The Undo of a turn: its record put back, then `back` run (marketplaces.ts undoTurn). */
   undoPluginTurn(source: string, plugin: string, before: PluginEntry | null, back: PluginOp[], home: string): Promise<{ stopped?: string; done: PluginDone[] }>;
   /** Use the plugin's: one name he has, the plugin's taken over his in one tool (marketplaces.ts take); its Undo is a turn's (undoPluginTurn). */
@@ -384,15 +385,32 @@ export interface PluginActionResult { stopped?: string; reports: ActionReport[] 
 /**
  * What a click on a whole plugin asks (DesktopApi.turnPlugin): its switch On or Off, Add, one tool's box on its page unticked
  * (`keep-out`: turned off there, kept installed where the tool can, and kept out) or ticked (`let-in`: let in, and turned on or
- * installed there), Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command), or
- * Off pressed on that tool's own page, its Plugins tab or its hooks' Turn off plugin (`tool-off`: that tool alone, marketplaces.ts turn).
+ * installed there), Uninstall… in one tool (`uninstall`: kept out as by `keep-out`, and uninstalled by the tool's own command),
+ * Off pressed on that tool's own page, its Plugins tab or its hooks' Turn off plugin (`tool-off`: that tool alone, marketplaces.ts turn),
+ * or taking a plugin apart in Claude Code for one skill (`take-apart`: uninstalls there, places each other eligible part alone).
  */
-export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off';
+export type PluginTurn = 'on' | 'off' | 'add' | 'keep-out' | 'let-in' | 'uninstall' | 'tool-off' | 'take-apart';
+/** Confirmed material consequences of taking a plugin apart in Claude Code, compared against fresh preflight facts before uninstall. */
+export interface TakeApartConfirm {
+  placed: string[];
+  ownSettings: boolean | 'unknown';
+  installedVersion: string;
+  offeredVersion: string;
+  copy: 'same' | 'differs' | 'unknown';
+  hooks: number;
+  hooksUnread: boolean;
+  commands: number;
+  lspServers: string[];
+  outputStyles: string[];
+  stoppedParts: string[];
+}
 /**
- * What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), its Undo (`back`), and
- * whether it wrote the entry changed (`recorded`: its `except` alone counts, which a Undo with no steps puts back).
+ * What a turn did: each tool's report (`done`), the plugin's entry before it (`before`, null: none), its Undo (`back`),
+ * whether it wrote the entry changed (`recorded`: its `except` alone counts, which a Undo with no steps puts back),
+ * any personal copies left untouched in Claude Code by `take-apart` (`yours`), and `changed` when `take-apart` refused
+ * because confirmed material consequences changed before uninstall.
  */
-export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[]; recorded?: true }
+export interface PluginTurnResult { stopped?: string; done: PluginDone[]; before?: PluginEntry | null; back?: PluginOp[]; recorded?: true; yours?: PartRef[]; changed?: true }
 
 // ---------- Managing skills across tools ----------
 
@@ -1028,8 +1046,9 @@ export interface PluginItemsView { lines: PluginItemLine[]; on: Partial<Record<H
 /**
  * A name of a plugin's he has his own of, in one tool (PluginItemsView yours): Use the plugin's is offered there, but where it is
  * the same content (`same`) or the take can't land there (`held`: why, librarypass.ts takeHeld; `shared`: his through the shared skills folder).
+ * `hasCopy`: that tool holds a local copy of his own item on disk as this look read it.
  */
-export interface YourName { kind: ItemKind; key: string; name: string; same?: true; held?: { why: string; shared?: true } }
+export interface YourName { kind: ItemKind; key: string; name: string; hasCopy?: true; same?: true; held?: { why: string; shared?: true } }
 
 /**
  * One named part of a plugin (a skill, command, agent or instruction file): what it says it does, its whole file (SKILL.md,
@@ -1106,6 +1125,8 @@ export interface PluginContents {
   /** Some server refers to ${CLAUDE_PLUGIN_ROOT}, which only Claude Code fills in. */
   mcpUsesPluginRoot: boolean;
   lspServers: string[];
+  /** Output styles declared under output-styles/ or the manifest's `outputStyles` (catalogdetail.ts pluginContents). */
+  outputStyles?: NamedPart[];
   /** A top-level bin/ folder (account routes refuse it). */
   bin: boolean;
   /** Its version: its plugin.json's, else its marketplace entry's, as Claude Code reads them. */
@@ -1134,7 +1155,9 @@ export interface PluginDetail extends PluginContents {
   installed?: Partial<Record<HarnessId, InstalledCopy>>;
 }
 /** What one tool has installed of a plugin, read from that tool's own copy, and the settings the tool keeps for it (InstallState ownSettings). */
-export type InstalledCopy = Pick<PluginContents, 'skills' | 'commands' | 'agents' | 'instructions' | 'version' | 'unread'> & { ownSettings?: true | 'unknown' };
+export type InstalledCopy = Pick<PluginContents, 'skills' | 'commands' | 'agents' | 'instructions' | 'version' | 'unread'>
+  & Partial<Pick<PluginContents, 'hooks' | 'hooksUnread' | 'mcpServers' | 'lspServers' | 'outputStyles'>>
+  & { ownSettings?: true | 'unknown' };
 
 export interface PluginsView {
   home: string;

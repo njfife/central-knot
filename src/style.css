@@ -702,8 +702,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
  * An opened row and its details under it are one block: one background, one 3px bar down the left of both (the warning colour
  * while its copy question is open: matrix.ts compareChoices) and no line between them; the block's line is under its details.
  * The row keeps the look under the pointer and with the keyboard's focus in it (its control's own ring shows where), and a
- * docked row (its details beside the table) has it too. It scrolls with the list like any row.
+ * docked row (its details beside the table) has it too. Inside .ov-opened its head sticks at the list's top while its details stay in view.
  */
+.ov-opened { scroll-margin-top: 8px; }
+.ov-opened > .ov-row.open { position: sticky; top: 0; z-index: 3; }
 .ov-row.open, .ov-row.open:hover, .ov-row.open:has(:focus-visible), .ov-row.ov-file-anchored, .ov-row.ov-file-anchored:hover, .ov-row.ov-file-anchored:has(:focus-visible), .details { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent); }
 .ov-row.open:has(+ .details-differs), .details-differs { box-shadow: inset 3px 0 0 var(--warning); }
 .ov-head { position: sticky; top: 0; z-index: 3; height: 60px; background: var(--surface); font-size: 12px; font-weight: 500; color: var(--ink-soft); }
@@ -730,9 +732,9 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-page:not(.harness-tab-body) :where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name > :is(.row-tag:not(.row-tag-scope), .ov-name-main:has(.row-tag)) + .row-tag:not(.row-tag-scope)::before { content: "·"; margin-right: 8px; color: var(--ink-soft); flex: none; }
 .ov-page:not(.harness-tab-body) :where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name > :is(.row-tag:not(.row-tag-scope), .ov-name-main:has(.row-tag)) + .row-tag.row-tag-source::before { margin-right: 4px; }
 /*
- * A row's name cell gives way in order. The description shortens (and steps aside when cramped; see above). On collapsed
- * switch rows (and fixed-height file-anchored rows), .ov-name-fit stays on one 40px line so .ov-name-main keeps priority and
- * direct .row-tag chips shorten with ellipsis; unanchored open rows wrap so full tags stay visible.
+ * A row's name cell gives way in order. The description shortens (and steps aside when cramped; see above). On every
+ * switch row (closed, open, and file-anchored), .ov-name-fit stays on one 40px line so the sticky open head has a fixed
+ * height and direct .row-tag chips shorten with ellipsis.
  */
 .ov-name-fit { flex-wrap: wrap; align-content: flex-start; height: 40px; padding-left: 36px; position: relative; }
 .ov-name-fit .row-open { position: absolute; left: 10px; margin: 0; top: 11px; }
@@ -743,18 +745,14 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-name-fit.name-cut > .ov-name-main { max-width: max(50%, 280px); }
 .ov-name-fit.name-cut:not(:has(.row-tag, .row-now)) > .ov-name-main { max-width: max(50%, 380px); }
 .ov-name-fit > .row-tag, .ov-name-fit > .ov-name-about { line-height: 40px; }
-/* Collapsed switch rows (including fixed-height file-anchored rows) keep .ov-name-fit on one 40px line: the name group stays intact,
-   direct status/source tags shrink with ellipsis (full text stays in title), and never wrap below the 40px clip edge. */
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit { flex-wrap: nowrap; }
+/* Switch rows (open, closed, and file-anchored) keep .ov-name-fit on one 40px line: closed/file-anchored rows keep the name
+   group whole while tags shrink with ellipsis; open rows let both name and origin tag shrink so neither clips controls at 860. */
+.ov-switch-row > .ov-name-fit { flex-wrap: nowrap; }
 :where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 0 auto; max-width: 100%; }
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > svg { flex: none; }
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > .row-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* An opened row lets its name cell wrap so a plugin origin tag is never clipped out of view at 860. */
-.ov-row.open:not(.ov-file-anchored) { height: auto; min-height: 40px; }
-.ov-row.open:not(.ov-file-anchored) .ov-name-fit { height: auto; min-height: 40px; padding-block: 6px; row-gap: 2px; }
-.ov-row.open:not(.ov-file-anchored) .ov-name-fit > .ov-name-main { height: 28px; }
-.ov-row.open:not(.ov-file-anchored) .ov-name-fit > .row-tag { flex: 0 1 auto; line-height: 18px; white-space: normal; }
+.ov-switch-row.open:not(.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 1 auto; min-width: 0; }
+.ov-switch-row > .ov-name-fit > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > svg { flex: none; }
+.ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > .row-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-open { display: grid; place-items: center; width: 18px; height: 18px; margin-left: -6px; flex: none; border: 0; background: none; border-radius: 4px; cursor: pointer; color: inherit; }
 .row-open:hover, .file-tab:hover { background: var(--press); color: var(--ink); }
 /*
@@ -846,7 +844,8 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .dock-title { flex: 1; min-width: 0; }
 .dock-title h2 { font-size: 14px; line-height: 20px; font-weight: 600; }
 .dock-title p { font-size: 12px; line-height: 16px; color: var(--ink-soft); }
-.dock-scroll { padding: 12px var(--pad-end) 16px 16px; }
+.dock-scroll { padding: 0 var(--pad-end) 16px 16px; }
+.dock-scroll > .details { padding-top: 12px; }
 /* In the dock, what a tool says under its name (below: a narrow pane) sits close to it. */
 .dock .details-tool-head { row-gap: 2px; }
 
@@ -868,14 +867,25 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .details-definition dd { color: var(--ink); overflow-wrap: anywhere; }
 /* Prose in the details keeps a reading measure; the details themselves and their file rows span the width. */
 .details-status, .details-limits, .details-note { max-width: var(--measure); }
-.details-tools-head { display: flex; align-items: center; gap: 4px; margin-bottom: -6px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
+/* Groups the column-heads bar with .details-tools (unclipped, while .details-tools keeps overflow: hidden) so sticky column heads release after the last tool line instead of sticking over Versions or Delete. */
+.details-tools-section { display: flex; flex-direction: column; gap: 2px; }
+.details-tools-head { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
 .details-tools-lead { display: inline-flex; align-items: center; gap: 4px; }
 /* A plugin's item: the heads of its lines' two cells, Whole plugin and This <kind>, each over its column: the lines' two last columns
    (.details-tools-plugin below), at their side padding and border, so they line up whatever the lines' first columns do. */
 .details-tools-head-cols { display: grid; grid-template-columns: minmax(0, 1fr) 148px 116px; column-gap: 0; align-items: center; padding: 0 13px; }
 .details-tools-col { padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
+/* Sticky column-heads bar under the 40px open head (inline) or at #dock-scroll's top (docked), opaque with a 1px bottom rule; never in Files view. */
+.ov-opened .details-tools-head { position: sticky; top: 40px; z-index: 2; padding-block: 3px; margin-top: -3px; background: var(--picked); border-bottom: 1px solid var(--line); }
+.dock-scroll .details-tools-head { position: sticky; top: 0; z-index: 2; padding-block: 4px; margin-top: -4px; background: var(--surface); border-bottom: 1px solid var(--line); }
+/* Reserve sticky head clearance across details (folds, actions, Delete confirmation), adding column-heads clearance only inside .details-tools. */
+.ov-opened { --opened-sticky-clear: 48px; }
+.dock-scroll { --opened-sticky-clear: 8px; }
+.ov-opened .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 76px; }
+.dock-scroll .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 36px; }
+:is(.ov-opened, .dock-scroll) .details :is(.details-tool, .details-tool-result, .details-tool-results, .uninstall-ask, .delete-armed, button, a[href], input, select, summary) { scroll-margin-top: var(--opened-sticky-clear, 0px); }
 /* A plugin's tag on an opened row, a button to its page (matrix.ts tagOf): the tag's own look, underlined under the pointer or focus. */
-button.row-tag-opens { appearance: none; padding: 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
+button.row-tag-opens { appearance: none; padding: 0; border: 0; background: none; font-family: inherit; line-height: 20px; cursor: pointer; }
 button.row-tag-opens:is(:hover, :focus-visible) > .row-tag-text { text-decoration: underline; text-underline-offset: 3px; }
 button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
 .details-tools { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -889,11 +899,18 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 .details-tool-says > .details-tool-line:empty { display: none; }
 .details-tool-line .info-wrap { margin-left: 2px; vertical-align: middle; }
 .details-tool-line .info-mark { width: 18px; height: 18px; }
+.details-tool-line .row-file-btn { margin-left: 2px; vertical-align: middle; }
+.details-tool-waits { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.details-tool-label .info-mark.line-word { padding: 0; font-size: inherit; color: var(--ink); }
+.details-tool-label .info-mark.line-word > strong { text-decoration: underline dotted var(--ink-soft); text-underline-offset: 3px; }
+.details-tool-extra { display: inline-flex; align-items: center; gap: 8px; }
+.details-tool-state { display: inline-flex; align-items: center; height: 22px; padding: 0 2px; font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
 .details-tool-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 8px; vertical-align: middle; }
 .details-tool-actions .btn { height: 26px; font-size: 12px; }
+.details-tool-actions .btn.let-load { height: 24px; color: var(--ink); box-shadow: none; white-space: nowrap; }
 .details-limits { display: flex; align-items: flex-start; gap: 6px; font-size: 12px; color: var(--ink-soft); }
 .details-limits svg { flex: none; margin-top: 2px; }
-.details-tools + .details-limits { margin-top: -4px; }
+.details-tools-section + .details-limits { margin-top: -4px; }
 .details-tool-note { overflow-wrap: anywhere; }
 .details-extra { display: flex; flex-direction: column; gap: 4px; }
 .details-extra-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-soft); }
@@ -904,15 +921,20 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 .details-path-tool { color: var(--ink-soft); }
 .details-path-line > .path-text { color: var(--ink); }
 .details-path-show { font-size: 12px; white-space: nowrap; }
-/* The folds under the tools' lines (Versions, Where each copy is or an MCP server's Settings files) share one line while closed;
-   an opened one takes the whole width, the other wrapping under it. */
-.details-folds { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; min-width: 0; }
+/* The foot under the tools' lines (Versions, Where each copy is / Settings files, source link, and Delete… at the right) shares one line
+   while closed, wrapping whole controls cleanly when narrow; an opened fold takes the whole width, the rest wrapping under it. */
+.details-folds { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; min-width: 0; }
 .details-folds > .fold[open] { flex: 1 1 100%; min-width: 0; }
+.details-folds > .delete-quiet { margin-left: auto; }
+.details-source-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-soft); max-width: 100%; }
+.details-source-link > svg { flex: none; }
+.details-source-link:hover { color: var(--ink); }
 /* A closed fold's body is drawn (its controls stay in the page) but takes no room. */
 .details-folds > .fold:not([open]) > .fold-body { display: none; }
 .details-paths-body { font-size: 12px; color: var(--ink-soft); }
-/* A skill's own actions, together under its heading. */
+/* A skill's own actions (Files view tail, and armed Delete replacing the foot line). */
 .details-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-top: 6px; }
+.details-actions.details-danger { margin-top: 0; }
 .details-actions > .text-action { padding-left: 0; padding-right: 0; }
 /* A skill's file, under its closed row or in its open row's details' place, there under "‹ Back to details", coloured as the details'
    own links on the picked row (.text-action) so it reads as well in the dark theme (filepanel.ts filePanel, matrix.ts openedPart). */
@@ -1992,6 +2014,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-whole-row .plugin-whole-cell, .plugin-whole-cell > .ov-cell, .plugin-whole-cell .cell-box { position: static; }
 .plugin-whole-cell .cell-box:focus-visible::after { top: calc(100% + 2px); left: 4px; right: 4px; width: auto; max-width: none; }
 .plugin-head > .plugin-jumps { margin-top: 6px; }
+.plugin-head > .plugin-whole-hint { margin-top: 4px; }
 /* The jumps, a quiet dot before each: a line's first dot falls left of the jumps' box, which clips it. */
 .plugin-jumps { min-width: 0; overflow: clip; overflow-clip-margin: 3px; font-size: 12px; }
 .plugin-jumps-in { display: flex; flex-wrap: wrap; align-items: baseline; row-gap: 2px; margin-left: -12px; }
@@ -2015,7 +2038,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-whole-fact { display: inline-flex; align-items: center; justify-content: center; max-width: 100%; font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); overflow-wrap: anywhere; }
 .plugin-whole-cell > .plugin-limit-link { max-width: 100%; font-size: 11.5px; line-height: 1.25; text-align: center; }
 .plugin-whole-cell > .plugin-uninstall { height: auto; max-width: 100%; padding: 0; font-size: 11.5px; border-radius: 3px; }
-/* Under the row, only what is there: the click's note, the page's hints, each name of his with Use the plugin's, Uninstall's question. */
+/* Under the row, only what is there: the click's note, the page's hints, each name of his with no row of its own (with Use the
+   plugin's where its take can land), Uninstall's question. */
 .plugin-whole-strip { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px 4px 8px; border-bottom: 1px solid var(--line); }
 .plugin-whole-yours { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; max-width: 100%; margin: 0; font-size: 12px; color: var(--ink-soft); }
 .plugin-whole-yours > .btn { max-width: 100%; height: auto; min-height: 26px; padding: 2px 8px; white-space: normal; overflow-wrap: anywhere; text-align: left; }
@@ -2086,10 +2110,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* The head that holds the plugin's row: Jump to, the jumps and the key at its start, wrapping; over the tools, the list's column
    groups (each as wide as its tools, flex-grow set per group) with the list's thin rule between the two kinds. */
 .plugin-grid-head > .plugin-head-label { min-width: 0; }
-/* Jump to:, the jumps (wrapping among themselves) and the key on one line; the key's words on its face where no jumps stand beside it. */
+/* Jump to:, the jumps (wrapping among themselves) and the key on one line; the key carries Key (?) beside jumps or its full words alone. */
 .plugin-head-lead { display: flex; align-items: center; gap: 0 8px; min-width: 0; font-size: 12px; line-height: 18px; }
 .plugin-head-lead > .section-jump-lead { flex: none; }
-.info-mark.plugin-key-named { gap: 4px; width: auto; padding: 0 4px; font: inherit; }
+.plugin-head-key { flex: none; display: inline-flex; align-items: center; padding-left: 8px; border-left: 1px solid var(--control-line); }
+.info-mark.plugin-key-named { gap: 4px; width: auto; padding: 0 4px; font: inherit; white-space: nowrap; }
 .plugin-head-cols { flex: none; display: flex; flex-direction: column; gap: 2px; }
 .plugin-grid-head .plugin-head-groups { display: flex; }
 .plugin-grid-head .plugin-head-group { flex-basis: 0; min-width: 0; padding: 0 2px 2px; font-size: 10px; font-weight: 600; line-height: 12px; color: var(--ink-soft); text-align: center; text-wrap: balance; }
@@ -2111,9 +2136,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts li > .plugin-part-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: 1px 0 0 17px; min-width: 0; line-height: 1.3; }
 .plugin-part-sep { font-size: 11.5px; color: var(--ink-faint); }
 .plugin-part-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; max-width: 100%; }
-/* Open in the Library: a link in the page's link colour (.inline-link's), underlined on hover (.inline-link:hover) and keyboard focus. */
-.plugin-part-actions > .plugin-part-link { font-size: 11.5px; white-space: nowrap; }
-.plugin-part-actions > .plugin-part-link:focus-visible { text-decoration: underline; }
+.plugin-part-actions > .meta-dot { margin: 0; font-size: 11.5px; }
+/* Open in the Library, in an opened row's reader head: a link in the page's link colour (.inline-link's), underlined on hover
+   (.inline-link:hover) and keyboard focus. */
+.plugin-file-sticky-controls > .plugin-part-link { font-size: 11.5px; white-space: nowrap; }
+.plugin-file-sticky-controls > .plugin-part-link:focus-visible { text-decoration: underline; }
 .plugin-part-note code { white-space: nowrap; }
 .plugin-parts li.with-end { grid-template-columns: minmax(100px, max-content) minmax(0, 1fr) auto; min-height: 28px; align-items: start; }
 .plugin-parts li.with-end > .skill-switches { grid-column: 3; grid-row: 1; }
@@ -2136,6 +2163,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* A switch's click target 24px tall, its drawing as it is. */
 .plugin-items-list .switch::after, .plugin-skills .switch::after { content: ''; position: absolute; inset: -3px -2px; }
 .item-cell-why { height: auto; min-height: 22px; font-size: 11.5px; line-height: 1.25; color: var(--ink-soft); text-align: center; cursor: default; }
+/* A cell's word or dash is its own mark (pluginpage.ts renderCell): its text as the cell draws it, the plugin mark before On or Off. */
+.info-mark.item-cell-mark { gap: 3px; width: auto; max-width: 100%; height: auto; min-height: 20px; padding: 1px 4px; font: inherit; color: inherit; text-align: center; }
+.item-cell-why > .info-wrap { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.info-mark.item-cell-mark > .icon { flex: none; }
+.item-cell-why .info-card { text-align: left; }
 .skill-switch, .skill-switch-head, .skill-switch-spacer { width: 96px; display: inline-flex; justify-content: center; align-items: center; }
 .skill-switch-head { flex-direction: column; font-size: 11.5px; color: var(--ink); white-space: nowrap; }
 .skill-switch-tool { display: inline-flex; align-items: center; gap: 5px; }
@@ -2169,6 +2201,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-file-name:has(> .plugin-file-waits) { display: inline-flex; }
   .plugin-skills .plugin-parts li.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-file-toggle > .plugin-part-body { margin-left: 0; }
+  /* Under its name, a closed item's description is one line, cut with …, its whole text on hover (its title); opened, the 1-line
+     clamp lifts back to .plugin-part-what's two-line cap so a long description never pushes the reader off-screen at 860×560. */
+  .plugin-skills .plugin-parts li.with-end:not(.open) > .plugin-file-toggle > .plugin-part-body > .plugin-part-what { -webkit-line-clamp: 1; }
   .plugin-skills .plugin-parts li.with-end > .plugin-part-differs { grid-column: 1 / -1; margin-left: 17px; }
   .plugin-skills .plugin-parts li.plugin-file-doc.with-end > .plugin-part-differs { margin-left: 0; }
   .plugin-skills .plugin-parts li.with-end > .plugin-part-meta { grid-column: 1 / -1; }
@@ -2176,7 +2211,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-grid .plugin-items-list > li.with-end { grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
   .plugin-grid .plugin-items-list > li.with-end > .plugin-outcome-what { grid-column: 1 / 2; }
   .plugin-grid .plugin-items-list > li.with-end > .skill-switches { grid-column: 2; grid-row: 1 / span 2; }
-  .plugin-grid .item-cell-why { box-sizing: border-box; padding-inline: 5px; font-size: 10.5px; }
+  .plugin-grid .item-cell-why { box-sizing: border-box; padding-inline: 3px; font-size: 10.5px; }
+  .plugin-grid .info-mark.item-cell-mark { padding-inline: 2px; }
 }
 @container style(--stack: 1) {
   .plugin-grid > .plugin-grid-head { position: static; box-shadow: none; }
@@ -2212,7 +2248,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-parts li.open { margin-bottom: 6px; }
 .plugin-file-toggle { all: unset; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; min-width: 0; padding: 3px 0; border-radius: 6px; cursor: pointer; }
 .plugin-file-toggle:hover { background: var(--hover); }
-.plugin-file-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.plugin-file-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .plugin-file-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--ink); }
 .plugin-file-name > .plugin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-file-name .icon { flex: none; color: var(--ink-soft); }
@@ -2700,16 +2736,25 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .details.details-grid .details-tools-plugin .details-tool-head > .details-tool-label { padding-right: 6px; }
 }
 /* There (the dock's pane) the heads take the cells' narrower widths too: measured on the details, as wide as the lines' pane. */
-.details.details-grid:has(> .details-tools-plugin) { container: plugin-lines / inline-size; }
+.details.details-grid:has(> .details-tools-section > .details-tools-plugin) { container: plugin-lines / inline-size; }
 @container plugin-lines (max-width: 440px) { .details.details-grid .details-tools-head-cols { grid-template-columns: minmax(0, 1fr) 144px 92px; } }
 /* Uninstall… on a tool's line (matrix.ts lineUninstall): its question under the line, as the line's result is. */
 .details-tool > .uninstall-ask { margin: 2px 0 0; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px; padding: 5px 8px; }
 .details-tool > .uninstall-ask > .band-text { flex: 1 1 280px; overflow-wrap: anywhere; }
 .details-tool > .uninstall-ask > .uninstall-ask-actions { flex-wrap: wrap; }
 .details-tool > .uninstall-ask .btn { padding: 0 8px; }
-.tool-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-soft); }
-/* The app's switch, at its own size (the row's action-button height doesn't apply to it). */
-.details-tool-actions .tool-switch .switch { height: 18px; }
+.details-tool > .uninstall-ask.take-apart-ask { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; }
+.details-tool > .uninstall-ask.take-apart-ask > .band-text { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.details-tool > .uninstall-ask.take-apart-ask > .uninstall-ask-actions { justify-content: flex-start; }
+/* A tool line's switch with its word inside the same native button (dom.ts wordToggle): clicking either flips the switch. */
+.tool-switch { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 12px; color: var(--ink-soft); cursor: pointer; }
+.tool-switch:disabled, .tool-switch[aria-disabled="true"] { cursor: not-allowed; }
+.tool-switch > .switch-track { position: relative; flex: none; width: 32px; height: 18px; border-radius: 999px; background: var(--switch-off); transition: background 140ms var(--ease); }
+.tool-switch[aria-checked="true"] > .switch-track { background: var(--switch-on); }
+.tool-switch[aria-checked="true"] .switch-knob { transform: translateX(14px); }
+.tool-switch:is(:disabled, [aria-disabled="true"]) > .switch-track { opacity: 0.4; }
+.tool-switch:focus-visible { outline: none; }
+.tool-switch:focus-visible > .switch-track { outline: 2px solid var(--focus); outline-offset: 2px; }
 .delete-armed { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 /* Cancel starts where the actions above it start ("Files and contents"), as a lone action in .details-actions does. */
 .delete-armed > .text-action:first-child { padding-left: 0; }
@@ -2729,7 +2774,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .ov-page:not(.harness-tab-body) .details-tools-plugin .tool-switch > .tool-switch-word { color: var(--ink); font-weight: 500; }
 /* In a plugin's item's This <kind> cell, a switch's word takes no more room than it needs. */
 .line-cell .tool-switch-word { min-width: 0; }
-.ov-page:has(#select-bar) .tool-switch:has(> .switch:disabled) .tool-switch-word { opacity: 0.4; }
+.ov-page:has(#select-bar) .tool-switch:disabled > .tool-switch-word { opacity: 0.4; }
 /* A tool whose switch file can't be used says so where its switch would be. */
 .tool-switch-na { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ink-soft); }
 /* Remove runs at once and History keeps the copy: quiet until pointed at. A row without it keeps the same space. */
@@ -2754,34 +2799,28 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 /* Their pane header and toolbars span the pane (the Skills files view caps its own) */
 .profiles-split .detail-column .pane-header, .profiles-split .detail-column > .bands { max-width: none; }
 .profiles-split .toolbar-end { border-left: 0; padding-left: 0; gap: 8px; }
-/* Summary prose sits on its own line; [Changes | All] and [Tools (…) (?)] stay paired on one controls row beneath it */
-.profile-subtitle { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-.profile-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; max-width: 100%; }
-.profile-subtitle .pf-mark-keep > .info-wrap { margin-left: 2px; vertical-align: middle; }
-.profile-subtitle .info-mark { width: 18px; height: 16px; }
-/* Profiles Find toolbar: input stays usable while the result count and kind jumps share the line or wrap cleanly */
-.pf-find-bar { flex-wrap: wrap; gap: 4px 12px; }
-.pf-find-bar .find { flex: 1 1 180px; min-width: 140px; }
-.pf-find-bar .result-count { flex: none; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pf-kind-jump { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; font-size: 12px; }
-.profile-header .pane-title h2, .profile-header .pane-title p { overflow-wrap: anywhere; }
-.profile-changed-word { font-weight: 400; color: var(--ink-soft); }
-/* What a switch will do is said whole: it wraps rather than being cut */
-.profile-header .pane-title p { white-space: normal; }
-.profile-header { position: relative; z-index: 3; flex-wrap: wrap; row-gap: 8px; }
-.profile-header .pane-title { flex: 1 1 220px; }
-.profile-actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; }
+/* The open profile's header, two rows (profilespage.ts profileDetail). Row A: its name (cut with … where it must, whole on hover;
+   ` · changed` never cut), its badge, then Switch and More, wrapping under the name rather than cutting. Row C: the segments, what a
+   switch changes (links wrapping inside their own box) and Find, taking the room left. */
+.profile-header { position: relative; z-index: 3; flex-direction: column; align-items: stretch; gap: 6px; min-height: 0; padding-block: 8px; }
+.profile-row-a { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; min-height: 28px; }
+.profile-row-a .pane-title { flex: 1 1 160px; display: flex; align-items: center; gap: 8px; }
+.profile-row-a h2 { display: flex; min-width: 0; white-space: nowrap; }
+.profile-title-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.profile-row-a h2 > :not(.profile-title-name) { flex: none; }
+.profile-changed-word { font-weight: 400; color: var(--ink-soft); white-space: pre; }
+.profile-row-c { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.profile-row-c > p { flex: 1 1 0; min-width: min(100%, 200px); font-size: 12px; line-height: 16px; color: var(--ink-soft); white-space: normal; }
+.profile-row-c .pf-mark-keep > .info-wrap { margin-left: 2px; vertical-align: middle; }
+.profile-row-c .info-mark { width: 18px; height: 16px; }
+.profile-row-c .find { flex: 1 1 180px; min-width: 140px; }
+.profile-row-c .result-count { flex: none; font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.profile-actions { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 8px; min-width: 0; margin-left: auto; }
 .profile-actions .btn.text-danger { color: var(--danger); }
 .pf-more-wrap { position: relative; display: inline-flex; flex: none; }
 .pf-more-btn { gap: 4px; }
 .pf-menu.pf-more-menu { top: calc(100% + 4px); right: 0; bottom: auto; left: auto; min-width: 144px; max-width: 220px; overflow-y: visible; }
 .pf-menu.pf-more-menu .pf-menu-item { align-items: center; cursor: pointer; }
-.pf-tools-control { display: inline-flex; flex: none; align-items: center; gap: 2px; max-width: 100%; }
-.pf-tools-chip { display: inline-flex; align-items: center; gap: 4px; height: 22px; max-width: 100%; padding: 0 6px 0 8px; border: 1px solid var(--control-line); border-radius: 6px; background: var(--surface); color: var(--ink-soft); font: inherit; font-size: 11.5px; line-height: 16px; white-space: nowrap; cursor: pointer; }
-.pf-tools-chip:hover { background: var(--hover); color: var(--ink); }
-.pf-tools-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.pf-tools-chip-partial { background: var(--chrome); color: var(--ink); }
-.pf-tools-chip[aria-expanded="true"] { background: var(--picked); border-color: color-mix(in oklab, var(--accent) 42%, transparent); color: var(--accent-ink); font-weight: 500; }
 .profile-confirm { font-size: 12px; line-height: 16px; color: var(--ink); }
 .profile-confirm-actions { display: inline-flex; gap: 8px; flex-wrap: nowrap; }
 .profile-name-input { width: min(100%, 360px); height: 28px; padding: 0 8px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--surface); color: var(--ink); font: 600 14px/20px var(--sans); user-select: text; cursor: text; }
@@ -2791,9 +2830,9 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) { flex-wrap: wrap; align-items: flex-start; row-gap: 6px; }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) > svg { margin-top: 1px; }
 .profiles-page .band:has(#profile-from-now, #profile-choose-plugins) > .band-text { max-width: calc(100% - 20px); }
-/* A profile's Tools strip inside .profile-header: spans edge to edge below the controls row so it stays visible when sticky under 880 px */
-.pf-tools { flex: 1 0 calc(100% + 32px); margin: 0 -16px -12px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 16px; border-top: 1px solid var(--line); font-size: 12.5px; }
-.pf-tools-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+/* The profile's Tools, All's first row (profilespage.ts toolsRow): in the kind heads' grey band, scrolling with the list, wrapping */
+.pf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 33px; padding: 4px 16px; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line); font-size: 12.5px; }
+.pf-tools-label { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
 :is(.pf-tools, .pf-item-tools) .tick { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; cursor: pointer; }
 :is(.pf-tools, .pf-item-tools) .tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 :is(.pf-tools, .pf-item-tools) .tick-label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
@@ -2804,44 +2843,43 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-picker .select { min-width: 0; max-width: 100%; }
 .pf-picker select { min-width: 120px; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Under 880 px, Profiles folds its list column to the one-line picker bar and scrolls as one */
+/* Under 880 px, the list column folds to its toolbar, the picker, which leads Row A: a grid whose first row holds the toolbar and the
+   header's Row A (the header a subgrid over both rows), Row C under them, then the bands and #profile-scroll, which alone scrolls */
 @container content (width < 880px) {
-  .profiles-split { overflow-y: auto; }
-  .profiles-split .profiles-list { border-bottom: 0; }
-  .profiles-split .profiles-list .toolbar-title, .profiles-split .list-scroll { display: none; }
+  .profiles-split { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); }
+  .profiles-split > :is(.profiles-list, .detail-column) { display: contents; }
+  .profiles-split .list-toolbar { grid-area: 1 / 1; z-index: 4; border-bottom: 0; padding-right: 0; }
+  .profiles-split .profile-header { grid-area: 1 / 1 / 3 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; row-gap: 4px; padding-block: 4px 6px; }
+  .profiles-split .profile-row-a { grid-area: 1 / 2; padding-left: 12px; }
+  .profiles-split .profile-row-c, .profiles-split .detail-column > :not(.profile-header) { grid-column: 1 / -1; }
+  .profiles-split #profile-scroll { grid-row: 5; }
+  .profiles-split .profiles-list .toolbar-title, .profiles-split .list-scroll, .profiles-split .profile-row-a > .icon, .profiles-split .profile-row-a .profile-in-use { display: none; }
   .profiles-split .pf-picker { display: inline-flex; }
-  .profiles-split .detail-column, .profiles-split .pf-scroll { flex: none; min-height: auto; overflow: visible; }
-  /* Compact narrow header stays in view while scrolling rows; table heads scroll with the rows below it */
-  .profiles-split .profile-header { position: sticky; top: 0; z-index: 3; background: var(--surface); min-height: 0; padding-block: 6px; row-gap: 4px; }
-  .profiles-split .profile-header > .icon { display: none; }
-  .profiles-split .profile-header .pane-title > h2:not(:has(.profile-changed-word)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
-  .profiles-split .pf-head, .profiles-split .pf-section { position: static; }
-  .profiles-split .pf-tools { margin-bottom: -6px; padding-block: 4px; }
+  .profiles-split .profile-row-a .pane-title { flex: 1 1 0; }
+  .profiles-split .profile-row-a .pane-title > h2:not(:has(.profile-changed-word)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
+  .profiles-split .profile-row-a .profile-title-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 
 /* Profiles table: each library item with its box, and what a switch does to it */
 .pf-scroll { display: flex; flex-direction: column; container-type: inline-size; }
-/* 60px reserves the right-aligned per-row Tools button / quiet dash slot so .pf-state cells and the Switching column header line up cleanly across stateful and state-free rows */
-.pf-table { --pf-tools-col: 60px; display: flex; flex-direction: column; }
+.pf-table { display: flex; flex-direction: column; }
 .pf-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 37px; box-shadow: inset 0 -1px 0 var(--control-line); }
-.pf-row, .pf-row .hidden-input, .pf-found-fold > summary, .pf-found-row, .pf-found-row button { scroll-margin-top: 88px; scroll-margin-bottom: 12px; }
-/* When every visible All row or an individual data row has an empty state cell, collapse the second track so descriptions and row tools span the full width. */
-.pf-table.pf-no-state .pf-row, .pf-row:not(.pf-head):has(> .pf-state-empty) { grid-template-columns: minmax(0, 1fr); }
-.pf-table.pf-no-state .pf-row > .pf-state, .pf-row:not(.pf-head) > .pf-state-empty { display: none; }
-.pf-tail { display: grid; grid-template-columns: minmax(0, auto) var(--pf-tools-col); align-items: center; gap: 8px; padding: 6px 12px 6px 16px; max-width: clamp(208px, 42cqi, 360px); }
+/* Focus and a jump land below the head stuck at the top (one head's height and a little). */
+.pf-row, .pf-row .hidden-input, .pf-found-fold > summary, .pf-found-row, .pf-found-row button { scroll-margin-top: 48px; scroll-margin-bottom: 12px; }
+/* A Changes row with nothing in its cell spans it (All's rows keep their ›). */
+.pf-row:has(> .pf-state-empty) { grid-template-columns: minmax(0, 1fr); }
+.pf-row > .pf-state-empty, .pf-tail > .pf-state-empty { display: none; }
+/* All's cell and the row's › at its end. */
+.pf-tail { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 6px 12px 6px 16px; max-width: clamp(208px, 42cqi, 360px); }
 .pf-tail > .pf-state { padding: 0; max-width: none; }
-.pf-tail > .pf-tools-toggle, .pf-tail > .pf-tools-none { order: 0; margin-left: 0; }
-.pf-tail > .pf-tools-toggle { justify-self: end; }
-.pf-row:not(.pf-head):hover { background: var(--hover); }
-.pf-row:not(.pf-head):focus-within { background: var(--hover); }
+.pf-tail > .row-open { margin-left: 0; }
+.pf-row:hover, .pf-row:focus-within { background: var(--hover); }
 /* The Profiles row an item's file is open under (profilespage.ts), tinted with its panel as one block. */
 .pf-row.file-anchored, .pf-row.file-anchored:hover, .pf-row.file-anchored:focus-within { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--control-line); }
 .pf-row > .details-file-only { grid-column: 1 / -1; min-width: 0; padding: 4px 16px 12px; }
-.pf-head { position: sticky; top: 0; z-index: 2; background: var(--surface); min-height: 40px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--ink-soft); }
-.pf-head .pf-name { padding-left: 16px; gap: 4px; }
 .pf-name { position: relative; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 16px; }
 /* A long name wraps at word breaks instead of being squeezed mid-word; its mark stays on the last line and any plugin tag wraps cleanly below it. */
-.pf-row:not(.pf-head) .pf-name { align-items: flex-start; padding-block: 6px; }
+.pf-row .pf-name { align-items: flex-start; padding-block: 6px; }
 .pf-name > .kind-mark { height: 24px; }
 .pf-main { flex: 1 1 0; min-width: 0; min-height: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .pf-title { flex: 0 1 auto; min-width: 0; max-width: 100%; line-height: 22px; overflow-wrap: break-word; }
@@ -2850,38 +2888,24 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-mark-keep > .row-file-btn { margin-left: 6px; vertical-align: middle; }
 .pf-main > .row-tag { flex: 0 1 auto; min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: break-word; align-items: flex-start; }
 .pf-main > .row-tag > svg { flex: none; margin-top: 2px; }
-/* A row's description after its name (profilespage.ts descLine), muted and cut with … in the room the name, its own tools' button
-   and its plugin's tag leave: no width of its own (its margin takes back the gap before it, its indent gives it back), so it never
-   adds a line; left out in a narrow table, whole on the name's hover. */
-.pf-desc { flex: 1 1 0; min-width: 0; margin-left: -8px; text-indent: 8px; font-size: 12px; line-height: 22px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@container (width < 560px) { .pf-desc { display: none; } }
-/* A ticked row's own tools (profilespage.ts ownTools): a pill beside the name where it isn't in every tool, else a quiet "Tools"
-   button at the end of the row with a fixed footprint (no width or height jump on hover, focus or open); open, a box a tool under the name */
-.pf-tools-toggle { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 20px; padding: 0 4px 0 6px; border: 0; border-radius: 4px; background: none; color: var(--ink-soft); opacity: 0.75; font: inherit; font-size: 12px; line-height: 16px; white-space: nowrap; cursor: pointer; }
-.pf-tools-toggle:not(.pf-tools-partial) { order: 1; margin-left: auto; }
-.pf-tools-toggle.pf-tools-partial { opacity: 1; background: var(--chrome); box-shadow: inset 0 0 0 1px var(--control-line); }
-.pf-row:hover .pf-tools-toggle, .pf-row:focus-within .pf-tools-toggle { opacity: 1; }
-.pf-tools-toggle:hover, .pf-tools-toggle[aria-expanded="true"] { opacity: 1; background: var(--press); color: var(--ink); }
-.pf-tools-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.pf-tools-none { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: var(--pf-tools-col); height: 20px; padding: 0 4px 0 6px; order: 1; margin-left: auto; font-size: 12px; line-height: 16px; color: var(--ink-faint); user-select: none; }
-.pf-item-tools { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0 4px 28px; font-size: 12.5px; }
-.pf-row.pf-tools-open { box-shadow: none; }
-.pf-row.pf-tools-open.file-anchored { box-shadow: inset 3px 0 0 var(--accent); }
-.pf-tools-row { display: block; box-shadow: inset 0 -1px 0 var(--control-line); }
-.pf-tools-row.file-anchored { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--control-line); }
-.pf-item-tools-cell { display: block; padding: 0 12px 8px 44px; }
-.pf-item-tools-cell > .pf-item-tools { padding: 0; }
+/* A Changes row's description (profilespage.ts descLine): on the name's hover, and shown under it while the row has keyboard focus; Found's stays shown. */
+.pf-desc { flex: 1 0 100%; font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.pf-row:not(:focus-within) .pf-desc { display: none; }
+/* An All row opened by its › (profilespage.ts details): under it, in its tint, its description, its own tools or why not, and notes. */
+.pf-row.pf-open { box-shadow: none; background: var(--hover); }
+.pf-row.pf-open.file-anchored { box-shadow: inset 3px 0 0 var(--accent); }
+.pf-details-row { display: block; background: var(--hover); box-shadow: inset 0 -1px 0 var(--control-line); }
+.pf-details-row.file-anchored { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--control-line); }
+.pf-details { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 8px 44px; font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.pf-details > .pf-notes { padding-left: 0; }
+.pf-item-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; color: var(--ink); }
 .pf-item-tools-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); max-width: 100%; overflow-wrap: anywhere; }
 /* A skill that comes on in Claude Code with the ticked row above it, its plugin being whole there (profilespage.ts withBrought). */
 .pf-row.pf-beneath .pf-name { padding-left: 40px; }
-/* What a switch turns whole in Claude Code, under Find, with the whole-plugin rule behind (?) (profilespage.ts claudeBand) */
-#profile-claude { align-items: flex-start; }
-.pf-claude-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-#profile-claude ul { margin: 2px 0 0; padding-left: 18px; }
 /* What the profile leaves out reads quieter, so its set reads as a set at any width */
-.pf-row:not(.pf-included):not(.pf-head) .pf-name-text { color: var(--ink-soft); font-weight: 400; }
-/* A plugin's item: under its name, each tool that doesn't switch it, and why, wrapped at any width */
-.pf-name:has(> .pf-notes, > .pf-item-tools) { flex-wrap: wrap; row-gap: 2px; }
+.pf-row[data-item]:not(.pf-included) .pf-name-text { color: var(--ink-soft); font-weight: 400; }
+/* A plugin's item: under its name, a tool where its plugin is off, with its press, wrapped at any width */
+.pf-name:has(> .pf-notes) { flex-wrap: wrap; row-gap: 2px; }
 .pf-notes { flex: 1 0 100%; display: flex; flex-direction: column; padding-left: 28px; font-size: 12px; line-height: 16px; color: var(--ink-soft); }
 .pf-note .info-wrap { margin-left: 2px; vertical-align: middle; }
 .pf-note .info-mark { width: 18px; height: 16px; }
@@ -2892,17 +2916,16 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-tick:has(.hidden-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pf-included .pf-tick { color: var(--ink); }
 /* What a switch does to the row: blank where nothing changes, the ink's own weight where it turns on or off (the blue is a link's);
-   right padding reserves .pf-tail's 12px right padding + 8px gap (20px) + --pf-tools-col so direct .pf-state cells and .pf-head align with .pf-tail > .pf-state;
    wide enough at 1316 with the sidebar open for "Turns off in Codex and Pi" on one line, wrapping only past that */
-.pf-state { padding: 6px calc(20px + var(--pf-tools-col)) 6px 16px; max-width: clamp(208px, 42cqi, 360px); font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
+.pf-state { padding: 6px 12px 6px 16px; max-width: clamp(208px, 42cqi, 360px); font-size: 12px; line-height: 16px; color: var(--ink-soft); text-align: right; }
 .pf-state > .info-wrap { margin-left: 2px; vertical-align: middle; }
 .pf-state-moves { color: var(--ink); font-weight: 500; }
 .pf-state-retool { color: var(--ink-soft); font-weight: 400; }
 .pf-row.file-anchored .pf-state-retool { color: var(--ink); }
-.pf-section { display: flex; align-items: center; min-height: 33px; padding: 0 16px; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); position: sticky; top: 40px; z-index: 1; }
-/* Changes has no head row (profilespage.ts table): its sections stick at the top */
-.pf-table.pf-changes .pf-section { top: 0; }
+/* A kind's or group's head, stuck at the top of #profile-scroll at every width; its jumps at its end wrap under its count where it is narrow. */
+.pf-section { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-height: 33px; padding: 0 16px; background: var(--chrome); box-shadow: inset 0 -1px 0 var(--line), inset 0 1px 0 var(--line); position: sticky; top: 0; z-index: 1; }
 .pf-section-label { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; padding-block: 4px; font-size: 12px; line-height: 16px; }
+.pf-section-jump { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin-left: auto; padding-block: 4px; font-size: 12px; line-height: 16px; }
 .pf-section-label > strong:focus-visible { outline-offset: 2px; border-radius: 3px; }
 /* Changes' tools-only group folds (profilespage.ts table): its head is the toggle; open, its rows sit in the table as before. */
 .pf-change-fold { all: unset; display: inline-flex; align-items: center; gap: 4px; font-weight: 600; cursor: pointer; border-radius: 3px; }
@@ -2913,16 +2936,16 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-section-label > .info-wrap { margin-left: -4px; flex: none; }
 .pf-section-count { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 .pf-none { padding: 24px 16px; color: var(--ink-soft); }
-.pf-none:has(+ .pf-found-fold) { padding-bottom: 12px; }
-/* Found items in tools not yet in Central Knot (profilespage.ts #pf-found): closed one-line fold above .pf-table or below .pf-none. */
-.pf-found-fold { flex: none; border-bottom: 1px solid var(--line); }
-.pf-none + .pf-found-fold { border-top: 1px solid var(--line); }
-.pf-found-fold > summary { display: flex; margin-left: 0; border-radius: 0; padding: 6px 16px; line-height: 18px; color: var(--ink-soft); }
+.pf-none:has(+ .pf-found-section) { padding-bottom: 12px; }
+/* Found items in tools not yet in Central Knot (profilespage.ts #pf-found): the list's last section, a closed fold in the heads' band, its (?) on its line. */
+.pf-found-section { position: relative; flex: none; }
+.pf-found-section > .info-wrap { position: absolute; top: 7px; right: 16px; }
+.pf-found-fold { border-bottom: 1px solid var(--line); }
+.pf-found-fold > summary { display: flex; margin-left: 0; border-radius: 0; padding: 6px 44px 6px 16px; line-height: 20px; background: var(--chrome); color: var(--ink-soft); font-size: 12px; font-weight: 600; }
 .pf-found-fold > summary:hover, .pf-found-fold[open] > summary { color: var(--ink); text-decoration: none; }
 .pf-found-fold > summary:focus-visible { outline-offset: -2px; }
 .pf-found-fold > summary > .fold-chevron { flex: none; color: inherit; }
 .pf-found-list { container: compare / inline-size; --close-room: 0px; display: flex; flex-direction: column; margin-top: 0; border-top: 1px solid var(--line); background: var(--chrome); }
-.pf-found-note { margin: 0; padding: 6px 16px; font-size: 12px; line-height: 17px; color: var(--ink-soft); border-bottom: 1px solid var(--line); }
 .pf-found-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; min-height: 37px; padding: 6px 16px; box-shadow: inset 0 -1px 0 var(--line); }
 .pf-found-row:last-child { box-shadow: none; }
 .pf-found-row:hover, .pf-found-row:focus-within { background: var(--hover); }
@@ -2938,13 +2961,6 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-found-compare { padding: 10px 16px 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .pf-found-compare .details-file-only { scroll-margin-bottom: 12px; }
 .pf-found-compare:last-child { border-bottom: 0; }
-.pf-view-switch { display: inline-flex; flex: none; align-items: stretch; height: 22px; border: 1px solid var(--control-line); border-radius: 6px; overflow: hidden; background: var(--surface); }
-.pf-view-seg { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; white-space: nowrap; border: 0; border-left: 1px solid var(--line); background: none; color: var(--ink-soft); font: inherit; font-size: 11.5px; line-height: 16px; cursor: pointer; }
-.pf-view-seg:first-child { border-left: 0; }
-.pf-view-seg:hover { background: var(--hover); color: var(--ink); }
-.pf-view-seg:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.pf-view-seg.pf-view-on { background: var(--picked); color: var(--accent-ink); font-weight: 500; }
-.pf-view-seg.pf-view-on .chip-count { color: var(--accent-ink); }
 
 /* Status bar: the profile in use, with a menu to switch */
 /* It gives way first in a crowded bar: a long name ends in an ellipsis (its tooltip and the menu have it whole). The sync switch
@@ -3143,10 +3159,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @media (max-height: 600px) {
   .harness-strip-bar { padding-block: 4px; }
   .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) { gap: 6px; padding-top: 8px; }
-  .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tools-head { margin-bottom: -4px; }
   .ov-page:not(.harness-tab-body) .details:not(.details-bare, .details-file-only) .details-tool { padding-block: 5px; }
   .details-row-file .file-open-head, .details-row-file .file-open-foot { padding-block: 4px; }
   .details-row-file .file-open-box .content { padding-block: 6px; line-height: 16px; }
+  .pf-row.file-anchored > .details-file-only { scroll-margin-bottom: 24px; padding-bottom: 8px; }
+  .pf-row > .details-file-only .file-open-head, .pf-row > .details-file-only .file-open-foot { padding-block: 4px; }
+  .pf-row > .details-file-only .file-open-box .content { padding-block: 6px; line-height: 16px; }
   .harness-page:has(.harness-tab-body.ov-page) > .harness-bar { min-height: 38px; }
   .harness-page:has(.harness-tab-body.ov-page) > .harness-bar .harness-tab { padding-block: 5px; }
   .harness-page:has(.harness-tab-body.ov-page) .section-jump { padding-block: 3px; }
@@ -3313,6 +3331,12 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
    cells keep the full width so dates line up and the column holds its room); an opened row says each tool's (matrix.ts usageLine). */
 .ov-row.ov-switch-row.ov-usage { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
 .ov-row.ov-switch-row.ov-dated.ov-usage { grid-template-columns: auto minmax(0, 1fr) minmax(6.5em, auto) auto auto auto; }
+/* Keep the empty .ov-marks track on an open row the same width as closed rows' tool marks so columns stay aligned. */
+.ov-row.ov-switch-row.open > .ov-marks:empty { min-width: max(0px, calc(var(--tool-count, 0) * 24px - 2px)); }
+.harness-tab-body .ov-row.ov-switch-row.open > .ov-marks:empty { min-width: min(22px, calc(var(--tool-count, 0) * 22px)); }
+@container table (width < 840px) {
+  .ov-page:not(.harness-tab-body) .ov-row.ov-switch-row.open > .ov-marks:empty { min-width: max(0px, calc(var(--tool-count, 0) * 19px - 1px)); }
+}
 .ov-used { max-width: 16em; font-size: 12px; color: var(--ink-soft); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ov-usage:not(.ov-dated):has(> .ov-used:not(:empty)) .ov-name-about { padding-right: 16px; }
 .ov-dated .ov-used, .ov-used-pending { width: 16em; }
@@ -3346,8 +3370,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-usage > svg { flex: none; align-self: center; }
 /* A line's result (matrix.ts pluginLine), in the usage line's place while it shows: its mark, its words, its Undo after them. */
 .details-tool-result { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0; font-size: 12px; color: var(--ink); }
-.details-tool-result > svg { flex: none; align-self: center; }
+.details-tool-result-lead { display: inline-flex; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; }
+.details-tool-result-lead > svg { flex: none; margin-top: 2px; }
+.details-tool-result-text { min-width: 0; }
 .details-tool-result > .text-action, .details-tool-result > .btn { flex: none; }
+.details-tool-result > .text-action { padding-left: 0; }
 .details-tool-results { display: flex; flex-direction: column; gap: 2px; }
 .details-tool-results > .band-profile { padding-left: 18px; }
 .ov-switch-row > .ov-managed { justify-content: flex-start; }

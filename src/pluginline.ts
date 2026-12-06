@@ -22,30 +22,65 @@
 // (profilespage.ts wayPast); which of a library row's lines are a plugin's (matrix.ts rowPluginFacts: in a tool that takes plugins and
 // lacks it, and in Pi, OpenCode and Antigravity while the item is Off, where Put all items here puts them there again after its Undo);
 // and the others, the library's own (libraryrow.ts detailLine).
+import { itemKey } from './library.ts';
 import { limitsIn } from './pluginoutcomes.ts';
-import { DIRECTORY, FROM_DIRECTORY, limitNote, loadsKind, partWords, samePart } from './pluginstatus.ts';
-import { cantSwitch, ownSwitch, wholeTurn, type PluginItemAt } from './pluginswitch.ts';
+import { DIRECTORY, FROM_DIRECTORY, limitNote, loadsKind, partWords, samePart, uninstallFacts, versionDiffers } from './pluginstatus.ts';
+import { cantSwitch, itemOffNow, ownSwitch, wholeTurn, type PluginItemAt } from './pluginswitch.ts';
 import { holds, takesPlugins } from './presence.ts';
+import { nameOfFile } from './values.ts';
 import { andList, readsIt, toolNames as names } from './words.ts';
-import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind, PartRef, YourName } from './types.ts';
+import type { Components, HarnessId, InstalledCopy, InstalledPlugin, OfferedPart, PartKind, PartRef, PluginDetail, TakeApartConfirm, YourName } from './types.ts';
 
 /**
  * What a line's button does: install the plugin, put its items in a tool that takes no plugins, or turn the whole plugin off or on
  * there as its box on the plugin's page does (`keep-out`, `let-in`).
  */
 export type LineAct = 'install' | 'place' | 'keep-out' | 'let-in';
+/** Per-sibling local state fed into the shared Claude Code take-apart eligibility rule (`takeApartSiblings`). */
+export interface SiblingFacts {
+  personal?: boolean;
+  otherOwned?: boolean;
+  unseen?: boolean;
+  off?: boolean;
+}
+/** Result of the single shared Claude Code take-apart sibling eligibility rule (`takeApartSiblings`). */
+export interface TakeApartSiblings {
+  placed: OfferedPart[];
+  cannotPlace: OfferedPart[];
+  yours: PartRef[];
+  alreadyOff: OfferedPart[];
+}
+/** What taking a plugin apart in Claude Code for one skill will place, leave behind, and stop (reused by hover, confirmation, and main preflight comparison). */
+export interface TakeApartPlan {
+  placed: OfferedPart[];
+  newlyOffered: OfferedPart[];
+  mcpPlaced: OfferedPart[];
+  cannotPlace: OfferedPart[];
+  installedOnly: string[];
+  yours: PartRef[];
+  alreadyOff: OfferedPart[];
+  usesPluginRoot: string[];
+  readers: HarnessId[];
+  hooks: number;
+  hooksUnread: boolean;
+  commands: number;
+  lspServers: string[];
+  outputStyles: string[];
+  uninstall?: ReturnType<typeof uninstallFacts>;
+}
 /**
  * A line's control. A button's `only`: its placement puts that one item in, drawn as an Off switch named `label` (Put only <item> here:
  * matrix.ts pluginLine; marketplaces.ts turn, pluginlibrary.ts ItemsAsk `only`); `alt`: the whole plugin's act beside it, without
  * `only` (install it in a tool that takes plugins, else put all its items there: the line's Whole plugin box); `uninstallTitle`: Claude
- * Code's whole-plugin explanation placed on Uninstall… and in the row's In each tool (?) card (matrix.ts pluginLine).
+ * Code's whole-plugin explanation placed on Uninstall… and in the row's In each tool (?) card (matrix.ts pluginLine); `takeApart`:
+ * Claude Code's one-skill take-apart switch and its plan, reused by hover and the confirmation question.
  */
 export type LineControl = ({ control: 'switch' }
   | { control: 'button'; act: LineAct; title: string; only?: Pick<YourName, 'kind' | 'key'>; label?: string; alt?: LineAlt }
   /** On a tool's tab, the whole plugin's turn by the item's switch's click (pluginswitch.ts click), by that tool's own setting alone (matrix.ts switchPluginItem `byTool`). */
   | { control: 'turn'; title: string }
   /** `title`: the reason behind a short `sentence`, on its hover. */
-  | { control: 'none'; sentence: string; title?: string }) & { uninstallTitle?: string };
+  | { control: 'none'; sentence: string; title?: string }) & { uninstallTitle?: string; takeApart?: { title: string; plan: TakeApartPlan } };
 export type LineAlt = { title: string; act?: LineAct };
 /**
  * A tool's box on the plugin's page, as pluginstatus.ts boxOf answers it: ticked, and off with why, and why in short where it has it
@@ -85,11 +120,23 @@ export interface LineFacts {
   rowSurvivesUninstall?: boolean;
   /** Authoritative offered-item evidence from a current marketplace detail read, used to verify exact key, readability and tool eligibility. */
   offeredItems?: OfferedPart[];
+  /** Current plugin detail read (installed + offered inventory), used to evaluate and describe taking a plugin apart in Claude Code. */
+  detail?: PluginDetail;
+  /** Uninstall facts for this tool's installed copy (saved options, version/edit diffs), reused by take-apart's confirmation question. */
+  uninstall?: ReturnType<typeof uninstallFacts>;
+  /** Whether the target skill already has a standalone copy loaded in Claude Code (suppresses take-apart). */
+  standaloneTarget?: boolean;
+  /** Whether Claude Code's target skills library/folder couldn't be read (suppresses take-apart). */
+  targetUnreadable?: boolean;
+  /** Offered sibling parts owned by another source/plugin in Central Knot, so they cannot be placed alone by this plugin. */
+  otherOwned?: PartRef[];
+  /** Live Claude Code per-sibling state reader (ownership, other source, unseen destination), shared with main via `takeApartSiblings`. */
+  inspectSibling?: (part: OfferedPart) => SiblingFacts;
   /**
-   * On a tool's tab; unset in the Library. There every line acts on its own tool alone: a whole plugin's Off by that tool's own setting
-   * (`turn`), never by the plugin's box, its On by the box ticked for that tool alone where a listing here has it (hasIt).
+   * On a tool's tab (that tool's id, or `true` in unit tests); unset in the Library. There every line acts on its own tool alone:
+   * a whole plugin's Off by that tool's own setting (`turn`), never by the plugin's box, its On by the box ticked for that tool alone where a listing here has it (hasIt).
    */
-  tab?: true;
+  tab?: HarnessId | true;
   /** What the tool has installed isn't known: its own record of its plugins can't be read (its mark on the plugin's page `unknown`). */
   unknownHere?: boolean;
   /** The listing's catalog was read and no longer lists the plugin, which a tool still has (pluginstatus.ts cantInstallAgain `gone`). */
@@ -136,10 +183,218 @@ function claudeSkillNote(item: PluginItemAt, facts: LineFacts): string | undefin
   return placesAloneAfterUninstall(item, facts) ? 'Claude Code loads plugins whole: uninstall it to place just this skill here.' : 'Claude Code loads plugins whole.';
 }
 
+const pathBase = (path: string) => path.split('/').filter(Boolean).pop() ?? path;
+/** Canonical Library key for an installed plugin skill or agent path. */
+export const installedPartKey = (kind: 'skill' | 'agent', path: string, plugin: string) =>
+  itemKey(path === '.' ? plugin : kind === 'agent' ? nameOfFile(pathBase(path)) : pathBase(path));
+
+/** Whether `part` is present in Claude Code's installed copy (`inst`). */
+export function partInInstalled(inst: InstalledCopy, plugin: string, part: Pick<OfferedPart, 'kind' | 'key'>): boolean {
+  if (part.kind === 'skill') return inst.skills.some(s => installedPartKey('skill', s.path, plugin) === part.key);
+  if (part.kind === 'agent') return inst.agents.some(a => installedPartKey('agent', a.path, plugin) === part.key);
+  return (inst.mcpServers ?? []).some(m => itemKey(m.name) === part.key);
+}
+
+/**
+ * Single shared sibling-eligibility rule for taking a plugin apart in Claude Code (used by both renderer `takeApartPlan`
+ * and main `marketplaces.ts takeApart`): skips the target skill, respects individually Off siblings without placing them On,
+ * excludes unplaceable/other-source/unseen destinations, preserves personal copies, and keeps the remaining siblings to place.
+ */
+export function takeApartSiblings(offered: readonly OfferedPart[], targetKey: string, inspect: (part: OfferedPart) => SiblingFacts): TakeApartSiblings {
+  const placed: OfferedPart[] = [], cannotPlace: OfferedPart[] = [], yours: PartRef[] = [], alreadyOff: OfferedPart[] = [];
+  for (const part of offered) {
+    if (part.kind === 'skill' && part.key === targetKey) continue;
+    const state = inspect(part);
+    if (state.off) {
+      if (state.personal) yours.push({ kind: part.kind, name: part.name });
+      else alreadyOff.push(part);
+    } else if (!holds('claude-cli', part.kind) || part.unreadable || part.leftOut || part.cannot?.['claude-cli'] || state.otherOwned || state.unseen) {
+      cannotPlace.push(part);
+    } else if (state.personal) {
+      yours.push({ kind: part.kind, name: part.name });
+    } else {
+      placed.push(part);
+    }
+  }
+  return { placed, cannotPlace, yours, alreadyOff };
+}
+
+/** Strictly installed parts that will stop on take-apart: installed unplaceable offered siblings plus installed-only parts (never offered-only or already-Off parts). */
+export function installedStoppedParts(
+  inst: InstalledCopy, plugin: string, targetKey: string, offered: readonly OfferedPart[], cannotPlace: readonly OfferedPart[],
+  isOff: (part: { kind: PartKind; name: string; key?: string }) => boolean,
+): { stoppedCannot: OfferedPart[]; installedOnly: string[] } {
+  const stoppedCannot = cannotPlace.filter(part => partInInstalled(inst, plugin, part));
+  const installedOnly: string[] = [];
+  for (const s of inst.skills) {
+    const key = installedPartKey('skill', s.path, plugin);
+    if (key !== targetKey && !offered.some(part => part.kind === 'skill' && part.key === key) && !isOff({ kind: 'skill', name: s.name, key })) installedOnly.push(s.name);
+  }
+  for (const a of inst.agents) {
+    const key = installedPartKey('agent', a.path, plugin);
+    if (!offered.some(part => part.kind === 'agent' && part.key === key) && !isOff({ kind: 'agent', name: a.name, key })) installedOnly.push(a.name);
+  }
+  for (const m of inst.mcpServers ?? []) {
+    const key = itemKey(m.name);
+    if (!offered.some(part => part.kind === 'mcp' && part.key === key) && !isOff({ kind: 'mcp', name: m.name, key })) installedOnly.push(m.name);
+  }
+  return { stoppedCannot, installedOnly };
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && [...a].sort().every((value, at) => value === [...b].sort()[at]);
+
+/** Canonical material consequences confirmed before uninstall, built identically in renderer and main. */
+export function takeApartConfirm(
+  plan: Pick<TakeApartPlan, 'placed' | 'cannotPlace' | 'installedOnly' | 'hooks' | 'hooksUnread' | 'commands' | 'lspServers' | 'outputStyles' | 'uninstall'>,
+): TakeApartConfirm {
+  const u = plan.uninstall;
+  return {
+    placed: plan.placed.map(part => `${part.kind}:${part.key}`).sort(),
+    ownSettings: u?.ownSettings ?? false,
+    installedVersion: u?.version ?? '',
+    offeredVersion: u?.offered ?? '',
+    copy: u?.copy === 'differs' || u?.copy === 'unknown' ? u.copy : 'same',
+    hooks: plan.hooks,
+    hooksUnread: plan.hooksUnread,
+    commands: plan.commands,
+    lspServers: [...plan.lspServers].sort(),
+    outputStyles: [...plan.outputStyles].sort(),
+    stoppedParts: [...plan.cannotPlace.map(part => part.name), ...plan.installedOnly].sort(),
+  };
+}
+
+/** Whether confirmed and live take-apart material consequences match. */
+export const sameTakeApartConfirm = (a: TakeApartConfirm, b: TakeApartConfirm): boolean =>
+  a.ownSettings === b.ownSettings
+  && a.installedVersion === b.installedVersion
+  && a.offeredVersion === b.offeredVersion
+  && a.copy === b.copy
+  && a.hooks === b.hooks
+  && a.hooksUnread === b.hooksUnread
+  && a.commands === b.commands
+  && sameList(a.placed, b.placed)
+  && sameList(a.lspServers, b.lspServers)
+  && sameList(a.outputStyles, b.outputStyles)
+  && sameList(a.stoppedParts, b.stoppedParts);
+
+/**
+ * Pure plan for taking a plugin apart in Claude Code for one skill (Library and Claude Code's tab only):
+ * uses the installed copy's inventory strictly for what stops (hooks, commands, LSP servers, output styles, version-only
+ * and installed unplaceable parts, saved options) and the offered copy's inventory for what comes back alone.
+ * Returns undefined when any gate fails or zero eligible siblings can be placed.
+ */
+export function takeApartPlan(item: PluginItemAt, facts: LineFacts): TakeApartPlan | undefined {
+  if (item.tool !== 'claude-cli' || item.kind !== 'skill' || item.install.off) return undefined;
+  if (facts.tab && facts.tab !== true && facts.tab !== 'claude-cli') return undefined;
+  if (cantSwitch(item) || !wholeTurn(item) || !bringsMore(item)) return undefined;
+  if (!facts.uninstallOffered || facts.standaloneTarget || facts.targetUnreadable || typeof facts.box !== 'object' || !!facts.box.off) return undefined;
+  const detail = facts.detail, target = facts.item, offered = detail?.offeredItems;
+  if (!target || !detail || !detail.offered || detail.problem || !Array.isArray(offered)) return undefined;
+  const targetMatches = offered.filter(part => part.kind === 'skill' && part.key === target.key);
+  const targetOffered = targetMatches.length === 1 ? targetMatches[0] : undefined;
+  if (!targetOffered || targetOffered.unreadable || targetOffered.leftOut || targetOffered.cannot?.['claude-cli']) return undefined;
+  const inst = detail.installed?.['claude-cli'];
+  if (!inst || inst.unread?.includes('skill') || !inst.skills.some(part => installedPartKey('skill', part.path, facts.plugin) === target.key)) return undefined;
+  const isPersonal = (part: OfferedPart) => (facts.yours ?? []).some(y => samePart(y, { kind: part.kind, name: part.name }) || samePart(y, { kind: part.kind, name: part.key }));
+  const isOther = (part: OfferedPart) => (facts.otherOwned ?? []).some(o => samePart(o, { kind: part.kind, name: part.name }) || samePart(o, { kind: part.kind, name: part.key }));
+  const isOff = (part: { kind: PartKind; name: string; key?: string }) =>
+    itemOffNow(item.install, { kind: part.kind, name: part.name }) || (!!part.key && itemOffNow(item.install, { kind: part.kind, name: part.key }));
+  const { placed, cannotPlace, yours, alreadyOff } = takeApartSiblings(offered, target.key, part => {
+    const local = facts.inspectSibling?.(part);
+    return {
+      off: local?.off ?? isOff(part),
+      unseen: !!local?.unseen || (part.kind !== 'skill' && !!item.install.partSwitchesHeld),
+      personal: local ? !!local.personal : isPersonal(part),
+      otherOwned: local ? !!local.otherOwned : isOther(part),
+    };
+  });
+  if (!placed.length) return undefined;
+  const newlyOffered = placed.filter(part => !partInInstalled(inst, facts.plugin, part));
+  const mcpPlaced = placed.filter(part => part.kind === 'mcp');
+  const { stoppedCannot, installedOnly } = installedStoppedParts(inst, facts.plugin, target.key, offered, cannotPlace, isOff);
+  const usesPluginRoot = placed.filter(part => {
+    const body = part.kind === 'skill' ? detail.skills.find(s => s.path === part.path)?.text
+      : part.kind === 'agent' ? detail.agents.find(a => a.path === part.path)?.text : undefined;
+    return !!body?.includes('${CLAUDE_PLUGIN_ROOT}');
+  }).map(part => part.name);
+  return {
+    placed, newlyOffered, mcpPlaced, cannotPlace: stoppedCannot, installedOnly, yours, alreadyOff, usesPluginRoot,
+    readers: placed.some(part => part.kind === 'skill') ? (facts.readers ?? []) : [],
+    hooks: inst.hooks?.length ?? 0,
+    hooksUnread: !!(inst.hooksUnread?.length),
+    commands: inst.commands.length,
+    lspServers: inst.lspServers ?? [],
+    outputStyles: (inst.outputStyles ?? []).map(part => part.name),
+    ...(facts.uninstall ? { uninstall: facts.uninstall } : {}),
+  };
+}
+
+/** Counted list of installed parts that stop when a plugin is uninstalled ("2 hooks and 1 command", "1 LSP server and 1 output style"). */
+export const stoppedPartsWords = (plan: Pick<TakeApartPlan, 'hooks' | 'commands' | 'lspServers' | 'outputStyles'>): string =>
+  andList([counted(plan.hooks, 'hook'), counted(plan.commands, 'command'), counted(plan.lspServers.length, 'LSP server'), counted(plan.outputStyles.length, 'output style')].filter(Boolean));
+
+/** Confirmation question lines (change / stops & caveats / permanent losses & Undo) shown under Claude Code's line before taking a plugin apart. */
+export function takeApartAskLines(plugin: string, item: string, plan: TakeApartPlan): string[] {
+  if (plan.uninstall?.copy === 'comparing') return ['Comparing Claude Code’s copy…'];
+  const addedKeys = new Set((plan.newlyOffered ?? []).map(part => `${part.kind}:${part.key}`));
+  const putBackNames = plan.placed.filter(part => !addedKeys.has(`${part.kind}:${part.key}`)).map(part => part.name);
+  const addedNames = (plan.newlyOffered ?? []).map(part => part.name);
+  const pluralPlaced = plan.placed.length > 1;
+  const ownNameTail = pluralPlaced ? 'under their own names, each with its own switch.' : 'under its own name, with its own switch.';
+  const actionClause = putBackNames.length && addedNames.length
+    ? `uninstalls ${plugin} there, puts back ${andList(putBackNames)} and adds ${andList(addedNames)} from the marketplace ${ownNameTail}`
+    : addedNames.length
+      ? `uninstalls ${plugin} there and adds ${andList(addedNames)} from the marketplace ${ownNameTail}`
+      : `uninstalls ${plugin} there and puts back ${andList(putBackNames)} ${ownNameTail}`;
+  const lead = `Claude Code loads ${plugin} whole. To turn ${item} off alone, Central Knot ${actionClause}`;
+  const placedSkills = plan.placed.filter(part => part.kind === 'skill');
+  const readers = placedSkills.length && plan.readers.length
+    ? `${andList(plan.readers.map(tool => names[tool]))} ${plan.readers.length === 1 ? 'reads' : 'read'} ${placedSkills.length === 1 ? `${placedSkills[0]!.name} from ` : ''}Claude Code’s skills folder too.` : '';
+  const mine = plan.yours.length ? yoursStay(plan.yours) : '';
+  const offNames = (plan.alreadyOff ?? []).map(part => part.name);
+  const stayOff = offNames.length ? `${andList(offNames)} ${offNames.length === 1 ? 'is' : 'are'} already off in Claude Code and ${offNames.length === 1 ? 'stays' : 'stay'} off.` : '';
+  const changeLine = [lead, readers, mine, stayOff].filter(Boolean).join(' ');
+
+  const stopped = stoppedPartsWords(plan), stoppedCount = plan.hooks + plan.commands + plan.lspServers.length + plan.outputStyles.length;
+  const stopLine = stopped ? `${plugin}’s ${stopped} ${stoppedCount === 1 ? 'stops' : 'stop'}.` : '';
+  const unreadHooks = plan.hooksUnread ? `${plugin}’s hooks couldn’t be read, so any hooks it has stop too.` : '';
+  const cantNames = [...plan.cannotPlace.map(part => part.name), ...plan.installedOnly];
+  const cant = cantNames.length ? `${andList(cantNames)} can’t be put back alone, and ${cantNames.length === 1 ? 'stops' : 'stop'} too.` : '';
+  const mcp = plan.mcpPlaced.length ? `${andList(plan.mcpPlaced.map(part => part.name))} may need signing in again.` : '';
+  const folder = plan.usesPluginRoot.length
+    ? `${andList(plan.usesPluginRoot)} ${plan.usesPluginRoot.length === 1 ? 'refers' : 'refer'} to \${CLAUDE_PLUGIN_ROOT} and may stop working.`
+    : 'A part that uses the plugin’s own folder may stop working.';
+  const lossesLine = [stopLine, unreadHooks, cant, mcp, folder].filter(Boolean).join(' ');
+
+  const u = plan.uninstall;
+  const options = u?.ownSettings === 'unknown' ? `Claude Code’s record of its plugins couldn’t be read, so it isn’t known whether ${plugin}’s saved options will be deleted.` : '';
+  const undoBase = u && versionDiffers(u.version, u.offered) ? `Undo puts ${plugin} back whole as ${u.offered} (this ${u.version} can’t be brought back)`
+    : u?.copy === 'differs' ? `Undo puts ${plugin} back whole from the marketplace (edits to this copy are lost)`
+      : u?.copy === 'unknown' ? `Undo puts ${plugin} back whole from the marketplace (if this copy was edited, the edits are lost)`
+        : `Undo puts ${plugin} back whole`;
+  const undoSentence = `${undoBase}${u?.ownSettings === true ? ', without its saved options.' : '.'}`;
+  const undoLine = [options, undoSentence].filter(Boolean).join(' ');
+  return [changeLine, lossesLine, undoLine].filter(Boolean);
+}
+
+/** Confirmation question shown under Claude Code's line before taking a plugin apart for one skill, as one string. */
+export const takeApartAsk = (plugin: string, item: string, plan: TakeApartPlan): string =>
+  takeApartAskLines(plugin, item, plan).join(' ');
+
 function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   const { box, marketName } = facts;
-  const tool = names[item.tool], plugin = item.install.plugin, note = claudeSkillNote(item, facts);
-  const reply = <T extends LineControl>(ctrl: T): T => (note ? { ...ctrl, uninstallTitle: note } : ctrl);
+  const tool = names[item.tool], plugin = item.install.plugin, plan = takeApartPlan(item, facts);
+  const putPhrase = plan ? (() => {
+    const addedKeys = new Set(plan.newlyOffered.map(p => `${p.kind}:${p.key}`));
+    const back = plan.placed.filter(p => !addedKeys.has(`${p.kind}:${p.key}`)).map(p => p.name);
+    const added = plan.newlyOffered.map(p => p.name);
+    return back.length && added.length ? `puts back ${andList(back)} and adds ${andList(added)} alone`
+      : added.length ? `adds ${andList(added)} alone` : `puts back ${andList(back)} alone`;
+  })() : '';
+  const takeApart = plan ? { title: `${facts.item!.name} in Claude Code: on, with ${plugin}. Off takes ${plugin} apart there and ${putPhrase}, so ${facts.item!.name} can be off alone; it asks first.`, plan } : undefined;
+  const note = takeApart ? 'Claude Code loads plugins whole.' : claudeSkillNote(item, facts);
+  const reply = <T extends LineControl>(ctrl: T): T => ({ ...ctrl, ...(note ? { uninstallTitle: note } : {}), ...(takeApart ? { takeApart } : {}) });
   // On any tool's tab, an item a tool loads only whole: its line turns the plugin off by that tool's own setting for its installed id
   // alone (matrix.ts switchPluginItem `byTool`), whatever lists it, so no line on a tab unticks the plugin's box (keep-out).
   const asSwitch = !!facts.tab && !ownSwitch(item);
