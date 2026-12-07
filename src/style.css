@@ -745,11 +745,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-name-fit.name-cut > .ov-name-main { max-width: max(50%, 280px); }
 .ov-name-fit.name-cut:not(:has(.row-tag, .row-now)) > .ov-name-main { max-width: max(50%, 380px); }
 .ov-name-fit > .row-tag, .ov-name-fit > .ov-name-about { line-height: 40px; }
-/* Switch rows (open, closed, and file-anchored) keep .ov-name-fit on one 40px line: closed/file-anchored rows keep the name
-   group whole while tags shrink with ellipsis; open rows let both name and origin tag shrink so neither clips controls at 860. */
+/* Switch rows (open, closed, and file-anchored) keep .ov-name-fit on one 40px line with the name group keeping priority
+   while trailing tags shrink with ellipsis first; a long name itself still truncates inside max-width: 100%. */
 .ov-switch-row > .ov-name-fit { flex-wrap: nowrap; }
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 0 auto; max-width: 100%; }
-.ov-switch-row.open:not(.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 1 auto; min-width: 0; }
+:where(.ov-switch-row) > .ov-name-fit > .ov-name-main { flex: 0 0 auto; max-width: 100%; }
 .ov-switch-row > .ov-name-fit > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > svg { flex: none; }
 .ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > .row-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -875,13 +874,13 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
    (.details-tools-plugin below), at their side padding and border, so they line up whatever the lines' first columns do. */
 .details-tools-head-cols { display: grid; grid-template-columns: minmax(0, 1fr) 148px 116px; column-gap: 0; align-items: center; padding: 0 13px; }
 .details-tools-col { padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
-/* Sticky column-heads bar under the 40px open head (inline) or at #dock-scroll's top (docked), opaque with a 1px bottom rule; never in Files view. */
-.ov-opened .details-tools-head { position: sticky; top: 40px; z-index: 2; padding-block: 3px; margin-top: -3px; background: var(--picked); border-bottom: 1px solid var(--line); }
+/* Sticky column-heads bar under the 40px open head (Library inline) or at #dock-scroll's top (docked), opaque with a 1px bottom rule; normal flow in Files view and Harnesses inline rows. */
+.ov-page:not(.harness-tab-body) .ov-opened .details-tools-head { position: sticky; top: 40px; z-index: 2; padding-block: 3px; margin-top: -3px; background: var(--picked); border-bottom: 1px solid var(--line); }
 .dock-scroll .details-tools-head { position: sticky; top: 0; z-index: 2; padding-block: 4px; margin-top: -4px; background: var(--surface); border-bottom: 1px solid var(--line); }
-/* Reserve sticky head clearance across details (folds, actions, Delete confirmation), adding column-heads clearance only inside .details-tools. */
+/* Reserve sticky head clearance across details (folds, actions, Delete confirmation), adding column-heads clearance only where .details-tools-head sticks. */
 .ov-opened { --opened-sticky-clear: 48px; }
 .dock-scroll { --opened-sticky-clear: 8px; }
-.ov-opened .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 76px; }
+.ov-page:not(.harness-tab-body) .ov-opened .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 76px; }
 .dock-scroll .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 36px; }
 :is(.ov-opened, .dock-scroll) .details :is(.details-tool, .details-tool-result, .details-tool-results, .uninstall-ask, .delete-armed, button, a[href], input, select, summary) { scroll-margin-top: var(--opened-sticky-clear, 0px); }
 /* A plugin's tag on an opened row, a button to its page (matrix.ts tagOf): the tag's own look, underlined under the pointer or focus. */

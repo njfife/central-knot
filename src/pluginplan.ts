@@ -2,7 +2,7 @@
 // (pluginstate.ts applyPluginOps), a plugin's one switch (marketplaces.ts turn), the item lists' switches (app.ts) and the
 // automatic updates (pluginupdates.ts). What a switch owes each tool is pluginrecord.ts's. Also the item lists' scratch for one
 // click (PluginDraft). Pure functions over plain data, so a run can be read, tested and changed without the page or the engine.
-import { ownSettingsWords, partWords, toolSaid } from './pluginstatus.ts';
+import { ownSettingsWords, partWords, toolSaid, versionDiffers } from './pluginstatus.ts';
 import type { ItemKind } from './library.ts';
 import type { ItemState } from './pluginlibrary.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -43,6 +43,8 @@ export interface PluginOp {
   keptOff?: true;
   /** On an `install` that undoes an uninstall: the uninstall deleted settings the tool kept for it (InstallState ownSettings), which stay deleted (`unknown` when its settings couldn't be read). */
   deleted?: true | 'unknown';
+  /** On an `install` that undoes an uninstall: the version the tool had before uninstall, so Undo names the restored version only when both are known and differ. */
+  wasVersion?: string;
   /** For items-back: each item as it was before the switch (pluginlibrary.ts ItemState). */
   items?: ItemState[];
   /** For items-back: a Put only's (pluginlibrary.ts onlyRun). */
@@ -222,14 +224,12 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
     const turnedOff = mine.filter(entry => entry.action === 'remove' && entry.report.outcome === 'plugin-off' && !!entry.report.changed)
       .sort((first, second) => byToolOrder(first.tool, second.tool)).map(entry => names[entry.tool]);
     const offAgain = tools('plugin-off', true).filter(tool => !turnedOff.includes(tool));
-    // An uninstall says when it deleted saved options (or that its record couldn't be read); its Undo says the copy comes back without them (or that it isn't known).
-    const without = undo ? mine.find(entry => entry.deleted && entry.report.changed) : undefined;
     const removed = !undo ? mine.find(entry => entry.action === 'remove' && entry.deleted && entry.report.changed) : undefined;
     const groups: Group[] = item
       ? [[tools(off, true), undo ? `${item} off again in` : `${item} turned off in`], [tools(on, true), undo ? `${item} back on in` : `${item} turned on in`],
         [tools(off, false), `${item} already off in`], [tools(on, false), `${item} already on in`]]
-      : [[tools('installed', true), undo ? 'reinstalled in' : 'installed in', without && withoutDeleted(without.tool, without.deleted!)], ...updatedGroups(mine, !after), [tools('updated', false), 'already up to date in'], [tools('uninstalled', true), undo ? 'removed from' : 'uninstalled from', removed && withoutDeleted(removed.tool, removed.deleted!, true)],
-        [tools('installed', false), 'already in'], [tools('uninstalled', false), 'wasn’t installed in'],
+      : [...(undo ? reinstalledGroups(mine) : [[tools('installed', true), 'installed in'] as Group]), ...updatedGroups(mine, !after), [tools('updated', false), 'already up to date in'], [tools('uninstalled', true), undo ? 'removed from' : 'uninstalled from', removed && withoutDeleted(removed.tool, removed.deleted!, true)],
+        ...(undo ? reinstalledGroups(mine, false) : [[tools('installed', false), 'already in'] as Group]), [tools('uninstalled', false), 'wasn’t installed in'],
         [offAgain, undo ? 'off again in' : 'turned off in'], [turnedOff, 'turned off in'], [tools('plugin-on', true).filter(tool => !onWith.some(entry => names[entry.tool] === tool)), undo ? 'back on in' : 'turned on in'],
         // Past three, the items left off are counted, not named.
         ...onWith.map((entry): Group => { const held = heldWith(entry); return [[names[entry.tool]], 'turned on in', ` with ${held.length > 3 ? `${held.length} items` : andList(held.map(itemSaid))} left off`]; }),
@@ -255,6 +255,21 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
 type Group = [string[], string, string?];
 /** How every group of a plugin's items in Pi, OpenCode and Antigravity starts: after the plugin's name it takes a colon (resultParts). */
 const ITEMS = 'its items';
+/** The verified version an Undo reinstalled, when both removed and restored versions are known and differ. */
+export const restoredVersion = (step: Pick<PluginDone, 'wasVersion' | 'report'>): string | undefined =>
+  (versionDiffers(step.wasVersion, step.report.version) ? step.report.version : undefined);
+/** Tools where an Undo reinstalled (or found already installed) a plugin, grouped by restored version (when it differs from the removed copy) and deleted saved-options note. */
+function reinstalledGroups(mine: PluginDone[], changed = true): Group[] {
+  const entries = mine.filter(entry => entry.report.outcome === 'installed' && !!entry.report.changed === changed && !isItems(entry.action) && entry.action !== 'cleanup-items')
+    .sort((first, second) => byToolOrder(first.tool, second.tool));
+  const keyOf = (entry: PluginDone) => `${restoredVersion(entry) ?? ''}\u0000${changed && entry.deleted ? `${entry.tool}:${entry.deleted}` : ''}`;
+  return [...new Set(entries.map(keyOf))].map((key): Group => {
+    const group = entries.filter(entry => keyOf(entry) === key);
+    const version = restoredVersion(group[0]!);
+    const tail = `${version ? ` as ${version}` : ''}${changed && group[0]!.deleted ? withoutDeleted(group[0]!.tool, group[0]!.deleted!) : ''}`;
+    return [group.map(entry => names[entry.tool]), changed ? 'reinstalled in' : 'already in', tail || undefined];
+  });
+}
 /**
  * The tools an update changed, by the version each records now ("updated to 2.0.0 in Claude Code and Codex"), and apart
  * from those, the copies that differed at the same version, by how each was brought up to date ("updated to the

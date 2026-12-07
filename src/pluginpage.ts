@@ -881,16 +881,16 @@ function pageTakeApart(ctx: PageCtx, skillKey: string, skillName: string, rowKey
       const sameVisit = () => app.home?.home === homeAt && app.visit === visitAt && onThisPage();
       // Hold focus across Confirm unmount on the still-mounted disabled switch while the turn runs.
       passFocus(confirmId, switchId);
-      let carryFocus = false;
       const aim: LineAim = {
         home: app.home!.home, source: entry.source, marketName: entry.name, plugin: plugin.name, tool: 'claude-cli',
         act: 'take-apart', item: { kind: 'skill', name: skillName }, only: { kind: 'skill', key: skillKey },
         ...(stoppedParts ? { stoppedParts } : {}), confirm: confirmed,
       };
-      turnFromLine(aim, undefined, () => { carryFocus = sameVisit() && (hasOrWaitsFocus(confirmId) || hasOrWaitsFocus(switchId)); }, onChanged, {
-        afterSaid: () => { if (carryFocus && sameVisit()) { carryFocus = false; passFocus([], ['outcome-undo', 'outcome-dismiss', toggleId], true); } },
-        onUndo: () => { if (sameVisit() && document.activeElement?.id === 'outcome-undo') focusWhenDone([switchId, 'outcome-undo', 'outcome-dismiss', toggleId]); },
-      });
+      turnFromLine(aim, undefined, {
+        hadFocus: () => sameVisit() && (hasOrWaitsFocus(confirmId) || hasOrWaitsFocus(switchId)),
+        place: (where, _drawn, move) => { if (where === 'header' && move && sameVisit()) passFocus([], ['outcome-undo', 'outcome-dismiss', toggleId], true); },
+        onHeaderUndo: () => { if (sameVisit() && document.activeElement?.id === 'outcome-undo') focusWhenDone([switchId, 'outcome-undo', 'outcome-dismiss', toggleId]); },
+      }, onChanged);
     },
   });
 }

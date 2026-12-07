@@ -139,6 +139,8 @@ export interface LineFacts {
   tab?: HarnessId | true;
   /** What the tool has installed isn't known: its own record of its plugins can't be read (its mark on the plugin's page `unknown`). */
   unknownHere?: boolean;
+  /** Whether this line is for a canonical item already placed alone in this tool (aloneIn), so it keeps its own Library switch after installing the plugin. */
+  placedAlone?: boolean;
   /** The listing's catalog was read and no longer lists the plugin, which a tool still has (pluginstatus.ts cantInstallAgain `gone`). */
   dropped?: boolean;
 }
@@ -339,13 +341,12 @@ function canTakeApartTarget(base: TakeApartBase, item: PluginItemAt, targetKey: 
 }
 
 /**
- * Pure plan for taking a plugin apart in Claude Code for one skill (Library and Claude Code's tab only):
+ * Pure plan for taking a plugin apart in Claude Code for one skill (Library and any tool's tab):
  * uses the installed copy's inventory strictly for what stops (hooks, commands, LSP servers, output styles, version-only
  * and installed unplaceable parts, saved options) and the offered copy's inventory for what comes back alone.
  * Returns undefined when any gate fails or zero eligible siblings can be placed.
  */
 export function takeApartPlan(item: PluginItemAt, facts: LineFacts): TakeApartPlan | undefined {
-  if (facts.tab && facts.tab !== true && facts.tab !== 'claude-cli') return undefined;
   const target = facts.item, base = target ? takeApartBase(item.install, facts) : undefined;
   if (!base || !target || !canTakeApartTarget(base, item, target.key, !!facts.standaloneTarget)) return undefined;
   const { placed, cannotPlace, yours, alreadyOff } = takeApartSiblings(base.offered, target.key, base.inspect);
@@ -490,10 +491,7 @@ function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
 function install(facts: LineFacts): LineControl {
   const { tool, kind, plugin, marketName, box, parts, yours = [], item } = facts;
   const where = names[tool];
-  // Installing the plugin there wouldn't give this item (Codex loads no plugin's agents): only put alone, where its box can act, or
-  // is off only for installing (installOnly).
   const placeable = typeof box === 'object' && !box.ticked && (!box.off || !!box.installOnly);
-  if (!loadsKind(tool, kind)) return (placeable && putOnly(facts)) || none(`${where} doesn’t load a plugin’s ${partWords[kind][1]}.`);
   // No listing, or its catalog dropped it: each line its short status, the reason after it (a plugin's row's tag says it once where unlisted).
   if (box === 'unlisted' || facts.dropped) return none('Can’t install here', `${facts.unknownHere ? '' : `Not installed in ${where}. `}${marketName === DIRECTORY && !facts.dropped ? 'It comes from the Anthropic Directory, which only Claude Code installs from.' : `${capital(missing(facts))}, so it can’t be installed from here.`}`);
   if (box === 'ambiguous') return none(`Not installed in ${where}. ${twoNamed(marketName, plugin)}, so which one to install it from can’t be told here.`);
@@ -505,12 +503,18 @@ function install(facts: LineFacts): LineControl {
   const counts = parts && tool === 'claude-cli' ? countOf(parts) : '';
   // Codex's line names its first limit; the hover names each, as "In each tool" says them.
   const limits = parts && tool === 'codex-cli' ? limitsIn(tool, parts).map(limit => `${limit.component} ${limit.text}`) : [];
+  const notLoadedNote = !loadsKind(tool, kind)
+    ? facts.placedAlone
+      ? ` ${where} doesn’t load a plugin’s ${partWords[kind][1]}; ${item ? item.name : `this ${partWords[kind][0]}`} keeps its own switch.`
+      : ` ${where} doesn’t load a plugin’s ${partWords[kind][1]}, so installing ${plugin} won’t bring ${item ? item.name : `this ${partWords[kind][0]}`} there${putOnly(facts) ? '; use its switch first to place it alone' : ''}.`
+    : '';
   const title = tool === 'copilot-cli' ? [`Installs ${plugin} in ${where}.${switches}`, mine].filter(Boolean).join(' ')
     : `Installs ${plugin} in ${where}${counts ? `, with its ${counts} on` : ''}.${limits.length ? ` In ${where}: ${limits.join('; ')}.` : ''}${yours.length ? ` ${mine}` : ''}`;
   // What comes whole, where its marketplace says what it holds, leads Install's hover (its line's box says no more: matrix.ts
   // pluginLine), beside Put only <item> here or alone.
   const comes = parts ? `${comesWhole(parts, tool, kind, item)}. ` : '';
-  return putOnly(facts, { act: 'install', title: `${comes}${title}` }) ?? button('install', `${comes}${title}`);
+  const fullTitle = `${comes}${title}${notLoadedNote}`;
+  return putOnly(facts, { act: 'install', title: fullTitle }) ?? button('install', fullTitle);
 }
 
 /**

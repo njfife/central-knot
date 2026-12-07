@@ -384,6 +384,7 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
     { id: partId('file-close', id), label: `Close file for ${name}`, title: 'Close', look: '.file-open-close' });
   const blockId = partId('file-text', id, ...(active ? [String(Math.max(0, activeAt))] : []), String(Math.max(0, tabs.indexOf(open.file))));
   const owner = () => (active ? copyLabel(active) : isCatalogHit(target) ? `${target.hit.item!.marketName}’s copy` : words.owner);
+  const headNamesOwner = !!open.pinned && !!active && words.now.includes(copyLabel(active));
   // A Codex entry's blocks, each apart: between two, a separator named for the lines between them, its words drawn by CSS from
   // that name, so no selection or copy of the blocks holds them.
   const body = comparing ? compare
@@ -391,7 +392,7 @@ export function filePanel(t: FilePlace, target: FileTarget, open: OpenFile, bare
     : open.loaded?.parts ? fileBlocks(blockId, `${name} ${open.file}`, open.loaded.parts, holders => andList(holders.map(part => part.name)), { named: true })
     : open.loaded?.blocks ? open.loaded.blocks.flatMap((text, index) => [index ? h('div.file-open-gap', { role: 'separator', 'aria-label': 'Other lines in the file' }) : null,
       ...fileBlocks(`${blockId}-${index}`, `${name} ${open.file}`, [{ text }], owner)])
-    : fileBlocks(blockId, `${name} ${open.file}`, [{ text: open.loaded!.text ?? '' }], owner, { named: !!active && liveDiffers(t, target) });
+    : fileBlocks(blockId, `${name} ${open.file}`, [{ text: open.loaded!.text ?? '' }], owner, { named: !!active && liveDiffers(t, target) && !headNamesOwner });
   // A server's path is copied by a button in words: beside its JSON a bare copy icon would read as copying the entry.
   const copy = full && reloadButton(isServerRow(target) ? { chip: 'Copy path', command: full, title: full } : { command: full, title: 'Copy path' }, partId('file-copy', id));
   // Where the stored text is shown, a table's foot says so; a page's header has said which version it is, and it has no foot.
