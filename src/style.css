@@ -2712,7 +2712,11 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .line-box:focus-visible { outline: none; }
 .line-box:focus-visible > .cell-button { outline: 2px solid var(--focus); outline-offset: 1px; }
 .line-box:disabled { color: var(--ink-faint); cursor: default; }
+.line-box:disabled > .line-box-verb { color: var(--ink-soft); }
 .line-box:disabled > .cell-button { opacity: .6; }
+/* Two-line label inside .line-box for selective mixed counts (Put all items here / 1 of 3) and Codex agent limits (Install plugin / skips agents). */
+.line-box-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; min-width: 0; line-height: 1.15; text-align: left; }
+.line-box-sub { font-size: 11px; font-weight: 400; color: var(--ink-soft); }
 /* Uninstall… after it, a dot between them so it never reads as the box's word, in the same link colour, red under the pointer or focus. */
 .line-cell > .meta-dot { margin: 0; }
 .line-cell .plugin-uninstall { height: auto; padding: 0; color: var(--accent-ink); }
@@ -3397,6 +3401,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .ov-page:not(.harness-tab-body) .ov-row.ov-switch-row .tool-mark { width: 18px; height: 18px; }
   .ov-page:not(.harness-tab-body) .ov-row.ov-switch-row .tool-mark.mark-off::after { left: 1px; right: 1px; }
   .ov-row .row-tag-short .row-tag-long { display: none; }
+  .ov-page:not(.harness-tab-body) .ov-switch-row:not(.open):not(.ov-file-anchored) > .ov-name-fit:has(> .row-tag-source.row-tag-short) > .row-tag:not(.row-tag-source):not(.row-tag-warn) { flex-shrink: 8; }
+  .ov-page:not(.harness-tab-body) .ov-switch-row:not(.open):not(.ov-file-anchored) > .ov-name-fit > .row-tag-source.row-tag-short { flex: 0 1 auto; }
   .ov-usage:not(.ov-dated):has(> .ov-used:not(:empty)):has(.row-tag-short) .ov-name-about { padding-right: 0; }
 }
 /* Find's group "In plugins you don't have" (matrix.ts catalogGroup): its name in line with the rows' above (past a switch's

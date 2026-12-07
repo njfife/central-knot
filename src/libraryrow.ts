@@ -869,10 +869,10 @@ export function sentences(words: RowWords) {
   /**
    * The tag after an item's name when it isn't plainly on everywhere: where it stands, or the tools it is kept out of, and
    * (its tooltip) what that means. `tools`: the home's harnesses; `leftOut`: the installed tools left out (offPlace); `underOff`:
-   * row sits under the Off heading, so a kept Off tag drops the leading "in Central Knot" (offExtra).
+   * row sits under the Off heading, so a kept Off tag drops the leading "in Central Knot" (offExtra); `compact`: closed Library On rows with tool marks shorten partial counts to `in M of N tools` while keeping full tooltips.
    */
   function placeTag(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[],
-    leftOut: readonly string[] = [], underOff = false, open = false): { text: string; title: string; warn?: boolean } | undefined {
+    leftOut: readonly string[] = [], underOff = false, open = false, compact = false): { text: string; title: string; warn?: boolean } | undefined {
     const place = placeOf(item);
     const unseen = stillIn(row, item, [], tools);
     const through = onThrough(row, tools), own = ownNamed(row, item, tools, through);
@@ -917,16 +917,18 @@ export function sentences(words: RowWords) {
     const readerNote = openCodeReader ? `OpenCode reads ${toolName(row.readsFrom!['opencode-cli']!)}’s copy.` : '';
     const switchableOut = openCodeReader ? out.filter(tool => tool !== 'opencode-cli') : out;
     const otherAnother = openCodeReader ? loads.another.filter(tool => tool !== 'opencode-cli') : loads.another;
+    const runningOwn = running(loads.own, 'runs its own copy', 'run their own copies');
+    const runningAnother = running(otherAnother, 'has it another way', 'have it another way');
     const keptOut = claudeAndOpenCode ? claudeReaderTitle
-      : !plugin ? [switchableOut.length ? `Kept out of ${andList(switchableOut.map(toolName))}. Its switch there, in the opened row, puts it back.` : '', readerNote].filter(Boolean).join(' ')
-      : [notIn.length ? `Not in ${andList(notIn.map(toolName))}.` : '', running(loads.own, 'runs its own copy', 'run their own copies'),
-        running(otherAnother, 'has it another way', 'have it another way'),
+      : !plugin ? [switchableOut.length ? `Kept out of ${andList(switchableOut.map(toolName))}.` : '', compact ? runningOwn : '', compact ? runningAnother : '',
+        switchableOut.length ? 'Its switch there, in the opened row, puts it back.' : '', readerNote].filter(Boolean).join(' ')
+      : [notIn.length ? `Not in ${andList(notIn.map(toolName))}.` : '', runningOwn, runningAnother,
         (notIn.length || loads.own.length || otherAnother.length) ? 'Its switch there, in the opened row, puts it in.' : '', readerNote].filter(Boolean).join(' ');
     // Partial: kept out of some of the tools by the person's choice (or by a take), and said as such, never as On everywhere.
     // With an unread capable tool, never claim exhaustive "… only" or "in no tool"; name only confirmed-absent tools.
     const awayWords = !open && notIn.length ? `${plugin ? 'not in' : 'kept out of'} ${andList(notIn.map(toolName))}` : '';
     const where = claudeAndOpenCode ? 'On in Claude Code · also read by OpenCode'
-      : out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · ')
+      : out.length ? (compact ? `in ${loading.length} of ${tools.length} tools` : [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · '))
       : cannotMissing.length ? (unread || loading.length * 2 > tools.length ? (absent.length ? `not in ${andList(absent.map(toolName))}` : '') : !loading.length ? 'in no tool' : `${andList(loading.map(toolName))} only`) : '';
     const whereTitle = [...cannotMissing.map(tool => row.cannot![tool]!), claudeAndOpenCode || out.length ? keptOut : ''].filter(Boolean).join(' ');
     // A plugin copy turned off in a tool (whole plugin disabled or its own skill/item switch off): said apart from confirmed absence.

@@ -204,7 +204,7 @@ test('Its items file marks open/close inline panels, Pi’s box counts its items
           { kind: 'skill', key: 'draft', name: 'draft', state: 'linked', on: true, except: [] },
           { kind: 'skill', key: 'shared-skill', name: 'shared-skill', state: 'linked', on: true, except: ['pi-cli'] },
           { kind: 'skill', key: 'gone-skill', name: 'gone-skill', state: 'deleted' },
-          { kind: 'skill', key: 'brand-new', name: 'brand-new', state: 'new' },
+          { kind: 'skill', key: 'brand-new', name: 'brand-new', state: 'new', canCreate: true },
           { kind: 'skill', key: 'mine', name: 'mine', state: 'not-brought', why: 'you keep your own' },
         ],
         on: { 'pi-cli': 1 },
@@ -1615,7 +1615,7 @@ test('Unified plugin rows draw Open in the Library in their opened reader’s he
           { kind: 'skill', key: 'alone-off', name: 'alone-off', state: 'linked', on: false, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'] },
           { kind: 'skill', key: 'live-upd', name: 'live-upd', state: 'update', on: true, except: ['opencode-cli', 'antigravity-cli'] },
           { kind: 'skill', key: 'del-sib', name: 'del-sib', state: 'deleted' },
-          { kind: 'skill', key: 'brand-new', name: 'brand-new', state: 'new' },
+          { kind: 'skill', key: 'brand-new', name: 'brand-new', state: 'new', canCreate: true },
         ],
         on: { 'pi-cli': 1 }, of: { 'pi-cli': 6, 'opencode-cli': 6, 'antigravity-cli': 6 }, ready: true,
       },
@@ -1695,7 +1695,7 @@ test('Unified plugin rows draw Open in the Library in their opened reader’s he
   // New item: no actions; its words say what the page's Update does to it.
   assert.deepEqual(actionSummary('brand-new'), { hasLink: false, hasFileBtn: false, hasUpdate: false, innerSeps: [], order: [] });
   assert.equal(libraryInReader('brand-new'), false);
-  assert.equal(textOf(findNode(rowOf('brand-new'), el => hasClass(el, 'plugin-part-note'))), 'New in the plugin: Update brings it in');
+  assert.equal(textOf(findNode(rowOf('brand-new'), el => hasClass(el, 'plugin-part-note'))), 'Update adds it to the Library');
 });
 
 test('Its items loading fallback hides live Library name link and [file] mark for stagedByPutOnly rows while keeping plain names, switches, and deleted kept-file access', () => {
@@ -5526,7 +5526,7 @@ test('an item the page’s Update would change says Update waiting after its nam
 
 test('a waiting Library line says what the page’s Update does to it, only where that Update reads its items', () => {
   const lines = [
-    { kind: 'skill', key: 'brand-new', name: 'brand-new', state: 'new' },
+    { kind: 'skill', key: 'brand-new', name: 'brand-new', state: 'new', canCreate: true },
     { kind: 'skill', key: 'old-one', name: 'old-one', state: 'going', on: true, except: [] },
     { kind: 'skill', key: 'gone-here', name: 'gone-here', state: 'deleted' },
     { kind: 'skill', key: 'off-waiting', name: 'off-waiting', state: 'update', on: false, except: [] },
@@ -5538,15 +5538,15 @@ test('a waiting Library line says what the page’s Update does to it, only wher
   }));
   const fixture = () => waitingRelease({ lines, parts: ['brand-new', 'gone-here', 'off-waiting'] });
   assert.deepEqual(said(fixture().page()), {
-    'brand-new': 'New in the plugin: Update brings it in',
+    'brand-new': 'Update adds it to the Library',
     'old-one': 'No longer in the plugin: Update turns it off',
     'gone-here': 'Deleted here: Update or a tick brings it back',
     'off-waiting': undefined,
     'release-notes': undefined,
   });
-  // Nothing reads its items (a home that can't be written): each says only what waits.
+  // Nothing reads its items (a home that can't be written): each says only what waits (create-eligible new line stays quiet).
   assert.deepEqual(said(waitingRelease({ lines, parts: ['brand-new', 'gone-here', 'off-waiting'], canWrite: false }).page()), {
-    'brand-new': 'New in the plugin',
+    'brand-new': undefined,
     'old-one': 'No longer in the plugin',
     'gone-here': 'Deleted here: tick to bring it back',
     'off-waiting': 'An update is ready',
@@ -6615,4 +6615,206 @@ test('W23 R1 item 4: suppresses bare Off subtitle on unified rows with tool colu
   const fallbackPage = renderPage({ ...b, marketplaces: [sw] }, sw);
   const fallbackRow = findNode(fallbackPage, el => el.attrs['data-key'] === 'skill:release-notes')!;
   assert.equal(textOf(findNode(fallbackRow, el => hasClass(el, 'plugin-part-note'))!), 'Off', 'cell-less fallback Its items row retains Off subtitle');
+});
+
+test('unmaterialized plugin rows never claim New in the plugin; create-eligible lines say Update adds it to the Library only when an item Update is ready', () => {
+  // 1. Unplaced Put-only / Take-apart sibling (canCreate unset) stays silent even when an unrelated item Update waits on another sibling.
+  const withoutCreate = waitingRelease({
+    lines: [{ kind: 'skill', key: 'untouched-sib', name: 'untouched-sib', state: 'new' }],
+    parts: ['untouched-sib'],
+  }).page();
+  const untouchedRow = findNode(withoutCreate, el => el.attrs['data-key'] === 'skill:untouched-sib')!;
+  assert.equal(findNode(untouchedRow, el => hasClass(el, 'plugin-part-note')), undefined, 'Put-only or Take-apart unplaced sibling shows no false New in the plugin note');
+  assert.equal(textOf(withoutCreate).includes('New in the plugin'), false, 'Plugin page never renders false New in the plugin text');
+
+  // 2. Create-eligible whole-following item (canCreate: true) says Update adds it to the Library when an item Update is available, and stays silent when canWrite is false (no Update).
+  const withCreate = waitingRelease({
+    lines: [{ kind: 'skill', key: 'added-skill', name: 'added-skill', state: 'new', canCreate: true }],
+    parts: ['added-skill'],
+  }).page();
+  const addedRow = findNode(withCreate, el => el.attrs['data-key'] === 'skill:added-skill')!;
+  assert.equal(textOf(findNode(addedRow, el => hasClass(el, 'plugin-part-note'))!), 'Update adds it to the Library');
+
+  const noUpdate = waitingRelease({
+    lines: [{ kind: 'skill', key: 'added-skill', name: 'added-skill', state: 'new', canCreate: true }],
+    parts: ['added-skill'],
+    canWrite: false,
+  }).page();
+  const addedNoUpdate = findNode(noUpdate, el => el.attrs['data-key'] === 'skill:added-skill')!;
+  assert.equal(findNode(addedNoUpdate, el => hasClass(el, 'plugin-part-note')), undefined, 'no note when no item Update can run');
+});
+
+test('Plugin page native tool box shows mixed dash for verified On standalone items while still clicking let-in, and preserves Off/clash/installed/kept-off/held/busy priority', async () => {
+  const tools = SIX_TOOLS;
+  setup(tools);
+  state.page = 'plugins';
+  const turns: unknown[][] = [];
+  api.turnPlugin = async (...args: unknown[]) => { turns.push(args); return { done: [], before: null, back: [] }; };
+  api.plugins = async () => null;
+  api.refresh = async () => state.home;
+  api.history = async () => ({ events: [] });
+  setRenderer(() => {});
+  const fromPlugin = { link: 'plugin:release-helper@team', label: 'plugin release-helper', removed: false };
+  const makeLib = (key: string, on: boolean, except: HarnessId[], applied: Partial<Record<HarnessId, string>> = {}) => ({
+    key, name: key, hash: `h-${key}`, on, except, applied, source: 'rh-id', versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }],
+  });
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team', fetchedAt: '2026-11-30T00:00:00Z',
+    plugins: [{ name: 'release-helper', version: '0.4.1', description: 'Release.', folder: 'plugins/release-helper' }],
+    states: { 'release-helper': { 'claude-cli': { state: 'installed', version: '0.4.1', path: '/tmp/c' } } },
+    items: { 'release-helper': { onNames: {}, on: {}, of: {}, lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: true, except: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] }] } },
+  };
+  const homeWithCopilot = (on: boolean, except: HarnessId[], copies: Record<string, { hash: string }> = { 'copilot-cli': { hash: 'h-release-notes' } }, applied: Partial<Record<HarnessId, string>> = { 'copilot-cli': 'h-release-notes' }) => ({
+    ...baseHome(tools),
+    readId: 50,
+    skills: {
+      tools, notices: [], gate: { state: 'open' },
+      items: [{ key: 'release-notes', name: 'release-notes', copies, paths: {}, cannot: {}, fromSource: fromPlugin,
+        plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: Object.keys(applied) } }],
+      library: { 'release-notes': makeLib('release-notes', on, except, applied) },
+    },
+  });
+  const renderWith = (entryMod: Partial<MarketplaceView>, swOpt: { on: boolean; except: HarnessId[]; alone?: Partial<Record<HarnessId, string[]>> }, clis?: Partial<Record<HarnessId, boolean>>) => {
+    const entry = { ...baseEntry, ...entryMod };
+    const b = { ...baseView(tools, entry), ...(clis ? { clis: { ...baseView(tools, entry).clis, ...clis } } : {}) };
+    const sw = withSwitches(b, entry, { on: swOpt.on, except: swOpt.except });
+    if (swOpt.alone) sw.switches!['release-helper']!.entry!.alone = swOpt.alone;
+    return renderPage({ ...b, marketplaces: [sw] }, sw);
+  };
+
+  try {
+    // 1. Verified On standalone item in Copilot CLI (plugin absent): mixed glyph, aria-checked="mixed", installing tooltip, and click sends let-in!
+    state.home = homeWithCopilot(true, ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']) as unknown as typeof state.home;
+    const mixedPage = renderWith({}, { on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], alone: { 'copilot-cli': ['skill:release-notes'] } });
+    const copBox = findById(mixedPage, 'pbox-0-release-helper-copilot-cli')!;
+    assert.equal(copBox.attrs['aria-checked'], 'mixed');
+    assert.ok(hasClass(copBox, 'cell-synced') && hasClass(copBox, 'cell-on'), 'mixed standalone native box uses active mixed cell classes');
+    assert.match(copBox.attrs.title ?? '', /1 item is placed alone here\. Click to put release-helper in Copilot CLI\./);
+    copBox.click();
+    await new Promise(resolve => setTimeout(resolve, 25));
+    assert.deepEqual(turns[0]?.slice(0, 4), ['/markets/team', 'release-helper', 'let-in', 'copilot-cli'], 'clicking mixed standalone native box still sends let-in');
+
+    // 2. Stale/Off standalone mark (item Off or kept out in Copilot CLI) does NOT light mixed!
+    state.home = homeWithCopilot(false, ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], {}, {}) as unknown as typeof state.home;
+    const offPage = renderWith({}, { on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], alone: { 'copilot-cli': ['skill:release-notes'] } });
+    assert.equal(findById(offPage, 'pbox-0-release-helper-copilot-cli')?.attrs['aria-checked'], 'false', 'Off standalone item does not light mixed');
+
+    state.home = homeWithCopilot(true, ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], { 'copilot-cli': { hash: 'own-h' } }, {}) as unknown as typeof state.home;
+    const clashPage = renderWith({}, { on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], alone: { 'copilot-cli': ['skill:release-notes'] } });
+    assert.equal(findById(clashPage, 'pbox-0-release-helper-copilot-cli')?.attrs['aria-checked'], 'false', 'own-copy clash does not light mixed');
+
+    // 3. Installed, kept-off, and held (missing CLI) states retain priority over standalone marks.
+    state.home = homeWithCopilot(true, ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli']) as unknown as typeof state.home;
+    const installedPage = renderWith(
+      { states: { 'release-helper': { 'claude-cli': { state: 'installed', version: '0.4.1', path: '/tmp/c' }, 'copilot-cli': { state: 'installed', version: '0.4.1', path: '/tmp/cp' } } } },
+      { on: true, except: ['codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], alone: { 'copilot-cli': ['skill:release-notes'] } },
+    );
+    assert.equal(findById(installedPage, 'pbox-0-release-helper-copilot-cli')?.attrs['aria-checked'], 'true', 'installed takes priority');
+
+    const keptOffPage = renderWith(
+      { states: { 'release-helper': { 'claude-cli': { state: 'installed', version: '0.4.1', path: '/tmp/c' }, 'copilot-cli': { state: 'installed', version: '0.4.1', path: '/tmp/cp', off: true } } } },
+      { on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], alone: { 'copilot-cli': ['skill:release-notes'] } },
+    );
+    assert.equal(findById(keptOffPage, 'pbox-0-release-helper-copilot-cli')?.attrs['aria-checked'], 'false', 'kept-off takes priority');
+
+    const heldPage = renderWith(
+      {},
+      { on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], alone: { 'copilot-cli': ['skill:release-notes'] } },
+      { 'copilot-cli': false },
+    );
+    assert.equal(findById(heldPage, 'pbox-0-release-helper-copilot-cli')?.attrs['aria-checked'], 'false', 'held (missing CLI) takes priority');
+  } finally {
+    resetMarket();
+  }
+});
+
+test('Plugin page native tool box ignores pending or failed standalone writes and counts only observed owned copies', () => {
+  const tools = SIX_TOOLS;
+  setup(tools);
+  state.page = 'plugins';
+  const fromPlugin = { link: 'plugin:release-helper@team', label: 'plugin release-helper', removed: false };
+  const makeLib = (key: string, applied: Partial<Record<HarnessId, string>> = {}) => ({
+    key, name: key, hash: `h-${key}`, on: true, except: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] as HarnessId[],
+    applied, source: 'rh-id', versions: [{ hash: `h-${key}`, at: '2026-12-01T00:00:00Z' }],
+  });
+  const baseEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team', fetchedAt: '2026-11-30T00:00:00Z',
+    plugins: [{ name: 'release-helper', version: '0.4.1', description: 'Release.', folder: 'plugins/release-helper' }],
+    states: { 'release-helper': { 'claude-cli': { state: 'installed', version: '0.4.1', path: '/tmp/c' } } },
+    items: {
+      'release-helper': {
+        onNames: {}, on: {}, of: {},
+        lines: [
+          { kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: true, except: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] },
+          { kind: 'skill', key: 'changelog-check', name: 'changelog-check', state: 'linked', on: true, except: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] },
+        ],
+      },
+    },
+  };
+  const renderWithItems = (
+    items: { key: string; copies: Record<string, { hash: string }>; applied: Partial<Record<HarnessId, string>>; write?: HarnessId[]; turnedOffBy?: HarnessId; loads?: Record<string, { folder: string; name: string; skillFile: string; switchedOff: boolean; in?: HarnessId }> }[],
+    alone: string[],
+  ) => {
+    state.home = {
+      ...baseHome(tools),
+      readId: 51,
+      skills: {
+        tools, notices: [], gate: { state: 'open' },
+        items: items.map(it => ({
+          key: it.key, name: it.key, copies: it.copies, paths: {}, cannot: {}, fromSource: fromPlugin,
+          ...(it.loads ? { loads: it.loads } : {}),
+          plan: { orderProved: true, write: it.write ?? [], remove: [], keep: [], forget: [], ownCopy: [], current: Object.keys(it.applied), ...(it.turnedOffBy ? { turnedOffBy: it.turnedOffBy } : {}) },
+        })),
+        library: Object.fromEntries(items.map(it => [it.key, makeLib(it.key, it.applied)])),
+      },
+    } as unknown as typeof state.home;
+    const b = baseView(tools, baseEntry);
+    const sw = withSwitches(b, baseEntry, { on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
+    sw.switches!['release-helper']!.entry!.alone = { 'copilot-cli': alone };
+    return renderPage({ ...b, marketplaces: [sw] }, sw);
+  };
+
+  try {
+    // 1. Single pending/failed write (empty copies & applied, copilot-cli in plan.write): box stays empty (not mixed).
+    const pendingOnly = renderWithItems(
+      [{ key: 'release-notes', copies: {}, applied: {}, write: ['copilot-cli'] }],
+      ['skill:release-notes'],
+    );
+    const pendingBox = findById(pendingOnly, 'pbox-0-release-helper-copilot-cli')!;
+    assert.equal(pendingBox.attrs['aria-checked'], 'false', 'pending native write does not light mixed box');
+    assert.equal((pendingBox.attrs.title ?? '').includes('placed alone here'), false, 'pending native write does not claim item is placed alone');
+
+    // 2. One observed placed copy + one pending write: mixed box counts 1 (not 2).
+    const onePlacedOnePending = renderWithItems(
+      [
+        { key: 'release-notes', copies: { 'copilot-cli': { hash: 'h-release-notes' } }, applied: { 'copilot-cli': 'h-release-notes' } },
+        { key: 'changelog-check', copies: {}, applied: {}, write: ['copilot-cli'] },
+      ],
+      ['skill:release-notes', 'skill:changelog-check'],
+    );
+    const mixedBox = findById(onePlacedOnePending, 'pbox-0-release-helper-copilot-cli')!;
+    assert.equal(mixedBox.attrs['aria-checked'], 'mixed', 'observed placed item still lights mixed box');
+    assert.match(mixedBox.attrs.title ?? '', /1 item is placed alone here\./, 'counts only the 1 observed copy, not the pending write');
+
+    // 3. Deleted-by-hand copy (applied set, copies empty) or cross-tool load without local copy does not light mixed.
+    const deletedByHand = renderWithItems(
+      [{ key: 'release-notes', copies: {}, applied: { 'copilot-cli': 'h-release-notes' }, turnedOffBy: 'copilot-cli' }],
+      ['skill:release-notes'],
+    );
+    assert.equal(findById(deletedByHand, 'pbox-0-release-helper-copilot-cli')?.attrs['aria-checked'], 'false', 'deleted-by-hand copy with no observed file does not light mixed');
+
+    const indirectLoad = renderWithItems(
+      [{ key: 'release-notes', copies: {}, applied: { 'claude-cli': 'h-release-notes' }, loads: { 'copilot-cli': { folder: 'release-notes', name: 'release-notes', skillFile: '~/.claude/skills/release-notes/SKILL.md', switchedOff: false, in: 'claude-cli' } } }],
+      ['skill:release-notes'],
+    );
+    assert.equal(findById(indirectLoad, 'pbox-0-release-helper-copilot-cli')?.attrs['aria-checked'], 'false', 'cross-tool load without local copy does not light mixed');
+
+    const unownedLocal = renderWithItems(
+      [{ key: 'release-notes', copies: { 'copilot-cli': { hash: 'foreign-hash' } }, applied: {}, write: ['copilot-cli'] }],
+      ['skill:release-notes'],
+    );
+    assert.equal(findById(unownedLocal, 'pbox-0-release-helper-copilot-cli')?.attrs['aria-checked'], 'false', 'unowned local copy (applied empty) does not light mixed');
+  } finally {
+    resetMarket();
+  }
 });

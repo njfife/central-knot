@@ -3699,10 +3699,11 @@ test('W13: libraryHarnessSwitch hides contradictory Off switch for observed Open
   const plugRow = findAll(claudeTab, el => el.attrs['data-key'] === 'skills-off-plugin')[0]!;
   const offHead = findAll(claudeTab, el => el.dataset.section === 'off')[0]!;
   const offCardEl = findById(offHead, 'section-off-info-card')!;
-  assert.equal(findAll(offHead, el => el.classList.contains('ov-section-reader-note')).length, 0, 'Off heading stays quiet without inline reader note');
-  assert.equal(textOf(offHead).replace(textOf(offCardEl), '').includes('OpenCode'), false, 'Off heading outside (?) card omits OpenCode text');
+  const offReaderEl = findNode(offHead, el => el.classList.contains('ov-section-reader-note'))!;
+  assert.ok(offReaderEl, 'Off heading shows OpenCode reader note once');
+  assert.match(textOf(offReaderEl), /If on, OpenCode reads some of them too/);
   assert.ok(textOf(offCardEl).includes('If on, OpenCode reads some of them too.'), textOf(offCardEl));
-  assert.deepEqual(findAll(sharedRow, el => el.classList.contains('row-tag')).map(textOf), ['If on, OpenCode reads it too']);
+  assert.deepEqual(findAll(sharedRow, el => el.classList.contains('row-tag')).map(textOf), [], 'collapsed Off row omits repeated OpenCode tag');
   assert.deepEqual(findAll(plainRow, el => el.classList.contains('row-tag')).map(textOf), []);
   assert.deepEqual(findAll(plugRow, el => el.classList.contains('row-tag')).map(textOf), ['from the plugin kit']);
 
@@ -5575,11 +5576,10 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     const mixedOffHead = findAll(mixedTab, el => el.dataset.section === 'off')[0]!;
     const mixedOffCard = findById(mixedOffHead, 'section-off-info-card')!;
     assert.equal(textOf(findNode(mixedOffHead, el => el.classList.contains('ov-section-title'))!), 'Off');
-    assert.equal(findAll(mixedOffHead, el => el.classList.contains('ov-section-reader-note')).length, 0);
-    assert.equal(textOf(mixedOffHead).replace(textOf(mixedOffCard), '').includes('OpenCode'), false);
+    assert.match(textOf(findNode(mixedOffHead, el => el.classList.contains('ov-section-reader-note'))!), /If on, OpenCode reads some of them too/);
     assert.ok(textOf(mixedOffCard).includes('If on, OpenCode reads some of them too.'), textOf(mixedOffCard));
     const readRow = findAll(mixedTab, el => el.attrs['data-key'] === 'skills-off-read')[0]!;
-    assert.deepEqual(findAll(readRow, el => el.classList.contains('row-tag')).map(textOf), ['If on, OpenCode reads it too'], 'collapsed Off row shows pre-click OpenCode tag');
+    assert.deepEqual(findAll(readRow, el => el.classList.contains('row-tag')).map(textOf), [], 'collapsed Off row omits repeated OpenCode tag');
     assert.match(findById(readRow, 'switch-skills-off-read')!.attrs['aria-label'] ?? '', /OpenCode reads it from there too\./);
 
     // Other harness tabs keep "Not in <Tool>" and "Off".
@@ -5610,7 +5610,9 @@ test('W15 PR3B: Name-sort suppresses negative usage stamps on collapsed Found/Pl
     drawPage(() => { pinnedTab = itemsTable('skills', 'claude-cli') as unknown as FakeNode; });
     const pinnedHeadText = textOf(findAll(pinnedTab, el => el.dataset.section === 'off')[0]!);
     assert.equal(pinnedHeadText.includes('Put in order'), false, 'tool-tab Off heading omits Put in order');
-    assert.ok(textOf(findById(pinnedTab, 'section-off-info-card')!).includes('If on, OpenCode reads them too.'));
+    assert.ok(textOf(findById(pinnedTab, 'section-off-info-card')!).includes('If on, OpenCode reads it too.'));
+    assert.match(textOf(findNode(findAll(pinnedTab, el => el.dataset.section === 'off')[0]!, el => el.classList.contains('ov-section-reader-note'))!), /If on, OpenCode reads it too/);
+    assert.match(textOf(findNode(findAll(pinnedTab, el => el.dataset.section === 'off')[0]!, el => el.classList.contains('ov-section-moved'))!), /1 now on/);
     unpin();
   } finally {
     stopSelecting();
@@ -5904,11 +5906,12 @@ test('W16 R1: plugin row In each tool card, Claude Code explanation on Uninstall
   Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 215, outcome: undefined, busy: undefined });
   openKind('skills');
   try {
-    // 1. Closed partial row shows "in 2 of 5 tools · kept out of Codex, Pi and OpenCode"; opened row drops routine place tag and tool marks while its tool lines are shown, and restores both when closed.
+    // 1. Closed partial Library row shows compact "in 2 of 5 tools" (full keep-outs in tooltip); opened row drops routine place tag and tool marks while its tool lines are shown, and restores both when closed.
     const closedTree = libraryTable() as unknown as FakeNode;
     const closedPartial = findAll(closedTree, el => el.attrs['data-key'] === 'skills-partial')[0]!;
     const closedTag = findNode(closedPartial, el => el.classList.contains('row-tag'))!;
-    assert.equal(textOf(closedTag), 'in 2 of 5 tools · kept out of Codex, Pi and OpenCode');
+    assert.equal(textOf(closedTag), 'in 2 of 5 tools');
+    assert.match(closedTag.attrs.title ?? '', /Kept out of Codex, Pi and OpenCode\./);
     findById(closedTree, 'open-skills-partial')!.click();
     const openedTree = libraryTable() as unknown as FakeNode;
     const openedPartial = findAll(openedTree, el => el.attrs['data-key'] === 'skills-partial')[0]!;
@@ -5918,7 +5921,7 @@ test('W16 R1: plugin row In each tool card, Claude Code explanation on Uninstall
     const reclosedTree = libraryTable() as unknown as FakeNode;
     const reclosedPartial = findAll(reclosedTree, el => el.attrs['data-key'] === 'skills-partial')[0]!;
     const reclosedTag = findNode(reclosedPartial, el => el.classList.contains('row-tag'))!;
-    assert.equal(textOf(reclosedTag), 'in 2 of 5 tools · kept out of Codex, Pi and OpenCode');
+    assert.equal(textOf(reclosedTag), 'in 2 of 5 tools');
     assert.equal(reclosedTag.attrs.title, closedTag.attrs.title);
 
     // 2. Items 1, 2, 4 (usage in words), 5 (Plugin off on an off whole-plugin install):
@@ -8412,10 +8415,10 @@ test('each other state of a plugin item’s two cells: installed and off, some o
     claude = lineFor(await openedIn(RH_REVIEWER), 'Claude Code');
     assert.deepEqual(findAll(cellOf(claude, 'whole')!, el => !!el.attrs.id).map(el => el.attrs.id), [`line-${RH_REVIEWER}-claude-cli`, `uninstall-${RH_REVIEWER}-claude-cli`]);
     assert.equal(findById(cellOf(claude, 'item')!, `enable-${RH_REVIEWER}-claude-cli`)?.attrs.role, 'switch');
-    // A Codex agent: clickable Install box beside Put only's switch (hover states Codex doesn't load a plugin's agents).
+    // A Codex agent: clickable Install plugin (skips agents) box beside Put only's switch (hover states Codex doesn't load a plugin's agents).
     const codex = lineFor(await openedIn(RH_REVIEWER), 'Codex');
     const codexBox = findNode(cellOf(codex, 'whole')!, el => el.attrs.role === 'checkbox');
-    assert.ok(codexBox && textOf(codexBox) === 'Install' && !('disabled' in codexBox.attrs));
+    assert.ok(codexBox && textOf(findNode(codexBox, el => el.classList.contains('line-box-verb'))!) === 'Install plugin' && textOf(findNode(codexBox, el => el.classList.contains('line-box-sub'))!) === 'skips agents' && !('disabled' in codexBox.attrs));
     assert.equal(findById(cellOf(codex, 'item')!, `line-${RH_REVIEWER}-codex-cli`)?.attrs.role, 'switch');
     // Copilot CLI has it whole, and so on its agents: Codex lacks the agent: – with the reason.
     releaseHelper({ copilot: 'whole', except: ['codex-cli', 'pi-cli', 'opencode-cli'] });
@@ -8569,9 +8572,11 @@ test('the Whole plugin column says the plugin’s state the same on every line: 
     // Uninstall… apart from the box, after a "·", so it never reads as the box's word.
     assert.deepEqual(findAll(cellOf(claude, 'whole')!, el => el.attrs.role === 'checkbox' || el.classList.contains('meta-dot') || el.classList.contains('plugin-uninstall'))
       .map(el => (el.attrs.role === 'checkbox' ? 'box' : textOf(el))), ['box', '·', 'Uninstall…']);
-    // Codex loads no plugin's agents and hasn't the plugin: clickable Install box stating the limit on hover.
+    // Codex loads no plugin's agents and hasn't the plugin: clickable Install plugin (skips agents) box stating the limit on hover.
     const codexAgentBox = boxIn(lineFor(tree, 'Codex'))!;
-    assert.deepEqual([codexAgentBox.attrs['aria-checked'], 'disabled' in codexAgentBox.attrs, textOf(codexAgentBox)], ['false', false, 'Install']);
+    assert.deepEqual([codexAgentBox.attrs['aria-checked'], 'disabled' in codexAgentBox.attrs,
+      textOf(findNode(codexAgentBox, el => el.classList.contains('line-box-verb'))!), textOf(findNode(codexAgentBox, el => el.classList.contains('line-box-sub'))!)],
+    ['false', false, 'Install plugin', 'skips agents']);
     assert.match(codexAgentBox.attrs.title ?? '', /Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone\./);
     // Copilot CLI has it whole, and release-notes has a switch of its own there: ticked too.
     tree = await openedIn(RH_NOTES);
@@ -8881,11 +8886,11 @@ test('opened rows under their row wrap head and details (or file) in div.ov-open
       const rowOf = (tree: FakeNode, key: string) => findNode(tree, el => el.classList.contains('ov-row') && el.attrs['data-key'] === key)!;
       const marksOf = (rowEl: FakeNode) => findNode(rowEl, el => el.classList.contains('ov-marks'))!;
 
-      // Closed rows are not wrapped and keep tool marks + place tag.
+      // Closed rows are not wrapped and keep tool marks + compact place tag.
       const closed = draw();
       assert.equal(findAll(closed, el => el.classList.contains('ov-opened')).length, 0);
       assert.equal(findAll(marksOf(rowOf(closed, 'skills-partial')), el => el.classList.contains('tool-marks')).length, 1);
-      assert.equal(textOf(findNode(rowOf(closed, 'skills-partial'), el => el.classList.contains('row-tag'))!), 'in 2 of 5 tools · kept out of Codex, Pi and OpenCode');
+      assert.equal(textOf(findNode(rowOf(closed, 'skills-partial'), el => el.classList.contains('row-tag'))!), 'in 2 of 5 tools');
 
       // Opened library item under its row: wrapped in div.ov-opened[role="none"] with empty .ov-marks cell and no routine place tag.
       findById(closed, 'open-skills-partial')!.click();
@@ -8898,12 +8903,12 @@ test('opened rows under their row wrap head and details (or file) in div.ov-open
       assert.equal(marksOf(partialRow).children.filter(Boolean).length, 0, 'open head keeps .ov-marks cell empty');
       assert.equal(findNode(partialRow, el => el.classList.contains('row-tag')), undefined, 'open head drops routine place tag');
 
-      // Closing restores marks and place tag and unwraps.
+      // Closing restores marks and compact place tag and unwraps.
       findById(openItem, 'open-skills-partial')!.click();
       const reclosed = draw();
       assert.equal(findAll(reclosed, el => el.classList.contains('ov-opened')).length, 0);
       assert.equal(findAll(marksOf(rowOf(reclosed, 'skills-partial')), el => el.classList.contains('tool-marks')).length, 1);
-      assert.equal(textOf(findNode(rowOf(reclosed, 'skills-partial'), el => el.classList.contains('row-tag'))!), 'in 2 of 5 tools · kept out of Codex, Pi and OpenCode');
+      assert.equal(textOf(findNode(rowOf(reclosed, 'skills-partial'), el => el.classList.contains('row-tag'))!), 'in 2 of 5 tools');
 
       // Standalone file opened from a closed row is NOT wrapped.
       findById(reclosed, 'file-skills-partial')!.click();
@@ -11627,7 +11632,8 @@ test('W23-4: Plugin or its items heading vs Whole plugin, clickable Install in a
     assert.ok(codexAgentBox, 'Codex agent row draws clickable Install box instead of dash');
     assert.equal(codexAgentBox.attrs['aria-checked'], 'false');
     assert.equal('disabled' in codexAgentBox.attrs, false);
-    assert.equal(textOf(findNode(codexAgentBox, el => el.classList.contains('line-box-verb'))!), 'Install');
+    assert.equal(textOf(findNode(codexAgentBox, el => el.classList.contains('line-box-verb'))!), 'Install plugin');
+    assert.equal(textOf(findNode(codexAgentBox, el => el.classList.contains('line-box-sub'))!), 'skips agents');
     assert.match(codexAgentBox.attrs.title ?? '', /Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone\./);
 
     // 2. Canonical aloneIn (Copilot CLI with release-notes placed alone): clickable mixed ('some') Install box, and unticked Install when switched off there.
@@ -11967,7 +11973,8 @@ test('W23-4: Claude Code Skills tab collapsed Off row shows pre-click OpenCode n
     Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 988, outcome: undefined, busy: undefined });
     const claudeClosed = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
     const rowTagsOf = (tree: FakeNode, key: string) => findAll(findNode(tree, el => el.classList.contains('ov-row') && el.attrs['data-key'] === key)!, el => el.classList.contains('row-tag')).map(textOf);
-    assert.deepEqual(rowTagsOf(claudeClosed, 'skills-bench-runner'), ['If on, OpenCode reads it too'], 'collapsed Off row on Claude Code Skills tab shows pre-click OpenCode note');
+    assert.deepEqual(rowTagsOf(claudeClosed, 'skills-bench-runner'), [], 'collapsed Off row on Claude Code Skills tab omits repeated OpenCode note');
+    assert.match(textOf(findNode(findAll(claudeClosed, el => el.dataset.section === 'off')[0]!, el => el.classList.contains('ov-section-reader-note'))!), /If on, OpenCode reads some of them too/);
     assert.deepEqual(rowTagsOf(claudeClosed, 'skills-quiet-off'), [], 'control row without readers shows no reader tag');
     const claudeOpen = await openedIn('skills-bench-runner', { tool: 'claude-cli', kind: 'skills' });
     assert.deepEqual(rowTagsOf(claudeOpen, 'skills-bench-runner'), [], 'opened Off row deduplicates note already shown on Claude Code line');
@@ -12184,7 +12191,8 @@ test('W23-4 R1 #1: same-named marketplaces qualify Codex agent Install dispatch 
       const agentTree = await openedIn('agents-release-reviewer');
       const codexBox = boxIn(lineFor(agentTree, 'Codex'))!;
       assert.ok(codexBox, 'Codex renders Install box on A’s canonical agent');
-      assert.equal(textOf(codexBox), 'Install');
+      assert.equal(textOf(findNode(codexBox, el => el.classList.contains('line-box-verb'))!), 'Install plugin');
+      assert.equal(textOf(findNode(codexBox, el => el.classList.contains('line-box-sub'))!), 'skips agents');
       codexBox.click();
       await settled();
       assert.equal(dispatched.length, 1, 'Codex Install dispatched one turnPlugin call');
@@ -12389,7 +12397,8 @@ test('W23-4 Last #1b: Codex !loadsKind does not fall back to same-named marketpl
       const compatTree = await openedIn('agents-release-reviewer');
       const compatBox = boxIn(lineFor(compatTree, 'Codex'))!;
       assert.ok(compatBox, 'uncontested compatible single listing still offers Codex Install');
-      assert.equal(textOf(compatBox), 'Install');
+      assert.equal(textOf(findNode(compatBox, el => el.classList.contains('line-box-verb'))!), 'Install plugin');
+      assert.equal(textOf(findNode(compatBox, el => el.classList.contains('line-box-sub'))!), 'skips agents');
       compatBox.click();
       await settled();
       assert.equal(dispatched.length, 1, 'uncontested compatible single listing dispatches Codex Install');
@@ -12493,7 +12502,8 @@ test('W23-4 R1 #3a: Codex plugin-only agent Install-first hover agrees with inst
       const before = await openedIn(RH_REVIEWER);
       const codexBefore = lineFor(before, 'Codex');
       const installBox = boxIn(codexBefore)!;
-      assert.equal(textOf(installBox), 'Install');
+      assert.equal(textOf(findNode(installBox, el => el.classList.contains('line-box-verb'))!), 'Install plugin');
+      assert.equal(textOf(findNode(installBox, el => el.classList.contains('line-box-sub'))!), 'skips agents');
       assert.equal((installBox.attrs.title ?? '').includes('still uses its own switch'), false, 'plugin-only Codex agent Install hover must not promise a post-install switch');
       assert.match(installBox.attrs.title ?? '', /Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone\./);
 
@@ -12585,5 +12595,301 @@ test('W23-4 R1 #3b: Plugin off and With plugin cards name Plugin or its items on
     } finally {
       nextPlugins = origPlugins;
     }
+  });
+});
+
+test('selective items-only mixed box offers clickable Put all items here with count sub-line on both canonical and plugin-only rows, while non-selective mixed keeps read-only count', async () => {
+  await withReleaseHelper(async () => {
+    const origPlugins = nextPlugins;
+    nextPlugins = undefined;
+    try {
+      // 1. Canonical Library row after Put only in Pi (selective: ['pi-cli'], 1 of 2 on in Pi): clickable mixed box sending let-in without only.
+      const notes = makeFact('release-notes', {
+        on: true,
+        except: ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli'],
+        copies: { 'pi-cli': makeCopy('release-notes') },
+        fromSource: { link: pluginLink('release-helper', 'team') },
+        plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['pi-cli'], ownCopy: [] },
+      });
+      releaseHelper({
+        pi: 'some',
+        except: ['copilot-cli', 'codex-cli', 'opencode-cli'],
+        skills: [notes],
+        library: { 'release-notes': { ...makeItem('release-notes', true, ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli']), hash: 'h-release-notes', source: 'rh-id', applied: { 'pi-cli': 'h-release-notes' } } },
+      });
+      pluginsView!.marketplaces[0]!.switches!['release-helper']!.entry!.selective = ['pi-cli'];
+      market.read.gen++;
+      await loadPlugins(true, state.home!.readId);
+
+      const libTree = await openedIn('skills-release-notes');
+      const piWhole = cellOf(lineFor(libTree, 'Pi'), 'whole')!;
+      const piBox = findById(piWhole, 'line-all-skills-release-notes-pi-cli')!;
+      assert.ok(piBox, 'selective canonical Pi renders clickable Put all box');
+      assert.deepEqual([piBox.attrs.role, piBox.attrs['aria-checked'], 'disabled' in piBox.attrs], ['checkbox', 'mixed', false]);
+      assert.equal(textOf(findNode(piBox, el => el.classList.contains('line-box-verb'))!), 'Put all items here');
+      assert.equal(textOf(findNode(piBox, el => el.classList.contains('line-box-sub'))!), '1 of 2');
+      assert.match(piBox.attrs.title ?? '', /1 of its 2 items is on in Pi\. Puts release-helper’s skills and agents into Pi/);
+
+      turnCalls.length = 0;
+      nextTurnPlugin = async () => ({ done: [], before: null, back: [] });
+      nextRefresh = async () => state.home!;
+      press(piBox);
+      await settled();
+      assert.deepEqual(turnCalls[0]?.slice(0, 6), ['/market', 'release-helper', 'let-in', 'pi-cli', state.home!.home, undefined], 'clicking selective mixed box widens via let-in with no only');
+
+      // 2. Plugin-only row (release-reviewer) while Pi is selective: clickable mixed Put all items here + 1 of 2 beside Put only switch.
+      const revTree = await openedIn(RH_REVIEWER);
+      const revPi = lineFor(revTree, 'Pi');
+      const revBox = findById(cellOf(revPi, 'whole')!, `line-all-${RH_REVIEWER}-pi-cli`)!;
+      assert.ok(revBox, 'selective plugin-only Pi renders clickable mixed box');
+      assert.deepEqual([revBox.attrs['aria-checked'], 'disabled' in revBox.attrs], ['mixed', false]);
+      assert.equal(textOf(findNode(revBox, el => el.classList.contains('line-box-verb'))!), 'Put all items here');
+      assert.equal(textOf(findNode(revBox, el => el.classList.contains('line-box-sub'))!), '1 of 2');
+      assert.equal(findById(cellOf(revPi, 'item')!, `line-${RH_REVIEWER}-pi-cli`)?.attrs.role, 'switch');
+
+      // 3. Non-selective mixed Pi (no selective marker): read-only mixed box showing 1 of 2 count.
+      delete pluginsView!.marketplaces[0]!.switches!['release-helper']!.entry!.selective;
+      market.read.gen++;
+      await loadPlugins(true, state.home!.readId);
+      const nonSelTree = await openedIn('skills-release-notes');
+      const nonSelBox = findById(cellOf(lineFor(nonSelTree, 'Pi'), 'whole')!, 'line-all-skills-release-notes-pi-cli')!;
+      assert.deepEqual([nonSelBox.attrs['aria-checked'], 'disabled' in nonSelBox.attrs, textOf(nonSelBox)], ['mixed', true, '1 of 2']);
+    } finally {
+      nextPlugins = origPlugins;
+    }
+  });
+});
+
+test('Codex agent Install button labels Install plugin with skips agents sub-line in all three install branches while keeping plain Install on Codex skills and Copilot agents', async () => {
+  await withReleaseHelper(async () => {
+    const origPlugins = nextPlugins;
+    nextPlugins = undefined;
+    try {
+      // 1. Plugin-only agent beside Put only (wholeCell control.only branch) + Copilot CLI agent control.
+      releaseHelper();
+      await loadPlugins(true, state.home!.readId);
+      const revTree = await openedIn(RH_REVIEWER);
+      const codexBox = boxIn(lineFor(revTree, 'Codex'))!;
+      assert.equal(textOf(findNode(codexBox, el => el.classList.contains('line-box-verb'))!), 'Install plugin');
+      assert.equal(textOf(findNode(codexBox, el => el.classList.contains('line-box-sub'))!), 'skips agents');
+      const copBox = boxIn(lineFor(revTree, 'Copilot CLI'))!;
+      assert.equal(textOf(findNode(copBox, el => el.classList.contains('line-box-verb'))!), 'Install');
+      assert.equal(findNode(copBox, el => el.classList.contains('line-box-sub')), undefined, 'Copilot CLI agent keeps plain Install');
+
+      // 2. Codex skill control keeps plain Install.
+      const skillTree = await openedIn(RH_NOTES);
+      const codexSkillBox = boxIn(lineFor(skillTree, 'Codex'))!;
+      assert.equal(textOf(findNode(codexSkillBox, el => el.classList.contains('line-box-verb'))!), 'Install');
+      assert.equal(findNode(codexSkillBox, el => el.classList.contains('line-box-sub')), undefined, 'Codex skill keeps plain Install');
+
+      // 3. Plugin-only Codex agent without Put only (clashing own agent in Codex -> wholeCell plain button branch).
+      const ownAgent = makeFact('release-reviewer', { copies: { 'codex-cli': makeCopy('release-reviewer', 'own') } });
+      state.home = { ...state.home!, readId: ++releaseHelperReads, agents: { ...state.home!.agents, tools: FIVE, items: [ownAgent], library: {} } } as HomeView;
+      market.read.gen++;
+      await loadPlugins(true, state.home.readId);
+      const clashTree = await openedIn(RH_REVIEWER);
+      const clashCodexBox = boxIn(lineFor(clashTree, 'Codex'))!;
+      assert.equal(textOf(findNode(clashCodexBox, el => el.classList.contains('line-box-verb'))!), 'Install plugin');
+      assert.equal(textOf(findNode(clashCodexBox, el => el.classList.contains('line-box-sub'))!), 'skips agents');
+
+      // 4. Canonical agent placed alone in Codex (libraryWhole native install branch).
+      releaseHelper({ alone: { 'codex-cli': ['agent:release-reviewer'] } });
+      const aloneAgent = makeFact('release-reviewer', {
+        on: true, copies: { 'codex-cli': makeCopy('release-reviewer', 'h-rev') },
+        fromSource: { link: 'plugin:release-helper@team' },
+        plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['codex-cli'], ownCopy: [] },
+      });
+      state.home = {
+        ...state.home!, readId: ++releaseHelperReads,
+        agents: { ...state.home!.agents, tools: FIVE, items: [aloneAgent], library: { 'release-reviewer': { ...makeItem('release-reviewer', true, ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli']), hash: 'h-rev', source: 'rh-id', applied: { 'codex-cli': 'h-rev' } } } },
+      } as HomeView;
+      market.read.gen++;
+      await loadPlugins(true, state.home.readId);
+      const aloneTree = await openedIn('agents-release-reviewer');
+      const aloneBox = boxIn(lineFor(aloneTree, 'Codex'))!;
+      assert.equal(textOf(findNode(aloneBox, el => el.classList.contains('line-box-verb'))!), 'Install plugin');
+      assert.equal(textOf(findNode(aloneBox, el => el.classList.contains('line-box-sub'))!), 'skips agents');
+    } finally {
+      nextPlugins = origPlugins;
+    }
+  });
+});
+
+test('closed Library On rows with tool marks use compact placeTag and short plugin source tag while open, file-anchored, and tab rows keep full tags', async () => {
+  await withReleaseHelper(async () => {
+    const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+    const takenApart = makeFact('changelog-check', {
+      on: true,
+      copies: { 'claude-cli': makeCopy('changelog-check', 'h-cc') },
+      fromSource: { link: pluginLink('release-helper', 'team') },
+      cannot: { 'copilot-cli': 'Copilot CLI gets it with release-helper.', 'codex-cli': 'Codex gets it with release-helper.' },
+      anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+      readsFrom: { 'opencode-cli': 'claude-cli' },
+      loads: { 'opencode-cli': { folder: 'changelog-check', name: 'changelog-check', skillFile: '~/.claude/skills/changelog-check/SKILL.md', switchedOff: false, in: 'claude-cli' } },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['claude-cli'], ownCopy: [] },
+    });
+    const libItem = { ...makeItem('changelog-check', true, ['pi-cli', 'opencode-cli', 'antigravity-cli']), hash: 'h-cc', source: 'rh-id', applied: { 'claude-cli': 'h-cc' } };
+    releaseHelper({ skills: [takenApart], library: { 'changelog-check': libItem } });
+    state.home = { ...state.home!, skills: { ...state.home!.skills, tools: six, items: [takenApart], library: { 'changelog-check': libItem } } } as HomeView;
+
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 991 });
+    openKind('skills');
+    const closedTree = libraryTable() as unknown as FakeNode;
+    const closedRow = findNode(closedTree, el => el.classList.contains('ov-row') && el.attrs['data-key'] === 'skills-changelog-check')!;
+    const placeEl = findNode(closedRow, el => el.classList.contains('row-tag') && !el.classList.contains('row-tag-source'))!;
+    const srcEl = findNode(closedRow, el => el.classList.contains('row-tag-source'))!;
+    assert.equal(textOf(placeEl), 'in 2 of 6 tools');
+    assert.match(placeEl.attrs.title ?? '', /Not in Copilot CLI, Codex, Pi and Antigravity\./);
+    assert.equal(srcEl.classList.contains('row-tag-short'), true, 'closed Library On row enables .row-tag-short on plugin source');
+
+    // File-anchored row keeps full placeTag and non-short sourceTag.
+    press(findById(closedRow, 'file-skills-changelog-check'));
+    await settled();
+    const anchoredTree = libraryTable() as unknown as FakeNode;
+    const anchoredRow = findNode(anchoredTree, el => el.classList.contains('ov-row') && el.attrs['data-key'] === 'skills-changelog-check')!;
+    const anchoredPlace = findNode(anchoredRow, el => el.classList.contains('row-tag') && !el.classList.contains('row-tag-source'))!;
+    const anchoredSrc = findNode(anchoredRow, el => el.classList.contains('row-tag-source'))!;
+    assert.equal(textOf(anchoredPlace), 'in 2 of 6 tools · OpenCode has it another way · not in Copilot CLI, Codex, Pi and Antigravity');
+    assert.equal(anchoredSrc.classList.contains('row-tag-short'), false, 'file-anchored row keeps full plugin source');
+    press(findById(anchoredRow, 'file-skills-changelog-check'));
+    await settled();
+
+    // Claude Code tab (not Library) keeps non-short source tag and full placeTag.
+    Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 992 });
+    const tabTree = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    const tabRow = findNode(tabTree, el => el.classList.contains('ov-row') && el.attrs['data-key'] === 'skills-changelog-check')!;
+    assert.equal(findNode(tabRow, el => el.classList.contains('row-tag-source'))?.classList.contains('row-tag-short'), false, 'tool tab does not enable .row-tag-short');
+  });
+});
+
+test('opening Take apart hides prior line result without floating reload and restores it on Cancel/Escape while leaving Uninstall and unrelated tools untouched', async () => {
+  await wholePluginTab(async drawTab => {
+    const key = 'skills-listed-kit@listed-mkt/listed-a';
+    const detailKey = '/listed-mkt\u0000listed-kit';
+    const named = (name: string, path: string) => ({ name, description: '', text: `---\nname: ${name}\n---\nBody\n`, path });
+    const detail: PluginDetail = {
+      offered: true, skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')], commands: [], agents: [], instructions: [],
+      onlyInstructions: false, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0',
+      offeredItems: [
+        { kind: 'skill', path: 'skills/listed-a', key: 'listed-a', name: 'listed-a' },
+        { kind: 'skill', path: 'skills/listed-b', key: 'listed-b', name: 'listed-b' },
+      ],
+      installed: { 'claude-cli': { skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')], commands: [], agents: [], instructions: [], hooks: [], mcpServers: [], lspServers: [], version: '1.0.0' } },
+    };
+    const prevDetail = nextPluginDetail, prevTurn = nextTurnPlugin, prevUndo = nextUndoPluginTurn, prevRefresh = nextRefresh, prevPlugins = nextPlugins;
+    nextPlugins = undefined;
+    nextPluginDetail = async () => detail;
+    const listedEntry = listedMarketView.marketplaces.find(m => m.source === '/listed-mkt')!;
+    listedEntry.states['listed-kit']!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/listed-kit', version: '1.0.0' };
+    market.asking = undefined;
+    market.read.gen++;
+    await loadPlugins(true, app.home!.readId);
+    market.details.set(detailKey, { reading: false, value: detail });
+    try {
+      Object.assign(app, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 994, outcome: undefined });
+      let tabTree = drawTab('skills', 'claude-cli');
+      press(findById(tabTree, `open-${key}`));
+      tabTree = drawTab('skills', 'claude-cli');
+      setRenderer(() => { tabTree = drawTab('skills', 'claude-cli'); });
+
+      // Seed a prior "Undone:" result on Claude Code's line via turnFromLine + Undo (just as an earlier Take apart + Undo leaves on the line).
+      const opBase = { source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool: 'claude-cli' as HarnessId };
+      nextTurnPlugin = async () => ({
+        done: [{ ...opBase, action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Uninstalled.', runs: [], changed: true } }],
+        before: { id: 'id-listed', source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', on: true, except: [] },
+        back: [{ ...opBase, action: 'install' }],
+      });
+      nextUndoPluginTurn = async () => ({
+        done: [{ ...opBase, action: 'install', report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true, version: '1.0.0' } }],
+      });
+      nextRefresh = async () => app.home!;
+      turnFromLine({ home: app.home!.home, source: '/listed-mkt', marketName: 'listed-mkt', plugin: 'listed-kit', tool: 'claude-cli', act: 'take-apart', item: { kind: 'skill', name: 'listed-a' }, only: { kind: 'skill', key: 'listed-a' } });
+      await settled();
+      app.outcome = undefined;
+      const target = { plugin: 'listed-kit', marketName: 'listed-mkt', source: '/listed-mkt' };
+      resultOn('claude-cli', { kind: 'skill', name: 'listed-a' }, target)!.undo!();
+      await settled();
+      app.outcome = undefined;
+      tabTree = drawTab('skills', 'claude-cli');
+      const claudeBefore = lineFor(tabTree, 'Claude Code');
+      assert.match(textOf(findNode(claudeBefore, el => el.classList.contains('details-tool-result'))!), /Undone:/, 'prior Undone result is shown before opening Take apart');
+
+      // Open Take apart: prior result is hidden while confirmation is open!
+      press(findById(tabTree, `line-${key}-claude-cli`));
+      await settled();
+      tabTree = drawTab('skills', 'claude-cli');
+      const claudeOpen = lineFor(tabTree, 'Claude Code');
+      assert.ok(findNode(claudeOpen, el => el.classList.contains('take-apart-ask')), 'Take apart confirmation is open');
+      assert.equal(findNode(claudeOpen, el => el.classList.contains('details-tool-result')), undefined, 'prior result is hidden while Take apart ask is open');
+
+      // Cancel restores the prior result.
+      press(findById(tabTree, `take-apart-${key}-claude-cli-cancel`));
+      tabTree = drawTab('skills', 'claude-cli');
+      assert.match(textOf(findNode(lineFor(tabTree, 'Claude Code'), el => el.classList.contains('details-tool-result'))!), /Undone:/, 'Cancel brings prior result back');
+
+      // Reopen & Escape also hides then restores the prior result.
+      press(findById(tabTree, `line-${key}-claude-cli`));
+      await settled();
+      tabTree = drawTab('skills', 'claude-cli');
+      assert.equal(findNode(lineFor(tabTree, 'Claude Code'), el => el.classList.contains('details-tool-result')), undefined, 'reopening hides prior result again');
+      const askEsc = findNode(lineFor(tabTree, 'Claude Code'), el => el.classList.contains('take-apart-ask'))!;
+      (askEsc as unknown as { onkeydown?: (e: unknown) => void }).onkeydown?.({ key: 'Escape', stopPropagation: () => {} });
+      tabTree = drawTab('skills', 'claude-cli');
+      assert.match(textOf(findNode(lineFor(tabTree, 'Claude Code'), el => el.classList.contains('details-tool-result'))!), /Undone:/, 'Escape brings prior result back');
+
+      // Ordinary Uninstall… keeps the prior result visible.
+      press(findById(tabTree, `uninstall-${key}-claude-cli`));
+      await settled();
+      tabTree = drawTab('skills', 'claude-cli');
+      const claudeUninst = lineFor(tabTree, 'Claude Code');
+      assert.ok(findNode(claudeUninst, el => el.classList.contains('uninstall-ask')), 'Uninstall confirmation is open');
+      assert.ok(findNode(claudeUninst, el => el.classList.contains('details-tool-result')), 'ordinary Uninstall leaves prior result visible');
+      press(findById(tabTree, `uninstall-${key}-claude-cli-cancel`));
+    } finally {
+      nextPluginDetail = prevDetail;
+      nextTurnPlugin = prevTurn;
+      nextUndoPluginTurn = prevUndo;
+      nextRefresh = prevRefresh;
+      nextPlugins = prevPlugins;
+      retire('listed-kit');
+    }
+  });
+});
+
+test('Claude Code Skills tab shows OpenCode Off heading note once (singular/plural/mixed, coexisting with movedNote) and omits repeated collapsed row tag while keeping file-anchored cue', async () => {
+  await withReleaseHelper(async () => {
+    const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+    const offA = makeFact('off-a', { on: false, readBy: { 'claude-cli': ['opencode-cli'] } });
+    const offB = makeFact('off-b', { on: false, readBy: { 'claude-cli': ['opencode-cli'] } });
+    const offPlain = makeFact('off-plain', { on: false });
+    const setupTab = (items: LibraryFacts[], library: Record<string, LibraryItem>) => {
+      releaseHelper({ skills: items, library });
+      state.home = { ...state.home!, skills: { ...state.home!.skills, tools: six, items, library, readsFrom: { 'opencode-cli': 'claude-cli' } } } as HomeView;
+      Object.assign(state, { page: 'harnesses', harness: 'claude-cli', harnessTab: 'skills', visit: 993, outcome: undefined, busy: undefined });
+      return itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    };
+
+    // 1. Single Off row -> singular "If on, OpenCode reads it too" on Off heading; collapsed row has no repeated row-tag; switch keeps forecast.
+    const oneTab = setupTab([offA], { 'off-a': makeItem('off-a', false) });
+    const oneHead = findAll(oneTab, el => el.dataset.section === 'off')[0]!;
+    assert.match(textOf(findNode(oneHead, el => el.classList.contains('ov-section-reader-note'))!), /If on, OpenCode reads it too/);
+    const oneRow = findNode(oneTab, el => el.classList.contains('ov-row') && el.attrs['data-key'] === 'skills-off-a')!;
+    assert.deepEqual(findAll(oneRow, el => el.classList.contains('row-tag')).map(textOf), [], 'collapsed Off row omits repeated OpenCode tag');
+    assert.match(findById(oneRow, 'switch-skills-off-a')!.attrs['aria-label'] ?? '', /OpenCode reads it from there too\./);
+
+    // File-anchored Off row preserves the per-row cue.
+    press(findById(oneRow, 'file-skills-off-a'));
+    await settled();
+    const anchoredOne = itemsTable('skills', 'claude-cli') as unknown as FakeNode;
+    const anchoredRow = findNode(anchoredOne, el => el.classList.contains('ov-row') && el.attrs['data-key'] === 'skills-off-a')!;
+    assert.deepEqual(findAll(anchoredRow, el => el.classList.contains('row-tag')).map(textOf), ['If on, OpenCode reads it too'], 'file-anchored Off row keeps cue');
+    press(findById(anchoredRow, 'file-skills-off-a'));
+    await settled();
+
+    // 2. Multiple Off rows (all eligible vs mixed eligible) -> "reads them too" vs "reads some of them too".
+    const allTab = setupTab([offA, offB], { 'off-a': makeItem('off-a', false), 'off-b': makeItem('off-b', false) });
+    assert.match(textOf(findNode(findAll(allTab, el => el.dataset.section === 'off')[0]!, el => el.classList.contains('ov-section-reader-note'))!), /If on, OpenCode reads them too/);
+    const mixedTab = setupTab([offA, offPlain], { 'off-a': makeItem('off-a', false), 'off-plain': makeItem('off-plain', false) });
+    assert.match(textOf(findNode(findAll(mixedTab, el => el.dataset.section === 'off')[0]!, el => el.classList.contains('ov-section-reader-note'))!), /If on, OpenCode reads some of them too/);
   });
 });

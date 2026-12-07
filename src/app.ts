@@ -32,7 +32,7 @@ import { readFlag, writeFlag } from './flags.ts';
 import { pluginItemCount } from './pluginrows.ts';
 import { pageOfPart } from './pluginstatus.ts';
 import { clickResults, heldWhole, keptBack } from './clickplan.ts';
-import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, libraryAction, libraryEntry, librarySentence, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
+import { canUndoBatch, choiceUndoWords, entriesNow, everythingAction, everythingDone, everythingPlan, foundIn, libraryAction, libraryEntry, librarySentence, restorePlan, undoneAddedWords, whoseVersion, type BatchUndo } from './historyactions.ts';
 import { asksWhichCopy, copiesDiffer, libraryWords, placeOf, stillReadWords } from './libraryrow.ts';
 import { andList, autoAddName, changedName, countedAs, fewNames, fileName, kindNames, kindNouns, noToolsSentence, notAllThrough, orList, profileCameIntoUse, profileLeftUse, rowNames, rowNouns, saidByKind, toolList, toolName, toolNames as namedTools, toolsPhrase } from './words.ts';
 import { withOwn, withoutBase } from './basetext.ts';
@@ -1662,8 +1662,11 @@ const undoBatch = (groups: BulkChoices['groups'], putBack: boolean, mode: BatchU
   const back = ran.filter(({ result }) => result.undid.length)
     .map(({ kind, names, result }) => ({ kind, names: new Map(result.undid.map(each => [each.by, names.get(each.id) ?? each.id] as const)) }));
   const reasons = chosen ? [...saidByKind(stops, ran.length > 1), ...saidByKind(notDone, ran.length > 1)] : [];
+  const undidEvents = !chosen && !putBack ? ran.flatMap(({ result }) => result.undid.map(({ id }) => state.history.data?.find(event => event.id === id))) : [];
+  const foundTools = undidEvents.length > 0 && undidEvents.every(past => !!past && foundIn(past).length > 0)
+    ? new Set(undidEvents.flatMap(past => foundIn(past!))).size : undefined;
   const text = !chosen && stops.length ? `${undoneAddedWords([], [], putBack)} ${stops[0]![1]}`
-    : !chosen ? [undoneAddedWords(done, passed, putBack), ...notDone.map(([, message]) => message)].join(' ')
+    : !chosen ? [undoneAddedWords(done, passed, putBack, 'added', false, false, false, foundTools), ...notDone.map(([, message]) => message)].join(' ')
     : undoneAddedWords(clean, passed, putBack, mode, page === 'settings', done.length > clean.length, pluginSwitched);
   const act = !putBack && back.length ? {
     label: chosen && done.length > 1 ? `Restore all ${done.length}` : 'Restore',
