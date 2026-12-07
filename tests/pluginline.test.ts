@@ -5,7 +5,7 @@
 // OpenCode or Antigravity, On, kept out, Off ("No copy while it is off."), held, or there another way (libraryrow.ts hasLine).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineControl, placeWhole, takeApartAsk, type LineFacts } from '../src/pluginline.ts';
+import { lineControl, placeWhole, prepareTakeApart, takeApartAsk, takeApartPlan, type LineFacts } from '../src/pluginline.ts';
 import { pluginToolsCard } from '../src/libraryrow.ts';
 import { DIRECTORY, FROM_DIRECTORY } from '../src/pluginstatus.ts';
 import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind, PluginDetail } from '../src/types.ts';
@@ -718,4 +718,65 @@ test('Take-apart combines saved-options warning into the single Undo sentence wi
   assert.match(ask, /Undo puts deploy-suite back whole, without its saved options\./);
   assert.equal(ask.includes('saved options there are deleted for good'), false, `redundant saved-options sentence must be dropped: ${ask}`);
   assert.equal((ask.match(/saved options/g) ?? []).length, 1, `saved options mentioned once: ${ask}`);
+});
+
+test('W23 Last List item 2: takeApartPlan and prepareTakeApart share target-eligibility and sibling-projection gates', () => {
+  const named = (name: string, path: string) => ({ name, description: '', text: `---\nname: ${name}\n---\nBody\n`, path });
+  const install: InstalledPlugin = {
+    tool: 'claude-cli', plugin: 'pair-kit', marketName: 'team', version: '1.0.0', listed: true, source: '/m/team',
+    items: [
+      { kind: 'skill', name: 'keep-a', description: '', path: 'skills/keep-a', keyName: 'keep-a' },
+      { kind: 'skill', name: 'keep-b', description: '', path: 'skills/keep-b', keyName: 'keep-b' },
+      { kind: 'skill', name: 'dup-s', description: '', path: 'skills/dup-s', keyName: 'dup-s' },
+      { kind: 'skill', name: 'unreadable-s', description: '', path: 'skills/unreadable-s', keyName: 'unreadable-s' },
+      { kind: 'skill', name: 'left-s', description: '', path: 'skills/left-s', keyName: 'left-s' },
+      { kind: 'skill', name: 'cant-s', description: '', path: 'skills/cant-s', keyName: 'cant-s' },
+    ],
+  };
+  const offeredItems: OfferedPart[] = [
+    { kind: 'skill', path: 'skills/keep-a', key: 'keep-a', name: 'keep-a' },
+    { kind: 'skill', path: 'skills/keep-b', key: 'keep-b', name: 'keep-b' },
+    { kind: 'skill', path: 'skills/dup-s', key: 'dup-s', name: 'dup-s' },
+    { kind: 'skill', path: 'skills/dup-s-2', key: 'dup-s', name: 'dup-s' },
+    { kind: 'skill', path: 'skills/unreadable-s', key: 'unreadable-s', name: 'unreadable-s', unreadable: 'unreadable' },
+    { kind: 'skill', path: 'skills/left-s', key: 'left-s', name: 'left-s', leftOut: true },
+    { kind: 'skill', path: 'skills/cant-s', key: 'cant-s', name: 'cant-s', cannot: { 'claude-cli': 'unsupported' } },
+    { kind: 'skill', path: 'skills/offered-only', key: 'offered-only', name: 'offered-only' },
+  ];
+  const detail: PluginDetail = {
+    offered: true,
+    skills: offeredItems.map(p => named(p.name, p.path)),
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0',
+    offeredItems,
+    installed: {
+      'claude-cli': {
+        skills: install.items.map(i => named(i.name, i.path!)),
+        commands: [], agents: [], instructions: [], hooks: [], mcpServers: [], lspServers: [], version: '1.0.0',
+      },
+    },
+  };
+  const baseFacts: Omit<LineFacts, 'through' | 'item'> = {
+    tool: 'claude-cli', kind: 'skill', plugin: 'pair-kit', marketName: 'team',
+    box: { ticked: true }, uninstallOffered: true, detail, offeredItems,
+    yours: [{ kind: 'skill', name: 'keep-b' }],
+  };
+  const prepared = prepareTakeApart(install, baseFacts);
+  assert.ok(prepared);
+  const eligible = new Set(['keep-a', 'keep-b']);
+  for (const key of ['keep-a', 'keep-b', 'dup-s', 'unreadable-s', 'left-s', 'cant-s', 'offered-only']) {
+    const at = { kind: 'skill' as const, name: key, tool: 'claude-cli' as const, install };
+    const full = takeApartPlan(at, { ...baseFacts, through: at, item: { key, name: key } });
+    const fast = prepared(at, { key, name: key }, false, false);
+    assert.equal(Boolean(full), eligible.has(key), `takeApartPlan eligibility for ${key}`);
+    assert.deepEqual(
+      fast ? { placed: fast.placed.map(p => p.key), newlyOffered: fast.newlyOffered.map(p => p.key) } : undefined,
+      full ? { placed: full.placed.map(p => p.key), newlyOffered: full.newlyOffered.map(p => p.key) } : undefined,
+      `prepareTakeApart matches takeApartPlan for target ${key} (including yours projection without inspectSibling)`,
+    );
+  }
+  // keep-b is personal (yours), so keep-a excludes keep-b and marks offered-only as newly offered.
+  const keepA = prepared({ kind: 'skill', name: 'keep-a', tool: 'claude-cli', install }, { key: 'keep-a', name: 'keep-a' }, false, false);
+  assert.equal(keepA?.placed.some(p => p.key === 'keep-b'), false, 'personal keep-b is excluded from placed');
+  assert.deepEqual(keepA?.newlyOffered.map(p => p.key), ['offered-only']);
 });

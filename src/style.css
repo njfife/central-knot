@@ -2119,7 +2119,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-grid-head .plugin-head-groups { display: flex; }
 .plugin-grid-head .plugin-head-group { flex-basis: 0; min-width: 0; padding: 0 2px 2px; font-size: 10px; font-weight: 600; line-height: 12px; color: var(--ink-soft); text-align: center; text-wrap: balance; }
 .plugin-grid-head .plugin-col-items-start { box-shadow: inset 1px 0 0 var(--control-line); }
-.plugin-grid :is(.plugin-group h4, .plugin-group-head, .plugin-parts > li, .plugin-items-list > li) { scroll-margin-top: calc(var(--plugin-grid-head, 40px) + 12px); }
+.plugin-grid :is(.plugin-group h4, .plugin-group-head, .plugin-parts > li, .plugin-items-list > li, .uninstall-ask) { scroll-margin-top: calc(var(--plugin-grid-head, 40px) + 12px); }
 .plugin-row-why-slot { flex: none; width: 22px; display: inline-flex; justify-content: center; align-items: center; }
 .plugin-row-why { width: 20px; height: 20px; }
 /* With switches, each skill is a table row: a hairline and a hover tint carry the eye from the name to its switches on a wide window. */
@@ -2186,6 +2186,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container plugin (width < 760px) { .plugin-grid { --compact: 1; } }
 @container plugin (width < 840px) { .plugin-grid:is([data-cols="4"], [data-cols="5"]) { --compact: 1; } }
 @container plugin (width < 920px) { .plugin-grid[data-cols="6"] { --compact: 1; } }
+@container plugin (760px <= width < 920px) {
+  .plugin-grid[data-cols="6"] > .plugin-grid-head,
+  .plugin-grid[data-cols="6"] .plugin-head-lead { column-gap: 4px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jumps-in { margin-left: -8px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jump-link { margin-left: 8px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jump-link::before { left: -5.5px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jump-link:first-child::before { visibility: hidden; }
+}
 @container style(--compact: 1) {
   .plugin-grid .plugin-head-lead > .section-jump-lead { display: none; }
   .plugin-grid > * { --slot-width: 68px; }
@@ -2743,9 +2751,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-tool > .uninstall-ask > .band-text { flex: 1 1 280px; overflow-wrap: anywhere; }
 .details-tool > .uninstall-ask > .uninstall-ask-actions { flex-wrap: wrap; }
 .details-tool > .uninstall-ask .btn { padding: 0 8px; }
-.details-tool > .uninstall-ask.take-apart-ask { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; }
-.details-tool > .uninstall-ask.take-apart-ask > .band-text { flex: none; display: flex; flex-direction: column; gap: 4px; }
-.details-tool > .uninstall-ask.take-apart-ask > .uninstall-ask-actions { justify-content: flex-start; }
+:is(.details-tool, .plugin-parts > li) > .uninstall-ask.take-apart-ask { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; }
+:is(.details-tool, .plugin-parts > li) > .uninstall-ask.take-apart-ask > .band-text { flex: none; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+:is(.details-tool, .plugin-parts > li) > .uninstall-ask.take-apart-ask > .uninstall-ask-actions { flex-wrap: wrap; justify-content: flex-start; }
+.plugin-parts > li > .uninstall-ask.take-apart-ask { grid-column: 1 / -1; margin: 6px 0 4px; }
 /* A tool line's switch with its word inside the same native button (dom.ts wordToggle): clicking either flips the switch. */
 .tool-switch { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 12px; color: var(--ink-soft); cursor: pointer; }
 .tool-switch:disabled, .tool-switch[aria-disabled="true"] { cursor: not-allowed; }

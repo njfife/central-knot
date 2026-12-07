@@ -30608,7 +30608,7 @@ async function toolPageOffFlow() {
    */
   const since = from => {
     const changed = differs(from.files, snap()).filter(path => !noise.includes(path)), native = changed.filter(path => path.startsWith('data/plugins/native'));
-    return { paths: changed.filter(path => !native.includes(path) && path !== 'data/central-knot.log'), native: [...new Set(native.flatMap(path => path.split('/')[3]?.match(/-([a-z]+-cli)-[0-9a-f]{8}$/)?.[1] ?? []))],
+    return { paths: changed.filter(path => !native.includes(path) && path !== 'data/central-knot.log' && !(native.length && path === 'data/plugins')), native: [...new Set(native.flatMap(path => path.split('/')[3]?.match(/-([a-z]+-cli)-[0-9a-f]{8}$/)?.[1] ?? []))],
       logged: changed.includes('data/central-knot.log'), calls: calls().map((now, at) => now.slice(from.calls[at].length)) };
   };
   const mark = () => ({ files: snap(), calls: calls() });
@@ -36744,7 +36744,9 @@ async function tabWholeTurnFlow() {
   // (marketplaces.ts aloneEntry) makes all of that plugin's items Library items; so each Put only below has a plugin of its own.
   const marketText = path => readFileSync(join(market, 'plugins', path), 'utf8'), catalog = join(market, '.claude-plugin/marketplace.json');
   const kits = { 'deploy-kit': 'deploy-check', 'lint-kit': 'lint-rules', 'docs-kit': 'docs-style', 'notes-kit': 'meeting-notes' };
-  writeFileSync(catalog, JSON.stringify({ ...JSON.parse(readFileSync(catalog, 'utf8')), plugins: [...JSON.parse(readFileSync(catalog, 'utf8')).plugins,
+  // Drop the live GitHub entry (`spark`): this flow never tests it and visits Plugins mid-sweep, so background remote reads must not race snapshots.
+  const seededCatalog = JSON.parse(readFileSync(catalog, 'utf8'));
+  writeFileSync(catalog, JSON.stringify({ ...seededCatalog, plugins: [...seededCatalog.plugins.filter(each => each.name !== 'spark'),
     ...Object.keys(kits).map(name => ({ name, source: `./plugins/${name}`, version: '1.0.0', description: `The ${name}.` }))] }, null, 2));
   for (const [name, item] of Object.entries(kits)) {
     mkdirSync(join(market, 'plugins', name, 'skills', item), { recursive: true });
@@ -37205,9 +37207,15 @@ function tabSweep(a, home, market, data) {
    * the data folder the app's log, and the record of each tool's own command run (plugins/native/<time>-<tool>-<id>, plugins.ts) for
    * those tools, are theirs; another tool's run recorded there is not.
    */
-  const outside = (changed, tool, also = []) => Object.entries(changed).filter(([group]) => group !== tool && group !== 'records' && !also.includes(group))
-    .flatMap(([group, paths]) => paths.filter(path => group !== 'data' || !(path === 'central-knot.log' || path === 'plugins/native'
-      || [tool, ...also].some(each => new RegExp(`^plugins/native/[^/]+-${each}-[0-9a-f]+(/|$)`).test(path)))).map(path => `${group}:${path}`));
+  const outside = (changed, tool, also = []) => {
+    const ownNative = path => [tool, ...also].some(each => new RegExp(`^plugins/native/[^/]+-${each}-[0-9a-f]+(/|$)`).test(path));
+    return Object.entries(changed).filter(([group]) => group !== tool && group !== 'records' && !also.includes(group))
+      .flatMap(([group, paths]) => {
+        const hasNative = group === 'data' && paths.some(ownNative);
+        return paths.filter(path => group !== 'data' || !(path === 'central-knot.log' || ownNative(path)
+          || (hasNative && (path === 'plugins' || path === 'plugins/native')))).map(path => `${group}:${path}`);
+      });
+  };
   /** Leaves out of the data folder's snapshot what a plain Refresh changes there, named once for the report. */
   const settleData = async () => {
     const before = snap();
@@ -39532,13 +39540,13 @@ async function pluginPageSaysLessFlow() {
       await a.exists('.plugin-items-section'),
       await a.run(`['alpha', 'beta'].map(k => [document.querySelectorAll(\`[data-key="skill:\${k}"]\`).length, !!document.querySelector(\`.plugin-parts [data-key="skill:\${k}"] .plugin-part-meta .plugin-part-link\`), document.querySelector(\`#pitem-0-plain-kit-pi-cli-skill-\${k}\`)?.getAttribute('aria-checked'), document.querySelector(\`#pitem-0-plain-kit-opencode-cli-skill-\${k}\`)?.getAttribute('aria-checked')])`)],
     [false, false, false, false, false, false, [[1, false, 'true', 'true'], [1, false, 'true', 'true']]]);
-  same('Skills (2) sits in .plugin-grid with Claude Code’s On cell, the key naming what the grid drew after what a box does, and no duplicate row-file-btn on unified alpha',
+  same('Skills (2) sits in .plugin-grid with Claude Code’s Take apart switch, the key naming what the grid drew after what a box does, and no duplicate row-file-btn on unified alpha',
     [await a.run(`[...document.querySelectorAll('.plugin-group h4')].some(h => h.textContent === 'Skills (2)')`),
-      await a.text('.plugin-parts [data-key="skill:alpha"] .item-cell-why[data-tool="claude-cli"] .info-mark'),
+      await a.run(`(() => { const el = document.getElementById('ptakeapart-0-plain-kit-alpha-claude-cli'); return el ? [el.getAttribute('role'), el.getAttribute('aria-checked')] : null; })()`),
       await openCard('plugin-grid-info'),
       await a.exists('#plugin-skills-info'),
       await a.exists('.plugin-parts [data-key="skill:alpha"] .row-file-btn')],
-    [true, 'On', [true, `${BOX_WORDS}\nOn an installed skill, a switch uses that tool’s own setting to turn that skill on or off.\nWhere this item is already in the Library, its switch turns it on or off in that tool, following plain-kit’s updates.\nOn or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.`], false, false]);
+    [true, ['switch', 'true'], [true, `${BOX_WORDS}\nOn an installed skill with its own setting in that tool, a switch turns that skill on or off.\nOn some Claude Code skills, switching off opens Take apart so you can review what will change.\nWhere this item is already in the Library, its switch turns it on or off in that tool, following plain-kit’s updates.`], false, false]);
   await a.click('#pfile-0-skills-alpha');
   await a.settle();
   same('opening unified alpha exposes Library copy inside its single reader copy selector',
@@ -39606,7 +39614,7 @@ async function pluginPageSaysLessFlow() {
       await a.run(`document.getElementById('plugin-readme')?.open ?? null`),
       await a.exists('#plugin-agents-info'),
       await openCard('plugin-grid-info')],
-    [false, 'What works where · limits in Codex', ['1 limit', 'Agents are ignored. Opens What works where at Codex’s limits.'], false, false, [true, `${BOX_WORDS}\nWhere agent-kit isn’t installed in a tool, an off switch puts only that item there, following agent-kit’s updates.`]]);
+    [false, 'What works where · limits in Codex', ['1 limit', 'Agents are ignored. Opens What works where at Codex’s limits.'], false, false, [true, `${BOX_WORDS}\nAn off switch that offers to put only this item there follows the plugin’s updates.`]]);
   await sizeTo(a, ...SMALLEST);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.click('.plugin-grid .plugin-file-toggle');
@@ -39837,22 +39845,23 @@ async function pluginRowLeads() {
   const reclosedDesc = await descNow();
   same('at 860×560 rail, changelog-check’s description is clamped to one line when closed, lifts to two (uncut) when opened, and returns to one when closed',
     [closedDesc?.clamp, openedDesc, reclosedDesc?.clamp], ['1', { clamp: '2', cut: false }, '1']);
-  // At 860×560 rail: keyboard Tab reaches [plugin mark] On and dash cards; Space and Enter open them; Escape closes and keeps focus.
+  // At 860×560 rail: keyboard Tab reaches Claude Code's Take apart switch (Space and Enter open its question with Cancel focused; Escape returns focus) and dash cards.
   const markState = () => a.run(`(() => { const el = document.activeElement, c = el && document.getElementById(el.id + '-card'); return [el?.id ?? null, !!c?.matches(':popover-open'), c?.textContent ?? '']; })()`);
   await a.run(`document.getElementById('pfile-0-skills-changelog-check').focus()`);
   await sendKey('Tab', 'Tab', 9);
-  const onCell = await markState();
-  await sendKey('Escape', 'Escape', 27);
-  const onClosed = (await markState()).slice(0, 2);
+  const taId = 'ptakeapart-0-release-kit-changelog-check-claude-cli';
+  const taFocused = await a.run(`document.activeElement?.id ?? null`);
   await sendKey(' ', 'Space', 32);
-  const onSpace = (await markState()).slice(0, 2);
+  const taSpaceOpen = await a.run(`[document.activeElement?.id ?? null, !!document.querySelector('.plugin-parts .take-apart-ask')]`);
   await sendKey('Escape', 'Escape', 27);
+  const taAfterSpace = await a.run(`[document.activeElement?.id ?? null, !!document.querySelector('.plugin-parts .take-apart-ask')]`);
   await sendKey('Enter', 'Enter', 13);
-  const onEnter = (await markState()).slice(0, 2);
+  const taEnterOpen = await a.run(`[document.activeElement?.id ?? null, !!document.querySelector('.plugin-parts .take-apart-ask')]`);
   await sendKey('Escape', 'Escape', 27);
-  same('at 860×560 rail, Tab reaches Claude Code’s On mark, Space and Enter open its card, and Escape closes keeping focus',
-    [/^pcellwhy-0-release-kit-skill-.*-claude-cli$/.test(onCell[0] ?? ''), onCell[1], /its box above turns release-kit off\.$/.test(onCell[2]), onClosed, onSpace, onEnter],
-    [true, true, true, [onCell[0], false], [onCell[0], true], [onCell[0], true]]);
+  const taAfterEnter = await a.run(`[document.activeElement?.id ?? null, !!document.querySelector('.plugin-parts .take-apart-ask')]`);
+  same('at 860×560 rail, Tab reaches Claude Code’s Take apart switch, Space and Enter open its prompt with Cancel focused, and Escape returns focus to the switch',
+    [taFocused, taSpaceOpen, taAfterSpace, taEnterOpen, taAfterEnter],
+    [taId, [`${taId}-cancel`, true], [taId, false], [`${taId}-cancel`, true], [taId, false]]);
   await a.run(`document.getElementById('pitem-0-release-kit-opencode-cli-agent-release-reviewer').focus()`);
   await sendKey('Tab', 'Tab', 9);
   const agyCell = await markState();
@@ -40146,10 +40155,10 @@ async function pluginItemSwitchesFlow() {
   // An Off linked line stays actionable via off switches in unblocked tools (Pi & OpenCode still see polishShared from above -> Shared copy; Antigravity keeps its Off switch), while a deleted one has no switch.
   await a.run(`(async () => { const { home } = await window.centralKnot.refresh(); await window.centralKnot.applySkills([{ key: 'polish', on: false, except: [], seenOn: true }, { key: 'draft', on: false, except: [], deleted: true }], false, home); })()`);
   await refresh();
-  same('an Off line stays actionable in unblocked tools (Shared copy where .agents/skills holds it) and a deleted one has no switch',
+  same('an Off line stays actionable in unblocked tools (Shared copy where .agents/skills holds it, omitting bare Off subtitle on tool-column rows) and a deleted one has no switch',
     [await words('skill', 'polish'), await words('skill', 'draft'), (await switches('trio')).filter(each => each.includes('draft')), (await switches('trio')).filter(each => each.includes('polish')),
       (await cell('skill', 'polish', 'Pi'))?.[0], (await cell('skill', 'polish', 'OpenCode'))?.[0]],
-    ['Off', 'Deleted here: tick to bring it back', [], ['claude-cli-skill-polish false', 'antigravity-cli-skill-polish false'], 'Shared copy', 'Shared copy']);
+    ['', 'Deleted here: tick to bring it back', [], ['claude-cli-skill-polish false', 'antigravity-cli-skill-polish false'], 'Shared copy', 'Shared copy']);
   // Two words side by side at the narrowest size: each inside its slot, never touching the next.
   await sizeTo(a, 860, 560);
   const railedForFaces = await a.run(`document.body.classList.contains('rail')`);
@@ -40452,12 +40461,13 @@ async function pluginItemSwitchesFlow() {
   await b.click('#header-refresh');
   await doneB();
   await untilB(() => b.exists('#pfile-0-skills-release-notes'));
-  same('older installed Claude Code copy lacking changelog-check shows On beside the plugin mark on release-notes and – (not-in-copy) on changelog-check, each a mark of its own',
-    await b.run(`['release-notes', 'changelog-check'].map(k => {
-      const el = document.querySelector(\`[data-key="skill:\${k}"] .item-cell-why[data-tool="claude-cli"]\`), mark = el?.querySelector('.info-mark');
-      return el ? [mark?.textContent.trim(), el.dataset.cell, mark?.tagName, !!mark?.querySelector('svg.icon')] : null;
-    })`),
-    [['On', 'with-plugin', 'BUTTON', true], ['–', 'not-in-copy', 'BUTTON', false]]);
+  same('older installed Claude Code copy lacking changelog-check shows a live Take apart switch on release-notes and – (not-in-copy) on changelog-check',
+    await b.run(`(() => {
+      const sw = document.getElementById('ptakeapart-0-release-helper-release-notes-claude-cli');
+      const el = document.querySelector('[data-key="skill:changelog-check"] .item-cell-why[data-tool="claude-cli"]'), mark = el?.querySelector('.info-mark');
+      return [sw ? [sw.getAttribute('role'), sw.getAttribute('aria-checked')] : null, el ? [mark?.textContent.trim(), el.dataset.cell, mark?.tagName, !!mark?.querySelector('svg.icon')] : null];
+    })()`),
+    [['switch', 'true'], ['–', 'not-in-copy', 'BUTTON', false]]);
   // The keyboard: Tab from changelog-check's file lands on Claude Code's dash, its card open with why; Escape closes it and leaves the
   // focus there; Enter opens it again. No (i) at the row's end: every switch on it can be pressed.
   const sendB = async (key, code, vk) => { for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, text: type === 'keyDown' && key === 'Enter' ? '\r' : type === 'keyDown' && key === ' ' ? ' ' : undefined }); await b.settle(); };
@@ -42177,6 +42187,305 @@ async function takeApartFlow() {
   same('Claude Code tab Undo restores release-helper whole and removes placed copies',
     [claudeInstalled('release-helper'), existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), existsSync(join(home, '.claude/agents/release-reviewer.md')), JSON.stringify(normPlugins(readNow(join(home, '.central-knot/plugins.json')))) === JSON.stringify(normPlugins(beforeActPlugins))],
     [true, false, false, true]);
+
+  // 8. Plugin page (Wave 23 Step 3): sticky header through Commands/Hooks, 1-line Jump bar at 860×560, Key card, eligible/ineligible Take apart, Escape/Cancel, drift reopen, commit + header result + single Undo.
+  const sendKey = async (key, code, vk, text) => {
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, ...(type === 'keyDown' && text ? { text } : {}) });
+    await a.settle();
+  };
+  const openPluginPage = async plugin => {
+    await a.click('#nav-plugins');
+    await a.settle();
+    if (await a.exists('#plugin-back')) { await a.click('#plugin-back'); await a.settle(); }
+    await until(() => a.exists(`#popen-0-${plugin}`), 200);
+    await a.click(`#popen-0-${plugin}`);
+    await until(() => a.run(`document.querySelector('.crumb-here')?.textContent === ${JSON.stringify(plugin)} && !!document.querySelector('.plugin-group')`), 200);
+    await a.settle();
+  };
+  const openRelPage = () => openPluginPage('release-helper');
+  await openRelPage();
+  const relPageSw = '#ptakeapart-0-release-helper-release-notes-claude-cli';
+  const relPageCancel = `${relPageSw}-cancel`;
+  const relPageConfirm = `${relPageSw}-confirm`;
+
+  // 8a. 860×560 (sidebar rail -> 772px plugin container, 6 compact tool columns) 1-line Jump bar + Key focus + top/Key screenshots.
+  const ensureRail = async want => {
+    if (await a.run(`document.body.classList.contains('rail') !== ${want}`)) await a.click('#sidebar-toggle');
+    await a.settle();
+  };
+  await sizeTo(a, 860, 560);
+  await ensureRail(true);
+  const jumpGeom860 = await a.run(`(() => {
+    const nav = document.querySelector('.plugin-jumps');
+    const links = [...document.querySelectorAll('.plugin-jump-link')];
+    const key = document.getElementById('plugin-grid-info');
+    if (!nav || !links.length || !key) return null;
+    const nr = nav.getBoundingClientRect(), kr = key.getBoundingClientRect();
+    const rs = links.map(l => ({ label: l.textContent.trim(), top: Math.round(l.getBoundingClientRect().top), right: l.getBoundingClientRect().right }));
+    key.focus();
+    const keyFocused = document.activeElement === key;
+    return {
+      labels: rs.map(r => r.label),
+      oneLine: rs.every(r => Math.abs(r.top - rs[0].top) <= 2),
+      hooksFitsNav: rs.at(-1).right <= nr.right + 1,
+      keySameRow: Math.abs(kr.top - rs[0].top) <= 6,
+      keyFocused,
+      cutOff: ${CUT_OFF},
+    };
+  })()`);
+  same('Plugin page at 860×560 keeps all 5 Jump links on one line inside nav with focusable Key (?) and zero cut-off',
+    jumpGeom860, { labels: ['Skills', 'Agents', 'Commands', 'Instructions', 'Hooks'], oneLine: true, hooksFitsNav: true, keySameRow: true, keyFocused: true, cutOff: [] });
+  await shotPair(a, 'w23-plugin-page-top', async () => {
+    await ensureRail(await a.run(`window.innerWidth <= 900`));
+    await a.run(`document.getElementById('plugins-scroll')?.scrollTo(0, 0)`);
+    await a.settle();
+  });
+  await shotPair(a, 'w23-plugin-key-card', async () => {
+    await ensureRail(await a.run(`window.innerWidth <= 900`));
+    await a.run(`document.getElementById('plugins-scroll')?.scrollTo(0, 0)`);
+    if (await a.run(`!document.getElementById('plugin-grid-info-card')?.matches(':popover-open')`)) await a.click('#plugin-grid-info');
+    await a.settle();
+  });
+  await sendKey('Escape', 'Escape', 27);
+  await fullSize(a);
+
+  // 8b. Sticky header geometry, jumps, keyboard focus, and Commands file preview open/close at both 860×560 and 1316×822.
+  const hookViewSel = '.plugin-page [data-hook-source]';
+  for (const [w, h] of [[860, 560], [1316, 822]]) {
+    await sizeTo(a, w, h);
+    await ensureRail(w <= 900);
+    await a.click('#pjump-plugin-sec-commands');
+    await a.settle();
+    const cmdJump = await a.run(`(() => {
+      const sc = document.getElementById('plugins-scroll').getBoundingClientRect();
+      const head = [...document.querySelectorAll('.plugin-grid')].at(-1).querySelector(':scope > .plugin-grid-head').getBoundingClientRect();
+      const h4 = document.getElementById('plugin-sec-commands').getBoundingClientRect();
+      return { headWhole: head.top >= sc.top - 1, headingBelow: h4.top >= head.bottom - 1 };
+    })()`);
+    same(`Jump to Commands at ${w}×${h} keeps sticky head whole and heading clear below it`, cmdJump, { headWhole: true, headingBelow: true });
+
+    // Commands file preview open and close with both bars.
+    const cmdToggle = '#pfile-0-commands-release-notes-md';
+    await a.click(cmdToggle);
+    await a.settle();
+    const cmdOpen = await a.run(`(() => {
+      const sc = document.getElementById('plugins-scroll').getBoundingClientRect();
+      const head = [...document.querySelectorAll('.plugin-grid')].at(-1).querySelector(':scope > .plugin-grid-head').getBoundingClientRect();
+      const bar = document.querySelector('#pfile-preview-0-commands-release-notes-md .plugin-file-sticky');
+      const br = bar?.getBoundingClientRect();
+      const groups = [...document.querySelectorAll('.plugin-grid-head .plugin-head-group')].map(el => el.getBoundingClientRect().top >= sc.top - 1);
+      return {
+        headWhole: head.top >= sc.top - 1,
+        groupsUncut: groups.length === 2 && groups.every(Boolean),
+        barBelowHead: !!br && br.top >= head.bottom - 1,
+        cutOff: ${CUT_OFF},
+      };
+    })()`);
+    same(`Commands file preview open at ${w}×${h} keeps sticky head + labels uncut and preview bar below head`, cmdOpen, { headWhole: true, groupsUncut: true, barBelowHead: true, cutOff: [] });
+    await a.click('#pfile-close-0-commands-release-notes-md');
+    await a.settle();
+    const cmdClosed = await a.run(`(() => {
+      const head = [...document.querySelectorAll('.plugin-grid')].at(-1).querySelector(':scope > .plugin-grid-head').getBoundingClientRect();
+      const btn = document.getElementById('pfile-0-commands-release-notes-md');
+      return { expanded: btn?.getAttribute('aria-expanded'), focused: document.activeElement === btn, clearBelowHead: btn.getBoundingClientRect().top >= head.bottom - 1 };
+    })()`);
+    same(`Commands file preview close at ${w}×${h} restores focus clear below sticky head`, cmdClosed, { expanded: 'false', focused: true, clearBelowHead: true });
+
+    // Jump to Hooks, open hook View source, scroll deep into Hooks, verify uncut Whole plugin / Plugin items + keyboard focus clearance.
+    await a.click('#pjump-plugin-sec-hooks');
+    await a.settle();
+    const hookBtn = await a.run(`document.querySelector(${JSON.stringify(hookViewSel)})?.id ?? null`);
+    check(`Hooks view source control present at ${w}×${h}`, !!hookBtn);
+    if (hookBtn) {
+      await a.click(`#${hookBtn}`);
+      await until(() => a.exists('.hook-source pre.content, .hook-source .hook-source-note'), 100);
+      await a.run(`(() => { const sc = document.getElementById('plugins-scroll'); sc.scrollTop = sc.scrollHeight; })()`);
+      await a.settle();
+      const hookSticky = await a.run(`(() => {
+        const sc = document.getElementById('plugins-scroll').getBoundingClientRect();
+        const head = [...document.querySelectorAll('.plugin-grid')].at(-1).querySelector(':scope > .plugin-grid-head').getBoundingClientRect();
+        const groups = [...document.querySelectorAll('.plugin-grid-head .plugin-head-group')].map(el => ({ text: el.textContent.trim(), topOk: el.getBoundingClientRect().top >= sc.top - 1 }));
+        return { headTopOk: head.top >= sc.top - 1, groups, cutOff: ${CUT_OFF} };
+      })()`);
+      same(`Scrolled Hooks source at ${w}×${h} keeps sticky head and Whole plugin / Plugin items uncut`, hookSticky, {
+        headTopOk: true,
+        groups: [{ text: 'Whole plugin', topOk: true }, { text: 'Plugin items', topOk: true }],
+        cutOff: [],
+      });
+      // Tab focus inside Commands/Hooks clears sticky head.
+      await a.run(`document.getElementById('pfile-0-commands-release-notes-md')?.focus()`);
+      await sendKey('Tab', 'Tab', 9);
+      const tabClear = await a.run(`(() => {
+        const head = [...document.querySelectorAll('.plugin-grid')].at(-1).querySelector(':scope > .plugin-grid-head').getBoundingClientRect();
+        const act = document.activeElement;
+        return !!act && act.getBoundingClientRect().top >= head.bottom - 1;
+      })()`);
+      same(`Keyboard Tab inside .plugin-columns at ${w}×${h} keeps focused control clear below sticky head`, tabClear, true);
+      await a.click(`#${hookBtn}`);
+      await a.settle();
+    }
+  }
+  await shotPair(a, 'w23-plugin-hooks-source', async () => {
+    await ensureRail(await a.run(`window.innerWidth <= 900`));
+    await a.click('#pjump-plugin-sec-hooks');
+    await a.settle();
+    const id = await a.run(`document.querySelector(${JSON.stringify(hookViewSel)})?.id ?? null`);
+    if (id && await a.run(`document.getElementById(${JSON.stringify(id)})?.getAttribute('aria-expanded') !== 'true'`)) await a.click(`#${id}`);
+    await until(() => a.exists('.hook-source pre.content, .hook-source .hook-source-note'), 100);
+    await a.run(`(() => { const sc = document.getElementById('plugins-scroll'); sc.scrollTop = sc.scrollHeight; })()`);
+    await a.settle();
+  });
+  const closeHookBtn = await a.run(`document.querySelector(${JSON.stringify(hookViewSel)})?.id ?? null`);
+  if (closeHookBtn && await a.run(`document.getElementById(${JSON.stringify(closeHookBtn)})?.getAttribute('aria-expanded') === 'true'`)) {
+    await a.click(`#${closeHookBtn}`);
+    await a.settle();
+  }
+  await fullSize(a);
+
+  // 8c. Eligible vs ineligible Claude Code skill cells on Plugin page (deploy-suite my-own has standalone copy -> ineligible quiet On).
+  await openPluginPage('deploy-suite');
+  const depCells = await a.run(`(() => {
+    const sw = document.getElementById('ptakeapart-0-deploy-suite-deploy-check-claude-cli');
+    const ownRow = document.querySelector('[data-key="skill:my-own"] .skill-switch[data-tool="claude-cli"]');
+    const ownMark = ownRow?.querySelector('.info-mark');
+    const ownCard = ownMark ? document.getElementById(ownMark.id + '-card')?.textContent?.trim() : null;
+    return {
+      deployCheckSwitch: sw ? [sw.getAttribute('role'), sw.getAttribute('aria-checked')] : null,
+      myOwnSwitch: !!document.getElementById('ptakeapart-0-deploy-suite-my-own-claude-cli'),
+      myOwnText: ownMark?.textContent?.trim() ?? null,
+      myOwnNoSingle: /No switch for a single skill here; its box above turns deploy-suite off\./.test(ownCard ?? ''),
+    };
+  })()`);
+  same('Plugin page shows Take apart switch on eligible skill and keeps ineligible standalone skill as quiet On with truthful card',
+    depCells, { deployCheckSwitch: ['switch', 'true'], myOwnSwitch: false, myOwnText: 'On', myOwnNoSingle: true });
+
+  // 8d. Back on release-helper: Take apart prompt, Key card wording, Escape & Cancel (0 writes), drift reopen (0 writes), refreshed Confirm + header result + single Undo + actual restoration.
+  await openRelPage();
+  const keyCardText = await a.run(`(() => document.getElementById('plugin-grid-info-card')?.textContent ?? '')()`);
+  check('Plugin page Key (?) card describes Take apart on Claude Code skills and updated On/Off + placement wording',
+    keyCardText.includes('On some Claude Code skills, switching off opens Take apart so you can review what will change.')
+    && keyCardText.includes('An off switch that offers to put only this item there follows the plugin’s updates.')
+    && !keyCardText.includes('no switch of its own here.'), keyCardText);
+
+  const beforePageCancelHome = homeBytesSnap(), beforePageCancelData = dataBytesSnap(), beforePageCancelCalls = readNow(join(home, 'claude-calls.txt'));
+  await until(() => a.exists(`${relPageSw}:not([disabled])`), 100);
+  await a.click(relPageSw);
+  await until(() => a.exists(`${relPageConfirm}:not([disabled])`), 150);
+  const pageAskCheck = await a.run(`(() => {
+    const ask = document.querySelector('.plugin-parts > li > .uninstall-ask.take-apart-ask');
+    const sw = document.getElementById('ptakeapart-0-release-helper-release-notes-claude-cli');
+    const head = [...document.querySelectorAll('.plugin-grid')].at(-1).querySelector(':scope > .plugin-grid-head').getBoundingClientRect();
+    const ar = ask?.getBoundingClientRect();
+    return {
+      text: ask?.querySelector('.band-text')?.textContent?.trim() ?? null,
+      switchStaysOn: sw?.getAttribute('aria-checked') === 'true',
+      cancelFocused: document.activeElement?.id === 'ptakeapart-0-release-helper-release-notes-claude-cli-cancel',
+      belowHead: !!ar && ar.top >= head.bottom - 1,
+    };
+  })()`);
+  check('Plugin page Take apart prompt renders inside skill row below sticky head with switch On, Cancel focused, and 3 lines',
+    pageAskCheck.switchStaysOn && pageAskCheck.cancelFocused && pageAskCheck.belowHead
+    && pageAskCheck.text?.includes('Claude Code loads release-helper whole. To turn release-notes off alone, Central Knot uninstalls release-helper there and puts back changelog-check and release-reviewer under their own names, each with its own switch.')
+    && pageAskCheck.text?.includes('release-helper’s 2 hooks and 1 command stop.')
+    && pageAskCheck.text?.includes('Undo puts release-helper back whole.'), pageAskCheck);
+  await shotPair(a, 'w23-plugin-take-apart-ask', async () => {
+    await ensureRail(await a.run(`window.innerWidth <= 900`));
+    await a.run(`document.querySelector('.plugin-parts > li > .uninstall-ask.take-apart-ask')?.scrollIntoView({ block: 'nearest' })`);
+    await a.settle();
+  });
+  // Escape closes prompt and returns focus to switch with zero writes.
+  await a.run(`document.getElementById('ptakeapart-0-release-helper-release-notes-claude-cli-cancel')?.focus()`);
+  await sendKey('Escape', 'Escape', 27);
+  await until(() => a.run(`!document.querySelector('.plugin-parts .take-apart-ask')`), 100);
+  same('Escape on Plugin page Take apart returns focus to switch and changes zero bytes',
+    [await a.run(`document.activeElement?.id ?? null`), homeBytesSnap(), dataBytesSnap(), readNow(join(home, 'claude-calls.txt'))],
+    ['ptakeapart-0-release-helper-release-notes-claude-cli', beforePageCancelHome, beforePageCancelData, beforePageCancelCalls]);
+
+  // Reopen, Cancel closes and returns focus to switch with zero writes.
+  await a.click(relPageSw);
+  await until(() => a.exists(`${relPageConfirm}:not([disabled])`), 150);
+  await a.click(relPageCancel);
+  await until(() => a.run(`!document.querySelector('.plugin-parts .take-apart-ask')`), 100);
+  same('Cancel on Plugin page Take apart returns focus to switch and changes zero bytes',
+    [await a.run(`document.activeElement?.id ?? null`), homeBytesSnap(), dataBytesSnap(), readNow(join(home, 'claude-calls.txt'))],
+    ['ptakeapart-0-release-helper-release-notes-claude-cli', beforePageCancelHome, beforePageCancelData, beforePageCancelCalls]);
+
+  // Drift check on Plugin page: open prompt, mutate installed hooks.json on disk, click Confirm -> refused with 0 writes and reopened with refreshed 3-hook confirmation.
+  const beforePageActPlugins = readNow(join(home, '.central-knot/plugins.json'));
+  const beforePageActSnap = snap();
+  await a.click(relPageSw);
+  await until(() => a.exists(`${relPageConfirm}:not([disabled])`), 150);
+  const installedHooksPath = join(home, '.claude/plugins/cache/ck-test-market/release-helper/0.4.1/hooks/hooks.json');
+  const driftedHooks = JSON.stringify({ hooks: {
+    SessionStart: [{ hooks: [{ type: 'command', command: 'echo session-start' }] }],
+    PreToolUse: [
+      { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo checked' }] },
+      { matcher: 'Write', hooks: [{ type: 'command', command: 'echo extra-drift' }] },
+    ],
+  } }, null, 2);
+  writeFileSync(installedHooksPath, driftedHooks);
+  await a.click(relPageConfirm);
+  await until(() => a.run(`(document.querySelector('.plugin-parts .take-apart-ask')?.textContent ?? '').includes('Changed since this was read; nothing was written.')`), 200);
+  await until(() => a.exists(`${relPageConfirm}:not([disabled])`), 150);
+  const driftText = await a.text('.plugin-parts .take-apart-ask .band-text');
+  check('Plugin page drift refuses without uninstalling and reopens refreshed 3-hook question with Cancel focused',
+    claudeInstalled('release-helper')
+    && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md'))
+    && driftText?.includes('Changed since this was read; nothing was written.')
+    && driftText?.includes('release-helper’s 3 hooks and 1 command stop.')
+    && await a.run(`document.activeElement?.id === 'ptakeapart-0-release-helper-release-notes-claude-cli-cancel'`),
+    { driftText, installed: claudeInstalled('release-helper') });
+
+  // Confirm refreshed question via keyboard -> commits, shows header result + single Undo, moves focus to #outcome-undo.
+  await a.run(`document.getElementById('ptakeapart-0-release-helper-release-notes-claude-cli-confirm')?.focus()`);
+  await sendKey('Enter', 'Enter', 13, '\r');
+  await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
+  await idle();
+  const pageHeaderText = await a.text('#header [data-outcome] .band-text');
+  same('Plugin page refreshed Take apart commits, places siblings, omits release-notes, shows header result + single Undo, and focuses #outcome-undo', {
+    uninstalled: !claudeInstalled('release-helper'),
+    changelogMatch: readNow(join(home, '.claude/skills/changelog-check/SKILL.md')) === relFiles['skills/changelog-check/SKILL.md'],
+    reviewerMatch: readNow(join(home, '.claude/agents/release-reviewer.md')) === relFiles['agents/release-reviewer.md'],
+    releaseNotesAbsent: !existsSync(join(home, '.claude/skills/release-notes/SKILL.md')),
+    alone: claudeAloneMarks('release-helper'),
+    outside: outsideNoShareInit(changedPaths(beforePageActSnap, snap()), 'claude-cli'),
+    headerOk: !!pageHeaderText && pageHeaderText.includes('release-helper taken apart in Claude Code: changelog-check and release-reviewer placed; release-notes is off.') && pageHeaderText.includes('release-helper’s 3 hooks and 1 command stopped.'),
+    undoCount: await a.run(`document.querySelectorAll('#header #outcome-undo').length`),
+    focusId: await a.run(`document.activeElement?.id ?? null`),
+  }, {
+    uninstalled: true, changelogMatch: true, reviewerMatch: true, releaseNotesAbsent: true,
+    alone: { 'claude-cli': ['skill:changelog-check', 'agent:release-reviewer'] },
+    outside: [], headerOk: true, undoCount: 1, focusId: 'outcome-undo',
+  });
+  await shotPair(a, 'w23-plugin-take-apart-result', async () => {
+    await ensureRail(await a.run(`window.innerWidth <= 900`));
+    await a.run(`document.getElementById('plugins-scroll')?.scrollTo(0, 0)`);
+    await a.settle();
+  });
+
+  // Single header Undo -> restores release-helper whole, removes placed copies, restores record, and returns focus.
+  await a.click('#header #outcome-undo');
+  await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && !existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
+  await idle();
+  const pageUndoText = await a.text('#header [data-outcome] .band-text');
+  const undoFocusId = await a.run(`document.activeElement?.id ?? null`);
+  await until(() => a.run(`document.querySelector(${JSON.stringify(relPageSw)})?.getAttribute('aria-checked') === 'true'`), 150);
+  same('Plugin page header Undo restores release-helper whole, removes placed copies, restores record, and returns focus', {
+    installed: claudeInstalled('release-helper'),
+    changelogGone: !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')),
+    reviewerGone: !existsSync(join(home, '.claude/agents/release-reviewer.md')),
+    pluginsMatch: JSON.stringify(normPlugins(readNow(join(home, '.central-knot/plugins.json')))) === JSON.stringify(normPlugins(beforePageActPlugins)),
+    undoTextOk: !!pageUndoText && pageUndoText.includes('Undone: release-helper is installed in Claude Code again, whole.'),
+    focusRestored: ['ptakeapart-0-release-helper-release-notes-claude-cli', 'outcome-dismiss'].includes(undoFocusId),
+    switchBackOn: await a.run(`document.querySelector(${JSON.stringify(relPageSw)})?.getAttribute('aria-checked') === 'true'`),
+  }, {
+    installed: true, changelogGone: true, reviewerGone: true, pluginsMatch: true, undoTextOk: true, focusRestored: true, switchBackOn: true,
+  });
+  await shotPair(a, 'w23-plugin-take-apart-undone', async () => {
+    await ensureRail(await a.run(`window.innerWidth <= 900`));
+    await a.run(`document.getElementById('plugins-scroll')?.scrollTo(0, 0)`);
+    await a.settle();
+  });
   same('no page errors, takeApartFlow (sync off)', a.pageErrors, []);
   await a.quit();
 

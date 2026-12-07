@@ -27,7 +27,7 @@ export interface RowExtras {
   rowKey?: (part: FilePart) => string | undefined;
   libraryCopy?: (part: FilePart, toggleId: string) => { label: string; active: boolean; panel?: HTMLElement; select: (showLibrary: boolean) => void } | undefined;
   row?: (part: FilePart, toggleId: string) => {
-    end?: HTMLElement | null; note?: string; actions?: (Element | string | null | undefined)[]; libraryWaits?: true; library?: { name: string; open: () => void };
+    end?: HTMLElement | null; note?: string; actions?: (Element | string | null | undefined)[]; ask?: HTMLElement | null; libraryWaits?: true; library?: { name: string; open: () => void };
   };
 }
 
@@ -256,7 +256,7 @@ export function fileGroup(
       const label = `${part.name}: ${file}`;
       const isOdd = (holders: FileCopy[]) => differs.length > 0 && !holders.some(holder => holder.marketplace);
       const rowKey = extras?.rowKey?.(part);
-      const { end, note, actions: rawActions, libraryWaits, library } = extras?.row?.(part, id) ?? {};
+      const { end, note, actions: rawActions, ask, libraryWaits, library } = extras?.row?.(part, id) ?? {};
       const actions = rawActions?.filter((item): item is Element | string => !!item) ?? [];
       const meta = note || actions.length
         ? h('div.plugin-part-meta', {},
@@ -325,6 +325,7 @@ export function fileGroup(
         differRow,
         end ?? null,
         meta,
+        ask ?? null,
         open
           ? h('div.plugin-file', { id: previewId },
             docPreview

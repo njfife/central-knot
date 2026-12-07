@@ -327,12 +327,14 @@ function readShown(): void {
     // Reload a still-visible open fold after cache invalidation.
     const openRow = fold && shownPlugins(entry).find(candidate => pluginKey(source, candidate.name) === fold.pluginKey);
     if (openRow) readPluginDetail(source, openRow.name, false);
-    // Plugins kept in other repositories say what they hold once read; the first few rows on screen are read ahead.
-    for (const plugin of shownPlugins(entry).filter(candidate => !candidate.components && candidate.from).slice(0, REMOTE_READ_AHEAD)) {
-      // Not read by a quiet read (below), whose copy wasn't on disk: this read may fetch it.
-      const last = market.details.get(pluginKey(source, plugin.name));
-      if (last && !last.reading && last.value === null) market.details.delete(pluginKey(source, plugin.name));
-      readPlugin(plugin.name);
+    // Plugins kept in other repositories say what they hold once read; the first few rows on screen are read ahead while Plugins is open.
+    if (app.page === 'plugins') {
+      for (const plugin of shownPlugins(entry).filter(candidate => !candidate.components && candidate.from).slice(0, REMOTE_READ_AHEAD)) {
+        // Not read by a quiet read (below), whose copy wasn't on disk: this read may fetch it.
+        const last = market.details.get(pluginKey(source, plugin.name));
+        if (last && !last.reading && last.value === null) market.details.delete(pluginKey(source, plugin.name));
+        readPlugin(plugin.name);
+      }
     }
   }
   // Then, while Plugins is open, the files of the plugins some tool has installed, a few at a time and only from disk, so
@@ -1369,7 +1371,9 @@ export interface LineAim {
  * reopens take-apart's confirmation question with refreshed facts when main refuses due to drifted consequences; `at`: the place
  * it was pressed, a tool's tab with its tool and tab (app.ts actionPlace), where sayResult tells it.
  */
-interface LineClick extends Turn { aim: LineAim; afterRead?: () => Promise<boolean> | undefined; focus?: () => void; onChanged?: () => boolean; at: ActionPlace }
+/** Focus hooks when a line action renders in the page header instead of an inline Library row (`sayResult` `elsewhere`, `undoLine`). */
+export interface LineHeaderFocus { afterSaid?: () => void; onUndo?: () => void }
+interface LineClick extends Turn { aim: LineAim; afterRead?: () => Promise<boolean> | undefined; focus?: () => void; onChanged?: () => boolean; onHeader?: LineHeaderFocus; at: ActionPlace }
 const isLineClick = (turn: Turn): turn is LineClick => 'aim' in turn;
 const LINE_WORDS: Record<LineAim['act'], { waiting: string; running: string; done: string; not: string }> = {
   install: { waiting: 'Waiting to install', running: 'Installing', done: 'Installed', not: 'Not installed in' },
@@ -1480,8 +1484,8 @@ export function lineBusy(plugin: string, marketName: string, tool: HarnessId): s
  * A line's click (pluginline.ts: Install the plugin, Put its items here, Turn the plugin on or off; from Profiles, its Turn the plugin on):
  * it joins the page's list as a run of its own, run in its turn by main as the plugin's box on its page is (marketplaces.ts turn).
  */
-export function turnFromLine(aim: LineAim, afterRead?: () => Promise<boolean> | undefined, focus?: () => void, onChanged?: () => boolean): void {
-  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, afterRead, focus, onChanged, at: actionPlace(), work: () => runLine(click) };
+export function turnFromLine(aim: LineAim, afterRead?: () => Promise<boolean> | undefined, focus?: () => void, onChanged?: () => boolean, onHeader?: LineHeaderFocus): void {
+  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, afterRead, focus, onChanged, onHeader, at: actionPlace(), work: () => runLine(click) };
   join(click);
   rerender();
 }
@@ -1516,7 +1520,7 @@ async function runLine(click: LineClick): Promise<void> {
   if (result.changed) {
     try {
       const home = await api().look();
-      if (home) setHome(home);
+      if (home) setHome(home, { reload: false });
       const view = await api().plugins(false, home?.readId, true);
       if (view) {
         viewFor = app.home?.readId;
@@ -1600,8 +1604,8 @@ async function runLine(click: LineClick): Promise<void> {
   click.focus?.();
   const shortLine = lineLead ?? (placedOnly ? `Put in ${where}.` : undefined);
   sayResult({ aim, ...(bound ? { bound } : {}), words: [said, ...rest].filter(Boolean).join(' '), ...(shortLine ? { lineWords: [shortLine, ...rest].filter(Boolean).join(' ') } : {}),
-    next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem, ...(undoes ? { undo: (shown?: RowOpening) => void undoLine(aim, result.before ?? null, back, bound, shown) } : {}) },
-    click.at, mine, { checkProfile: did, before: atStart }, headerNote, revealed);
+    next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem, ...(undoes ? { undo: (shown?: RowOpening) => void undoLine(aim, result.before ?? null, back, bound, shown, click.onHeader) } : {}) },
+    click.at, mine, { checkProfile: did, before: atStart }, headerNote, revealed, click.onHeader);
 }
 
 /**
@@ -1630,7 +1634,7 @@ function standsNow(aim: LineAim, read: boolean): string | undefined {
  * header (app.ts outcomeOnPage), as a newer told one does (app.ts tell), unless that one holds an act or next step of its own and
  * nowhere else (a catalog install's Undo); a line's result told there goes back to its own line, with its Undo.
  */
-function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string, revealed?: Promise<boolean>): void {
+function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string, revealed?: Promise<boolean>, onHeader?: LineHeaderFocus): void {
   const stale = resultLines(done).filter(line => line.staleMarketplace), notes = staleMarketplaceNotes(stale), words = [result.words, ...notes].filter(Boolean).join(' ');
   const profileLine = check.checkProfile === false ? undefined : profileUseLine(check.before);
   const here = atPlace(at);
@@ -1648,8 +1652,9 @@ function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], chec
   const elsewhere = () => {
     const text = [result.words, headerNote, profileLine].filter(Boolean).join(' ');
     stored.told = withReloads(outcomeAt(at, { text, ...(profileLine ? { profileLine } : {}), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
-      ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: () => result.undo!() } } : {}) }), pluginReloads(done));
+      ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: () => { onHeader?.onUndo?.(); result.undo!(); } } } : {}) }), pluginReloads(done));
     tellAt(at, stored.told);
+    onHeader?.afterSaid?.();
   };
   // Placed once the page's scroll to its moved row has shown where it is, unless a newer act retired it meanwhile.
   if (drawn && revealed) void revealed.then(whole => { if (results.includes(stored)) { (whole ? onLine : elsewhere)(); rerender(); } });
@@ -1690,7 +1695,7 @@ function installedNow(aim: LineAim): string {
  * and every Undo the rest after it stay where it was pressed, even one that stopped before any step. `shown`: the drawn row opening
  * whose line it was pressed on, captured with the click's visit so an unlinked result stays on that opening alone (LineResult shownOn).
  */
-const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wasBound?: true, shown?: RowOpening) => busy('Undoing…', async () => {
+const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wasBound?: true, shown?: RowOpening, onHeader?: LineHeaderFocus) => busy('Undoing…', async () => {
   const at = actionPlace(), shownOn = shown && shown.opening > 0 ? { ...shown, visit: app.visit } : undefined;
   retire(aim.plugin, aim);
   const result = await api().undoPluginTurn(aim.source, aim.plugin, before, back, aim.home);
@@ -1713,7 +1718,7 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wa
   const bound = wasBound ?? reachedOthers(result.done, aim);
   sayResult({ aim, ...(bound ? { bound } : {}), words: [words, stays, ...failures].filter(Boolean).join(' '), ...(outOnly ? { lineWords: [`Undone: out of ${where} again.`, stays, ...failures].filter(Boolean).join(' ') } : {}),
     next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !worked, ...(shownOn ? { shownOn } : {}),
-    ...(left.length ? { undo: (again?: RowOpening) => void undoLine(aim, before, left, bound, again), rest: true as const } : {}) }, at, result.done, { checkProfile: did });
+    ...(left.length ? { undo: (again?: RowOpening) => void undoLine(aim, before, left, bound, again, onHeader), rest: true as const } : {}) }, at, result.done, { checkProfile: did }, undefined, undefined, onHeader?.onUndo ? { onUndo: onHeader.onUndo } : undefined);
 });
 
 // ---------- Whole-plugin Install from Library Find's "In plugins you don't have" (matrix.ts catalogRow) ----------

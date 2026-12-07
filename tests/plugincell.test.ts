@@ -386,14 +386,14 @@ test('rowReasons omits enabled switches, words and dashes; gridHelpCard adapts t
 
   const card = gridHelpCard('rel', { skill: true, linked: true, placement: true, withPlugin: true, ownCopy: true, dash: true });
   assert.equal(card.length, 6);
-  assert.match(card[0]!, /installed skill/);
+  assert.match(card[0]!, /installed skill with its own setting/);
   assert.match(card[1]!, /already in the Library.*following rel’s updates/);
-  assert.match(card[2]!, /isn’t installed in a tool.*puts only that item there, following rel’s updates/);
-  assert.match(card[3]!, /^On or Off beside the plugin mark:/);
+  assert.match(card[2]!, /An off switch that offers to put only this item there follows the plugin’s updates\./);
+  assert.match(card[3]!, /^On or Off beside the plugin mark: on or off with the plugin in that tool\.$/);
   assert.equal(card[4], 'Yours: you keep your own item of that name in that tool.');
   assert.equal(card[5], '–: hover or focus a dash for details.');
   assert.deepEqual(gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: true, dash: false }), [
-    'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.',
+    'On or Off beside the plugin mark: on or off with the plugin in that tool.',
   ]);
   assert.deepEqual(gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: false, dash: false }), []);
 });
@@ -909,8 +909,8 @@ test('cellLook returns quiet Off cells for off plugins and gridHelpCard adapts t
 
   const helpWithPart = gridHelpCard('rel', { skill: true, part: true, linked: false, placement: false, withPlugin: false, pluginOff: true, dash: false } as Parameters<typeof gridHelpCard>[1]);
   assert.deepEqual(helpWithPart, [
-    'On an installed item, a switch uses that tool’s own setting to turn it on or off.',
-    'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.',
+    'On an installed item with its own setting in that tool, a switch turns it on or off.',
+    'On or Off beside the plugin mark: on or off with the plugin in that tool.',
   ]);
 });
 
@@ -1065,7 +1065,7 @@ test('rowReasons groups tools sharing one disabled-switch reason with andList in
 });
 
 test('the key’s item lines: On or Off beside the plugin mark once for either, Yours, and the dash, each only where the grid drew it', () => {
-  const ON_OFF = 'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.';
+  const ON_OFF = 'On or Off beside the plugin mark: on or off with the plugin in that tool.';
   const YOURS = 'Yours: you keep your own item of that name in that tool.';
   const DASH = '–: hover or focus a dash for details.';
   const drew = (seen: Partial<Parameters<typeof gridHelpCard>[1]>) => gridHelpCard('rel', { skill: false, linked: false, placement: false, withPlugin: false, dash: false, ...seen });
@@ -1075,4 +1075,53 @@ test('the key’s item lines: On or Off beside the plugin mark once for either, 
   assert.deepEqual(drew({ ownCopy: true }), [YOURS]);
   assert.deepEqual(drew({ dash: true }), [DASH]);
   assert.deepEqual(drew({}), []);
+});
+
+test('cellLook offers a take-apart switch for eligible active installed Claude Code skills, keeps ineligible cells quiet, and gridHelpCard updates wording', () => {
+  const entryInst = baseEntry({ states: { rel: { 'claude-cli': { state: 'installed', path: '/tmp/c' } } } });
+  const fakePlan = {
+    placed: [{ kind: 'skill' as const, path: 'skills/other', key: 'other', name: 'other' }],
+    newlyOffered: [], mcpPlaced: [], cannotPlace: [], installedOnly: [], yours: [], alreadyOff: [],
+    usesPluginRoot: [], readers: [], hooks: 0, hooksUnread: false, commands: 0, lspServers: [], outputStyles: [],
+  };
+  const takeApart = (() => ({ key: 'notes', name: 'notes', plan: fakePlan })) as unknown;
+  const eligible = cellLook(makeInput({
+    entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli')], drawnBox: ACT_BOX,
+    ...({ takeApart } as object),
+  }));
+  assert.equal(eligible.look, 'switch');
+  assert.equal(eligible.act, 'take-apart' as string);
+  assert.equal(eligible.state, 'on');
+  assert.equal(eligible.id, 'ptakeapart-0-rel-notes-claude-cli');
+  assert.match(eligible.label, /^notes in Claude Code: on\..*Take apart/i);
+
+  const ineligible = cellLook(makeInput({
+    entry: entryInst, tool: 'claude-cli', kind: 'skill', part: SKILL_PART, pluginItems: [baseInstall('claude-cli')], drawnBox: ACT_BOX,
+    ...({ takeApart: () => undefined } as object),
+  }));
+  assert.equal(ineligible.look, 'quiet');
+  assert.equal(ineligible.text, 'On');
+  assert.match(ineligible.hover, /No switch for a single skill here; its box above turns rel off\./);
+
+  const fullCard = gridHelpCard('rel', {
+    skill: true, part: true, linked: true, placement: true, withPlugin: true, ownCopy: true, dash: true,
+    ...({ takeApart: true } as object),
+  } as Parameters<typeof gridHelpCard>[1]);
+  assert.deepEqual(fullCard, [
+    'On an installed item with its own setting in that tool, a switch turns it on or off.',
+    'On some Claude Code skills, switching off opens Take apart so you can review what will change.',
+    'Where this item is already in the Library, its switch turns it on or off in that tool, following rel’s updates.',
+    'An off switch that offers to put only this item there follows the plugin’s updates.',
+    'On or Off beside the plugin mark: on or off with the plugin in that tool.',
+    'Yours: you keep your own item of that name in that tool.',
+    '–: hover or focus a dash for details.',
+  ]);
+  const noTakeApartCard = gridHelpCard('rel', {
+    skill: true, linked: false, placement: false, withPlugin: true, dash: false,
+    ...({ takeApart: false } as object),
+  } as Parameters<typeof gridHelpCard>[1]);
+  assert.deepEqual(noTakeApartCard, [
+    'On an installed skill with its own setting in that tool, a switch turns that skill on or off.',
+    'On or Off beside the plugin mark: on or off with the plugin in that tool.',
+  ]);
 });

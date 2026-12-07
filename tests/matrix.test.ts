@@ -23,6 +23,7 @@ import { resetPageData } from '../src/pagedata.ts';
 import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 
 let nextRefresh: (() => Promise<HomeView | null>) | undefined;
+let nextLook: (() => Promise<HomeView | null>) | undefined;
 let nextSearch: ((text: string) => Promise<{ ready: boolean; home: string; readId?: number; rows: { id: string; excerpt?: string; kind?: 'skill' | 'mcp' | 'agent'; item?: { kind: 'skill' | 'mcp' | 'agent'; name: string; description: string; plugin: string; marketName: string; source: string } }[] }>) | undefined;
 let searchPublished: (() => void) | undefined;
 let nextPlugins: ((fresh?: boolean, readId?: number, local?: boolean) => Promise<unknown>) | undefined;
@@ -72,7 +73,7 @@ const { dispatch } = installDom({
     return { reports: [{ tool, outcome: on ? 'plugin-on' : 'plugin-off', changed: true, message: 'Done.', runs: [] }] };
   },
   refresh: () => (nextRefresh ? nextRefresh() : Promise.resolve(null)),
-  look: () => Promise.resolve(state.home ?? null),
+  look: () => (nextLook ? nextLook() : Promise.resolve(state.home ?? null)),
   plugins: (fresh?: boolean, readId?: number, local?: boolean) => (nextPlugins ? nextPlugins(fresh, readId, local) : Promise.resolve(pluginsView)),
   pluginDetail: (source: string, plugin: string, local?: boolean) => (nextPluginDetail ? nextPluginDetail(source, plugin, local) : Promise.resolve(null)),
   undoPluginTurn: (...args: unknown[]) => (nextUndoPluginTurn ? nextUndoPluginTurn(...args) : Promise.resolve({ done: [] })),
@@ -11140,4 +11141,166 @@ test('Used cell drops Open the row hover when open and omits Open the row for wh
     else delete (globalThis as Record<string, unknown>).localStorage;
     state.home = prevHome; state.usage = prevUsage; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
   }
+});
+
+test('W23 R1 item 2: Take apart discards obsolete ownership read on row close (no stuck Comparing…) and completes inside Library Files view', async t => {
+  await wholePluginTab(async () => {
+    const key = 'skills-listed-kit@listed-mkt/listed-a';
+    const detailKey = '/listed-mkt\u0000listed-kit';
+    const named = (name: string, path: string) => ({ name, description: '', text: `---\nname: ${name}\n---\nBody\n`, path });
+    const detail: PluginDetail = {
+      offered: true,
+      skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')],
+      commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0',
+      offeredItems: [
+        { kind: 'skill', path: 'skills/listed-a', key: 'listed-a', name: 'listed-a' },
+        { kind: 'skill', path: 'skills/listed-b', key: 'listed-b', name: 'listed-b' },
+      ],
+      installed: {
+        'claude-cli': {
+          skills: [named('listed-a', 'skills/listed-a'), named('listed-b', 'skills/listed-b')],
+          commands: [], agents: [], instructions: [], hooks: [], mcpServers: [], lspServers: [], version: '1.0.0',
+        },
+      },
+    };
+    const prevDetail = nextPluginDetail, prevLook = nextLook;
+    let finishLook: ((h: HomeView | null) => void) | undefined;
+    nextPluginDetail = async () => detail;
+    const listedEntry = listedMarketView.marketplaces.find(m => m.source === '/listed-mkt')!;
+    listedEntry.states['listed-kit']!['claude-cli'] = { state: 'installed', path: '/home/.claude/plugins/listed-kit', version: '1.0.0' };
+    await loadPlugins(false, app.home!.readId);
+    market.details.set(detailKey, { reading: false, value: detail });
+    const drawLib = () => { let tree!: FakeNode; drawPage(() => { tree = libraryTable() as unknown as FakeNode; }); drawnTree = tree; return tree; };
+    const drawFiles = () => { let tree!: FakeNode; drawPage(() => { tree = skillsBrowser(() => ({ where: [], contents: [] }), () => {}) as unknown as FakeNode; }); drawnTree = tree; return tree; };
+    try {
+      await t.test('close-during-preflight -> resolve -> reopen clears stale Comparing state', async () => {
+        Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 710, outcome: undefined });
+        openKind('skills');
+        let lib = drawLib();
+        press(findById(lib, `open-${key}`));
+        lib = drawLib();
+        nextLook = () => new Promise(resolve => { finishLook = resolve; });
+        setRenderer(() => { lib = drawLib(); });
+        press(findById(lib, `line-${key}-claude-cli`));
+        assert.match(textOf(findNode(lib, el => el.classList.contains('take-apart-ask'))!), /Comparing Claude Code’s copy…/);
+        press(findById(lib, `open-${key}`));
+        assert.equal(findNode(lib, el => el.classList.contains('take-apart-ask')), undefined, 'closing row unmounts details');
+        finishLook!(app.home!);
+        await settled();
+        press(findById(lib, `open-${key}`));
+        const stuck = findNode(lib, el => el.classList.contains('take-apart-ask'));
+        assert.equal(stuck, undefined, 'obsolete in-flight ownership read clears stale question on row close');
+        nextLook = () => Promise.resolve(app.home!);
+        press(findById(lib, `line-${key}-claude-cli`));
+        await settled();
+        const freshAsk = findNode(lib, el => el.classList.contains('take-apart-ask'))!;
+        assert.ok(freshAsk, 're-clicking Take apart opens fresh question');
+        assert.match(textOf(freshAsk), /Claude Code loads listed-kit whole/);
+        assert.equal(findById(lib, `take-apart-${key}-claude-cli-confirm`)?.disabled, false, 'Confirm enabled after fresh preflight');
+        press(findById(lib, `take-apart-${key}-claude-cli-cancel`));
+      });
+
+      await t.test('Library Files view preflight settles cleanly and enables Confirm', async () => {
+        market.asking = undefined;
+        nextLook = () => Promise.resolve(app.home!);
+        const link = pluginLink('listed-kit', 'listed-mkt');
+        app.home = {
+          ...app.home!,
+          skills: {
+            ...app.home!.skills,
+            items: [{
+              key: 'listed-a', name: 'listed-a', copies: {}, paths: {}, cannot: {},
+              fromSource: { link, label: 'listed-kit' },
+              plugin: { 'claude-cli': { plugin: 'listed-kit', marketplace: 'listed-mkt' } },
+              plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] },
+            }],
+            library: { 'listed-a': { key: 'listed-a', name: 'listed-a', hash: 'h', on: true, except: [], applied: {}, source: 'plugin-listed-kit', versions: [{ hash: 'h', at: '2026-01-01T00:00:00Z', from: { how: 'source', link, label: 'listed-kit' } }] } },
+          },
+        } as unknown as HomeView;
+        await loadPlugins(false, app.home!.readId);
+        market.details.set(detailKey, { reading: false, value: detail });
+        Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'files', item: 'listed-a', visit: 711, outcome: undefined });
+        let filesTree = drawFiles();
+        setRenderer(() => { filesTree = drawFiles(); });
+        const filesSw = findById(filesTree, 'line-skills-listed-a-claude-cli');
+        assert.ok(filesSw, 'Library Files view renders Claude Code Take apart switch on linked plugin skill');
+        press(filesSw);
+        await settled();
+        const filesAsk = findNode(filesTree, el => el.classList.contains('take-apart-ask'));
+        assert.ok(filesAsk, 'Library Files view keeps Take apart question open after preflight');
+        assert.match(textOf(filesAsk), /Claude Code loads listed-kit whole/, 'Library Files view preflight settles past Comparing…');
+        assert.equal(findById(filesTree, 'take-apart-skills-listed-a-claude-cli-confirm')?.disabled, false, 'Confirm enabled in Library Files view');
+      });
+
+      await t.test('list -> openFiles before look() resolves redraws away the obsolete band while protecting superseding questions', async () => {
+        market.asking = undefined;
+        let finishListLook: ((h: HomeView | null) => void) | undefined;
+        let finishFilesLook: ((h: HomeView | null) => void) | undefined;
+        const link = pluginLink('listed-kit', 'listed-mkt');
+        app.home = {
+          ...app.home!,
+          skills: {
+            ...app.home!.skills,
+            items: [{
+              key: 'listed-a', name: 'listed-a', copies: {}, paths: {}, cannot: {},
+              fromSource: { link, label: 'listed-kit' },
+              plugin: { 'claude-cli': { plugin: 'listed-kit', marketplace: 'listed-mkt' } },
+              plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] },
+            }],
+            library: { 'listed-a': { key: 'listed-a', name: 'listed-a', hash: 'h', on: true, except: [], applied: {}, source: 'plugin-listed-kit', versions: [{ hash: 'h', at: '2026-01-01T00:00:00Z', from: { how: 'source', link, label: 'listed-kit' } }] } },
+          },
+        } as unknown as HomeView;
+        await loadPlugins(false, app.home!.readId);
+        market.details.set(detailKey, { reading: false, value: detail });
+        Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', item: undefined, visit: 712, outcome: undefined });
+        openKind('skills');
+        let rendered = drawLib();
+        setRenderer(() => { rendered = app.libraryView === 'files' ? drawFiles() : drawLib(); });
+        press(findById(rendered, 'open-skills-listed-a'));
+        nextLook = () => new Promise(resolve => { finishListLook = resolve; });
+        press(findById(rendered, 'line-skills-listed-a-claude-cli'));
+        assert.match(textOf(findNode(rendered, el => el.classList.contains('take-apart-ask'))!), /Comparing Claude Code’s copy…/);
+        // Transition to Files while the list view's look() is still in flight.
+        openFiles('listed-a');
+        assert.equal(app.libraryView, 'files');
+        const whileInFlight = findNode(rendered, el => el.classList.contains('take-apart-ask'));
+        assert.ok(whileInFlight, 'Files initially shows the shared in-flight Comparing band');
+        assert.equal(findById(rendered, 'take-apart-skills-listed-a-claude-cli-confirm')?.disabled, true);
+        // Once the obsolete list look() resolves, it must clear AND redraw away the rendered band in Files.
+        finishListLook!(app.home!);
+        await settled();
+        assert.equal(findNode(rendered, el => el.classList.contains('take-apart-ask')), undefined, 'obsolete list look() redraws away the still-rendered band in Files');
+        assert.equal(market.asking, undefined, 'market.asking cleared');
+
+        // Superseding question protection: stale list look() resolving after a newer Files question opens must not clear the newer one.
+        Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', item: undefined, visit: 713, outcome: undefined });
+        openKind('skills');
+        rendered = drawLib();
+        if (!findById(rendered, 'line-skills-listed-a-claude-cli')) press(findById(rendered, 'open-skills-listed-a'));
+        assert.ok(findById(rendered, 'line-skills-listed-a-claude-cli'), 'row open in list for superseding check');
+        nextLook = () => new Promise(resolve => { finishListLook = resolve; });
+        press(findById(rendered, 'line-skills-listed-a-claude-cli'));
+        openFiles('listed-a');
+        await settled();
+        assert.ok(findById(rendered, 'take-apart-skills-listed-a-claude-cli-cancel'), 'in-flight band rendered in Files');
+        press(findById(rendered, 'take-apart-skills-listed-a-claude-cli-cancel'));
+        nextLook = () => new Promise(resolve => { finishFilesLook = resolve; });
+        press(findById(rendered, 'line-skills-listed-a-claude-cli'));
+        assert.ok(findNode(rendered, el => el.classList.contains('take-apart-ask')), 'superseding Files question opened');
+        finishListLook!(app.home!);
+        await settled();
+        assert.ok(findNode(rendered, el => el.classList.contains('take-apart-ask')), 'stale list look() does not clear superseding Files question');
+        finishFilesLook!(app.home!);
+        await settled();
+        assert.match(textOf(findNode(rendered, el => el.classList.contains('take-apart-ask'))!), /Claude Code loads listed-kit whole/);
+        assert.equal(findById(rendered, 'take-apart-skills-listed-a-claude-cli-confirm')?.disabled, false);
+      });
+    } finally {
+      setRenderer(() => {});
+      nextPluginDetail = prevDetail;
+      nextLook = prevLook;
+      market.asking = undefined;
+    }
+  });
 });
