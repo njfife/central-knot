@@ -3906,7 +3906,7 @@ test('W13: Library installed Claude Code skill line shows Uninstall plugin… an
     assert.deepEqual([textOf(uninstallBtn), uninstallBtn.attrs['aria-label']], ['Uninstall…', 'Uninstall release-helper from Claude Code…']);
     // Nothing more on the line; its This skill cell's With plugin card says how to have it here alone; Uninstall…'s hover too.
     assert.equal(claudeLineText(tree), '');
-    assert.deepEqual(wordIn(cellOf(claudeLineOf(tree)!, 'item')), ['With plugin', 'On in Claude Code with release-helper. Claude Code has no switch for a single skill of a plugin, so release-notes turns on and off with the Whole plugin box. To have it here alone: Uninstall…, then this switch puts it in alone.']);
+    assert.deepEqual(wordIn(cellOf(claudeLineOf(tree)!, 'item')), ['With plugin', 'On in Claude Code with release-helper. Claude Code has no switch for a single skill of a plugin, so release-notes turns on and off with the Plugin or its items box. To have it here alone: Uninstall…, then this switch puts it in alone.']);
     assert.equal(uninstallBtn.attrs.title, 'Uninstall release-helper from Claude Code… Claude Code loads plugins whole: uninstall it to place just this skill here.');
     assert.equal(uninstallBtn.attrs['aria-description'], 'Claude Code loads plugins whole: uninstall it to place just this skill here.');
 
@@ -8367,7 +8367,7 @@ test('an opened plugin item’s lines, in the Library and on Claude Code’s tab
           'release-helper 0.4.1 in Claude Code: on. Turns the whole plugin release-helper off in Claude Code, with its 1 agent and 1 hook.', ''], label);
       assert.ok(cellOf(claude, 'whole') && findById(cellOf(claude, 'whole')!, `line-${RH_NOTES}-claude-cli`), label);
       assert.equal(textOf(findById(cellOf(claude, 'whole')!, `uninstall-${RH_NOTES}-claude-cli`)!), 'Uninstall…', label);
-      assert.deepEqual(wordIn(cellOf(claude, 'item')), ['With plugin', 'On in Claude Code with release-helper. Claude Code has no switch for a single skill of a plugin, so release-notes turns on and off with the Whole plugin box.'], label);
+      assert.deepEqual(wordIn(cellOf(claude, 'item')), ['With plugin', 'On in Claude Code with release-helper. Claude Code has no switch for a single skill of a plugin, so release-notes turns on and off with the Plugin or its items box.'], label);
       assert.equal(textOf(findNode(claude, el => el.classList.contains('details-tool-line'))!), '', `${label}: nothing more on Claude Code’s line`);
       // Copilot CLI: ☐ Install, and Put only's Off switch.
       const copilot = lineFor(tree, 'Copilot CLI'), install = findById(cellOf(copilot, 'whole')!, `line-all-${RH_NOTES}-copilot-cli`)!;
@@ -8395,7 +8395,7 @@ test('each other state of a plugin item’s two cells: installed and off, some o
     let claude = lineFor(await openedIn(RH_NOTES), 'Claude Code');
     const offBox = findById(claude, `line-${RH_NOTES}-claude-cli`)!;
     assert.deepEqual([offBox.attrs['aria-checked'], offBox.attrs.title], ['false', 'release-helper 0.4.1 in Claude Code: installed, turned off. Turns release-helper on in Claude Code.']);
-    assert.deepEqual(wordIn(cellOf(claude, 'item')), ['Plugin off', 'release-helper is installed in Claude Code and turned off, so release-notes is off there. Tick its Whole plugin box to turn it on.']);
+    assert.deepEqual(wordIn(cellOf(claude, 'item')), ['Plugin off', 'release-helper is installed in Claude Code and turned off, so release-notes is off there. Tick its Plugin or its items box to turn it on.']);
     // Its items in Pi, all or some: the plugin's own row's Pi box ticked, or ⊟; this item isn't there: – under This skill.
     releaseHelper({ pi: 'all', except: ['copilot-cli', 'codex-cli', 'opencode-cli'] });
     let pi = lineFor(await openedIn(RH_NOTES), 'Pi');
@@ -8571,7 +8571,7 @@ test('the Whole plugin column says the plugin’s state the same on every line: 
     // Codex loads no plugin's agents and hasn't the plugin: clickable Install box stating the limit on hover.
     const codexAgentBox = boxIn(lineFor(tree, 'Codex'))!;
     assert.deepEqual([codexAgentBox.attrs['aria-checked'], 'disabled' in codexAgentBox.attrs, textOf(codexAgentBox)], ['false', false, 'Install']);
-    assert.match(codexAgentBox.attrs.title ?? '', /Codex doesn’t load a plugin’s agents; release-reviewer still uses its own switch\./);
+    assert.match(codexAgentBox.attrs.title ?? '', /Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone\./);
     // Copilot CLI has it whole, and release-notes has a switch of its own there: ticked too.
     tree = await openedIn(RH_NOTES);
     const copilotBox = boxIn(lineFor(tree, 'Copilot CLI'))!;
@@ -11465,7 +11465,7 @@ test('W23-4: Plugin or its items heading vs Whole plugin, clickable Install in a
     assert.equal(codexAgentBox.attrs['aria-checked'], 'false');
     assert.equal('disabled' in codexAgentBox.attrs, false);
     assert.equal(textOf(findNode(codexAgentBox, el => el.classList.contains('line-box-verb'))!), 'Install');
-    assert.match(codexAgentBox.attrs.title ?? '', /Codex doesn’t load a plugin’s agents; release-reviewer still uses its own switch\./);
+    assert.match(codexAgentBox.attrs.title ?? '', /Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone\./);
 
     // 2. Canonical aloneIn (Copilot CLI with release-notes placed alone): clickable mixed ('some') Install box, and unticked Install when switched off there.
     releaseHelper({ ...notesItem(['copilot-cli'], ['codex-cli', 'pi-cli', 'opencode-cli']), alone: { 'copilot-cli': ['skill:release-notes'] } });
@@ -11919,4 +11919,344 @@ test('W23-R1 #10: Guarded reverse row-handoff under Library Find keeps restored 
     retire('release-helper');
     app.home = baseHome;
   }
+});
+
+test('W23-4 R1 #1: same-named marketplaces qualify Codex agent Install dispatch and Copilot standalone installed state by canonical source', async () => {
+  await withReleaseHelper(async () => {
+    const origPlugins = nextPlugins, origTurn = nextTurnPlugin, origRefresh = nextRefresh;
+    nextPlugins = undefined;
+    const dispatched: unknown[][] = [];
+    const baseComponents = { skills: 1, skillNames: ['release-notes'], commands: 0, agents: 1, mcp: 0, mcpRootVariable: false, bin: false, hooks: true, hooksIn: ['claude-cli'], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+    const mkEntry = (source: string, id: string, opts: { linked?: boolean; claudeVersion?: string; copilotVersion?: string }) => ({
+      source, name: 'team', origins: ['central-knot'], sourceLabel: source, kind: 'folder',
+      plugins: [{ name: 'release-helper', displayName: 'Release Helper', description: '', components: baseComponents }],
+      states: {
+        'release-helper': {
+          ...(opts.claudeVersion ? { 'claude-cli': { state: 'installed', path: `/home/.claude/plugins/${id}`, version: opts.claudeVersion } } : {}),
+          ...(opts.copilotVersion ? { 'copilot-cli': { state: 'installed', path: `/home/.copilot/plugins/${id}`, version: opts.copilotVersion } } : {}),
+        },
+      },
+      switches: {
+        'release-helper': {
+          entry: { id, source, marketName: 'team', plugin: 'release-helper', on: true, except: ['codex-cli', 'pi-cli', 'opencode-cli', ...(opts.copilotVersion ? [] : ['copilot-cli']), ...(opts.claudeVersion ? [] : ['claude-cli'])] },
+          tools: {
+            'claude-cli': { wanted: !!opts.claudeVersion, has: opts.claudeVersion ? 'whole' : 'none', takes: true },
+            'copilot-cli': { wanted: !!opts.copilotVersion, has: opts.copilotVersion ? 'whole' : 'none', takes: true },
+            'codex-cli': { wanted: false, has: 'none', takes: true },
+            'pi-cli': { wanted: false, has: 'none', takes: true },
+            'opencode-cli': { wanted: false, has: 'none', takes: true },
+          },
+        },
+      },
+      ...(opts.linked ? {
+        items: {
+          'release-helper': {
+            lines: [
+              { kind: 'agent', key: 'release-reviewer', state: 'linked' },
+              { kind: 'skill', key: 'release-notes', state: 'linked' },
+            ],
+            on: {}, of: {},
+          },
+        },
+      } : {}),
+    });
+    const bClaude = {
+      tool: 'claude-cli' as const, plugin: 'release-helper', source: '/market', marketName: 'team', version: '9.9.9', off: false, listed: true,
+      items: [{ kind: 'skill' as const, name: 'release-notes', description: 'B skill.', path: 'skills/release-notes', keyName: 'release-notes' }],
+      hooks: [],
+    } as unknown as NonNullable<HomeView['pluginItems']>[number];
+    const bCopilot = {
+      tool: 'copilot-cli' as const, plugin: 'release-helper', source: '/market', marketName: 'team', version: '9.9.9', off: false, listed: true,
+      items: [{ kind: 'skill' as const, name: 'release-notes', description: 'B skill.', path: 'skills/release-notes', keyName: 'release-notes' }],
+      hooks: [],
+    } as unknown as NonNullable<HomeView['pluginItems']>[number];
+    const agentFact = {
+      ...makeFact('release-reviewer', {
+        on: true,
+        copies: { 'pi-cli': makeCopy('release-reviewer', 'h-rev') },
+        fromSource: { link: 'plugin:release-helper@team' },
+        plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['pi-cli'], ownCopy: [] },
+      }),
+    };
+    const skillFact = makeFact('release-notes', {
+      on: true,
+      copies: { 'copilot-cli': makeCopy('release-notes', 'h-notes') },
+      fromSource: { link: 'plugin:release-helper@team' },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['copilot-cli'], ownCopy: [] },
+    });
+    try {
+      const home = makeFiveToolHome([skillFact], {
+        'release-notes': { ...makeItem('release-notes', true, ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli']), hash: 'h-notes', source: 'rh-a', applied: { 'copilot-cli': 'h-notes' } },
+      }, [bClaude, bCopilot]);
+      state.home = {
+        ...home,
+        readId: ++releaseHelperReads,
+        agents: {
+          ...home.agents,
+          tools: FIVE,
+          items: [agentFact],
+          library: { 'release-reviewer': { ...makeItem('release-reviewer', true, ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli']), hash: 'h-rev', source: 'rh-a', applied: { 'pi-cli': 'h-rev' } } },
+        },
+        profiles: { profiles: [], plugins: [{ id: 'rh-a', plugin: 'release-helper', marketName: 'team', on: true, alone: { 'copilot-cli': ['skill:release-notes'] } }] },
+      } as unknown as HomeView;
+      pluginsView = {
+        home: state.home.home, tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+        marketplaces: [
+          mkEntry('/market-a', 'rh-a', { linked: true }),
+          mkEntry('/market', 'rh-b', { claudeVersion: '9.9.9', copilotVersion: '9.9.9' }),
+        ],
+      } as unknown as PluginsView;
+      market.read.gen++;
+      market.read.data = pluginsView;
+      market.read.state = 'ready';
+      await loadPlugins(true, state.home.readId);
+
+      nextTurnPlugin = async (...args) => {
+        dispatched.push(args);
+        return { done: [{ tool: args[3] as HarnessId, plugin: 'release-helper', report: { tool: args[3] as HarnessId, outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }], back: [] };
+      };
+      nextRefresh = async () => state.home!;
+
+      // A. Canonical agent linked to A (/market-a) with B (/market) installed in Claude Code and Codex empty: Codex Install dispatches to A, never B.
+      const agentTree = await openedIn('agents-release-reviewer');
+      const codexBox = boxIn(lineFor(agentTree, 'Codex'))!;
+      assert.ok(codexBox, 'Codex renders Install box on A’s canonical agent');
+      assert.equal(textOf(codexBox), 'Install');
+      codexBox.click();
+      await settled();
+      assert.equal(dispatched.length, 1, 'Codex Install dispatched one turnPlugin call');
+      assert.equal(dispatched[0]![0], '/market-a', 'Codex Install dispatches to canonical marketplace A (/market-a), never B (/market)');
+      assert.equal(dispatched[0]![1], 'release-helper');
+      assert.equal(dispatched[0]![3], 'codex-cli');
+
+      // B. Canonical skill placed alone in Copilot CLI linked to A (/market-a) while ONLY B (/market, 9.9.9) is installed in Copilot CLI:
+      // must NOT render B's 9.9.9 version or read-only checked box; offers clickable mixed Install for A (/market-a).
+      const skillTree = await openedIn('skills-release-notes');
+      const copBox = boxIn(lineFor(skillTree, 'Copilot CLI'))!;
+      assert.ok(copBox, 'Copilot CLI renders box on A’s standalone skill');
+      assert.equal((copBox.attrs.title ?? '').includes('9.9.9'), false, 'Copilot box does not show B’s 9.9.9 version');
+      assert.equal(copBox.attrs['aria-checked'], 'mixed', 'Copilot box stays mixed clickable Install for A (not read-only checked for B)');
+      assert.equal('disabled' in copBox.attrs, false, 'Copilot box for A is clickable');
+      assert.equal(textOf(copBox), 'Install');
+      dispatched.length = 0;
+      copBox.click();
+      await settled();
+      assert.equal(dispatched.length, 1, 'Copilot Install dispatched one turnPlugin call');
+      assert.equal(dispatched[0]![0], '/market-a', 'Copilot Install dispatches to A (/market-a), never B (/market)');
+
+      // C. Ambiguous control: two same-named marketplaces where NEITHER proves canonical provenance must not adopt B (/market).
+      state.home = {
+        ...state.home,
+        readId: ++releaseHelperReads,
+        skills: { ...state.home.skills, library: { 'release-notes': { ...state.home.skills.library['release-notes']!, source: 'unlisted-id' } } },
+        agents: { ...state.home.agents, library: { 'release-reviewer': { ...state.home.agents.library['release-reviewer']!, source: 'unlisted-id' } } },
+      } as unknown as HomeView;
+      pluginsView = {
+        ...pluginsView,
+        marketplaces: [
+          mkEntry('/market-a', 'rh-a', { linked: false }),
+          mkEntry('/market', 'rh-b', { claudeVersion: '9.9.9', copilotVersion: '9.9.9' }),
+        ],
+      } as unknown as PluginsView;
+      market.read.gen++;
+      market.read.data = pluginsView;
+      market.read.state = 'ready';
+      await loadPlugins(true, state.home.readId);
+
+      const ambAgentTree = await openedIn('agents-release-reviewer');
+      assert.equal(boxIn(lineFor(ambAgentTree, 'Codex')), undefined, 'ambiguous two same-named marketplaces do not render Codex Install borrowing B');
+      const ambSkillTree = await openedIn('skills-release-notes');
+      assert.equal(boxIn(lineFor(ambSkillTree, 'Copilot CLI')), undefined, 'ambiguous two same-named marketplaces do not render B’s checked box on Copilot CLI');
+    } finally {
+      nextPlugins = origPlugins; nextTurnPlugin = origTurn; nextRefresh = origRefresh;
+    }
+  });
+});
+
+test('W23-4 R1 #2: deferred Put only header fallback redraws #header Undo and focuses it after the click queue settles', async () => {
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevQuery = document.querySelector;
+  const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const origTurn = nextTurnPlugin, origRefresh = nextRefresh, origPlugins = nextPlugins;
+  const frames: (() => void)[] = [];
+  const flushFrames = () => { for (const fn of frames.splice(0)) fn(); };
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '0px', getPropertyValue: () => '0' });
+  (document as unknown as { querySelector: (sel: string) => FakeNode | null }).querySelector = (sel: string) => (drawnTree ? drawnTree.querySelector(sel) : null);
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+  const drawHost = () => {
+    const host = makeElement('div');
+    for (const band of listResult()) {
+      (band as unknown as FakeNode).parent = host;
+      host.children.push(band as unknown as FakeNode);
+    }
+    const table = libraryTable() as unknown as FakeNode;
+    table.parent = host;
+    host.children.push(table);
+    // Give the moved canonical row's scroll list + result geometry that cannot fit in sight so revealHandoff returns false!
+    const scroller = findNode(table, el => el.classList.contains('scroll'));
+    if (scroller) {
+      scroller.scrollTop = 0;
+      scroller.getBoundingClientRect = () => ({ top: 100, bottom: 300, height: 200, left: 0, right: 800, width: 800 });
+    }
+    const res = findNode(table, el => !!el.attrs['data-result']);
+    if (res) res.getBoundingClientRect = () => ({ top: 650, bottom: 950, height: 300, left: 0, right: 800, width: 800 });
+    drawnTree = host;
+    if (document.activeElement && document.activeElement !== document.body && !drawnTree.contains(document.activeElement)) {
+      (document as unknown as { activeElement: unknown }).activeElement = document.body;
+    }
+  };
+  setRenderer(() => keepingFocus(drawHost));
+  try {
+    nextPlugins = undefined;
+    const pluginItems = kitOnlyInClaude(961);
+    noClicks();
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 961, outcome: undefined, busy: undefined });
+    openKind('skills');
+    drawHost();
+    const from = 'skills-kit@team/triage';
+    findById(drawnTree!, `open-${from}`)!.click();
+    await settled();
+    nextTurnPlugin = async () => ({
+      done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }],
+      back: [{ source: '/market', marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', items: [] }],
+    });
+    nextRefresh = async () => triagePutInCopilot(pluginItems, 962);
+
+    const putBtn = findById(drawnTree!, `line-${from}-copilot-cli`)!;
+    putBtn.focus();
+    press(putBtn);
+    await settled();
+    // Click queue is now settled (acting() === false); deferred rAF callback has not run yet.
+    assert.ok(frames.length > 0, 'Put only scheduled deferred revealHandoff frame');
+    assert.equal(findById(drawnTree!, 'outcome-undo'), undefined, 'header Undo is not drawn before deferred fallback runs');
+
+    // Now run deferred revealHandoff -> returns false -> triggers elsewhere() after the click queue settled!
+    flushFrames();
+    await settled();
+
+    const headerUndo = findById(drawnTree!, 'outcome-undo');
+    assert.ok(headerUndo, 'deferred header fallback redrew #header with #outcome-undo');
+    assert.equal((document.activeElement as FakeNode | null)?.attrs?.id, 'outcome-undo', 'keyboard focus moved to rendered #outcome-undo');
+    assert.equal(findNode(drawnTree!, el => !!el.attrs['data-result']), undefined, 'inline line result cleared after falling back to header');
+  } finally {
+    setRenderer(() => {});
+    globalThis.requestAnimationFrame = prevRaf;
+    nextTurnPlugin = origTurn; nextRefresh = origRefresh; nextPlugins = origPlugins;
+    drawnTree = undefined;
+    (document as unknown as { activeElement: unknown }).activeElement = null;
+    (document as unknown as { querySelector: typeof prevQuery }).querySelector = prevQuery;
+    if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+    else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+    retire('kit');
+  }
+});
+
+test('W23-4 R1 #3a: Codex plugin-only agent Install-first hover agrees with installed state (no switch promised; installed row shows Uninstall and dash)', async () => {
+  await withReleaseHelper(async () => {
+    const origPlugins = nextPlugins;
+    nextPlugins = undefined;
+    try {
+      // 1. Pre-click on plugin-only agent row with Codex empty: Install hover warns Codex doesn't load plugin agents and does NOT promise "still uses its own switch".
+      releaseHelper();
+      await loadPlugins(true, state.home!.readId);
+      const before = await openedIn(RH_REVIEWER);
+      const codexBefore = lineFor(before, 'Codex');
+      const installBox = boxIn(codexBefore)!;
+      assert.equal(textOf(installBox), 'Install');
+      assert.equal((installBox.attrs.title ?? '').includes('still uses its own switch'), false, 'plugin-only Codex agent Install hover must not promise a post-install switch');
+      assert.match(installBox.attrs.title ?? '', /Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone\./);
+
+      // 2. Post-install state (Install-first, agent never placed alone): Uninstall… under Plugin or its items and dash under This agent with zero switches.
+      const codexInstall = {
+        tool: 'codex-cli' as const, plugin: 'release-helper', source: '/market', marketName: 'team', version: '0.4.1', off: false, listed: true,
+        items: [{ kind: 'skill' as const, name: 'release-notes', description: 'Drafts release notes.', path: 'skills/release-notes', keyName: 'release-notes' }],
+        hooks: [],
+      } as unknown as NonNullable<HomeView['pluginItems']>[number];
+      state.home = { ...state.home!, readId: ++releaseHelperReads, pluginItems: [...(state.home!.pluginItems ?? []), codexInstall] } as HomeView;
+      const mkt = pluginsView!.marketplaces[0]!;
+      mkt.states['release-helper']!['codex-cli'] = { state: 'installed', path: '/home/.codex/plugins/release-helper', version: '0.4.1' };
+      mkt.switches!['release-helper']!.tools['codex-cli'] = { wanted: true, has: 'whole', takes: true };
+      market.read.gen++;
+      await loadPlugins(true, state.home.readId);
+
+      const after = await openedIn(RH_REVIEWER);
+      const codexAfter = lineFor(after, 'Codex');
+      assert.equal(textOf(findById(cellOf(codexAfter, 'whole')!, `uninstall-${RH_REVIEWER}-codex-cli`)!), 'Uninstall…', 'post-install Codex row shows Uninstall…');
+      assert.deepEqual(wordIn(cellOf(codexAfter, 'item')), ['–', 'Codex has release-helper installed, but Codex doesn’t load a plugin’s agents.'], 'post-install Codex row shows dash under This agent');
+      assert.equal(findAll(codexAfter, el => el.attrs.role === 'switch').length, 0, 'post-install plugin-only Codex row has zero switches');
+
+      // 3. Contrast: canonical agent placed alone in Codex (aloneIn) promises "keeps its own switch" AND keeps its own Library switch after Install.
+      releaseHelper({ alone: { 'codex-cli': ['agent:release-reviewer'] } });
+      const aloneAgent = makeFact('release-reviewer', {
+        on: true,
+        copies: { 'codex-cli': makeCopy('release-reviewer', 'h-rev') },
+        fromSource: { link: 'plugin:release-helper@team' },
+        plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['codex-cli'], ownCopy: [] },
+      });
+      state.home = {
+        ...state.home!,
+        readId: ++releaseHelperReads,
+        agents: {
+          ...state.home!.agents,
+          tools: FIVE,
+          items: [aloneAgent],
+          library: { 'release-reviewer': { ...makeItem('release-reviewer', true, ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli']), hash: 'h-rev', source: 'rh-id', applied: { 'codex-cli': 'h-rev' } } },
+        },
+      } as HomeView;
+      market.read.gen++;
+      await loadPlugins(true, state.home.readId);
+      const aloneTree = await openedIn('agents-release-reviewer');
+      const aloneBox = boxIn(lineFor(aloneTree, 'Codex'))!;
+      assert.equal(aloneBox.attrs['aria-checked'], 'mixed');
+      assert.match(aloneBox.attrs.title ?? '', /Codex doesn’t load a plugin’s agents; release-reviewer keeps its own switch\./);
+    } finally {
+      nextPlugins = origPlugins;
+    }
+  });
+});
+
+test('W23-4 R1 #3b: Plugin off and With plugin cards name Plugin or its items on mixed tables and Whole plugin on plugin-only tables', async () => {
+  await withReleaseHelper(async () => {
+    const origPlugins = nextPlugins;
+    nextPlugins = undefined;
+    try {
+      // 1. Mixed table (5 tools including Pi & OpenCode -> column header "Plugin or its items")
+      releaseHelper();
+      await loadPlugins(true, state.home!.readId);
+      const mixedOn = await openedIn(RH_NOTES);
+      assert.deepEqual(wordIn(cellOf(lineFor(mixedOn, 'Claude Code'), 'item')),
+        ['With plugin', 'On in Claude Code with release-helper. Claude Code has no switch for a single skill of a plugin, so release-notes turns on and off with the Plugin or its items box.']);
+      releaseHelper({ claudeOff: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] });
+      await loadPlugins(true, state.home!.readId);
+      const mixedOff = await openedIn(RH_NOTES);
+      assert.deepEqual(wordIn(cellOf(lineFor(mixedOff, 'Claude Code'), 'item')),
+        ['Plugin off', 'release-helper is installed in Claude Code and turned off, so release-notes is off there. Tick its Plugin or its items box to turn it on.']);
+
+      // 2. Plugin-only table (only Claude Code + Copilot CLI + Codex -> column header "Whole plugin")
+      const onlyNative = ['claude-cli', 'copilot-cli', 'codex-cli'] as HarnessId[];
+      releaseHelper();
+      state.home = { ...state.home!, readId: ++releaseHelperReads, skills: { ...state.home!.skills, tools: onlyNative }, agents: { ...state.home!.agents, tools: onlyNative }, mcp: { ...state.home!.mcp, tools: onlyNative } } as HomeView;
+      pluginsView = { ...pluginsView!, tools: onlyNative };
+      market.read.gen++;
+      await loadPlugins(true, state.home.readId);
+      const nativeOn = await openedIn(RH_NOTES);
+      assert.deepEqual(findAll(findNode(nativeOn, el => el.classList.contains('details-tools-head'))!, el => el.classList.contains('details-tools-col')).map(textOf), ['Whole plugin', 'This skill']);
+      assert.deepEqual(wordIn(cellOf(lineFor(nativeOn, 'Claude Code'), 'item')),
+        ['With plugin', 'On in Claude Code with release-helper. Claude Code has no switch for a single skill of a plugin, so release-notes turns on and off with the Whole plugin box.']);
+      releaseHelper({ claudeOff: true, except: onlyNative });
+      state.home = { ...state.home!, readId: ++releaseHelperReads, skills: { ...state.home!.skills, tools: onlyNative }, agents: { ...state.home!.agents, tools: onlyNative }, mcp: { ...state.home!.mcp, tools: onlyNative } } as HomeView;
+      pluginsView = { ...pluginsView!, tools: onlyNative };
+      market.read.gen++;
+      await loadPlugins(true, state.home.readId);
+      const nativeOff = await openedIn(RH_NOTES);
+      assert.deepEqual(wordIn(cellOf(lineFor(nativeOff, 'Claude Code'), 'item')),
+        ['Plugin off', 'release-helper is installed in Claude Code and turned off, so release-notes is off there. Tick its Whole plugin box to turn it on.']);
+    } finally {
+      nextPlugins = origPlugins;
+    }
+  });
 });

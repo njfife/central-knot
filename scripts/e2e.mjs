@@ -35976,7 +35976,7 @@ async function pluginAloneFlow() {
     const box = document.querySelector(${JSON.stringify(allOf('agents', reviewerPluginKey, 'codex-cli'))});
     return {
       sw: sw ? [sw.getAttribute('role'), sw.getAttribute('aria-checked'), sw.getAttribute('aria-label')] : null,
-      box: box ? { role: box.getAttribute('role'), checked: box.getAttribute('aria-checked'), disabled: box.disabled, verb: box.querySelector('.line-box-verb')?.textContent?.trim() ?? null, note: (box.getAttribute('title') ?? '').includes('Codex doesn’t load a plugin’s agents; release-reviewer still uses its own switch.') } : null,
+      box: box ? { role: box.getAttribute('role'), checked: box.getAttribute('aria-checked'), disabled: box.disabled, verb: box.querySelector('.line-box-verb')?.textContent?.trim() ?? null, note: (box.getAttribute('title') ?? '').includes('Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone.') } : null,
     };
   })()`);
   same('W23-4 (05g-03/04): Codex’s line on the agent offers clickable Install (stating the agent limit on hover) beside uniform Off switch for Put only',
@@ -36852,7 +36852,9 @@ async function tabWholeTurnFlow() {
     btn?.focus();
   })()`);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
-  await until(() => a.exists(byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli'))) || a.exists('#header [data-outcome] #outcome-undo'), 200);
+  const piUndoSel = `${byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli'))}, #header [data-outcome] #outcome-undo`;
+  await until(() => a.exists(piUndoSel), 200);
+  check('W23-4 (05h-06): Pi Put all produced an Undo control before settling', await a.exists(piUndoSel));
   await idle();
   const piInlineState = await a.run(`(() => {
     const res = document.querySelector('[data-result="pi-cli:skill:release-notes"]');
@@ -36868,9 +36870,12 @@ async function tabWholeTurnFlow() {
   })()`);
   same('W23-4 (05h-06): Enter on Pi Put all near bottom of 860×560 viewport keeps result inline on Pi’s visible line and focuses Pi’s Undo',
     piInlineState, { onLine: true, noHeaderOutcome: true, resultInView: true, focused: rowPart('line-undo', 'skills', 'release-notes', 'pi-cli') });
-  await a.click(byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli')));
-  await until(() => !a.exists(byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli'))), 200);
+  const piLineUndoSel = byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli'));
+  await a.click(piLineUndoSel);
+  await until(async () => !(await a.exists(piLineUndoSel)), 200);
   await idle();
+  same('W23-4 (05h-06): Pi inline Undo clears the Undo control and removes Pi’s release-notes copy',
+    [await a.exists(piLineUndoSel), existsSync(join(home, '.pi/agent/skills/release-notes/SKILL.md'))], [false, false]);
   await fullSize(a);
 
   for (const tool of ['pi-cli', 'opencode-cli', 'antigravity-cli']) {
@@ -42147,7 +42152,8 @@ async function takeApartFlow() {
   same('W23-4 (base-89): Claude Code Skills tab Take apart ask at 1316×822 WITH pre-existing banner keeps description, Claude Code row, and expanded prompt in view BEFORE any manual scroll',
     [await measureHarnessAsk(), await a.run(CUT_OFF)], [{ ok: true, banner: true, colsPos: 'static', headInView: true, askInView: true, descInView: true }, []]);
   await a.click('.details .uninstall-ask [id$="-cancel"]');
-  await until(() => !a.exists('.details .uninstall-ask'));
+  await until(async () => !(await a.exists('.details .uninstall-ask')));
+  same('W23-4 (base-89): Cancel closes the Claude Code tab Take apart ask', await a.exists('.details .uninstall-ask'), false);
   if (await a.exists('#outcome-dismiss')) await a.click('#outcome-dismiss');
 
   // Now at 860×560 rail: verify BEFORE any manual scroll!
@@ -42261,9 +42267,10 @@ async function takeApartFlow() {
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
   await until(() => a.exists(`${tabConfirm}:not([disabled])`));
   await a.press('Escape');
-  await until(() => !a.exists('.details .uninstall-ask'));
+  await until(async () => !(await a.exists('.details .uninstall-ask')));
   same('W23-4: Escape closes cross-tab Take apart ask and returns focus to Claude Code’s switch',
-    await a.run(`document.activeElement?.id ?? null`), rowPart('line', 'skills', 'release-notes', 'claude-cli'));
+    [await a.exists('.details .uninstall-ask'), await a.run(`document.activeElement?.id ?? null`)],
+    [false, rowPart('line', 'skills', 'release-notes', 'claude-cli')]);
   await a.click(codexTabClaudeSw);
   await until(() => a.exists(`${tabConfirm}:not([disabled])`));
   await a.run(`document.querySelector(${JSON.stringify(tabConfirm)})?.focus()`);
@@ -42298,7 +42305,9 @@ async function takeApartFlow() {
     btn?.focus();
   })()`);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
-  await until(() => a.exists(byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli'))) || a.exists('#header [data-outcome] #outcome-undo'), 200);
+  const piUndoOrHeader = `${byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli'))}, #header [data-outcome] #outcome-undo`;
+  await until(() => a.exists(piUndoOrHeader), 200);
+  check('W23-4 (05h-06): Pi Put all produced an Undo control before settling', await a.exists(piUndoOrHeader));
   await idle();
   const piNearBottom = await a.run(`(() => {
     const res = document.querySelector('[data-result="pi-cli:skill:release-notes"]');

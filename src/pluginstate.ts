@@ -1662,7 +1662,7 @@ function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], chec
     placeFocus?.('line', findDrawn(), moveFocus);
   };
   // Its profile line in its words already, so the one told is the one kept (tellAt adds none).
-  const elsewhere = () => {
+  const elsewhere = (draw = false) => {
     const text = [result.words, headerNote, profileLine].filter(Boolean).join(' ');
     stored.told = withReloads(outcomeAt(at, { text, ...(profileLine ? { profileLine } : {}), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
       ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: () => {
@@ -1670,10 +1670,11 @@ function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], chec
         result.undo!(undefined, undefined, fromKey ? headerUndoFocus() : undefined);
       } } } : {}) }), pluginReloads(done));
     tellAt(at, stored.told);
+    if (draw) rerender();
     if (atPlace(at)) placeFocus?.('header', null, moveFocus);
   };
   // Placed once the page's scroll to its moved row has shown where it is, unless a newer act retired it meanwhile.
-  if (drawn && revealed) void revealed.then(whole => { if (results.includes(stored)) { (whole ? onLine : elsewhere)(); } });
+  if (drawn && revealed) void revealed.then(whole => { if (results.includes(stored)) { (whole ? onLine : () => elsewhere(true))(); } });
   else if (drawn && inSight(drawn)) onLine();
   else elsewhere();
 }
