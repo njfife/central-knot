@@ -1395,3 +1395,84 @@ test('drawsLibrarySwitch is exported from libraryrow.ts and encodes one shared s
   assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'b' }, { cannot: { 'codex-cli': 'No.' } }, onItem), onItem, 'codex-cli'), false, 'cannot hides switch');
   assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'b' }, { switchedOff: ['codex-cli'] }, onItem), onItem, 'codex-cli'), false, 'switched-off hides switch');
 });
+
+test('placeTag compact mode shortens partial On rows to in M of N tools while keeping full tooltip, strict Claude/OpenCode wording, and off/warn suffixes', () => {
+  const skills = sentences(libraryWords.skills);
+  const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  // Taken-apart sibling: Claude Code + OpenCode reader, plugin holds Copilot CLI & Codex (not in item.except).
+  const takenApartItem = item({ on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'claude-cli': 'b' } });
+  const takenApartRow: LibraryRow = {
+    key: 'changelog-check', name: 'changelog-check', hashes: { 'claude-cli': 'b' },
+    fromSource: { link: 'plugin:release-helper@ck-test-market' },
+    getsWithPlugin: ['copilot-cli', 'codex-cli'],
+    cannot: { 'copilot-cli': 'Copilot CLI gets it with release-helper.', 'codex-cli': 'Codex gets it with release-helper.' },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': { folder: 'changelog-check', name: 'changelog-check', skillFile: '~/.claude/skills/changelog-check/SKILL.md', switchedOff: false, in: 'claude-cli' } },
+  };
+  const compact = skills.placeTag(takenApartRow, takenApartItem, six, [], false, false, true)!;
+  assert.equal(compact.text, 'in 2 of 6 tools');
+  assert.match(compact.title, /Not in Copilot CLI, Codex, Pi and Antigravity\./);
+  assert.match(compact.title, /OpenCode reads Claude Code’s copy\./);
+  // Default (non-compact) remains unchanged.
+  assert.equal(skills.placeTag(takenApartRow, takenApartItem, six)!.text, 'in 2 of 6 tools · OpenCode has it another way · not in Copilot CLI, Codex, Pi and Antigravity');
+  // Strict Claude + OpenCode qualification keeps its dedicated wording even in compact mode.
+  const strictItem = item({ on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'claude-cli': 'b' } });
+  const strictRow: LibraryRow = {
+    key: 'bench-runner', name: 'bench-runner', hashes: { 'claude-cli': 'b' },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': { folder: 'bench-runner', name: 'bench-runner', skillFile: '~/.claude/skills/bench-runner/SKILL.md', switchedOff: false, in: 'claude-cli' } },
+  };
+  assert.equal(skills.placeTag(strictRow, strictItem, six, [], false, false, true)!.text, 'On in Claude Code · also read by OpenCode');
+  // Meaningful suffixes (pluginOff, switchedOff) and found warnings survive compact mode.
+  assert.equal(skills.placeTag({ ...takenApartRow, switchedOff: ['antigravity-cli'] }, takenApartItem, six, [], false, false, true)!.text, 'in 2 of 6 tools · switched off in Antigravity');
+  assert.equal(skills.placeTag({ key: 'bad', hashes: {} }, undefined, six, [], false, false, true)!.warn, true);
+});
+
+test('placeTag compact mode on user-owned server and skill rows carries own-copy and another-way explanations into hover title', () => {
+  const five = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+  const servers = sentences(libraryWords.mcp), skills = sentences(libraryWords.skills);
+  const present = (hashes: Record<string, string>) => Object.fromEntries(Object.entries(hashes).map(([tool, hash]) => [tool, { is: 'present', hash, at: 0 }])) as Copies;
+
+  // 1. Server tracker fixture (Pi has Central Knot's copy, 4 kept-out tools run their own copies).
+  const his = Object.fromEntries(five.map(tool => [tool, 'his'])), takenIn = { ...his, 'pi-cli': 'kit' };
+  const tracker = { ...newItem('tracker', 'tracker'), on: true, hash: 'kit', except: five.filter(tool => tool !== 'pi-cli') as HarnessId[], applied: { 'pi-cli': 'kit' } };
+  const trackerRow: LibraryRow = { key: 'tracker', name: 'tracker', hashes: takenIn, plan: plan(tracker, present(takenIn)) };
+  const trackerCompact = servers.placeTag(trackerRow, tracker, five, [], false, false, true)!;
+  assert.equal(trackerCompact.text, 'in 5 of 5 tools');
+  assert.equal(trackerCompact.title, 'Kept out of Claude Code, Copilot CLI, Codex and OpenCode. Claude Code, Copilot CLI, Codex and OpenCode run their own copies. Its switch there, in the opened row, puts it back.');
+  // Non-compact keeps visible own-copy clause and original tooltip unchanged.
+  assert.equal(servers.placeTag(trackerRow, tracker, five)!.title, 'Kept out of Claude Code, Copilot CLI, Codex and OpenCode. Its switch there, in the opened row, puts it back.');
+
+  // 2. Skill triage fixture (3 kept-out tools run own copies + OpenCode has it another way).
+  const at = (tool: string, inTool: HarnessId) => ({ folder: 'triage', name: 'triage', skillFile: `~/${tool}/triage/SKILL.md`, switchedOff: false, in: inTool });
+  const triageHashes = { 'claude-cli': 'his', 'copilot-cli': 'his', 'codex-cli': 'his', 'pi-cli': 'kit' };
+  const triage = { ...newItem('triage', 'triage'), on: true, hash: 'kit', except: five.filter(tool => tool !== 'pi-cli') as HarnessId[], applied: { 'pi-cli': 'kit' } };
+  const triageRow: LibraryRow = {
+    key: 'triage', name: 'triage', hashes: triageHashes, plan: plan(triage, present(triageHashes)),
+    anotherWay: { 'opencode-cli': 'OpenCode reads a copy in Claude Code’s skills folder, which is not Central Knot’s.' },
+    loads: { 'claude-cli': at('claude', 'claude-cli'), 'copilot-cli': at('copilot', 'copilot-cli'), 'codex-cli': at('codex', 'codex-cli'), 'pi-cli': at('pi', 'pi-cli'), 'opencode-cli': at('claude', 'claude-cli') },
+  };
+  const triageCompact = skills.placeTag(triageRow, triage, five, [], false, false, true)!;
+  assert.equal(triageCompact.text, 'in 5 of 5 tools');
+  assert.equal(triageCompact.title, 'Kept out of Claude Code, Copilot CLI, Codex and OpenCode. Claude Code, Copilot CLI and Codex run their own copies. OpenCode has it another way. Its switch there, in the opened row, puts it back.');
+
+  // Observed OpenCode reader (readsFrom set) uses readerNote instead of duplicating "OpenCode has it another way."
+  const triageObserved = skills.placeTag({ ...triageRow, readsFrom: { 'opencode-cli': 'claude-cli' } }, triage, five, [], false, false, true)!;
+  assert.equal(triageObserved.text, 'in 5 of 5 tools');
+  assert.equal(triageObserved.title, 'Kept out of Claude Code, Copilot CLI and Codex. Claude Code, Copilot CLI and Codex run their own copies. Its switch there, in the opened row, puts it back. OpenCode reads Claude Code’s copy.');
+
+  // 3. Skill notes fixture (kept out of OpenCode alone, which has it another way without readsFrom).
+  const three = ['claude-cli', 'codex-cli', 'opencode-cli'];
+  const notes = { ...newItem('notes', 'notes'), on: true, hash: 'a', except: ['opencode-cli'] as HarnessId[], applied: { 'claude-cli': 'a', 'codex-cli': 'a' } };
+  const notesHashes = { 'claude-cli': 'a', 'codex-cli': 'a' };
+  const notesRow: LibraryRow = {
+    key: 'notes', name: 'notes', hashes: notesHashes, plan: plan(notes, present(notesHashes)),
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    loads: { 'opencode-cli': { folder: 'notes', name: 'notes', skillFile: '~/.claude/skills/notes/SKILL.md', switchedOff: false, in: 'claude-cli' } },
+  };
+  const notesCompact = skills.placeTag(notesRow, notes, three, [], false, false, true)!;
+  assert.equal(notesCompact.text, 'in 3 of 3 tools');
+  assert.equal(notesCompact.title, 'Kept out of OpenCode. OpenCode has it another way. Its switch there, in the opened row, puts it back.');
+});

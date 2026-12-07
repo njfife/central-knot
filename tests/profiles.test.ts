@@ -13,7 +13,7 @@ import { readTool, writeEntry } from '../src/mcp.ts';
 import { mcpSwitchPath, withMcpSwitch } from '../src/mcpswitch.ts';
 import { hashesOf, libraryWords, sentences } from '../src/libraryrow.ts';
 import { migrateProfiles } from '../src/profilemigrate.ts';
-import { allItemsTipWords, allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoading, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginStayNote, pluginUndo, retoolHead, retoolWords, saveProfileWords, statusMenuRows, stillLoadMap, stillWords, switchable, switchOffer, switchPlan, switchPreview, switchDid, switchDidWords, switchSaid, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
+import { allItemsTipWords, allTurns, applyUndoRestoreId, changeWords, consumeRestore, copilotKeptOnBy, effectiveOut, inferredNow, itemTools, keptOn, outWithTool, toolsEdit, leftLoading, leftLoadingAfter, copilotServerName, copilotSharesYours, entryTurns, homeItems, itemRowState, pluginItemOn, inUse, lastSwitched, leftOutItems, leftOutWords, listedChanges, listedPlugins, liveItems, namedCount, PLUGIN_ITEMS_STAY, pluginItemsAgree, pluginLive, pluginLiveState, pluginPlan, pluginStayNote, pluginUndo, retoolHead, retoolWords, saveProfileWords, statusMenuRows, stillLoadMap, stillWords, switchable, switchOffer, switchPlan, switchPreview, switchDid, switchDidWords, switchSaid, takenWhole, turnsWords, undoInHome, undoOffered, undoPlan, undoTurns, wholeSaid, wholeTurns, withCopilotOff, toolsOf, withTool, type FoundEntry, type Libraries, type PluginHome, type PluginLive, endedByChanges, endedProfiles, nameNow, profileNow, profileNowIn } from '../src/profileplan.ts';
 import { NO_PLUGINS, deleteProfile, profilesNaming, profilesWithLast, readLibraries, readProfiles, saveProfile, saveProfiles, switchProfile, undoSwitch, type PluginSide } from '../src/profiles.ts';
 import { readPluginItems } from '../src/pluginitems.ts';
 import { pluginOnIn } from '../src/pluginrows.ts';
@@ -4391,4 +4391,194 @@ test('W23 R1-4: stillNamed shares identical tool suffixes across 2–3 items whi
   assert.equal(switchDidWords({ on: [{ id: 'skill:x' }], off: [] }, none,
     [claude('a'), { id: 'skill:b', name: 'b', tools: ['codex-cli'] }]),
   '1 item turned on; 2 still load (a in Claude Code, b in Codex)');
+});
+
+test('An unticked passive plugin copy already represented by a live Library row is omitted from listedPlugins, Still loads, preview and settled switchDid, while saved ticks stay editable', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+  const docAgentId = 'plugin:agent:doc-kit@ck-test-market/sql-reviewer';
+  const relId = (name: string) => `plugin:skill:release-helper@ck-test-market/${name}`;
+  const docInstall: InstalledPlugin = {
+    tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'ck-test-market', listed: true,
+    items: [{ kind: 'agent', name: 'sql-reviewer', description: 'Reviews SQL.' }],
+  };
+  const relInstall: InstalledPlugin = {
+    tool: 'claude-cli', plugin: 'release-helper', marketName: 'ck-test-market', listed: true,
+    items: [
+      { kind: 'skill', name: 'release-check', description: '' },
+      { kind: 'skill', name: 'changelog-check', description: '' },
+      { kind: 'skill', name: 'release-notes', description: '' },
+    ],
+  };
+  const live: LiveItem[] = [
+    { id: 'skill:keep', kind: 'skill', key: 'keep', name: 'keep', on: true, except: [], managed: tools },
+    { id: 'skill:bench-runner', kind: 'skill', key: 'bench-runner', name: 'bench-runner', on: false, except: [], managed: tools },
+    { id: 'skill:other', kind: 'skill', key: 'other', name: 'other', on: true, except: [], managed: tools },
+    {
+      id: 'agent:sql-reviewer', kind: 'agent', key: 'sql-reviewer', name: 'sql-reviewer', on: true, except: [], managed: tools,
+      copiesIn: ['claude-cli', 'codex-cli', 'pi-cli', 'opencode-cli'],
+      loadsElsewhere: [{ tool: 'copilot-cli', way: 'plugin', through: docAgentId, plugin: 'doc-kit' }],
+    },
+  ];
+  const plugs: PluginLive[] = [
+    {
+      id: docAgentId, kind: 'agent', name: 'sql-reviewer', plugin: 'doc-kit', marketName: 'ck-test-market',
+      copies: [{ tool: 'copilot-cli', on: true, way: 'stays', target: { kind: 'agent', name: 'sql-reviewer', tool: 'copilot-cli', install: docInstall } }],
+    },
+    ...['release-check', 'changelog-check', 'release-notes'].map((name): PluginLive => ({
+      id: relId(name), kind: 'skill', name, plugin: 'release-helper', marketName: 'ck-test-market',
+      copies: [{ tool: 'claude-cli', on: true, way: 'whole', target: { kind: 'skill', name, tool: 'claude-cli', install: relInstall } }],
+    })),
+  ];
+
+  // Everyday ticks the Library agent (and all release-helper skills), not doc-kit's passive twin: 0 Still loads and accurate "other N" card.
+  const everyday = profile('Everyday', ['skill:keep', 'skill:other', 'agent:sql-reviewer', relId('release-check'), relId('changelog-check'), relId('release-notes')]);
+  assert.deepEqual(ids(listedPlugins(everyday, plugs, live)), [relId('changelog-check'), relId('release-check'), relId('release-notes')]);
+  assert.equal(inUse([everyday], live, plugs).length, 1);
+  assert.equal(leftLoading(everyday, live, plugs).size, 0);
+  const everydayPreview = switchPreview(everyday, live, plugs);
+  assert.deepEqual([everydayPreview.line, everydayPreview.menu, everydayPreview.tip, everydayPreview.card],
+    ['', 'In use', undefined, 'In use · 6 items on, the other 1 off wherever they can be switched']);
+
+  // Focused coding leaves sql-reviewer unticked: single sql-reviewer row and Still loads 3 (not 4) across Changes, stillLoadMap and preview.
+  const focused = profile('Focused coding', ['skill:keep', 'skill:bench-runner', relId('release-check')]);
+  const listed = listedChanges(focused, live, plugs);
+  assert.deepEqual(listed.still.map(each => each.id), ['agent:sql-reviewer', relId('changelog-check'), relId('release-notes')]);
+  assert.equal(stillLoadMap(focused, live, plugs).has(docAgentId), false);
+  assert.deepEqual([listed.stillMap.get('agent:sql-reviewer')?.said, listed.stillMap.get('agent:sql-reviewer')?.offIn],
+    ['Still loads in Copilot CLI, through doc-kit', 'off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (through doc-kit)']);
+  const focusedPreview = switchPreview(focused, live, plugs);
+  assert.deepEqual([focusedPreview.line, focusedPreview.menu, focusedPreview.card], [
+    'Turns on 1 · Still loads 3 · Turns off 1',
+    'Turns on 1 · Still loads 3 · Turns off 1',
+    'Switching turns 1 item on and 1 off; 3 still load through a plugin, across Claude Code and Copilot CLI',
+  ]);
+
+  // Settled post-switch homes with real matching marketplace on agents facts: switchDid and active preview agree on 3 for Focused coding and 0 for Everyday.
+  const settledHome = (sqlOn: boolean, profilesList: Profile[]): PluginHome => ({
+    pluginItems: [relInstall, docInstall],
+    profiles: { profiles: profilesList, plugins: [] },
+    skills: {
+      tools, items: [],
+      library: {
+        keep: { ...newItem('keep', 'keep'), on: true },
+        'bench-runner': { ...newItem('bench-runner', 'bench-runner'), on: !sqlOn },
+        other: { ...newItem('other', 'other'), on: sqlOn },
+      },
+    },
+    mcp: { tools, items: [], library: {} },
+    agents: {
+      tools,
+      items: [{
+        key: 'sql-reviewer', name: 'sql-reviewer', description: 'Reviews SQL.', on: sqlOn, except: [], cannot: {}, edited: [],
+        copies: sqlOn ? { 'claude-cli': { hash: 'h1' }, 'codex-cli': { hash: 'h1' }, 'pi-cli': { hash: 'h1' }, 'opencode-cli': { hash: 'h1' } } : {},
+        plugin: { 'copilot-cli': { plugin: 'doc-kit', marketplace: 'ck-test-market', name: 'sql-reviewer' } },
+      }],
+      library: { 'sql-reviewer': { ...newItem('sql-reviewer', 'sql-reviewer'), on: sqlOn } },
+    },
+  } as unknown as PluginHome);
+
+  const afterFocused = settledHome(false, [everyday, focused]);
+  const focusedEntry: NonNullable<HistoryEvent['profile']> = {
+    toId: focused.id, toName: focused.name,
+    on: [{ id: 'skill:bench-runner', name: 'bench-runner' }],
+    off: [{ id: 'skill:other', name: 'other' }, { id: 'agent:sql-reviewer', name: 'sql-reviewer' }],
+    plugins: [],
+  };
+  assert.equal(switchDid(focusedEntry, afterFocused),
+    '1 item turned on and 1 turned off; 3 still load (sql-reviewer in Copilot CLI, changelog-check in Claude Code, release-notes in Claude Code)');
+  const activeFocusedPreview = switchPreview(focused, homeItems(afterFocused), pluginLive(afterFocused));
+  assert.deepEqual([activeFocusedPreview.line, activeFocusedPreview.menu], ['Still loads 3', 'In use · Still loads 3']);
+
+  // Switching back to Everyday (agent:sql-reviewer now On, docAgentId unticked): stillAfter uses full post-switch live list, so 0 residuals.
+  const afterEveryday = settledHome(true, [everyday, focused]);
+  const everydayEntry: NonNullable<HistoryEvent['profile']> = {
+    toId: everyday.id, toName: everyday.name,
+    on: [{ id: 'skill:other', name: 'other' }, { id: 'agent:sql-reviewer', name: 'sql-reviewer' }],
+    off: [{ id: 'skill:bench-runner', name: 'bench-runner' }],
+    plugins: [],
+  };
+  assert.equal(switchDid(everydayEntry, afterEveryday), '2 items turned on and 1 turned off');
+  const activeEverydayPreview = switchPreview(everyday, homeItems(afterEveryday), pluginLive(afterEveryday));
+  assert.deepEqual([activeEverydayPreview.line, activeEverydayPreview.menu], ['', 'In use']);
+
+  // Saved explicit plugin tick stays visible and switchable (even when it is the profile's only ticked ID); switchesPluginItems: false keeps omitting all plugins.
+  const onlyTicked = profile('OnlyTicked', [docAgentId]);
+  assert.equal(listedPlugins(onlyTicked, plugs, live).some(item => item.id === docAgentId), true);
+  assert.deepEqual([namedCount(onlyTicked, live, plugs), switchable(onlyTicked, live, plugs)], [1, true]);
+  const legacy = profile('Legacy', ['skill:keep'], false);
+  assert.deepEqual(listedPlugins(legacy, plugs, live), []);
+  assert.deepEqual([...leftLoading(legacy, live, plugs).keys()], ['agent:sql-reviewer']);
+});
+
+test('Counterexamples stay listed in listedPlugins: switchable, Claude Code whole, inactive/gone, empty, partially covered or non-matching plugin items are never folded', () => {
+  const docId = 'plugin:agent:doc-kit@ck-test-market/sql-reviewer';
+  const docInstall: InstalledPlugin = {
+    tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'ck-test-market', listed: true,
+    items: [{ kind: 'agent', name: 'sql-reviewer', description: '' }],
+  };
+  const claudeInstallObj: InstalledPlugin = {
+    tool: 'claude-cli', plugin: 'doc-kit', marketName: 'ck-test-market', listed: true,
+    items: [{ kind: 'skill', name: 'triage', description: '' }],
+  };
+  const baseProf = profile('Work', ['skill:keep']);
+  const liveWith = (loadsElsewhere: LiveItem['loadsElsewhere']): LiveItem[] => [
+    { id: 'skill:keep', kind: 'skill', key: 'keep', name: 'keep', on: true, except: [] },
+    { id: 'agent:sql-reviewer', kind: 'agent', key: 'sql-reviewer', name: 'sql-reviewer', on: true, except: [], loadsElsewhere },
+  ];
+  const coveredLive = liveWith([{ tool: 'copilot-cli', way: 'plugin', through: docId, plugin: 'doc-kit' }]);
+  const plugWith = (copies: PluginCopy[], id = docId, kind: ItemKind = 'agent'): PluginLive => ({
+    id, kind, name: kind === 'skill' ? 'triage' : 'sql-reviewer', plugin: 'doc-kit', marketName: 'ck-test-market', copies,
+  });
+
+  // 1. way: 'switch' stays listed even when covered by loadsElsewhere.
+  const switchablePlug = plugWith([{ tool: 'copilot-cli', on: true, way: 'switch', target: { kind: 'agent', name: 'sql-reviewer', tool: 'copilot-cli', install: docInstall } }]);
+  assert.deepEqual(ids(listedPlugins(baseProf, [switchablePlug], coveredLive)), [docId]);
+
+  // 2. way: 'whole' (Claude Code) stays listed even when covered by loadsElsewhere.
+  const wholeId = 'plugin:skill:doc-kit@ck-test-market/triage';
+  const wholePlug = plugWith([{ tool: 'claude-cli', on: true, way: 'whole', target: { kind: 'skill', name: 'triage', tool: 'claude-cli', install: claudeInstallObj } }], wholeId, 'skill');
+  assert.deepEqual(ids(listedPlugins(baseProf, [wholePlug], liveWith([{ tool: 'claude-cli', way: 'plugin', through: wholeId, plugin: 'doc-kit' }]))), [wholeId]);
+
+  // 3. Non-active, gone, held, plugin-off, unread, or empty copies stay listed.
+  const offStays = plugWith([{ tool: 'copilot-cli', on: false, way: 'stays', target: { kind: 'agent', name: 'sql-reviewer', tool: 'copilot-cli', install: docInstall } }]);
+  const goneStays = plugWith([{ tool: 'copilot-cli', on: true, gone: true, way: 'stays', target: { kind: 'agent', name: 'sql-reviewer', tool: 'copilot-cli', install: docInstall } }]);
+  const heldPlug = plugWith([{ tool: 'copilot-cli', on: true, way: 'held', why: 'locked', target: { kind: 'agent', name: 'sql-reviewer', tool: 'copilot-cli', install: docInstall } }]);
+  const pluginOffPlug = plugWith([{ tool: 'copilot-cli', on: false, way: 'plugin-off', why: 'off', target: { kind: 'agent', name: 'sql-reviewer', tool: 'copilot-cli', install: docInstall } }]);
+  const unreadPlug = plugWith([{ tool: 'copilot-cli', on: false, way: 'unread', why: 'bad', target: { kind: 'agent', name: 'sql-reviewer', tool: 'copilot-cli', install: docInstall } }]);
+  const emptyPlug = plugWith([]);
+  for (const candidate of [offStays, goneStays, heldPlug, pluginOffPlug, unreadPlug, emptyPlug]) {
+    assert.deepEqual(ids(listedPlugins(baseProf, [candidate], coveredLive)), [docId]);
+  }
+
+  // 4. Multi-copy plugin where one copy is uncovered or split across two different Library rows stays listed.
+  const twoCopies = plugWith([
+    { tool: 'copilot-cli', on: true, way: 'stays', target: { kind: 'agent', name: 'sql-reviewer', tool: 'copilot-cli', install: docInstall } },
+    { tool: 'codex-cli', on: true, way: 'stays', target: { kind: 'agent', name: 'sql-reviewer', tool: 'codex-cli', install: { ...docInstall, tool: 'codex-cli' } } },
+  ]);
+  assert.deepEqual(ids(listedPlugins(baseProf, [twoCopies], coveredLive)), [docId], 'second copy uncovered');
+  const splitLive: LiveItem[] = [
+    { id: 'agent:sql-a', kind: 'agent', key: 'sql-a', name: 'sql-a', on: true, except: [], loadsElsewhere: [{ tool: 'copilot-cli', way: 'plugin', through: docId, plugin: 'doc-kit' }] },
+    { id: 'agent:sql-b', kind: 'agent', key: 'sql-b', name: 'sql-b', on: true, except: [], loadsElsewhere: [{ tool: 'codex-cli', way: 'plugin', through: docId, plugin: 'doc-kit' }] },
+  ];
+  assert.deepEqual(ids(listedPlugins(baseProf, [twoCopies], splitLive)), [docId], 'coverage split across two rows');
+  const singleCoveringBoth: LiveItem[] = [{
+    id: 'agent:sql-reviewer', kind: 'agent', key: 'sql-reviewer', name: 'sql-reviewer', on: true, except: [],
+    loadsElsewhere: [
+      { tool: 'copilot-cli', way: 'plugin', through: docId, plugin: 'doc-kit' },
+      { tool: 'codex-cli', way: 'plugin', through: docId, plugin: 'doc-kit' },
+    ],
+  }];
+  assert.deepEqual(ids(listedPlugins(baseProf, [twoCopies], singleCoveringBoth)), [], 'single Library row covers every passive copy');
+
+  // 5. Missing through, wrong way, different marketplace/edition through, or no Library row all keep the plugin row listed.
+  const passive = plugWith([{ tool: 'copilot-cli', on: true, way: 'stays', target: { kind: 'agent', name: 'sql-reviewer', tool: 'copilot-cli', install: docInstall } }]);
+  for (const liveCase of [
+    liveWith([{ tool: 'copilot-cli', way: 'plugin', plugin: 'doc-kit' }]),
+    liveWith([{ tool: 'copilot-cli', way: 'shared', through: docId, plugin: 'doc-kit' }]),
+    liveWith([{ tool: 'copilot-cli', way: 'plugin', through: 'plugin:agent:doc-kit@other-market/sql-reviewer', plugin: 'doc-kit' }]),
+    liveWith([{ tool: 'codex-cli', way: 'plugin', through: docId, plugin: 'doc-kit' }]),
+    [],
+  ]) {
+    assert.deepEqual(ids(listedPlugins(baseProf, [passive], liveCase)), [docId]);
+  }
 });

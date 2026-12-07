@@ -362,6 +362,13 @@ test('An added line’s Undo says what is out of Central Knot again, what went a
   assert.equal(undoneAddedWords(['plug-bulk', 'z-bulk'], [], false, 'chosen', false, false, true), 'plug-bulk and z-bulk are out of Central Knot again. Each tool has what it had before. Plugin switches turned on with this press stay on.');
   assert.equal(undoneAddedWords([], [], false, 'chosen', true, true), 'Could not put every tool’s copy back.');
   assert.equal(undoneAddedWords([], [], false, 'chosen', false, true, true), 'Could not put every tool’s copy back. Plugin switches turned on with this press stay on.');
+  // Singular tool wording when all undone items were found in a single tool; plural for multiple or unknown provenance.
+  assert.equal(undoneAddedWords(['local-triage'], [], false, 'added', false, false, false, 1),
+    'local-triage is out of Central Knot again. The copies Central Knot put in other tools are gone; the tool it was found in keeps its own.');
+  assert.equal(undoneAddedWords(['deploy', 'lint'], [], false, 'added', false, false, false, 1),
+    'deploy and lint are out of Central Knot again. The copies Central Knot put in other tools are gone; the tool they were found in keeps its own.');
+  assert.equal(undoneAddedWords(['local-triage'], [], false, 'added', false, false, false, 2),
+    'local-triage is out of Central Knot again. The copies Central Knot put in other tools are gone; the tools it was found in keep theirs.');
 });
 
 test('A switch-on, a switch-off and an Undo say what they did; the Undo’s entry offers Restore while it can put an item back, passing over one touched since', () => {

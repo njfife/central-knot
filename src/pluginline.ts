@@ -143,6 +143,8 @@ export interface LineFacts {
   placedAlone?: boolean;
   /** The listing's catalog was read and no longer lists the plugin, which a tool still has (pluginstatus.ts cantInstallAgain `gone`). */
   dropped?: boolean;
+  /** Whether an items-only tool is selectively filled (Put only) with eligible items still unplaced, so its mixed box widens via Put all items here. */
+  selective?: boolean;
 }
 
 const button = (act: LineAct, title: string): Extract<LineControl, { control: 'button' }> => ({ control: 'button', act, title });
@@ -537,12 +539,12 @@ function comesWhole(parts: Components, tool: HarnessId, kind: PartKind, item?: {
 
 /**
  * Whole-plugin placement for a tool that takes no plugins (Pi, OpenCode, Antigravity), in words for its box's hover ("Puts <plugin>’s
- * skills and agents into Pi, following the plugin."), when the tool's box is unblocked and unticked and at least one supported part
+ * skills and agents into Pi, following the plugin."), when the tool's box is unblocked and unticked (or selectively mixed) and at least one supported part
  * can still go in past his own names; undefined otherwise. Shared by `place` and canonical plugin-linked rows (matrix.ts libraryWhole).
  */
 export function placeWhole(facts: LineFacts): string | undefined {
   const { tool, plugin, box, parts, yours = [] } = facts;
-  if (takesPlugins(tool) || typeof box !== 'object' || box.off || box.ticked) return undefined;
+  if (takesPlugins(tool) || typeof box !== 'object' || box.off || (box.ticked && !facts.selective)) return undefined;
   const kinds = (['skill', 'agent', 'mcp'] as const).filter(kind => holds(tool, kind) && (!parts || listed(parts, kind) > 0));
   const clashed = (kind: 'skill' | 'agent' | 'mcp') => (kind === 'skill' && parts?.skillNames
     ? parts.skillNames.filter(name => yours.some(part => samePart(part, { kind: 'skill', name }))).length
@@ -561,8 +563,8 @@ function place(facts: LineFacts): LineControl {
   if (box === 'ambiguous') return none(`${where} takes no plugins, and ${twoNamed(marketName, plugin).replace(/^M/, 'm')}, so which one to put its items from can’t be told here.`);
   if (box?.off) return none(box.off);
   if (!box) return none(`${where} takes no plugins.`);
-  // Ticked: the plugin's other items are there, and a tick can't bring this one (its line on the plugin's page has why).
-  if (box.ticked) return none(`${plugin}’s other items are in ${where}, following the plugin; this one isn’t.`);
+  // Ticked (and not selectively filled): the plugin's other items are there, and a tick can't bring this one (its line on the plugin's page has why).
+  if (box.ticked && !facts.selective) return none(`${plugin}’s other items are in ${where}, following the plugin; this one isn’t.`);
   // No number is promised: what goes in is counted by the placement itself, in its result (pluginstate.ts runLine). Where a name of
   // his own is there for each of its parts of each kind its marketplace lists, nothing could go in.
   const whole = placeWhole(facts);

@@ -1752,13 +1752,13 @@ async function harnessFlow() {
     same('its Undo puts skill-01 back in Claude Code and clears Put in order', [copyIn('.claude/skills', 'skill-01'), (await pinnedRowPill('skill-01')).put], [true, false]);
     await sizeTo(t, 860, 560);
     const offHint = await t.run(`(() => {
-      const note = document.querySelector('.ov-section[data-section="off"] .ov-section-reader-note');
+      const note = document.querySelector('.ov-section[data-section="off"] .ov-section-reader-note')?.textContent?.trim() ?? null;
       const card = document.getElementById('section-off-info-card')?.textContent ?? '';
       const rowTag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag')?.textContent?.trim() ?? null;
       const swLabel = document.getElementById('${rowPart('switch', 'skills', 'off-one')}')?.getAttribute('aria-label') ?? '';
-      return [!note, card.includes('If on, OpenCode reads them too.'), rowTag, swLabel.includes('OpenCode reads it from there too.')];
+      return [note?.includes('If on, OpenCode reads them too') ?? false, card.includes('If on, OpenCode reads them too.'), rowTag, swLabel.includes('OpenCode reads it from there too.')];
     })()`);
-    same('at 860×560 with sidebar open, Claude Code’s Off heading stays quiet while collapsed Off row shows pre-click OpenCode note alongside card and switch forecast', offHint, [true, true, 'If on, OpenCode reads it too', true]);
+    same('at 860×560 with sidebar open, Claude Code’s Off heading shows OpenCode note once while collapsed Off row omits repeated tag and keeps switch forecast', offHint, [true, true, null, true]);
     await t.click(`#${rowPart('switch', 'skills', 'off-one')}`);
     await ended();
     const pinnedOffHead = await t.run(`(() => {
@@ -1766,15 +1766,15 @@ async function harnessFlow() {
       const r = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"]');
       return {
         hasPut: !!head?.querySelector('#put-in-order-off'),
-        hasNote: !!head?.querySelector('.ov-section-reader-note'),
+        noteText: head?.querySelector('.ov-section-reader-note')?.textContent?.replace(/^·/, '').trim() ?? null,
         movedOnCue: head?.querySelector('.ov-section-moved-on')?.textContent?.trim() ?? null,
         movedClass: !!r?.classList.contains('ov-row-moved'),
         movedOnClass: !!r?.classList.contains('ov-row-moved-on'),
       };
     })()`);
-    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only, holds it at 40px height with Put in order, green rail/heading cue and no Now on pill, updates its tag, and keeps Off heading quiet at 860',
+    same('an Off row’s switch on Claude Code’s tab turns it on in Claude Code only, holds it at 40px height with Put in order, green rail/heading cue and no Now on pill, updates its tag, and coexists cleanly with singular Off heading note at 860',
       [copyIn('.claude/skills', 'off-one'), copyIn('.copilot/skills', 'off-one'), copyIn('.codex/skills', 'off-one'), await pinnedRowPill('off-one'), await t.text(`.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag`), pinnedOffHead, await t.run(CUT_OFF)],
-      [true, false, false, { pill: null, h: 40, state: null, put: true }, 'On in Claude Code · also read by OpenCode', { hasPut: false, hasNote: false, movedOnCue: '1 now on', movedClass: true, movedOnClass: true }, []]);
+      [true, false, false, { pill: null, h: 40, state: null, put: true }, 'On in Claude Code · also read by OpenCode', { hasPut: false, noteText: 'If on, OpenCode reads it too', movedOnCue: '1 now on', movedClass: true, movedOnClass: true }, []]);
     await t.click('#outcome-undo');
     await ended();
     same('and its Undo turns it off again and clears Put in order and displaced cues', [copyIn('.claude/skills', 'off-one'), (await pinnedRowPill('off-one')).put, await t.exists('.ov-row-moved'), await t.exists('.ov-section-moved-on')], [false, false, false, false]);
@@ -4119,10 +4119,10 @@ async function practiceFlow() {
       await a.exists(`#${rowPart('switch', 'skills', 'standup')}.switch-partial`), await a.run(`document.querySelector('#${rowPart('switch', 'skills', 'standup')}').title`)],
     [[true, true, false], false, false, true, 'standup: on in 2 of 3 tools. Click to take it out of every tool; Central Knot keeps it. Kept out of Codex.']);
   await opened('standup', false);
-  same('closing the row restores Codex’s kept-out mark and the full partial tag with its tooltip on the collapsed head',
+  same('closing the row restores Codex’s kept-out mark and the compact partial tag with its full tooltip on the collapsed head',
     [await cellState(a, 'skills', 'standup', 'codex-cli'),
       await a.run(`(() => { const tag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'standup')}"] .row-tag'); return [tag?.textContent?.trim(), tag?.getAttribute('title') ?? '']; })()`)],
-    ['kept-out', ['in 2 of 3 tools · kept out of Codex', 'Kept out of Codex. Its switch there, in the opened row, puts it back.']]);
+    ['kept-out', ['in 2 of 3 tools', 'Kept out of Codex. Its switch there, in the opened row, puts it back.']]);
   await a.click('#outcome-undo');
   same('its Undo puts Codex’s folder back as it was', folders('standup'), standupOn);
 
@@ -6047,8 +6047,10 @@ async function practiceFlow() {
   await a.click(`#${rowPart('enable', 'agents', 'code-reviewer', 'codex-cli')}`);
   const openTagNow = await a.run(`document.querySelector('.ov-row[data-key="${rowPart('', 'agents', 'code-reviewer')}"] .row-tag')?.textContent?.trim() ?? ''`);
   await a.click(`#${rowPart('open', 'agents', 'code-reviewer')}`);
-  same('Codex’s own switch takes Codex’s copy out, leaves the others, drops routine place tag on the open head, and restores Codex’s kept-out mark and tag on the closed row',
-    [reviewerNow().map(text => text !== null), await cellState(a, 'agents', 'code-reviewer', 'codex-cli'), openTagNow, /kept out of Codex/.test(await agentRow('code-reviewer') ?? '')], [[true, true, false], 'kept-out', '', true]);
+  const closedAgentTag = await a.run(`(() => { const tag = document.querySelector('.ov-row[data-key="${rowPart('', 'agents', 'code-reviewer')}"] .row-tag'); return [tag?.textContent?.trim() ?? '', tag?.getAttribute('title') ?? '']; })()`);
+  same('Codex’s own switch takes Codex’s copy out, leaves the others, drops routine place tag on the open head, and restores Codex’s kept-out mark and compact tag with full tooltip on the closed row',
+    [reviewerNow().map(text => text !== null), await cellState(a, 'agents', 'code-reviewer', 'codex-cli'), openTagNow, closedAgentTag[0], /Kept out of Codex/.test(closedAgentTag[1])],
+    [[true, true, false], 'kept-out', '', 'in 2 of 3 tools', true]);
   await a.click('#outcome-undo');
   same('its Undo puts Codex’s file back as it was', reviewerNow(), taken);
   // Delete from Central Knot is the one real delete (main.ts passes the click's `deleted` through): out of every harness and
@@ -12864,7 +12866,7 @@ async function syncEverythingFlow() {
   await b.settle();
   same('the twelve-item line’s Undo says in Settings’ band what is out again, with Restore, and the line goes; the fold counts them',
     [await b.text('[data-outcome] .band-text'), await b.text('[data-outcome] #outcome-undo'), await b.run(`!!${twelveLine}`), await takenOut() - outBefore, existsSync(join(uCodex, 'deploy')), readNow(join(uClaude, 'deploy/SKILL.md')), await b.run(CUT_OFF)],
-    [`${twelve.slice(0, -1).join(', ')} and watch-ci are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs.`, 'Restore', false, 12, false, text('deploy', 'Skill deploy.'), []]);
+    [`${twelve.slice(0, -1).join(', ')} and watch-ci are out of Central Knot again. The copies Central Knot put in other tools are gone; the tool they were found in keeps its own.`, 'Restore', false, 12, false, text('deploy', 'Skill deploy.'), []]);
   same('twelve-item Undo band keeps twelve bold names and adds no file marks',
     await b.run(`[document.querySelectorAll('[data-outcome] strong.item-name').length, document.querySelectorAll('[data-outcome] .row-file-btn').length]`), [12, 0]);
   await b.shot('settings-undo-band-860-light');
@@ -26374,9 +26376,9 @@ async function libraryFlow() {
   o = await launch(O.data, [], O.real);
   await openKind(o, 'all');
   same('Everyday is in use before the 14a click', (await o.text('#status-profile'))?.trim(), 'Everyday');
-  same('lone .row-tag on legacy-skill gets no leading · separator',
+  same('lone .row-tag on legacy-skill gets compact partial count and no leading · separator',
     await o.run(`(() => { const t = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'legacy-skill'))}] .ov-name > .row-tag'); return t ? [t.textContent?.trim(), getComputedStyle(t, '::before').content] : null; })()`),
-    ['in 5 of 6 tools · kept out of Codex', 'none']);
+    ['in 5 of 6 tools', 'none']);
   const skillsBefore = snapDirs(oSkillDirs);
   // Click 1: open Off skill bench-runner.
   await o.click(`#${rowPart('open', 'skills', 'bench-runner')}`);
@@ -33290,8 +33292,8 @@ async function stillLoadsFlow() {
   const piIssues = () => jsonOrNothing(join(home, '.pi/agent/mcp.json'))?.mcpServers?.issues?.args, claudeIssues = () => jsonOrNothing(join(home, '.claude.json'))?.mcpServers?.issues?.args;
   same('Pi runs the plugin’s issues; Claude Code keeps his', [piIssues(), claudeIssues()], [['-y', '@example/issues-mcp'], mine.args]);
   const taken = await rowNow();
-  same('his row counts the five tools that load it, four running their own copies; OpenCode’s switch says Off beside its Own copy middle; Pi’s On',
-    [taken.tags.filter(tag => !tag.startsWith('from')), taken.tools], [['in 5 of 5 tools · 4 run their own copies'],
+  same('his row counts the five tools that load it (compact tag, full tooltip); OpenCode’s switch says Off beside its Own copy middle; Pi’s On',
+    [taken.tags.filter(tag => !tag.startsWith('from')), taken.tools], [['in 5 of 5 tools'],
       [['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Off']]]);
   // Claude Code, Copilot CLI and Codex take the plugin itself, and it isn't placed alone there (library.ts A PLUGIN, PLACED ALONE):
   // each line is the plugin's, Install <plugin> keeping his own, never a switch the plugin would hold back.
@@ -33318,8 +33320,8 @@ async function stillLoadsFlow() {
   await a.click('#ptake-0-issue-tracker-pi-cli-skill-triage');
   await done();
   const skillTaken = await rowNow('skills', 'triage');
-  same('his skill’s row counts the five tools that load it, OpenCode, reading Claude Code’s folder, among them; beside its switch, unticked, that it has it another way (the tools that take plugins: the plugin’s lines)',
-    [skillTaken.tags.filter(tag => !tag.startsWith('from')), skillTaken.tools], [['in 5 of 5 tools · 3 run their own copies · OpenCode has it another way'],
+  same('his skill’s row counts the five tools that load it (compact tag); beside its switch, unticked, that it has it another way (the tools that take plugins: the plugin’s lines)',
+    [skillTaken.tags.filter(tag => !tag.startsWith('from')), skillTaken.tools], [['in 5 of 5 tools'],
       [['pi-cli', 'true', 'On'], ['opencode-cli', 'false', 'Another way']]]);
   await pictures('still-loads-taken-skill');
   // His skill one kept out of OpenCode, which reads Claude Code's folder, where Central Knot's copy stays: OpenCode still loads it.
@@ -33328,9 +33330,9 @@ async function stillLoadsFlow() {
   await done();
   const keptOut = await rowNow('skills', 'one');
   const keptOutTitle = keptOut.tagTitle;
-  same('its row counts OpenCode, describes the reader truthfully without pointing to a removed switch, hides OpenCode’s contradictory Off switch and duplicate Another way word',
+  same('its row counts OpenCode (compact tag, full reader tooltip without pointing to a removed switch), hides OpenCode’s contradictory Off switch and duplicate Another way word',
     [keptOut.tags, keptOutTitle, keptOut.tools.find(([tool]) => tool === 'opencode-cli') ?? null],
-    [['in 5 of 5 tools · OpenCode has it another way'], 'OpenCode reads Claude Code’s copy.', null]);
+    [['in 5 of 5 tools'], 'OpenCode reads Claude Code’s copy.', null]);
   await pictures('still-loads-kept-out-reader');
   await a.quit();
 
@@ -33913,6 +33915,173 @@ async function stillLoadsFlow() {
   if (shots) await b.shot('w23-08-switched-parity-860-light');
   await b.run(`window.centralKnot.setAppearance('system')`); await fullSize(b);
   await b.quit();
+
+  // Passive plugin twin of a Library agent (Copilot CLI doc-kit sql-reviewer beside personal agent:sql-reviewer):
+  // omitted from All, Changes, Still loads counts, status-bar menu and post-switch banners when unticked, while saved explicit ticks remain editable.
+  const twin = join(scratch, 'home-passive-twin'), twinData = join(scratch, 'passive-twin-data'), twinTools = join(scratch, 'tools-passive-twin');
+  const sqlAgent = '---\nname: sql-reviewer\ndescription: Reviews SQL migrations and schema changes.\n---\n\nReview SQL carefully for safety and index usage.\n';
+  for (const dir of ['.claude/agents', '.claude/skills', '.copilot', '.codex', '.pi/agent', '.config/opencode']) mkdirSync(join(twin, dir), { recursive: true });
+  writeFileSync(join(twin, '.claude/agents/sql-reviewer.md'), sqlAgent);
+  for (const name of ['keep', 'other', 'bench-runner']) skill(join(twin, '.claude/skills'), name, relSkill(name, `The ${name} skill.`));
+  const docCopilot = join(twin, '.copilot/installed-plugins/ck-test-market/doc-kit');
+  mkdirSync(join(docCopilot, 'agents'), { recursive: true });
+  writeFileSync(join(docCopilot, 'agents/sql-reviewer.md'), sqlAgent);
+  writeFileSync(join(twin, '.copilot/config.json'), JSON.stringify({ installedPlugins: [{ name: 'doc-kit', marketplace: 'ck-test-market', version: '1.0.0', cache_path: docCopilot, enabled: true }] }));
+  writeFileSync(join(twin, '.copilot/settings.json'), `${JSON.stringify({ extraKnownMarketplaces: { 'ck-test-market': { source: { source: 'git', url: market } } } }, null, 2)}\n`);
+  writeClaudeInstall(twin, 'ck-test-market', 'release-helper', '1.0.0', {
+    'skills/release-check/SKILL.md': relSkill('release-check', 'Verify release readiness.'),
+    'skills/changelog-check/SKILL.md': relSkill('changelog-check', 'Check changelog entries.'),
+    'skills/release-notes/SKILL.md': relSkill('release-notes', 'Draft release notes.'),
+  });
+  writeFileSync(join(twin, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'ck-test-market': { source: { source: 'git', url: market } } }));
+  writeFileSync(join(twin, '.claude/settings.json'), `${JSON.stringify({ enabledPlugins: { 'release-helper@ck-test-market': true } }, null, 2)}\n`);
+  toolClis(twinTools);
+  mkdirSync(twinData, { recursive: true });
+  writeFileSync(join(twinData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: twin }, closeExplained: true }));
+  const c = await launch(twinData, [], twinTools);
+  const cDone = async () => { for (let tries = 0; tries < 100 && await c.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await c.settle(); };
+  await c.click('#nav-overview');
+  await c.click('#setup-yes');
+  await cDone();
+  check('passive-twin setup syncs sql-reviewer to Claude Code, Codex, Pi and OpenCode while leaving Copilot CLI to doc-kit',
+    await until(() => ['.claude/agents/sql-reviewer.md', '.codex/agents/sql-reviewer.toml', '.pi/agent/skills/sql-reviewer.md', '.config/opencode/agents/sql-reviewer.md']
+      .every(path => existsSync(join(twin, path)))) && !existsSync(join(twin, '.copilot/agents/sql-reviewer.agent.md')), tree(twin));
+  await c.run(`window.centralKnot.applySkills([{ key: 'bench-runner', on: false, except: [] }], false, ${JSON.stringify(twin)})`);
+  const docAgentId = 'plugin:agent:doc-kit@ck-test-market/sql-reviewer';
+  const relTwinId = name => `plugin:skill:release-helper@ck-test-market/${name}`;
+  const twinProfilesPath = join(twin, '.central-knot/profiles.json');
+  writeFileSync(twinProfilesPath, `${JSON.stringify({
+    formatVersion: 3,
+    profiles: [
+      { id: 'everyday', name: 'Everyday', items: ['skill:keep', 'skill:other', 'agent:sql-reviewer', relTwinId('release-check'), relTwinId('changelog-check'), relTwinId('release-notes')], switchesPluginItems: true },
+      { id: 'focused', name: 'Focused coding', items: ['skill:keep', 'skill:bench-runner', relTwinId('release-check')], switchesPluginItems: true },
+      { id: 'explicit', name: 'Saved explicit', items: ['skill:keep', 'skill:other', 'agent:sql-reviewer', docAgentId], switchesPluginItems: true },
+    ],
+  }, null, 2)}\n`);
+  await c.click('#nav-profiles');
+  await c.click('#header-refresh'); await cDone();
+
+  // 1. Everyday (in use): 0 Still loads in header, single sql-reviewer row in All.
+  await until(() => c.exists('#profile-row-everyday'));
+  if (await c.run(`document.querySelector('#profile-row-everyday')?.getAttribute('aria-current') !== 'true'`)) {
+    await c.click('#profile-row-everyday'); await c.settle();
+  }
+  same('Everyday with ticked Library sql-reviewer and unticked passive doc-kit twin shows 0 Still loads and one sql-reviewer row in All', [
+    await c.text('.profile-row-a .profile-in-use'),
+    await c.exists('#profile-count-still'),
+    await c.exists('#profile-preview'),
+    await c.all('.pf-row[data-item]', 'e.dataset.item').then(list => list.filter(id => id.includes('sql-reviewer'))),
+  ], ['In use', false, false, ['agent:sql-reviewer']]);
+  await sizeTo(c, 860, 560);
+  await c.run(`window.centralKnot.setAppearance('light'); if (!document.body.classList.contains('rail')) document.getElementById('sidebar-toggle').click()`);
+  await c.settle();
+  if (shots) await c.shot('passive-twin-01-everyday-860-light');
+  await c.run(`window.centralKnot.setAppearance('dark')`);
+  await withSidebarOpen(c, 1316, 822, async () => {
+    await c.settle();
+    if (shots) await c.shot('passive-twin-02-everyday-1316-dark');
+  });
+
+  // 2. Focused coding: Changes + Still loads disclosed with single sql-reviewer row and Still loads 3 (not 4).
+  await fullSize(c);
+  await c.click('#profile-row-focused'); await c.settle();
+  same('Focused coding Changes shows Still loads 3 and one sql-reviewer row without duplicate kind suffix', [
+    await c.all('#profile-preview .section-jump-link'),
+    await c.all('.pf-changes .pf-row[data-item]', 'e.dataset.item').then(list => list.filter(id => id.includes('sql-reviewer'))),
+    await c.text('.pf-changes .pf-row[data-item="agent:sql-reviewer"] .pf-name-text'),
+  ], [['Turns on 1', 'Still loads 3', 'Turns off 1'], ['agent:sql-reviewer'], 'sql-reviewer']);
+  await c.click('#profile-count-still'); await c.settle();
+  await c.click(byId('pf-tools-agent:sql-reviewer')); await c.settle();
+  same('Focused coding Changes Still loads disclosure names off tools and Copilot CLI through doc-kit',
+    await c.all(`${byId('pf-row-details-agent:sql-reviewer')} .pf-details-line`, 'e.textContent'),
+    ['Off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (through doc-kit).']);
+  await sizeTo(c, 860, 560);
+  await c.run(`window.centralKnot.setAppearance('light'); if (!document.body.classList.contains('rail')) document.getElementById('sidebar-toggle').click()`);
+  await c.settle();
+  if (shots) await c.shot('passive-twin-03-focused-changes-860-light');
+  await c.run(`window.centralKnot.setAppearance('dark')`);
+  await withSidebarOpen(c, 1316, 822, async () => {
+    await c.settle();
+    if (shots) await c.shot('passive-twin-04-focused-changes-1316-dark');
+  });
+  await c.click('#profile-all-items'); await c.settle();
+  same('Focused coding All also omits the unticked passive plugin twin',
+    await c.all('.pf-row[data-item]', 'e.dataset.item').then(list => list.filter(id => id.includes('sql-reviewer'))),
+    ['agent:sql-reviewer']);
+  // Find matches folded plugin name "doc-kit" onto the surviving Library row once in both All and Changes.
+  await c.run(`(() => { const i = document.getElementById('profile-find'); i.value = 'doc-kit'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await c.settle();
+  same('Find "doc-kit" in Focused coding All matches agent:sql-reviewer once',
+    [await c.all('.pf-row[data-item]', 'e.dataset.item'), await c.exists('.pf-none')],
+    [['agent:sql-reviewer'], false]);
+  await c.click('#profile-changes'); await c.settle();
+  same('Find "doc-kit" in Focused coding Changes matches agent:sql-reviewer once',
+    [await c.all('.pf-changes .pf-row[data-item]', 'e.dataset.item'), await c.exists('.pf-none')],
+    [['agent:sql-reviewer'], false]);
+  await c.click('#profile-find-clear'); await c.settle();
+
+  // 3. Status-bar menu drawer: Everyday In use (0 Still loads), Focused coding Still loads 3 with single sql-reviewer line.
+  await sizeTo(c, 860, 560);
+  await c.run(`window.centralKnot.setAppearance('light'); if (!document.body.classList.contains('rail')) document.getElementById('sidebar-toggle').click()`);
+  await c.settle();
+  await c.click('#status-profile'); await c.settle();
+  await c.click('#status-profile-more-focused'); await c.settle();
+  same('status-bar menu shows Everyday In use, Focused coding Still loads 3, and single sql-reviewer entry in drawer', [
+    await c.text('#status-profile-everyday .pf-menu-preview'),
+    await c.text('#status-profile-focused .pf-menu-preview'),
+    await c.run(menuLines('focused')),
+  ], ['In use', 'Turns on 1 · Still loads 3 · Turns off 1', {
+    'Turns on': ['bench-runner'],
+    'Still loads': ['sql-reviewer off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (through doc-kit)', 'changelog-check and release-notes in Claude Code, through release-helper'],
+    'Turns off': ['other'],
+  }]);
+  if (shots) await c.shot('passive-twin-05-status-menu-860-light');
+  await c.run(`window.centralKnot.setAppearance('dark')`);
+  await withSidebarOpen(c, 1316, 822, async () => {
+    await c.settle();
+    if (shots) await c.shot('passive-twin-06-status-menu-1316-dark');
+  });
+  await c.press('Escape'); await c.settle();
+
+  // 4. Switch to Focused coding and back to Everyday: settled banners and active headers agree (3 for Focused coding, 0 for Everyday).
+  await fullSize(c);
+  await c.click('#profile-switch'); await cDone();
+  same('Focused coding settled banner and active header agree on Still loads 3', [
+    (await c.text('.band-done') ?? '').includes('1 item turned on and 1 turned off; 3 still load (sql-reviewer in Copilot CLI, changelog-check in Claude Code, release-notes in Claude Code)'),
+    await c.text('#profile-count-still'),
+  ], [true, 'Still loads 3']);
+  await c.run(`window.centralKnot.setAppearance('dark')`);
+  await withSidebarOpen(c, 1316, 822, async () => {
+    await c.settle();
+    if (shots) await c.shot('passive-twin-07-focused-settled-1316-dark');
+  });
+  await fullSize(c);
+  await c.click('#profile-row-everyday'); await c.settle();
+  await c.click('#profile-switch'); await cDone();
+  const backBanner = await c.text('.band-done') ?? '';
+  same('switching back to Everyday reports 0 Still loads in settled banner and active header', [
+    backBanner.includes('Switched to Everyday: 2 items turned on and 1 turned off.') && !backBanner.includes('still load'),
+    await c.exists('#profile-count-still'),
+  ], [true, false]);
+
+  // 5. Saved explicit plugin tick stays visible and editable in All, and unticking it folds the passive twin away.
+  await c.click('#profile-row-explicit'); await c.settle();
+  if (await c.exists('#profile-all-items')) { await c.click('#profile-all-items'); await c.settle(); }
+  same('saved explicit plugin tick stays visible and checked in All', [
+    await c.exists(byId(`pf-${docAgentId}`)),
+    await c.run(`document.getElementById(${JSON.stringify(`pf-${docAgentId}`)})?.checked ?? false`),
+  ], [true, true]);
+  await c.run(`document.getElementById(${JSON.stringify(`pf-${docAgentId}`)})?.focus()`);
+  await c.press(' ', 'Space'); await cDone();
+  same('unticking the saved explicit plugin id via Space removes it, folds the passive twin away, and hands focus to the surviving Library checkbox', [
+    await c.exists(byId(`pf-${docAgentId}`)),
+    jsonOrNothing(twinProfilesPath)?.profiles?.find(p => p.id === 'explicit')?.items?.includes(docAgentId) ?? true,
+    await c.run(`document.activeElement?.id ?? ''`),
+  ], [false, false, 'pf-agent:sql-reviewer']);
+
+  await c.run(`window.centralKnot.setAppearance('system')`); await fullSize(c);
+  same('no page errors', c.pageErrors, []);
+  await c.quit();
 }
 
 async function sameNamePluginFlow() {
@@ -34962,6 +35131,19 @@ async function libraryLinesFlow() {
   same('put alone from the plugin-only row: row hands off open without reopening; Pi has incident-triage and nothing else of the plugin; Pi’s line keeps its switch and says so, with clickable reload chip and Undo',
     [await a.exists(`.ov-row.open[data-key="${row('skills', 'incident-triage')}"]`), piAdded, await a.exists(byId(rowPart('enable', 'skills', 'incident-triage', 'pi-cli'))), piSaid, piCopy, await switchOn(a, 'skills', 'incident-triage')],
     [true, ['skills/incident-triage/SKILL.md'], true, ['Put in Pi.', true], ['Pi: /reload', '/reload'], true]);
+  const piSelectiveBox = await a.run(`(() => {
+    const box = document.querySelector(${JSON.stringify(allOf('skills', 'incident-triage', 'pi-cli'))});
+    const cell = box?.closest('.line-cell-whole');
+    const br = box?.getBoundingClientRect(), cr = cell?.getBoundingClientRect();
+    return box ? {
+      role: box.getAttribute('role'), checked: box.getAttribute('aria-checked'), disabled: box.disabled,
+      verb: box.querySelector('.line-box-verb')?.textContent?.trim() ?? null,
+      sub: box.querySelector('.line-box-sub')?.textContent?.trim() ?? null,
+      fits: !!(br && cr && br.right <= cr.right + 1),
+    } : null;
+  })()`);
+  same('selective Pi mixed box after Put only stays clickable Put all items here with 1 of 3 count sub-line fitting inside column',
+    piSelectiveBox, { role: 'checkbox', checked: 'mixed', disabled: false, verb: 'Put all items here', sub: '1 of 3', fits: true });
   await openedRowShots(a, 'librow-pi-put-only-done');
   await shotPair(a, 'library-line-result', () => a.run(`document.querySelector('[data-result^="pi-cli:"]')?.scrollIntoView({ block: 'center' })`));
   await a.click(byId(rowPart('line-undo', 'skills', 'incident-triage', 'pi-cli')));
@@ -35965,7 +36147,7 @@ async function pluginAloneFlow() {
       await a.run(`(() => { const s = document.querySelector('.ov-row.open[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}] .row-tag-source'); return s ? getComputedStyle(s, '::before').content : null; })()`)],
     [[true, true, true], ['Put all items here', 'Put all items here', 'Put all items here'], true, true, 'Plugin or its items · This skill', true, true, 'none']);
   if (shots && !shotOnly) await openedRowShots(a, 'alone-copilot-after');
-  // Closed canonical row tag names ALL four confirmed-absent tools, including Codex (held by plugin, not in item.except), keeps a · separator before its source tag, and stays visibly inside 40px bounds at 860×560 sidebar open (Deliverable 2).
+  // Closed canonical row shows compact count with full absent-tool tooltip (including Codex), keeps · separator before short plugin source tag, and fits inside 40px bounds at 860×560 sidebar open.
   await a.click(byId(rowPart('open', 'skills', 'release-notes')));
   const closedTag = await a.run(`(() => {
     const row = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}]');
@@ -35973,23 +36155,27 @@ async function pluginAloneFlow() {
     const src = row?.querySelector('.row-tag-source');
     return { text: tag?.textContent?.trim() ?? null, title: tag?.getAttribute('title') ?? null, srcDot: src ? getComputedStyle(src, '::before').content : null };
   })()`);
-  same('closed release-notes row truthfully names Codex alongside Pi, OpenCode and Antigravity in both tag and tooltip and puts · before its plugin source tag',
+  same('closed release-notes row shows compact in 2 of 6 tools with full absent-tool tooltip (including Codex) and · before its plugin source tag',
     [closedTag.text, closedTag.title?.includes('Codex gets it only with the plugin release-helper'), closedTag.title?.includes('Not in Codex, Pi, OpenCode and Antigravity.'), closedTag.srcDot],
-    ['in 2 of 6 tools · not in Codex, Pi, OpenCode and Antigravity', true, true, '"·"']);
+    ['in 2 of 6 tools', true, true, '"·"']);
   await sizeTo(a, 860, 560);
   if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await a.settle();
   const closedAt860 = await a.run(`(() => {
     const row = document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}]');
     const cell = row?.querySelector('.ov-name'), status = row?.querySelector('.ov-name > .row-tag:not(.row-tag-source)'), src = row?.querySelector('.ov-name > .row-tag.row-tag-source');
+    const srcText = src?.querySelector('.row-tag-text');
     const rr = row?.getBoundingClientRect(), cr = cell?.getBoundingClientRect(), sr = status?.getBoundingClientRect(), pr = src?.getBoundingClientRect();
     return {
       rowH: rr ? Math.round(rr.height) : 0,
-      statusInBounds: !!(sr && rr && cr && sr.top >= rr.top - 1 && sr.bottom <= rr.bottom + 1 && sr.left >= cr.left - 1 && sr.right <= cr.right + 1 && sr.width > 80),
+      statusInBounds: !!(sr && rr && cr && sr.top >= rr.top - 1 && sr.bottom <= rr.bottom + 1 && sr.left >= cr.left - 1 && sr.right <= cr.right + 1 && sr.width > 50),
       sourceInBounds: !!(pr && rr && cr && pr.top >= rr.top - 1 && pr.bottom <= rr.bottom + 1 && pr.left >= cr.left - 1 && pr.right <= cr.right + 1 && pr.width > 24),
+      sourceUncut: !!srcText && srcText.scrollWidth <= srcText.clientWidth + 1,
+      sourceVisible: src?.innerText?.trim() ?? null,
     };
   })()`);
-  same('closed canonical release-notes row at 860×560 sidebar open keeps 40px height and both tags visibly inside row bounds', closedAt860, { rowH: 40, statusInBounds: true, sourceInBounds: true });
+  same('closed canonical release-notes row at 860×560 sidebar open keeps 40px height, compact tags inside bounds, and full from release-helper without clipping',
+    closedAt860, { rowH: 40, statusInBounds: true, sourceInBounds: true, sourceUncut: true, sourceVisible: 'from release-helper' });
   // Compact "from <plugin>" under Library Find is gated strictly on collapsed narrow rows: full at 1316×822, short at 860×560 collapsed, full when details OR file view is open.
   const srcVisible = () => a.run(`document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}] .row-tag-source')?.innerText?.trim() ?? null`);
   await a.run(`(() => { const i = document.querySelector('#find'); i.value = 'release-notes'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -36131,26 +36317,30 @@ async function pluginAloneFlow() {
   const codexAgentInit = await a.run(`(() => {
     const sw = document.querySelector(${JSON.stringify(act('agents', reviewerPluginKey, 'codex-cli'))});
     const box = document.querySelector(${JSON.stringify(allOf('agents', reviewerPluginKey, 'codex-cli'))});
+    const cell = box?.closest('.line-cell-whole');
+    const br = box?.getBoundingClientRect(), cr = cell?.getBoundingClientRect();
     return {
       sw: sw ? [sw.getAttribute('role'), sw.getAttribute('aria-checked'), sw.getAttribute('aria-label')] : null,
-      box: box ? { role: box.getAttribute('role'), checked: box.getAttribute('aria-checked'), disabled: box.disabled, verb: box.querySelector('.line-box-verb')?.textContent?.trim() ?? null, note: (box.getAttribute('title') ?? '').includes('Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone.') } : null,
+      box: box ? { role: box.getAttribute('role'), checked: box.getAttribute('aria-checked'), disabled: box.disabled, verb: box.querySelector('.line-box-verb')?.textContent?.trim() ?? null, sub: box.querySelector('.line-box-sub')?.textContent?.trim() ?? null, fits: !!(br && cr && br.right <= cr.right + 1), note: (box.getAttribute('title') ?? '').includes('Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone.') } : null,
     };
   })()`);
-  same('W23-4 (05g-03/04): Codex’s line on the agent offers clickable Install (stating the agent limit on hover) beside uniform Off switch for Put only',
+  same('Codex’s line on the agent offers clickable Install plugin + skips agents (stating the agent limit on hover) beside uniform Off switch for Put only',
     codexAgentInit,
-    { sw: ['switch', 'false', 'Put only release-reviewer here'], box: { role: 'checkbox', checked: 'false', disabled: false, verb: 'Install', note: true } });
+    { sw: ['switch', 'false', 'Put only release-reviewer here'], box: { role: 'checkbox', checked: 'false', disabled: false, verb: 'Install plugin', sub: 'skips agents', fits: true, note: true } });
   await a.click(act('agents', reviewerPluginKey, 'codex-cli'));
   await until(() => existsSync(join(home, '.codex/agents/release-reviewer.toml')));
   await idle();
   const codexAgentAfter = await a.run(`(() => {
     const box = document.querySelector(${JSON.stringify(allOf('agents', 'release-reviewer', 'codex-cli'))});
-    return box ? { role: box.getAttribute('role'), checked: box.getAttribute('aria-checked'), disabled: box.disabled, verb: box.querySelector('.line-box-verb')?.textContent?.trim() ?? null } : null;
+    const cell = box?.closest('.line-cell-whole');
+    const br = box?.getBoundingClientRect(), cr = cell?.getBoundingClientRect();
+    return box ? { role: box.getAttribute('role'), checked: box.getAttribute('aria-checked'), disabled: box.disabled, verb: box.querySelector('.line-box-verb')?.textContent?.trim() ?? null, sub: box.querySelector('.line-box-sub')?.textContent?.trim() ?? null, fits: !!(br && cr && br.right <= cr.right + 1) } : null;
   })()`);
-  same('the agent alone in Codex’s own agents folder, marked there, with row kept open across handoff, switch checked, and mixed clickable Install',
+  same('the agent alone in Codex’s own agents folder, marked there, with row kept open across handoff, switch checked, and mixed clickable Install plugin + skips agents',
     [existsSync(join(home, '.codex/agents/release-reviewer.toml')), entry().alone,
       await a.run(`document.querySelector(${JSON.stringify(byId(rowPart('enable', 'agents', 'release-reviewer', 'codex-cli')))})?.getAttribute('aria-checked') ?? null`),
       codexAgentAfter],
-    [true, { 'codex-cli': ['agent:release-reviewer'] }, 'true', { role: 'checkbox', checked: 'mixed', disabled: false, verb: 'Install' }]);
+    [true, { 'codex-cli': ['agent:release-reviewer'] }, 'true', { role: 'checkbox', checked: 'mixed', disabled: false, verb: 'Install plugin', sub: 'skips agents', fits: true }]);
 
   // W14 settled handoff reveal: Pi Put only on changelog-check at 860×560, 860×528 (short native), and wide docked 1728×520 (no test scrolling after click).
   const piChange = `${plugin}@ck-test-market/changelog-check`, piChangeFile = join(home, '.pi/agent/skills/changelog-check/SKILL.md');
@@ -42224,6 +42414,25 @@ async function takeApartFlow() {
     { actResult });
   await sizeTo(a, 860, 560);
   same('take-apart header result fits at 860×560 with zero cut-off', await a.run(CUT_OFF), []);
+  // Verify collapsed changelog-check row at 860×560 shows compact place tag + full from release-helper without clipping (both rail and sidebar open).
+  for (const wantRail of [true, false]) {
+    if (await a.run(`document.body.classList.contains('rail') !== ${wantRail}`)) await a.click('#sidebar-toggle');
+    await a.settle();
+    const cc860 = await a.run(`(() => {
+      const row = document.querySelector('.ov-row[data-key="skills-changelog-check"]');
+      const tag = row?.querySelector('.ov-name > .row-tag:not(.row-tag-source)');
+      const src = row?.querySelector('.ov-name > .row-tag.row-tag-source');
+      const txt = src?.querySelector('.row-tag-text');
+      return {
+        place: tag?.textContent?.trim() ?? null,
+        hasTooltip: (tag?.getAttribute('title') ?? '').includes('Not in Copilot CLI, Codex, Pi and Antigravity.'),
+        srcVisible: src?.innerText?.trim() ?? null,
+        srcUncut: !!txt && txt.scrollWidth <= txt.clientWidth + 1,
+      };
+    })()`);
+    same(`collapsed changelog-check at 860×560 (${wantRail ? 'rail' : 'sidebar open'}) keeps compact place tag and full from release-helper without clipping`,
+      cc860, { place: 'in 2 of 6 tools', hasTooltip: true, srcVisible: 'from release-helper', srcUncut: true });
+  }
   await fullSize(a);
   await shotPair(a, 'take-apart-result', focusClaudeLine);
 
@@ -42355,6 +42564,23 @@ async function takeApartFlow() {
       Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}), Object.keys(jsonOrNothing(join(home, '.central-knot/agents.json'))?.items ?? {}),
       JSON.stringify(normPlugins(readNow(join(home, '.central-knot/plugins.json')))) === JSON.stringify(normPlugins(beforeActPlugins))],
     [true, false, false, [], [], true]);
+  // Probe Take apart open/cancel/reopen/Escape hiding the prior Undone line result on Claude Code's Skills tab.
+  if (await a.exists('.details .details-tool-result')) {
+    const tabSwAfterUndo = await line('claude-cli', 'line-skills', '-claude-cli');
+    await until(() => a.run(`document.querySelector(${JSON.stringify(tabSwAfterUndo)})?.getAttribute('role') === 'switch'`));
+    await a.click(tabSwAfterUndo);
+    await until(() => a.exists('.details .take-apart-ask'));
+    same('opening Take apart hides prior Undone line result while confirmation is open', await a.exists('.details .details-tool-result'), false);
+    await a.click('.details .take-apart-ask [id$="-cancel"]');
+    await until(async () => !(await a.exists('.details .take-apart-ask')));
+    same('Cancel restores prior Undone line result', await a.exists('.details .details-tool-result'), true);
+    await a.click(tabSwAfterUndo);
+    await until(() => a.exists('.details .take-apart-ask'));
+    same('reopening Take apart hides prior result again', await a.exists('.details .details-tool-result'), false);
+    for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await until(async () => !(await a.exists('.details .take-apart-ask')));
+    same('Escape restores prior Undone line result', await a.exists('.details .details-tool-result'), true);
+  }
 
   // 8. Plugin page (Wave 23 Step 3): sticky header through Commands/Hooks, 1-line Jump bar at 860×560, Key card, eligible/ineligible Take apart, Escape/Cancel, drift reopen, commit + header result + single Undo.
   const sendKey = async (key, code, vk, text) => {
@@ -42625,6 +42851,9 @@ async function takeApartFlow() {
     alone: { 'claude-cli': ['skill:changelog-check', 'agent:release-reviewer'] },
     outside: [], headerOk: true, undoCount: 1, focusId: 'outcome-undo',
   });
+  same('Plugin page after Take apart shows no false New in the plugin label and reflects mixed standalone state on Claude Code top box',
+    await a.run(`(() => ({ hasFalseNew: (document.querySelector('.plugin-page')?.textContent ?? '').includes('New in the plugin'), claudeBox: document.getElementById('pbox-0-release-helper-claude-cli')?.getAttribute('aria-checked') ?? null }))()`),
+    { hasFalseNew: false, claudeBox: 'mixed' });
   await shotPair(a, 'w23-plugin-take-apart-result', async () => {
     await ensureRail(await a.run(`window.innerWidth <= 900`));
     await a.run(`document.getElementById('plugins-scroll')?.scrollTo(0, 0)`);

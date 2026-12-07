@@ -5365,3 +5365,329 @@ test('W23 R1-3: opened contextual Still loads row in Changes discloses companion
     findById(rendered, `pf-tools-${checkId}`)!.click();
   } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
 });
+
+test('Passive plugin twin of a Library agent is hidden on Everyday (0 Still loads) and deduplicated in Focused coding Changes, All and status-bar menu while explicit ticks stay editable', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => { statusNode = profileStatus() as unknown as FakeNode; };
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; drawStatus(); });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+    const docAgentId = 'plugin:agent:doc-kit@ck-test-market/sql-reviewer';
+    const relId = (name: string) => `plugin:skill:release-helper@ck-test-market/${name}`;
+    const docInstall: InstalledPlugin = {
+      tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'ck-test-market', listed: true,
+      items: [{ kind: 'agent', name: 'sql-reviewer', description: 'Reviews SQL migrations.' }],
+    };
+    const relInstall: InstalledPlugin = {
+      tool: 'claude-cli', plugin: 'release-helper', marketName: 'ck-test-market', listed: true,
+      items: [
+        { kind: 'skill', name: 'release-check', description: 'Checks release.' },
+        { kind: 'skill', name: 'changelog-check', description: 'Checks changelog.' },
+        { kind: 'skill', name: 'release-notes', description: 'Drafts release notes.' },
+      ],
+    };
+    const kindBox = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
+    const home: HomeView = {
+      home: '/home-passive-twin-page', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({
+        keep: { ...newItem('keep', 'keep'), on: true },
+        'bench-runner': { ...newItem('bench-runner', 'bench-runner'), on: false },
+        other: { ...newItem('other', 'other'), on: true },
+      }),
+      mcp: kindBox({}),
+      agents: kindBox(
+        { 'sql-reviewer': { ...newItem('sql-reviewer', 'sql-reviewer'), on: true, applied: { 'claude-cli': 'h1', 'codex-cli': 'h1', 'pi-cli': 'h1', 'opencode-cli': 'h1' } } },
+        [{
+          key: 'sql-reviewer', name: 'sql-reviewer', description: 'Reviews SQL migrations.', on: true, except: [], cannot: {}, edited: [],
+          copies: { 'claude-cli': { folder: 'sql-reviewer', hash: 'h1' }, 'codex-cli': { folder: 'sql-reviewer', hash: 'h1' }, 'pi-cli': { folder: 'sql-reviewer', hash: 'h1' }, 'opencode-cli': { folder: 'sql-reviewer', hash: 'h1' } },
+          plugin: { 'copilot-cli': { plugin: 'doc-kit', marketplace: 'ck-test-market', name: 'sql-reviewer' } },
+        }],
+      ),
+      pluginItems: [relInstall, docInstall],
+      profiles: {
+        profiles: [
+          { id: 'everyday', name: 'Everyday', items: ['skill:keep', 'skill:other', 'agent:sql-reviewer', relId('release-check'), relId('changelog-check'), relId('release-notes')], switchesPluginItems: true },
+          { id: 'focused', name: 'Focused coding', items: ['skill:keep', 'skill:bench-runner', relId('release-check')], switchesPluginItems: true },
+          { id: 'ticked', name: 'Saved explicit', items: ['skill:keep', 'agent:sql-reviewer', docAgentId], switchesPluginItems: true },
+          { id: 'empty', name: 'Fresh', items: [], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    app.home = home;
+    app.page = 'profiles';
+
+    // 1. Everyday (in use): 0 Still loads in header, single sql-reviewer row in All, status-bar menu says In use without Still loads.
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    drawStatus();
+    assert.deepEqual([findById(rendered, 'profile-count-still'), findById(rendered, 'profile-preview'), !!rowOf('agent:sql-reviewer'), !!rowOf(docAgentId)],
+      [undefined, undefined, true, false]);
+    findById(statusNode, 'status-profile')!.click();
+    assert.equal(textOf(findNode(findById(statusNode, 'status-profile-everyday'), el => el.classList.contains('pf-menu-preview'))), 'In use');
+    assert.equal(textOf(findNode(findById(statusNode, 'status-profile-focused'), el => el.classList.contains('pf-menu-preview'))), 'Turns on 1 · Still loads 3 · Turns off 1');
+    // Expanding Focused coding in the status-bar menu shows sql-reviewer once with its off/still disclosure and no duplicate kind suffix.
+    findById(statusNode, 'status-profile-more-focused')!.click();
+    const drawer = findById(statusNode, 'status-profile-changes-focused')!;
+    const stillGroup = all(drawer, el => el.classList.contains('pf-menu-changes-group'))
+      .find(each => textOf(findNode(each, el => el.classList.contains('pf-menu-changes-head'))) === 'Still loads');
+    assert.deepEqual(all(stillGroup, el => el.classList.contains('pf-menu-changes-line')).map(textOf), [
+      'sql-reviewer off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (through doc-kit)',
+      'changelog-check and release-notes in Claude Code, through release-helper',
+    ]);
+    findById(statusNode, 'status-profile')!.click();
+
+    // 2. Focused coding: header links count Still loads 3; All omits the passive twin; Changes shows one sql-reviewer row (no duplicate "· agent") with disclosure.
+    profileState.open = 'focused';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([previewLinks(), findById(rendered, 'profile-all-items')?.attrs.title, !!rowOf(docAgentId)],
+      [['Turns on 1', 'Still loads 3', 'Turns off 1'], '4 Library items and 3 plugin items', false]);
+    findById(rendered, 'profile-changes')!.click();
+    const sqlRowsInChanges = all(rendered, el => el.classList.contains('pf-row') && textOf(el).includes('sql-reviewer'));
+    assert.deepEqual(sqlRowsInChanges.map(el => el.dataset?.item), ['agent:sql-reviewer']);
+    assert.equal(textOf(findNode(sqlRowsInChanges[0], el => el.classList.contains('pf-name-text'))), 'sql-reviewer');
+    findById(rendered, 'pf-tools-agent:sql-reviewer')!.click();
+    assert.deepEqual(all(findById(rendered, 'pf-row-details-agent:sql-reviewer')!, el => el.classList.contains('pf-details-line')).map(textOf),
+      ['Off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (through doc-kit).']);
+    findById(rendered, 'pf-tools-agent:sql-reviewer')!.click();
+
+    // 3. Saved profile with explicit plugin tick keeps the row visible and editable (unticking removes docAgentId).
+    profileState.open = 'ticked';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    const savedBox = findById(rendered, `pf-${docAgentId}`) as unknown as { checked?: boolean; onchange?: (e: unknown) => void } | undefined;
+    assert.deepEqual([!!rowOf(docAgentId), savedBox?.checked], [true, true]);
+    savedProfiles = [];
+    savedBox!.onchange!({ target: { checked: false } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(savedProfiles, [{ id: 'ticked', items: ['skill:keep', 'agent:sql-reviewer'] }]);
+
+    // 4. "Start from what's on now" on an empty profile ticks agent:sql-reviewer without adding the folded passive plugin twin.
+    profileState.open = 'empty';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    savedProfiles = [];
+    findById(rendered, 'profile-from-now')!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const seeded = (savedProfiles[0] as { items: string[] }).items;
+    assert.deepEqual([seeded.includes('agent:sql-reviewer'), seeded.includes(docAgentId)], [true, false]);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('Find matches a folded passive plugin name on the surviving Library row in All and Changes without duplicating rows or breaking independent plugin search', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  const typeFind = (value: string) => {
+    const input = findById(rendered, 'profile-find') as unknown as { oninput?: (e: unknown) => void };
+    input.oninput?.({ target: { value } });
+  };
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+    const relId = (name: string) => `plugin:skill:release-helper@ck-test-market/${name}`;
+    const docInstall: InstalledPlugin = {
+      tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'ck-test-market', listed: true,
+      items: [{ kind: 'agent', name: 'sql-reviewer', description: 'Checks Postgres index plans.' }],
+    };
+    const relInstall: InstalledPlugin = {
+      tool: 'claude-cli', plugin: 'release-helper', marketName: 'ck-test-market', listed: true,
+      items: [
+        { kind: 'skill', name: 'release-check', description: 'Checks release.' },
+        { kind: 'skill', name: 'changelog-check', description: 'Checks changelog.' },
+      ],
+    };
+    const kindBox = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
+    app.home = {
+      home: '/home-folded-find', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({ keep: { ...newItem('keep', 'keep'), on: true }, other: { ...newItem('other', 'other'), on: true } }),
+      mcp: kindBox({}),
+      agents: kindBox(
+        { 'sql-reviewer': { ...newItem('sql-reviewer', 'sql-reviewer'), on: true, applied: { 'claude-cli': 'h1', 'codex-cli': 'h1' } } },
+        [{
+          key: 'sql-reviewer', name: 'sql-reviewer', description: 'Reviews SQL migrations.', on: true, except: [], cannot: {}, edited: [],
+          copies: { 'claude-cli': { folder: 'sql-reviewer', hash: 'h1' }, 'codex-cli': { folder: 'sql-reviewer', hash: 'h1' } },
+          plugin: { 'copilot-cli': { plugin: 'doc-kit', marketplace: 'ck-test-market', name: 'sql-reviewer' } },
+        }],
+      ),
+      pluginItems: [relInstall, docInstall],
+      profiles: {
+        profiles: [
+          { id: 'everyday', name: 'Everyday', items: ['skill:keep', 'skill:other', 'agent:sql-reviewer', relId('release-check')], switchesPluginItems: true },
+          { id: 'focused', name: 'Focused coding', items: ['skill:keep', relId('release-check')], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.open = 'focused';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    const rowIds = () => all(rendered, el => el.classList.contains('pf-row') && !!el.dataset?.item).map(el => el.dataset.item);
+
+    // 1. In Focused coding All: searching folded plugin name "doc-kit" returns agent:sql-reviewer once (never "Nothing matches").
+    typeFind('doc-kit');
+    assert.deepEqual([rowIds(), !!findNode(rendered, el => el.classList.contains('pf-none'))], [['agent:sql-reviewer'], false]);
+    // Searching "sql-reviewer" still returns agent:sql-reviewer once; searching independent plugin "release-helper" still finds its listed rows.
+    typeFind('sql-reviewer');
+    assert.deepEqual(rowIds(), ['agent:sql-reviewer']);
+    typeFind('release-helper');
+    assert.deepEqual(rowIds(), [relId('release-check'), relId('changelog-check')]);
+    typeFind('');
+
+    // 2. In Focused coding Changes: searching "doc-kit" returns agent:sql-reviewer once, and "sql-reviewer" returns it once.
+    findById(rendered, 'profile-changes')!.click();
+    typeFind('doc-kit');
+    assert.deepEqual([rowIds(), !!findNode(rendered, el => el.classList.contains('pf-none'))], [['agent:sql-reviewer'], false]);
+    typeFind('sql-reviewer');
+    assert.deepEqual(rowIds(), ['agent:sql-reviewer']);
+    typeFind('release-helper');
+    assert.deepEqual(rowIds(), [relId('changelog-check')]);
+    typeFind('');
+
+    // 3. On Everyday (in use, All): searching folded plugin name "doc-kit" also returns agent:sql-reviewer once.
+    findById(rendered, 'profile-row-everyday')!.click();
+    typeFind('doc-kit');
+    assert.deepEqual([rowIds(), !!findNode(rendered, el => el.classList.contains('pf-none'))], [['agent:sql-reviewer'], false]);
+    typeFind('');
+  } finally {
+    if (findById(rendered, 'profile-find-clear')) findById(rendered, 'profile-find-clear')!.click();
+    setRenderer(() => {});
+    profileState.open = undefined;
+    profileState.changes = undefined;
+  }
+});
+
+test('Unticking a saved explicit passive plugin checkbox hands keyboard focus to the surviving Library checkbox (with stable fallback when hidden and retention on save failure)', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  const doc = (globalThis as unknown as { document: { activeElement?: FakeNode | null; body: FakeNode } }).document;
+  const activeId = () => doc.activeElement?.attrs?.id;
+  // Simulate real DOM behavior: when a redraw detaches the currently focused node, focus drops to document.body unless busy() restores a valid target.
+  setRenderer(() => {
+    const prev = doc.activeElement;
+    rendered = profilesPage() as unknown as FakeNode;
+    if (prev && prev !== doc.body && !findNode(rendered, el => el === prev)) doc.activeElement = doc.body;
+  });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+    const docAgentId = 'plugin:agent:doc-kit@ck-test-market/sql-reviewer';
+    const docInstall: InstalledPlugin = {
+      tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'ck-test-market', listed: true,
+      items: [{ kind: 'agent', name: 'sql-reviewer', description: 'Reviews SQL migrations.' }],
+    };
+    const kindBox = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
+    const makeHome = (explicitItems: string[], opts: { includeSqlReviewer?: boolean; includeOtherAgent?: boolean; includeDocPlugin?: boolean } = {}): HomeView => {
+      const { includeSqlReviewer = true, includeOtherAgent = false, includeDocPlugin = true } = opts;
+      return ({
+        home: '/home-explicit-focus', label: 'Home', mode: 'custom',
+        sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+        skills: kindBox({ keep: { ...newItem('keep', 'keep'), on: true } }),
+        mcp: kindBox({}),
+        agents: kindBox(
+          {
+            ...(includeSqlReviewer ? { 'sql-reviewer': { ...newItem('sql-reviewer', 'sql-reviewer'), on: true, applied: { 'claude-cli': 'h1', 'codex-cli': 'h1' } } } : {}),
+            ...(includeOtherAgent ? { 'other-agent': { ...newItem('other-agent', 'other-agent'), on: true } } : {}),
+          },
+          includeSqlReviewer ? [{
+            key: 'sql-reviewer', name: 'sql-reviewer', description: 'Reviews SQL migrations.', on: true, except: [], cannot: {}, edited: [],
+            copies: { 'claude-cli': { folder: 'sql-reviewer', hash: 'h1' }, 'codex-cli': { folder: 'sql-reviewer', hash: 'h1' } },
+            plugin: includeDocPlugin ? { 'copilot-cli': { plugin: 'doc-kit', marketplace: 'ck-test-market', name: 'sql-reviewer' } } : {},
+          }] : [],
+        ),
+        pluginItems: includeDocPlugin ? [docInstall] : [],
+        profiles: {
+          profiles: [{ id: 'explicit', name: 'Saved explicit', items: explicitItems, switchesPluginItems: true }],
+          plugins: [],
+        },
+      } as unknown as HomeView);
+    };
+
+    app.page = 'profiles';
+    profileState.open = 'explicit';
+    profileState.changes = undefined;
+    const setFindInput = (value: string) => {
+      const input = findById(rendered, 'profile-find') as unknown as { oninput?: (e: unknown) => void };
+      input.oninput?.({ target: { value } });
+    };
+
+    // 1. Successful untick folds the plugin row away and moves focus to the surviving Library checkbox (both unfiltered and while Find is "doc-kit").
+    app.home = makeHome(['skill:keep', 'agent:sql-reviewer', docAgentId]);
+    rendered = profilesPage() as unknown as FakeNode;
+    const savedBox = findById(rendered, `pf-${docAgentId}`)!;
+    savedBox.focus();
+    assert.equal(activeId(), `pf-${docAgentId}`);
+    saveReply = () => ({ id: 'explicit', profiles: makeHome(['skill:keep', 'agent:sql-reviewer']).profiles });
+    (savedBox as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual([!!findById(rendered, `pf-${docAgentId}`), activeId()], [false, 'pf-agent:sql-reviewer']);
+
+    app.home = makeHome(['skill:keep', 'agent:sql-reviewer', docAgentId]);
+    rendered = profilesPage() as unknown as FakeNode;
+    setFindInput('doc-kit');
+    const savedBoxUnderFind = findById(rendered, `pf-${docAgentId}`)!;
+    savedBoxUnderFind.focus();
+    saveReply = () => ({ id: 'explicit', profiles: makeHome(['skill:keep', 'agent:sql-reviewer']).profiles });
+    (savedBoxUnderFind as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual([!!findById(rendered, `pf-${docAgentId}`), activeId()], [false, 'pf-agent:sql-reviewer']);
+    setFindInput('');
+
+    // 2. When the surviving Library checkbox is absent after save, focus falls back cleanly to pf-all-agent -> profile-find-clear -> profile-find, never body.
+    app.home = makeHome(['skill:keep', 'agent:sql-reviewer', docAgentId], { includeOtherAgent: true });
+    rendered = profilesPage() as unknown as FakeNode;
+    const boxForSectionFallback = findById(rendered, `pf-${docAgentId}`)!;
+    boxForSectionFallback.focus();
+    saveReply = () => {
+      app.home = makeHome(['skill:keep'], { includeSqlReviewer: false, includeOtherAgent: true, includeDocPlugin: false });
+      return { id: 'explicit', profiles: app.home.profiles };
+    };
+    (boxForSectionFallback as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual([!!findById(rendered, `pf-${docAgentId}`), !!findById(rendered, 'pf-agent:sql-reviewer'), activeId()], [false, false, 'pf-all-agent']);
+
+    app.home = makeHome(['skill:keep', 'agent:sql-reviewer', docAgentId]);
+    rendered = profilesPage() as unknown as FakeNode;
+    setFindInput('doc-kit');
+    const boxForClearFallback = findById(rendered, `pf-${docAgentId}`)!;
+    boxForClearFallback.focus();
+    saveReply = () => {
+      app.home = makeHome(['skill:keep'], { includeSqlReviewer: false, includeDocPlugin: false });
+      return { id: 'explicit', profiles: app.home.profiles };
+    };
+    (boxForClearFallback as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual([!!findById(rendered, 'pf-all-agent'), activeId()], [false, 'profile-find-clear']);
+    setFindInput('');
+
+    app.home = makeHome(['skill:keep', 'agent:sql-reviewer', docAgentId]);
+    rendered = profilesPage() as unknown as FakeNode;
+    const boxForFindFallback = findById(rendered, `pf-${docAgentId}`)!;
+    boxForFindFallback.focus();
+    saveReply = () => {
+      app.home = makeHome(['skill:keep'], { includeSqlReviewer: false, includeDocPlugin: false });
+      return { id: 'explicit', profiles: app.home.profiles };
+    };
+    (boxForFindFallback as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.deepEqual([!!findById(rendered, 'pf-all-agent'), !!findById(rendered, 'profile-find-clear'), activeId()], [false, false, 'profile-find']);
+
+    // 3. When save fails, the explicit plugin row remains rendered and retains focus.
+    app.home = makeHome(['skill:keep', 'agent:sql-reviewer', docAgentId]);
+    rendered = profilesPage() as unknown as FakeNode;
+    const boxForFail = findById(rendered, `pf-${docAgentId}`)!;
+    boxForFail.focus();
+    saveReply = () => ({ problem: 'Disk full' });
+    (boxForFail as unknown as { onchange: (e: unknown) => void }).onchange({ target: { checked: false } });
+    await new Promise(done => setImmediate(done));
+    assert.equal(activeId(), `pf-${docAgentId}`);
+  } finally {
+    saveReply = undefined;
+    saveProblem = undefined;
+    setRenderer(() => {});
+    profileState.open = undefined;
+    profileState.changes = undefined;
+  }
+});

@@ -962,7 +962,7 @@ function entryCounted(entry: NonNullable<HistoryEvent['profile']>) {
  */
 function stillAfter(entry: NonNullable<HistoryEvent['profile']>, home: PluginHome, turned: { on: readonly { id: string }[]; off: readonly { id: string }[] }): StillAfter[] {
   const offIds = new Set(turned.off.map(each => each.id)), onIds = new Set(turned.on.map(each => each.id));
-  const target = profileRecord(entry, home.profiles.profiles), plugins = pluginLive(home), plugs = entryPlugs(entry);
+  const target = profileRecord(entry, home.profiles.profiles), plugins = pluginLive(home), live = homeItems(home, plugins), plugs = entryPlugs(entry);
   const want = (item: LiveItem | PluginLive) => offIds.has(item.id) || (!!target && !target.items.includes(item.id) && !onIds.has(item.id));
   const pick = (items: (LiveItem | PluginLive)[]) => items.flatMap(item => {
     if (!want(item)) return [];
@@ -972,9 +972,9 @@ function stillAfter(entry: NonNullable<HistoryEvent['profile']>, home: PluginHom
     return kept.tools.length ? [{ id: item.id, name: item.name, tools: kept.tools, offIn }] : [];
   });
   const plugScope = target
-    ? [...new Map([...listedPlugins(target, plugins), ...plugins.filter(item => offIds.has(item.id))].map(item => [item.id, item])).values()]
+    ? [...new Map([...listedPlugins(target, plugins, live), ...plugins.filter(item => offIds.has(item.id))].map(item => [item.id, item])).values()]
     : plugins;
-  return [...pick(homeItems(home, plugins).filter(item => !item.on)), ...pick(plugScope)];
+  return [...pick(live.filter(item => !item.on)), ...pick(plugScope)];
 }
 /** What the Undo of a switch's entry left loading, read from the view after it (`home`): each item it turned on that is Off now and that a tool still loads, by name, where and how. */
 export const leftLoadingAfter = (entry: NonNullable<HistoryEvent['profile']>, home: PluginHome) => homeItems(home).filter(item => !item.on && !!entry.on?.some(each => each.id === item.id))
@@ -1047,9 +1047,18 @@ export function pluginStayNote(plugs: PluginTurn[], plugins: PluginLive[]): stri
   return `Plugin items stay as they are, except the ${names.length === 1 ? `plugin’s “${names[0]}” turns` : `plugins’ ${andList(names.map(name => `“${name}”`))} turn`} on in Copilot CLI (same name as yours).`;
 }
 
-/** The plugins' items a profile lists on the page, in display order: none while `switchesPluginItems` is false. */
-export const listedPlugins = (profile: Pick<Profile, 'switchesPluginItems'>, plugins: PluginLive[]): PluginLive[] =>
-  (profile.switchesPluginItems ? [...plugins].sort((first, second) => first.name.localeCompare(second.name) || first.plugin.localeCompare(second.plugin)) : []);
+/** The live Library row that already covers every copy of a passive plugin item (`way === 'stays'`, on, present) via `loadsElsewhere` plugin evidence; undefined otherwise. */
+export const representedBy = (plugin: PluginLive, live: readonly LiveItem[]): LiveItem | undefined =>
+  (plugin.copies.length > 0 && plugin.copies.every(copy => copy.on && !copy.gone && copy.way === 'stays')
+    ? live.find(item => plugin.copies.every(copy => !!item.loadsElsewhere?.some(each => each.way === 'plugin' && each.through === plugin.id && each.tool === copy.tool)))
+    : undefined);
+
+/** The plugins' items a profile lists on the page, in display order: none while `switchesPluginItems` is false, omitting unticked passive rows already represented by one live Library row. */
+export const listedPlugins = (profile: Pick<Profile, 'items' | 'switchesPluginItems'>, plugins: PluginLive[], live: readonly LiveItem[]): PluginLive[] =>
+  (profile.switchesPluginItems
+    ? plugins.filter(item => profile.items.includes(item.id) || !representedBy(item, live))
+      .sort((first, second) => first.name.localeCompare(second.name) || first.plugin.localeCompare(second.plugin))
+    : []);
 
 /** One listed row's change on switch: its id and its state-cell words, optional full-list hover (`full`), and `context` for retained Still loads rows not turned off by this switch. */
 export interface RowChange { id: string; said: string; full?: string; context?: true }
@@ -1090,7 +1099,7 @@ export function listedChanges(profile: Pick<Profile, 'items' | 'switchesPluginIt
   });
   const off: RowChange[] = turns.off.map(item => ({ id: item.id, said: stillMap.get(item.id)?.said ?? 'Turns off' }));
   const retooled: RowChange[] = tooled.map(({ item, to }) => ({ id: item.id, ...words('Out of', item.except, to) }));
-  for (const item of listedPlugins(profile, plugins)) {
+  for (const item of listedPlugins(profile, plugins, live)) {
     const turn = plugs.find(each => each.id === item.id);
     const up = [...turn?.on ?? [], ...turn?.along ?? []], down = turn?.off ?? [];
     if (!turn || (!up.length && !down.length)) continue;
@@ -1129,7 +1138,7 @@ const keptEach = <Item extends LiveItem | PluginLive>(items: readonly Item[], pl
  */
 export function leftLoading(profile: Pick<Profile, 'items' | 'switchesPluginItems'>, live: LiveItem[], plugins: PluginLive[], plugs: readonly PluginTurn[] = []): Map<string, StillLoads> {
   const left = <Item extends { id: string }>(items: readonly Item[]) => items.filter(item => !profile.items.includes(item.id));
-  return stillLoads({ own: keptEach(left(live), plugs), plug: keptEach(left(listedPlugins(profile, plugins)), plugs) });
+  return stillLoads({ own: keptEach(left(live), plugs), plug: keptEach(left(listedPlugins(profile, plugins, live)), plugs) });
 }
 
 /** Where those that still load are on after the switch: their tools, each once, "in" them where all load in the same ones, else "across" them. */
@@ -1188,7 +1197,7 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
   if (!count) return pack('0 items', `0 items${keep}`);
   if (unchanged(turns) && !plugs.length && !whole.length) {
     // In Claude Code a skill left out is on while its plugin is (comesWith): counted apart, not among those off.
-    const brought = plugins.filter(item => comesWith(profile, item)), others = live.length + (profile.switchesPluginItems ? plugins.length : 0) - count - brought.length;
+    const brought = plugins.filter(item => comesWith(profile, item)), others = live.length + listedPlugins(profile, plugins, live).length - count - brought.length;
     const one = new Set(brought.map(item => `${item.plugin}@${item.marketName}`)).size === 1;
     const more = brought.length ? `, ${brought.length} more on in Claude Code with ${brought.length === 1 ? 'its' : 'their'} plugin${one ? '' : 's'}` : '';
     const rest = !others ? '' : profile.switchesPluginItems ? `, the other ${others} off wherever they can be switched` : `, the other ${others} of yours off`;

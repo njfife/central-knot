@@ -62,10 +62,10 @@ import { sameSource } from './values.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
 import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readPluginDetail, resultKey, resultOn, samePluginTarget, shownDetail, turnFromLine, wantView, type LineAim, type LineFocus, type PluginTarget, type RowOpening } from './pluginstate.ts';
 import { boxLook, canTakeApartIn, claudeTakeApartState, focusAsk, pluginTitle, takeApartControl, uninstallControl } from './pluginparts.ts';
-import { lineControl, placesAloneAfterUninstall, type LineControl, type LineFacts } from './pluginline.ts';
+import { lineControl, placesAloneAfterUninstall, placeWhole, type LineControl, type LineFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, ownSwitch, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
-import { cantInstallAgain, copyOff, inUseIn, itemsAllIn, loadsKind, noSingleSwitch, pageOfPart, partOfPage, partWords, uninstallFacts } from './pluginstatus.ts';
+import { cantInstallAgain, copyOff, inUseIn, itemsAllIn, itemsOnWords, loadsKind, noSingleSwitch, pageOfPart, partOfPage, partWords, uninstallFacts } from './pluginstatus.ts';
 import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
@@ -199,8 +199,9 @@ export function lineFacts(kind: PartKind, plugin: string, marketName: string, to
   const known = knownSource !== undefined ? knownSource ?? undefined : through?.install.source ?? installed?.source ?? borrowed[0]?.source;
   const box = lineBox(plugin, marketName, known, tool), yours = withYours && state.home ? yoursIn(state.home, plugin, marketName, tool, takesPlugins(tool) ? undefined : box.parts?.skillNames) : undefined;
   const dropped = !!box.entry && cantInstallAgain(box.entry, plugin) === 'gone', unknownHere = box.mark === 'unknown';
+  const selective = !takesPlugins(tool) && typeof box.box === 'object' && box.box.ticked && !!box.entry?.switches?.[plugin]?.entry?.selective?.includes(tool) && !itemsAllIn(box.entry, plugin, tool);
   return { tool, kind, plugin, marketName, through, installed, box: twoSources ? 'ambiguous' : box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}),
-    ...(dropped ? { dropped } : {}), ...(unknownHere ? { unknownHere } : {}) };
+    ...(dropped ? { dropped } : {}), ...(unknownHere ? { unknownHere } : {}), ...(selective ? { selective } : {}) };
 }
 /** A tool's line's facts as lineFacts reads them: with the listing's source a turn names, and the listing (`entry`) its Uninstall… acts on. */
 type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
@@ -300,7 +301,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     ? `${there}’s switch turns ${whole.replace(` in ${there}`, '')}${facts.parts?.commands ? `, with its ${plural(facts.parts.commands, 'command')}` : ''}.`
     : byNameNote;
   return {
-    parts, result, question, whole: wholeCell(cell), item: itemCell(cell, t, hasItemsOnly), plugin: facts.plugin, switchNote, claudeNote,
+    parts, result: takeApartQuestion ? null : result, question, whole: wholeCell(cell), item: itemCell(cell, t, hasItemsOnly), plugin: facts.plugin, switchNote, claudeNote,
     reachNote: reach ? `${whole ? `Switching ${name} off in ${there}` : `Unticking ${there}’s box`} turns ${facts.plugin} off there; ${reach}.` : undefined,
     // A word under This <kind> that says the tool loads it only with the whole plugin (itemCell): the In each tool (?) card says what it means.
     loadedWhole: !!facts.through && control.control !== 'switch' && !control.takeApart && !ownSwitch(facts.through),
@@ -349,14 +350,20 @@ function wholeCell(cell: LineCell): HTMLElement {
   } else if (control.control === 'button' && control.only) {
     // Beside Put only <item> here, the whole plugin's act where there is one (pluginline.ts LineControl `alt`), else why there is none.
     const alt = control.alt, act = alt?.act ?? 'place';
-    if (alt) box = wholeBox(id('line-all'), 'unticked', `${act === 'install' ? lacks : takesNone} ${alt.title}`, press(act, 'line-all'), why, act === 'install' ? 'Install' : PUT_ALL);
-    else if (typeof facts.box === 'object' && facts.box.off) box = dash(facts.box.off);
+    if (alt) {
+      const mixed = act === 'place' && !!facts.selective;
+      const [verb, sub] = act === 'install' ? installLabel(facts) : [PUT_ALL, mixed ? itemsCount(facts) : undefined];
+      const lead = act === 'install' ? lacks : mixed ? itemsSomeLead(facts) : takesNone;
+      box = wholeBox(id('line-all'), mixed ? 'some' : 'unticked', `${lead} ${alt.title}`, press(act, 'line-all'), why, verb, undefined, sub);
+    } else if (typeof facts.box === 'object' && facts.box.off) box = dash(facts.box.off);
     else if (notLoaded(facts)) box = dash(notLoadedWhy(facts, nameOf(row)));
   } else if (control.control === 'button') {
     const { act, title } = control, slot = control.takeApart ? 'line-all' : 'line';
-    const [shown, lead, verb] = act === 'keep-out' ? ['ticked', standing] as const : act === 'let-in' ? ['unticked', standing] as const
-      : act === 'install' ? ['unticked', lacks, 'Install'] as const : ['unticked', takesNone, PUT_ALL] as const;
-    box = wholeBox(id(slot), shown, `${lead} ${title}${reach ? ` ${sentence(reach)}.` : ''}`, press(act, slot), why, verb, act === 'let-in' ? keptOff : undefined);
+    const mixed = act === 'place' && !!facts.selective, [instVerb, instSub] = installLabel(facts);
+    const [shown, lead, verb, sub] = act === 'keep-out' ? ['ticked', standing] as const : act === 'let-in' ? ['unticked', standing] as const
+      : act === 'install' ? ['unticked', lacks, instVerb, instSub] as const
+      : [mixed ? 'some' : 'unticked', mixed ? itemsSomeLead(facts) : takesNone, PUT_ALL, mixed ? itemsCount(facts) : undefined] as const;
+    box = wholeBox(id(slot), shown, `${lead} ${title}${reach ? ` ${sentence(reach)}.` : ''}`, press(act, slot), why, verb, act === 'let-in' ? keptOff : undefined, sub);
   } else if (!takesPlugins(facts.tool) && typeof facts.box === 'object' && facts.box.ticked && !facts.box.off && !facts.dropped) {
     // Its items are there (on a plugin's own row, whose item isn't): ticked, or some of them; it unticks on the plugin's page.
     box = itemsThereBox(id('line'), facts);
@@ -381,10 +388,23 @@ function actsThere({ row, facts, control, uninstall }: LineCell): string {
 }
 /** Sentences joined, each ended with a stop where it has none, empty ones left out. */
 const asSentences = (...texts: (string | undefined)[]) => texts.filter(Boolean).map(text => (/[.!?]$/.test(text!) ? text : `${text}.`)).join(' ');
-/** A tool that takes no plugins with a plugin's items there (its box on the plugin's page ticked): its box ticked, or some, read-only; it unticks on the plugin's page. */
+/** Install button label + quiet sub-line where a native tool skips this kind of plugin item (Codex agents). */
+const installLabel = (facts: LineFacts): [string, string | undefined] =>
+  (!loadsKind(facts.tool, facts.kind) ? ['Install plugin', `skips ${partWords[facts.kind][1]}`] : ['Install', undefined]);
+/** Short "M of N" count for an items-only tool's partial box, or undefined when the denominator is unknown/zero. */
+function itemsCount(facts: LineFact): string | undefined {
+  const items = facts.entry?.items?.[facts.plugin], of = items?.of[facts.tool] ?? 0;
+  if (!of) return undefined;
+  return `${Math.max(0, (items!.on[facts.tool] ?? 0) - (items!.keptOut?.[facts.tool] ?? 0))} of ${of}`;
+}
+/** Hover lead for a selectively populated items-only tool's mixed box. */
+const itemsSomeLead = (facts: LineFact) => (facts.entry?.items?.[facts.plugin]?.of[facts.tool]
+  ? `${itemsOnWords(facts.entry, facts.plugin, facts.tool, ` in ${names[facts.tool]}`)}.`
+  : `Some of ${facts.plugin}’s items are in ${names[facts.tool]}.`);
+/** A tool that takes no plugins with a plugin's items there (its box on the plugin's page ticked): its box ticked, or some with its count, read-only; it unticks on the plugin's page. */
 function itemsThereBox(id: string, facts: LineFact) {
   const some = !!facts.entry && !itemsAllIn(facts.entry, facts.plugin, facts.tool);
-  return wholeBox(id, some ? 'some' : 'ticked', `${some ? 'Some of ' : ''}${facts.plugin}’s items are in ${names[facts.tool]}, following the plugin.`);
+  return wholeBox(id, some ? 'some' : 'ticked', `${some ? 'Some of ' : ''}${facts.plugin}’s items are in ${names[facts.tool]}, following the plugin.`, undefined, false, some ? itemsCount(facts) : undefined);
 }
 /** Whether a tool that takes plugins loads no item of this kind from a plugin, and has none of it (pluginline.ts install: Codex and an agent). */
 const notLoaded = (facts: LineFacts) => takesPlugins(facts.tool) && !loadsKind(facts.tool, facts.kind) && !facts.through && !facts.installed;
@@ -401,10 +421,10 @@ const lookOf = (shown: Parameters<typeof boxLook>[0], mark?: Parameters<typeof b
  * inside it so a click on either acts, its state there and what a click does (`words`, its hover); `act`: its click, none where the
  * line has none (drawn disabled: read-only); `off`: why it can't be clicked now, its hover then.
  */
-function wholeBox(id: string, shown: 'ticked' | 'some' | 'unticked', words: string, act?: () => void, off: boolean | string = false, verb?: string, mark?: Parameters<typeof boxLook>[1]) {
+function wholeBox(id: string, shown: 'ticked' | 'some' | 'unticked', words: string, act?: () => void, off: boolean | string = false, verb?: string, mark?: Parameters<typeof boxLook>[1], sub?: string) {
   return h('button.line-box', { type: 'button', id, role: 'checkbox', 'aria-checked': shown === 'some' ? 'mixed' : String(shown === 'ticked'), 'aria-label': verb ? `${verb}. ${words}` : words, title: words,
     disabled: !act || !!off, ...whyOff(off), onclick: (event: Event) => { event.stopPropagation(); if (act && !off) act(); } },
-  lookOf(shown, mark), verb ? h('span.line-box-verb', {}, verb) : null);
+  lookOf(shown, mark), verb ? (sub ? h('span.line-box-stack', {}, h('span.line-box-verb', {}, verb), h('span.line-box-sub', {}, sub)) : h('span.line-box-verb', {}, verb)) : null);
 }
 /**
  * What the Library's Off of a plugin in the last tool it is in use in does besides, as a clause said before the click (its box's or
@@ -1909,14 +1929,15 @@ function tabOffReaders(t: Table, skill: ItemRow, heading: Role): HarnessId[] | u
   return readers?.length ? readers : undefined;
 }
 /** A library item's tag after its name, when it isn't plainly on everywhere and its heading doesn't already say it (libraryrow.ts showsPlaceTag, placeTag). While open with tool lines (`dropPlace`), drops routine place counts and keeps unsaid warnings (“can’t be added”), Off-row plugin-on qualifications (“on in … only, through its plugin”), and tab Off reader forecasts absent from the tool's line. */
-function libraryTag(t: Table, skill: ItemRow, heading: Role, open = false, dropPlace = false) {
+function libraryTag(t: Table, skill: ItemRow, heading: Role, open = false, dropPlace = false, compactPlace = false, closed = false) {
   const item = itemOf(skill), tools = toolsFor(t, skill.kind);
   // Under Only through a plugin its tag says where it is on, as under On.
-  const raw = showsPlaceTag(heading === 'plugins' ? 'on' : heading, skill, item, tools) ? libraryPages[skill.kind].say.placeTag(skill, item, tools, leftOutTools(), heading === 'off', open) : undefined;
+  const raw = showsPlaceTag(heading === 'plugins' ? 'on' : heading, skill, item, tools) ? libraryPages[skill.kind].say.placeTag(skill, item, tools, leftOutTools(), heading === 'off', open, compactPlace) : undefined;
   const keepOffPlugin = heading === 'off' && libraryPlace(item) === 'off' && tools.some(tool => skill.pluginOn?.includes(tool));
   const tag = dropPlace && !raw?.warn && !keepOffPlugin ? undefined : raw;
   const lineSaysReader = !!t.tool && !pluginOf(skill.fromSource?.link ?? '') && harnessIs(skill, inLibrary(item), t.tool) === 'none';
-  const offReaders = dropPlace && lineSaysReader ? undefined : tabOffReaders(t, skill, heading);
+  const headingSaysReader = closed && heading === 'off' && isClaudeSkills(t);
+  const offReaders = headingSaysReader || (dropPlace && lineSaysReader) ? undefined : tabOffReaders(t, skill, heading);
   const readerHint = offReaders?.length ? `If on, ${readsIt(offReaders)} too` : '';
   const readerTitle = offReaders?.length ? `If on in ${names[t.tool!]}, ${readsIt(offReaders)} from ${names[t.tool!]}’s skills folder too.` : '';
   if (!tag && !readerHint) return null;
@@ -1980,7 +2001,8 @@ function movedTag(t: Table, skill: ItemRow, heading: Role) {
 function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
   const id = idOf(skill), name = skill.name ?? skill.key, open = t.view.comparing === id && !fileInDetails(t.view, id);
   const closed = !isOpenId(t.view, id);
-  const libTag = libraryTag(t, skill, heading, open, open && !attention);
+  const compactPlace = !t.tool && closed && sectionOf(t, skill) === 'on' && markTools(t, toolsFor(t, skill.kind)).length > 0;
+  const libTag = libraryTag(t, skill, heading, open, open && !attention, compactPlace, closed);
   const awayFound = (heading === 'away' || heading === 'unread') && drawnAsAdd(skill) && canAdd(skill);
   return h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell', title: skill.description ? `${name}: ${skill.description}` : name },
     h('span.ov-name-main', {}, kindMark(t, skill.kind),
@@ -1988,7 +2010,7 @@ function nameCell(t: Table, skill: ItemRow, attention: boolean, heading: Role) {
       attention ? h('span.row-tag.row-tag-differs', { id: elId('decide', skill) }, 'copies differ') : null),
     libTag,
     awayFound ? h('span.row-tag.row-tag-scope', { title: 'Add brings it into Central Knot and turns it on in eligible managed tools.' }, 'Not in Central Knot') : null,
-    sourceTag(skill, heading === 'results' && closed && !!libTag, open),
+    sourceTag(skill, (heading === 'results' || compactPlace) && closed && !!libTag, open),
     // While the row is open, its details show the description whole, except for differing copies (which show the chooser alone)
     // and while its file is in their place.
     open && !attention ? null : aboutLine(t, skill));
@@ -4475,13 +4497,19 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
   const offRows = matching.length ? matching : rows;
   const offReaders = claudeSkills && role === 'off' ? [...new Set(offRows.flatMap(skill => tabOffReaders(t, skill, 'off') ?? []))].sort(byToolOrder) : [];
   const allRead = offReaders.length > 0 && offReaders.every(each => offRows.every(skill => tabOffReaders(t, skill, 'off')?.includes(each)));
-  const offReaderNote = offReaders.length ? `If on, ${andList(offReaders.map(each => names[each]))} ${offReaders.length === 1 ? 'reads' : 'read'} ${allRead ? 'them' : 'some of them'} too.` : '';
+  const offPronoun = offRows.length === 1 ? 'it' : allRead ? 'them' : 'some of them';
+  const offReaderText = offReaders.length ? `If on, ${andList(offReaders.map(each => names[each]))} ${offReaders.length === 1 ? 'reads' : 'read'} ${offPronoun} too` : '';
+  const offReaderNote = offReaderText ? `${offReaderText}.` : '';
   const card = role === 'found' ? foundCard() : role === 'off' ? offCard(offReaderNote) : role === 'away' ? awayCard(t) : role === 'unread' ? unreadCard(t) : '';
   const mark = card ? infoMark(`section-${role}-info`, label, card) : null;
   const note = role === 'found' ? foundNote(about) : '';
   const moved = t.tool ? rows.filter(skill => !truly.includes(skill)) : [];
   const elsewhere = t.tool ? matching.filter(skill => !rows.includes(skill)) : [];
   const movedNote = moved.length || elsewhere.length ? movedHeadingNote(t, moved, elsewhere, role) : null;
+  const readerHeading = offReaderText
+    ? h('span.ov-section-after.ov-section-reader-note', { title: `If on in Claude Code, ${andList(offReaders.map(each => names[each]))} ${offReaders.length === 1 ? 'reads' : 'read'} ${offPronoun} from Claude Code’s skills folder too.` },
+      h('span.ov-section-dot', { 'aria-hidden': 'true' }, '·'), offReaderText)
+    : null;
   return h('div', { role: 'rowgroup' },
     h(`div.ov-section${role === 'off' || role === 'away' || role === 'unread' ? '.ov-section-away' : ''}`,
       { role: 'row', 'data-section': role, ...(mark ? { 'data-info-block': true } : {}) },
@@ -4491,6 +4519,7 @@ function section(t: Table, role: Role, rows: ItemRow[], truly: ItemRow[]) {
         h('strong.ov-section-title', {}, label),
         h('span.ov-section-count', {}, String(matching.length)),
         mark,
+        readerHeading,
         movedNote ?? (note ? sectionNote(own, note) : null))),
     rows.flatMap(skill => row(t, skill, role)));
 }
@@ -4599,8 +4628,8 @@ function mismatchesCanonical(skill: ItemRow, item: LibraryItem, plugin: string, 
 
 /**
  * The Whole plugin cell beside an On canonical plugin-linked row's own switch (detailToolLine), in the Library and on a tool's tab
- * alike. In a tool that takes no plugins, the plugin's box there: ticked (or some) while its items are there, read-only (itemsThereBox);
- * Put all items here while it is unticked, which writes that tool alone (marketplaces.ts turn `heldTo`), with the listing it acts on
+ * alike. In a tool that takes no plugins, the plugin's box there: ticked (or non-selectively partial) while its items are there, read-only (itemsThereBox);
+ * Put all items here while unticked or selectively mixed, which writes that tool alone (marketplaces.ts turn `heldTo`), with the listing it acts on
  * (`target`), and its words while it waits or runs (`busy`); else a dash with why its items can't go there (pluginline.ts place). In a
  * tool that takes plugins where the item is placed alone (ItemRow aloneIn), a dash saying so (and whether it is on or off there).
  */
@@ -4614,12 +4643,12 @@ function libraryWhole(skill: ItemRow, tool: Tool, t?: Table, inFiles = false): {
   const installed = native ? installedFor(plugin, marketName, tool as HarnessId, proven) : undefined;
   const facts = lineFacts(partOfPage[skill.kind], plugin, marketName, tool as HarnessId, undefined, installed, true, proven);
   const pressed = elId('line-all', skill, tool);
-  const actionBox = (act: 'install' | 'place', shown: 'some' | 'unticked', title: string, verb: string) => {
+  const actionBox = (act: 'install' | 'place', shown: 'some' | 'unticked', title: string, verb: string, sub?: string) => {
     const busy = lineBusy(plugin, marketName, tool as HarnessId);
     const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
     const aim: LineAim = { home: state.home!.home, source: facts.source!, marketName, plugin, tool: tool as HarnessId, act,
       item: { kind: facts.kind, name: nameOf(skill) }, ...(facts.yours?.length ? { yours: facts.yours } : {}) };
-    const box = wholeBox(pressed, shown, title, () => turnFromLine(aim, undefined, toResult(skill, tool as HarnessId, [pressed]), undefined, sameOpeningReveal(t, skill, inFiles, pressed)), busy ?? off, verb);
+    const box = wholeBox(pressed, shown, title, () => turnFromLine(aim, undefined, toResult(skill, tool as HarnessId, [pressed]), undefined, sameOpeningReveal(t, skill, inFiles, pressed)), busy ?? off, verb, undefined, sub);
     return { box, busy, target: { plugin, marketName, source: facts.source } };
   };
   if (native) {
@@ -4641,10 +4670,16 @@ function libraryWhole(skill: ItemRow, tool: Tool, t?: Table, inFiles = false): {
       return control.control === 'none' && control.sentence ? dash(asSentences(control.sentence, control.title)) : fallback();
     }
     const lead = placed ? `${nameOf(skill)} is placed in ${names[tool]} on its own; ${plugin} isn’t installed there.` : `${plugin} isn’t installed in ${names[tool]}.`;
-    return actionBox('install', placed ? 'some' : 'unticked', `${lead} ${installTitle}`, 'Install');
+    return actionBox('install', placed ? 'some' : 'unticked', `${lead} ${installTitle}`, ...installLabel(facts));
   }
   if (!proven && facts.entry && mismatchesCanonical(skill, item, plugin, marketName, facts.entry)) return undefined;
-  if (typeof facts.box === 'object' && facts.box.ticked && !facts.box.off && !facts.dropped) return { box: itemsThereBox(pressed, facts), target: { plugin, marketName, source: facts.source } };
+  if (typeof facts.box === 'object' && facts.box.ticked && !facts.box.off && !facts.dropped) {
+    if (facts.selective) {
+      const whole = placeWhole(facts);
+      if (whole) return actionBox('place', 'some', `${itemsSomeLead(facts)} ${whole}`, PUT_ALL, itemsCount(facts));
+    }
+    return { box: itemsThereBox(pressed, facts), target: { plugin, marketName, source: facts.source } };
+  }
   const control = lineControl(facts);
   if (control.control === 'none') return dash(asSentences(control.sentence, control.title));
   return control.control === 'button' ? actionBox('place', 'unticked', `${names[tool]} takes no plugins. ${control.title}`, PUT_ALL) : undefined;

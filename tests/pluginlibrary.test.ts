@@ -4489,3 +4489,33 @@ test('W23-R1 #8: Older root-skill migration preserves recognized replacement key
     assert.equal(ran.reports.some(r => r.message.includes('still names')), false, 'no stale-profile warning once migrated');
   } finally { await b8.cleanup(); }
 });
+
+test('itemsView marks unmaterialized offered lines create-eligible only when a non-selective items-only follower holds that kind', async () => {
+  const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'antigravity-cli'] });
+  try {
+    await mkdir(join(box.home, '.gemini/config'), { recursive: true });
+    // Put only in Pi (selective) and Copilot CLI (native): untouched siblings stay state: 'new' WITHOUT canCreate.
+    await box.only('notes', 'skill', 'pi-cli');
+    await box.only('notes', 'skill', 'copilot-cli');
+    const afterPutOnly = (await box.view()).items?.kit?.lines ?? [];
+    const selReview = afterPutOnly.find(line => line.kind === 'skill' && line.key === 'review')!;
+    const selHelper = afterPutOnly.find(line => line.kind === 'agent' && line.key === 'helper')!;
+    assert.deepEqual([selReview.state, selReview.canCreate, selHelper.state, selHelper.canCreate], ['new', undefined, 'new', undefined]);
+
+    // Whole placement into Antigravity (holds skills & mcp, NOT agents): skill becomes create-eligible, agent stays not create-eligible.
+    await box.turn('let-in', 'antigravity-cli');
+    await put(join(box.kit, 'skills/fresh/SKILL.md'), skill('fresh'));
+    const afterAntigravity = (await box.view()).items?.kit?.lines ?? [];
+    const freshSkill = afterAntigravity.find(line => line.kind === 'skill' && line.key === 'fresh')!;
+    const helperAgent = afterAntigravity.find(line => line.kind === 'agent' && line.key === 'helper')!;
+    assert.deepEqual([freshSkill.state, freshSkill.canCreate], ['new', true]);
+    assert.deepEqual([helperAgent.state, helperAgent.canCreate], ['new', undefined]);
+
+    // Whole placement into Pi (holds agents too): newly added agent becomes create-eligible.
+    await box.turn('let-in', 'pi-cli');
+    await put(join(box.kit, 'agents/scout.md'), '---\nname: scout\ndescription: Scouts.\n---\nScout.\n');
+    const afterPiWhole = (await box.view()).items?.kit?.lines ?? [];
+    const scoutAgent = afterPiWhole.find(line => line.kind === 'agent' && line.key === 'scout')!;
+    assert.deepEqual([scoutAgent.state, scoutAgent.canCreate], ['new', true]);
+  } finally { await box.cleanup(); }
+});
