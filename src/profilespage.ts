@@ -735,7 +735,7 @@ function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: VisitSco
   return {
     focus: () => {
       if (!sameScope(scope)) return '';
-      const profile = openProfile()!, pin = profileState.changes, all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged);
+      const profile = openProfile()!, pin = profileState.changes, all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged, all);
       const changed = profile.id === now().changed?.id;
       const plan = planOf(profile, all, plugged);
       const pinnedIdsNow = pin && pin.home === scope.home && pin.profileId === scope.profileId
@@ -1034,7 +1034,7 @@ function countLinks(profile: Profile, plan: Plan, changed: boolean, groups: Retu
  * kinds and Found last; in Changes its groups.
  */
 function profileDetail(profile: Profile) {
-  const all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged);
+  const all = items(), plugged = plugins(), visiblePlugins = listedPlugins(profile, plugged, all);
   if (profileState.changes && (profileState.changes.profileId !== profile.id || profileState.changes.home !== state.home!.home)) profileState.changes = undefined;
   if (profileState.fromMenu && profileState.fromMenu !== profile.id) profileState.fromMenu = undefined;
   // The profile in use whose tools or ticks now differ is titled as every place names it: `Everyday · changed`.
@@ -1266,7 +1266,7 @@ function switchFromBar(event: MouseEvent, id: string, isInUse = false, apply = f
  * past it.
  */
 function menuChanges(profile: Profile, plan: Plan, all: LiveItem[], plugged: PluginLive[]) {
-  const byId = new Map<string, LiveItem | PluginLive>([...all, ...listedPlugins(profile, plugged)].map(item => [item.id, item]));
+  const byId = new Map<string, LiveItem | PluginLive>([...all, ...listedPlugins(profile, plugged, all)].map(item => [item.id, item]));
   const { stillMap } = plan.changes, place = (text: string) => h('span.tone-muted.pf-menu-change-place', {}, ` ${text}`);
   const groups = changeGroups(plan.changes).map(group => ({ ...group, items: plan.changes[group.key].flatMap(({ id }) => (byId.has(id) ? [byId.get(id)!] : [])) }));
   const names = groups.flatMap(group => group.items.map(item => item.name));

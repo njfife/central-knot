@@ -33913,6 +33913,161 @@ async function stillLoadsFlow() {
   if (shots) await b.shot('w23-08-switched-parity-860-light');
   await b.run(`window.centralKnot.setAppearance('system')`); await fullSize(b);
   await b.quit();
+
+  // Passive plugin twin of a Library agent (Copilot CLI doc-kit sql-reviewer beside personal agent:sql-reviewer):
+  // omitted from All, Changes, Still loads counts, status-bar menu and post-switch banners when unticked, while saved explicit ticks remain editable.
+  const twin = join(scratch, 'home-passive-twin'), twinData = join(scratch, 'passive-twin-data'), twinTools = join(scratch, 'tools-passive-twin');
+  const sqlAgent = '---\nname: sql-reviewer\ndescription: Reviews SQL migrations and schema changes.\n---\n\nReview SQL carefully for safety and index usage.\n';
+  for (const dir of ['.claude/agents', '.claude/skills', '.copilot', '.codex', '.pi/agent', '.config/opencode']) mkdirSync(join(twin, dir), { recursive: true });
+  writeFileSync(join(twin, '.claude/agents/sql-reviewer.md'), sqlAgent);
+  for (const name of ['keep', 'other', 'bench-runner']) skill(join(twin, '.claude/skills'), name, relSkill(name, `The ${name} skill.`));
+  const docCopilot = join(twin, '.copilot/installed-plugins/ck-test-market/doc-kit');
+  mkdirSync(join(docCopilot, 'agents'), { recursive: true });
+  writeFileSync(join(docCopilot, 'agents/sql-reviewer.md'), sqlAgent);
+  writeFileSync(join(twin, '.copilot/config.json'), JSON.stringify({ installedPlugins: [{ name: 'doc-kit', marketplace: 'ck-test-market', version: '1.0.0', cache_path: docCopilot, enabled: true }] }));
+  writeFileSync(join(twin, '.copilot/settings.json'), `${JSON.stringify({ extraKnownMarketplaces: { 'ck-test-market': { source: { source: 'git', url: market } } } }, null, 2)}\n`);
+  writeClaudeInstall(twin, 'ck-test-market', 'release-helper', '1.0.0', {
+    'skills/release-check/SKILL.md': relSkill('release-check', 'Verify release readiness.'),
+    'skills/changelog-check/SKILL.md': relSkill('changelog-check', 'Check changelog entries.'),
+    'skills/release-notes/SKILL.md': relSkill('release-notes', 'Draft release notes.'),
+  });
+  writeFileSync(join(twin, '.claude/plugins/known_marketplaces.json'), JSON.stringify({ 'ck-test-market': { source: { source: 'git', url: market } } }));
+  writeFileSync(join(twin, '.claude/settings.json'), `${JSON.stringify({ enabledPlugins: { 'release-helper@ck-test-market': true } }, null, 2)}\n`);
+  toolClis(twinTools);
+  mkdirSync(twinData, { recursive: true });
+  writeFileSync(join(twinData, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: twin }, closeExplained: true }));
+  const c = await launch(twinData, [], twinTools);
+  const cDone = async () => { for (let tries = 0; tries < 100 && await c.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await c.settle(); };
+  await c.click('#nav-overview');
+  await c.click('#setup-yes');
+  await cDone();
+  check('passive-twin setup syncs sql-reviewer to Claude Code, Codex, Pi and OpenCode while leaving Copilot CLI to doc-kit',
+    await until(() => ['.claude/agents/sql-reviewer.md', '.codex/agents/sql-reviewer.toml', '.pi/agent/skills/sql-reviewer.md', '.config/opencode/agents/sql-reviewer.md']
+      .every(path => existsSync(join(twin, path)))) && !existsSync(join(twin, '.copilot/agents/sql-reviewer.agent.md')), tree(twin));
+  await c.run(`window.centralKnot.applySkills([{ key: 'bench-runner', on: false, except: [] }], false, ${JSON.stringify(twin)})`);
+  const docAgentId = 'plugin:agent:doc-kit@ck-test-market/sql-reviewer';
+  const relTwinId = name => `plugin:skill:release-helper@ck-test-market/${name}`;
+  const twinProfilesPath = join(twin, '.central-knot/profiles.json');
+  writeFileSync(twinProfilesPath, `${JSON.stringify({
+    formatVersion: 3,
+    profiles: [
+      { id: 'everyday', name: 'Everyday', items: ['skill:keep', 'skill:other', 'agent:sql-reviewer', relTwinId('release-check'), relTwinId('changelog-check'), relTwinId('release-notes')], switchesPluginItems: true },
+      { id: 'focused', name: 'Focused coding', items: ['skill:keep', 'skill:bench-runner', relTwinId('release-check')], switchesPluginItems: true },
+      { id: 'explicit', name: 'Saved explicit', items: ['skill:keep', 'skill:other', 'agent:sql-reviewer', docAgentId], switchesPluginItems: true },
+    ],
+  }, null, 2)}\n`);
+  await c.click('#nav-profiles');
+  await c.click('#header-refresh'); await cDone();
+
+  // 1. Everyday (in use): 0 Still loads in header, single sql-reviewer row in All.
+  await until(() => c.exists('#profile-row-everyday'));
+  if (await c.run(`document.querySelector('#profile-row-everyday')?.getAttribute('aria-current') !== 'true'`)) {
+    await c.click('#profile-row-everyday'); await c.settle();
+  }
+  same('Everyday with ticked Library sql-reviewer and unticked passive doc-kit twin shows 0 Still loads and one sql-reviewer row in All', [
+    await c.text('.profile-row-a .profile-in-use'),
+    await c.exists('#profile-count-still'),
+    await c.exists('#profile-preview'),
+    await c.all('.pf-row[data-item]', 'e.dataset.item').then(list => list.filter(id => id.includes('sql-reviewer'))),
+  ], ['In use', false, false, ['agent:sql-reviewer']]);
+  await sizeTo(c, 860, 560);
+  await c.run(`window.centralKnot.setAppearance('light'); if (!document.body.classList.contains('rail')) document.getElementById('sidebar-toggle').click()`);
+  await c.settle();
+  if (shots) await c.shot('passive-twin-01-everyday-860-light');
+  await c.run(`window.centralKnot.setAppearance('dark')`);
+  await withSidebarOpen(c, 1316, 822, async () => {
+    await c.settle();
+    if (shots) await c.shot('passive-twin-02-everyday-1316-dark');
+  });
+
+  // 2. Focused coding: Changes + Still loads disclosed with single sql-reviewer row and Still loads 3 (not 4).
+  await fullSize(c);
+  await c.click('#profile-row-focused'); await c.settle();
+  same('Focused coding Changes shows Still loads 3 and one sql-reviewer row without duplicate kind suffix', [
+    await c.all('#profile-preview .section-jump-link'),
+    await c.all('.pf-changes .pf-row[data-item]', 'e.dataset.item').then(list => list.filter(id => id.includes('sql-reviewer'))),
+    await c.text('.pf-changes .pf-row[data-item="agent:sql-reviewer"] .pf-name-text'),
+  ], [['Turns on 1', 'Still loads 3', 'Turns off 1'], ['agent:sql-reviewer'], 'sql-reviewer']);
+  await c.click('#profile-count-still'); await c.settle();
+  await c.click(byId('pf-tools-agent:sql-reviewer')); await c.settle();
+  same('Focused coding Changes Still loads disclosure names off tools and Copilot CLI through doc-kit',
+    await c.all(`${byId('pf-row-details-agent:sql-reviewer')} .pf-details-line`, 'e.textContent'),
+    ['Off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (through doc-kit).']);
+  await sizeTo(c, 860, 560);
+  await c.run(`window.centralKnot.setAppearance('light'); if (!document.body.classList.contains('rail')) document.getElementById('sidebar-toggle').click()`);
+  await c.settle();
+  if (shots) await c.shot('passive-twin-03-focused-changes-860-light');
+  await c.run(`window.centralKnot.setAppearance('dark')`);
+  await withSidebarOpen(c, 1316, 822, async () => {
+    await c.settle();
+    if (shots) await c.shot('passive-twin-04-focused-changes-1316-dark');
+  });
+  await c.click('#profile-all-items'); await c.settle();
+  same('Focused coding All also omits the unticked passive plugin twin',
+    await c.all('.pf-row[data-item]', 'e.dataset.item').then(list => list.filter(id => id.includes('sql-reviewer'))),
+    ['agent:sql-reviewer']);
+  await c.click('#profile-changes'); await c.settle();
+
+  // 3. Status-bar menu drawer: Everyday In use (0 Still loads), Focused coding Still loads 3 with single sql-reviewer line.
+  await sizeTo(c, 860, 560);
+  await c.run(`window.centralKnot.setAppearance('light'); if (!document.body.classList.contains('rail')) document.getElementById('sidebar-toggle').click()`);
+  await c.settle();
+  await c.click('#status-profile'); await c.settle();
+  await c.click('#status-profile-more-focused'); await c.settle();
+  same('status-bar menu shows Everyday In use, Focused coding Still loads 3, and single sql-reviewer entry in drawer', [
+    await c.text('#status-profile-everyday .pf-menu-preview'),
+    await c.text('#status-profile-focused .pf-menu-preview'),
+    await c.run(menuLines('focused')),
+  ], ['In use', 'Turns on 1 · Still loads 3 · Turns off 1', {
+    'Turns on': ['bench-runner'],
+    'Still loads': ['sql-reviewer off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (through doc-kit)', 'changelog-check and release-notes in Claude Code, through release-helper'],
+    'Turns off': ['other'],
+  }]);
+  if (shots) await c.shot('passive-twin-05-status-menu-860-light');
+  await c.run(`window.centralKnot.setAppearance('dark')`);
+  await withSidebarOpen(c, 1316, 822, async () => {
+    await c.settle();
+    if (shots) await c.shot('passive-twin-06-status-menu-1316-dark');
+  });
+  await c.press('Escape'); await c.settle();
+
+  // 4. Switch to Focused coding and back to Everyday: settled banners and active headers agree (3 for Focused coding, 0 for Everyday).
+  await fullSize(c);
+  await c.click('#profile-switch'); await cDone();
+  same('Focused coding settled banner and active header agree on Still loads 3', [
+    (await c.text('.band-done') ?? '').includes('1 item turned on and 1 turned off; 3 still load (sql-reviewer in Copilot CLI, changelog-check in Claude Code, release-notes in Claude Code)'),
+    await c.text('#profile-count-still'),
+  ], [true, 'Still loads 3']);
+  await c.run(`window.centralKnot.setAppearance('dark')`);
+  await withSidebarOpen(c, 1316, 822, async () => {
+    await c.settle();
+    if (shots) await c.shot('passive-twin-07-focused-settled-1316-dark');
+  });
+  await fullSize(c);
+  await c.click('#profile-row-everyday'); await c.settle();
+  await c.click('#profile-switch'); await cDone();
+  const backBanner = await c.text('.band-done') ?? '';
+  same('switching back to Everyday reports 0 Still loads in settled banner and active header', [
+    backBanner.includes('Switched to Everyday: 2 items turned on and 1 turned off.') && !backBanner.includes('still load'),
+    await c.exists('#profile-count-still'),
+  ], [true, false]);
+
+  // 5. Saved explicit plugin tick stays visible and editable in All, and unticking it folds the passive twin away.
+  await c.click('#profile-row-explicit'); await c.settle();
+  if (await c.exists('#profile-all-items')) { await c.click('#profile-all-items'); await c.settle(); }
+  same('saved explicit plugin tick stays visible and checked in All', [
+    await c.exists(byId(`pf-${docAgentId}`)),
+    await c.run(`document.getElementById(${JSON.stringify(`pf-${docAgentId}`)})?.checked ?? false`),
+  ], [true, true]);
+  await c.click(byId(`pf-${docAgentId}`)); await cDone();
+  same('unticking the saved explicit plugin id removes it and folds the redundant passive twin away', [
+    await c.exists(byId(`pf-${docAgentId}`)),
+    jsonOrNothing(twinProfilesPath)?.profiles?.find(p => p.id === 'explicit')?.items?.includes(docAgentId) ?? true,
+  ], [false, false]);
+
+  await c.run(`window.centralKnot.setAppearance('system')`); await fullSize(c);
+  same('no page errors', c.pageErrors, []);
+  await c.quit();
 }
 
 async function sameNamePluginFlow() {

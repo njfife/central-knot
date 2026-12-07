@@ -5365,3 +5365,115 @@ test('W23 R1-3: opened contextual Still loads row in Changes discloses companion
     findById(rendered, `pf-tools-${checkId}`)!.click();
   } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
 });
+
+test('Passive plugin twin of a Library agent is hidden on Everyday (0 Still loads) and deduplicated in Focused coding Changes, All and status-bar menu while explicit ticks stay editable', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  let statusNode: FakeNode | undefined;
+  const drawStatus = () => { statusNode = profileStatus() as unknown as FakeNode; };
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; drawStatus(); });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+    const docAgentId = 'plugin:agent:doc-kit@ck-test-market/sql-reviewer';
+    const relId = (name: string) => `plugin:skill:release-helper@ck-test-market/${name}`;
+    const docInstall: InstalledPlugin = {
+      tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'ck-test-market', listed: true,
+      items: [{ kind: 'agent', name: 'sql-reviewer', description: 'Reviews SQL migrations.' }],
+    };
+    const relInstall: InstalledPlugin = {
+      tool: 'claude-cli', plugin: 'release-helper', marketName: 'ck-test-market', listed: true,
+      items: [
+        { kind: 'skill', name: 'release-check', description: 'Checks release.' },
+        { kind: 'skill', name: 'changelog-check', description: 'Checks changelog.' },
+        { kind: 'skill', name: 'release-notes', description: 'Drafts release notes.' },
+      ],
+    };
+    const kindBox = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
+    const home: HomeView = {
+      home: '/home-passive-twin-page', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({
+        keep: { ...newItem('keep', 'keep'), on: true },
+        'bench-runner': { ...newItem('bench-runner', 'bench-runner'), on: false },
+        other: { ...newItem('other', 'other'), on: true },
+      }),
+      mcp: kindBox({}),
+      agents: kindBox(
+        { 'sql-reviewer': { ...newItem('sql-reviewer', 'sql-reviewer'), on: true, applied: { 'claude-cli': 'h1', 'codex-cli': 'h1', 'pi-cli': 'h1', 'opencode-cli': 'h1' } } },
+        [{
+          key: 'sql-reviewer', name: 'sql-reviewer', description: 'Reviews SQL migrations.', on: true, except: [], cannot: {}, edited: [],
+          copies: { 'claude-cli': { folder: 'sql-reviewer', hash: 'h1' }, 'codex-cli': { folder: 'sql-reviewer', hash: 'h1' }, 'pi-cli': { folder: 'sql-reviewer', hash: 'h1' }, 'opencode-cli': { folder: 'sql-reviewer', hash: 'h1' } },
+          plugin: { 'copilot-cli': { plugin: 'doc-kit', marketplace: 'ck-test-market', name: 'sql-reviewer' } },
+        }],
+      ),
+      pluginItems: [relInstall, docInstall],
+      profiles: {
+        profiles: [
+          { id: 'everyday', name: 'Everyday', items: ['skill:keep', 'skill:other', 'agent:sql-reviewer', relId('release-check'), relId('changelog-check'), relId('release-notes')], switchesPluginItems: true },
+          { id: 'focused', name: 'Focused coding', items: ['skill:keep', 'skill:bench-runner', relId('release-check')], switchesPluginItems: true },
+          { id: 'ticked', name: 'Saved explicit', items: ['skill:keep', 'agent:sql-reviewer', docAgentId], switchesPluginItems: true },
+          { id: 'empty', name: 'Fresh', items: [], switchesPluginItems: true },
+        ],
+        plugins: [],
+      },
+    } as unknown as HomeView;
+    app.home = home;
+    app.page = 'profiles';
+
+    // 1. Everyday (in use): 0 Still loads in header, single sql-reviewer row in All, status-bar menu says In use without Still loads.
+    profileState.open = 'everyday';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    drawStatus();
+    assert.deepEqual([findById(rendered, 'profile-count-still'), findById(rendered, 'profile-preview'), !!rowOf('agent:sql-reviewer'), !!rowOf(docAgentId)],
+      [undefined, undefined, true, false]);
+    findById(statusNode, 'status-profile')!.click();
+    assert.equal(textOf(findNode(findById(statusNode, 'status-profile-everyday'), el => el.classList.contains('pf-menu-preview'))), 'In use');
+    assert.equal(textOf(findNode(findById(statusNode, 'status-profile-focused'), el => el.classList.contains('pf-menu-preview'))), 'Turns on 1 · Still loads 3 · Turns off 1');
+    // Expanding Focused coding in the status-bar menu shows sql-reviewer once with its off/still disclosure and no duplicate kind suffix.
+    findById(statusNode, 'status-profile-more-focused')!.click();
+    const drawer = findById(statusNode, 'status-profile-changes-focused')!;
+    const stillGroup = all(drawer, el => el.classList.contains('pf-menu-changes-group'))
+      .find(each => textOf(findNode(each, el => el.classList.contains('pf-menu-changes-head'))) === 'Still loads');
+    assert.deepEqual(all(stillGroup, el => el.classList.contains('pf-menu-changes-line')).map(textOf), [
+      'sql-reviewer off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (through doc-kit)',
+      'changelog-check and release-notes in Claude Code, through release-helper',
+    ]);
+    findById(statusNode, 'status-profile')!.click();
+
+    // 2. Focused coding: header links count Still loads 3; All omits the passive twin; Changes shows one sql-reviewer row (no duplicate "· agent") with disclosure.
+    profileState.open = 'focused';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([previewLinks(), findById(rendered, 'profile-all-items')?.attrs.title, !!rowOf(docAgentId)],
+      [['Turns on 1', 'Still loads 3', 'Turns off 1'], '4 Library items and 3 plugin items', false]);
+    findById(rendered, 'profile-changes')!.click();
+    const sqlRowsInChanges = all(rendered, el => el.classList.contains('pf-row') && textOf(el).includes('sql-reviewer'));
+    assert.deepEqual(sqlRowsInChanges.map(el => el.dataset?.item), ['agent:sql-reviewer']);
+    assert.equal(textOf(findNode(sqlRowsInChanges[0], el => el.classList.contains('pf-name-text'))), 'sql-reviewer');
+    findById(rendered, 'pf-tools-agent:sql-reviewer')!.click();
+    assert.deepEqual(all(findById(rendered, 'pf-row-details-agent:sql-reviewer')!, el => el.classList.contains('pf-details-line')).map(textOf),
+      ['Off in Claude Code, Codex, Pi and OpenCode; still in Copilot CLI (through doc-kit).']);
+    findById(rendered, 'pf-tools-agent:sql-reviewer')!.click();
+
+    // 3. Saved profile with explicit plugin tick keeps the row visible and editable (unticking removes docAgentId).
+    profileState.open = 'ticked';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    const savedBox = findById(rendered, `pf-${docAgentId}`) as unknown as { checked?: boolean; onchange?: (e: unknown) => void } | undefined;
+    assert.deepEqual([!!rowOf(docAgentId), savedBox?.checked], [true, true]);
+    savedProfiles = [];
+    savedBox!.onchange!({ target: { checked: false } });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.deepEqual(savedProfiles, [{ id: 'ticked', items: ['skill:keep', 'agent:sql-reviewer'] }]);
+
+    // 4. "Start from what's on now" on an empty profile ticks agent:sql-reviewer without adding the folded passive plugin twin.
+    profileState.open = 'empty';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    savedProfiles = [];
+    findById(rendered, 'profile-from-now')!.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const seeded = (savedProfiles[0] as { items: string[] }).items;
+    assert.deepEqual([seeded.includes('agent:sql-reviewer'), seeded.includes(docAgentId)], [true, false]);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
