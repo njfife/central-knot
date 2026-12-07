@@ -869,10 +869,10 @@ export function sentences(words: RowWords) {
   /**
    * The tag after an item's name when it isn't plainly on everywhere: where it stands, or the tools it is kept out of, and
    * (its tooltip) what that means. `tools`: the home's harnesses; `leftOut`: the installed tools left out (offPlace); `underOff`:
-   * row sits under the Off heading, so a kept Off tag drops the leading "in Central Knot" (offExtra).
+   * row sits under the Off heading, so a kept Off tag drops the leading "in Central Knot" (offExtra); `compact`: closed Library On rows with tool marks shorten partial counts to `in M of N tools` while keeping full tooltips.
    */
   function placeTag(row: LibraryRow, item: LibraryItem | undefined, tools: readonly string[],
-    leftOut: readonly string[] = [], underOff = false, open = false): { text: string; title: string; warn?: boolean } | undefined {
+    leftOut: readonly string[] = [], underOff = false, open = false, compact = false): { text: string; title: string; warn?: boolean } | undefined {
     const place = placeOf(item);
     const unseen = stillIn(row, item, [], tools);
     const through = onThrough(row, tools), own = ownNamed(row, item, tools, through);
@@ -926,7 +926,7 @@ export function sentences(words: RowWords) {
     // With an unread capable tool, never claim exhaustive "… only" or "in no tool"; name only confirmed-absent tools.
     const awayWords = !open && notIn.length ? `${plugin ? 'not in' : 'kept out of'} ${andList(notIn.map(toolName))}` : '';
     const where = claudeAndOpenCode ? 'On in Claude Code · also read by OpenCode'
-      : out.length ? [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · ')
+      : out.length ? (compact ? `in ${loading.length} of ${tools.length} tools` : [`in ${loading.length} of ${tools.length} tools`, ...keptOutLoading(loads), awayWords].filter(Boolean).join(' · '))
       : cannotMissing.length ? (unread || loading.length * 2 > tools.length ? (absent.length ? `not in ${andList(absent.map(toolName))}` : '') : !loading.length ? 'in no tool' : `${andList(loading.map(toolName))} only`) : '';
     const whereTitle = [...cannotMissing.map(tool => row.cannot![tool]!), claudeAndOpenCode || out.length ? keptOut : ''].filter(Boolean).join(' ');
     // A plugin copy turned off in a tool (whole plugin disabled or its own skill/item switch off): said apart from confirmed absence.

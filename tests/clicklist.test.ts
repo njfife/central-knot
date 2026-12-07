@@ -3260,6 +3260,50 @@ test('An added line’s Undo of twelve take-ins is one call to main and one band
   assert.deepEqual(asked[1], ['skills', ids.map(id => `gone-${id}`), '/home', true, 'added'], 'Restore sends the deletions that Undo made, and no other');
 });
 
+test('An added line’s Undo uses singular tool copy when undone take-ins came from one tool (including legacy fallback) and plural for multiple or unknown tools', async t => {
+  const runUndo = async (sub: typeof t, events: Record<string, unknown>[], undidIds: string[]) => {
+    historyRestoreWorld(sub, events, { beforeOn: { notes: true, standup: false }, afterOn: { notes: true, standup: false }, profiles: [], reply: {} });
+    app.page = 'settings';
+    app.dismissed.clear();
+    sub.mock.method(api, 'undoAdded', async () => ({
+      results: [], harnessWrites: undidIds.length, reloads: [],
+      undid: undidIds.map(id => ({ id, by: `gone-${id}` })), passed: [],
+    }));
+    await undoAdded('skills', new Map(events.map(ev => [String(ev.id), String(ev.item)])));
+    return app.outcome?.text;
+  };
+  await t.test('1 item from 1 tool uses singular', async sub => {
+    assert.equal(
+      await runUndo(sub, [{ id: 't1', kind: 'on', cause: 'sync-everything', of: 'skill', item: 'local-triage', key: 'local-triage', at: '2026-11-25T10:00:10.000Z', losers: [], foundIn: ['claude-cli'] }], ['t1']),
+      'local-triage is out of Central Knot again. The copies Central Knot put in other tools are gone; the tool it was found in keeps its own.',
+    );
+  });
+  await t.test('1 item from 2 tools uses plural', async sub => {
+    assert.equal(
+      await runUndo(sub, [{ id: 't2', kind: 'on', cause: 'sync-everything', of: 'skill', item: 'local-triage', key: 'local-triage', at: '2026-11-25T10:00:10.000Z', losers: [], foundIn: ['claude-cli', 'codex-cli'] }], ['t2']),
+      'local-triage is out of Central Knot again. The copies Central Knot put in other tools are gone; the tools it was found in keep theirs.',
+    );
+  });
+  await t.test('2 items from the same 1 tool (including legacy winner fallback) uses singular', async sub => {
+    assert.equal(
+      await runUndo(sub, [
+        { id: 't3', kind: 'on', cause: 'sync-everything', of: 'skill', item: 'alpha', key: 'alpha', at: '2026-11-25T10:00:10.000Z', losers: [], foundIn: ['claude-cli'] },
+        { id: 't4', kind: 'on', cause: 'sync-everything', of: 'skill', item: 'beta', key: 'beta', at: '2026-11-25T10:00:11.000Z', losers: [], winner: { tool: 'claude-cli', hash: 'h1' } },
+      ], ['t3', 't4']),
+      'alpha and beta are out of Central Knot again. The copies Central Knot put in other tools are gone; the tool they were found in keeps its own.',
+    );
+  });
+  await t.test('2 items with one missing provenance falls back to plural', async sub => {
+    assert.equal(
+      await runUndo(sub, [
+        { id: 't5', kind: 'on', cause: 'sync-everything', of: 'skill', item: 'alpha', key: 'alpha', at: '2026-11-25T10:00:10.000Z', losers: [], foundIn: ['claude-cli'] },
+        { id: 't6', kind: 'on', cause: 'sync-everything', of: 'skill', item: 'beta', key: 'beta', at: '2026-11-25T10:00:11.000Z', losers: [] },
+      ], ['t5', 't6']),
+      'alpha and beta are out of Central Knot again. The copies Central Knot put in other tools are gone; the tools they were found in keep theirs.',
+    );
+  });
+});
+
 test('The taken-out list’s Add is the Library row’s own Add, said in Settings’ band; refused where its copies came to differ since the page was drawn', async t => {
   start();
   homeWith(t, [{ kind: 'skills', key: 'notes' }]);

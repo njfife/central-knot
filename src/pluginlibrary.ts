@@ -843,7 +843,7 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
       const answer = background === 'nothing' && clicked.get(key) === 'update' ? 'update' : background;
       if (answer === 'update' || answer === 'drop' || (answer === 'make' && canCreate)) ready = true;
       if (background === 'update' || background === 'drop' || (background === 'make' && canCreate)) due = true;
-      lines.push(lineOf(kind, key, name, item, answer, there && 'unreadable' in there ? there.unreadable : undefined));
+      lines.push(lineOf(kind, key, name, item, answer, there && 'unreadable' in there ? there.unreadable : undefined, canCreate));
     }
     for (const item of Object.values(items)) {
       if (answers.has(item.key) || item.deleted) continue;
@@ -875,7 +875,7 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
   const clashes: PluginItemClash[] = [...wanted.flatMap(tool => (toolOuts.get(tool) ?? [])
     .flatMap(({ key, name, kind, out }): PluginItemClash[] => (out === 'own' || out === 'shared' ? [{ tool, kind, key, name, clash: out }] : []))), ...nativeOwnClashes];
   // A name of his is said apart, under each tool's box (`yours`, below), so not among these.
-  const away = reads && !lines.some(line => line.state === 'new' && allowsNewItems(entry, tools, line.kind)) ? wanted.filter(tool => !on[tool]).flatMap(tool => {
+  const away = reads && !lines.some(line => line.state === 'new' && line.canCreate) ? wanted.filter(tool => !on[tool]).flatMap(tool => {
     const why = (toolOuts.get(tool) ?? []).filter(({ out }) => out !== 'yours');
     const tickHelps = why.some(({ out }) => out === 'kept' || out === 'off' || out === 'deleted');
     const plain = why.filter(({ out }) => out !== 'own' && out !== 'shared');
@@ -902,11 +902,11 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
 
 /** A name not brought in, as its line says why: his own item of that name, another source's, or his of the same content (a run's report). */
 const YOURS = 'you keep your own', ANOTHER = 'another source has it', SAME = 'the same as yours, so yours stays.';
-/** One name's line in "Its items", from the table's answer for it (library.ts SourceAnswer). */
-function lineOf(kind: SourceKind, key: string, name: string, item: LibraryItem | undefined, answer: string, unreadable?: string): PluginItemLine {
+/** One name's line in "Its items", from the table's answer for it (library.ts SourceAnswer); `canCreate` records whether Update can add a `make` item to the Library. */
+function lineOf(kind: SourceKind, key: string, name: string, item: LibraryItem | undefined, answer: string, unreadable?: string, canCreate = false): PluginItemLine {
   const base = { kind: kind.kind.kind, key, name };
   if (unreadable) return { ...base, state: 'not-brought', why: unreadable };
-  if (answer === 'make') return { ...base, state: 'new' };
+  if (answer === 'make') return { ...base, state: 'new', ...(canCreate ? { canCreate: true as const } : {}) };
   if (answer === 'deleted') return { ...base, state: 'deleted' };
   if (answer === 'differs' || answer === 'another') return { ...base, state: 'not-brought', why: answer === 'another' ? ANOTHER : YOURS };
   if (answer === 'alike') return { ...base, state: 'alike' };

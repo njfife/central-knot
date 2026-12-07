@@ -7,6 +7,7 @@
 import { acting, passFocus, rerender, state as app } from './app.ts';
 import { button, closeButton, h, icon, infoCardId, infoMark, toggle, whyOff, type Child } from './dom.ts';
 import { markdown } from './markdown.ts';
+import { plural } from './model.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
 import { findInstalledPlugin } from './plugincell.ts';
 import { installedPartKey, prepareTakeApart, stoppedPartsWords, takeApartAskLines, takeApartConfirm, takeApartPlan, type LineFacts, type SiblingFacts, type TakeApartPlan } from './pluginline.ts';
@@ -245,13 +246,16 @@ export const itemsThere = (mark: ToolMark, tool: HarnessId) => mark === 'items' 
  * `notes`: what else the page has to say of that tool (pluginpage.ts wholeCell, which passes the `verdict` it read).
  */
 export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: PluginView, tool: HarnessId, marketIndex: number, offered: string | undefined, notes?: string,
-  verdict = boxVerdict(view, entry, plugin, tool, offered)) {
+  verdict = boxVerdict(view, entry, plugin, tool, offered), standaloneOn = 0) {
   const id = `pbox-${marketIndex}-${plugin.name}-${tool}`;
   const { mark, words, box, off } = verdict;
-  const label = `${box.held ? words : `${words} ${off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)}`}${notes ? ` ${notes}` : ''}`;
   // Ticked with its items in full only where each is on there or the same as his (pluginstatus.ts itemsAllIn); else a dash, mixed.
-  const items = itemsThere(mark, tool), some = items && !itemsAllIn(entry, plugin.name, tool);
-  const { look, glyph } = boxLook(!(box.ticked || box.held || mark === 'kept-off') ? 'unticked' : some ? 'some' : 'ticked', items ? 'items' : mark);
+  // An uninstalled native tool with verified On standalone items renders presentation-only mixed while keeping box.ticked false (clicking still sends let-in).
+  const items = itemsThere(mark, tool), standaloneMixed = standaloneOn > 0 && !(box.ticked || box.held || mark === 'kept-off');
+  const some = (items && !itemsAllIn(entry, plugin.name, tool)) || standaloneMixed;
+  const aloneLead = standaloneMixed ? `${plural(standaloneOn, 'item')} ${standaloneOn === 1 ? 'is' : 'are'} placed alone here.` : '';
+  const label = `${box.held ? words : [words, aloneLead, off ?? boxDoes(view, entry, plugin.name, tool, mark, box.ticked)].filter(Boolean).join(' ')}${notes ? ` ${notes}` : ''}`;
+  const { look, glyph } = boxLook(some ? 'some' : !(box.ticked || box.held || mark === 'kept-off') ? 'unticked' : 'ticked', items ? 'items' : mark);
   return workingCell(entry, plugin, tool, id) ?? waitingCell(entry, plugin, tool, id) ?? h('div.ov-cell', { role: 'cell' }, h(`button.cell-button.cell-box.${look}`, { type: 'button', id, role: 'checkbox', 'aria-checked': some ? 'mixed' : String(box.ticked),
     'aria-label': label, title: label, 'data-state': mark, disabled: !!off || pluginBusy(entry.source, plugin.name),
     onclick: () => { if (!off) turnPlugin(entry, plugin.name, box.ticked ? 'keep-out' : 'let-in', tool); } }, glyph()));

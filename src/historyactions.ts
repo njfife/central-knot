@@ -675,14 +675,17 @@ const passedWords = (why: AddedPassed, putBack: boolean) => ({ changed: 'changed
  * What an added line's or bulk choice's Undo did (`putBack` false: what went and what stayed), or its Restore (the items back);
  * then each item it passed over, by why, also when it did nothing or when every undone item had a write that failed (`partial`).
  */
-export function undoneAddedWords(done: readonly string[], passed: readonly { item: string; why: AddedPassed }[], putBack: boolean, mode: BatchUndo = 'added', listedBelow = false, partial = false, pluginSwitched = false): string {
+export function undoneAddedWords(done: readonly string[], passed: readonly { item: string; why: AddedPassed }[], putBack: boolean, mode: BatchUndo = 'added', listedBelow = false, partial = false, pluginSwitched = false, foundTools?: number): string {
   const whys = [...new Set(passed.map(entry => entry.why))].map(why => `${andList(passed.filter(entry => entry.why === why).map(entry => entry.item))} (${passedWords(why, putBack)})`);
   const not = putBack ? 'restored' : 'taken back';
   if (!done.length) return partial ? `${putBack ? 'Could not write every tool’s copy.' : 'Could not put every tool’s copy back.'}${!putBack && pluginSwitched ? PLUGIN_SWITCHES_STAY : ''}${whys.length ? ` Not ${not}: ${andList(whys)}.` : ''}`
     : `Nothing was ${not}${whys.length ? `: ${andList(whys)}` : ''}.`;
   const one = done.length === 1;
+  const kept = foundTools === 1
+    ? `the tool ${one ? 'it was' : 'they were'} found in keeps its own`
+    : `the tools ${one ? 'it was' : 'they were'} found in keep theirs`;
   const lead = putBack ? `${andList([...done])} ${one ? 'is' : 'are'} back in Central Knot.`
     : mode === 'chosen' ? choiceUndoWords(done, false, listedBelow, pluginSwitched)
-    : `${andList([...done])} ${one ? 'is' : 'are'} out of Central Knot again. The copies Central Knot put in other tools are gone; the tools ${one ? 'it was' : 'they were'} found in keep theirs.`;
+    : `${andList([...done])} ${one ? 'is' : 'are'} out of Central Knot again. The copies Central Knot put in other tools are gone; ${kept}.`;
   return `${lead}${whys.length ? ` Not ${not}: ${andList(whys)}.` : ''}`;
 }

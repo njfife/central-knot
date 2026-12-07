@@ -202,7 +202,7 @@ function wholeCell(ctx: PageCtx, pageKey: string, tool: HarnessId, components?: 
   // At a wide window no cell shows its tool's name (the head does, hidden from screen readers): Uninstall… names it.
   uninstall?.setAttribute('aria-label', `Uninstall from ${names[tool]}…`);
   return {
-    cell: h('div.skill-switch.plugin-whole-cell', { 'data-tool': tool, 'data-tool-label': names[tool] }, toolBox(view, entry, plugin, tool, marketIndex, compareTo, off ? undefined : notes, verdict), fact,
+    cell: h('div.skill-switch.plugin-whole-cell', { 'data-tool': tool, 'data-tool-label': names[tool] }, toolBox(view, entry, plugin, tool, marketIndex, compareTo, off ? undefined : notes, verdict, standaloneOnCount(view, entry, plugin.name, tool)), fact,
       // While its question is open, a hidden Uninstall… keeps the row's height.
       uninstall ?? (question ? h('span.plugin-uninstall.plugin-uninstall-slot', { 'aria-hidden': 'true' }, 'Uninstall…') : null)),
     why: off && notes ? toolSaid(tool, notes) : undefined,
@@ -355,6 +355,20 @@ function ownedStandalone(view: PluginsView, entry: MarketplaceView, plugin: stri
   return { ...now, row, cell: holds(tool, ref.kind) ? toolSwitch(row, now.item, tool) : 'kind' as const };
 }
 
+/** Count of verified owned standalone items currently On in an uninstalled native tool (presentation-only mixed state for its top box). */
+function standaloneOnCount(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId): number {
+  const ids = entry.switches?.[plugin]?.entry?.alone?.[tool];
+  if (!ids?.length || !takesPlugins(tool) || installed(entry, plugin, tool) || nativeWholeBlock(view, entry, plugin, tool)) return 0;
+  let count = 0;
+  for (const id of ids) {
+    const at = id.indexOf(':'), kind = at > 0 ? id.slice(0, at) : '', key = at > 0 ? id.slice(at + 1) : '';
+    if (kind !== 'skill' && kind !== 'agent' && kind !== 'mcp') continue;
+    const owned = ownedStandalone(view, entry, plugin, { kind, key }, tool);
+    if (owned && owned.item.on && owned.cell === 'switch' && !switchDrawn(owned.row, owned.item, tool).out) count++;
+  }
+  return count;
+}
+
 /** Verified structured direct local-copy clash for an owned standalone native item (On elsewhere, kept out here, direct copy in this tool). */
 const hasNativeOwnClash = (entry: MarketplaceView, plugin: string, tool: HarnessId, ref: Pick<PluginItemLine, 'kind' | 'key'>, row: ItemRow, item: LibraryItem) =>
   hasOwnClash(entry, plugin, tool, ref) && harnessIs(row, item, tool) === 'own-copy' && !row.anotherWay?.[tool] && !row.unseen?.[tool]
@@ -497,7 +511,8 @@ function itemLineState(line: PluginItemLine, hasCells: boolean, tools: HarnessId
   const where = hasCells ? '' : line.on === false ? 'Off' : out.length ? `Not in ${andList(out)}` : '';
   const said = {
     linked: where, update: libraryWaits ? '' : 'An update is ready', going: 'No longer in the plugin',
-    new: 'New in the plugin', removed: 'Removed by the plugin’s update, so it is off. Turning it on keeps it as yours',
+    new: itemsUpdate && !libraryWaits && line.canCreate ? 'Update adds it to the Library' : '',
+    removed: 'Removed by the plugin’s update, so it is off. Turning it on keeps it as yours',
     deleted: `Deleted here: ${itemsUpdate ? 'Update or a tick brings it back' : 'tick to bring it back'}`, 'not-brought': `Not brought in: ${line.why ?? ''}`,
     alike: 'Yours, the same as the plugin’s: its switch leaves yours as it is',
   }[line.state];
@@ -505,7 +520,7 @@ function itemLineState(line: PluginItemLine, hasCells: boolean, tools: HarnessId
   return [does ? `${said}: ${does}` : said, line.state === 'update' ? where : ''].filter(Boolean).join(' · ');
 }
 /** What the page's Update does to a line waiting for it (itemLineState), where that Update reads the plugin's items. */
-const UPDATE_DOES = { update: 'Update brings it in', new: 'Update brings it in', going: 'Update turns it off' };
+const UPDATE_DOES = { update: 'Update brings it in', going: 'Update turns it off' };
 /** Whether the page's Update reads the plugin's items (an update-items op): what it does to a waiting Library line. */
 const readsItems = (updates: PluginOp[]) => updateReach(updates).items;
 

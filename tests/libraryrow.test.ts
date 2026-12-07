@@ -1395,3 +1395,37 @@ test('drawsLibrarySwitch is exported from libraryrow.ts and encodes one shared s
   assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'b' }, { cannot: { 'codex-cli': 'No.' } }, onItem), onItem, 'codex-cli'), false, 'cannot hides switch');
   assert.equal(drawsLibrarySwitch(row({ 'claude-cli': 'b' }, { switchedOff: ['codex-cli'] }, onItem), onItem, 'codex-cli'), false, 'switched-off hides switch');
 });
+
+test('placeTag compact mode shortens partial On rows to in M of N tools while keeping full tooltip, strict Claude/OpenCode wording, and off/warn suffixes', () => {
+  const skills = sentences(libraryWords.skills);
+  const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
+  // Taken-apart sibling: Claude Code + OpenCode reader, plugin holds Copilot CLI & Codex (not in item.except).
+  const takenApartItem = item({ on: true, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'claude-cli': 'b' } });
+  const takenApartRow: LibraryRow = {
+    key: 'changelog-check', name: 'changelog-check', hashes: { 'claude-cli': 'b' },
+    fromSource: { link: 'plugin:release-helper@ck-test-market' },
+    getsWithPlugin: ['copilot-cli', 'codex-cli'],
+    cannot: { 'copilot-cli': 'Copilot CLI gets it with release-helper.', 'codex-cli': 'Codex gets it with release-helper.' },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': { folder: 'changelog-check', name: 'changelog-check', skillFile: '~/.claude/skills/changelog-check/SKILL.md', switchedOff: false, in: 'claude-cli' } },
+  };
+  const compact = skills.placeTag(takenApartRow, takenApartItem, six, [], false, false, true)!;
+  assert.equal(compact.text, 'in 2 of 6 tools');
+  assert.match(compact.title, /Not in Copilot CLI, Codex, Pi and Antigravity\./);
+  assert.match(compact.title, /OpenCode reads Claude Code’s copy\./);
+  // Default (non-compact) remains unchanged.
+  assert.equal(skills.placeTag(takenApartRow, takenApartItem, six)!.text, 'in 2 of 6 tools · OpenCode has it another way · not in Copilot CLI, Codex, Pi and Antigravity');
+  // Strict Claude + OpenCode qualification keeps its dedicated wording even in compact mode.
+  const strictItem = item({ on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'claude-cli': 'b' } });
+  const strictRow: LibraryRow = {
+    key: 'bench-runner', name: 'bench-runner', hashes: { 'claude-cli': 'b' },
+    anotherWay: { 'opencode-cli': 'OpenCode reads Claude Code’s copy, in Claude Code’s skills folder.' },
+    readsFrom: { 'opencode-cli': 'claude-cli' },
+    loads: { 'opencode-cli': { folder: 'bench-runner', name: 'bench-runner', skillFile: '~/.claude/skills/bench-runner/SKILL.md', switchedOff: false, in: 'claude-cli' } },
+  };
+  assert.equal(skills.placeTag(strictRow, strictItem, six, [], false, false, true)!.text, 'On in Claude Code · also read by OpenCode');
+  // Meaningful suffixes (pluginOff, switchedOff) and found warnings survive compact mode.
+  assert.equal(skills.placeTag({ ...takenApartRow, switchedOff: ['antigravity-cli'] }, takenApartItem, six, [], false, false, true)!.text, 'in 2 of 6 tools · switched off in Antigravity');
+  assert.equal(skills.placeTag({ key: 'bad', hashes: {} }, undefined, six, [], false, false, true)!.warn, true);
+});
