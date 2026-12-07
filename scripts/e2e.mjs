@@ -33833,6 +33833,7 @@ async function stillLoadsFlow() {
         await b.press('Escape');
       }
       if (label === 'long selected' && !rail) {
+        if (shots) await b.shot('w23-09-narrow-header-long-selected-860-light');
         // Rename and Delete confirmation wrap cleanly without colliding with picker / + New profile at 860×560 sidebar open.
         for (const [mode, menuId, checkId] of [['Rename', '#profile-rename', '#profile-name'], ['Delete', '#profile-delete', '#profile-delete-confirm']]) {
           await b.click('#profile-more'); await b.settle();
@@ -33892,12 +33893,12 @@ async function stillLoadsFlow() {
     same('W23 Changes Still loads disclosure: acted row shows offIn, contextual row shows text and stays muted, other Changes rows have no ›',
       [triageOpen, checkOpen, contextMuted, otherHasOpener],
       [['Off in Copilot CLI, Codex, Pi, OpenCode and Antigravity; still in Claude Code (through issue-tracker).'],
-        ['changelog-check stays on in Claude Code through release-helper.'], true, false]);
+        ['changelog-check stays on in Claude Code through release-helper, with release-check.'], true, false]);
     await b.click(byId(`pf-tools-${checkId}`)); await b.settle();
     // Switch and confirm banner + active header agree on Still loads 3.
     await b.click('#profile-switch'); await bDone();
     same('W23 post-switch banner and active header agree on Still loads 3',
-      [(await b.text('.band-done') ?? '').includes('3 still load (triage in Claude Code, changelog-check in Claude Code, release-notes in Claude Code)'), await b.text('#profile-count-still')],
+      [(await b.text('.band-done') ?? '').includes('3 still load (triage, changelog-check and release-notes in Claude Code)'), await b.text('#profile-count-still')],
       [true, 'Still loads 3']);
     if (shots) await b.shot('w23-07-switched-parity-1316-dark');
   });

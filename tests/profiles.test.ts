@@ -2035,7 +2035,7 @@ test('An MCP server and an agent of his that the plugin brings alike in Claude C
     // No tracker / No reviewer leave kit's triage unticked while kit stays on in Claude Code, so both count 2 still load before and after.
     const two = 'Switching turns 1 item off where Central Knot writes it; 2 still load through a plugin, in Claude Code';
     assert.deepEqual([await preview('No tracker'), await preview('No reviewer'), await preview('Bare')], [two, two, 'Switching turns 5 items off. Turns 1 plugin off in Claude Code']);
-    assert.equal(await result(servers), '1 item turned off where Central Knot writes it; 2 still load (tracker in Claude Code, triage in Claude Code)');
+    assert.equal(await result(servers), '1 item turned off where Central Knot writes it; 2 still load (tracker and triage in Claude Code)');
   } finally { await box.cleanup(); }
 });
 
@@ -4356,4 +4356,39 @@ test('W23 unified Still loads: Changes, menu, settled banner and active header a
 
   // Wholly failed switch (empty entry) with contextual residual returns '' (never invents turns).
   assert.equal(switchDid({ toId: focusedRel.id, toName: focusedRel.name, on: [], off: [], plugins: [] }, settledHome), '');
+});
+
+test('W23 R1-1: switchPreview keeps action summary when all listed rows are contextual', () => {
+  const keepOn: LiveItem = { id: 'skill:keep', kind: 'skill', key: 'keep', name: 'keep', on: true, except: [] };
+  const staleOff: LiveItem = { id: 'skill:stale', kind: 'skill', key: 'stale', name: 'stale', on: false, except: [],
+    loadsElsewhere: [{ tool: 'codex-cli', way: 'shared' }] };
+  // Whole-plugin-only + contextual Still loads keeps the whole-plugin action beside Still loads 1.
+  const wholeOnlyHome = docsHome([{ tool: 'claude-cli', plugin: 'tracker', marketName: 'team-tools', listed: true,
+    items: [{ kind: 'mcp', name: 's', description: '' }], serversOff: ['s'] }], [], [['skill', 'keep', true], ['skill', 'stale', false]]);
+  const wholePreview = switchPreview(profile('Mine', ['skill:keep']), [keepOn, staleOff], pluginLive(wholeOnlyHome));
+  assert.deepEqual([wholePreview.line, wholePreview.menu, wholePreview.action],
+    ['Switching turns 1 plugin off · Still loads 1', 'Switching turns 1 plugin off in Claude Code · Still loads 1', 'Switching turns 1 plugin off']);
+
+  // Legacy same-name Copilot CLI server + contextual Still loads keeps "Switching turns 1 plugin item on" beside Still loads 1.
+  const issuesPart = { kind: 'mcp' as const, name: 'issues', description: '' };
+  const copilotMine = { ...row('issues'), copies: { 'copilot-cli': { folder: 'issues' } } } as unknown as LibraryFacts;
+  const legacyHome = docsHome([docsIn('copilot-cli', { items: [issuesPart], serversOff: ['issues'] })], [], [['mcp', 'issues', true], ['skill', 'stale', false]], [copilotMine]);
+  const legacyLive: LiveItem[] = [...homeItems(legacyHome).filter(item => item.id !== 'skill:stale'), staleOff];
+  const legacyPreview = switchPreview(profile('Legacy', ['mcp:issues'], false), legacyLive, pluginLive(legacyHome));
+  assert.deepEqual([legacyPreview.line, legacyPreview.action, legacyPreview.menu === legacyPreview.card, legacyPreview.forecast],
+    ['Switching turns 1 plugin item on · Still loads 1', 'Switching turns 1 plugin item on', true,
+      'Switching turns 1 plugin item on · Still loads stale. Plugin items stay as they are, except the plugin’s “issues” turns on in Copilot CLI (same name as yours).']);
+});
+
+test('W23 R1-4: stillNamed shares identical tool suffixes across 2–3 items while preserving distinct tools', () => {
+  const none = { on: 0, off: 0 };
+  const claude = (name: string) => ({ id: `skill:${name}`, name, tools: ['claude-cli'] as HarnessId[] });
+  assert.equal(switchDidWords({ on: [{ id: 'skill:x' }], off: [] }, none, [claude('triage'), claude('changelog-check'), claude('release-notes')]),
+    '1 item turned on; 3 still load (triage, changelog-check and release-notes in Claude Code)');
+  assert.equal(switchDidWords({ on: [{ id: 'skill:x' }], off: [] }, none,
+    [{ id: 'skill:a', name: 'a', tools: ['codex-cli', 'claude-cli'] }, { id: 'skill:b', name: 'b', tools: ['claude-cli', 'codex-cli'] }]),
+  '1 item turned on; 2 still load (a and b in Claude Code and Codex)');
+  assert.equal(switchDidWords({ on: [{ id: 'skill:x' }], off: [] }, none,
+    [claude('a'), { id: 'skill:b', name: 'b', tools: ['codex-cli'] }]),
+  '1 item turned on; 2 still load (a in Claude Code, b in Codex)');
 });

@@ -915,9 +915,14 @@ function withStill(
 /** Each plugin's item a switch turns, or turned, on in some tools (`up`) and off in others (`down`): "; issues turns on in Copilot CLI and off in Codex". */
 const bothSaid = (both: readonly { name: string; up: readonly HarnessId[]; down: readonly HarnessId[] }[], tense: 'will' | 'did') =>
   both.map(each => `; ${each.name} ${tense === 'will' ? 'turns' : 'turned'} on in ${whereTools(each.up)} and off in ${whereTools(each.down)}`).join('');
-/** What a switch's result says of those it turned off that still load: one to three by name and tools, "(sql-reviewer in Copilot CLI, triage in Claude Code)", more by where (keptPlace); `lead` in place of the count ("they"). */
-const stillNamed = (still: readonly StillAfter[], lead: string) => `${lead} still ${still.length === 1 ? 'loads' : 'load'} ${still.length <= 3
-  ? `(${still.map(each => `${each.name} in ${whereTools(each.tools)}`).join(', ')})` : keptPlace(still)}`;
+/** What a switch's result says of those it turned off that still load: one to three by name and tools (sharing the tool suffix once when 2–3 load in the exact same tools), more by where (keptPlace); `lead` in place of the count ("they"). */
+const stillNamed = (still: readonly StillAfter[], lead: string) => {
+  const shared = still.length > 1 && still.length <= 3 && still.every(each => sameTools(each.tools, still[0]!.tools));
+  const detail = still.length > 3 ? keptPlace(still)
+    : shared ? `(${andList(still.map(each => each.name))} in ${whereTools(still[0]!.tools)})`
+      : `(${still.map(each => `${each.name} in ${whereTools(each.tools)}`).join(', ')})`;
+  return `${lead} still ${still.length === 1 ? 'loads' : 'load'} ${detail}`;
+};
 
 /** One item a switch turned off that a tool still loads, read from the view after it (switchDid): its id, name, those tools and where it went off and still loads (`offIn`: offInWords). */
 export interface StillAfter { id: string; name: string; tools: HarnessId[]; offIn?: string }
@@ -1163,7 +1168,7 @@ const stillLoads = ({ own, plug }: KeptEntries) => new Map<string, StillLoads>([
  * menu (`menu`), native profile menus (`card`), and the status bar menu's Apply to my tools row alone (`forecast`, where it says more
  * than `menu`) say for `profile`.
  */
-export interface PreviewWords { line: string; menu: string; card: string; tip?: string; forecast?: string }
+export interface PreviewWords { line: string; menu: string; card: string; tip?: string; forecast?: string; action?: string }
 
 /**
  * What the Profiles page's header, a profile's row in the status bar's menu, the native profile menus and Apply to my tools' row
@@ -1200,15 +1205,20 @@ export function switchPreview(profile: Profile, live: LiveItem[], plugins: Plugi
   const onlyWhole = [wholeCount.on && `${plural(wholeCount.on, 'plugin')} on`, wholeCount.off && `${plural(wholeCount.off, 'plugin')} off`].filter(Boolean);
   const unlisted = [counted.on.length && `${plural(counted.on.length, 'plugin item')} on`, counted.off.length && `${plural(counted.off.length, 'plugin item')} off`].filter(Boolean);
   const wholeClause = `${onlyWhole.join(', ')} in Claude Code`, stays = !profile.switchesPluginItems && plugs.length > 0;
-  const line = groups.length ? groups.map(group => `${group.head} ${group.count}`).join(' · ') : `${verb} turns ${(onlyWhole.length ? onlyWhole : unlisted).join(', ')}`;
+  const groupsLine = groups.map(group => `${group.head} ${group.count}`).join(' · ');
+  const onlyContext = groups.length === 1 && groups[0]!.key === 'still' && listed.still.every(change => change.context);
+  const action = onlyContext && (onlyWhole.length || unlisted.length) ? `${verb} turns ${(onlyWhole.length ? onlyWhole : unlisted).join(', ')}` : undefined;
+  const line = action ? `${action} · ${groupsLine}` : groups.length ? groupsLine : `${verb} turns ${(onlyWhole.length ? onlyWhole : unlisted).join(', ')}`;
   const mixed = plugs.some(turn => plugUp(turn) && turn.off.length > 0);
-  const menu = stays || mixed ? card : !onlyWhole.length ? line : groups.length ? `${line} · ${wholeClause}` : `${verb} turns ${wholeClause}`;
+  const menu = stays || mixed ? card : !onlyWhole.length ? line
+    : action ? `${verb} turns ${wholeClause} · ${groupsLine}`
+      : groups.length ? `${groupsLine} · ${wholeClause}` : `${verb} turns ${wholeClause}`;
   const names = new Map([...live, ...plugins].map(item => [item.id, item.name]));
   const forecast = !mixed && groups.length && listedChangeCount(listed) <= 4
-    ? `${[...groups.map(group => `${group.head} ${andList(listed[group.key].map(change => names.get(change.id)!))}`), ...(onlyWhole.length ? [wholeClause] : [])].join(' · ')}${stays ? keep : ''}` : undefined;
+    ? `${[...(action && !onlyWhole.length ? [action] : []), ...groups.map(group => `${group.head} ${andList(listed[group.key].map(change => names.get(change.id)!))}`), ...(onlyWhole.length ? [wholeClause] : [])].join(' · ')}${stays ? keep : ''}` : undefined;
   const tip = [changeWords({ on: [], off: [] }, wholeCount, 'will'), keep.replace(/^\.\s*/, '')].filter(Boolean)
     .map(part => `${part.charAt(0).toUpperCase()}${part.slice(1).replace(/\.$/, '')}.`).join(' ');
-  return { line, menu, card, ...(tip ? { tip } : {}), ...(forecast && forecast !== menu ? { forecast } : {}) };
+  return { line, menu, card, ...(tip ? { tip } : {}), ...(forecast && forecast !== menu ? { forecast } : {}), ...(action ? { action } : {}) };
 }
 
 /** How many plugins a switch turns on and off whole in Claude Code: before it, those wholeTurns finds (`installs`); after it, its entry's `wholeSteps` (`steps`). */

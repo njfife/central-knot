@@ -350,8 +350,9 @@ function stillLine(profile: Profile, item: LiveItem | PluginLive, included: bool
   }
   return `${still.text}.`;
 }
-/** Sentence disclosed inside an opened Changes Still loads row: off tools + keeping tools (`offIn`), falling back to `text` when nothing turns off. */
-const stillDetailsLine = (still: StillLoads) => (still.offIn ? `${still.offIn.charAt(0).toUpperCase()}${still.offIn.slice(1)}.` : `${still.text}.`);
+/** Sentence disclosed inside an opened Changes Still loads row: off tools + keeping tools (`offIn`), falling back to `stillLine` (including Claude Code companion sibling) when nothing turns off. */
+const stillDetailsLine = (profile: Profile, item: LiveItem | PluginLive, included: boolean, plan: Plan, still: StillLoads) =>
+  (still.offIn ? `${still.offIn.charAt(0).toUpperCase()}${still.offIn.slice(1)}.` : stillLine(profile, item, included, plan) ?? `${still.text}.`);
 /** A row's cell (rowStateCell) as drawn: muted for a tools-only change or context-only Still loads row, the ink's own weight for what moves, hidden while empty. */
 function stateCell(cell: ReturnType<typeof rowStateCell>, plan: Plan, item: LiveItem | PluginLive, inTail: boolean) {
   const { change, said, full, title, empty } = cell, retool = !!change && plan.changes.retooled.includes(change);
@@ -381,7 +382,7 @@ function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HT
     hasOpener ? h('span.pf-tail', { role: 'cell' }, stateCell(cell, plan, item, true), opener(profile, item, open)) : stateCell(cell, plan, item, false),
     file.panel);
   if (!open) return [row];
-  if (inChanges) return [row, details(item, !!file.panel, stillDetailsLine(cell.stillChange!))];
+  if (inChanges) return [row, details(item, !!file.panel, stillDetailsLine(profile, item, included, plan, cell.stillChange!))];
   return [row, details(item, !!file.panel, description, stillLine(profile, item, included, plan) ?? (included ? ownToolsList(profile, item, changed) : 'Tick it to choose its tools.'))];
 }
 
@@ -528,7 +529,9 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
   const copies = stillTitle || (!inChanges && observed) ? item.copies.filter(copy => copy.way !== 'stays') : item.copies;
   const notesOf = (list: PluginCopy[]) => list.flatMap(copy => copyNote(profile, item, copy, way(copy), changed) ?? []);
   const whole = stillChange ? null : wholeNote(profile, item, file.comps);
-  const atRest = inChanges ? [...whole ? [whole] : [], ...notesOf(copies)] : notesOf(copies.filter(pressed));
+  // Contextual Still loads rows in Changes withhold off-plugin recovery links for copies that block no requested action.
+  const changesCopies = cell.change?.context ? copies.filter(copy => copy.way !== 'plugin-off' || holds.has(copy.tool)) : copies;
+  const atRest = inChanges ? [...whole ? [whole] : [], ...notesOf(changesCopies)] : notesOf(copies.filter(pressed));
   const behind = !inChanges && open ? [...whole && !(observed && comesWith(profile, item)) ? [whole] : [], ...notesOf(copies.filter(copy => !pressed(copy)))] : [];
   const kept = !included ? item.copies.map(copy => (copy.way === 'switch' ? copilotKeptOnBy(profile, item, copy) : undefined)).find(Boolean) : undefined;
   const except = kept ? `, except Copilot CLI (same name as ${kept.by === 'plugin' ? `${kept.plugin}’s` : 'yours'})`
@@ -546,7 +549,7 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
     hasOpener ? h('span.pf-tail', { role: 'cell' }, stateCell(cell, plan, item, true), opener(profile, item, open)) : stateCell(cell, plan, item, false),
     file.panel);
   if (!open) return [row];
-  if (inChanges) return [row, details(item, !!file.panel, stillDetailsLine(stillChange!))];
+  if (inChanges) return [row, details(item, !!file.panel, stillDetailsLine(profile, item, included, plan, stillChange!))];
   return [row, details(item, !!file.panel, description, observed ?? `Its tools follow ${item.plugin}.`, behind.length ? h('span.pf-notes', {}, behind) : null)];
 }
 
@@ -998,7 +1001,7 @@ function foundFold(entries: readonly FoundRowEntry[], allCount: number, isOpen: 
  * and still load where all share that: sharedOffIn; the tools they leave, and that they stay on in others where each does); the
  * `(?)` (`mark`) kept with the last.
  */
-function countLinks(profile: Profile, plan: Plan, changed: boolean, groups: ReturnType<typeof changeGroups>, mark: HTMLElement | null) {
+function countLinks(profile: Profile, plan: Plan, changed: boolean, groups: ReturnType<typeof changeGroups>, mark: HTMLElement | null, action?: string) {
   const verb = changed ? 'Applying' : 'Switching', offIn = sharedOffIn(plan.changes.still.map(change => plan.changes.stillMap.get(change.id)!));
   const hasContext = plan.changes.still.some(change => change.context), hasActed = plan.changes.still.some(change => !change.context);
   const live = new Map(items().map(item => [item.id, item]));
@@ -1021,7 +1024,7 @@ function countLinks(profile: Profile, plan: Plan, changed: boolean, groups: Retu
     onclick: () => jumpToGroup(profile, plan, changed, key) }, `${head} ${count}`));
   const last = links.pop()!;
   return h('p.pf-count-links', { id: 'profile-preview', role: 'group', 'aria-label': `What ${changed ? 'applying' : 'switching'} changes` },
-    ...links, mark ? h('span.pf-mark-keep', {}, last, mark) : last);
+    action ? h('span.pf-preview-action', {}, action) : null, ...links, mark ? h('span.pf-mark-keep', {}, last, mark) : last);
 }
 
 /**
@@ -1058,7 +1061,7 @@ function profileDetail(profile: Profile) {
   if (previewMark && previewCard) previewMark.replaceChildren(previewMark.querySelector('.info-mark')!);
   const counts = !way?.why && !plan.isInUse && !!plan.said && plan.canSwitch ? changeGroups(plan.changes) : [];
   const previewSplit = previewMark ? previewText.match(/^(.*?)(\S+)$/s) : null;
-  const previewNode = counts.length ? countLinks(profile, plan, changed, counts, previewMark)
+  const previewNode = counts.length ? countLinks(profile, plan, changed, counts, previewMark, preview.action)
     : plan.isInUse && previewText && plan.loading.size ? h('p', { id: 'profile-preview' },
       h('span.pf-mark-keep', {}, h('button.section-jump-link', { type: 'button', id: 'profile-count-still', title: 'Jump to the first item that still loads', onclick: () => jumpToStill(plan) }, previewText), previewMark))
     : previewText || previewMark ? h('p', { id: 'profile-preview' }, ...(previewSplit ? [previewSplit[1]!, h('span.pf-mark-keep', {}, previewSplit[2]!, previewMark)] : [previewText, previewMark])) : null;

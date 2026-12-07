@@ -5231,7 +5231,7 @@ test('W23 Profiles: count strip drops middots, Changes Still loads rows disclose
       ['Off in Codex; still in Claude Code (through issue-tracker).']);
     findById(rendered, `pf-tools-${checkId}`)!.click();
     assert.deepEqual(all(findById(rendered, `pf-row-details-${checkId}`)!, el => el.classList.contains('pf-details-line')).map(textOf),
-      ['changelog-check stays on in Claude Code through release-helper.']);
+      ['changelog-check stays on in Claude Code through release-helper, with release-notes.']);
     findById(rendered, `pf-tools-${checkId}`)!.click();
 
     // 3. Out of Pi sorts by ALL_KINDS + case-insensitive name across initial render, Refresh newcomer, and stale No change tail.
@@ -5263,5 +5263,105 @@ test('W23 Profiles: count strip drops middots, Changes Still loads rows disclose
       ['skill:aardvark-skill', 'Out of Pi'], ['skill:beta-skill', 'Out of Pi'], ['mcp:a-srv', 'Out of Pi'], ['mcp:z-srv', 'Out of Pi'], ['agent:a-agent', 'Out of Pi'], ['agent:b-agent', 'Out of Pi'],
       ['skill:alpha-skill', 'No change'], ['skill:zeta-skill', 'No change'],
     ]);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('W23 R1-1: rendered header keeps action summary beside context-only Still loads', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+    const kindBox = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
+    const sharedFacts = { key: 'stale', name: 'stale', description: '', on: false, except: [], cannot: {}, edited: [], copies: {},
+      loads: { 'codex-cli': { root: '~/.agents/skills' } }, takeOver: { 'codex-cli': { kind: 'shared', path: '~/.agents/skills/stale' } } };
+    app.home = {
+      home: '/home-w23-r1-action', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({ keep: { ...newItem('keep', 'keep'), on: true }, stale: { ...newItem('stale', 'stale'), on: false } }, [sharedFacts]),
+      mcp: kindBox({}), agents: kindBox({}),
+      pluginItems: [{ tool: 'claude-cli', plugin: 'tracker', marketName: 'team', listed: true, items: [{ kind: 'mcp', name: 's', description: '' }], serversOff: ['s'] }],
+      profiles: { profiles: [{ id: 'mine', name: 'Mine', items: ['skill:keep'], switchesPluginItems: true }], plugins: [] },
+    } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.open = 'mine';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(findNode(findById(rendered, 'profile-preview'), el => el.classList.contains('pf-preview-action'))), previewLinks()],
+      ['Switching turns 1 plugin off', ['Still loads 1']]);
+
+    app.home = {
+      home: '/home-w23-r1-legacy', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({ stale: { ...newItem('stale', 'stale'), on: false } }, [sharedFacts]),
+      mcp: kindBox({ issues: { ...newItem('issues', 'issues'), on: true } },
+        [{ key: 'issues', name: 'issues', description: '', on: true, except: [], cannot: {}, edited: [], copies: { 'copilot-cli': { folder: 'issues' } } }]),
+      agents: kindBox({}),
+      pluginItems: [{ tool: 'copilot-cli', plugin: 'docs', marketName: 'team', listed: true, items: [{ kind: 'mcp', name: 'issues', description: '' }], serversOff: ['issues'] }],
+      profiles: { profiles: [{ id: 'legacy', name: 'Legacy', items: ['mcp:issues'], switchesPluginItems: false }], plugins: [] },
+    } as unknown as HomeView;
+    profileState.open = 'legacy';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(findNode(findById(rendered, 'profile-preview'), el => el.classList.contains('pf-preview-action'))), previewLinks()],
+      ['Switching turns 1 plugin item on', ['Still loads 1']]);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('W23 R1-2: contextual Still loads in Changes withholds unrelated off-plugin recovery controls while preserving genuinely held ones', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+    const kindBox = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const notesId = 'plugin:skill:release-helper@team/release-notes', checkId = 'plugin:skill:release-helper@team/changelog-check';
+    const relItems = [{ kind: 'skill' as const, name: 'release-notes', description: '' }, { kind: 'skill' as const, name: 'changelog-check', description: '' }];
+    app.home = {
+      home: '/home-w23-r1-rel', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({ draft: { ...newItem('draft', 'draft'), on: false } }), mcp: kindBox({}), agents: kindBox({}),
+      pluginItems: [
+        { tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', listed: true, items: relItems },
+        { tool: 'codex-cli', plugin: 'release-helper', marketName: 'team', listed: true, off: true, items: relItems },
+        { tool: 'claude-cli', plugin: 'alpha', marketName: 'team', listed: true, off: true, items: [{ kind: 'skill', name: 'triage', description: '' }] },
+        { tool: 'codex-cli', plugin: 'alpha', marketName: 'team', listed: true, off: true, items: [{ kind: 'skill', name: 'triage', description: '' }] },
+      ],
+      profiles: { profiles: [{ id: 'rel', name: 'Release', items: ['skill:draft', notesId, triage], switchesPluginItems: true }], plugins: [] },
+    } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.open = 'rel';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'profile-changes')!.click();
+    const checkRow = rowOf(checkId)!;
+    assert.deepEqual([all(checkRow, el => el.classList.contains('pf-note')).map(textOf), !!findById(checkRow, `pf-plugin-${checkId}-codex-cli`),
+      all(rowOf(triage)!, el => el.classList.contains('pf-note')).map(textOf)],
+    [[], false, ['Its plugin is off in Codex. Open alpha']]);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('W23 R1-3: opened contextual Still loads row in Changes discloses companion sibling matching All', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+    const kindBox = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const notesId = 'plugin:skill:release-helper@team/release-notes', checkId = 'plugin:skill:release-helper@team/changelog-check';
+    app.home = {
+      home: '/home-w23-r1-why', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({ draft: { ...newItem('draft', 'draft'), on: false } }), mcp: kindBox({}), agents: kindBox({}),
+      pluginItems: [{ tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', listed: true,
+        items: [{ kind: 'skill', name: 'release-notes', description: '' }, { kind: 'skill', name: 'changelog-check', description: '' }] }],
+      profiles: { profiles: [{ id: 'rel', name: 'Release', items: ['skill:draft', notesId], switchesPluginItems: true }], plugins: [] },
+    } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.open = 'rel';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'profile-changes')!.click();
+    findById(rendered, `pf-tools-${checkId}`)!.click();
+    assert.deepEqual(all(findById(rendered, `pf-row-details-${checkId}`)!, el => el.classList.contains('pf-details-line')).map(textOf),
+      ['changelog-check stays on in Claude Code through release-helper, with release-notes.']);
+    findById(rendered, `pf-tools-${checkId}`)!.click();
   } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
 });
