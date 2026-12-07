@@ -355,7 +355,7 @@ function ownedStandalone(view: PluginsView, entry: MarketplaceView, plugin: stri
   return { ...now, row, cell: holds(tool, ref.kind) ? toolSwitch(row, now.item, tool) : 'kind' as const };
 }
 
-/** Count of verified owned standalone items currently On in an uninstalled native tool (presentation-only mixed state for its top box). */
+/** Count of verified, observed owned standalone items currently On in an uninstalled native tool (presentation-only mixed state for its top box). */
 function standaloneOnCount(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId): number {
   const ids = entry.switches?.[plugin]?.entry?.alone?.[tool];
   if (!ids?.length || !takesPlugins(tool) || installed(entry, plugin, tool) || nativeWholeBlock(view, entry, plugin, tool)) return 0;
@@ -364,7 +364,8 @@ function standaloneOnCount(view: PluginsView, entry: MarketplaceView, plugin: st
     const at = id.indexOf(':'), kind = at > 0 ? id.slice(0, at) : '', key = at > 0 ? id.slice(at + 1) : '';
     if (kind !== 'skill' && kind !== 'agent' && kind !== 'mcp') continue;
     const owned = ownedStandalone(view, entry, plugin, { kind, key }, tool);
-    if (owned && owned.item.on && owned.cell === 'switch' && !switchDrawn(owned.row, owned.item, tool).out) count++;
+    if (owned && owned.item.on && owned.cell === 'switch' && !switchDrawn(owned.row, owned.item, tool).out
+      && owned.row.hashes?.[tool] !== undefined && loadsFrom(owned.row, owned.item, tool) === 'central-knot') count++;
   }
   return count;
 }

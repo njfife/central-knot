@@ -917,10 +917,12 @@ export function sentences(words: RowWords) {
     const readerNote = openCodeReader ? `OpenCode reads ${toolName(row.readsFrom!['opencode-cli']!)}’s copy.` : '';
     const switchableOut = openCodeReader ? out.filter(tool => tool !== 'opencode-cli') : out;
     const otherAnother = openCodeReader ? loads.another.filter(tool => tool !== 'opencode-cli') : loads.another;
+    const runningOwn = running(loads.own, 'runs its own copy', 'run their own copies');
+    const runningAnother = running(otherAnother, 'has it another way', 'have it another way');
     const keptOut = claudeAndOpenCode ? claudeReaderTitle
-      : !plugin ? [switchableOut.length ? `Kept out of ${andList(switchableOut.map(toolName))}. Its switch there, in the opened row, puts it back.` : '', readerNote].filter(Boolean).join(' ')
-      : [notIn.length ? `Not in ${andList(notIn.map(toolName))}.` : '', running(loads.own, 'runs its own copy', 'run their own copies'),
-        running(otherAnother, 'has it another way', 'have it another way'),
+      : !plugin ? [switchableOut.length ? `Kept out of ${andList(switchableOut.map(toolName))}.` : '', compact ? runningOwn : '', compact ? runningAnother : '',
+        switchableOut.length ? 'Its switch there, in the opened row, puts it back.' : '', readerNote].filter(Boolean).join(' ')
+      : [notIn.length ? `Not in ${andList(notIn.map(toolName))}.` : '', runningOwn, runningAnother,
         (notIn.length || loads.own.length || otherAnother.length) ? 'Its switch there, in the opened row, puts it in.' : '', readerNote].filter(Boolean).join(' ');
     // Partial: kept out of some of the tools by the person's choice (or by a take), and said as such, never as On everywhere.
     // With an unread capable tool, never claim exhaustive "… only" or "in no tool"; name only confirmed-absent tools.
