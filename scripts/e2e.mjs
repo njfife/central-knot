@@ -36608,7 +36608,9 @@ async function tabWholeTurnFlow() {
   // (marketplaces.ts aloneEntry) makes all of that plugin's items Library items; so each Put only below has a plugin of its own.
   const marketText = path => readFileSync(join(market, 'plugins', path), 'utf8'), catalog = join(market, '.claude-plugin/marketplace.json');
   const kits = { 'deploy-kit': 'deploy-check', 'lint-kit': 'lint-rules', 'docs-kit': 'docs-style', 'notes-kit': 'meeting-notes' };
-  writeFileSync(catalog, JSON.stringify({ ...JSON.parse(readFileSync(catalog, 'utf8')), plugins: [...JSON.parse(readFileSync(catalog, 'utf8')).plugins,
+  // Drop the live GitHub entry (`spark`): this flow never tests it and visits Plugins mid-sweep, so background remote reads must not race snapshots.
+  const seededCatalog = JSON.parse(readFileSync(catalog, 'utf8'));
+  writeFileSync(catalog, JSON.stringify({ ...seededCatalog, plugins: [...seededCatalog.plugins.filter(each => each.name !== 'spark'),
     ...Object.keys(kits).map(name => ({ name, source: `./plugins/${name}`, version: '1.0.0', description: `The ${name}.` }))] }, null, 2));
   for (const [name, item] of Object.entries(kits)) {
     mkdirSync(join(market, 'plugins', name, 'skills', item), { recursive: true });
@@ -37069,9 +37071,15 @@ function tabSweep(a, home, market, data) {
    * the data folder the app's log, and the record of each tool's own command run (plugins/native/<time>-<tool>-<id>, plugins.ts) for
    * those tools, are theirs; another tool's run recorded there is not.
    */
-  const outside = (changed, tool, also = []) => Object.entries(changed).filter(([group]) => group !== tool && group !== 'records' && !also.includes(group))
-    .flatMap(([group, paths]) => paths.filter(path => group !== 'data' || !(path === 'central-knot.log' || path === 'plugins/native'
-      || [tool, ...also].some(each => new RegExp(`^plugins/native/[^/]+-${each}-[0-9a-f]+(/|$)`).test(path)))).map(path => `${group}:${path}`));
+  const outside = (changed, tool, also = []) => {
+    const ownNative = path => [tool, ...also].some(each => new RegExp(`^plugins/native/[^/]+-${each}-[0-9a-f]+(/|$)`).test(path));
+    return Object.entries(changed).filter(([group]) => group !== tool && group !== 'records' && !also.includes(group))
+      .flatMap(([group, paths]) => {
+        const hasNative = group === 'data' && paths.some(ownNative);
+        return paths.filter(path => group !== 'data' || !(path === 'central-knot.log' || ownNative(path)
+          || (hasNative && (path === 'plugins' || path === 'plugins/native')))).map(path => `${group}:${path}`);
+      });
+  };
   /** Leaves out of the data folder's snapshot what a plain Refresh changes there, named once for the report. */
   const settleData = async () => {
     const before = snap();
