@@ -166,11 +166,11 @@ const onIn = (linked: Linked[], tool: HarnessId, alone?: PluginEntry['alone']) =
   linked.filter(({ kind, item }) => (!takesPlugins(tool) || aloneIn(alone, kind, item.key).includes(tool)) && wantedIn(item, tool)).length;
 
 /**
- * Whether a read or whole-items pass may materialize unmaterialized plugin items:
- * true iff at least one managed items-only tool follows the whole plugin (not marked `selective`).
+ * Whether a read or whole-items pass may materialize unmaterialized plugin items of `kind`:
+ * true iff at least one managed items-only tool that holds `kind` follows the whole plugin (not marked `selective`).
  */
-const allowsNewItems = (entry: Pick<PluginEntry, 'on' | 'except' | 'selective'>, tools: readonly HarnessId[], bring: readonly HarnessId[] = []) =>
-  itemTools(tools).some(tool => !entry.selective?.includes(tool) && (bring.includes(tool) || (entry.on && !entry.except.includes(tool))));
+const allowsNewItems = (entry: Pick<PluginEntry, 'on' | 'except' | 'selective'>, tools: readonly HarnessId[], kind: ItemKind, bring: readonly HarnessId[] = []) =>
+  itemTools(tools).some(tool => holds(tool, kind) && !entry.selective?.includes(tool) && (bring.includes(tool) || (entry.on && !entry.except.includes(tool))));
 
 /**
  * The tools a name the plugin makes is kept out of (library.ts A PLUGIN): each managed tool with no installer where the plugin
@@ -252,11 +252,13 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   // When no managed items-only tool follows the whole plugin (native-only or selective Put only), Update/Refresh/On never
   // creates unmaterialized siblings, while updates, drops and supported returns of existing rows still run.
   const taken = 'take' in ask && ask.take, bringsBack = ('into' in ask && ask.on) || ('read' in ask && ask.click);
-  const canCreate = allowsNewItems(entry, tools, 'read' in ask && ask.bring ? named : []);
+  const canCreate = (kind: ItemKind) => allowsNewItems(entry, tools, kind, 'read' in ask && ask.bring ? named : []);
+  const movedKey = moved ? itemKey(entry.plugin) : undefined;
   const existingOnly = (each: SourceRead<unknown>): SourceRead<unknown> => {
     const have = beforeItems.get(each.kind);
     if (!have) return each;
     const names = new Map([...each.names].filter(([key]) => {
+      if (movedKey && each.kind === 'skill' && key === movedKey) return true;
       const item = have[key];
       return !!item && (!item.deleted || (bringsBack && linkedTo(item, each, each.recorded) === 'this'));
     }));
@@ -265,7 +267,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const one = (each: SourceRead<unknown>, key: string) => ({ ...each, whole: false, names: new Map([...each.names].filter(([name]) => name === key)), take: new Set([key]) });
   const reads = taken ? read.filter(each => each.kind === taken.kind).map(each => one(each, taken.key))
     : read.map(each => {
-      const scoped = !only && !canCreate ? existingOnly(each) : each;
+      const scoped = !only && !canCreate(each.kind) ? existingOnly(each) : each;
       return bringsBack ? { ...scoped, bringBack: new Set(scoped.names.keys()) } : scoped;
     });
   const results: Passed[] = [], passed = (kind: ItemKind, result: PassResult) => { results.push({ kind, result }); return !result.stopped; };
@@ -568,8 +570,15 @@ export async function itemsBack(context: ShareContext, tools: HarnessId[], id: s
       if (live && cand?.phase === 'disqualified') {
         const events = history && 'events' in history ? historyEventsFor(history.events, kind, state.key) : undefined;
         const initIds = cand.initial.historyIds;
+        const touchedOn = (ev: HistoryEvent) => {
+          if (ev.only) return ev.kind === 'on' && revTools.includes(ev.only);
+          if (ev.exceptOnly) return revTools.some(t => !!ev.wasExcept?.includes(t) && !ev.nowExcept?.includes(t));
+          if (ev.kind !== 'on') return false;
+          return !!ev.losers?.some(loser => revTools.includes(loser.tool))
+            || (ev.cause === 'switch' && revTools.some(t => !ev.nowExcept?.includes(t)));
+        };
         const switchOnly = !!events && events.length >= initIds.length && initIds.every((evId, idx) => events[idx]!.id === evId)
-          && events.slice(initIds.length).every(ev => (ev.kind === 'on' || ev.kind === 'off') && (ev.cause === 'switch' || ev.cause === 'in-line') && !ev.undoneBy);
+          && events.slice(initIds.length).every(ev => (ev.kind === 'on' || ev.kind === 'off') && (ev.cause === 'switch' || ev.cause === 'in-line') && !ev.undoneBy && !touchedOn(ev));
         const sameItem = !live.deleted && live.source === cand.initial.pluginId && live.hash === cand.initial.hash && live.seen === cand.initial.seen;
         if (!sameItem || !switchOnly) {
           skipped.add(aloneId(kind.kind.kind, state.key));
@@ -659,7 +668,15 @@ export async function verifyFreshBeforeUndo(context: ShareContext, candidates: F
         const exceptOk = sameJson(now?.except, candidate.expectedExcept) || sameJson(now?.except, candidate.intermediateExcept);
         const reversed = sameIdentity(now, candidate.initial) && !now.on && now.unplaced === true
           && exceptOk && subsetMap(now.applied, candidate.initial.applied) && subsetMap(now.throughShared, candidate.initial.throughShared);
-        if ((!exactFresh(now, candidate.initial) && !reversed) || !sameJson(nowHistoryIds, candidate.allowedHistoryIds)) candidate.phase = 'disqualified';
+        const allowed = candidate.allowedHistoryIds ?? [];
+        const nowEvents = historyEventsFor(history.events, kind, candidate.initial.key);
+        const added = nowEvents.length >= allowed.length && allowed.every((id, idx) => nowEvents[idx]!.id === id) ? nowEvents.slice(allowed.length) : undefined;
+        const syncRemoval = (ev: HistoryEvent) => ev.kind === 'off' && ev.cause === 'in-line' && !ev.undoneBy && !ev.only
+          && Array.isArray(ev.losers) && ev.losers.length > 0
+          && ev.losers.every(loser => candidate.initial.applied[loser.tool] !== undefined || candidate.initial.throughShared?.[loser.tool] !== undefined);
+        const historyOk = !!added && (added.length === 0 || (reversed && added.every(syncRemoval)));
+        if ((!exactFresh(now, candidate.initial) && !reversed) || !historyOk) candidate.phase = 'disqualified';
+        else if (added!.length) candidate.allowedHistoryIds = [...allowed, ...added!.map(ev => ev.id)];
       }
     }
   }
@@ -814,9 +831,9 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
   const lines: PluginItemLine[] = [], linked = linkedIn(looks.map(({ kind, look }) => ({ kind: kind.kind.kind, library: look.library })), entry.id);
   // The tools whose own settings switch an item off (librarypass.ts Disk.switchedOff: Pi's list, say), which don't load it.
   const switchedOff = (kind: ItemKind, key: string) => looks.find(each => each.kind.kind.kind === kind)!.look.disk.switchedOff?.get(key) ?? [];
-  const canCreate = allowsNewItems(entry, tools);
   let ready = false, due = false;
   for (const { kind, look } of looks) {
+    const canCreate = allowsNewItems(entry, tools, kind.kind.kind);
     const items = look.library.items, read = reads?.find(each => each.kind === kind.kind.kind), copies = (item: LibraryItem) => copiesOf(look, item);
     const answers = read ? sourceAnswers(items, read, read.recorded, { copies }) : new Map();
     // Update's click, as runItems reads it (`update`), also brings back the version he took an item back from (library.ts TAKEN BACK).
@@ -858,7 +875,7 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
   const clashes: PluginItemClash[] = [...wanted.flatMap(tool => (toolOuts.get(tool) ?? [])
     .flatMap(({ key, name, kind, out }): PluginItemClash[] => (out === 'own' || out === 'shared' ? [{ tool, kind, key, name, clash: out }] : []))), ...nativeOwnClashes];
   // A name of his is said apart, under each tool's box (`yours`, below), so not among these.
-  const away = reads && !(canCreate && lines.some(line => line.state === 'new')) ? wanted.filter(tool => !on[tool]).flatMap(tool => {
+  const away = reads && !lines.some(line => line.state === 'new' && allowsNewItems(entry, tools, line.kind)) ? wanted.filter(tool => !on[tool]).flatMap(tool => {
     const why = (toolOuts.get(tool) ?? []).filter(({ out }) => out !== 'yours');
     const tickHelps = why.some(({ out }) => out === 'kept' || out === 'off' || out === 'deleted');
     const plain = why.filter(({ out }) => out !== 'own' && out !== 'shared');

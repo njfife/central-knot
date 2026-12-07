@@ -229,7 +229,7 @@ export function resultLines(ran: PluginDone[], undo = false, { after = false } =
       ? [[tools(off, true), undo ? `${item} off again in` : `${item} turned off in`], [tools(on, true), undo ? `${item} back on in` : `${item} turned on in`],
         [tools(off, false), `${item} already off in`], [tools(on, false), `${item} already on in`]]
       : [...(undo ? reinstalledGroups(mine) : [[tools('installed', true), 'installed in'] as Group]), ...updatedGroups(mine, !after), [tools('updated', false), 'already up to date in'], [tools('uninstalled', true), undo ? 'removed from' : 'uninstalled from', removed && withoutDeleted(removed.tool, removed.deleted!, true)],
-        [tools('installed', false), 'already in'], [tools('uninstalled', false), 'wasn’t installed in'],
+        ...(undo ? reinstalledGroups(mine, false) : [[tools('installed', false), 'already in'] as Group]), [tools('uninstalled', false), 'wasn’t installed in'],
         [offAgain, undo ? 'off again in' : 'turned off in'], [turnedOff, 'turned off in'], [tools('plugin-on', true).filter(tool => !onWith.some(entry => names[entry.tool] === tool)), undo ? 'back on in' : 'turned on in'],
         // Past three, the items left off are counted, not named.
         ...onWith.map((entry): Group => { const held = heldWith(entry); return [[names[entry.tool]], 'turned on in', ` with ${held.length > 3 ? `${held.length} items` : andList(held.map(itemSaid))} left off`]; }),
@@ -258,16 +258,16 @@ const ITEMS = 'its items';
 /** The verified version an Undo reinstalled, when both removed and restored versions are known and differ. */
 export const restoredVersion = (step: Pick<PluginDone, 'wasVersion' | 'report'>): string | undefined =>
   (versionDiffers(step.wasVersion, step.report.version) ? step.report.version : undefined);
-/** Tools where an Undo reinstalled a plugin, grouped by restored version (when it differs from the removed copy) and deleted saved-options note. */
-function reinstalledGroups(mine: PluginDone[]): Group[] {
-  const changed = mine.filter(entry => entry.report.outcome === 'installed' && entry.report.changed && !isItems(entry.action) && entry.action !== 'cleanup-items')
+/** Tools where an Undo reinstalled (or found already installed) a plugin, grouped by restored version (when it differs from the removed copy) and deleted saved-options note. */
+function reinstalledGroups(mine: PluginDone[], changed = true): Group[] {
+  const entries = mine.filter(entry => entry.report.outcome === 'installed' && !!entry.report.changed === changed && !isItems(entry.action) && entry.action !== 'cleanup-items')
     .sort((first, second) => byToolOrder(first.tool, second.tool));
-  const keyOf = (entry: PluginDone) => `${restoredVersion(entry) ?? ''}\u0000${entry.deleted ? `${entry.tool}:${entry.deleted}` : ''}`;
-  return [...new Set(changed.map(keyOf))].map((key): Group => {
-    const group = changed.filter(entry => keyOf(entry) === key);
+  const keyOf = (entry: PluginDone) => `${restoredVersion(entry) ?? ''}\u0000${changed && entry.deleted ? `${entry.tool}:${entry.deleted}` : ''}`;
+  return [...new Set(entries.map(keyOf))].map((key): Group => {
+    const group = entries.filter(entry => keyOf(entry) === key);
     const version = restoredVersion(group[0]!);
-    const tail = `${version ? ` as ${version}` : ''}${group[0]!.deleted ? withoutDeleted(group[0]!.tool, group[0]!.deleted!) : ''}`;
-    return [group.map(entry => names[entry.tool]), 'reinstalled in', tail || undefined];
+    const tail = `${version ? ` as ${version}` : ''}${changed && group[0]!.deleted ? withoutDeleted(group[0]!.tool, group[0]!.deleted!) : ''}`;
+    return [group.map(entry => names[entry.tool]), changed ? 'reinstalled in' : 'already in', tail || undefined];
   });
 }
 /**

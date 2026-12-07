@@ -638,6 +638,7 @@ function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId, pressed: 'lin
  */
 function keepOpenBack(t: Table, row: ItemRow, aim: LineAim, fromBtnId: string): () => Promise<boolean> | undefined {
   const from = idOf(row), key = row.key, kind = row.kind, visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
+  const hadFocus = hasOrWaitsFocus(fromBtnId);
   const target: PluginTarget = { plugin: aim.plugin, marketName: aim.marketName, source: aim.source };
   return () => {
     const cur = currentTableFor(t), view = t.view;
@@ -649,12 +650,13 @@ function keepOpenBack(t: Table, row: ItemRow, aim: LineAim, fromBtnId: string): 
     const to = idOf(dest);
     if (drawnRows(cur, pinnedHere(cur)).plugins.some(each => idOf(each) === to)) {
       pendingOpen = undefined;
-      return completeHandoff(cur, to, aim.item.kind, aim.item.name, aim.tool, fromBtnId, false, targetKey(target));
+      if (hadFocus) focusWhenDone([partId('line-undo', to, aim.tool), partId('enable', to, aim.tool), partId('line', to, aim.tool), partId('line-close', to, aim.tool), partId('open', to)]);
+      return completeHandoff(cur, to, aim.item.kind, aim.item.name, aim.tool, fromBtnId, hadFocus, targetKey(target));
     }
     const ans = answerFor(cur);
     const stale = !ans || findAnswer.state === 'reading' || (ans.readId !== undefined ? ans.readId < state.home.readId : ans.hits.has(from));
     if (searching(cur) && picked(cur, dest) && (!cur.tool || !!dest.copies[cur.tool as HarnessId]) && stale) {
-      pendingOpen = { view, from, to, key, pluginRowKey: dest.key, kind, part: aim.item.kind, name: aim.item.name, tool: aim.tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find, reverse: true };
+      pendingOpen = { view, from, to, key, pluginRowKey: dest.key, kind, part: aim.item.kind, name: aim.item.name, tool: aim.tool, target, fromBtnId, hadFocus, visit, home, readId: state.home.readId, openedAt: opened, find: view.find, reverse: true };
     }
     return undefined;
   };
