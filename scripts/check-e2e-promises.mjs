@@ -1,5 +1,5 @@
 // Static guard for scripts/e2e.mjs: flags Promise or thenable expressions coerced to booleans in truthiness-tested
-// positions (conditions, `!`, short-circuit left operands, `Boolean(...)`, `check(..., ok)`, and tested logical/ternary
+// positions (conditions, `!`, short-circuit left operands, `Boolean(...)`, `check(..., ok)`, and tested logical/ternary/assignment
 // branches), while allowing `await` and direct Promise returns from polling callbacks (`until(() => a.exists(...))`).
 // Uses TypeScript 7's async checker API with a narrow method-name fallback when an untyped receiver yields `any`.
 // Does not cover arbitrary `any` values outside those known async helpers or JavaScript inside renderer strings.
@@ -22,10 +22,11 @@ function collectTested(sf) {
     if (expr.kind === SyntaxKind.AwaitExpression) return;
     if (expr.kind === SyntaxKind.BinaryExpression) {
       const op = expr.operatorToken.kind;
-      if (op === SyntaxKind.AmpersandAmpersandToken || op === SyntaxKind.BarBarToken || op === SyntaxKind.QuestionQuestionToken) {
+      if (op === SyntaxKind.AmpersandAmpersandToken || op === SyntaxKind.BarBarToken || op === SyntaxKind.QuestionQuestionToken
+        || op === SyntaxKind.AmpersandAmpersandEqualsToken || op === SyntaxKind.BarBarEqualsToken || op === SyntaxKind.QuestionQuestionEqualsToken) {
         mark(expr.left); mark(expr.right); return;
       }
-      if (op === SyntaxKind.CommaToken) { mark(expr.right); return; }
+      if (op === SyntaxKind.CommaToken || op === SyntaxKind.EqualsToken) { mark(expr.right); return; }
     }
     if (expr.kind === SyntaxKind.ConditionalExpression) { mark(expr.whenTrue); mark(expr.whenFalse); return; }
     tested.add(expr);
@@ -40,9 +41,12 @@ function collectTested(sf) {
       const op = node.operatorToken.kind;
       if (op === SyntaxKind.AmpersandAmpersandToken || op === SyntaxKind.BarBarToken
         || op === SyntaxKind.AmpersandAmpersandEqualsToken || op === SyntaxKind.BarBarEqualsToken) mark(node.left);
-    } else if (kind === SyntaxKind.CallExpression && node.expression.kind === SyntaxKind.Identifier) {
-      if (node.expression.text === 'Boolean' && node.arguments.length >= 1) mark(node.arguments[0]);
-      if (node.expression.text === 'check' && node.arguments.length >= 2) mark(node.arguments[1]);
+    } else if (kind === SyntaxKind.CallExpression) {
+      const callee = unwrap(node.expression);
+      if (callee.kind === SyntaxKind.Identifier) {
+        if (callee.text === 'Boolean' && node.arguments.length >= 1) mark(node.arguments[0]);
+        if (callee.text === 'check' && node.arguments.length >= 2) mark(node.arguments[1]);
+      }
     }
     return visitEachChild(node, walk);
   };
@@ -50,9 +54,11 @@ function collectTested(sf) {
   return [...tested];
 }
 
-const isKnownAsyncCall = node => node.kind === SyntaxKind.CallExpression
-  && node.expression.kind === SyntaxKind.PropertyAccessExpression
-  && ASYNC_CDP_METHODS.has(node.expression.name.text);
+const isKnownAsyncCall = node => {
+  if (node.kind !== SyntaxKind.CallExpression) return false;
+  const callee = unwrap(node.expression);
+  return callee.kind === SyntaxKind.PropertyAccessExpression && ASYNC_CDP_METHODS.has(callee.name.text);
+};
 
 /** Scans `files` for truthiness-tested Promises/thenables and returns sorted `file:line:column` findings. */
 export async function checkPromiseCoercions(files, options = {}) {

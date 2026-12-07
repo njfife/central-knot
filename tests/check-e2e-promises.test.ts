@@ -87,6 +87,60 @@ test('accepts awaited checks, direct Promise-returning poll callbacks, boolean-l
   assert.deepEqual(await scanSnippet(code), []);
 });
 
+test('flags tested assignment expressions and parenthesized predicate/CDP callees while allowing storage and poll returns', async () => {
+  const badCode = [
+    'const check = (_name, ok) => ok;',
+    '/** @param {any} a */',
+    'async function bad(a) {',
+    '  let ready = false;',
+    '  let pending = Promise.resolve(false);',
+    '  if ((ready = a.exists("#assign"))) return;',               // line 6
+    '  if (ready &&= a.exists("#and-assign")) return;',           // line 7
+    '  if (ready ||= a.exists("#or-assign")) return;',            // line 8
+    '  if (ready ??= a.exists("#nullish-assign")) return;',       // line 9
+    '  if (pending ??= false) return;',                           // line 10
+    '  check("ready", (a.exists)("#paren-cdp"));',                // line 11
+    '  (check)("ready", a.exists("#paren-check"));',              // line 12
+    '  const b = (Boolean)(a.exists("#paren-bool"));',            // line 13
+    '  return [ready, pending, b];',
+    '}',
+  ].join('\n');
+
+  const findings = await scanSnippet(badCode);
+  assert.deepEqual(
+    findings.map(hit => [hit.line, hit.text]),
+    [
+      [6, 'a.exists("#assign")'],
+      [7, 'a.exists("#and-assign")'],
+      [8, 'a.exists("#or-assign")'],
+      [9, 'a.exists("#nullish-assign")'],
+      [10, 'pending'],
+      [11, '(a.exists)("#paren-cdp")'],
+      [12, 'a.exists("#paren-check")'],
+      [13, 'a.exists("#paren-bool")'],
+    ],
+  );
+
+  const goodCode = [
+    'const until = async fn => Boolean(await fn());',
+    'const check = (_name, ok) => ok;',
+    '/** @param {any} a */',
+    'async function good(a) {',
+    '  let ready = false;',
+    '  const stored = a.exists("#const-store");',
+    '  ready = a.exists("#plain-store");',
+    '  await until(() => (ready = a.exists("#poll-assign")));',
+    '  await until(() => (ready &&= a.exists("#poll-and-assign")));',
+    '  await until(() => (a.exists)("#poll-paren"));',
+    '  if ((ready = await a.exists("#awaited-assign"))) return [stored, ready];',
+    '  check("awaited paren", await (a.exists)("#awaited-paren"));',
+    '  return [stored, ready];',
+    '}',
+  ].join('\n');
+
+  assert.deepEqual(await scanSnippet(goodCode), []);
+});
+
 test('CLI prints file:line:col and exits non-zero on a violation, and exits zero on a clean file', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ck-e2e-promises-'));
   try {
