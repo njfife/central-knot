@@ -30,7 +30,7 @@ import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './plu
 import { button, checkbox, emptyState, findInput, fold, h, icon, infoMark, type Child } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { asksWhichCopy, canAdd, inLibrary } from './libraryrow.ts';
-import { allItemsTipWords, appliesIn, CHANGE_GROUPS, changeGroups, changeHead as groupHead, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, leftOutItems, listedChangeCount, listedChanges, listedPlugins, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginStayNote, retoolHead, retools, sharedOffIn, statusMenuRows, stillWords, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type ChangeGroup, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow, type StillLoads } from './profileplan.ts';
+import { allItemsTipWords, appliesIn, CHANGE_GROUPS, changeGroups, changeHead as groupHead, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, leftOutItems, listedChangeCount, listedChanges, listedPlugins, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginStayNote, representedBy, retoolHead, retools, sharedOffIn, statusMenuRows, stillWords, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type ChangeGroup, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow, type StillLoads } from './profileplan.ts';
 import { DIRECTORY, noSingleSwitch, pageOfPart, partOfPage, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, changedName, toolList, toolNames } from './words.ts';
@@ -223,14 +223,21 @@ function listColumn(open: Profile | undefined) {
 
 // ---------- The open profile ----------
 
+/** Focus fallback chain when unticking a saved explicit passive plugin row folds it onto its representing Library row. */
+const foldFocusTarget = (item: PluginLive) => {
+  const owner = representedBy(item, items());
+  return owner ? [`pf-${item.id}`, `pf-${owner.id}`, `pf-all-${item.kind}`, 'profile-find-clear', 'profile-find'] : undefined;
+};
 /**
  * A profile's tick box: clicking saves `itemsAfterClick` as the profile's items at once (the profile only; the library changes on
  * Switch). `mixed` draws a section's box when only some of its items are in.
  */
-function tick(profile: Profile, box: { id: string; checked: boolean; mixed?: boolean; label: string; help: string; itemsAfterClick: string[] }) {
+function tick(profile: Profile, box: { id: string; checked: boolean; mixed?: boolean; label: string; help: string; itemsAfterClick: string[]; focusAfter?: () => string[] | undefined }) {
   return checkbox({ id: box.id, checked: box.checked, mixed: box.mixed, name: box.label, help: box.help, look: 'pf-tick', disabled: !canEditProfiles(),
     onchange: () => {
       closeDroppedTools(profile, box.itemsAfterClick);
+      const next = box.focusAfter?.();
+      if (next) focusWhenDone(next);
       void saveProfileDef({ id: profile.id, items: box.itemsAfterClick });
     } });
 }
@@ -270,7 +277,18 @@ const scopeMatches = (a: VisitScope | undefined, b: VisitScope) => !!a && a.home
 const sameScope = (scope: VisitScope) => state.page === 'profiles' && state.home?.home === scope.home && state.visit === scope.visit && openProfile()?.id === scope.profileId;
 const chooserOpen = () => !!choosingFound && !!document.getElementById(`pf-found-compare-${choosingFound.replace(':', '-')}`);
 const foundMatches = (list: readonly FoundEntry[]) => (find ? list.filter(({ facts }) => matches(`${facts.name} ${facts.description}`)) : [...list]);
-const matchItem = (item: LiveItem) => matches(`${item.name} ${descriptionOf(item)}`);
+/** Unticked passive plugin rows folded onto each live Library row (`id`), so Find matches their names/plugins on the surviving row. */
+function foldedByOwner(profile: Profile, all: readonly LiveItem[], plugged: readonly PluginLive[]) {
+  const byOwner = new Map<string, PluginLive[]>();
+  if (!profile.switchesPluginItems) return byOwner;
+  for (const plugin of plugged) {
+    if (profile.items.includes(plugin.id)) continue;
+    const owner = representedBy(plugin, all);
+    if (owner) (byOwner.get(owner.id) ?? byOwner.set(owner.id, []).get(owner.id)!).push(plugin);
+  }
+  return byOwner;
+}
+const matchItem = (item: LiveItem, folded?: readonly PluginLive[]) => matches(`${item.name} ${descriptionOf(item)}`) || !!folded?.some(matchPlugin);
 const matchPlugin = (item: PluginLive) => matches(`${item.name} ${item.plugin} ${pluginDescription(item)}`);
 const toolsKey = (profile: Profile, id: string) => [state.home!.home, profile.id, id].join('\u0000');
 const closeDroppedTools = (profile: Profile, kept: readonly string[]) => {
@@ -541,7 +559,8 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
   const row = h(`div.pf-row${included ? '.pf-included' : ''}${beneath ? '.pf-beneath' : ''}${open ? '.pf-open' : ''}${file.panel ? '.file-anchored' : ''}`, { role: 'row', 'data-item': item.id },
     h('span.pf-name', { role: 'cell' },
       inChanges ? kindMark(item.kind) : tick(profile, { id: `pf-${item.id}`, checked: included, label: `${item.name} (${kindWords[item.kind].one} from ${item.plugin}) in ${profile.name}`, help,
-        itemsAfterClick: included ? profile.items.filter(entry => entry !== item.id) : [...profile.items, item.id] }),
+        itemsAfterClick: included ? profile.items.filter(entry => entry !== item.id) : [...profile.items, item.id],
+        focusAfter: included ? () => foldFocusTarget(item) : undefined }),
       h('span.pf-main', {},
         nameTitle(item.name, description || item.name, file.mark, showKindWord ? kindWords[item.kind].one : undefined),
         pluginTag(item.plugin, `From the plugin ${item.plugin}, in the marketplace ${item.marketName}`), inChanges ? descLine(description) : null),
@@ -754,7 +773,8 @@ function foundHooks(page: PageKind, kind: ItemKind, key: string, scope: VisitSco
       if (leaveChanges) profileState.changes = undefined;
       const activePinnedIds = leaveChanges ? undefined : pinnedIdsNow;
       const inViewNow = (list: { id: string }[]) => (activePinnedIds ? list.filter(item => activePinnedIds.has(item.id)).length : list.length);
-      const shownNow = inViewNow(all.filter(matchItem)) + inViewNow(visiblePlugins.filter(matchPlugin))
+      const folded = foldedByOwner(profile, all, plugged);
+      const shownNow = inViewNow(all.filter(item => matchItem(item, folded.get(item.id)))) + inViewNow(visiblePlugins.filter(matchPlugin))
         + (activePinnedIds ? plan.whole.filter(install => matches(install.plugin)).length : 0);
       if (!(foundOpen ?? (!!find && shownNow === 0))) foundOpen = true;
       const nowRow = rowByKey(page, key);
@@ -1041,7 +1061,8 @@ function profileDetail(profile: Profile) {
   const named = now(), changed = profile.id === named.changed?.id;
   const basePlan = planOf(profile, all, plugged);
   const picked = pickWayPast(basePlan.offs, basePlan.off, changed), plan = picked ? { ...basePlan, off: { item: picked.item, copy: picked.copy, count: picked.count } } : basePlan;
-  const way = picked?.way, primary = switchButton(profile, plan, all, plugged, changed, way), shown = all.filter(matchItem);
+  const folded = foldedByOwner(profile, all, plugged);
+  const way = picked?.way, primary = switchButton(profile, plan, all, plugged, changed, way), shown = all.filter(item => matchItem(item, folded.get(item.id)));
   const pluggedShown = visiblePlugins.filter(matchPlugin);
   const activePin = profileState.changes ? pinActive(profileState.changes, all, visiblePlugins, plan, changed) : undefined;
   const pinned = profileState.changes = activePin?.synced, pinnedIds = activePin?.ids;

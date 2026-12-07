@@ -34006,7 +34006,17 @@ async function stillLoadsFlow() {
   same('Focused coding All also omits the unticked passive plugin twin',
     await c.all('.pf-row[data-item]', 'e.dataset.item').then(list => list.filter(id => id.includes('sql-reviewer'))),
     ['agent:sql-reviewer']);
+  // Find matches folded plugin name "doc-kit" onto the surviving Library row once in both All and Changes.
+  await c.run(`(() => { const i = document.getElementById('profile-find'); i.value = 'doc-kit'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await c.settle();
+  same('Find "doc-kit" in Focused coding All matches agent:sql-reviewer once',
+    [await c.all('.pf-row[data-item]', 'e.dataset.item'), await c.exists('.pf-none')],
+    [['agent:sql-reviewer'], false]);
   await c.click('#profile-changes'); await c.settle();
+  same('Find "doc-kit" in Focused coding Changes matches agent:sql-reviewer once',
+    [await c.all('.pf-changes .pf-row[data-item]', 'e.dataset.item'), await c.exists('.pf-none')],
+    [['agent:sql-reviewer'], false]);
+  await c.click('#profile-find-clear'); await c.settle();
 
   // 3. Status-bar menu drawer: Everyday In use (0 Still loads), Focused coding Still loads 3 with single sql-reviewer line.
   await sizeTo(c, 860, 560);
@@ -34059,11 +34069,13 @@ async function stillLoadsFlow() {
     await c.exists(byId(`pf-${docAgentId}`)),
     await c.run(`document.getElementById(${JSON.stringify(`pf-${docAgentId}`)})?.checked ?? false`),
   ], [true, true]);
-  await c.click(byId(`pf-${docAgentId}`)); await cDone();
-  same('unticking the saved explicit plugin id removes it and folds the redundant passive twin away', [
+  await c.run(`document.getElementById(${JSON.stringify(`pf-${docAgentId}`)})?.focus()`);
+  await c.press(' ', 'Space'); await cDone();
+  same('unticking the saved explicit plugin id via Space removes it, folds the passive twin away, and hands focus to the surviving Library checkbox', [
     await c.exists(byId(`pf-${docAgentId}`)),
     jsonOrNothing(twinProfilesPath)?.profiles?.find(p => p.id === 'explicit')?.items?.includes(docAgentId) ?? true,
-  ], [false, false]);
+    await c.run(`document.activeElement?.id ?? ''`),
+  ], [false, false, 'pf-agent:sql-reviewer']);
 
   await c.run(`window.centralKnot.setAppearance('system')`); await fullSize(c);
   same('no page errors', c.pageErrors, []);

@@ -1047,16 +1047,16 @@ export function pluginStayNote(plugs: PluginTurn[], plugins: PluginLive[]): stri
   return `Plugin items stay as they are, except the ${names.length === 1 ? `plugin’s “${names[0]}” turns` : `plugins’ ${andList(names.map(name => `“${name}”`))} turn`} on in Copilot CLI (same name as yours).`;
 }
 
-/** Whether every copy of a plugin item is an active passive copy (`way === 'stays'`) already covered by one live Library row's `loadsElsewhere` plugin evidence. */
-const representedByLive = (plugin: PluginLive, live: readonly LiveItem[]) =>
-  plugin.copies.length > 0
-  && plugin.copies.every(copy => copy.on && !copy.gone && copy.way === 'stays')
-  && live.some(item => plugin.copies.every(copy => !!item.loadsElsewhere?.some(each => each.way === 'plugin' && each.through === plugin.id && each.tool === copy.tool)));
+/** The live Library row that already covers every copy of a passive plugin item (`way === 'stays'`, on, present) via `loadsElsewhere` plugin evidence; undefined otherwise. */
+export const representedBy = (plugin: PluginLive, live: readonly LiveItem[]): LiveItem | undefined =>
+  (plugin.copies.length > 0 && plugin.copies.every(copy => copy.on && !copy.gone && copy.way === 'stays')
+    ? live.find(item => plugin.copies.every(copy => !!item.loadsElsewhere?.some(each => each.way === 'plugin' && each.through === plugin.id && each.tool === copy.tool)))
+    : undefined);
 
 /** The plugins' items a profile lists on the page, in display order: none while `switchesPluginItems` is false, omitting unticked passive rows already represented by one live Library row. */
 export const listedPlugins = (profile: Pick<Profile, 'items' | 'switchesPluginItems'>, plugins: PluginLive[], live: readonly LiveItem[]): PluginLive[] =>
   (profile.switchesPluginItems
-    ? plugins.filter(item => profile.items.includes(item.id) || !representedByLive(item, live))
+    ? plugins.filter(item => profile.items.includes(item.id) || !representedBy(item, live))
       .sort((first, second) => first.name.localeCompare(second.name) || first.plugin.localeCompare(second.plugin))
     : []);
 
