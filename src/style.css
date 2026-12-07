@@ -2811,6 +2811,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profile-changed-word { font-weight: 400; color: var(--ink-soft); white-space: pre; }
 .profile-row-c { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
 .profile-row-c > p { flex: 1 1 0; min-width: min(100%, 200px); font-size: 12px; line-height: 16px; color: var(--ink-soft); white-space: normal; }
+.profile-row-c > .pf-count-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .profile-row-c .pf-mark-keep > .info-wrap { margin-left: 2px; vertical-align: middle; }
 .profile-row-c .info-mark { width: 18px; height: 16px; }
 .profile-row-c .find { flex: 1 1 180px; min-width: 140px; }
@@ -2840,15 +2841,17 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .page.profiles-page > .bands > .band { padding-right: 16px; }
 /* Narrow-window profile picker bar (shown under 880 px in place of the stacked list; Profiles-only, leaving shared .split unchanged) */
 .pf-picker { display: none; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--ink-soft); }
-.pf-picker .select { min-width: 0; max-width: 100%; }
-.pf-picker select { min-width: 120px; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+.pf-picker > label { flex: none; white-space: nowrap; }
+.pf-picker .select { flex: 0 1 auto; min-width: 0; max-width: 256px; }
+.pf-picker select { width: 100%; min-width: 0; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Under 880 px, the list column folds to its toolbar, the picker, which leads Row A: a grid whose first row holds the toolbar and the
    header's Row A (the header a subgrid over both rows), Row C under them, then the bands and #profile-scroll, which alone scrolls */
 @container content (width < 880px) {
-  .profiles-split { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); }
+  .profiles-split { display: grid; grid-template-columns: minmax(min(240px, 45%), 1fr) minmax(0, auto); grid-template-rows: auto auto auto auto minmax(0, 1fr); }
   .profiles-split > :is(.profiles-list, .detail-column) { display: contents; }
-  .profiles-split .list-toolbar { grid-area: 1 / 1; z-index: 4; border-bottom: 0; padding-right: 0; }
+  .profiles-split .list-toolbar { grid-area: 1 / 1; z-index: 4; min-width: 0; border-bottom: 0; padding-right: 0; }
+  .profiles-split .toolbar-end { margin-left: 0; }
   .profiles-split .profile-header { grid-area: 1 / 1 / 3 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; row-gap: 4px; padding-block: 4px 6px; }
   .profiles-split .profile-row-a { grid-area: 1 / 2; padding-left: 12px; }
   .profiles-split .profile-row-c, .profiles-split .detail-column > :not(.profile-header) { grid-column: 1 / -1; }
@@ -2897,6 +2900,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-details-row { display: block; background: var(--hover); box-shadow: inset 0 -1px 0 var(--control-line); }
 .pf-details-row.file-anchored { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--control-line); }
 .pf-details { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 8px 44px; font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.pf-changes .pf-details { padding-left: 37px; }
 .pf-details > .pf-notes { padding-left: 0; }
 .pf-item-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; color: var(--ink); }
 .pf-item-tools-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); max-width: 100%; overflow-wrap: anywhere; }
