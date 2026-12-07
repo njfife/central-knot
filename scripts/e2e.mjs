@@ -34808,22 +34808,22 @@ async function libraryLinesFlow() {
   await a.click(byId(rowPart('line-undo', 'skills', 'incident-triage', 'pi-cli')));
   await idle();
   same('its Undo takes the items out of Pi and puts the record back', [existsSync(join(home, '.pi/agent/skills/incident-triage/SKILL.md')), entryNow(plugin)], [false, placedBefore]);
-  await open('skills', 'incident-triage');
-  await until(() => a.exists(act('skills', 'incident-triage', 'pi-cli')));
-  same('after the Undo its items are in the Library, off, and Pi’s line can put it, or them all, there again',
-    [await switchOn(a, 'skills', 'incident-triage'),
-      await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('skills', 'incident-triage', 'pi-cli'))}))`),
-      await label(allOf('skills', 'incident-triage', 'pi-cli'))],
-    [false, ['switch', 'false', 'Put only incident-triage here'], 'Put all items here']);
-  // Put only incident-triage there from the Off row: it alone turns On and goes into Pi, no file of the others written; the row stays open without reopening, Pi's line has
-  // the item's switch and the result, with its Undo, which takes it out again and leaves Pi as it was.
+  await until(() => a.exists(act('skills', triage, 'pi-cli')));
+  same('after the Undo its transient rows are cleaned up back to Only through a plugin, kept open, and Pi’s line can put it, or them all, there again',
+    [await a.exists(`.ov-row[data-key="${row('skills', 'incident-triage')}"]`),
+      await a.exists(`.ov-row.open[data-key="${row('skills', triage)}"]`),
+      await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('skills', triage, 'pi-cli'))}))`),
+      await label(allOf('skills', triage, 'pi-cli'))],
+    [false, true, ['switch', 'false', 'Put only incident-triage here'], 'Put all items here']);
+  // Put only incident-triage there from the restored plugin-only row: it alone enters the Library and goes into Pi, no file of the others written;
+  // the row stays open without reopening, Pi's line has the item's switch and the result, with its Undo, which cleans it up again and leaves Pi as it was.
   const piFiles = () => tree(join(home, '.pi/agent')), piBefore = piFiles();
-  await a.click(act('skills', 'incident-triage', 'pi-cli'));
+  await a.click(act('skills', triage, 'pi-cli'));
   await until(() => existsSync(join(home, '.pi/agent/skills/incident-triage/SKILL.md')));
   await idle();
   const piSaid = await resultOf('Pi'), piAdded = Object.entries(piFiles()).filter(([path, is]) => is !== 'dir' && piBefore[path] !== is).map(([path]) => path);
   const piCopy = await a.run(`(() => { const el = document.querySelector(${JSON.stringify(byId(rowPart('line-copy', 'skills', 'incident-triage', 'pi-cli')))}); return el ? [el.textContent.trim(), el.getAttribute('data-copy')] : null; })()`);
-  same('put alone from the Off row: row stays open without reopening; Pi has incident-triage and nothing else of the plugin; Pi’s line keeps its switch and says so, with clickable reload chip and Undo; the others stay Off',
+  same('put alone from the plugin-only row: row hands off open without reopening; Pi has incident-triage and nothing else of the plugin; Pi’s line keeps its switch and says so, with clickable reload chip and Undo',
     [await a.exists(`.ov-row.open[data-key="${row('skills', 'incident-triage')}"]`), piAdded, await a.exists(byId(rowPart('enable', 'skills', 'incident-triage', 'pi-cli'))), piSaid, piCopy, await switchOn(a, 'skills', 'incident-triage')],
     [true, ['skills/incident-triage/SKILL.md'], true, ['Put in Pi.', true], ['Pi: /reload', '/reload'], true]);
   await openedRowShots(a, 'librow-pi-put-only-done');
@@ -34834,24 +34834,29 @@ async function libraryLinesFlow() {
   // A name OpenCode has of his own stays his: the line says so before the click, and the result after, from what was placed.
   skill(join(home, '.config/opencode/skills'), 'incident-triage', text('incident-triage', 'Mine, not the plugin’s.'));
   await a.click('#header-refresh');
-  await open('agents', 'incident-lead');
-  await until(() => a.exists(act('agents', 'incident-lead', 'opencode-cli')));
+  await open('agents', lead);
+  await until(() => a.exists(act('agents', lead, 'opencode-cli')));
   same('OpenCode’s box names his own that stays on its hover (the line says nothing more), puts agent alone via uniform Off switch, and In each tool card states following once',
-    [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('agents', 'incident-lead', 'opencode-cli'))}))`),
-      await label(allOf('agents', 'incident-lead', 'opencode-cli')), await lineOf('OpenCode'),
+    [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('agents', lead, 'opencode-cli'))}))`),
+      await label(allOf('agents', lead, 'opencode-cli')), await lineOf('OpenCode'),
       /This agent(, elsewhere)?: the switch puts only incident-lead in that tool or takes it out; a copy put in alone follows varo-incident-response’s updates, and a change you make to it there makes it your own\./.test(await toolsCardText()),
-      (await a.run(`document.querySelector(${JSON.stringify(allOf('agents', 'incident-lead', 'opencode-cli'))})?.title ?? ''`)).includes('Your own incident-triage stays as it is.')],
+      (await a.run(`document.querySelector(${JSON.stringify(allOf('agents', lead, 'opencode-cli'))})?.title ?? ''`)).includes('Your own incident-triage stays as it is.')],
     [['switch', 'false', 'Put only incident-lead here'], 'Put all items here', '', true, true]);
-  await a.click(allOf('agents', 'incident-lead', 'opencode-cli'));
+  await a.click(allOf('agents', lead, 'opencode-cli'));
   await until(async () => /in OpenCode\./.test(await saidAnywhere('OpenCode')), 300);
-  check('the result counts what the placement put there, and names his own it left, from its own report', /varo-incident-response: 2 of its 3 skills, MCP servers and agents are on in OpenCode\. incident-triage\b/.test(await saidAnywhere('OpenCode'))
+  check('the result counts what the placement put there, and names his own it left, from its own report', /varo-incident-response: 2 of its 3 skills, MCP servers and agents are on in OpenCode\. OpenCode has its own incident-triage\./.test(await saidAnywhere('OpenCode'))
     && readNow(join(home, '.config/opencode/skills/incident-triage/SKILL.md')).includes('Mine, not the plugin’s.'), await saidAnywhere('OpenCode'));
+  // OpenCode's own incident-triage on disk keeps 'incident-triage' safely preserved as an Off Library row on Undo, while incident-lead and incident-io return to Only through a plugin.
   await undoLast();
+  await idle();
+  rmSync(join(home, '.config/opencode/skills/incident-triage'), { recursive: true, force: true });
+  await a.click('#header-refresh');
   await idle();
 
   // An item's switch and a plugin's turn, in each order: each Undo puts back only its own.
-  await open('mcp', 'incident-io');
-  const serverSwitch = byId(rowPart('enable', 'mcp', 'incident-io', 'claude-cli')), claudeDenied = () => (JSON.parse(readNow(join(home, '.claude/settings.json')) || '{}').deniedMcpServers ?? []).length;
+  const io = `${plugin}@ck-test-market/incident-io`;
+  await open('mcp', io);
+  const serverSwitch = byId(rowPart('enable', 'mcp', io, 'claude-cli')), claudeDenied = () => (JSON.parse(readNow(join(home, '.claude/settings.json')) || '{}').deniedMcpServers ?? []).length;
   await until(() => a.exists(serverSwitch));
   await a.click(serverSwitch);
   await idle();
@@ -34867,7 +34872,7 @@ async function libraryLinesFlow() {
   await undoLast();
   await idle();
   same('the switch, then a turn: the turn’s Undo leaves the switch as it was, and takes the plugin and its entry back out', [claudeDenied(), deniedAfterSwitch > 0, inCopilot(), entryNow('document-tools')], [deniedAfterSwitch, true, false, undefined]);
-  await open('mcp', 'incident-io');
+  await open('mcp', io);
   await a.click(serverSwitch);
   await idle();
   await open('skills', pdf);
@@ -34875,14 +34880,14 @@ async function libraryLinesFlow() {
   await a.click(allOf('skills', pdf, 'copilot-cli'));
   await until(() => inCopilot(), 300);
   await idle();
-  await open('mcp', 'incident-io');
+  await open('mcp', io);
   await a.click(serverSwitch);
   await idle();
   await a.click('#outcome-undo-plugin');
   await idle();
   same('a turn, then the switch: the switch’s Undo puts back only the switch', [claudeDenied(), inCopilot()], [0, true]);
 
-  // Uninstall… on Claude Code's line of a library item from the plugin, with Copilot CLI's copy beside it: its question under the
+  // Uninstall… on Claude Code's line of a plugin's skill, with Copilot CLI's copy beside it: its question under the
   // line, which Cancel and Escape close alone (the row stays open, the focus back on Uninstall…); at 860×560 rail with rows above
   // and below it, .uninstall-ask renders in a compact horizontal row, stays anchored at the top without pulling unrelated rows back,
   // reveals the question and sibling Copilot CLI from mid-list, and short-window 5px divider stretch stops cleanly above the question;
@@ -35007,13 +35012,29 @@ async function libraryLinesFlow() {
   await idle();
   same('its Undo installs it in Claude Code again', claudeHas(), true);
 
-  // Example 3: a library item from the plugin (Off since its placement's Undo), where no tool that takes plugins has the plugin
+  // Example 3: a library item from the plugin (Off after placing in Pi and turning the plugin off in Pi), where no tool that takes plugins has the plugin
   // now (taken out by hand); Off and On; and a click waiting behind another (Codex's install, which fails), said on its line.
+  const pluginsBeforeEx3 = readNow(pluginsRecPath);
+  await open('agents', lead);
+  await until(() => a.exists(allOf('agents', lead, 'pi-cli')));
+  await a.click(allOf('agents', lead, 'pi-cli'));
+  await until(() => existsSync(join(home, '.pi/agent/skills/incident-triage/SKILL.md')));
+  await idle();
   const claudeRecord = join(home, '.claude/plugins/installed_plugins.json'), copilotConfig = join(home, '.copilot/config.json');
   const claudeHad = readNow(claudeRecord), copilotHad = readNow(copilotConfig);
   writeFileSync(claudeRecord, JSON.stringify({ version: 2, plugins: Object.fromEntries(Object.entries(JSON.parse(claudeHad).plugins).filter(([key]) => key !== id)) }));
   writeFileSync(copilotConfig, JSON.stringify({ installedPlugins: JSON.parse(copilotHad).installedPlugins.filter(each => each.name !== plugin) }));
   await a.click('#header-refresh');
+  await a.click('#nav-plugins');
+  await until(() => a.exists(`#popen-0-${plugin}`) || a.exists(`#pbox-0-${plugin}-pi-cli`));
+  if (!(await a.exists(`#pbox-0-${plugin}-pi-cli`))) await a.click(`#popen-0-${plugin}`);
+  await until(() => a.exists(`#pbox-0-${plugin}-pi-cli:not([disabled])`));
+  await a.click(`#pbox-0-${plugin}-pi-cli`);
+  await until(() => !existsSync(join(home, '.pi/agent/skills/incident-triage/SKILL.md')));
+  await idle();
+  writeFileSync(pluginsRecPath, pluginsBeforeEx3);
+  await a.click('#header-refresh');
+  await idle();
   await open('skills', 'incident-triage');
   await until(() => a.exists(act('skills', 'incident-triage', 'claude-cli')));
   same('a library item from the plugin, Off: Claude Code’s line puts it there alone via Off switch, or installs the plugin from its listing, saying on hover what comes whole',
@@ -36902,15 +36923,15 @@ async function tabWholeTurnFlow() {
   await putAll('plugin’s page', 'pi-cli', `#pbox-0-${plugin}-pi-cli`, async () => '#plugins-undo', pageSays);
   await a.click('#plugin-back');
 
-  // changelog-check, made a Library item kept out of every tool when release-notes went into Codex alone: in Pi, OpenCode and
-  // Antigravity its own switch, beside the whole placement as the Library's; each its tool alone.
+  // changelog-check stays in Only through a plugin when release-notes goes into Codex alone: in Pi, OpenCode and
+  // Antigravity its Put only switch sits beside Put all items here; each writes its tool alone and its Undo puts it back.
   for (const tool of ['pi-cli', 'opencode-cli', 'antigravity-cli']) {
     await harness('claude-cli', 'changelog-check');
     same(`${tool}’s line on changelog-check: its switch, and Put all of release-helper’s items here beside it`, [await says(tool), await placing()],
       [{ text: '', all: true, switch: true }, null]);
-    step = await act(`Claude Code’s tab: ${tool}’s switch for changelog-check`, await line(tool, 'enable'), before => !!changedPaths(before, snap())[tool]);
+    step = await act(`Claude Code’s tab: ${tool}’s switch for changelog-check`, await line(tool, 'line-skills'), before => !!changedPaths(before, snap())[tool]);
     same(`${tool}’s switch writes that tool alone`, outside(step.changed, tool), []);
-    undo = await act(`Claude Code’s tab: its Undo (${tool})`, '#outcome-undo', backIn(step.before, tool));
+    undo = await act(`Claude Code’s tab: its Undo (${tool})`, await line(tool, 'line-undo'), backIn(step.before, tool));
     same(`its Undo leaves ${tool} as it was`, back(step, undo, tool), BACK);
   }
   // A plugin's own row (in Claude Code by hand): Put only in each tool that takes no plugins, each a plugin of its own; then in Copilot CLI.
@@ -37057,7 +37078,7 @@ async function tabWholeTurnFlow() {
 
   // A tab line's Turn the plugin on ticks the plugin's box for its tool: after it, the plugin page's whole Off then On leaves it on there.
   // (On changelog-check: release-notes, edited by hand in Codex while the marketplace's changed, is his own now, let go of the plugin.)
-  await libraryRow('changelog-check');
+  await libraryRow(`${plugin}@ck-test-market/changelog-check`);
   await act('Library: Claude Code’s Turn the plugin off (its box unticked)', await line('claude-cli', 'line-all'), () => enabledInClaude() === false);
   await harness('claude-cli', 'changelog-check');
   same('off from the Library, Claude Code’s box on its tab is unticked, a tick turns it on', await a.run(`document.querySelector(${JSON.stringify(await line('claude-cli', 'line-skills'))})?.getAttribute('aria-checked')`), 'false');
