@@ -2191,6 +2191,8 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
   .plugin-grid[data-cols="6"] .plugin-head-lead { column-gap: 4px; }
   .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jumps-in { margin-left: -8px; }
   .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jump-link { margin-left: 8px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jump-link::before { left: -5.5px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jump-link:first-child::before { visibility: hidden; }
 }
 @container style(--compact: 1) {
   .plugin-grid .plugin-head-lead > .section-jump-lead { display: none; }

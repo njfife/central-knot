@@ -268,7 +268,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     onChanged,
   );
   const [openTakeApart, takeApartQuestion] = lineTakeApart(row, facts, asked, listedPlugin, !!off,
-    (stoppedParts, confirm, onChanged) => press('take-apart', 'line', { kind: 'skill', key }, { stoppedParts, confirm }, onChanged)(), t);
+    (stoppedParts, confirm, onChanged) => press('take-apart', 'line', { kind: 'skill', key }, { stoppedParts, confirm }, onChanged)(), t, inFiles);
   const question = uninstallQuestion ?? takeApartQuestion;
   const claudeNote = control.uninstallTitle;
   // Uninstall… is short in its cell; its name and hover say which plugin, from which tool, and Claude Code's whole-plugin note.
@@ -603,10 +603,10 @@ function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, 
   return [arm, question];
 }
 
-/** Library/tab adapter over `pluginparts.ts takeApartControl` supplying row IDs, inline reveal, and visited-row guard. */
+/** Library/tab adapter over `pluginparts.ts takeApartControl` supplying row IDs, inline reveal, and visited-row/Files guard. */
 function lineTakeApart(
   row: ItemRow | PluginRow, facts: LineFact, asked: LineFacts, listedPlugin: MarketplaceView['plugins'][number] | undefined,
-  off: boolean, confirm: (stoppedParts: string, confirmed: TakeApartConfirm, onChanged: () => boolean) => void, t?: Table,
+  off: boolean, confirm: (stoppedParts: string, confirmed: TakeApartConfirm, onChanged: () => boolean) => void, t?: Table, inFiles = false,
 ): [(() => void) | undefined, HTMLElement | null] {
   const entry = facts.entry;
   if (!entry || !listedPlugin || facts.tool !== 'claude-cli' || facts.kind !== 'skill' || !facts.through) return [undefined, null];
@@ -615,7 +615,9 @@ function lineTakeApart(
     scope: 'line', entry, listedPlugin, box: asked.box, uninstallOffered: !!asked.uninstallOffered, skill: asked.item!, id, switchId, off, confirm,
     beforeOpen: () => inlineScrollTop(row, document.getElementById(switchId), t),
     onReveal: (askId, savedTop) => revealAsk(row, askId, t, savedTop),
-    stillHere: () => !t || currentTableFor(t)?.view.comparing === idOf(row),
+    stillHere: () => (inFiles
+      ? state.page === 'library' && state.libraryView === 'files' && state.item === row.key
+      : !t || currentTableFor(t)?.view.comparing === idOf(row)),
   });
 }
 

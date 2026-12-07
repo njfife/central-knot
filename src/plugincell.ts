@@ -62,7 +62,7 @@ export interface CellInput {
   drawnBox: DrawnBox; cantChange: boolean | string; acting?: string; busyReason?: string;
   wholeBlock?: { reason: string; unread: boolean }; linked?: LinkedCellData;
   offer?: { offered?: OfferedPart; isOffered: boolean; uniqueOffer: boolean; canOffer: boolean; currentDetail: boolean; lineState?: string };
-  takeApart?: (through: PluginItemAt) => { key: string; name: string; plan: TakeApartPlan } | undefined;
+  takeApart?: (through: PluginItemAt) => { key: string; name: string; plan: Pick<TakeApartPlan, 'placed' | 'newlyOffered'> } | undefined;
 }
 
 const reasonText = (disabled: boolean | string, view: PluginsView, fallback = 'Reading…') =>

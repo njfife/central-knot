@@ -40011,10 +40011,10 @@ async function pluginItemSwitchesFlow() {
   // An Off linked line stays actionable via off switches in unblocked tools (Pi & OpenCode still see polishShared from above -> Shared copy; Antigravity keeps its Off switch), while a deleted one has no switch.
   await a.run(`(async () => { const { home } = await window.centralKnot.refresh(); await window.centralKnot.applySkills([{ key: 'polish', on: false, except: [], seenOn: true }, { key: 'draft', on: false, except: [], deleted: true }], false, home); })()`);
   await refresh();
-  same('an Off line stays actionable in unblocked tools (Shared copy where .agents/skills holds it) and a deleted one has no switch',
+  same('an Off line stays actionable in unblocked tools (Shared copy where .agents/skills holds it, omitting bare Off subtitle on tool-column rows) and a deleted one has no switch',
     [await words('skill', 'polish'), await words('skill', 'draft'), (await switches('trio')).filter(each => each.includes('draft')), (await switches('trio')).filter(each => each.includes('polish')),
       (await cell('skill', 'polish', 'Pi'))?.[0], (await cell('skill', 'polish', 'OpenCode'))?.[0]],
-    ['Off', 'Deleted here: tick to bring it back', [], ['claude-cli-skill-polish false', 'antigravity-cli-skill-polish false'], 'Shared copy', 'Shared copy']);
+    ['', 'Deleted here: tick to bring it back', [], ['claude-cli-skill-polish false', 'antigravity-cli-skill-polish false'], 'Shared copy', 'Shared copy']);
   // Two words side by side at the narrowest size: each inside its slot, never touching the next.
   await sizeTo(a, 860, 560);
   const railedForFaces = await a.run(`document.body.classList.contains('rail')`);

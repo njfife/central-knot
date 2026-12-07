@@ -9,7 +9,7 @@ import { button, closeButton, h, icon, infoCardId, infoMark, toggle, whyOff, typ
 import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
 import { findInstalledPlugin } from './plugincell.ts';
-import { installedPartKey, stoppedPartsWords, takeApartAskLines, takeApartConfirm, takeApartPlan, type LineFacts, type SiblingFacts } from './pluginline.ts';
+import { installedPartKey, prepareTakeApart, stoppedPartsWords, takeApartAskLines, takeApartConfirm, takeApartPlan, type LineFacts, type SiblingFacts, type TakeApartPlan } from './pluginline.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
 import { addMarketplace, applyPluginOps, clickOn, declineMarketplace, lineBusy, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, viewCurrent, type PluginClick } from './pluginstate.ts';
 import { ONLY_INSTRUCTIONS, addWords, boxOf, cantInstallAgain, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, otherVersions, otherVersionsLine, outdated, pageOfPart, stateOf, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, waitsToMove, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
@@ -306,9 +306,9 @@ let takeApartSeq = 0;
 
 const PAGE_TAKE_APART = 'take-apart:page\u0000';
 
-/** Scoped `market.asking` key for Take apart (kept distinct between Library/tab lines and Plugin page rows). */
-export const takeApartAskKey = (scope: 'line' | 'page', source: string, plugin: string, skillKey: string) =>
-  `take-apart:${scope}\u0000${pluginKey(source, plugin)}\u0000${skillKey}\u0000claude-cli`;
+/** Scoped `market.asking` key for Take apart (kept distinct between Library/tab lines and initiating Plugin-page file rows). */
+export const takeApartAskKey = (scope: 'line' | 'page', source: string, plugin: string, skillKey: string, rowKey = '') =>
+  `take-apart:${scope}\u0000${pluginKey(source, plugin)}\u0000${skillKey}\u0000claude-cli${rowKey ? `\u0000${rowKey}` : ''}`;
 
 /** Clears any Plugin-page Take apart prompt and its fresh ownership snapshot when leaving that plugin page. */
 export function clearPageTakeApart(): void {
@@ -328,25 +328,60 @@ export function canTakeApartIn(
   return offersUninstall(entry, plugin, tool, box) ? listed : undefined;
 }
 
-/** Projects Claude Code standalone target, target-skills readability, skill folder readers, and per-sibling ownership/unread state from `home`. */
-export function claudeTakeApartState(
-  home: HomeView | undefined, plugin: string, marketName: string, targetKey: string,
-): { standaloneTarget: boolean; targetUnreadable: boolean; readers: HarnessId[]; inspectSibling: (part: OfferedPart) => SiblingFacts } {
+/** Builds O(1) sibling-ownership and target-skill lookups across `home` for one plugin in Claude Code. */
+function claudeOwnership(home: HomeView | undefined, plugin: string, marketName: string) {
   const link = pluginLink(plugin, marketName);
-  const skillsPage = home?.skills, skillFact = skillsPage?.items.find(each => each.key === targetKey);
-  const readsFrom = skillsPage?.readsFrom ?? {};
-  const readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === 'claude-cli');
-  const targetUnreadable = !skillsPage || skillsPage.gate?.state === 'stopped' || !!skillsPage.unread?.includes('claude-cli') || !!skillFact?.unseen?.['claude-cli'];
-  const standaloneTarget = !!skillFact && (!!skillFact.copies['claude-cli'] || !!skillFact.loads?.['claude-cli'] || !!skillFact.alsoLoads?.['claude-cli']);
+  const byKind = {
+    skills: new Map((home?.skills.items ?? []).map(each => [each.key, each])),
+    agents: new Map((home?.agents.items ?? []).map(each => [each.key, each])),
+    mcp: new Map((home?.mcp.items ?? []).map(each => [each.key, each])),
+  };
   const inspectSibling = (part: OfferedPart): SiblingFacts => {
-    const page = home?.[pageOfPart[part.kind]], fact = page?.items.find(each => each.key === part.key), lib = page?.library[part.key], inLib = lib && !lib.deleted ? lib : undefined;
+    const kind = pageOfPart[part.kind], page = home?.[kind], fact = byKind[kind].get(part.key);
+    const lib = page?.library[part.key], inLib = lib && !lib.deleted ? lib : undefined;
     const samePlugin = fact?.fromSource?.link === link;
     const unseen = page?.gate?.state === 'stopped' || !!page?.unread?.includes('claude-cli') || !!fact?.unseen?.['claude-cli'];
     const hasOwnCopy = !!fact?.copies['claude-cli'] && (!samePlugin || inLib?.applied?.['claude-cli'] === undefined);
     const hasOutside = !!fact && !fact.copies['claude-cli'] && (!!fact.loads?.['claude-cli'] || !!fact.alsoLoads?.['claude-cli']);
     return { unseen, personal: hasOwnCopy || hasOutside || (!!inLib && !inLib.source), otherOwned: !!inLib && !!inLib.source && !samePlugin };
   };
+  return { byKind, inspectSibling };
+}
+
+/** Projects Claude Code standalone target, target-skills readability, skill folder readers, and per-sibling ownership/unread state from `home`. */
+export function claudeTakeApartState(
+  home: HomeView | undefined, plugin: string, marketName: string, targetKey: string,
+): { standaloneTarget: boolean; targetUnreadable: boolean; readers: HarnessId[]; inspectSibling: (part: OfferedPart) => SiblingFacts } {
+  const { byKind, inspectSibling } = claudeOwnership(home, plugin, marketName);
+  const skillsPage = home?.skills, skillFact = byKind.skills.get(targetKey);
+  const readsFrom = skillsPage?.readsFrom ?? {};
+  const readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === 'claude-cli');
+  const targetUnreadable = !skillsPage || skillsPage.gate?.state === 'stopped' || !!skillsPage.unread?.includes('claude-cli') || !!skillFact?.unseen?.['claude-cli'];
+  const standaloneTarget = !!skillFact && (!!skillFact.copies['claude-cli'] || !!skillFact.loads?.['claude-cli'] || !!skillFact.alsoLoads?.['claude-cli']);
   return { standaloneTarget, targetUnreadable, readers, inspectSibling };
+}
+
+/** Precomputed per-draw Claude Code take-apart index for the Plugin page (O(N) once per draw, O(1) per skill row). */
+export function claudeTakeApartIndex(
+  home: HomeView | undefined, entry: MarketplaceView, listedPlugin: PluginView, box: LineFacts['box'],
+  detail: PluginDetail | undefined, uninstallOffered?: boolean,
+): ((through: PluginItemAt, skill: { key: string; name: string }) => Pick<TakeApartPlan, 'placed' | 'newlyOffered'> | undefined) | undefined {
+  const offered = uninstallOffered ?? !!canTakeApartIn(entry, listedPlugin.name, 'claude-cli', box);
+  const st = stateOf(entry, listedPlugin.name, 'claude-cli');
+  if (!offered || !detail || st.state !== 'installed' || st.directory) return undefined;
+  const install = findInstalledPlugin(home?.pluginItems, 'claude-cli', listedPlugin.name, entry.name, undefined, entry.source);
+  const skillsPage = home?.skills;
+  if (!install || !skillsPage || skillsPage.gate?.state === 'stopped' || skillsPage.unread?.includes('claude-cli')) return undefined;
+  const { byKind, inspectSibling } = claudeOwnership(home, listedPlugin.name, entry.name);
+  const check = prepareTakeApart(install, {
+    plugin: listedPlugin.name, uninstallOffered: offered, box, detail, targetUnreadable: false, inspectSibling,
+  });
+  if (!check) return undefined;
+  return (through, skill) => {
+    const fact = byKind.skills.get(skill.key);
+    const standalone = !!fact && (!!fact.copies['claude-cli'] || !!fact.loads?.['claude-cli'] || !!fact.alsoLoads?.['claude-cli']);
+    return check(through, skill, standalone, !!fact?.unseen?.['claude-cli']);
+  };
 }
 
 /** Shared Claude Code take-apart plan evaluation from live home state, marketplace entry, box, installed skill, and detail. */
@@ -366,7 +401,7 @@ export function claudeTakeApartPlan(
 export interface TakeApartHost {
   scope: 'line' | 'page'; entry: MarketplaceView; listedPlugin: PluginView;
   box: LineFacts['box']; uninstallOffered: boolean; skill: { key: string; name: string };
-  id: string; switchId: string; off: boolean;
+  rowKey?: string; id: string; switchId: string; off: boolean;
   confirm: (stoppedParts: string, confirmed: TakeApartConfirm, onChanged: () => boolean) => void;
   beforeOpen?: () => number | undefined;
   onFocus?: (open: boolean, cancelId: string, switchId: string) => void;
@@ -380,8 +415,8 @@ export interface TakeApartHost {
  * preflight, local-only detail reads on drift reopen (including restarts), confirmed consequence payload, and `askBand`.
  */
 export function takeApartControl(host: TakeApartHost): [() => void, HTMLElement | null] {
-  const { scope, entry, listedPlugin, box, uninstallOffered, skill: { key: skillKey, name: skillName }, id, switchId, off, confirm, beforeOpen, onFocus = focusAsk, onReveal, stillHere } = host;
-  const plugin = listedPlugin.name, detailKey = pluginKey(entry.source, plugin), asks = takeApartAskKey(scope, entry.source, plugin, skillKey);
+  const { scope, entry, listedPlugin, box, uninstallOffered, skill: { key: skillKey, name: skillName }, rowKey, id, switchId, off, confirm, beforeOpen, onFocus = focusAsk, onReveal, stillHere } = host;
+  const plugin = listedPlugin.name, detailKey = pluginKey(entry.source, plugin), asks = takeApartAskKey(scope, entry.source, plugin, skillKey, rowKey);
   const captureVisit = () => {
     const homeAt = app.home?.home, visitAt = app.visit;
     return () => app.home?.home === homeAt && app.visit === visitAt && stillHere();
@@ -395,10 +430,14 @@ export function takeApartControl(host: TakeApartHost): [() => void, HTMLElement 
       if (typeof window.centralKnot?.look === 'function') {
         takeApartFresh = { key: asks, seq, reading: true, ...(changed ? { changed: true } : {}) };
         void window.centralKnot.look().catch(() => undefined).then(fresh => {
-          if (takeApartFresh?.key === asks && takeApartFresh.seq === seq && market.asking === asks && samePlace!()) {
-            takeApartFresh = { key: asks, seq, reading: false, ...(fresh ? { home: fresh } : { failed: true }), ...(changed ? { changed: true } : {}) };
-            rerender();
+          if (takeApartFresh?.key !== asks || takeApartFresh.seq !== seq) return;
+          if (market.asking !== asks || !samePlace!()) {
+            takeApartFresh = undefined;
+            if (market.asking === asks) market.asking = undefined;
+            return;
           }
+          takeApartFresh = { key: asks, seq, reading: false, ...(fresh ? { home: fresh } : { failed: true }), ...(changed ? { changed: true } : {}) };
+          rerender();
         });
       } else takeApartFresh = { key: asks, seq, reading: false, failed: true, ...(changed ? { changed: true } : {}) };
     } else if (takeApartFresh?.key === asks) takeApartFresh = undefined;
