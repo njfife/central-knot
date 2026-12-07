@@ -12,8 +12,9 @@ import type { ItemRow } from './itemrow.ts';
 import { currentIndex, type ItemKind, type LibraryItem } from './library.ts';
 import { inHarnessDoes, TOOL_STATE_WORDS, type SwitchDrawn, type ToolSwitch } from './libraryrow.ts';
 import type { FilePart } from './pluginfiles.ts';
+import { takeApartActionPhrase, type TakeApartPlan } from './pluginline.ts';
 import { cantSwitchSkill, NO_SKILL_SWITCH, pageOfPart, partWords, PREVIEW_ONLY, recordUnread, samePart, skillOff, stateOf, toolSaid, unavailable, validPartTarget } from './pluginstatus.ts';
-import { cantSwitch, copilotByName, hasOwnSwitch, onNow } from './pluginswitch.ts';
+import { cantSwitch, copilotByName, hasOwnSwitch, onNow, type PluginItemAt } from './pluginswitch.ts';
 import { holds, takesPlugins } from './presence.ts';
 import { pluginLink } from './sourcelink.ts';
 import type { HarnessId, HomeView, InstalledPlugin, InstallState, LibraryFacts, MarketplaceView, OfferedPart, PluginDetail, PluginItem, PluginItemLine, PluginView, PluginsView } from './types.ts';
@@ -26,7 +27,7 @@ export interface DrawnBox { canAct: boolean; reason?: string; boxBlocked?: boole
 /** Installed target payload required by a live `part` switch (bound Anthropic Directory ids resolved at decision time). */
 export interface PartTarget { source: string; marketName: string; plugin: string; part: { kind: 'mcp' | 'agent'; name: string } }
 
-export type SwitchAct = 'skill' | 'part' | 'linked' | 'alone-off' | 'put-only';
+export type SwitchAct = 'skill' | 'part' | 'take-apart' | 'linked' | 'alone-off' | 'put-only';
 export type QuietCell = 'with-plugin' | 'another-way' | 'own-copy' | 'plugin-off';
 export type DashCell = 'not-installed' | 'ignored' | 'not-supported' | 'own-copy' | 'switched-off' | 'not-in-copy' | 'held' | 'not-known' | 'cannot' | 'none';
 
@@ -37,8 +38,9 @@ type SwitchBase = { look: 'switch'; state: 'on' | 'off'; id: string; label: stri
  * (i) without the tool's name; a quiet word or a dash carries its reason in `hover`, the card of its own mark (pluginpage.ts renderCell).
  */
 export type CellLook =
-  | (SwitchBase & { act: Exclude<SwitchAct, 'part'> })
+  | (SwitchBase & { act: Exclude<SwitchAct, 'part' | 'take-apart'> })
   | (SwitchBase & { act: 'part'; target: PartTarget })
+  | (SwitchBase & { act: 'take-apart'; skillKey: string })
   | { look: 'quiet'; text: string; hover: string; dataCell: QuietCell; clash?: { disabled: boolean | string } }
   | { look: 'dash'; hover: string; dataCell: DashCell };
 
@@ -60,6 +62,7 @@ export interface CellInput {
   drawnBox: DrawnBox; cantChange: boolean | string; acting?: string; busyReason?: string;
   wholeBlock?: { reason: string; unread: boolean }; linked?: LinkedCellData;
   offer?: { offered?: OfferedPart; isOffered: boolean; uniqueOffer: boolean; canOffer: boolean; currentDetail: boolean; lineState?: string };
+  takeApart?: (through: PluginItemAt) => { key: string; name: string; plan: TakeApartPlan } | undefined;
 }
 
 const reasonText = (disabled: boolean | string, view: PluginsView, fallback = 'Reading…') =>
@@ -419,6 +422,17 @@ export function cellLook(input: CellInput): CellLook {
       }
     }
     if (!ev.active) return ownOff();
+    if (kind === 'skill' && tool === 'claude-cli' && ev.install && input.takeApart) {
+      const ta = input.takeApart({ kind: 'skill', name: ev.installedName, tool: 'claude-cli', install: ev.install });
+      if (ta) {
+        return {
+          ...makeSwitch('take-apart', 'on', `ptakeapart-${marketIndex}-${plugin.name}-${ta.key}-claude-cli`, ta.name, tool,
+            acting || input.busyReason || (!view.canWrite ? view.reason ?? PREVIEW_ONLY : false), view,
+            `With ${plugin.name}. ${takeApartActionPhrase(plugin.name, ta.name, ta.plan)}; turning it off opens the Take apart question.`),
+          skillKey: ta.key,
+        };
+      }
+    }
     const noSingle = kind === 'skill' ? !!NO_SKILL_SWITCH[tool] : !hasOwnSwitch(tool, kind);
     return withPlugin(`${plugin.name}.${boxTail(input, `turns ${plugin.name} off.`, noSingle)}`);
   }
@@ -445,13 +459,14 @@ export function rowReasons(tools: readonly HarnessId[], looks: readonly CellLook
     (group.length === 1 ? toolSaid(group[0]!, reason) : `${andList(group.map(tool => names[tool]))}: ${reason}`));
 }
 
-/** The key's item lines, each only where the grid drew it (installed switches, Library items, placement, On or Off beside the plugin mark, Yours, dashes). */
-export const gridHelpCard = (pluginName: string, p: { skill: boolean; part?: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy?: boolean; pluginOff?: boolean; dash: boolean }): string[] => [
-  p.part ? 'On an installed item, a switch uses that tool’s own setting to turn it on or off.'
-    : p.skill && 'On an installed skill, a switch uses that tool’s own setting to turn that skill on or off.',
+/** The key's item lines, each only where the grid drew it (installed switches, Take apart, Library items, placement, On or Off beside the plugin mark, Yours, dashes). */
+export const gridHelpCard = (pluginName: string, p: { skill: boolean; part?: boolean; takeApart?: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy?: boolean; pluginOff?: boolean; dash: boolean }): string[] => [
+  p.part ? 'On an installed item with its own setting in that tool, a switch turns it on or off.'
+    : p.skill && 'On an installed skill with its own setting in that tool, a switch turns that skill on or off.',
+  p.takeApart && 'On some Claude Code skills, switching off opens Take apart so you can review what will change.',
   p.linked && `Where this item is already in the Library, its switch turns it on or off in that tool, following ${pluginName}’s updates.`,
-  p.placement && `Where ${pluginName} isn’t installed in a tool, an off switch puts only that item there, following ${pluginName}’s updates.`,
-  (p.withPlugin || p.pluginOff) && 'On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here.',
+  p.placement && 'An off switch that offers to put only this item there follows the plugin’s updates.',
+  (p.withPlugin || p.pluginOff) && 'On or Off beside the plugin mark: on or off with the plugin in that tool.',
   p.ownCopy && 'Yours: you keep your own item of that name in that tool.',
   p.dash && '–: hover or focus a dash for details.',
 ].filter((line): line is string => !!line);

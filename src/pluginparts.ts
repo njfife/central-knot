@@ -8,11 +8,15 @@ import { acting, rerender, state as app } from './app.ts';
 import { button, closeButton, h, icon, infoCardId, infoMark, toggle, whyOff, type Child } from './dom.ts';
 import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
+import { findInstalledPlugin } from './plugincell.ts';
+import { installedPartKey, stoppedPartsWords, takeApartAskLines, takeApartConfirm, takeApartPlan, type LineFacts, type SiblingFacts } from './pluginline.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
-import { addMarketplace, applyPluginOps, clickOn, declineMarketplace, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, type PluginClick } from './pluginstate.ts';
-import { ONLY_INSTRUCTIONS, addWords, boxOf, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, otherVersions, otherVersionsLine, outdated, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
+import { addMarketplace, applyPluginOps, clickOn, declineMarketplace, lineBusy, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, viewCurrent, type PluginClick } from './pluginstate.ts';
+import { ONLY_INSTRUCTIONS, addWords, boxOf, cantInstallAgain, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, otherVersions, otherVersionsLine, outdated, pageOfPart, stateOf, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, waitsToMove, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
+import type { PluginItemAt } from './pluginswitch.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
-import type { Components, HarnessId, MarketplaceView, NamedPart, PluginView, PluginsView } from './types.ts';
+import { pluginLink } from './sourcelink.ts';
+import type { Components, HarnessId, HomeView, MarketplaceView, NamedPart, OfferedPart, PluginDetail, PluginView, PluginsView, TakeApartConfirm } from './types.ts';
 import { takesPlugins } from './presence.ts';
 import { aloneTools } from './library.ts';
 import { andList, byToolOrder, pageNames, toolNames as names } from './words.ts';
@@ -296,6 +300,140 @@ export function uninstallControl(entry: MarketplaceView, plugin: PluginView, too
   return [null, askBand(id, uninstallAsk(title, tool, facts), confirm, () => ask(false))];
 }
 
+/** Fresh home ownership snapshot fetched when take-apart's confirmation question opens, without triggering a full view reload. */
+let takeApartFresh: { key: string; seq: number; reading: boolean; home?: HomeView; failed?: boolean; changed?: boolean; revealed?: boolean } | undefined;
+let takeApartSeq = 0;
+
+const PAGE_TAKE_APART = 'take-apart:page\u0000';
+
+/** Scoped `market.asking` key for Take apart (kept distinct between Library/tab lines and Plugin page rows). */
+export const takeApartAskKey = (scope: 'line' | 'page', source: string, plugin: string, skillKey: string) =>
+  `take-apart:${scope}\u0000${pluginKey(source, plugin)}\u0000${skillKey}\u0000claude-cli`;
+
+/** Clears any Plugin-page Take apart prompt and its fresh ownership snapshot when leaving that plugin page. */
+export function clearPageTakeApart(): void {
+  if (market.asking?.startsWith(PAGE_TAKE_APART)) market.asking = undefined;
+  if (takeApartFresh?.key.startsWith(PAGE_TAKE_APART)) takeApartFresh = undefined;
+}
+
+/** Shared listing/install gate for Claude Code Take apart (Library and Plugin page): current exact healthy listing, non-directory install, no reinstall hold or migration, and Uninstall… offered. */
+export function canTakeApartIn(
+  entry: MarketplaceView | undefined, plugin: string, tool: HarnessId, box: { off?: string } | 'unlisted' | 'ambiguous' | undefined, currentView = viewCurrent(),
+): PluginView | undefined {
+  if (!currentView || !entry || entry.stale || entry.problem || typeof box !== 'object') return undefined;
+  const listed = entry.plugins.find(each => each.name === plugin);
+  const toolState = stateOf(entry, plugin, tool);
+  if (!listed || cantInstallAgain(entry, plugin) || waitsToMove(entry, plugin)) return undefined;
+  if (toolState.state !== 'installed' || toolState.directory) return undefined;
+  return offersUninstall(entry, plugin, tool, box) ? listed : undefined;
+}
+
+/** Projects Claude Code standalone target, target-skills readability, skill folder readers, and per-sibling ownership/unread state from `home`. */
+export function claudeTakeApartState(
+  home: HomeView | undefined, plugin: string, marketName: string, targetKey: string,
+): { standaloneTarget: boolean; targetUnreadable: boolean; readers: HarnessId[]; inspectSibling: (part: OfferedPart) => SiblingFacts } {
+  const link = pluginLink(plugin, marketName);
+  const skillsPage = home?.skills, skillFact = skillsPage?.items.find(each => each.key === targetKey);
+  const readsFrom = skillsPage?.readsFrom ?? {};
+  const readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === 'claude-cli');
+  const targetUnreadable = !skillsPage || skillsPage.gate?.state === 'stopped' || !!skillsPage.unread?.includes('claude-cli') || !!skillFact?.unseen?.['claude-cli'];
+  const standaloneTarget = !!skillFact && (!!skillFact.copies['claude-cli'] || !!skillFact.loads?.['claude-cli'] || !!skillFact.alsoLoads?.['claude-cli']);
+  const inspectSibling = (part: OfferedPart): SiblingFacts => {
+    const page = home?.[pageOfPart[part.kind]], fact = page?.items.find(each => each.key === part.key), lib = page?.library[part.key], inLib = lib && !lib.deleted ? lib : undefined;
+    const samePlugin = fact?.fromSource?.link === link;
+    const unseen = page?.gate?.state === 'stopped' || !!page?.unread?.includes('claude-cli') || !!fact?.unseen?.['claude-cli'];
+    const hasOwnCopy = !!fact?.copies['claude-cli'] && (!samePlugin || inLib?.applied?.['claude-cli'] === undefined);
+    const hasOutside = !!fact && !fact.copies['claude-cli'] && (!!fact.loads?.['claude-cli'] || !!fact.alsoLoads?.['claude-cli']);
+    return { unseen, personal: hasOwnCopy || hasOutside || (!!inLib && !inLib.source), otherOwned: !!inLib && !!inLib.source && !samePlugin };
+  };
+  return { standaloneTarget, targetUnreadable, readers, inspectSibling };
+}
+
+/** Shared Claude Code take-apart plan evaluation from live home state, marketplace entry, box, installed skill, and detail. */
+export function claudeTakeApartPlan(
+  home: HomeView | undefined, entry: MarketplaceView, listedPlugin: PluginView, box: LineFacts['box'],
+  through: PluginItemAt, skill: { key: string; name: string }, detail: PluginDetail | undefined, uninstallOffered?: boolean,
+) {
+  const offered = uninstallOffered ?? !!canTakeApartIn(entry, listedPlugin.name, 'claude-cli', box);
+  if (!offered || !detail) return undefined;
+  return takeApartPlan(through, {
+    tool: 'claude-cli', kind: 'skill', plugin: listedPlugin.name, marketName: entry.name, box, item: skill, uninstallOffered: offered,
+    ...claudeTakeApartState(home, listedPlugin.name, entry.name, skill.key), detail, offeredItems: detail.offeredItems,
+    uninstall: uninstallFacts(entry, listedPlugin, 'claude-cli', detail),
+  });
+}
+
+export interface TakeApartHost {
+  scope: 'line' | 'page'; entry: MarketplaceView; listedPlugin: PluginView;
+  box: LineFacts['box']; uninstallOffered: boolean; skill: { key: string; name: string };
+  id: string; switchId: string; off: boolean;
+  confirm: (stoppedParts: string, confirmed: TakeApartConfirm, onChanged: () => boolean) => void;
+  beforeOpen?: () => number | undefined;
+  onFocus?: (open: boolean, cancelId: string, switchId: string) => void;
+  onReveal: (askId: string, savedTop: number | undefined) => void;
+  stillHere: () => boolean;
+}
+
+/**
+ * Shared confirmation controller for taking a plugin apart in Claude Code for one skill (Library/tab `matrix.ts lineTakeApart`
+ * and Plugin page `pluginpage.ts`): shares `market.asking`, fresh detail (`readAgainNow`) and ownership (`centralKnot.look`)
+ * preflight, local-only detail reads on drift reopen (including restarts), confirmed consequence payload, and `askBand`.
+ */
+export function takeApartControl(host: TakeApartHost): [() => void, HTMLElement | null] {
+  const { scope, entry, listedPlugin, box, uninstallOffered, skill: { key: skillKey, name: skillName }, id, switchId, off, confirm, beforeOpen, onFocus = focusAsk, onReveal, stillHere } = host;
+  const plugin = listedPlugin.name, detailKey = pluginKey(entry.source, plugin), asks = takeApartAskKey(scope, entry.source, plugin, skillKey);
+  const captureVisit = () => {
+    const homeAt = app.home?.home, visitAt = app.visit;
+    return () => app.home?.home === homeAt && app.visit === visitAt && stillHere();
+  };
+  const setOpen = (want: boolean, changed = false) => {
+    const savedTop = want ? beforeOpen?.() : undefined;
+    const samePlace = want ? captureVisit() : undefined;
+    if (want) {
+      readAgainNow(entry.source, plugin, changed);
+      const seq = ++takeApartSeq;
+      if (typeof window.centralKnot?.look === 'function') {
+        takeApartFresh = { key: asks, seq, reading: true, ...(changed ? { changed: true } : {}) };
+        void window.centralKnot.look().catch(() => undefined).then(fresh => {
+          if (takeApartFresh?.key === asks && takeApartFresh.seq === seq && market.asking === asks && samePlace!()) {
+            takeApartFresh = { key: asks, seq, reading: false, ...(fresh ? { home: fresh } : { failed: true }), ...(changed ? { changed: true } : {}) };
+            rerender();
+          }
+        });
+      } else takeApartFresh = { key: asks, seq, reading: false, failed: true, ...(changed ? { changed: true } : {}) };
+    } else if (takeApartFresh?.key === asks) takeApartFresh = undefined;
+    market.asking = want ? asks : undefined;
+    rerender();
+    onFocus(want, `${id}-cancel`, switchId);
+    if (want) onReveal(id, savedTop);
+  };
+  if (market.asking !== asks) return [() => setOpen(true), null];
+  const freshSnap = takeApartFresh?.key === asks ? takeApartFresh : undefined;
+  if (!market.details.has(detailKey)) readAgainNow(entry.source, plugin, !!freshSnap?.changed);
+  const read = market.details.get(detailKey), reading = !read || read.reading || !!freshSnap?.reading;
+  const freshHome = !reading && !freshSnap?.failed ? freshSnap?.home : undefined, freshDetail = reading ? undefined : read.value;
+  const freshInstall = findInstalledPlugin(freshHome?.pluginItems, 'claude-cli', plugin, entry.name, undefined, entry.source);
+  const freshName = freshInstall?.items.find(each => each.kind === 'skill' && !!each.path && installedPartKey('skill', each.path, plugin) === skillKey)?.name ?? skillName;
+  const freshThrough: PluginItemAt | undefined = freshInstall ? { kind: 'skill', name: freshName, tool: 'claude-cli', install: freshInstall } : undefined;
+  const freshPlan = !reading && freshDetail && freshHome && freshThrough && !freshInstall!.off
+    ? claudeTakeApartPlan(freshHome, entry, listedPlugin, box, freshThrough, { key: skillKey, name: skillName }, freshDetail, uninstallOffered)
+    : undefined;
+  if (!reading && freshSnap && !freshSnap.revealed) { freshSnap.revealed = true; onReveal(id, undefined); }
+  const lines = reading ? ['Comparing Claude Code’s copy…'] : freshPlan ? takeApartAskLines(pluginTitle(listedPlugin), skillName, freshPlan) : ['It can’t be taken apart now. Read the page again.'];
+  const changedPrefix = freshSnap?.changed ? h('strong.manage-question-changed', {}, 'Changed since this was read; nothing was written. ') : null;
+  const body = lines.map((line, index) => h('span.take-apart-line', {}, index === 0 ? changedPrefix : null, index < lines.length - 1 ? `${line} ` : line));
+  const reopenPlace = captureVisit();
+  const okBtn = button({ variant: 'outline', size: 'small', label: 'Take apart', id: `${id}-confirm`, disabled: off || reading || !freshPlan,
+    onclick: () => {
+      if (!freshPlan) return;
+      market.asking = undefined;
+      if (takeApartFresh?.key === asks) takeApartFresh = undefined;
+      confirm(stoppedPartsWords(freshPlan), takeApartConfirm(freshPlan), () => (reopenPlace() ? (setOpen(true, true), true) : false));
+    } });
+  okBtn.classList.add('delete-now');
+  return [() => setOpen(true), askBand(id, body, okBtn, () => setOpen(false), '.take-apart-ask')];
+}
+
 /** What a click on a tool's box (or its switch on a tool's Plugins tab when `asSwitch`) does there, and its Undo, in the state it is drawn in (pluginrecord.ts A TOOL'S BOX and row 9). */
 export function boxDoes(view: PluginsView, entry: MarketplaceView, plugin: string, tool: HarnessId, mark: ToolMark, ticked: boolean, asSwitch = false, named = plugin): string {
   // In a tool that takes items one by one a tick lets every item in, one kept out there by its own switch too (pluginlibrary.ts clickOn).
@@ -376,13 +514,18 @@ function headerCovers(click: PluginClick): boolean {
     && lines.length > 0 && lines.every(line => line.source === click.source && line.plugin === click.plugin);
 }
 
-/** A plugin's latest click in the page's list: on its row (`onRow`), through its ended line unless the header drawn on this page already shows that one plugin; on its page, only while waiting or running. */
-export function clickNote(entry: MarketplaceView, plugin: string, onRow = false): HTMLElement | null {
+/** A plugin's latest click in the page's list: on its row (`onRow`), through its ended line unless the header drawn on this page already shows that one plugin; on its page, while waiting or running (including a `lineBusy` turn on any tool). */
+export function clickNote(entry: MarketplaceView, plugin: string, onRow = false, tools?: readonly HarnessId[]): HTMLElement | null {
   const click = clickOn(entry.source, plugin);
-  if (!click || ((click.ran || click.state === 'ended') && (!onRow || headerCovers(click)))) return null;
-  const { text, failed } = clickWords(click);
-  const glyph = click.state === 'waiting' ? icon('clock', 12) : !click.ran ? icon('refresh-cw', 12, 'spin') : icon(failed ? 'triangle-alert' : 'check', 12);
-  return h(`span.plugin-click${failed ? '.failed' : ''}`, { 'data-click': click.state }, glyph, h('span', {}, text));
+  if (click && !((click.ran || click.state === 'ended') && (!onRow || headerCovers(click)))) {
+    const { text, failed } = clickWords(click);
+    const glyph = click.state === 'waiting' ? icon('clock', 12) : !click.ran ? icon('refresh-cw', 12, 'spin') : icon(failed ? 'triangle-alert' : 'check', 12);
+    return h(`span.plugin-click${failed ? '.failed' : ''}`, { 'data-click': click.state }, glyph, h('span', {}, text));
+  }
+  const busyText = !onRow ? tools?.map(tool => lineBusy(plugin, entry.name, tool)).find(Boolean) : undefined;
+  if (!busyText) return null;
+  const waiting = busyText.startsWith('Waiting');
+  return h('span.plugin-click', { 'data-click': waiting ? 'waiting' : 'running' }, icon(waiting ? 'clock' : 'refresh-cw', 12, waiting ? '' : 'spin'), h('span', {}, busyText));
 }
 
 /**

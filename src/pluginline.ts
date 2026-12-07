@@ -382,17 +382,20 @@ export function takeApartAskLines(plugin: string, item: string, plan: TakeApartP
 export const takeApartAsk = (plugin: string, item: string, plan: TakeApartPlan): string =>
   takeApartAskLines(plugin, item, plan).join(' ');
 
+/** Shared action clause describing what taking `plugin` apart in Claude Code puts back for `item`. */
+export function takeApartActionPhrase(plugin: string, item: string, plan: Pick<TakeApartPlan, 'placed' | 'newlyOffered'>): string {
+  const addedKeys = new Set(plan.newlyOffered.map(p => `${p.kind}:${p.key}`));
+  const back = plan.placed.filter(p => !addedKeys.has(`${p.kind}:${p.key}`)).map(p => p.name);
+  const added = plan.newlyOffered.map(p => p.name);
+  const putPhrase = back.length && added.length ? `puts back ${andList(back)} and adds ${andList(added)} alone`
+    : added.length ? `adds ${andList(added)} alone` : `puts back ${andList(back)} alone`;
+  return `Off takes ${plugin} apart there and ${putPhrase}, so ${item} can be off alone`;
+}
+
 function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   const { box, marketName } = facts;
   const tool = names[item.tool], plugin = item.install.plugin, plan = takeApartPlan(item, facts);
-  const putPhrase = plan ? (() => {
-    const addedKeys = new Set(plan.newlyOffered.map(p => `${p.kind}:${p.key}`));
-    const back = plan.placed.filter(p => !addedKeys.has(`${p.kind}:${p.key}`)).map(p => p.name);
-    const added = plan.newlyOffered.map(p => p.name);
-    return back.length && added.length ? `puts back ${andList(back)} and adds ${andList(added)} alone`
-      : added.length ? `adds ${andList(added)} alone` : `puts back ${andList(back)} alone`;
-  })() : '';
-  const takeApart = plan ? { title: `${facts.item!.name} in Claude Code: on, with ${plugin}. Off takes ${plugin} apart there and ${putPhrase}, so ${facts.item!.name} can be off alone; it asks first.`, plan } : undefined;
+  const takeApart = plan ? { title: `${facts.item!.name} in Claude Code: on, with ${plugin}. ${takeApartActionPhrase(plugin, facts.item!.name, plan)}; it asks first.`, plan } : undefined;
   const note = takeApart ? 'Claude Code loads plugins whole.' : claudeSkillNote(item, facts);
   const reply = <T extends LineControl>(ctrl: T): T => ({ ...ctrl, ...(note ? { uninstallTitle: note } : {}), ...(takeApart ? { takeApart } : {}) });
   // On any tool's tab, an item a tool loads only whole: its line turns the plugin off by that tool's own setting for its installed id

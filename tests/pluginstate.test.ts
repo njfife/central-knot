@@ -2277,3 +2277,37 @@ test('An explicit Refresh takes a plugin run’s clean result in the header, wit
     resetMarket();
   }
 });
+
+test('readShown skips REMOTE_READ_AHEAD when off the Plugins page (e.g. harnesses) and runs it on the Plugins page', async () => {
+  const remoteEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'remote-kit', description: 'Remote plugin.', from: { label: 'acme/remote-kit', url: 'https://github.com/acme/remote-kit' } }],
+    states: { 'remote-kit': {} },
+  };
+  const view = setupWorld(remoteEntry, ['claude-cli', 'codex-cli']);
+  const entry = attachSwitches(view, remoteEntry, {});
+  const fullView = { ...view, marketplaces: [entry] };
+  const detailCalls: unknown[][] = [];
+  api.plugins = async () => fullView;
+  api.pluginDetail = async (...args: unknown[]) => {
+    detailCalls.push(args);
+    return null;
+  };
+  try {
+    state.page = 'harnesses';
+    market.nav = { source: '/markets/team', tab: 'plugins', find: '' };
+    market.details.set('/markets/team\u0000remote-kit', { reading: false, value: null });
+    await loadPlugins(false, state.home?.readId);
+    assert.equal(market.view?.marketplaces[0]?.plugins[0]?.name, 'remote-kit', 'marketplace view still loads on harnesses');
+    assert.deepEqual(detailCalls, [], 'no REMOTE_READ_AHEAD pluginDetail fetch while state.page === harnesses');
+
+    state.page = 'plugins';
+    await loadPlugins(false, state.home?.readId);
+    assert.deepEqual(detailCalls, [['/markets/team', 'remote-kit']], 'REMOTE_READ_AHEAD fetches remote plugin detail on plugins page');
+  } finally {
+    delete api.plugins;
+    delete api.pluginDetail;
+    state.page = 'plugins';
+    resetMarket();
+  }
+});

@@ -55,16 +55,16 @@ import { aloneId, aloneTools, itemKey, listed, wantedIn, type ItemKind, type Lib
 import { fileButton, filePanel, itemFile, keepOpenFile, namesMarked, setFile, settleFileBox, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
 import { keptBack } from './clickplan.ts';
 import { addedUndo, entriesNow } from './historyactions.ts';
-import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, MarketplaceView, OfferedPart, PartRef, PluginDetail, PluginItemNotice, PluginTextView, SearchHit, SyncGate, SyncNotice, TakeApartConfirm } from './types.ts';
+import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, MarketplaceView, PartRef, PluginDetail, PluginItemNotice, PluginTextView, SearchHit, SyncGate, SyncNotice, TakeApartConfirm } from './types.ts';
 import type { HarnessId, InstalledPlugin, PartKind, TakenInNotice, UsageReading } from './types.ts';
 import { linkLabel, pluginLink, pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
-import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readAgainNow, readPluginDetail, resultKey, resultOn, shownDetail, turnFromLine, viewCurrent, wantView, type LineAim, type PluginTarget, type RowOpening } from './pluginstate.ts';
-import { askBand, boxLook, focusAsk, pluginTitle, uninstallControl } from './pluginparts.ts';
-import { lineControl, placesAloneAfterUninstall, stoppedPartsWords, takeApartAskLines, takeApartConfirm, takeApartPlan, type LineControl, type LineFacts, type SiblingFacts } from './pluginline.ts';
+import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readPluginDetail, resultKey, resultOn, shownDetail, turnFromLine, wantView, type LineAim, type PluginTarget, type RowOpening } from './pluginstate.ts';
+import { boxLook, canTakeApartIn, claudeTakeApartState, pluginTitle, takeApartControl, uninstallControl } from './pluginparts.ts';
+import { lineControl, placesAloneAfterUninstall, type LineControl, type LineFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, ownSwitch, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
-import { cantInstallAgain, copyOff, inUseIn, itemsAllIn, loadsKind, noSingleSwitch, pageOfPart, partOfPage, partWords, stateOf, uninstallFacts, waitsToMove } from './pluginstatus.ts';
+import { cantInstallAgain, copyOff, inUseIn, itemsAllIn, loadsKind, noSingleSwitch, pageOfPart, partOfPage, partWords, uninstallFacts } from './pluginstatus.ts';
 import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
@@ -225,11 +225,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
   const [uninstall, uninstallQuestion] = lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall')), t);
   const entry = facts.entry, listedPlugin = entry?.plugins.find(each => each.name === facts.plugin);
-  const toolState = entry && stateOf(entry, facts.plugin, facts.tool);
-  const exactListing = viewCurrent() && !!entry && !!listedPlugin && !entry.stale && !entry.problem
-    && !cantInstallAgain(entry, facts.plugin) && !waitsToMove(entry, facts.plugin)
-    && !!toolState && toolState.state === 'installed' && !toolState.directory;
-  const uninstallOffered = exactListing && ((!!uninstall && !uninstall.hasAttribute('disabled')) || !!uninstallQuestion);
+  const canTakeApart = !!canTakeApartIn(entry, facts.plugin, facts.tool, facts.box);
+  const uninstallOffered = canTakeApart && ((!!uninstall && !uninstall.hasAttribute('disabled')) || !!uninstallQuestion);
   const rowSurvivesUninstall = isPluginRow(row)
     ? Object.keys(row.copies).some(other => other !== facts.tool)
     : !!inLibrary(itemOf(row)) && pluginOf(row.fromSource?.link ?? '') === facts.plugin && pluginMarketOf(row.fromSource?.link ?? '') === facts.marketName;
@@ -606,100 +603,20 @@ function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, 
   return [arm, question];
 }
 
-/** Fresh home ownership snapshot fetched when take-apart's confirmation question opens, without triggering a full view reload. */
-let takeApartFresh: { key: string; seq: number; reading: boolean; home?: HomeView; failed?: boolean; changed?: boolean } | undefined;
-let takeApartSeq = 0;
-
-/** Projects Claude Code standalone target, target-skills readability, and per-sibling ownership/unread state from `home` for `takeApartSiblings`. */
-function claudeTakeApartState(
-  home: HomeView | undefined, plugin: string, marketName: string, targetKey: string,
-): { standaloneTarget: boolean; targetUnreadable: boolean; inspectSibling: (part: OfferedPart) => SiblingFacts } {
-  const link = pluginLink(plugin, marketName);
-  const skillsPage = home?.skills, skillFact = skillsPage?.items.find(each => each.key === targetKey);
-  const targetUnreadable = !skillsPage || skillsPage.gate?.state === 'stopped' || !!skillsPage.unread?.includes('claude-cli') || !!skillFact?.unseen?.['claude-cli'];
-  const standaloneTarget = !!skillFact && (!!skillFact.copies['claude-cli'] || !!skillFact.loads?.['claude-cli'] || !!skillFact.alsoLoads?.['claude-cli']);
-  const inspectSibling = (part: OfferedPart): SiblingFacts => {
-    const page = home?.[pageOfPart[part.kind]], fact = page?.items.find(each => each.key === part.key), lib = page?.library[part.key], inLib = lib && !lib.deleted ? lib : undefined;
-    const samePlugin = fact?.fromSource?.link === link;
-    const unseen = page?.gate?.state === 'stopped' || !!page?.unread?.includes('claude-cli') || !!fact?.unseen?.['claude-cli'];
-    const hasOwnCopy = !!fact?.copies['claude-cli'] && (!samePlugin || inLib?.applied?.['claude-cli'] === undefined);
-    const hasOutside = !!fact && !fact.copies['claude-cli'] && (!!fact.loads?.['claude-cli'] || !!fact.alsoLoads?.['claude-cli']);
-    return { unseen, personal: hasOwnCopy || hasOutside || (!!inLib && !inLib.source), otherOwned: !!inLib && !!inLib.source && !samePlugin };
-  };
-  return { standaloneTarget, targetUnreadable, inspectSibling };
-}
-
-/**
- * Confirmation question for taking a plugin apart in Claude Code for one skill (shares `market.asking`, `focusAsk`, `askBand`,
- * and `revealAsk` with `lineUninstall`): requires both a fresh detail read (`readAgainNow`) and a successful fresh ownership
- * read (`window.centralKnot.look`) before enabling `Take apart`, passes confirmed material consequences to main, and reopens
- * with updated facts if main refuses due to drift.
- */
+/** Library/tab adapter over `pluginparts.ts takeApartControl` supplying row IDs, inline reveal, and visited-row guard. */
 function lineTakeApart(
   row: ItemRow | PluginRow, facts: LineFact, asked: LineFacts, listedPlugin: MarketplaceView['plugins'][number] | undefined,
   off: boolean, confirm: (stoppedParts: string, confirmed: TakeApartConfirm, onChanged: () => boolean) => void, t?: Table,
 ): [(() => void) | undefined, HTMLElement | null] {
   const entry = facts.entry;
   if (!entry || !listedPlugin || facts.tool !== 'claude-cli' || facts.kind !== 'skill' || !facts.through) return [undefined, null];
-  const detailKey = pluginKey(entry.source, facts.plugin), key = libraryKeyOf(row);
-  const asks = `take-apart\u0000${detailKey}\u0000${key}\u0000claude-cli`, id = elId('take-apart', row, 'claude-cli'), switchId = elId('line', row, 'claude-cli');
-  const setOpen = (want: boolean, changed = false) => {
-    const savedTop = want ? inlineScrollTop(row, document.getElementById(switchId), t) : undefined;
-    if (want) {
-      readAgainNow(entry.source, facts.plugin, changed);
-      if (typeof window.centralKnot?.look === 'function') {
-        const seq = ++takeApartSeq;
-        takeApartFresh = { key: asks, seq, reading: true, ...(changed ? { changed: true } : {}) };
-        void window.centralKnot.look().then(
-          fresh => { if (takeApartFresh?.key === asks && takeApartFresh.seq === seq) { takeApartFresh = { key: asks, seq, reading: false, ...(fresh ? { home: fresh } : { failed: true }), ...(changed ? { changed: true } : {}) }; rerender(); } },
-          () => { if (takeApartFresh?.key === asks && takeApartFresh.seq === seq) { takeApartFresh = { key: asks, seq, reading: false, failed: true, ...(changed ? { changed: true } : {}) }; rerender(); } },
-        );
-      } else takeApartFresh = { key: asks, seq: ++takeApartSeq, reading: false, failed: true, ...(changed ? { changed: true } : {}) };
-    } else if (takeApartFresh?.key === asks) takeApartFresh = undefined;
-    market.asking = want ? asks : undefined;
-    rerender();
-    focusAsk(want, `${id}-cancel`, switchId);
-    if (want) revealAsk(row, id, t, savedTop);
-  };
-  if (market.asking !== asks) return [() => setOpen(true), null];
-  if (!market.details.has(detailKey)) readAgainNow(entry.source, facts.plugin);
-  const read = market.details.get(detailKey), freshSnap = takeApartFresh?.key === asks ? takeApartFresh : undefined;
-  const reading = !read || read.reading || !!freshSnap?.reading;
-  const freshHome = !reading && !freshSnap?.failed ? freshSnap?.home : undefined;
-  const freshDetail = reading ? undefined : read.value;
-  const freshInstall = freshHome?.pluginItems?.find(inst => inst.tool === 'claude-cli' && inst.plugin === facts.plugin && inst.marketName === facts.marketName);
-  const freshThrough = freshInstall ? { ...facts.through, install: freshInstall } : undefined;
-  const freshOwn = freshDetail && freshHome ? claudeTakeApartState(freshHome, facts.plugin, facts.marketName, key) : undefined;
-  const freshReads = freshHome?.skills.readsFrom ?? {};
-  const freshReaders = (Object.keys(freshReads) as HarnessId[]).filter(each => freshReads[each] === 'claude-cli');
-  const freshPlan = !reading && freshDetail && freshOwn && freshThrough && !freshInstall!.off
-    ? takeApartPlan(freshThrough, {
-      ...asked, standaloneTarget: freshOwn.standaloneTarget, targetUnreadable: freshOwn.targetUnreadable, inspectSibling: freshOwn.inspectSibling,
-      yours: undefined, otherOwned: undefined, readers: freshReaders,
-      detail: freshDetail, offeredItems: freshDetail.offeredItems, uninstall: uninstallFacts(entry, listedPlugin, 'claude-cli', freshDetail),
-    })
-    : undefined;
-  const lines = reading ? ['Comparing Claude Code’s copy…']
-    : freshPlan ? takeApartAskLines(pluginTitle(listedPlugin), nameOf(row), freshPlan)
-      : ['It can’t be taken apart now. Read the page again.'];
-  const changedPrefix = freshSnap?.changed ? h('strong.manage-question-changed', {}, 'Changed since this was read; nothing was written. ') : null;
-  const body = lines.map((line, index) => h('span.take-apart-line', {}, index === 0 ? changedPrefix : null, index < lines.length - 1 ? `${line} ` : line));
-  const rowKeyId = idOf(row), homeAt = state.home?.home, visitAt = state.visit;
-  const reopenOnChanged = () => {
-    const cur = t ? currentTableFor(t) : undefined;
-    if (state.home?.home !== homeAt || state.visit !== visitAt || (t && (!cur || cur.view.comparing !== rowKeyId))) return false;
-    setOpen(true, true);
-    return true;
-  };
-  const okBtn = button({ variant: 'outline', size: 'small', label: 'Take apart', id: `${id}-confirm`, disabled: off || reading || !freshPlan,
-    onclick: () => {
-      if (!freshPlan) return;
-      market.asking = undefined;
-      if (takeApartFresh?.key === asks) takeApartFresh = undefined;
-      confirm(stoppedPartsWords(freshPlan), takeApartConfirm(freshPlan), reopenOnChanged);
-    } });
-  okBtn.classList.add('delete-now');
-  return [() => setOpen(true), askBand(id, body, okBtn, () => setOpen(false), '.take-apart-ask')];
+  const id = elId('take-apart', row, 'claude-cli'), switchId = elId('line', row, 'claude-cli');
+  return takeApartControl({
+    scope: 'line', entry, listedPlugin, box: asked.box, uninstallOffered: !!asked.uninstallOffered, skill: asked.item!, id, switchId, off, confirm,
+    beforeOpen: () => inlineScrollTop(row, document.getElementById(switchId), t),
+    onReveal: (askId, savedTop) => revealAsk(row, askId, t, savedTop),
+    stillHere: () => !t || currentTableFor(t)?.view.comparing === idOf(row),
+  });
 }
 
 /**

@@ -20,7 +20,7 @@
 // fold state (shownFolds, drawnPlugin), open-preview resize tracking (lastOpenedFileId, lastPreviewBox, previewRaf),
 // and unified copy-selector coordination on the single pluginFiles place (unifiedCopyToggle, mapping open unified
 // Library panels back to their #pfile-copy-* selector for Escape and reveal).
-import { acting, applyClick, focusWhenDone, rerender, setHome, state as app, whyKindReadOnly, type Click } from './app.ts';
+import { acting, applyClick, firstEnabled, focusWhenDone, hasOrWaitsFocus, passFocus, rerender, setHome, state as app, whyKindReadOnly, type Click } from './app.ts';
 import { afterLayout, button, h, icon, infoMark, scrollIntoBox, toggle as switchToggle } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { itemFile, keptFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
@@ -32,13 +32,14 @@ import { harnessIs, loadsFrom, rowClicks, switchDrawn, toolSwitch, type ToolSwit
 import { groupBy } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileCopy, type FileGroupState, type FileKind, type FilePart, type RowExtras, type UpdateEffect } from './pluginfiles.ts';
 import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHooksAbout } from './pluginoutcomes.ts';
-import { COLUMN_GROUPS, boxVerdict, clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, toolBox, uninstallControl, updateLine, updateOps, updateReach, updatesRun } from './pluginparts.ts';
+import { COLUMN_GROUPS, boxVerdict, canTakeApartIn, claudeTakeApartPlan, clearPageTakeApart, clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, takeApartAskKey, takeApartControl, toolBox, uninstallControl, updateLine, updateOps, updateReach, updatesRun } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey, type PluginOp } from './pluginplan.ts';
+import type { PluginItemAt } from './pluginswitch.ts';
 import { DIRECTORY, LOADED_LIVE, MARK_WORDS, ONLY_INSTRUCTIONS, PREVIEW_ONLY, boxOf, itemsIn, itemsOnWords, noLongerOffered, copyStale, installed, limitNote, markWords, marketplaceVersionNote, notInWhy, offeredVersion, pageOfPart, partWords, recordUnread, stateOf, unavailable, untestedBuild, versionDiffers, versionToCompare, waitingWords, waitsToMove, viewStopped, whyNotCarried, toolSaid, yourSaid, type ToolMark } from './pluginstatus.ts';
 import { hasCowork, holds, pluginTools, takesPlugins } from './presence.ts';
 import { cellLook, gridHelpCard, rowReasons, type CellLook, type DrawnBox, type LinkedCellData } from './plugincell.ts';
-import { applyPluginOps, clickOn, hasCurrentDetail, market, onlyInstructionsNow, openLink, pluginBusy, readPlugins, shownDetail, toggleOpened, turnPlugin, usePlugins } from './pluginstate.ts';
+import { applyPluginOps, clickOn, hasCurrentDetail, lineBusy, market, onlyInstructionsNow, openLink, pluginBusy, readPlugins, shownDetail, toggleOpened, turnFromLine, turnPlugin, usePlugins, type LineAim } from './pluginstate.ts';
 import { pluginLink } from './sourcelink.ts';
 import type { Components, DeclaredHook, HarnessId, HookSourceRef, InstalledPlugin, MarketplaceView, OfferedPart, Outcome, PluginDetail, PluginItemClash, PluginItemLine, PluginView, PluginsView, YourName } from './types.ts';
 import { nameOfFile } from './values.ts';
@@ -92,7 +93,7 @@ function openOutcomesFor(pageKey: string, tool: HarnessId, fromKeyboard = false)
   // For the first row, align the fold heading above it; for any later row, bring that tool's row to the top of the view.
   const anchor = details && details.querySelector('.plugin-outcome-row') === row ? details : row;
   if (list && typeof anchor.getBoundingClientRect === 'function') {
-    list.scrollTop += anchor.getBoundingClientRect().top - list.getBoundingClientRect().top - 8;
+    list.scrollTop += anchor.getBoundingClientRect().top - list.getBoundingClientRect().top - (gridHeadHeight(anchor.closest('.plugin-grid')) + 8);
   } else {
     anchor.scrollIntoView?.({ block: 'start' });
   }
@@ -252,7 +253,7 @@ function wholeRow(ctx: PageCtx, pageKey: string, components?: Components): { lea
   const onlyIns = onlyInstructionsNow(entry, plugin);
   const anyInstalled = view.tools.some(tool => installed(entry, plugin.name, tool) || itemsIn(entry, plugin.name, tool)) || !!entry.switches?.[plugin.name]?.entry?.on;
   const suppressBoxes = onlyIns && !anyInstalled;
-  const note = clickNote(entry, plugin.name);
+  const note = clickNote(entry, plugin.name, false, view.tools);
   if (suppressBoxes && !updates.length && !note && !notIncluded && !waiting.length) return null;
   const cells = suppressBoxes ? [] : view.tools.map(tool => wholeCell(ctx, pageKey, tool, components));
   const behind = updateLine(view, entry, plugin, compareTo, updates, `pupdate-${marketIndex}-${plugin.name}`);
@@ -531,6 +532,8 @@ interface PageCtx {
   updates: PluginOp[];
   /** Whole plugin box state computed once per tool per draw (never repeating plugin file comparisons per cell). */
   boxes: Partial<Record<HarnessId, DrawnBox>>;
+  /** Actual `boxOf` verdict for Claude Code without transient UI busy state, used for Take apart eligibility. */
+  claudeBox?: ReturnType<typeof boxOf>;
   /** Each name of his on its row in the item grid, by the row's `kind:key`, then tool; the rest are in the strip (yoursOnRows, once per draw). */
   yours: ReturnType<typeof yoursOnRows>;
 }
@@ -595,9 +598,22 @@ function decideCell(ctx: PageCtx, mode: 'unified' | 'fallback', kind: ItemKind, 
   const linked = line ? resolveLinked(ctx, line, tool) : undefined;
   const offer = mode === 'unified' && !linked && opts.match
     ? { ...opts.match, canOffer: !!opts.canOffer, currentDetail: !!opts.currentDetail, lineState: line ? itemLineState(line, false, [tool]) : undefined } : undefined;
+  const detailKey = pluginKey(entry.source, plugin.name);
+  const takeApart = mode === 'unified' && kind === 'skill' && tool === 'claude-cli' && opts.match?.offered
+    ? (through: PluginItemAt) => {
+      const offered = opts.match!.offered!;
+      const asks = takeApartAskKey('page', entry.source, plugin.name, offered.key);
+      // Keep the switch On while this row's own question is re-reading detail, without offering on stale detail otherwise.
+      if (!opts.currentDetail && !(market.asking === asks && market.details.get(detailKey)?.reading)) return undefined;
+      const offeredNow = !!canTakeApartIn(entry, plugin.name, 'claude-cli', ctx.claudeBox, market.read.state === 'ready');
+      const plan = claudeTakeApartPlan(app.home, entry, plugin, ctx.claudeBox, through, offered, detail, offeredNow);
+      return plan ? { key: offered.key, name: offered.name, plan } : undefined;
+    }
+    : undefined;
   const look = cellLook({
-    mode, kind, tool, view, entry, plugin, marketIndex, part, line, detail, home: app.home, wholeBlock, linked, offer,
-    drawnBox: boxes[tool]!, cantChange: cantChange(view, pageOfPart[kind]), acting: acting(), busyReason: pluginBusyReason(entry.source, plugin.name),
+    mode, kind, tool, view, entry, plugin, marketIndex, part, line, detail, home: app.home, wholeBlock, linked, offer, takeApart,
+    drawnBox: boxes[tool]!, cantChange: cantChange(view, pageOfPart[kind]), acting: acting(),
+    busyReason: pluginBusyReason(entry.source, plugin.name) ?? lineBusy(plugin.name, entry.name, tool),
   });
   return { tool, look, linked, offer, line, part };
 }
@@ -608,7 +624,7 @@ type ResolvedCell = ReturnType<typeof decideCell>;
  * of its own (dom.ts infoMark, `#pcellwhy-<rowId>-<tool>`, reached by hover, focus and click; it acts on nothing): On or Off after
  * the plugin mark where a plugin has it in that tool, its card the cell's reason, ending with what is said of a name of his there (`yours`).
  */
-function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, look, linked, offer, line, part }: ResolvedCell, fallbackId: string, rowId: string, yours?: YourName): HTMLElement {
+function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, look, linked, offer, line, part }: ResolvedCell, fallbackId: string, rowId: string, yours?: YourName, openTakeApart?: () => void): HTMLElement {
   const where = names[tool], pageKind = pageOfPart[kind];
   if (look.look !== 'switch') {
     const cls = look.look === 'quiet' ? (look.dataCell === 'plugin-off' ? '.item-cell-muted' : '.skill-switch-active') : '';
@@ -627,6 +643,8 @@ function renderCell({ view, entry, plugin }: PageCtx, kind: ItemKind, { tool, lo
     onchange = () => void applyPluginOps([{ source: entry.source, marketName: entry.name, plugin: plugin.name, tool, skill: part!.name, action: look.state === 'on' ? 'skill-off' : 'skill-on' }]);
   } else if (look.act === 'part') {
     onchange = () => void applyPluginOps([{ ...look.target, tool, action: look.state === 'on' ? 'part-off' : 'part-on' }]);
+  } else if (look.act === 'take-apart') {
+    onchange = () => { if (!disabled) openTakeApart?.(); };
   } else if (look.act === 'linked') {
     const drawn = linked!.drawn;
     attrs = drawn && !disabled ? endsOnHover(look.label, () => [{ kind: pageKind, changes: [rowClicks.inHarness(linked!.row, linked!.item, tool, !drawn.out)] }]) : undefined;
@@ -677,8 +695,8 @@ function clashButtons({ view, entry, plugin, marketIndex }: PageCtx, cells: read
 
 /** What a box does, first in the key (leadHead) where the row has boxes. */
 const BOX_WORDS = 'In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.';
-/** The Whole plugin group's title on this page, where those columns also hold an item's own switch (the list's: COLUMN_GROUPS). */
-const WHOLE_HERE = 'These tools take a whole plugin: its box installs it or turns it on or off; an item’s switch acts on that item alone.';
+/** The Whole plugin group's title on this page (describes the boxes; Key describes item controls). */
+const WHOLE_HERE = 'These tools take a whole plugin: its box installs it or turns it on or off.';
 
 /**
  * A sticky `.plugin-grid-head`'s two halves: `left` at its start; at its end the tools' names (hidden from screen readers: each cell
@@ -835,7 +853,45 @@ function updateDoes(updates: PluginOp[], compareTo: string | undefined, kind: Fi
   return listed ? 'brings' : copy.tool === 'claude-cli' ? 'removes' : undefined;
 }
 
-interface GridSeen { skill: boolean; part: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy: boolean; pluginOff: boolean; dash: boolean; skillTools: Set<HarnessId> }
+interface GridSeen { skill: boolean; part: boolean; takeApart: boolean; linked: boolean; placement: boolean; withPlugin: boolean; ownCopy: boolean; pluginOff: boolean; dash: boolean; skillTools: Set<HarnessId> }
+
+/** Plugin page adapter over `pluginparts.ts takeApartControl` with grid-head clearance, visit-scoped header focus handoff, and Undo focus return. */
+function pageTakeApart(ctx: PageCtx, skillKey: string, skillName: string, toggleId: string): [() => void, HTMLElement | null] {
+  const { entry, plugin, marketIndex, claudeBox } = ctx, switchId = `ptakeapart-${marketIndex}-${plugin.name}-${skillKey}-claude-cli`;
+  const off = !!acting() || pluginBusy(entry.source, plugin.name) || !!lineBusy(plugin.name, entry.name, 'claude-cli');
+  const onThisPage = () => app.page === 'plugins' && market.nav.source === entry.source && market.nav.plugin === plugin.name;
+  return takeApartControl({
+    scope: 'page', entry, listedPlugin: plugin, box: claudeBox, uninstallOffered: !!canTakeApartIn(entry, plugin.name, 'claude-cli', claudeBox, market.read.state === 'ready'),
+    skill: { key: skillKey, name: skillName }, id: switchId, switchId, off, stillHere: onThisPage,
+    onFocus: (open, cancelId, returnId) => {
+      const target = firstEnabled(...(open ? [cancelId] : [returnId, toggleId, 'plugin-grid-info', 'plugin-back']));
+      if (!target) return;
+      target.focus({ preventScroll: true });
+      const grid = target.closest<HTMLElement>('.plugin-grid');
+      if (grid) keepBelowGridHead(grid, target);
+    },
+    onReveal: askId => requestAnimationFrame(() => {
+      const ask = document.getElementById(`${askId}-cancel`)?.closest<HTMLElement>('.uninstall-ask');
+      if (ask) scrollIntoBox(ask, 'nearest', 12, gridHeadHeight(ask.closest('.plugin-grid')));
+    }),
+    confirm: (stoppedParts, confirmed, onChanged) => {
+      const homeAt = app.home?.home, visitAt = app.visit, confirmId = `${switchId}-confirm`;
+      const sameVisit = () => app.home?.home === homeAt && app.visit === visitAt && onThisPage();
+      // Hold focus across Confirm unmount on the still-mounted disabled switch while the turn runs.
+      passFocus(confirmId, switchId);
+      let carryFocus = false;
+      const aim: LineAim = {
+        home: app.home!.home, source: entry.source, marketName: entry.name, plugin: plugin.name, tool: 'claude-cli',
+        act: 'take-apart', item: { kind: 'skill', name: skillName }, only: { kind: 'skill', key: skillKey },
+        ...(stoppedParts ? { stoppedParts } : {}), confirm: confirmed,
+      };
+      turnFromLine(aim, undefined, () => { carryFocus = sameVisit() && (hasOrWaitsFocus(confirmId) || hasOrWaitsFocus(switchId)); }, onChanged, {
+        afterSaid: () => { if (carryFocus && sameVisit()) { carryFocus = false; passFocus([], ['outcome-undo', 'outcome-dismiss', toggleId], true); } },
+        onUndo: () => { if (sameVisit() && document.activeElement?.id === 'outcome-undo') focusWhenDone([switchId, 'outcome-undo', 'outcome-dismiss', toggleId]); },
+      });
+    },
+  });
+}
 
 /**
  * Unified RowExtras for Skills, Agents, and MCP servers inside `.plugin-grid`: decides each cell once per tool per row
@@ -872,6 +928,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
         if (look.look === 'switch') {
           if (look.act === 'skill') { seen.skill = true; if (!look.disabled) seen.skillTools.add(tool); }
           else if (look.act === 'part') seen.part = true;
+          else if (look.act === 'take-apart') seen.takeApart = true;
           else if (look.act === 'put-only') seen.placement = true;
           else seen.linked = true;
         } else if (look.look === 'quiet') {
@@ -880,9 +937,15 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
           if (look.dataCell === 'plugin-off') seen.pluginOff = true;
         } else seen.dash = true;
       }
+      const taLook = kind === 'skill' ? resolved.find(cell => cell.tool === 'claude-cli' && cell.look.look === 'switch' && cell.look.act === 'take-apart') : undefined;
+      const rowSkillKey = kind === 'skill' ? (taLook?.look.look === 'switch' && taLook.look.act === 'take-apart' ? taLook.look.skillKey : match.offered?.key ?? match.key ?? partCandidateKey('skill', part, plugin.name)) : undefined;
+      const taAsking = !!rowSkillKey && market.asking === takeApartAskKey('page', entry.source, plugin.name, rowSkillKey);
+      const [openTakeApart, ask] = rowSkillKey && (taLook || taAsking)
+        ? pageTakeApart(ctx, rowSkillKey, match.offered?.name ?? part.name, toggleId)
+        : [undefined, null];
       const reasons = rowReasons(cols, resolved.map(cell => cell.look));
       const end = cols.length ? h('span.skill-switches', {},
-        ...resolved.map(cell => renderCell(ctx, kind, cell, toggleId, rowId, yours[cell.tool])),
+        ...resolved.map(cell => renderCell(ctx, kind, cell, toggleId, rowId, yours[cell.tool], cell.tool === 'claude-cli' ? openTakeApart : undefined)),
         rowReasonsSlot(`pwhy-row-${rowId}`, part.name, reasons)) : null;
       const takes = cols.flatMap(tool => {
         const name = yours[tool];
@@ -899,7 +962,7 @@ function groupColumns(ctx: PageCtx, kind: ItemKind, matched: Map<FilePart, Match
       const actions = dotted([...clashButtons(ctx, resolved, toggleId), ...takes]);
       // Open in the Library is drawn in the head of the row's reader (pluginfiles.ts fileGroup) once its file is open: every row here has one.
       const library = line && showLibraryActions(line) ? { name: line.name, open: () => openKind(pageOfPart[line.kind], { key: line.key }) } : undefined;
-      return { end, note, actions, library, ...(libraryWaits ? { libraryWaits: true as const } : {}) };
+      return { end, note, actions, ask, library, ...(libraryWaits ? { libraryWaits: true as const } : {}) };
     },
   };
 }
@@ -1150,7 +1213,7 @@ function contentsBlock(ctx: PageCtx, reading: boolean, files: { kind: typeof NAM
   };
   const partsOf = (kind: typeof NAMED_FILE_KINDS[number]) => files.find(each => each.kind === kind)!.parts;
   const skillsParts = partsOf('skills'), agentsParts = partsOf('agents'), commandsParts = partsOf('commands'), instructionsParts = partsOf('instructions');
-  const seen: GridSeen = { skill: false, part: false, linked: false, placement: false, withPlugin: false, ownCopy: false, pluginOff: false, dash: false, skillTools: new Set() };
+  const seen: GridSeen = { skill: false, part: false, takeApart: false, linked: false, placement: false, withPlugin: false, ownCopy: false, pluginOff: false, dash: false, skillTools: new Set() };
   const gridGroups = [
     fileGroup(idFor, 'skills', skillsParts, detail.offered, fileState, groupColumns(ctx, 'skill', matched.skill, openFile, seen)),
     fileGroup(idFor, 'agents', agentsParts, detail.offered, fileState, groupColumns(ctx, 'agent', matched.agent, openFile, seen)),
@@ -1200,6 +1263,7 @@ export function afterPluginPageDrawn(): void {
   if (drawnPlugin !== shownFolds?.key) {
     shownFolds = undefined;
     clearTimeout(outcomeFlashTimer);
+    clearPageTakeApart();
     resetPreview();
     unifiedCopyToggle.clear();
     pluginFiles.embedded = false;
@@ -1279,7 +1343,9 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   const target = openFile?.mark.target;
   if (nested && target) nested.setAttribute('aria-label', target.kind === 'mcp' || (target.kind === 'kept' && target.of === 'mcp') ? 'Library entry to show' : 'Library copy to show');
   const ctx: PageCtx = { view, entry, plugin, detail: detail ?? undefined, marketIndex, compareTo, updates: view.canWrite ? updateOps(view, entry, plugin) : [],
-    boxes: drawnBoxes(view, entry, plugin, compareTo), yours: yoursOnRows(entry, plugin.name, matched) };
+    boxes: drawnBoxes(view, entry, plugin, compareTo),
+    claudeBox: view.tools.includes('claude-cli') ? boxOf(view, entry, plugin.name, 'claude-cli', markOf(view, entry, plugin, 'claude-cli', compareTo), components) : undefined,
+    yours: yoursOnRows(entry, plugin.name, matched) };
   // The plugin's row is the first row of the page's first item grid where that grid has every tool's column, else of a grid of its
   // own before it, so no tool loses its box: Its items has only the tools some residual line has cells in. Its grid's head leads
   // with it, filled once every grid is drawn (leadHead: the key names what the Items grid drew).
@@ -1294,6 +1360,15 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
   // Cowork has no box: with Claude desktop here, the key carries its way after what a box does.
   const boxes = !!whole?.tools.length, cowork = boxes && hasCowork(app.home?.snapshots ?? []) ? coworkWords.plugin : undefined;
   if (whole) leadHead(head, contents.jumps, [boxes ? BOX_WORDS : undefined, ...contents.gridLines, cowork].filter((line): line is string => !!line), whole.tools);
+  // Remaining parts and What works where, beside the README fold on a wide page (style.css), one above the other otherwise.
+  // Nested as trailing child of the last rendered grid so its sticky head stays whole through Commands, Hooks, and the folds.
+  const columns = contents.el || worksWhere || detail?.readme ? h('div.plugin-columns', {},
+    h('div.plugin-column', {},
+      contents.el,
+      worksWhere ? fold(pageKey, 'outcomes', 'What works where', outcomesBlock(view, entry, plugin, worksWhere), '', limited.length ? `limits in ${andList(limited.map(tool => names[tool]))}` : undefined) : null),
+    detail?.readme ? fold(pageKey, 'readme', 'Readme', h('div.plugin-readme-body', {}, readme(detail.readme, plugin.name, descriptions, parts)), '.plugin-readme') : null) : null;
+  const lastGrid = contents.grid ?? fallback ?? ownGrid;
+  if (columns && lastGrid) lastGrid.append(columns);
   return h('article.plugin-page', { 'aria-label': title },
     // Where the plugin has no row, its header says what the row's lead would.
     whole ? null : h('header.plugin-head', {}, ...leadLines(entry, plugin, offered, null),
@@ -1301,10 +1376,5 @@ export function pluginPage(view: PluginsView, entry: MarketplaceView, marketInde
     ownGrid,
     fallback,
     contents.grid,
-    // Remaining parts and What works where, beside the README fold on a wide page (style.css), one above the other otherwise.
-    contents.el || worksWhere || detail?.readme ? h('div.plugin-columns', {},
-      h('div.plugin-column', {},
-        contents.el,
-        worksWhere ? fold(pageKey, 'outcomes', 'What works where', outcomesBlock(view, entry, plugin, worksWhere), '', limited.length ? `limits in ${andList(limited.map(tool => names[tool]))}` : undefined) : null),
-      detail?.readme ? fold(pageKey, 'readme', 'Readme', h('div.plugin-readme-body', {}, readme(detail.readme, plugin.name, descriptions, parts)), '.plugin-readme') : null) : null);
+    lastGrid ? null : columns);
 }
