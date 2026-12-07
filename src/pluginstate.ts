@@ -38,15 +38,16 @@ import { wantedIn, type ItemKind } from './library.ts';
 import { failPageData, pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
 import { plural } from './model.ts';
 import { consequentialRun, noUndoNote, notUndone, restoredVersion, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, staleMarketplaceNotes, stoppedTool, succeeded, undoTitle, unreachedOps, type LastRun, type OnlyRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, ONLY_INSTRUCTIONS, boxOf, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, letInTargets, marketTitle, matches, pageOfPart, pluginOnlyInstructions, pluginPlace, recordUnread, samePart, toolMark, type CatalogInstallPlan } from './pluginstatus.ts';
+import { FIND_FROM, ONLY_INSTRUCTIONS, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, letInTargets, marketTitle, matches, pageOfPart, pluginOnlyInstructions, pluginPlace, recordUnread, samePart, type CatalogInstallPlan } from './pluginstatus.ts';
+import { lineBoxIn, listingIn, pluginLineFacts, pluginTargetKey, type PluginLineFact, type PluginTarget } from './pluginresolve.ts';
 import { turnTail, whyLines, type Listed, type TickState } from './selection.ts';
-import { counted, wholeAlso } from './pluginswitch.ts';
+import { counted, wholeAlso, type PluginItemAt } from './pluginswitch.ts';
 import { yoursStay } from './pluginline.ts';
 import { takesPlugins } from './presence.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import { readInTurn, readInto, type Read } from './reads.ts';
-import type { HarnessId, MarketplaceView, PartRef, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, TakeApartConfirm, YourName } from './types.ts';
-import { sameSource, sourceKey } from './values.ts';
+import type { HarnessId, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, TakeApartConfirm, YourName } from './types.ts';
+import { sameSource } from './values.ts';
 import { andList, toolNames } from './words.ts';
 
 const api = () => window.centralKnot;
@@ -1305,31 +1306,14 @@ export function undoOps(place: RunPlace = placeNow()): PluginOp[] {
 
 // ---------- A plugin's turn from a tool's line in the Library (pluginline.ts) ----------
 
-/**
- * The listing of a plugin on this page's view: the marketplace listing it whose source is `source` as a tool spells it, else one
- * of `marketName` (a tool may spell a source otherwise than the page lists it). The plugin's page opens there (matrix.ts
- * openPlugin), and a Library line's turn names its source as listed, the spelling main's Undo compares (marketplaces.ts undoTurn).
- */
-export function listingOf(plugin: string, marketName: string | undefined, source?: string): MarketplaceView | undefined {
-  const lists = (entry: MarketplaceView) => entry.plugins.some(item => item.name === plugin);
-  return market.view?.marketplaces.find(entry => !!source && sameSource(entry.source, source) && lists(entry)) ?? market.view?.marketplaces.find(entry => !!marketName && entry.name === marketName && lists(entry));
-}
-
-/**
- * One tool's box for a plugin on its page (pluginstatus.ts boxOf, as pluginparts.ts toolBox asks it), for that tool's line in the
- * Library (pluginline.ts LineFacts box) and for a tool's Plugins tab under Harnesses (harnesspage.ts pluginRow): with the tool's
- * mark and words, the listing's source and what it lists in the plugin. No box until this page's view is read once (keeps the
- * last read view during a re-read or after one that failed); `unlisted` where no listing has it.
- */
-export function lineBox(plugin: string, marketName: string, source: string | undefined, tool: HarnessId) {
-  const view = market.view, entry = listingOf(plugin, marketName, source);
-  if (!view || !view.tools.includes(tool)) return { box: undefined };
-  if (!entry) return { box: 'unlisted' as const };
-  // Found by its name alone, where another listing of that name has the plugin too: which one it comes from can't be told.
-  const named = view.marketplaces.filter(each => each.name === marketName && each.plugins.some(item => item.name === plugin));
-  if ((!source || !sameSource(entry.source, source)) && named.length > 1) return { box: 'ambiguous' as const };
-  const marked = toolMark(view, entry, plugin, tool, entry.switches?.[plugin]?.tools[tool]);
-  return { box: boxOf(view, entry, plugin, tool, marked), mark: marked.mark, words: marked.words, source: entry.source, entry, parts: entry.plugins.find(item => item.name === plugin)?.components };
+/** Thin state wrappers over pluginresolve.ts snapshot lookups (wantView stays here). */
+export const listingOf = (plugin: string, marketName: string | undefined, source?: string): MarketplaceView | undefined =>
+  listingIn(market.view, plugin, marketName, source);
+export const lineBox = (plugin: string, marketName: string, source: string | undefined, tool: HarnessId) =>
+  lineBoxIn(market.view, plugin, marketName, source, tool);
+export function lineFacts(kind: PartKind, plugin: string, marketName: string, tool: HarnessId, through?: PluginItemAt, installed?: InstalledPlugin, withYours = true, knownSource?: string | null): PluginLineFact {
+  wantView(app.home?.readId);
+  return pluginLineFacts(app.home, market.view, kind, plugin, marketName, tool, through, installed, withYours, knownSource);
 }
 
 /** The home readId this page's view matches; set by wantView, loadPlugins (when given a readId), readAgain (for the returned home), runClick, and runEnded (when ready after a click), and cleared on home switch (resetMarket). */
@@ -1398,13 +1382,11 @@ const lineWhat = (aim: LineAim, running: boolean) => {
  * band (the Library's header, Profiles' band, a tool's tab's header) when that line isn't on screen there as the act ends, or held for
  * his return to it (app.ts tellAt) when he has left it (`told`); its line shows it once that place no longer does, never both at once.
  */
-/** Marketplace-qualified plugin identity used to keep same-name plugins from different marketplaces apart in line results and Undo. */
-export type PluginTarget = { plugin?: string; marketName?: string; source?: string };
+export { pluginTargetKey, type PluginLineFact, type PluginTarget };
 export const samePluginTarget = (aim: Pick<LineAim, 'plugin' | 'marketName' | 'source'>, from?: PluginTarget) =>
   !!from && (!!from.source || !!from.marketName)
   && (!from.plugin || aim.plugin === from.plugin)
   && (from.source && aim.source ? sameSource(aim.source, from.source) : !!from.marketName && aim.marketName === from.marketName);
-export const pluginTargetKey = (aim: Pick<LineAim, 'plugin' | 'marketName' | 'source'>) => `${aim.plugin}@${aim.source ? sourceKey(aim.source) : aim.marketName}`;
 const sameEntry = (entry: { plugin: string; source?: string }, plugin: string, source?: string) =>
   entry.plugin === plugin && (!source || !entry.source || sameSource(entry.source, source));
 /** One drawn opening of a row (matrix.ts): its id and monotonic opening number, used to keep an unlinked Undo Put only result on that opening alone. */

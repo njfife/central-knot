@@ -243,7 +243,7 @@ export function withPluginOnly(home: Pick<HomeView, 'pluginItems' | Page> | unde
 /**
  * Whether a library item from a plugin (library.ts A PLUGIN) cannot load in `tool`, which takes plugins, because `tool` does
  * not load a plugin's items of this kind (pluginstatus.ts loadsKind), unless it is placed alone there (a Codex agent, say).
- * Asked by matrix.ts canHave (never counted as on in a click's result) and matrix.ts rowPluginFacts (its opened-row line
+ * Asked by matrix.ts canHave (never counted as on in a click's result) and pluginresolve.ts resolveLibraryPluginLine (its opened-row line
  * explains why, and offers Put only <item> here).
  */
 export const pluginKindNotLoaded = (page: Page, row: PluginRowRef, tool: string): boolean =>

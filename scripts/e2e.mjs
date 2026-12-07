@@ -8798,7 +8798,7 @@ async function repoBaseFlow() {
   same('an edit in the first home waits to go out with a short badge', await setBase(first, 'Be briefer.\n'), 'saved');
   await first.click('#nav-overview');
   await first.click('#nav-repo');
-  await until(() => first.exists(`section[aria-labelledby="repo-outgoing"] ${baseRow}`) && first.exists('#repo-push:not([disabled])'));
+  await until(async () => (await first.exists(`section[aria-labelledby="repo-outgoing"] ${baseRow}`)) && await first.exists('#repo-push:not([disabled])'));
   same('outgoing row uses the short Changed badge', await first.text(`section[aria-labelledby="repo-outgoing"] ${baseRow} .repo-row-change`), 'Changed');
   await checkCard(first, 'repo-state-info', PUSH_ONLY_CARD, 'Git repo Push-only state card');
   same('an edit in the first home goes out', await push(first), 'pushed');
@@ -27408,7 +27408,7 @@ async function libraryFlow() {
     await c6.run(`window.centralKnot.applySkills([{ key: 'api-design', on: true, except: [] }, { key: 'benchmark-run', on: true, except: [] }], false, ${JSON.stringify(C6.home)})`);
     await c6.click('#header-refresh');
     await openKind(c6, 'all');
-    await until(() => c6.exists(`.ov-row[data-key="${rowPart('', 'skills', 'api-design')}"]`) && c6.exists(`.ov-plugin-row[data-key*="zulu"]`));
+    await until(async () => (await c6.exists(`.ov-row[data-key="${rowPart('', 'skills', 'api-design')}"]`)) && await c6.exists(`.ov-plugin-row[data-key*="zulu"]`));
 
     const rowBounds = () => c6.run(`(() => {
       const list = document.querySelector('.scroll.matrix'), lr = list?.getBoundingClientRect();
@@ -34906,7 +34906,7 @@ async function libraryLinesFlow() {
   await idle();
   // The Plugins page shows the same: Copilot CLI's box ticked.
   await a.click('#nav-plugins');
-  await until(() => a.exists(`#popen-0-${plugin}`) || a.exists(`#pbox-0-${plugin}-copilot-cli`));
+  await until(async () => (await a.exists(`#popen-0-${plugin}`)) || await a.exists(`#pbox-0-${plugin}-copilot-cli`));
   if (!(await a.exists(`#pbox-0-${plugin}-copilot-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`#pbox-0-${plugin}-copilot-cli`));
   same('the Plugins page shows it in Copilot CLI too', await a.run(`document.querySelector('#pbox-0-${plugin}-copilot-cli').getAttribute('aria-checked')`), 'true');
@@ -34965,7 +34965,7 @@ async function libraryLinesFlow() {
   await a.click(act('agents', lead, 'copilot-cli'));
   await idle();
   await a.click('#nav-plugins');
-  await until(() => a.exists(`#pbox-0-${plugin}-copilot-cli`) || a.exists(`#popen-0-${plugin}`));
+  await until(async () => (await a.exists(`#pbox-0-${plugin}-copilot-cli`)) || await a.exists(`#popen-0-${plugin}`));
   if (!(await a.exists(`#pbox-0-${plugin}-copilot-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`[data-key="skill:incident-triage"] .item-cell-why[data-tool="copilot-cli"][data-cell="plugin-off"]`));
   same('plugin page after Library line Off (Copilot CLI cached): box unticked, Off under it, skill/agent/MCP cells show muted Off beside the plugin mark without .skill-switch-active and no off banner',
@@ -35344,7 +35344,7 @@ async function libraryLinesFlow() {
   writeFileSync(copilotConfig, JSON.stringify({ installedPlugins: JSON.parse(copilotHad).installedPlugins.filter(each => each.name !== plugin) }));
   await a.click('#header-refresh');
   await a.click('#nav-plugins');
-  await until(() => a.exists(`#popen-0-${plugin}`) || a.exists(`#pbox-0-${plugin}-pi-cli`));
+  await until(async () => (await a.exists(`#popen-0-${plugin}`)) || await a.exists(`#pbox-0-${plugin}-pi-cli`));
   if (!(await a.exists(`#pbox-0-${plugin}-pi-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`#pbox-0-${plugin}-pi-cli:not([disabled])`));
   await a.click(`#pbox-0-${plugin}-pi-cli`);
@@ -35420,7 +35420,7 @@ async function libraryLinesFlow() {
   await a.click(act('agents', 'incident-lead', 'copilot-cli'));
   await idle();
   await a.click('#nav-plugins');
-  await until(() => a.exists(`#popen-0-${plugin}`) || a.exists(`#pbox-0-${plugin}-copilot-cli`));
+  await until(async () => (await a.exists(`#popen-0-${plugin}`)) || await a.exists(`#pbox-0-${plugin}-copilot-cli`));
   if (!(await a.exists(`#pbox-0-${plugin}-copilot-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`[data-key="skill:incident-triage"] .item-cell-why[data-tool="copilot-cli"][data-cell="plugin-off"]`));
   same('plugin page after Library line Off (Copilot CLI live): box unticked, Off under it, skill cell shows Off beside the plugin mark with no locked switch',
@@ -35726,7 +35726,7 @@ async function libraryLinesFlow() {
     same('in another home, the first home’s result and its Undo are gone, and nothing of it acts there', [await c.exists('#outcome-undo'), await c.exists('.details-tool-result'), left(homeB)], [false, false, homeBBefore]);
     // Starting an act on a plugin from the Library retires its Undo on the Plugins page: the box's install, then the line's.
     await c.click('#nav-plugins');
-    await until(() => c.exists(`#popen-0-${plugin}`) || c.exists(`#pbox-0-${plugin}-copilot-cli`));
+    await until(async () => (await c.exists(`#popen-0-${plugin}`)) || await c.exists(`#pbox-0-${plugin}-copilot-cli`));
     if (!(await c.exists(`#pbox-0-${plugin}-copilot-cli`))) await c.click(`#popen-0-${plugin}`);
     await until(() => c.exists(`#pbox-0-${plugin}-copilot-cli:not([disabled])`));
     await c.click(`#pbox-0-${plugin}-copilot-cli`);
