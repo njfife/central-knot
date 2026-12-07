@@ -13,11 +13,11 @@ import { searchPath } from './platform.ts';
 import { installedPartKey, installedStoppedParts, sameTakeApartConfirm, takeApartConfirm, takeApartSiblings } from './pluginline.ts';
 import { itemOffNow } from './pluginswitch.ts';
 import { failedFor, notUndone, reverse, runPlan, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
-import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, isAlone, isKeptOut, newEntry, owedTo, readPluginRecord, savePluginRecord, withAlone, withEntry, withoutAloneTool, withoutKeptOut, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
+import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, isAlone, isKeptOut, isSelective, newEntry, owedTo, readPluginRecord, savePluginRecord, withAlone, withEntry, withoutAloneTool, withoutKeptOut, withoutSelective, withSelective, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
 import { findBinary, probeVersion } from './discovery.ts';
 import * as engine from './plugins.ts';
 import { suggestedMarketplaces, type SuggestedMarketplace } from './suggested.ts';
-import { cleanupFreshItems, hasPersonalCopy, hasStandaloneCopy, holdsItem, itemTools, itemsBack, itemsView, lookAtKinds, noteUndoHistory, parseItems, placedBack, readPlugin, readUndoHistory, runItems, settleAlone, verifyFreshBeforeUndo, withItemsOf, type FreshCandidate, type ItemFiles, type ItemsAsk, type ItemState, type KindLooks } from './pluginlibrary.ts';
+import { cleanupFreshItems, hasPersonalCopy, hasStandaloneCopy, holdsItem, itemTools, itemsBack, itemsView, lookAtKinds, noteUndoHistory, parseItems, placedBack, readPlugin, readUndoHistory, runItems, settleAlone, verifyFreshBeforeUndo, withItemsOf, type FreshCandidate, type FreshItem, type ItemFiles, type ItemsAsk, type ItemState, type KindLooks } from './pluginlibrary.ts';
 import { unseenIn } from './librarypass.ts';
 import { recordedIds } from './sourcestore.ts';
 import { holds, pluginTools, takesPlugins, type PluginTool } from './presence.ts';
@@ -391,7 +391,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // Off by its own switch in some tool, but for a copy the record keeps off (pluginstatus.ts keptOff), which holds back no tool new here.
     const offSomewhere = view.tools.some(tool => { const state = entry.states[plugin.name]?.[tool]; return state?.state === 'installed' && !!state.off && !keptOff(recorded, tool, true); });
     const owed = (tool: HarnessId): Owed => owedTo(recorded, tool, toolNow(view, entry, plugin.name, tool, plugin.components, known.unknown.includes(tool) || !known.partsKnown), record?.tools ?? [], offSomewhere);
-    return { ...(recorded ? { entry: { on: recorded.on, except: recorded.except, ...(recorded.alone ? { alone: recorded.alone } : {}) } } : {}), tools: Object.fromEntries(view.tools.map(tool => [tool, owed(tool)])) };
+    return { ...(recorded ? { entry: { on: recorded.on, except: recorded.except, ...(recorded.alone ? { alone: recorded.alone } : {}), ...(recorded.selective ? { selective: recorded.selective } : {}) } } : {}), tools: Object.fromEntries(view.tools.map(tool => [tool, owed(tool)])) };
   }
 
   /**
@@ -799,16 +799,27 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     return { ...(ran.stopped ? { stopped: ran.stopped } : {}), reports: ran.done.map(done => done.report) };
   }
 
-  /** Bounded opaque main-process handles for guarded catalog-Install Undo cleanup, bound to exact { home, source, marketName, plugin, originalId } and main's issued reversal plan. */
-  type CleanupHandle = { home: string; source: string; marketName: string; plugin: string; originalId: string; issued: PluginOp[]; remaining: PluginOp[]; candidates: FreshCandidate[]; completed: boolean };
+  /** Bounded opaque main-process handles for guarded Undo cleanup, bound to exact { home, source, marketName, plugin, originalId, priorEntry, cleanOp } and main's issued reversal plan. */
+  type CleanupHandle = { home: string; source: string; marketName: string; plugin: string; originalId: string; priorEntry: PluginEntry | null; cleanOp: PluginOp; issued: PluginOp[]; remaining: PluginOp[]; candidates: FreshCandidate[]; completed: boolean };
   const cleanups = new Map<string, CleanupHandle>();
-  const keepCleanup = (token: string, handle: CleanupHandle) => {
+  const registerCleanup = (
+    token: string, home: string, source: string, marketName: string, plugin: string, tool: HarnessId,
+    originalId: string, priorEntry: PluginEntry | null, issued: PluginOp[], candidates: FreshCandidate[], remaining: PluginOp[] = issued,
+  ): PluginOp => {
+    const cleanOp: PluginOp = { source, marketName, plugin, tool, action: 'cleanup-items', cleanup: token };
     if (cleanups.size >= 64) cleanups.delete(cleanups.keys().next().value!);
-    cleanups.set(token, handle);
+    cleanups.set(token, {
+      home, source, marketName, plugin, originalId,
+      priorEntry: structuredClone(priorEntry), cleanOp: structuredClone(cleanOp),
+      issued: structuredClone(issued), remaining: structuredClone(remaining),
+      candidates, completed: false,
+    });
+    return cleanOp;
   };
-  const matchCleanup = (token: string, home: string, source: string, plugin: string, marketName: string, current?: PluginEntry) => {
-    const handle = cleanups.get(token);
-    if (!handle || handle.home !== home || handle.source !== source || handle.plugin !== plugin || handle.marketName !== marketName) return undefined;
+  const matchCleanup = (cleanOp: PluginOp, home: string, source: string, plugin: string, before: PluginEntry | null, current?: PluginEntry) => {
+    const handle = cleanups.get(cleanOp.cleanup!);
+    if (!handle || handle.home !== home || handle.source !== source || handle.plugin !== plugin || handle.marketName !== cleanOp.marketName) return undefined;
+    if (JSON.stringify(handle.priorEntry) !== JSON.stringify(before) || JSON.stringify(handle.cleanOp) !== JSON.stringify(cleanOp)) return undefined;
     return !current || current.id === handle.originalId ? handle : undefined;
   };
 
@@ -855,7 +866,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * ItemsAsk `toolOff`). A box ticked for one tool, Put only and that Off write their items in that tool alone, their Undo too
    * (`heldTo`: ItemsAsk and PluginOp `writeIn`).
    */
-  async function turn(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult> {
+  const turn = (source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult> =>
+    turnInternal(source, plugin, what, tool, home, only, confirm);
+  async function turnInternal(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, collectFresh?: FreshItem[]): Promise<PluginTurnResult> {
     if (what === 'take-apart') return takeApart(source, plugin, tool, home, only, confirm);
     const checked = only && await onlyRefused(home, source, plugin, what, tool, only);
     if (checked && 'refused' in checked) return { stopped: checked.refused, done: [] };
@@ -893,16 +906,25 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const aloneHeld = alone && (known.unknown.includes(alone) ? recordUnread(alone) : heldAlone(stateOf(entry, plugin, alone), alone, plugin, only!.key));
     if (aloneHeld) return { stopped: aloneHeld, done: [] };
     // Uninstall, and Off from the own page of a tool that takes no plugins, record what an untick does.
-    const after = alone ? aloneEntry(before, alone, only!, fresh) : turnedEntry(before, what === 'uninstall' || what === 'tool-off' ? 'keep-out' : what, tool, fresh, has, shown.tools);
+    let after = alone ? aloneEntry(before, alone, only!, fresh) : turnedEntry(before, what === 'uninstall' || what === 'tool-off' ? 'keep-out' : what, tool, fresh, has, shown.tools);
     if (!after) return { stopped: 'That doesn’t apply to this plugin now, so nothing was changed. Read the page again.', done: [] };
+    if (!alone && tool && !takesPlugins(tool)) {
+      if (only) {
+        const followedWhole = !!before?.on && !before.except.includes(tool) && !before.selective?.includes(tool);
+        if (!followedWhole) after = withSelective(after, tool);
+      } else if (what === 'let-in' || what === 'keep-out' || what === 'tool-off') {
+        after = withoutSelective(after, tool);
+      }
+    }
     const record = withEntry(known.record, source, plugin, after);
     const ops: PluginOp[] = [], held: PluginDone[] = [], itemsIn: HarnessId[] = alone ? [alone] : [];
     const marketName = entry.name || after.marketName;
     for (const [each, owed] of Object.entries(alone ? {} : switchOf(shown, entry, listed, known, record).tools) as [HarnessId, Owed][]) {
       if (tool && each !== tool) continue;
-      // Put only runs its one item in its tool even where the table owes that tool nothing, as when another of the plugin's items is there by its own switch.
+      // Put only runs its one item in its tool even where the table owes that tool nothing; explicit Put all into a selectively filled tool widens it to every item.
       const act = clickRuns(what, owed);
-      if (act === 'install-items' || act === 'remove-items' || (only && !act)) itemsIn.push(each);
+      const widen = what === 'let-in' && !only && !takesPlugins(each) && !!before?.selective?.includes(each) && !owed.held && owed.has !== 'unknown';
+      if (act === 'install-items' || act === 'remove-items' || (only && !act) || widen) itemsIn.push(each);
       else if (act) ops.push({ source: entry.source, marketName, plugin, tool: each, action: act });
       // Said on the result, and nothing run there: a record that can't be read; held in this click's way; and for Off and Keep
       // out, a tool holding another marketplace under this name (read from its state: its plugins are not this one's), or a copy
@@ -934,32 +956,57 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // `deleted`), then turned off again where it was off; none where it can't be installed again (cantInstallAgain).
     const reversed = reverse(ran.done), copy = tool ? stateOf(entry, plugin, tool) : undefined, was = copy?.state === 'installed' ? copy : undefined;
     if (what === 'uninstall' && was?.ownSettings) for (const step of ran.done) if (step.action === 'remove' && step.report.changed) step.deleted = was.ownSettings;
-    const reinstall = reversed.map(op => (was?.ownSettings ? { ...op, deleted: was.ownSettings } : op));
+    const reinstall = reversed.map(op => ({ ...op, ...(was?.ownSettings ? { deleted: was.ownSettings } : {}), ...(was?.version ? { wasVersion: was.version } : {}) }));
     const offAgain = was?.off ? reversed.map(op => ({ ...op, action: 'plugin-off' as const })) : [];
     const back = what !== 'uninstall' ? reversed : cantInstallAgain(entry, plugin) ? [] : [...reinstall, ...offAgain];
     // Pi, OpenCode and Antigravity: its items (pluginlibrary.ts).
     // An untick that leaves the plugin Off takes its items there as Off does: each item's `except` stays for its next On.
     const put = checked ? { only: only!, files: checked.files } : undefined;
-    const freshEligible = what === 'on' && !tool && !only && !before;
+    const catalogFresh = what === 'on' && !tool && !only && !before;
+    const autoCleanup = what === 'let-in' && !!tool && (!!only || !takesPlugins(tool));
+    const freshEligible = catalogFresh || autoCleanup;
     // A click that adds to one tool (a box ticked for it: a line's Put its <kinds> here, Put all of its items here or Put only, the
     // box on a plugin's page) or is that tool's own Off writes in that tool alone, its Undo too; Sync brings other tools' copies along.
     const heldTo = tool && (what === 'let-in' || what === 'tool-off') ? tool : undefined;
     const items = itemsIn.length && !ran.stopped ? await turnItems(entry.source, marketName, after, offAll || (what === 'keep-out' && !after.on) ? 'off' : what, itemsIn, put, freshEligible, heldTo) : undefined;
-    // Put only whose item didn't land in its tool changes nothing: what its run did is put back, and its entry isn't recorded. What
-    // couldn't be put back (that pass stopped, or failed in its tool) stays the click's: its entry recorded, its Undo offered, and why said.
-    const createdToken = freshEligible && items?.created?.length && items?.back ? randomUUID() : undefined;
+    // Put only whose item didn't land in its tool changes nothing: what its run did is put back (and proven transient rows settled locally),
+    // and its entry isn't recorded. What couldn't be put back stays the click's: its entry recorded, its Undo offered, and why said.
+    const hasCreated = freshEligible && !!items?.created?.length && !!items?.back;
+    const createdToken = hasCreated && !collectFresh ? randomUUID() : undefined;
     const itemsOp = { source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back' as const, items: items?.back ?? [], tools: itemsIn, ...(put ? { alone: true as const } : {}),
       ...(what === 'tool-off' ? { toolOff: true as const } : {}), ...(heldTo ? { writeIn: heldTo } : {}), ...(createdToken ? { created: createdToken } : {}) };
     if (put && tool && !items?.done.some(step => step.tool === tool && succeeded(step.report))) {
       const share = host.share?.();
+      const localCandidates: FreshCandidate[] | undefined = hasCreated ? items!.created!.map(initial => ({ initial, phase: 'pending' })) : undefined;
+      const cleanShare = share ? { ...share, kept: undefined } : undefined;
+      const preCheck = localCandidates && cleanShare ? await verifyFreshBeforeUndo(cleanShare, localCandidates, itemsOp) : undefined;
+      const beforeHist = localCandidates && cleanShare && !preCheck?.problem ? await readUndoHistory(cleanShare) : undefined;
       // With the entry as the run had it, so a copy placed alone is the library's to take out again (plugins.ts pluginHolds).
-      const cleanup = items?.back && share ? await itemsBack({ ...share, extraPlugin: after, kept: undefined }, (await host.read()).tools, after.id, items.back, itemsOp, [tool], tool) : undefined;
+      const cleanup = items?.back && share ? await itemsBack({ ...share, extraPlugin: after, kept: undefined }, (await host.read()).tools, after.id, items.back, itemsOp, [tool], tool, localCandidates) : undefined;
+      if (localCandidates && cleanShare && !preCheck?.problem) await noteUndoHistory(cleanShare, localCandidates, beforeHist);
       const stuck = cleanup && (cleanup.stopped || cleanup.done.some(step => step.report.outcome === 'failed'));
-      if (stuck) await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record);
-      // Put back whole: the keep-outs as before the click too, as its Undo leaves them (pluginlibrary.ts placedBack).
-      else if (items?.back && share) await placedBack({ ...share, kept: undefined }, after.id, items.back, tool);
+      if (stuck) {
+        await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record);
+        if (collectFresh && items?.created?.length) collectFresh.push(...items.created);
+        const failBack: PluginOp[] = [itemsOp];
+        if (createdToken && localCandidates?.length) {
+          failBack.push(registerCleanup(createdToken, String(home), entry.source, marketName, plugin, tool, after.id, before ?? null, [itemsOp], localCandidates));
+        }
+        const ended = cleanup?.stopped ?? items?.stopped;
+        return { done: [...items?.done ?? [], ...cleanup.done], before: before ?? null, back: failBack, ...(ended ? { stopped: ended } : {}) };
+      }
+      // Put back whole: the keep-outs as before the click too, as its Undo leaves them (pluginlibrary.ts placedBack), and settle proven transient rows locally.
+      if (items?.back && cleanShare) await placedBack(cleanShare, after.id, items.back, tool, cleanup?.skipped);
+      let localCleanFail: PluginDone | undefined, localCleanOp: PluginOp | undefined;
+      if (localCandidates?.length && cleanShare && !preCheck?.problem) {
+        const cleaned = await cleanupFreshItems(cleanShare, (await host.read()).tools, localCandidates);
+        if ((cleaned.stopped || cleaned.failed) && createdToken) {
+          localCleanOp = registerCleanup(createdToken, String(home), entry.source, marketName, plugin, tool, after.id, before ?? null, [itemsOp], localCandidates, []);
+          localCleanFail = { ...localCleanOp, report: { tool, outcome: 'failed', message: cleaned.stopped ?? cleaned.failed!, runs: [], changed: cleaned.removed > 0 } };
+        }
+      }
       const ended = cleanup?.stopped ?? items?.stopped;
-      return { done: [...items?.done ?? [], ...(stuck ? cleanup.done : [])], before: before ?? null, back: stuck ? [itemsOp] : [], ...(ended ? { stopped: ended } : {}) };
+      return { done: [...items?.done ?? [], ...(localCleanFail ? [localCleanFail] : [])], before: before ?? null, back: localCleanOp ? [localCleanOp] : [], ...(ended ? { stopped: ended } : {}) };
     }
     let putWritten: PluginRecord | undefined;
     let saveError: string | undefined;
@@ -988,12 +1035,10 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // Whether the entry on disk changed, from the record each write was made on: a write never made changes nothing.
     const wrote = written ?? putWritten, recorded = wrote && JSON.stringify(entryOf(wrote, source, plugin)) !== JSON.stringify(after) ? { recorded: true as const } : {};
     if (items?.back) back.push(itemsOp);
+    if (collectFresh && items?.created?.length) collectFresh.push(...items.created);
     if (createdToken && items?.created?.length) {
-      keepCleanup(createdToken, {
-        home: String(home), source: entry.source, marketName, plugin, originalId: after.id,
-        issued: structuredClone(back), remaining: structuredClone(back),
-        candidates: items.created.map(initial => ({ initial, phase: 'pending' })), completed: false,
-      });
+      const cleanOp = registerCleanup(createdToken, String(home), entry.source, marketName, plugin, itemsOp.tool, after.id, before ?? null, back, items.created.map(initial => ({ initial, phase: 'pending' })));
+      if (autoCleanup) back.push(cleanOp);
     }
     const ended = ran.stopped ?? items?.stopped ?? saveError;
     return { done: [...ran.done, ...(items?.done ?? []), ...held], before: before ?? null, back, ...recorded, ...(ended ? { stopped: ended } : {}) };
@@ -1102,13 +1147,13 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       if (removed.recorded) await changeRecord(shown.home, now => withEntry(now, entry.source, plugin, removed.before ?? undefined));
       return { done: removed.done, before: removed.before ?? null, back: [], ...(removed.stopped ? { stopped: removed.stopped } : {}), ...(removed.changed ? { changed: true as const } : {}) };
     }
-    const done: PluginDone[] = [...removed.done], aloneOps: PluginOp[] = [];
+    const done: PluginDone[] = [...removed.done], aloneOps: PluginOp[] = [], collectedFresh: FreshItem[] = [];
     const marketName = entry.name || removed.before?.marketName || '';
     let firstStop: string | undefined;
     for (const part of siblings.placed) {
       let placed: PluginTurnResult;
       try {
-        placed = await turn(entry.source, plugin, 'let-in', 'claude-cli', home, { kind: part.kind, key: part.key });
+        placed = await turnInternal(entry.source, plugin, 'let-in', 'claude-cli', home, { kind: part.kind, key: part.key }, undefined, collectedFresh);
       } catch (error) {
         const msg = `It stopped unexpectedly: ${error instanceof Error ? error.message : String(error)}`;
         firstStop ??= msg;
@@ -1126,7 +1171,14 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       }
     }
     const merged = mergeAloneBack(aloneOps);
-    const back = [...(merged ? [merged] : []), ...(removed.back ?? [])];
+    const uniqueFresh = [...new Map(collectedFresh.map(item => [aloneId(item.kind, item.key), item])).values()]
+      .filter(item => merged?.items?.some(st => st.kind === item.kind && st.key === item.key && !st.entry && !st.on && st.unplaced));
+    let back: PluginOp[] = [...(merged ? [merged] : []), ...(removed.back ?? [])];
+    if (merged && uniqueFresh.length) {
+      const token = randomUUID();
+      const issuedOps: PluginOp[] = [{ ...merged, created: token }, ...(removed.back ?? [])];
+      back = [...issuedOps, registerCleanup(token, String(home), entry.source, marketName, plugin, 'claude-cli', uniqueFresh[0]!.pluginId, removed.before ?? null, issuedOps, uniqueFresh.map(initial => ({ initial, phase: 'pending' })))];
+    }
     return { done, before: removed.before ?? null, back, ...(removed.recorded ? { recorded: true as const } : {}), ...(siblings.yours.length ? { yours: siblings.yours } : {}), ...(firstStop ? { stopped: firstStop } : {}) };
   }
 
@@ -1217,14 +1269,14 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   async function undoTurn(source: string, plugin: string, before: PluginEntry | null, back: PluginOp[], home: unknown): Promise<{ stopped?: string; done: PluginDone[] }> {
     const stopped = await guard(home);
     if (stopped) return { stopped, done: [] };
-    if (badCleanup(back, before)) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
+    if (badCleanup(back)) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
     // An Off by a tool's own setting (PluginOp `toolOff`) wrote no record, so its Undo needs none and puts none back.
     const ownSetting = back.some(op => op.toolOff && op.action === 'plugin-on');
     const { problem, record } = await readPluginRecord(String(home));
     if (!ownSetting && (problem || !record)) return { stopped: problem ?? 'The plugins record isn’t there. Nothing was changed.', done: [] };
     const current = entryOf(record, source, plugin);
     const cleanOp = back.find(op => op.action === 'cleanup-items');
-    const handle = cleanOp ? matchCleanup(cleanOp.cleanup!, String(home), source, plugin, cleanOp.marketName, current) : undefined;
+    const handle = cleanOp ? matchCleanup(cleanOp, String(home), source, plugin, before, current) : undefined;
     const incoming = cleanOp ? back.filter(op => op.action !== 'cleanup-items') : [];
     if (cleanOp) {
       const sameOps = (expected: PluginOp[]) => JSON.stringify(incoming) === JSON.stringify(expected);
@@ -1235,28 +1287,30 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       }
       if (!sameOps(handle.remaining)) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
     }
+    const cleanupOnly = !!cleanOp && incoming.length === 0;
     const id = current?.id ?? before?.id ?? handle?.originalId;
     if (!cleanOp) for (const op of back) if (op.action === 'items-back' && op.created) cleanups.delete(op.created);
     if (cleanOp && handle && host.share) {
-      const issuedItems = handle.issued.find(op => op.action === 'items-back')?.items;
-      const verified = await verifyFreshBeforeUndo({ ...host.share(), kept: undefined }, handle.candidates, issuedItems);
+      const issuedItemsOp = handle.issued.find(op => op.action === 'items-back');
+      const verified = await verifyFreshBeforeUndo({ ...host.share(), kept: undefined }, handle.candidates, issuedItemsOp);
       if (verified.problem) return { stopped: verified.problem, done: [] };
     }
     // Put only's and take-apart's Undo (`alone` steps) run with the entry still as the click left it (its marks; the plugin's id
     // for each pass's let-go, so a copy changed there since is let go, never removed) and put the entry back only once all items are back.
     const aloneOps = back.filter(op => op.action === 'items-back' && op.alone), hasAlone = aloneOps.length > 0;
     const entryBack = () => changeRecord(String(home), now => withEntry(now, source, plugin, before ?? undefined));
-    if (!hasAlone && !ownSetting && !(before === null && !current)) await entryBack();
+    if (!cleanupOnly && !hasAlone && !ownSetting && !(before === null && !current)) await entryBack();
     // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it, said for the tools its turn
     // named; then the tools' own steps. A restore that stopped, or failed in a tool, leaves its step for Undo the rest with nothing
     // after it run; any already-settled `alone` ops restore their keep-outs and are stripped from `alone` so sync never re-writes them.
     const items = back.filter(op => op.action === 'items-back'), tools = (await host.read()).tools;
-    const done: PluginDone[] = [], settledAlone: PluginOp[] = [];
+    const done: PluginDone[] = [], settledAlone: PluginOp[] = [], skippedByOp = new Map<PluginOp, ReadonlySet<string>>();
     for (const op of items) if (id && host.share) {
       // With the entry as the click left it, read fresh: an item it placed alone is the library's to take out (plugins.ts pluginHolds).
       const share = { ...host.share(), kept: undefined, ...(current ? { extraPlugin: current } : {}) };
       const beforeHistory = cleanOp && handle ? await readUndoHistory(share) : undefined;
-      const ran = await itemsBack(share, tools, id, op.items ?? [], op, op.tools ?? itemTools(tools), op.writeIn);
+      const ran = await itemsBack(share, tools, id, op.items ?? [], op, op.tools ?? itemTools(tools), op.writeIn, handle?.candidates);
+      if (ran.skipped) skippedByOp.set(op, ran.skipped);
       if (cleanOp && handle) await noteUndoHistory(share, handle.candidates, beforeHistory);
       // A stopped run's reports aren't what the tools have: none is said.
       if (!ran.stopped) done.push(...ran.done);
@@ -1265,7 +1319,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
         if (hasAlone && settledAlone.length) {
           const trimmed = current ? withoutAloneItems(current, settledAlone) : undefined;
           if (trimmed) await changeRecord(String(home), now => withEntry(now, source, plugin, trimmed));
-          for (const doneOp of settledAlone) await placedBack({ ...host.share(), kept: undefined }, id, doneOp.items ?? [], doneOp.tool);
+          for (const doneOp of settledAlone) await placedBack({ ...host.share(), kept: undefined }, id, doneOp.items ?? [], doneOp.tool, skippedByOp.get(doneOp));
         } else if (!hasAlone) await changeRecord(String(home), now => withEntry(now, source, plugin, current));
         return { ...(ran.stopped ? { stopped: ran.stopped } : {}), done };
       }
@@ -1273,14 +1327,16 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     }
     if (hasAlone) {
       await entryBack();
-      if (id && host.share) for (const op of aloneOps) await placedBack({ ...host.share(), kept: undefined }, id, op.items ?? [], op.tool);
+      if (id && host.share) for (const op of aloneOps) await placedBack({ ...host.share(), kept: undefined }, id, op.items ?? [], op.tool, skippedByOp.get(op));
     }
     const installs = await runPlan(back.filter(op => op.action === 'install'), ownApi, String(home));
     for (const step of installs.done) {
-      const deleted = back.find(op => op.action === 'install' && op.tool === step.tool && op.deleted)?.deleted;
-      if (deleted) step.deleted = deleted;
+      const match = back.find(op => op.action === 'install' && op.tool === step.tool);
+      if (match?.deleted) step.deleted = match.deleted;
+      if (match?.wasVersion) step.wasVersion = match.wasVersion;
     }
     if (installs.stopped || !installs.done.every(step => succeeded(step.report))) {
+      if (handle) handle.remaining = notUndone(handle.remaining, [...done, ...installs.done]);
       const rollback = hasAlone && current ? withoutAloneItems(current, settledAlone) : current;
       await changeRecord(String(home), now => withEntry(now, source, plugin, rollback));
       return { ...installs, done: [...done, ...installs.done] };
@@ -1311,7 +1367,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     if (cleanOp && handle && !ran.stopped && handle.remaining.length === 0 && share) {
       const cleaned = await cleanupFreshItems({ ...share, kept: undefined }, tools, handle.candidates);
       if (cleaned.stopped) return { stopped: cleaned.stopped, done: allDone };
-      if (cleaned.failed) allDone.push({ ...cleanOp, report: { tool: cleanOp.tool, outcome: 'failed', message: cleaned.failed, runs: [], changed: false } });
+      if (cleaned.failed) allDone.push({ ...cleanOp, report: { tool: cleanOp.tool, outcome: 'failed', message: cleaned.failed, runs: [], changed: cleaned.removed > 0 } });
       else {
         if (cleaned.settled) handle.completed = true;
         allDone.push({ ...cleanOp, report: { tool: cleanOp.tool, outcome: 'uninstalled', message: 'Removed newly created Library items.', runs: [], changed: cleaned.removed > 0 } });
@@ -1474,12 +1530,12 @@ const isItemState = (value: unknown): value is ItemState => {
     && everySlot(state.except, tool => harnessIds.includes(tool as HarnessId)) && (state.entry === undefined || isText(state.entry, 100))
     && (state.unplaced === undefined || state.unplaced === true) && (state.placedIn === undefined || takesPlugins(state.placedIn));
 };
-/** Validates cleanup-items pairing across a turn's Undo steps: at most one cleanup op, fresh before===null only, matching marketplace across companions, at most one items-back paired to the handle, and never with Put only/install. */
-const badCleanup = (back: PluginOp[], before: PluginEntry | null) => {
+/** Validates cleanup-items pairing across a turn's Undo steps: at most one cleanup op, matching marketplace across companions, at most one items-back paired to the handle, and never with toolOff. */
+const badCleanup = (back: PluginOp[]) => {
   const cleanOps = back.filter(op => op.action === 'cleanup-items');
   if (!cleanOps.length) return false;
   const clean = cleanOps[0]!;
-  if (cleanOps.length > 1 || before !== null || !clean.cleanup || back.some(op => op.alone || op.action === 'install' || op.marketName !== clean.marketName)) return true;
+  if (cleanOps.length > 1 || !clean.cleanup || back.some(op => op.toolOff || op.marketName !== clean.marketName)) return true;
   const itemOps = back.filter(op => op.action === 'items-back');
   return itemOps.length > 1 || itemOps.some(op => op.created !== clean.cleanup);
 };
@@ -1569,13 +1625,15 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
     const step = record(op);
     if (!step || step.source !== source || step.plugin !== plugin || !isName(step.marketName) || !harnessIds.includes(step.tool as HarnessId)) return false;
     if (step.action === 'cleanup-items') {
-      return isText(step.cleanup, 100) && step.keptOff === undefined && step.deleted === undefined && step.items === undefined
-        && step.alone === undefined && step.tools === undefined && step.created === undefined;
+      return isText(step.cleanup, 100) && step.keptOff === undefined && step.deleted === undefined && step.wasVersion === undefined
+        && step.items === undefined && step.alone === undefined && step.tools === undefined && step.created === undefined
+        && step.toolOff === undefined && step.writeIn === undefined;
     }
     return ['install', 'remove', 'plugin-off', 'plugin-on', 'items-back'].includes(step.action as string)
       && step.cleanup === undefined
       && (step.created === undefined || (step.action === 'items-back' && isText(step.created, 100)))
       && (step.keptOff === undefined || step.keptOff === true) && (step.deleted === undefined || step.deleted === true || step.deleted === 'unknown')
+      && (step.wasVersion === undefined || (step.action === 'install' && isText(step.wasVersion, 200)))
       && (step.items === undefined || (step.action === 'items-back' && Array.isArray(step.items) && step.items.length <= 5000 && everySlot(step.items, isItemState)))
       && (step.alone === undefined || (step.alone === true && step.action === 'items-back' && step.tools !== undefined))
       && (step.toolOff === undefined || (step.toolOff === true && isToolOff(step)))
@@ -1592,7 +1650,7 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
    * A step of the Undo of an Off from a tool's own page (PluginOp `toolOff`) as turn gives it, and nothing else: in a tool that
    * takes plugins, its plugin-on; in one that takes none, its items back, each as it was (no take's History entry, no Put only's tool).
    */
-  const isToolOff = (step: Record<string, unknown>) => ['alone', 'keptOff', 'deleted', 'created', 'skill', 'part', 'forItems'].every(field => step[field] === undefined)
+  const isToolOff = (step: Record<string, unknown>) => ['alone', 'keptOff', 'deleted', 'wasVersion', 'created', 'skill', 'part', 'forItems'].every(field => step[field] === undefined)
     && (step.action === 'plugin-on' ? takesPlugins(step.tool as HarnessId) && step.items === undefined && step.tools === undefined
       : step.action === 'items-back' && !takesPlugins(step.tool as HarnessId) && step.tools !== undefined && ((step.items ?? []) as ItemState[]).every(state => state.entry === undefined && state.placedIn === undefined));
   /**
@@ -1611,10 +1669,10 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
   const isEntry = (source: string, plugin: string) => (value: unknown): value is PluginEntry => {
     const entry = record(value);
     return !!entry && typeof entry.id === 'string' && engine.sameSource(String(entry.source), source) && entry.plugin === plugin && isName(entry.marketName) && typeof entry.on === 'boolean'
-      && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut);
+      && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut) && isSelective(entry.selective);
   };
   handle('plugins:undo-turn', async (source, plugin, before, back, home) => (open() && isText(source) && isName(plugin) && (before === null || isEntry(source, plugin)(before)) && Array.isArray(back) && back.length <= 50
-    && everySlot(back, isBack(source, plugin)) && !badCleanup(back as PluginOp[], before as PluginEntry | null) && !badToolOff(back as PluginOp[])
+    && everySlot(back, isBack(source, plugin)) && !badCleanup(back as PluginOp[]) && !badToolOff(back as PluginOp[])
     ? markets.undoTurn(source, plugin, before as PluginEntry | null, back as PluginOp[], home) : { stopped: 'That request was malformed, so nothing ran.', done: [] }));
   handle('plugins:take', async (source, plugin, item, tool, home) => {
     const { kind, key } = record(item) ?? {}, ids = itemTools(onlyAllowed([tool], harnessIds));

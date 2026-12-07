@@ -18377,8 +18377,8 @@ esac
   await a.run(`(window.ckPublished = 0, window.centralKnot.onSearchPublished(() => window.ckPublished++), true)`);
   const done = async () => { for (let tries = 0; tries < 300 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const findText = async typed => { await a.run(`(() => { const i = document.querySelector('#find'); i.value = ${JSON.stringify(typed)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle(); };
-  /** The group's rows as drawn: each one's name, marketplace badge, and Install button label. */
-  const group = () => a.all('.ov-catalog-row', `[e.querySelector('.ov-name-text').textContent, e.querySelector('.row-tag').textContent, e.querySelector('[id^="catalog-install-"]')?.textContent?.trim() ?? '']`);
+  /** The group's rows as drawn: each one's name, badge text, marketplace tooltip, and Install button label. */
+  const group = () => a.all('.ov-catalog-row', `[e.querySelector('.ov-name-text').textContent, e.querySelector('.row-tag').textContent, e.querySelector('.row-tag').getAttribute('title') ?? '', e.querySelector('[id^="catalog-install-"]')?.textContent?.trim() ?? '']`);
   const groupCount = async () => (await a.text('[data-section="catalog"] .ov-section-count'))?.replace(/ match(es)?$/, '') ?? null;
   /** The group's heading line as it reads. */
   const heading = () => a.text('[data-section="catalog"]');
@@ -18478,8 +18478,12 @@ esac
 
   // The manager's case: a skill she remembers, in a plugin whose name says nothing of it.
   await findText('changelog-writer');
-  same('by its exact name: no row of the Library’s, and one row in the group from each marketplace offering devkit, catalog-market once though both tools list it',
-    [await own(), await groupCount(), (await group()).sort()], [[], '2', [['changelog-writer', 'catalog-fork', 'Install devkit in 2 tools'], ['changelog-writer', 'catalog-market', 'Install devkit in 2 tools']]]);
+  same('by its exact name: no row of the Library’s, and one row in the group from each marketplace offering devkit, each badged "from devkit" with marketplace in tooltip',
+    [await own(), await groupCount(), (await group()).sort()],
+    [[], '2', [
+      ['changelog-writer', 'from devkit', 'In the plugin devkit, in the marketplace catalog-fork', 'Install devkit in 2 tools'],
+      ['changelog-writer', 'from devkit', 'In the plugin devkit, in the marketplace catalog-market', 'Install devkit in 2 tools'],
+    ]]);
   if (shots) for (const [size, look] of [[SMALLEST, 'light'], [[1316, 819], 'dark']]) {
     await sizeTo(a, ...size);
     await a.run(`window.centralKnot.setAppearance('${look}')`);
@@ -18490,7 +18494,8 @@ esac
   }
   for (const typed of ['changelog-writer', 'changelo', 'chnagelog writer']) for (const at of [0, 1]) {
     await findText(typed);
-    const rows = await group(), [name, from] = rows[at] ?? [];
+    const rows = await group(), [, , tip] = rows[at] ?? [];
+    const from = /in the marketplace (.+)$/.exec(tip ?? '')?.[1];
     await follow(at);
     same(`"${typed}": its rows are changelog-writer’s two, and the link of each opens devkit’s page in its own marketplace`, [rows.map(([each]) => each), await opened()], [['changelog-writer', 'changelog-writer'], [from, 'devkit']]);
     if (shots && typed === 'changelo' && at === 0) { await sizeTo(a, 1316, 819); await wait(300); await a.shot('catalog-plugin-page-opened-1316-light'); }
@@ -18521,7 +18526,7 @@ esac
   const agentsRecord = join(H.home, '.central-knot/agents.json');
   await findText('changelog-writer');
   const marketInstallId = await a.run(`(() => {
-    const row = [...document.querySelectorAll('.ov-catalog-row')].find(r => r.querySelector('.row-tag')?.textContent?.includes('catalog-market'));
+    const row = [...document.querySelectorAll('.ov-catalog-row')].find(r => r.querySelector('.row-tag')?.getAttribute('title')?.includes('catalog-market'));
     return row?.querySelector('[id^="catalog-install-"]')?.id ?? null;
   })()`);
   check('catalog-market row offers an enabled inline Install button once marketplace view is warm',
@@ -18695,7 +18700,7 @@ esac
   check('a pin moved: the old text still found, the line counting parcels as not read', await until(async () => (await coverage()) === 'still reading plugins, 3 of 5: more may show' && (await groupCount()) === '28'), [await coverage(), await groupCount()]);
   await findText('changelog-writer');
   // devkit installed from catalog-market's page while reading goes on (parcels at its new pin), then Back: each of its items once, as a Library row.
-  await follow((await group()).findIndex(([, from]) => from === 'catalog-market'));
+  await follow((await group()).findIndex(([, , tip]) => tip.endsWith('catalog-market')));
   same('catalog-market’s devkit opened', await opened(), ['catalog-market', 'devkit']);
   const devkitSwitch = await a.run(`[...document.querySelectorAll('[id^="pswitch-page-"]')].find(e => e.id.endsWith('-devkit'))?.id`);
   await a.click(`#${devkitSwitch}`);
@@ -18703,9 +18708,9 @@ esac
   check('devkit is installed in Claude Code', await until(() => !!jsonOrNothing(join(H.home, '.claude/plugins/installed_plugins.json'))?.plugins?.['devkit@catalog-market']), readNow(join(H.home, 'claude-calls.txt')));
   await mouseBack();
   const installedRow = rowPart('', 'skills', 'devkit@catalog-market/changelog-writer');
-  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'catalog-fork', 'Install devkit in Claude Code']]])), [await own(), await group()]);
+  check('Back: changelog-writer once, as a Library row, and catalog-fork’s still in the group', await until(async () => JSON.stringify([await own(), await group()]) === JSON.stringify([[installedRow], [['changelog-writer', 'from devkit', 'In the plugin devkit, in the marketplace catalog-fork', 'Install devkit in Claude Code']]])), [await own(), await group()]);
   await findText('triager');
-  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'catalog-fork', 'Install devkit in Claude Code']], 'still reading plugins, 3 of 5: more may show', true]);
+  same('its agent too, while reading still goes on', [await own(), await group(), await coverage(), await a.run('window.centralKnot.pluginText().then(view => view.reading)')], [[rowPart('', 'agents', 'devkit@catalog-market/triager')], [['triager', 'from devkit', 'In the plugin devkit, in the marketplace catalog-fork', 'Install devkit in Claude Code']], 'still reading plugins, 3 of 5: more may show', true]);
 
   // Reading switched off: what was read is still found, and the line says it is off.
   await a.click('#catalog-settings');
@@ -35752,6 +35757,10 @@ async function pluginAloneFlow() {
   })()`);
   if (shots && !shotOnly) await openedRowShots(a, 'put-only-result', `[data-result="copilot-cli:skill:release-notes"]`);
   const added = Object.entries(copilotFiles()).filter(([path, is]) => copilotBefore[path] !== is).map(([path]) => path);
+  const pluginSkillsNow = Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}).filter(k => !k.startsWith('zz-'));
+  same('put alone leaves untouched siblings out of skills.json and agents.json (in Only through a plugin)',
+    [pluginSkillsNow, Object.keys(jsonOrNothing(join(home, '.central-knot/agents.json'))?.items ?? {})],
+    [['release-notes'], []]);
   same('put alone under Library Find keeps canonical row expanded without reopen, shows checked switch + clickable reload copy chip + visible line result & Undo with focus, and avoids duplicate header result',
     [added, readNow(join(home, 'copilot-calls.txt')), entry().alone, handoff],
     [['skills/release-notes/SKILL.md'], '', { 'copilot-cli': ['skill:release-notes'] }, {
@@ -35839,28 +35848,37 @@ async function pluginAloneFlow() {
   await a.settle();
   await fullSize(a);
   if (shots && !shotOnly) await openedRowShots(a, 'alone-copilot-closed', `.ov-row[data-key="${rowPart('', 'skills', 'release-notes')}"]`);
-  // Reopen and exercise line Undo by keyboard: removes standalone copy, restores plugins.json, and returns focus to a surviving enabled control in the canonical row.
+  // Reopen and exercise line Undo by keyboard: removes standalone copy, deletes transient Library row, restores plugins.json, and hands open state + focus cleanly back to the restored PluginRow.
   await a.click(byId(rowPart('open', 'skills', 'release-notes')));
   await until(() => a.exists(lineUndoSel));
   await a.run(`document.querySelector(${JSON.stringify(lineUndoSel)}).focus()`);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
   await until(() => !existsSync(standalone));
   await idle();
+  const restoredNotesId = rowPart('', 'skills', notes);
   const afterUndoFocus = await a.run(`(() => {
     const el = document.activeElement;
-    return { id: el?.id ?? null, enabled: !!el && !el.disabled, inCanonical: !!(el && (el.id === ${JSON.stringify(rowPart('open', 'skills', 'release-notes'))} || el.closest('.details') === document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}] + .details') || el.closest('#dock-scroll'))) };
+    const row = document.querySelector('.ov-row[data-key=${JSON.stringify(restoredNotesId)}]');
+    return {
+      id: el?.id ?? null,
+      enabled: !!el && !el.disabled,
+      restoredExpanded: row?.getAttribute('aria-expanded') ?? null,
+      canonicalGone: !document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}]'),
+      inRestored: !!(el && (el.id === ${JSON.stringify(rowPart('open', 'skills', notes))} || el.closest('.details') === row?.nextElementSibling || el.closest('#dock-scroll'))),
+    };
   })()`);
-  same('its line Undo restores Copilot CLI and plugins.json and returns focus to a surviving enabled control in the canonical row',
-    [JSON.stringify(copilotFiles()) === JSON.stringify(copilotBefore), readNow(record) === recordBefore, afterUndoFocus.enabled && afterUndoFocus.inCanonical],
-    [true, true, true]);
+  same('its line Undo restores Copilot CLI and plugins.json, removes transient Library row, and hands open state + focus back to the restored PluginRow',
+    [JSON.stringify(copilotFiles()) === JSON.stringify(copilotBefore), readNow(record) === recordBefore,
+      Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}).filter(k => !k.startsWith('zz-')),
+      afterUndoFocus.enabled && afterUndoFocus.inRestored, afterUndoFocus.restoredExpanded, afterUndoFocus.canonicalGone],
+    [true, true, [], true, 'true', true]);
 
-  // Again, from its row in the Library now (Off, the Undo's), then a restart and a pass: it stays, its line its own switch, nothing else written.
-  await open('skills', 'release-notes');
-  await until(() => a.exists(act('skills', 'release-notes', 'copilot-cli')));
-  same('after the Undo, its Library row’s Copilot CLI line puts it there alone again via Off switch',
-    await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('skills', 'release-notes', 'copilot-cli'))}))`),
+  // Again, from its restored PluginRow (already open!), then a restart and a pass: it stays, its line its own switch, nothing else written.
+  await until(() => a.exists(act('skills', notes, 'copilot-cli')));
+  same('after the Undo, its restored PluginRow Copilot CLI line puts it there alone again via Off switch',
+    await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('skills', notes, 'copilot-cli'))}))`),
     ['switch', 'false', 'Put only release-notes here']);
-  await a.click(act('skills', 'release-notes', 'copilot-cli'));
+  await a.click(act('skills', notes, 'copilot-cli'));
   await until(() => existsSync(standalone));
   await idle();
   const placed = { copilot: copilotFiles(), record: readNow(record) };
@@ -35926,28 +35944,33 @@ async function pluginAloneFlow() {
       await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked')] : null)(document.querySelector(${JSON.stringify(codexAct)}))`)],
     [false, { 'copilot-cli': ['skill:release-notes'] }, ['switch', 'false']]);
 
-  // Automatic sync off, then Install release-helper on its sibling's line (a Library row since Put only made it, as in Pi): the
-  // plugin's copy alone, Central Knot's gone at once.
+  // Automatic sync off, then Install release-helper on its untouched sibling's PluginRow (still in Only through a plugin):
+  // the plugin's copy alone, Central Knot's gone at once.
   await a.click('#sync-switch');
-  await open('skills', 'changelog-check');
-  await until(() => a.exists(allOf('skills', 'changelog-check', 'copilot-cli')));
-  await a.click(allOf('skills', 'changelog-check', 'copilot-cli'));
+  const changelogPluginKey = `${plugin}@ck-test-market/changelog-check`;
+  same('untouched sibling changelog-check stayed out of skills.json and in Only through a plugin',
+    [jsonOrNothing(join(home, '.central-knot/skills.json'))?.items?.['changelog-check'] ?? null, await a.exists(byId(rowPart('open', 'skills', changelogPluginKey)))],
+    [null, true]);
+  await open('skills', changelogPluginKey);
+  await until(() => a.exists(allOf('skills', changelogPluginKey, 'copilot-cli')));
+  await a.click(allOf('skills', changelogPluginKey, 'copilot-cli'));
   await until(() => readNow(join(home, '.copilot/config.json')).includes(`"${plugin}"`), 300);
   await idle();
   same('installed whole with Automatic sync off: release-notes only in the plugin’s copy, the mark gone', [existsSync(standalone), existsSync(join(home, '.copilot/installed-plugins/ck-test-market', plugin, 'skills/release-notes/SKILL.md')), entry().alone],
     [false, true, undefined]);
   await a.click('#sync-switch');
 
-  // Codex, whose plugins give it no agents: the agent alone via uniform Off switch (its row a Library row too, made beside release-notes), keeping the row open across handoff.
-  await open('agents', 'release-reviewer');
-  await until(() => a.exists(act('agents', 'release-reviewer', 'codex-cli')));
+  // Codex, whose plugins give it no agents: the untouched agent stays a PluginRow in Only through a plugin until Put only places it alone via uniform Off switch, handing off cleanly to its canonical row.
+  const reviewerPluginKey = `${plugin}@ck-test-market/release-reviewer`;
+  await open('agents', reviewerPluginKey);
+  await until(() => a.exists(act('agents', reviewerPluginKey, 'codex-cli')));
   same('Codex’s line on the agent: uniform Off switch for Put only, with no Install beside it',
-    [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('agents', 'release-reviewer', 'codex-cli'))}))`), await a.exists(allOf('agents', 'release-reviewer', 'codex-cli'))],
+    [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('agents', reviewerPluginKey, 'codex-cli'))}))`), await a.exists(allOf('agents', reviewerPluginKey, 'codex-cli'))],
     [['switch', 'false', 'Put only release-reviewer here'], false]);
-  await a.click(act('agents', 'release-reviewer', 'codex-cli'));
+  await a.click(act('agents', reviewerPluginKey, 'codex-cli'));
   await until(() => existsSync(join(home, '.codex/agents/release-reviewer.toml')));
   await idle();
-  same('the agent alone in Codex’s own agents folder, marked there, with row kept open and switch checked',
+  same('the agent alone in Codex’s own agents folder, marked there, with row kept open across handoff and switch checked',
     [existsSync(join(home, '.codex/agents/release-reviewer.toml')), entry().alone,
       await a.run(`document.querySelector(${JSON.stringify(byId(rowPart('enable', 'agents', 'release-reviewer', 'codex-cli')))})?.getAttribute('aria-checked') ?? null`)],
     [true, { 'codex-cli': ['agent:release-reviewer'] }, 'true']);
@@ -41920,14 +41943,15 @@ async function takeApartFlow() {
   await a.click(relConfirm);
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
   await idle();
-  const actResult = await result('claude-cli', 'release-notes');
-  console.log(`takeApartFlow · Library line result: ${actResult}`);
-  same('Take apart uninstalls release-helper with --keep-data, places changelog-check & release-reviewer byte-for-byte, omits release-notes, and sets exact alone marks', {
+  const actResult = await header();
+  console.log(`takeApartFlow · Library header result: ${actResult}`);
+  same('Take apart uninstalls release-helper with --keep-data, places changelog-check & release-reviewer byte-for-byte, omits release-notes from disk and Library, and sets exact alone marks', {
     uninstalled: !claudeInstalled('release-helper'),
     keepDataCall: readNow(join(home, 'claude-calls.txt')).includes('plugin uninstall release-helper@ck-test-market --scope user --keep-data'),
     changelogMatch: readNow(join(home, '.claude/skills/changelog-check/SKILL.md')) === relFiles['skills/changelog-check/SKILL.md'],
     reviewerMatch: readNow(join(home, '.claude/agents/release-reviewer.md')) === relFiles['agents/release-reviewer.md'],
     releaseNotesAbsent: !existsSync(join(home, '.claude/skills/release-notes/SKILL.md')),
+    releaseNotesNoLibraryRow: !jsonOrNothing(join(home, '.central-knot/skills.json'))?.items?.['release-notes'],
     alone: claudeAloneMarks('release-helper'),
     outside: outsideNoShareInit(changedPaths(beforeActSnap, snap()), 'claude-cli'),
   }, {
@@ -41936,25 +41960,20 @@ async function takeApartFlow() {
     changelogMatch: true,
     reviewerMatch: true,
     releaseNotesAbsent: true,
+    releaseNotesNoLibraryRow: true,
     alone: { 'claude-cli': ['skill:changelog-check', 'agent:release-reviewer'] },
     outside: [],
   });
-  check('release-notes stays open showing Off switch on Claude Code line and Taken apart result with Undo',
-    actResult?.includes('Taken apart: changelog-check and release-reviewer placed; release-notes is off.')
+  check('Take apart shows Taken apart result with #outcome-undo in the header (no ghost release-notes row)',
+    actResult?.includes('release-helper taken apart in Claude Code: changelog-check and release-reviewer placed; release-notes is off.')
     && !actResult?.includes('put back alone')
     && actResult?.includes('release-helper’s 2 hooks and 1 command stopped.')
     && !/\bIts /.test(actResult ?? '')
-    && await a.exists('.details .details-tool-result [id^="line-undo-"]')
-    && await a.run(`document.querySelector('[id^="enable-skills-release-notes-claude-cli"], [id^="line-skills-"][id$="-claude-cli"]')?.getAttribute('aria-checked') === 'false'`),
+    && await a.exists('#header [data-outcome] #outcome-undo')
+    && !(await a.exists('.ov-row[data-key="skills-release-notes"]')),
     { actResult });
   await sizeTo(a, 860, 560);
-  await focusClaudeLine();
-  const resLeadLayout = await a.run(`(() => {
-    const svg = document.querySelector('.details .details-tool-result .details-tool-result-lead > svg')?.getBoundingClientRect();
-    const txt = document.querySelector('.details .details-tool-result .details-tool-result-lead > .details-tool-result-text')?.getBoundingClientRect();
-    return svg && txt ? { aligned: Math.abs(svg.top - txt.top) <= 6, beside: svg.right <= txt.left + 1, cutOff: ${CUT_OFF} } : null;
-  })()`);
-  same('take-apart result keeps icon beside text on line 1 at 860×560 with zero cut-off', resLeadLayout, { aligned: true, beside: true, cutOff: [] });
+  same('take-apart header result fits at 860×560 with zero cut-off', await a.run(CUT_OFF), []);
   await fullSize(a);
   await shotPair(a, 'take-apart-result', focusClaudeLine);
 
@@ -41981,31 +42000,32 @@ async function takeApartFlow() {
   console.log(`takeApartFlow · Library release-reviewer Claude line: ${JSON.stringify(reviewerRowState)}`);
   same('release-reviewer is a Library agent on in Claude Code by its own switch', reviewerRowState, { role: 'switch', checked: 'true' });
 
-  // 6. Re-open release-notes and click Undo on Claude Code's line → plugin back whole, files & record restored.
+  // 6. Click header Undo → plugin back whole (plain wording for unchanged 0.4.1 -> 0.4.1), transient Library rows removed cleanly so all items return to Only through a plugin!
   await openKind(a, 'skills');
-  await until(() => a.exists(byId(rowPart('open', 'skills', 'release-notes'))));
-  await a.click(byId(rowPart('open', 'skills', 'release-notes')));
-  await until(() => a.exists('.details .details-tool-result [id^="line-undo-"]'));
-  await a.click('.details .details-tool-result [id^="line-undo-"]');
+  await until(() => a.exists('#header [data-outcome] #outcome-undo'));
+  await a.click('#header [data-outcome] #outcome-undo');
   await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && !existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
   await idle();
-  const undoResult = await result('claude-cli', 'release-notes');
-  console.log(`takeApartFlow · Library Undo result: ${undoResult}`);
-  check('Undo restores release-helper whole, removes placed copies, restores record, and brings back Uninstall… + On switch',
+  const undoResult = await header();
+  console.log(`takeApartFlow · Library Undo result (same version 0.4.1): ${undoResult}`);
+  check('Undo restores release-helper whole with plain wording, removes placed copies and transient Library rows, and returns items cleanly to Only through a plugin',
     claudeInstalled('release-helper')
     && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md'))
     && !existsSync(join(home, '.claude/agents/release-reviewer.md'))
+    && Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}).length === 0
+    && Object.keys(jsonOrNothing(join(home, '.central-knot/agents.json'))?.items ?? {}).length === 0
     && JSON.stringify(normPlugins(readNow(join(home, '.central-knot/plugins.json')))) === JSON.stringify(normPlugins(beforeActPlugins))
     && readNow(join(home, '.claude/settings.json')) === beforeActClaudeSettings
     && JSON.stringify(normInstalled(readNow(join(home, '.claude/plugins/installed_plugins.json')))) === JSON.stringify(normInstalled(beforeActInstalled))
     && undoResult?.includes('Undone: release-helper is installed in Claude Code again, whole.')
-    && await a.exists('[id^="uninstall-skills-"][id$="-claude-cli"]')
-    && await a.run(`document.querySelector('[id^="line-skills-"][id$="-claude-cli"]')?.getAttribute('aria-checked') === 'true'`)
-    && await a.run(`document.querySelector('.ov-row[data-key="skills-release-notes"] .row-tag:not(.row-tag-source)')?.textContent?.trim() === 'on in Claude Code only, through its plugin'`),
-    { undoResult, pluginsMatch: JSON.stringify(normPlugins(readNow(join(home, '.central-knot/plugins.json')))) === JSON.stringify(normPlugins(beforeActPlugins)) });
+    && !undoResult?.includes('as 0.4.1')
+    && !(await a.exists('.ov-row[data-key="skills-release-notes"]'))
+    && !(await a.exists('.ov-row[data-key="skills-changelog-check"]'))
+    && await a.exists(byId(rowPart('open', 'skills', notes))),
+    { undoResult, skills: Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}), agents: Object.keys(jsonOrNothing(join(home, '.central-knot/agents.json'))?.items ?? {}) });
   await shotPair(a, 'take-apart-undone', focusClaudeLine);
-  // Dismiss the Library Undo banner before switching to Claude Code's Skills tab for a clean tab screenshot.
-  if (await a.exists('.details .details-tool-result [id^="line-close-"]')) await a.click('.details .details-tool-result [id^="line-close-"]');
+  // Dismiss any header Undo banner before switching to Claude Code's Skills tab for a clean tab screenshot.
+  if (await a.exists('#header [data-outcome] .outcome-close')) await a.click('#header [data-outcome] .outcome-close');
 
   // 7. On Claude Code's Skills tab: open release-notes, take picture of question, Take apart, check sibling rows on tab, Undo.
   await harness('claude-cli', 'release-notes');
@@ -42026,7 +42046,7 @@ async function takeApartFlow() {
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
   await idle();
   const tabLineUndo = await a.exists('.details .details-tool-result [id^="line-undo-"]');
-  const tabHeaderUndo = await a.exists('#header [data-outcome] #result-undo, #header [data-outcome] [id^="undo-"]');
+  const tabHeaderUndo = await a.exists('#header [data-outcome] #outcome-undo, #header [data-outcome] #result-undo, #header [data-outcome] [id^="undo-"]');
   const tabResultText = tabLineUndo ? await result('claude-cli', 'release-notes') : await header();
   console.log(`takeApartFlow · Claude Code tab after act (lineUndo=${tabLineUndo}, headerUndo=${tabHeaderUndo}): ${tabResultText}`);
   check('After take-apart on Claude Code Skills tab, Undo is offered on the line or in the header',
@@ -42034,13 +42054,81 @@ async function takeApartFlow() {
   // Check changelog-check on Claude Code's Skills tab before Undo.
   const tabChangelogOpen = await a.exists('[id^="open-skills-"][id$="changelog-check"]');
   check('changelog-check appears on Claude Code Skills tab as its own row', tabChangelogOpen);
-  const undoBtn = tabLineUndo ? '.details .details-tool-result [id^="line-undo-"]' : '#header [data-outcome] #result-undo, #header [data-outcome] [id^="undo-"]';
+  const undoBtn = tabLineUndo ? '.details .details-tool-result [id^="line-undo-"]' : '#header [data-outcome] #outcome-undo, #header [data-outcome] #result-undo, #header [data-outcome] [id^="undo-"]';
   await a.click(undoBtn);
   await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && !existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
   await idle();
-  same('Claude Code tab Undo restores release-helper whole and removes placed copies',
-    [claudeInstalled('release-helper'), existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), existsSync(join(home, '.claude/agents/release-reviewer.md')), JSON.stringify(normPlugins(readNow(join(home, '.central-knot/plugins.json')))) === JSON.stringify(normPlugins(beforeActPlugins))],
-    [true, false, false, true]);
+  same('Claude Code tab Undo restores release-helper whole, removes placed copies, and cleans up transient Library rows',
+    [claudeInstalled('release-helper'), existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), existsSync(join(home, '.claude/agents/release-reviewer.md')),
+      Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}), Object.keys(jsonOrNothing(join(home, '.central-knot/agents.json'))?.items ?? {}),
+      JSON.stringify(normPlugins(readNow(join(home, '.central-knot/plugins.json')))) === JSON.stringify(normPlugins(beforeActPlugins))],
+    [true, false, false, [], [], true]);
+
+  // 8. Changed-version Take apart Undo (0.4.1 -> 0.5.0) prints "again, whole as 0.5.0.", AND an expanded preserved Off row with both tags keeps name priority at 860×560!
+  await a.click('#nav-library');
+  await openKind(a, 'skills');
+  const catPath = join(market, '.claude-plugin/marketplace.json');
+  const catBumped = JSON.parse(readNow(catPath));
+  catBumped.plugins.find(p => p.name === 'release-helper').version = '0.5.0';
+  writeFileSync(catPath, JSON.stringify(catBumped, null, 2));
+  await a.click('#header-refresh');
+  await idle();
+  await a.click(byId(rowPart('open', 'skills', notes)));
+  await until(() => a.exists(relSwitch));
+  await a.click(relSwitch);
+  await until(() => a.exists(`${relConfirm}:not([disabled])`));
+  await a.click(relConfirm);
+  await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await idle();
+  await until(() => a.exists('#header [data-outcome] #outcome-undo'));
+  await a.click('#header [data-outcome] #outcome-undo');
+  await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await idle();
+  const undoChangedResult = await header();
+  console.log(`takeApartFlow · Library Undo result (changed version 0.4.1 -> 0.5.0): ${undoChangedResult}`);
+  check('Changed-version Take apart Undo (0.4.1 -> 0.5.0) shows "again, whole as 0.5.0." and cleans up transient rows',
+    undoChangedResult?.includes('Undone: release-helper is installed in Claude Code again, whole as 0.5.0.')
+    && Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}).length === 0
+    && Object.keys(jsonOrNothing(join(home, '.central-knot/agents.json'))?.items ?? {}).length === 0,
+    { undoChangedResult });
+  // Preserved Off row with BOTH libraryTag ("on in Claude Code only, through its plugin") and sourceTag ("from the plugin release-helper") at 860×560.
+  const changePluginKey = 'release-helper@ck-test-market/changelog-check';
+  await a.click(byId(rowPart('open', 'skills', changePluginKey)));
+  const changePiBtn = byId(rowPart('line', 'skills', changePluginKey, 'pi-cli'));
+  await until(() => a.exists(changePiBtn));
+  await a.click(changePiBtn);
+  await until(() => existsSync(join(home, '.pi/agent/skills/changelog-check/SKILL.md')));
+  await idle();
+  await a.click(byId(rowPart('switch', 'skills', 'changelog-check')));
+  await until(() => !existsSync(join(home, '.pi/agent/skills/changelog-check/SKILL.md')));
+  await idle();
+  // Turning changelog-check off also turned release-helper off in Claude Code; turn release-helper back on in Claude Code so the Off row carries BOTH "on in Claude Code only, through its plugin" and "from the plugin release-helper".
+  const ccBoxOnChange = '[id^="line-"][id$="-claude-cli"][role="checkbox"]';
+  await until(() => a.exists(ccBoxOnChange));
+  await a.click(ccBoxOnChange);
+  await until(() => jsonOrNothing(join(home, '.claude/settings.json'))?.enabledPlugins?.['release-helper@ck-test-market'] === true);
+  await idle();
+  // Move changelog-check under Off (unpinning it from On), then expand at 860×560 and verify both tags + unclipped name + zero CUT_OFF.
+  await a.click('#nav-plugins');
+  await a.click('#nav-library');
+  await openKind(a, 'skills');
+  if (!(await a.exists('.ov-row.open[data-key="skills-changelog-check"]'))) await a.click(byId(rowPart('open', 'skills', 'changelog-check')));
+  await sizeTo(a, 860, 560);
+  await a.settle();
+  const preservedNamePriority = await a.run(`(() => {
+    const row = document.querySelector('.ov-row.open[data-key="skills-changelog-check"]');
+    const nameEl = row?.querySelector('.ov-name-text');
+    const tags = [...(row?.querySelectorAll('.ov-name-fit > .row-tag') ?? [])].map(el => el.textContent?.trim());
+    return {
+      tags,
+      hasBothTags: tags.length >= 2 && tags.some(t => /through its plugin/.test(t ?? '')) && tags.some(t => /release-helper/.test(t ?? '')),
+      nameWhole: !!nameEl && nameEl.scrollWidth <= nameEl.clientWidth + 1,
+      cutOff: ${CUT_OFF},
+    };
+  })()`);
+  check('preserved Off row with both tags keeps name unclipped at 860×560 with zero cut-off',
+    preservedNamePriority.hasBothTags && preservedNamePriority.nameWhole && preservedNamePriority.cutOff.length === 0, preservedNamePriority);
+  await fullSize(a);
   same('no page errors, takeApartFlow (sync off)', a.pageErrors, []);
   await a.quit();
 
@@ -42081,8 +42169,8 @@ async function takeApartFlow() {
     && !actEvents.some(e => e.key === 'release-notes'), actEvents);
 
   const snapBeforeSyncUndo = swOn.snap(), histBeforeSyncUndo = histAfterSyncAct.length;
-  await swOn.until(() => b.exists('.details .details-tool-result [id^="line-undo-"]'));
-  await b.click('.details .details-tool-result [id^="line-undo-"]');
+  await swOn.until(() => b.exists('#header [data-outcome] #outcome-undo'));
+  await b.click('#header [data-outcome] #outcome-undo');
   await swOn.until(() => !!jsonOrNothing(join(envOn.home, '.claude/plugins/installed_plugins.json'))?.plugins?.['release-helper@ck-test-market']
     && !existsSync(join(envOn.home, '.claude/skills/changelog-check/SKILL.md'))
     && !existsSync(join(envOn.home, '.claude/agents/release-reviewer.md')), 300);
@@ -42095,11 +42183,13 @@ async function takeApartFlow() {
   console.log(`takeApartFlow · sync-on after undo changed=${JSON.stringify(undoDiff)} net=${JSON.stringify(netDiff)} events=${JSON.stringify(undoEvents)}`);
   same('Sync on: after Undo, nothing changes outside Claude Code and Central Knot records', swOn.outside(undoDiff, 'claude-cli'), []);
   same('Sync on: net change across Take apart + Undo leaves nothing outside Claude Code and Central Knot records', swOn.outside(netDiff, 'claude-cli').filter(p => p !== 'data:sharing-settings.json' && p !== 'data:plugins'), []);
-  same('Sync on: Claude Code files restored (placed copies gone, plugin installed)',
+  same('Sync on: Claude Code files restored and transient Library rows cleaned up',
     [!!jsonOrNothing(join(envOn.home, '.claude/plugins/installed_plugins.json'))?.plugins?.['release-helper@ck-test-market'],
       existsSync(join(envOn.home, '.claude/skills/changelog-check/SKILL.md')),
-      existsSync(join(envOn.home, '.claude/agents/release-reviewer.md'))],
-    [true, false, false]);
+      existsSync(join(envOn.home, '.claude/agents/release-reviewer.md')),
+      Object.keys(jsonOrNothing(join(envOn.home, '.central-knot/skills.json'))?.items ?? {}),
+      Object.keys(jsonOrNothing(join(envOn.home, '.central-knot/agents.json'))?.items ?? {})],
+    [true, false, false, [], []]);
   same('no page errors, takeApartFlow (sync on)', b.pageErrors, []);
   await b.quit();
 
@@ -42192,7 +42282,7 @@ async function takeApartFlow() {
   await c.click(r1Confirm);
   await sw3.until(() => !depCache() && existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')) && existsSync(join(env3.home, '.claude/skills/extra/SKILL.md')), 300);
   await idle3();
-  const r1ResultText = await sw3.result('claude-cli', 'deploy-check');
+  const r1ResultText = await sw3.header();
   check('R1 probe: deploy-suite take-apart result says placed and names local-helper stopped too',
     r1ResultText?.includes('extra and smoke-test placed; deploy-check is off.')
     && r1ResultText?.includes('local-helper stopped too.'), r1ResultText);
@@ -42200,16 +42290,24 @@ async function takeApartFlow() {
     [existsSync(join(env3.home, '.claude/agents/releaser.md')), !!jsonOrNothing(join(env3.home, '.claude.json'))?.mcpServers?.['deploy-api']],
     [false, false]);
 
-  // Undo restores plugin AND per-part Off switches.
-  await sw3.until(() => c.exists('.details .details-tool-result [id^="line-undo-"]'));
-  await c.click('.details .details-tool-result [id^="line-undo-"]');
+  // Undo restores plugin (as 2.0.0 without saved options), removes transient Library rows, AND restores per-part Off switches.
+  await sw3.until(() => c.exists('#header [data-outcome] #outcome-undo'));
+  await c.click('#header [data-outcome] #outcome-undo');
   await sw3.until(() => !!depCache() && !existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')), 300);
   await idle3();
+  const r1UndoText = await sw3.header();
+  check('R1 probe: changed-version deploy-suite Undo says "again, whole as 2.0.0. Without its saved options." and cleans up transient rows',
+    r1UndoText?.includes('Undone: deploy-suite is installed in Claude Code again, whole as 2.0.0. Without its saved options.')
+    && !jsonOrNothing(join(env3.home, '.central-knot/skills.json'))?.items?.['smoke-test']
+    && !jsonOrNothing(join(env3.home, '.central-knot/skills.json'))?.items?.['extra'],
+    { r1UndoText, skills: Object.keys(jsonOrNothing(join(env3.home, '.central-knot/skills.json'))?.items ?? {}) });
   const afterUndoLook = await c.run('window.centralKnot.look()');
   const restoredWhole = afterUndoLook.pluginItems.find(p => p.plugin === 'deploy-suite' && p.tool === 'claude-cli');
   same('R1 probe: Undo restores previously-Off sibling switches', [restoredWhole?.serversOff, restoredWhole?.agentsOff], [['deploy-api'], ['releaser']]);
 
-  // Take apart again, manually reinstall & disable with sync off, then Profiles Turn on clears standalone copies.
+  // Take apart again (open restored PluginRow first), manually reinstall & disable with sync off, then Profiles Turn on clears standalone copies.
+  await sw3.until(() => c.exists(byId(rowPart('open', 'skills', deploy))));
+  await c.click(byId(rowPart('open', 'skills', deploy)));
   const reSwitch = '[id^="line-skills-"][id$="-claude-cli"][role="switch"]';
   await sw3.until(() => c.exists(reSwitch));
   await c.click(reSwitch);

@@ -59,7 +59,7 @@ import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, Mar
 import type { HarnessId, InstalledPlugin, PartKind, TakenInNotice, UsageReading } from './types.ts';
 import { linkLabel, pluginLink, pluginMarketOf, pluginOf } from './sourcelink.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
-import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readAgainNow, readPluginDetail, resultKey, resultOn, shownDetail, turnFromLine, viewCurrent, wantView, type LineAim, type PluginTarget, type RowOpening } from './pluginstate.ts';
+import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readAgainNow, readPluginDetail, resultKey, resultOn, samePluginTarget, shownDetail, turnFromLine, viewCurrent, wantView, type LineAim, type PluginTarget, type RowOpening } from './pluginstate.ts';
 import { askBand, boxLook, focusAsk, pluginTitle, uninstallControl } from './pluginparts.ts';
 import { lineControl, placesAloneAfterUninstall, stoppedPartsWords, takeApartAskLines, takeApartConfirm, takeApartPlan, type LineControl, type LineFacts, type SiblingFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
@@ -216,7 +216,7 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   const readsFrom = facts.kind === 'skill' ? state.home?.skills.readsFrom ?? {} : {}, readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === facts.tool);
   const name = nameOf(row), key = libraryKeyOf(row);
   const target: PluginTarget = { plugin: facts.plugin, marketName: facts.marketName, source: facts.source ?? (isPluginRow(row) ? pluginRowSource(row, facts.tool) : facts.through?.install.source) };
-  const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool, target, shownRow(t, row, inFiles));
+  const busy = lineBusy(facts.plugin, facts.marketName, facts.tool), result = resultLine(row, facts.tool, target, shownRow(t, row, inFiles), t);
   const aim = (act: LineAim['act'], only?: LineAim['only'], extra?: { stoppedParts?: string; confirm?: TakeApartConfirm }): LineAim => ({
     home: state.home!.home, source: facts.source!, marketName: facts.marketName, plugin: facts.plugin, tool: facts.tool, act,
     item: { kind: facts.kind, name }, ...(facts.yours?.length ? { yours: facts.yours } : {}), ...(only ? { only } : {}),
@@ -461,6 +461,7 @@ interface PendingOpen {
   view: View; from: string; to: string; key: string; pluginRowKey: string; kind: PageKind; part: PartKind;
   name: string; tool: HarnessId; target: PluginTarget; fromBtnId: string; hadFocus: boolean; visit: number; home: string; readId: number; openedAt: number; find: string;
   qualifiedLink?: string;
+  reverse?: true;
 }
 let pendingOpen: PendingOpen | undefined;
 /** The table currently on screen matching `t`'s view (Library segment kinds may have changed while a click ran), or undefined if the view was left. */
@@ -515,8 +516,10 @@ function completeHandoff(cur: Table, to: string, part: PartKind, name: string, t
 const holdsPending = (p: PendingOpen, view: View) =>
   p.view === view && view.comparing === p.from && view.openedAt === p.openedAt
   && state.visit === p.visit && !!state.home && state.home.home === p.home && state.home.readId === p.readId
-  && view.find === p.find && (!!pageRows(state.home, p.kind).folded.get(p.key)?.some(each => each.key === p.pluginRowKey)
-    || (!!p.qualifiedLink && state.home[p.kind].items.some(each => each.key === p.key && each.fromSource?.link === p.qualifiedLink)));
+  && view.find === p.find && (p.reverse
+    ? !state.home[p.kind].items.some(each => each.key === p.key) && pageRows(state.home, p.kind).rows.some(each => each.key === p.pluginRowKey)
+    : (!!pageRows(state.home, p.kind).folded.get(p.key)?.some(each => each.key === p.pluginRowKey)
+      || (!!p.qualifiedLink && state.home[p.kind].items.some(each => each.key === p.key && each.fromSource?.link === p.qualifiedLink))));
 /** Resolves a Find-deferred handoff once the refreshed search answer lands (askAgain): 'moved', 'dropped' (needs redraw to close stale source), or 'none'. */
 function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
   const p = pendingOpen;
@@ -527,7 +530,8 @@ function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
   // Keep waiting while search is still reading or its reply is for an older HomeView readId than the refresh that folded the row.
   if (findAnswer.state === 'reading' || !answer || (answer.readId !== undefined && answer.readId < p.readId)) return 'none';
   pendingOpen = undefined;
-  const dest = drawnRows(cur, pinnedHere(cur)).shown.find(each => idOf(each) === p.to);
+  const { shown, plugins } = drawnRows(cur, pinnedHere(cur));
+  const dest = (p.reverse ? plugins : shown).find(each => idOf(each) === p.to);
   if (!dest) return 'dropped';
   moveResultToLine(p.tool, { kind: p.part, name: p.name }, p.target);
   void completeHandoff(cur, p.to, p.part, p.name, p.tool, p.fromBtnId, p.hadFocus);
@@ -557,6 +561,33 @@ function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId, pressed: 'lin
     if (searching(cur) && dest && picked(cur, dest) && stale) {
       const target: PluginTarget = { plugin: row.plugin, marketName: row.marketName, source: pluginRowSource(row, tool) };
       pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find, ...(qualifiedLink ? { qualifiedLink } : {}) };
+    }
+    return undefined;
+  };
+}
+/**
+ * Guarded reverse handoff for inline Undo on a Library item: when Undo removes the transient Library row and the item
+ * returns cleanly to its PluginRow under "Only through a plugin", keep that restored row open with the Undo result inline.
+ */
+function keepOpenBack(t: Table, row: ItemRow, aim: LineAim, fromBtnId: string): () => Promise<boolean> | undefined {
+  const from = idOf(row), key = row.key, kind = row.kind, visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
+  const target: PluginTarget = { plugin: aim.plugin, marketName: aim.marketName, source: aim.source };
+  return () => {
+    const cur = currentTableFor(t), view = t.view;
+    if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return undefined;
+    if (state.home[kind].items.some(each => each.key === key)) return undefined;
+    const dest = pageRows(state.home, kind).rows.find(each => libraryKeyOf(each) === key
+      && samePluginTarget({ plugin: each.plugin, marketName: each.marketName, source: pluginRowSource(each, aim.tool) ?? '' }, target));
+    if (!dest) return undefined;
+    const to = idOf(dest);
+    if (drawnRows(cur, pinnedHere(cur)).plugins.some(each => idOf(each) === to)) {
+      pendingOpen = undefined;
+      return completeHandoff(cur, to, aim.item.kind, aim.item.name, aim.tool, fromBtnId);
+    }
+    const ans = answerFor(cur);
+    const stale = !ans || findAnswer.state === 'reading' || (ans.readId !== undefined ? ans.readId < state.home.readId : ans.hits.has(from));
+    if (searching(cur) && picked(cur, dest) && (!cur.tool || !!dest.copies[cur.tool as HarnessId]) && stale) {
+      pendingOpen = { view, from, to, key, pluginRowKey: dest.key, kind, part: aim.item.kind, name: aim.item.name, tool: aim.tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find, reverse: true };
     }
     return undefined;
   };
@@ -707,13 +738,13 @@ function lineTakeApart(
  * of an unlinked row's line for an Undo pressed there (resultOn `shown`): a line of its own under the tool's (in the usage line's
  * place), its mark, its words with the one next step, its Undo, and × to close it.
  */
-function resultLine(row: ItemRow | PluginRow, tool: Tool, target?: PluginTarget, shown?: RowOpening) {
+function resultLine(row: ItemRow | PluginRow, tool: Tool, target?: PluginTarget, shown?: RowOpening, t?: Table) {
   const said = resultOn(tool as HarnessId, { kind: partOfPage[kindOf(row)], name: nameOf(row) }, target, shown);
   if (!said) return null;
   const undoId = elId('line-undo', row, tool);
   const runUndo = () => {
     if (document.activeElement?.id === undoId) focusWhenDone([undoId, elId('line', row, tool), elId('enable', row, tool), elId('line-close', row, tool), elId('open', row)]);
-    said.undo!(shown);
+    said.undo!(shown, t && !isPluginRow(row) ? keepOpenBack(t, row, said.aim, undoId) : undefined);
   };
   const cmdItems = (said.reloads ?? []).filter(item => !!item.command);
   const plainNext = said.reloads?.length ? said.reloads.filter(item => !item.command).map(item => item.text).join(' ') : said.next;
@@ -3005,7 +3036,7 @@ function catalogRow(t: Table, target: CatalogTarget) {
     h(`div.ov-row.ov-catalog-row${fileOpen ? '.ov-file-anchored' : ''}`, { role: 'row', 'data-key': hit.id },
       h('div.ov-name.ov-name-fit.ov-name-bare', { role: 'cell' },
         h('span.ov-name-main', {}, kindMark(t, pageOfPart[item.kind]), link, fileButton(t, target)),
-        h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), h('span.row-part-text', {}, item.marketName)),
+        h('span.row-tag.row-part', { title: `In the plugin ${item.plugin}, in the marketplace ${item.marketName}` }, icon('puzzle', 12, 'tone-faint'), h('span.row-part-text', {}, `from ${item.plugin}`)),
         about(hit.excerpt, item.description)),
       h('div.ov-catalog-action', { role: 'cell' }, install),
       plan.canRun ? null : h('div.ov-catalog-scope', { role: 'cell' }, plan.reason)),
@@ -4593,7 +4624,7 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool, inFiles = false): 
   if (reload) parts.push({ text: reload });
   return {
     parts, item: throughHere ? null : libraryHarnessSwitch(t, lib, skill, tool, quiet), whole: whole?.box,
-    result: resultLine(skill, tool, whole?.target ?? itemPluginTarget(skill, item), shownRow(t, skill, inFiles)), ownNote,
+    result: resultLine(skill, tool, whole?.target ?? itemPluginTarget(skill, item), shownRow(t, skill, inFiles), t), ownNote,
     aloneSwitch: drawsLibrarySwitch(skill, item, tool, !throughHere),
     viaFrom: quiet?.kind === 'via' ? quiet.from : undefined,
   };

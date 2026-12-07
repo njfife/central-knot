@@ -108,7 +108,7 @@ const { drop, endRun } = await import('../src/clicklist.ts');
 const { openWalkthrough } = await import('../src/firstsetup.ts');
 const { selecting, startSelecting, stopSelecting } = await import('../src/selection.ts');
 const { pluginsResult, runBand } = await import('../src/pluginspage.ts');
-const { loadPlugins, market, resultOn, retire, turnFromLine, turnPlugin } = await import('../src/pluginstate.ts');
+const { isLibraryPrepTurn, loadPlugins, market, resultOn, retire, turnFromLine, turnPlugin } = await import('../src/pluginstate.ts');
 const app = state;
 
 const findAll = (node: unknown, match: (el: FakeNode) => boolean, out: FakeNode[] = []): FakeNode[] => {
@@ -3163,7 +3163,8 @@ test('catalogGroup removes go-elsewhere note, warms marketplace view, renders in
     assert.ok(installBtn, 'catalogRow renders inline #catalog-install-* button');
     assert.equal(textOf(installBtn), 'Install devkit in 2 tools');
     assert.equal(installBtn.attrs['aria-label'], 'Install devkit in 2 tools, from team');
-    assert.equal(textOf(badge), 'team');
+    assert.equal(textOf(badge), 'from devkit');
+    assert.equal(badge.attrs.title, 'In the plugin devkit, in the marketplace team');
     assert.equal(findNode(nameFit, el => el === installBtn), undefined, 'Install button sits outside .ov-name-fit 40px wrapping box');
     assert.equal('disabled' in installBtn.attrs, false);
     assert.equal(installBtn.attrs.title, 'Installs devkit in Claude Code and Codex. Undo reverses it.');
@@ -10160,7 +10161,7 @@ test('Take-apart switch on Claude Code line in Library & Claude tab (not Copilot
       const lineRes = resultOn('claude-cli', { kind: 'skill', name: 'listed-a' }, target);
       assert.match(lineRes?.lineWords ?? '', /^Taken apart: listed-b placed; listed-a is off\. listed-kit’s 2 hooks and 1 command stopped\./);
 
-      // 5. Undo formats "Undone: listed-kit is installed in Claude Code again, whole."
+      // 5. Undo formats "Undone: listed-kit is installed in Claude Code again, whole." when version is unchanged / wasVersion absent.
       nextUndoPluginTurn = async () => ({
         done: [
           { ...opBase, action: 'items-back', alone: true, report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Items back.', runs: [], changed: true } },
@@ -10169,7 +10170,7 @@ test('Take-apart switch on Claude Code line in Library & Claude tab (not Copilot
       });
       lineRes!.undo!();
       for (let round = 0; round < 10 && !outcomeNow()?.plugins?.includes('listed-kit@/listed-mkt'); round++) await settled();
-      assert.match(outcomeNow()?.text ?? '', /^Undone: listed-kit is installed in Claude Code again, whole \(1\.0\.0\)\./);
+      assert.match(outcomeNow()?.text ?? '', /^Undone: listed-kit is installed in Claude Code again, whole\.$/);
       app.outcome = undefined;
       retire('listed-kit');
 
@@ -11139,5 +11140,157 @@ test('Used cell drops Open the row hover when open and omits Open the row for wh
     if (origStorage) Object.defineProperty(globalThis, 'localStorage', origStorage);
     else delete (globalThis as Record<string, unknown>).localStorage;
     state.home = prevHome; state.usage = prevUsage; state.page = prevPage; state.libraryKind = prevKind; state.visit = prevVisit;
+  }
+});
+
+test('W23: Uninstalled Find catalog hits show "from <plugin>" with marketplace tooltip across duplicate-name marketplaces, and expanded Library rows give .ov-name-main non-shrinking priority', async () => {
+  // 1. CSS check: expanded switch row .ov-name-main has non-shrinking priority bounded by cell width (same as closed rows).
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.ov-switch-row\.open:not\(\.ov-file-anchored\)\s*>\s*\.ov-name-fit\s*>\s*\.ov-name-main\s*\{\s*flex:\s*0\s+1\s+auto/, 'expanded switch row .ov-name-main must not shrink alongside secondary tags');
+  assert.match(css, /:where\(\.ov-switch-row\)\s*>\s*\.ov-name-fit\s*>\s*\.ov-name-main\s*\{\s*flex:\s*0\s+0\s+auto;\s*max-width:\s*100%;\s*\}/, 'all switch rows give .ov-name-main non-shrinking priority without overriding .ov-name-fit.name-cut specificity');
+
+  // 2. Duplicate-name uninstalled catalog hits show "from audit-kit" with marketplace name in tooltip.
+  installFiveToolFixture();
+  const home = app.home!;
+  (home as { readId?: number }).readId = 320;
+  Object.assign(app, { page: 'library', libraryKind: 'all', libraryView: 'list', visit: 320, outcome: undefined, busy: undefined });
+  openKind('all');
+  const hitA = { id: 'catalog:["/market-a","audit-kit","skill","skills/audit-check/SKILL.md"]', kind: 'skill' as const,
+    item: { kind: 'skill' as const, name: 'audit-check', description: 'Audit skill A.', plugin: 'audit-kit', marketName: 'market-a', source: '/market-a' } };
+  const hitB = { id: 'catalog:["/market-b","audit-kit","skill","skills/audit-check/SKILL.md"]', kind: 'skill' as const,
+    item: { kind: 'skill' as const, name: 'audit-check', description: 'Audit skill B.', plugin: 'audit-kit', marketName: 'market-b', source: '/market-b' } };
+  nextSearch = async () => ({ ready: true, home: home.home, rows: [hitA, hitB] });
+  nextPlugins = async () => ({
+    home: home.home, tools: ['claude-cli', 'codex-cli', 'pi-cli'], clis: { 'claude-cli': true, 'codex-cli': true },
+    canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [
+      { source: '/market-a', origins: ['central-knot'], name: 'market-a', kind: 'folder', sourceLabel: 'market-a', plugins: [{ name: 'audit-kit', description: 'A.' }], states: { 'audit-kit': {} }, switches: { 'audit-kit': { tools: { 'claude-cli': { wanted: false, has: 'none', takes: true } } } } },
+      { source: '/market-b', origins: ['central-knot'], name: 'market-b', kind: 'folder', sourceLabel: 'market-b', plugins: [{ name: 'audit-kit', description: 'B.' }], states: { 'audit-kit': {} }, switches: { 'audit-kit': { tools: { 'claude-cli': { wanted: false, has: 'none', takes: true } } } } },
+    ],
+  });
+  setRenderer(() => { libraryTable(); });
+  const initial = libraryTable() as unknown as FakeNode;
+  const findEl = findById(initial, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+  findEl.value = 'audit-check';
+  findEl.oninput?.({ target: findEl });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const tree = libraryTable() as unknown as FakeNode;
+  const catRows = findAll(tree, el => el.classList.contains('ov-catalog-row'));
+  assert.equal(catRows.length, 2);
+  for (const [idx, marketName] of [[0, 'market-a'], [1, 'market-b']] as const) {
+    const tag = findNode(catRows[idx]!, el => el.classList.contains('row-part'))!;
+    assert.equal(textOf(tag), 'from audit-kit', `catalog hit ${idx} badge displays plugin name`);
+    assert.equal(tag.attrs.title, `In the plugin audit-kit, in the marketplace ${marketName}`, `catalog hit ${idx} tooltip preserves marketplace name`);
+    const btn = findNode(catRows[idx]!, el => (el.attrs.id ?? '').startsWith('catalog-install-'))!;
+    assert.match(btn.attrs['aria-label'] ?? '', new RegExp(`from ${marketName}`));
+  }
+});
+
+test('W23: Take apart Undo formats "again, whole as <version>." only when both versions are known and differ, and inline Undo hands open state back to restored PluginRow', async () => {
+  installFiveToolFixture();
+  const baseHome = app.home!;
+  const origTurn = nextTurnPlugin, origUndo = nextUndoPluginTurn, origRefresh = nextRefresh, origPlugins = nextPlugins;
+  const opBase = { source: '/team-mkt', marketName: 'team', plugin: 'release-helper', tool: 'claude-cli' as const };
+  const target = { plugin: 'release-helper', marketName: 'team', source: '/team-mkt' };
+  const outcomeNow = () => app.outcome as Outcome | undefined;
+  try {
+    Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 325, outcome: undefined, busy: undefined });
+    openKind('skills');
+    nextRefresh = async () => ({ ...baseHome, readId: 326 });
+    nextPlugins = async () => ({ home: baseHome.home, tools: ['claude-cli', 'copilot-cli'], clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [], marketplaces: [] });
+
+    // 1. Take apart Undo version cases: changed (0.4.1 -> 0.5.0), changed + deleted options, unchanged (0.4.1 -> 0.4.1), unknown removed.
+    const cases: [string | undefined, string | undefined, true | undefined, string][] = [
+      ['0.4.1', '0.5.0', undefined, 'Undone: release-helper is installed in Claude Code again, whole as 0.5.0.'],
+      ['0.4.1', '0.5.0', true, 'Undone: release-helper is installed in Claude Code again, whole as 0.5.0. Without its saved options.'],
+      ['0.4.1', '0.4.1', undefined, 'Undone: release-helper is installed in Claude Code again, whole.'],
+      [undefined, '0.5.0', undefined, 'Undone: release-helper is installed in Claude Code again, whole.'],
+    ];
+    for (const [wasVersion, version, deleted, expected] of cases) {
+      retire('release-helper');
+      app.outcome = undefined;
+      nextTurnPlugin = async () => ({
+        done: [{ ...opBase, action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Uninstalled.', runs: [], changed: true } }],
+        before: null,
+        back: [{ ...opBase, action: 'install', ...(wasVersion ? { wasVersion } : {}), ...(deleted ? { deleted } : {}) } as never],
+      });
+      nextUndoPluginTurn = async () => ({
+        done: [{ ...opBase, action: 'install', ...(wasVersion ? { wasVersion } : {}), ...(deleted ? { deleted } : {}), report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true, ...(version ? { version } : {}) } } as never],
+      });
+      turnFromLine({ home: baseHome.home, source: '/team-mkt', marketName: 'team', plugin: 'release-helper', tool: 'claude-cli', act: 'take-apart', item: { kind: 'skill', name: 'release-notes' } });
+      for (let i = 0; i < 10 && !outcomeNow()?.plugins?.includes('release-helper@/team-mkt'); i++) await settled();
+      app.outcome = undefined;
+      const res = resultOn('claude-cli', { kind: 'skill', name: 'release-notes' }, target);
+      res!.undo!();
+      for (let i = 0; i < 10 && !outcomeNow()?.text; i++) await settled();
+      assert.equal(outcomeNow()?.text, expected);
+    }
+
+    // 2. Guarded reverse row-handoff: canonical Library row opened with inline Put only Undo -> Undo deletes canonical row and restores PluginRow -> PluginRow stays open!
+    retire('release-helper');
+    app.outcome = undefined;
+    await withLiveLibraryDom(async () => {
+      const pluginInstall = {
+        tool: 'claude-cli' as const, plugin: 'release-helper', marketName: 'team', source: '/team-mkt', listed: true, version: '0.4.1',
+        items: [{ kind: 'skill' as const, name: 'release-notes', keyName: 'release-notes', description: 'Drafts release notes.' }],
+      };
+      const canonicalItem = {
+        key: 'release-notes', name: 'release-notes', description: 'Drafts release notes.', kind: 'skills' as const,
+        copies: { 'copilot-cli': 'h1' }, hashes: { 'copilot-cli': 'h1' }, state: { 'copilot-cli': 'synced' as const },
+        fromSource: { link: 'plugin:release-helper@team' },
+        plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: ['copilot-cli'], ownCopy: [] },
+      };
+      const canonicalLib = { key: 'release-notes', name: 'release-notes', on: true, hash: 'h1', versions: [], except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'copilot-cli': 'h1' }, own: {}, source: 'p1' };
+      noClicks();
+      Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 330, outcome: undefined, busy: undefined });
+      app.home = {
+        ...baseHome, readId: 330,
+        pluginItems: [pluginInstall],
+        skills: { ...baseHome.skills, items: [canonicalItem], library: { 'release-notes': canonicalLib } },
+      } as unknown as HomeView;
+      const restoredHome = {
+        ...baseHome, readId: 331,
+        pluginItems: [pluginInstall],
+        skills: { ...baseHome.skills, items: [], library: {} },
+      } as unknown as HomeView;
+      const copOp = { source: '/team-mkt', marketName: 'team', plugin: 'release-helper', tool: 'copilot-cli' as const };
+      nextTurnPlugin = async () => ({
+        done: [{ ...copOp, action: 'install-items', report: { tool: 'copilot-cli', outcome: 'installed', message: 'Put.', runs: [], changed: true } }],
+        before: null,
+        back: [{ ...copOp, action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', items: [{ kind: 'skill', key: 'release-notes', on: false, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], unplaced: true, placedIn: 'copilot-cli' }] }],
+      });
+      nextUndoPluginTurn = async () => ({
+        done: [{ ...copOp, action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', report: { tool: 'copilot-cli', outcome: 'uninstalled', message: 'Out.', runs: [], changed: true } }],
+      });
+      nextRefresh = async () => app.home!;
+      openKind('skills');
+      findById(libraryTable() as unknown as FakeNode, 'open-skills-release-notes')!.click();
+      await settled();
+      turnFromLine({ home: baseHome.home, source: '/team-mkt', marketName: 'team', plugin: 'release-helper', tool: 'copilot-cli', act: 'place', only: { kind: 'skill', key: 'release-notes' }, item: { kind: 'skill', name: 'release-notes' } });
+      await settled();
+      const undoBtn = findById(libraryTable() as unknown as FakeNode, 'line-undo-skills-release-notes-copilot-cli');
+      assert.ok(undoBtn, 'inline Undo rendered on canonical row');
+      nextRefresh = async () => restoredHome;
+      undoBtn!.click();
+      await settled();
+      const tree = libraryTable() as unknown as FakeNode;
+      const restoredRow = findAll(tree, el => el.classList.contains('ov-row') && (el.attrs['data-key'] ?? '').includes('release-helper@team/release-notes'))[0];
+      assert.ok(restoredRow, 'restored plugin-only row is drawn after cleanup');
+      assert.equal(restoredRow.attrs['aria-expanded'], 'true', 'reverse row-handoff keeps restored plugin-only row expanded');
+      assert.ok(findAll(tree, el => el.attrs['data-result'] === 'copilot-cli:skill:release-notes').length > 0, 'Undo result renders inline on restored PluginRow');
+    });
+
+    // 3. Blocked Put all with trailing cleanup-items still counts as Library-preparation-only for "Undo Library changes".
+    const heldDone = [{ source: '/team-mkt', marketName: 'team', plugin: 'release-helper', tool: 'pi-cli' as const, action: 'install-items' as const,
+      report: { tool: 'pi-cli' as const, outcome: 'held' as const, message: 'Pi has its own release-notes.', runs: [], changed: false } }];
+    const itemsBackOp = { source: '/team-mkt', marketName: 'team', plugin: 'release-helper', tool: 'pi-cli' as const, action: 'items-back' as const,
+      items: [{ kind: 'skill' as const, key: 'release-notes', on: false, except: ['pi-cli' as const], unplaced: true as const }] };
+    const cleanOp = { source: '/team-mkt', marketName: 'team', plugin: 'release-helper', tool: 'pi-cli' as const, action: 'cleanup-items' as const, clean: 'tok-1' };
+    assert.equal(isLibraryPrepTurn({ home: baseHome.home, done: heldDone, undo: false, turn: { source: '/team-mkt', plugin: 'release-helper', back: [itemsBackOp, cleanOp], before: null } }), true, 'items-back + cleanup-items stays Library-prep-only');
+    assert.equal(isLibraryPrepTurn({ home: baseHome.home, done: heldDone, undo: false, turn: { source: '/team-mkt', plugin: 'release-helper', back: [cleanOp], before: null } }), false, 'cleanup-items alone does not count as items-back prep');
+  } finally {
+    nextTurnPlugin = origTurn; nextUndoPluginTurn = origUndo; nextRefresh = origRefresh; nextPlugins = origPlugins;
+    retire('release-helper');
+    app.home = baseHome;
   }
 });

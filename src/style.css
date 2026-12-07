@@ -745,11 +745,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-name-fit.name-cut > .ov-name-main { max-width: max(50%, 280px); }
 .ov-name-fit.name-cut:not(:has(.row-tag, .row-now)) > .ov-name-main { max-width: max(50%, 380px); }
 .ov-name-fit > .row-tag, .ov-name-fit > .ov-name-about { line-height: 40px; }
-/* Switch rows (open, closed, and file-anchored) keep .ov-name-fit on one 40px line: closed/file-anchored rows keep the name
-   group whole while tags shrink with ellipsis; open rows let both name and origin tag shrink so neither clips controls at 860. */
+/* Switch rows (open, closed, and file-anchored) keep .ov-name-fit on one 40px line with the name group keeping priority
+   while trailing tags shrink with ellipsis first; a long name itself still truncates inside max-width: 100%. */
 .ov-switch-row > .ov-name-fit { flex-wrap: nowrap; }
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 0 auto; max-width: 100%; }
-.ov-switch-row.open:not(.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 1 auto; min-width: 0; }
+:where(.ov-switch-row) > .ov-name-fit > .ov-name-main { flex: 0 0 auto; max-width: 100%; }
 .ov-switch-row > .ov-name-fit > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > svg { flex: none; }
 .ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > .row-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
