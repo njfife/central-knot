@@ -4644,7 +4644,9 @@ function rowPluginFacts(skill: ItemRow, tool: Tool) {
   if (skill.getsWithPlugin?.includes(tool)) return lineFacts(kind, plugin, marketName, tool as HarnessId, undefined, undefined, true, own);
   if (!skill.copies[tool] && pluginKindNotLoaded(skill.kind, skill, tool)) {
     const installed = installedFor(plugin, marketName, tool as HarnessId, own);
-    return lineFacts(kind, plugin, marketName, tool as HarnessId, undefined, installed, true, own);
+    const facts = lineFacts(kind, plugin, marketName, tool as HarnessId, undefined, installed, true, own);
+    return !own && item && facts.entry && mismatchesCanonical(skill, item, plugin, marketName, facts.entry)
+      ? { ...facts, installed: undefined, box: 'unlisted' as const, source: undefined, entry: undefined, parts: undefined } : facts;
   }
   if (takesPlugins(tool) || skill.on) return undefined;
   // A tool that takes no plugins, the item Off, where none of the plugin's items is placed (its box on the plugin's page unticked:

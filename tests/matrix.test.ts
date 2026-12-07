@@ -12073,6 +12073,170 @@ test('W23-4 R1 #1: same-named marketplaces qualify Codex agent Install dispatch 
   });
 });
 
+test('W23-4 Last #1a: Codex !loadsKind does not fall back to same-named marketplace B when marketplace A drops the plugin', async () => {
+  await withReleaseHelper(async () => {
+    const origPlugins = nextPlugins, origTurn = nextTurnPlugin, origRefresh = nextRefresh;
+    nextPlugins = undefined;
+    const dispatched: unknown[][] = [];
+    const baseComponents = { skills: 1, skillNames: ['release-notes'], commands: 0, agents: 1, mcp: 0, mcpRootVariable: false, bin: false, hooks: true, hooksIn: ['claude-cli'], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+    const agentFact = makeFact('release-reviewer', {
+      on: true,
+      copies: { 'pi-cli': makeCopy('release-reviewer', 'h-rev') },
+      fromSource: { link: 'plugin:release-helper@team' },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['pi-cli'], ownCopy: [] },
+    });
+    try {
+      const home = makeFiveToolHome([], {}, []);
+      state.home = {
+        ...home,
+        readId: ++releaseHelperReads,
+        agents: {
+          ...home.agents,
+          tools: FIVE,
+          items: [agentFact],
+          library: { 'release-reviewer': { ...makeItem('release-reviewer', true, ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli']), hash: 'h-rev', source: 'rh-a', applied: { 'pi-cli': 'h-rev' } } },
+        },
+        profiles: { profiles: [], plugins: [] },
+      } as unknown as HomeView;
+      pluginsView = {
+        home: state.home.home, tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+        marketplaces: [
+          // Marketplace A stays configured under name "team" but dropped release-helper from its catalog/entries.
+          { source: '/market-a', name: 'team', origins: ['central-knot'], sourceLabel: '/market-a', kind: 'folder', plugins: [], states: {}, switches: {} },
+          // Marketplace B shares name "team" and still lists release-helper.
+          {
+            source: '/market', name: 'team', origins: ['central-knot'], sourceLabel: '/market', kind: 'folder',
+            plugins: [{ name: 'release-helper', displayName: 'Release Helper', description: '', components: baseComponents }],
+            states: { 'release-helper': {} },
+            switches: {
+              'release-helper': {
+                entry: { id: 'rh-b', source: '/market', marketName: 'team', plugin: 'release-helper', on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] },
+                tools: {
+                  'claude-cli': { wanted: false, has: 'none', takes: true },
+                  'copilot-cli': { wanted: false, has: 'none', takes: true },
+                  'codex-cli': { wanted: false, has: 'none', takes: true },
+                  'pi-cli': { wanted: false, has: 'none', takes: true },
+                  'opencode-cli': { wanted: false, has: 'none', takes: true },
+                },
+              },
+            },
+          },
+        ],
+      } as unknown as PluginsView;
+      market.read.gen++;
+      market.read.data = pluginsView;
+      market.read.state = 'ready';
+      await loadPlugins(true, state.home.readId);
+      nextTurnPlugin = async (...args) => {
+        dispatched.push(args);
+        return { done: [{ tool: args[3] as HarnessId, plugin: 'release-helper', report: { tool: args[3] as HarnessId, outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }], back: [] };
+      };
+      nextRefresh = async () => state.home!;
+
+      const tree = await openedIn('agents-release-reviewer');
+      const codexLine = lineFor(tree, 'Codex');
+      const codexBox = boxIn(codexLine);
+      if (codexBox) { codexBox.click(); await settled(); }
+      assert.equal(dispatched.length, 0, 'zero turnPlugin calls dispatched to /market (B)');
+      assert.equal(codexBox?.attrs.id, undefined, 'when marketplace A drops release-helper, Codex does not offer Install for same-named marketplace B');
+    } finally {
+      nextPlugins = origPlugins; nextTurnPlugin = origTurn; nextRefresh = origRefresh;
+    }
+  });
+});
+
+test('W23-4 Last #1b: Codex !loadsKind does not fall back to same-named marketplace B when marketplace A is removed, while preserving an uncontested compatible single listing', async () => {
+  await withReleaseHelper(async () => {
+    const origPlugins = nextPlugins, origTurn = nextTurnPlugin, origRefresh = nextRefresh;
+    nextPlugins = undefined;
+    const dispatched: unknown[][] = [];
+    const baseComponents = { skills: 1, skillNames: ['release-notes'], commands: 0, agents: 1, mcp: 0, mcpRootVariable: false, bin: false, hooks: true, hooksIn: ['claude-cli'], startHooksIn: [], promptHooksIn: [], sessionTextHooks: [] };
+    const agentFact = makeFact('release-reviewer', {
+      on: true,
+      copies: { 'pi-cli': makeCopy('release-reviewer', 'h-rev') },
+      fromSource: { link: 'plugin:release-helper@team' },
+      plan: { orderProved: true, keep: [], write: [], remove: [], forget: [], current: ['pi-cli'], ownCopy: [] },
+    });
+    const mkListing = (source: string, id?: string) => ({
+      source, name: 'team', origins: ['central-knot'], sourceLabel: source, kind: 'folder',
+      plugins: [{ name: 'release-helper', displayName: 'Release Helper', description: '', components: baseComponents }],
+      states: { 'release-helper': {} },
+      switches: {
+        'release-helper': {
+          ...(id ? { entry: { id, source, marketName: 'team', plugin: 'release-helper', on: true, except: ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] } } : {}),
+          tools: {
+            'claude-cli': { wanted: false, has: 'none', takes: true },
+            'copilot-cli': { wanted: false, has: 'none', takes: true },
+            'codex-cli': { wanted: false, has: 'none', takes: true },
+            'pi-cli': { wanted: false, has: 'none', takes: true },
+            'opencode-cli': { wanted: false, has: 'none', takes: true },
+          },
+        },
+      },
+    });
+    try {
+      const home = makeFiveToolHome([], {}, []);
+      state.home = {
+        ...home,
+        readId: ++releaseHelperReads,
+        agents: {
+          ...home.agents,
+          tools: FIVE,
+          items: [agentFact],
+          library: { 'release-reviewer': { ...makeItem('release-reviewer', true, ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli']), hash: 'h-rev', source: 'rh-a', applied: { 'pi-cli': 'h-rev' } } },
+        },
+        profiles: { profiles: [], plugins: [] },
+      } as unknown as HomeView;
+      // 1. Marketplace A is removed from the marketplace list; only B (/market, rh-b) remains under name "team".
+      pluginsView = {
+        home: state.home.home, tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true, 'codex-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+        marketplaces: [mkListing('/market', 'rh-b')],
+      } as unknown as PluginsView;
+      market.read.gen++;
+      market.read.data = pluginsView;
+      market.read.state = 'ready';
+      await loadPlugins(true, state.home.readId);
+      nextTurnPlugin = async (...args) => {
+        dispatched.push(args);
+        return { done: [{ tool: args[3] as HarnessId, plugin: 'release-helper', report: { tool: args[3] as HarnessId, outcome: 'installed', changed: true, message: 'Installed.', runs: [] } }], back: [] };
+      };
+      nextRefresh = async () => state.home!;
+
+      const removedTree = await openedIn('agents-release-reviewer');
+      const removedBox = boxIn(lineFor(removedTree, 'Codex'));
+      if (removedBox) { removedBox.click(); await settled(); }
+      assert.equal(dispatched.length, 0, 'zero turnPlugin calls dispatched to /market (B)');
+      assert.equal(removedBox?.attrs.id, undefined, 'when marketplace A is removed, Codex does not offer Install for same-named marketplace B');
+
+      // 2. Uncontested compatible single listing (only /market-a configured, item.source unset, no conflict) still offers & dispatches Codex Install.
+      state.home = {
+        ...state.home,
+        readId: ++releaseHelperReads,
+        agents: {
+          ...state.home.agents,
+          library: { 'release-reviewer': { ...makeItem('release-reviewer', true, ['claude-cli', 'copilot-cli', 'codex-cli', 'opencode-cli']), hash: 'h-rev', applied: { 'pi-cli': 'h-rev' } } },
+        },
+      } as unknown as HomeView;
+      pluginsView = { ...pluginsView, marketplaces: [mkListing('/market-a', 'rh-a')] } as unknown as PluginsView;
+      market.read.gen++;
+      market.read.data = pluginsView;
+      market.read.state = 'ready';
+      await loadPlugins(true, state.home.readId);
+
+      const compatTree = await openedIn('agents-release-reviewer');
+      const compatBox = boxIn(lineFor(compatTree, 'Codex'))!;
+      assert.ok(compatBox, 'uncontested compatible single listing still offers Codex Install');
+      assert.equal(textOf(compatBox), 'Install');
+      compatBox.click();
+      await settled();
+      assert.equal(dispatched.length, 1, 'uncontested compatible single listing dispatches Codex Install');
+      assert.equal(dispatched[0]![0], '/market-a', 'dispatches to the sole compatible marketplace /market-a');
+    } finally {
+      nextPlugins = origPlugins; nextTurnPlugin = origTurn; nextRefresh = origRefresh;
+    }
+  });
+});
+
 test('W23-4 R1 #2: deferred Put only header fallback redraws #header Undo and focuses it after the click queue settles', async () => {
   const prevCss = (globalThis as Record<string, unknown>).CSS;
   const prevQuery = document.querySelector;

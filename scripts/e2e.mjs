@@ -37110,15 +37110,16 @@ async function tabWholeTurnFlow() {
       (await a.run(`document.querySelector(${JSON.stringify(await line('claude-cli', 'line-all'))})?.title ?? ''`)).startsWith('issue-tracker isn’t installed in Claude Code.')],
     ['', 'Puts only triage into Claude Code, following issue-tracker. If on, OpenCode reads it too.', 'Install', true]);
   await pictures('library-triage-not-installed', '.details .details-tools');
-  // release-reviewer, an agent of release-helper: Codex, which loads no plugin's agents, says Plugin not installed beside its Put only; no line says use unknown.
+  // release-reviewer, an agent of release-helper: Codex, which loads no plugin's agents, offers clickable Install (stating the limit on hover) beside its Put only; no line says use unknown.
   await openKind(a, 'agents');
   await until(() => a.exists('[id^="open-agents-"][id$="release-reviewer"]'));
   const lineOfCodex = `[...document.querySelectorAll('.details .details-tool')].find(el => el.querySelector('.details-tool-label strong')?.textContent === 'Codex')`;
   await a.click('[id^="open-agents-"][id$="release-reviewer"]');
   await until(() => a.exists('.details .details-tool'));
-  same('release-reviewer’s Codex line: its Put only and no box (installing the plugin there wouldn’t bring an agent), and no line says use unknown alone',
-    [await a.run(`!!(${lineOfCodex})?.querySelector('.line-cell-whole .line-box')`), await has('codex-cli', 'line-agents'), await a.run(`[...document.querySelectorAll('.details .details-usage')].some(el => el.textContent.trim() === 'use unknown')`)],
-    [false, true, false]);
+  same('release-reviewer’s Codex line: clickable Install box stating the agent limit beside its Put only, and no line says use unknown alone',
+    [await a.run(`(() => { const b = (${lineOfCodex})?.querySelector('.line-cell-whole .line-box'); return !!b && !b.disabled && (b.getAttribute('title') ?? '').includes('Codex doesn’t load a plugin’s agents, so installing release-helper won’t bring release-reviewer there; use its switch first to place it alone.'); })()`),
+      await has('codex-cli', 'line-agents'), await a.run(`[...document.querySelectorAll('.details .details-usage')].some(el => el.textContent.trim() === 'use unknown')`)],
+    [true, true, false]);
   await pictures('library-release-reviewer-codex', '.details .details-tools');
   // Acts look like acts: Uninstall… on Claude Code's Plugins tab, Uninstall release-helper… on a line and Turn off plugin on
   // Instruction hooks are drawn in the page's ink, underlined, not in its grey.
