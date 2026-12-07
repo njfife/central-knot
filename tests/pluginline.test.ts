@@ -5,7 +5,7 @@
 // OpenCode or Antigravity, On, kept out, Off ("No copy while it is off."), held, or there another way (libraryrow.ts hasLine).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineControl, placeWhole, takeApartAsk, type LineFacts } from '../src/pluginline.ts';
+import { lineControl, placeWhole, prepareTakeApart, takeApartAsk, takeApartPlan, type LineFacts } from '../src/pluginline.ts';
 import { pluginToolsCard } from '../src/libraryrow.ts';
 import { DIRECTORY, FROM_DIRECTORY } from '../src/pluginstatus.ts';
 import type { Components, HarnessId, InstalledPlugin, OfferedPart, PartKind, PluginDetail } from '../src/types.ts';
@@ -147,9 +147,14 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     lacks('claude-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, readers: ['opencode-cli', 'pi-cli'] }),
     { control: 'button', act: 'place', label: 'Put only handoff here', title: 'Puts only handoff into Claude Code, following varo-risk. If on, OpenCode and Pi read it too.', only: { kind: 'skill', key: 'handoff' },
       alt: { act: 'install', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
-  ['Codex, an agent, the item known: Put only <item> here, where the plugin itself can’t give Codex an agent; no Install beside it',
+  ['Codex, an agent, the item known: Put only <item> here, with clickable Install beside it stating Codex doesn’t load a plugin’s agents and not promising a post-install switch',
     lacks('codex-cli', 'agent', { ticked: false }, { item: { name: 'lead', key: 'lead' } }),
-    { control: 'button', act: 'place', label: 'Put only lead here', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' } }],
+    { control: 'button', act: 'place', label: 'Put only lead here', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' },
+      alt: { act: 'install', title: 'Comes whole. Agents are ignored, and 2 more limits. Installs varo-risk in Codex. In Codex: Agents are ignored: copied, never offered; Commands are turned into skills when installed; MCP servers may not start: not confirmed in Codex. Codex doesn’t load a plugin’s agents, so installing varo-risk won’t bring lead there; use its switch first to place it alone.' } }],
+  ['Codex, an agent already placed alone (aloneIn): Install hover states it keeps its own switch',
+    lacks('codex-cli', 'agent', { ticked: false }, { item: { name: 'lead', key: 'lead' }, placedAlone: true }),
+    { control: 'button', act: 'place', label: 'Put only lead here', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' },
+      alt: { act: 'install', title: 'Comes whole. Agents are ignored, and 2 more limits. Installs varo-risk in Codex. In Codex: Agents are ignored: copied, never offered; Commands are turned into skills when installed; MCP servers may not start: not confirmed in Codex. Codex doesn’t load a plugin’s agents; lead keeps its own switch.' } }],
   ['Copilot CLI has a name of his own the same as the item: Install alone, his staying his, as before',
     lacks('copilot-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, parts: { ...parts, agents: 0, commands: 0 }, yours: [{ kind: 'skill', name: 'handoff' }] }),
     { control: 'button', act: 'install', title: 'Comes whole. Installs varo-risk in Copilot CLI. Its skills and MCP servers can then be switched off one by one. Your own handoff stays as it is.' }],
@@ -179,8 +184,8 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     { control: 'button', act: 'install', title: 'Installs varo-risk in Copilot CLI.' }],
   ['what it holds isn’t known (a plugin kept in another repository, not read yet): no counts, blank line', lacks('claude-cli', 'agent', { ticked: false }, { parts: undefined }),
     { control: 'button', act: 'install', title: 'Installs varo-risk in Claude Code.' }],
-  ['an agent in Codex, which loads no plugin’s agents: installing the plugin there wouldn’t give it, so no button', lacks('codex-cli', 'agent', { ticked: false }),
-    { control: 'none', sentence: 'Codex doesn’t load a plugin’s agents.' }],
+  ['an agent in Codex, which loads no plugin’s agents: offers Install whole plugin stating installing won’t bring this agent', lacks('codex-cli', 'agent', { ticked: false }),
+    { control: 'button', act: 'install', title: 'Comes whole. Agents are ignored, and 2 more limits. Installs varo-risk in Codex. In Codex: Agents are ignored: copied, never offered; Commands are turned into skills when installed; MCP servers may not start: not confirmed in Codex. Codex doesn’t load a plugin’s agents, so installing varo-risk won’t bring this agent there.' }],
   ['two marketplaces here of that name list it, and the row can’t tell which it comes from: no button, and why', lacks('copilot-cli', 'skill', 'ambiguous'),
     { control: 'none', sentence: 'Not installed in Copilot CLI. More than one marketplace here named “varo” lists varo-risk, so which one to install it from can’t be told here.' }],
   ['its box is off with why (another marketplace of that name, no command-line tool, refused, its record unread, a preview): why, and no button',
@@ -439,14 +444,19 @@ test('Taking a plugin apart in Claude Code offers its switch only when every con
   assert.ok(ctrl.takeApart, 'takeApart switch offered for release-helper in Library');
   assert.match(ctrl.takeApart.title, /^release-notes in Claude Code: on, with release-helper\. Off takes release-helper apart there.*so release-notes can be off alone; it asks first\.$/);
   assert.equal(ctrl.uninstallTitle, 'Claude Code loads plugins whole.');
-  // Offered on Claude Code's tab, NOT on Codex's or Copilot CLI's tab!
+  // Offered on Claude Code's tab AND on Codex's, Copilot CLI's, and Pi's tabs!
   const claudeTab = lineControl({ ...releaseFacts, tab: 'claude-cli' } as unknown as LineFacts) as typeof ctrl;
   assert.ok(claudeTab.takeApart, 'takeApart offered on Claude Code tab');
   assert.equal(claudeTab.control, 'turn');
   const codexTab = lineControl({ ...releaseFacts, tab: 'codex-cli' } as unknown as LineFacts) as typeof ctrl;
-  assert.equal(codexTab.takeApart, undefined, 'Codex tab keeps With plugin (no take-apart)');
+  assert.ok(codexTab.takeApart, 'takeApart offered on Codex tab too');
+  assert.equal(codexTab.control, 'turn');
   const copilotTab = lineControl({ ...releaseFacts, tab: 'copilot-cli' } as unknown as LineFacts) as typeof ctrl;
-  assert.equal(copilotTab.takeApart, undefined, 'Copilot CLI tab keeps With plugin (no take-apart)');
+  assert.ok(copilotTab.takeApart, 'takeApart offered on Copilot CLI tab too');
+  assert.equal(copilotTab.control, 'turn');
+  const piTab = lineControl({ ...releaseFacts, tab: 'pi-cli' } as unknown as LineFacts) as typeof ctrl;
+  assert.ok(piTab.takeApart, 'takeApart offered on Pi tab too');
+  assert.equal(piTab.control, 'turn');
 
   // Every condition alone false -> takeApart NOT offered!
   const noCases: [string, Record<string, unknown>][] = [
@@ -718,4 +728,65 @@ test('Take-apart combines saved-options warning into the single Undo sentence wi
   assert.match(ask, /Undo puts deploy-suite back whole, without its saved options\./);
   assert.equal(ask.includes('saved options there are deleted for good'), false, `redundant saved-options sentence must be dropped: ${ask}`);
   assert.equal((ask.match(/saved options/g) ?? []).length, 1, `saved options mentioned once: ${ask}`);
+});
+
+test('W23 Last List item 2: takeApartPlan and prepareTakeApart share target-eligibility and sibling-projection gates', () => {
+  const named = (name: string, path: string) => ({ name, description: '', text: `---\nname: ${name}\n---\nBody\n`, path });
+  const install: InstalledPlugin = {
+    tool: 'claude-cli', plugin: 'pair-kit', marketName: 'team', version: '1.0.0', listed: true, source: '/m/team',
+    items: [
+      { kind: 'skill', name: 'keep-a', description: '', path: 'skills/keep-a', keyName: 'keep-a' },
+      { kind: 'skill', name: 'keep-b', description: '', path: 'skills/keep-b', keyName: 'keep-b' },
+      { kind: 'skill', name: 'dup-s', description: '', path: 'skills/dup-s', keyName: 'dup-s' },
+      { kind: 'skill', name: 'unreadable-s', description: '', path: 'skills/unreadable-s', keyName: 'unreadable-s' },
+      { kind: 'skill', name: 'left-s', description: '', path: 'skills/left-s', keyName: 'left-s' },
+      { kind: 'skill', name: 'cant-s', description: '', path: 'skills/cant-s', keyName: 'cant-s' },
+    ],
+  };
+  const offeredItems: OfferedPart[] = [
+    { kind: 'skill', path: 'skills/keep-a', key: 'keep-a', name: 'keep-a' },
+    { kind: 'skill', path: 'skills/keep-b', key: 'keep-b', name: 'keep-b' },
+    { kind: 'skill', path: 'skills/dup-s', key: 'dup-s', name: 'dup-s' },
+    { kind: 'skill', path: 'skills/dup-s-2', key: 'dup-s', name: 'dup-s' },
+    { kind: 'skill', path: 'skills/unreadable-s', key: 'unreadable-s', name: 'unreadable-s', unreadable: 'unreadable' },
+    { kind: 'skill', path: 'skills/left-s', key: 'left-s', name: 'left-s', leftOut: true },
+    { kind: 'skill', path: 'skills/cant-s', key: 'cant-s', name: 'cant-s', cannot: { 'claude-cli': 'unsupported' } },
+    { kind: 'skill', path: 'skills/offered-only', key: 'offered-only', name: 'offered-only' },
+  ];
+  const detail: PluginDetail = {
+    offered: true,
+    skills: offeredItems.map(p => named(p.name, p.path)),
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0',
+    offeredItems,
+    installed: {
+      'claude-cli': {
+        skills: install.items.map(i => named(i.name, i.path!)),
+        commands: [], agents: [], instructions: [], hooks: [], mcpServers: [], lspServers: [], version: '1.0.0',
+      },
+    },
+  };
+  const baseFacts: Omit<LineFacts, 'through' | 'item'> = {
+    tool: 'claude-cli', kind: 'skill', plugin: 'pair-kit', marketName: 'team',
+    box: { ticked: true }, uninstallOffered: true, detail, offeredItems,
+    yours: [{ kind: 'skill', name: 'keep-b' }],
+  };
+  const prepared = prepareTakeApart(install, baseFacts);
+  assert.ok(prepared);
+  const eligible = new Set(['keep-a', 'keep-b']);
+  for (const key of ['keep-a', 'keep-b', 'dup-s', 'unreadable-s', 'left-s', 'cant-s', 'offered-only']) {
+    const at = { kind: 'skill' as const, name: key, tool: 'claude-cli' as const, install };
+    const full = takeApartPlan(at, { ...baseFacts, through: at, item: { key, name: key } });
+    const fast = prepared(at, { key, name: key }, false, false);
+    assert.equal(Boolean(full), eligible.has(key), `takeApartPlan eligibility for ${key}`);
+    assert.deepEqual(
+      fast ? { placed: fast.placed.map(p => p.key), newlyOffered: fast.newlyOffered.map(p => p.key) } : undefined,
+      full ? { placed: full.placed.map(p => p.key), newlyOffered: full.newlyOffered.map(p => p.key) } : undefined,
+      `prepareTakeApart matches takeApartPlan for target ${key} (including yours projection without inspectSibling)`,
+    );
+  }
+  // keep-b is personal (yours), so keep-a excludes keep-b and marks offered-only as newly offered.
+  const keepA = prepared({ kind: 'skill', name: 'keep-a', tool: 'claude-cli', install }, { key: 'keep-a', name: 'keep-a' }, false, false);
+  assert.equal(keepA?.placed.some(p => p.key === 'keep-b'), false, 'personal keep-b is excluded from placed');
+  assert.deepEqual(keepA?.newlyOffered.map(p => p.key), ['offered-only']);
 });

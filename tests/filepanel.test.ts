@@ -1023,8 +1023,10 @@ test('a pinned own-copy mark on a matching Library skill reads that tool’s fol
     assert.equal(textOf(findNode(panel2, el => el.tag === 'pre')), 'Pi guide for a11y-check');
     assert.match(textOf(findNode(panel2, el => el.classList.contains('file-open-foot'))), /\/home\/\.pi\/agent\/skills\/a11y-check\/references\/guide\.md/);
 
-    // 2. Differing bytes: still reads Pi's folder with Pi's copy in head.
-    state.home = makeOwnHome('h-diff');
+    // 2. Differing bytes: still reads Pi's folder with Pi's copy in head, suppresses duplicate inner .content-owner while keeping <pre> aria-label.
+    const diffHome = makeOwnHome('h-diff');
+    (diffHome.skills.items[0] as unknown as { copies: Record<string, unknown> }).copies = { 'pi-cli': { hash: 'h-diff', directory: '/home/.pi/agent/skills/a11y-check' } };
+    state.home = diffHome;
     tablePlace.view.openFile = undefined;
     const diffTarget = rowOf('skills', 'a11y-check')!;
     const diffMark = fileButton(tablePlace, diffTarget, 'own-pi-cli', 'pi-cli') as unknown as FakeNode;
@@ -1032,7 +1034,10 @@ test('a pinned own-copy mark on a matching Library skill reads that tool’s fol
     await new Promise(resolve => setTimeout(resolve));
     const diffPanel = filePanel(tablePlace, diffTarget, tablePlace.view.openFile!, false) as unknown as FakeNode;
     assert.deepEqual(allOf(diffPanel, el => el.classList.contains('file-open-now')).map(textOf), ['Pi’s copy (~/.pi/agent/skills)']);
-    assert.equal(textOf(findNode(diffPanel, el => el.tag === 'pre')), 'Pi SKILL.md for a11y-check (~/.pi/agent/skills)');
+    assert.equal(findNode(diffPanel, el => el.classList.contains('content-owner')), undefined, 'pinned differing single-block reader drops duplicate inner owner caption');
+    const diffPre = findNode(diffPanel, el => el.tag === 'pre')!;
+    assert.equal(textOf(diffPre), 'Pi SKILL.md for a11y-check (~/.pi/agent/skills)');
+    assert.equal(diffPre.attrs['aria-label'], 'a11y-check SKILL.md, Pi’s copy (~/.pi/agent/skills)', 'code block keeps accessible owner label');
 
     // 3. Agent and MCP server own copies read through agentFile / serverEntry and show Pi's copy in head.
     tablePlace.view.openFile = undefined;

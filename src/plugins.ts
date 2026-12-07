@@ -1352,7 +1352,7 @@ export async function install(context: PluginContext, catalog: Catalog, plugin: 
   // Claude Code won't install a plugin it has from the Anthropic Directory again from a marketplace: it already has it.
   const item = tool === 'claude-cli' ? catalog.plugins.find(candidate => candidate.name === plugin) : undefined;
   const directory = item ? await fromDirectory(context, catalog, item) : undefined;
-  if (directory?.state === 'installed') return { tool, outcome: 'installed', message: `Already installed in ${name}, from the Anthropic Directory.`, runs: [] };
+  if (directory?.state === 'installed') return { tool, outcome: 'installed', ...(directory.version ? { version: directory.version } : {}), message: `Already installed in ${name}, from the Anthropic Directory.`, runs: [] };
   if (directory?.state === 'held') return { tool, outcome: 'held', message: directory.reason, runs: [] };
   // Held first: a same-named plugin installed from the other marketplace is not this one "already installed".
   const listed = await addMarketplace(context, catalog, tool);
@@ -1361,13 +1361,13 @@ export async function install(context: PluginContext, catalog: Catalog, plugin: 
   const registered = listed.outcome === 'there';
   if (registered) {
     const already = await installState(context, tool, catalog.name, plugin);
-    if (already.state === 'installed') return { tool, outcome: 'installed', message: `Already installed in ${name}.`, runs };
+    if (already.state === 'installed') return { tool, outcome: 'installed', ...(already.version ? { version: already.version } : {}), message: `Already installed in ${name}.`, runs };
   }
   const id = `${plugin}@${catalog.name}`;
   const installed = await native(context, tool, installArgs(tool, id));
   runs.push(installed);
   const state = await installState(context, tool, catalog.name, plugin);
-  if (state.state === 'installed' && !state.off) return { tool, outcome: 'installed', changed: true, ...(state.live ? { live: true as const } : {}), ...withNext(context, tool, await installedReloads(context, tool, catalog.name, plugin, true), `${installed.ok ? 'Installed' : 'The command reported a problem, but it is installed'}${state.live ? ', loaded live from the marketplace folder' : ''}.`), runs };
+  if (state.state === 'installed' && !state.off) return { tool, outcome: 'installed', changed: true, ...(state.version ? { version: state.version } : {}), ...(state.live ? { live: true as const } : {}), ...withNext(context, tool, await installedReloads(context, tool, catalog.name, plugin, true), `${installed.ok ? 'Installed' : 'The command reported a problem, but it is installed'}${state.live ? ', loaded live from the marketplace folder' : ''}.`), runs };
   if (state.state === 'not-known') return { tool, outcome: 'not-known', message: state.reason, runs };
   // A marketplace the tool already had is used as the tool last fetched it: flag only when its own separate copy (not the source folder itself) is readable and lacks this plugin.
   const known = registered && tool === 'claude-cli' ? record((await recordJson(context, join(configRootOf(context, tool), 'plugins/known_marketplaces.json')))?.[catalog.name]) : undefined;

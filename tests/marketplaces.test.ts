@@ -2179,8 +2179,8 @@ test('Taking a plugin apart in Claude Code records before uninstall with --keep-
     assert.deepEqual(placedHistory.map(e => `${e.of}:${e.item}`).sort(), ['agent:release-reviewer', 'mcp:release-api', 'skill:changelog-check']);
     assert.equal(addedHistory.some(e => e.item === 'release-notes' || e.item === 'local-tool'), false, 'no History entry for target skill or left-out server');
 
-    // back order is items-back (alone) first, then install; Undo round-trips through IPC `plugins:undo-turn` validation (passing isBack & 50-step cap) and restores byte-for-byte.
-    assert.deepEqual(result.back?.map(op => op.action), ['items-back', 'install'], 'back puts alone items-back before plugin install');
+    // back order is items-back (alone) first, then install, then cleanup-items; Undo round-trips through IPC `plugins:undo-turn` validation (passing isBack & 50-step cap) and restores byte-for-byte.
+    assert.deepEqual(result.back?.map(op => op.action), ['items-back', 'install', 'cleanup-items'], 'back puts alone items-back before plugin install and cleanup-items');
     const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
     const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
     registerMarketplaces({ handle: reg, handleNow: reg }, { ...box.host, writeAccess: async () => ({ allowed: false, reason: 'Preview only here.' }) });
@@ -2207,8 +2207,10 @@ test('Take-apart Undo runs placedBack for every alone step, retries sibling remo
     const p1 = await boxA.markets.turn(boxA.market, 'release-helper', 'let-in', 'claude-cli', boxA.home, { kind: 'skill', key: 'changelog-check' });
     const p2 = await boxA.markets.turn(boxA.market, 'release-helper', 'let-in', 'claude-cli', boxA.home, { kind: 'agent', key: 'release-reviewer' });
     // Give both pre-existing non-claude except states via explicit two-op undoTurn (simulating pre-existing items with except: ['pi-cli']).
-    const op1: PluginOp = { ...p1.back![0]!, items: [{ kind: 'skill', key: 'changelog-check', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
-    const op2: PluginOp = { ...p2.back![0]!, items: [{ kind: 'agent', key: 'release-reviewer', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
+    const { created: _c1, ...base1 } = p1.back![0]!;
+    const { created: _c2, ...base2 } = p2.back![0]!;
+    const op1: PluginOp = { ...base1, items: [{ kind: 'skill', key: 'changelog-check', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
+    const op2: PluginOp = { ...base2, items: [{ kind: 'agent', key: 'release-reviewer', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
     const u = await boxA.markets.undoTurn(boxA.market, 'release-helper', p1.before ?? null, [op2, op1], boxA.home);
     assert.equal(u.stopped, undefined);
     const sk = (await skillKind.open(boxA.share)).library.items['changelog-check'];
@@ -2223,12 +2225,12 @@ test('Take-apart Undo runs placedBack for every alone step, retries sibling remo
     const beforeRec = await readFile(join(boxBMerged.home, '.central-knot/plugins.json'), 'utf8');
     const taken = await boxBMerged.markets.turn(boxBMerged.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxBMerged.home, { kind: 'skill', key: 'release-notes' });
     assert.equal(taken.stopped, undefined);
-    assert.deepEqual(taken.back?.map(op => op.action), ['items-back', 'install'], 'real merged back payload');
+    assert.deepEqual(taken.back?.map(op => op.action), ['items-back', 'install', 'cleanup-items'], 'real merged back payload');
     // Lock ~/.claude/skills read-only so skill removal fails while agent and MCP removals inside the merged op succeed.
     const partial = await withLock(join(boxBMerged.home, '.claude/skills'), 'dir-readonly', () =>
       boxBMerged.markets.undoTurn(boxBMerged.market, 'release-helper', taken.before ?? null, taken.back ?? [], boxBMerged.home));
     const left = notUndone(taken.back ?? [], partial.done);
-    assert.deepEqual(left.map(o => o.action), ['items-back', 'install'], 'Undo the rest retains the merged items-back op and unrun install');
+    assert.deepEqual(left.map(o => o.action), ['items-back', 'install', 'cleanup-items'], 'Undo the rest retains the merged items-back op, unrun install, and cleanup-items');
     assert.equal(await stat(join(boxBMerged.home, '.claude/agents/release-reviewer.md')).then(() => true, () => false), false, 'agent sibling already removed');
     assert.equal(JSON.parse(await readFile(join(boxBMerged.home, '.claude.json'), 'utf8')).mcpServers?.['release-api'], undefined, 'MCP sibling already removed');
     // A sync pass between failed Undo and retry never re-writes the already-removed siblings.
@@ -2251,8 +2253,10 @@ test('Take-apart Undo runs placedBack for every alone step, retries sibling remo
     const rmRes = await boxB.markets.turn(boxB.market, 'release-helper', 'uninstall', 'claude-cli', boxB.home);
     const p1 = await boxB.markets.turn(boxB.market, 'release-helper', 'let-in', 'claude-cli', boxB.home, { kind: 'skill', key: 'changelog-check' });
     const p2 = await boxB.markets.turn(boxB.market, 'release-helper', 'let-in', 'claude-cli', boxB.home, { kind: 'agent', key: 'release-reviewer' });
-    const op2: PluginOp = { ...p2.back![0]!, items: [{ kind: 'agent', key: 'release-reviewer', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
-    const op1: PluginOp = { ...p1.back![0]!, items: [{ kind: 'skill', key: 'changelog-check', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
+    const { created: _c2b, ...base2b } = p2.back![0]!;
+    const { created: _c1b, ...base1b } = p1.back![0]!;
+    const op2: PluginOp = { ...base2b, items: [{ kind: 'agent', key: 'release-reviewer', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
+    const op1: PluginOp = { ...base1b, items: [{ kind: 'skill', key: 'changelog-check', on: true, except: ['pi-cli'], placedIn: 'claude-cli' }] };
     const fullBack: PluginOp[] = [op2, op1, ...rmRes.back!];
     // Lock ~/.claude/skills read-only so op2 (agent) succeeds while op1 (skill) fails removal.
     const partial = await withLock(join(boxB.home, '.claude/skills'), 'dir-readonly', () => boxB.markets.undoTurn(boxB.market, 'release-helper', before, fullBack, boxB.home));
@@ -2277,7 +2281,7 @@ test('Take-apart Undo runs placedBack for every alone step, retries sibling remo
     await put(join(boxC.home, 'fail-install'), '1');
     const partial = await boxC.markets.undoTurn(boxC.market, 'release-helper', taken.before ?? null, taken.back ?? [], boxC.home);
     const left = notUndone(taken.back ?? [], partial.done);
-    assert.deepEqual(left.map(o => o.action), ['install'], 'only failed install remains for Undo the rest');
+    assert.deepEqual(left.map(o => o.action), ['install', 'cleanup-items'], 'failed install and deferred cleanup-items remain for Undo the rest');
     const midRec = entryOf((await readPluginRecord(boxC.home)).record, boxC.market, 'release-helper');
     assert.equal(midRec?.alone?.['claude-cli'], undefined, 'alone marks cleared after items removed so sync will not re-write');
     await homePass(boxC.share, boxC.tools, true);
@@ -2746,8 +2750,8 @@ test('Take-apart preserves accumulated Undo steps when a placement throws or sto
     const res = await marketsThrow.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
     assert.equal(threw, true, 'placement exception was triggered');
     assert.match(res.stopped ?? '', /Simulated placement read failure/);
-    assert.deepEqual(res.back?.map(op => op.action), ['items-back', 'install'], 'accumulated items-back and plugin install Undo both preserved after placement exception');
-    const undone = await box.markets.undoTurn(box.market, 'release-helper', res.before ?? null, res.back ?? [], box.home);
+    assert.deepEqual(res.back?.map(op => op.action), ['items-back', 'install', 'cleanup-items'], 'accumulated items-back, plugin install, and cleanup-items Undo preserved after placement exception');
+    const undone = await marketsThrow.undoTurn(box.market, 'release-helper', res.before ?? null, res.back ?? [], box.home);
     assert.equal(undone.stopped, undefined);
     assert.deepEqual(await treeBytes(join(box.home, '.claude/skills')), beforeSkills);
     assert.deepEqual(await treeBytes(join(box.home, '.claude/agents')), beforeAgents);
@@ -2758,21 +2762,22 @@ test('Take-apart preserves accumulated Undo steps when a placement throws or sto
   // (b) Write guard tripping right after a placement returns a partial back op still collects that step's reversal before breaking.
   const boxGuard = await takeApartHome({ withRecord: true });
   try {
-    let allow = true;
+    let allow = true, tripped = false;
     const hostGuard: MarketplaceHost = {
       ...boxGuard.host,
       writeAccess: async () => (allow ? { allowed: true } : { allowed: false, reason: 'Locked mid-placement.' }),
       read: async () => {
         const res = await boxGuard.host.read();
-        if (await stat(join(boxGuard.home, '.claude/skills/changelog-check/SKILL.md')).then(() => true, () => false)) allow = false;
+        if (!tripped && await stat(join(boxGuard.home, '.claude/skills/changelog-check/SKILL.md')).then(() => true, () => false)) { tripped = true; allow = false; }
         return res;
       },
     };
     const marketsGuard = createMarketplaces(hostGuard, boxGuard.use, []);
     const res = await marketsGuard.turn(boxGuard.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxGuard.home, { kind: 'skill', key: 'release-notes' });
     assert.match(res.stopped ?? '', /Locked mid-placement/);
-    assert.deepEqual(res.back?.map(op => op.action), ['items-back', 'install'], 'reversal collected before guard break');
-    const undone = await boxGuard.markets.undoTurn(boxGuard.market, 'release-helper', res.before ?? null, res.back ?? [], boxGuard.home);
+    assert.deepEqual(res.back?.map(op => op.action), ['items-back', 'install', 'cleanup-items'], 'reversal collected before guard break');
+    allow = true;
+    const undone = await marketsGuard.undoTurn(boxGuard.market, 'release-helper', res.before ?? null, res.back ?? [], boxGuard.home);
     assert.equal(undone.stopped, undefined);
     assert.equal(await stat(join(boxGuard.home, '.claude/skills/changelog-check')).then(() => true, () => false), false);
     assert.equal(JSON.parse(await readFile(join(boxGuard.home, '.claude/settings.json'), 'utf8')).enabledPlugins?.['release-helper@team'], true);
@@ -2978,7 +2983,7 @@ test('Take-apart attaches items-back reversal when saving plugins.json throws af
     assert.equal(threwOnSave, true, 'plugins.json save threw right after standalone skill landed');
     assert.equal(await stat(join(box.home, '.claude/skills/changelog-check/SKILL.md')).then(() => true, () => false), true, 'standalone skill landed before plugins.json save failed');
     assert.match(res.stopped ?? '', /Simulated plugins\.json save failure/, 'savePluginRecord failure surfaced in stopped');
-    assert.deepEqual(res.back?.map(op => op.action), ['items-back', 'install'], 'already-built itemsOp reversal returned alongside plugin install');
+    assert.deepEqual(res.back?.map(op => op.action), ['items-back', 'install', 'cleanup-items'], 'already-built itemsOp reversal returned alongside plugin install and cleanup-items');
     const undone = await box.markets.undoTurn(box.market, 'release-helper', res.before ?? null, res.back ?? [], box.home);
     assert.equal(undone.stopped, undefined, 'Undo succeeds cleanly after save error');
     assert.deepEqual(await treeBytes(join(box.home, '.claude/skills')), beforeSkills, 'Undo removes stray standalone skill before reinstalling plugin');
@@ -3078,4 +3083,255 @@ test('Turning a plugin on after take-apart keeps alone marks cleared when keptOu
     assert.equal(afterWholeOn?.alone?.['claude-cli'], undefined, 'alone marks stay cleared after whole-plugin On with keptOut');
     assert.equal(afterWholeOn?.keptOut, undefined, 'keptOut cleared on whole-plugin On');
   } finally { await box.cleanup(); }
+});
+
+test('W23: Take apart creates zero Library row for omitted target, issues ONE cleanup-items op (including 55+ parts), removes transient siblings on Undo, handles early install failure retry + cleanup-only retry, and reports verified restored version', { skip: process.platform === 'win32' }, async () => {
+  const { skillKind } = await import('../src/skills.ts');
+  const { agentKind } = await import('../src/agents.ts');
+  const { serverKind } = await import('../src/servers.ts');
+  const { notUndone } = await import('../src/pluginplan.ts');
+
+  // 1. Standard Take apart with changed version (0.4.1 installed -> 0.5.0 reinstalled): omitted target never materialized, single cleanup-items op, Undo removes transient siblings and reports verified version 0.5.0!
+  const box = await takeApartHome({ withRecord: true });
+  try {
+    // Seed marketplace catalog with 0.5.0 while installed copy is 0.4.1 (and make stand-in install catalog version).
+    const mktPath = join(box.market, '.claude-plugin/marketplace.json');
+    const mkt = JSON.parse(await readFile(mktPath, 'utf8'));
+    mkt.plugins[0].version = '0.5.0';
+    await writeFile(mktPath, JSON.stringify(mkt, null, 2));
+    // Update stand-in to install version from marketplace.json (or override file install-version) so we test both changed and mismatched-catalog versions.
+    const binPath = join(box.base, 'bin/claude');
+    const binText = await readFile(binPath, 'utf8');
+    await writeFile(binPath, binText.replace(/const dest = path\.join\(home, '\.claude\/plugins\/cache', marketName, name, '1\.0\.0'\);/,
+      `const verFile = path.join(home, 'install-version'); const ver = fs.existsSync(verFile) ? fs.readFileSync(verFile, 'utf8').trim() : (readJson(path.join(${JSON.stringify(box.market)}, '.claude-plugin/marketplace.json')).plugins.find(p => p.name === name)?.version || '1.0.0'); const dest = path.join(home, '.claude/plugins/cache', marketName, name, ver);`)
+      .replace(/version: '1\.0\.0'/g, 'version: ver'), { mode: 0o755 });
+    const instPath = join(box.home, '.claude/plugins/installed_plugins.json');
+    const instJson = JSON.parse(await readFile(instPath, 'utf8'));
+    instJson.plugins['release-helper@team'][0].version = '0.4.1';
+    await writeFile(instPath, JSON.stringify(instJson, null, 2));
+
+    const taken = await box.markets.turn(box.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(taken.stopped, undefined);
+    const skillsAfter = (await skillKind.open(box.share)).library.items;
+    const agentsAfter = (await agentKind.open(box.share)).library.items;
+    const mcpAfter = (await serverKind.open(box.share)).library.items;
+    assert.equal(skillsAfter['release-notes'], undefined, 'omitted target release-notes is NEVER materialized in Library');
+    assert.ok(skillsAfter['changelog-check'], 'placed sibling changelog-check exists in Library');
+    assert.ok(agentsAfter['release-reviewer'], 'placed sibling release-reviewer exists in Library');
+    assert.ok(mcpAfter['release-api'], 'placed sibling release-api exists in Library');
+    const cleanOps = (taken.back ?? []).filter(op => op.action === 'cleanup-items');
+    assert.equal(cleanOps.length, 1, 'Take apart issues exactly ONE cleanup-items op');
+    const installOp = (taken.back ?? []).find(op => op.action === 'install') as (PluginOp & { wasVersion?: string }) | undefined;
+    assert.equal(installOp?.wasVersion, '0.4.1', 'inverse install op captures removed version 0.4.1');
+
+    // Early install failure: items-back settles, install fails -> handle.remaining advances so retry succeeds and cleans up!
+    await writeFile(join(box.home, 'fail-install'), '1');
+    const attempt1 = await box.markets.undoTurn(box.market, 'release-helper', taken.before ?? null, taken.back ?? [], box.home);
+    await rm(join(box.home, 'fail-install'), { force: true });
+    const leftAfterInstallFail = notUndone(taken.back ?? [], attempt1.done);
+    assert.deepEqual(leftAfterInstallFail.map(op => op.action), ['install', 'cleanup-items'], 'failed install keeps [install, cleanup-items] pending (items-back settled)');
+    assert.ok((await skillKind.open(box.share)).library.items['changelog-check'], 'transient siblings NOT deleted while reinstall failed');
+
+    // Incomplete [install]-only retry (omitting companion cleanup-items after items-back already settled) is rejected with zero mutations, leaving genuine retry intact!
+    const pluginsBeforeBadRetry = await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
+    const instBeforeBadRetry = await readFile(instPath, 'utf8');
+    const incompleteRetry = await box.markets.undoTurn(box.market, 'release-helper', taken.before ?? null, leftAfterInstallFail.filter(op => op.action !== 'cleanup-items'), box.home);
+    assert.deepEqual(incompleteRetry, { stopped: 'That request was malformed, so nothing ran.', done: [] }, 'incomplete [install]-only retry without cleanup-items is rejected');
+    assert.equal(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), pluginsBeforeBadRetry, 'incomplete retry leaves plugins.json untouched');
+    assert.equal(await readFile(instPath, 'utf8'), instBeforeBadRetry, 'incomplete retry leaves installed_plugins.json untouched');
+    assert.ok((await skillKind.open(box.share)).library.items['changelog-check'], 'incomplete retry leaves transient siblings untouched');
+
+    // Retry succeeds: reinstalls 0.5.0, then runs cleanup-items removing all transient siblings!
+    const retry = await box.markets.undoTurn(box.market, 'release-helper', taken.before ?? null, leftAfterInstallFail, box.home);
+    assert.equal(retry.stopped, undefined);
+    assert.deepEqual(notUndone(leftAfterInstallFail, retry.done), [], 'retry settles install and cleanup-items');
+    const reinstalled = retry.done.find(step => step.action === 'install') as (typeof retry.done[number] & { wasVersion?: string }) | undefined;
+    assert.equal(reinstalled?.report.version, '0.5.0', 'reinstall ActionReport carries verified installed state.version');
+    assert.equal(reinstalled?.wasVersion, '0.4.1', 'undoTurn decorates wasVersion onto install step');
+    assert.deepEqual([
+      Object.keys((await skillKind.open(box.share)).library.items),
+      Object.keys((await agentKind.open(box.share)).library.items),
+      Object.keys((await serverKind.open(box.share)).library.items),
+    ], [[], [], []], 'all transient sibling shelf records deleted on Undo');
+
+    // 2. Tool installs older version 0.4.5 from its own marketplace copy while Central Knot catalog advertises 0.5.0 -> ActionReport reports actual 0.4.5!
+    const inst2 = JSON.parse(await readFile(instPath, 'utf8'));
+    inst2.plugins['release-helper@team'][0].version = '0.4.1';
+    await writeFile(instPath, JSON.stringify(inst2, null, 2));
+    await writeFile(join(box.home, 'install-version'), '0.4.5');
+    const un = await box.markets.turn(box.market, 'release-helper', 'uninstall', 'claude-cli', box.home);
+    const unUndo = await box.markets.undoTurn(box.market, 'release-helper', un.before ?? null, un.back ?? [], box.home);
+    const unStep = unUndo.done.find(step => step.action === 'install') as (typeof unUndo.done[number] & { wasVersion?: string }) | undefined;
+    assert.deepEqual([unStep?.wasVersion, unStep?.report.version], ['0.4.1', '0.4.5'], 'reports verified tool version 0.4.5, never catalog 0.5.0');
+
+    // 3. Already-installed branch in plugins.install also copies verified state.version.
+    const already = await box.markets.install(box.market, 'team', 'release-helper', ['claude-cli'], box.home);
+    assert.equal(already.reports[0]?.version, '0.4.5', 'already-installed branch returns verified state.version');
+  } finally { await box.cleanup(); }
+
+  // 4. 55+ parts Take apart issues ONE cleanup-items op and cleans up all 55+ transient rows on Undo.
+  const box55 = await takeApartHome({ withRecord: true });
+  try {
+    for (let i = 1; i <= 55; i++) {
+      const s = `extra-skill-${String(i).padStart(2, '0')}`;
+      const body = `---\nname: ${s}\ndescription: Skill ${i}.\n---\nSkill ${i}.\n`;
+      await put(join(box55.pluginDir, `skills/${s}/SKILL.md`), body);
+      await put(join(box55.cacheCopy, `skills/${s}/SKILL.md`), body);
+    }
+    const taken55 = await box55.markets.turn(box55.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', box55.home, { kind: 'skill', key: 'release-notes' });
+    assert.equal(taken55.stopped, undefined);
+    assert.equal((taken55.back ?? []).filter(op => op.action === 'cleanup-items').length, 1, '55+ parts uses ONE cleanup-items op');
+    assert.equal((taken55.back ?? []).filter(op => op.action === 'items-back').length, 1, '55+ parts uses ONE merged items-back op');
+    assert.equal((await skillKind.open(box55.share)).library.items['release-notes'], undefined, 'target skill absent from Library');
+    const undone55 = await box55.markets.undoTurn(box55.market, 'release-helper', taken55.before ?? null, taken55.back ?? [], box55.home);
+    assert.equal(undone55.stopped, undefined);
+    assert.deepEqual(notUndone(taken55.back ?? [], undone55.done), []);
+    assert.deepEqual(Object.keys((await skillKind.open(box55.share)).library.items), [], 'all 56 transient skills removed on Undo');
+  } finally { await box55.cleanup(); }
+
+  // 5. Authenticated cleanup handle & IPC validation reject forged priorEntry, altered cleanOp, invalid wasVersion/selective, and skip plugin entry re-restore on cleanup-only retry.
+  const boxAuth = await takeApartHome({ withRecord: true });
+  try {
+    const taken = await boxAuth.markets.turn(boxAuth.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', boxAuth.home, { kind: 'skill', key: 'release-notes' });
+    const cleanOp = taken.back!.find(op => op.action === 'cleanup-items')!;
+    const badPrior = await boxAuth.markets.undoTurn(boxAuth.market, 'release-helper', null, taken.back!, boxAuth.home);
+    assert.equal(badPrior.stopped, 'That request was malformed, so nothing ran.', 'forged priorEntry rejected');
+    const badCleanOp = await boxAuth.markets.undoTurn(boxAuth.market, 'release-helper', taken.before ?? null, taken.back!.map(op => (op === cleanOp ? { ...op, tool: 'pi-cli' as const } : op)), boxAuth.home);
+    assert.equal(badCleanOp.stopped, 'That request was malformed, so nothing ran.', 'altered cleanOp rejected');
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { ...boxAuth.host, writeAccess: async () => ({ allowed: false, reason: 'Preview only.' }) });
+    const ipcUndo = (before: unknown, back: unknown) => handlers.get('plugins:undo-turn')!(boxAuth.market, 'release-helper', before, back, boxAuth.home) as Promise<{ stopped?: string }>;
+    const installOp = taken.back!.find(op => op.action === 'install')!;
+    assert.equal((await ipcUndo(taken.before, [{ ...installOp, action: 'remove', wasVersion: '0.4.1' }])).stopped, 'That request was malformed, so nothing ran.', 'wasVersion rejected on non-install op');
+    assert.equal((await ipcUndo(taken.before, [{ ...cleanOp, wasVersion: '0.4.1' }])).stopped, 'That request was malformed, so nothing ran.', 'wasVersion rejected on cleanup-items op');
+    assert.equal((await ipcUndo(taken.before, [{ ...installOp, toolOff: true, wasVersion: '0.4.1' }])).stopped, 'That request was malformed, so nothing ran.', 'wasVersion rejected on toolOff op');
+    assert.equal((await ipcUndo({ ...taken.before!, selective: ['claude-cli'] }, [installOp])).stopped, 'That request was malformed, so nothing ran.', 'selective rejected for plugin-native tool');
+    assert.equal((await ipcUndo({ ...taken.before!, selective: ['pi-cli', 'pi-cli'] }, [installOp])).stopped, 'That request was malformed, so nothing ran.', 'duplicate selective rejected');
+  } finally { await boxAuth.cleanup(); }
+});
+
+test('W23-R1 #3: Mandatory cleanup plan rejects missing companion cleanup-items before mutation while keeping catalog On opt-in compatible', async () => {
+  const b3 = await takeApartHome({ withRecord: true });
+  try {
+    const taken = await b3.markets.turn(b3.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', b3.home, { kind: 'skill', key: 'release-notes' });
+    const withoutClean = taken.back!.filter(op => op.action !== 'cleanup-items');
+    assert.ok(withoutClean.some(op => op.action === 'items-back' && !!op.created));
+    const rejected = await b3.markets.undoTurn(b3.market, 'release-helper', taken.before ?? null, withoutClean, b3.home);
+    assert.equal(rejected.stopped, 'That request was malformed, so nothing ran.', 'incomplete mandatory Undo plan rejected');
+    assert.ok((await skillKind.open(b3.share)).library.items['changelog-check']?.on, 'items untouched by rejected incomplete plan');
+    const genuine = await b3.markets.undoTurn(b3.market, 'release-helper', taken.before ?? null, taken.back!, b3.home);
+    assert.equal(genuine.stopped, undefined);
+    assert.deepEqual(notUndone(taken.back!, genuine.done), []);
+    assert.deepEqual(Object.keys((await skillKind.open(b3.share)).library.items), [], 'genuine Undo after rejected incomplete call cleans up');
+  } finally { await b3.cleanup(); }
+
+  const bCat = await setup({ pi: true });
+  try {
+    const market = join(bCat.base, 'market');
+    await marketplace(market, 'team', ['kit']);
+    await bCat.markets.add(market);
+    const on = await bCat.markets.turn(market, 'kit', 'on', undefined, bCat.home);
+    assert.equal(on.back!.some(op => op.action === 'cleanup-items'), false, 'catalog On issues no mandatory cleanup-items op');
+    assert.ok(on.back!.some(op => op.action === 'items-back' && !!op.created), 'catalog On still tags optional handle token');
+    const plainUndo = await bCat.markets.undoTurn(market, 'kit', on.before ?? null, on.back!, bCat.home);
+    assert.equal(plainUndo.stopped, undefined, 'ordinary catalog On Undo without cleanup-items remains accepted');
+  } finally { await bCat.cleanup(); }
+});
+
+test('W23-R1 #4: Intervening Sync removal (off / in-line) on Take apart Undo retry settles transient cleanup cleanly', async () => {
+  if (lockSkip) return;
+  const b4 = await takeApartHome({ withRecord: true });
+  try {
+    const taken = await b4.markets.turn(b4.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', b4.home, { kind: 'skill', key: 'release-notes' });
+    const agentDir = join(b4.home, '.claude/agents');
+    const first = await withLock(agentDir, 'dir-readonly', () => b4.markets.undoTurn(b4.market, 'release-helper', taken.before ?? null, taken.back!, b4.home));
+    const left = notUndone(taken.back!, first.done);
+    assert.deepEqual(left.map(op => op.action), ['items-back', 'install', 'cleanup-items']);
+    await homePass({ ...b4.share, reads: new Map() }, b4.tools, true);
+    const retry = await b4.markets.undoTurn(b4.market, 'release-helper', taken.before ?? null, left, b4.home);
+    assert.equal(retry.stopped, undefined);
+    assert.deepEqual(notUndone(left, retry.done), []);
+    assert.deepEqual([
+      Object.keys((await skillKind.open(b4.share)).library.items),
+      Object.keys((await agentKind.open(b4.share)).library.items),
+      Object.keys((await serverKind.open(b4.share)).library.items),
+    ], [[], [], []], 'intervening Sync in-line removal still lets retry clean up release-reviewer');
+  } finally { await b4.cleanup(); }
+});
+
+test('W23-R1 #5: Failed sibling local-cleanup retry carried into Take apart plan and standalone Put only verification failure preserves retryable Undo', async () => {
+  if (lockSkip) return;
+  const b5a = await takeApartHome({ withRecord: true });
+  try {
+    const agentDir = join(b5a.home, '.claude/agents');
+    await mkdir(agentDir, { recursive: true });
+    const origAgentSave = agentKind.save;
+    let failDropOnce = true;
+    agentKind.save = async (homeDir, library) => {
+      if (failDropOnce && homeDir === b5a.home && !library.items['release-reviewer']) { failDropOnce = false; throw new Error('Transient cleanup write failure'); }
+      return origAgentSave(homeDir, library);
+    };
+    let taken: PluginTurnResult;
+    try {
+      taken = await withLock(agentDir, 'dir-readonly', () => b5a.markets.turn(b5a.market, 'release-helper', 'take-apart' as PluginTurn, 'claude-cli', b5a.home, { kind: 'skill', key: 'release-notes' }));
+    } finally { agentKind.save = origAgentSave; }
+    assert.ok((await agentKind.open(b5a.share)).library.items['release-reviewer'], 'failed sibling row left behind after local cleanup save failed');
+    assert.equal((taken.back ?? []).filter(op => op.action === 'cleanup-items').length, 1, 'Take apart carries unsettled failed sibling in its single cleanup-items op');
+    const undone = await b5a.markets.undoTurn(b5a.market, 'release-helper', taken.before ?? null, taken.back!, b5a.home);
+    assert.equal(undone.stopped, undefined);
+    assert.deepEqual(notUndone(taken.back!, undone.done), []);
+    assert.deepEqual([
+      Object.keys((await skillKind.open(b5a.share)).library.items),
+      Object.keys((await agentKind.open(b5a.share)).library.items),
+      Object.keys((await serverKind.open(b5a.share)).library.items),
+    ], [[], [], []], 'Take apart Undo cleans up failed sibling whose local cleanup failed');
+  } finally { await b5a.cleanup(); }
+
+  const b5b = await takeApartHome({ withRecord: true, tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+  try {
+    await mkdir(join(b5b.home, '.copilot/skills'), { recursive: true });
+    const histPath = join(b5b.home, '.central-knot/history.json');
+    const skillsPath = join(b5b.home, '.central-knot/skills.json');
+    const origShare = b5b.host.share!;
+    let lockedHist = false;
+    b5b.host.share = () => {
+      if (!lockedHist && fs.existsSync(skillsPath)) { lockedHist = true; fs.chmodSync(histPath, 0o000); }
+      return origShare();
+    };
+    let failed: PluginTurnResult;
+    try {
+      failed = await withLock(join(b5b.home, '.copilot/skills'), 'dir-readonly', () => b5b.markets.turn(b5b.market, 'release-helper', 'let-in', 'copilot-cli', b5b.home, { kind: 'skill', key: 'release-notes' }));
+    } finally {
+      b5b.host.share = origShare;
+      await chmod(histPath, 0o644).catch(() => undefined);
+    }
+    assert.equal(failed.back?.map(op => op.action).join(','), 'items-back,cleanup-items', 'standalone Put only verification failure preserves retryable [items-back, cleanup-items]');
+    const retry = await b5b.markets.undoTurn(b5b.market, 'release-helper', failed.before ?? null, failed.back!, b5b.home);
+    assert.equal(retry.stopped, undefined);
+    assert.deepEqual(notUndone(failed.back!, retry.done), []);
+    assert.equal((await skillKind.open(b5b.share)).library.items['release-notes'], undefined, 'retry after History becomes readable cleans up transient row');
+  } finally { await b5b.cleanup(); }
+});
+
+test('W23-R1 #6: Recorded version longer than 200 chars is omitted at issuance so Uninstall Undo stays valid over IPC', async () => {
+  const b6 = await takeApartHome({ withRecord: true });
+  try {
+    const instPath = join(b6.home, '.claude/plugins/installed_plugins.json');
+    const inst = JSON.parse(await readFile(instPath, 'utf8'));
+    inst.plugins['release-helper@team'][0].version = `1.${'0'.repeat(250)}`;
+    await writeFile(instPath, JSON.stringify(inst, null, 2));
+    const un = await b6.markets.turn(b6.market, 'release-helper', 'uninstall', 'claude-cli', b6.home);
+    assert.equal(un.stopped, undefined);
+    const installOp = un.back!.find(op => op.action === 'install');
+    assert.equal(installOp?.wasVersion, undefined, 'over-long recorded version omitted on inverse install op');
+    const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
+    const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
+    registerMarketplaces({ handle: reg, handleNow: reg }, { ...b6.host, writeAccess: async () => ({ allowed: false, reason: 'Preview only.' }) });
+    const ipcCheck = await handlers.get('plugins:undo-turn')!(b6.market, 'release-helper', un.before ?? null, un.back!, b6.home) as { stopped?: string };
+    assert.equal(ipcCheck.stopped, 'Preview only.', 'IPC schema accepts Uninstall Undo after over-long recorded version (reaches writeAccess guard)');
+    const undone = await b6.markets.undoTurn(b6.market, 'release-helper', un.before ?? null, un.back!, b6.home);
+    assert.equal(undone.stopped, undefined);
+    assert.equal(undone.done[0]?.report.outcome, 'installed', 'plugin reinstalled cleanly on Undo');
+  } finally { await b6.cleanup(); }
 });

@@ -359,3 +359,42 @@ test('notUndone matches by action and item step so one succeeded alone items-bac
   assert.deepEqual(notUndone([stepA, stepB, reinstall], doneAllItems).map(entry => entry.action), ['install'], 'settled items-back never drops failed install');
   assert.deepEqual(unreachedOps([stepA, stepB, reinstall], done).map(entry => entry.action), ['install'], 'unreachedOps distinguishes install from completed items-back');
 });
+
+test('W23: Plain Uninstall Undo resultLines appends "as <version>" only when both removed and restored versions are known and differ, grouping distinct restored versions and preserving saved-options suffix', () => {
+  const mk = (tool: HarnessId, wasVersion?: string, version?: string, deleted?: true | 'unknown'): PluginDone => ({
+    ...op('release-helper', tool, 'install'),
+    ...(wasVersion ? { wasVersion } : {}),
+    ...(deleted ? { deleted } : {}),
+    report: { tool, outcome: 'installed', message: 'Installed.', runs: [], changed: true, ...(version ? { version } : {}) },
+  } as PluginDone);
+
+  assert.equal(resultSentence(resultLines([mk('claude-cli', '0.4.1', '0.5.0')], true), true),
+    'Undone: release-helper reinstalled in Claude Code as 0.5.0.');
+  assert.equal(resultSentence(resultLines([mk('claude-cli', '0.4.1', '0.5.0', true)], true), true),
+    'Undone: release-helper reinstalled in Claude Code as 0.5.0, without its saved options.');
+  assert.equal(resultSentence(resultLines([mk('claude-cli', '0.4.1', '0.4.1')], true), true),
+    'Undone: release-helper reinstalled in Claude Code.', 'equal versions stay plain');
+  assert.equal(resultSentence(resultLines([mk('claude-cli', undefined, '0.5.0')], true), true),
+    'Undone: release-helper reinstalled in Claude Code.', 'unknown removed version stays plain');
+  assert.equal(resultSentence(resultLines([mk('claude-cli', '0.4.1', undefined)], true), true),
+    'Undone: release-helper reinstalled in Claude Code.', 'unknown restored version stays plain');
+  assert.equal(resultSentence(resultLines([mk('claude-cli', '0.4.1', '0.5.0'), mk('codex-cli', '0.4.1', '0.4.5')], true), true),
+    'Undone: release-helper reinstalled in Claude Code as 0.5.0; reinstalled in Codex as 0.4.5.', 'distinct restored versions grouped separately');
+});
+
+test('W23-R1 #9: Plain Uninstall Undo already-installed retry appends "as <version>" when verified version differs', () => {
+  const mkAlready = (tool: HarnessId, wasVersion?: string, version?: string, deleted?: true | 'unknown'): PluginDone => ({
+    ...op('release-helper', tool, 'install'),
+    ...(wasVersion ? { wasVersion } : {}),
+    ...(deleted ? { deleted } : {}),
+    report: { tool, outcome: 'installed', message: 'Already installed.', runs: [], changed: false, ...(version ? { version } : {}) },
+  } as PluginDone);
+  assert.equal(resultSentence(resultLines([mkAlready('claude-cli', '0.4.1', '0.5.0')], true), true),
+    'Undone: release-helper already in Claude Code as 0.5.0.', 'already-installed retry shows changed restored version');
+  assert.equal(resultSentence(resultLines([mkAlready('claude-cli', '0.4.1', '0.5.0', true)], true), true),
+    'Undone: release-helper already in Claude Code as 0.5.0.', 'already-installed retry shows changed version without saved-options tail');
+  assert.equal(resultSentence(resultLines([mkAlready('claude-cli', '0.4.1', '0.4.1')], true), true),
+    'Undone: release-helper already in Claude Code.', 'already-installed retry stays plain when version unchanged');
+  assert.equal(resultSentence(resultLines([mkAlready('claude-cli', '0.4.1', '0.5.0'), mkAlready('codex-cli', '0.4.1', '0.4.5')], true), true),
+    'Undone: release-helper already in Claude Code as 0.5.0; already in Codex as 0.4.5.', 'distinct already-installed versions grouped separately');
+});

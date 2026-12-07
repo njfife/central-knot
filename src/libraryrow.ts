@@ -156,8 +156,9 @@ export const PLUGIN_FOLLOWS = 'Copies placed here follow the plugin’s updates;
 export function pluginToolsCard(plugin: string, about: { item: string; kind: string; noPlugins: readonly string[]; withPlugin?: boolean; switching?: boolean; wholeSwitch?: boolean; alone?: boolean; takeApart?: boolean;
   shared?: string; switchNotes?: readonly string[]; notes?: readonly string[] }): string[] {
   const { item, kind, noPlugins, withPlugin, switching, wholeSwitch, alone, takeApart, shared, switchNotes = [], notes = [] } = about;
+  const col = noPlugins.length ? 'Plugin or its items' : 'Whole plugin';
   const there = noPlugins.length ? ` (in ${andList([...noPlugins])}: its items are there, following it)` : '';
-  const whole = `Whole plugin: a ticked box means ${plugin} is in that tool and on${there}. Tick installs it${noPlugins.length ? ' or puts its items' : ''} there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.`;
+  const whole = `${col}: a ticked box means ${plugin} is in that tool and on${there}. Tick installs it${noPlugins.length ? ' or puts its items' : ''} there; untick turns it off there and keeps it installed. Hooks and commands come only with the whole plugin.`;
   const ownWhere = wholeSwitch ? `, where that tool switches one ${kind}` : alone ? `, where ${plugin} is installed` : '';
   const own = switching ? `This ${kind}${ownWhere}: the switch turns ${item} on or off in that tool’s own settings; the plugin’s files stay as they are.` : '';
   const wholeWhere = switching ? `, where that tool has no single-${kind} switch` : alone ? `, where ${plugin} is installed` : '';

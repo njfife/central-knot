@@ -30,7 +30,7 @@ import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './plu
 import { button, checkbox, emptyState, findInput, fold, h, icon, infoMark, type Child } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { asksWhichCopy, canAdd, inLibrary } from './libraryrow.ts';
-import { allItemsTipWords, appliesIn, CHANGE_GROUPS, changeGroups, changeHead as groupHead, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, leftLoading, leftOutItems, listedChangeCount, listedChanges, listedPlugins, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginStayNote, retoolHead, retools, sharedOffIn, statusMenuRows, stillWords, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type ChangeGroup, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow, type StillLoads } from './profileplan.ts';
+import { allItemsTipWords, appliesIn, CHANGE_GROUPS, changeGroups, changeHead as groupHead, claudeInstall, comesWith, copilotKeptOnBy, heldWords, homeItems, inUse, itemId, itemRowState, itemTools, outWithTool, nameNow, nowLead, profileNow, leftOutItems, listedChangeCount, listedChanges, listedPlugins, leftOutWords, namedCount, PLUGIN_ITEMS_STAY, pluginItemId, pluginItemKey, pluginItemOn, pluginLive, pluginLiveState, pluginPlan, pluginStayNote, retoolHead, retools, sharedOffIn, statusMenuRows, stillWords, switchable, switchLabel, switchOffer, switchPlan, switchPreview, switchSaid, takenWhole, toolsChanged, toolsEdit, toolsOf, wholeTurns, type ChangeGroup, type FoundEntry, type HeldOff, type LiveItem, type MenuRow, type PluginCopy, type PluginLive, type PluginTurn, type ProfileNow, type StillLoads } from './profileplan.ts';
 import { DIRECTORY, noSingleSwitch, pageOfPart, partOfPage, samePart } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
 import { andList, byToolOrder, CHANGED, changedCard, changedName, toolList, toolNames } from './words.ts';
@@ -350,10 +350,14 @@ function stillLine(profile: Profile, item: LiveItem | PluginLive, included: bool
   }
   return `${still.text}.`;
 }
-/** A row's cell (rowStateCell) as drawn: muted for a tools-only change, the ink's own weight for what moves, hidden while empty. */
+/** Sentence disclosed inside an opened Changes Still loads row: off tools + keeping tools (`offIn`), falling back to `stillLine` (including Claude Code companion sibling) when nothing turns off. */
+const stillDetailsLine = (profile: Profile, item: LiveItem | PluginLive, included: boolean, plan: Plan, still: StillLoads) =>
+  (still.offIn ? `${still.offIn.charAt(0).toUpperCase()}${still.offIn.slice(1)}.` : stillLine(profile, item, included, plan) ?? `${still.text}.`);
+/** A row's cell (rowStateCell) as drawn: muted for a tools-only change or context-only Still loads row, the ink's own weight for what moves, hidden while empty. */
 function stateCell(cell: ReturnType<typeof rowStateCell>, plan: Plan, item: LiveItem | PluginLive, inTail: boolean) {
   const { change, said, full, title, empty } = cell, retool = !!change && plan.changes.retooled.includes(change);
-  return h(`span.pf-state${change && said ? (retool ? '.pf-state-retool' : '.pf-state-moves') : ''}${empty ? '.pf-state-empty' : ''}`, { role: inTail ? undefined : 'cell', 'data-state': said, title: said ? title : undefined },
+  const tone = change && said ? (retool ? '.pf-state-retool' : change.context ? '' : '.pf-state-moves') : '';
+  return h(`span.pf-state${tone}${empty ? '.pf-state-empty' : ''}`, { role: inTail ? undefined : 'cell', 'data-state': said, title: said ? title : undefined },
     said, full ? infoMark(`pf-full-${item.id}`, item.name, full) : null);
 }
 
@@ -361,11 +365,12 @@ function stateCell(cell: ReturnType<typeof rowStateCell>, plan: Plan, item: Live
  * One item's row: in All its tick box, name (its description on hover), file mark, one cell (rowStateCell) and its › (opener),
  * opened under it its description, then its own tools while ticked (ownToolsList), where it still loads while left out
  * (stillLine), else that ticking it chooses its tools; in Changes its kind mark instead of the
- * box, since Changes only shows (ticks are All's), its description shown while the row has focus, and no ›.
+ * box, since Changes only shows (ticks are All's), its description shown while the row has focus, and › on current Still loads rows only.
  */
 function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null }, heading?: string, showKindWord = false, changed = false, told?: string): HTMLElement[] {
   const inChanges = heading !== undefined, included = profile.items.includes(item.id), description = descriptionOf(item);
-  const cell = rowStateCell(profile, item, plan, heading, told), open = !inChanges && toolsOpen === toolsKey(profile, item.id);
+  const cell = rowStateCell(profile, item, plan, heading, told), hasOpener = !inChanges || !!cell.stillChange;
+  const open = hasOpener && toolsOpen === toolsKey(profile, item.id);
   const act = changed ? 'applying it' : 'switching to it';
   const help = `${included ? `In ${profile.name}: ${act} turns ${item.name} on. Click to leave it out.` : `Not in ${profile.name}: ${act} turns ${item.name} off. Click to put it in.`} ${item.name} is ${itemRowState(item)} now.`;
   const row = h(`div.pf-row${included ? '.pf-included' : ''}${open ? '.pf-open' : ''}${file.panel ? '.file-anchored' : ''}`, { role: 'row', 'data-item': item.id },
@@ -374,9 +379,10 @@ function itemRow(profile: Profile, item: LiveItem, plan: Plan, file: { mark?: HT
         itemsAfterClick: included ? profile.items.filter(entry => entry !== item.id) : [...profile.items, item.id] }),
       h('span.pf-main', {}, nameTitle(item.name, description || item.name, file.mark, showKindWord ? kindWords[item.kind].one : undefined), inChanges ? descLine(description) : null)),
     // Words that count tools name each behind their (?), reached by click and keyboard.
-    inChanges ? stateCell(cell, plan, item, false) : h('span.pf-tail', { role: 'cell' }, stateCell(cell, plan, item, true), opener(profile, item, open)),
+    hasOpener ? h('span.pf-tail', { role: 'cell' }, stateCell(cell, plan, item, true), opener(profile, item, open)) : stateCell(cell, plan, item, false),
     file.panel);
   if (!open) return [row];
+  if (inChanges) return [row, details(item, !!file.panel, stillDetailsLine(profile, item, included, plan, cell.stillChange!))];
   return [row, details(item, !!file.panel, description, stillLine(profile, item, included, plan) ?? (included ? ownToolsList(profile, item, changed) : 'Tick it to choose its tools.'))];
 }
 
@@ -512,7 +518,8 @@ function withBrought(profile: Profile, rows: PluginLive[]): { item: PluginLive; 
  */
 function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?: HTMLElement; panel: HTMLElement | null; comps?: Map<string, HTMLElement> }, beneath = false, heading?: string, showKindWord = false, changed = false, told?: string): HTMLElement[] {
   const inChanges = heading !== undefined, included = profile.items.includes(item.id), description = pluginDescription(item);
-  const cell = rowStateCell(profile, item, plan, heading, told), { stillChange, stillTitle } = cell, open = !inChanges && toolsOpen === toolsKey(profile, item.id);
+  const cell = rowStateCell(profile, item, plan, heading, told), { stillChange, stillTitle } = cell;
+  const hasOpener = !inChanges || !!stillChange, open = hasOpener && toolsOpen === toolsKey(profile, item.id);
   const holds = new Set(plan.plugs.find(turn => turn.id === item.id)?.held.map(each => each.tool)), off = plan.off;
   const inHeader = (copy: PluginCopy) => !!off && off.copy.tool === copy.tool && off.item.plugin === item.plugin && off.item.marketName === item.marketName;
   const way = (copy: PluginCopy) => (!holds.has(copy.tool) ? 'link' : inHeader(copy) ? 'header' : 'press');
@@ -522,8 +529,10 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
   const copies = stillTitle || (!inChanges && observed) ? item.copies.filter(copy => copy.way !== 'stays') : item.copies;
   const notesOf = (list: PluginCopy[]) => list.flatMap(copy => copyNote(profile, item, copy, way(copy), changed) ?? []);
   const whole = stillChange ? null : wholeNote(profile, item, file.comps);
-  const atRest = inChanges ? [...whole ? [whole] : [], ...notesOf(copies)] : notesOf(copies.filter(pressed));
-  const behind = open ? [...whole && !(observed && comesWith(profile, item)) ? [whole] : [], ...notesOf(copies.filter(copy => !pressed(copy)))] : [];
+  // Contextual Still loads rows in Changes withhold off-plugin recovery links for copies that block no requested action.
+  const changesCopies = cell.change?.context ? copies.filter(copy => copy.way !== 'plugin-off' || holds.has(copy.tool)) : copies;
+  const atRest = inChanges ? [...whole ? [whole] : [], ...notesOf(changesCopies)] : notesOf(copies.filter(pressed));
+  const behind = !inChanges && open ? [...whole && !(observed && comesWith(profile, item)) ? [whole] : [], ...notesOf(copies.filter(copy => !pressed(copy)))] : [];
   const kept = !included ? item.copies.map(copy => (copy.way === 'switch' ? copilotKeptOnBy(profile, item, copy) : undefined)).find(Boolean) : undefined;
   const except = kept ? `, except Copilot CLI (same name as ${kept.by === 'plugin' ? `${kept.plugin}’s` : 'yours'})`
     : comesWith(profile, item) ? ', except Claude Code, where it comes on with its plugin' : '';
@@ -537,9 +546,11 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
         nameTitle(item.name, description || item.name, file.mark, showKindWord ? kindWords[item.kind].one : undefined),
         pluginTag(item.plugin, `From the plugin ${item.plugin}, in the marketplace ${item.marketName}`), inChanges ? descLine(description) : null),
       atRest.length ? h('span.pf-notes', {}, atRest) : null),
-    inChanges ? stateCell(cell, plan, item, false) : h('span.pf-tail', { role: 'cell' }, stateCell(cell, plan, item, true), opener(profile, item, open)),
+    hasOpener ? h('span.pf-tail', { role: 'cell' }, stateCell(cell, plan, item, true), opener(profile, item, open)) : stateCell(cell, plan, item, false),
     file.panel);
-  return !open ? [row] : [row, details(item, !!file.panel, description, observed ?? `Its tools follow ${item.plugin}.`, behind.length ? h('span.pf-notes', {}, behind) : null)];
+  if (!open) return [row];
+  if (inChanges) return [row, details(item, !!file.panel, stillDetailsLine(profile, item, included, plan, stillChange!))];
+  return [row, details(item, !!file.panel, description, observed ?? `Its tools follow ${item.plugin}.`, behind.length ? h('span.pf-notes', {}, behind) : null)];
 }
 
 /**
@@ -553,11 +564,11 @@ function pluginRow(profile: Profile, item: PluginLive, plan: Plan, file: { mark?
 interface Plan { canSwitch: boolean; plugs: PluginTurn[]; changes: ReturnType<typeof listedChanges>; retools: Map<string, ExceptSwitched>; whole: InstalledPlugin[]; said: string; off?: ReturnType<typeof heldWords>['off']; offs: ReturnType<typeof heldWords>['offs']; isInUse: boolean; loading: Map<string, StillLoads> }
 const planOf = (profile: Profile, all: LiveItem[], plugged: PluginLive[]): Plan => {
   const turns = switchPlan(profile, all), plugs = pluginPlan(profile, plugged), whole = wholeTurns(profile, plugged), retooled = retools(toolsChanged(turns));
-  const changes = listedChanges(profile, all, plugged, turns, plugs);
+  const changes = listedChanges(profile, all, plugged, turns, plugs, whole);
   const said = switchSaid(profile, all, plugged, turns, plugs, whole, changes);
   const held = said ? undefined : heldWords(plugs, plugged);
   return { canSwitch: switchable(profile, all, plugged), plugs, changes, retools: new Map(retooled.map(each => [each.id, each])), whole, said, off: held?.off, offs: held?.offs ?? [], isInUse: inUse([profile], all, plugged).length > 0,
-    loading: leftLoading(profile, all, plugged, plugs) };
+    loading: changes.stillMap };
 };
 
 /** A head's jumps (`Jump to:`, the Library's words): to each kind shown and to Found where it shows (`found`), with how many. */
@@ -630,16 +641,23 @@ function table(profile: Profile, list: LiveItem[], plugged: PluginLive[], plan: 
   const dupNames = new Set(visible.map(item => item.name).filter((name, at, names) => names.indexOf(name) !== at));
   const render = (item: LiveItem | PluginLive, heading: string, dup = dupNames.has(item.name)) =>
     ('copies' in item ? pluginRow(profile, item, plan, forItem(item.id), false, heading, dup, changed) : itemRow(profile, item, plan, forItem(item.id), heading, dup, changed));
+  const byRetoolOrder = (first: LiveItem | PluginLive, second: LiveItem | PluginLive) =>
+    ALL_KINDS.indexOf(first.kind) - ALL_KINDS.indexOf(second.kind)
+    || first.name.toLowerCase().localeCompare(second.name.toLowerCase())
+    || first.id.localeCompare(second.id);
   const group = (key: ChangeGroup) => {
     const listed = pinned[key].flatMap(id => (byId.has(id) ? [byId.get(id)!] : [])), changing = listed.filter(item => plan.changes.byId.has(item.id));
-    const shown = [...changing, ...listed.filter(item => !changing.includes(item))];
+    const stale = listed.filter(item => !changing.includes(item));
+    const shown = key === 'retooled' ? [...changing.sort(byRetoolOrder), ...stale.sort(byRetoolOrder)] : [...changing, ...stale];
     if (!shown.length) return [];
     const heading = changeHead(key, shown.map(item => item.id), plan.retools), count = changing.length;
-    // Where every Still loads row shown still loads (none held as No change) in one place, the rows are blank and its head says it
-    // once, with where they go off where they share that too (sharedOffIn).
-    const cells = key === 'still' && changing.length === shown.length ? new Set(shown.map(item => rowStateCell(profile, item, plan, heading).said)) : undefined;
+    // Where every Still loads row shown still loads (none held as No change) in one place with the same off tools, the rows are blank
+    // and its head says it once, with where they go off where they share that too (sharedOffIn).
+    const stills = key === 'still' && changing.length === shown.length ? shown.map(item => plan.changes.stillMap.get(item.id)!) : undefined;
+    const sameOff = !!stills && stills.every(each => each.offIn === stills[0]?.offIn);
+    const cells = sameOff ? new Set(shown.map(item => rowStateCell(profile, item, plan, heading).said)) : undefined;
     const cell = cells?.size === 1 ? [...cells][0]! : '';
-    const place = cell && (sharedOffIn(shown.map(item => plan.changes.stillMap.get(item.id)!)) || cell);
+    const place = cell && (sharedOffIn(stills!) || cell);
     const fold = key === 'retooled', open = !fold || retoolsOpen || !!find;
     const title = fold
       ? h('button.pf-change-fold', { type: 'button', id: 'pf-change-title-retooled', 'aria-expanded': String(open), 'aria-controls': open ? 'pf-change-rows-retooled' : undefined,
@@ -983,14 +1001,21 @@ function foundFold(entries: readonly FoundRowEntry[], allCount: number, isOpen: 
  * and still load where all share that: sharedOffIn; the tools they leave, and that they stay on in others where each does); the
  * `(?)` (`mark`) kept with the last.
  */
-function countLinks(profile: Profile, plan: Plan, changed: boolean, groups: ReturnType<typeof changeGroups>, mark: HTMLElement | null) {
+function countLinks(profile: Profile, plan: Plan, changed: boolean, groups: ReturnType<typeof changeGroups>, mark: HTMLElement | null, action?: string) {
   const verb = changed ? 'Applying' : 'Switching', offIn = sharedOffIn(plan.changes.still.map(change => plan.changes.stillMap.get(change.id)!));
+  const hasContext = plan.changes.still.some(change => change.context), hasActed = plan.changes.still.some(change => !change.context);
   const live = new Map(items().map(item => [item.id, item]));
   const staysOn = plan.changes.retooled.every(({ id }) => !!live.get(id)?.managed?.some(tool => !plan.retools.get(id)!.nowExcept.includes(tool)));
   const hover = (key: ChangeGroup, head: string, count: number) => {
     const one = count === 1, these = one ? 'this one' : `these ${count}`;
-    if (key === 'still') return offIn ? `${verb} turns ${one ? 'this one' : 'these'} ${offIn}.` : one ? `${verb} turns this one off where Central Knot writes it; it still loads in the tools named beside it.`
-      : `${verb} turns these off where Central Knot writes them; each still loads in the tools named beside it.`;
+    if (key === 'still') {
+      if (offIn) return `${verb} turns ${one ? 'this one' : 'these'} ${offIn}.`;
+      if (hasContext) return hasActed
+        ? `Left out of ${profile.name}, but still load after ${verb.toLowerCase()}; open a row to see which tools turn it off.`
+        : `Left out of ${profile.name}, but still ${one ? 'loads' : 'load'} after ${verb.toLowerCase()}.`;
+      return one ? `${verb} turns this one off where Central Knot writes it; it still loads in the tools named beside it.`
+        : `${verb} turns these off where Central Knot writes them; each still loads in the tools named beside it.`;
+    }
     if (key !== 'retooled') return undefined;
     return head === 'Changes tools' ? `${verb} changes the tools ${these} ${one ? 'is' : 'are'} in; ${one ? 'its row says' : 'each row says'} where.`
       : `${verb} takes ${these} ${head.charAt(0).toLowerCase()}${head.slice(1)}${staysOn ? `; ${one ? 'it stays' : 'they stay'} on in your other tools` : ''}.`;
@@ -998,8 +1023,8 @@ function countLinks(profile: Profile, plan: Plan, changed: boolean, groups: Retu
   const links = groups.map(({ key, head, count }) => h('button.section-jump-link', { type: 'button', id: `profile-count-${key}`, title: hover(key, head, count),
     onclick: () => jumpToGroup(profile, plan, changed, key) }, `${head} ${count}`));
   const last = links.pop()!;
-  return h('p', { id: 'profile-preview', role: 'group', 'aria-label': `What ${changed ? 'applying' : 'switching'} changes` },
-    ...links.flatMap(link => [link, ' · ']), mark ? h('span.pf-mark-keep', {}, last, mark) : last);
+  return h('p.pf-count-links', { id: 'profile-preview', role: 'group', 'aria-label': `What ${changed ? 'applying' : 'switching'} changes` },
+    action ? h('span.pf-preview-action', {}, action) : null, ...links, mark ? h('span.pf-mark-keep', {}, last, mark) : last);
 }
 
 /**
@@ -1036,7 +1061,7 @@ function profileDetail(profile: Profile) {
   if (previewMark && previewCard) previewMark.replaceChildren(previewMark.querySelector('.info-mark')!);
   const counts = !way?.why && !plan.isInUse && !!plan.said && plan.canSwitch ? changeGroups(plan.changes) : [];
   const previewSplit = previewMark ? previewText.match(/^(.*?)(\S+)$/s) : null;
-  const previewNode = counts.length ? countLinks(profile, plan, changed, counts, previewMark)
+  const previewNode = counts.length ? countLinks(profile, plan, changed, counts, previewMark, preview.action)
     : plan.isInUse && previewText && plan.loading.size ? h('p', { id: 'profile-preview' },
       h('span.pf-mark-keep', {}, h('button.section-jump-link', { type: 'button', id: 'profile-count-still', title: 'Jump to the first item that still loads', onclick: () => jumpToStill(plan) }, previewText), previewMark))
     : previewText || previewMark ? h('p', { id: 'profile-preview' }, ...(previewSplit ? [previewSplit[1]!, h('span.pf-mark-keep', {}, previewSplit[2]!, previewMark)] : [previewText, previewMark])) : null;

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cssBlock } from './cssblock.ts';
-import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
+import { findById, findNode, installDom, makeElement, textOf, type FakeNode } from './domstub.ts';
 import type { HarnessId, MarketplaceView, PluginDetail, PluginsView } from '../src/types.ts';
 
 let renderedRoot: FakeNode | undefined;
@@ -35,7 +35,7 @@ const dom = installDom(new Proxy(api, { get: (target, name) => target[name as st
   byId: id => (renderedRoot ? findById(renderedRoot, id) : undefined),
 });
 
-const { setRenderer, state } = await import('../src/app.ts');
+const { keepingFocus, setRenderer, state } = await import('../src/app.ts');
 const { market, resetMarket } = await import('../src/pluginstate.ts');
 const { afterPluginPageDrawn, pluginPage } = await import('../src/pluginpage.ts');
 const { FROM_DIRECTORY, PREVIEW_ONLY, toolNow } = await import('../src/pluginstatus.ts');
@@ -1946,7 +1946,7 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   assert.match(cellCard(claudeSkillCell), /audit-kit is off in Claude Code/i);
   const gridCard = textOf(findById(page, 'plugin-grid-info-card'));
   assert.match(gridCard, /following audit-kit’s updates/);
-  assert.match(gridCard, /On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here\./);
+  assert.match(gridCard, /On or Off beside the plugin mark: on or off with the plugin in that tool\./);
   assert.match(gridCard, /–: hover or focus a dash for details\./);
   assert.equal(findById(page, 'plugin-skills-info-card'), undefined);
   assert.equal(findById(page, 'plugin-agents-info-card'), undefined);
@@ -2011,7 +2011,7 @@ test('Plugin page clarifies Your tools scope, Skills (?) installed/kept-off stat
   assert.equal(nCodexCell.attrs['data-tool-label'], 'Codex');
   assert.match(cellCard(nCodexCell), /Codex ignores a plugin’s agents/i);
   const nativeGridCard = textOf(findById(npage, 'plugin-grid-info-card'));
-  assert.match(nativeGridCard, /On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here\./);
+  assert.match(nativeGridCard, /On or Off beside the plugin mark: on or off with the plugin in that tool\./);
   assert.doesNotMatch(nativeGridCard, /unplaced item/, 'installed-only native view does not claim unplaced placement switches');
 
   // 4b. Open skill & agent previews include always-visible sticky title + × closeButton (with disjoint pfile-preview-/pfile-close- IDs) and [📄] document mark inside pfile-* trigger.
@@ -2794,7 +2794,7 @@ test('Last-list checks: a clash’s button sits on the clashing item row with co
   const isw = withSwitches(iv0, installedEntry, { on: true, except: ['copilot-cli'] });
   const installedPage = renderPage({ ...iv0, marketplaces: [isw] }, isw, 0);
   const gridCard = findById(installedPage, 'plugin-grid-info-card')!;
-  assert.match(textOf(gridCard), /On an installed item, a switch uses that tool’s own setting to turn it on or off\./);
+  assert.match(textOf(gridCard), /On an installed item with its own setting in that tool, a switch turns it on or off\./);
   assert.doesNotMatch(textOf(gridCard), /switch individual agents in the Library/);
   const claudeAgent = findById(installedPage, 'ppart-0-kit-own-agent-reviewer-claude-cli')!;
   assert.ok(claudeAgent, 'installed Claude Code agent renders live part switch');
@@ -3112,7 +3112,7 @@ test('Plugin page renders full-width sticky .plugin-grid, 3 looks, a clash’s b
     assert.ok(findById(head!, 'plugin-grid-info'), 'head carries Items (?) #plugin-grid-info');
     assert.equal(findById(page, 'plugin-skills-info'), undefined, 'no #plugin-skills-info');
     assert.equal(findById(page, 'plugin-agents-info'), undefined, 'no #plugin-agents-info');
-    assert.deepEqual(findAll(grid!, n => n.tag === 'h4').map(textOf), ['Skills (1)', 'Agents (1)', 'MCP servers (1)']);
+    assert.deepEqual((grid!.children as FakeNode[]).filter(el => hasClass(el, 'plugin-group')).map(el => textOf(findNode(el, n => n.tag === 'h4'))), ['Skills (1)', 'Agents (1)', 'MCP servers (1)']);
     assert.equal(findNode(grid!, n => n.className.includes('skill-switch-stuck')), undefined, 'zero .skill-switch-stuck');
     assert.equal(findById(grid!, 'pskill-0-rel-release-notes-copilot-cli'), undefined, 'off plugin skill renders quiet Off, not locked switch');
     const copSkill = findNode(findNode(grid!, n => n.attrs['data-key'] === 'skill:release-notes')!, n => n.attrs['data-tool'] === 'copilot-cli')!;
@@ -4297,9 +4297,9 @@ test('Update-waiting unified rows leave their waiting to Update waiting after th
     assert.equal(findNode(rnRow, el => el.className.split(/\s+/).includes('row-file-btn')), undefined, 'unified row has zero .row-file-btn controls');
     assert.equal(waitsTitle(rnRow), 'Claude Code (1.0.0) differs from the marketplace’s copy. An update is ready for its Library copy. Update above brings it to 2.0.0 in Claude Code and the Library.');
 
-    // Off update-waiting row keeps "Off" alone (omitting redundant "An update is ready"); its Update waiting names the Library alone.
+    // Off update-waiting row omits both redundant "An update is ready" and bare "Off" (tool columns show state); its Update waiting names the Library alone.
     const offRow = rowOf('off-waiting');
-    assert.equal(textOf(findNode(offRow, el => el.className.split(/\s+/).includes('plugin-part-note'))!), 'Off');
+    assert.equal(findNode(offRow, el => el.className.split(/\s+/).includes('plugin-part-note')), undefined);
     assert.equal(waitsTitle(offRow), 'An update is ready for its Library copy. Update above brings it to 2.0.0 in the Library.');
 
     // Whole-only plan (items.ready = false): the page's Update reads no items, so the line says only what waits, and Update waiting names Claude Code alone.
@@ -4617,7 +4617,7 @@ test('Plugin page renders muted Off cells without .skill-switch-active and updat
   assert.ok(cell.className.split(/\s+/).includes('item-cell-muted'), 'Off carries .item-cell-muted');
   assert.equal(cell.className.split(/\s+/).includes('skill-switch-active'), false, 'Off never carries .skill-switch-active');
   const card = textOf(findById(page, 'plugin-grid-info-card')!);
-  assert.match(card, /On or Off beside the plugin mark: on or off with a plugin in that tool; no switch of its own here\./);
+  assert.match(card, /On or Off beside the plugin mark: on or off with the plugin in that tool\./);
   assert.doesNotMatch(card, /–: hover a dash/);
 });
 
@@ -4941,7 +4941,7 @@ function linkLibrary(key = 'release-notes') {
     plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] } }];
 }
 const BOX_LINE = 'In Claude Code, Copilot CLI, and Codex, boxes install or turn the whole plugin on or off. In Pi, OpenCode, and Antigravity, boxes put its items in or take them out.';
-const WHOLE_HERE = 'These tools take a whole plugin: its box installs it or turns it on or off; an item’s switch acts on that item alone.';
+const WHOLE_HERE = 'These tools take a whole plugin: its box installs it or turns it on or off.';
 const ITEMS_GROUP = 'Puts its skills, agents and MCP servers in or takes them out.';
 
 test('the plugin row leads with the plugin: its switch, name, bare version (its author on hover), category and Its items in the Library on its first line, its description, then what is behind with Update; no header above it', () => {
@@ -5541,7 +5541,7 @@ test('a waiting Library line says what the page’s Update does to it, only wher
     'brand-new': 'New in the plugin: Update brings it in',
     'old-one': 'No longer in the plugin: Update turns it off',
     'gone-here': 'Deleted here: Update or a tick brings it back',
-    'off-waiting': 'Off',
+    'off-waiting': undefined,
     'release-notes': undefined,
   });
   // Nothing reads its items (a home that can't be written): each says only what waits.
@@ -5549,7 +5549,7 @@ test('a waiting Library line says what the page’s Update does to it, only wher
     'brand-new': 'New in the plugin',
     'old-one': 'No longer in the plugin',
     'gone-here': 'Deleted here: tick to bring it back',
-    'off-waiting': 'An update is ready · Off',
+    'off-waiting': 'An update is ready',
     'release-notes': 'An update is ready',
   });
 });
@@ -6036,4 +6036,583 @@ test('descriptions by width, focus rings, and key divider: compact 1-line clamp,
   assert.doesNotMatch(markRule, /cursor:\s*default/, 'interactive cell mark inherits pointer cursor from .info-mark');
   assert.match(css, /\.plugin-file-toggle:focus-visible\s*\{[^}]*outline-offset:\s*2px/, 'file-toggle focus ring stays clear of row text');
   assert.match(css, /\.plugin-head-key\s*\{[^}]*border-left:/, 'grid key beside jump links is separated by a subtle hairline');
+});
+
+test('W23 sticky header: .plugin-columns nests as trailing child of last grid (or article when no grid), openOutcomesFor clears sticky head, and narrow Jump bar tightens at 760-920px', () => {
+  // 1. Plugin with item grid + following Commands/Hooks/What works where/Readme: .plugin-columns is the trailing child of contents.grid.
+  const tools = SIX_TOOLS;
+  setup(tools);
+  const hook = { declaredIn: '/markets/team/plugins/rel/hooks/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo start' } };
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{
+      name: 'rel', version: '1.0.0', description: 'Release helper.', folder: 'plugins/rel',
+      components: { skills: 1, commands: 1, agents: 0, hooks: true, mcp: 0, mcpRootVariable: false, bin: false, hooksIn: ['claude-cli'], startHooksIn: ['claude-cli'], promptHooksIn: [], sessionTextHooks: ['claude-cli'] },
+    }],
+    states: { rel: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+  };
+  market.details.set('/markets/team\u0000rel', {
+    reading: false,
+    value: {
+      skills: [{ name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' }],
+      commands: [{ name: 'cut', description: 'Cut.', text: '# Cut', path: 'commands/cut.md' }],
+      agents: [], instructions: [], onlyInstructions: false, hooks: [hook], hooksByTool: { 'claude-cli': [hook] },
+      mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true, readme: '# Rel\n\nBody.',
+    } as unknown as PluginDetail,
+  });
+  const base = baseView(tools, entry), sw = withSwitches(base, entry, { on: true, except: [] });
+  const page = renderPage({ ...base, marketplaces: [sw] }, sw);
+  const grids = findAll(page, el => hasClass(el, 'plugin-grid'));
+  assert.equal(grids.length, 1);
+  const lastGrid = grids.at(-1)!;
+  const cols = findNode(page, el => hasClass(el, 'plugin-columns'))!;
+  assert.equal(lastGrid.children.at(-1), cols, '.plugin-columns is trailing child of last rendered .plugin-grid');
+  assert.equal(page.children.includes(cols), false, '.plugin-columns is not a sibling of lastGrid');
+
+  // 2. Hooks-only plugin (ownGrid only, no item grid): .plugin-columns is trailing child of ownGrid.
+  setup(tools);
+  const hooksEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'hook-only', version: '1.0.0', description: 'Hooks only.', folder: 'plugins/hook-only' }],
+    states: { 'hook-only': {} },
+  };
+  market.details.set('/markets/team\u0000hook-only', {
+    reading: false,
+    value: { skills: [], commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [hook], hooksByTool: { 'claude-cli': [hook] }, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true } as unknown as PluginDetail,
+  });
+  const hb = baseView(tools, hooksEntry), hsw = withSwitches(hb, hooksEntry);
+  const hookPage = renderPage({ ...hb, marketplaces: [hsw] }, hsw);
+  const ownGrid = findNode(hookPage, el => hasClass(el, 'plugin-whole-grid'))!;
+  const hookCols = findNode(hookPage, el => hasClass(el, 'plugin-columns'))!;
+  assert.equal(ownGrid.children.at(-1), hookCols, '.plugin-columns nests inside ownGrid when there is no item grid');
+
+  // 3. Instructions-only plugin installed nowhere (no grid): .plugin-columns stays at article level.
+  setup(tools);
+  const insEntry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'notes', version: '1.0.0', description: 'Notes.', folder: 'plugins/notes', onlyInstructions: true }],
+    states: { notes: {} },
+  };
+  market.details.set('/markets/team\u0000notes', {
+    reading: false,
+    value: { skills: [], commands: [], agents: [], instructions: [{ name: 'CLAUDE.md', description: '', text: 'Hi.', path: 'CLAUDE.md' }], onlyInstructions: true, hooks: [], hooksByTool: {}, mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, offered: true } as unknown as PluginDetail,
+  });
+  const ib = baseView(tools, insEntry), isw = withSwitches(ib, insEntry);
+  const insPage = renderPage({ ...ib, marketplaces: [isw] }, isw);
+  assert.equal(findAll(insPage, el => hasClass(el, 'plugin-grid')).length, 0);
+  assert.ok(insPage.children.includes(findNode(insPage, el => hasClass(el, 'plugin-columns'))!), '.plugin-columns remains article-level when there is no grid');
+
+  // 4. openOutcomesFor subtracts sticky gridHeadHeight + 8 from scrollTop.
+  const scroller = makeElement('div');
+  scroller.className = 'scroll';
+  scroller.rect = { top: 40, bottom: 560, height: 520 };
+  scroller.scrollTop = 100;
+  scroller.append(page);
+  const head = findNode(lastGrid, el => hasClass(el, 'plugin-grid-head'))!;
+  head.rect = { top: 40, bottom: 96, height: 56 };
+  const origGridQ = lastGrid.querySelector.bind(lastGrid);
+  lastGrid.querySelector = (sel: string) => (sel === ':scope > .plugin-grid-head' ? head : origGridQ(sel));
+  const origDocQ = document.querySelector;
+  const origGCS = globalThis.getComputedStyle;
+  const details = findById(page, 'plugin-outcomes')!;
+  const outcomeRow = findNode(details, el => hasClass(el, 'plugin-outcome-row') && (el.attrs['data-outcome-tools'] ?? '').includes('codex-cli'))!;
+  details.rect = { top: 300, bottom: 420, height: 120 };
+  outcomeRow.rect = { top: 340, bottom: 380, height: 40 };
+  renderedRoot = page;
+  try {
+    (document as unknown as { querySelector: (s: string) => unknown }).querySelector = (sel: string) => (sel.includes('plugin-outcome-row') ? outcomeRow : origDocQ.call(document, sel));
+    (globalThis as unknown as { getComputedStyle: (el: FakeNode) => { position: string } }).getComputedStyle = (el: FakeNode) => ({ position: hasClass(el, 'plugin-grid-head') ? 'sticky' : 'static' });
+    findById(page, 'plimit-0-rel-codex-cli')!.onclick!({ detail: 0 });
+    // Second outcome row (`codex-cli`) anchors on `outcomeRow` (top 340), scroller top 40, sticky head 56, pad 8 -> 100 + 340 - 40 - 64 = 336.
+    assert.equal(scroller.scrollTop, 336, 'openOutcomesFor clears sticky .plugin-grid-head height + 8px on a later outcome row');
+    // First outcome row (`copilot-cli`) anchors on `details` (top 300) -> 100 + 300 - 40 - 64 = 296.
+    const firstRow = findNode(details, el => hasClass(el, 'plugin-outcome-row') && (el.attrs['data-outcome-tools'] ?? '').includes('copilot-cli'))!;
+    const origDetailsQ = details.querySelector.bind(details);
+    details.querySelector = (sel: string) => (sel === '.plugin-outcome-row' ? firstRow : origDetailsQ(sel));
+    scroller.scrollTop = 100;
+    (document as unknown as { querySelector: (s: string) => unknown }).querySelector = (sel: string) => (sel.includes('plugin-outcome-row') ? firstRow : origDocQ.call(document, sel));
+    findById(page, 'plimit-0-rel-copilot-cli')!.onclick!({ detail: 0 });
+    assert.equal(scroller.scrollTop, 296, 'openOutcomesFor clears sticky .plugin-grid-head height + 8px on the first outcome row');
+  } finally {
+    (document as unknown as { querySelector: typeof origDocQ }).querySelector = origDocQ;
+    (globalThis as unknown as { getComputedStyle: typeof origGCS }).getComputedStyle = origGCS;
+  }
+
+  // 5. Narrow 6-column Jump bar CSS rules scoped to @container plugin (760px <= width < 920px), with centered dot and hidden first-child dot.
+  const narrowJump = cssBlock('@container plugin (760px <= width < 920px)', '.plugin-jump-link');
+  assert.match(narrowJump, /\.plugin-grid\[data-cols="6"\]\s*>\s*\.plugin-grid-head[\s\S]*column-gap:\s*4px/);
+  assert.match(narrowJump, /\.plugin-grid\[data-cols="6"\]\s+\.plugin-head-lead[\s\S]*column-gap:\s*4px/);
+  assert.match(narrowJump, /\.plugin-grid\[data-cols="6"\]\s+\.plugin-head-lead\s+\.plugin-jumps-in\s*\{[^}]*margin-left:\s*-8px/);
+  assert.match(narrowJump, /\.plugin-grid\[data-cols="6"\]\s+\.plugin-head-lead\s+\.plugin-jump-link\s*\{[^}]*margin-left:\s*8px/);
+  assert.match(narrowJump, /\.plugin-grid\[data-cols="6"\]\s+\.plugin-head-lead\s+\.plugin-jump-link::before\s*\{[^}]*left:\s*-5\.5px/);
+  assert.match(narrowJump, /\.plugin-grid\[data-cols="6"\]\s+\.plugin-head-lead\s+\.plugin-jump-link:first-child::before\s*\{[^}]*(?:visibility:\s*hidden|content:\s*none)/);
+});
+
+test('W23 Take apart on the Plugin page: eligible switch, ineligible guards, async preflight, Escape/Cancel focus, commit header result + Undo, drift reopen, and focus preservation', async () => {
+  const { loadPlugins, market: m } = await import('../src/pluginstate.ts');
+  const { pluginsResult } = await import('../src/pluginspage.ts');
+  const tools = SIX_TOOLS;
+  setup(tools);
+  state.page = 'plugins';
+  state.visit = 1;
+  const hook = { declaredIn: '/markets/team/plugins/rel/hooks/hooks.json', event: 'SessionStart', at: 0, launch: { shell: 'echo hi' } };
+  const makeDetail = (extraHooks = 0): PluginDetail => ({
+    skills: [
+      { name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' },
+      { name: 'changelog-check', description: 'Checks.', text: '# Checks', path: 'skills/changelog-check' },
+    ],
+    commands: [{ name: 'cut', description: 'Cut.', text: '# Cut', path: 'commands/cut.md' }],
+    agents: [{ name: 'release-reviewer', description: 'Reviews.', text: '# Review', path: 'agents/release-reviewer.md' }],
+    instructions: [], onlyInstructions: false,
+    hooks: [hook, ...Array.from({ length: extraHooks }, (_, i) => ({ ...hook, at: i + 1 }))],
+    hooksByTool: { 'claude-cli': [hook] },
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+    offeredItems: [
+      { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
+      { kind: 'skill', path: 'skills/changelog-check', key: 'changelog-check', name: 'changelog-check' },
+      { kind: 'agent', path: 'agents/release-reviewer.md', key: 'release-reviewer', name: 'release-reviewer' },
+    ],
+    installed: {
+      'claude-cli': {
+        version: '1.0.0',
+        skills: [
+          { name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' },
+          { name: 'changelog-check', description: 'Checks.', text: '# Checks', path: 'skills/changelog-check' },
+        ],
+        commands: [{ name: 'cut', description: 'Cut.', text: '# Cut', path: 'commands/cut.md' }],
+        agents: [{ name: 'release-reviewer', description: 'Reviews.', text: '# Review', path: 'agents/release-reviewer.md' }],
+        instructions: [],
+        hooks: [hook, ...Array.from({ length: extraHooks }, (_, i) => ({ ...hook, at: i + 1 }))],
+      },
+    },
+  } as unknown as PluginDetail);
+
+  const makeEntry = (installedClaude = true): MarketplaceView => ({
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'rel', version: '1.0.0', description: 'Release.', folder: 'plugins/rel' }],
+    states: { rel: installedClaude ? { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } : {} },
+  });
+  const makeHome = (installedClaude = true, readId = 1, standaloneNotes = false) => ({
+    ...baseHome(tools),
+    readId,
+    skills: {
+      tools, notices: [], library: {}, gate: { state: 'open' },
+      items: standaloneNotes ? [{ key: 'release-notes', name: 'release-notes', copies: { 'claude-cli': { hash: 'h', at: 1 } }, paths: { 'claude-cli': '/tmp/h/.claude/skills/release-notes' }, cannot: {} }] : [],
+    },
+    pluginItems: installedClaude ? [{
+      tool: 'claude-cli', plugin: 'rel', marketName: 'team', source: '/markets/team', version: '1.0.0', listed: true,
+      items: [
+        { kind: 'skill', name: 'release-notes', path: 'skills/release-notes', description: '' },
+        { kind: 'skill', name: 'changelog-check', path: 'skills/changelog-check', description: '' },
+        { kind: 'agent', name: 'release-reviewer', keyName: 'release-reviewer', description: '' },
+      ],
+      hooks: [hook],
+    }] : [],
+  });
+
+  let curDetail = makeDetail();
+  let curHome = makeHome(true, 1);
+  let curEntry = makeEntry(true);
+  let curView: PluginsView;
+  const refreshView = () => {
+    const b = baseView(tools, curEntry), sw = withSwitches(b, curEntry, { on: true, except: tools.slice(1) });
+    curEntry = sw;
+    curView = { ...b, marketplaces: [sw] };
+  };
+  refreshView();
+
+  const detailCalls: unknown[][] = [];
+  const turnCalls: unknown[][] = [];
+  const undoCalls: unknown[][] = [];
+  let resolveLook: ((h: unknown) => void) | undefined;
+  let resolveDetail: ((d: unknown) => void) | undefined;
+  let nextTurnChanged = false;
+
+  api.plugins = async () => curView;
+  api.pluginDetail = async (...args: unknown[]) => {
+    detailCalls.push(args);
+    if (resolveDetail) return new Promise(r => { const prev = resolveDetail!; resolveDetail = undefined; prev(r); });
+    return curDetail;
+  };
+  api.look = async () => {
+    if (resolveLook) return new Promise(r => { const prev = resolveLook!; resolveLook = undefined; prev(r); });
+    return curHome;
+  };
+  api.refresh = async () => curHome;
+  api.turnPlugin = async (...args: unknown[]) => {
+    turnCalls.push(args);
+    if (nextTurnChanged) {
+      nextTurnChanged = false;
+      curDetail = makeDetail(1);
+      return { changed: true, done: [] };
+    }
+    curHome = makeHome(false, curHome.readId + 1);
+    curEntry = makeEntry(false);
+    refreshView();
+    return {
+      done: [
+        { source: '/markets/team', marketName: 'team', plugin: 'rel', tool: 'claude-cli', action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Uninstalled.', runs: [], changed: true } },
+        { source: '/markets/team', marketName: 'team', plugin: 'rel', tool: 'claude-cli', action: 'install-items', part: { kind: 'skill', name: 'changelog-check' }, report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true } },
+      ],
+      before: { id: 'id-rel', source: '/markets/team', marketName: 'team', plugin: 'rel', on: true, except: tools.slice(1) },
+      back: [{ source: '/markets/team', marketName: 'team', plugin: 'rel', tool: 'claude-cli', action: 'install' }],
+    };
+  };
+  api.undoPluginTurn = async (...args: unknown[]) => {
+    undoCalls.push(args);
+    curHome = makeHome(true, curHome.readId + 1);
+    curEntry = makeEntry(true);
+    refreshView();
+    return { done: [{ source: '/markets/team', marketName: 'team', plugin: 'rel', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true } }] };
+  };
+
+  const origCSS = globalThis.CSS;
+  (globalThis as unknown as { CSS: { escape: (s: string) => string } }).CSS = { escape: (s: string) => s };
+  const redraw = () => {
+    const view = m.view ?? curView;
+    const entry = view.marketplaces[0]!;
+    const page = renderPage(view, entry);
+    const header = makeElement('div');
+    header.id = 'header';
+    header.append(...(pluginsResult() as unknown as FakeNode[]));
+    const wrap = makeElement('div');
+    wrap.append(header, page);
+    renderedRoot = wrap;
+    return page;
+  };
+  setRenderer(() => { keepingFocus(() => { redraw(); }); });
+
+  try {
+    state.home = curHome as unknown as typeof state.home;
+    m.nav = { source: '/markets/team', tab: 'plugins', plugin: 'rel', find: '' };
+    await loadPlugins(false, curHome.readId);
+    m.details.set('/markets/team\u0000rel', { reading: false, value: curDetail });
+    const page = redraw();
+
+    // 1. Eligible Claude Code skill renders live On switch (ptakeapart-...), WHOLE_HERE describes boxes, Key includes Take apart line.
+    const swEl = findById(page, 'ptakeapart-0-rel-release-notes-claude-cli');
+    assert.ok(swEl, 'eligible Claude Code skill renders Take apart switch');
+    assert.equal(swEl!.attrs.role, 'switch');
+    assert.equal(swEl!.attrs['aria-checked'], 'true');
+    assert.match(swEl!.attrs['aria-label'] ?? '', /release-notes in Claude Code: on\..*Take apart/i);
+    const wholeGroup = findAll(page, el => hasClass(el, 'plugin-head-group'))[0]!;
+    assert.doesNotMatch(wholeGroup.attrs.title ?? '', /acts on that item alone/, 'WHOLE_HERE describes boxes, leaving item controls to Key');
+    assert.ok(cardLines(page, 'plugin-grid-info').includes('On some Claude Code skills, switching off opens Take apart so you can review what will change.'));
+
+    // 1b. Background home refresh incrementing readId while staying on the Plugin page keeps Take apart available when market.read.state === 'ready', while reading suppresses it.
+    curHome = { ...curHome, readId: curHome.readId + 1 };
+    state.home = curHome as unknown as typeof state.home;
+    assert.ok(findById(redraw(), 'ptakeapart-0-rel-release-notes-claude-cli'), 'Take apart stays available across background readId bump while market.read.state === ready');
+    m.read.state = 'reading';
+    assert.equal(findById(redraw(), 'ptakeapart-0-rel-release-notes-claude-cli'), undefined, 'Take apart suppresses while marketplaces are re-reading');
+    m.read.state = 'ready';
+
+    // 2. Standalone target suppresses Take apart -> falls back to quiet On with "No switch for a single skill here".
+    state.home = makeHome(true, curHome.readId, true) as unknown as typeof state.home;
+    const standalonePage = redraw();
+    assert.equal(findById(standalonePage, 'ptakeapart-0-rel-release-notes-claude-cli'), undefined);
+    assert.match(cellCard(rowCellOf(standalonePage, 'skill:release-notes', 'claude-cli')), /No switch for a single skill here/);
+    state.home = curHome as unknown as typeof state.home;
+
+    // 3. Click switch -> opens stacked .uninstall-ask.take-apart-ask inside the skill row, switch stays On, comparing state disables Confirm.
+    let finishLook!: (v: unknown) => void;
+    let finishDetail!: (v: unknown) => void;
+    resolveLook = r => { finishLook = r as (v: unknown) => void; };
+    resolveDetail = r => { finishDetail = r as (v: unknown) => void; };
+    const readyPage = redraw();
+    findById(readyPage, 'ptakeapart-0-rel-release-notes-claude-cli')!.click();
+    const comparingPage = renderedRoot!;
+    const ask = findNode(comparingPage, el => hasClass(el, 'take-apart-ask'))!;
+    assert.ok(ask, 'Take apart question renders inside skill row while comparing (even while hasCurrentDetail is false)');
+    assert.equal(findById(comparingPage, 'ptakeapart-0-rel-release-notes-claude-cli')?.attrs['aria-checked'], 'true', 'switch stays On while question is open');
+    assert.match(textOf(ask), /Comparing Claude Code’s copy…/);
+    assert.equal(findById(comparingPage, 'ptakeapart-0-rel-release-notes-claude-cli-confirm')?.disabled, true, 'Confirm disabled while comparing');
+    assert.equal(document.activeElement?.id, 'ptakeapart-0-rel-release-notes-claude-cli-cancel', 'Cancel focused on open');
+
+    finishLook(curHome);
+    finishDetail(curDetail);
+    await new Promise(r => setTimeout(r, 15));
+    const readyAskPage = renderedRoot!;
+    assert.equal(findById(readyAskPage, 'ptakeapart-0-rel-release-notes-claude-cli-confirm')?.disabled, false, 'Confirm enabled once preflight finishes');
+    assert.match(textOf(findNode(readyAskPage, el => hasClass(el, 'take-apart-ask'))!), /Claude Code loads rel whole/);
+
+    // 4. Cancel and Escape return focus to switch (or file toggle when eligibility disappeared) without calling turnPlugin.
+    findById(readyAskPage, 'ptakeapart-0-rel-release-notes-claude-cli-cancel')!.click();
+    assert.equal(findNode(renderedRoot!, el => hasClass(el, 'take-apart-ask')), undefined);
+    assert.equal(document.activeElement?.id, 'ptakeapart-0-rel-release-notes-claude-cli', 'Cancel returns focus to switch');
+    assert.equal(turnCalls.length, 0);
+
+    findById(renderedRoot!, 'ptakeapart-0-rel-release-notes-claude-cli')!.click();
+    await new Promise(r => setTimeout(r, 15));
+    const escAsk = findNode(renderedRoot!, el => hasClass(el, 'take-apart-ask')) as FakeNode & { onkeydown?: (event: unknown) => void };
+    escAsk.onkeydown!({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
+    assert.equal(findNode(renderedRoot!, el => hasClass(el, 'take-apart-ask')), undefined);
+    assert.equal(document.activeElement?.id, 'ptakeapart-0-rel-release-notes-claude-cli', 'Escape returns focus to switch');
+
+    // 5. Drift refusal -> strictly local detail read (local=true, including cache-slot restart), reopens question with "Changed since this was read; nothing was written."
+    findById(renderedRoot!, 'ptakeapart-0-rel-release-notes-claude-cli')!.click();
+    await new Promise(r => setTimeout(r, 15));
+    nextTurnChanged = true;
+    detailCalls.length = 0;
+    const confirmBeforeDrift = findById(renderedRoot!, 'ptakeapart-0-rel-release-notes-claude-cli-confirm')!;
+    confirmBeforeDrift.focus();
+    confirmBeforeDrift.click();
+    await new Promise(r => setTimeout(r, 25));
+    const driftedAsk = findNode(renderedRoot!, el => hasClass(el, 'take-apart-ask'))!;
+    assert.ok(driftedAsk, 'drift reopens question in place');
+    assert.match(textOf(driftedAsk), /Changed since this was read; nothing was written\./);
+    assert.match(textOf(driftedAsk), /2 hooks and 1 command stop\./);
+    assert.ok(detailCalls.length > 0 && detailCalls.every(call => call[2] === true), 'drift reopen uses local-only detail reads');
+    // Deleting the detail cache slot during a drift reopen still restarts with local = true.
+    detailCalls.length = 0;
+    m.details.delete('/markets/team\u0000rel');
+    redraw();
+    await new Promise(r => setTimeout(r, 15));
+    assert.ok(detailCalls.length > 0 && detailCalls.every(call => call[2] === true), 'drift reopen cache-slot restart stays local-only');
+
+    // 6. Confirming refreshed question commits, shows header result + Undo, moves focus to #outcome-undo, and Undo restores + returns focus.
+    const confirmBtn = findById(renderedRoot!, 'ptakeapart-0-rel-release-notes-claude-cli-confirm')!;
+    confirmBtn.focus();
+    confirmBtn.click();
+    await new Promise(r => setTimeout(r, 30));
+    const afterCommit = renderedRoot!;
+    assert.equal(turnCalls.length, 2);
+    assert.match(textOf(findById(afterCommit, 'header')!), /rel taken apart in Claude Code: changelog-check placed; release-notes is off\./);
+    const undoBtn = findById(afterCommit, 'outcome-undo')!;
+    assert.ok(undoBtn, 'header result offers Undo button');
+    assert.equal(document.activeElement?.id, 'outcome-undo', 'focus transfers across Confirm unmount to #outcome-undo');
+
+    undoBtn.click();
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(undoCalls.length, 1);
+    assert.match(textOf(findById(renderedRoot!, 'header')!), /Undone: rel is installed in Claude Code again, whole\./);
+    assert.ok(['ptakeapart-0-rel-release-notes-claude-cli', 'outcome-dismiss'].includes(document.activeElement?.id ?? ''), 'Undo returns focus to restored switch or surviving result');
+
+    // 7. If user moves focus elsewhere while commit is running, commit does not steal focus back.
+    const otherBtn = findById(renderedRoot!, 'pfile-0-skills-changelog-check')!;
+    findById(renderedRoot!, 'ptakeapart-0-rel-release-notes-claude-cli')!.click();
+    await new Promise(r => setTimeout(r, 15));
+    const origTurn = api.turnPlugin!;
+    let finishTurn!: (v: unknown) => void;
+    api.turnPlugin = (...args: unknown[]) => new Promise(r => { finishTurn = async () => r(await origTurn(...args)); });
+    const confirm2 = findById(renderedRoot!, 'ptakeapart-0-rel-release-notes-claude-cli-confirm')!;
+    confirm2.focus();
+    confirm2.click();
+    otherBtn.focus();
+    await finishTurn(undefined);
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(document.activeElement?.id, 'pfile-0-skills-changelog-check', 'moving focus elsewhere during commit is respected');
+  } finally {
+    (globalThis as unknown as { CSS: typeof origCSS }).CSS = origCSS;
+    setRenderer(() => {});
+    delete api.plugins;
+    delete api.pluginDetail;
+    delete api.look;
+    delete api.refresh;
+    delete api.turnPlugin;
+    delete api.undoPluginTurn;
+    resetMarket();
+  }
+});
+
+test('W23 R1 item 1: Plugin-page Take apart binds strictly to the initiating file row when another installed copy shares its candidate key', async () => {
+  const { loadPlugins, market: m } = await import('../src/pluginstate.ts');
+  const tools = SIX_TOOLS;
+  setup(tools);
+  state.page = 'plugins';
+  state.visit = 11;
+  const detail: PluginDetail = {
+    skills: [
+      { name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' },
+      { name: 'changelog-check', description: 'Checks.', text: '# Checks', path: 'skills/changelog-check' },
+    ],
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+    offeredItems: [
+      { kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' },
+      { kind: 'skill', path: 'skills/changelog-check', key: 'changelog-check', name: 'changelog-check' },
+    ],
+    installed: {
+      'claude-cli': {
+        version: '1.0.0',
+        skills: [
+          { name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' },
+          { name: 'changelog-check', description: 'Checks.', text: '# Checks', path: 'skills/changelog-check' },
+        ],
+        commands: [], agents: [], instructions: [],
+      },
+      'copilot-cli': {
+        version: '0.9.0',
+        // Different casing path -> same candidate key `release-notes`, unoffered row `old-release` beside `release-notes`.
+        skills: [{ name: 'old-release', description: 'Old.', text: '# Old', path: 'skills/Release-Notes' }],
+        commands: [], agents: [], instructions: [],
+      },
+    },
+  } as unknown as PluginDetail;
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'rel', version: '1.0.0', description: 'Release.', folder: 'plugins/rel' }],
+    states: { rel: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' }, 'copilot-cli': { state: 'installed', version: '0.9.0', path: '/tmp/g' } } },
+  };
+  const home = {
+    ...baseHome(tools),
+    readId: 1,
+    pluginItems: [
+      {
+        tool: 'claude-cli', plugin: 'rel', marketName: 'team', source: '/markets/team', version: '1.0.0', listed: true,
+        items: [
+          { kind: 'skill', name: 'release-notes', path: 'skills/release-notes', description: '' },
+          { kind: 'skill', name: 'changelog-check', path: 'skills/changelog-check', description: '' },
+        ],
+      },
+      {
+        tool: 'copilot-cli', plugin: 'rel', marketName: 'team', source: '/markets/team', version: '0.9.0', listed: true,
+        items: [{ kind: 'skill', name: 'old-release', path: 'skills/Release-Notes', description: '' }],
+      },
+    ],
+  };
+  const b = baseView(tools, entry), sw = withSwitches(b, entry, { on: true, except: tools.slice(2) });
+  const view: PluginsView = { ...b, marketplaces: [sw] };
+  api.plugins = async () => view;
+  api.pluginDetail = async () => detail;
+  api.look = async () => home;
+  const redraw = () => { const page = renderPage(m.view ?? view, (m.view ?? view).marketplaces[0]!); renderedRoot = page; return page; };
+  setRenderer(() => { redraw(); });
+  try {
+    state.home = home as unknown as typeof state.home;
+    m.nav = { source: '/markets/team', tab: 'plugins', plugin: 'rel', find: '' };
+    await loadPlugins(false, 1);
+    m.details.set('/markets/team\u0000rel', { reading: false, value: detail });
+    const page = redraw();
+    const skillRows = findAll(page, el => el.tag === 'li' && !!findNode(el, c => (c.id ?? '').startsWith('pfile-0-skills-')));
+    assert.equal(skillRows.length, 3, 'renders release-notes, changelog-check, and unoffered Copilot old-release');
+    findById(page, 'ptakeapart-0-rel-release-notes-claude-cli')!.click();
+    await new Promise(r => setTimeout(r, 20));
+    const after = renderedRoot!;
+    const bands = findAll(after, el => hasClass(el, 'take-apart-ask'));
+    const cancels = findAll(after, el => el.id === 'ptakeapart-0-rel-release-notes-claude-cli-cancel');
+    const confirms = findAll(after, el => el.id === 'ptakeapart-0-rel-release-notes-claude-cli-confirm');
+    assert.equal(bands.length, 1, 'exactly one Take apart band renders (never duplicated on old-release row)');
+    assert.equal(cancels.length, 1, 'exactly one Cancel button renders');
+    assert.equal(confirms.length, 1, 'exactly one Confirm button renders');
+    assert.match(textOf(bands[0]!), /To turn release-notes off alone/);
+    assert.doesNotMatch(textOf(bands[0]!), /old-release/);
+  } finally {
+    setRenderer(() => {});
+    delete api.plugins; delete api.pluginDetail; delete api.look;
+    resetMarket();
+  }
+});
+
+test('W23 R1 item 3: Plugin-page Take apart scales linearly on a 200-skill plugin and matches 2-skill eligibility', async () => {
+  const { loadPlugins, market: m } = await import('../src/pluginstate.ts');
+  const { takeApartPlan } = await import('../src/pluginline.ts');
+  const { claudeTakeApartState } = await import('../src/pluginparts.ts');
+  const tools = SIX_TOOLS;
+  setup(tools);
+  state.page = 'plugins';
+  state.visit = 12;
+  const N = 200;
+  const skills = Array.from({ length: N }, (_, i) => ({ name: `skill-${i}`, description: `Skill ${i}.`, text: `# S${i}`, path: `skills/skill-${i}` }));
+  const detail: PluginDetail = {
+    skills, commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+    offeredItems: skills.map(s => ({ kind: 'skill' as const, path: s.path, key: s.name, name: s.name })),
+    installed: { 'claude-cli': { version: '1.0.0', skills, commands: [], agents: [], instructions: [] } },
+  } as unknown as PluginDetail;
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'big-kit', version: '1.0.0', description: 'Many skills.', folder: 'plugins/big-kit' }],
+    states: { 'big-kit': { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+  };
+  const home = {
+    ...baseHome(tools),
+    readId: 1,
+    skills: {
+      tools, notices: [], library: {}, gate: { state: 'open' },
+      // skill-0 has a standalone Claude copy -> must stay ineligible quiet On; skill-1..199 must be live Take apart switches.
+      items: [{ key: 'skill-0', name: 'skill-0', copies: { 'claude-cli': { hash: 'h0', at: 1 } }, paths: { 'claude-cli': '/tmp/h/.claude/skills/skill-0' }, cannot: {} }],
+    },
+    pluginItems: [{
+      tool: 'claude-cli' as const, plugin: 'big-kit', marketName: 'team', source: '/markets/team', version: '1.0.0', listed: true,
+      items: skills.map(s => ({ kind: 'skill' as const, name: s.name, path: s.path, description: '' })),
+    }],
+  };
+  const b = baseView(tools, entry), sw = withSwitches(b, entry, { on: true, except: tools.slice(1) });
+  const view: PluginsView = { ...b, marketplaces: [sw] };
+  api.plugins = async () => view;
+  try {
+    state.home = home as unknown as typeof state.home;
+    m.nav = { source: '/markets/team', tab: 'plugins', plugin: 'big-kit', find: '' };
+    await loadPlugins(false, 1);
+    m.details.set('/markets/team\u0000big-kit', { reading: false, value: detail });
+    const t0 = performance.now();
+    const page = renderPage(m.view ?? view, (m.view ?? view).marketplaces[0]!);
+    const elapsed = performance.now() - t0;
+    assert.equal(findById(page, 'ptakeapart-0-big-kit-skill-0-claude-cli'), undefined, 'standalone skill-0 stays ineligible');
+    assert.ok(findById(page, 'ptakeapart-0-big-kit-skill-1-claude-cli'), 'skill-1 renders Take apart switch');
+    assert.match(findById(page, 'ptakeapart-0-big-kit-skill-1-claude-cli')!.attrs['aria-label'] ?? '', /Off takes big-kit apart there so skill-1 can be off alone; turning it off opens the Take apart question\./);
+    assert.ok(findById(page, 'ptakeapart-0-big-kit-skill-199-claude-cli'), 'skill-199 renders Take apart switch');
+    assert.ok(elapsed < 200, `200-skill plugin draw should avoid cubic Take apart planning (took ${elapsed.toFixed(1)}ms)`);
+
+    // 2-skill fixture equivalence with takeApartPlan.
+    const twoSkills = skills.slice(0, 2);
+    const twoDetail: PluginDetail = {
+      ...detail, skills: twoSkills,
+      offeredItems: twoSkills.map(s => ({ kind: 'skill' as const, path: s.path, key: s.name, name: s.name })),
+      installed: { 'claude-cli': { version: '1.0.0', skills: twoSkills, commands: [], agents: [], instructions: [] } },
+    } as unknown as PluginDetail;
+    const twoInstall = { ...home.pluginItems[0]!, items: twoSkills.map(s => ({ kind: 'skill' as const, name: s.name, path: s.path, description: '' })) };
+    const twoHome = { ...home, skills: { tools, notices: [], library: {}, gate: { state: 'open' }, items: [] }, pluginItems: [twoInstall] };
+    state.home = twoHome as unknown as typeof state.home;
+    m.details.set('/markets/team\u0000big-kit', { reading: false, value: twoDetail });
+    const twoPage = renderPage(m.view ?? view, (m.view ?? view).marketplaces[0]!);
+    const sw0 = findById(twoPage, 'ptakeapart-0-big-kit-skill-0-claude-cli')!;
+    const plan0 = takeApartPlan({ kind: 'skill', name: 'skill-0', tool: 'claude-cli', install: twoInstall }, {
+      tool: 'claude-cli', kind: 'skill', plugin: 'big-kit', marketName: 'team', box: { ticked: true },
+      item: { key: 'skill-0', name: 'skill-0' }, uninstallOffered: true, ...claudeTakeApartState(twoHome as unknown as Parameters<typeof claudeTakeApartState>[0], 'big-kit', 'team', 'skill-0'),
+      detail: twoDetail, offeredItems: twoDetail.offeredItems,
+    });
+    assert.ok(plan0 && sw0, '2-skill fixture agrees with takeApartPlan');
+    assert.match(sw0.attrs['aria-label'] ?? '', /puts back skill-1 alone, so skill-0 can be off alone/);
+  } finally {
+    delete api.plugins;
+    resetMarket();
+  }
+});
+
+test('W23 R1 item 4: suppresses bare Off subtitle on unified rows with tool columns while retaining Off on cell-less fallback Its items rows', () => {
+  const tools = SIX_TOOLS;
+  setup(tools);
+  const entry: MarketplaceView = {
+    source: '/markets/team', origins: ['central-knot'], name: 'team', kind: 'folder', sourceLabel: 'Folder: team',
+    plugins: [{ name: 'rel', version: '1.0.0', description: 'Release.', folder: 'plugins/rel' }],
+    states: { rel: { 'claude-cli': { state: 'installed', version: '1.0.0', path: '/tmp/c' } } },
+    items: {
+      rel: {
+        onNames: {}, on: {}, of: { 'pi-cli': 1, 'opencode-cli': 1, 'antigravity-cli': 1 },
+        lines: [{ kind: 'skill', key: 'release-notes', name: 'release-notes', state: 'linked', on: false, except: [] }],
+      },
+    },
+  };
+  const detail: PluginDetail = {
+    skills: [{ name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' }],
+    commands: [], agents: [], instructions: [], onlyInstructions: false, hooks: [], hooksByTool: {},
+    mcpServers: [], mcpUsesPluginRoot: false, lspServers: [], bin: false, version: '1.0.0', offered: true,
+    offeredItems: [{ kind: 'skill', path: 'skills/release-notes', key: 'release-notes', name: 'release-notes' }],
+    installed: { 'claude-cli': { version: '1.0.0', skills: [{ name: 'release-notes', description: 'Notes.', text: '# Notes', path: 'skills/release-notes' }], commands: [], agents: [], instructions: [] } },
+  } as unknown as PluginDetail;
+  const b = baseView(tools, entry), sw = withSwitches(b, entry, { on: true, except: tools.slice(1) });
+  // 1. Unified grid row with tool columns: bare Off note is omitted.
+  market.details.set('/markets/team\u0000rel', { reading: false, value: detail });
+  const unifiedPage = renderPage({ ...b, marketplaces: [sw] }, sw);
+  const unifiedRow = findNode(unifiedPage, el => el.attrs['data-key'] === 'skill:release-notes')!;
+  assert.equal(findNode(unifiedRow, el => hasClass(el, 'plugin-part-note')), undefined, 'unified row with tool columns omits contradictory bare Off subtitle');
+
+  // 2. Cell-less fallback Its items row (detail still reading / unavailable, linked line on: false): keeps Off note.
+  market.details.clear();
+  market.previous.clear();
+  const fallbackPage = renderPage({ ...b, marketplaces: [sw] }, sw);
+  const fallbackRow = findNode(fallbackPage, el => el.attrs['data-key'] === 'skill:release-notes')!;
+  assert.equal(textOf(findNode(fallbackRow, el => hasClass(el, 'plugin-part-note'))!), 'Off', 'cell-less fallback Its items row retains Off subtitle');
 });

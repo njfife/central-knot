@@ -2032,9 +2032,10 @@ test('An MCP server and an agent of his that the plugin brings alike in Claude C
     await made('No reviewer', ['skill:keep', 'skill:triage', 'mcp:tracker', ...plugin]);
     await made('Bare', ['skill:keep', 'skill:triage']);
     // Bare ticks nothing of kit, so kit goes off in Claude Code: his server and agent, and kit's skill, server and agent.
-    const one = 'Switching turns 1 item off in Codex; still in Claude Code (through kit)';
-    assert.deepEqual([await preview('No tracker'), await preview('No reviewer'), await preview('Bare')], [one, one, 'Switching turns 5 items off. Turns 1 plugin off in Claude Code']);
-    assert.equal(await result(servers), '1 item turned off, not in Codex; still in Claude Code (through kit)');
+    // No tracker / No reviewer leave kit's triage unticked while kit stays on in Claude Code, so both count 2 still load before and after.
+    const two = 'Switching turns 1 item off where Central Knot writes it; 2 still load through a plugin, in Claude Code';
+    assert.deepEqual([await preview('No tracker'), await preview('No reviewer'), await preview('Bare')], [two, two, 'Switching turns 5 items off. Turns 1 plugin off in Claude Code']);
+    assert.equal(await result(servers), '1 item turned off where Central Knot writes it; 2 still load (tracker and triage in Claude Code)');
   } finally { await box.cleanup(); }
 });
 
@@ -2044,8 +2045,8 @@ test('A switch that turns the plugin’s server on in Claude Code, where its own
     const settings = join(box.home, '.claude/settings.json');
     await writeFile(settings, `${JSON.stringify({ ...JSON.parse((await text(box, '.claude/settings.json'))!), deniedMcpServers: [{ serverName: 'plugin:kit:tracker' }] }, null, 2)}\n`);
     const theirs = await made('Theirs', ['skill:keep', 'skill:triage', 'agent:reviewer', kitId('mcp', 'tracker'), kitId('agent', 'reviewer')]);
-    assert.equal(await preview('Theirs'), 'Switching turns 1 item on and 1 off');
-    assert.equal(await result(theirs), '1 item turned on and 1 turned off');
+    assert.equal(await preview('Theirs'), 'Switching turns 1 item on and 1 off; 1 still loads through a plugin, in Claude Code');
+    assert.equal(await result(theirs), '1 item turned on and 1 turned off; 1 still loads (triage in Claude Code)');
   } finally { await box.cleanup(); }
 });
 
@@ -4240,4 +4241,154 @@ test('leftLoading and stillLoadMap use prospective wording when kept.turnsOn is 
     ] };
   const placedPlan = [{ id: placed.id, on: ['pi-cli' as const], off: ['codex-cli' as const], held: [] }];
   assert.equal(stillLoadMap(profile('Empty', []), [], [placed], undefined, placedPlan).get(placed.id)?.text, 'triage comes on in Pi');
+});
+
+test('W23 unified Still loads: Changes, menu, settled banner and active header agree across acted and contextual residuals without inventing turns', () => {
+  const { live, plugs, focused, offKeys } = walkFocused();
+  const relInstall: InstalledPlugin = { tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', listed: true,
+    items: [{ kind: 'skill', name: 'release-check', description: '' }, { kind: 'skill', name: 'changelog-check', description: '' }, { kind: 'skill', name: 'release-notes', description: '' }] };
+  const relId = (name: string) => `plugin:skill:release-helper@team/${name}`;
+  const relPlugs: PluginLive[] = ['release-check', 'changelog-check', 'release-notes'].map(name => ({
+    id: relId(name), kind: 'skill', name, plugin: 'release-helper', marketName: 'team',
+    copies: [{ tool: 'claude-cli', on: true, way: 'whole', target: { kind: 'skill', name, tool: 'claude-cli', install: relInstall } }],
+  }));
+  const allPlugs = [...plugs, ...relPlugs];
+  const docAgentId = 'plugin:agent:doc-kit@team/sql-reviewer';
+  const focusedRel: Profile = { ...focused, items: [...focused.items, relId('release-check'), docAgentId] };
+  const listed = listedChanges(focusedRel, live, allPlugs);
+  assert.deepEqual([listed.on.length, listed.still.map(c => [c.id, !!c.context]), listed.off.length, listed.retooled.length], [
+    1,
+    [['agent:sql-reviewer', false], [relId('changelog-check'), true], [relId('release-notes'), true], [triageW, false]],
+    19, 1,
+  ]);
+  assert.deepEqual([listed.stillMap.get(triageW)?.offIn, listed.stillMap.get(relId('changelog-check'))?.offIn],
+    ['off in Codex; still in Claude Code (through issue-tracker)', '']);
+  const preview = switchPreview(focusedRel, live, allPlugs);
+  const expectedCard = 'Switching turns 1 item on and 19 off; 4 still load through a plugin, across Claude Code and Copilot CLI. 1 item out of Pi';
+  assert.deepEqual([preview.line, preview.menu, preview.card],
+    ['Turns on 1 · Still loads 4 · Turns off 19 · Out of Pi 1', 'Turns on 1 · Still loads 4 · Turns off 19 · Out of Pi 1', expectedCard]);
+
+  // Settled home after switch: banner (switchDid) and active header (leftLoading) agree on the exact same 4 residuals.
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'];
+  const docInstall: InstalledPlugin = { tool: 'copilot-cli', plugin: 'doc-kit', marketName: 'team', listed: true,
+    items: [{ kind: 'agent', name: 'sql-reviewer', description: '' }] };
+  const kitClaude: InstalledPlugin = { tool: 'claude-cli', plugin: ISSUES, marketName: 'team', listed: true,
+    items: [{ kind: 'skill', name: 'triage', description: '' }, { kind: 'mcp', name: 'tracker-api', description: '' }] };
+  const kitCodex: InstalledPlugin = { tool: 'codex-cli', plugin: ISSUES, marketName: 'team', listed: true,
+    items: [{ kind: 'skill', name: 'triage', description: '' }], skillsOff: ['triage'] };
+  const settledHome = {
+    pluginItems: [kitClaude, kitCodex, relInstall, docInstall],
+    profiles: { profiles: [focusedRel], plugins: [] },
+    skills: { tools, items: [], library: Object.fromEntries([
+      ['keep', { ...newItem('keep', 'keep'), on: true, except: ['pi-cli'] }],
+      ['bench-runner', { ...newItem('bench-runner', 'bench-runner'), on: true, except: ['pi-cli'] }],
+      ...offKeys.map(key => [key, { ...newItem(key, key), on: false }]),
+    ]) },
+    mcp: { tools, items: [], library: {} },
+    agents: { tools, items: [{ key: 'sql-reviewer', name: 'sql-reviewer', description: '', on: false, except: [], cannot: {}, edited: [], copies: {},
+      plugin: { 'copilot-cli': { plugin: 'doc-kit', name: 'sql-reviewer' } } }],
+      library: { 'sql-reviewer': { ...newItem('sql-reviewer', 'sql-reviewer'), on: false } } },
+  } as unknown as PluginHome;
+  const settledEntry: NonNullable<HistoryEvent['profile']> = {
+    toId: focusedRel.id, toName: focusedRel.name,
+    on: [{ id: 'skill:bench-runner', name: 'bench-runner' }],
+    off: [...offKeys.map(key => ({ id: `skill:${key}`, name: key })), { id: 'agent:sql-reviewer', name: 'sql-reviewer' }],
+    plugins: [{ id: triageW, name: 'triage', tool: 'codex-cli', on: false }],
+    except: [{ id: 'skill:keep', name: 'keep', wasExcept: [], nowExcept: ['pi-cli'] }],
+  };
+  assert.equal(switchDid(settledEntry, settledHome),
+    '1 item turned on and 19 turned off; 4 still load across Claude Code and Copilot CLI. 1 item now out of Pi');
+  const activePreview = switchPreview(focusedRel, homeItems(settledHome), pluginLive(settledHome));
+  assert.deepEqual([activePreview.line, activePreview.menu], ['Still loads 4', 'In use · Still loads 4']);
+  // Deleted toId falls back to event-only residuals.
+  assert.equal(switchDid({ ...settledEntry, toId: 'deleted-id' }, settledHome),
+    '1 item turned on and 19 turned off; 2 still load (sql-reviewer in Copilot CLI, triage in Claude Code). 1 item now out of Pi');
+
+  // Already-off Library item with stale copiesIn never invents kept.off / offIn.
+  const staleOff: LiveItem = { id: 'skill:stale', kind: 'skill', key: 'stale', name: 'stale', on: false, except: [],
+    copiesIn: ['claude-cli'], loadsElsewhere: [{ tool: 'codex-cli', way: 'shared' }] };
+  assert.deepEqual([keptOn(staleOff).off, leftLoading(profile('Keep', ['skill:keep']), [staleOff], []).get(staleOff.id)?.offIn], [undefined, '']);
+
+  // Contextual-only residuals never enable Switch or populate Changes (in-use or wholly held).
+  const keepOn: LiveItem = { id: 'skill:keep', kind: 'skill', key: 'keep', name: 'keep', on: true, except: [] };
+  const inUseProf = profile('InUse', ['skill:keep']);
+  assert.deepEqual([listedChanges(inUseProf, [keepOn, staleOff], []).still, switchSaid(inUseProf, [keepOn, staleOff], []), switchOffer(inUseProf, [keepOn, staleOff], [], true).offered],
+    [[], '', false]);
+  const heldPlug: PluginLive = { id: 'plugin:skill:docs@team/pdf', kind: 'skill', name: 'pdf', plugin: 'docs', marketName: 'team',
+    copies: [{ tool: 'codex-cli', on: false, way: 'plugin-off', why: 'docs is off in Codex.', target: { libraryKey: 'pdf' } }] };
+  const heldProf = profile('Held', ['skill:keep', heldPlug.id]);
+  assert.deepEqual([listedChanges(heldProf, [keepOn, staleOff], [heldPlug]).still, switchOffer(heldProf, [keepOn, staleOff], [heldPlug], true).offered,
+    statusMenuRows([heldProf], { inUse: [], changed: heldProf, canSwitchBack: false, name: 'Held · changed' }, [keepOn, staleOff], [heldPlug], true).map(r => r.kind)],
+  [[], false, ['changed-heading', 'way-past', 'see-changes']]);
+
+  // Keep-out-only and whole-plugin-only actions append contextual residuals truthfully without inventing turn-offs.
+  const retoolOnly: Profile = { ...profile('NoPi', ['skill:keep']), tools: without('pi-cli'), out: {} };
+  assert.deepEqual([listedChanges(retoolOnly, [keepOn, staleOff], []).still.map(c => c.id), switchSaid(retoolOnly, [keepOn, staleOff], [])],
+    [['skill:stale'], '1 item out of Pi; 1 still loads from the shared skills folder, in Codex']);
+  const wholeOnlyHome = docsHome([{ tool: 'claude-cli', plugin: 'tracker', marketName: 'team-tools', listed: true, items: [{ kind: 'mcp', name: 's', description: '' }], serversOff: ['s'] }], [], [['skill', 'keep', true], ['skill', 'stale', false]]);
+  const wholeOnlyLive: LiveItem[] = [keepOn, staleOff], wholeOnlyPlugs = pluginLive(wholeOnlyHome);
+  assert.deepEqual([listedChanges(inUseProf, wholeOnlyLive, wholeOnlyPlugs).still.map(c => c.id), switchSaid(inUseProf, wholeOnlyLive, wholeOnlyPlugs)],
+    [['skill:stale'], 'turns 1 plugin off in Claude Code; 1 still loads from the shared skills folder, in Codex']);
+
+  // Mixed acted + contextual with no other turns: turn count comes from acted only, residual count from all.
+  const mixedProf = profile('Mixed', ['skill:keep', ...offKeys.map(k => `skill:${k}`), trackerW, relId('release-check')]);
+  assert.equal(switchSaid(mixedProf, live, allPlugs),
+    'turns 2 items off where Central Knot writes them; 4 still load through a plugin, across Claude Code and Copilot CLI');
+
+  // Legacy switchesPluginItems: false excludes plugin residuals while keeping own items loading via a plugin.
+  const legacyProf: Profile = { ...focusedRel, switchesPluginItems: false };
+  assert.deepEqual(listedChanges(legacyProf, live, allPlugs).still.map(c => c.id), ['agent:sql-reviewer']);
+  assert.equal(switchDid({ ...settledEntry, toId: legacyProf.id, plugins: [] },
+    { ...settledHome, profiles: { profiles: [legacyProf], plugins: [] } }),
+  '1 item turned on and 19 turned off; 1 still loads (sql-reviewer in Copilot CLI). 1 item now out of Pi');
+
+  // Explicit parity exception: newly loaded Claude Code sibling stays in Turns on and is not double-counted in switchDid.
+  const writeSkill = (name: string) => ({ kind: 'skill' as const, name, description: '' });
+  const writingInstall: InstalledPlugin = { tool: 'claude-cli', plugin: 'writing-kit', marketName: 'team-tools', listed: true, items: [writeSkill('write'), writeSkill('brainstorm')] };
+  const writingProf = profile('Writing', ['plugin:skill:writing-kit@team-tools/write']);
+  const writingHome = { ...docsHome([writingInstall]), profiles: { profiles: [writingProf], plugins: [] } } as unknown as PluginHome;
+  assert.equal(switchDid({
+    toId: writingProf.id, toName: writingProf.name,
+    plugins: [{ id: 'plugin:skill:writing-kit@team-tools/write', name: 'write', tool: 'claude-cli', on: true },
+      { id: 'plugin:skill:writing-kit@team-tools/brainstorm', name: 'brainstorm', tool: 'claude-cli', on: true, along: true }],
+    wholeSteps: [{ source: '', marketName: 'team-tools', plugin: 'writing-kit', tool: 'claude-cli', action: 'plugin-on' }],
+  }, writingHome), '2 items turned on. 1 plugin turned on in Claude Code');
+
+  // Wholly failed switch (empty entry) with contextual residual returns '' (never invents turns).
+  assert.equal(switchDid({ toId: focusedRel.id, toName: focusedRel.name, on: [], off: [], plugins: [] }, settledHome), '');
+});
+
+test('W23 R1-1: switchPreview keeps action summary when all listed rows are contextual', () => {
+  const keepOn: LiveItem = { id: 'skill:keep', kind: 'skill', key: 'keep', name: 'keep', on: true, except: [] };
+  const staleOff: LiveItem = { id: 'skill:stale', kind: 'skill', key: 'stale', name: 'stale', on: false, except: [],
+    loadsElsewhere: [{ tool: 'codex-cli', way: 'shared' }] };
+  // Whole-plugin-only + contextual Still loads keeps the whole-plugin action beside Still loads 1.
+  const wholeOnlyHome = docsHome([{ tool: 'claude-cli', plugin: 'tracker', marketName: 'team-tools', listed: true,
+    items: [{ kind: 'mcp', name: 's', description: '' }], serversOff: ['s'] }], [], [['skill', 'keep', true], ['skill', 'stale', false]]);
+  const wholePreview = switchPreview(profile('Mine', ['skill:keep']), [keepOn, staleOff], pluginLive(wholeOnlyHome));
+  assert.deepEqual([wholePreview.line, wholePreview.menu, wholePreview.action],
+    ['Switching turns 1 plugin off · Still loads 1', 'Switching turns 1 plugin off in Claude Code · Still loads 1', 'Switching turns 1 plugin off']);
+
+  // Legacy same-name Copilot CLI server + contextual Still loads keeps "Switching turns 1 plugin item on" beside Still loads 1.
+  const issuesPart = { kind: 'mcp' as const, name: 'issues', description: '' };
+  const copilotMine = { ...row('issues'), copies: { 'copilot-cli': { folder: 'issues' } } } as unknown as LibraryFacts;
+  const legacyHome = docsHome([docsIn('copilot-cli', { items: [issuesPart], serversOff: ['issues'] })], [], [['mcp', 'issues', true], ['skill', 'stale', false]], [copilotMine]);
+  const legacyLive: LiveItem[] = [...homeItems(legacyHome).filter(item => item.id !== 'skill:stale'), staleOff];
+  const legacyPreview = switchPreview(profile('Legacy', ['mcp:issues'], false), legacyLive, pluginLive(legacyHome));
+  assert.deepEqual([legacyPreview.line, legacyPreview.action, legacyPreview.menu === legacyPreview.card, legacyPreview.forecast],
+    ['Switching turns 1 plugin item on · Still loads 1', 'Switching turns 1 plugin item on', true,
+      'Switching turns 1 plugin item on · Still loads stale. Plugin items stay as they are, except the plugin’s “issues” turns on in Copilot CLI (same name as yours).']);
+});
+
+test('W23 R1-4: stillNamed shares identical tool suffixes across 2–3 items while preserving distinct tools', () => {
+  const none = { on: 0, off: 0 };
+  const claude = (name: string) => ({ id: `skill:${name}`, name, tools: ['claude-cli'] as HarnessId[] });
+  assert.equal(switchDidWords({ on: [{ id: 'skill:x' }], off: [] }, none, [claude('triage'), claude('changelog-check'), claude('release-notes')]),
+    '1 item turned on; 3 still load (triage, changelog-check and release-notes in Claude Code)');
+  assert.equal(switchDidWords({ on: [{ id: 'skill:x' }], off: [] }, none,
+    [{ id: 'skill:a', name: 'a', tools: ['codex-cli', 'claude-cli'] }, { id: 'skill:b', name: 'b', tools: ['claude-cli', 'codex-cli'] }]),
+  '1 item turned on; 2 still load (a and b in Claude Code and Codex)');
+  assert.equal(switchDidWords({ on: [{ id: 'skill:x' }], off: [] }, none,
+    [claude('a'), { id: 'skill:b', name: 'b', tools: ['codex-cli'] }]),
+  '1 item turned on; 2 still load (a in Claude Code, b in Codex)');
 });

@@ -25,7 +25,7 @@
 import { itemKey } from './library.ts';
 import { limitsIn } from './pluginoutcomes.ts';
 import { DIRECTORY, FROM_DIRECTORY, limitNote, loadsKind, partWords, samePart, uninstallFacts, versionDiffers } from './pluginstatus.ts';
-import { cantSwitch, itemOffNow, ownSwitch, wholeTurn, type PluginItemAt } from './pluginswitch.ts';
+import { cantSwitch, itemOffNow, onNow, ownSwitch, wholeTurn, type PluginItemAt } from './pluginswitch.ts';
 import { holds, takesPlugins } from './presence.ts';
 import { nameOfFile } from './values.ts';
 import { andList, readsIt, toolNames as names } from './words.ts';
@@ -139,6 +139,8 @@ export interface LineFacts {
   tab?: HarnessId | true;
   /** What the tool has installed isn't known: its own record of its plugins can't be read (its mark on the plugin's page `unknown`). */
   unknownHere?: boolean;
+  /** Whether this line is for a canonical item already placed alone in this tool (aloneIn), so it keeps its own Library switch after installing the plugin. */
+  placedAlone?: boolean;
   /** The listing's catalog was read and no longer lists the plugin, which a tool still has (pluginstatus.ts cantInstallAgain `gone`). */
   dropped?: boolean;
 }
@@ -188,6 +190,15 @@ const pathBase = (path: string) => path.split('/').filter(Boolean).pop() ?? path
 export const installedPartKey = (kind: 'skill' | 'agent', path: string, plugin: string) =>
   itemKey(path === '.' ? plugin : kind === 'agent' ? nameOfFile(pathBase(path)) : pathBase(path));
 
+/** Set of installed `kind:key` identifiers in Claude Code's installed copy (`inst`) for O(1) membership checks. */
+function installedKeySet(inst: InstalledCopy, plugin: string): Set<string> {
+  const keys = new Set<string>();
+  for (const s of inst.skills) keys.add(`skill:${installedPartKey('skill', s.path, plugin)}`);
+  for (const a of inst.agents) keys.add(`agent:${installedPartKey('agent', a.path, plugin)}`);
+  for (const m of inst.mcpServers ?? []) keys.add(`mcp:${itemKey(m.name)}`);
+  return keys;
+}
+
 /** Whether `part` is present in Claude Code's installed copy (`inst`). */
 export function partInInstalled(inst: InstalledCopy, plugin: string, part: Pick<OfferedPart, 'kind' | 'key'>): boolean {
   if (part.kind === 'skill') return inst.skills.some(s => installedPartKey('skill', s.path, plugin) === part.key);
@@ -200,10 +211,10 @@ export function partInInstalled(inst: InstalledCopy, plugin: string, part: Pick<
  * and main `marketplaces.ts takeApart`): skips the target skill, respects individually Off siblings without placing them On,
  * excludes unplaceable/other-source/unseen destinations, preserves personal copies, and keeps the remaining siblings to place.
  */
-export function takeApartSiblings(offered: readonly OfferedPart[], targetKey: string, inspect: (part: OfferedPart) => SiblingFacts): TakeApartSiblings {
+export function takeApartSiblings(offered: readonly OfferedPart[], targetKey: string | undefined, inspect: (part: OfferedPart) => SiblingFacts): TakeApartSiblings {
   const placed: OfferedPart[] = [], cannotPlace: OfferedPart[] = [], yours: PartRef[] = [], alreadyOff: OfferedPart[] = [];
   for (const part of offered) {
-    if (part.kind === 'skill' && part.key === targetKey) continue;
+    if (targetKey !== undefined && part.kind === 'skill' && part.key === targetKey) continue;
     const state = inspect(part);
     if (state.off) {
       if (state.personal) yours.push({ kind: part.kind, name: part.name });
@@ -223,20 +234,23 @@ export function takeApartSiblings(offered: readonly OfferedPart[], targetKey: st
 export function installedStoppedParts(
   inst: InstalledCopy, plugin: string, targetKey: string, offered: readonly OfferedPart[], cannotPlace: readonly OfferedPart[],
   isOff: (part: { kind: PartKind; name: string; key?: string }) => boolean,
+  instKeys?: ReadonlySet<string>,
 ): { stoppedCannot: OfferedPart[]; installedOnly: string[] } {
-  const stoppedCannot = cannotPlace.filter(part => partInInstalled(inst, plugin, part));
+  const installed = instKeys ?? installedKeySet(inst, plugin);
+  const offeredKeys = new Set(offered.map(part => `${part.kind}:${part.key}`));
+  const stoppedCannot = cannotPlace.filter(part => installed.has(`${part.kind}:${part.key}`));
   const installedOnly: string[] = [];
   for (const s of inst.skills) {
     const key = installedPartKey('skill', s.path, plugin);
-    if (key !== targetKey && !offered.some(part => part.kind === 'skill' && part.key === key) && !isOff({ kind: 'skill', name: s.name, key })) installedOnly.push(s.name);
+    if (key !== targetKey && !offeredKeys.has(`skill:${key}`) && !isOff({ kind: 'skill', name: s.name, key })) installedOnly.push(s.name);
   }
   for (const a of inst.agents) {
     const key = installedPartKey('agent', a.path, plugin);
-    if (!offered.some(part => part.kind === 'agent' && part.key === key) && !isOff({ kind: 'agent', name: a.name, key })) installedOnly.push(a.name);
+    if (!offeredKeys.has(`agent:${key}`) && !isOff({ kind: 'agent', name: a.name, key })) installedOnly.push(a.name);
   }
   for (const m of inst.mcpServers ?? []) {
     const key = itemKey(m.name);
-    if (!offered.some(part => part.kind === 'mcp' && part.key === key) && !isOff({ kind: 'mcp', name: m.name, key })) installedOnly.push(m.name);
+    if (!offeredKeys.has(`mcp:${key}`) && !isOff({ kind: 'mcp', name: m.name, key })) installedOnly.push(m.name);
   }
   return { stoppedCannot, installedOnly };
 }
@@ -278,55 +292,105 @@ export const sameTakeApartConfirm = (a: TakeApartConfirm, b: TakeApartConfirm): 
   && sameList(a.outputStyles, b.outputStyles)
   && sameList(a.stoppedParts, b.stoppedParts);
 
+type TakeApartBaseFacts = Pick<LineFacts, 'plugin' | 'uninstallOffered' | 'box' | 'detail' | 'targetUnreadable' | 'inspectSibling' | 'yours' | 'otherOwned'>;
+
+interface TakeApartBase {
+  detail: PluginDetail;
+  offered: readonly OfferedPart[];
+  inst: InstalledCopy;
+  offeredSkills: Map<string, OfferedPart | 'dup'>;
+  instKeys: Set<string>;
+  isOff: (part: { kind: PartKind; name: string; key?: string }) => boolean;
+  inspect: (part: OfferedPart) => SiblingFacts;
+}
+
+/** Shared plugin-level Claude Code take-apart gate, O(1) offered/installed skill indexes, and sibling state projection. */
+function takeApartBase(install: InstalledPlugin, facts: TakeApartBaseFacts): TakeApartBase | undefined {
+  if (install.tool !== 'claude-cli' || install.off || !facts.uninstallOffered || facts.targetUnreadable || typeof facts.box !== 'object' || !!facts.box.off) return undefined;
+  const detail = facts.detail, offered = detail?.offeredItems, inst = detail?.installed?.['claude-cli'];
+  if (!detail || !detail.offered || detail.problem || !Array.isArray(offered) || !inst || inst.unread?.includes('skill')) return undefined;
+  const offeredSkills = new Map<string, OfferedPart | 'dup'>();
+  for (const part of offered) {
+    if (part.kind !== 'skill') continue;
+    offeredSkills.set(part.key, offeredSkills.has(part.key) ? 'dup' : part);
+  }
+  const instKeys = installedKeySet(inst, facts.plugin);
+  const isPersonal = (part: OfferedPart) => (facts.yours ?? []).some(y => samePart(y, { kind: part.kind, name: part.name }) || samePart(y, { kind: part.kind, name: part.key }));
+  const isOther = (part: OfferedPart) => (facts.otherOwned ?? []).some(o => samePart(o, { kind: part.kind, name: part.name }) || samePart(o, { kind: part.kind, name: part.key }));
+  const isOff = (part: { kind: PartKind; name: string; key?: string }) =>
+    itemOffNow(install, { kind: part.kind, name: part.name }) || (!!part.key && itemOffNow(install, { kind: part.kind, name: part.key }));
+  const inspect = (part: OfferedPart): SiblingFacts => {
+    const local = facts.inspectSibling?.(part);
+    return {
+      off: local?.off ?? isOff(part),
+      unseen: !!local?.unseen || (part.kind !== 'skill' && !!install.partSwitchesHeld),
+      personal: local ? !!local.personal : isPersonal(part),
+      otherOwned: local ? !!local.otherOwned : isOther(part),
+    };
+  };
+  return { detail, offered, inst, offeredSkills, instKeys, isOff, inspect };
+}
+
+/** Shared O(1) target-skill eligibility gate for taking a plugin apart in Claude Code (`takeApartPlan` and `prepareTakeApart`). */
+function canTakeApartTarget(base: TakeApartBase, item: PluginItemAt, targetKey: string, standaloneTarget = false, targetUnseen = false): boolean {
+  if (item.tool !== 'claude-cli' || item.kind !== 'skill' || standaloneTarget || targetUnseen) return false;
+  if (cantSwitch(item) || !onNow(item) || ownSwitch(item) || !bringsMore(item)) return false;
+  const targetOffered = base.offeredSkills.get(targetKey);
+  if (!targetOffered || targetOffered === 'dup' || targetOffered.unreadable || targetOffered.leftOut || targetOffered.cannot?.['claude-cli']) return false;
+  return base.instKeys.has(`skill:${targetKey}`);
+}
+
 /**
- * Pure plan for taking a plugin apart in Claude Code for one skill (Library and Claude Code's tab only):
+ * Pure plan for taking a plugin apart in Claude Code for one skill (Library and any tool's tab):
  * uses the installed copy's inventory strictly for what stops (hooks, commands, LSP servers, output styles, version-only
  * and installed unplaceable parts, saved options) and the offered copy's inventory for what comes back alone.
  * Returns undefined when any gate fails or zero eligible siblings can be placed.
  */
 export function takeApartPlan(item: PluginItemAt, facts: LineFacts): TakeApartPlan | undefined {
-  if (item.tool !== 'claude-cli' || item.kind !== 'skill' || item.install.off) return undefined;
-  if (facts.tab && facts.tab !== true && facts.tab !== 'claude-cli') return undefined;
-  if (cantSwitch(item) || !wholeTurn(item) || !bringsMore(item)) return undefined;
-  if (!facts.uninstallOffered || facts.standaloneTarget || facts.targetUnreadable || typeof facts.box !== 'object' || !!facts.box.off) return undefined;
-  const detail = facts.detail, target = facts.item, offered = detail?.offeredItems;
-  if (!target || !detail || !detail.offered || detail.problem || !Array.isArray(offered)) return undefined;
-  const targetMatches = offered.filter(part => part.kind === 'skill' && part.key === target.key);
-  const targetOffered = targetMatches.length === 1 ? targetMatches[0] : undefined;
-  if (!targetOffered || targetOffered.unreadable || targetOffered.leftOut || targetOffered.cannot?.['claude-cli']) return undefined;
-  const inst = detail.installed?.['claude-cli'];
-  if (!inst || inst.unread?.includes('skill') || !inst.skills.some(part => installedPartKey('skill', part.path, facts.plugin) === target.key)) return undefined;
-  const isPersonal = (part: OfferedPart) => (facts.yours ?? []).some(y => samePart(y, { kind: part.kind, name: part.name }) || samePart(y, { kind: part.kind, name: part.key }));
-  const isOther = (part: OfferedPart) => (facts.otherOwned ?? []).some(o => samePart(o, { kind: part.kind, name: part.name }) || samePart(o, { kind: part.kind, name: part.key }));
-  const isOff = (part: { kind: PartKind; name: string; key?: string }) =>
-    itemOffNow(item.install, { kind: part.kind, name: part.name }) || (!!part.key && itemOffNow(item.install, { kind: part.kind, name: part.key }));
-  const { placed, cannotPlace, yours, alreadyOff } = takeApartSiblings(offered, target.key, part => {
-    const local = facts.inspectSibling?.(part);
-    return {
-      off: local?.off ?? isOff(part),
-      unseen: !!local?.unseen || (part.kind !== 'skill' && !!item.install.partSwitchesHeld),
-      personal: local ? !!local.personal : isPersonal(part),
-      otherOwned: local ? !!local.otherOwned : isOther(part),
-    };
-  });
+  const target = facts.item, base = target ? takeApartBase(item.install, facts) : undefined;
+  if (!base || !target || !canTakeApartTarget(base, item, target.key, !!facts.standaloneTarget)) return undefined;
+  const { placed, cannotPlace, yours, alreadyOff } = takeApartSiblings(base.offered, target.key, base.inspect);
   if (!placed.length) return undefined;
-  const newlyOffered = placed.filter(part => !partInInstalled(inst, facts.plugin, part));
+  const newlyOffered = placed.filter(part => !base.instKeys.has(`${part.kind}:${part.key}`));
   const mcpPlaced = placed.filter(part => part.kind === 'mcp');
-  const { stoppedCannot, installedOnly } = installedStoppedParts(inst, facts.plugin, target.key, offered, cannotPlace, isOff);
-  const usesPluginRoot = placed.filter(part => {
-    const body = part.kind === 'skill' ? detail.skills.find(s => s.path === part.path)?.text
-      : part.kind === 'agent' ? detail.agents.find(a => a.path === part.path)?.text : undefined;
-    return !!body?.includes('${CLAUDE_PLUGIN_ROOT}');
-  }).map(part => part.name);
+  const { stoppedCannot, installedOnly } = installedStoppedParts(base.inst, facts.plugin, target.key, base.offered, cannotPlace, base.isOff, base.instKeys);
+  const textByPath = new Map<string, string>();
+  for (const s of base.detail.skills) textByPath.set(`skill:${s.path}`, s.text);
+  for (const a of base.detail.agents) textByPath.set(`agent:${a.path}`, a.text);
+  const usesPluginRoot = placed.filter(part => !!textByPath.get(`${part.kind}:${part.path}`)?.includes('${CLAUDE_PLUGIN_ROOT}')).map(part => part.name);
   return {
     placed, newlyOffered, mcpPlaced, cannotPlace: stoppedCannot, installedOnly, yours, alreadyOff, usesPluginRoot,
     readers: placed.some(part => part.kind === 'skill') ? (facts.readers ?? []) : [],
-    hooks: inst.hooks?.length ?? 0,
-    hooksUnread: !!(inst.hooksUnread?.length),
-    commands: inst.commands.length,
-    lspServers: inst.lspServers ?? [],
-    outputStyles: (inst.outputStyles ?? []).map(part => part.name),
+    hooks: base.inst.hooks?.length ?? 0,
+    hooksUnread: !!(base.inst.hooksUnread?.length),
+    commands: base.inst.commands.length,
+    lspServers: base.inst.lspServers ?? [],
+    outputStyles: (base.inst.outputStyles ?? []).map(part => part.name),
     ...(facts.uninstall ? { uninstall: facts.uninstall } : {}),
+  };
+}
+
+/**
+ * Precomputed plugin-wide Claude Code take-apart evaluator (O(N) once per draw, O(1) per skill row):
+ * shares `takeApartBase`, `canTakeApartTarget`, and `takeApartSiblings` with `takeApartPlan` and defers >4-sibling lists to the opened question.
+ */
+export function prepareTakeApart(
+  install: InstalledPlugin,
+  facts: TakeApartBaseFacts,
+): ((through: PluginItemAt, target: { key: string; name: string }, standaloneTarget: boolean, targetUnseen: boolean) => Pick<TakeApartPlan, 'placed' | 'newlyOffered'> | undefined) | undefined {
+  const base = takeApartBase(install, facts);
+  if (!base) return undefined;
+  const { placed: allPlaced } = takeApartSiblings(base.offered, undefined, base.inspect);
+  if (!allPlaced.length) return undefined;
+  const allPlacedSkills = new Set(allPlaced.filter(part => part.kind === 'skill').map(part => part.key));
+  const allNewly = allPlaced.filter(part => !base.instKeys.has(`${part.kind}:${part.key}`));
+  return (through, target, standaloneTarget, targetUnseen) => {
+    if (!canTakeApartTarget(base, through, target.key, standaloneTarget, targetUnseen)) return undefined;
+    const placedCount = allPlaced.length - (allPlacedSkills.has(target.key) ? 1 : 0);
+    if (placedCount === 0) return undefined;
+    if (placedCount > 4) return { placed: [], newlyOffered: [] };
+    const keep = (part: OfferedPart) => !(part.kind === 'skill' && part.key === target.key);
+    return { placed: allPlaced.filter(keep), newlyOffered: allNewly.filter(keep) };
   };
 }
 
@@ -382,17 +446,21 @@ export function takeApartAskLines(plugin: string, item: string, plan: TakeApartP
 export const takeApartAsk = (plugin: string, item: string, plan: TakeApartPlan): string =>
   takeApartAskLines(plugin, item, plan).join(' ');
 
+/** Shared action clause describing what taking `plugin` apart in Claude Code puts back for `item`. */
+export function takeApartActionPhrase(plugin: string, item: string, plan: Pick<TakeApartPlan, 'placed' | 'newlyOffered'>): string {
+  if (!plan.placed.length) return `Off takes ${plugin} apart there so ${item} can be off alone`;
+  const addedKeys = new Set(plan.newlyOffered.map(p => `${p.kind}:${p.key}`));
+  const back = plan.placed.filter(p => !addedKeys.has(`${p.kind}:${p.key}`)).map(p => p.name);
+  const added = plan.newlyOffered.map(p => p.name);
+  const putPhrase = back.length && added.length ? `puts back ${andList(back)} and adds ${andList(added)} alone`
+    : added.length ? `adds ${andList(added)} alone` : `puts back ${andList(back)} alone`;
+  return `Off takes ${plugin} apart there and ${putPhrase}, so ${item} can be off alone`;
+}
+
 function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
   const { box, marketName } = facts;
   const tool = names[item.tool], plugin = item.install.plugin, plan = takeApartPlan(item, facts);
-  const putPhrase = plan ? (() => {
-    const addedKeys = new Set(plan.newlyOffered.map(p => `${p.kind}:${p.key}`));
-    const back = plan.placed.filter(p => !addedKeys.has(`${p.kind}:${p.key}`)).map(p => p.name);
-    const added = plan.newlyOffered.map(p => p.name);
-    return back.length && added.length ? `puts back ${andList(back)} and adds ${andList(added)} alone`
-      : added.length ? `adds ${andList(added)} alone` : `puts back ${andList(back)} alone`;
-  })() : '';
-  const takeApart = plan ? { title: `${facts.item!.name} in Claude Code: on, with ${plugin}. Off takes ${plugin} apart there and ${putPhrase}, so ${facts.item!.name} can be off alone; it asks first.`, plan } : undefined;
+  const takeApart = plan ? { title: `${facts.item!.name} in Claude Code: on, with ${plugin}. ${takeApartActionPhrase(plugin, facts.item!.name, plan)}; it asks first.`, plan } : undefined;
   const note = takeApart ? 'Claude Code loads plugins whole.' : claudeSkillNote(item, facts);
   const reply = <T extends LineControl>(ctrl: T): T => ({ ...ctrl, ...(note ? { uninstallTitle: note } : {}), ...(takeApart ? { takeApart } : {}) });
   // On any tool's tab, an item a tool loads only whole: its line turns the plugin off by that tool's own setting for its installed id
@@ -423,10 +491,7 @@ function hasIt(item: PluginItemAt, facts: LineFacts): LineControl {
 function install(facts: LineFacts): LineControl {
   const { tool, kind, plugin, marketName, box, parts, yours = [], item } = facts;
   const where = names[tool];
-  // Installing the plugin there wouldn't give this item (Codex loads no plugin's agents): only put alone, where its box can act, or
-  // is off only for installing (installOnly).
   const placeable = typeof box === 'object' && !box.ticked && (!box.off || !!box.installOnly);
-  if (!loadsKind(tool, kind)) return (placeable && putOnly(facts)) || none(`${where} doesn’t load a plugin’s ${partWords[kind][1]}.`);
   // No listing, or its catalog dropped it: each line its short status, the reason after it (a plugin's row's tag says it once where unlisted).
   if (box === 'unlisted' || facts.dropped) return none('Can’t install here', `${facts.unknownHere ? '' : `Not installed in ${where}. `}${marketName === DIRECTORY && !facts.dropped ? 'It comes from the Anthropic Directory, which only Claude Code installs from.' : `${capital(missing(facts))}, so it can’t be installed from here.`}`);
   if (box === 'ambiguous') return none(`Not installed in ${where}. ${twoNamed(marketName, plugin)}, so which one to install it from can’t be told here.`);
@@ -438,12 +503,18 @@ function install(facts: LineFacts): LineControl {
   const counts = parts && tool === 'claude-cli' ? countOf(parts) : '';
   // Codex's line names its first limit; the hover names each, as "In each tool" says them.
   const limits = parts && tool === 'codex-cli' ? limitsIn(tool, parts).map(limit => `${limit.component} ${limit.text}`) : [];
+  const notLoadedNote = !loadsKind(tool, kind)
+    ? facts.placedAlone
+      ? ` ${where} doesn’t load a plugin’s ${partWords[kind][1]}; ${item ? item.name : `this ${partWords[kind][0]}`} keeps its own switch.`
+      : ` ${where} doesn’t load a plugin’s ${partWords[kind][1]}, so installing ${plugin} won’t bring ${item ? item.name : `this ${partWords[kind][0]}`} there${putOnly(facts) ? '; use its switch first to place it alone' : ''}.`
+    : '';
   const title = tool === 'copilot-cli' ? [`Installs ${plugin} in ${where}.${switches}`, mine].filter(Boolean).join(' ')
     : `Installs ${plugin} in ${where}${counts ? `, with its ${counts} on` : ''}.${limits.length ? ` In ${where}: ${limits.join('; ')}.` : ''}${yours.length ? ` ${mine}` : ''}`;
   // What comes whole, where its marketplace says what it holds, leads Install's hover (its line's box says no more: matrix.ts
   // pluginLine), beside Put only <item> here or alone.
   const comes = parts ? `${comesWhole(parts, tool, kind, item)}. ` : '';
-  return putOnly(facts, { act: 'install', title: `${comes}${title}` }) ?? button('install', `${comes}${title}`);
+  const fullTitle = `${comes}${title}${notLoadedNote}`;
+  return putOnly(facts, { act: 'install', title: fullTitle }) ?? button('install', fullTitle);
 }
 
 /**

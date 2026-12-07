@@ -17,6 +17,7 @@ import { homeItems, inUse, pluginLive } from '../src/profileplan.ts';
 import { createMarketplaces, registerMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
 import { readPlugin, runItems } from '../src/pluginlibrary.ts';
 import { notUndone, resultLines, resultParts } from '../src/pluginplan.ts';
+import { entryOf as pluginEntryOf, readPluginRecord, type PluginEntry } from '../src/pluginrecord.ts';
 import { itemsAllIn, itemsOnWords, notInWhy } from '../src/pluginstatus.ts';
 import { readHistory } from '../src/history.ts';
 import { homePass } from '../src/homepass.ts';
@@ -118,7 +119,7 @@ async function kitHome(options: { tools?: HarnessId[]; remote?: true } = {}) {
   const library = async () => ({ skill: (await skillKind.open(share)).library.items, agent: (await agentKind.open(share)).library.items, mcp: (await serverKind.open(share)).library.items });
   const view = async () => (await markets.view()).marketplaces.find(entry => entry.source === root)!;
   return {
-    base, home, root, kit, calls, notices, share, markets, turn, library, view, tools, host,
+    base, home, root, kit, calls, notices, share, markets, turn, library, view, tools, host, use,
     undo: (done: Awaited<ReturnType<typeof turn>>) => markets.undoTurn(root, 'kit', done.before!, done.back!, home),
     update: () => markets.items(root, 'team', 'kit', ['pi-cli'], home),
     /** Put only <key> here on a tool's line (ItemsAsk `only`): Pi's box ticked for that one item. */
@@ -408,8 +409,9 @@ test('A copy that can’t be read just now lets nothing go', async () => {
 // ---------- New items and where they go ----------
 
 test('A new item the check brings is kept out of each tool the plugin isn’t in: Pi kept out, Pi’s items each kept out on their own rows; one item switched off by itself keeps it in; the background never turns an item On', async () => {
-  const box = await kitHome();
+  const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
   try {
+    await mkdir(join(box.home, '.config/opencode'), { recursive: true });
     await box.turn('on');
     await box.turn('keep-out', 'pi-cli');
     await put(join(box.kit, 'skills/fresh/SKILL.md'), skill('fresh'));
@@ -569,7 +571,8 @@ test('A tool’s box ticked makes the plugin’s items, and its Undo leaves no c
     assert.deepEqual([await exists(box.pi('skills/notes/SKILL.md')), (await profilesInUse(box)).names], [true, ['Everyday']]);
     const undone = await box.markets.undoTurn(box.root, 'kit', click.before!, click.back!, box.home);
     assert.deepEqual([await exists(box.pi('skills/notes')), await profilesInUse(box)], [false, { names: ['Everyday'], notesIn: [] }], 'as before the click');
-    assert.deepEqual(undone.done.map(step => step.tool), ['pi-cli'], 'only the tool the click put them in');
+    assert.deepEqual([...new Set(undone.done.map(step => step.tool))], ['pi-cli'], 'only the tool the click put them in');
+    assert.deepEqual(Object.keys((await box.library()).skill), [], 'transient rows cleaned up on Put all Undo');
     assert.deepEqual(resultParts(resultLines(undone.done, true), true), ['Undone: ', { plugin: 'kit', source: box.root }, '’s items are out of Pi again', '.']);
   } finally { await box.cleanup(); }
 });
@@ -582,8 +585,9 @@ test('After a box’s Undo took back the items its click made, Pi’s box ticked
     tools.push('pi-cli', 'opencode-cli');
     const opencode = (path: string) => join(box.home, '.config/opencode', path);
     await box.undo(await box.turn('let-in', 'pi-cli'));
+    assert.deepEqual(Object.keys((await box.library()).skill), [], 'first tick Undo cleans up transient rows');
     const again = await box.turn('let-in', 'pi-cli');
-    assert.deepEqual([await exists(box.pi('skills/notes/SKILL.md')), await exists(opencode('skills/notes')), (await box.library()).skill.notes!.except], [true, false, ['opencode-cli', 'antigravity-cli']], 'the tick: Pi alone');
+    assert.deepEqual([await exists(box.pi('skills/notes/SKILL.md')), await exists(opencode('skills/notes')), (await box.library()).skill.notes!.except], [true, false, ['opencode-cli']], 'the tick: Pi alone');
     await box.undo(again);
     await box.turn('off');
     await box.turn('on');
@@ -655,7 +659,10 @@ test('A box’s Undo whose removal fails in a tool says so for that tool and lea
 test('An item of the plugin’s he turned on by hand after Put only’s Undo, linked again by a fresh tick: that tick’s Undo leaves it on where it was', async () => {
   const box = await kitHome();
   try {
-    await box.undo(await box.only('notes'));
+    const put1 = await box.only('notes');
+    // User turns notes Off by hand before Undo, so Undo preserves it Off instead of deleting it.
+    await applySkills(box.share, box.tools, [{ key: 'notes', on: false, except: ['opencode-cli', 'antigravity-cli'] }]);
+    await box.undo(put1);
     const notes = (await box.library()).skill.notes!;
     await applySkills(box.share, box.tools, [{ key: 'notes', on: true, except: notes.except }]);
     const own = (await box.library()).skill.notes!;
@@ -2209,7 +2216,7 @@ test('Letting Pi into a plugin-linked skill writes History’s copy sentence, an
 const skillStates = async (box: Awaited<ReturnType<typeof kitHome>>) => Object.fromEntries(Object.values((await box.library()).skill).map(item => [item.key, [item.on, item.except, !!item.deleted]]));
 const ALL_ITEM_TOOLS: HarnessId[] = ['pi-cli', 'opencode-cli', 'antigravity-cli'];
 
-test('Put only notes in Pi: notes alone goes in; the plugin’s other items are made kept out of every tool, no file of theirs written; the box reads 1 of 5; the Undo leaves Pi as it was and every item Off', async () => {
+test('Put only notes in Pi: notes alone goes in; untouched siblings stay unmaterialized; the box reads 1 of 5; the Undo leaves Pi as it was and cleans up notes', async () => {
   const box = await kitHome();
   try {
     await box.turn('let-in', 'claude-cli');
@@ -2218,13 +2225,13 @@ test('Put only notes in Pi: notes alone goes in; the plugin’s other items are 
     assert.deepEqual(put.done.filter(step => step.tool === 'pi-cli').map(step => [step.action, step.report.outcome]), [['install-items', 'installed']]);
     assert.deepEqual(Object.keys(await files(box.pi(''))).filter(path => !(path in before)), ['skills/notes/SKILL.md'], 'notes alone is written in Pi: no other skill, no agent file, no MCP entry');
     assert.equal(await exists(box.pi('mcp.json')), false);
-    assert.deepEqual(await skillStates(box), { notes: [true, ['opencode-cli', 'antigravity-cli'], false], review: [true, ALL_ITEM_TOOLS, false], tools: [true, ALL_ITEM_TOOLS, false] });
-    assert.deepEqual([(await box.library()).agent.helper?.except, (await box.library()).mcp.relay?.except], [ALL_ITEM_TOOLS, ALL_ITEM_TOOLS]);
+    assert.deepEqual(await skillStates(box), { notes: [true, ['opencode-cli', 'antigravity-cli'], false] });
+    assert.deepEqual([(await box.library()).agent.helper, (await box.library()).mcp.relay], [undefined, undefined]);
     const view = await box.view();
     assert.deepEqual([itemsOnWords(view, 'kit', 'pi-cli'), itemsAllIn(view, 'kit', 'pi-cli')], ['1 of its 5 items is on', false], 'its box ticked and partial, as after the plugin page’s item switches');
     await box.undo(put);
     assert.deepEqual(await files(box.pi('')), before, 'the Undo leaves Pi byte for byte as it was');
-    assert.deepEqual(Object.values(await skillStates(box)).map(([on]) => on), [false, false, false], 'what the click made goes Off, linked');
+    assert.deepEqual(await skillStates(box), {}, 'transient notes row cleaned up cleanly on Undo');
   } finally { await box.cleanup(); }
 });
 
@@ -2942,7 +2949,7 @@ test('The page’s Undo of Put only in Copilot CLI: its items-back step names Co
     const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>();
     const reg = (channel: string, fn: (...args: unknown[]) => Promise<unknown>) => { handlers.set(channel, fn); };
     registerMarketplaces({ handle: reg, handleNow: reg }, box.host);
-    const put1 = await box.only('notes', 'skill', 'copilot-cli');
+    const put1 = await handlers.get('plugins:turn')!(box.root, 'kit', 'let-in', 'copilot-cli', box.home, { kind: 'skill', key: 'notes' }) as Awaited<ReturnType<typeof box.only>>;
     const undo = (back: unknown) => handlers.get('plugins:undo-turn')!(box.root, 'kit', put1.before, back, box.home) as Promise<{ stopped?: string }>;
     const step = put1.back![0]!;
     assert.deepEqual([step.tool, step.tools, step.alone], ['copilot-cli', ['copilot-cli'], true]);
@@ -3228,7 +3235,21 @@ test('Owned standalone native item On elsewhere, kept out of Copilot CLI with a 
   } finally { await box.cleanup(); }
 });
 
-test('Put only sets stagedByPutOnly only on fresh siblings and projects it onto itemsView; background refresh and refused placement keep it; confirmed placement or deliberate Library action clears it permanently', async () => {
+/** Seeds legacy pre-W23 `stagedByPutOnly: true` sibling rows for backward-compatibility tests. */
+async function seedLegacyStaged(box: Awaited<ReturnType<typeof kitHome>>) {
+  const entry = (JSON.parse(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8')) as { plugins: PluginEntry[] }).plugins.find(e => e.plugin === 'kit')!;
+  const reads = await readPlugin(await pluginFiles(box.kit, { name: 'kit', source: './plugins/kit' }, box.root), entry, new Date().toISOString(), new Set([entry.id]), ALL_ITEM_TOOLS, []);
+  for (const [read, apply] of [
+    [reads.find(r => r.kind === 'skill')!, applySkills],
+    [reads.find(r => r.kind === 'agent')!, applyAgents],
+    [reads.find(r => r.kind === 'mcp')!, applyServers],
+  ] as const) {
+    const names = new Map([...read.names].filter(([key]) => key !== 'notes'));
+    await apply(box.share, box.tools, [], { source: { ...read, whole: false, names, stagedByPutOnly: true } as never, only: new Set() });
+  }
+}
+
+test('Legacy stagedByPutOnly rows project onto itemsView; background refresh and refused placement keep it; confirmed placement or deliberate Library action clears it permanently', async () => {
   const box = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
   try {
     await mkdir(join(box.home, '.copilot'), { recursive: true });
@@ -3236,6 +3257,8 @@ test('Put only sets stagedByPutOnly only on fresh siblings and projects it onto 
     await box.turn('let-in', 'claude-cli');
     const putNotes = await box.only('notes', 'skill', 'copilot-cli');
     assert.equal(putNotes.done.find(s => s.tool === 'copilot-cli')?.report.outcome, 'installed');
+    assert.equal((await box.library()).skill.review, undefined, 'W23 Put only no longer stages fresh siblings');
+    await seedLegacyStaged(box);
 
     // Fresh siblings (review, tools, helper, relay) carry stagedByPutOnly: true on disk and in itemsView; target notes does NOT.
     const lib0 = await box.library();
@@ -3303,6 +3326,7 @@ test('stagedByPutOnly stays set across automatic upstream drop and return (same 
     await mkdir(join(box.home, '.copilot'), { recursive: true });
     await box.turn('let-in', 'claude-cli');
     await box.only('notes', 'skill', 'copilot-cli');
+    await seedLegacyStaged(box);
     const lineOf = async (key: string) => (await box.view()).items?.kit?.lines.find(l => l.kind === 'skill' && l.key === key);
     assert.equal((await box.library()).skill.review?.stagedByPutOnly, true);
 
@@ -3352,6 +3376,7 @@ test('Accepted deliberate Library On clears stagedByPutOnly even with 0 file wri
     await mkdir(join(box.home, '.copilot'), { recursive: true });
     await box.turn('let-in', 'claude-cli');
     await box.only('notes', 'skill', 'copilot-cli');
+    await seedLegacyStaged(box);
     await box.turn('off');
     assert.equal((await box.library()).agent.helper?.on, false);
     assert.equal((await box.library()).agent.helper?.stagedByPutOnly, true, 'plugin-wide Off preserves stagedByPutOnly');
@@ -3368,19 +3393,20 @@ test('Accepted deliberate Library On clears stagedByPutOnly even with 0 file wri
     assert.equal((await box.view()).items?.kit?.lines.find(l => l.kind === 'agent' && l.key === 'helper')?.stagedByPutOnly, undefined);
   } finally { await box.cleanup(); }
 
-  // Case B: Undo of first Put only turns fresh staged sibling Off + unplaced while preserving stagedByPutOnly; deliberate Library On with 0 writes clears it.
+  // Case B: Legacy staged sibling turned Off by plugin-wide Off preserves stagedByPutOnly; deliberate Library On with 0 writes clears it.
   const box2 = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
   try {
     await mkdir(join(box2.home, '.copilot'), { recursive: true });
     await box2.turn('let-in', 'claude-cli');
-    const putNotes = await box2.only('notes', 'skill', 'copilot-cli');
-    await box2.undo(putNotes);
+    await box2.only('notes', 'skill', 'copilot-cli');
+    await seedLegacyStaged(box2);
+    await box2.turn('off');
     assert.equal((await box2.library()).skill.tools?.on, false);
-    assert.equal((await box2.library()).skill.tools?.stagedByPutOnly, true, 'Undo of first Put only preserves stagedByPutOnly on fresh sibling');
+    assert.equal((await box2.library()).skill.tools?.stagedByPutOnly, true, 'legacy staged sibling preserves stagedByPutOnly when turned Off');
     const onAgain = await applySkills(box2.share, box2.tools, [{ key: 'tools', on: true, except: [...ALL_ITEM_TOOLS] }]);
     assert.equal(onAgain.writes, 0);
     assert.equal(onAgain.made?.length, 1);
-    assert.equal((await box2.library()).skill.tools?.stagedByPutOnly, undefined, 'deliberate Library On after Undo with 0 writes clears stagedByPutOnly');
+    assert.equal((await box2.library()).skill.tools?.stagedByPutOnly, undefined, 'deliberate Library On with 0 writes clears stagedByPutOnly');
   } finally { await box2.cleanup(); }
 });
 
@@ -3390,6 +3416,7 @@ test('Library Take over clears stagedByPutOnly on success even with 0 tool write
     await mkdir(join(box.home, '.copilot'), { recursive: true });
     await box.turn('let-in', 'claude-cli');
     await box.only('notes', 'skill', 'copilot-cli');
+    await seedLegacyStaged(box);
     const sharedDir = join(box.home, '.agents/skills/review');
     await put(join(sharedDir, 'SKILL.md'), skill('review', 'shared copy kept out of Pi'));
     assert.equal((await box.library()).skill.review?.stagedByPutOnly, true);
@@ -3422,6 +3449,7 @@ test('Accepted per-tool Library inHarness switch clears stagedByPutOnly even wit
     await mkdir(join(box.home, '.copilot'), { recursive: true });
     await box.turn('let-in', 'claude-cli');
     await box.only('notes', 'skill', 'copilot-cli');
+    await seedLegacyStaged(box);
     await put(join(box.home, '.agents/skills/review/SKILL.md'), skill('review', 'shared copy read by Pi'));
     assert.equal((await box.library()).skill.review?.stagedByPutOnly, true);
 
@@ -3506,9 +3534,10 @@ test('Catalog Install Undo removes genuinely fresh Library items (leaving versio
     const box3 = await kitHome({ tools: ['claude-cli', 'pi-cli'] });
     try {
       const put1 = await box3.only('notes');
-      assert.equal((put1.back!.find(op => op.action === 'items-back') as { created?: string } | undefined)?.created, undefined, 'Put only never issues a fresh cleanup handle');
+      assert.ok((put1.back!.find(op => op.action === 'items-back') as { created?: string } | undefined)?.created, 'Put only issues authenticated cleanup handle for its fresh row');
+      assert.ok(put1.back!.some(op => op.action === 'cleanup-items'), 'Put only includes cleanup-items in its Undo back plan');
       await box3.undo(put1);
-      assert.deepEqual(Object.keys((await box3.library()).skill).sort(), ['notes', 'review', 'tools'], 'Put only Undo keeps Off rows');
+      assert.deepEqual(Object.keys((await box3.library()).skill), [], 'Put only Undo cleans up its fresh row cleanly');
     } finally { await box3.cleanup(); }
   } finally { await box2.cleanup(); }
 });
@@ -3923,16 +3952,17 @@ test('Undoing two skills placed in Pi when one was edited since removes the unto
     assert.equal(await exists(box.pi('skills/notes/SKILL.md')), true);
     assert.equal(await exists(box.pi('skills/review/SKILL.md')), true);
     const id = (JSON.parse(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8')) as { plugins: { id: string }[] }).plugins[0]!.id;
-    const states = placed.back!.find(op => op.action === 'items-back')!.items!;
+    const itemsOp = placed.back!.find(op => op.action === 'items-back')!;
+    const states = itemsOp.items!;
     // User edits review on disk before Undo: notes is untouched and removed, review stays edited as his own copy.
     await put(box.pi('skills/review/SKILL.md'), skill('review', 'Edited in Pi before Undo'));
-    const undone = await itemsBack(box.share, box.tools, id, states, { source: box.root, marketName: 'team', plugin: 'kit', action: 'items-back' }, ['pi-cli'], 'pi-cli');
+    const undone = await itemsBack(box.share, box.tools, id, states, itemsOp, ['pi-cli'], 'pi-cli');
     const piStep = undone.done.find(step => step.tool === 'pi-cli');
     assert.equal(await exists(box.pi('skills/notes/SKILL.md')), false, 'untouched skill is removed on Undo');
     assert.equal(await readFile(box.pi('skills/review/SKILL.md'), 'utf8'), skill('review', 'Edited in Pi before Undo'), 'edited skill stays as his own copy');
     assert.equal(piStep?.report.outcome, 'held', 'single-tool report is held when one skill stayed');
     assert.equal(piStep?.report.changed, true, 'single-tool report records changed: true because the other skill was removed');
-    assert.deepEqual(notUndone(placed.back!, undone.done), [], 'held items-back leaves nothing retryable');
+    assert.deepEqual(notUndone([itemsOp], undone.done), [], 'held items-back leaves nothing retryable');
   } finally { await box.cleanup(); }
 });
 
@@ -4155,7 +4185,307 @@ test('A box ticked for Pi alone while kit is in Antigravity, which takes no agen
     const placed = await box.turn('let-in', 'pi-cli');
     assert.equal(await exists(box.pi('skills/scout.md')), true, 'the new agent goes into Pi, as a skill');
     await box.undo(placed);
-    const scout = (await box.library()).agent.scout!;
-    assert.deepEqual([await exists(box.pi('skills/scout.md')), scout.on, scout.unplaced], [false, false, true]);
+    assert.deepEqual([await exists(box.pi('skills/scout.md')), (await box.library()).agent.scout], [false, undefined], 'fresh agent cleaned up cleanly when no other tool holds it');
   } finally { await box.cleanup(); }
+});
+
+// ---------- W23 Step 2: Put only without sibling staging, selective Update/Refresh scope, and authenticated Undo cleanup ----------
+
+test('W23: Put only in Copilot CLI and Pi never stages untouched siblings, preserves 1 of 5 partial denominator, keeps Refresh/Update scoped across restart, and explicit Put all clears selective scope with clean Undo', async () => {
+  // 1. Native Put only in Copilot CLI: zero sibling Library rows created, Refresh/Update never creates siblings, Undo removes transient notes.
+  const box1 = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
+  try {
+    await mkdir(join(box1.home, '.copilot'), { recursive: true });
+    await box1.turn('let-in', 'claude-cli');
+    const putCopilot = await box1.only('notes', 'skill', 'copilot-cli');
+    assert.equal(putCopilot.done.find(step => step.tool === 'copilot-cli')?.report.outcome, 'installed');
+    const lib1 = await box1.library();
+    assert.deepEqual([Object.keys(lib1.skill), Object.keys(lib1.agent), Object.keys(lib1.mcp)], [['notes'], [], []], 'Put only in Copilot CLI creates only notes (zero sibling staging)');
+    assert.equal((await box1.view()).items?.kit?.ready, undefined, 'unmaterialized siblings do not make Update ready for native-only Put only');
+    assert.equal((await box1.view()).items?.kit?.due, undefined, 'unmaterialized siblings do not make automatic check due');
+    // Fresh Put only Undo removes transient notes shelf record while preserving version bytes and History.
+    const notesHash = lib1.skill.notes!.hash;
+    const histBefore = (await readHistory(box1.share)).length;
+    await box1.undo(putCopilot);
+    const lib1Undone = await box1.library();
+    assert.deepEqual([Object.keys(lib1Undone.skill), Object.keys(lib1Undone.agent), Object.keys(lib1Undone.mcp)], [[], [], []], 'Put only Copilot CLI Undo removes transient notes row');
+    assert.equal(await exists(join(box1.home, '.copilot/skills/notes/SKILL.md')), false);
+    assert.equal(await exists(join(box1.home, '.central-knot/items/skills/notes/versions', notesHash)), true, 'version storage preserved');
+    assert.ok((await readHistory(box1.share)).length >= histBefore, 'History preserved');
+    // Put only again, then Update notes upstream: Update updates notes ONLY (still zero siblings), and Undo preserves the updated row.
+    const putCopilot2 = await box1.only('notes', 'skill', 'copilot-cli');
+    await put(join(box1.kit, 'skills/notes/SKILL.md'), skill('notes', 'v2 in marketplace'));
+    assert.equal((await box1.view()).items?.kit?.ready, true, 'existing linked notes update makes Update ready');
+    await box1.markets.items(box1.root, 'team', 'kit', ['copilot-cli'], box1.home, false, true);
+    const lib1Upd = await box1.library();
+    assert.deepEqual([Object.keys(lib1Upd.skill), Object.keys(lib1Upd.agent), Object.keys(lib1Upd.mcp)], [['notes'], [], []], 'Update updates notes without creating untouched siblings');
+    await box1.undo(putCopilot2);
+    assert.ok((await box1.library()).skill.notes, 'row updated after Put only is preserved by safety check on Undo');
+  } finally { await box1.cleanup(); }
+
+  // 2. Item-only Put only in Pi: zero sibling staging, 1 of 5 denominator, durable selective marker across restart, Refresh/Update + Sync never leak siblings into Pi, explicit Put all widens & Undoes cleanly.
+  const box2 = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'] });
+  try {
+    await mkdir(join(box2.home, '.config/opencode'), { recursive: true });
+    await box2.turn('let-in', 'claude-cli');
+    const putPi = await box2.only('notes', 'skill', 'pi-cli');
+    assert.equal(putPi.done.find(step => step.tool === 'pi-cli')?.report.outcome, 'installed');
+    const lib2 = await box2.library();
+    assert.deepEqual([Object.keys(lib2.skill), Object.keys(lib2.agent), Object.keys(lib2.mcp)], [['notes'], [], []], 'Put only in Pi creates only notes');
+    const view2 = await box2.view();
+    assert.deepEqual([itemsOnWords(view2, 'kit', 'pi-cli'), itemsAllIn(view2, 'kit', 'pi-cli')], ['1 of its 5 items is on', false], '1 of 5 partial denominator preserved without staging');
+    assert.equal(view2.items?.kit?.ready, undefined, 'selective Pi does not mark unmaterialized siblings ready');
+    assert.equal(view2.items?.kit?.due, undefined, 'selective Pi does not mark unmaterialized siblings due');
+    const pending2 = await box2.markets.pendingUpdates(box2.home);
+    assert.equal(pending2.ops.some(op => op.action === 'update-items'), false, 'pendingUpdates schedules no update-items for unmaterialized siblings');
+    // Simulate restart (fresh createMarketplaces instance) + Sync + Update: siblings stay unmaterialized and never land in Pi!
+    const restarted = createMarketplaces(box2.host, box2.use, []);
+    await homePass({ ...box2.share, reads: new Map() }, box2.tools, true);
+    await put(join(box2.kit, 'skills/notes/SKILL.md'), skill('notes', 'updated v2'));
+    await restarted.items(box2.root, 'team', 'kit', ['pi-cli'], box2.home, false, true);
+    await homePass({ ...box2.share, reads: new Map() }, box2.tools, true);
+    const libAfterRestart = await box2.library();
+    assert.deepEqual([Object.keys(libAfterRestart.skill), Object.keys(libAfterRestart.agent), Object.keys(libAfterRestart.mcp)], [['notes'], [], []], 'Update + Sync after restart creates zero siblings');
+    assert.match(await readFile(box2.pi('skills/notes/SKILL.md'), 'utf8'), /updated v2/, 'existing notes still receives updates');
+    assert.equal(await exists(box2.pi('skills/review/SKILL.md')), false, 'untouched sibling never leaks to Pi');
+    // Put all into OpenCode creates siblings for OpenCode while keeping them OUT of selective Pi across Sync!
+    const putOc = await restarted.turn(box2.root, 'kit', 'let-in', 'opencode-cli', box2.home);
+    assert.equal(putOc.done.find(s => s.tool === 'opencode-cli')?.report.outcome, 'installed');
+    await homePass({ ...box2.share, reads: new Map() }, box2.tools, true);
+    assert.equal(await exists(join(box2.home, '.config/opencode/skills/review/SKILL.md')), true, 'OpenCode receives all items');
+    assert.equal(await exists(box2.pi('skills/review/SKILL.md')), false, 'selective Pi still excluded from OpenCode siblings after Sync');
+    // Undo OpenCode Put all: removes the 4 newly created siblings from Library while keeping pre-existing notes in Pi!
+    await restarted.undoTurn(box2.root, 'kit', putOc.before ?? null, putOc.back ?? [], box2.home);
+    const libAfterOcUndo = await box2.library();
+    assert.deepEqual([Object.keys(libAfterOcUndo.skill), Object.keys(libAfterOcUndo.agent), Object.keys(libAfterOcUndo.mcp)], [['notes'], [], []], 'OpenCode Put all Undo removes its 4 fresh items while preserving pre-existing notes');
+    assert.equal(await exists(box2.pi('skills/notes/SKILL.md')), true, 'Pi notes preserved');
+    // Mixed-box keep-out in Pi and its Undo restores selective Pi with notes alone (never all 5)!
+    const mixedOff = await restarted.turn(box2.root, 'kit', 'keep-out', 'pi-cli', box2.home);
+    assert.equal(await exists(box2.pi('skills/notes/SKILL.md')), false);
+    await restarted.undoTurn(box2.root, 'kit', mixedOff.before ?? null, mixedOff.back ?? [], box2.home);
+    assert.equal(await exists(box2.pi('skills/notes/SKILL.md')), true, 'mixed-box Undo restores notes in Pi');
+    assert.equal(await exists(box2.pi('skills/review/SKILL.md')), false, 'mixed-box Undo does not leak siblings into Pi');
+    // Explicit Put all into selectively filled Pi clears selective scope, runs full items pass, places all 5 items; its Undo removes the 4 fresh items and restores selective Pi!
+    const widen = await restarted.turn(box2.root, 'kit', 'let-in', 'pi-cli', box2.home);
+    assert.equal(widen.done.find(s => s.tool === 'pi-cli')?.report.outcome, 'installed');
+    assert.deepEqual([await exists(box2.pi('skills/review/SKILL.md')), await exists(box2.pi('skills/helper.md'))], [true, true], 'explicit Put all puts all siblings in Pi');
+    const widenView = (await restarted.view()).marketplaces.find(m => m.source === box2.root)!;
+    assert.deepEqual([itemsOnWords(widenView, 'kit', 'pi-cli'), itemsAllIn(widenView, 'kit', 'pi-cli')], ['5 of its 5 items are on', true]);
+    // Full placement still picks up genuinely new items added to marketplace.
+    await put(join(box2.kit, 'skills/extra-new/SKILL.md'), skill('extra-new'));
+    assert.equal((await restarted.view()).marketplaces.find(m => m.source === box2.root)?.items?.kit?.due, true, 'non-selective full placement picks up genuinely new items');
+    await rm(join(box2.kit, 'skills/extra-new'), { recursive: true, force: true });
+    // Undo of explicit Put all removes the 4 newly created siblings, restores selective scope, and keeps pre-existing notes in Pi.
+    await restarted.undoTurn(box2.root, 'kit', widen.before ?? null, widen.back ?? [], box2.home);
+    const libAfterWidenUndo = await box2.library();
+    assert.deepEqual([Object.keys(libAfterWidenUndo.skill), Object.keys(libAfterWidenUndo.agent), Object.keys(libAfterWidenUndo.mcp)], [['notes'], [], []], 'explicit Put all Undo removes only its 4 fresh siblings');
+    assert.equal(await exists(box2.pi('skills/notes/SKILL.md')), true, 'pre-existing notes stays in Pi');
+    assert.equal(await exists(box2.pi('skills/review/SKILL.md')), false);
+  } finally { await box2.cleanup(); }
+
+  // 3. Put only must not downgrade a tool that already follows the whole plugin.
+  const box3 = await kitHome({ tools: ['claude-cli', 'pi-cli'] });
+  try {
+    await box3.turn('let-in', 'pi-cli');
+    await applySkills(box3.share, box3.tools, [{ key: 'review', on: true, except: ['pi-cli'] }]);
+    await box3.only('review', 'skill', 'pi-cli');
+    await put(join(box3.kit, 'skills/brand-new/SKILL.md'), skill('brand-new'));
+    assert.equal((await box3.view()).items?.kit?.due, true, 'Put only on a tool already following whole plugin does not downgrade it to selective');
+  } finally { await box3.cleanup(); }
+});
+
+test('W23: Put only & Put all Undo cleanup preserves rows turned on elsewhere (and never deletes them on next Sync), replaced rows, standalone/outside copies in excluded tools, and settles locally on immediate Put-only rollback', async () => {
+  // 1. Put only notes in Copilot CLI, then user turns notes ON in Pi before clicking Undo -> Copilot CLI copy removed, Pi copy & Library row preserved even after Sync!
+  const box1 = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(box1.home, '.copilot'), { recursive: true });
+    await box1.turn('let-in', 'claude-cli');
+    const putCop = await box1.only('notes', 'skill', 'copilot-cli');
+    await applySkills(box1.share, box1.tools, [{ key: 'notes', on: true, except: ['opencode-cli'] }]);
+    assert.equal(await exists(box1.pi('skills/notes/SKILL.md')), true, 'notes enabled in Pi before Undo');
+    const undone = await box1.undo(putCop);
+    assert.equal(undone.stopped, undefined);
+    assert.equal(await exists(join(box1.home, '.copilot/skills/notes/SKILL.md')), false, 'Copilot CLI copy removed');
+    const afterNotes = (await box1.library()).skill.notes;
+    assert.ok(afterNotes && afterNotes.on === true && !afterNotes.except.includes('pi-cli'), 'notes remains On and wanted in Pi');
+    await homePass({ ...box1.share, reads: new Map() }, box1.tools, true);
+    assert.equal(await exists(box1.pi('skills/notes/SKILL.md')), true, 'next Sync keeps Pi copy intact');
+  } finally { await box1.cleanup(); }
+
+  // 2. Replaced same-key row (delete + remake under same plugin ID) before Undo -> reported held without mutating or deleting replacement!
+  const box2 = await kitHome({ tools: ['claude-cli', 'pi-cli'] });
+  try {
+    const putPi = await box2.only('notes', 'skill', 'pi-cli');
+    await applySkills(box2.share, box2.tools, [{ key: 'notes', on: false, except: [], deleted: true }]);
+    await put(join(box2.kit, 'skills/notes/SKILL.md'), skill('notes', 'replacement content'));
+    const entry = JSON.parse(await readFile(join(box2.home, '.central-knot/plugins.json'), 'utf8')).plugins.find((e: { plugin: string }) => e.plugin === 'kit');
+    const kitFiles = await pluginFiles(box2.kit, { name: 'kit', source: './plugins/kit' }, box2.root);
+    const [skillRead] = await readPlugin(kitFiles, entry, new Date().toISOString(), new Set([entry.id]), [], ['pi-cli']);
+    await applySkills(box2.share, box2.tools, [], { source: { ...skillRead!, bringBack: new Set(['notes']) } as never });
+    const replacementHash = (await box2.library()).skill.notes!.hash;
+    const undone = await box2.undo(putPi);
+    assert.equal(undone.done.find(s => s.action === 'items-back')?.report.outcome, 'held', 'replaced row reported held');
+    assert.deepEqual(notUndone(putPi.back!, undone.done), [], 'held reversal + cleanup settles');
+    assert.equal((await box2.library()).skill.notes?.hash, replacementHash, 'replaced Library row preserved');
+    assert.equal((await box2.library()).skill.notes?.on, true, 'replaced Library row stays On');
+    assert.match(await readFile(box2.pi('skills/notes/SKILL.md'), 'utf8'), /replacement content/, 'replacement file preserved');
+  } finally { await box2.cleanup(); }
+
+  // 3. Standalone / outside shared copy in a previously excluded tool preserves the Library row on Undo cleanup.
+  const box3 = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+  try {
+    await mkdir(join(box3.home, '.copilot'), { recursive: true });
+    await box3.turn('let-in', 'claude-cli');
+    const putCop = await box3.only('notes', 'skill', 'copilot-cli');
+    // Drop a shared-folder outside copy read by Pi (a previously excluded tool).
+    await put(join(box3.home, '.agents/skills/notes/SKILL.md'), skill('notes', 'shared copy'));
+    const undone = await box3.undo(putCop);
+    assert.equal(undone.stopped, undefined);
+    assert.equal(await exists(join(box3.home, '.copilot/skills/notes/SKILL.md')), false, 'Copilot CLI copy removed');
+    assert.ok((await box3.library()).skill.notes, 'row preserved when disk.outside copy exists in previously excluded tool');
+  } finally { await box3.cleanup(); }
+
+  // 4. Put only immediate rollback when placement fails without offering Undo settles proven transient row locally.
+  if (!lockSkip) {
+    const box4 = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli'] });
+    try {
+      await mkdir(join(box4.home, '.copilot/skills'), { recursive: true });
+      await box4.turn('let-in', 'claude-cli');
+      const failed = await withLock(join(box4.home, '.copilot/skills'), 'dir-readonly', () => box4.only('notes', 'skill', 'copilot-cli'));
+      assert.deepEqual(failed.back, [], 'failed Put only rolls back without offering Undo');
+      assert.equal((await box4.library()).skill.notes, undefined, 'immediate rollback removes transient Library row locally');
+    } finally { await box4.cleanup(); }
+  }
+
+  // 5. Put all Undo with cleaned kind followed by failing kind + cleanup-only retry (and changed row between retries).
+  if (!lockSkip) {
+    const box5 = await kitHome({ tools: ['claude-cli', 'pi-cli'] });
+    try {
+      await box5.turn('let-in', 'claude-cli');
+      const placed = await box5.turn('let-in', 'pi-cli');
+      const origSave = agentKind.save;
+      let failOnce = true;
+      agentKind.save = async (homeDir, library) => {
+        if (failOnce && !library.items.helper) { failOnce = false; throw new Error('disk full'); }
+        return origSave(homeDir, library);
+      };
+      let first: Awaited<ReturnType<typeof box5.undo>>;
+      try {
+        first = await box5.undo(placed);
+      } finally {
+        agentKind.save = origSave;
+      }
+      const left = notUndone(placed.back!, first.done);
+      assert.deepEqual(left.map(op => op.action), ['cleanup-items'], 'cleaned skills + failing agents leaves cleanup-items retry');
+      assert.deepEqual(Object.keys((await box5.library()).skill), [], 'already-cleaned skills kind stayed removed');
+      assert.ok((await box5.library()).agent.helper, 'failed agents kind still present before retry');
+      // Recreate a same-key skill between retries -> already-removed candidate must NOT touch it; turn helper On -> disqualified on retry!
+      // Also turn kit Off in plugins.json before cleanup-only retry -> cleanup-only retry must NOT re-restore priorEntry over newer plugins.json state!
+      await put(box5.pi('skills/notes/SKILL.md'), skill('notes', 'recreated by user'));
+      await applySkills(box5.share, box5.tools, [{ key: 'notes', on: true, except: [] }]);
+      await applyAgents(box5.share, box5.tools, [{ key: 'helper', on: true, except: [] }]);
+      const pluginsPath = join(box5.home, '.central-knot/plugins.json');
+      const recBeforeRetry = JSON.parse(await readFile(pluginsPath, 'utf8')) as { plugins: PluginEntry[] };
+      recBeforeRetry.plugins.find(e => e.plugin === 'kit')!.on = false;
+      await writeFile(pluginsPath, JSON.stringify(recBeforeRetry, null, 2));
+      const retry = await box5.markets.undoTurn(box5.root, 'kit', placed.before ?? null, left, box5.home);
+      assert.equal(retry.stopped, undefined);
+      assert.deepEqual(notUndone(left, retry.done), [], 'cleanup-only retry settles');
+      assert.equal((JSON.parse(await readFile(pluginsPath, 'utf8')) as { plugins: PluginEntry[] }).plugins.find(e => e.plugin === 'kit')?.on, false, 'cleanup-only retry skips re-restoring plugins.json');
+      assert.ok((await box5.library()).skill.notes, 'recreated skill between retries untouched');
+      assert.ok((await box5.library()).agent.helper, 'turned-on agent between retries preserved');
+      assert.equal((await box5.library()).mcp.relay, undefined, 'untouched mcp cleaned up on retry');
+    } finally { await box5.cleanup(); }
+  }
+});
+
+test('W23-R1 #1: Same-tool Off-then-On holds old placement Undo while enabling a different tool alone still reverses original tool', async () => {
+  const b1 = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(b1.home, '.config/opencode'), { recursive: true });
+    await b1.turn('let-in', 'claude-cli');
+    const putPi = await b1.only('notes', 'skill', 'pi-cli');
+    assert.equal(await exists(b1.pi('skills/notes/SKILL.md')), true);
+    const cur = (await b1.library()).skill.notes!;
+    await applySkills(b1.share, b1.tools, [{ key: 'notes', on: false, except: [...cur.except] }]);
+    await applySkills(b1.share, b1.tools, [{ key: 'notes', on: true, except: [...cur.except] }]);
+    assert.equal(await exists(b1.pi('skills/notes/SKILL.md')), true, 'Pi copy is back on disk after Off-then-On');
+    const undone = await b1.undo(putPi);
+    assert.equal(undone.done.find(s => s.action === 'items-back')?.report.outcome, 'held', 'old placement Undo reports held after same-tool Off-then-On');
+    assert.equal(await exists(b1.pi('skills/notes/SKILL.md')), true, 'Pi copy survives old placement Undo');
+    assert.equal((await b1.library()).skill.notes?.on, true, 'Library row stays On');
+  } finally { await b1.cleanup(); }
+
+  // Counter-check: enabling ONLY OpenCode (a different tool) still reverses Pi while preserving OpenCode.
+  const b1b = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    await mkdir(join(b1b.home, '.config/opencode'), { recursive: true });
+    await b1b.turn('let-in', 'claude-cli');
+    const putPi = await b1b.only('notes', 'skill', 'pi-cli');
+    const cur = (await b1b.library()).skill.notes!;
+    await applySkills(b1b.share, b1b.tools, [{ key: 'notes', on: true, except: cur.except.filter(t => t !== 'opencode-cli'), writeIn: 'opencode-cli' }], { writeIn: 'opencode-cli' });
+    const undone = await b1b.undo(putPi);
+    assert.deepEqual(notUndone(putPi.back!, undone.done), []);
+    assert.equal(await exists(b1b.pi('skills/notes/SKILL.md')), false, 'Pi copy removed when only OpenCode was turned On');
+    assert.equal(await exists(join(b1b.home, '.config/opencode/skills/notes/SKILL.md')), true, 'OpenCode copy preserved');
+  } finally { await b1b.cleanup(); }
+});
+
+test('W23-R1 #2: First-placement Pi Put all Undo preserves edited working file before Sync', async () => {
+  const b2 = await kitHome({ tools: ['claude-cli', 'copilot-cli', 'pi-cli', 'opencode-cli'] });
+  try {
+    const putAll = await b2.turn('let-in', 'pi-cli');
+    assert.equal(putAll.before, null, 'first-placement Put all starts with before === null');
+    const piPath = b2.pi('skills/notes/SKILL.md');
+    const edited = skill('notes', 'personal edit before sync');
+    await writeFile(piPath, edited);
+    const undone = await b2.undo(putAll);
+    assert.deepEqual(notUndone(putAll.back!, undone.done), [], 'Undo settles without pending retry');
+    assert.equal(undone.done.find(s => s.action === 'items-back')?.report.outcome, 'held', 'edited Pi copy reported held');
+    assert.equal(await exists(piPath), true, 'edited working file survives first-placement Pi Put all Undo');
+    assert.equal(await readFile(piPath, 'utf8'), edited, 'edited bytes preserved on disk');
+    await homePass({ ...b2.share, reads: new Map() }, b2.tools, true);
+    assert.equal(await readFile(piPath, 'utf8'), edited, 'edited bytes survive subsequent Sync');
+    assert.ok((await b2.library()).skill.notes, 'edited item preserved in Library');
+  } finally { await b2.cleanup(); }
+});
+
+test('W23-R1 #7: Kind-aware allowsNewItems skips unsupported Antigravity agent on itemsView and Update after Pi Undo', async () => {
+  const b7 = await kitHome({ tools: ['claude-cli', 'pi-cli', 'antigravity-cli'] });
+  try {
+    await mkdir(join(b7.home, '.gemini/config'), { recursive: true });
+    await b7.turn('let-in', 'antigravity-cli');
+    await put(join(b7.kit, 'agents/scout.md'), '---\nname: scout\ndescription: Scouts.\n---\nScout.\n');
+    const placedPi = await b7.turn('let-in', 'pi-cli');
+    await b7.undo(placedPi);
+    assert.equal((await b7.library()).agent.scout, undefined, 'scout cleaned up on Pi Undo');
+    const viewAfterUndo = (await b7.markets.view(true)).marketplaces.find(e => e.source === b7.root)!;
+    assert.equal(viewAfterUndo.items?.kit?.ready, undefined, 'Antigravity-only whole follower does not mark unsupported agent scout ready');
+    assert.equal(viewAfterUndo.items?.kit?.due, undefined, 'Antigravity-only whole follower does not mark unsupported agent scout due');
+    assert.equal((await b7.markets.pendingUpdates(b7.home)).ops.some(op => op.action === 'update-items' || op.action === 'install-items'), false, 'pendingUpdates skips unsupported agent scout');
+    await b7.markets.items(b7.root, 'team', 'kit', ['antigravity-cli'], b7.home, false, true);
+    assert.equal((await b7.library()).agent.scout, undefined, 'Update after Pi Undo creates no ghost scout agent shelf row');
+    await b7.only('notes', 'skill', 'pi-cli');
+    const viewSel = (await b7.markets.view(true)).marketplaces.find(e => e.source === b7.root)!;
+    assert.equal(viewSel.items?.kit?.ready, undefined, 'selective Pi + whole Antigravity still does not mark unsupported agent scout ready');
+    await b7.markets.items(b7.root, 'team', 'kit', ['pi-cli', 'antigravity-cli'], b7.home, false, true);
+    assert.equal((await b7.library()).agent.scout, undefined, 'Update with selective Pi + whole Antigravity creates no ghost scout agent row');
+  } finally { await b7.cleanup(); }
+});
+
+test('W23-R1 #8: Older root-skill migration preserves recognized replacement key and retargets profiles when plugin entry.on === false', async () => {
+  const b8 = await rootHome();
+  try {
+    const old = await earlierHome(b8);
+    await saveProfile(b8.share, { name: 'OffRoot', items: [rootId('root-fixture', old)] });
+    await b8.turnOf('root-fixture', 'off');
+    assert.equal(pluginEntryOf((await readPluginRecord(b8.home)).record, b8.root, 'root-fixture')?.on, false, 'plugin entry is Off before move');
+    const ran = await rootAtPinB(b8);
+    const skills = await b8.skills();
+    assert.ok(skills['root-fixture'], 'recognized replacement root key created while plugin entry.on === false');
+    assert.equal(skills['root-fixture']!.on, false, 'migrated root skill preserves Off placement');
+    assert.equal(skills[old]?.source, undefined, 'old folder-key skill dropped');
+    assert.deepEqual(await profileIds(b8), [`OffRoot: ${rootId('root-fixture')}`], 'saved profile retargeted to new root key');
+    assert.equal(ran.reports.some(r => r.message.includes('still names')), false, 'no stale-profile warning once migrated');
+  } finally { await b8.cleanup(); }
 });

@@ -101,6 +101,7 @@ function openRow(id: string) {
   return findById(rendered, `pf-row-details-${id}`);
 }
 const card = () => textOf(findById(rendered, 'profile-preview-info-card'));
+const previewLinks = (root = rendered) => all(findById(root, 'profile-preview'), el => el.classList.contains('section-jump-link')).map(textOf);
 
 test('A held profile offers in Switch’s place the one press that turns its plugin on where the Library line would; its row says why, with no second press', () => {
   // Off in Codex or Copilot CLI, or kept off in Claude Code by the plugins record: one press, once the view read for this home is in.
@@ -1502,10 +1503,10 @@ test('W14: per-row .pf-state-empty collapse (All + Changes + in-use plugin state
       'skill:zeta', writeId, trackerId, 'skill:bLow', 'skill:bCap', 'skill:storm', 'skill:alpha', brainId, midId, outlineId, crossTriageId,
     ], 'section tick keeps original saved ID order');
 
-    // Changes view keeps pinned plan order (zeta turning on, then bLow/bCap/alpha turning off in library insertion order), not alphabetical.
+    // Changes view keeps pinned plan order (zeta turning on, tracker's triage still loading, then bLow/bCap/alpha turning off in library insertion order), not alphabetical.
     findById(rendered, 'profile-changes')!.click();
     assert.deepEqual(all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item),
-      ['skill:zeta', brainId, outlineId, writeId, 'skill:bLow', 'skill:bCap', 'skill:alpha', midId],
+      ['skill:zeta', brainId, outlineId, writeId, crossTriageId, 'skill:bLow', 'skill:bCap', 'skill:alpha', midId],
       'Changes retains pinned plan order untouched');
     findById(rendered, 'profile-all-items')!.click();
 
@@ -1589,7 +1590,7 @@ test('W15: Profiles save-vs-apply hint, preview (?) attached to final word with 
     assert.ok(previewMark && markKeep && preview.contains(markKeep), '#profile-preview-info sits inside .pf-mark-keep inside #profile-preview');
     assert.equal(textOf(markKeep), 'Out of Codex 3', 'nowrap wrapper holds the last link beside textless SVG mark');
     assert.ok(previewCard && subtitle?.contains(previewCard) && !preview.contains(previewCard) && 'data-info-block' in (preview.closest('.profile-header')?.attrs ?? {}), 'popover card sits outside #profile-preview on Row C');
-    assert.equal(textOf(preview), 'Turns on 1 · Out of Codex 3', '#profile-preview textContent stays exact');
+    assert.deepEqual(previewLinks(), ['Turns on 1', 'Out of Codex 3'], '#profile-preview renders ordered count links without middots');
     assert.equal(textOf(previewCard), 'Plugin items stay as they are.', 'popover card says what the links don’t');
 
     // In-use All and read-only both omit standing .pf-edit-hint.
@@ -1703,22 +1704,22 @@ test('Profiles moves save timing into the Tools row’s (?), says a profile-wide
 
     // 2. Bulk untick of Codex: notes (out of Codex) is truthfully shown in All cell, the header's count links, and Changes pins (under its tools-only fold, opened) alongside draft (turns on) and pager (turns off).
     const stateOf = (id: string) => textOf(findNode(findNode(rendered, el => el.dataset?.item === id), el => el.classList.contains('pf-state')));
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Turns on 1 · Turns off 1 · Out of Codex 1', 'profile-wide Codex row counted truthfully by its link');
+    assert.deepEqual(previewLinks(), ['Turns on 1', 'Still loads 1', 'Turns off 1', 'Out of Codex 1'], 'profile-wide Codex row counted truthfully by its link alongside contextual Still loads');
     assert.equal(stateOf('skill:notes'), '', 'profile-wide Codex row: its link says Out of Codex once, its cell nothing');
     findById(rendered, 'profile-changes')!.click();
     findById(rendered, 'pf-change-title-retooled')!.click();
-    assert.deepEqual(all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item), ['skill:draft', 'skill:pager', 'skill:notes']);
-    assert.deepEqual(all(rendered, el => el.classList.contains('pf-section')).map(el => textOf(findNode(el, c => /^pf-change-title-/.test(c.attrs?.id ?? '')))), ['Turns on', 'Turns off', 'Out of Codex']);
+    assert.deepEqual(all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item), ['skill:draft', 'plugin:skill:issue-tracker@team/triage', 'skill:pager', 'skill:notes']);
+    assert.deepEqual(all(rendered, el => el.classList.contains('pf-section')).map(el => textOf(findNode(el, c => /^pf-change-title-/.test(c.attrs?.id ?? '')))), ['Turns on', 'Still loads', 'Turns off', 'Out of Codex']);
     assert.equal(stateOf('skill:notes'), '', 'blank under the heading that says it');
     findById(rendered, 'profile-all-items')!.click();
 
     // Individual untick of Pi on notes stays visible alongside bulk untick of Codex.
     app.home = makeHome({ tools: ['claude-cli', 'pi-cli'], out: { 'skill:notes': ['pi-cli'] } });
     rendered = profilesPage() as unknown as FakeNode;
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Turns on 1 · Turns off 1 · Out of Codex and Pi 1');
+    assert.deepEqual(previewLinks(), ['Turns on 1', 'Still loads 1', 'Turns off 1', 'Out of Codex and Pi 1']);
     assert.equal(stateOf('skill:notes'), '', 'said once, by the link');
 
-    // Tool-only bulk untick: both changed and non-changed Everyday show full listedChanges (Out of Codex 2 / Out of Codex).
+    // Tool-only bulk untick: both changed and non-changed Everyday show full listedChanges (Still loads 1 + Out of Codex 2).
     const toolOnly = makeHome({ id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:pager', 'plugin:mcp:issue-tracker@team/tracker-api'], tools: ['claude-cli', 'pi-cli'], out: { 'skill:pager': ['pi-cli'] } }, {
       profiles: { profiles: [{ id: 'everyday', name: 'Everyday', items: ['skill:notes', 'skill:pager', 'plugin:mcp:issue-tracker@team/tracker-api'], switchesPluginItems: true, tools: ['claude-cli', 'pi-cli'], out: { 'skill:pager': ['pi-cli'] } }], plugins: [], last: 'everyday' },
     });
@@ -1726,11 +1727,11 @@ test('Profiles moves save timing into the Tools row’s (?), says a profile-wide
     profileState.open = 'everyday';
     profileState.changes = undefined;
     rendered = profilesPage() as unknown as FakeNode;
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Out of Codex 2', 'changed profile shows full listedChanges including profile-wide tool omissions');
+    assert.deepEqual(previewLinks(), ['Still loads 1', 'Out of Codex 2'], 'changed profile shows full listedChanges including profile-wide tool omissions');
     assert.equal(stateOf('skill:notes'), '', 'changed profile: its link says Out of Codex, not each row');
     app.home = { ...toolOnly, profiles: { ...toolOnly.profiles, last: undefined } };
     rendered = profilesPage() as unknown as FakeNode;
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Out of Codex 2', 'non-changed tool-only bulk untick shows a truthful count');
+    assert.deepEqual(previewLinks(), ['Still loads 1', 'Out of Codex 2'], 'non-changed tool-only bulk untick shows a truthful count');
     assert.equal(stateOf('skill:notes'), '', 'non-changed tool-only bulk untick: said by its link, not the row');
     app.home = toolOnly;
     let status = profileStatus() as unknown as FakeNode;
@@ -1813,27 +1814,27 @@ test('See changes… from status menu lands on pinned Changes with profile-wide 
     findById(statusNode, 'status-profile-see-changes')!.click();
     assert.equal(app.page, 'profiles');
     assert.ok(findNode(rendered, el => el.classList.contains('pf-changes')), 'See changes… opens Profiles in Changes view');
-    assert.deepEqual(all(rendered, el => el.classList.contains('pf-section')).map(el => textOf(findNode(el, c => /^pf-change-title-/.test(c.attrs?.id ?? '')))), ['Out of Codex']);
+    assert.deepEqual(all(rendered, el => el.classList.contains('pf-section')).map(el => textOf(findNode(el, c => /^pf-change-title-/.test(c.attrs?.id ?? '')))), ['Still loads', 'Out of Codex']);
     findById(rendered, 'pf-change-title-retooled')!.click();
     assert.equal(textOf(findNode(findNode(rendered, el => el.dataset?.item === 'skill:notes'), el => el.classList.contains('pf-state'))), '', 'blank under the heading that says it');
     findById(rendered, 'profile-all-items')!.click();
     assert.equal(findNode(rendered, el => el.classList.contains('pf-changes')), undefined, 'All shows full list');
-    assert.deepEqual([textOf(findById(rendered, 'profile-changes')), textOf(findById(rendered, 'profile-preview'))], ['Changes', 'Out of Codex 2'], 'Changes switch stays on All during a menu visit');
+    assert.deepEqual([textOf(findById(rendered, 'profile-changes')), previewLinks()], ['Changes', ['Still loads 1', 'Out of Codex 2']], 'Changes switch stays on All during a menu visit');
     assert.equal(textOf(findNode(findNode(rendered, el => el.dataset?.item === 'skill:notes'), el => el.classList.contains('pf-state'))), '', 'Out of Codex said once, by its link, on All during a menu visit');
     findById(rendered, 'profile-changes')!.click();
     assert.ok(findNode(rendered, el => el.classList.contains('pf-changes')), 'pressing Changes returns to the menu list');
     assert.equal(textOf(findNode(findNode(rendered, el => el.dataset?.item === 'skill:notes'), el => el.classList.contains('pf-state'))), '');
-    // Leaving Profiles clears fromMenu; both changed and non-changed profiles keep full listedChanges (Out of Codex 2).
+    // Leaving Profiles clears fromMenu; both changed and non-changed profiles keep full listedChanges (Still loads 1 + Out of Codex 2).
     showPage('overview');
     showPage('profiles');
     assert.equal(profileState.fromMenu, undefined, 'leaving Profiles clears fromMenu');
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Out of Codex 2', 'changed profile keeps full listedChanges');
+    assert.deepEqual(previewLinks(), ['Still loads 1', 'Out of Codex 2'], 'changed profile keeps full listedChanges');
     app.home = mkHome([everydayOut]);
     profileState.fromMenu = 'everyday';
     showPage('overview');
     showPage('profiles');
     assert.equal(profileState.fromMenu, undefined, 'leaving Profiles clears fromMenu on a non-changed profile');
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Out of Codex 2', 'non-changed tool-only profile still shows a truthful count');
+    assert.deepEqual(previewLinks(), ['Still loads 1', 'Out of Codex 2'], 'non-changed tool-only profile still shows a truthful count');
 
     // 1b. Clicking Open in Profiles… under "and N more" on a regular non-in-use profile with 35 profile-wide affected items lands in Changes with all 35 rows (its fold opened) and survives All -> Changes.
     const everydayAll35: Profile = { id: 'everyday', name: 'Everyday', items: [...manySkills.map(k => `skill:${k}`), 'plugin:mcp:issue-tracker@team/tracker-api', 'plugin:skill:issue-tracker@team/triage'], switchesPluginItems: true };
@@ -2025,7 +2026,7 @@ test('Editing the profile in use offers Apply to my tools with full preview, mer
     assert.deepEqual(all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item), ['skill:draft', 'skill:notes', 'skill:pager']);
     assert.deepEqual([all(rendered, el => el.classList.contains('pf-section')).map(el => textOf(findNode(el, c => /^pf-change-title-/.test(c.attrs?.id ?? '')))),
       textOf(findNode(findNode(rendered, el => el.dataset?.item === 'skill:notes'), el => el.classList.contains('pf-state')))], [['Turns on', 'Out of Codex'], '']);
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Turns on 1 · Out of Codex 2');
+    assert.deepEqual(previewLinks(), ['Turns on 1', 'Out of Codex 2']);
     profileState.changes = undefined;
     app.home = mkHome([edited, focus], { last: 'everyday' });
     rendered = profilesPage() as unknown as FakeNode;
@@ -2095,7 +2096,7 @@ test('Editing the profile in use offers Apply to my tools with full preview, mer
     app.home = mkHome([unmanagedDiff], { last: 'everyday' }, { managed: ['claude-cli', 'codex-cli'] });
     rendered = profilesPage() as unknown as FakeNode;
     assert.equal(textOf(findById(rendered, 'profile-switch')), 'Apply to my tools');
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Turns on 1 · Out of Codex 2');
+    assert.deepEqual(previewLinks(), ['Turns on 1', 'Out of Codex 2']);
   } finally {
     saveReply = undefined;
     switchReply = undefined;
@@ -2138,8 +2139,8 @@ test('Open Changes on a changed profile stays live: tool re-tick drops reverted 
     saveReply = () => ({ id: 'everyday', profiles: { ...app.home!.profiles, profiles: [withoutCodex] } });
     await saveProfileDef({ id: 'everyday', tools: ['claude-cli', 'pi-cli'] });
     findById(rendered, 'pf-change-title-retooled')!.click();
-    assert.deepEqual([textOf(findById(rendered, 'profile-preview')), all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item)],
-      ['Turns on 1 · Out of Codex 2', ['skill:draft', 'skill:notes', 'skill:pager']]);
+    assert.deepEqual([previewLinks(rendered), all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item)],
+      [['Turns on 1', 'Out of Codex 2'], ['skill:draft', 'skill:notes', 'skill:pager']]);
     saveReply = () => ({ id: 'everyday', profiles: { ...app.home!.profiles, profiles: [edited] } });
     await saveProfileDef({ id: 'everyday', tools: ['claude-cli', 'codex-cli', 'pi-cli'] });
     assert.deepEqual([textOf(findById(rendered, 'profile-preview')), all(rendered, el => el.classList.contains('pf-section')).map(el => textOf(findNode(el, c => /^pf-change-title-/.test(c.attrs?.id ?? '')))), all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item)],
@@ -2255,13 +2256,13 @@ test('Ordinary preview Changes list appends newly changing rows on Refresh and p
     profileState.changes = undefined;
     rendered = profilesPage() as unknown as FakeNode;
     findById(rendered, 'profile-changes')!.click();
-    assert.deepEqual([textOf(findById(rendered, 'profile-preview')), all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item)],
-      ['Turns on 1 · Turns off 1', ['skill:draft', 'skill:pager']]);
+    assert.deepEqual([previewLinks(rendered), all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item)],
+      [['Turns on 1', 'Turns off 1'], ['skill:draft', 'skill:pager']]);
     // 2. Turn notes off in Library and Refresh: ordinary preview must append skill:notes into the open Changes list.
     app.home = mkHome([everyday, focus], { notes: false, pager: true, draft: false }, 'everyday');
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([textOf(findById(rendered, 'profile-preview')), all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item).sort()],
-      ['Turns on 2 · Turns off 1', ['skill:draft', 'skill:notes', 'skill:pager']]);
+    assert.deepEqual([previewLinks(rendered), all(rendered, el => !!el.dataset?.item).map(el => el.dataset.item).sort()],
+      [['Turns on 2', 'Turns off 1'], ['skill:draft', 'skill:notes', 'skill:pager']]);
     // 3. When Focus becomes the changed profile (Apply becomes available), the open pin promotes to live and drops reverted rows.
     app.home = mkHome([everyday, focus], { notes: true, pager: false, draft: false }, 'focus');
     rendered = profilesPage() as unknown as FakeNode;
@@ -3566,7 +3567,7 @@ test('Profiles splits .pf-state-retool from .pf-state-moves for tool-only change
       stateEl('skill:notes')?.classList.contains('pf-state-empty'),
       textOf(stateEl('skill:notes')),
     ], [true, ''], 'a tool-only row whose words are the link’s (Out of Codex) says nothing; rows that differ say theirs, quieter (below)');
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Turns on 1 · Turns off 1 · Out of Codex 1');
+    assert.deepEqual(previewLinks(), ['Turns on 1', 'Turns off 1', 'Out of Codex 1']);
 
     // Back in Pi retooled row also gets .pf-state-retool (and mixed destinations head their group "Changes tools").
     const backHome = mkHome({
@@ -3582,7 +3583,7 @@ test('Profiles splits .pf-state-retool from .pf-state-moves for tool-only change
       stateEl('skill:back')?.classList.contains('pf-state-moves'),
       textOf(stateEl('skill:back')),
     ], [true, false, 'Back in Pi']);
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Turns on 1 · Turns off 1 · Changes tools 2');
+    assert.deepEqual(previewLinks(), ['Turns on 1', 'Turns off 1', 'Changes tools 2']);
 
     // 2. The header's links count the live plan: a row gone from the library leaves them, whatever Find shows.
     findById(rendered, 'profile-changes')!.click();
@@ -3597,7 +3598,7 @@ test('Profiles splits .pf-state-retool from .pf-state-moves for tool-only change
     const findInputEl = findById(rendered, 'profile-find') as unknown as { value: string; oninput?: (e: unknown) => void };
     findInputEl.value = 'notes';
     findInputEl.oninput?.({ target: findInputEl });
-    assert.equal(textOf(findById(rendered, 'profile-preview')), 'Turns on 1 · Changes tools 2', 'the links leave out the row gone and ignore Find');
+    assert.deepEqual(previewLinks(), ['Turns on 1', 'Changes tools 2'], 'the links leave out the row gone and ignore Find');
     findById(rendered, 'profile-find-clear')!.click();
 
     // 3. Live Changes pin on a changed profile uses live counts, and a row a Library change reverts leaves it.
@@ -4132,9 +4133,9 @@ test('Changes heads a switch’s tools-only changes with the tools every row sho
     app.page = 'profiles';
     // Pi left out: Turns on 1 · Turns off 1 · Out of Pi 2; draft only turns on (the profile's Tools say Pi once); the header's links count the same groups.
     open(changesHome([focus]));
-    assert.deepEqual([headsNow(), cellsNow(), textOf(findById(rendered, 'profile-preview'))],
+    assert.deepEqual([headsNow(), cellsNow(), previewLinks()],
       [[['Turns on', '1'], ['Turns off', '1'], ['Out of Pi', '2']], { 'skill:draft': '', 'skill:pager': '', 'skill:notes': '', 'skill:keep': '' },
-        'Turns on 1 · Turns off 1 · Out of Pi 2']);
+        ['Turns on 1', 'Turns off 1', 'Out of Pi 2']]);
     // Codex and Pi left out: named in tool order, as the rows say it.
     open(changesHome([{ ...focus, tools: ['claude-cli'] }]));
     assert.deepEqual(headsNow()[2], ['Out of Codex and Pi', '2']);
@@ -4304,9 +4305,9 @@ test('The header’s count links: one a group with rows, in order, its head and 
     profileState.changes = undefined;
     rendered = profilesPage() as unknown as FakeNode;
     const preview = findById(rendered, 'profile-preview')!;
-    assert.deepEqual([preview.attrs.role, preview.attrs['aria-label'], textOf(preview), ['on', 'still', 'off', 'retooled'].map(key => [textOf(link(key)), link(key)?.attrs.title ?? '']),
+    assert.deepEqual([preview.attrs.role, preview.attrs['aria-label'], previewLinks(), ['on', 'still', 'off', 'retooled'].map(key => [textOf(link(key)), link(key)?.attrs.title ?? '']),
       !!findById(rendered, 'profile-preview-info'), textOf(findById(rendered, 'profile-changes')), findById(rendered, 'profile-changes')?.attrs.title],
-    ['group', 'What switching changes', 'Turns on 1 · Still loads 3 · Turns off 5 · Out of Pi 1', [['Turns on 1', ''],
+    ['group', 'What switching changes', ['Turns on 1', 'Still loads 3', 'Turns off 5', 'Out of Pi 1'], [['Turns on 1', ''],
       ['Still loads 3', 'Switching turns these off where Central Knot writes them; each still loads in the tools named beside it.'], ['Turns off 5', ''],
       ['Out of Pi 1', 'Switching takes this one out of Pi; it stays on in your other tools.']], false, 'Changes', undefined]);
     // It opened on Changes: a click puts focus on its group's title.
@@ -4333,12 +4334,16 @@ test('The header’s count links: one a group with rows, in order, its head and 
     assert.deepEqual([textOf(findById(rendered, 'pf-change-off')), Object.keys(cellsNow())], ['Turns off0', ['skill:o01']]);
     link('off')!.click();
     assert.deepEqual([(findById(rendered, 'profile-find') as unknown as { attrs: { value?: string } })?.attrs.value ?? '', walkActive(), Object.keys(cellsNow()).includes('skill:o02')], ['', 'pf-change-title-off', true]);
-    // The same for a Still loads row: s1 turned off by hand, Refresh, Find s1: its row reads No change, the head names no place,
-    // and Still loads' link clears Find.
+    // For a Still loads row: s1 turned off by hand while its shared copy remains keeps it in Still loads (muted, no off claim);
+    // once its surviving shared copy is removed too, Refresh marks it No change with no › disclosure and Still loads' link clears Find.
     app.home = walkHome({ on: { o01: false, s1: false } });
     rendered = profilesPage() as unknown as FakeNode;
     (findById(rendered, 'profile-find') as unknown as { oninput?: (e: unknown) => void }).oninput?.({ target: { value: 's1' } });
-    assert.deepEqual([textOf(findById(rendered, 'pf-change-still')), cellsNow()], ['Still loads0', { 'skill:s1': 'No change' }]);
+    assert.deepEqual([textOf(findById(rendered, 'pf-change-still')), cellsNow(), cellOf('skill:s1')?.classList.contains('pf-state-moves'), !!findById(rendered, 'pf-tools-skill:s1')],
+      ['Still loads1· in Codex, from the shared skills folder', { 'skill:s1': '' }, false, true]);
+    app.home = walkHome({ off: ['o01', 'o02', 'o03', 'o04', 'o05', 's1'], on: { o01: false, s1: false }, shared: ['s2'] });
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(findById(rendered, 'pf-change-still')), cellsNow(), !!findById(rendered, 'pf-tools-skill:s1')], ['Still loads0', { 'skill:s1': 'No change' }, false]);
     link('still')!.click();
     assert.deepEqual([(findById(rendered, 'profile-find') as unknown as { attrs: { value?: string } })?.attrs.value ?? '', walkActive()], ['', 'pf-change-title-still']);
     // Where Still loads' rows all go off and still load in one place, its hover says that place.
@@ -5123,11 +5128,11 @@ test('Still loads N jump leaves a pinned Changes view for All after an external 
     profileState.changes = undefined;
     openFromList('everyday');
     assert.equal(!!profileState.changes, true, 'starts pinned in Changes');
-    // Outside Profiles, skill:keep turns on, then Refresh: Everyday is now in use, Changes stays pinned with "No change", and Row C offers Still loads 1.
+    // Outside Profiles, skill:keep turns on, then Refresh: Everyday is now in use, Changes stays pinned with "No change" (no › on stale Still loads row), and Row C offers Still loads 1.
     app.home = { ...walkLoading(), home: '/home-w22-jump-pin' } as unknown as HomeView;
     rendered = profilesPage() as unknown as FakeNode;
-    assert.deepEqual([!!profileState.changes, textOf(cellOf('skill:keep')), rowOf('skill:bench-runner'), textOf(findById(rowC(), 'profile-count-still'))],
-      [true, 'No change', undefined, 'Still loads 1']);
+    assert.deepEqual([!!profileState.changes, textOf(cellOf('skill:keep')), textOf(cellOf('skill:bench-runner')), !!findById(rendered, 'pf-tools-skill:bench-runner'), textOf(findById(rowC(), 'profile-count-still'))],
+      [true, 'No change', 'No change', false, 'Still loads 1']);
     findById(rowC(), 'profile-count-still')!.click();
     assert.deepEqual([profileState.changes, !!rowOf('skill:bench-runner'), walkActive()],
       [undefined, true, 'pf-skill:bench-runner'], 'jump switches to All and focuses the first still-loading box');
@@ -5186,4 +5191,177 @@ test('An empty profile with an enabled Claude Code plugin shows plain 0 items wi
     rendered = profilesPage() as unknown as FakeNode;
     assert.match(textOf(findById(rendered, 'profile-preview-info-card')), /Claude Code takes a plugin whole/);
   } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; profileState.renaming = undefined; profileState.confirmDelete = undefined; }
+});
+
+test('W23 Profiles: count strip drops middots, Changes Still loads rows disclose offIn/text with muted context & mixed-head safety, and Out of <tool> sorts alphabetically across Refresh', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    // 1. Count-strip uses .pf-count-links without breakable middot text nodes.
+    app.home = walkHome();
+    app.page = 'profiles';
+    profileState.open = 'focused';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    const preview = findById(rendered, 'profile-preview')!;
+    assert.deepEqual([preview.classList.contains('pf-count-links'), preview.children.some(child => typeof child === 'string' && child.includes('·')),
+      all(preview, el => el.classList.contains('section-jump-link')).map(textOf)],
+    [true, false, ['Turns on 1', 'Still loads 3', 'Turns off 5', 'Out of Pi 1']]);
+
+    // 2. Changes Still loads rows carry › disclosing offIn (acted) or text (context), while other Changes rows have no ›; context rows stay muted and mixed same-place groups do not collapse.
+    const notesId = 'plugin:skill:release-helper@team/release-notes', checkId = 'plugin:skill:release-helper@team/changelog-check';
+    const mixedBase = walkHome({ off: ['o01'], shared: [] });
+    const relClaude: InstalledPlugin = { tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', listed: true,
+      items: [{ kind: 'skill', name: 'release-notes', description: '' }, { kind: 'skill', name: 'changelog-check', description: '' }] };
+    mixedBase.pluginItems = [...mixedBase.pluginItems!, relClaude];
+    mixedBase.profiles.profiles = [{ id: 'mix', name: 'Mix', items: ['skill:keep', 'skill:bench-runner', walkTracker, notesId], switchesPluginItems: true, tools: ['claude-cli', 'codex-cli'], out: {} }];
+    app.home = { ...mixedBase, home: '/home-w23-disclosure' } as unknown as HomeView;
+    profileState.open = 'mix';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'profile-changes')!.click();
+    const stillHead = findById(rendered, 'pf-change-still')!;
+    assert.deepEqual([textOf(stillHead), !!findById(rendered, `pf-tools-${walkTriage}`), !!findById(rendered, `pf-tools-${checkId}`),
+      !!findById(rendered, 'pf-tools-skill:bench-runner'), !!findById(rendered, 'pf-tools-skill:o01'),
+      cellOf(walkTriage)?.classList.contains('pf-state-moves'), cellOf(checkId)?.classList.contains('pf-state-moves'),
+      findById(rendered, 'profile-count-still')?.attrs.title],
+    ['Still loads2', true, true, false, false, true, false, 'Left out of Mix, but still load after switching; open a row to see which tools turn it off.']);
+    findById(rendered, `pf-tools-${walkTriage}`)!.click();
+    assert.deepEqual(all(findById(rendered, `pf-row-details-${walkTriage}`)!, el => el.classList.contains('pf-details-line')).map(textOf),
+      ['Off in Codex; still in Claude Code (through issue-tracker).']);
+    findById(rendered, `pf-tools-${checkId}`)!.click();
+    assert.deepEqual(all(findById(rendered, `pf-row-details-${checkId}`)!, el => el.classList.contains('pf-details-line')).map(textOf),
+      ['changelog-check stays on in Claude Code through release-helper, with release-notes.']);
+    findById(rendered, `pf-tools-${checkId}`)!.click();
+
+    // 3. Out of Pi sorts by ALL_KINDS + case-insensitive name across initial render, Refresh newcomer, and stale No change tail.
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli', 'pi-cli'];
+    const mkLib = (names: string[], exceptMap: Record<string, HarnessId[]> = {}) => Object.fromEntries(names.map(name => [name.toLowerCase(),
+      { ...newItem(name.toLowerCase(), name), on: true, except: exceptMap[name] ?? [] }]));
+    const kindBox = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const sortHome = (skills: string[], mcps: string[], agents: string[], exceptMap: Record<string, HarnessId[]> = {}) => ({
+      home: '/home-w23-sort', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox(mkLib(skills, exceptMap)), mcp: kindBox(mkLib(mcps, exceptMap)), agents: kindBox(mkLib(agents, exceptMap)), pluginItems: [],
+      profiles: { profiles: [{ id: 'nopi', name: 'No Pi', items: [
+        ...skills.map(n => `skill:${n.toLowerCase()}`), ...mcps.map(n => `mcp:${n.toLowerCase()}`), ...agents.map(n => `agent:${n.toLowerCase()}`),
+      ], switchesPluginItems: true, tools: ['claude-cli', 'codex-cli'], out: {} }], plugins: [] },
+    }) as unknown as HomeView;
+    app.home = sortHome(['zeta-skill', 'Alpha-skill', 'beta-skill'], ['z-srv', 'a-srv'], ['b-agent', 'a-agent']);
+    profileState.open = 'nopi';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'profile-changes')!.click();
+    findById(rendered, 'pf-change-title-retooled')!.click();
+    assert.deepEqual(all(findById(rendered, 'pf-change-rows-retooled')!, el => !!el.dataset?.item).map(el => el.dataset.item),
+      ['skill:alpha-skill', 'skill:beta-skill', 'skill:zeta-skill', 'mcp:a-srv', 'mcp:z-srv', 'agent:a-agent', 'agent:b-agent']);
+    // Refresh adds aardvark-skill and settles zeta-skill & Alpha-skill (already out of Pi -> stale No change tail, also sorted).
+    app.home = sortHome(['zeta-skill', 'Alpha-skill', 'beta-skill', 'aardvark-skill'], ['z-srv', 'a-srv'], ['b-agent', 'a-agent'],
+      { 'zeta-skill': ['pi-cli'], 'Alpha-skill': ['pi-cli'] });
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual(all(findById(rendered, 'pf-change-rows-retooled')!, el => !!el.dataset?.item).map(el => [el.dataset.item, textOf(findNode(el, c => c.classList.contains('pf-state')))]), [
+      ['skill:aardvark-skill', 'Out of Pi'], ['skill:beta-skill', 'Out of Pi'], ['mcp:a-srv', 'Out of Pi'], ['mcp:z-srv', 'Out of Pi'], ['agent:a-agent', 'Out of Pi'], ['agent:b-agent', 'Out of Pi'],
+      ['skill:alpha-skill', 'No change'], ['skill:zeta-skill', 'No change'],
+    ]);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('W23 R1-1: rendered header keeps action summary beside context-only Still loads', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli'];
+    const kindBox = (library: Record<string, unknown>, items: unknown[] = []) => ({ tools, items, library, gate: { state: 'ready' }, notices: [] });
+    const sharedFacts = { key: 'stale', name: 'stale', description: '', on: false, except: [], cannot: {}, edited: [], copies: {},
+      loads: { 'codex-cli': { root: '~/.agents/skills' } }, takeOver: { 'codex-cli': { kind: 'shared', path: '~/.agents/skills/stale' } } };
+    app.home = {
+      home: '/home-w23-r1-action', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({ keep: { ...newItem('keep', 'keep'), on: true }, stale: { ...newItem('stale', 'stale'), on: false } }, [sharedFacts]),
+      mcp: kindBox({}), agents: kindBox({}),
+      pluginItems: [{ tool: 'claude-cli', plugin: 'tracker', marketName: 'team', listed: true, items: [{ kind: 'mcp', name: 's', description: '' }], serversOff: ['s'] }],
+      profiles: { profiles: [{ id: 'mine', name: 'Mine', items: ['skill:keep'], switchesPluginItems: true }], plugins: [] },
+    } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.open = 'mine';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(findNode(findById(rendered, 'profile-preview'), el => el.classList.contains('pf-preview-action'))), previewLinks()],
+      ['Switching turns 1 plugin off', ['Still loads 1']]);
+
+    app.home = {
+      home: '/home-w23-r1-legacy', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({ stale: { ...newItem('stale', 'stale'), on: false } }, [sharedFacts]),
+      mcp: kindBox({ issues: { ...newItem('issues', 'issues'), on: true } },
+        [{ key: 'issues', name: 'issues', description: '', on: true, except: [], cannot: {}, edited: [], copies: { 'copilot-cli': { folder: 'issues' } } }]),
+      agents: kindBox({}),
+      pluginItems: [{ tool: 'copilot-cli', plugin: 'docs', marketName: 'team', listed: true, items: [{ kind: 'mcp', name: 'issues', description: '' }], serversOff: ['issues'] }],
+      profiles: { profiles: [{ id: 'legacy', name: 'Legacy', items: ['mcp:issues'], switchesPluginItems: false }], plugins: [] },
+    } as unknown as HomeView;
+    profileState.open = 'legacy';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    assert.deepEqual([textOf(findNode(findById(rendered, 'profile-preview'), el => el.classList.contains('pf-preview-action'))), previewLinks()],
+      ['Switching turns 1 plugin item on', ['Still loads 1']]);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('W23 R1-2: contextual Still loads in Changes withholds unrelated off-plugin recovery controls while preserving genuinely held ones', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+    const kindBox = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const notesId = 'plugin:skill:release-helper@team/release-notes', checkId = 'plugin:skill:release-helper@team/changelog-check';
+    const relItems = [{ kind: 'skill' as const, name: 'release-notes', description: '' }, { kind: 'skill' as const, name: 'changelog-check', description: '' }];
+    app.home = {
+      home: '/home-w23-r1-rel', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({ draft: { ...newItem('draft', 'draft'), on: false } }), mcp: kindBox({}), agents: kindBox({}),
+      pluginItems: [
+        { tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', listed: true, items: relItems },
+        { tool: 'codex-cli', plugin: 'release-helper', marketName: 'team', listed: true, off: true, items: relItems },
+        { tool: 'claude-cli', plugin: 'alpha', marketName: 'team', listed: true, off: true, items: [{ kind: 'skill', name: 'triage', description: '' }] },
+        { tool: 'codex-cli', plugin: 'alpha', marketName: 'team', listed: true, off: true, items: [{ kind: 'skill', name: 'triage', description: '' }] },
+      ],
+      profiles: { profiles: [{ id: 'rel', name: 'Release', items: ['skill:draft', notesId, triage], switchesPluginItems: true }], plugins: [] },
+    } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.open = 'rel';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'profile-changes')!.click();
+    const checkRow = rowOf(checkId)!;
+    assert.deepEqual([all(checkRow, el => el.classList.contains('pf-note')).map(textOf), !!findById(checkRow, `pf-plugin-${checkId}-codex-cli`),
+      all(rowOf(triage)!, el => el.classList.contains('pf-note')).map(textOf)],
+    [[], false, ['Its plugin is off in Codex. Open alpha']]);
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
+});
+
+test('W23 R1-3: opened contextual Still loads row in Changes discloses companion sibling matching All', async () => {
+  const { profileState, setRenderer } = await import('../src/app.ts');
+  setRenderer(() => { rendered = profilesPage() as unknown as FakeNode; });
+  try {
+    const tools: HarnessId[] = ['claude-cli', 'codex-cli'];
+    const kindBox = (library: Record<string, unknown>) => ({ tools, items: [], library, gate: { state: 'ready' }, notices: [] });
+    const notesId = 'plugin:skill:release-helper@team/release-notes', checkId = 'plugin:skill:release-helper@team/changelog-check';
+    app.home = {
+      home: '/home-w23-r1-why', label: 'Home', mode: 'custom',
+      sync: { access: { allowed: true }, gate: { state: 'ready' }, caughtUp: [], takenIn: [], managed: tools },
+      skills: kindBox({ draft: { ...newItem('draft', 'draft'), on: false } }), mcp: kindBox({}), agents: kindBox({}),
+      pluginItems: [{ tool: 'claude-cli', plugin: 'release-helper', marketName: 'team', listed: true,
+        items: [{ kind: 'skill', name: 'release-notes', description: '' }, { kind: 'skill', name: 'changelog-check', description: '' }] }],
+      profiles: { profiles: [{ id: 'rel', name: 'Release', items: ['skill:draft', notesId], switchesPluginItems: true }], plugins: [] },
+    } as unknown as HomeView;
+    app.page = 'profiles';
+    profileState.open = 'rel';
+    profileState.changes = undefined;
+    rendered = profilesPage() as unknown as FakeNode;
+    findById(rendered, 'profile-changes')!.click();
+    findById(rendered, `pf-tools-${checkId}`)!.click();
+    assert.deepEqual(all(findById(rendered, `pf-row-details-${checkId}`)!, el => el.classList.contains('pf-details-line')).map(textOf),
+      ['changelog-check stays on in Claude Code through release-helper, with release-notes.']);
+    findById(rendered, `pf-tools-${checkId}`)!.click();
+  } finally { setRenderer(() => {}); profileState.open = undefined; profileState.changes = undefined; }
 });

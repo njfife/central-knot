@@ -745,11 +745,10 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 .ov-name-fit.name-cut > .ov-name-main { max-width: max(50%, 280px); }
 .ov-name-fit.name-cut:not(:has(.row-tag, .row-now)) > .ov-name-main { max-width: max(50%, 380px); }
 .ov-name-fit > .row-tag, .ov-name-fit > .ov-name-about { line-height: 40px; }
-/* Switch rows (open, closed, and file-anchored) keep .ov-name-fit on one 40px line: closed/file-anchored rows keep the name
-   group whole while tags shrink with ellipsis; open rows let both name and origin tag shrink so neither clips controls at 860. */
+/* Switch rows (open, closed, and file-anchored) keep .ov-name-fit on one 40px line with the name group keeping priority
+   while trailing tags shrink with ellipsis first; a long name itself still truncates inside max-width: 100%. */
 .ov-switch-row > .ov-name-fit { flex-wrap: nowrap; }
-:where(.ov-switch-row:not(.open), .ov-switch-row.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 0 auto; max-width: 100%; }
-.ov-switch-row.open:not(.ov-file-anchored) > .ov-name-fit > .ov-name-main { flex: 0 1 auto; min-width: 0; }
+:where(.ov-switch-row) > .ov-name-fit > .ov-name-main { flex: 0 0 auto; max-width: 100%; }
 .ov-switch-row > .ov-name-fit > .row-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > svg { flex: none; }
 .ov-switch-row > .ov-name-fit > .row-tag:is(.row-tag-source, .row-part) > .row-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -875,13 +874,13 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
    (.details-tools-plugin below), at their side padding and border, so they line up whatever the lines' first columns do. */
 .details-tools-head-cols { display: grid; grid-template-columns: minmax(0, 1fr) 148px 116px; column-gap: 0; align-items: center; padding: 0 13px; }
 .details-tools-col { padding: 0 8px; font-size: 11.5px; font-weight: 600; color: var(--ink); white-space: nowrap; }
-/* Sticky column-heads bar under the 40px open head (inline) or at #dock-scroll's top (docked), opaque with a 1px bottom rule; never in Files view. */
-.ov-opened .details-tools-head { position: sticky; top: 40px; z-index: 2; padding-block: 3px; margin-top: -3px; background: var(--picked); border-bottom: 1px solid var(--line); }
+/* Sticky column-heads bar under the 40px open head (Library inline) or at #dock-scroll's top (docked), opaque with a 1px bottom rule; normal flow in Files view and Harnesses inline rows. */
+.ov-page:not(.harness-tab-body) .ov-opened .details-tools-head { position: sticky; top: 40px; z-index: 2; padding-block: 3px; margin-top: -3px; background: var(--picked); border-bottom: 1px solid var(--line); }
 .dock-scroll .details-tools-head { position: sticky; top: 0; z-index: 2; padding-block: 4px; margin-top: -4px; background: var(--surface); border-bottom: 1px solid var(--line); }
-/* Reserve sticky head clearance across details (folds, actions, Delete confirmation), adding column-heads clearance only inside .details-tools. */
+/* Reserve sticky head clearance across details (folds, actions, Delete confirmation), adding column-heads clearance only where .details-tools-head sticks. */
 .ov-opened { --opened-sticky-clear: 48px; }
 .dock-scroll { --opened-sticky-clear: 8px; }
-.ov-opened .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 76px; }
+.ov-page:not(.harness-tab-body) .ov-opened .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 76px; }
 .dock-scroll .details-tools-section:has(> .details-tools-head) > .details-tools { --opened-sticky-clear: 36px; }
 :is(.ov-opened, .dock-scroll) .details :is(.details-tool, .details-tool-result, .details-tool-results, .uninstall-ask, .delete-armed, button, a[href], input, select, summary) { scroll-margin-top: var(--opened-sticky-clear, 0px); }
 /* A plugin's tag on an opened row, a button to its page (matrix.ts tagOf): the tag's own look, underlined under the pointer or focus. */
@@ -2119,7 +2118,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .plugin-grid-head .plugin-head-groups { display: flex; }
 .plugin-grid-head .plugin-head-group { flex-basis: 0; min-width: 0; padding: 0 2px 2px; font-size: 10px; font-weight: 600; line-height: 12px; color: var(--ink-soft); text-align: center; text-wrap: balance; }
 .plugin-grid-head .plugin-col-items-start { box-shadow: inset 1px 0 0 var(--control-line); }
-.plugin-grid :is(.plugin-group h4, .plugin-group-head, .plugin-parts > li, .plugin-items-list > li) { scroll-margin-top: calc(var(--plugin-grid-head, 40px) + 12px); }
+.plugin-grid :is(.plugin-group h4, .plugin-group-head, .plugin-parts > li, .plugin-items-list > li, .uninstall-ask) { scroll-margin-top: calc(var(--plugin-grid-head, 40px) + 12px); }
 .plugin-row-why-slot { flex: none; width: 22px; display: inline-flex; justify-content: center; align-items: center; }
 .plugin-row-why { width: 20px; height: 20px; }
 /* With switches, each skill is a table row: a hairline and a hover tint carry the eye from the name to its switches on a wide window. */
@@ -2186,6 +2185,14 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 @container plugin (width < 760px) { .plugin-grid { --compact: 1; } }
 @container plugin (width < 840px) { .plugin-grid:is([data-cols="4"], [data-cols="5"]) { --compact: 1; } }
 @container plugin (width < 920px) { .plugin-grid[data-cols="6"] { --compact: 1; } }
+@container plugin (760px <= width < 920px) {
+  .plugin-grid[data-cols="6"] > .plugin-grid-head,
+  .plugin-grid[data-cols="6"] .plugin-head-lead { column-gap: 4px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jumps-in { margin-left: -8px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jump-link { margin-left: 8px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jump-link::before { left: -5.5px; }
+  .plugin-grid[data-cols="6"] .plugin-head-lead .plugin-jump-link:first-child::before { visibility: hidden; }
+}
 @container style(--compact: 1) {
   .plugin-grid .plugin-head-lead > .section-jump-lead { display: none; }
   .plugin-grid > * { --slot-width: 68px; }
@@ -2743,9 +2750,10 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .details-tool > .uninstall-ask > .band-text { flex: 1 1 280px; overflow-wrap: anywhere; }
 .details-tool > .uninstall-ask > .uninstall-ask-actions { flex-wrap: wrap; }
 .details-tool > .uninstall-ask .btn { padding: 0 8px; }
-.details-tool > .uninstall-ask.take-apart-ask { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; }
-.details-tool > .uninstall-ask.take-apart-ask > .band-text { flex: none; display: flex; flex-direction: column; gap: 4px; }
-.details-tool > .uninstall-ask.take-apart-ask > .uninstall-ask-actions { justify-content: flex-start; }
+:is(.details-tool, .plugin-parts > li) > .uninstall-ask.take-apart-ask { flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; }
+:is(.details-tool, .plugin-parts > li) > .uninstall-ask.take-apart-ask > .band-text { flex: none; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+:is(.details-tool, .plugin-parts > li) > .uninstall-ask.take-apart-ask > .uninstall-ask-actions { flex-wrap: wrap; justify-content: flex-start; }
+.plugin-parts > li > .uninstall-ask.take-apart-ask { grid-column: 1 / -1; margin: 6px 0 4px; }
 /* A tool line's switch with its word inside the same native button (dom.ts wordToggle): clicking either flips the switch. */
 .tool-switch { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 12px; color: var(--ink-soft); cursor: pointer; }
 .tool-switch:disabled, .tool-switch[aria-disabled="true"] { cursor: not-allowed; }
@@ -2811,6 +2819,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .profile-changed-word { font-weight: 400; color: var(--ink-soft); white-space: pre; }
 .profile-row-c { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
 .profile-row-c > p { flex: 1 1 0; min-width: min(100%, 200px); font-size: 12px; line-height: 16px; color: var(--ink-soft); white-space: normal; }
+.profile-row-c > .pf-count-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; }
 .profile-row-c .pf-mark-keep > .info-wrap { margin-left: 2px; vertical-align: middle; }
 .profile-row-c .info-mark { width: 18px; height: 16px; }
 .profile-row-c .find { flex: 1 1 180px; min-width: 140px; }
@@ -2840,15 +2849,17 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .page.profiles-page > .bands > .band { padding-right: 16px; }
 /* Narrow-window profile picker bar (shown under 880 px in place of the stacked list; Profiles-only, leaving shared .split unchanged) */
 .pf-picker { display: none; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; font-size: 12.5px; color: var(--ink-soft); }
-.pf-picker .select { min-width: 0; max-width: 100%; }
-.pf-picker select { min-width: 120px; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
+.pf-picker > label { flex: none; white-space: nowrap; }
+.pf-picker .select { flex: 0 1 auto; min-width: 0; max-width: 256px; }
+.pf-picker select { width: 100%; min-width: 0; max-width: 100%; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Under 880 px, the list column folds to its toolbar, the picker, which leads Row A: a grid whose first row holds the toolbar and the
    header's Row A (the header a subgrid over both rows), Row C under them, then the bands and #profile-scroll, which alone scrolls */
 @container content (width < 880px) {
-  .profiles-split { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); grid-template-rows: auto auto auto auto minmax(0, 1fr); }
+  .profiles-split { display: grid; grid-template-columns: minmax(min(240px, 45%), 1fr) minmax(0, auto); grid-template-rows: auto auto auto auto minmax(0, 1fr); }
   .profiles-split > :is(.profiles-list, .detail-column) { display: contents; }
-  .profiles-split .list-toolbar { grid-area: 1 / 1; z-index: 4; border-bottom: 0; padding-right: 0; }
+  .profiles-split .list-toolbar { grid-area: 1 / 1; z-index: 4; min-width: 0; border-bottom: 0; padding-right: 0; }
+  .profiles-split .toolbar-end { margin-left: 0; }
   .profiles-split .profile-header { grid-area: 1 / 1 / 3 / -1; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; row-gap: 4px; padding-block: 4px 6px; }
   .profiles-split .profile-row-a { grid-area: 1 / 2; padding-left: 12px; }
   .profiles-split .profile-row-c, .profiles-split .detail-column > :not(.profile-header) { grid-column: 1 / -1; }
@@ -2897,6 +2908,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .pf-details-row { display: block; background: var(--hover); box-shadow: inset 0 -1px 0 var(--control-line); }
 .pf-details-row.file-anchored { background: var(--picked); box-shadow: inset 3px 0 0 var(--accent), inset 0 -1px 0 var(--control-line); }
 .pf-details { display: flex; flex-direction: column; gap: 4px; padding: 0 12px 8px 44px; font-size: 12px; line-height: 16px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.pf-changes .pf-details { padding-left: 37px; }
 .pf-details > .pf-notes { padding-left: 0; }
 .pf-item-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; color: var(--ink); }
 .pf-item-tools-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); max-width: 100%; overflow-wrap: anywhere; }

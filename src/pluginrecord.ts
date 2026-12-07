@@ -96,6 +96,12 @@ export interface PluginEntry {
    * alone (pluginlibrary.ts clickOn), then the mark goes, as it does when the tool's box is ticked. Absent: none.
    */
   keptOut?: Partial<Record<HarnessId, string[]>>;
+  /**
+   * Tools with no plugin installer (Pi, OpenCode, Antigravity) populated only by Put only rather than Put all / On:
+   * Update/Refresh never creates unmaterialized siblings for these tools; explicit Put all or keep-out clears the mark.
+   * Absent: every wanted items-only tool follows the whole plugin (existing records keep this meaning).
+   */
+  selective?: HarnessId[];
 }
 /** plugins.json. */
 export interface PluginRecord {
@@ -138,7 +144,7 @@ export interface Owed {
  * recorded, so the plugin is found where a tool has it), with its items placed alone (the page's Update reaches them), and the
  * table's answer for each managed tool.
  */
-export interface PluginSwitch { entry?: Pick<PluginEntry, 'on' | 'except' | 'alone'>; tools: Partial<Record<HarnessId, Owed>> }
+export interface PluginSwitch { entry?: Pick<PluginEntry, 'on' | 'except' | 'alone' | 'selective'>; tools: Partial<Record<HarnessId, Owed>> }
 
 
 /** THE TABLE (the header's rows), for one tool. `seen`: the home's `tools`; `offSomewhere`: some tool has the plugin off by its own switch. */
@@ -206,6 +212,19 @@ export function withoutKeptOut<Entry extends Pick<PluginEntry, 'keptOut'>>(entry
  * split at the first colon, so a key with a colon in it stays whole). The record's read and an Undo sent back by the page
  * (marketplaces.ts) both ask it; the read then drops a tool whose list is empty (aloneRead). `keptOut` is read alike, by tools that take none.
  */
+/** The entry with `tool` marked selectively populated by Put only (items-only tools only). */
+export function withSelective<Entry extends Pick<PluginEntry, 'selective'>>(entry: Entry, tool: HarnessId): Entry {
+  if (takesPlugins(tool) || entry.selective?.includes(tool)) return entry;
+  return { ...entry, selective: [...(entry.selective ?? []), tool] };
+}
+/** The entry with `tool` (or every tool when omitted) cleared from `selective`. */
+export function withoutSelective<Entry extends Pick<PluginEntry, 'selective'>>(entry: Entry, tool?: HarnessId): Entry {
+  if (!entry.selective) return entry;
+  const { selective, ...plain } = entry, rest = tool ? selective.filter(each => each !== tool) : [];
+  return (rest.length ? { ...plain, selective: rest } : plain) as Entry;
+}
+export const isSelective = (value: unknown): value is HarnessId[] | undefined =>
+  value === undefined || (Array.isArray(value) && new Set(value).size === value.length && everySlot(value, tool => harnessIds.includes(tool as HarnessId) && !takesPlugins(tool as HarnessId)));
 export const isAlone = (value: unknown): value is PluginEntry['alone'] => isItemsByTool(value, takesPlugins);
 export const isKeptOut = (value: unknown): value is PluginEntry['keptOut'] => isItemsByTool(value, tool => harnessIds.includes(tool as HarnessId) && !takesPlugins(tool));
 function isItemsByTool(value: unknown, toolTakes: (tool: string) => boolean): boolean {
@@ -216,10 +235,10 @@ function isItemsByTool(value: unknown, toolTakes: (tool: string) => boolean): bo
     return ['skill', 'agent', 'mcp'].includes(kind) && !!key.trim() && key.length <= 300 && itemKey(key) === key;
   }));
 }
-/** An entry's marks as read: a tool whose list is empty dropped, and the field with it where none is left. */
+/** An entry's marks as read: empty per-tool lists and empty `selective` dropped, and the field with them where none is left. */
 const aloneRead = (entry: PluginEntry): PluginEntry => {
-  const kept = Object.entries(entry.alone ?? {}).filter(([, ids]) => ids?.length), { alone: _read, ...plain } = entry;
-  return kept.length ? { ...plain, alone: Object.fromEntries(kept) } : plain;
+  const kept = Object.entries(entry.alone ?? {}).filter(([, ids]) => ids?.length), { alone: _read, selective, ...plain } = entry;
+  return { ...plain, ...(kept.length ? { alone: Object.fromEntries(kept) } : {}), ...(selective?.length ? { selective } : {}) };
 };
 
 /** The record with one plugin's entry put in place (or taken out, `entry` undefined). */
@@ -301,7 +320,7 @@ const recordPath = (home: string) => join(storeDirectory(home), 'plugins.json');
 const isEntry = (value: unknown): value is PluginEntry => {
   const entry = value as Partial<PluginEntry> | null;
   return !!entry && ['id', 'source', 'marketName', 'plugin'].every(field => typeof entry[field as keyof PluginEntry] === 'string')
-    && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut);
+    && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut) && isSelective(entry.selective);
 };
 
 /**
