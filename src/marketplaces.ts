@@ -800,11 +800,11 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
   }
 
   /** Bounded opaque main-process handles for guarded Undo cleanup, bound to exact { home, source, marketName, plugin, originalId, priorEntry, cleanOp } and main's issued reversal plan. */
-  type CleanupHandle = { home: string; source: string; marketName: string; plugin: string; originalId: string; priorEntry: PluginEntry | null; cleanOp: PluginOp; issued: PluginOp[]; remaining: PluginOp[]; candidates: FreshCandidate[]; completed: boolean };
+  type CleanupHandle = { home: string; source: string; marketName: string; plugin: string; originalId: string; priorEntry: PluginEntry | null; cleanOp: PluginOp; issued: PluginOp[]; remaining: PluginOp[]; candidates: FreshCandidate[]; mandatory: boolean; completed: boolean };
   const cleanups = new Map<string, CleanupHandle>();
   const registerCleanup = (
     token: string, home: string, source: string, marketName: string, plugin: string, tool: HarnessId,
-    originalId: string, priorEntry: PluginEntry | null, issued: PluginOp[], candidates: FreshCandidate[], remaining: PluginOp[] = issued,
+    originalId: string, priorEntry: PluginEntry | null, issued: PluginOp[], candidates: FreshCandidate[], remaining: PluginOp[] = issued, mandatory = true,
   ): PluginOp => {
     const cleanOp: PluginOp = { source, marketName, plugin, tool, action: 'cleanup-items', cleanup: token };
     if (cleanups.size >= 64) cleanups.delete(cleanups.keys().next().value!);
@@ -812,7 +812,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       home, source, marketName, plugin, originalId,
       priorEntry: structuredClone(priorEntry), cleanOp: structuredClone(cleanOp),
       issued: structuredClone(issued), remaining: structuredClone(remaining),
-      candidates, completed: false,
+      candidates, mandatory, completed: false,
     });
     return cleanOp;
   };
@@ -868,7 +868,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    */
   const turn = (source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult> =>
     turnInternal(source, plugin, what, tool, home, only, confirm);
-  async function turnInternal(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, collectFresh?: FreshItem[]): Promise<PluginTurnResult> {
+  async function turnInternal(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: unknown, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, collectFresh?: FreshCandidate[]): Promise<PluginTurnResult> {
     if (what === 'take-apart') return takeApart(source, plugin, tool, home, only, confirm);
     const checked = only && await onlyRefused(home, source, plugin, what, tool, only);
     if (checked && 'refused' in checked) return { stopped: checked.refused, done: [] };
@@ -956,7 +956,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // `deleted`), then turned off again where it was off; none where it can't be installed again (cantInstallAgain).
     const reversed = reverse(ran.done), copy = tool ? stateOf(entry, plugin, tool) : undefined, was = copy?.state === 'installed' ? copy : undefined;
     if (what === 'uninstall' && was?.ownSettings) for (const step of ran.done) if (step.action === 'remove' && step.report.changed) step.deleted = was.ownSettings;
-    const reinstall = reversed.map(op => ({ ...op, ...(was?.ownSettings ? { deleted: was.ownSettings } : {}), ...(was?.version ? { wasVersion: was.version } : {}) }));
+    const reinstall = reversed.map(op => ({ ...op, ...(was?.ownSettings ? { deleted: was.ownSettings } : {}), ...(isText(was?.version, 200) ? { wasVersion: was.version } : {}) }));
     const offAgain = was?.off ? reversed.map(op => ({ ...op, action: 'plugin-off' as const })) : [];
     const back = what !== 'uninstall' ? reversed : cantInstallAgain(entry, plugin) ? [] : [...reinstall, ...offAgain];
     // Pi, OpenCode and Antigravity: its items (pluginlibrary.ts).
@@ -980,14 +980,24 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       const localCandidates: FreshCandidate[] | undefined = hasCreated ? items!.created!.map(initial => ({ initial, phase: 'pending' })) : undefined;
       const cleanShare = share ? { ...share, kept: undefined } : undefined;
       const preCheck = localCandidates && cleanShare ? await verifyFreshBeforeUndo(cleanShare, localCandidates, itemsOp) : undefined;
-      const beforeHist = localCandidates && cleanShare && !preCheck?.problem ? await readUndoHistory(cleanShare) : undefined;
+      if (preCheck?.problem) {
+        await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record);
+        if (collectFresh && localCandidates?.length) collectFresh.push(...localCandidates);
+        const failBack: PluginOp[] = [itemsOp];
+        if (createdToken && localCandidates?.length) {
+          failBack.push(registerCleanup(createdToken, String(home), entry.source, marketName, plugin, tool, after.id, before ?? null, [itemsOp], localCandidates));
+        }
+        const failDone: PluginDone = { ...itemsOp, report: { tool, outcome: 'failed', message: preCheck.problem, runs: [], changed: false } };
+        return { done: [...items?.done ?? [], failDone], before: before ?? null, back: failBack, stopped: preCheck.problem };
+      }
+      const beforeHist = localCandidates && cleanShare ? await readUndoHistory(cleanShare) : undefined;
       // With the entry as the run had it, so a copy placed alone is the library's to take out again (plugins.ts pluginHolds).
       const cleanup = items?.back && share ? await itemsBack({ ...share, extraPlugin: after, kept: undefined }, (await host.read()).tools, after.id, items.back, itemsOp, [tool], tool, localCandidates) : undefined;
-      if (localCandidates && cleanShare && !preCheck?.problem) await noteUndoHistory(cleanShare, localCandidates, beforeHist);
+      if (localCandidates && cleanShare) await noteUndoHistory(cleanShare, localCandidates, beforeHist);
       const stuck = cleanup && (cleanup.stopped || cleanup.done.some(step => step.report.outcome === 'failed'));
       if (stuck) {
         await changeRecord(shown.home, now => withEntry(now, source, plugin, after), known.record);
-        if (collectFresh && items?.created?.length) collectFresh.push(...items.created);
+        if (collectFresh && localCandidates?.length) collectFresh.push(...localCandidates);
         const failBack: PluginOp[] = [itemsOp];
         if (createdToken && localCandidates?.length) {
           failBack.push(registerCleanup(createdToken, String(home), entry.source, marketName, plugin, tool, after.id, before ?? null, [itemsOp], localCandidates));
@@ -998,11 +1008,15 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       // Put back whole: the keep-outs as before the click too, as its Undo leaves them (pluginlibrary.ts placedBack), and settle proven transient rows locally.
       if (items?.back && cleanShare) await placedBack(cleanShare, after.id, items.back, tool, cleanup?.skipped);
       let localCleanFail: PluginDone | undefined, localCleanOp: PluginOp | undefined;
-      if (localCandidates?.length && cleanShare && !preCheck?.problem) {
+      if (localCandidates?.length && cleanShare) {
         const cleaned = await cleanupFreshItems(cleanShare, (await host.read()).tools, localCandidates);
-        if ((cleaned.stopped || cleaned.failed) && createdToken) {
-          localCleanOp = registerCleanup(createdToken, String(home), entry.source, marketName, plugin, tool, after.id, before ?? null, [itemsOp], localCandidates, []);
-          localCleanFail = { ...localCleanOp, report: { tool, outcome: 'failed', message: cleaned.stopped ?? cleaned.failed!, runs: [], changed: cleaned.removed > 0 } };
+        if (cleaned.stopped || cleaned.failed) {
+          const unsettled = localCandidates.filter(c => c.phase === 'pending' || c.phase === 'eligible');
+          if (collectFresh && unsettled.length) collectFresh.push(...unsettled);
+          else if (createdToken && unsettled.length) {
+            localCleanOp = registerCleanup(createdToken, String(home), entry.source, marketName, plugin, tool, after.id, before ?? null, [itemsOp], unsettled, []);
+            localCleanFail = { ...localCleanOp, report: { tool, outcome: 'failed', message: cleaned.stopped ?? cleaned.failed!, runs: [], changed: cleaned.removed > 0 } };
+          }
         }
       }
       const ended = cleanup?.stopped ?? items?.stopped;
@@ -1035,9 +1049,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // Whether the entry on disk changed, from the record each write was made on: a write never made changes nothing.
     const wrote = written ?? putWritten, recorded = wrote && JSON.stringify(entryOf(wrote, source, plugin)) !== JSON.stringify(after) ? { recorded: true as const } : {};
     if (items?.back) back.push(itemsOp);
-    if (collectFresh && items?.created?.length) collectFresh.push(...items.created);
+    if (collectFresh && items?.created?.length) collectFresh.push(...items.created.map(initial => ({ initial, phase: 'pending' as const })));
     if (createdToken && items?.created?.length) {
-      const cleanOp = registerCleanup(createdToken, String(home), entry.source, marketName, plugin, itemsOp.tool, after.id, before ?? null, back, items.created.map(initial => ({ initial, phase: 'pending' })));
+      const cleanOp = registerCleanup(createdToken, String(home), entry.source, marketName, plugin, itemsOp.tool, after.id, before ?? null, back, items.created.map(initial => ({ initial, phase: 'pending' })), back, autoCleanup);
       if (autoCleanup) back.push(cleanOp);
     }
     const ended = ran.stopped ?? items?.stopped ?? saveError;
@@ -1147,7 +1161,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       if (removed.recorded) await changeRecord(shown.home, now => withEntry(now, entry.source, plugin, removed.before ?? undefined));
       return { done: removed.done, before: removed.before ?? null, back: [], ...(removed.stopped ? { stopped: removed.stopped } : {}), ...(removed.changed ? { changed: true as const } : {}) };
     }
-    const done: PluginDone[] = [...removed.done], aloneOps: PluginOp[] = [], collectedFresh: FreshItem[] = [];
+    const done: PluginDone[] = [...removed.done], aloneOps: PluginOp[] = [], collectedFresh: FreshCandidate[] = [];
     const marketName = entry.name || removed.before?.marketName || '';
     let firstStop: string | undefined;
     for (const part of siblings.placed) {
@@ -1171,13 +1185,13 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       }
     }
     const merged = mergeAloneBack(aloneOps);
-    const uniqueFresh = [...new Map(collectedFresh.map(item => [aloneId(item.kind, item.key), item])).values()]
-      .filter(item => merged?.items?.some(st => st.kind === item.kind && st.key === item.key && !st.entry && !st.on && st.unplaced));
+    const uniqueCandidates = [...new Map(collectedFresh.map(cand => [aloneId(cand.initial.kind, cand.initial.key), cand])).values()]
+      .filter(cand => cand.phase === 'eligible' || !!merged?.items?.some(st => st.kind === cand.initial.kind && st.key === cand.initial.key && !st.entry && !st.on && st.unplaced));
     let back: PluginOp[] = [...(merged ? [merged] : []), ...(removed.back ?? [])];
-    if (merged && uniqueFresh.length) {
+    if (uniqueCandidates.length) {
       const token = randomUUID();
-      const issuedOps: PluginOp[] = [{ ...merged, created: token }, ...(removed.back ?? [])];
-      back = [...issuedOps, registerCleanup(token, String(home), entry.source, marketName, plugin, 'claude-cli', uniqueFresh[0]!.pluginId, removed.before ?? null, issuedOps, uniqueFresh.map(initial => ({ initial, phase: 'pending' })))];
+      const issuedOps: PluginOp[] = [...(merged ? [{ ...merged, created: token }] : []), ...(removed.back ?? [])];
+      back = [...issuedOps, registerCleanup(token, String(home), entry.source, marketName, plugin, 'claude-cli', uniqueCandidates[0]!.initial.pluginId, removed.before ?? null, issuedOps, uniqueCandidates)];
     }
     return { done, before: removed.before ?? null, back, ...(removed.recorded ? { recorded: true as const } : {}), ...(siblings.yours.length ? { yours: siblings.yours } : {}), ...(firstStop ? { stopped: firstStop } : {}) };
   }
@@ -1289,21 +1303,34 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     }
     const cleanupOnly = !!cleanOp && incoming.length === 0;
     const id = current?.id ?? before?.id ?? handle?.originalId;
-    if (!cleanOp) for (const op of back) if (op.action === 'items-back' && op.created) cleanups.delete(op.created);
+    if (!cleanOp) {
+      for (const op of back) {
+        if (op.action === 'items-back' && op.created && cleanups.get(op.created)?.mandatory) {
+          return { stopped: 'That request was malformed, so nothing ran.', done: [] };
+        }
+      }
+      for (const op of back) {
+        if (op.action === 'items-back' && op.created) {
+          const existing = cleanups.get(op.created);
+          if (existing && existing.home === String(home) && existing.source === source && existing.plugin === plugin) cleanups.delete(op.created);
+        }
+      }
+    }
     if (cleanOp && handle && host.share) {
       const issuedItemsOp = handle.issued.find(op => op.action === 'items-back');
       const verified = await verifyFreshBeforeUndo({ ...host.share(), kept: undefined }, handle.candidates, issuedItemsOp);
       if (verified.problem) return { stopped: verified.problem, done: [] };
     }
-    // Put only's and take-apart's Undo (`alone` steps) run with the entry still as the click left it (its marks; the plugin's id
-    // for each pass's let-go, so a copy changed there since is let go, never removed) and put the entry back only once all items are back.
-    const aloneOps = back.filter(op => op.action === 'items-back' && op.alone), hasAlone = aloneOps.length > 0;
+    // Item reversals run with the entry still as the click left it (its marks and plugin id for each pass's let-go, so a copy
+    // changed on disk before Sync is let go rather than removed, even when `before` is null) and put the entry back once items settle.
+    const items = back.filter(op => op.action === 'items-back'), hasItems = items.length > 0;
+    const aloneOps = items.filter(op => op.alone), hasAlone = aloneOps.length > 0;
     const entryBack = () => changeRecord(String(home), now => withEntry(now, source, plugin, before ?? undefined));
-    if (!cleanupOnly && !hasAlone && !ownSetting && !(before === null && !current)) await entryBack();
+    if (!cleanupOnly && !hasItems && !ownSetting && !(before === null && !current)) await entryBack();
     // Its items as they were (pluginlibrary.ts itemsBack), by the plugin's id as the click knew it, said for the tools its turn
     // named; then the tools' own steps. A restore that stopped, or failed in a tool, leaves its step for Undo the rest with nothing
     // after it run; any already-settled `alone` ops restore their keep-outs and are stripped from `alone` so sync never re-writes them.
-    const items = back.filter(op => op.action === 'items-back'), tools = (await host.read()).tools;
+    const tools = (await host.read()).tools;
     const done: PluginDone[] = [], settledAlone: PluginOp[] = [], skippedByOp = new Map<PluginOp, ReadonlySet<string>>();
     for (const op of items) if (id && host.share) {
       // With the entry as the click left it, read fresh: an item it placed alone is the library's to take out (plugins.ts pluginHolds).
@@ -1320,14 +1347,14 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
           const trimmed = current ? withoutAloneItems(current, settledAlone) : undefined;
           if (trimmed) await changeRecord(String(home), now => withEntry(now, source, plugin, trimmed));
           for (const doneOp of settledAlone) await placedBack({ ...host.share(), kept: undefined }, id, doneOp.items ?? [], doneOp.tool, skippedByOp.get(doneOp));
-        } else if (!hasAlone) await changeRecord(String(home), now => withEntry(now, source, plugin, current));
+        }
         return { ...(ran.stopped ? { stopped: ran.stopped } : {}), done };
       }
       if (op.alone) settledAlone.push(op);
     }
-    if (hasAlone) {
-      await entryBack();
-      if (id && host.share) for (const op of aloneOps) await placedBack({ ...host.share(), kept: undefined }, id, op.items ?? [], op.tool, skippedByOp.get(op));
+    if (!cleanupOnly && hasItems && !ownSetting && !(before === null && !current)) await entryBack();
+    if (hasAlone && id && host.share) {
+      for (const op of aloneOps) await placedBack({ ...host.share(), kept: undefined }, id, op.items ?? [], op.tool, skippedByOp.get(op));
     }
     const installs = await runPlan(back.filter(op => op.action === 'install'), ownApi, String(home));
     for (const step of installs.done) {

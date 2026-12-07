@@ -11294,3 +11294,88 @@ test('W23: Take apart Undo formats "again, whole as <version>." only when both v
     app.home = baseHome;
   }
 });
+
+test('W23-R1 #10: Guarded reverse row-handoff under Library Find keeps restored PluginRow open with inline Undo result and focus', async () => {
+  installFiveToolFixture();
+  const baseHome = app.home!;
+  const origTurn = nextTurnPlugin, origUndo = nextUndoPluginTurn, origRefresh = nextRefresh, origPlugins = nextPlugins, origSearch = nextSearch;
+  try {
+    retire('release-helper');
+    app.outcome = undefined;
+    await withLiveLibraryDom(async () => {
+      const pluginInstall = {
+        tool: 'claude-cli' as const, plugin: 'release-helper', marketName: 'team', source: '/team-mkt', listed: true, version: '0.4.1',
+        items: [{ kind: 'skill' as const, name: 'release-notes', keyName: 'release-notes', description: 'Drafts release notes.' }],
+      };
+      const canonicalItem = {
+        key: 'release-notes', name: 'release-notes', description: 'Drafts release notes.', kind: 'skills' as const,
+        copies: { 'copilot-cli': 'h1' }, hashes: { 'copilot-cli': 'h1' }, state: { 'copilot-cli': 'synced' as const },
+        fromSource: { link: 'plugin:release-helper@team' },
+        plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], current: ['copilot-cli'], ownCopy: [] },
+      };
+      const canonicalLib = { key: 'release-notes', name: 'release-notes', on: true, hash: 'h1', versions: [], except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], applied: { 'copilot-cli': 'h1' }, own: {}, source: 'p1' };
+      noClicks();
+      Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 335, outcome: undefined, busy: undefined });
+      app.home = {
+        ...baseHome, readId: 335,
+        pluginItems: [pluginInstall],
+        skills: { ...baseHome.skills, items: [canonicalItem], library: { 'release-notes': canonicalLib } },
+      } as unknown as HomeView;
+      const restoredHome = {
+        ...baseHome, readId: 336,
+        pluginItems: [pluginInstall],
+        skills: { ...baseHome.skills, items: [], library: {} },
+      } as unknown as HomeView;
+      const restoredRowId = 'skills-release-helper@team/release-notes';
+      const copOp = { source: '/team-mkt', marketName: 'team', plugin: 'release-helper', tool: 'copilot-cli' as const };
+      let searchReadId = 335;
+      nextSearch = async () => ({
+        ready: true, home: baseHome.home, readId: searchReadId,
+        rows: searchReadId < 336 ? [{ id: 'skills-release-notes' }] : [{ id: restoredRowId }],
+      });
+      nextTurnPlugin = async () => ({
+        done: [{ ...copOp, action: 'install-items', report: { tool: 'copilot-cli', outcome: 'installed', message: 'Put.', runs: [], changed: true } }],
+        before: null,
+        back: [{ ...copOp, action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', items: [{ kind: 'skill', key: 'release-notes', on: false, except: ['pi-cli', 'opencode-cli', 'antigravity-cli'], unplaced: true, placedIn: 'copilot-cli' }] }],
+      });
+      nextUndoPluginTurn = async () => ({
+        done: [{ ...copOp, action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', report: { tool: 'copilot-cli', outcome: 'uninstalled', message: 'Out.', runs: [], changed: true } }],
+      });
+      nextRefresh = async () => app.home!;
+      openKind('skills');
+      const input = findById(libraryTable() as unknown as FakeNode, 'find') as (FakeNode & { oninput?: (e: unknown) => void }) | undefined;
+      input!.oninput!({ target: { value: 'release-notes' } });
+      await settled();
+      findById(libraryTable() as unknown as FakeNode, 'open-skills-release-notes')!.click();
+      await settled();
+      turnFromLine({ home: baseHome.home, source: '/team-mkt', marketName: 'team', plugin: 'release-helper', tool: 'copilot-cli', act: 'place', only: { kind: 'skill', key: 'release-notes' }, item: { kind: 'skill', name: 'release-notes' } });
+      await settled();
+      const undoBtn = findById(libraryTable() as unknown as FakeNode, 'line-undo-skills-release-notes-copilot-cli')!;
+      assert.ok(undoBtn, 'inline Undo rendered under Find');
+      undoBtn.focus();
+      let finishPlugins!: (v: unknown) => void;
+      nextRefresh = async () => {
+        searchReadId = 336;
+        setTimeout(() => { searchPublished?.(); }, 0);
+        return restoredHome;
+      };
+      nextPlugins = () => new Promise(resolve => { finishPlugins = resolve; });
+      undoBtn.click();
+      await new Promise(done => setTimeout(done, 15));
+      finishPlugins({ home: baseHome.home, tools: ['claude-cli', 'copilot-cli'], clis: {}, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [], marketplaces: [] });
+      await settled();
+      const tree = libraryTable() as unknown as FakeNode;
+      const restoredRow = findAll(tree, el => el.classList.contains('ov-row') && (el.attrs['data-key'] ?? '').includes('release-helper@team/release-notes'))[0];
+      assert.ok(restoredRow, 'restored plugin-only row is drawn under Find');
+      assert.equal(restoredRow.attrs['aria-expanded'], 'true', 'reverse row-handoff keeps restored plugin-only row expanded under Find');
+      assert.ok(findAll(tree, el => el.attrs['data-result'] === 'copilot-cli:skill:release-notes').length > 0, 'Undo result renders inline under Find');
+      assert.equal(app.outcome, undefined, 'Undo result does not fall back to Library header under Find');
+    });
+  } finally {
+    nextTurnPlugin = origTurn; nextUndoPluginTurn = origUndo; nextRefresh = origRefresh; nextPlugins = origPlugins; nextSearch = origSearch;
+    const input = findById(libraryTable() as unknown as FakeNode, 'find') as (FakeNode & { oninput?: (e: unknown) => void }) | undefined;
+    input?.oninput?.({ target: { value: '' } });
+    retire('release-helper');
+    app.home = baseHome;
+  }
+});

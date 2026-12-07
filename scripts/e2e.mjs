@@ -42074,7 +42074,7 @@ async function takeApartFlow() {
   await a.click('#header-refresh');
   await idle();
   await a.click(byId(rowPart('open', 'skills', notes)));
-  await until(() => a.exists(relSwitch));
+  await until(() => a.exists(`${relSwitch}[role="switch"]:not([disabled])`));
   await a.click(relSwitch);
   await until(() => a.exists(`${relConfirm}:not([disabled])`));
   await a.click(relConfirm);

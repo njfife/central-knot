@@ -1695,8 +1695,8 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wa
   const at = actionPlace(), shownOn = shown && shown.opening > 0 ? { ...shown, visit: app.visit } : undefined;
   retire(aim.plugin, aim);
   const result = await api().undoPluginTurn(aim.source, aim.plugin, before, back, aim.home);
-  setHome(await api().refresh());
-  const view = await api().plugins().catch(() => null);
+  const [home, view] = await Promise.all([api().refresh(), api().plugins().catch(() => null)]);
+  setHome(home);
   if (view) viewFor = app.home?.readId;
   showView(view);
   const revealed = afterRead?.();
