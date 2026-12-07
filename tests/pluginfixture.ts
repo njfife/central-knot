@@ -5,12 +5,13 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, realpath, rm, write
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { agentKind } from '../src/agents.ts';
+import { appendHistory } from '../src/history.ts';
 import { homePass } from '../src/homepass.ts';
 import { createMarketplaces, type MarketplaceEngine, type MarketplaceHost } from '../src/marketplaces.ts';
 import { readPluginRecord, savePluginRecord, type PluginEntry, type PluginRecord } from '../src/pluginrecord.ts';
 import * as engine from '../src/plugins.ts';
 import { serverKind } from '../src/servers.ts';
-import { libraryGate, type ShareContext } from '../src/share.ts';
+import { libraryGate, readTree, type ShareContext } from '../src/share.ts';
 import { skillKind } from '../src/skills.ts';
 import type { HarnessId } from '../src/types.ts';
 import { slashPath } from './wincompat.ts';
@@ -20,6 +21,13 @@ export const NATIVE_TOOLS: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cl
 export const ITEM_TOOLS: HarnessId[] = ['pi-cli', 'opencode-cli', 'antigravity-cli'];
 
 export const putFile = async (path: string, text: string) => { await mkdir(dirname(path), { recursive: true }); await writeFile(path, text); };
+const CONTROL_BODY = '---\nname: control-off\ndescription: Unrelated Off control skill.\n---\n\nControl body.\n';
+let controlHashPromise: Promise<string> | undefined;
+const controlSkillHash = () => (controlHashPromise ??= (async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ck-ctrl-hash-'));
+  try { await writeFile(join(dir, 'SKILL.md'), CONTROL_BODY); return (await readTree(dir)).hash; }
+  finally { await rm(dir, { recursive: true, force: true }); }
+})());
 const readJson = async <T = Record<string, unknown>>(path: string, fallback: T): Promise<T> =>
   readFile(path, 'utf8').then(text => JSON.parse(text) as T, () => fallback);
 const writeJson = (path: string, value: unknown) => putFile(path, `${JSON.stringify(value, null, 2)}\n`);
@@ -325,7 +333,14 @@ export async function createInvariantHome(options: InvariantHomeOptions = {}) {
 
   const markets = createMarketplaces(host, use, []);
 
-  // Seed all 4 Central Knot records (including an unrelated Off cleanup-control skill row).
+  // Seed all 4 Central Knot records, a real stored version file on the Off control skill, and 1 prior History event.
+  const controlHash = await controlSkillHash();
+  const controlAt = new Date(Date.now() - 60_000).toISOString();
+  const controlItem = {
+    key: 'control-off', name: 'control-off', on: false, unplaced: true as const, hash: controlHash,
+    versions: [{ hash: controlHash, at: controlAt, from: { how: 'found' as const } }],
+    except: [] as HarnessId[], applied: {}, own: {},
+  };
   const initialRecord: PluginRecord = {
     tools: [...tools],
     knows: [...ALL_TOOLS],
@@ -333,18 +348,11 @@ export async function createInvariantHome(options: InvariantHomeOptions = {}) {
   };
   await Promise.all([
     savePluginRecord(home, initialRecord),
-    skillKind.save(home, {
-      folders: {},
-      items: {
-        'control-off': {
-          key: 'control-off', name: 'control-off', on: false, unplaced: true, hash: 'h-control',
-          versions: [{ hash: 'h-control', at: '2026-11-01T00:00:00.000Z', from: { how: 'found' } }],
-          except: [], applied: {}, own: {},
-        },
-      },
-    }),
+    putFile(at(`.central-knot/items/skills/control-off/versions/${controlHash}/SKILL.md`), CONTROL_BODY),
+    skillKind.save(home, { folders: {}, items: { 'control-off': controlItem } }),
     agentKind.save(home, { folders: {}, items: {} }),
     serverKind.save(home, { folders: {}, items: {} }),
+    appendHistory(share, [{ id: 'baseline-control-1', at: controlAt, kind: 'off', item: 'control-off', key: 'control-off', of: 'skill', cause: 'switch', version: controlHash, losers: [], orderProved: true }]),
   ]);
 
   let added = false;

@@ -13101,3 +13101,99 @@ test('settlePendingOpen verifies result liveness before changing open row or cla
     }
   });
 });
+
+test('defaultHeaderUndoTarget focuses rendered inline line-undo (partial retry) or line-close (completed) when a header Undo finishes inline', async () => {
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevQuery = document.querySelector;
+  const origTurn = nextTurnPlugin, origUndo = nextUndoPluginTurn, origRefresh = nextRefresh, origPlugins = nextPlugins;
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '0px', getPropertyValue: () => '0' });
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { setImmediate(() => cb(0)); return 1; }) as typeof requestAnimationFrame;
+  (document as unknown as { querySelector: (sel: string) => FakeNode | null }).querySelector = (sel: string) => (drawnTree ? drawnTree.querySelector(sel) : null);
+
+  let inlineVisible = false;
+  const drawHost = () => {
+    const host = makeElement('div');
+    for (const band of listResult()) {
+      (band as unknown as FakeNode).parent = host;
+      host.children.push(band as unknown as FakeNode);
+    }
+    const table = libraryTable() as unknown as FakeNode;
+    table.parent = host;
+    host.children.push(table);
+    const scroller = findNode(table, el => el.classList.contains('scroll'));
+    if (scroller) scroller.getBoundingClientRect = () => ({ top: 100, bottom: 300, height: 200, left: 0, right: 800, width: 800 });
+    const res = findNode(table, el => !!el.attrs['data-result']);
+    if (res) res.getBoundingClientRect = () => (inlineVisible
+      ? { top: 140, bottom: 180, height: 40, left: 0, right: 800, width: 800 }
+      : { top: 650, bottom: 950, height: 300, left: 0, right: 800, width: 800 });
+    drawnTree = host;
+    if (document.activeElement && document.activeElement !== document.body && !drawnTree.contains(document.activeElement)) {
+      (document as unknown as { activeElement: unknown }).activeElement = document.body;
+    }
+  };
+  setRenderer(() => keepingFocus(drawHost));
+
+  try {
+    nextPlugins = undefined;
+    const runHeaderUndo = async (partial: boolean, readId: number) => {
+      inlineVisible = false;
+      const pluginItems = kitOnlyInClaude(readId);
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: readId, outcome: undefined, busy: undefined });
+      openKind('skills');
+      drawHost();
+      const from = 'skills-kit@team/triage';
+      findById(drawnTree!, `open-${from}`)!.click();
+      await settled();
+      nextTurnPlugin = async () => ({
+        done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }],
+        back: [{ source: '/market', marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', items: [] }],
+      });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, readId + 1);
+      const putBtn = findById(drawnTree!, `line-${from}-copilot-cli`)!;
+      putBtn.focus();
+      press(putBtn);
+      await settled();
+      const headerUndo = findById(drawnTree!, 'outcome-undo')!;
+      assert.ok(headerUndo, 'initial Put only fell back to header Undo while line was off-screen');
+
+      // Now bring the open row's result back into sight, focus header #outcome-undo, and trigger Undo from keyboard.
+      inlineVisible = true;
+      headerUndo.focus();
+      nextUndoPluginTurn = async () => ({
+        done: [{
+          source: '/market', marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', items: [],
+          report: partial
+            ? { tool: 'copilot-cli', outcome: 'failed', changed: false, message: 'Retry needed.', runs: [] }
+            : { tool: 'copilot-cli', outcome: 'uninstalled', changed: true, message: 'Removed.', runs: [] },
+        }],
+      });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, readId + 2);
+      press(headerUndo);
+      await settled();
+      return (document.activeElement as FakeNode | null)?.attrs.id ?? null;
+    };
+
+    assert.equal(await runHeaderUndo(true, 1010), 'line-undo-skills-triage-copilot-cli',
+      'header Undo finishing inline with partial retry focuses rendered #line-undo-... rather than #find');
+    retire('kit');
+    assert.equal(await runHeaderUndo(false, 1020), 'line-close-skills-triage-copilot-cli',
+      'header Undo finishing inline cleanly focuses rendered #line-close-... rather than #find');
+  } finally {
+    setRenderer(() => {});
+    drawnTree = undefined;
+    (document as unknown as { activeElement: unknown }).activeElement = null;
+    (document as unknown as { querySelector: typeof prevQuery }).querySelector = prevQuery;
+    globalThis.requestAnimationFrame = prevRaf;
+    if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+    else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+    nextTurnPlugin = origTurn; nextUndoPluginTurn = origUndo; nextRefresh = origRefresh; nextPlugins = origPlugins;
+    pluginsView = null;
+    retire('kit');
+  }
+});

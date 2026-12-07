@@ -1636,8 +1636,10 @@ const defaultHeaderUndoTarget = (): FocusTarget => ({
   allowBody: true,
   to: (where, drawn) => {
     if (where === 'header') return ['outcome-undo', 'outcome-dismiss', 'find', 'library-select'];
-    const id = drawn?.querySelector<HTMLElement>('.details-tool-result-undo, .details-tool-result-close')?.id;
-    return [id ?? '', 'find', 'library-select'];
+    const buttons = drawn ? [...drawn.querySelectorAll<HTMLElement>('button')] : [];
+    const undoId = buttons.find(el => el.id.startsWith('line-undo-'))?.id;
+    const closeId = buttons.find(el => el.id.startsWith('line-close-'))?.id;
+    return [undoId ?? '', closeId ?? '', 'find', 'library-select'];
   },
 });
 

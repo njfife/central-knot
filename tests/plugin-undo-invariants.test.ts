@@ -5,12 +5,14 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { agentKind } from '../src/agents.ts';
+import { homePass } from '../src/homepass.ts';
 import type { ItemKind } from '../src/library.ts';
 import { notUndone, type PluginOp } from '../src/pluginplan.ts';
 import { entryOf, type PluginEntry } from '../src/pluginrecord.ts';
 import * as engine from '../src/plugins.ts';
 import { holds, takesPlugins } from '../src/presence.ts';
 import { serverKind } from '../src/servers.ts';
+import { keptOwn } from '../src/serverstore.ts';
 import { skillKind } from '../src/skills.ts';
 import type { HarnessId, PluginTurn } from '../src/types.ts';
 import {
@@ -28,6 +30,8 @@ function assertExactRoundTrip(before: HomeSnapshot, after: HomeSnapshot, label: 
   assert.deepEqual(after.toolDisk, before.toolDisk, `${label}: tool disk files and symlinks must match pre-action snapshot exactly`);
   assert.deepEqual(after.records, before.records, `${label}: all 4 JSON records (including plugins.json order) must match pre-action snapshot`);
   assert.equal(after.sync, before.sync, `${label}: sync.json must stay unchanged`);
+  assert.ok(before.historyEvents.length >= 1, `${label}: baseline fixture must contain >= 1 prior History event`);
+  assert.ok(Object.keys(before.versions).length >= 1, `${label}: baseline fixture must contain >= 1 stored version file`);
   assert.deepEqual(after.historyEvents.slice(0, before.historyEvents.length), before.historyEvents, `${label}: append-only History prefix must stay intact`);
   for (const [rel, body] of Object.entries(before.versions)) {
     assert.equal(after.versions[rel], body, `${label}: pre-existing stored version ${rel} must stay intact`);
@@ -136,7 +140,22 @@ test('Undo round-trip matrix: Put only across all 6 tools for every supported ki
       const undo = await box.markets.undoTurn(box.market, 'kit', forward.before ?? null, forward.back ?? [], box.home);
       assert.equal(undo.stopped, undefined, `${label}: Undo stopped`);
       assert.deepEqual(notUndone(forward.back ?? [], undo.done), [], `${label}: notUndone must be empty`);
-      assertExactRoundTrip(before, await snapshotHome(box.home), label);
+      const afterDirect = await snapshotHome(box.home);
+      assertExactRoundTrip(before, afterDirect, label);
+
+      // For MCP on every tool, also prove an intervening Sync-on refresh (which fills item.own[tool] on disk) still leaves 0 orphan Off rows on Undo.
+      if (item.kind === 'mcp') {
+        const refreshLabel = `${label} + Sync-on refresh`;
+        const forward2 = await box.markets.turn(box.market, 'kit', 'let-in', tool, box.home, item);
+        assert.equal(forward2.stopped, undefined, `${refreshLabel}: forward stopped`);
+        await homePass({ ...box.share, reads: new Map() }, box.tools, true);
+        const undo2 = await box.markets.undoTurn(box.market, 'kit', forward2.before ?? null, forward2.back ?? [], box.home);
+        assert.equal(undo2.stopped, undefined, `${refreshLabel}: Undo stopped`);
+        assert.deepEqual(notUndone(forward2.back ?? [], undo2.done), [], `${refreshLabel}: notUndone must be empty`);
+        const afterRefresh = await snapshotHome(box.home);
+        assert.equal((afterRefresh.records.mcp as { items: Record<string, unknown> }).items['kit-mcp'], undefined, `${refreshLabel}: kit-mcp must leave 0 orphan Off rows after Sync-on refresh + Undo`);
+        assertExactRoundTrip(afterDirect, afterRefresh, refreshLabel);
+      }
     } finally { await box.cleanup(); }
   }));
 });
@@ -400,7 +419,7 @@ test('Contract cases: changed marketplace version, edited cache overwritten on r
     } finally { await bLive.cleanup(); }
   };
 
-  // 8e. Hand-edited MCP tool-specific `extras` (e.g. Copilot timeout) before Undo is STILL preserved by cleanupFreshItems.
+  // 8e. Post-return hand-edited MCP tool-specific `extras` (Copilot timeout: 5000) before Undo is preserved on Off row with exact extras.
   const runOwnEdit = async () => {
     const bOwnEdit = await createInvariantHome();
     try {
@@ -412,13 +431,50 @@ test('Contract cases: changed marketplace version, edited cache overwritten on r
       await writeFile(mcpPath, `${JSON.stringify(cfg, null, 2)}\n`);
       const undone = await bOwnEdit.markets.undoTurn(bOwnEdit.market, 'kit', put.before ?? null, put.back ?? [], bOwnEdit.home);
       assert.deepEqual(notUndone(put.back ?? [], undone.done), []);
-      assert.ok((await serverKind.open(bOwnEdit.share)).library.items['kit-mcp']?.own['copilot-cli'], 'hand-edited Copilot extras kept on preserved Off row');
+      const row = (await serverKind.open(bOwnEdit.share)).library.items['kit-mcp'];
+      assert.ok(row && !row.on, 'post-return hand-edited MCP row must stay preserved Off after Undo');
+      assert.equal((await keptOwn(bOwnEdit.share, row, 'copilot-cli'))?.extras?.timeout, 5000, 'keptOwn preserves post-return timeout: 5000');
     } finally { await bOwnEdit.cleanup(); }
   };
 
   await Promise.all([runVer(), runEdit(), runDeleted('claude-cli'), runDeleted('codex-cli'), runLive(), runOwnEdit()]);
 });
 
+});
+
+// ---------- 9a. Concurrent MCP edit between write and turn return (isolated serial test because serverKind.write is wrapped briefly) ----------
+
+test('Contract: concurrent MCP extras edit (timeout: 5000) right after serverKind.write before turn returns is preserved on Undo', async () => {
+  const box = await createInvariantHome();
+  try {
+    await box.settle();
+    const mcpPath = box.at('.copilot/mcp-config.json');
+    const origWrite = serverKind.write;
+    let injected = false;
+    serverKind.write = async (context, item, harness, here, content) => {
+      const res = await origWrite(context, item, harness, here, content);
+      if (!injected && context.home === box.home && harness === 'copilot-cli' && item.key === 'kit-mcp') {
+        injected = true;
+        const cfg = JSON.parse(await readFile(mcpPath, 'utf8'));
+        cfg.mcpServers['kit-mcp'].timeout = 5000;
+        await writeFile(mcpPath, `${JSON.stringify(cfg, null, 2)}\n`);
+      }
+      return res;
+    };
+    let put: Awaited<ReturnType<typeof box.markets.turn>>;
+    try {
+      put = await box.markets.turn(box.market, 'kit', 'let-in', 'copilot-cli', box.home, { kind: 'mcp', key: 'kit-mcp' });
+    } finally { serverKind.write = origWrite; }
+    assert.equal(injected, true, 'concurrent edit injected right after serverKind.write');
+    assert.equal(put.stopped, undefined);
+
+    const undone = await box.markets.undoTurn(box.market, 'kit', put.before ?? null, put.back ?? [], box.home);
+    assert.equal(undone.stopped, undefined);
+    assert.deepEqual(notUndone(put.back ?? [], undone.done), []);
+    const row = (await serverKind.open(box.share)).library.items['kit-mcp'];
+    assert.ok(row && !row.on, 'concurrently hand-edited MCP row must stay preserved Off after Undo');
+    assert.equal((await keptOwn(box.share, row, 'copilot-cli'))?.extras?.timeout, 5000, 'keptOwn preserves concurrent timeout: 5000');
+  } finally { await box.cleanup(); }
 });
 
 // ---------- 9. Overlay: Partial retry (isolated serial test because serverKind.save is patched briefly in try/finally) ----------

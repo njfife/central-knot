@@ -189,6 +189,73 @@ function jsonServers(text: string, tool: HarnessId): { name: string; place: stri
   return Object.entries(servers).map(([name, raw]) => ({ name, place: ['mcpServers', name], raw }));
 }
 
+/** Parses one tool's settings file text into MCP entries and held/invalid names without touching disk. */
+function parseToolEntries(text: string, tool: HarnessId, file: string): { entries: McpEntry[]; invalid?: string[] } {
+  if (tool === 'codex-cli') {
+    // `[[…]]` blocks (Codex's `[[skills.config]]`) are never servers.
+    const tables = readTomlTables(text).filter(table => !table.array);
+    const entries: McpEntry[] = [];
+    // Servers written inline (`[mcp_servers]` then `docs = { … }`) or as dotted keys (`mcp_servers.docs.command = …`): Central Knot
+    // only edits `[mcp_servers.<name>]` tables, so these are held, and never get a second definition that Codex would refuse.
+    // The file panel finds the same forms (codexPieces): a new form of entry goes in both.
+    const inline = new Set<string>();
+    for (const table of tables) {
+      for (const entry of table.entries) {
+        const path = [...table.path, ...entry.keys];
+        if (path[0] !== 'mcp_servers' || table.path.length >= 2) continue;
+        // `mcp_servers = { docs = { … } }`: every server in it is inline.
+        if (path.length === 1) { if (entry.value && typeof entry.value === 'object' && !Array.isArray(entry.value)) for (const name of Object.keys(entry.value)) inline.add(name); continue; }
+        inline.add(path[1]);
+      }
+      // Other dotted keys inside a server's own table (beyond `env.X` and `http_headers.X`, which are read) are a form Central
+      // Knot does not edit: the server is held.
+      if (table.path.length === 2 && table.path[0] === 'mcp_servers' && table.entries.some(entry => entry.keys.length > 1 && !(entry.keys.length === 2 && ['env', 'http_headers'].includes(entry.keys[0])))) inline.add(table.path[1]);
+    }
+    for (const table of tables.filter(candidate => candidate.path.length === 2 && candidate.path[0] === 'mcp_servers')) {
+      const name = table.path[1];
+      const value = (key: string) => table.entries.find(entry => entry.key === key)?.value;
+      const subtables = tables.filter(candidate => candidate.path.length >= 3 && candidate.path[0] === 'mcp_servers' && candidate.path[1] === name);
+      const envTable = subtables.find(candidate => candidate.path.length === 3 && candidate.path[2] === 'env');
+      const headersTable = subtables.find(candidate => candidate.path.length === 3 && candidate.path[2] === 'http_headers');
+      // A map written as a table, inline, or as dotted keys in the server's own table (`env.REGION = "west"`) reads the same.
+      const dotted = (key: string) => { const pairs = table.entries.filter(entry => entry.keys.length === 2 && entry.keys[0] === key).map(entry => [entry.keys[1], String(entry.value)]); return pairs.length ? Object.fromEntries(pairs) : undefined; };
+      const env = envTable ? Object.fromEntries(envTable.entries.map(entry => [entry.key, String(entry.value)])) : strings(value('env')) ?? dotted('env');
+      const headers = headersTable ? Object.fromEntries(headersTable.entries.map(entry => [entry.key, String(entry.value)])) : strings(value('http_headers')) ?? dotted('http_headers');
+      const url = typeof value('url') === 'string' ? value('url') as string : undefined;
+      const server: NeutralServer = {
+        transport: url ? 'http' : 'stdio', command: typeof value('command') === 'string' ? value('command') as string : undefined, args: nonEmpty(list(value('args'))),
+        env: nonEmpty(env), cwd: typeof value('cwd') === 'string' ? value('cwd') as string : undefined, url, headers: nonEmpty(headers),
+      };
+      const extras: Record<string, unknown> = {};
+      // Its own lines in their order: each entry beyond the shared part, and each comment line among them (one after its last
+      // entry sits above the next header, so it belongs to what follows). A comment at the end of a shared value's line is lost.
+      let at = table.start, comments = 0;
+      const last = table.entries.at(-1)?.end ?? table.start;
+      for (const line of text.slice(table.start, last).split(/(?<=\n)/)) {
+        const start = at, entry = table.entries.find(candidate => candidate.start === start);
+        at += line.length;
+        if (entry && !['command', 'args', 'env', 'cwd', 'url', 'http_headers'].includes(entry.keys[0])) extras[entry.key] = entry.raw;
+        else if (/^\s*#/.test(line) && !table.entries.some(candidate => start > candidate.start && start < candidate.end)) extras[`#${++comments}`] = line;
+      }
+      // Codex's own subtables (env_http_headers, tool settings…) are this tool's: kept whole, as written, under their header.
+      for (const sub of subtables.filter(candidate => candidate !== envTable && candidate !== headersTable)) extras[`[${sub.path.slice(2).join('.')}]`] = text.slice(sub.start, sub.end);
+      if (!inline.has(name)) entries.push({ name, tool, file, server, extras, hash: serverHash(server), hostBound: hostBound(name, server) });
+    }
+    return { entries, invalid: [...inline] };
+  }
+  const valid = (raw: unknown): raw is Record<string, unknown> => !!raw && typeof raw === 'object' && !Array.isArray(raw);
+  const servers = jsonServers(text, tool);
+  if (tool === 'opencode-cli') {
+    // A name in both places is held: which one OpenCode uses was not measured.
+    const held = (server: { name: string; raw: unknown }) => !valid(server.raw) || servers.filter(other => other.name === server.name).length > 1;
+    return { entries: servers.filter(server => !held(server)).map(server => fromOpenCode(server.name, file, server.raw as Record<string, unknown>, server.place)),
+      invalid: [...new Set(servers.filter(held).map(server => server.name))] };
+  }
+  const read = ({ name, raw }: { name: string; raw: unknown }) =>
+    (tool === 'antigravity-cli' ? fromAntigravity(name, file, raw as Record<string, unknown>) : fromJson(name, tool, file, raw as Record<string, unknown>));
+  return { entries: servers.filter(server => valid(server.raw)).map(read), invalid: servers.filter(server => !valid(server.raw)).map(server => server.name) };
+}
+
 /**
  * Reads one tool's servers. A file that cannot be read gives a problem, never a guess. `text` is the file as read, so a write can
  * check nothing changed since.
@@ -198,69 +265,7 @@ export async function readTool(context: Pick<ShareContext, 'home' | 'overrides'>
   let text: string;
   try { text = await readFile(file, 'utf8'); } catch (error) { return { entries: [], exists: false, problem: errorCode(error) === 'ENOENT' ? undefined : `${file} could not be read.` }; }
   try {
-    if (tool === 'codex-cli') {
-      // `[[…]]` blocks (Codex's `[[skills.config]]`) are never servers.
-      const tables = readTomlTables(text).filter(table => !table.array);
-      const entries: McpEntry[] = [];
-      // Servers written inline (`[mcp_servers]` then `docs = { … }`) or as dotted keys (`mcp_servers.docs.command = …`): Central Knot
-      // only edits `[mcp_servers.<name>]` tables, so these are held, and never get a second definition that Codex would refuse.
-      // The file panel finds the same forms (codexPieces): a new form of entry goes in both.
-      const inline = new Set<string>();
-      for (const table of tables) {
-        for (const entry of table.entries) {
-          const path = [...table.path, ...entry.keys];
-          if (path[0] !== 'mcp_servers' || table.path.length >= 2) continue;
-          // `mcp_servers = { docs = { … } }`: every server in it is inline.
-          if (path.length === 1) { if (entry.value && typeof entry.value === 'object' && !Array.isArray(entry.value)) for (const name of Object.keys(entry.value)) inline.add(name); continue; }
-          inline.add(path[1]);
-        }
-        // Other dotted keys inside a server's own table (beyond `env.X` and `http_headers.X`, which are read) are a form Central
-        // Knot does not edit: the server is held.
-        if (table.path.length === 2 && table.path[0] === 'mcp_servers' && table.entries.some(entry => entry.keys.length > 1 && !(entry.keys.length === 2 && ['env', 'http_headers'].includes(entry.keys[0])))) inline.add(table.path[1]);
-      }
-      for (const table of tables.filter(candidate => candidate.path.length === 2 && candidate.path[0] === 'mcp_servers')) {
-        const name = table.path[1];
-        const value = (key: string) => table.entries.find(entry => entry.key === key)?.value;
-        const subtables = tables.filter(candidate => candidate.path.length >= 3 && candidate.path[0] === 'mcp_servers' && candidate.path[1] === name);
-        const envTable = subtables.find(candidate => candidate.path.length === 3 && candidate.path[2] === 'env');
-        const headersTable = subtables.find(candidate => candidate.path.length === 3 && candidate.path[2] === 'http_headers');
-        // A map written as a table, inline, or as dotted keys in the server's own table (`env.REGION = "west"`) reads the same.
-        const dotted = (key: string) => { const pairs = table.entries.filter(entry => entry.keys.length === 2 && entry.keys[0] === key).map(entry => [entry.keys[1], String(entry.value)]); return pairs.length ? Object.fromEntries(pairs) : undefined; };
-        const env = envTable ? Object.fromEntries(envTable.entries.map(entry => [entry.key, String(entry.value)])) : strings(value('env')) ?? dotted('env');
-        const headers = headersTable ? Object.fromEntries(headersTable.entries.map(entry => [entry.key, String(entry.value)])) : strings(value('http_headers')) ?? dotted('http_headers');
-        const url = typeof value('url') === 'string' ? value('url') as string : undefined;
-        const server: NeutralServer = {
-          transport: url ? 'http' : 'stdio', command: typeof value('command') === 'string' ? value('command') as string : undefined, args: nonEmpty(list(value('args'))),
-          env: nonEmpty(env), cwd: typeof value('cwd') === 'string' ? value('cwd') as string : undefined, url, headers: nonEmpty(headers),
-        };
-        const extras: Record<string, unknown> = {};
-        // Its own lines in their order: each entry beyond the shared part, and each comment line among them (one after its last
-        // entry sits above the next header, so it belongs to what follows). A comment at the end of a shared value's line is lost.
-        let at = table.start, comments = 0;
-        const last = table.entries.at(-1)?.end ?? table.start;
-        for (const line of text.slice(table.start, last).split(/(?<=\n)/)) {
-          const start = at, entry = table.entries.find(candidate => candidate.start === start);
-          at += line.length;
-          if (entry && !['command', 'args', 'env', 'cwd', 'url', 'http_headers'].includes(entry.keys[0])) extras[entry.key] = entry.raw;
-          else if (/^\s*#/.test(line) && !table.entries.some(candidate => start > candidate.start && start < candidate.end)) extras[`#${++comments}`] = line;
-        }
-        // Codex's own subtables (env_http_headers, tool settings…) are this tool's: kept whole, as written, under their header.
-        for (const sub of subtables.filter(candidate => candidate !== envTable && candidate !== headersTable)) extras[`[${sub.path.slice(2).join('.')}]`] = text.slice(sub.start, sub.end);
-        if (!inline.has(name)) entries.push({ name, tool, file, server, extras, hash: serverHash(server), hostBound: hostBound(name, server) });
-      }
-      return { entries, exists: true, text, invalid: [...inline] };
-    }
-    const valid = (raw: unknown): raw is Record<string, unknown> => !!raw && typeof raw === 'object' && !Array.isArray(raw);
-    const servers = jsonServers(text, tool);
-    if (tool === 'opencode-cli') {
-      // A name in both places is held: which one OpenCode uses was not measured.
-      const held = (server: { name: string; raw: unknown }) => !valid(server.raw) || servers.filter(other => other.name === server.name).length > 1;
-      return { entries: servers.filter(server => !held(server)).map(server => fromOpenCode(server.name, file, server.raw as Record<string, unknown>, server.place)),
-        invalid: [...new Set(servers.filter(held).map(server => server.name))], exists: true, text };
-    }
-    const read = ({ name, raw }: { name: string; raw: unknown }) =>
-      (tool === 'antigravity-cli' ? fromAntigravity(name, file, raw as Record<string, unknown>) : fromJson(name, tool, file, raw as Record<string, unknown>));
-    return { entries: servers.filter(server => valid(server.raw)).map(read), invalid: servers.filter(server => !valid(server.raw)).map(server => server.name), exists: true, text };
+    return { ...parseToolEntries(text, tool, file), exists: true, text };
   } catch {
     return { entries: [], exists: true, problem: `${file} could not be read as ${tool === 'codex-cli' ? 'TOML' : 'JSON'}, so its servers are not offered and it is never written.` };
   }
@@ -410,7 +415,7 @@ export function jsonEntry(tool: HarnessId, server: NeutralServer, extras: Record
  * never find the file gone; its writes made without the lock are the one gap, both ways (the header). Answers why nothing was written, if it wasn't: `changed`, the entry or the file changed since it was read;
  * `locked`, Claude Code's lock stayed held (Claude Code saving, or a lock one that stopped left). The next pass tries again.
  */
-export async function editEntry(context: ShareContext, tool: HarnessId, name: string, expected: string | undefined, server: NeutralServer | undefined, extras?: Record<string, unknown>, place?: string[], urlKey?: 'url'): Promise<{ stopped: string; changed?: true; locked?: true } | undefined> {
+export async function editEntry(context: ShareContext, tool: HarnessId, name: string, expected: string | undefined, server: NeutralServer | undefined, extras?: Record<string, unknown>, place?: string[], urlKey?: 'url', onWritten?: (entry: McpEntry) => void): Promise<{ stopped: string; changed?: true; locked?: true } | undefined> {
   const file = mcpFile(context, tool), lock = tool === 'claude-cli' ? `${file}.lock` : undefined;
   // Any failure but a change (permissions, a full disk) stops this one write, never the rest of the pass.
   const failed = (error: unknown) => ({ stopped: `Could not write ${harnesses[tool].name}'s settings file. ${plainError(error)}` });
@@ -421,7 +426,13 @@ export async function editEntry(context: ShareContext, tool: HarnessId, name: st
     if (now.problem) return { stopped: now.problem };
     const current = now.entries.find(entry => entry.name === name);
     if ((current?.hash ?? undefined) !== expected) return { stopped: `${harnesses[tool].name}'s entry for ${name} changed just now. Nothing was written; it is read again next time.`, changed: true };
-    await writeFileChecked(file, writeEntry(now.text ?? '', tool, name, server, extras ?? current?.extras ?? {}, place, urlKey ?? current?.urlKey), now.exists ? now.text : undefined, !!lock);
+    const written = writeEntry(now.text ?? '', tool, name, server, extras ?? current?.extras ?? {}, place, urlKey ?? current?.urlKey);
+    await writeFileChecked(file, written, now.exists ? now.text : undefined, !!lock);
+    if (server && onWritten) {
+      // Parse the exact serialized text Central Knot itself wrote (never re-reading disk after write).
+      const emitted = parseToolEntries(written, tool, file).entries.find(entry => entry.name === name);
+      if (emitted) onWritten(emitted);
+    }
     return undefined;
   } catch (error) {
     if (errorCode(error) === 'CK_CHANGED' || errorCode(error) === 'CK_OCCUPIED') return { stopped: `${harnesses[tool].name}'s settings file changed just now. Nothing was written; it is read again next time.`, changed: true };

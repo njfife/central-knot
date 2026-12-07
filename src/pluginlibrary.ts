@@ -33,7 +33,7 @@ import type { PluginEntry } from './pluginrecord.ts';
 import { pluginItemId, pluginItemKey } from './profileplan.ts';
 import { profilesNaming } from './profiles.ts';
 import { holds, takesPlugins } from './presence.ts';
-import { errorCode, sha256, storeDirectory, type ShareContext } from './share.ts';
+import { errorCode, storeDirectory, type ShareContext } from './share.ts';
 import { pluginLink } from './sourcelink.ts';
 import { sourceKinds, type SourceKind } from './sources.ts';
 import { recordedIds } from './sourcestore.ts';
@@ -85,10 +85,10 @@ const ownAfterUndo = (now: LibraryItem['own'], initial: FreshItem) => {
   }
   return true;
 };
-const sameIdentity = (item: LibraryItem | undefined, initial: FreshItem, allowWrittenOwn = false): item is LibraryItem =>
+const sameIdentity = (item: LibraryItem | undefined, initial: FreshItem): item is LibraryItem =>
   !!item && !item.deleted && item.key === initial.key && item.name === initial.name && item.source === initial.pluginId && item.source === initial.source
   && item.seen === initial.seen && item.hash === initial.hash && sameJson(item.versions, initial.versions)
-  && item.stagedByPutOnly === initial.stagedByPutOnly && (allowWrittenOwn ? ownAfterUndo(item.own, initial) : sameJson(item.own, initial.own));
+  && item.stagedByPutOnly === initial.stagedByPutOnly && ownAfterUndo(item.own, initial);
 const exactFresh = (item: LibraryItem | undefined, initial: FreshItem) =>
   sameIdentity(item, initial) && item.on === initial.on && item.unplaced === initial.unplaced && sameJson(item.deleted, initial.deleted)
   && sameJson(item.except, initial.except) && sameJson(item.applied, initial.applied) && sameJson(item.throughShared, initial.throughShared);
@@ -350,14 +350,16 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     const kindDef = sourceKinds().find(each => each.kind.kind === kind)!;
     const historyIds = historyIdsFor(postHistory.events, kindDef, item.key);
     if (!historyIds.includes(makeHistory)) return [];
-    // Kinds that populate `own` on the next read pass (servers.ts writeServer) write default own fields before Undo reads them back.
-    const kindLook = looks.find(each => each.kind.kind.kind === kind)?.look;
+    // Record only own-part hashes proven directly from what Central Knot emitted during this run (never post-write disk reads).
     const writtenOwn: Partial<Record<HarnessId, string>> = {};
-    for (const tool of Object.keys(item.applied) as HarnessId[]) {
-      if (item.own[tool] !== undefined) continue;
-      const diskEntry = kindLook?.disk.byKey.get(item.key)?.[tool];
-      const text = diskEntry ? kindDef.kind.ownOf(diskEntry) : undefined;
-      if (text !== undefined) writtenOwn[tool] = sha256(text);
+    for (const step of results) {
+      if (step.kind !== kind) continue;
+      const emitted = step.result.writtenOwn?.[item.key];
+      if (!emitted) continue;
+      for (const [tool, hash] of Object.entries(emitted)) {
+        const harness = tool as HarnessId;
+        if (item.applied[harness] !== undefined && item.own[harness] === undefined) writtenOwn[harness] = hash;
+      }
     }
     return [snapshotFresh(kind, entry.id, item, historyIds, writtenOwn)];
   }) : [];
@@ -684,7 +686,7 @@ export async function verifyFreshBeforeUndo(context: ShareContext, candidates: F
         } else candidate.phase = 'disqualified';
       } else {
         const exceptOk = sameJson(now?.except, candidate.expectedExcept) || sameJson(now?.except, candidate.intermediateExcept);
-        const reversed = sameIdentity(now, candidate.initial, true) && !now.on && now.unplaced === true
+        const reversed = sameIdentity(now, candidate.initial) && !now.on && now.unplaced === true
           && exceptOk && subsetMap(now.applied, candidate.initial.applied) && subsetMap(now.throughShared, candidate.initial.throughShared);
         const allowed = candidate.allowedHistoryIds ?? [];
         const nowEvents = historyEventsFor(history.events, kind, candidate.initial.key);
@@ -743,7 +745,7 @@ export async function cleanupFreshItems(context: ShareContext, tools: HarnessId[
     const byKey = new Map(mine.map(each => [each.initial.key, each]));
     const res = await dropFreshItems(kind.kind, context, tools, [...byKey.keys()], (item, look, managed) => {
       const candidate = item ? byKey.get(item.key) : undefined;
-      if (!candidate || !sameIdentity(item, candidate.initial, true)) return 'preserve';
+      if (!candidate || !sameIdentity(item, candidate.initial)) return 'preserve';
       if (!sameJson(historyIdsFor(history.events, kind, item.key), candidate.allowedHistoryIds)) return 'preserve';
       if (item.on || item.unplaced !== true || !sameJson(item.except, candidate.expectedExcept)) return 'preserve';
       if (Object.keys(item.applied).length > 0 || Object.keys(item.throughShared ?? {}).length > 0) return 'preserve';
