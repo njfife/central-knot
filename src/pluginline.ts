@@ -25,7 +25,7 @@
 import { itemKey } from './library.ts';
 import { limitsIn } from './pluginoutcomes.ts';
 import { DIRECTORY, FROM_DIRECTORY, limitNote, loadsKind, partWords, samePart, uninstallFacts, versionDiffers } from './pluginstatus.ts';
-import { cantSwitch, itemOffNow, ownSwitch, wholeTurn, type PluginItemAt } from './pluginswitch.ts';
+import { cantSwitch, itemOffNow, onNow, ownSwitch, wholeTurn, type PluginItemAt } from './pluginswitch.ts';
 import { holds, takesPlugins } from './presence.ts';
 import { nameOfFile } from './values.ts';
 import { andList, readsIt, toolNames as names } from './words.ts';
@@ -209,10 +209,10 @@ export function partInInstalled(inst: InstalledCopy, plugin: string, part: Pick<
  * and main `marketplaces.ts takeApart`): skips the target skill, respects individually Off siblings without placing them On,
  * excludes unplaceable/other-source/unseen destinations, preserves personal copies, and keeps the remaining siblings to place.
  */
-export function takeApartSiblings(offered: readonly OfferedPart[], targetKey: string, inspect: (part: OfferedPart) => SiblingFacts): TakeApartSiblings {
+export function takeApartSiblings(offered: readonly OfferedPart[], targetKey: string | undefined, inspect: (part: OfferedPart) => SiblingFacts): TakeApartSiblings {
   const placed: OfferedPart[] = [], cannotPlace: OfferedPart[] = [], yours: PartRef[] = [], alreadyOff: OfferedPart[] = [];
   for (const part of offered) {
-    if (part.kind === 'skill' && part.key === targetKey) continue;
+    if (targetKey !== undefined && part.kind === 'skill' && part.key === targetKey) continue;
     const state = inspect(part);
     if (state.off) {
       if (state.personal) yours.push({ kind: part.kind, name: part.name });
@@ -290,6 +290,54 @@ export const sameTakeApartConfirm = (a: TakeApartConfirm, b: TakeApartConfirm): 
   && sameList(a.outputStyles, b.outputStyles)
   && sameList(a.stoppedParts, b.stoppedParts);
 
+type TakeApartBaseFacts = Pick<LineFacts, 'plugin' | 'uninstallOffered' | 'box' | 'detail' | 'targetUnreadable' | 'inspectSibling' | 'yours' | 'otherOwned'>;
+
+interface TakeApartBase {
+  detail: PluginDetail;
+  offered: readonly OfferedPart[];
+  inst: InstalledCopy;
+  offeredSkills: Map<string, OfferedPart | 'dup'>;
+  instKeys: Set<string>;
+  isOff: (part: { kind: PartKind; name: string; key?: string }) => boolean;
+  inspect: (part: OfferedPart) => SiblingFacts;
+}
+
+/** Shared plugin-level Claude Code take-apart gate, O(1) offered/installed skill indexes, and sibling state projection. */
+function takeApartBase(install: InstalledPlugin, facts: TakeApartBaseFacts): TakeApartBase | undefined {
+  if (install.tool !== 'claude-cli' || install.off || !facts.uninstallOffered || facts.targetUnreadable || typeof facts.box !== 'object' || !!facts.box.off) return undefined;
+  const detail = facts.detail, offered = detail?.offeredItems, inst = detail?.installed?.['claude-cli'];
+  if (!detail || !detail.offered || detail.problem || !Array.isArray(offered) || !inst || inst.unread?.includes('skill')) return undefined;
+  const offeredSkills = new Map<string, OfferedPart | 'dup'>();
+  for (const part of offered) {
+    if (part.kind !== 'skill') continue;
+    offeredSkills.set(part.key, offeredSkills.has(part.key) ? 'dup' : part);
+  }
+  const instKeys = installedKeySet(inst, facts.plugin);
+  const isPersonal = (part: OfferedPart) => (facts.yours ?? []).some(y => samePart(y, { kind: part.kind, name: part.name }) || samePart(y, { kind: part.kind, name: part.key }));
+  const isOther = (part: OfferedPart) => (facts.otherOwned ?? []).some(o => samePart(o, { kind: part.kind, name: part.name }) || samePart(o, { kind: part.kind, name: part.key }));
+  const isOff = (part: { kind: PartKind; name: string; key?: string }) =>
+    itemOffNow(install, { kind: part.kind, name: part.name }) || (!!part.key && itemOffNow(install, { kind: part.kind, name: part.key }));
+  const inspect = (part: OfferedPart): SiblingFacts => {
+    const local = facts.inspectSibling?.(part);
+    return {
+      off: local?.off ?? isOff(part),
+      unseen: !!local?.unseen || (part.kind !== 'skill' && !!install.partSwitchesHeld),
+      personal: local ? !!local.personal : isPersonal(part),
+      otherOwned: local ? !!local.otherOwned : isOther(part),
+    };
+  };
+  return { detail, offered, inst, offeredSkills, instKeys, isOff, inspect };
+}
+
+/** Shared O(1) target-skill eligibility gate for taking a plugin apart in Claude Code (`takeApartPlan` and `prepareTakeApart`). */
+function canTakeApartTarget(base: TakeApartBase, item: PluginItemAt, targetKey: string, standaloneTarget = false, targetUnseen = false): boolean {
+  if (item.tool !== 'claude-cli' || item.kind !== 'skill' || standaloneTarget || targetUnseen) return false;
+  if (cantSwitch(item) || !onNow(item) || ownSwitch(item) || !bringsMore(item)) return false;
+  const targetOffered = base.offeredSkills.get(targetKey);
+  if (!targetOffered || targetOffered === 'dup' || targetOffered.unreadable || targetOffered.leftOut || targetOffered.cannot?.['claude-cli']) return false;
+  return base.instKeys.has(`skill:${targetKey}`);
+}
+
 /**
  * Pure plan for taking a plugin apart in Claude Code for one skill (Library and Claude Code's tab only):
  * uses the installed copy's inventory strictly for what stops (hooks, commands, LSP servers, output styles, version-only
@@ -297,83 +345,49 @@ export const sameTakeApartConfirm = (a: TakeApartConfirm, b: TakeApartConfirm): 
  * Returns undefined when any gate fails or zero eligible siblings can be placed.
  */
 export function takeApartPlan(item: PluginItemAt, facts: LineFacts): TakeApartPlan | undefined {
-  if (item.tool !== 'claude-cli' || item.kind !== 'skill' || item.install.off) return undefined;
   if (facts.tab && facts.tab !== true && facts.tab !== 'claude-cli') return undefined;
-  if (cantSwitch(item) || !wholeTurn(item) || !bringsMore(item)) return undefined;
-  if (!facts.uninstallOffered || facts.standaloneTarget || facts.targetUnreadable || typeof facts.box !== 'object' || !!facts.box.off) return undefined;
-  const detail = facts.detail, target = facts.item, offered = detail?.offeredItems;
-  if (!target || !detail || !detail.offered || detail.problem || !Array.isArray(offered)) return undefined;
-  const targetMatches = offered.filter(part => part.kind === 'skill' && part.key === target.key);
-  const targetOffered = targetMatches.length === 1 ? targetMatches[0] : undefined;
-  if (!targetOffered || targetOffered.unreadable || targetOffered.leftOut || targetOffered.cannot?.['claude-cli']) return undefined;
-  const inst = detail.installed?.['claude-cli'];
-  if (!inst || inst.unread?.includes('skill') || !inst.skills.some(part => installedPartKey('skill', part.path, facts.plugin) === target.key)) return undefined;
-  const isPersonal = (part: OfferedPart) => (facts.yours ?? []).some(y => samePart(y, { kind: part.kind, name: part.name }) || samePart(y, { kind: part.kind, name: part.key }));
-  const isOther = (part: OfferedPart) => (facts.otherOwned ?? []).some(o => samePart(o, { kind: part.kind, name: part.name }) || samePart(o, { kind: part.kind, name: part.key }));
-  const isOff = (part: { kind: PartKind; name: string; key?: string }) =>
-    itemOffNow(item.install, { kind: part.kind, name: part.name }) || (!!part.key && itemOffNow(item.install, { kind: part.kind, name: part.key }));
-  const { placed, cannotPlace, yours, alreadyOff } = takeApartSiblings(offered, target.key, part => {
-    const local = facts.inspectSibling?.(part);
-    return {
-      off: local?.off ?? isOff(part),
-      unseen: !!local?.unseen || (part.kind !== 'skill' && !!item.install.partSwitchesHeld),
-      personal: local ? !!local.personal : isPersonal(part),
-      otherOwned: local ? !!local.otherOwned : isOther(part),
-    };
-  });
+  const target = facts.item, base = target ? takeApartBase(item.install, facts) : undefined;
+  if (!base || !target || !canTakeApartTarget(base, item, target.key, !!facts.standaloneTarget)) return undefined;
+  const { placed, cannotPlace, yours, alreadyOff } = takeApartSiblings(base.offered, target.key, base.inspect);
   if (!placed.length) return undefined;
-  const instKeys = installedKeySet(inst, facts.plugin);
-  const newlyOffered = placed.filter(part => !instKeys.has(`${part.kind}:${part.key}`));
+  const newlyOffered = placed.filter(part => !base.instKeys.has(`${part.kind}:${part.key}`));
   const mcpPlaced = placed.filter(part => part.kind === 'mcp');
-  const { stoppedCannot, installedOnly } = installedStoppedParts(inst, facts.plugin, target.key, offered, cannotPlace, isOff, instKeys);
+  const { stoppedCannot, installedOnly } = installedStoppedParts(base.inst, facts.plugin, target.key, base.offered, cannotPlace, base.isOff, base.instKeys);
   const textByPath = new Map<string, string>();
-  for (const s of detail.skills) textByPath.set(`skill:${s.path}`, s.text);
-  for (const a of detail.agents) textByPath.set(`agent:${a.path}`, a.text);
+  for (const s of base.detail.skills) textByPath.set(`skill:${s.path}`, s.text);
+  for (const a of base.detail.agents) textByPath.set(`agent:${a.path}`, a.text);
   const usesPluginRoot = placed.filter(part => !!textByPath.get(`${part.kind}:${part.path}`)?.includes('${CLAUDE_PLUGIN_ROOT}')).map(part => part.name);
   return {
     placed, newlyOffered, mcpPlaced, cannotPlace: stoppedCannot, installedOnly, yours, alreadyOff, usesPluginRoot,
     readers: placed.some(part => part.kind === 'skill') ? (facts.readers ?? []) : [],
-    hooks: inst.hooks?.length ?? 0,
-    hooksUnread: !!(inst.hooksUnread?.length),
-    commands: inst.commands.length,
-    lspServers: inst.lspServers ?? [],
-    outputStyles: (inst.outputStyles ?? []).map(part => part.name),
+    hooks: base.inst.hooks?.length ?? 0,
+    hooksUnread: !!(base.inst.hooksUnread?.length),
+    commands: base.inst.commands.length,
+    lspServers: base.inst.lspServers ?? [],
+    outputStyles: (base.inst.outputStyles ?? []).map(part => part.name),
     ...(facts.uninstall ? { uninstall: facts.uninstall } : {}),
   };
 }
 
 /**
  * Precomputed plugin-wide Claude Code take-apart evaluator (O(N) once per draw, O(1) per skill row):
- * shares `takeApartSiblings` with `takeApartPlan` and defers large (>4-sibling) detail lists to the opened question.
+ * shares `takeApartBase`, `canTakeApartTarget`, and `takeApartSiblings` with `takeApartPlan` and defers >4-sibling lists to the opened question.
  */
 export function prepareTakeApart(
   install: InstalledPlugin,
-  facts: Pick<LineFacts, 'plugin' | 'uninstallOffered' | 'box' | 'detail' | 'targetUnreadable' | 'inspectSibling'>,
+  facts: TakeApartBaseFacts,
 ): ((through: PluginItemAt, target: { key: string; name: string }, standaloneTarget: boolean, targetUnseen: boolean) => Pick<TakeApartPlan, 'placed' | 'newlyOffered'> | undefined) | undefined {
-  if (install.tool !== 'claude-cli' || install.off || !facts.uninstallOffered || facts.targetUnreadable || typeof facts.box !== 'object' || !!facts.box.off) return undefined;
-  const detail = facts.detail, offered = detail?.offeredItems, inst = detail?.installed?.['claude-cli'];
-  if (!detail || !detail.offered || detail.problem || !Array.isArray(offered) || !inst || inst.unread?.includes('skill')) return undefined;
-  const offeredByKey = new Map<string, OfferedPart | 'dup'>();
-  for (const part of offered) {
-    if (part.kind !== 'skill') continue;
-    offeredByKey.set(part.key, offeredByKey.has(part.key) ? 'dup' : part);
-  }
-  const instKeys = installedKeySet(inst, facts.plugin);
-  const isOff = (part: { kind: PartKind; name: string; key?: string }) =>
-    itemOffNow(install, { kind: part.kind, name: part.name }) || (!!part.key && itemOffNow(install, { kind: part.kind, name: part.key }));
-  const { placed: allPlaced } = takeApartSiblings(offered, '', part => {
-    const local = facts.inspectSibling?.(part);
-    return { off: local?.off ?? isOff(part), unseen: !!local?.unseen || (part.kind !== 'skill' && !!install.partSwitchesHeld), personal: !!local?.personal, otherOwned: !!local?.otherOwned };
-  });
+  const base = takeApartBase(install, facts);
+  if (!base) return undefined;
+  const { placed: allPlaced } = takeApartSiblings(base.offered, undefined, base.inspect);
   if (!allPlaced.length) return undefined;
-  const allNewly = allPlaced.filter(part => !instKeys.has(`${part.kind}:${part.key}`));
+  const allPlacedSkills = new Set(allPlaced.filter(part => part.kind === 'skill').map(part => part.key));
+  const allNewly = allPlaced.filter(part => !base.instKeys.has(`${part.kind}:${part.key}`));
   return (through, target, standaloneTarget, targetUnseen) => {
-    if (standaloneTarget || targetUnseen || cantSwitch(through) || !bringsMore(through)) return undefined;
-    const targetOffered = offeredByKey.get(target.key);
-    if (!targetOffered || targetOffered === 'dup' || targetOffered.unreadable || targetOffered.leftOut || targetOffered.cannot?.['claude-cli']) return undefined;
-    if (!instKeys.has(`skill:${target.key}`)) return undefined;
-    if (allPlaced.length === 1 && allPlaced[0]!.kind === 'skill' && allPlaced[0]!.key === target.key) return undefined;
-    if (allPlaced.length > 4) return { placed: [], newlyOffered: [] };
+    if (!canTakeApartTarget(base, through, target.key, standaloneTarget, targetUnseen)) return undefined;
+    const placedCount = allPlaced.length - (allPlacedSkills.has(target.key) ? 1 : 0);
+    if (placedCount === 0) return undefined;
+    if (placedCount > 4) return { placed: [], newlyOffered: [] };
     const keep = (part: OfferedPart) => !(part.kind === 'skill' && part.key === target.key);
     return { placed: allPlaced.filter(keep), newlyOffered: allNewly.filter(keep) };
   };

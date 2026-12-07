@@ -11232,6 +11232,70 @@ test('W23 R1 item 2: Take apart discards obsolete ownership read on row close (n
         assert.match(textOf(filesAsk), /Claude Code loads listed-kit whole/, 'Library Files view preflight settles past Comparing…');
         assert.equal(findById(filesTree, 'take-apart-skills-listed-a-claude-cli-confirm')?.disabled, false, 'Confirm enabled in Library Files view');
       });
+
+      await t.test('list -> openFiles before look() resolves redraws away the obsolete band while protecting superseding questions', async () => {
+        market.asking = undefined;
+        let finishListLook: ((h: HomeView | null) => void) | undefined;
+        let finishFilesLook: ((h: HomeView | null) => void) | undefined;
+        const link = pluginLink('listed-kit', 'listed-mkt');
+        app.home = {
+          ...app.home!,
+          skills: {
+            ...app.home!.skills,
+            items: [{
+              key: 'listed-a', name: 'listed-a', copies: {}, paths: {}, cannot: {},
+              fromSource: { link, label: 'listed-kit' },
+              plugin: { 'claude-cli': { plugin: 'listed-kit', marketplace: 'listed-mkt' } },
+              plan: { orderProved: true, write: [], remove: [], keep: [], forget: [], ownCopy: [], current: [] },
+            }],
+            library: { 'listed-a': { key: 'listed-a', name: 'listed-a', hash: 'h', on: true, except: [], applied: {}, source: 'plugin-listed-kit', versions: [{ hash: 'h', at: '2026-01-01T00:00:00Z', from: { how: 'source', link, label: 'listed-kit' } }] } },
+          },
+        } as unknown as HomeView;
+        await loadPlugins(false, app.home!.readId);
+        market.details.set(detailKey, { reading: false, value: detail });
+        Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', item: undefined, visit: 712, outcome: undefined });
+        openKind('skills');
+        let rendered = drawLib();
+        setRenderer(() => { rendered = app.libraryView === 'files' ? drawFiles() : drawLib(); });
+        press(findById(rendered, 'open-skills-listed-a'));
+        nextLook = () => new Promise(resolve => { finishListLook = resolve; });
+        press(findById(rendered, 'line-skills-listed-a-claude-cli'));
+        assert.match(textOf(findNode(rendered, el => el.classList.contains('take-apart-ask'))!), /Comparing Claude Code’s copy…/);
+        // Transition to Files while the list view's look() is still in flight.
+        openFiles('listed-a');
+        assert.equal(app.libraryView, 'files');
+        const whileInFlight = findNode(rendered, el => el.classList.contains('take-apart-ask'));
+        assert.ok(whileInFlight, 'Files initially shows the shared in-flight Comparing band');
+        assert.equal(findById(rendered, 'take-apart-skills-listed-a-claude-cli-confirm')?.disabled, true);
+        // Once the obsolete list look() resolves, it must clear AND redraw away the rendered band in Files.
+        finishListLook!(app.home!);
+        await settled();
+        assert.equal(findNode(rendered, el => el.classList.contains('take-apart-ask')), undefined, 'obsolete list look() redraws away the still-rendered band in Files');
+        assert.equal(market.asking, undefined, 'market.asking cleared');
+
+        // Superseding question protection: stale list look() resolving after a newer Files question opens must not clear the newer one.
+        Object.assign(app, { page: 'library', libraryKind: 'skills', libraryView: 'list', item: undefined, visit: 713, outcome: undefined });
+        openKind('skills');
+        rendered = drawLib();
+        if (!findById(rendered, 'line-skills-listed-a-claude-cli')) press(findById(rendered, 'open-skills-listed-a'));
+        assert.ok(findById(rendered, 'line-skills-listed-a-claude-cli'), 'row open in list for superseding check');
+        nextLook = () => new Promise(resolve => { finishListLook = resolve; });
+        press(findById(rendered, 'line-skills-listed-a-claude-cli'));
+        openFiles('listed-a');
+        await settled();
+        assert.ok(findById(rendered, 'take-apart-skills-listed-a-claude-cli-cancel'), 'in-flight band rendered in Files');
+        press(findById(rendered, 'take-apart-skills-listed-a-claude-cli-cancel'));
+        nextLook = () => new Promise(resolve => { finishFilesLook = resolve; });
+        press(findById(rendered, 'line-skills-listed-a-claude-cli'));
+        assert.ok(findNode(rendered, el => el.classList.contains('take-apart-ask')), 'superseding Files question opened');
+        finishListLook!(app.home!);
+        await settled();
+        assert.ok(findNode(rendered, el => el.classList.contains('take-apart-ask')), 'stale list look() does not clear superseding Files question');
+        finishFilesLook!(app.home!);
+        await settled();
+        assert.match(textOf(findNode(rendered, el => el.classList.contains('take-apart-ask'))!), /Claude Code loads listed-kit whole/);
+        assert.equal(findById(rendered, 'take-apart-skills-listed-a-claude-cli-confirm')?.disabled, false);
+      });
     } finally {
       setRenderer(() => {});
       nextPluginDetail = prevDetail;

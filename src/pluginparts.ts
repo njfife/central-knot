@@ -433,7 +433,7 @@ export function takeApartControl(host: TakeApartHost): [() => void, HTMLElement 
           if (takeApartFresh?.key !== asks || takeApartFresh.seq !== seq) return;
           if (market.asking !== asks || !samePlace!()) {
             takeApartFresh = undefined;
-            if (market.asking === asks) market.asking = undefined;
+            if (market.asking === asks) { market.asking = undefined; rerender(); }
             return;
           }
           takeApartFresh = { key: asks, seq, reading: false, ...(fresh ? { home: fresh } : { failed: true }), ...(changed ? { changed: true } : {}) };
