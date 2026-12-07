@@ -3132,6 +3132,15 @@ test('W23: Take apart creates zero Library row for omitted target, issues ONE cl
     assert.deepEqual(leftAfterInstallFail.map(op => op.action), ['install', 'cleanup-items'], 'failed install keeps [install, cleanup-items] pending (items-back settled)');
     assert.ok((await skillKind.open(box.share)).library.items['changelog-check'], 'transient siblings NOT deleted while reinstall failed');
 
+    // Incomplete [install]-only retry (omitting companion cleanup-items after items-back already settled) is rejected with zero mutations, leaving genuine retry intact!
+    const pluginsBeforeBadRetry = await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8');
+    const instBeforeBadRetry = await readFile(instPath, 'utf8');
+    const incompleteRetry = await box.markets.undoTurn(box.market, 'release-helper', taken.before ?? null, leftAfterInstallFail.filter(op => op.action !== 'cleanup-items'), box.home);
+    assert.deepEqual(incompleteRetry, { stopped: 'That request was malformed, so nothing ran.', done: [] }, 'incomplete [install]-only retry without cleanup-items is rejected');
+    assert.equal(await readFile(join(box.home, '.central-knot/plugins.json'), 'utf8'), pluginsBeforeBadRetry, 'incomplete retry leaves plugins.json untouched');
+    assert.equal(await readFile(instPath, 'utf8'), instBeforeBadRetry, 'incomplete retry leaves installed_plugins.json untouched');
+    assert.ok((await skillKind.open(box.share)).library.items['changelog-check'], 'incomplete retry leaves transient siblings untouched');
+
     // Retry succeeds: reinstalls 0.5.0, then runs cleanup-items removing all transient siblings!
     const retry = await box.markets.undoTurn(box.market, 'release-helper', taken.before ?? null, leftAfterInstallFail, box.home);
     assert.equal(retry.stopped, undefined);

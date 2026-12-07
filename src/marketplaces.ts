@@ -1304,9 +1304,22 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const cleanupOnly = !!cleanOp && incoming.length === 0;
     const id = current?.id ?? before?.id ?? handle?.originalId;
     if (!cleanOp) {
+      const withoutCreated = (op: PluginOp) => { const { created: _c, ...rest } = op; return rest; };
+      const sameOp = (a: PluginOp, b: PluginOp) => JSON.stringify(withoutCreated(a)) === JSON.stringify(withoutCreated(b));
       for (const op of back) {
         if (op.action === 'items-back' && op.created && cleanups.get(op.created)?.mandatory) {
           return { stopped: 'That request was malformed, so nothing ran.', done: [] };
+        }
+      }
+      if (back.length > 0) {
+        for (const active of cleanups.values()) {
+          if (!active.mandatory || active.completed || active.home !== String(home) || active.source !== source || active.plugin !== plugin) continue;
+          if (current && current.id !== active.originalId) continue;
+          const hasItemsLeft = active.remaining.some(op => op.action === 'items-back');
+          const matchesPending = hasItemsLeft
+            ? (JSON.stringify(active.priorEntry) === JSON.stringify(before) && back.length === active.remaining.length && back.every((op, at) => sameOp(op, active.remaining[at]!)))
+            : back.every(op => active.remaining.some(rem => sameOp(op, rem)));
+          if (matchesPending) return { stopped: 'That request was malformed, so nothing ran.', done: [] };
         }
       }
       for (const op of back) {
