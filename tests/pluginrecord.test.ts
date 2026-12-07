@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clickHeld, clickRuns, firstRecord, owedTo, placedAlone, readPluginRecord, savePluginRecord, withAlone, withoutAloneTool, type Holding, type PluginEntry, type ToolNow } from '../src/pluginrecord.ts';
+import { clickHeld, clickRuns, firstRecord, owedTo, placedAlone, readPluginRecord, savePluginRecord, withAlone, withEntry, withoutAloneTool, type Holding, type PluginEntry, type PluginRecord, type ToolNow } from '../src/pluginrecord.ts';
 import { harnessIds } from '../src/harnesses.ts';
 import type { HarnessId } from '../src/types.ts';
 
@@ -165,4 +165,19 @@ test('An entry’s marks with a tool whose list is empty read back without it, a
       assert.match((await readPluginRecord(home)).problem ?? '', /damaged/, JSON.stringify(alone));
     }
   } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test('withEntry replaces an existing plugin entry in place so updating and undoing preserves plugins.json order', () => {
+  const mk = (plugin: string, source = '/markets/team', on = true): PluginEntry => ({ id: `${plugin}-id`, source, marketName: 'team', plugin, on, except: [] });
+  const record: PluginRecord = { tools: ['claude-cli'], knows: [...harnessIds], plugins: [mk('alpha'), mk('beta'), mk('gamma')] };
+  const updatedFirst = withEntry(record, '/markets/team/', 'alpha', { ...record.plugins[0]!, on: false });
+  assert.deepEqual(updatedFirst.plugins.map(each => [each.plugin, each.on]), [['alpha', false], ['beta', true], ['gamma', true]]);
+  const restoredFirst = withEntry(updatedFirst, '/markets/team', 'alpha', record.plugins[0]!);
+  assert.deepEqual(restoredFirst.plugins, record.plugins);
+  const updatedMid = withEntry(record, '/markets/team', 'beta', { ...record.plugins[1]!, on: false });
+  assert.deepEqual(updatedMid.plugins.map(each => each.plugin), ['alpha', 'beta', 'gamma']);
+  const appended = withEntry(record, '/markets/team', 'delta', mk('delta'));
+  assert.deepEqual(appended.plugins.map(each => each.plugin), ['alpha', 'beta', 'gamma', 'delta']);
+  const removed = withEntry(record, '/markets/team', 'beta', undefined);
+  assert.deepEqual(removed.plugins.map(each => each.plugin), ['alpha', 'gamma']);
 });

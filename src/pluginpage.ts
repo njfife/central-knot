@@ -20,7 +20,7 @@
 // fold state (shownFolds, drawnPlugin), open-preview resize tracking (lastOpenedFileId, lastPreviewBox, previewRaf),
 // and unified copy-selector coordination on the single pluginFiles place (unifiedCopyToggle, mapping open unified
 // Library panels back to their #pfile-copy-* selector for Escape and reveal).
-import { acting, applyClick, firstEnabled, focusWhenDone, hasOrWaitsFocus, passFocus, rerender, setHome, state as app, whyKindReadOnly, type Click } from './app.ts';
+import { acting, applyClick, firstEnabled, focusWhenDone, passFocus, rerender, setHome, state as app, whyKindReadOnly, type Click } from './app.ts';
 import { afterLayout, button, h, icon, infoMark, scrollIntoBox, toggle as switchToggle } from './dom.ts';
 import { brandMark } from './brand.ts';
 import { itemFile, keptFile, pagePlace, placePanel, setFile, type FileMark } from './filepanel.ts';
@@ -888,6 +888,7 @@ function pageTakeApart(ctx: PageCtx, skillKey: string, skillName: string, rowKey
       const grid = target.closest<HTMLElement>('.plugin-grid');
       if (grid) keepBelowGridHead(grid, target);
     },
+    onReopenFocus: target => { const grid = target.closest<HTMLElement>('.plugin-grid'); if (grid) keepBelowGridHead(grid, target); },
     onReveal: askId => requestAnimationFrame(() => {
       const ask = document.getElementById(`${askId}-cancel`)?.closest<HTMLElement>('.uninstall-ask');
       if (ask) scrollIntoBox(ask, 'nearest', 12, gridHeadHeight(ask.closest('.plugin-grid')));
@@ -902,11 +903,17 @@ function pageTakeApart(ctx: PageCtx, skillKey: string, skillName: string, rowKey
         act: 'take-apart', item: { kind: 'skill', name: skillName }, only: { kind: 'skill', key: skillKey },
         ...(stoppedParts ? { stoppedParts } : {}), confirm: confirmed,
       };
-      turnFromLine(aim, undefined, {
-        hadFocus: () => sameVisit() && (hasOrWaitsFocus(confirmId) || hasOrWaitsFocus(switchId)),
-        place: (where, _drawn, move) => { if (where === 'header' && move && sameVisit()) passFocus([], ['outcome-undo', 'outcome-dismiss', toggleId], true); },
-        onHeaderUndo: () => { if (sameVisit() && document.activeElement?.id === 'outcome-undo') focusWhenDone([switchId, 'outcome-undo', 'outcome-dismiss', toggleId]); },
-      }, onChanged);
+      turnFromLine(aim, {
+        placement: 'header',
+        focusTarget: { openers: [confirmId, switchId], guard: sameVisit, to: ['outcome-undo', 'outcome-dismiss', toggleId, 'plugin-back'] },
+        headerUndoTarget: {
+          openers: ['outcome-undo'], allowBody: true, guard: sameVisit,
+          to: (_where, _drawn, rest) => (rest
+            ? ['outcome-undo', 'outcome-dismiss', toggleId, 'plugin-back']
+            : [switchId, toggleId, 'plugin-grid-info', 'plugin-back', 'outcome-dismiss']),
+        },
+        onChanged,
+      });
     },
   });
 }

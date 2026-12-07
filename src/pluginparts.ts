@@ -12,7 +12,7 @@ import { componentsFrom } from './pluginoutcomes.ts';
 import { findInstalledPlugin } from './plugincell.ts';
 import { installedPartKey, prepareTakeApart, stoppedPartsWords, takeApartAskLines, takeApartConfirm, takeApartPlan, type LineFacts, type SiblingFacts, type TakeApartPlan } from './pluginline.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
-import { addMarketplace, applyPluginOps, clickOn, declineMarketplace, lineBusy, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, viewCurrent, type PluginClick } from './pluginstate.ts';
+import { addMarketplace, applyPluginOps, clickOn, declineMarketplace, lineBusy, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, viewCurrent, type OutcomeCompletion, type PluginClick } from './pluginstate.ts';
 import { ONLY_INSTRUCTIONS, addWords, boxOf, cantInstallAgain, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, otherVersions, otherVersionsLine, outdated, pageOfPart, stateOf, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, waitsToMove, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
 import type { PluginItemAt } from './pluginswitch.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
@@ -407,9 +407,10 @@ export interface TakeApartHost {
   scope: 'line' | 'page'; entry: MarketplaceView; listedPlugin: PluginView;
   box: LineFacts['box']; uninstallOffered: boolean; skill: { key: string; name: string };
   rowKey?: string; id: string; switchId: string; off: boolean;
-  confirm: (stoppedParts: string, confirmed: TakeApartConfirm, onChanged: () => boolean) => void;
+  confirm: (stoppedParts: string, confirmed: TakeApartConfirm, onChanged: () => OutcomeCompletion | undefined) => void;
   beforeOpen?: () => number | undefined;
   onFocus?: (open: boolean, cancelId: string, switchId: string) => void;
+  onReopenFocus?: (focused: HTMLElement) => void;
   onReveal: (askId: string, savedTop: number | undefined, expanded?: boolean) => void;
   stillHere: () => boolean;
 }
@@ -420,33 +421,37 @@ export interface TakeApartHost {
  * preflight, local-only detail reads on drift reopen (including restarts), confirmed consequence payload, and `askBand`.
  */
 export function takeApartControl(host: TakeApartHost): [() => void, HTMLElement | null] {
-  const { scope, entry, listedPlugin, box, uninstallOffered, skill: { key: skillKey, name: skillName }, rowKey, id, switchId, off, confirm, beforeOpen, onFocus = focusAsk, onReveal, stillHere } = host;
+  const { scope, entry, listedPlugin, box, uninstallOffered, skill: { key: skillKey, name: skillName }, rowKey, id, switchId, off, confirm, beforeOpen, onFocus = focusAsk, onReopenFocus, onReveal, stillHere } = host;
   const plugin = listedPlugin.name, detailKey = pluginKey(entry.source, plugin), asks = takeApartAskKey(scope, entry.source, plugin, skillKey, rowKey);
   const captureVisit = () => {
     const homeAt = app.home?.home, visitAt = app.visit;
     return () => app.home?.home === homeAt && app.visit === visitAt && stillHere();
   };
-  const setOpen = (want: boolean, changed = false) => {
+  const prepareOpen = (changed: boolean, samePlace: () => boolean) => {
+    readAgainNow(entry.source, plugin, changed);
+    const seq = ++takeApartSeq;
+    if (typeof window.centralKnot?.look === 'function') {
+      takeApartFresh = { key: asks, seq, reading: true, ...(changed ? { changed: true } : {}) };
+      void window.centralKnot.look().catch(() => undefined).then(fresh => {
+        if (takeApartFresh?.key !== asks || takeApartFresh.seq !== seq) return;
+        if (market.asking !== asks || !samePlace()) {
+          takeApartFresh = undefined;
+          if (market.asking === asks) { market.asking = undefined; rerender(); }
+          return;
+        }
+        takeApartFresh = { key: asks, seq, reading: false, ...(fresh ? { home: fresh } : { failed: true }), ...(changed ? { changed: true } : {}) };
+        rerender();
+      });
+    } else takeApartFresh = { key: asks, seq, reading: false, failed: true, ...(changed ? { changed: true } : {}) };
+    market.asking = asks;
+  };
+  const setOpen = (want: boolean) => {
     const savedTop = want ? beforeOpen?.() : undefined;
-    const samePlace = want ? captureVisit() : undefined;
-    if (want) {
-      readAgainNow(entry.source, plugin, changed);
-      const seq = ++takeApartSeq;
-      if (typeof window.centralKnot?.look === 'function') {
-        takeApartFresh = { key: asks, seq, reading: true, ...(changed ? { changed: true } : {}) };
-        void window.centralKnot.look().catch(() => undefined).then(fresh => {
-          if (takeApartFresh?.key !== asks || takeApartFresh.seq !== seq) return;
-          if (market.asking !== asks || !samePlace!()) {
-            takeApartFresh = undefined;
-            if (market.asking === asks) { market.asking = undefined; rerender(); }
-            return;
-          }
-          takeApartFresh = { key: asks, seq, reading: false, ...(fresh ? { home: fresh } : { failed: true }), ...(changed ? { changed: true } : {}) };
-          rerender();
-        });
-      } else takeApartFresh = { key: asks, seq, reading: false, failed: true, ...(changed ? { changed: true } : {}) };
-    } else if (takeApartFresh?.key === asks) takeApartFresh = undefined;
-    market.asking = want ? asks : undefined;
+    if (want) prepareOpen(false, captureVisit());
+    else {
+      if (takeApartFresh?.key === asks) takeApartFresh = undefined;
+      market.asking = undefined;
+    }
     rerender();
     onFocus(want, `${id}-cancel`, switchId);
     if (want) onReveal(id, savedTop);
@@ -472,7 +477,22 @@ export function takeApartControl(host: TakeApartHost): [() => void, HTMLElement 
       if (!freshPlan) return;
       market.asking = undefined;
       if (takeApartFresh?.key === asks) takeApartFresh = undefined;
-      confirm(stoppedPartsWords(freshPlan), takeApartConfirm(freshPlan), () => (reopenPlace() ? (setOpen(true, true), true) : false));
+      confirm(stoppedPartsWords(freshPlan), takeApartConfirm(freshPlan), () => {
+        if (!reopenPlace()) return undefined;
+        const savedTop = beforeOpen?.();
+        return {
+          outcome: { kind: 'reopen', reopen: () => prepareOpen(true, reopenPlace), reveal: () => onReveal(id, savedTop) },
+          focusTarget: {
+            openers: [`${id}-confirm`, switchId], allowBody: true, guard: reopenPlace, to: [`${id}-cancel`],
+            ...(onReopenFocus ? {
+              after: (_where, targets) => requestAnimationFrame(() => {
+                const el = document.activeElement as HTMLElement | null;
+                if (el && targets.includes(el.id)) onReopenFocus(el);
+              }),
+            } : {}),
+          },
+        };
+      });
     } });
   okBtn.classList.add('delete-now');
   return [() => setOpen(true), askBand(id, body, okBtn, () => setOpen(false), '.take-apart-ask')];

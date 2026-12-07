@@ -131,7 +131,7 @@ export function tellAt(at: ActionPlace, outcome: Outcome | undefined, otherwise 
 export const harnessTabShown = (): HarnessTab | undefined => (state.page === 'harnesses' && state.harness && state.home && harnessManaged(state.home, state.harness) ? state.harnessTab : undefined);
 /**
  * Whether a result belongs to the page on screen, the one rule for it: its page, and on Harnesses its tool and its tab where it names
- * them (the header draws only such a result, matrix.ts outcomeShown; pluginstate.ts sayResult retires one there).
+ * them (the header draws only such a result, matrix.ts outcomeShown; pluginstate.ts applyOutcome retires one there).
  */
 export const outcomeOnPage = (outcome: Outcome) => outcome.page === state.page
   && (outcome.page !== 'harnesses' || ((!outcome.tool || outcome.tool === state.harness) && (!outcome.tab || outcome.tab === harnessTabShown())));

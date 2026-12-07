@@ -28,7 +28,7 @@
 // The marketplaces list's single open inline parts fold lives on `market.fold` (`PluginFold`), checked and cleared in one place
 // (`activeFold`) across visit/page/marketplace/tab/row changes, toggled by `togglePluginFold`, and read through `readPluginDetail`
 // and `hasCurrentDetail`.
-import { acting, actionPlace, firstEnabled, focusEnabled, harnessTabShown, noteMove, outcomeAt, outcomeOnPage, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileUseLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, tellAt, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
+import { acting, actionPlace, firstEnabled, focusEnabled, hasOrWaitsFocus, harnessTabShown, noteMove, outcomeAt, outcomeOnPage, passFocus, showPage, announce, busy, focusWhenDone, oweHomeRead, pinnedRows, profileUseLine, profilesBefore, readHomeOnce, rerender, saidInStatusBar, setHome, state as app, tell, tellAt, toolWays, whyKindReadOnly, withReloads, type Outcome, type Page, type ProfilesBefore } from './app.ts';
 import { atPlace, type ActionPlace } from './app.ts';
 import { scrollIntoBox, stickyTopClear } from './dom.ts';
 import { pluginReloads, reloadAdvice, settleReloads, type ReloadAdvice, type ReloadChange, type ReloadItem } from './reload.ts';
@@ -1348,16 +1348,24 @@ export interface LineAim {
   confirm?: TakeApartConfirm;
   fromProfile?: boolean;
 }
-/**
- * A line's click in the page's list (clicklist.ts), a run of its own: its line says it waits and runs (lineBusy). `afterRead`: what
- * the row it was pressed on does once the home is read again after a click that changed something, before that home is drawn
- * (matrix.ts keepOpenAcross), and, where it moved the row, whether the page's scroll to it then shows the result whole; `focus`: what
- * passes the focus its control had to its result, whatever that result (matrix.ts toResult), just before it is said; `onChanged`:
- * reopens take-apart's confirmation question with refreshed facts when main refuses due to drifted consequences; `at`: the place
- * it was pressed, a tool's tab with its tool and tab (app.ts actionPlace), where sayResult tells it.
- */
-export interface LineFocus { hadFocus: () => boolean; place: (where: 'line' | 'header', drawn: Element | null, move: boolean) => void; onHeaderUndo?: () => void }
-interface LineClick extends Turn { aim: LineAim; afterRead?: () => Promise<boolean> | undefined; focus?: LineFocus; onChanged?: () => boolean; revealLine?: (drawn: Element) => void; at: ActionPlace }
+/** Focus ownership and destination for an outcome applied through `applyOutcome`. */
+export interface FocusTarget {
+  openers?: readonly string[]; allowBody?: boolean;
+  to: readonly string[] | ((where: 'line' | 'header', drawn: Element | null, rest: boolean) => readonly string[]);
+  guard?: () => boolean; after?: (where: 'line' | 'header', targets: readonly string[]) => void;
+}
+/** Pre-draw row migration returned when a line act or Undo moves its open row (matrix.ts keepOpenAcross / keepOpenBack). */
+export interface LineHandoff { reveal: () => Promise<boolean>; focusTarget?: FocusTarget }
+/** Named options for `turnFromLine` and `LineResult.undo`. */
+export interface UndoLineOptions { shown?: RowOpening; handoff?: (stored: LineResult) => LineHandoff | undefined; reveal?: (drawn: Element) => void; focusTarget?: FocusTarget }
+export interface LineOptions extends Omit<UndoLineOptions, 'shown'> { placement?: 'line' | 'header'; headerUndoTarget?: FocusTarget; onChanged?: () => OutcomeCompletion | undefined }
+/** What `applyOutcome` publishes, draws, reveals, and focuses through one seam. */
+export type CompletionOutcome =
+  | { kind: 'line' | 'header'; result: LineResult; at: ActionPlace; done: PluginDone[]; check?: { checkProfile?: boolean; before?: ProfilesBefore }; headerNote?: string; handoff?: (stored: LineResult) => LineHandoff | undefined; reveal?: (drawn: Element) => void; headerUndoTarget?: FocusTarget }
+  | { kind: 'deferred-line'; stored: LineResult; prepare: () => void; reveal: () => Promise<boolean> }
+  | { kind: 'reopen'; reopen: () => void; reveal?: () => void };
+export interface OutcomeCompletion { outcome: CompletionOutcome; focusTarget?: FocusTarget }
+interface LineClick extends Turn { aim: LineAim; opts?: LineOptions; at: ActionPlace }
 const isLineClick = (turn: Turn): turn is LineClick => 'aim' in turn;
 const LINE_WORDS: Record<LineAim['act'], { waiting: string; running: string; done: string; not: string }> = {
   install: { waiting: 'Waiting to install', running: 'Installing', done: 'Installed', not: 'Not installed in' },
@@ -1401,7 +1409,7 @@ export type RowOpening = { row: string; opening: number };
  * opening and visit with no plugin target supplied (a Put only's Undo leaves its item unlinked: resultOn).
  */
 export interface LineResult { aim: LineAim; at?: ActionPlace; bound?: true; words: string; lineWords?: string; next: string; reloads?: ReloadItem[]; failed: boolean; profileLine?: string;
-  undo?: (shown?: RowOpening, afterRead?: () => Promise<boolean> | undefined, focus?: LineFocus, revealLine?: (drawn: Element) => void) => void; shownOn?: { row: string; opening: number; visit: number }; rest?: true; told?: Outcome }
+  undo?: (opts?: UndoLineOptions) => void; shownOn?: { row: string; opening: number; visit: number }; rest?: true; told?: Outcome }
 let results: LineResult[] = [];
 /**
  * The result a tool's line on an item shows now, if any (matrix.ts pluginLine, detailToolLine): qualified by marketplace (an absent
@@ -1410,14 +1418,9 @@ let results: LineResult[] = [];
 export const resultOn = (tool: HarnessId, item: PartRef, from?: PluginTarget, shown?: RowOpening) => results.find(each => each.aim.tool === tool && samePart(each.aim.item, item)
   && (from ? samePluginTarget(each.aim, from) : !!shown && shown.opening > 0 && each.shownOn?.row === shown.row && each.shownOn.opening === shown.opening && each.shownOn.visit === app.visit)
   && !(each.bound && !(each.at && atPlace(each.at))) && !(each.told && app.outcome === each.told));
-/** Moves a line result from its temporary header fallback onto its newly visible line (deferred Put only Find handoff). */
-export function moveResultToLine(tool: HarnessId, item: PartRef, from?: PluginTarget): boolean {
-  const found = results.find(each => each.aim.tool === tool && samePart(each.aim.item, item) && samePluginTarget(each.aim, from));
-  if (!found?.told || app.outcome !== found.told) return false;
-  app.outcome = undefined;
-  found.told = undefined;
-  return true;
-}
+/** Whether `stored` is still a live line result (not retired or closed, and if held in the header, still the active header outcome). */
+export const isLiveResult = (stored: LineResult): boolean =>
+  results.includes(stored) && (!stored.told || app.outcome === stored.told);
 /** × on a line's result, or the header's copy of it. */
 export function closeLineResult(result: LineResult): void {
   results = results.filter(each => each !== result);
@@ -1466,18 +1469,18 @@ export function lineBusy(plugin: string, marketName: string, tool: HarnessId): s
  * A line's click (pluginline.ts: Install the plugin, Put its items here, Turn the plugin on or off; from Profiles, its Turn the plugin on):
  * it joins the page's list as a run of its own, run in its turn by main as the plugin's box on its page is (marketplaces.ts turn).
  */
-export function turnFromLine(aim: LineAim, afterRead?: () => Promise<boolean> | undefined, focus?: LineFocus, onChanged?: () => boolean, revealLine?: (drawn: Element) => void): void {
-  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, afterRead, focus, onChanged, revealLine, at: actionPlace(), work: () => runLine(click) };
+export function turnFromLine(aim: LineAim, opts?: LineOptions): void {
+  const click: LineClick = { state: 'waiting', run: { place: 'line', lastAt: 0 }, aim, opts, at: actionPlace(), work: () => runLine(click) };
   join(click);
   rerender();
 }
 
 /**
  * One line's click in its turn: that plugin's earlier results retired, main's turn, the home and this page's view read again, then
- * its result (sayResult) with its one Undo (undoPluginTurn), as the Plugins page says them.
+ * its result (`applyOutcome`) with its one Undo (`undoLine`), as the Plugins page says them.
  */
 async function runLine(click: LineClick): Promise<void> {
-  const { aim } = click, atStart = profilesBefore();
+  const { aim, opts } = click, atStart = profilesBefore();
   // An earlier act's result on this plugin in another tool goes with its Undo (one result a plugin per marketplace: retire), and this one says so.
   const earlier = results.find(each => samePluginTarget(each.aim, aim) && each.aim.tool !== aim.tool && each.undo);
   const before = aim.act === 'keep-out' ? app.home?.pluginItems?.find(each => each.tool === aim.tool && each.plugin === aim.plugin && each.marketName === aim.marketName) : undefined;
@@ -1498,7 +1501,7 @@ async function runLine(click: LineClick): Promise<void> {
   const committed = tookApart || (!result.stopped && mine.some(step => succeeded(step.report)));
   // The home and this page's view read again. On a drift refusal (`result.changed`), stay strictly read-only so refusing
   // never triggers a sync pass or write. A read that fails is said beside the result, so the line never stays "running".
-  let read = true, revealed: Promise<boolean> | undefined, wantFocus = false;
+  let read = true;
   if (result.changed) {
     try {
       const home = await api().look();
@@ -1511,17 +1514,15 @@ async function runLine(click: LineClick): Promise<void> {
         settleNav();
       }
     } catch { read = false; }
-    if (click.onChanged?.()) return;
-    wantFocus = !!click.focus?.hadFocus();
+    const reopened = opts?.onChanged?.();
+    if (reopened) { applyOutcome(reopened); return; }
   } else {
     try {
       const [home, view] = await Promise.all([api().refresh(), api().plugins()]);
       setHome(home);
       if (view) viewFor = app.home?.readId;
       showView(view);
-      wantFocus = !!click.focus?.hadFocus();
-      if (committed) revealed = click.afterRead?.();
-    } catch { read = false; wantFocus = !!click.focus?.hadFocus(); }
+    } catch { read = false; }
   }
   const where = toolNames[aim.tool], words = LINE_WORDS[aim.act], ran = mine.length > 0 || !!result.stopped;
   const already = aim.act !== 'uninstall' && aim.act !== 'take-apart' && (!ran || (!problem && aim.act === 'keep-out' && !mine.some(step => step.report.changed)));
@@ -1586,10 +1587,22 @@ async function runLine(click: LineClick): Promise<void> {
   const bound = reachedOthers(result.done, aim);
   const rest = [kept, ...notes, read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.'];
   const shortLine = lineLead ?? (placedOnly ? `Put in ${where}.` : undefined);
-  sayResult({ aim, ...(bound ? { bound } : {}), words: [said, ...rest].filter(Boolean).join(' '), ...(shortLine ? { lineWords: [shortLine, ...rest].filter(Boolean).join(' ') } : {}),
-    next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem,
-    ...(undoes ? { undo: (shown?: RowOpening, afterRead?: () => Promise<boolean> | undefined, focus?: LineFocus, revealLine?: (drawn: Element) => void) => void undoLine(aim, result.before ?? null, back, bound, shown, afterRead, focus, revealLine, click.focus?.onHeaderUndo) } : {}) },
-    click.at, mine, { checkProfile: did, before: atStart }, headerNote, revealed, click.focus?.place, wantFocus, click.revealLine, click.focus?.onHeaderUndo);
+  applyOutcome({
+    outcome: {
+      kind: opts?.placement ?? 'line',
+      result: {
+        aim, ...(bound ? { bound } : {}), words: [said, ...rest].filter(Boolean).join(' '),
+        ...(shortLine ? { lineWords: [shortLine, ...rest].filter(Boolean).join(' ') } : {}),
+        next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !!problem,
+        ...(undoes ? { undo: undoOpts => void undoLine(aim, result.before ?? null, back, bound, undoOpts, opts?.placement, opts?.headerUndoTarget) } : {}),
+      },
+      at: click.at, done: mine, check: { checkProfile: did, before: atStart }, headerNote,
+      handoff: read && committed ? opts?.handoff : undefined,
+      reveal: opts?.reveal,
+      headerUndoTarget: opts?.headerUndoTarget,
+    },
+    focusTarget: opts?.focusTarget,
+  });
 }
 
 /**
@@ -1618,50 +1631,136 @@ function standsNow(aim: LineAim, read: boolean): string | undefined {
  * header (app.ts outcomeOnPage), as a newer told one does (app.ts tell), unless that one holds an act or next step of its own and
  * nowhere else (a catalog install's Undo); a line's result told there goes back to its own line, with its Undo.
  */
-const headerUndoFocus = (): LineFocus => ({
-  hadFocus: () => !document.activeElement || document.activeElement === document.body || document.activeElement.id === 'outcome-undo',
-  place: (where, _drawn, move) => {
-    if (!move) return;
-    const ids = where === 'header' ? ['outcome-undo', 'outcome-dismiss', 'find', 'library-select'] : ['find', 'library-select'];
-    if (app.busy) focusEnabled(ids);
-    else if (!document.activeElement || document.activeElement === document.body || document.activeElement.id === 'outcome-undo') firstEnabled(...ids)?.focus({ preventScroll: true });
+const defaultHeaderUndoTarget = (): FocusTarget => ({
+  openers: ['outcome-undo'],
+  allowBody: true,
+  to: (where, drawn) => {
+    if (where === 'header') return ['outcome-undo', 'outcome-dismiss', 'find', 'library-select'];
+    const id = drawn?.querySelector<HTMLElement>('.details-tool-result-undo, .details-tool-result-close')?.id;
+    return [id ?? '', 'find', 'library-select'];
   },
 });
 
-function sayResult(result: LineResult, at: ActionPlace, done: PluginDone[], check: { checkProfile?: boolean; before?: ProfilesBefore } = {}, headerNote?: string, revealed?: Promise<boolean>, placeFocus?: LineFocus['place'], moveFocus = false, revealLine?: (drawn: Element) => void, onHeaderUndo?: () => void): void {
+function ownsFocus(target: FocusTarget | undefined): boolean {
+  if (!target) return false;
+  if (target.guard && !target.guard()) return false;
+  const active = document.activeElement;
+  const onBody = !active || active === document.body;
+  if (target.allowBody && onBody) return true;
+  return !!target.openers?.some(id => hasOrWaitsFocus(id));
+}
+
+function applyFocus(target: FocusTarget | undefined, where: 'line' | 'header', drawn: Element | null, rest: boolean, move: boolean): void {
+  if (!target) return;
+  const targets = (typeof target.to === 'function' ? target.to(where, drawn, rest) : target.to).filter(Boolean);
+  if (!targets.length) return;
+  const openers = target.openers ?? [];
+  if (move && (!target.guard || target.guard())) {
+    if (app.busy) focusEnabled(targets);
+    else if (acting()) passFocus(openers, targets, true);
+    else {
+      const active = document.activeElement;
+      const owned = !active || active === document.body
+        || openers.includes(active.id)
+        || targets.includes(active.id)
+        || !!active.closest?.('.details-tool-result, .details-tool-results');
+      if (owned) firstEnabled(...targets)?.focus({ preventScroll: true });
+    }
+  }
+  target.after?.(where, targets);
+}
+
+/**
+ * Single renderer completion seam for line results, Undo, deferred Find continuation, and drifted Take apart reopens:
+ * applies a known header or off-place outcome before drawing; for a candidate inline line, draws and reveals once, chooses
+ * inline via `inSight`, or applies header fallback and draws once more BEFORE querying focus. Announces only the chosen placement.
+ */
+export function applyOutcome({ outcome, focusTarget }: OutcomeCompletion): void {
+  if (outcome.kind === 'reopen') {
+    const moveFocus = ownsFocus(focusTarget);
+    outcome.reopen();
+    rerender();
+    outcome.reveal?.();
+    applyFocus(focusTarget, 'line', null, false, moveFocus);
+    return;
+  }
+  if (outcome.kind === 'deferred-line') {
+    const { stored } = outcome;
+    if (!isLiveResult(stored)) { rerender(); return; }
+    const moveFocus = ownsFocus(focusTarget);
+    const prevTold = stored.told;
+    if (prevTold && app.outcome === prevTold) app.outcome = undefined;
+    stored.told = undefined;
+    outcome.prepare();
+    rerender();
+    const findDrawn = () => (stored.at && atPlace(stored.at)
+      ? document.querySelector(`[data-result="${CSS.escape(resultKey(stored.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(stored.aim))}"]`) : null);
+    void outcome.reveal().then(whole => {
+      if (!results.includes(stored)) return;
+      if (whole) applyFocus(focusTarget, 'line', findDrawn(), !!stored.rest, moveFocus);
+      else if (prevTold && stored.at) {
+        stored.told = prevTold;
+        tellAt(stored.at, stored.told);
+        rerender();
+        if (atPlace(stored.at)) applyFocus(focusTarget, 'header', null, !!stored.rest, moveFocus);
+      }
+    });
+    return;
+  }
+
+  const { result, at, done, check = {}, headerNote, handoff, reveal, headerUndoTarget } = outcome;
   const stale = resultLines(done).filter(line => line.staleMarketplace), notes = staleMarketplaceNotes(stale), words = [result.words, ...notes].filter(Boolean).join(' ');
   const profileLine = check.checkProfile === false ? undefined : profileUseLine(check.before);
   const here = atPlace(at);
-  const stored: LineResult = { ...result, at, ...(here ? {} : { bound: true as const }), words, ...(result.lineWords ? { lineWords: [result.lineWords, ...notes].filter(Boolean).join(' ') } : {}),
-    ...(profileLine ? { profileLine } : {}) };
+  const stored: LineResult = {
+    ...result, at, ...(here ? {} : { bound: true as const }), words,
+    ...(result.lineWords ? { lineWords: [result.lineWords, ...notes].filter(Boolean).join(' ') } : {}),
+    ...(profileLine ? { profileLine } : {}),
+  };
+  const moveFocus = ownsFocus(focusTarget);
   results = [...results.filter(each => !samePluginTarget(each.aim, result.aim)), stored];
-  rerender();
-  const findDrawn = () => (atPlace(at) ? document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(result.aim))}"]`) : null);
-  const drawn = here ? findDrawn() : null;
-  if (drawn && !revealed) revealLine?.(drawn);
+  const migrated = here ? handoff?.(stored) : undefined;
+  const effectiveFocus = migrated?.focusTarget ?? focusTarget;
+  const findDrawn = () => (atPlace(at)
+    ? document.querySelector(`[data-result="${CSS.escape(resultKey(result.aim))}"][data-result-plugin="${CSS.escape(pluginTargetKey(result.aim))}"]`) : null);
+
   const onLine = () => {
     const older = app.outcome;
     if (older && outcomeOnPage(older) && (!(older.act || older.next) || results.some(each => each.told === older))) { app.outcome = undefined; rerender(); }
     announce([words, result.next, profileLine].filter(Boolean).join(' '), true);
-    placeFocus?.('line', findDrawn(), moveFocus);
+    applyFocus(effectiveFocus, 'line', findDrawn(), !!stored.rest, moveFocus);
   };
-  // Its profile line in its words already, so the one told is the one kept (tellAt adds none).
-  const elsewhere = (draw = false) => {
+
+  // Its profile line in its words already, so the one told is the one kept (tellAt adds none). Always draws the header BEFORE focus.
+  const toHeader = () => {
     const text = [result.words, headerNote, profileLine].filter(Boolean).join(' ');
-    stored.told = withReloads(outcomeAt(at, { text, ...(profileLine ? { profileLine } : {}), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
-      ...(result.undo ? { act: { label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did', run: () => {
-        if (onHeaderUndo) { onHeaderUndo(); result.undo!(); return; }
-        const fromKey = document.activeElement?.id === 'outcome-undo';
-        result.undo!(undefined, undefined, fromKey ? headerUndoFocus() : undefined);
-      } } } : {}) }), pluginReloads(done));
+    stored.told = withReloads(outcomeAt(at, {
+      text, ...(profileLine ? { profileLine } : {}), ...(stale.length ? { stale } : {}), band: true, warn: result.failed, plugins: [pluginTargetKey(result.aim)],
+      ...(result.undo ? {
+        act: {
+          label: result.rest ? 'Undo the rest' : 'Undo', id: 'outcome-undo', title: 'Put back what this did',
+          run: () => {
+            const fromKey = document.activeElement?.id === 'outcome-undo';
+            result.undo!({ focusTarget: fromKey ? (headerUndoTarget ?? defaultHeaderUndoTarget()) : undefined });
+          },
+        },
+      } : {}),
+    }), pluginReloads(done));
     tellAt(at, stored.told);
-    if (draw) rerender();
-    if (atPlace(at)) placeFocus?.('header', null, moveFocus);
+    rerender();
+    if (atPlace(at)) applyFocus(effectiveFocus, 'header', null, !!stored.rest, moveFocus);
   };
+
+  if (outcome.kind === 'header' || !here) { toHeader(); return; }
+  rerender();
+  const drawn = findDrawn();
   // Placed once the page's scroll to its moved row has shown where it is, unless a newer act retired it meanwhile.
-  if (drawn && revealed) void revealed.then(whole => { if (results.includes(stored)) { (whole ? onLine : () => elsewhere(true))(); } });
-  else if (drawn && inSight(drawn)) onLine();
-  else elsewhere();
+  if (drawn && migrated?.reveal) void migrated.reveal().then(whole => { if (results.includes(stored)) (whole ? onLine : toHeader)(); });
+  else if (drawn) {
+    reveal?.(drawn);
+    if (inSight(drawn)) onLine();
+    else toHeader();
+  } else toHeader();
 }
 /**
  * Whether a line's result, as just drawn, is in sight: the whole of it, with the profile sentence under it where there is one
@@ -1697,16 +1796,20 @@ function installedNow(aim: LineAim): string {
  * and every Undo the rest after it stay where it was pressed, even one that stopped before any step. `shown`: the drawn row opening
  * whose line it was pressed on, captured with the click's visit so an unlinked result stays on that opening alone (LineResult shownOn).
  */
-const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wasBound?: true, shown?: RowOpening, afterRead?: () => Promise<boolean> | undefined, focus?: LineFocus, revealLine?: (drawn: Element) => void, onHeaderUndo?: () => void) => busy('Undoing…', async () => {
-  const at = actionPlace(), shownOn = shown && shown.opening > 0 ? { ...shown, visit: app.visit } : undefined;
+const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wasBound?: true, opts?: UndoLineOptions, placement?: 'line' | 'header', headerUndoTarget?: FocusTarget) => busy('Undoing…', async () => {
+  const at = actionPlace(), shownOn = opts?.shown && opts.shown.opening > 0 ? { ...opts.shown, visit: app.visit } : undefined;
   retire(aim.plugin, aim);
-  const result = await api().undoPluginTurn(aim.source, aim.plugin, before, back, aim.home);
-  const [home, view] = await Promise.all([api().refresh(), api().plugins().catch(() => null)]);
-  setHome(home);
-  if (view) viewFor = app.home?.readId;
-  showView(view);
-  const wantFocus = !!focus?.hadFocus();
-  const revealed = afterRead?.();
+  const result = await api().undoPluginTurn(aim.source, aim.plugin, before, back, aim.home)
+    .catch((): { stopped?: string; done: PluginDone[] } => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
+  // Derive remaining ops from the mutation response BEFORE refresh so a failed reread never drops Undo the rest.
+  const left = back.length ? notUndone(back, result.done) : [];
+  let read = true;
+  try {
+    const [home, view] = await Promise.all([api().refresh(), api().plugins().catch(() => null)]);
+    setHome(home);
+    if (view) viewFor = app.home?.readId;
+    showView(view);
+  } catch { read = false; }
   const worked = !result.stopped && result.done.every(step => succeeded(step.report)), where = toolNames[aim.tool];
   // An Undo with no step to run put only the record back (a click that ran nothing); one of Put only names its item, as its act did.
   const failures = resultLines(result.done, true).filter(line => !line.ok).map(line => line.text);
@@ -1719,13 +1822,27 @@ const undoLine = (aim: LineAim, before: PluginEntry | null, back: PluginOp[], wa
     : cleanedOnly ? 'Undone: back as it was.'
     : back.length ? resultSentence(resultLines(result.done, true), true) || (failures.length ? '' : 'Nothing changed.')
     : `Undone: Central Knot keeps ${aim.plugin} ${aim.act === 'keep-out' ? 'in' : 'out of'} ${where} again.`));
-  const did = result.done.some(step => succeeded(step.report)) || (!result.stopped && !back.length), left = back.length ? notUndone(back, result.done) : [];
+  const did = result.done.some(step => succeeded(step.report)) || (!result.stopped && !back.length);
   const stays = aim.act === 'install' && result.done.some(step => step.tool === aim.tool && step.report.outcome === 'uninstalled') ? 'The marketplace stays added there.' : '';
   const advice = reloadAdvice(settleReloads(pluginReloads(result.done)), toolWays());
   const bound = wasBound ?? reachedOthers(result.done, aim);
-  sayResult({ aim, ...(bound ? { bound } : {}), words: [words, stays, ...failures].filter(Boolean).join(' '), ...(outOnly ? { lineWords: [`Undone: out of ${where} again.`, stays, ...failures].filter(Boolean).join(' ') } : {}),
-    next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !worked, ...(shownOn ? { shownOn } : {}),
-    ...(left.length ? { undo: (again?: RowOpening, againAfter?: () => Promise<boolean> | undefined, againFocus?: LineFocus, againReveal?: (drawn: Element) => void) => void undoLine(aim, before, left, bound, again, againAfter, againFocus, againReveal, onHeaderUndo), rest: true as const } : {}) }, at, result.done, { checkProfile: did }, undefined, revealed, focus?.place, wantFocus, revealLine, onHeaderUndo);
+  const rereadWarn = read ? '' : 'The page couldn’t be read again after it: Refresh shows where things stand.';
+  applyOutcome({
+    outcome: {
+      kind: placement ?? 'line',
+      result: {
+        aim, ...(bound ? { bound } : {}), words: [words, stays, ...failures, rereadWarn].filter(Boolean).join(' '),
+        ...(outOnly ? { lineWords: [`Undone: out of ${where} again.`, stays, ...failures, rereadWarn].filter(Boolean).join(' ') } : {}),
+        next: advice.text, ...(advice.items.length ? { reloads: advice.items } : {}), failed: !worked || !read, ...(shownOn ? { shownOn } : {}),
+        ...(left.length ? { undo: againOpts => void undoLine(aim, before, left, bound, againOpts, placement, headerUndoTarget), rest: true as const } : {}),
+      },
+      at, done: result.done, check: { checkProfile: did },
+      handoff: read ? opts?.handoff : undefined,
+      reveal: opts?.reveal,
+      headerUndoTarget,
+    },
+    focusTarget: opts?.focusTarget,
+  });
 });
 
 // ---------- Whole-plugin Install from Library Find's "In plugins you don't have" (matrix.ts catalogRow) ----------

@@ -4891,7 +4891,7 @@ test('Library plugin line (sayResult): a Put only whose follow-up moved the row 
     app.outcome = undefined;
     let ran = false;
     unreadable = readFails;
-    turnFromLine(aim('alpha'), () => { ran = true; return scrolled === undefined ? undefined : Promise.resolve(scrolled); });
+    turnFromLine(aim('alpha'), { handoff: () => { ran = true; return scrolled === undefined ? undefined : { reveal: () => Promise.resolve(scrolled) }; } });
     await settled();
     await main.answer(installed('alpha'));
     await settled();
@@ -6274,4 +6274,83 @@ test('Queued Library install that fails after leaving the Library announces stal
   await settled();
   assert.ok(app.said.text.includes('Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.'),
     `off-page announcement includes stale-marketplace advice, got: ${app.said.text}`);
+});
+
+test('undoLine preserves Undo the rest and remaining ops alongside the reread warning when refresh rejects after a partial Undo', async t => {
+  const { viewWith, aim, told } = pluginLineWorld(t);
+  t.mock.method(document, 'querySelector', () => lineDrawn(600));
+  let failRefresh = false;
+  t.mock.method(api, 'refresh', async () => { if (failRefresh) throw new Error('disk read failed'); return viewWith(true); });
+  const opItems: PluginOp = { source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'items-back', alone: true, tools: ['claude-cli'], writeIn: 'claude-cli', items: [] };
+  const opInstall: PluginOp = { source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'install' };
+  const opClean: PluginOp = { source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'cleanup-items', cleanup: 'tok-1' };
+  const back: PluginOp[] = [opItems, opInstall, opClean];
+  const undoSent: PluginOp[][] = [];
+  t.mock.method(api, 'undoPluginTurn', async (_s: string, _p: string, _b: unknown, ops: PluginOp[]) => {
+    undoSent.push(ops);
+    if (undoSent.length === 1) {
+      return {
+        done: [
+          { ...opItems, report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Removed.', runs: [], changed: true } },
+          { ...opInstall, report: { tool: 'claude-cli', outcome: 'failed', message: 'Install timed out.', runs: [], changed: false } },
+        ],
+      };
+    }
+    return {
+      done: [
+        { ...opInstall, report: { tool: 'claude-cli', outcome: 'installed', message: 'Installed.', runs: [], changed: true } },
+        { ...opClean, report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Removed.', runs: [], changed: true } },
+      ],
+    };
+  });
+
+  const taAim = { ...aim('alpha'), tool: 'claude-cli' as HarnessId, act: 'take-apart' as const };
+  turnFromLine(taAim);
+  await settled();
+  await main.answer({
+    done: [{ source: '/market', marketName: 'team', plugin: 'alpha', tool: 'claude-cli', action: 'remove', report: { tool: 'claude-cli', outcome: 'uninstalled', message: 'Uninstalled.', runs: [], changed: true } }],
+    before: { id: 'e-alpha', source: '/market', marketName: 'team', plugin: 'alpha', on: true, except: [] },
+    back,
+  });
+  await settled();
+  assert.equal(told()?.act?.label, 'Undo');
+
+  failRefresh = true;
+  app.outcome!.act!.run();
+  await settled();
+  const afterPartial = app.outcome;
+  assert.ok(afterPartial, 'partial Undo with failed refresh still publishes outcome instead of dropping it');
+  assert.equal(afterPartial!.act?.label, 'Undo the rest', 'Undo the rest is preserved despite failed refresh');
+  assert.match(afterPartial!.text, /The page couldn’t be read again after it: Refresh shows where things stand\./);
+
+  failRefresh = false;
+  afterPartial!.act!.run();
+  await settled();
+  assert.equal(undoSent.length, 2);
+  assert.deepEqual(undoSent[1]!.map(op => op.action), ['install', 'cleanup-items'], 'Undo the rest retries only remaining unsettled ops');
+  assert.equal(told()?.act, undefined, 'retry settles remaining ops and clears Undo the rest');
+});
+
+test('Synchronous header fallback draws the new header outcome before placing focus', async t => {
+  const { viewWith, installed, aim } = pluginLineWorld(t);
+  t.mock.method(api, 'refresh', async () => viewWith(true));
+  // Line is scrolled out of sight so sayResult falls back synchronously to the header.
+  t.mock.method(document, 'querySelector', () => lineDrawn(600));
+  let headerRenderedWithUndo = false;
+  setRenderer(() => { headerRenderedWithUndo = app.outcome?.act?.id === 'outcome-undo'; });
+  t.after(() => setRenderer(() => {}));
+  let undoRenderedWhenFocusPlaced: boolean | undefined;
+  turnFromLine(aim('alpha'), {
+    focusTarget: {
+      allowBody: true,
+      to: where => {
+        if (where === 'header') undoRenderedWhenFocusPlaced = headerRenderedWithUndo;
+        return ['outcome-undo', 'outcome-dismiss'];
+      },
+    },
+  });
+  await settled();
+  await main.answer(installed('alpha'));
+  await settled();
+  assert.equal(undoRenderedWhenFocusPlaced, true, 'header with new #outcome-undo must be rendered BEFORE focus placement runs');
 });

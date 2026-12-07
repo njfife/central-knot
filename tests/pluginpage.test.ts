@@ -6386,7 +6386,8 @@ test('W23 Take apart on the Plugin page: eligible switch, ineligible guards, asy
     await new Promise(r => setTimeout(r, 30));
     assert.equal(undoCalls.length, 1);
     assert.match(textOf(findById(renderedRoot!, 'header')!), /Undone: rel is installed in Claude Code again, whole\./);
-    assert.ok(['ptakeapart-0-rel-release-notes-claude-cli', 'outcome-dismiss'].includes(document.activeElement?.id ?? ''), 'Undo returns focus to restored switch or surviving result');
+    assert.ok(['ptakeapart-0-rel-release-notes-claude-cli', 'pfile-0-skills-release-notes', 'plugin-grid-info', 'plugin-back'].includes(document.activeElement?.id ?? ''),
+      `Undo returns focus to restored skill switch or grid control, got ${document.activeElement?.id}`);
 
     // 7. If user moves focus elsewhere while commit is running, commit does not steal focus back.
     const otherBtn = findById(renderedRoot!, 'pfile-0-skills-changelog-check')!;
@@ -6402,6 +6403,31 @@ test('W23 Take apart on the Plugin page: eligible switch, ineligible guards, asy
     await finishTurn(undefined);
     await new Promise(r => setTimeout(r, 30));
     assert.equal(document.activeElement?.id, 'pfile-0-skills-changelog-check', 'moving focus elsewhere during commit is respected');
+
+    // 8. Partial header Undo failure on Plugin page keeps focus on #outcome-undo ("Undo the rest"), and retrying returns focus to the restored skill switch or grid control.
+    api.turnPlugin = origTurn;
+    const origUndo = api.undoPluginTurn!;
+    let failUndoOnce = true;
+    api.undoPluginTurn = async (...args: unknown[]) => {
+      if (failUndoOnce) {
+        failUndoOnce = false;
+        return { done: [{ source: '/markets/team', marketName: 'team', plugin: 'rel', tool: 'claude-cli', action: 'install', report: { tool: 'claude-cli', outcome: 'failed', message: 'Reinstall timed out.', runs: [], changed: false } }] };
+      }
+      return origUndo(...args);
+    };
+    const partialUndoBtn = findById(renderedRoot!, 'outcome-undo')!;
+    partialUndoBtn.focus();
+    partialUndoBtn.click();
+    await new Promise(r => setTimeout(r, 30));
+    const retryUndoBtn = findById(renderedRoot!, 'outcome-undo')!;
+    assert.ok(retryUndoBtn, 'partial Plugin page Undo keeps #outcome-undo');
+    assert.equal(textOf(retryUndoBtn), 'Undo the rest');
+    assert.equal(document.activeElement?.id, 'outcome-undo', 'partial failure keeps focus on Undo the rest');
+    retryUndoBtn.click();
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(findById(renderedRoot!, 'outcome-undo'), undefined, 'retry settles and clears Undo the rest');
+    assert.ok(['ptakeapart-0-rel-release-notes-claude-cli', 'pfile-0-skills-release-notes', 'plugin-grid-info', 'plugin-back'].includes(document.activeElement?.id ?? ''),
+      `retry success returns focus to skill switch or grid control, got ${document.activeElement?.id}`);
   } finally {
     (globalThis as unknown as { CSS: typeof origCSS }).CSS = origCSS;
     setRenderer(() => {});
