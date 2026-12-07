@@ -147,9 +147,10 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     lacks('claude-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, readers: ['opencode-cli', 'pi-cli'] }),
     { control: 'button', act: 'place', label: 'Put only handoff here', title: 'Puts only handoff into Claude Code, following varo-risk. If on, OpenCode and Pi read it too.', only: { kind: 'skill', key: 'handoff' },
       alt: { act: 'install', title: 'Comes whole, with 2 other skills, 1 MCP server, 1 agent and 1 command. Installs varo-risk in Claude Code, with its 3 skills, 1 agent and 1 MCP server on.' } }],
-  ['Codex, an agent, the item known: Put only <item> here, where the plugin itself can’t give Codex an agent; no Install beside it',
+  ['Codex, an agent, the item known: Put only <item> here, with clickable Install beside it stating Codex doesn’t load a plugin’s agents',
     lacks('codex-cli', 'agent', { ticked: false }, { item: { name: 'lead', key: 'lead' } }),
-    { control: 'button', act: 'place', label: 'Put only lead here', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' } }],
+    { control: 'button', act: 'place', label: 'Put only lead here', title: 'Puts only lead into Codex, following varo-risk.', only: { kind: 'agent', key: 'lead' },
+      alt: { act: 'install', title: 'Comes whole. Agents are ignored, and 2 more limits. Installs varo-risk in Codex. In Codex: Agents are ignored: copied, never offered; Commands are turned into skills when installed; MCP servers may not start: not confirmed in Codex. Codex doesn’t load a plugin’s agents; lead still uses its own switch.' } }],
   ['Copilot CLI has a name of his own the same as the item: Install alone, his staying his, as before',
     lacks('copilot-cli', 'skill', { ticked: false }, { item: { name: 'handoff', key: 'handoff' }, parts: { ...parts, agents: 0, commands: 0 }, yours: [{ kind: 'skill', name: 'handoff' }] }),
     { control: 'button', act: 'install', title: 'Comes whole. Installs varo-risk in Copilot CLI. Its skills and MCP servers can then be switched off one by one. Your own handoff stays as it is.' }],
@@ -179,8 +180,8 @@ const cases: [string, LineFacts, ReturnType<typeof lineControl>][] = [
     { control: 'button', act: 'install', title: 'Installs varo-risk in Copilot CLI.' }],
   ['what it holds isn’t known (a plugin kept in another repository, not read yet): no counts, blank line', lacks('claude-cli', 'agent', { ticked: false }, { parts: undefined }),
     { control: 'button', act: 'install', title: 'Installs varo-risk in Claude Code.' }],
-  ['an agent in Codex, which loads no plugin’s agents: installing the plugin there wouldn’t give it, so no button', lacks('codex-cli', 'agent', { ticked: false }),
-    { control: 'none', sentence: 'Codex doesn’t load a plugin’s agents.' }],
+  ['an agent in Codex, which loads no plugin’s agents: still offers Install whole plugin with hover stating the agent uses its own switch', lacks('codex-cli', 'agent', { ticked: false }),
+    { control: 'button', act: 'install', title: 'Comes whole. Agents are ignored, and 2 more limits. Installs varo-risk in Codex. In Codex: Agents are ignored: copied, never offered; Commands are turned into skills when installed; MCP servers may not start: not confirmed in Codex. Codex doesn’t load a plugin’s agents; this agent still uses its own switch.' }],
   ['two marketplaces here of that name list it, and the row can’t tell which it comes from: no button, and why', lacks('copilot-cli', 'skill', 'ambiguous'),
     { control: 'none', sentence: 'Not installed in Copilot CLI. More than one marketplace here named “varo” lists varo-risk, so which one to install it from can’t be told here.' }],
   ['its box is off with why (another marketplace of that name, no command-line tool, refused, its record unread, a preview): why, and no button',
@@ -439,14 +440,19 @@ test('Taking a plugin apart in Claude Code offers its switch only when every con
   assert.ok(ctrl.takeApart, 'takeApart switch offered for release-helper in Library');
   assert.match(ctrl.takeApart.title, /^release-notes in Claude Code: on, with release-helper\. Off takes release-helper apart there.*so release-notes can be off alone; it asks first\.$/);
   assert.equal(ctrl.uninstallTitle, 'Claude Code loads plugins whole.');
-  // Offered on Claude Code's tab, NOT on Codex's or Copilot CLI's tab!
+  // Offered on Claude Code's tab AND on Codex's, Copilot CLI's, and Pi's tabs!
   const claudeTab = lineControl({ ...releaseFacts, tab: 'claude-cli' } as unknown as LineFacts) as typeof ctrl;
   assert.ok(claudeTab.takeApart, 'takeApart offered on Claude Code tab');
   assert.equal(claudeTab.control, 'turn');
   const codexTab = lineControl({ ...releaseFacts, tab: 'codex-cli' } as unknown as LineFacts) as typeof ctrl;
-  assert.equal(codexTab.takeApart, undefined, 'Codex tab keeps With plugin (no take-apart)');
+  assert.ok(codexTab.takeApart, 'takeApart offered on Codex tab too');
+  assert.equal(codexTab.control, 'turn');
   const copilotTab = lineControl({ ...releaseFacts, tab: 'copilot-cli' } as unknown as LineFacts) as typeof ctrl;
-  assert.equal(copilotTab.takeApart, undefined, 'Copilot CLI tab keeps With plugin (no take-apart)');
+  assert.ok(copilotTab.takeApart, 'takeApart offered on Copilot CLI tab too');
+  assert.equal(copilotTab.control, 'turn');
+  const piTab = lineControl({ ...releaseFacts, tab: 'pi-cli' } as unknown as LineFacts) as typeof ctrl;
+  assert.ok(piTab.takeApart, 'takeApart offered on Pi tab too');
+  assert.equal(piTab.control, 'turn');
 
   // Every condition alone false -> takeApart NOT offered!
   const noCases: [string, Record<string, unknown>][] = [

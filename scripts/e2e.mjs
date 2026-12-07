@@ -1691,7 +1691,7 @@ async function harnessFlow() {
     })()`);
     same('Claude Code’s Skills tab suppresses routine marks while keeping accessible status, shows static On on whole-plugin skill rows, names Claude Code in personal switches, and sizes the file icon',
       tabMarks,
-      { ordMarks: [[null, true]], plugMarks: [[null, true]], ordAria: 'Claude Code: has the current version.', plugAriaHasTool: true, swLabel: 'skill-01 in Claude Code: on. Click to keep it out of Claude Code: its copy there goes, and Central Knot keeps it. OpenCode reads it from there too. Turning it off here gives OpenCode its own copy, so OpenCode keeps it.', plugHasSwitch: false, plugState: 'On', plugStateTitle: 'Claude Code has no switch for a single skill of a plugin (on with tool-kit). Open this row for plugin controls.', fileHit: true });
+      { ordMarks: [[null, true]], plugMarks: [[null, true]], ordAria: 'Claude Code: has the current version.', plugAriaHasTool: true, swLabel: 'skill-01 in Claude Code: on. Click to keep it out of Claude Code: its copy there goes, and Central Knot keeps it. OpenCode reads it from there too. Turning it off here gives OpenCode its own copy, so OpenCode keeps it.', plugHasSwitch: false, plugState: 'On', plugStateTitle: 'On in Claude Code with tool-kit. Open this row for plugin controls and to see whether tool-kit can be taken apart here.', fileHit: true });
     // The whole-plugin row's On is as wide as a switch, and every row's switch place is too: each name starts where a switch row's does, no empty column between.
     for (const [width, height] of [[860, 560], [1316, 822]]) {
       await sizeTo(t, width, height);
@@ -1754,11 +1754,11 @@ async function harnessFlow() {
     const offHint = await t.run(`(() => {
       const note = document.querySelector('.ov-section[data-section="off"] .ov-section-reader-note');
       const card = document.getElementById('section-off-info-card')?.textContent ?? '';
-      const rowTag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag');
+      const rowTag = document.querySelector('.ov-row[data-key="${rowPart('', 'skills', 'off-one')}"] .row-tag')?.textContent?.trim() ?? null;
       const swLabel = document.getElementById('${rowPart('switch', 'skills', 'off-one')}')?.getAttribute('aria-label') ?? '';
-      return [!note, card.includes('If on, OpenCode reads them too.'), !rowTag, swLabel.includes('OpenCode reads it from there too.')];
+      return [!note, card.includes('If on, OpenCode reads them too.'), rowTag, swLabel.includes('OpenCode reads it from there too.')];
     })()`);
-    same('at 860×560 with sidebar open, Claude Code’s Off heading stays quiet while its (?) card carries the OpenCode note, keeping per-row tags clean and switch forecast intact', offHint, [true, true, true, true]);
+    same('at 860×560 with sidebar open, Claude Code’s Off heading stays quiet while collapsed Off row shows pre-click OpenCode note alongside card and switch forecast', offHint, [true, true, 'If on, OpenCode reads it too', true]);
     await t.click(`#${rowPart('switch', 'skills', 'off-one')}`);
     await ended();
     const pinnedOffHead = await t.run(`(() => {
@@ -5718,9 +5718,9 @@ async function practiceFlow() {
   // A wide pane (here at 1728) puts the details in a column at the right: where each copy is open from the start, the
   // file's box spanning to meet it.
   await sizeTo(a, 1728, 1117);
-  for (let tries = 0; tries < 20 && !(await a.exists('#detail-scroll .files-tail .details-paths[open]')); tries++) await wait(50);
-  const filesWide = await a.run(`(() => { const pane = document.querySelector('#detail-scroll').getBoundingClientRect(), file = document.querySelector('#detail-scroll pre.content').getBoundingClientRect(), details = document.querySelector('#detail-scroll .files-tail').getBoundingClientRect(); return { open: !!document.querySelector('#detail-scroll .files-tail .details-paths[open]'), beside: details.left > file.right, gap: Math.round(details.left - file.right), edge: Math.round(pane.right - details.right) }; })()`);
-  check('at 1728 the details sit beside the file, open, with the file spanning to them', filesWide.open && filesWide.beside && filesWide.gap <= 40 && filesWide.edge <= 40, JSON.stringify(filesWide));
+  for (let tries = 0; tries < 20 && !(await a.exists('#detail-scroll .details-paths[open]')); tries++) await wait(50);
+  const filesWide = await a.run(`(() => { const pane = document.querySelector('#detail-scroll').getBoundingClientRect(), file = document.querySelector('#detail-scroll pre.content').getBoundingClientRect(), details = document.querySelector('#detail-scroll .files-details').getBoundingClientRect(); return { open: !!document.querySelector('#detail-scroll .details-paths[open]'), noTail: !document.querySelector('#detail-scroll .files-tail'), beside: details.left > file.right, gap: Math.round(details.left - file.right), edge: Math.round(pane.right - details.right) }; })()`);
+  check('at 1728 the details sit beside the file, open in one footer, with the file spanning to them', filesWide.open && filesWide.noTail && filesWide.beside && filesWide.gap <= 40 && filesWide.edge <= 40, JSON.stringify(filesWide));
   await fullSize(a);
   const listOrder = () => a.run(`[...document.querySelectorAll('.list-group, .list-row')].map(each => each.dataset.key || each.textContent)`), listBefore = await listOrder();
   await a.click(`#${rowPart('detail-switch', 'skills', 'standup')}`);
@@ -34533,9 +34533,9 @@ async function libraryLinesFlow() {
       /This agent(, elsewhere)?: the switch puts only incident-lead in that tool or takes it out; a copy put in alone follows varo-incident-response’s updates, and a change you make to it there makes it your own\./.test(await toolsCardText())],
     [false, null, true]);
   // Example 10: Codex reads its own manifest, which isn't read here, and loads no plugin's agents: nothing counted for it.
-  same('Codex loads no plugin’s agents: its line on an agent puts it there alone via uniform Off switch, with no Install beside it and nothing more on the line',
+  same('Codex loads no plugin’s agents: its line on an agent puts it there alone via uniform Off switch, with clickable Install beside it and nothing more on the line',
     [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('agents', lead, 'codex-cli'))}))`), await a.exists(allOf('agents', lead, 'codex-cli')), await lineOf('Codex')],
-    [['switch', 'false', 'Put only incident-lead here'], false, '']);
+    [['switch', 'false', 'Put only incident-lead here'], true, '']);
   // Example 11: a home 0.7.0 alpha 6 left, opened and its plugin's row open: nothing written.
   same('opening the home and the row writes nothing: the plugins record and each tool’s files as they were', [readNow(join(home, '.central-knot/plugins.json')), toolFiles()], [recordBefore, filesBefore]);
   if (shots) for (const [width, height, rail] of [[...SMALLEST, true], [1316, 819, false], [2560, 1440, false]]) {
@@ -35680,7 +35680,7 @@ async function pluginAloneFlow() {
   const cols860 = await pluginColsCheck('860');
   same('at 860×560 opened plugin row shows its heads over their columns, a hairline before each cell + subtle tint to the card’s edge, crisp interactive Off word beside Claude Code’s take-apart On switch, and every whole-plugin act a box of one look',
     [cols860.heading, cols860.pluginClass, cols860.turnOffAct, cols860.instWholeClass, cols860.wholeLooksAsAct, cols860.interactiveWordWeight, cols860.claudeTakeApartSwitch, cols860.rightAligned, cols860.borders, cols860.tinted, cols860.tintToEdge],
-    ['Whole plugin · This skill', true, true, true, true, '500', true, true, ['1px'], true, true]);
+    ['Plugin or its items · This skill', true, true, true, true, '500', true, true, ['1px'], true, true]);
   same('the opened row’s two acts on Copilot CLI’s line fit at 860, every cell’s controls inside it', [await a.run(CUT_OFF), cols860.cellsWhole], [[], []]);
   // At 780×560 sidebar open (441–560px container width): single-control rows keep divider + tint.
   await sizeTo(a, 780, 560);
@@ -35695,12 +35695,12 @@ async function pluginAloneFlow() {
   const cols1316 = await pluginColsCheck('1316');
   same('at 1316×822 sidebar open opened plugin row keeps its heads over their columns, hairlines + tint, and its boxes',
     [cols1316.heading, cols1316.pluginClass, cols1316.turnOffAct, cols1316.instWholeClass, cols1316.rightAligned, cols1316.borders, cols1316.tinted],
-    ['Whole plugin · This skill', true, true, true, true, ['1px'], true]);
+    ['Plugin or its items · This skill', true, true, true, true, ['1px'], true]);
   // In the <= 440px narrow dock (1316×822 rail), the two cells keep their columns under their heads, hairlines and tint.
   await a.click('#sidebar-toggle');
   const colsDock = await pluginColsCheck('dock');
   same('in <= 440px dock, the two cells keep their columns under their heads, with their hairlines and tint, each tool’s name whole on one line, and every cell’s controls inside it',
-    [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders, colsDock.tinted, colsDock.labelsWhole, colsDock.cellsWhole, await a.run(CUT_OFF)], [true, 'Whole plugin · This skill', true, ['1px'], true, true, [], []]);
+    [colsDock.toolsWidth <= 440, colsDock.heading, colsDock.rightAligned, colsDock.borders, colsDock.tinted, colsDock.labelsWhole, colsDock.cellsWhole, await a.run(CUT_OFF)], [true, 'Plugin or its items · This skill', true, ['1px'], true, true, [], []]);
   await a.click('#sidebar-toggle');
   await fullSize(a);
   if (shots && !shotOnly) await openedRowShots(a, 'alone-copilot-before');
@@ -35788,6 +35788,13 @@ async function pluginAloneFlow() {
   await fullSize(a);
   await until(async () => (await aloneToolsCard()).includes('switching release-notes off asks first'));
   same('line reload chip fits without clipping at 1316', await a.run(CUT_OFF), []);
+  // W23-4: after Copilot CLI solo placement, Copilot CLI's Whole plugin cell stays a clickable mixed ('some') Install box (not a disabled dash).
+  const copilotMixedBox = await a.run(`(() => {
+    const b = document.querySelector(${JSON.stringify(allOf('skills', 'release-notes', 'copilot-cli'))});
+    return b ? { role: b.getAttribute('role'), checked: b.getAttribute('aria-checked'), disabled: b.disabled, verb: b.querySelector('.line-box-verb')?.textContent?.trim() ?? null, synced: !!b.querySelector('.cell-synced.cell-on') } : null;
+  })()`);
+  same('after Copilot CLI solo placement, Copilot CLI’s Plugin or its items box is a clickable mixed Install control instead of a disabled dash',
+    copilotMixedBox, { role: 'checkbox', checked: 'mixed', disabled: false, verb: 'Install', synced: true });
   // W12 Deliverable 5: Pi, OpenCode and Antigravity keep their ordinary item switches AND Put all items here while unticked, with In each tool card noting update following and Claude Code take-apart once canonical row survives.
   same('after Copilot CLI solo placement, Pi, OpenCode and Antigravity each keep their ordinary switch and Put all items here',
     [await Promise.all(['pi-cli', 'opencode-cli', 'antigravity-cli'].map(t => a.exists(byId(rowPart('enable', 'skills', 'release-notes', t))))),
@@ -35799,7 +35806,7 @@ async function pluginAloneFlow() {
       await a.run(`!!document.querySelector(${JSON.stringify(allOf('skills', 'release-notes', 'pi-cli'))})?.closest('.line-cell-whole')`),
       // Unanchored open canonical row wraps without inserting a stray leading · on its source tag.
       await a.run(`(() => { const s = document.querySelector('.ov-row.open[data-key=${JSON.stringify(rowPart('', 'skills', 'release-notes'))}] .row-tag-source'); return s ? getComputedStyle(s, '::before').content : null; })()`)],
-    [[true, true, true], ['Put all items here', 'Put all items here', 'Put all items here'], true, true, 'Whole plugin · This skill', true, true, 'none']);
+    [[true, true, true], ['Put all items here', 'Put all items here', 'Put all items here'], true, true, 'Plugin or its items · This skill', true, true, 'none']);
   if (shots && !shotOnly) await openedRowShots(a, 'alone-copilot-after');
   // Closed canonical row tag names ALL four confirmed-absent tools, including Codex (held by plugin, not in item.except), keeps a · separator before its source tag, and stays visibly inside 40px bounds at 860×560 sidebar open (Deliverable 2).
   await a.click(byId(rowPart('open', 'skills', 'release-notes')));
@@ -35960,20 +35967,33 @@ async function pluginAloneFlow() {
     [false, true, undefined]);
   await a.click('#sync-switch');
 
-  // Codex, whose plugins give it no agents: the untouched agent stays a PluginRow in Only through a plugin until Put only places it alone via uniform Off switch, handing off cleanly to its canonical row.
+  // Codex, whose plugins give it no agents: the untouched agent stays a PluginRow in Only through a plugin with clickable Install beside Put only, handing off cleanly to its canonical row where Install stays clickable (mixed).
   const reviewerPluginKey = `${plugin}@ck-test-market/release-reviewer`;
   await open('agents', reviewerPluginKey);
   await until(() => a.exists(act('agents', reviewerPluginKey, 'codex-cli')));
-  same('Codex’s line on the agent: uniform Off switch for Put only, with no Install beside it',
-    [await a.run(`(e => e ? [e.getAttribute('role'), e.getAttribute('aria-checked'), e.getAttribute('aria-label')] : null)(document.querySelector(${JSON.stringify(act('agents', reviewerPluginKey, 'codex-cli'))}))`), await a.exists(allOf('agents', reviewerPluginKey, 'codex-cli'))],
-    [['switch', 'false', 'Put only release-reviewer here'], false]);
+  const codexAgentInit = await a.run(`(() => {
+    const sw = document.querySelector(${JSON.stringify(act('agents', reviewerPluginKey, 'codex-cli'))});
+    const box = document.querySelector(${JSON.stringify(allOf('agents', reviewerPluginKey, 'codex-cli'))});
+    return {
+      sw: sw ? [sw.getAttribute('role'), sw.getAttribute('aria-checked'), sw.getAttribute('aria-label')] : null,
+      box: box ? { role: box.getAttribute('role'), checked: box.getAttribute('aria-checked'), disabled: box.disabled, verb: box.querySelector('.line-box-verb')?.textContent?.trim() ?? null, note: (box.getAttribute('title') ?? '').includes('Codex doesn’t load a plugin’s agents; release-reviewer still uses its own switch.') } : null,
+    };
+  })()`);
+  same('W23-4 (05g-03/04): Codex’s line on the agent offers clickable Install (stating the agent limit on hover) beside uniform Off switch for Put only',
+    codexAgentInit,
+    { sw: ['switch', 'false', 'Put only release-reviewer here'], box: { role: 'checkbox', checked: 'false', disabled: false, verb: 'Install', note: true } });
   await a.click(act('agents', reviewerPluginKey, 'codex-cli'));
   await until(() => existsSync(join(home, '.codex/agents/release-reviewer.toml')));
   await idle();
-  same('the agent alone in Codex’s own agents folder, marked there, with row kept open across handoff and switch checked',
+  const codexAgentAfter = await a.run(`(() => {
+    const box = document.querySelector(${JSON.stringify(allOf('agents', 'release-reviewer', 'codex-cli'))});
+    return box ? { role: box.getAttribute('role'), checked: box.getAttribute('aria-checked'), disabled: box.disabled, verb: box.querySelector('.line-box-verb')?.textContent?.trim() ?? null } : null;
+  })()`);
+  same('the agent alone in Codex’s own agents folder, marked there, with row kept open across handoff, switch checked, and mixed clickable Install',
     [existsSync(join(home, '.codex/agents/release-reviewer.toml')), entry().alone,
-      await a.run(`document.querySelector(${JSON.stringify(byId(rowPart('enable', 'agents', 'release-reviewer', 'codex-cli')))})?.getAttribute('aria-checked') ?? null`)],
-    [true, { 'codex-cli': ['agent:release-reviewer'] }, 'true']);
+      await a.run(`document.querySelector(${JSON.stringify(byId(rowPart('enable', 'agents', 'release-reviewer', 'codex-cli')))})?.getAttribute('aria-checked') ?? null`),
+      codexAgentAfter],
+    [true, { 'codex-cli': ['agent:release-reviewer'] }, 'true', { role: 'checkbox', checked: 'mixed', disabled: false, verb: 'Install' }]);
 
   // W14 settled handoff reveal: Pi Put only on changelog-check at 860×560, 860×528 (short native), and wide docked 1728×520 (no test scrolling after click).
   const piChange = `${plugin}@ck-test-market/changelog-check`, piChangeFile = join(home, '.pi/agent/skills/changelog-check/SKILL.md');
@@ -36160,9 +36180,11 @@ async function pluginAloneFlow() {
         return cr.height > 0 && cr.bottom > hr.bottom + 1 && cr.top < lr.bottom - 1 && (overlaps(cr, rr) || overlaps(cr, hr));
       }).map(el => el.id || el.textContent.trim());
       const headBg = getComputedStyle(row).backgroundColor;
+      const headsPos = getComputedStyle(heads).position;
       const headsBg = getComputedStyle(heads).backgroundColor;
       const headAtTop = Math.abs(rr.top - lr.top) <= 1;
       const headsUnderHead = Math.abs(hr.top - rr.bottom) <= 1;
+      const toolMargin = getComputedStyle(details.querySelector('.details-tool button')).scrollMarginTop;
       const nameVisible = !!(nameRect && nameCell && nameRect.top >= lr.top - 1 && nameRect.bottom <= rr.bottom + 1 && nameRect.right <= nameCell.right + 1);
       const fileVisible = !!(fileRect && nameCell && fileRect.top >= lr.top - 1 && fileRect.bottom <= rr.bottom + 1 && fileRect.right <= nameCell.right + 1);
       const marksEmpty = !row.querySelector('.ov-marks .tool-marks');
@@ -36174,8 +36196,8 @@ async function pluginAloneFlow() {
       const released = row.getBoundingClientRect().bottom <= lr.top + 1;
       list.scrollTop = targetScroll;
       return {
-        ready: true, wrapped: !!opened, headH: Math.round(headH), scrolledPastTop, headAtTop, headsUnderHead,
-        opaque: headBg !== 'rgba(0, 0, 0, 0)' && headsBg !== 'rgba(0, 0, 0, 0)',
+        ready: true, wrapped: !!opened, headH: Math.round(headH), scrolledPastTop, headAtTop, headsPos, headsUnderHead, toolMargin,
+        opaque: headBg !== 'rgba(0, 0, 0, 0)' && (headsPos !== 'sticky' || headsBg !== 'rgba(0, 0, 0, 0)'),
         covered, nameVisible, fileVisible, marksEmpty, noPlaceTag, released,
       };
     })()`);
@@ -36183,9 +36205,11 @@ async function pluginAloneFlow() {
   };
   for (const [width, height, rail] of [[860, 560, true], [860, 560, false], [1316, 822, false]]) {
     for (const where of ['library', 'tab']) {
-      same(`sticky open head and column heads (${where}, ${width}×${height}, sidebar ${rail ? 'a rail' : 'open'}): head and heads stick, opaque, no in-view control covered, name and file mark visible, empty marks, no place tag, releases past last line`,
+      same(`sticky open head and column heads (${where}, ${width}×${height}, sidebar ${rail ? 'a rail' : 'open'}): Library sticks both heads; Harnesses sticks open head only and returns column bar to normal flow`,
         await stickyCheck(width, height, rail, where),
-        { ready: true, wrapped: true, headH: 40, scrolledPastTop: true, headAtTop: true, headsUnderHead: true, opaque: true, covered: [], nameVisible: true, fileVisible: true, marksEmpty: true, noPlaceTag: true, released: true, cut: [] });
+        { ready: true, wrapped: true, headH: 40, scrolledPastTop: true, headAtTop: true,
+          headsPos: where === 'library' ? 'sticky' : 'static', headsUnderHead: where === 'library', toolMargin: where === 'library' ? '76px' : '48px',
+          opaque: true, covered: [], nameVisible: true, fileVisible: true, marksEmpty: true, noPlaceTag: true, released: true, cut: [] });
     }
   }
   // Pictures 1–4: library-row-top, library-row-scrolled, library-row-past, tab-row-scrolled.
@@ -36719,11 +36743,22 @@ async function tabWholeTurnFlow() {
     await pictures('claude-tab-skills-list-plugins', '.ov-plugin-row');
   }
 
-  // On Codex's Skills tab, release-notes opened: Claude Code's line turns the plugin off there by Claude Code's own setting alone.
+  // On Codex's Skills tab, release-notes opened: Claude Code's line offers Take apart switch AND Whole plugin box (`line-all`) + Uninstall…; unticking shows kept-off unplugged-plug icon.
   await harness('codex-cli', 'release-notes');
+  await until(async () => a.exists(await line('claude-cli', 'line-all')));
   await pictures('codex-tab-claude-line', '.details .details-tools');
-  same('on Codex’s tab Claude Code’s line offers its box, ticked, and Uninstall…', [await a.run(`document.querySelector(${JSON.stringify(await line('claude-cli', 'line-skills'))})?.getAttribute('aria-checked')`), !!(await a.exists(await line('claude-cli', 'uninstall')))], ['true', true]);
-  let step = await act('Codex’s tab: Claude Code’s box unticked', await line('claude-cli', 'line-skills'), () => enabledInClaude() === false);
+  same('on Codex’s tab Claude Code’s line offers Take apart switch, its box (ticked), and Uninstall…',
+    [await a.run(`document.querySelector(${JSON.stringify(await line('claude-cli', 'line-skills'))})?.getAttribute('role')`),
+      await a.run(`document.querySelector(${JSON.stringify(await line('claude-cli', 'line-all'))})?.getAttribute('aria-checked')`),
+      !!(await a.exists(await line('claude-cli', 'uninstall')))],
+    ['switch', 'true', true]);
+  let step = await act('Codex’s tab: Claude Code’s box unticked', await line('claude-cli', 'line-all'), () => enabledInClaude() === false);
+  const keptOffBox = await a.run(`(() => {
+    const b = document.querySelector(${JSON.stringify(await line('claude-cli', 'line-skills'))});
+    return b ? { checked: b.getAttribute('aria-checked'), disabled: b.disabled, dotted: !!b.querySelector('.cell-not-brought'), hasSvg: !!b.querySelector('.cell-not-brought svg') } : null;
+  })()`);
+  same('W23-4: kept-off Claude Code Whole plugin box uses dotted unplugged-plug icon with aria-checked=false',
+    keptOffBox, { checked: 'false', disabled: false, dotted: true, hasSvg: true });
   same('it turns Claude Code’s own setting off and nothing else: .claude/settings.json alone, one disable run, said for Claude Code',
     [outside(step.changed, 'claude-cli'), step.changed['claude-cli'], step.changed.records, step.calls, /off in Claude Code/.test(await header() ?? ''), /Codex/.test(await header() ?? '')],
     [[], ['.claude/settings.json'], undefined, { claude: `plugin disable ${id} --scope user\n`, copilot: '' }, true, false]);
@@ -36804,6 +36839,40 @@ async function tabWholeTurnFlow() {
     // The plugin's page keeps no result after its Undo; a line says it.
     if (where !== 'plugin’s page') same(`${where}: its Undo’s words on ${tool}’s line`, undone, `Undone: release-helper’s items are out of ${toolName(tool)} again.`);
   };
+  // W23-4 (05h-06): at 860×560 rail with Pi's Put all button positioned near the viewport bottom, pressing Enter reveals Pi's result inline on Pi's visible line and focuses Pi's inline Undo (not header fallback, not BODY).
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await harness('claude-cli', 'release-notes');
+  const piAllNearBottom = await line('pi-cli', 'line-all');
+  await a.run(`(() => {
+    const btn = document.querySelector(${JSON.stringify(piAllNearBottom)});
+    const head = btn?.closest('.details-tool')?.querySelector('.details-tool-head');
+    const list = btn?.closest('.scroll');
+    if (head && list) { const lr = list.getBoundingClientRect(), hr = head.getBoundingClientRect(); list.scrollTop += Math.round(hr.bottom - (lr.bottom - 4)); }
+    btn?.focus();
+  })()`);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => a.exists(byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli'))) || a.exists('#header [data-outcome] #outcome-undo'), 200);
+  await idle();
+  const piInlineState = await a.run(`(() => {
+    const res = document.querySelector('[data-result="pi-cli:skill:release-notes"]');
+    const undo = document.querySelector('#${rowPart('line-undo', 'skills', 'release-notes', 'pi-cli')}');
+    const list = res?.closest('.scroll');
+    const lr = list?.getBoundingClientRect(), rr = res?.getBoundingClientRect();
+    return {
+      onLine: !!res && !!undo,
+      noHeaderOutcome: !document.querySelector('#header [data-outcome]'),
+      resultInView: !!(lr && rr && rr.top >= lr.top + 40 - 1 && rr.bottom <= lr.bottom + 1),
+      focused: document.activeElement?.id ?? document.activeElement?.tagName ?? null,
+    };
+  })()`);
+  same('W23-4 (05h-06): Enter on Pi Put all near bottom of 860×560 viewport keeps result inline on Pi’s visible line and focuses Pi’s Undo',
+    piInlineState, { onLine: true, noHeaderOutcome: true, resultInView: true, focused: rowPart('line-undo', 'skills', 'release-notes', 'pi-cli') });
+  await a.click(byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli')));
+  await until(() => !a.exists(byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli'))), 200);
+  await idle();
+  await fullSize(a);
+
   for (const tool of ['pi-cli', 'opencode-cli', 'antigravity-cli']) {
     await harness('claude-cli', 'release-notes');
     await putAll('Claude Code’s tab', tool, await line(tool, 'line-all'), () => line(tool, 'line-undo'), () => result(tool, 'release-notes'));
@@ -37726,6 +37795,9 @@ async function skillFileFlow() {
       const preRect = pre?.getBoundingClientRect();
       const visibleH = pre && detail ? Math.max(0, Math.min(preRect.bottom, detail.bottom) - Math.max(preRect.top, detail.top)) : 0;
       const where = document.querySelector('#detail-scroll details.fold.details-paths > summary.fold-head');
+      const folds = document.querySelector('#detail-scroll .details-folds');
+      const claudeLine = [...document.querySelectorAll('#detail-scroll .details-tool')].find(el => el.querySelector('.details-tool-label')?.textContent?.trim() === 'Claude Code');
+      const openCodeLine = [...document.querySelectorAll('#detail-scroll .details-tool')].find(el => el.querySelector('.details-tool-label')?.textContent?.trim() === 'OpenCode');
       return {
         h2: document.querySelector('#skill-detail h2')?.textContent?.trim() ?? null,
         listHidden: document.getElementById('skills-list')?.offsetParent === null,
@@ -37737,11 +37809,14 @@ async function skillFileFlow() {
         toggleExpanded: document.getElementById('files-list-toggle')?.getAttribute('aria-expanded') ?? null,
         visibleLines: st ? Math.floor(visibleH / parseFloat(st.lineHeight)) : 0,
         whereFold: !!where && where.textContent.trim() === 'Where each copy is',
+        singleFooter: !!folds && !document.querySelector('#detail-scroll .files-tail')
+          && !!folds.querySelector('details.details-paths') && !!folds.querySelector('[id^="versions-fold-"]') && !!folds.querySelector('[id^="delete-"]'),
+        noDupOpenCode: !openCodeLine?.textContent?.includes('Via Claude') || !claudeLine?.textContent?.includes('Also read by OpenCode'),
       };
     })()`);
-    same('Open in Files at 860×560 rail opens focused single-pane reader with Skills (4 of 5), the hover saying why one skill isn’t listed, >= 14 visible lines and .fold Where each copy is',
-      [narrowReader.h2, narrowReader.listHidden, narrowReader.detailShown, narrowReader.backLabel, narrowReader.toggleLabel, narrowReader.toggleTitle, narrowReader.toggleAriaDesc, narrowReader.toggleExpanded, narrowReader.visibleLines >= 14, narrowReader.whereFold, await a.run(CUT_OFF)],
-      ['code-review', true, true, 'Library', 'Skills (4 of 5)', '1 skill only through a plugin isn’t listed here: the Library lists it.', '1 skill only through a plugin isn’t listed here: the Library lists it.', 'false', true, true, []]);
+    same('Open in Files at 860×560 rail opens focused single-pane reader with Skills (4 of 5), >= 14 visible lines, single .details-folds footer, and no duplicate OpenCode tag',
+      [narrowReader.h2, narrowReader.listHidden, narrowReader.detailShown, narrowReader.backLabel, narrowReader.toggleLabel, narrowReader.toggleTitle, narrowReader.toggleAriaDesc, narrowReader.toggleExpanded, narrowReader.visibleLines >= 14, narrowReader.whereFold, narrowReader.singleFooter, narrowReader.noDupOpenCode, await a.run(CUT_OFF)],
+      ['code-review', true, true, 'Library', 'Skills (4 of 5)', '1 skill only through a plugin isn’t listed here: the Library lists it.', '1 skill only through a plugin isn’t listed here: the Library lists it.', 'false', true, true, true, true, []]);
     same('the toggle’s second number is the Library’s Skills count with no Find, Filter or From',
       [librarySkills.find, librarySkills.from, librarySkills.chip, narrowReader.toggleLabel?.match(/ of (\d+)\)$/)?.[1] ?? null], ['', 'anywhere', null, librarySkills.count]);
     if (shots) { await a.run(`window.centralKnot.setAppearance('light')`); await wait(80); await a.shot('files-view-860-light'); await a.run(`window.centralKnot.setAppearance('system')`); await wait(80); }
@@ -38176,14 +38251,16 @@ async function skillFileFlow() {
     for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
     await a.settle();
     await until(async () => (await a.text('.file-open-box pre.content') ?? '').includes('Pi-only accessibility checklist line.'));
-    same('Enter on Own copy ▤ moves focus to Back to details, labels Files link Browse skill files, and opens Pi’s SKILL.md with Pi’s copy head and path', [
+    same('Enter on Own copy ▤ moves focus to Back to details, labels Files link Open in Files, drops duplicate inner owner caption while keeping pre aria-label, and opens Pi’s SKILL.md with Pi’s copy head and path', [
       await a.exists(byId(rowPart('file-details', 'skills', 'a11y-check'))),
       await a.run(`document.activeElement?.id ?? null`),
       (await a.text(byId(rowPart('files', 'skills', 'a11y-check'))))?.trim(),
       (await a.text('.file-open-box .file-open-now'))?.trim(),
+      await a.exists('.file-open-box .content-owner'),
+      await a.run(`document.querySelector('.file-open-box pre.content')?.getAttribute('aria-label') ?? null`),
       (await a.text('.file-open-box pre.content') ?? '').includes('Pi-only accessibility checklist line.'),
       (await a.text('.file-open-foot .path-text'))?.trim(),
-    ], [true, rowPart('file-details', 'skills', 'a11y-check'), 'Browse skill files', 'Pi’s copy', true, `${prefix}/.pi/agent/skills/a11y-check/SKILL.md`]);
+    ], [true, rowPart('file-details', 'skills', 'a11y-check'), 'Open in Files', 'Pi’s copy', false, 'a11y-check SKILL.md, Pi’s copy', true, `${prefix}/.pi/agent/skills/a11y-check/SKILL.md`]);
     await a.run(`([...document.querySelectorAll('.file-open-box .file-tab')].find(tab => tab.textContent.trim() === 'notes.md'))?.click()`);
     await until(async () => (await a.text('.file-open-box pre.content') ?? '').includes('Extra Pi-only reference.'));
     await a.click('#header-refresh');
@@ -42024,22 +42101,63 @@ async function takeApartFlow() {
     && await a.exists(byId(rowPart('open', 'skills', notes))),
     { undoResult, skills: Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}), agents: Object.keys(jsonOrNothing(join(home, '.central-knot/agents.json'))?.items ?? {}) });
   await shotPair(a, 'take-apart-undone', focusClaudeLine);
-  // Dismiss any header Undo banner before switching to Claude Code's Skills tab for a clean tab screenshot.
-  if (await a.exists('#header [data-outcome] .outcome-close')) await a.click('#header [data-outcome] .outcome-close');
-
-  // 7. On Claude Code's Skills tab: open release-notes, take picture of question, Take apart, check sibling rows on tab, Undo.
+  // 7. On Claude Code's Skills tab: verify geometry BEFORE any manual scroll at BOTH 1316×822 WITH a pre-existing header banner (base-89) AND 860×560 (05j-07) — description + Claude Code row + expanded Take apart ask all clear below sticky head!
+  const measureHarnessAsk = async () => a.run(`(() => {
+    const ask = document.querySelector('.details .uninstall-ask');
+    const row = ask?.closest('.ov-opened')?.querySelector(':scope > .ov-row.open');
+    const list = ask?.closest('.scroll');
+    const desc = ask?.closest('.details')?.querySelector('.details-description');
+    const cols = ask?.closest('.details')?.querySelector('.details-tools-head');
+    const head = ask?.closest('.details-tool')?.querySelector('.details-tool-head');
+    if (!ask || !row || !list || !head) return { ok: false };
+    const lr = list.getBoundingClientRect(), rr = row.getBoundingClientRect(), hr = head.getBoundingClientRect(), ar = ask.getBoundingClientRect();
+    const dr = desc?.getBoundingClientRect();
+    const clear = Math.ceil(rr.height);
+    return {
+      ok: true,
+      banner: !!document.querySelector('#header [data-outcome]'),
+      colsPos: cols ? getComputedStyle(cols).position : null,
+      headInView: hr.top >= lr.top + clear - 1 && hr.bottom <= lr.bottom + 1,
+      askInView: ar.top >= lr.top + clear - 1 && ar.bottom <= lr.bottom + 1,
+      descInView: !dr || (dr.top >= lr.top + clear - 1 && dr.bottom <= lr.bottom + 1),
+    };
+  })()`);
+  // First at 1316×822 with a pre-existing outcome banner (base-89): open Claude Code's tab and trigger a real banner via Turn off/Undo or existing banner, then open release-notes + Take apart ask.
+  await sizeTo(a, 1316, 822);
+  if (await a.run(`document.body.classList.contains('rail')`)) await a.click('#sidebar-toggle');
   await harness('claude-cli', 'release-notes');
+  // Ensure a real header outcome banner is present (toggle Claude Code whole-plugin box off & back on if step 6 left none).
+  if (!(await a.exists('#header [data-outcome]'))) {
+    const boxSel = await line('claude-cli', 'line-all');
+    await until(() => a.exists(boxSel));
+    await a.click(boxSel);
+    await until(() => !claudeInstalled('release-helper') || a.exists('#header [data-outcome] #outcome-undo-plugin'), 200);
+    await idle();
+    if (await a.exists('#header [data-outcome] #outcome-undo-plugin')) {
+      await a.click('#header [data-outcome] #outcome-undo-plugin');
+      await idle();
+    }
+  }
   const tabSwitch = await line('claude-cli', 'line-skills', '-claude-cli');
   await until(() => a.run(`document.querySelector(${JSON.stringify(tabSwitch)})?.getAttribute('role') === 'switch'`));
   await a.click(tabSwitch);
   const tabConfirm = '.details .uninstall-ask [id$="-confirm"]';
   await until(() => a.exists(`${tabConfirm}:not([disabled])`));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  same('W23-4 (base-89): Claude Code Skills tab Take apart ask at 1316×822 WITH pre-existing banner keeps description, Claude Code row, and expanded prompt in view BEFORE any manual scroll',
+    [await measureHarnessAsk(), await a.run(CUT_OFF)], [{ ok: true, banner: true, colsPos: 'static', headInView: true, askInView: true, descInView: true }, []]);
+  await a.click('.details .uninstall-ask [id$="-cancel"]');
+  await until(() => !a.exists('.details .uninstall-ask'));
+  if (await a.exists('#outcome-dismiss')) await a.click('#outcome-dismiss');
+
+  // Now at 860×560 rail: verify BEFORE any manual scroll!
   await sizeTo(a, 860, 560);
-  await focusClaudeLine();
-  const tabAsk = await askVisible();
-  same('Claude Code Skills tab question fits at 860×560 with zero cut-off',
-    [tabAsk.lineInView, tabAsk.askInView, tabAsk.btns, await a.run(CUT_OFF)],
-    [true, true, [{ text: 'Cancel', inView: true }, { text: 'Take apart', inView: true }], []]);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await a.click(tabSwitch);
+  await until(() => a.exists(`${tabConfirm}:not([disabled])`));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  same('W23-4 (05j-07): Claude Code Skills tab Take apart ask at 860×560 keeps description, Claude Code row, and expanded prompt in view BEFORE any manual scroll (column bar in normal flow)',
+    [await measureHarnessAsk(), await a.run(CUT_OFF)], [{ ok: true, banner: false, colsPos: 'static', headInView: true, askInView: true, descInView: true }, []]);
   await fullSize(a);
   await shotPair(a, 'tab-take-apart-ask', focusClaudeLine);
   await a.click(tabConfirm);
@@ -42129,6 +42247,90 @@ async function takeApartFlow() {
   check('preserved Off row with both tags keeps name unclipped at 860×560 with zero cut-off',
     preservedNamePriority.hasBothTags && preservedNamePriority.nameWhole && preservedNamePriority.cutOff.length === 0, preservedNamePriority);
   await fullSize(a);
+
+  // 9. W23-4 (05h-08): Cross-tab Take apart on Codex's Skills tab (after putting release-notes alone in Codex) with keyboard Escape, Confirm -> focus on Claude inline Undo, and keyboard Undo -> enabled focus while Codex copy stays intact.
+  await harness('claude-cli', 'release-notes');
+  const codexPut = await line('codex-cli', 'line-skills', '-codex-cli');
+  await a.click(codexPut);
+  await until(() => existsSync(join(home, '.codex/skills/release-notes/SKILL.md')), 200);
+  await idle();
+  await harness('codex-cli', 'release-notes');
+  const codexTabClaudeSw = await line('claude-cli', 'line-skills', '-claude-cli');
+  await until(() => a.run(`document.querySelector(${JSON.stringify(codexTabClaudeSw)})?.getAttribute('role') === 'switch'`));
+  await a.run(`document.querySelector(${JSON.stringify(codexTabClaudeSw)})?.focus()`);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => a.exists(`${tabConfirm}:not([disabled])`));
+  await a.press('Escape');
+  await until(() => !a.exists('.details .uninstall-ask'));
+  same('W23-4: Escape closes cross-tab Take apart ask and returns focus to Claude Code’s switch',
+    await a.run(`document.activeElement?.id ?? null`), rowPart('line', 'skills', 'release-notes', 'claude-cli'));
+  await a.click(codexTabClaudeSw);
+  await until(() => a.exists(`${tabConfirm}:not([disabled])`));
+  await a.run(`document.querySelector(${JSON.stringify(tabConfirm)})?.focus()`);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await idle();
+  const crossTabResult = await a.run(`(() => {
+    const undo = document.querySelector('#${rowPart('line-undo', 'skills', 'release-notes', 'claude-cli')}');
+    return { hasInlineUndo: !!undo, focused: document.activeElement?.id ?? document.activeElement?.tagName ?? null };
+  })()`);
+  same('W23-4 (05h-08): keyboard Confirm on Codex tab Take apart keeps Codex standalone copy and focuses Claude Code’s inline Undo',
+    [existsSync(join(home, '.codex/skills/release-notes/SKILL.md')), crossTabResult],
+    [true, { hasInlineUndo: true, focused: rowPart('line-undo', 'skills', 'release-notes', 'claude-cli') }]);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await idle();
+  const afterCrossUndo = await a.run(`(() => { const el = document.activeElement; return { id: el?.id ?? null, disabled: !!el?.disabled, notBody: !!el && el !== document.body }; })()`);
+  same('W23-4 (05h-08): keyboard Undo on Codex tab keeps Codex standalone copy and recovers focus to an enabled control',
+    [existsSync(join(home, '.codex/skills/release-notes/SKILL.md')), afterCrossUndo.notBody, afterCrossUndo.disabled],
+    [true, true, false]);
+
+  // 9b. W23-4 (05h-06 + kept-off unplugged-plug icon): on Claude Code's Skills tab at 860×560 rail, Enter on Pi Put all near bottom keeps result inline with focus on Undo, and kept-off Claude Code box uses dotted unplugged-plug icon.
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await harness('claude-cli', 'release-notes');
+  const piAllBtn = await line('pi-cli', 'line-all');
+  await a.run(`(() => {
+    const btn = document.querySelector(${JSON.stringify(piAllBtn)});
+    const head = btn?.closest('.details-tool')?.querySelector('.details-tool-head');
+    const list = btn?.closest('.scroll');
+    if (head && list) { const lr = list.getBoundingClientRect(), hr = head.getBoundingClientRect(); list.scrollTop += Math.round(hr.bottom - (lr.bottom - 4)); }
+    btn?.focus();
+  })()`);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => a.exists(byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli'))) || a.exists('#header [data-outcome] #outcome-undo'), 200);
+  await idle();
+  const piNearBottom = await a.run(`(() => {
+    const res = document.querySelector('[data-result="pi-cli:skill:release-notes"]');
+    const undo = document.querySelector('#${rowPart('line-undo', 'skills', 'release-notes', 'pi-cli')}');
+    const list = res?.closest('.scroll');
+    const lr = list?.getBoundingClientRect(), rr = res?.getBoundingClientRect();
+    return {
+      onLine: !!res && !!undo,
+      noHeaderOutcome: !document.querySelector('#header [data-outcome]'),
+      resultInView: !!(lr && rr && rr.top >= lr.top + 40 - 1 && rr.bottom <= lr.bottom + 1),
+      focused: document.activeElement?.id ?? document.activeElement?.tagName ?? null,
+    };
+  })()`);
+  same('W23-4 (05h-06): Enter on Pi Put all near bottom of 860×560 viewport keeps result inline on Pi’s visible line and focuses Pi’s Undo',
+    piNearBottom, { onLine: true, noHeaderOutcome: true, resultInView: true, focused: rowPart('line-undo', 'skills', 'release-notes', 'pi-cli') });
+  await a.click(byId(rowPart('line-undo', 'skills', 'release-notes', 'pi-cli')));
+  await until(() => !existsSync(join(home, '.pi/agent/skills/release-notes/SKILL.md')), 200);
+  await idle();
+  // Kept-off unplugged-plug icon on Claude Code's line when turned off.
+  const ccWholeBox = await line('claude-cli', 'line-all');
+  await until(() => a.exists(ccWholeBox));
+  await a.click(ccWholeBox);
+  await until(() => jsonOrNothing(join(home, '.claude/settings.json'))?.enabledPlugins?.['release-helper@ck-test-market'] === false, 200);
+  await idle();
+  const keptOffCheck = await a.run(`(() => {
+    const b = document.querySelector(${JSON.stringify(await line('claude-cli', 'line-skills'))});
+    return b ? { checked: b.getAttribute('aria-checked'), disabled: b.disabled, dotted: !!b.querySelector('.cell-not-brought'), hasSvg: !!b.querySelector('.cell-not-brought svg') } : null;
+  })()`);
+  same('W23-4: kept-off Claude Code box renders dotted unplugged-plug icon with aria-checked=false',
+    keptOffCheck, { checked: 'false', disabled: false, dotted: true, hasSvg: true });
+  await fullSize(a);
+
   same('no page errors, takeApartFlow (sync off)', a.pageErrors, []);
   await a.quit();
 

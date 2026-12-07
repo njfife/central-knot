@@ -321,7 +321,8 @@ export const keepingFocus = (draw: () => void) => {
   if (!focused?.length || (document.activeElement?.id && focused.includes(document.activeElement.id))) return;
   // A waiting focus never takes over from a control the draw itself focused.
   if (focused === waited && !focusOnBody()) return;
-  giveFocus(focused.map(id => document.getElementById(id)).find(Boolean) ?? null, true, focused);
+  const target = (acting() ? null : firstEnabled(...focused)) ?? focused.map(id => document.getElementById(id)).find(Boolean) ?? null;
+  giveFocus(target, true, focused);
 };
 /** Re-renders (renderer.ts render, which keeps the focus where it was). */
 export const rerender = () => render();
@@ -509,7 +510,7 @@ let skipDisabledAfterBusy = false;
 /** Sets focusAfterBusy from another page's action (the Plugins page's Undo, or a line's Undo returning focus to its row). */
 export const focusWhenDone = (id: string | readonly string[]) => { focusAfterBusy = id; skipDisabledAfterBusy = false; };
 /** Sets focusAfterBusy for controls that fall back past locked/disabled ids via firstEnabled rather than waiting in waitingFocus. */
-const focusEnabled = (ids: readonly string[]) => { focusAfterBusy = ids; skipDisabledAfterBusy = true; };
+export const focusEnabled = (ids: readonly string[]) => { focusAfterBusy = ids; skipDisabledAfterBusy = true; };
 
 /**
  * Why the page is acting, while it is: work under busy (its line), or clicks in the page's list (clicklist.ts). Meanwhile no

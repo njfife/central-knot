@@ -520,3 +520,23 @@ test('the column groups: the names the list and a plugin’s page put over their
     items: { name: 'Plugin items', title: 'Puts its skills, agents and MCP servers in or takes them out.' },
   });
 });
+
+test('W23-4: boxLook draws kept-off unplugged-plug glyph for unticked kept-off state, and focusAsk supports preventScroll', async () => {
+  const { boxLook, focusAsk } = await import('../src/pluginparts.ts');
+  const kept = boxLook('unticked', 'kept-off');
+  assert.equal(kept.look, 'cell-not-brought');
+  const svg = kept.glyph() as unknown as FakeNode;
+  assert.ok(svg, 'kept-off unticked box renders unplug glyph');
+  const plain = boxLook('unticked');
+  assert.equal(plain.look, 'cell-absent');
+  assert.equal(plain.glyph(), null);
+
+  // focusAsk passes { preventScroll: true } when requested.
+  const calls: unknown[] = [];
+  const cancel = { tag: 'button', className: '', id: 'ask-x-cancel', attrs: { id: 'ask-x-cancel' }, children: [], hasAttribute: () => false, focus: (opts?: unknown) => calls.push(opts) } as unknown as FakeNode;
+  const ret = { tag: 'button', className: '', id: 'ask-x', attrs: { id: 'ask-x' }, children: [], hasAttribute: () => false, focus: (opts?: unknown) => calls.push(opts) } as unknown as FakeNode;
+  renderedBox = { tag: 'div', className: '', attrs: {}, children: [cancel, ret] } as unknown as FakeNode;
+  focusAsk(true, 'ask-x-cancel', 'ask-x', true);
+  assert.deepEqual(calls, [{ preventScroll: true }]);
+  renderedBox = null;
+});

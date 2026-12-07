@@ -4,7 +4,7 @@
 // (updateLine), the link to its items in the Library (libraryLink), the names over the two kinds of tool column (COLUMN_GROUPS),
 // a README, and "a · b · c" lines. The switch's, a box's and Uninstall's click wait their
 // turn (pluginstate.ts turnPlugin); Update acts at once (applyPluginOps). What they say comes from pluginstatus.ts.
-import { acting, rerender, state as app } from './app.ts';
+import { acting, passFocus, rerender, state as app } from './app.ts';
 import { button, closeButton, h, icon, infoCardId, infoMark, toggle, whyOff, type Child } from './dom.ts';
 import { markdown } from './markdown.ts';
 import { componentsFrom } from './pluginoutcomes.ts';
@@ -126,6 +126,7 @@ const MARK_LOOKS: Record<ToolMark, { look: string; glyph: () => Element }> = {
  */
 export function boxLook(state: 'ticked' | 'some' | 'unticked' | 'cannot', mark: ToolMark = 'items'): { look: string; glyph: () => Element | null } {
   if (state === 'some') return { look: MARK_LOOKS.items.look, glyph: () => icon('minus', 16) };
+  if (state === 'unticked' && mark === 'kept-off') return MARK_LOOKS['kept-off'];
   return state === 'ticked' ? MARK_LOOKS[mark] : state === 'cannot' ? MARK_LOOKS.cannot : { look: 'cell-absent', glyph: () => null };
 }
 
@@ -253,9 +254,9 @@ export function toolBox(view: PluginsView, entry: MarketplaceView, plugin: Plugi
 }
 
 /** Moves focus to an opened confirmation's Cancel button, or back to its opener (falling back to Select / Find) on close. */
-export function focusAsk(open: boolean, cancelId: string, returnId: string): void {
+export function focusAsk(open: boolean, cancelId: string, returnId: string, preventScroll = false): void {
   const target = document.getElementById(open ? cancelId : returnId);
-  (target && !target.hasAttribute('disabled') ? target : document.getElementById('library-select') ?? document.getElementById('find'))?.focus();
+  (target && !target.hasAttribute('disabled') ? target : document.getElementById('library-select') ?? document.getElementById('find'))?.focus(preventScroll ? { preventScroll: true } : undefined);
 }
 
 /** Inline confirmation band with Escape-to-close (stopping propagation) and Cancel beside `confirm`. */
@@ -283,14 +284,14 @@ export function uninstallControl(entry: MarketplaceView, plugin: PluginView, too
     if (open) readAgainNow(entry.source, plugin.name);
     market.asking = open ? asks : undefined; rerender();
     // Closed, the focus goes back to Uninstall…; where that is off now (Select's mode, on the Library), to Select's Done, else Find.
-    focusAsk(open, `${id}-cancel`, id);
+    focusAsk(open, `${id}-cancel`, id, open && !!line);
   };
   if (market.asking !== asks) return [h('button.text-action.text-danger-quiet.plugin-uninstall', { type: 'button', id, disabled: busy, onclick: () => ask(true) }, 'Uninstall…'), null];
   // A new view drops a read in flight (pluginstate.ts markDetailsStale): the open question asks again, and acts on its answer alone.
   if (!market.details.has(key)) readAgainNow(entry.source, plugin.name);
   const read = market.details.get(key), detail = read && !read.reading ? read.value : undefined, facts = uninstallFacts(entry, plugin, tool, detail);
   const confirm = button({ variant: 'outline', size: 'small', label: `Uninstall from ${names[tool]}`, id: `${id}-confirm`, disabled: busy || detail === undefined,
-    onclick: () => { market.asking = undefined; if (line) line.confirm(); else turnPlugin(entry, plugin.name, 'uninstall', tool); } });
+    onclick: () => { if (line) passFocus(`${id}-confirm`, [id, `${id}-confirm`]); market.asking = undefined; if (line) line.confirm(); else turnPlugin(entry, plugin.name, 'uninstall', tool); } });
   confirm.classList.add('delete-now');
   const title = showMarket ? `${pluginTitle(plugin)} (${marketTitle(entry)})` : pluginTitle(plugin);
   return [null, askBand(id, uninstallAsk(title, tool, facts), confirm, () => ask(false))];
