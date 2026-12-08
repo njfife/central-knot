@@ -11511,7 +11511,7 @@ async function dockedListFlow() {
   await sidebarOpen(false);
   same('across the dock’s breakpoint and back, the opened row stays open, where it was in its table', [under, await place()], [['under its row', top, offset], ['docked', top, offset]]);
   // Long filename + hittable file icon win over description when docked on both the tool tab and Library.
-  const longDocked = 'quarterly-platform-engineering-release-doc';
+  const longDocked = 'quarterly-platform-engineering-release-runbook-doc';
   skill(claude, longDocked, text(longDocked, 'Summarises quarterly platform engineering changes and release milestones.'));
   await a.click('#header-refresh');
   for (let tries = 0; tries < 40 && !(await a.exists(`#${rowPart('add', 'skills', longDocked)}`)); tries++) await wait(100);
@@ -11532,7 +11532,7 @@ async function dockedListFlow() {
         btnHit: !!(br && cr && br.width >= ${minBtn} && br.height >= ${minBtn} && br.right <= cr.right + 1 && br.bottom <= cr.bottom + 1),
       };
     })()`);
-    same(`${where} docked at 1260 px prioritizes the 42-letter filename and hittable file icon over its own description while other rows keep theirs`,
+    same(`${where} docked at 1260 px prioritizes the ${longDocked.length}-letter filename and hittable file icon over its own description while other rows keep theirs`,
       got, { nameWhole: true, nameCut: false, longAboutHidden: expectLongHidden, otherAboutShown: true, btnHit: true });
   };
   await checkDockedLong('Claude Code’s Skills tab', 26, false);
@@ -18206,7 +18206,8 @@ async function pluginTextFlow() {
   writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, closeExplained: true }));
   writeFileSync(join(data, 'marketplaces.json'), JSON.stringify([market]));
   writeFileSync(join(scratch, 'text-gitconfig'), '[url "http://127.0.0.1:9/"]\n\tinsteadOf = https://github.com/\n');
-  let a = await launch(data, [], real, { CK_PLUGIN_TEXT: 'on', GIT_CONFIG_GLOBAL: join(scratch, 'text-gitconfig') });
+  const onlyHere = { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' };
+  let a = await launch(data, [], real, { ...onlyHere, CK_PLUGIN_TEXT: 'on', GIT_CONFIG_GLOBAL: join(scratch, 'text-gitconfig') });
   const kept = () => { try { return JSON.parse(readFileSync(join(data, 'plugins/plugin-text.json'), 'utf8')).plugins; } catch { return []; } };
   const switched = () => a.run(`document.querySelector('#plugin-text-on')?.getAttribute('aria-checked')`);
   const said = async () => [(await a.text('#setting-plugin-text-notice'))?.trim() ?? '', await a.text('#setting-plugin-text-hint') ?? ''];
@@ -18246,7 +18247,7 @@ async function pluginTextFlow() {
   mkdirSync(join(spark, 'plugins/spark/skills/spark-app'), { recursive: true });
   writeFileSync(join(spark, 'plugins/spark/skills/spark-app/SKILL.md'), '---\nname: spark-app\ndescription: Builds a small app.\n---\nSteps.\n');
   for (const args of [['init', '--quiet', '--initial-branch=main'], ['add', '-A'], ['-c', 'user.name=Tester', '-c', 'user.email=tester@example.com', 'commit', '--quiet', '-m', 'spark'], ['config', 'uploadpack.allowFilter', 'true']]) spawnSync('git', ['-C', spark, ...args]);
-  a = await launch(data, [], real, { CK_PLUGIN_TEXT: 'on', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${join(hosts, 'github.com')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/' });
+  a = await launch(data, [], real, { ...onlyHere, CK_PLUGIN_TEXT: 'on', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.file://${join(hosts, 'github.com')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/' });
   await toSettings();
   const until = async (test, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await wait(100); } return false; };
   // plugintext.ts updates Settings (show) before run() finishes save() to plugin-text.json; wait for the saved fifth entry too.
@@ -18276,7 +18277,7 @@ async function pluginTextFlow() {
   const silent = await silentServer(), fresh = join(scratch, 'text-data-reading');
   mkdirSync(fresh, { recursive: true });
   for (const name of ['app-settings.json', 'marketplaces.json']) writeFileSync(join(fresh, name), readFileSync(join(data, name)));
-  a = await launch(fresh, [], real, { CK_PLUGIN_TEXT: 'on', ...silent.instead });
+  a = await launch(fresh, [], real, { ...onlyHere, CK_PLUGIN_TEXT: 'on', ...silent.instead });
   await toSettings();
   check('while the fifth is read, the row says how far it has got with role="status"', await saying(/^Reading: 4 of 5 plugins\.$/) && await a.run(`document.getElementById('setting-plugin-text-notice')?.getAttribute('role')`) === 'status', [await said(), await a.run(`document.getElementById('setting-plugin-text-notice')?.getAttribute('role')`)]);
   if (a.inspect) {
@@ -18360,7 +18361,8 @@ esac
 `, { mode: 0o755 });
   writeFileSync(join(H.data, 'app-settings.json'), JSON.stringify({ home: { mode: 'actual' }, closeExplained: true }));
   // First setup's Yes takes the skills in; spare's version is then set 40 days back, so No use seen holds it.
-  let a = await launch(H.data, [], H.home);
+  const onlyHere = { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' };
+  let a = await launch(H.data, [], H.home, onlyHere);
   const until = async (test, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await wait(100); } return false; };
   const skillsRecord = join(H.home, '.central-knot/skills.json');
   await a.click('#nav-overview');
@@ -18375,7 +18377,7 @@ esac
   // GitHub, the local repositories; slowpoke's host, a port that refuses at once; the host parcels' pin moves to, one that never answers.
   const git = { GIT_CONFIG_COUNT: '3', GIT_CONFIG_KEY_0: `url.file://${join(hosts, 'github.com')}/.insteadOf`, GIT_CONFIG_VALUE_0: 'https://github.com/',
     GIT_CONFIG_KEY_1: 'url.http://127.0.0.1:9/.insteadOf', GIT_CONFIG_VALUE_1: 'https://slow.example.test/', GIT_CONFIG_KEY_2: silent.instead.GIT_CONFIG_KEY_0, GIT_CONFIG_VALUE_2: 'https://hang.example.test/' };
-  a = await launch(H.data, ['--practice-copy'], H.home, { CK_PLUGIN_TEXT: 'on', ...git });
+  a = await launch(H.data, ['--practice-copy'], H.home, { ...onlyHere, CK_PLUGIN_TEXT: 'on', ...git });
   await a.run(`(window.ckPublished = 0, window.centralKnot.onSearchPublished(() => window.ckPublished++), true)`);
   const done = async () => { for (let tries = 0; tries < 300 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   const findText = async typed => { await a.run(`(() => { const i = document.querySelector('#find'); i.value = ${JSON.stringify(typed)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await a.settle(); };
@@ -29972,7 +29974,7 @@ async function headerResultFlow() {
   for (const file of [join(home, '.claude/agents/helper.md'), join(home, '.copilot/agents/helper.agent.md')]) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, '---\nname: helper\ndescription: The helper agent.\n---\n\nYou help.\n'); }
   writeFileSync(join(home, '.claude.json'), `${JSON.stringify({ mcpServers: { [longServer]: { type: 'http', url: 'https://docs.example.test/mcp' } } })}\n`);
   writeClaudeInstall(home, 'local-market', 'kit', '1.0.0', { 'skills/zulu/SKILL.md': text('zulu', 'Plugin skill.') });
-  const a = await launch(data, [], real);
+  const a = await launch(data, [], real, { CK_TEST_HOME_ONLY: 'claude,copilot,codex,pi,opencode,agy' });
   const until = async (test, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await test()) return true; await wait(100); } return false; };
   const done = async () => { for (let tries = 0; tries < 300 && await a.run(`document.body.dataset.busy`) === 'true'; tries++) await wait(100); await a.settle(); };
   await a.click('#nav-overview');
