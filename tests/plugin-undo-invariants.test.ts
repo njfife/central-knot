@@ -444,37 +444,44 @@ test('Contract cases: changed marketplace version, edited cache overwritten on r
 
 // ---------- 9a. Concurrent MCP edit between write and turn return (isolated serial test because serverKind.write is wrapped briefly) ----------
 
-test('Contract: concurrent MCP extras edit (timeout: 5000) right after serverKind.write before turn returns is preserved on Undo', async () => {
-  const box = await createInvariantHome();
-  try {
-    await box.settle();
-    const mcpPath = box.at('.copilot/mcp-config.json');
-    const origWrite = serverKind.write;
-    let injected = false;
-    serverKind.write = async (context, item, harness, here, content) => {
-      const res = await origWrite(context, item, harness, here, content);
-      if (!injected && context.home === box.home && harness === 'copilot-cli' && item.key === 'kit-mcp') {
-        injected = true;
-        const cfg = JSON.parse(await readFile(mcpPath, 'utf8'));
-        cfg.mcpServers['kit-mcp'].timeout = 5000;
-        await writeFile(mcpPath, `${JSON.stringify(cfg, null, 2)}\n`);
-      }
-      return res;
-    };
-    let put: Awaited<ReturnType<typeof box.markets.turn>>;
+test('Contract: concurrent MCP extras edit (timeout: 5000) right after serverKind.write before turn returns is preserved on Undo (Put only and Pi Put all, direct and after Sync-on refresh)', async () => {
+  const runCase = async (label: string, tool: HarnessId, mcpRel: string, only: { kind: ItemKind; key: string } | undefined, withRefresh: boolean) => {
+    const box = await createInvariantHome();
     try {
-      put = await box.markets.turn(box.market, 'kit', 'let-in', 'copilot-cli', box.home, { kind: 'mcp', key: 'kit-mcp' });
-    } finally { serverKind.write = origWrite; }
-    assert.equal(injected, true, 'concurrent edit injected right after serverKind.write');
-    assert.equal(put.stopped, undefined);
+      await box.settle();
+      const mcpPath = box.at(mcpRel);
+      const origWrite = serverKind.write;
+      let injected = false;
+      serverKind.write = async (context, item, harness, here, content) => {
+        const res = await origWrite(context, item, harness, here, content);
+        if (!injected && context.home === box.home && harness === tool && item.key === 'kit-mcp') {
+          injected = true;
+          const cfg = JSON.parse(await readFile(mcpPath, 'utf8'));
+          cfg.mcpServers['kit-mcp'].timeout = 5000;
+          await writeFile(mcpPath, `${JSON.stringify(cfg, null, 2)}\n`);
+        }
+        return res;
+      };
+      let put: Awaited<ReturnType<typeof box.markets.turn>>;
+      try {
+        put = await box.markets.turn(box.market, 'kit', 'let-in', tool, box.home, only);
+      } finally { serverKind.write = origWrite; }
+      assert.equal(injected, true, `${label}: concurrent edit injected right after serverKind.write`);
+      assert.equal(put.stopped, undefined, `${label}: turn stopped`);
+      if (withRefresh) await homePass({ ...box.share, reads: new Map() }, box.tools, true);
 
-    const undone = await box.markets.undoTurn(box.market, 'kit', put.before ?? null, put.back ?? [], box.home);
-    assert.equal(undone.stopped, undefined);
-    assert.deepEqual(notUndone(put.back ?? [], undone.done), []);
-    const row = (await serverKind.open(box.share)).library.items['kit-mcp'];
-    assert.ok(row && !row.on, 'concurrently hand-edited MCP row must stay preserved Off after Undo');
-    assert.equal((await keptOwn(box.share, row, 'copilot-cli'))?.extras?.timeout, 5000, 'keptOwn preserves concurrent timeout: 5000');
-  } finally { await box.cleanup(); }
+      const undone = await box.markets.undoTurn(box.market, 'kit', put.before ?? null, put.back ?? [], box.home);
+      assert.equal(undone.stopped, undefined, `${label}: Undo stopped`);
+      assert.deepEqual(notUndone(put.back ?? [], undone.done), [], `${label}: notUndone must be empty`);
+      const row = (await serverKind.open(box.share)).library.items['kit-mcp'];
+      assert.ok(row && !row.on, `${label}: concurrently hand-edited MCP row must stay preserved Off after Undo`);
+      assert.equal((await keptOwn(box.share, row, tool))?.extras?.timeout, 5000, `${label}: keptOwn preserves concurrent timeout: 5000`);
+    } finally { await box.cleanup(); }
+  };
+
+  await runCase('Copilot Put only (direct Undo)', 'copilot-cli', '.copilot/mcp-config.json', { kind: 'mcp', key: 'kit-mcp' }, false);
+  await runCase('Pi Put all (direct Undo)', 'pi-cli', '.pi/agent/mcp.json', undefined, false);
+  await runCase('Pi Put all (with intervening Sync-on homePass)', 'pi-cli', '.pi/agent/mcp.json', undefined, true);
 });
 
 // ---------- 9. Overlay: Partial retry (isolated serial test because serverKind.save is patched briefly in try/finally) ----------

@@ -351,6 +351,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     const historyIds = historyIdsFor(postHistory.events, kindDef, item.key);
     if (!historyIds.includes(makeHistory)) return [];
     // Record only own-part hashes proven directly from what Central Knot emitted during this run (never post-write disk reads).
+    // If a later pass in this run already recorded an own-part hash differing from what Central Knot emitted, exclude the row from cleanup.
     const writtenOwn: Partial<Record<HarnessId, string>> = {};
     for (const step of results) {
       if (step.kind !== kind) continue;
@@ -358,6 +359,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
       if (!emitted) continue;
       for (const [tool, hash] of Object.entries(emitted)) {
         const harness = tool as HarnessId;
+        if (item.own[harness] !== undefined && item.own[harness] !== hash) return [];
         if (item.applied[harness] !== undefined && item.own[harness] === undefined) writtenOwn[harness] = hash;
       }
     }
