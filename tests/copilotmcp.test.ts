@@ -27,7 +27,7 @@ const parseFrames = (raw: Buffer): Record<string, unknown>[] => {
 };
 
 const isRunning = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
-const until = async (ready: () => Promise<boolean>) => { for (let i = 0; i < 200 && !(await ready()); i++) await new Promise(r => setTimeout(r, 20)); };
+const until = async (ready: () => Promise<boolean>, tries = 200) => { for (let i = 0; i < tries && !(await ready()); i++) await new Promise(r => setTimeout(r, 20)); };
 
 // ---------- Framing tests (in-memory streams) ----------
 
@@ -133,6 +133,8 @@ interface FakeScenario {
   eventsOnLogin?: { delayMs: number; nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
   eventsAfterOpener?: { nested?: boolean; sessionId: string; serverName: string; status: string; error?: string }[];
   eofAfterLoginMs?: number;
+  /** Server request id sent after every `eventsOnLogin` event; its `-32601` client-reply confirms the client observed them all. */
+  barrierAfterLoginEvents?: number;
   signalLoginSent?: boolean;
   signalDeleteCalled?: boolean;
 }
@@ -269,8 +271,20 @@ process.stdin.on('data', (chunk) => {
       const finishLogin = (url) => {
         send({ jsonrpc: '2.0', id: msg.id, result: { authorizationUrl: url } });
         if (scenario.signalLoginSent) fs.writeFileSync(loginReadyPath, url ?? '');
-        for (const ev of scenario.eventsOnLogin || []) {
-          setTimeout(() => send(eventMsg(ev)), ev.delayMs);
+        const loginEvents = scenario.eventsOnLogin || [];
+        let remainingEvents = loginEvents.length;
+        const sendBarrier = () => {
+          if (scenario.barrierAfterLoginEvents !== undefined) {
+            send({ jsonrpc: '2.0', id: scenario.barrierAfterLoginEvents, method: 'runtime/sync', params: {} });
+          }
+        };
+        if (!remainingEvents) sendBarrier();
+        for (const ev of loginEvents) {
+          setTimeout(() => {
+            send(eventMsg(ev));
+            record({ kind: 'event-sent', sessionId: ev.sessionId, serverName: ev.serverName, status: ev.status });
+            if (--remainingEvents === 0) sendBarrier();
+          }, ev.delayMs);
         }
         if (scenario.eventsAfterOpener?.length) {
           const poll = setInterval(() => {
@@ -1142,19 +1156,62 @@ test('signinCopilotMcp enforces version, scope, empty-target, protocol and runti
   } finally { await sbRogue.cleanup(); }
 });
 
-test('signinCopilotMcp handles browser denial timeout, Stop during create, Stop during waiting/opening, and Quit with delete hanging while freeing callback port', { timeout: 20_000 }, async () => {
+test('signinCopilotMcp handles browser denial timeout, Stop during create, Stop during waiting/opening, and Quit with delete hanging while freeing callback port', { timeout: 20_000 }, async t => {
   // 1. Browser denial (only needs-auth, no connected) resolves at limitMs with session.delete and freed callback port.
   const sbTimeout = await makeSandbox({
     sessionId: 'sid-login-timeout', listenLoopback: true, listServers: [{ name: 'docs', status: 'needs-auth' }],
     eventsOnLogin: [{ delayMs: 20, nested: true, sessionId: 'sid-login-timeout', serverName: 'docs', status: 'needs-auth' }],
+    barrierAfterLoginEvents: 506,
   }, { mcp: oneRemote });
   try {
-    const res = await signinCopilotMcp({
-      home: sbTimeout.home, version: '1.0.116', serverName: 'docs', binary: sbTimeout.binary, env: sbTimeout.env,
-      limitMs: 300, openUrl: async () => undefined,
-    });
+    const deadline = new AbortController();
+    const listenSpy = t.mock.method(deadline.signal, 'addEventListener');
+    const unlistenSpy = t.mock.method(deadline.signal, 'removeEventListener');
+    const timeoutSpy = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+    const opened: string[] = [];
+    let settled = false;
+    const waiting = async () => {
+      if (settled || opened.length !== 1) return false;
+      const portText = await readFile(join(sbTimeout.state, 'loopback-port.txt'), 'utf8').catch(() => '');
+      if (!portText) return false;
+      const logged = await sbTimeout.calls();
+      if (!logged.some(e => e.kind === 'client-reply' && e.id === 506 && (e.error as Record<string, unknown> | undefined)?.code === -32601)) return false;
+      const rpcCount = logged.filter(e => e.kind === 'rpc').length;
+      const abortAdds = listenSpy.mock.calls.filter(c => c.arguments[0] === 'abort').length;
+      const abortRemoves = unlistenSpy.mock.calls.filter(c => c.arguments[0] === 'abort').length;
+      return abortAdds > rpcCount && abortAdds > abortRemoves;
+    };
+    let port = 0;
+    let res: Awaited<ReturnType<typeof signinCopilotMcp>>;
+    let run: ReturnType<typeof signinCopilotMcp> | undefined;
+    try {
+      run = signinCopilotMcp({
+        home: sbTimeout.home, version: '1.0.116', serverName: 'docs', binary: sbTimeout.binary, env: sbTimeout.env,
+        limitMs: 10_000, openUrl: async url => { opened.push(url); },
+      });
+      void run.then(() => { settled = true; }, () => { settled = true; });
+      await until(async () => settled || await waiting(), 400);
+      if (settled) assert.fail(`settled before deadline: ${JSON.stringify(await run)}`);
+      assert.equal(await waiting(), true, 'observed needs-auth and waited on deadline after openUrl');
+      port = Number(await readFile(join(sbTimeout.state, 'loopback-port.txt'), 'utf8'));
+      assert.deepEqual(opened, [`http://127.0.0.1:${port}/oauth?state=ok`]);
+      assert.equal(await portFree(port), false, 'loopback callback port held before timeout');
+      const beforeAbort = await sbTimeout.calls();
+      assert.deepEqual(
+        beforeAbort.filter(e => e.kind === 'event-sent').map(({ sessionId, serverName, status }) => ({ sessionId, serverName, status })),
+        [{ sessionId: 'sid-login-timeout', serverName: 'docs', status: 'needs-auth' }],
+      );
+      deadline.abort();
+      res = await run;
+    } finally {
+      deadline.abort();
+      await run?.catch(() => undefined);
+      timeoutSpy.mock.restore();
+    }
+    assert.equal(timeoutSpy.mock.callCount(), 1);
+    const passedLimit = timeoutSpy.mock.calls[0]!.arguments[0] as number;
+    assert.ok(passedLimit > 0 && passedLimit <= 10_000, `expected bounded limitMs, got ${passedLimit}`);
     assert.deepEqual(res, { failed: 'timeout' });
-    const port = Number(await readFile(join(sbTimeout.state, 'loopback-port.txt'), 'utf8'));
     assert.deepEqual((await sbTimeout.calls()).filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: 'sid-login-timeout' }]);
     await until(async () => await portFree(port));
     assert.equal(await portFree(port), true);
@@ -1301,7 +1358,7 @@ test('checkCopilotMcp subscribes before session.mcp.list so >1024 buffered pendi
   } finally { await sb.cleanup(); }
 });
 
-test('signinCopilotMcp live-only subscription ignores creation-time replay, wrong-session and wrong-server connected events when no live connected arrives', { timeout: 15_000 }, async () => {
+test('signinCopilotMcp live-only subscription ignores creation-time replay, wrong-session and wrong-server connected events when no live connected arrives', { timeout: 15_000 }, async t => {
   const mcp = {
     mcpServers: {
       docs: { type: 'http', url: 'http://127.0.0.1:47201/mcp' },
@@ -1317,13 +1374,57 @@ test('signinCopilotMcp live-only subscription ignores creation-time replay, wron
       { delayMs: 15, nested: false, sessionId: 'sid-live-only', serverName: 'otherRemote', status: 'connected' },
       { delayMs: 20, nested: true, sessionId: 'sid-live-only', serverName: 'docs', status: 'needs-auth' },
     ],
+    barrierAfterLoginEvents: 507,
   }, { mcp });
   try {
-    const res = await signinCopilotMcp({
-      home: sb.home, version: '1.0.116', serverName: 'docs', binary: sb.binary, env: sb.env,
-      limitMs: 250, openUrl: async () => undefined,
-    });
+    const deadline = new AbortController();
+    const listenSpy = t.mock.method(deadline.signal, 'addEventListener');
+    const unlistenSpy = t.mock.method(deadline.signal, 'removeEventListener');
+    const timeoutSpy = t.mock.method(AbortSignal, 'timeout', () => deadline.signal);
+    const opened: string[] = [];
+    let settled = false;
+    const waiting = async () => {
+      if (settled || opened.length !== 1) return false;
+      const logged = await sb.calls();
+      if (!logged.some(e => e.kind === 'client-reply' && e.id === 507 && (e.error as Record<string, unknown> | undefined)?.code === -32601)) return false;
+      const rpcCount = logged.filter(e => e.kind === 'rpc').length;
+      const abortAdds = listenSpy.mock.calls.filter(c => c.arguments[0] === 'abort').length;
+      const abortRemoves = unlistenSpy.mock.calls.filter(c => c.arguments[0] === 'abort').length;
+      return abortAdds > rpcCount && abortAdds > abortRemoves;
+    };
+    let res: Awaited<ReturnType<typeof signinCopilotMcp>>;
+    let run: ReturnType<typeof signinCopilotMcp> | undefined;
+    try {
+      run = signinCopilotMcp({
+        home: sb.home, version: '1.0.116', serverName: 'docs', binary: sb.binary, env: sb.env,
+        limitMs: 10_000, openUrl: async url => { opened.push(url); },
+      });
+      void run.then(() => { settled = true; }, () => { settled = true; });
+      await until(async () => settled || await waiting(), 400);
+      if (settled) assert.fail(`settled before deadline: ${JSON.stringify(await run)}`);
+      assert.equal(await waiting(), true, 'observed all eventsOnLogin and waited on deadline after openUrl');
+      assert.equal(opened.length, 1);
+      const sent = (await sb.calls())
+        .filter(e => e.kind === 'event-sent')
+        .map(({ sessionId, serverName, status }) => ({ sessionId, serverName, status }))
+        .sort((a, b) => `${a.sessionId}:${a.serverName}:${a.status}`.localeCompare(`${b.sessionId}:${b.serverName}:${b.status}`));
+      assert.deepEqual(sent, [
+        { sessionId: 'other-session', serverName: 'docs', status: 'connected' },
+        { sessionId: 'sid-live-only', serverName: 'docs', status: 'needs-auth' },
+        { sessionId: 'sid-live-only', serverName: 'otherRemote', status: 'connected' },
+      ]);
+      deadline.abort();
+      res = await run;
+    } finally {
+      deadline.abort();
+      await run?.catch(() => undefined);
+      timeoutSpy.mock.restore();
+    }
+    assert.equal(timeoutSpy.mock.callCount(), 1);
+    const passedLimit = timeoutSpy.mock.calls[0]!.arguments[0] as number;
+    assert.ok(passedLimit > 0 && passedLimit <= 10_000, `expected bounded limitMs, got ${passedLimit}`);
     assert.equal('signedIn' in res, false);
     assert.deepEqual(res, { failed: 'timeout' });
+    assert.deepEqual((await sb.calls()).filter(e => e.method === 'session.delete').map(e => e.params), [{ sessionId: 'sid-live-only' }]);
   } finally { await sb.cleanup(); }
 });

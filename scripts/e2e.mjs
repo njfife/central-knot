@@ -42461,6 +42461,7 @@ async function takeApartFlow() {
   await until(() => a.exists(`${relConfirm}:not([disabled])`));
   await a.click(relConfirm);
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
+  await until(async () => (await a.exists('#header [data-outcome] #outcome-undo')) && ((await header()) ?? '').includes('taken apart'), 150);
   await idle();
   const actResult = await header();
   console.log(`takeApartFlow · Library header result: ${actResult}`);
@@ -42543,6 +42544,7 @@ async function takeApartFlow() {
   await until(() => a.exists('#header [data-outcome] #outcome-undo'));
   await a.click('#header [data-outcome] #outcome-undo');
   await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && !existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
+  await until(async () => ((await header()) ?? '').includes('Undone:'), 150);
   await idle();
   const undoResult = await header();
   console.log(`takeApartFlow · Library Undo result (same version 0.4.1): ${undoResult}`);
@@ -42624,6 +42626,8 @@ async function takeApartFlow() {
   await shotPair(a, 'tab-take-apart-ask', focusClaudeLine);
   await a.click(tabConfirm);
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
+  const tabUndoSel = '.details .details-tool-result [id^="line-undo-"], #header [data-outcome] #outcome-undo, #header [data-outcome] #result-undo, #header [data-outcome] [id^="undo-"]';
+  await until(() => a.exists(tabUndoSel), 150);
   await idle();
   const tabLineUndo = await a.exists('.details .details-tool-result [id^="line-undo-"]');
   const tabHeaderUndo = await a.exists('#header [data-outcome] #outcome-undo, #header [data-outcome] #result-undo, #header [data-outcome] [id^="undo-"]');
@@ -42637,6 +42641,7 @@ async function takeApartFlow() {
   const undoBtn = tabLineUndo ? '.details .details-tool-result [id^="line-undo-"]' : '#header [data-outcome] #outcome-undo, #header [data-outcome] #result-undo, #header [data-outcome] [id^="undo-"]';
   await a.click(undoBtn);
   await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && !existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
+  await until(async () => ((await header()) ?? '').includes('Undone:') || ((await result('claude-cli', 'release-notes')) ?? '').includes('Undone:'), 150);
   await idle();
   same('Claude Code tab Undo restores release-helper whole, removes placed copies, and cleans up transient Library rows',
     [claudeInstalled('release-helper'), existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), existsSync(join(home, '.claude/agents/release-reviewer.md')),
@@ -42913,6 +42918,7 @@ async function takeApartFlow() {
   await a.run(`document.getElementById('ptakeapart-0-release-helper-release-notes-claude-cli-confirm')?.focus()`);
   await sendKey('Enter', 'Enter', 13, '\r');
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
+  await until(async () => (await a.exists('#header [data-outcome] #outcome-undo')) && ((await header()) ?? '').includes('taken apart'), 150);
   await idle();
   const pageHeaderText = await a.text('#header [data-outcome] .band-text');
   same('Plugin page refreshed Take apart commits, places siblings, omits release-notes, shows header result + single Undo, and focuses #outcome-undo', {
@@ -42943,6 +42949,7 @@ async function takeApartFlow() {
   await a.run(`document.getElementById('outcome-undo')?.focus()`);
   await sendKey('Enter', 'Enter', 13, '\r');
   await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && !existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
+  await until(async () => ((await header()) ?? '').includes('Undone:'), 150);
   await idle();
   const pageUndoText = await a.text('#header [data-outcome] .band-text');
   const undoFocusId = await a.run(`document.activeElement?.id ?? null`);
@@ -42979,10 +42986,11 @@ async function takeApartFlow() {
   await until(() => a.exists(`${relConfirm}:not([disabled])`));
   await a.click(relConfirm);
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await until(() => a.exists('#header [data-outcome] #outcome-undo'), 150);
   await idle();
-  await until(() => a.exists('#header [data-outcome] #outcome-undo'));
   await a.click('#header [data-outcome] #outcome-undo');
   await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await until(async () => ((await header()) ?? '').includes('Undone:'), 150);
   await idle();
   const undoChangedResult = await header();
   console.log(`takeApartFlow · Library Undo result (changed version 0.4.1 -> 0.5.0): ${undoChangedResult}`);
@@ -43007,6 +43015,7 @@ async function takeApartFlow() {
     same('focus moved to #find while Take apart is in flight', await a.run(`document.activeElement?.id ?? null`), 'find');
   } finally { rmSync(slowFlag, { force: true }); }
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await until(() => a.exists('#header [data-outcome] #outcome-undo'), 150);
   await idle();
   same('Take apart completion does not steal focus moved to #find during wait',
     [await a.exists('#header [data-outcome] #outcome-undo'), await a.run(`document.activeElement?.id ?? null`)],
@@ -43038,6 +43047,7 @@ async function takeApartFlow() {
   }
   await sendKey('Enter', 'Enter', 13, '\r');
   await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await until(async () => ((await header()) ?? '').includes('Undone:') && !(await a.exists('#header [data-outcome] #outcome-undo')), 150);
   await idle();
   const retryResult = await header();
   const retryFocus = await a.run(`(() => { const el = document.activeElement; return { notBody: !!el && el !== document.body, disabled: !!el?.disabled }; })()`);
@@ -43108,6 +43118,7 @@ async function takeApartFlow() {
   await a.run(`document.querySelector(${JSON.stringify(tabConfirm)})?.focus()`);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
   await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await until(() => a.exists(byId(rowPart('line-undo', 'skills', 'release-notes', 'claude-cli'))), 150);
   await idle();
   const crossTabResult = await a.run(`(() => {
     const undo = document.querySelector('#${rowPart('line-undo', 'skills', 'release-notes', 'claude-cli')}');
@@ -43118,6 +43129,7 @@ async function takeApartFlow() {
     [true, { hasInlineUndo: true, focused: rowPart('line-undo', 'skills', 'release-notes', 'claude-cli') }]);
   for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
   await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await until(async () => ((await result('claude-cli', 'release-notes')) ?? '').includes('Undone:'), 150);
   await idle();
   const afterCrossUndo = await a.run(`(() => { const el = document.activeElement; return { id: el?.id ?? null, disabled: !!el?.disabled, notBody: !!el && el !== document.body }; })()`);
   same('W23-4 (05h-08): keyboard Undo on Codex tab keeps Codex standalone copy and recovers focus to an enabled control',
@@ -43324,6 +43336,7 @@ async function takeApartFlow() {
   // Renew consent on reopened question -> smoke-test & extra land, individually-Off deploy-api & releaser stay Off, result names placed + local-helper stopped.
   await c.click(r1Confirm);
   await sw3.until(() => !depCache() && existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')) && existsSync(join(env3.home, '.claude/skills/extra/SKILL.md')), 300);
+  await sw3.until(() => c.exists('#header [data-outcome] #outcome-undo'), 150);
   await idle3();
   const r1ResultText = await sw3.header();
   check('R1 probe: deploy-suite take-apart result says placed and names local-helper stopped too',
@@ -43337,6 +43350,7 @@ async function takeApartFlow() {
   await sw3.until(() => c.exists('#header [data-outcome] #outcome-undo'));
   await c.click('#header [data-outcome] #outcome-undo');
   await sw3.until(() => !!depCache() && !existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')), 300);
+  await sw3.until(async () => ((await sw3.header()) ?? '').includes('Undone:'), 150);
   await idle3();
   const r1UndoText = await sw3.header();
   check('R1 probe: changed-version deploy-suite Undo says "again, whole as 2.0.0. Without its saved options." and cleans up transient rows',
@@ -43358,6 +43372,7 @@ async function takeApartFlow() {
   await sw3.until(() => c.exists(`${reConfirm}:not([disabled])`));
   await c.click(reConfirm);
   await sw3.until(() => !depCache() && existsSync(join(env3.home, '.claude/skills/smoke-test/SKILL.md')), 300);
+  await sw3.until(() => c.exists('#header [data-outcome] #outcome-undo'), 150);
   await idle3();
   for (const verb of ['install', 'disable']) {
     const ran = spawnSync(join(env3.tools, '.local/bin/claude'), ['plugin', verb, depId, '--scope', 'user'], { env: { HOME: env3.home, PATH: '/usr/bin:/bin' } });
