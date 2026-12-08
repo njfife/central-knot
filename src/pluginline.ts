@@ -19,7 +19,7 @@
 // in is the plugin's box on its own page (pluginstatus.ts boxOf), asked of the Plugins page's view (pluginstate.ts lineBox).
 // Elsewhere: the buttons' clicks (pluginstate.ts turnFromLine, a plugin's turn in main), and their result on the line that acted
 // (pluginstate.ts LineResult); Profiles' Turn on <plugin> in <Tool>, this rule's let-in asked for a held profile's plugin off in a tool
-// (profilespage.ts wayPast); which of a library row's lines are a plugin's (matrix.ts rowPluginFacts: in a tool that takes plugins and
+// (profilespage.ts wayPast); which of a library row's lines are a plugin's (pluginresolve.ts resolveLibraryPluginLine: in a tool that takes plugins and
 // lacks it, and in Pi, OpenCode and Antigravity while the item is Off, where Put all items here puts them there again after its Undo);
 // and the others, the library's own (libraryrow.ts detailLine).
 import { itemKey } from './library.ts';
@@ -103,7 +103,7 @@ export interface LineFacts {
   /**
    * The plugin's box for this tool on its page; undefined while the Plugins page's view is read, `unlisted` where no marketplace
    * here lists the plugin, `ambiguous` where more than one of that name does and the row can't tell which it comes from (or the
-   * tools that have it have it from two of them: matrix.ts lineFacts).
+   * tools that have it have it from two of them: pluginresolve.ts pluginLineFacts).
    */
   box?: LineBox | 'unlisted' | 'ambiguous';
   /** Names of the plugin's items this tool has of his own, which an install or a placement leaves his (library.ts TAKE; pluginrows.ts yoursIn). */

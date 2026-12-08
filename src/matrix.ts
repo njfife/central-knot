@@ -41,14 +41,14 @@ import { andList, byToolOrder, drawnProfileLine, fewNames, kindNouns, NOTHING_CH
 import { allSay, figureFor, incompleteHistory, lastUse, leftToItsRow, onIn, pluginRowFacts, toolHistories, usageSummary, USAGE_DAYS, type KindUsage, type RowFigure, type ToolHistory, type ToolSays, type UsageFacts, type UsageSummary } from './usagerow.ts';
 import { copilotSharesYours, endedByChanges } from './profileplan.ts';
 import { walkingAt, walkthroughBand } from './firstsetup.ts';
-import { firstEnabled, focusEnabled, hasOrWaitsFocus, noteMove, outcomeOnPage, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, harnessManaged, harnessPresent, harnessTabShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
+import { hasOrWaitsFocus, noteMove, outcomeOnPage, passFocus, acting, applyByKind, historyReadFor, undoAdded, askFlash, choiceUndoAct, closeResult, homeReadOwed, KINDS, notDoneFirst, problemKey, leftOutTools, collectUsage, readHomeOnce, unpin, whyKindReadOnly, whyReadOnly, writeOff, saidInStatusBar, selectOff, tell, toolWays, type Click, type Outcome, type Page, type PageKind, harnessKindShown, harnessManaged, harnessPresent, harnessTabShown, noToolManaged, pinnedRows, lastResult, flashRequests, leaveFiles, applyClick, setHome, queueClick, rerender, announce, restoreEvent, setSync, shownPath, showFile, showPage, state, syncNow } from './app.ts';
 import { takeBack, wantedOn } from './clicklist.ts';
 import { afterLayout, button, cardPlace, closeButton, emptyState, findInput, fold, h, icon, infoCardId, infoMark, middle,
   pathText, runAfterLayout, scrollIntoBox, stickyTopClear, toggle, whyOff, withToolCount, wordToggle, type Child } from './dom.ts';
 import type { IconName } from './icons.ts';
 import { byName, byUsage, inOrder, kindSource, lastUpdated, noPins, partId, pin, placeIn, rankIn, rowId, sameRow, type ItemRow, type KindSource, type Pinned, type RowKey, type RowOrder, type RowUsage, type Tool } from './itemrow.ts';
 import { readFlag, writeFlag } from './flags.ts';
-import { addLabel, asksWhichCopy, canAdd, copiesDiffer, drawsLibrarySwitch, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, offTabNotes, readersNow, switchDrawn, tabToolSwitch, TOOL_STATE_WORDS, toolSwitch, type QuietState, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
+import { addLabel, asksWhichCopy, canAdd, copiesDiffer, drawsLibrarySwitch, waitsForSync, fromSourceWords, harnessIs, hashesOf, inHarnessDoes, offTabNotes, readersNow, switchDrawn, tabToolSwitch, TOOL_STATE_WORDS, type QuietState, type SwitchDrawn, inLibrary, loadingIn, madeFrom, ownCopies, placeOf as libraryPlace, pluginToolsCard, rowClicks, showsPlaceTag, statusLine, stillIn, stillReadWords, switchedOffWords, switchLabel, versionClock, type DetailPart, type HarnessIs, isPartial, writtenEveryWay } from './libraryrow.ts';
 import { copilotClearName, libraryPages, type LibraryPage } from './librarypages.ts';
 import { versionList, type VersionText } from './versionlist.ts';
 import { aloneId, aloneTools, itemKey, listed, wantedIn, type ItemKind, type LibraryItem, type Version } from './library.ts';
@@ -58,15 +58,15 @@ import { addedUndo, entriesNow } from './historyactions.ts';
 import type { Change, DestinationResult, HomeView, ItemNotice, LibraryFacts, MarketplaceView, PartRef, PluginDetail, PluginItemNotice, PluginTextView, SearchHit, SyncGate, SyncNotice, TakeApartConfirm } from './types.ts';
 import type { HarnessId, InstalledPlugin, PartKind, TakenInNotice, UsageReading } from './types.ts';
 import { linkLabel, pluginLink, pluginMarketOf, pluginOf } from './sourcelink.ts';
-import { sameSource } from './values.ts';
 import { heldKinds, takesPlugins } from './presence.ts';
-import { catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, lineBox, lineBusy, listingOf, market, moveResultToLine, pluginTargetKey, readPluginDetail, resultKey, resultOn, samePluginTarget, shownDetail, turnFromLine, wantView, type LineAim, type LineFocus, type PluginTarget, type RowOpening } from './pluginstate.ts';
+import { resolveLibraryPluginLine, resolvePluginTarget, type LibraryPluginLine, type PluginLineFact } from './pluginresolve.ts';
+import { applyOutcome, catalogInstallState, closeLineResult, hasCurrentDetail, installCatalogPlugin, isLiveResult, lineBusy, lineFacts, listingOf, market, pluginTargetKey, readPluginDetail, resultKey, resultOn, samePluginTarget, shownDetail, turnFromLine, wantView, type FocusTarget, type LineAim, type LineHandoff, type LineResult, type OutcomeCompletion, type PluginTarget, type RowOpening } from './pluginstate.ts';
 import { boxLook, canTakeApartIn, claudeTakeApartState, focusAsk, pluginTitle, takeApartControl, uninstallControl } from './pluginparts.ts';
 import { lineControl, placesAloneAfterUninstall, placeWhole, type LineControl, type LineFacts } from './pluginline.ts';
 import { pluginKey, staleMarketplaceNotes, succeeded, type PluginDone, type PluginDraft } from './pluginplan.ts';
 import { alongWords, cantSwitch, click as clickPluginItem, clickWords, copilotByName, itemSaid, onNow as itemOn, ownSwitch, turnEvery, wholeTurn, wholeWords, type PluginItemAt } from './pluginswitch.ts';
-import { cantInstallAgain, copyOff, inUseIn, itemsAllIn, itemsOnWords, loadsKind, noSingleSwitch, pageOfPart, partOfPage, partWords, uninstallFacts } from './pluginstatus.ts';
-import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, yoursIn, type PluginRow } from './pluginrows.ts';
+import { copyOff, inUseIn, itemsAllIn, itemsOnWords, loadsKind, noSingleSwitch, pageOfPart, partOfPage, partWords, uninstallFacts } from './pluginstatus.ts';
+import { cellWords, handledWhere, inTool, insideTitle, itemThrough, offIn, pageRows, placedAloneIn, pluginKindNotLoaded, pluginOffIn, pluginOnIn, pluginUnreadIn, rowCount, pluginTools, throughPluginHere, withPluginOnly, type PluginRow } from './pluginrows.ts';
 import { fromChoices, fromShows, originOf, type From, type FromEntry } from './origins.ts';
 import { sources } from './sourcespage.ts';
 import { folded, lineDiff } from './diff.ts';
@@ -107,14 +107,6 @@ function pagesOf(plugin: string, marketName: string, source?: string) {
 }
 /** A plugin's installs in the home on screen, every tool's. */
 const installsOf = (plugin: string, marketName: string) => (state.home?.pluginItems ?? []).filter(install => install.plugin === plugin && install.marketName === marketName);
-/** A tool's install of `plugin` qualified by canonical `source` when known, never adopting another same-named marketplace's install. */
-function installedFor(plugin: string, marketName: string, tool: HarnessId, source?: string | null): InstalledPlugin | undefined {
-  const matches = installsOf(plugin, marketName).filter(install => install.tool === tool);
-  const sameNamed = (market.view?.marketplaces ?? []).filter(each => each.name === marketName).length;
-  if (source) return matches.find(install => (install.source ? sameSource(install.source, source) : sameNamed <= 1));
-  if (source === null) return sameNamed > 1 || matches.length !== 1 ? undefined : matches[0];
-  return matches[0];
-}
 /** The version every one of a plugin's installs has ('' where none says one), or undefined where they differ. */
 const sharedVersion = (installs: InstalledPlugin[]) => { const versions = new Set(installs.map(install => install.version ?? '')); return versions.size > 1 ? undefined : [...versions][0] ?? ''; };
 
@@ -181,30 +173,6 @@ function pluginStrip(plugin: string, marketName: string, installs: InstalledPlug
     h('span', {}, ...parts.flatMap((part, at) => (at ? [h('span.meta-dot', { 'aria-hidden': 'true' }, '·'), part] : [part]))));
 }
 
-/**
- * The facts a tool's line on a plugin's item is drawn from (pluginline.ts LineFacts): the home's view, and the Plugins page's,
- * read for it while such a row is open (pluginstate.ts wantView, lineBox), with the listing's source a turn names, and his own names
- * there (`withYours`). Profiles asks them too, without his names, for a held profile's plugin off in a tool (profilespage.ts wayPast).
- * `knownSource`: the listing's source where the caller knows it (an item's own link: rowPluginFacts); else a tool that lacks the
- * plugin takes the source of the tools that have it, and where they have it from two marketplaces of one name, which one can't be
- * told (`box` `ambiguous`).
- */
-export function lineFacts(kind: PartKind, plugin: string, marketName: string, tool: HarnessId, through?: PluginItemAt, installed?: InstalledPlugin, withYours = true, knownSource?: string | null): LineFact {
-  wantView(state.home?.readId);
-  // Its source as a tool that has it registered spells it, so the listing is this one's where two of one name list the plugin.
-  // Passing knownSource === null skips the name-only pluginItems fallback so a canonical row never adopts another same-named marketplace's native install.
-  const borrowed = knownSource === undefined && !through && !installed
-    ? state.home?.pluginItems?.filter(install => install.plugin === plugin && install.marketName === marketName && install.source) ?? [] : [];
-  const twoSources = new Set(borrowed.map(install => pluginTargetKey({ ...install, source: install.source! }))).size > 1;
-  const known = knownSource !== undefined ? knownSource ?? undefined : through?.install.source ?? installed?.source ?? borrowed[0]?.source;
-  const box = lineBox(plugin, marketName, known, tool), yours = withYours && state.home ? yoursIn(state.home, plugin, marketName, tool, takesPlugins(tool) ? undefined : box.parts?.skillNames) : undefined;
-  const dropped = !!box.entry && cantInstallAgain(box.entry, plugin) === 'gone', unknownHere = box.mark === 'unknown';
-  const selective = !takesPlugins(tool) && typeof box.box === 'object' && box.box.ticked && !!box.entry?.switches?.[plugin]?.entry?.selective?.includes(tool) && !itemsAllIn(box.entry, plugin, tool);
-  return { tool, kind, plugin, marketName, through, installed, box: twoSources ? 'ambiguous' : box.box, parts: box.parts, source: box.source, entry: box.entry, ...(yours?.length ? { yours } : {}),
-    ...(dropped ? { dropped } : {}), ...(unknownHere ? { unknownHere } : {}), ...(selective ? { selective } : {}) };
-}
-/** A tool's line's facts as lineFacts reads them: with the listing's source a turn names, and the listing (`entry`) its Uninstall… acts on. */
-type LineFact = LineFacts & { source?: string; entry?: MarketplaceView };
 /** A plugin row's marketplace source from this tool's install or any other install on the row. */
 const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?.source ?? Object.values(row.installs).find(each => each?.source)?.source;
 
@@ -221,7 +189,7 @@ const pluginRowSource = (row: PluginRow, tool: HarnessId) => row.installs[tool]?
  * `claudeNote`, `reachNote`), and what its This <kind> cell holds (`loadedWhole`, `switching`, `wholeSwitch`, `aloneSwitch`);
  * `turnsWhole`: a click on it turns the whole plugin there (pluginrows.ts handledWhere).
  */
-function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t?: Table, inFiles = false, hasItemsOnly = false) {
+function pluginLine(row: ItemRow | PluginRow, facts: PluginLineFact, reload: string, t?: Table, inFiles = false, hasItemsOnly = false) {
   // A skill placed there would be read by each tool that reads its skills folder (OpenCode, Claude Code's): Put only says so.
   const readsFrom = facts.kind === 'skill' ? state.home?.skills.readsFrom ?? {} : {}, readers = (Object.keys(readsFrom) as HarnessId[]).filter(each => readsFrom[each] === facts.tool);
   const name = nameOf(row), key = libraryKeyOf(row);
@@ -233,11 +201,10 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
     ...(extra?.stoppedParts ? { stoppedParts: extra.stoppedParts } : {}), ...(extra?.confirm ? { confirm: extra.confirm } : {}),
   });
   const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
-  const [uninstall, uninstallQuestion] = lineUninstall(row, facts, !!off, () => turnFromLine(
-    aim('uninstall'), undefined,
-    toResult(row, facts.tool, [elId('uninstall', row, facts.tool), `${elId('uninstall', row, facts.tool)}-confirm`]),
-    undefined, sameOpeningReveal(t, row, inFiles, elId('uninstall', row, facts.tool)),
-  ), t);
+  const [uninstall, uninstallQuestion] = lineUninstall(row, facts, !!off, () => turnFromLine(aim('uninstall'), {
+    focusTarget: toResult(row, facts.tool, [elId('uninstall', row, facts.tool), `${elId('uninstall', row, facts.tool)}-confirm`]),
+    reveal: sameOpeningReveal(t, row, inFiles, elId('uninstall', row, facts.tool)),
+  }), t);
   const entry = facts.entry, listedPlugin = entry?.plugins.find(each => each.name === facts.plugin);
   const canTakeApart = !!canTakeApartIn(entry, facts.plugin, facts.tool, facts.box);
   const uninstallOffered = canTakeApart && ((!!uninstall && !uninstall.hasAttribute('disabled')) || !!uninstallQuestion);
@@ -274,12 +241,13 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
   // Between the cells: what its click is doing, Copilot CLI's same-name servers, and the reload step until its result says it.
   const parts: DetailPart[] = [...(busy ? [{ text: busy }] : byNameNote ? [{ text: 'Same-name servers', card: byNameNote }] : []), ...(!result && reload ? [{ text: reload }] : [])];
   // A placement or take-apart on a plugin's own row gives its items rows of their own: the details stay open on its item's (keepOpenAcross).
-  const press = (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only'], extra?: { stoppedParts?: string; confirm?: TakeApartConfirm }, onChanged?: () => boolean) => () => turnFromLine(
-    aim(act, only, extra),
-    (act === 'place' || act === 'take-apart') && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool, pressed, act === 'take-apart') : undefined,
-    toResult(row, facts.tool, act === 'take-apart' ? [elId(pressed, row, facts.tool), `${elId('take-apart', row, facts.tool)}-confirm`] : [elId(pressed, row, facts.tool)]),
-    onChanged,
-    sameOpeningReveal(t, row, inFiles, elId(pressed, row, facts.tool)),
+  const press = (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only'], extra?: { stoppedParts?: string; confirm?: TakeApartConfirm }, onChanged?: () => OutcomeCompletion | undefined) => () => turnFromLine(
+    aim(act, only, extra), {
+      handoff: (act === 'place' || act === 'take-apart') && t && isPluginRow(row) ? keepOpenAcross(t, row, facts.tool, pressed, act === 'take-apart') : undefined,
+      focusTarget: toResult(row, facts.tool, act === 'take-apart' ? [elId(pressed, row, facts.tool), `${elId('take-apart', row, facts.tool)}-confirm`] : [elId(pressed, row, facts.tool)]),
+      onChanged,
+      reveal: sameOpeningReveal(t, row, inFiles, elId(pressed, row, facts.tool)),
+    },
   );
   const [openTakeApart, takeApartQuestion] = lineTakeApart(row, facts, asked, listedPlugin, !!off,
     (stoppedParts, confirm, onChanged) => press('take-apart', 'line', { kind: 'skill', key }, { stoppedParts, confirm }, onChanged)(), t, inFiles);
@@ -317,8 +285,8 @@ function pluginLine(row: ItemRow | PluginRow, facts: LineFact, reload: string, t
  * press, why they can't be pressed now, and what the Library's Off there also turns off (`reach`: offReaches).
  */
 interface LineCell {
-  row: ItemRow | PluginRow; facts: LineFact; asked: LineFacts; control: LineControl; off: boolean | string; busy?: string; uninstall: HTMLElement | null; reach: string;
-  press: (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only'], extra?: { stoppedParts?: string; confirm?: TakeApartConfirm }, onChanged?: () => boolean) => () => void;
+  row: ItemRow | PluginRow; facts: PluginLineFact; asked: LineFacts; control: LineControl; off: boolean | string; busy?: string; uninstall: HTMLElement | null; reach: string;
+  press: (act: LineAim['act'], pressed: 'line' | 'line-all', only?: LineAim['only'], extra?: { stoppedParts?: string; confirm?: TakeApartConfirm }, onChanged?: () => OutcomeCompletion | undefined) => () => void;
   openTakeApart?: () => void;
 }
 
@@ -392,17 +360,17 @@ const asSentences = (...texts: (string | undefined)[]) => texts.filter(Boolean).
 const installLabel = (facts: LineFacts): [string, string | undefined] =>
   (!loadsKind(facts.tool, facts.kind) ? ['Install plugin', `skips ${partWords[facts.kind][1]}`] : ['Install', undefined]);
 /** Short "M of N" count for an items-only tool's partial box, or undefined when the denominator is unknown/zero. */
-function itemsCount(facts: LineFact): string | undefined {
+function itemsCount(facts: PluginLineFact): string | undefined {
   const items = facts.entry?.items?.[facts.plugin], of = items?.of[facts.tool] ?? 0;
   if (!of) return undefined;
   return `${Math.max(0, (items!.on[facts.tool] ?? 0) - (items!.keptOut?.[facts.tool] ?? 0))} of ${of}`;
 }
 /** Hover lead for a selectively populated items-only tool's mixed box. */
-const itemsSomeLead = (facts: LineFact) => (facts.entry?.items?.[facts.plugin]?.of[facts.tool]
+const itemsSomeLead = (facts: PluginLineFact) => (facts.entry?.items?.[facts.plugin]?.of[facts.tool]
   ? `${itemsOnWords(facts.entry, facts.plugin, facts.tool, ` in ${names[facts.tool]}`)}.`
   : `Some of ${facts.plugin}’s items are in ${names[facts.tool]}.`);
 /** A tool that takes no plugins with a plugin's items there (its box on the plugin's page ticked): its box ticked, or some with its count, read-only; it unticks on the plugin's page. */
-function itemsThereBox(id: string, facts: LineFact) {
+function itemsThereBox(id: string, facts: PluginLineFact) {
   const some = !!facts.entry && !itemsAllIn(facts.entry, facts.plugin, facts.tool);
   return wholeBox(id, some ? 'some' : 'ticked', `${some ? 'Some of ' : ''}${facts.plugin}’s items are in ${names[facts.tool]}, following the plugin.`, undefined, false, some ? itemsCount(facts) : undefined);
 }
@@ -432,7 +400,7 @@ function wholeBox(id: string, shown: 'ticked' | 'some' | 'unticked', words: stri
  * other tool that uses it kept out of it), which takes its items placed alone in other tools out too (`offAll`): those tools, and apart
  * those whose placed copy is off already (library.ts wantedIn). '' where it reaches no other tool.
  */
-function offReaches(facts: LineFact): string {
+function offReaches(facts: PluginLineFact): string {
   const record = facts.entry?.switches?.[facts.plugin]?.entry, tools = market.view?.tools ?? [];
   if (!facts.entry || !record?.on || !tools.filter(each => inUseIn(facts.entry!, facts.plugin, each)).every(each => each === facts.tool || record.except.includes(each))) return '';
   const placed = aloneTools(record.alone).filter(each => each !== facts.tool && tools.includes(each));
@@ -475,33 +443,26 @@ function itemCell({ row, facts, asked, control, press, off, reach, openTakeApart
   return h('span.line-cell.line-cell-item', {}, shown);
 }
 /**
- * Focus handler for a line act or inline Undo (pluginstate.ts LineFocus): checks whether any opener still holds or awaits focus
- * before placement, then resolves an enabled focus target after inline vs header placement is chosen, preserving intentional moves.
+ * Focus target for a line act, inline Undo, or row handoff (pluginstate.ts FocusTarget): resolves Undo or Close against
+ * the final drawn destination before row fallbacks, preserving intentional focus moves.
  */
-function toResult(row: ItemRow | PluginRow, tool: HarnessId, openers: readonly string[], undo = false): LineFocus {
+function resultFocusTarget(rowKeyId: string, tool: HarnessId, openers: readonly string[], undo = false, allowBody = false): FocusTarget {
   const fromIds = [...openers];
   return {
-    hadFocus: () => fromIds.some(id => hasOrWaitsFocus(id)),
-    place: (where, drawn, move) => {
+    openers: fromIds,
+    ...(allowBody ? { allowBody: true } : {}),
+    to: (where, drawn) => {
       const buttons = drawn ? [...drawn.querySelectorAll<HTMLElement>('button')] : [];
       const liveUndo = buttons.find(el => el.id.startsWith('line-undo-'))?.id;
       const liveClose = buttons.find(el => el.id.startsWith('line-close-'))?.id;
       const liveControl = [...(drawn?.closest('.details-tool')?.querySelector('.details-tool-head')?.querySelectorAll<HTMLElement>('button') ?? [])]
         .find(el => !(el as HTMLButtonElement).disabled)?.id;
-      const fallbacks = [elId('enable', row, tool), elId('line', row, tool), elId('line-all', row, tool), liveControl, elId('open', row)];
-      const lineHead = [liveUndo, elId('line-undo', row, tool), liveClose, elId('line-close', row, tool)];
-      const targets = (where === 'header' ? ['outcome-undo', 'outcome-dismiss', ...fromIds, ...fallbacks]
+      const fallbacks = [partId('enable', rowKeyId, tool), partId('line', rowKeyId, tool), partId('line-all', rowKeyId, tool), liveControl, partId('open', rowKeyId)];
+      const lineHead = [liveUndo, partId('line-undo', rowKeyId, tool), liveClose, partId('line-close', rowKeyId, tool)];
+      return (where === 'header' ? ['outcome-undo', 'outcome-dismiss', ...fromIds, ...fallbacks]
         : undo ? [...lineHead, ...fallbacks, ...fromIds] : [...lineHead, ...fromIds, ...fallbacks]).filter((id): id is string => !!id);
-      if (move) {
-        if (state.busy) focusEnabled(targets);
-        else if (acting()) passFocus(fromIds, targets, true);
-        else {
-          const active = document.activeElement;
-          if (!active || active === document.body || fromIds.includes(active.id) || targets.includes(active.id) || !!active.closest('.details-tool-result, .details-tool-results')) {
-            firstEnabled(...targets)?.focus({ preventScroll: true });
-          }
-        }
-      }
+    },
+    after: (where, targets) => {
       if (where === 'line') requestAnimationFrame(() => {
         const active = document.activeElement as HTMLElement | null;
         if (!active || !targets.includes(active.id)) return;
@@ -511,6 +472,8 @@ function toResult(row: ItemRow | PluginRow, tool: HarnessId, openers: readonly s
     },
   };
 }
+const toResult = (row: ItemRow | PluginRow, tool: HarnessId, openers: readonly string[], undo = false): FocusTarget =>
+  resultFocusTarget(idOf(row), tool, openers, undo);
 /**
  * Reveals a newly drawn line result before `inSight()` chooses inline vs header, when the exact initiating row opening is still
  * open and either its `.details-tool-head` is in sight or the click started in sight and the user hasn't scrolled (so a sibling row
@@ -546,10 +509,11 @@ function sameOpeningReveal(t: Table | undefined, row: ItemRow | PluginRow, inFil
 const targetKey = (target: PluginTarget) => (target.plugin && target.marketName && target.source
   ? pluginTargetKey({ plugin: target.plugin, marketName: target.marketName, source: target.source }) : undefined);
 
-/** A Put only handoff waiting for the Library's refreshed Find answer before migrating View.comparing (keepOpenAcross). */
+/** A Put only or inline Undo handoff waiting for the Library's refreshed Find answer before migrating View.comparing. */
 interface PendingOpen {
   view: View; from: string; to: string; key: string; pluginRowKey: string; kind: PageKind; part: PartKind;
   name: string; tool: HarnessId; target: PluginTarget; fromBtnId: string; hadFocus: boolean; visit: number; home: string; readId: number; openedAt: number; find: string;
+  stored: LineResult;
   qualifiedLink?: string;
   reverse?: true;
 }
@@ -563,7 +527,7 @@ function currentTableFor(t: Table): Table | undefined {
 let handoffReveal: { view: View; to: string; result: string; plugin?: string; visit: number; home: string; scrollTop?: [number, number]; waitingDetail?: string } | undefined;
 /**
  * Brings the handoff's row and its line result into view, and answers whether the result, with any profile sentence under it, is
- * then wholly in view: where it was, moved by the scroll just made (pluginstate.ts sayResult places the result by it).
+ * then wholly in view: where it was, moved by the scroll just made (pluginstate.ts applyOutcome places the result by it).
  */
 function revealHandoff(pending: NonNullable<typeof handoffReveal>): boolean {
   if (handoffReveal !== pending) return false;
@@ -572,7 +536,7 @@ function revealHandoff(pending: NonNullable<typeof handoffReveal>): boolean {
   const list = rowEl?.closest<HTMLElement>('.scroll');
   if (!rowEl || !list) { handoffReveal = undefined; return false; }
   const resSel = `[data-result="${CSS.escape(pending.result)}"]${pending.plugin ? `[data-result-plugin="${CSS.escape(pending.plugin)}"]` : ''}`;
-  const resEl = document.querySelector<HTMLElement>(resSel) ?? document.querySelector<HTMLElement>(`[data-result="${CSS.escape(pending.result)}"]`);
+  const resEl = document.querySelector<HTMLElement>(resSel);
   const resBox = resEl?.closest<HTMLElement>('.details-tool-results') ?? resEl;
   const resScroller = resBox?.closest<HTMLElement>('.scroll'), track = resScroller ?? list;
   if (pending.scrollTop && (Math.abs(list.scrollTop - pending.scrollTop[0]) > 1 || Math.abs(track.scrollTop - pending.scrollTop[1]) > 1)) { handoffReveal = undefined; return false; }
@@ -597,14 +561,13 @@ function revealHandoff(pending: NonNullable<typeof handoffReveal>): boolean {
   return !!before && before.top - moved >= box.top + clear - 1 && before.bottom - moved <= box.bottom + 1;
 }
 /**
- * Completes a verified Put only handoff onto `to`, transferring focus and bringing the canonical row and its line result into view on
- * the next frame, once drawn; answers, then, whether its result is wholly in view (revealHandoff).
+ * Selects `to` before draw and arms `handoffReveal` so async plugin detail settlement and the next frame's
+ * `revealHandoff` align the moved row and its line result; focus is applied after reveal through `applyOutcome`.
  */
-function completeHandoff(cur: Table, to: string, part: PartKind, name: string, tool: HarnessId, fromBtnId: string, allowBody = false, plugin?: string): Promise<boolean> {
+function startHandoff(cur: Table, to: string, part: PartKind, name: string, tool: HarnessId, plugin?: string): () => Promise<boolean> {
   cur.view.comparing = to;
-  passFocus([fromBtnId, 'outcome-undo'], [partId('line-undo', to, tool), partId('enable', to, tool), partId('line', to, tool), partId('line-close', to, tool), partId('open', to)], allowBody);
   const pending = handoffReveal = { view: cur.view, to, result: resultKey({ tool, item: { kind: part, name } }), ...(plugin ? { plugin } : {}), visit: state.visit, home: state.home?.home ?? '' };
-  return new Promise(done => requestAnimationFrame(() => done(revealHandoff(pending))));
+  return () => new Promise(done => requestAnimationFrame(() => done(revealHandoff(pending))));
 }
 /** Whether a Find-deferred handoff still matches the current home read, visit, open source row and folded (or take-apart qualified) replacement. */
 const holdsPending = (p: PendingOpen, view: View) =>
@@ -614,60 +577,73 @@ const holdsPending = (p: PendingOpen, view: View) =>
     ? !state.home[p.kind].items.some(each => each.key === p.key) && pageRows(state.home, p.kind).rows.some(each => each.key === p.pluginRowKey)
     : (!!pageRows(state.home, p.kind).folded.get(p.key)?.some(each => each.key === p.pluginRowKey)
       || (!!p.qualifiedLink && state.home[p.kind].items.some(each => each.key === p.key && each.fromSource?.link === p.qualifiedLink))));
-/** Resolves a Find-deferred handoff once the refreshed search answer lands (askAgain): 'moved', 'dropped' (needs redraw to close stale source), or 'none'. */
-function settlePendingOpen(): 'moved' | 'dropped' | 'none' {
+/** Resolves a Find-deferred handoff once the refreshed search answer lands (askAgain), checking result liveness before mutating row/header/focus. */
+function settlePendingOpen(): { status: 'moved'; completion: OutcomeCompletion } | { status: 'dropped' | 'none' } {
   const p = pendingOpen;
-  if (!p) return 'none';
+  if (!p) return { status: 'none' };
   const cur = currentTableFor({ kinds: segmentKinds(), view: p.view });
-  if (!cur || !holdsPending(p, cur.view)) { pendingOpen = undefined; return 'dropped'; }
+  if (!cur || !holdsPending(p, cur.view)) { pendingOpen = undefined; return { status: 'dropped' }; }
   const answer = answerFor(cur);
   // Keep waiting while search is still reading or its reply is for an older HomeView readId than the refresh that folded the row.
-  if (findAnswer.state === 'reading' || !answer || (answer.readId !== undefined && answer.readId < p.readId)) return 'none';
+  if (findAnswer.state === 'reading' || !answer || (answer.readId !== undefined && answer.readId < p.readId)) return { status: 'none' };
   pendingOpen = undefined;
   const { shown, plugins } = drawnRows(cur, pinnedHere(cur));
   const dest = (p.reverse ? plugins : shown).find(each => idOf(each) === p.to);
-  if (!dest) return 'dropped';
-  moveResultToLine(p.tool, { kind: p.part, name: p.name }, p.target);
-  void completeHandoff(cur, p.to, p.part, p.name, p.tool, p.fromBtnId, p.hadFocus, targetKey(p.target));
-  return 'moved';
+  if (!dest || !isLiveResult(p.stored)) return { status: 'dropped' };
+  let revealDeferred: (() => Promise<boolean>) | undefined;
+  return {
+    status: 'moved',
+    completion: {
+      outcome: {
+        kind: 'deferred-line',
+        stored: p.stored,
+        prepare: () => { revealDeferred = startHandoff(cur, p.to, p.part, p.name, p.tool, targetKey(p.target)); },
+        reveal: () => (revealDeferred ? revealDeferred() : Promise.resolve(false)),
+      },
+      focusTarget: p.hadFocus ? resultFocusTarget(p.to, p.tool, [p.fromBtnId, 'outcome-undo', 'outcome-dismiss'], true, true) : undefined,
+    },
+  };
 }
 /**
  * A placement or take-apart on a plugin's row's line gives its item a row of its own in the Library, into which the plugin's row
  * is folded (or, for take-apart once uninstalled everywhere, replaced by the canonical Library row linked to that plugin@marketplace).
- * Its click runs this as that home lands, before it is drawn (pluginstate.ts runLine `afterRead`).
+ * Selects the destination row before draw and returns reveal geometry + destination focus candidates to `applyOutcome`.
  */
-function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId, pressed: 'line' | 'line-all' = 'line', takeApart = false): () => Promise<boolean> | undefined {
+function keepOpenAcross(t: Table, row: PluginRow, tool: HarnessId, pressed: 'line' | 'line-all' = 'line', takeApart = false): (stored: LineResult) => LineHandoff | undefined {
   const from = idOf(row), key = libraryKeyOf(row), kind = kindOf(row), to = rowId(kind, key), visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
   const fromBtnId = elId(pressed, row, tool), name = nameOf(row), qualifiedLink = takeApart ? pluginLink(row.plugin, row.marketName) : undefined;
-  return () => {
+  return stored => {
     const cur = currentTableFor(t), view = t.view;
     if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return undefined;
     const folded = !!pageRows(state.home, kind).folded.get(key)?.some(each => each.key === row.key);
     const qualified = !!qualifiedLink && state.home[kind].items.some(each => each.key === key && each.fromSource?.link === qualifiedLink);
     if (!folded && !qualified) return undefined;
+    const target: PluginTarget = { plugin: row.plugin, marketName: row.marketName, source: pluginRowSource(row, tool) };
     if (drawnRows(cur, pinnedHere(cur)).shown.some(each => idOf(each) === to)) {
       pendingOpen = undefined;
-      return completeHandoff(cur, to, row.kind, name, tool, fromBtnId, false, targetKey({ plugin: row.plugin, marketName: row.marketName, source: pluginRowSource(row, tool) }));
+      return {
+        reveal: startHandoff(cur, to, row.kind, name, tool, targetKey(target)),
+        focusTarget: resultFocusTarget(to, tool, [fromBtnId, 'outcome-undo', 'outcome-dismiss'], true),
+      };
     }
     const dest = rowsIn(cur).find(each => idOf(each) === to);
     const ans = answerFor(cur);
     const stale = !ans || findAnswer.state === 'reading' || (ans.readId !== undefined ? ans.readId < state.home.readId : ans.hits.has(from));
     if (searching(cur) && dest && picked(cur, dest) && stale) {
-      const target: PluginTarget = { plugin: row.plugin, marketName: row.marketName, source: pluginRowSource(row, tool) };
-      pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find, ...(qualifiedLink ? { qualifiedLink } : {}) };
+      pendingOpen = { view, from, to, key, pluginRowKey: row.key, kind, part: row.kind, name, tool, target, fromBtnId, hadFocus: hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find, stored, ...(qualifiedLink ? { qualifiedLink } : {}) };
     }
     return undefined;
   };
 }
 /**
  * Guarded reverse handoff for inline Undo on a Library item: when Undo removes the transient Library row and the item
- * returns cleanly to its PluginRow under "Only through a plugin", keep that restored row open with the Undo result inline.
+ * returns cleanly to its PluginRow under "Only through a plugin", selects the restored row before draw and returns
+ * reveal geometry + destination focus candidates to `applyOutcome`.
  */
-function keepOpenBack(t: Table, row: ItemRow, aim: LineAim, fromBtnId: string): () => Promise<boolean> | undefined {
+function keepOpenBack(t: Table, row: ItemRow, aim: LineAim, fromBtnId: string, wantFocus: boolean): (stored: LineResult) => LineHandoff | undefined {
   const from = idOf(row), key = row.key, kind = row.kind, visit = state.visit, home = state.home?.home, opened = t.view.openedAt;
-  const hadFocus = hasOrWaitsFocus(fromBtnId);
   const target: PluginTarget = { plugin: aim.plugin, marketName: aim.marketName, source: aim.source };
-  return () => {
+  return stored => {
     const cur = currentTableFor(t), view = t.view;
     if (!cur || !home || view.comparing !== from || view.openedAt !== opened || state.visit !== visit || !state.home || state.home.home !== home) return undefined;
     if (state.home[kind].items.some(each => each.key === key)) return undefined;
@@ -677,13 +653,15 @@ function keepOpenBack(t: Table, row: ItemRow, aim: LineAim, fromBtnId: string): 
     const to = idOf(dest);
     if (drawnRows(cur, pinnedHere(cur)).plugins.some(each => idOf(each) === to)) {
       pendingOpen = undefined;
-      if (hadFocus) focusEnabled([partId('line-undo', to, aim.tool), partId('enable', to, aim.tool), partId('line', to, aim.tool), partId('line-close', to, aim.tool), partId('open', to)]);
-      return completeHandoff(cur, to, aim.item.kind, aim.item.name, aim.tool, fromBtnId, hadFocus, targetKey(target));
+      return {
+        reveal: startHandoff(cur, to, aim.item.kind, aim.item.name, aim.tool, targetKey(target)),
+        focusTarget: resultFocusTarget(to, aim.tool, [fromBtnId, 'outcome-undo', 'outcome-dismiss'], true),
+      };
     }
     const ans = answerFor(cur);
     const stale = !ans || findAnswer.state === 'reading' || (ans.readId !== undefined ? ans.readId < state.home.readId : ans.hits.has(from));
     if (searching(cur) && picked(cur, dest) && (!cur.tool || !!dest.copies[cur.tool as HarnessId]) && stale) {
-      pendingOpen = { view, from, to, key, pluginRowKey: dest.key, kind, part: aim.item.kind, name: aim.item.name, tool: aim.tool, target, fromBtnId, hadFocus, visit, home, readId: state.home.readId, openedAt: opened, find: view.find, reverse: true };
+      pendingOpen = { view, from, to, key, pluginRowKey: dest.key, kind, part: aim.item.kind, name: aim.item.name, tool: aim.tool, target, fromBtnId, hadFocus: wantFocus && hasOrWaitsFocus(fromBtnId), visit, home, readId: state.home.readId, openedAt: opened, find: view.find, stored, reverse: true };
     }
     return undefined;
   };
@@ -755,7 +733,7 @@ function revealAsk(row: ItemRow | PluginRow, askId: string, t: Table | undefined
  * installed whole (it has the item through it, or its copy lacks the item) and its box offers it; its confirm is the line's own click
  * (`confirm`), so its result is said on the line, and the line's own state turns it off (`off`).
  */
-function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, confirm: () => void, t?: Table): [HTMLElement | null, HTMLElement | null] {
+function lineUninstall(row: ItemRow | PluginRow, facts: PluginLineFact, off: boolean, confirm: () => void, t?: Table): [HTMLElement | null, HTMLElement | null] {
   const plugin = facts.entry?.plugins.find(each => each.name === facts.plugin);
   if (!plugin || (!facts.through && !facts.installed) || !takesPlugins(facts.tool) || typeof facts.box !== 'object') return [null, null];
   const [arm, question] = uninstallControl(facts.entry!, plugin, facts.tool, elId('uninstall', row, facts.tool), facts.box, false, { confirm, off });
@@ -772,8 +750,8 @@ function lineUninstall(row: ItemRow | PluginRow, facts: LineFact, off: boolean, 
 
 /** Library/tab adapter over `pluginparts.ts takeApartControl` supplying row IDs, inline reveal, and visited-row/Files guard. */
 function lineTakeApart(
-  row: ItemRow | PluginRow, facts: LineFact, asked: LineFacts, listedPlugin: MarketplaceView['plugins'][number] | undefined,
-  off: boolean, confirm: (stoppedParts: string, confirmed: TakeApartConfirm, onChanged: () => boolean) => void, t?: Table, inFiles = false,
+  row: ItemRow | PluginRow, facts: PluginLineFact, asked: LineFacts, listedPlugin: MarketplaceView['plugins'][number] | undefined,
+  off: boolean, confirm: (stoppedParts: string, confirmed: TakeApartConfirm, onChanged: () => OutcomeCompletion | undefined) => void, t?: Table, inFiles = false,
 ): [(() => void) | undefined, HTMLElement | null] {
   const entry = facts.entry;
   if (!entry || !listedPlugin || facts.tool !== 'claude-cli' || facts.kind !== 'skill' || !facts.through) return [undefined, null];
@@ -804,8 +782,12 @@ function resultLine(row: ItemRow | PluginRow, tool: Tool, target?: PluginTarget,
   const undoId = elId('line-undo', row, tool);
   const runUndo = () => {
     const fromKey = document.activeElement?.id === undoId;
-    said.undo!(shown, t && !isPluginRow(row) ? keepOpenBack(t, row, said.aim, undoId) : undefined,
-      fromKey ? toResult(row, tool as HarnessId, [undoId], true) : undefined, sameOpeningReveal(t, row, inFiles, undoId));
+    said.undo!({
+      shown,
+      handoff: t && !isPluginRow(row) ? keepOpenBack(t, row, said.aim, undoId, fromKey) : undefined,
+      focusTarget: fromKey ? toResult(row, tool as HarnessId, [undoId], true) : undefined,
+      reveal: sameOpeningReveal(t, row, inFiles, undoId),
+    });
   };
   const cmdItems = (said.reloads ?? []).filter(item => !!item.command);
   const plainNext = said.reloads?.length ? said.reloads.filter(item => !item.command).map(item => item.text).join(' ') : said.next;
@@ -1948,12 +1930,12 @@ function libraryTag(t: Table, skill: ItemRow, heading: Role, open = false, dropP
 /**
  * The tag after an item's name while a version waits at the source it is linked to, or once its source removed it (libraryrow.ts
  * fromSourceWords); a plugin's item's, while its row is open (`opened`), the plugin's tag, a button to its page where the item's own
- * listing is known (itemPluginTarget) and lists it.
+ * listing is known (pluginresolve.ts resolvePluginTarget) and lists it.
  */
 function sourceTag(skill: ItemRow, shortPlugin = false, opened = false) {
   const tag = skill.fromSource && fromSourceWords(skill.fromSource).tag, plugin = skill.fromSource && pluginOf(skill.fromSource.link);
   if (!tag) return null;
-  const listing = opened && plugin ? itemPluginTarget(skill, inLibrary(itemOf(skill))) : undefined;
+  const listing = opened && plugin ? resolvePluginTarget(market.view, skill, inLibrary(itemOf(skill))) : undefined;
   const page = listing?.source ? pagesOf(plugin!, listing.marketName!, listing.source) : undefined;
   const compact = shortPlugin && !!plugin && tag.text === `from the plugin ${plugin}`;
   return tagOf(`.row-tag.row-tag-source${plugin ? '.row-tag-plugin' : ''}${compact ? '.row-tag-short' : ''}`, page?.title ?? (compact ? `${tag.text}. ${tag.title}` : tag.title),
@@ -2960,7 +2942,11 @@ function askAgain() {
     if (came === 'dropped') return;
     if (aheadOfHome(findAnswer.data)) return;
     const settled = settlePendingOpen();
-    if (settled === 'none' && (came !== 'new' || state.page !== 'library')) return;
+    if (settled.status === 'moved') {
+      if (state.page === 'library') applyOutcome(settled.completion);
+      return;
+    }
+    if (settled.status === 'none' && (came !== 'new' || state.page !== 'library')) return;
     if (state.page !== 'library') return;
     const was = document.activeElement?.id;
     rerender();
@@ -4581,82 +4567,31 @@ function foundNote(list: ItemRow[]): string {
 const switchStatus = (t: Table, skill: ItemRow) => statusLine(skill, itemOf(skill), toolsFor(t, skill.kind), !!state.home?.sync.syncEverything);
 
 /**
- * A library row's line in one tool that is a plugin's (pluginline.ts): the tool has the item through a plugin, or the item is from a
- * plugin (library.ts A PLUGIN) that this tool gets only with the plugin or by Put only (pluginrows.ts withPluginOnly) or cannot load
- * as a plugin's kind (pluginrows.ts pluginKindNotLoaded), or, Off, that this tool, which takes no plugins, has none of placed. A tool
- * that takes plugins where the item is placed alone (ItemRow aloneIn) keeps the library's own switch.
- */
-function rowPluginFacts(skill: ItemRow, tool: Tool) {
-  const through = itemThrough(state.home, skill.kind, skill, tool), kind = partOfPage[skill.kind];
-  if (through) return lineFacts(kind, through.install.plugin, through.install.marketName, tool as HarnessId, through);
-  const link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
-  if (!plugin || !marketName) return undefined;
-  // Its own link names the listing where it proves one (canonicalPluginSource); passing null prevents borrowing another same-named marketplace's install.
-  const item = inLibrary(itemOf(skill)), own = item ? canonicalPluginSource(skill, item, plugin, marketName) : undefined;
-  if (skill.getsWithPlugin?.includes(tool)) return lineFacts(kind, plugin, marketName, tool as HarnessId, undefined, undefined, true, own);
-  if (!skill.copies[tool] && pluginKindNotLoaded(skill.kind, skill, tool)) {
-    const installed = installedFor(plugin, marketName, tool as HarnessId, own);
-    const facts = lineFacts(kind, plugin, marketName, tool as HarnessId, undefined, installed, true, own);
-    return !own && item && facts.entry && mismatchesCanonical(skill, item, plugin, marketName, facts.entry)
-      ? { ...facts, installed: undefined, box: 'unlisted' as const, source: undefined, entry: undefined, parts: undefined } : facts;
-  }
-  if (takesPlugins(tool) || skill.on) return undefined;
-  // A tool that takes no plugins, the item Off, where none of the plugin's items is placed (its box on the plugin's page unticked:
-  // after a placement's Undo they are in the Library, Off): its line puts them there again. On, its own switch is its line.
-  const facts = lineFacts(kind, plugin, marketName, tool as HarnessId, undefined, undefined, true, own);
-  return typeof facts.box === 'object' && !facts.box.ticked && !facts.box.off ? facts : undefined;
-}
-
-/** Resolves a canonical plugin-linked item's own marketplace source when uniquely proven by market.view's linked lines or matching record ID; null otherwise (never adopting another same-named marketplace's native install). */
-function canonicalPluginSource(skill: ItemRow, item: LibraryItem, plugin: string, marketName: string): string | null {
-  const itemKind = toItemKind(skill.kind), listed = (market.view?.marketplaces ?? []).filter(entry => entry.name === marketName && entry.plugins.some(each => each.name === plugin));
-  const linked = listed.filter(entry => entry.items?.[plugin]?.lines.some(line => line.kind === itemKind && line.key === skill.key && (line.state === 'linked' || line.state === 'update' || line.state === 'going')));
-  if (linked.length === 1) return linked[0]!.source;
-  if (linked.length > 1) return null;
-  const byId = item.source ? listed.filter(entry => (entry.switches?.[plugin]?.entry as { id?: string } | undefined)?.id === item.source) : [];
-  return byId.length === 1 ? byId[0]!.source : null;
-}
-
-/** Whether a name-fallback listing `entry` conflicts with a canonical item's provenance (another same-named marketplace exists, `entry.items` doesn't link it, or its plugin record disagrees). */
-function mismatchesCanonical(skill: ItemRow, item: LibraryItem, plugin: string, marketName: string, entry: MarketplaceView): boolean {
-  const itemKind = toItemKind(skill.kind);
-  if ((market.view?.marketplaces ?? []).filter(each => each.name === marketName).length > 1) return true;
-  if (entry.items?.[plugin] && !entry.items[plugin]!.lines.some(line => line.kind === itemKind && line.key === skill.key && (line.state === 'linked' || line.state === 'update' || line.state === 'going'))) return true;
-  const sw = entry.switches?.[plugin], entryId = (sw?.entry as { id?: string } | undefined)?.id;
-  return !!item.source && ((!!sw && !sw.entry) || (!!entryId && entryId !== item.source));
-}
-
-/**
  * The Whole plugin cell beside an On canonical plugin-linked row's own switch (detailToolLine), in the Library and on a tool's tab
- * alike. In a tool that takes no plugins, the plugin's box there: ticked (or non-selectively partial) while its items are there, read-only (itemsThereBox);
- * Put all items here while unticked or selectively mixed, which writes that tool alone (marketplaces.ts turn `heldTo`), with the listing it acts on
- * (`target`), and its words while it waits or runs (`busy`); else a dash with why its items can't go there (pluginline.ts place). In a
- * tool that takes plugins where the item is placed alone (ItemRow aloneIn), a dash saying so (and whether it is on or off there).
+ * alike, drawn from pluginresolve.ts resolveLibraryPluginLine's resolved decision and PluginLineFact.
  */
-function libraryWhole(skill: ItemRow, tool: Tool, t?: Table, inFiles = false): { box: HTMLElement; busy?: string; target?: PluginTarget } | undefined {
-  const item = inLibrary(itemOf(skill)), link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
-  if (!item || !plugin || !marketName) return undefined;
-  const native = takesPlugins(tool), at = !native && !throughPluginHere(skill, tool) ? toolSwitch(skill, item, tool) : 'none';
-  if (native ? !skill.aloneIn?.includes(tool) : !item.on || (at !== 'switch' && at !== 'own-copy')) return undefined;
+function libraryWhole(
+  skill: ItemRow, item: LibraryItem, tool: Tool,
+  decision: Extract<LibraryPluginLine, { kind: 'whole-native' | 'whole-items' }>,
+  t?: Table, inFiles = false,
+): { box: HTMLElement; busy?: string; target?: PluginTarget } | undefined {
+  const { facts } = decision, { plugin, marketName } = facts;
   const dash = (reason: string) => ({ box: infoMark(elId('line-why', skill, tool), `${plugin} in ${names[tool]}`, reason, { face: lookOf('cannot'), look: 'line-word' }) });
-  const proven = canonicalPluginSource(skill, item, plugin, marketName);
-  const installed = native ? installedFor(plugin, marketName, tool as HarnessId, proven) : undefined;
-  const facts = lineFacts(partOfPage[skill.kind], plugin, marketName, tool as HarnessId, undefined, installed, true, proven);
   const pressed = elId('line-all', skill, tool);
   const actionBox = (act: 'install' | 'place', shown: 'some' | 'unticked', title: string, verb: string, sub?: string) => {
     const busy = lineBusy(plugin, marketName, tool as HarnessId);
     const off = !!busy || (selectOff() ?? queueOff(homeStops())) || (!facts.source && 'Not read yet.');
     const aim: LineAim = { home: state.home!.home, source: facts.source!, marketName, plugin, tool: tool as HarnessId, act,
       item: { kind: facts.kind, name: nameOf(skill) }, ...(facts.yours?.length ? { yours: facts.yours } : {}) };
-    const box = wholeBox(pressed, shown, title, () => turnFromLine(aim, undefined, toResult(skill, tool as HarnessId, [pressed]), undefined, sameOpeningReveal(t, skill, inFiles, pressed)), busy ?? off, verb, undefined, sub);
+    const box = wholeBox(pressed, shown, title, () => turnFromLine(aim, { focusTarget: toResult(skill, tool as HarnessId, [pressed]), reveal: sameOpeningReveal(t, skill, inFiles, pressed) }), busy ?? off, verb, undefined, sub);
     return { box, busy, target: { plugin, marketName, source: facts.source } };
   };
-  if (native) {
-    const placed = wantedIn(item, tool as HarnessId), lacks = installed ? '' : ', which isn’t installed there';
+  if (decision.kind === 'whole-native') {
+    const installed = decision.installed, placed = wantedIn(item, tool as HarnessId), lacks = installed ? '' : ', which isn’t installed there';
     const fallback = () => dash(placed
       ? `${nameOf(skill)} is placed in ${names[tool]} on its own, not through ${plugin}${lacks}.`
       : `${nameOf(skill)} is off in ${names[tool]}; its switch puts it there on its own, not through ${plugin}${lacks}.`);
-    if (!proven && facts.entry && mismatchesCanonical(skill, item, plugin, marketName, facts.entry)) return fallback();
+    if (decision.rejected) return fallback();
     if (installed) {
       const standing = `${plugin}${installed.version ? ` ${installed.version}` : ''} in ${names[tool]}: ${installed.off ? 'installed, turned off' : 'on'}.`;
       return { box: wholeBox(pressed, installed.off ? 'unticked' : 'ticked', `${standing} ${placed ? `${nameOf(skill)} is placed in ${names[tool]} on its own.` : `${nameOf(skill)} is off in ${names[tool]}.`}`, undefined, false, undefined, installed.off ? 'kept-off' : undefined), target: { plugin, marketName, source: facts.source } };
@@ -4672,7 +4607,6 @@ function libraryWhole(skill: ItemRow, tool: Tool, t?: Table, inFiles = false): {
     const lead = placed ? `${nameOf(skill)} is placed in ${names[tool]} on its own; ${plugin} isn’t installed there.` : `${plugin} isn’t installed in ${names[tool]}.`;
     return actionBox('install', placed ? 'some' : 'unticked', `${lead} ${installTitle}`, ...installLabel(facts));
   }
-  if (!proven && facts.entry && mismatchesCanonical(skill, item, plugin, marketName, facts.entry)) return undefined;
   if (typeof facts.box === 'object' && facts.box.ticked && !facts.box.off && !facts.dropped) {
     if (facts.selective) {
       const whole = placeWhole(facts);
@@ -4683,16 +4617,6 @@ function libraryWhole(skill: ItemRow, tool: Tool, t?: Table, inFiles = false): {
   const control = lineControl(facts);
   if (control.control === 'none') return dash(asSentences(control.sentence, control.title));
   return control.control === 'button' ? actionBox('place', 'unticked', `${names[tool]} takes no plugins. ${control.title}`, PUT_ALL) : undefined;
-}
-/** Proven marketplace-qualified plugin target for an ordinary library row linked to a plugin; undefined for personal or ambiguous items. */
-function itemPluginTarget(skill: ItemRow, item: LibraryItem | undefined): PluginTarget | undefined {
-  const link = skill.fromSource?.link ?? '', plugin = pluginOf(link), marketName = pluginMarketOf(link);
-  if (!plugin || !marketName) return undefined;
-  const proven = item ? canonicalPluginSource(skill, item, plugin, marketName) : null;
-  if (proven) return { plugin, marketName, source: proven };
-  const listed = (market.view?.marketplaces ?? []).filter(entry => entry.name === marketName && entry.plugins.some(each => each.name === plugin));
-  if (listed.length === 1 && (!item || !mismatchesCanonical(skill, item, plugin, marketName, listed[0]!))) return { plugin, marketName, source: listed[0]!.source };
-  return listed.length ? undefined : { plugin, marketName };
 }
 
 /**
@@ -4706,22 +4630,24 @@ function detailToolLine(t: Table, skill: ItemRow, tool: Tool, inFiles = false, h
   parts: DetailPart[]; item: HTMLElement | null; whole?: HTMLElement | null; result: HTMLElement | null; question?: HTMLElement | null;
   plugin?: string; loadedWhole?: boolean; switching?: boolean; wholeSwitch?: boolean; aloneSwitch?: boolean; takeApartSwitch?: boolean; switchNote?: string; claudeNote?: string; reachNote?: string; ownNote?: string; viaFrom?: HarnessId;
 } {
-  const plugged = rowPluginFacts(skill, tool), through = plugged?.through;
+  const item = inLibrary(itemOf(skill)), resolved = resolveLibraryPluginLine(state.home, market.view, skill, item, tool);
+  if (resolved.needsRead) wantView(state.home?.readId);
+  const through = resolved.kind === 'plugin-line' ? resolved.facts.through : undefined;
   const reload = state.outcome && outcomeShown(state.outcome, useTableShown()) && !bandShowsReloads()
     ? rowReload(state.outcome.reloads, toItemKind(skill.kind), through ? itemKey(through.name) : skill.key, tool as HarnessId, through ? `${through.install.plugin}@${through.install.marketName}` : undefined, toolWays()) : '';
-  if (plugged) return pluginLine(skill, plugged, reload, t, inFiles, hasItemsOnly);
-  const lib = libraryPages[skill.kind], own = skill.ownPart?.[tool], item = inLibrary(itemOf(skill)), throughHere = throughPluginHere(skill, tool);
+  if (resolved.kind === 'plugin-line') return pluginLine(skill, resolved.facts, reload, t, inFiles, hasItemsOnly);
+  const lib = libraryPages[skill.kind], own = skill.ownPart?.[tool], throughHere = throughPluginHere(skill, tool);
   const canClear = !throughHere && !!skill.switchedOff?.includes(tool) && (skill.kind !== 'mcp' || (tool === 'copilot-cli' && !!copilotClearName(skill)));
   const quiet = lib.say.quietState(skill, item, tool, names[tool], own, canClear, !throughHere);
   const parts = lib.say.detailLine(skill, item, tool, names[tool], own, canClear, !throughHere);
   const ownNote = own?.length && !parts.some(part => part.card) && quiet?.kind !== 'switched-off' ? lib.words.own(own, names[tool]) || undefined : undefined;
   // The plugin's box beside its switch (libraryWhole), in the Library and on a tool's tab alike.
-  const whole = libraryWhole(skill, tool, t, inFiles);
+  const whole = resolved.kind === 'whole-native' || resolved.kind === 'whole-items' ? libraryWhole(skill, item!, tool, resolved, t, inFiles) : undefined;
   if (whole?.busy) parts.push({ text: whole.busy });
   if (reload) parts.push({ text: reload });
   return {
     parts, item: throughHere ? null : libraryHarnessSwitch(t, lib, skill, tool, quiet), whole: whole?.box,
-    result: resultLine(skill, tool, whole?.target ?? itemPluginTarget(skill, item), shownRow(t, skill, inFiles), t, inFiles), ownNote,
+    result: resultLine(skill, tool, whole?.target ?? resolved.target, shownRow(t, skill, inFiles), t, inFiles), ownNote,
     aloneSwitch: drawsLibrarySwitch(skill, item, tool, !throughHere),
     viaFrom: quiet?.kind === 'via' ? quiet.from : undefined,
   };

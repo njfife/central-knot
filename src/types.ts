@@ -1376,6 +1376,8 @@ export interface PassResult {
   stopped?: string; results: DestinationResult[]; writes: number; reloads: ReloadChange[]; made?: string[]; notices?: SyncNotice[];
   /** True when any give-back copy write was refused or left unresolved in this pass (everything.ts). */
   giveBackFailed?: true;
+  /** Emitted per-tool own-part hashes proven directly from what Central Knot wrote in this pass (never post-write disk reads). */
+  writtenOwn?: Record<string, Partial<Record<HarnessId, string>>>;
   /** A deletion is inside its settle window: look again shortly. */
   settling?: boolean;
   /** It left the home as it read it (no result, no setting followed, its record as opened; History may gain an earlier Delete's entry): librarypass.ts runPass. */

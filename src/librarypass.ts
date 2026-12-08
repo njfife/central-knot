@@ -245,7 +245,7 @@ export interface Kind<Content, Entry extends Seen, D extends Disk<Entry> = Disk<
    * keepOwn before anything there is removed (MCP servers).
    */
   write(context: ShareContext, item: LibraryItem, harness: HarnessId, here: Entry | undefined, content: Content)
-    : Promise<{ stopped: string } | { said: string } | undefined>;
+    : Promise<{ stopped: string } | { said?: string; writtenOwn?: string } | undefined>;
   /**
    * Why a harness won't load this content, asked by writeCopy of the current version just before it writes it there (Disk.refuses
    * answered for the version the look read; an edit this same pass took in may be one the harness won't load). Not asked by
@@ -735,6 +735,8 @@ interface Pass extends AnyLook {
   giveBackFailed?: true;
   /** What a kind's `follow` changed with each item's copies, by key: added to the entries and notices of it (syncItem). */
   followed: Map<string, string[]>;
+  /** Emitted per-tool own-part hashes captured directly from Kind.write in this pass, by item key. */
+  writtenOwn: Map<string, Partial<Record<HarnessId, string>>>;
 }
 /** What a kind's `follow` did to a harness's own settings: what it changed there, in words; `off`: they keep the copy just put in out. */
 export interface Followed { changed?: string; off?: true }
@@ -808,7 +810,7 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const store = (item: LibraryItem, hash: string, content: unknown) => kind.store(context, item, hash, content as C);
   const within = options.writeIn ? [options.writeIn, ...(options.readersToo ? look.disk.folderReaders?.(options.writeIn) ?? [] : [])] : undefined;
   const pass: Pass = { ...look, shelf: { store, save: () => saveIfChanged(pass) }, saved, within, writeIn: options.writeIn, asked: new Map(), giveBack: new Map(), told: !!options.told,
-    takenIn: [], sourced: new Map(), results: [], unread: options.background ? [] : undefined, notices: [], writes: 0, made: [], followed: new Map() };
+    takenIn: [], sourced: new Map(), results: [], unread: options.background ? [] : undefined, notices: [], writes: 0, made: [], followed: new Map(), writtenOwn: new Map() };
   await deletionsTold(pass);
   await letGo(pass, pass.recorded);
   for (const [key, brought] of options.pulled ?? []) await pull(pass, key, brought);
@@ -837,6 +839,7 @@ export async function runPass<C, E extends Seen, D extends Disk<E>>(
   const untouched = !pass.results.length && !pass.followed.size && pass.saved === saved;
   const done: PassResult = { results: pass.results, writes: pass.writes, reloads: destinationReloads(pass.results, kind.kind), notices: pass.notices, settling: settle.settling, made: pass.made,
     ...(pass.giveBackFailed ? { giveBackFailed: true as const } : {}),
+    ...(pass.writtenOwn.size ? { writtenOwn: Object.fromEntries(pass.writtenOwn) } : {}),
     ...(options.background ? { found: foundNow(pass), unread: pass.unread } : {}),
     ...(options.source ? { sourced: [...pass.sourced.values()] } : {}), ...(untouched ? { untouched: true as const } : {}) };
   if (untouched && asRead) context.kept?.set(kind.kind, { managed, disk: Object.assign(look.disk, { unseen: asRead }) });
@@ -1029,12 +1032,17 @@ async function writeCopy(pass: Pass, item: LibraryItem, tool: HarnessId, here: S
   if (wont) return stopped(wont);
   const wrote = await pass.kind.write(pass.context, item, tool, here, content);
   if (wrote && 'stopped' in wrote) return stopped(wrote.stopped);
+  if (wrote?.writtenOwn) {
+    const map = pass.writtenOwn.get(item.key) ?? {};
+    map[tool] = wrote.writtenOwn;
+    pass.writtenOwn.set(item.key, map);
+  }
   pass.writes++;
   const done = here ? {} : await follow(pass, item, tool, true);
   const switchedOff = !!done.off || !!pass.disk.switchedOff?.get(item.key)?.includes(tool);
   const off = done.off ? ` ${toolName(tool)}’s own settings keep it out, so it doesn’t load it.` : '';
   const next = switchedOff ? '' : reloadStep(tool, pass.kind.kind, pass.context.ways?.[tool]).text;
-  const message = `${here ? 'Now has the current version' : 'Added'}${wrote ? `, ${wrote.said}` : ''}.${done.changed ? ` ${done.changed}` : ''}${off}${next ? ` ${next}` : ''}`;
+  const message = `${here ? 'Now has the current version' : 'Added'}${wrote?.said ? `, ${wrote.said}` : ''}.${done.changed ? ` ${done.changed}` : ''}${off}${next ? ` ${next}` : ''}`;
   pass.results.push({ item: item.name, harness: tool, outcome: 'written', replaced: here ? true : undefined, message, ...(switchedOff ? { switchedOff: true as const } : {}), ...(done.changed ? { settingsChanged: done.changed } : {}) });
   return true;
 }

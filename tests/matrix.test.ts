@@ -100,7 +100,7 @@ Object.assign(globalThis, {
 });
 // In the order the page's entry (renderer.ts) loads them: settingspage.ts first, before matrix.ts.
 await import('../src/settingspage.ts');
-const { claimWaitingOutcome, drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, rerender, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
+const { claimWaitingOutcome, closeResult, drawPage, forgetHistoryReads, keepingFocus, oweHomeRead, pinnedRows, readAgain, readHomeOnce, rerender, runSwitches, setRenderer, showPage, state, unpin } = await import('../src/app.ts');
 const { h, runAfterLayout } = await import('../src/dom.ts');
 const { backFromFiles, closeFilesList, emptyList, findInHome, flipInHarness, headerNotices, holdOrder, itemsTable, libraryTable, listResult, noticeKindsShown, openFiles, openKind, outcomeBand, reloadLines, resultInHeader, rowByKey, showRow, skillsBrowser, usedCellWords } = await import('../src/matrix.ts');
 const { offsetsNow } = await import('../src/places.ts');
@@ -2146,11 +2146,15 @@ const triagePutInCopilot = (pluginItems: HomeView['pluginItems'], readId: number
   return { ...makeFiveToolHome([fact], { triage: { ...makeItem('triage', true, [...others, 'claude-cli']), applied: { 'copilot-cli': 'h-triage' } } }, pluginItems), readId } as HomeView;
 };
 
-/** Runs a Put only handoff test with live keepingFocus + libraryTable renderer, CSS.escape, and document.querySelector wired to the drawn tree so sayResult and focus handoff match production. */
+/** Runs a Put only handoff test with live keepingFocus + libraryTable renderer, CSS.escape, rAF, getComputedStyle, and document.querySelector wired to the drawn tree so applyOutcome and focus handoff match production. */
 async function withLiveLibraryDom(body: () => Promise<void>): Promise<void> {
   const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
   const prevQuery = document.querySelector;
   (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '0px', getPropertyValue: () => '0' });
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { setImmediate(() => cb(0)); return 1; }) as typeof requestAnimationFrame;
   (document as unknown as { querySelector: (sel: string) => FakeNode | null }).querySelector = (sel: string) => (drawnTree ? drawnTree.querySelector(sel) : null);
   setRenderer(() => keepingFocus(() => {
     drawnTree = libraryTable() as unknown as FakeNode;
@@ -2163,6 +2167,9 @@ async function withLiveLibraryDom(body: () => Promise<void>): Promise<void> {
     drawnTree = undefined;
     (document as unknown as { activeElement: unknown }).activeElement = null;
     (document as unknown as { querySelector: typeof prevQuery }).querySelector = prevQuery;
+    globalThis.requestAnimationFrame = prevRaf;
+    if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+    else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
     if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
     else (globalThis as Record<string, unknown>).CSS = prevCss;
   }
@@ -12892,4 +12899,301 @@ test('Claude Code Skills tab shows OpenCode Off heading note once (singular/plur
     const mixedTab = setupTab([offA, offPlain], { 'off-a': makeItem('off-a', false), 'off-plain': makeItem('off-plain', false) });
     assert.match(textOf(findNode(findAll(mixedTab, el => el.dataset.section === 'off')[0]!, el => el.classList.contains('ov-section-reader-note'))!), /If on, OpenCode reads some of them too/);
   });
+});
+
+test('revealHandoff uses the marketplace-qualified selector exclusively and never measures another same-named marketplace’s result', async () => {
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevQuery = document.querySelector;
+  const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const origTurn = nextTurnPlugin, origRefresh = nextRefresh, origPlugins = nextPlugins;
+  const frames: (() => void)[] = [];
+  const flushFrames = () => { for (const fn of frames.splice(0)) fn(); };
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '0px', getPropertyValue: () => '0' });
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { frames.push(() => cb(0)); return frames.length; }) as typeof requestAnimationFrame;
+
+  const eastSource = '/market-east';
+  const westSource = '/market-west';
+  const sameNamedView = (): PluginsView => ({
+    home: '/tool-page-unit', tools: FIVE, clis: { 'claude-cli': true, 'copilot-cli': true }, canWrite: true, desktopOnly: {}, via: {}, versions: {}, suggested: [],
+    marketplaces: [
+      {
+        source: eastSource, name: 'team', origins: ['central-knot'], sourceLabel: 'team (east)', kind: 'folder',
+        plugins: [{ name: 'kit', description: 'East kit' }],
+        states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0' } } },
+        switches: { kit: { entry: { id: 'kit-east', source: eastSource, marketName: 'team', plugin: 'kit', on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] },
+          tools: { 'copilot-cli': { wanted: false, has: 'none', takes: true }, 'pi-cli': { wanted: false, has: 'none', takes: true } } } },
+      },
+      {
+        source: westSource, name: 'team', origins: ['central-knot'], sourceLabel: 'team (west)', kind: 'folder',
+        plugins: [{ name: 'kit', description: 'West kit' }],
+        states: { kit: { 'claude-cli': { state: 'installed', version: '1.0.0' } } },
+        switches: { kit: { entry: { id: 'kit-west', source: westSource, marketName: 'team', plugin: 'kit', on: true, except: ['copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli'] },
+          tools: { 'copilot-cli': { wanted: false, has: 'none', takes: true }, 'pi-cli': { wanted: false, has: 'none', takes: true } } } },
+      },
+    ],
+  } as unknown as PluginsView);
+
+  // Build a decoy in-sight result belonging to /market-west (same marketplace name "team", same plugin "kit", same skill "triage").
+  const westDecoy = makeElement('p');
+  westDecoy.className = 'details-tool-result';
+  westDecoy.attrs['data-result'] = 'copilot-cli:skill:triage';
+  westDecoy.attrs['data-result-plugin'] = `kit@${westSource}`;
+  westDecoy.getBoundingClientRect = () => ({ top: 140, bottom: 180, height: 40, left: 0, right: 800, width: 800 });
+
+  let injectOnlyWestDecoy = false;
+  (document as unknown as { querySelector: (sel: string) => FakeNode | null }).querySelector = (sel: string) => {
+    if (!drawnTree) return null;
+    if (injectOnlyWestDecoy && sel.startsWith('[data-result="copilot-cli:skill:triage"]')) {
+      // Simulate /market-east's inline element being absent while /market-west's same-name result is in sight in the DOM.
+      return sel.includes(`[data-result-plugin="kit@${eastSource}"]`) ? null : westDecoy;
+    }
+    return drawnTree.querySelector(sel);
+  };
+
+  const drawHost = () => {
+    const host = makeElement('div');
+    for (const band of listResult()) {
+      (band as unknown as FakeNode).parent = host;
+      host.children.push(band as unknown as FakeNode);
+    }
+    const table = libraryTable() as unknown as FakeNode;
+    table.parent = host;
+    host.children.push(table);
+    const scroller = findNode(table, el => el.classList.contains('scroll'));
+    if (scroller) {
+      scroller.scrollTop = 0;
+      scroller.getBoundingClientRect = () => ({ top: 100, bottom: 400, height: 300, left: 0, right: 800, width: 800 });
+      westDecoy.parent = scroller;
+    }
+    drawnTree = host;
+  };
+  setRenderer(() => keepingFocus(drawHost));
+
+  try {
+    const pluginItems: HomeView['pluginItems'] = [{
+      tool: 'claude-cli', plugin: 'kit', marketName: 'team', source: eastSource, version: '1.0.0', off: false, listed: true,
+      items: [{ kind: 'skill', name: 'triage', description: 'Triages.', path: 'skills/triage', keyName: 'triage' }],
+    }];
+    pluginsView = sameNamedView();
+    market.read.data = pluginsView;
+    market.read.state = 'ready';
+    nextPlugins = async () => pluginsView;
+    noClicks();
+    Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 997, outcome: undefined, busy: undefined });
+    state.home = { ...makeFiveToolHome([], {}, pluginItems), readId: 997 } as HomeView;
+    openKind('skills');
+    drawHost();
+    const openBtn = findAll(drawnTree!, el => (el.attrs.id ?? '').startsWith('open-skills-kit@'))[0]!;
+    const fromKey = openBtn.attrs.id!.slice('open-'.length);
+    openBtn.click();
+    await settled();
+
+    nextTurnPlugin = async () => ({
+      done: [{ source: eastSource, marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'install-items', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }],
+      back: [{ source: eastSource, marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', items: [] }],
+    });
+    nextRefresh = async () => triagePutInCopilot(pluginItems, 998);
+
+    const putBtn = findById(drawnTree!, `line-${fromKey}-copilot-cli`)!;
+    putBtn.focus();
+    press(putBtn);
+    await settled();
+
+    injectOnlyWestDecoy = true;
+    flushFrames();
+    await settled();
+
+    assert.ok(findById(drawnTree!, 'outcome-undo'), 'when /market-east’s qualified result is absent, revealHandoff must NOT measure /market-west’s decoy and must fall back to the header');
+  } finally {
+    setRenderer(() => {});
+    globalThis.requestAnimationFrame = prevRaf;
+    nextTurnPlugin = origTurn; nextRefresh = origRefresh; nextPlugins = origPlugins;
+    pluginsView = null;
+    drawnTree = undefined;
+    (document as unknown as { querySelector: typeof prevQuery }).querySelector = prevQuery;
+    if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+    else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+    retire('kit');
+  }
+});
+
+test('settlePendingOpen verifies result liveness before changing open row or claiming focus, and preserves deliberate focus move during Find wait', async () => {
+  await withLiveLibraryDom(async () => {
+    const origSearch = nextSearch, origTurn = nextTurnPlugin, origRefresh = nextRefresh, origPlugins = nextPlugins;
+    const from = 'skills-kit@team/triage';
+    try {
+      nextPlugins = undefined;
+      // 1. User dismisses temporary header fallback while Find is still reading -> late Find reply sees dead result and does NOT open canonical row or steal focus!
+      let searchReadId = 1001;
+      let searchRows = [{ id: from }];
+      nextSearch = async () => ({ ready: true, home: '/tool-page-unit', readId: searchReadId, rows: searchRows });
+      let pluginItems = kitOnlyInClaude(1001);
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 1001, outcome: undefined, busy: undefined });
+      openKind('skills');
+      const findEl = findById(libraryTable() as unknown as FakeNode, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+      findEl.value = 'triage';
+      findEl.oninput?.({ target: findEl });
+      await settled();
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await settled();
+      const putBtn = findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`)!;
+      putBtn.focus();
+      nextTurnPlugin = async () => ({
+        done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }],
+        back: [{ source: '/market', marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'remove' }],
+      });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, 1002);
+      press(putBtn);
+      await settled();
+      assert.ok(state.outcome?.text.includes('triage: put in Copilot CLI.'), 'temporary header fallback active while Find is stale');
+
+      // Dismiss the header result and focus #find BEFORE refreshed search lands.
+      closeResult();
+      findById(drawnTree!, 'find')!.focus();
+      searchReadId = 1002;
+      searchRows = [{ id: 'skills-triage' }];
+      searchPublished?.();
+      await settled();
+      const afterDead = libraryTable() as unknown as FakeNode;
+      assert.equal(findAll(afterDead, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'false', 'dismissed header result prevents late Find handoff from opening canonical row');
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'find', 'dismissed header result preserves focus on #find');
+
+      // 2. Deliberate focus move to #find while live deferred Find handoff waits -> row still opens inline, but focus stays on #find!
+      retire('kit');
+      searchReadId = 1003;
+      searchRows = [{ id: from }];
+      pluginItems = kitOnlyInClaude(1003);
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: 1003, outcome: undefined, busy: undefined });
+      openKind('skills');
+      const find2 = findById(libraryTable() as unknown as FakeNode, 'find')! as FakeNode & { value: string; oninput?: (e: unknown) => void };
+      find2.value = 'triage';
+      find2.oninput?.({ target: find2 });
+      await settled();
+      findById(libraryTable() as unknown as FakeNode, `open-${from}`)!.click();
+      await settled();
+      const putBtn2 = findById(libraryTable() as unknown as FakeNode, `line-${from}-copilot-cli`)!;
+      putBtn2.focus();
+      nextRefresh = async () => triagePutInCopilot(pluginItems, 1004);
+      press(putBtn2);
+      await settled();
+      // User deliberately moves focus to #find while waiting for refreshed search reply.
+      findById(drawnTree!, 'find')!.focus();
+      searchReadId = 1004;
+      searchRows = [{ id: 'skills-triage' }];
+      searchPublished?.();
+      await settled();
+      const afterMoved = libraryTable() as unknown as FakeNode;
+      assert.equal(findAll(afterMoved, el => el.attrs['data-key'] === 'skills-triage')[0]?.attrs['aria-expanded'], 'true', 'live deferred handoff opens canonical row');
+      assert.equal(state.outcome, undefined, 'live deferred handoff clears temporary header');
+      assert.equal((document.activeElement as unknown as FakeNode)?.attrs.id, 'find', 'deliberate focus move to #find during Find wait is never stolen');
+    } finally {
+      nextSearch = origSearch; nextTurnPlugin = origTurn; nextRefresh = origRefresh; nextPlugins = origPlugins;
+      const input = findById(libraryTable() as unknown as FakeNode, 'find') as (FakeNode & { value: string; oninput?: (e: unknown) => void }) | undefined;
+      if (input) { input.value = ''; input.oninput?.({ target: input }); }
+      pluginsView = null;
+      retire('kit');
+    }
+  });
+});
+
+test('defaultHeaderUndoTarget focuses rendered inline line-undo (partial retry) or line-close (completed) when a header Undo finishes inline', async () => {
+  const prevCss = (globalThis as Record<string, unknown>).CSS;
+  const prevStyle = (globalThis as Record<string, unknown>).getComputedStyle;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevQuery = document.querySelector;
+  const origTurn = nextTurnPlugin, origUndo = nextUndoPluginTurn, origRefresh = nextRefresh, origPlugins = nextPlugins;
+  (globalThis as Record<string, unknown>).CSS = { escape: (value: string) => value };
+  (globalThis as Record<string, unknown>).getComputedStyle = () => ({ scrollMarginTop: '0px', getPropertyValue: () => '0' });
+  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) => { setImmediate(() => cb(0)); return 1; }) as typeof requestAnimationFrame;
+  (document as unknown as { querySelector: (sel: string) => FakeNode | null }).querySelector = (sel: string) => (drawnTree ? drawnTree.querySelector(sel) : null);
+
+  let inlineVisible = false;
+  const drawHost = () => {
+    const host = makeElement('div');
+    for (const band of listResult()) {
+      (band as unknown as FakeNode).parent = host;
+      host.children.push(band as unknown as FakeNode);
+    }
+    const table = libraryTable() as unknown as FakeNode;
+    table.parent = host;
+    host.children.push(table);
+    const scroller = findNode(table, el => el.classList.contains('scroll'));
+    if (scroller) scroller.getBoundingClientRect = () => ({ top: 100, bottom: 300, height: 200, left: 0, right: 800, width: 800 });
+    const res = findNode(table, el => !!el.attrs['data-result']);
+    if (res) res.getBoundingClientRect = () => (inlineVisible
+      ? { top: 140, bottom: 180, height: 40, left: 0, right: 800, width: 800 }
+      : { top: 650, bottom: 950, height: 300, left: 0, right: 800, width: 800 });
+    drawnTree = host;
+    if (document.activeElement && document.activeElement !== document.body && !drawnTree.contains(document.activeElement)) {
+      (document as unknown as { activeElement: unknown }).activeElement = document.body;
+    }
+  };
+  setRenderer(() => keepingFocus(drawHost));
+
+  try {
+    nextPlugins = undefined;
+    const runHeaderUndo = async (partial: boolean, readId: number) => {
+      inlineVisible = false;
+      const pluginItems = kitOnlyInClaude(readId);
+      noClicks();
+      Object.assign(state, { page: 'library', libraryKind: 'skills', libraryView: 'list', visit: readId, outcome: undefined, busy: undefined });
+      openKind('skills');
+      drawHost();
+      const from = 'skills-kit@team/triage';
+      findById(drawnTree!, `open-${from}`)!.click();
+      await settled();
+      nextTurnPlugin = async () => ({
+        done: [{ tool: 'copilot-cli', plugin: 'kit', report: { tool: 'copilot-cli', outcome: 'placed', changed: true, message: 'Put triage.', runs: [] } }],
+        back: [{ source: '/market', marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', items: [] }],
+      });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, readId + 1);
+      const putBtn = findById(drawnTree!, `line-${from}-copilot-cli`)!;
+      putBtn.focus();
+      press(putBtn);
+      await settled();
+      const headerUndo = findById(drawnTree!, 'outcome-undo')!;
+      assert.ok(headerUndo, 'initial Put only fell back to header Undo while line was off-screen');
+
+      // Now bring the open row's result back into sight, focus header #outcome-undo, and trigger Undo from keyboard.
+      inlineVisible = true;
+      headerUndo.focus();
+      nextUndoPluginTurn = async () => ({
+        done: [{
+          source: '/market', marketName: 'team', plugin: 'kit', tool: 'copilot-cli', action: 'items-back', alone: true, tools: ['copilot-cli'], writeIn: 'copilot-cli', items: [],
+          report: partial
+            ? { tool: 'copilot-cli', outcome: 'failed', changed: false, message: 'Retry needed.', runs: [] }
+            : { tool: 'copilot-cli', outcome: 'uninstalled', changed: true, message: 'Removed.', runs: [] },
+        }],
+      });
+      nextRefresh = async () => triagePutInCopilot(pluginItems, readId + 2);
+      press(headerUndo);
+      await settled();
+      return (document.activeElement as FakeNode | null)?.attrs.id ?? null;
+    };
+
+    assert.equal(await runHeaderUndo(true, 1010), 'line-undo-skills-triage-copilot-cli',
+      'header Undo finishing inline with partial retry focuses rendered #line-undo-... rather than #find');
+    retire('kit');
+    assert.equal(await runHeaderUndo(false, 1020), 'line-close-skills-triage-copilot-cli',
+      'header Undo finishing inline cleanly focuses rendered #line-close-... rather than #find');
+  } finally {
+    setRenderer(() => {});
+    drawnTree = undefined;
+    (document as unknown as { activeElement: unknown }).activeElement = null;
+    (document as unknown as { querySelector: typeof prevQuery }).querySelector = prevQuery;
+    globalThis.requestAnimationFrame = prevRaf;
+    if (prevStyle === undefined) delete (globalThis as Record<string, unknown>).getComputedStyle;
+    else (globalThis as Record<string, unknown>).getComputedStyle = prevStyle;
+    if (prevCss === undefined) delete (globalThis as Record<string, unknown>).CSS;
+    else (globalThis as Record<string, unknown>).CSS = prevCss;
+    nextTurnPlugin = origTurn; nextUndoPluginTurn = origUndo; nextRefresh = origRefresh; nextPlugins = origPlugins;
+    pluginsView = null;
+    retire('kit');
+  }
 });

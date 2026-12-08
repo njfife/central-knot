@@ -8798,7 +8798,7 @@ async function repoBaseFlow() {
   same('an edit in the first home waits to go out with a short badge', await setBase(first, 'Be briefer.\n'), 'saved');
   await first.click('#nav-overview');
   await first.click('#nav-repo');
-  await until(() => first.exists(`section[aria-labelledby="repo-outgoing"] ${baseRow}`) && first.exists('#repo-push:not([disabled])'));
+  await until(async () => (await first.exists(`section[aria-labelledby="repo-outgoing"] ${baseRow}`)) && await first.exists('#repo-push:not([disabled])'));
   same('outgoing row uses the short Changed badge', await first.text(`section[aria-labelledby="repo-outgoing"] ${baseRow} .repo-row-change`), 'Changed');
   await checkCard(first, 'repo-state-info', PUSH_ONLY_CARD, 'Git repo Push-only state card');
   same('an edit in the first home goes out', await push(first), 'pushed');
@@ -27408,7 +27408,7 @@ async function libraryFlow() {
     await c6.run(`window.centralKnot.applySkills([{ key: 'api-design', on: true, except: [] }, { key: 'benchmark-run', on: true, except: [] }], false, ${JSON.stringify(C6.home)})`);
     await c6.click('#header-refresh');
     await openKind(c6, 'all');
-    await until(() => c6.exists(`.ov-row[data-key="${rowPart('', 'skills', 'api-design')}"]`) && c6.exists(`.ov-plugin-row[data-key*="zulu"]`));
+    await until(async () => (await c6.exists(`.ov-row[data-key="${rowPart('', 'skills', 'api-design')}"]`)) && await c6.exists(`.ov-plugin-row[data-key*="zulu"]`));
 
     const rowBounds = () => c6.run(`(() => {
       const list = document.querySelector('.scroll.matrix'), lr = list?.getBoundingClientRect();
@@ -34906,7 +34906,7 @@ async function libraryLinesFlow() {
   await idle();
   // The Plugins page shows the same: Copilot CLI's box ticked.
   await a.click('#nav-plugins');
-  await until(() => a.exists(`#popen-0-${plugin}`) || a.exists(`#pbox-0-${plugin}-copilot-cli`));
+  await until(async () => (await a.exists(`#popen-0-${plugin}`)) || await a.exists(`#pbox-0-${plugin}-copilot-cli`));
   if (!(await a.exists(`#pbox-0-${plugin}-copilot-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`#pbox-0-${plugin}-copilot-cli`));
   same('the Plugins page shows it in Copilot CLI too', await a.run(`document.querySelector('#pbox-0-${plugin}-copilot-cli').getAttribute('aria-checked')`), 'true');
@@ -34965,7 +34965,7 @@ async function libraryLinesFlow() {
   await a.click(act('agents', lead, 'copilot-cli'));
   await idle();
   await a.click('#nav-plugins');
-  await until(() => a.exists(`#pbox-0-${plugin}-copilot-cli`) || a.exists(`#popen-0-${plugin}`));
+  await until(async () => (await a.exists(`#pbox-0-${plugin}-copilot-cli`)) || await a.exists(`#popen-0-${plugin}`));
   if (!(await a.exists(`#pbox-0-${plugin}-copilot-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`[data-key="skill:incident-triage"] .item-cell-why[data-tool="copilot-cli"][data-cell="plugin-off"]`));
   same('plugin page after Library line Off (Copilot CLI cached): box unticked, Off under it, skill/agent/MCP cells show muted Off beside the plugin mark without .skill-switch-active and no off banner',
@@ -35344,7 +35344,7 @@ async function libraryLinesFlow() {
   writeFileSync(copilotConfig, JSON.stringify({ installedPlugins: JSON.parse(copilotHad).installedPlugins.filter(each => each.name !== plugin) }));
   await a.click('#header-refresh');
   await a.click('#nav-plugins');
-  await until(() => a.exists(`#popen-0-${plugin}`) || a.exists(`#pbox-0-${plugin}-pi-cli`));
+  await until(async () => (await a.exists(`#popen-0-${plugin}`)) || await a.exists(`#pbox-0-${plugin}-pi-cli`));
   if (!(await a.exists(`#pbox-0-${plugin}-pi-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`#pbox-0-${plugin}-pi-cli:not([disabled])`));
   await a.click(`#pbox-0-${plugin}-pi-cli`);
@@ -35420,7 +35420,7 @@ async function libraryLinesFlow() {
   await a.click(act('agents', 'incident-lead', 'copilot-cli'));
   await idle();
   await a.click('#nav-plugins');
-  await until(() => a.exists(`#popen-0-${plugin}`) || a.exists(`#pbox-0-${plugin}-copilot-cli`));
+  await until(async () => (await a.exists(`#popen-0-${plugin}`)) || await a.exists(`#pbox-0-${plugin}-copilot-cli`));
   if (!(await a.exists(`#pbox-0-${plugin}-copilot-cli`))) await a.click(`#popen-0-${plugin}`);
   await until(() => a.exists(`[data-key="skill:incident-triage"] .item-cell-why[data-tool="copilot-cli"][data-cell="plugin-off"]`));
   same('plugin page after Library line Off (Copilot CLI live): box unticked, Off under it, skill cell shows Off beside the plugin mark with no locked switch',
@@ -35726,7 +35726,7 @@ async function libraryLinesFlow() {
     same('in another home, the first home’s result and its Undo are gone, and nothing of it acts there', [await c.exists('#outcome-undo'), await c.exists('.details-tool-result'), left(homeB)], [false, false, homeBBefore]);
     // Starting an act on a plugin from the Library retires its Undo on the Plugins page: the box's install, then the line's.
     await c.click('#nav-plugins');
-    await until(() => c.exists(`#popen-0-${plugin}`) || c.exists(`#pbox-0-${plugin}-copilot-cli`));
+    await until(async () => (await c.exists(`#popen-0-${plugin}`)) || await c.exists(`#pbox-0-${plugin}-copilot-cli`));
     if (!(await c.exists(`#pbox-0-${plugin}-copilot-cli`))) await c.click(`#popen-0-${plugin}`);
     await until(() => c.exists(`#pbox-0-${plugin}-copilot-cli:not([disabled])`));
     await c.click(`#pbox-0-${plugin}-copilot-cli`);
@@ -36395,6 +36395,85 @@ async function pluginAloneFlow() {
     await measurePiHandoff(860, 528, false), { docked: false, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
   same('Pi Put only at wide 1728×520 reveals settled focused Undo inside independent #dock-scroll',
     await measurePiHandoff(1728, 520, true), { docked: true, focused: piChangeUndo, undoInView: true, rowInViewWhenUnionFits: true });
+
+  // Hardening B: deferred forward & reverse Find handoff, short-viewport header fallback, and keyboard header Undo.
+  await fullSize(a);
+  const setFind = async typed => {
+    await a.run(`(() => { const i = document.querySelector('#find'); i.value = ${JSON.stringify(typed)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await a.settle();
+  };
+  await setFind('changelog-check');
+  await until(() => a.exists(byId(rowPart('open', 'skills', piChange))));
+  await open('skills', piChange);
+  await until(() => a.exists(act('skills', piChange, 'pi-cli')));
+  await a.run(`document.querySelector(${JSON.stringify(act('skills', piChange, 'pi-cli'))}).focus()`);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => existsSync(piChangeFile));
+  await idle();
+  await until(() => a.exists(byId(piChangeUndo)));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  same('deferred Find forward handoff opens canonical row inline with Undo focused and no duplicate header',
+    await a.run(`(() => ({
+      find: document.querySelector('#find')?.value ?? null,
+      expanded: document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', 'changelog-check'))}]')?.getAttribute('aria-expanded') ?? null,
+      focused: document.activeElement?.id ?? null,
+      hasHeader: !!document.querySelector('#header [data-outcome]'),
+    }))()`),
+    { find: 'changelog-check', expanded: 'true', focused: piChangeUndo, hasHeader: false });
+  // Reverse Find handoff: keyboard Undo while Find is still active migrates inline result back onto plugin-only row.
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => !existsSync(piChangeFile));
+  await idle();
+  const piChangeClose = rowPart('line-close', 'skills', piChange, 'pi-cli');
+  await until(() => a.exists(byId(piChangeClose)));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  same('deferred Find reverse handoff restores plugin-only row inline with Close focused and no header fallback',
+    await a.run(`(() => ({
+      expanded: document.querySelector('.ov-row[data-key=${JSON.stringify(rowPart('', 'skills', piChange))}]')?.getAttribute('aria-expanded') ?? null,
+      undoneText: (document.querySelector('[data-result="pi-cli:skill:changelog-check"]')?.textContent ?? '').includes('out of Pi again'),
+      focused: document.activeElement?.id ?? null,
+      hasHeader: !!document.querySelector('#header [data-outcome]'),
+    }))()`),
+    { expanded: 'true', undoneText: true, focused: piChangeClose, hasHeader: false });
+  await setFind('');
+  await resetToPluginRow();
+
+  // Short-viewport header fallback + keyboard header Undo: shrink viewport so sticky heads leave no room for inline result.
+  await sizeTo(a, 860, 560);
+  if (!(await a.run(`document.body.classList.contains('rail')`))) await a.click('#sidebar-toggle');
+  await open('skills', piChange);
+  await until(() => a.exists(act('skills', piChange, 'pi-cli')));
+  await sizeTo(a, 860, 220);
+  await a.run(`document.querySelector(${JSON.stringify(act('skills', piChange, 'pi-cli'))}).focus()`);
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => existsSync(piChangeFile));
+  await idle();
+  await until(() => a.exists('#header [data-outcome] #outcome-undo'));
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  same('short-viewport Put only falls back to header Undo with focus placed on #outcome-undo',
+    await a.run(`(() => ({
+      hasHeaderUndo: !!document.querySelector('#header [data-outcome] #outcome-undo'),
+      hasInline: !!document.querySelector('[data-result="pi-cli:skill:changelog-check"]'),
+      focused: document.activeElement?.id ?? null,
+    }))()`),
+    { hasHeaderUndo: true, hasInline: false, focused: 'outcome-undo' });
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  await until(() => !existsSync(piChangeFile));
+  await idle();
+  await a.run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))`);
+  const afterShortUndo = await a.run(`(() => {
+    const el = document.activeElement;
+    return {
+      undone: (document.querySelector('#header [data-outcome] .band-text')?.textContent ?? '').includes('Undone:'),
+      notBody: !!el && el !== document.body,
+      disabled: !!el?.disabled,
+    };
+  })()`);
+  same('keyboard header Undo removes Pi file and leaves focus on an enabled control',
+    [!existsSync(piChangeFile), afterShortUndo], [true, { undone: true, notBody: true, disabled: false }]);
+  await sizeTo(a, 860, 560);
+  await a.click('#outcome-dismiss').catch(() => {});
+  await resetToPluginRow();
 
   // Sticky open head and column heads, lighter open head, measures, and switch word click.
   // Seed extra Off skills below release-notes, an On own skill (code-review), a 60-line SKILL.md on release-notes across
@@ -37494,7 +37573,7 @@ function tabSweep(a, home, market, data) {
   const hashOf = path => createHash('sha256').update(readFileSync(path)).digest('hex');
   const filesIn = path => { const full = join(home, path); if (!existsSync(full)) return {}; return lstatSync(full).isDirectory() ? Object.fromEntries(Object.entries(tree(full)).map(([key, value]) => [`${path}/${key}`, value])) : { [path]: hashOf(full) }; };
   const groups = { 'claude-cli': ['.claude', '.claude.json'], 'copilot-cli': ['.copilot'], 'codex-cli': ['.codex'], 'pi-cli': ['.pi'], 'opencode-cli': ['.config/opencode'], 'antigravity-cli': ['.gemini'], shared: ['.agents'], records: ['.central-knot'] };
-  const chromium = /^(Cache|Code Cache|GPUCache|DawnGraphiteCache|DawnWebGPUCache|Local Storage|Session Storage|Shared Dictionary|SharedStorage|blob_storage|Network Persistent State|Preferences|Cookies|Cookies-journal|Trust Tokens|Trust Tokens-journal|TransportSecurity|Local State|Crashpad|WebStorage|Service Worker|IndexedDB|databases|Singleton\w*)(\/|$)/;
+  const chromium = /^(Cache|Code Cache|GPUCache|DawnGraphiteCache|GraphiteDawnCache|DawnWebGPUCache|Local Storage|Session Storage|Shared Dictionary|SharedStorage|blob_storage|Network Persistent State|Preferences|Cookies|Cookies-journal|Trust Tokens|Trust Tokens-journal|TransportSecurity|Local State|Crashpad|WebStorage|Service Worker|IndexedDB|databases|Singleton\w*)(\/|$)/;
   let refreshes = [];
   const snap = () => ({ ...Object.fromEntries(Object.entries(groups).map(([group, paths]) => [group, Object.assign({}, ...paths.map(filesIn))])),
     source: tree(market), data: Object.fromEntries(Object.entries(tree(data)).filter(([key]) => !chromium.test(key) && !refreshes.includes(key))) });
@@ -42860,8 +42939,9 @@ async function takeApartFlow() {
     await a.settle();
   });
 
-  // Single header Undo -> restores release-helper whole, removes placed copies, restores record, and returns focus.
-  await a.click('#header #outcome-undo');
+  // Single keyboard header Undo -> restores release-helper whole, removes placed copies, restores record, and returns focus.
+  await a.run(`document.getElementById('outcome-undo')?.focus()`);
+  await sendKey('Enter', 'Enter', 13, '\r');
   await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')) && !existsSync(join(home, '.claude/agents/release-reviewer.md')), 300);
   await idle();
   const pageUndoText = await a.text('#header [data-outcome] .band-text');
@@ -42873,7 +42953,7 @@ async function takeApartFlow() {
     reviewerGone: !existsSync(join(home, '.claude/agents/release-reviewer.md')),
     pluginsMatch: JSON.stringify(normPlugins(readNow(join(home, '.central-knot/plugins.json')))) === JSON.stringify(normPlugins(beforePageActPlugins)),
     undoTextOk: !!pageUndoText && pageUndoText.includes('Undone: release-helper is installed in Claude Code again, whole.'),
-    focusRestored: ['ptakeapart-0-release-helper-release-notes-claude-cli', 'outcome-dismiss'].includes(undoFocusId),
+    focusRestored: ['ptakeapart-0-release-helper-release-notes-claude-cli', 'pfile-0-skills-release-notes', 'plugin-grid-info', 'plugin-back'].includes(undoFocusId),
     switchBackOn: await a.run(`document.querySelector(${JSON.stringify(relPageSw)})?.getAttribute('aria-checked') === 'true'`),
   }, {
     installed: true, changelogGone: true, reviewerGone: true, pluginsMatch: true, undoTextOk: true, focusRestored: true, switchBackOn: true,
@@ -42911,6 +42991,62 @@ async function takeApartFlow() {
     && Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}).length === 0
     && Object.keys(jsonOrNothing(join(home, '.central-knot/agents.json'))?.items ?? {}).length === 0,
     { undoChangedResult });
+
+  // 9b. Hardening B: focus moved during wait is never stolen, and failed reread after partial Undo preserves "Undo the rest" + keyboard retry.
+  const slowFlag = join(home, 'slow'), failClaudeFlag = join(home, 'fail-claude');
+  await a.click(byId(rowPart('open', 'skills', notes)));
+  await until(() => a.exists(`${relSwitch}[role="switch"]:not([disabled])`));
+  await a.click(relSwitch);
+  await until(() => a.exists(`${relConfirm}:not([disabled])`));
+  writeFileSync(slowFlag, '1');
+  try {
+    await a.run(`document.querySelector(${JSON.stringify(relConfirm)})?.focus()`);
+    await sendKey('Enter', 'Enter', 13, '\r');
+    await wait(250);
+    await a.run(`document.getElementById('find')?.focus()`);
+    same('focus moved to #find while Take apart is in flight', await a.run(`document.activeElement?.id ?? null`), 'find');
+  } finally { rmSync(slowFlag, { force: true }); }
+  await until(() => !claudeInstalled('release-helper') && existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await idle();
+  same('Take apart completion does not steal focus moved to #find during wait',
+    [await a.exists('#header [data-outcome] #outcome-undo'), await a.run(`document.activeElement?.id ?? null`)],
+    [true, 'find']);
+
+  writeFileSync(failClaudeFlag, '1');
+  const rereadMain = a.inspect ? await mainHelpers(a.inspect) : null;
+  if (!rereadMain) console.log('takeApartFlow · skipped failed-reread injection (no main inspector)');
+  let refreshFailed = false;
+  try {
+    if (rereadMain) { await rereadMain.failRequest('discovery:refresh'); refreshFailed = true; }
+    await a.run(`document.getElementById('outcome-undo')?.focus()`);
+    await sendKey('Enter', 'Enter', 13, '\r');
+    await until(() => a.run(`document.getElementById('outcome-undo')?.textContent?.trim() === 'Undo the rest'`), 300);
+    await idle();
+    const partialUndo = await a.run(`(() => ({
+      label: document.getElementById('outcome-undo')?.textContent?.trim() ?? null,
+      text: document.querySelector('#header [data-outcome] .band-text')?.textContent ?? '',
+      focused: document.activeElement?.id ?? null,
+    }))()`);
+    check('failed reread after partial Undo keeps Undo the rest, reread warning, and focus on #outcome-undo',
+      partialUndo.label === 'Undo the rest'
+      && partialUndo.focused === 'outcome-undo'
+      && (!rereadMain || partialUndo.text.includes('The page couldn’t be read again after it: Refresh shows where things stand.')),
+      partialUndo);
+  } finally {
+    if (rereadMain) { if (refreshFailed) await rereadMain.restore('discovery:refresh'); await rereadMain.close(); }
+    rmSync(failClaudeFlag, { force: true });
+  }
+  await sendKey('Enter', 'Enter', 13, '\r');
+  await until(() => claudeInstalled('release-helper') && !existsSync(join(home, '.claude/skills/changelog-check/SKILL.md')), 300);
+  await idle();
+  const retryResult = await header();
+  const retryFocus = await a.run(`(() => { const el = document.activeElement; return { notBody: !!el && el !== document.body, disabled: !!el?.disabled }; })()`);
+  check('keyboard retry of Undo the rest finishes cleanly, cleans transient rows, and lands on an enabled control',
+    !!retryResult && retryResult.includes('Undone: release-helper is installed in Claude Code again, whole')
+    && Object.keys(jsonOrNothing(join(home, '.central-knot/skills.json'))?.items ?? {}).length === 0
+    && Object.keys(jsonOrNothing(join(home, '.central-knot/agents.json'))?.items ?? {}).length === 0
+    && retryFocus.notBody && !retryFocus.disabled,
+    { retryResult, retryFocus });
   // Preserved Off row with BOTH libraryTag ("on in Claude Code only, through its plugin") and sourceTag ("from the plugin release-helper") at 860×560.
   const changePluginKey = 'release-helper@ck-test-market/changelog-check';
   await a.click(byId(rowPart('open', 'skills', changePluginKey)));

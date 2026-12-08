@@ -59,7 +59,7 @@ export interface FreshItem {
   source?: string; seen?: string; hash: string; versions: LibraryItem['versions'];
   on: boolean; except: HarnessId[]; deleted?: LibraryItem['deleted'];
   unplaced?: true; stagedByPutOnly?: true;
-  applied: LibraryItem['applied']; own: LibraryItem['own']; throughShared?: LibraryItem['throughShared'];
+  applied: LibraryItem['applied']; own: LibraryItem['own']; writtenOwn?: Partial<Record<HarnessId, string>>; throughShared?: LibraryItem['throughShared'];
   historyIds: string[];
 }
 /** Per-candidate two-phase verification state retained by main behind an opaque handle across Undo retries. */
@@ -71,16 +71,24 @@ export interface FreshCandidate {
   allowedHistoryIds?: string[];
 }
 
-const snapshotFresh = (kind: ItemKind, pluginId: string, item: LibraryItem, historyIds: string[]): FreshItem => structuredClone({
+const snapshotFresh = (kind: ItemKind, pluginId: string, item: LibraryItem, historyIds: string[], writtenOwn?: Partial<Record<HarnessId, string>>): FreshItem => structuredClone({
   kind, key: item.key, name: item.name, pluginId, source: item.source, seen: item.seen, hash: item.hash, versions: item.versions,
   on: item.on, except: item.except, deleted: item.deleted, unplaced: item.unplaced, stagedByPutOnly: item.stagedByPutOnly,
-  applied: item.applied, own: item.own, throughShared: item.throughShared, historyIds,
+  applied: item.applied, own: item.own, ...(writtenOwn && Object.keys(writtenOwn).length ? { writtenOwn } : {}), throughShared: item.throughShared, historyIds,
 });
 const sameJson = (first: unknown, second: unknown) => JSON.stringify(first ?? null) === JSON.stringify(second ?? null);
+const ownAfterUndo = (now: LibraryItem['own'], initial: FreshItem) => {
+  for (const [tool, hash] of Object.entries(initial.own)) if (now[tool as HarnessId] !== hash) return false;
+  for (const [tool, hash] of Object.entries(now)) {
+    const t = tool as HarnessId;
+    if (initial.own[t] !== hash && initial.writtenOwn?.[t] !== hash) return false;
+  }
+  return true;
+};
 const sameIdentity = (item: LibraryItem | undefined, initial: FreshItem): item is LibraryItem =>
   !!item && !item.deleted && item.key === initial.key && item.name === initial.name && item.source === initial.pluginId && item.source === initial.source
   && item.seen === initial.seen && item.hash === initial.hash && sameJson(item.versions, initial.versions)
-  && item.stagedByPutOnly === initial.stagedByPutOnly && sameJson(item.own, initial.own);
+  && item.stagedByPutOnly === initial.stagedByPutOnly && ownAfterUndo(item.own, initial);
 const exactFresh = (item: LibraryItem | undefined, initial: FreshItem) =>
   sameIdentity(item, initial) && item.on === initial.on && item.unplaced === initial.unplaced && sameJson(item.deleted, initial.deleted)
   && sameJson(item.except, initial.except) && sameJson(item.applied, initial.applied) && sameJson(item.throughShared, initial.throughShared);
@@ -331,6 +339,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     if (elsewhere) return [{ kind, key: item.key, on: true, except: [...new Set([...item.except, heldTo])] }];
     return [{ kind, key: item.key, on: !!was?.on, except: was?.except ?? item.except, ...(!was || was.unplaced ? { unplaced: true as const } : {}), ...placed }];
   });
+  const looks = await lookAtKinds(ctx, tools);
   const trackFresh = 'into' in ask && !!ask.fresh && !taken;
   const postHistory = trackFresh ? await readUndoHistory(ctx) : undefined;
   const created = trackFresh && postHistory && 'events' in postHistory ? after.flatMap(({ kind, item }) => {
@@ -340,13 +349,26 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     if (!beforeKind || beforeKind.has(item.key) || afterKind?.problem || !makeHistory || took.has(`${kind}:${item.key}`) || !rev || rev.entry || rev.on || !rev.unplaced) return [];
     const kindDef = sourceKinds().find(each => each.kind.kind === kind)!;
     const historyIds = historyIdsFor(postHistory.events, kindDef, item.key);
-    return historyIds.includes(makeHistory) ? [snapshotFresh(kind, entry.id, item, historyIds)] : [];
+    if (!historyIds.includes(makeHistory)) return [];
+    // Record only own-part hashes proven directly from what Central Knot emitted during this run (never post-write disk reads).
+    // If a later pass in this run already recorded an own-part hash differing from what Central Knot emitted, exclude the row from cleanup.
+    const writtenOwn: Partial<Record<HarnessId, string>> = {};
+    for (const step of results) {
+      if (step.kind !== kind) continue;
+      const emitted = step.result.writtenOwn?.[item.key];
+      if (!emitted) continue;
+      for (const [tool, hash] of Object.entries(emitted)) {
+        const harness = tool as HarnessId;
+        if (item.own[harness] !== undefined && item.own[harness] !== hash) return [];
+        if (item.applied[harness] !== undefined && item.own[harness] === undefined) writtenOwn[harness] = hash;
+      }
+    }
+    return [snapshotFresh(kind, entry.id, item, historyIds, writtenOwn)];
   }) : [];
   // Why none is on in a tool, from what this run knows (no other look): its names not brought in (an unreadable one in the read,
   // his own or another source's by the pass's answer), and an item made now and kept out had a copy of its kind and name there.
   const lines: PluginItemLine[] = [...read.flatMap(each => [...each.names].flatMap(([key, name]) => ('unreadable' in name ? [{ kind: each.kind, key, name: key, state: 'not-brought' as const, why: name.unreadable }] : []))),
     ...sourced.flatMap(({ kind, said }) => (['differs', 'another', 'alike'].includes(said.answer) ? [{ kind, key: said.name, name: said.name, state: 'not-brought' as const, why: { another: ANOTHER, alike: SAME }[said.answer as string] ?? YOURS }] : []))];
-  const looks = await lookAtKinds(ctx, tools);
   const madeOut = (tool: HarnessId) => (item: LibraryItem, kind: ItemKind) => item.except.includes(tool) && made.has(`${kind}:${item.name}`);
   const outs = (tool: HarnessId) => outsIn(tool, lines, after, madeOut(tool), heldByShared(looks, tool));
   const why = (tool: HarnessId) => files.problem ?? notInWhy(tool, entry.plugin, outs(tool)).join(' ');

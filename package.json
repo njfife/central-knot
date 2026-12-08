@@ -1,6 +1,6 @@
 {
   "name": "central-knot",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "description": "Shows the skills, MCP servers, agents, instructions and plugins each AI coding tool on your computer has, and keeps the ones you choose the same across those tools",
   "type": "module",
@@ -11,7 +11,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "npm run build && electron .",
-    "test": "tsc --noEmit && node --test tests/*.test.ts",
+    "test": "tsc --noEmit && node scripts/check-e2e-promises.mjs && node --test tests/*.test.ts",
     "package:mac": "npm run build && node scripts/package-mac.mjs",
     "package:linux": "npm run build && node scripts/package-linux.mjs",
     "smoke:mac": "npm run build && electron . --smoke-test",

@@ -23,10 +23,10 @@
 // Every rule and preview is profileplan.ts's (listedChanges, listedChangeCount, changeGroups, changeHead, allItemsTipWords, retoolHead, switchPlan, pluginPlan, inUse, switchSaid,
 // switchOffer, statusMenuRows, switchPreview, stillWords, sharedOffIn, leftLoading, leftOutItems, leftOutWords, toolsOf, itemTools, outWithTool), as profiles.ts carries it out.
 import { acting, applyClick, deleteProfileDef, focusWhenDone, machine, profileState, rerender, saveProfileDef, showPage, state, switchToProfile, tell, whyKindReadOnly, whyReadOnly, type Click, type PageKind } from './app.ts';
-import { brandMark, foundAddButton, kindGlyph, libraryCopyQuestion, lineFacts, openPlugin, outcomeBand, pluginTag, problemsBand, rowByKey, turnOnRow } from './matrix.ts';
+import { brandMark, foundAddButton, kindGlyph, libraryCopyQuestion, openPlugin, outcomeBand, pluginTag, problemsBand, rowByKey, turnOnRow } from './matrix.ts';
 import { lineControl } from './pluginline.ts';
 import { pluginRowKey } from './pluginrows.ts';
-import { lineBusy, market, turnFromLine, viewCurrent, type LineAim } from './pluginstate.ts';
+import { lineBusy, lineFacts, market, turnFromLine, viewCurrent, type LineAim } from './pluginstate.ts';
 import { button, checkbox, emptyState, findInput, fold, h, icon, infoMark, type Child } from './dom.ts';
 import { itemFile, pagePlace, placePanel, type FileMark } from './filepanel.ts';
 import { asksWhichCopy, canAdd, inLibrary } from './libraryrow.ts';
@@ -444,7 +444,7 @@ function copyNote(profile: Profile, item: PluginLive, copy: PluginCopy, way: 'pr
  * The way past a plugin off in a tool (a `plugin-off` copy), decided once for Switch's place, the header's line and `(?)`, and each
  * row. Where this copy holds the switch (`holds`: profileplan.ts pluginPlan) and one press turns it on there by the Plugins page's
  * view read for the home on screen (pluginstate.ts viewCurrent; pluginline.ts lineControl's let-in, the Library line's own act),
- * that press (`aim`) and what it does (`title`); else why not, short for the header (`why`, from its box: matrix.ts lineFacts), and
+ * that press (`aim`) and what it does (`title`); else why not, short for the header (`why`, from its box: pluginstate.ts lineFacts), and
  * the line's whole sentence (`sentence`).
  */
 function wayPast(item: PluginLive, copy: PluginCopy, holds = true, changed = false): { aim?: LineAim; title?: string; why?: string; sentence?: string } {

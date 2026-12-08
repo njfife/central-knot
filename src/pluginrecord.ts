@@ -241,10 +241,13 @@ const aloneRead = (entry: PluginEntry): PluginEntry => {
   return { ...plain, ...(kept.length ? { alone: Object.fromEntries(kept) } : {}), ...(selective?.length ? { selective } : {}) };
 };
 
-/** The record with one plugin's entry put in place (or taken out, `entry` undefined). */
+/** The record with one plugin's entry put in place (or taken out, `entry` undefined), keeping an existing entry's position. */
 export function withEntry(record: PluginRecord, source: string, plugin: string, entry: PluginEntry | undefined): PluginRecord {
-  const others = record.plugins.filter(known => !(known.plugin === plugin && sameSource(known.source, source)));
-  return { ...record, plugins: entry ? [...others, entry] : others };
+  const matches = (known: PluginEntry) => known.plugin === plugin && sameSource(known.source, source);
+  const at = record.plugins.findIndex(matches);
+  const plugins = record.plugins.filter(known => !matches(known));
+  if (entry) plugins.splice(at >= 0 ? at : plugins.length, 0, entry);
+  return { ...record, plugins };
 }
 
 // ---------- The first read ----------
