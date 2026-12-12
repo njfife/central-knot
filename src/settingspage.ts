@@ -673,7 +673,7 @@ function syncEverythingRow(band: FileMark[] = []): { row: HTMLElement; bandPanel
       attrs: { 'aria-describedby': described, title: null } }),
     undefined, [added.length ? h('div.setting-added', {}, added) : null, notice ? messageLine(notice, { id: 'setting-sync-everything-notice', announce: false }) : null, waitingFold(home, waiting, waitMarks, file, openQuestion), takenOutFold(home, out, outMarks, file, openQuestion)],
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
-      + 'Automatic sync in the status bar keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
+      + 'Automatic sync in the header keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
   return { row, bandPanel: file && band.includes(file.mark) ? file.panel : null };
 }
 

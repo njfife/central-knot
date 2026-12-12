@@ -59,7 +59,7 @@ import { findInHome, holdOrder, keptNoticeList, noticeArrived, noticesKept, noti
 declare global { interface Window { centralKnot: DesktopApi } }
 const api = () => window.centralKnot;
 
-/** Every page, in the sidebar's order. The Library lists every kind of item (matrix.ts libraryTable), its segment `state.libraryKind`. */
+/** Every route the window and its native menus can open. The Library lists every kind of item (matrix.ts libraryTable), its segment `state.libraryKind`. */
 export const pages = ['overview', 'harnesses', 'library', 'mcpsignin', 'instructions', 'hooks', 'plugins', 'profiles', 'history', 'sessions', 'sources', 'repo', 'settings'] as const;
 export type Page = typeof pages[number];
 
@@ -192,8 +192,8 @@ export const state = {
   /** The Library: its list, or one skill's files and contents beside a list of the skills (its Files view). */
   libraryView: 'list' as 'list' | 'files',
   /**
-   * The Library's segment: every kind, or one (its kind switch, matrix.ts kindSwitch). All at launch; kept while the window is
-   * open, across pages and homes, never stored; one with no segment in the open home is shown as All (matrix.ts segmentKinds).
+   * The Library's segment: every kind, or one (its kind switch, matrix.ts kindSwitch). Skills in the sidebar selects skills.
+   * Otherwise kept across pages and homes, never stored; one with no segment in the open home is shown as All (matrix.ts segmentKinds).
    */
   libraryKind: 'all' as PageKind | 'all',
   /** Counts moves to another page, so what belongs to one visit (an armed Delete) can tell it has ended. */
@@ -1298,7 +1298,7 @@ export function heldKindNames(count: 'all' | 'one' = 'all'): string {
 }
 
 /**
- * Opens another home: every switch (the sidebar's homes, Choose another home…, Go back to …) comes through here. A typed
+ * Opens another home: every switch (the home menu, Choose another home…, Go back to …) comes through here. A typed
  * base instructions draft belongs to the open home, so it is asked about first on the Instructions page, and nothing
  * switches. (A tool's draft is kept across the switch: the Instructions page offers to copy or discard it.)
  */
@@ -1326,12 +1326,18 @@ const openHome = (mode: HomeMode) => (state.lastMode = mode, busy(`Reading ${mod
 
 /** At launch: the home last opened (so sync resumes where it was), else this computer's home (dev builds: the practice copy). */
 export const startHome = () => busy('Reading skills, MCP servers and agents…', async () => {
+  const visit = state.visit;
   const view = await api().startHome();
   // The first read is said the same way as a home switch: a band, not a passing status line.
   const practiceNote = view?.mode === 'fixture' && practiceNoteOpen();
   if (!view) { announce(''); return; }
+  // Pick the initial route before accept loads its data and records the first visit. A menu or sidebar choice
+  // made during the read wins. A later home switch keeps the page, including any draft protected by loadHome.
+  const { sync } = view;
+  if (state.page === 'overview' && state.visit === visit && sync.managed.length && sync.access.allowed
+    && sync.gate.state === 'ready' && sync.syncEverything !== undefined && !view.settingsUnread) state.page = 'history';
   const taken = accept(view), opened = openedText(taken);
-  if (practiceNote) announce(readFound(taken), true);
+  if (practiceNote && state.page === 'overview') announce(readFound(taken), true);
   else if (!taken.tookOver && routineRead(taken)) announce(opened, true);
   else tell({ page: state.page, carry: true, text: opened });
 }, { readsOnly: true });

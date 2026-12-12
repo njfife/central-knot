@@ -131,8 +131,15 @@ export const rowPart = (part, kind, key, ...within) => [...(part ? [part] : []),
 /** A selector for the element with this id, right for any id, a plugin row's key with "@", "/" and "." in it too: [id="…"]. */
 export const byId = id => `[id="${id}"]`;
 
+/** Reveal a navigation or home choice through its real trigger before a scripted click. */
+export const revealChoice = `const panel = e.closest('.shell-popup');
+  if (panel && !panel.matches(':popover-open')) {
+    document.querySelector('[popovertarget="' + panel.id + '"]').click();
+    if (!panel.matches(':popover-open')) throw new Error('Could not open ' + panel.id);
+  }`;
+
 /**
- * Opens a kind's list in the Library as a person does: the sidebar's Library, then that kind on its kind switch (src/matrix.ts
+ * Opens a kind's list in the Library as a person does: the sidebar's Skills, then that kind on its kind switch (src/matrix.ts
  * kindSwitch; none where the home's tools hold one kind only). `kind` 'all' is the switch's All. The one way the end-to-end
  * checks, the tour and the bundled check open a kind: a check that clicks the sidebar for it by hand finds no such row.
  */

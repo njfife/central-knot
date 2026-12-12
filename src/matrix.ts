@@ -2173,15 +2173,17 @@ export function outcomeBand(cardResult?: Outcome, mark?: Map<string, { mark: HTM
     },
     onclick: (event: Event) => { event.stopPropagation(); act.run(); },
   }) : null;
+  const historyLink = outcome.note && h('button.inline-link', {
+    type: 'button', id: 'outcome-note-history', onclick: (event: Event) => { event.stopPropagation(); showPage('history'); },
+  }, pageNames.history);
   return h(`div.band.band-done${outcome.next || (act && outcome.undo) ? '.band-two' : ''}`, { role: 'status', 'data-outcome': cardResult ? undefined : outcome.kind ?? '' }, outcome.warn ? icon('triangle-alert', 14, 'tone-warning') : icon('check', 14, 'tone-success'), h('span.band-text', {}, ...text,
     // The space before the note sits outside it, so a note kept whole on its line never carries the last word with it.
-    outcome.note ? [' ', outcome.note === 'History'
-      ? h('button.inline-link', { type: 'button', id: 'outcome-note-history', onclick: (event: Event) => { event.stopPropagation(); showPage('history'); } }, 'History')
-      : h('span.tone-faint', {}, outcome.note.replace(/ History\.$/, ' '), h('button.inline-link', { type: 'button', id: 'outcome-note-history', onclick: (event: Event) => { event.stopPropagation(); showPage('history'); } }, 'History'), '.')] : null, reasons),
+    outcome.note ? [' ', outcome.note === 'History' ? historyLink
+      : h('span.tone-faint', {}, outcome.note.replace(/ History\.$/, ' '), historyLink, '.')] : null, reasons),
     outcome === state.outcome && h('span.band-actions', {},
       outcome.undo ? button({ variant: 'outline', size: 'small', label: outcome.undo.label, id: 'outcome-undo', disabled: acting(), onclick: (event: Event) => { event.stopPropagation(); void restoreEvent(outcome.undo!.id); } }) : null,
       actBtn,
-      !act && !outcome.undo && outcome.history ? smallAction(outcome.refused ? 'History' : 'Undo in History', 'outcome-history', () => showPage('history')) : null,
+      !act && !outcome.undo && outcome.history ? smallAction(outcome.refused ? pageNames.history : `Undo in ${pageNames.history}`, 'outcome-history', () => showPage('history')) : null,
       outcome.next ? button({ variant: 'outline', size: 'small', label: outcome.next.label, id: outcome.next.id, attrs: outcome.next.title ? { title: outcome.next.title } : undefined, onclick: (event: Event) => { event.stopPropagation(); outcome.next!.run(); } }) : null),
     cardResult ? null : closeButton(closeResult, { id: 'outcome-dismiss' }),
     outcome === state.outcome && !resultInHeader() && outcome.reloads ? reloadLines(reloadAdvice(outcome.reloads, toolWays()), outcome) : null);
@@ -2367,9 +2369,9 @@ export function wholeToggle(of: typeof state.shownWhole, count: number): HTMLEle
 }
 
 /** The kind Resume's empty pass goes through, whatever is on show: a held one whose own record can run, so a kind's stop isn't read as Resume's answer. */
-const resumeKind = (t: Table) => (state.home && heldKinds(state.home).find(kind => state.home![kind].gate.state !== 'stopped')) || t.kinds[0]!;
+const resumeKind = (t: Pick<Table, 'kinds'>) => (state.home && heldKinds(state.home).find(kind => state.home![kind].gate.state !== 'stopped')) || t.kinds[0]!;
 /** The record is intact but this app has no memory of it: Resume carries on from it (any switch does too). */
-function resumeBand(t: Table): HTMLElement | null {
+export function resumeBand(t: Pick<Table, 'kinds'>): HTMLElement | null {
   const gate = state.home?.sync.gate;
   if (gate?.state !== 'needs-resume') return null;
   return h('div.band', { role: 'status' }, icon('circle-alert', 14), h('span.band-text', {}, gate.reason),
@@ -2754,7 +2756,7 @@ function syncNotice(t: Table, notice: Told, whole: boolean, refused?: Outcome, n
   const fileOpen = whole && !!fileMark && !!told && noticeFiles.view.openFile?.id === idOf(told) && noticeFiles.view.openFile.occurrenceId === occ;
   // With sync off, a notice can only come from Sync now: say sync stays off, and offer to turn it on.
   const off = !!state.home && !state.home.syncOn;
-  const history = !off ? smallAction('History', `notice-history-${notice.history}`, () => showPage('history')) : null;
+  const history = !off ? smallAction(pageNames.history, `notice-history-${notice.history}`, () => showPage('history')) : null;
   const dismiss = noticeDismiss(notice, whole, `Dismiss this notice about ${notice.item}`, nextDismiss);
   const body = h('span.notice-text', {}, !refused && offNow && notice.kind !== 'deleted-by-hand' ? 'Synced once: ' : '', ...said.map(part => typeof part === 'string' && !/\.\s/.test(part) ? part.replace(/\.$/, '') : part), '', h('span.notice-age', {}, ` · ${age(notice.history)}`));
   const actions = whole ? h('span.notice-actions', {},
@@ -2785,7 +2787,7 @@ function takenInNotice(t: Table, notice: Told & TakenInNotice, whole: boolean, r
   const text = offer ? namesMarked(say.takenInParts(offer.words), at => rows[at] && fileButton(noticeFiles, rows[at], occ), 'span.band-name-mark') : say.takenInWords(notice, { lead: false, names: false });
   const dismiss = noticeDismiss(notice, whole, 'Dismiss this notice about items added automatically', nextDismiss);
   const body = h('span.notice-text', {}, once ? 'Synced once: ' : '', text, h('span.notice-age', {}, ` · ${age(notice.history)}`));
-  const actions = whole ? h('span.notice-actions', {}, undo, smallAction('History', `notice-history-${notice.history}`, () => showPage('history')), dismiss) : null;
+  const actions = whole ? h('span.notice-actions', {}, undo, smallAction(pageNames.history, `notice-history-${notice.history}`, () => showPage('history')), dismiss) : null;
   return h(`p.sync-notice${opened ? '.file-anchored' : ''}`, { 'data-kind': notice.kind }, noticeLead(whole, 'plus', 'tone-success'), noticeKind(t, notice),
     whole ? h('span.notice-body', {}, body, actions) : body,
     whole ? null : opensCard(),

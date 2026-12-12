@@ -15,7 +15,7 @@
  *   - content from 1200px: an open row's details dock beside its table (renderer.ts);
  *   - the Files view's pane from 1040px: the file and the skill's details in two columns (matrix.ts, data-columns).
  * In this stylesheet, by window, content (#main, beside the sidebar) or component width:
- *   - window 680px tall or less: sidebar rows tighten so every page, home and the update control fit without scrolling;
+ *   - short windows: the tools become a strip of shortcuts, or use the scope picker on the rail;
  *   - content narrower than 880px: two-pane pages adapt (Files toggles a single-pane reader and full-height list, Profiles folds to its picker bar), and the marketplaces become a strip (hidden while a plugin's page is open);
  *     narrow History rows put what happened on its own line;
  *   - content from 1000px: History stripes its rows;
@@ -79,12 +79,25 @@
   --row-stripe: color-mix(in oklab, var(--ink) 5.5%, transparent);
   --pad-end: max(0px, calc(16px - var(--scrollbar)));
   --sidebar-width: 208px;
+  /* The window frame and navigation. List and editor states retain their own colours. */
+  --shell-paper: #f7f8fa;
+  --shell-ink: #192432;
+  --shell-secondary: #505e70;
+  --shell-current: #e8f1ff;
+  --shell-blue: #225bc0;
+  --shell-rule: #e0e5ec;
   --rail-width: 56px;
   --measure: 80ch;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
+    --shell-paper: #171b22;
+    --shell-ink: #f0f3f9;
+    --shell-secondary: #b3bece;
+    --shell-current: #233653;
+    --shell-blue: #93baff;
+    --shell-rule: #323a47;
     --app: #000000;
     --surface: #0a0a0a;
     --chrome: #0a0a0a;
@@ -163,26 +176,42 @@ ul { list-style: none; }
 
 /* ---------- Frame: sidebar, header, status bar ---------- */
 #frame { flex: 1; min-height: 0; display: flex; }
-#sidebar { width: var(--sidebar-width); flex: none; display: flex; flex-direction: column; background: var(--chrome); border-right: 1px solid var(--line); }
+#sidebar { width: var(--sidebar-width); flex: none; display: flex; flex-direction: column; background: var(--shell-paper); border-right: 1px solid var(--shell-rule); color: var(--shell-ink); }
 #main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface); container: content / inline-size; }
 #page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
-.brand { height: 48px; flex: none; display: flex; align-items: center; gap: 8px; padding-left: 16px; box-shadow: inset 0 -1px 0 var(--line); }
+.brand { height: 68px; flex: none; display: flex; align-items: center; gap: 9px; padding-inline: 18px 8px; }
 /* The default mark (assets/logo.svg); a branded build replaces the files in assets/. */
-.logo { width: 24px; height: 24px; flex: none; display: block; border-radius: 6px; }
-.wordmark { font-size: 14px; font-weight: 600; white-space: nowrap; }
+.logo { width: 28px; height: 28px; flex: none; display: block; border-radius: 6px; }
+.wordmark { font-size: 16px; font-weight: 670; letter-spacing: -.035em; line-height: 1.15; overflow-wrap: anywhere; }
 
-#nav { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
-.nav-row, .home-row {
-  all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 8px; color: var(--ink-soft);
+#nav { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 6px 10px 8px; display: flex; flex-direction: column; gap: 20px; }
+#primary-pages, #tool-links, #utilities, .tool-shortcuts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
+#tool-links:empty, #utilities:empty, #primary-pages:empty { display: none; }
+#utilities, #tool-links { border-top: 1px solid var(--shell-rule); padding-top: 12px; }
+#utilities { margin-top: auto; }
+.nav-row, .home-row, .tool-link {
+  all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 8px; color: var(--shell-secondary); cursor: pointer;
   transition: background-color 100ms var(--ease), color 100ms var(--ease);
 }
-.nav-row { flex: none; height: 32px; font-size: 14px; font-weight: 500; }
+.nav-row { flex: none; min-height: 34px; font-size: 13px; font-weight: 520; letter-spacing: -.014em; }
+#primary-pages .nav-row { min-height: 37px; font-size: 13.5px; gap: 9px; }
+#nav-mcpsignin:has(.nav-count) { font-size: 13px; gap: 6px; }
+#primary-pages .nav-label, #utilities .nav-label { white-space: normal; line-height: 1.3; overflow-wrap: anywhere; }
+#primary-pages .nav-label { font-weight: 550; }
+.tool-link { min-height: 31px; padding-inline: 9px; font-weight: 500; color: var(--shell-ink); }
+.tool-link:disabled { opacity: .6; cursor: default; }
+.tool-link:hover:enabled, .tool-link[aria-current] { background: var(--shell-current); color: var(--shell-blue); }
+.tool-excluded { margin-left: auto; font-size: 12px; color: var(--shell-secondary); }
+#nav-harnesses { color: var(--shell-secondary); font-weight: 610; }
+#nav .nav-row:is([aria-current], [data-active]) { position: relative; color: var(--shell-blue); background: var(--shell-current); }
+#nav .nav-row[aria-current] .nav-label { font-weight: 650; }
+#nav .nav-row[aria-current]::before { content: ""; position: absolute; left: 0; height: 18px; width: 3px; border-radius: 4px; background: currentColor; }
 .nav-row:hover, .home-row:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .nav-row[aria-current], .home-row[aria-current] { background: var(--current); color: var(--ink); }
 .nav-row[aria-current] .icon, .home-row[aria-current] .icon { color: var(--accent-ink); }
-.nav-row:focus-visible, .home-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.tool-link:focus-visible, .nav-row:focus-visible, .home-row:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-count { font-size: 11px; line-height: 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .nav-count:empty, .nav-count-zero { opacity: 0.45; }
@@ -190,10 +219,41 @@ ul { list-style: none; }
 /* MCP sign-ins needed: amber ink and outline on no fill (a tinted fill would drop the light theme's amber under 4.5:1); compact numeric badge on the rail too. */
 .nav-count-warn { padding: 0 5px; border: 1px solid color-mix(in oklab, var(--warning) 45%, transparent); border-radius: 999px; color: var(--warning); font-weight: 600; }
 .nav-count-saved { border-style: dashed; font-weight: 500; }
-.nav-divider { height: 1px; margin: 6px 8px; background: var(--line); flex: none; }
-#homes { flex: none; padding: 8px; display: flex; flex-direction: column; gap: 2px; }
-.homes-title { padding: 0 8px 6px; font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
-.home-row { height: 40px; font-weight: 500; }
+/* Fixed popovers remain outside the scrolling page. Names stay visible even in the rail. */
+.shell-popup {
+  position: fixed; inset: auto; margin: 0; background: var(--surface); border: 1px solid var(--control-line); border-radius: 12px;
+  padding: 7px; color: var(--shell-ink); box-shadow: var(--overlay); max-height: calc(100vh - 90px); overflow-y: auto;
+}
+.shell-popup:popover-open { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.shell-label { padding: 6px 8px; color: var(--shell-secondary); font-size: 11px; font-weight: 650; letter-spacing: .065em; text-transform: uppercase; }
+#more-pages { left: calc(var(--sidebar-width) - 6px); bottom: 75px; width: 238px; }
+#homes { left: 12px; bottom: 34px; width: 254px; }
+#scope-panel { top: 48px; right: 108px; width: 320px; }
+#scope-panel:empty { display: none; }
+#scope-panel .tool-link { min-height: 34px; }
+.scope-rule, .scope-item, .event-action, .scope-toggle, button.status-home {
+  appearance: none; border: 0; background: transparent; color: inherit; font: inherit; border-radius: 7px; cursor: pointer;
+}
+.scope-rule, .event-action, .scope-toggle { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding-inline: 8px; font-weight: 550; }
+.scope-rule, .scope-item { text-align: left; overflow-wrap: anywhere; }
+.scope-rule { justify-content: space-between; font-size: 12.5px; color: var(--shell-blue); }
+.scope-item { display: grid; padding: 6px 8px; }
+.scope-note, .scope-item span { color: var(--shell-secondary); font-size: 12px; line-height: 17px; }
+.scope-note { padding: 2px 8px 8px; }
+.scope-toggle { color: var(--shell-secondary); font-size: 12.5px; white-space: nowrap; }
+.scope-short { display: none; }
+.scope-stack { display: flex; }
+.scope-stack:not(:empty) { margin-right: 3px; }
+.scope-stack svg { background: var(--surface); border: 1px solid var(--control-line); border-radius: 50%; padding: 2px; width: 23px; height: 23px; margin-right: -3px; }
+.scope-rule:hover, .scope-item:hover, .scope-toggle:hover, button.status-home:hover { color: var(--shell-blue); background: var(--shell-current); }
+:is(.scope-rule, .scope-item, .scope-toggle, button.status-home, .event-action):focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.event-actions {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; color: var(--warning); margin: 10px 16px 6px; padding: 4px 12px;
+  background: color-mix(in srgb, currentColor 7%, var(--surface)); border: 1px solid color-mix(in srgb, currentColor 28%, transparent); border-radius: 9px;
+}
+.event-action { color: var(--ink); font-size: 12.5px; }
+.event-action:hover { background: var(--surface); color: var(--shell-blue); }
+.home-row { height: 46px; font-weight: 500; }
 .home-row:disabled { opacity: 0.5; }
 .home-label { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
 .home-label > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -223,35 +283,38 @@ ul { list-style: none; }
 /* The download's progress: a ring round the icon, filled as it arrives (--progress, 0 to 1). */
 .update-glyph.with-progress::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; background: conic-gradient(var(--accent-ink) calc(var(--progress, 0) * 1turn), var(--line) 0); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px)); }
 
-/* The rail: icons only, each with its name as a tooltip; the homes' title becomes a divider. */
+/* At short heights use tool marks, with the full list in the scope picker. Narrow windows start on the rail. */
 .rail #sidebar { width: var(--rail-width); }
-.rail #nav, .rail #homes, .rail #sidebar-end { padding-inline: 4px; }
+.rail #nav, .rail #sidebar-end { padding-inline: 4px; }
 .rail .brand { padding: 0; justify-content: center; }
-.rail .wordmark, .rail .nav-label, .rail .nav-count { display: none; }
-.rail .homes-title { height: 0; padding: 0; margin: 4px 10px 8px; border-top: 1px solid var(--line); overflow: hidden; }
-.rail .nav-row, .rail .home-row { justify-content: center; padding: 0; }
-/* On the rail the unseen dot and the sign-ins' numeric badge sit at the icon's top right, so the icons stay in one straight column. */
-.rail .nav-row { position: relative; }
-.rail .nav-unseen { position: absolute; top: 5px; left: calc(50% + 4px); margin: 0; }
-.rail #nav-mcpsignin .nav-count-warn { display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 0; min-width: 14px; height: 13px; padding: 0 2px; font-size: 9px; line-height: 1; background: var(--chrome); border-color: color-mix(in oklab, var(--warning) 60%, transparent); pointer-events: none; }
-
-/* A short window: tighter rows, and each home on one line, so nothing in the sidebar scrolls (#nav's own scroll is for a
-   sidebar taller still). The smallest window, 860×560, leaves the page 528px under the Mac's title bar: every page, the
-   Practice copy's three homes and the update control fit there with about 17px to spare. */
-@media (max-height: 680px) {
-  .nav-row, .home-row, .update-control { height: 22px; }
-  .home-sub { display: none; }
-  #nav, #homes { padding-top: 4px; padding-bottom: 4px; gap: 1px; }
-  .nav-divider { margin: 4px 8px; }
-  .homes-title { padding-bottom: 4px; }
-  #sidebar-end { padding-bottom: 6px; }
-  /* The 22px row: compact badge at the top right corner, clearing the centered plug glyph even for two-digit counts. */
-  .rail #nav-mcpsignin .nav-count-warn { top: 0; right: 0; min-width: 13px; height: 12px; padding: 0 2px; font-size: 8.5px; }
+.rail #more-pages { left: var(--rail-width); }
+.rail .wordmark, .rail :is(#primary-pages, #tool-links, #utilities, #sidebar-end) :is(.nav-label, .nav-count, .more-chevron, .tool-label) { display: none; }
+.rail :is(#primary-pages, #tool-links, #utilities, #sidebar-end) :is(.nav-row, .tool-link) { position: relative; justify-content: center; padding: 0; }
+.rail :is(#primary-pages, #utilities) .nav-unseen { position: absolute; top: 5px; left: calc(50% + 4px); margin: 0; }
+.rail #nav-mcpsignin .nav-count-warn {
+  display: flex; align-items: center; justify-content: center; position: absolute; top: 2px; right: 0; min-width: 13px; height: 13px;
+  padding: 0 2px; font-size: 8.5px; line-height: 1; background: var(--shell-paper); border-color: color-mix(in oklab, var(--warning) 60%, transparent); pointer-events: none;
+}
+@media (max-height: 770px) {
+  #nav { gap: 12px; }
+  #utilities, #tool-links { padding-top: 7px; }
+  .brand { height: 54px; }
+  #primary-pages .nav-row { min-height: 33px; }
+  .tool-shortcuts { display: flex; flex-wrap: wrap; gap: 1px; }
+  .tool-shortcuts .tool-label, .rail .tool-shortcuts { display: none; }
+  .tool-shortcuts .tool-link { flex: 1; min-width: 28px; max-width: 36px; justify-content: center; padding: 0; }
+}
+@media (max-height: 590px) {
+  #nav { gap: 7px; padding-block: 4px; }
+  .brand { height: 47px; }
+  #utilities .nav-row, #primary-pages .nav-row, #tool-links .nav-row { min-height: 31px; }
+  #sidebar-end { padding-bottom: 5px; }
+  #sidebar-end .update-control { min-height: 28px; height: 28px; }
 }
 
 #header { position: relative; z-index: 4; flex: none; display: flex; flex-direction: column; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
 .header-bar { height: 48px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
-.page-title { flex: 1; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-title { flex: 1; min-width: 0; font-size: 20px; line-height: 28px; letter-spacing: -.04em; font-weight: 660; color: var(--shell-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A list page's last result (renderer.ts resultHere): a full-width Row 2 under the 48px .header-bar while a result shows
    (0px at rest), styled like .band so .page-title stays visible at every width. Folded, Row 2 holds a
    steady 57px min-height across 1-line, 2-line and problem variants so rapid clicks never shift rows below;
@@ -365,12 +428,42 @@ ul { list-style: none; }
 .notice-done > .band { position: relative; display: block; padding: 0 0 0 22px; border: 0; background: none; }
 .notice-done > .band > svg { position: absolute; left: 0; top: 2px; }
 .result-whole .notice-done > .band > .band-text { display: inline; max-width: none; margin-right: 8px; }
-.header-end { display: flex; gap: 8px; }
+.header-end { flex: none; display: flex; align-items: center; gap: 9px; margin-left: auto; }
+.header-end .sync-switch { min-height: 32px; font-size: 12.5px; font-weight: 550; color: var(--shell-secondary); }
+.header-end .sync-switch[aria-checked=true] { color: var(--success); }
+.header-end .sync-switch.sync-blocked { color: var(--warning); }
+.sync-blocked .sync-track.on { background: var(--warning); }
+@media (min-height: 700px) {
+  #header[data-page="history"] .header-bar { height: 60px; }
+  #header[data-page="history"] .page-title { font-size: 24px; line-height: 32px; }
+  #main:has(#header[data-page="history"]) #scope-panel { top: 58px; }
+}
+/* Compact the same controls for the notice preview and its open card, keeping the Notices button still. */
+@container content (width < 990px) {
+  .scope-stack { display: none; }
+  .header-bar:has(.notices-control) .scope-label { display: none; }
+  .header-bar:has(.notices-control) .scope-short { display: inline; }
+  .header-end { gap: 4px; }
+  .page-title { font-size: 18px; }
+}
+@container content (width < 805px) {
+  .header-bar { gap: 8px; padding-inline: 12px; }
+  #header-refresh .btn-label { display: none; }
+  #header-refresh { width: 32px; padding: 0; }
+  #scope-panel { right: 46px; }
+  .header-bar:has(.notices-control) .sync-label { display: none; }
+}
+@container content (width < 600px) {
+  .scope-label, .header-bar .sync-label { display: none; }
+  .scope-short { display: inline; }
+}
 
 #status { container: status / inline-size; height: 28px; flex: none; display: flex; align-items: center; gap: 26px; padding: 0 16px 0 24px; background: var(--chrome); border-top: 1px solid var(--line); color: var(--ink-soft); font-size: 12px; line-height: 16px; white-space: nowrap; }
 #status-facts { display: flex; align-items: center; gap: 26px; min-width: 0; flex: 0 1 auto; }
 .status-item { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: pre; }
-.status-home { flex: none; }
+.status-home { flex: none; max-width: 31vw; }
+button.status-home { min-height: 24px; padding-inline: 4px; }
+#home-label { overflow: hidden; text-overflow: ellipsis; }
 .status-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A narrow status bar gives a fact its short form (renderer.ts writeFact), the full sentence in its tooltip. */
 .fact-short { display: none; }
@@ -574,7 +667,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 /* A row's kind in words, beside a name two kinds share in the list (matrix.ts kindWord), at the description's weight. */
 .row-kind { flex: none; color: var(--ink-soft); font-size: 12px; }
 .row-kind::before { content: '· '; }
-/* A segment whose kind has an automatic change not seen yet, as the sidebar's dot (renderer.ts navRow); Notices too, in the header. */
+/* A segment whose kind has an automatic change not seen yet, as the sidebar's dot (navigation.ts navRow); Notices too, in the header. */
 .kind-seg-news, .notices-unseen { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
 .tool-mark.mark-blank { visibility: hidden; }
 
@@ -2998,7 +3091,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .status-profile .status-changed { flex: none; margin-left: -6px; white-space: pre; }
 .status-profile-wrap:has(.status-changed) { min-width: 150px; }
 #status-facts .status-item:has(> .fact-short) { flex: none; }
-#status-facts:has(> .status-profile-wrap) > .sync-switch { flex: none; }
+
 .status-profile { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; min-width: 0; height: 22px; padding: 0 6px; margin: 0 -6px; border-radius: 6px; color: var(--ink); font-weight: 500; }
 .status-profile:hover:not(:disabled) { background: var(--hover); }
 .status-profile:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
