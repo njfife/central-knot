@@ -18056,6 +18056,10 @@ esac
     && calls().length === before && codexCalls().length === 0, JSON.stringify({ ranAgain, checkedAt, seen, claude: calls(), codex: codexCalls() }));
   await a.quit();
 
+  const updates = jsonOrNothing(join(home, '.central-knot/history.json'))?.events.map(e => e.activity).filter(a => a?.kind === 'plugin') ?? [];
+  check('an automatic update retains the observed versions, exact source and tool without duplicate polls', updates.length === 2
+    && updates.some(e => e.plugin === 'issue-tracker' && e.trigger === 'automatic' && e.source === market
+      && e.reports.some(r => r.tool === 'claude-cli' && r.previousVersion === '1.9.0' && r.version === '2.0.0')), updates);
   // 2. After a restart, the note and the Settings row say what happened; the dropped plugin is marked.
   a = await launch(data, [], tools);
   await a.run(`(document.querySelector('#nav-plugins').click(), true)`);
@@ -24863,7 +24867,7 @@ async function libraryFlow() {
   await until(() => b.exists('.empty-title'));
   same('History’s empty state says No changes yet with its shorter body, no Library button, and still shows Keep',
     [await b.text('.empty-title'), await b.text('.empty-body'), await b.exists('#history-open-library'), await b.text('#history-keep-label'), await b.run(`document.querySelector('#history-days')?.value`)],
-    ['No changes yet', 'Changes by sync and by you appear here, with Undo.', false, 'Keep history for', '30']);
+    ['No changes yet', 'Edits, sync results and tool checks will appear here.', false, 'Keep history for', '30']);
   await openKind(b, 'all');
   await find(b, '');
   await pictures(b, 'from-history');
@@ -27305,7 +27309,7 @@ async function libraryFlow() {
   await historyShot('history-find-scrolled-860-light', 'light');
   same('at 860 with sidebar open, History Find and Keep sit on one row, nothing cut off, and stay pinned while the list scrolls',
     [bar860.oneRow, await o.run(`document.getElementById('history-find')?.placeholder`), scrolled860.scrollTop > 0, scrolled860.top === bar860.top, await o.run(CUT_OFF)],
-    [true, 'Find by item name', true, true, []]);
+    [true, 'Search events', true, true, []]);
   await hFind('legacy');
   const narrowed860 = await barFit();
   const legacyNames = await o.all('.history-row .history-what strong', 'e.textContent');
@@ -43397,8 +43401,74 @@ async function takeApartFlow() {
   await c.quit();
 }
 
+// The feed stays open throughout. Only writes in a disposable home and completed actions can add rows.
+async function recentEventsFlow() {
+  const home = join(scratch, 'events'), data = join(scratch, 'events-data'), real = join(scratch, 'events-real');
+  for (const dir of [real, data, join(home, '.claude'), join(home, '.codex/skills')]) mkdirSync(dir, { recursive: true });
+  const settings = join(home, '.claude/settings.json'), instruction = join(home, '.claude/CLAUDE.md');
+  const saveHook = command => writeFileSync(settings, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } }));
+  const sentinel = join(home, 'unexpected-hook');
+  saveHook('echo preparing-session');
+  writeFileSync(instruction, 'Use a clean checkout.\n');
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home } }));
+  const name = 'review-checklist', baseline = text(name, 'Review tab order.');
+  const first = join(skill(join(home, '.claude/skills'), name, baseline), 'SKILL.md');
+  const other = join(home, '.codex/skills', name, 'SKILL.md');
+  const hook = '.history-row[data-activity="hook"]', edit = '.history-row[data-kind="edit"]';
+  const until = async read => {
+    for (let end = Date.now() + 15000; Date.now() < end; ) { if (await read()) return true; await wait(100); }
+    return false;
+  };
+  let a = await launch(data, [], real);
+  await openKind(a, 'skills');
+  await a.click('#' + rowPart('add', 'skills', name));
+  check('the skill is present in Codex', await until(() => readNow(other) === baseline));
+  await openHistory(a, '#nav-history', () => a.exists('.history-row'));
+  same('first observation is silent', await a.exists(hook), false);
+  saveHook('touch ' + sentinel);
+  check('a change in settings appears live', await until(() => a.exists(hook)));
+  await a.click(hook + ' .event-toggle');
+  const diff = await a.text(hook + ' .event-detail');
+  check('the declaration has both commands and its source', diff?.includes('echo preparing-session') && diff.includes('unexpected-hook') && diff.includes('settings.json'), diff);
+  await shotAt(a, 'events-hook-1316-light', [1316, 819], 'light');
+  await shotAt(a, 'events-hook-860-dark', [860, 560], 'dark');
+  const input = value => a.run(`(i => { i.focus(); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event('input')); })(document.getElementById('history-find'))`);
+  await input('preparing-session');
+  same('search finds the previous command', (await a.all('.history-row')).length, 1);
+  writeFileSync(other, text(name, 'Review tab order.\nConfirm focus returns.'));
+  check('the edit reached the other tool', await until(() => readNow(first).includes('Confirm focus returns.')));
+  check('the live update preserves the active query and opened command', await until(() => a.text('#history-find-count').then(t => t === '1 of 3')),
+    await a.text('#history-find-count'));
+  same('search keeps focus and the open event', [await a.run('document.activeElement.id'), await a.exists(hook + ' .event-detail')], ['history-find', true]);
+  await input('');
+  await a.click(hook + ' .event-toggle');
+  await a.click(edit + ' .event-toggle');
+  check('the synchronized item edit has the new line and tool', await until(async () => (await a.text(edit + ' .event-detail'))?.includes('Confirm focus returns.'))
+    && (await a.text(edit)).includes('Codex'), await a.text(edit));
+  await shotAt(a, 'events-skill-1316-dark', [1316, 819], 'dark');
+  await shotAt(a, 'events-skill-860-light', [860, 560], 'light');
+  writeFileSync(instruction, 'Use a clean checkout.\nCheck the build.\n');
+  check('an instruction file change appears live', await until(() => a.exists('[data-activity="instructions"]')));
+  await a.run(`(i => { i.value = 'Skills'; i.dispatchEvent(new Event('change')); })(document.getElementById('history-kind'))`);
+  same('only skill rows remain with the edit expanded', [await a.exists(hook), await a.exists(edit + ' .event-detail')], [false, true]);
+  await a.click(edit + ' .history-actions button[aria-label^="Undo (review-checklist)"]');
+  check('Undo restores both original files', await until(() => readNow(first) === baseline && readNow(other) === baseline));
+  same('no page errors on the live feed', a.pageErrors, []);
+  await a.quit();
+  a = await launch(data, [], real);
+  await openHistory(a, '#nav-history', () => a.exists(hook));
+  same('reopening keeps exactly one hook change and the recovered edit', [(await a.all(hook)).length,
+    await a.exists(edit + '.history-undone'), existsSync(sentinel), a.pageErrors], [1, true, false, []]);
+  for (const [width, height] of [[1316, 819], [860, 560]]) {
+    await sizeTo(a, width, height);
+    same(`Recent events fits at ${width}`, await a.run(CUT_OFF), []);
+    for (const theme of ['light', 'dark']) await shotAt(a, `events-list-${width}-${theme}`, [width, height], theme);
+  }
+  await a.quit();
+}
+
 const groups = [
-  [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
+  [recentEventsFlow, practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],

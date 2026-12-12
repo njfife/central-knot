@@ -18,7 +18,7 @@
 // into matrix.ts, which imports this module: resultInHeader, and holdOrder, which holds the list on screen as a reading lands.
 import { forgetRepoPrompts, loadRepo, loadRepoSoon } from './repopage.ts';
 import { closeCompare, forgetSourcePrompts, loadSources } from './sourcespage.ts';
-import { forgetHistoryFolds } from './historypage.ts';
+import { forgetHistoryFolds, keepHistoryPlace } from './historypage.ts';
 import { forgetManageQuestion } from './managecard.ts';
 import { loadSettings, openHistoryWindow, openSettings } from './settingspage.ts';
 import { checkNow } from './updateview.ts';
@@ -499,7 +499,11 @@ export function setHome(view: HomeView | null | undefined, { reload = true, say,
   // A record taken over at this view's look (types.ts HomeView tookOver), after whatever the read itself said.
   if (view.tookOver) announce(view.tookOver);
   forgetLostHarness();
-  if (before !== undefined && homeTools().join() === before) return;
+  if (before !== undefined && homeTools().join() === before) {
+    // A pass can add events without changing the set of managed tools.
+    if (background && reload && state.page === 'history') void loadHistory();
+    return;
+  }
   leaveAbsentPage();
   if (reload) void loadPageData(state.page, { readId: view.readId });
 }
@@ -1501,12 +1505,15 @@ export const shownPath = (path: string) => shownFromHome(path, state.home, platf
 /** Reads History (its events, and the window they cover, read together) into its slot; the page redraws once the answer is the newest. */
 export const loadHistory = async (): Promise<void> => {
   let days: HistoryDays | undefined;
-  const reading = readPageData(state.history, async () => { const list = await api().history(); days = list.days; return list.events; });
+  let restorePlace: (() => void) | undefined;
+  const reading = readPageData(state.history, async () => { const list = await api().history(); days = list.days; return list.events; },
+    events => { if (state.page === 'history') restorePlace = keepHistoryPlace(events); });
   rerender();
   const result = await reading;
   if (result === 'dropped') return;
   if (result === 'ready') state.historyDays = days;
   rerender();
+  restorePlace?.();
   // After that draw, so a taken-in line asks again at the next one, not in a loop while reads keep failing.
   if (result === 'failed') forgetHistoryReads();
 };
@@ -2448,6 +2455,8 @@ api().onSessionCostsChanged(next => {
 // A background pass may change what differs from the git repo too: its page and sidebar count read again soon (no fetch).
 // The Sources page reads its view again too: a read by itself (the daily check) changes what each name there is to the library.
 function syncFollowUps() { loadRepoSoon(); if (state.page === 'sources') void loadSources(); }
+// A completed sign-in or plugin action can arrive after opening Recent events. Read just the log.
+api().onActivity?.(home => { if (state.home?.home === home && state.page === 'history') void loadHistory(); });
 api().onSyncChanged(() => { syncFollowUps(); void backgroundRefresh(); });
 api().onSaid(text => announce(text));
 

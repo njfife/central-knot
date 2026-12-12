@@ -1,17 +1,20 @@
-// History: what Central Knot did, by itself (sync) or on a click (a switch, a profile switch, a Pull, …), newest first, with
+// Recent events on the history route. activityview.ts words observations and action results. Older records
+// and library changes keep their recovery controls, newest first, with
 // Undo or Restore where kept content allows (CON-02, DEL-03), a collapsible version list under the row when two or more kept
-// versions can be made current (each with its file mark and Use), and a top toolbar with Find by item name and Keep (settingspage.ts historyWindowControl).
+// versions can be made current (each with its file mark and Use), and a top toolbar with search, event kind and Keep (settingspage.ts historyWindowControl).
 // Skills', MCP servers', agents' and Add found items automatically's entries are worded and decided by historyactions.ts; here are
 // profiles', base instructions', Manage switches' and pre-library entries, plus in-place folds for 3+ recorded tool lists (including all tools),
 // and the file mark after the name of an item Central Knot holds, its file opening under that row (historyFiles, fileMark: its
 // current version; of one it deleted, the last version kept; of a kept choice, versionFile; of a result band naming one to four items, bandMark, opening in .bands under the band, with its row tinted .history-band-row while the band stands). The name of one it no longer holds is muted and says so on its
 // hover (gone), a deleted one's mark beside it.
 import { DAY_MS, plural, timesApart } from './model.ts';
-import { acting, homeTools, noToolManaged, rerender, restoreEvent, shownPath, state, touchedToolsPhrase } from './app.ts';
+import { acting, showPage, homeTools, noToolManaged, rerender, restoreEvent, shownPath, state, touchedToolsPhrase } from './app.ts';
 import { noToolsState } from './pages.ts';
 import { andList, autoAddName, sameTools, toolName, touchedTools } from './words.ts';
 import { changeWords, entryTurns, NO_PROFILE, undoOffered, undoWords, wholeCounts } from './profileplan.ts';
-import { changePanel, outcomeBand, seeChangeLink } from './matrix.ts';
+import { activityWords, eventDiff, linkedItems } from './activityview.ts';
+import { browse } from './pluginstate.ts';
+import { outcomeBand, showRow } from './matrix.ts';
 import { doneWords, entriesNow, reversedWords, entryKind, everythingAction, everythingSentence, keptOver, libraryAction, libraryEntry, librarySentence, versionChoices, whoseVersion } from './historyactions.ts';
 import { inLibrary, libraryWords } from './libraryrow.ts';
 import { button, emptyState, findInput, fold, h, icon, rereadBand, type Child } from './dom.ts';
@@ -27,13 +30,20 @@ const who = (tool?: string) => (tool ? toolName(tool) : 'Central Knot');
 const openToolFolds = new Set<string>();
 const openVersionFolds = new Set<string>();
 let find = '';
+let filter: Filter = 'All events';
+let newer = false;
 /** Clears open History tool folds, version-choice lists and Find text on page leave or home switch (app.ts). */
 export function forgetHistoryFolds() {
+  newer = false;
+  expanded.clear();
+  differences.clear();
+  filter = 'All events';
   openToolFolds.clear();
   openVersionFolds.clear();
   find = '';
 }
 function setFind(text: string, focus = false) {
+  newer = false;
   find = text;
   document.getElementById('history-scroll')?.scrollTo?.(0, 0);
   rerender();
@@ -71,7 +81,8 @@ const fileMark = (event: HistoryEvent) => { const entry = libraryEntry(event);
 /** Whether a row names an item Central Knot no longer holds (deleted, or no record at all): its name is muted and its hover says so; a deleted one's has its mark. */
 const gone = (event: HistoryEvent) => !!libraryEntry(event) && !inLibrary(itemOf(event));
 /** Whether the entry is another's Undo: that one's `undoneBy` names it. */
-const undid = (event: HistoryEvent) => !!state.history.data?.some(other => other.undoneBy === event.id);
+let undoIds = new Set<string>();
+const undid = (event: HistoryEvent) => undoIds.has(event.id);
 
 /**
  * What an entry says. A library item's entry says it in the library's words (historyactions.ts); one from before an item was
@@ -79,6 +90,7 @@ const undid = (event: HistoryEvent) => !!state.history.data?.some(other => other
  * instructions' entries offer (a library item's are libraryButtons).
  */
 function describe(event: HistoryEvent, formatTools: ToolFormat, hasChoices = false): { glyph: IconName; text: string; action?: string } {
+  if (event.activity) return activityWords(event.activity);
   const entry = libraryEntry(event);
   const library = entry && librarySentence(pathsShown(event), libraryWords[entry.kind], state.home?.[entry.kind].tools ?? [], itemOf(event), undid(event), { row: true, tools: formatTools, choices: hasChoices });
   if (library) return library;
@@ -139,8 +151,9 @@ function rowAbout(event: HistoryEvent, hasChoices = false): { glyph: IconName; a
   };
   const described = describe(event, formatTools, hasChoices);
   // What it also changed in a tool's own settings (Pi's skills list: HistoryEvent settingsChanged) follows its words.
-  const text = event.settingsChanged ? `${described.text} ${event.settingsChanged.join(' ')}` : described.text;
-  if (!text.includes('\0')) return { glyph: described.glyph, action: described.action, node: h('div.history-about', {}, text) };
+  const text = [described.text, ...(event.settingsChanged ?? []), ...(event.skipped?.length
+    ? ['Skipped ' + andList(event.skipped.map(t => toolName(t.tool))) + '.'] : [])].join(' ');
+  if (event.activity || !text.includes('\0')) return { glyph: described.glyph, action: described.action, node: h('div.history-about', {}, text) };
   const opened: HTMLElement[] = [];
   // Odd slots are `\0<group index>\0` markers from formatTools; even slots are literal text (drop a trailing "." and separate a following sentence with " — " so no fold chevron stands before a full stop).
   const inline: Child[] = text.split('\0').map((part, slot) => {
@@ -221,11 +234,12 @@ const everythingOffer = (event: HistoryEvent) => (state.home && state.history.da
 
 /** Skills, MCP servers, agents, profile switches, tools' Manage switches and Add found items automatically share History; each row says which it is. */
 const kindOf = (event: HistoryEvent) => {
+  if (event.activity) return category(event);
   const of = entryKind(event);
   return of ? ({ skill: 'Skill', mcp: 'MCP server', agent: 'Agent' } as const)[of] : event.kind === 'profile' ? 'Profile' : event.kind === 'managing' ? 'Tool' : event.kind === 'everything' ? 'Setting' : 'Instructions';
 };
 /** Display name of an entry: older `kind: 'everything'` entries map from their stored label to `autoAddName`. */
-const entryName = (event: HistoryEvent) => (event.kind === 'everything' ? autoAddName : event.item);
+const entryName = (event: HistoryEvent) => event.activity ? activityWords(event.activity).name : (event.kind === 'everything' ? autoAddName : event.item);
 /** Rows are grouped by day (day headings); each row shows its time in minutes, every row in one form (model.ts timesApart). */
 const day = (iso: string) => {
   const date = new Date(iso);
@@ -302,6 +316,141 @@ function actions(event: HistoryEvent, action?: string) {
   return control;
 }
 
+const filters = ['All events', 'Skills', 'Instructions', 'Hooks', 'Plugins', 'MCP', 'Agents', 'Profiles', 'Tools', 'Settings'] as const;
+type Filter = typeof filters[number];
+const partFilter = { skill: 'Skills', agent: 'Agents', mcp: 'MCP' } as const;
+
+function category(event: HistoryEvent): Filter {
+  const kind = entryKind(event), a = event.activity;
+  if (kind) return partFilter[kind];
+  if (a) return a.kind === 'hook' ? 'Hooks' : a.kind === 'plugin' || a.kind === 'plugin-check' ? 'Plugins'
+    : a.kind === 'instructions' ? 'Instructions' : 'MCP';
+  return event.kind === 'profile' ? 'Profiles' : event.kind === 'managing' ? 'Tools' : event.kind === 'everything' ? 'Settings' : 'Instructions';
+}
+
+function matches(event: HistoryEvent, needle: string) {
+  if (filter !== 'All events' && category(event) !== filter && !linkedItems(event).some(item => partFilter[item.kind] === filter)) return false;
+  if (!needle) return true;
+  const a = event.activity, words = a && activityWords(a);
+  const details = words ? [words.name, words.text, ...words.details, words.change?.before, words.change?.after,
+    a && 'path' in a && a.path, a?.kind === 'instructions' && a.written?.map(file => file.path).join(' ')]
+    : [describe(event, tools => tools.map(toolName).join(' ')).text, ...event.losers.map(t => toolName(t.tool)),
+      ...(event.skipped ?? []).map(t => toolName(t.tool) + ' ' + t.reason), ...(event.nowExcept ?? []).map(toolName), event.link];
+  return [entryName(event), category(event), ...details].filter(Boolean).join(' ').toLowerCase().includes(needle);
+}
+
+/** Only actual library events explicitly identified by the updating pass tuck under the plugin result.
+ * Their controls, original ids and restore rules remain the same. Orphan entries stand alone as before. */
+function feed(events: HistoryEvent[], needle: string) {
+  const byId = new Map(events.map(e => [e.id, e]));
+  const children = new Map<string, HistoryEvent[]>(), nested = new Set<string>();
+  for (const event of events) for (const ref of linkedItems(event)) {
+    const item = ref.history ? byId.get(ref.history) : undefined;
+    if (!item || entryKind(item) !== ref.kind || nested.has(item.id)) continue;
+    nested.add(item.id);
+    children.set(event.id, [...children.get(event.id) ?? [], item]);
+  }
+  const top = events.filter(e => !nested.has(e.id));
+  const results = top.filter(e => matches(e, needle) || children.get(e.id)?.some(child => matches(child, needle)));
+  const listed = results.flatMap(e => expanded.has(e.id) ? [e, ...children.get(e.id) ?? []] : [e]);
+  return { listed, nested, count: results.length, total: top.length };
+}
+
+type Difference = { before: string; after: string };
+const expanded = new Set<string>();
+const differences = new Map<string, Difference | null>();
+const canCompare = (e: HistoryEvent) => !!(libraryEntry(e) && e.previous && (e.winner?.hash || e.version) && e.previous !== (e.winner?.hash || e.version));
+async function compare(event: HistoryEvent): Promise<Difference | undefined> {
+  const entry = libraryEntry(event)!;
+  const api = window.centralKnot;
+  const read = async (hash: string) => {
+    if (entry.kind === 'skills') return (await api.skillVersion(entry.key, hash))?.skill;
+    const content = entry.kind === 'mcp' ? await api.serverVersion(entry.key, hash) : await api.agentVersion(entry.key, hash);
+    return content ? JSON.stringify(content, null, 2) : undefined;
+  };
+  const [before, after] = await Promise.all([read(event.previous!), read(event.winner?.hash || event.version!)]);
+  if (before !== undefined && after !== undefined) return { before, after };
+}
+
+function expand(event: HistoryEvent) {
+  if (!expanded.delete(event.id)) {
+    expanded.add(event.id);
+    if (canCompare(event) && !differences.has(event.id)) {
+      const visit = state.visit;
+      void compare(event).catch(() => undefined).then(change => {
+        if (state.page !== 'history' || state.visit !== visit || !expanded.has(event.id)) return;
+        differences.set(event.id, change ?? null);
+        rerender();
+      });
+    }
+  }
+  rerender();
+}
+
+function eventDetail(event: HistoryEvent) {
+  const a = event.activity, entry = libraryEntry(event), words = a && activityWords(a);
+  const link = (label: string, action: () => void) => button({ label, id: `history-open-${event.id}`, name: `${label} · ${entryName(event)}`,
+    variant: 'link', size: 'small', icon: 'arrow-up-right', onclick: action });
+  const open = a?.kind === 'plugin' ? link('View plugin', () => browse({ source: a.source, plugin: a.plugin, tab: 'plugins' }))
+    : a?.kind === 'plugin-check' ? link('View plugins', () => showPage('plugins'))
+    : a?.kind === 'hook' ? link('View hooks', () => showPage('hooks'))
+    : a?.kind === 'instructions' || event.base ? link('View instructions', () => showPage('instructions'))
+    : a?.kind === 'check' || a?.kind === 'signin' ? link('MCP connections', () => showPage('mcpsignin'))
+    : entry && !gone(event) ? link(entry.kind === 'mcp' ? 'View configuration' : 'View ' + kindOf(event).toLowerCase(), () => showRow(entry.kind, entry.key))
+    : event.kind === 'profile' ? link('View profiles', () => showPage('profiles'))
+    : event.kind === 'managing' ? link('View tools', () => showPage('harnesses'))
+    : event.kind === 'everything' ? link('View settings', () => showPage('settings')) : null;
+  const sources = event.via === 'repo' ? 'Git repo' : event.link ?? (event.winner ? toolName(event.winner.tool)
+    : event.foundIn && andList(event.foundIn.map(toolName)));
+  const tools = [...new Set([...event.losers.map(t => t.tool), ...(event.switched ?? []).map(t => t.tool),
+    ...(event.base?.list.tools ?? []), ...(event.only ? [event.only] : [])])];
+  const written = a?.kind === 'instructions' ? (a.written ?? []).map(w => w.path) : [];
+  const paths = a && 'path' in a ? [...new Set([a.path, ...written])] : written;
+  const change = words?.change ?? differences.get(event.id);
+  return h('div.event-detail', { id: `history-detail-${event.id}` },
+    h('div.event-metadata', {}, new Date(event.at).toLocaleString()),
+    paths.map(path => path ? h('div.event-path', { title: path }, shownPath(path)) : null),
+    sources && h('div', {}, 'From ' + sources),
+    tools.length ? h('div', {}, 'Affected tools · ' + andList(tools.map(toolName))) : null,
+    event.skipped?.map(t => h('div.tone-warning', {}, toolName(t.tool) + ' · ' + t.reason)) ?? [],
+    event.nowExcept?.length ? h('div', {}, 'Kept out of ' + andList(event.nowExcept.map(toolName))) : null,
+    words?.details.map(line => h('div', {}, line)) ?? [],
+    change ? eventDiff(event.id, change) : canCompare(event) ? h('div', {}, change === null ? 'A version is unavailable.' : 'Reading versions…') : null,
+    open,
+    entry?.kind === 'mcp' ? button({ variant: 'link', size: 'small', icon: 'plug', id: `history-mcp-${event.id}`,
+      label: 'MCP connections', onclick: () => showPage('mcpsignin') }) : null);
+}
+
+function detailControl(event: HistoryEvent) {
+  const open = expanded.has(event.id);
+  return h('button.event-toggle', { type: 'button', id: `history-expand-${event.id}`, 'aria-expanded': String(open),
+    'aria-label': `${open ? 'Hide' : 'Show'} details for ${entryName(event)} · ${new Date(event.at).toLocaleString()}`,
+    'aria-controls': open ? `history-detail-${event.id}` : undefined, onclick: () => expand(event),
+    onkeydown: (key: KeyboardEvent) => {
+      if (key.key !== 'ArrowDown' && key.key !== 'ArrowUp') return;
+      key.preventDefault();
+      const buttons = [...document.querySelectorAll<HTMLElement>('.event-toggle')];
+      buttons[buttons.indexOf(key.currentTarget as HTMLElement) + (key.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    },
+  }, icon(open ? 'chevron-down' : 'chevron-right'));
+}
+
+// The renderer normally restores pixel offsets. With new rows above the viewport that would lose the
+// current paragraph. Anchor the first visible row instead, with a short route to the new events.
+export function keepHistoryPlace(events: HistoryEvent[]) {
+  const scroller = document.getElementById('history-scroll');
+  if (!scroller || (!scroller.scrollTop && !expanded.size) || events.at(-1)?.id === state.history.data?.at(-1)?.id) return;
+  const top = scroller.getBoundingClientRect().top;
+  const row = [...scroller.querySelectorAll<HTMLElement>('.history-row')].find(r => r.getBoundingClientRect().bottom > top);
+  if (!row) return;
+  const offset = row.getBoundingClientRect().top;
+  newer = !find && filter === 'All events';
+  return () => {
+    const target = document.getElementById(row.id), list = document.getElementById('history-scroll');
+    if (target && list) list.scrollTop += target.getBoundingClientRect().top - offset;
+  };
+}
+
 export function historyPage() {
   // From History's own read (pagedata.ts): what it found, else that it is reading or could not read.
   const events = state.history.data;
@@ -310,9 +459,10 @@ export function historyPage() {
     return h('div.page', {}, h('div.toolbar'), shown ? h('div.bands', {}, shown) : null, h('div.scroll', {}, h('p.empty', {}, state.history.state === 'failed' ? 'History could not be read.' : 'Reading History…')));
   }
   // Each row's marks (its name's and any shown kept versions'), and the one file open at one of them, are worked out before the list is drawn, an empty one too (placePanel).
+  undoIds = new Set(events.flatMap(e => e.undoneBy ? [e.undoneBy] : []));
   const ordered = [...events].reverse();
   const needle = find.trim().toLowerCase();
-  const listed = needle ? ordered.filter(event => entryName(event).toLowerCase().includes(needle)) : ordered;
+  const { listed, nested, count, total } = feed(ordered, needle);
   const rows = listed.map(event => {
     const entry = libraryEntry(event);
     const raw = entry ? versionChoices(event, itemOf(event)) : [];
@@ -335,23 +485,31 @@ export function historyPage() {
   if (!events.length) {
     if (noToolManaged()) return h('div.page', {}, bands, historyWindowControl(), noToolsState('history'));
     return h('div.page', {}, bands, h('div.scroll.history-empty-scroll', { id: 'history-scroll' }, historyWindowControl(),
-      emptyState('history', 'No changes yet', 'Changes by sync and by you appear here, with Undo.')));
+      emptyState('history', 'No changes yet', 'Edits, sync results and tool checks will appear here.')));
   }
   const bandRowId = showBand ? state.outcome?.undo?.id : undefined;
   const bar = historyWindowControl(
     h('label.find', {}, icon('search', 16, 'find-glyph'),
-      findInput({ id: 'history-find', label: 'Find in History by name', placeholder: 'Find by item name', value: find, onInput: text => setFind(text), onKeydown: event => {
+      findInput({ id: 'history-find', label: 'Search events', placeholder: 'Search events', value: find, onInput: text => setFind(text), onKeydown: event => {
         if (event.key !== 'Escape' || !find) return;
         event.preventDefault();
         setFind('', true);
       } }),
       find ? button({ variant: 'ghost', size: 'micro', icon: 'x', name: 'Clear', id: 'history-find-clear', onclick: () => setFind('', true) }) : null),
-    needle ? h('span.result-count', { id: 'history-find-count' }, `${listed.length} of ${ordered.length}`) : null);
+    newer ? button({ variant: 'link', size: 'small', id: 'history-new', label: 'New events', onclick: () => {
+      setFind('');
+      document.querySelector<HTMLElement>('.event-toggle')?.focus({ preventScroll: true });
+    } }) : null,
+    needle || filter !== 'All events' ? h('span.result-count', { id: 'history-find-count', role: 'status' }, `${count} of ${total}`) : null,
+    h('span.select', {}, h('select', { id: 'history-kind', 'aria-label': 'Filter events', onchange: (e: Event) => {
+      filter = (e.target as HTMLSelectElement).value as Filter;
+      setFind(find);
+    } }, filters.map(value => h('option', { value, selected: value === filter }, value))), icon('chevrons-up-down', 14)));
   // Two rows in one minute read alike: the list's order says which came first, and each time's hover says it to the second.
   const times = timesApart(listed.map(event => event.at), Date.now(), false, false);
   const latestManage = (tool: HarnessId) => ordered.find(other => other.kind === 'managing' && other.managing?.tool === tool)?.id;
-  const empty = listed.length ? null : emptyState('search-x', 'Nothing matches', `“${find.trim()}”`,
-    button({ variant: 'outline', size: 'small', label: 'Clear Find', id: 'history-find-clear-empty', onclick: () => setFind('', true) }));
+  const empty = listed.length ? null : emptyState('search-x', 'Nothing matches', needle ? `“${find.trim()}”` : filter,
+    button({ variant: 'outline', size: 'small', label: filter === 'All events' ? 'Clear Find' : 'Clear filters', id: 'history-find-clear-empty', onclick: () => { filter = 'All events'; setFind('', true); } }));
   return h('div.page', {}, bar, bands,
     h(`div.scroll${empty ? '.history-empty-scroll' : ''}`, { id: 'history-scroll' },
       empty ?? h('ul.history-list', {}, rows.flatMap(({ event, entry, choices, itemMark, marks }, index) => {
@@ -364,18 +522,25 @@ export function historyPage() {
     // The row its file is open under holds its panel, after See change's, and is marked as a table's is (.file-anchored).
     const panel = file && marks.includes(file.mark) ? file.panel : null, away = gone(event);
     return [heading, h(`li.history-row${event.undoneBy ? '.history-undone' : ''}${fresh ? '.row-flash' : ''}${panel ? '.file-anchored' : ''}${bandRow ? '.history-band-row' : ''}`,
-      { 'data-kind': event.kind, id: `history-row-${event.id}`, ...(event.kind === 'managing' ? { tabIndex: -1 } : {}) },
-      h('span.history-when', { title: new Date(event.at).toLocaleString() }, times[index]),
-      // What changed, then what happened in the flexible column (its text capped at the reading measure); the actions keep a
-      // steady column at the right, the same on every row. Narrow, what happened takes a line of its own beneath (style.css).
-      h('span.history-what', {}, icon(about.glyph, 14, 'tone-muted'), h('span.history-kind', {}, kindOf(event)), h(`strong${away ? '.history-gone' : ''}`, { title: away ? `${entryName(event)}: no longer in Central Knot` : entryName(event) }, entryName(event)), itemMark?.mark),
+      { 'data-kind': event.kind, 'data-category': category(event), 'data-activity': event.activity?.kind, 'data-linked': nested.has(event.id),
+        onclick: (click: MouseEvent) => {
+          if ((click.target as Element).closest('button, summary, .event-detail, .history-versions, .manage-question, .details-file-only') || !window.getSelection()?.isCollapsed) return;
+          expand(event);
+        }, id: `history-row-${event.id}`, ...(event.kind === 'managing' ? { tabIndex: -1 } : {}) },
+      h('span.event-emblem', {}, icon(about.glyph, 17)),
+      h('span.history-what', {}, h(`strong${away ? '.history-gone' : ''}`, {
+        title: away ? `${entryName(event)}: no longer in Central Knot` : entryName(event) }, entryName(event)), itemMark?.mark,
+        h('span.history-kind', {}, kindOf(event))),
+      h('span.event-time', {}, h('time.history-when', { datetime: event.at, title: new Date(event.at).toLocaleString() }, times[index]), detailControl(event)),
       about.node,
       event.undoneBy ? h('span.history-actions', {}, h('span.history-done', {}, entry ? doneWords(event) : event.kind === 'removed' || event.everything?.undo ? 'Restored' : 'Undone'))
         : h('span.history-actions', {},
-          !event.base && (event.kind === 'edit' || event.kind === 'conflict') ? seeChangeLink(event.id, entry?.kind, true) : null,
+          entry?.kind === 'skills' && (event.kind === 'edit' || event.kind === 'conflict') && differences.get(event.id) !== null
+            ? button({ variant: 'link', size: 'small', label: expanded.has(event.id) ? 'Hide change' : 'See change',
+              id: `see-change-${event.id}`, attrs: { class: 'btn link small see-change', 'aria-expanded': String(expanded.has(event.id)) }, onclick: () => expand(event) }) : null,
           entry ? libraryButtons(event, choices) : managed ? managed[0] : actions(event, about.action)),
       choices.length > 1 && openVersionFolds.has(event.id) ? versionList(event, choices) : null,
-      changePanel(event.id),
+      expanded.has(event.id) ? eventDetail(event) : null,
       panel,
       managed?.[1] ?? null)];
   }))));

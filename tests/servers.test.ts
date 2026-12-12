@@ -604,6 +604,8 @@ test('SSE can’t go to Codex, Pi or OpenCode: held with its reason; a tool hold
     const codex = (await box.files())['codex-cli'];
     await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { live: { type: 'sse', url: 'https://example.com/sse' }, docs: { type: 'sse', url: 'https://example.com/docs' } } }));
     await applyServers(box.context, all, []);
+    const edit = (await readHistory(box.context)).findLast(e => e.key === 'mcp:docs' && e.kind === 'edit');
+    assert.match(edit?.skipped?.find(row => row.tool === 'codex-cli')?.reason ?? '', /SSE/);
     assert.equal((await box.files())['codex-cli'], codex, 'Codex keeps the copy it has');
     assert.match((await box.row('docs'))?.cannot['codex-cli'] ?? '', /has no SSE transport/);
   } finally { await box.cleanup(); }

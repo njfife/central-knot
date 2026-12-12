@@ -26,7 +26,8 @@ import {
 } from './share.ts';
 import { everythingEntryAction, setSyncEverything, undoAdded } from './everything.ts';
 import { chooseTools, joiningFile, manageRefused, sameJoin, whatJoiningDoes } from './toolchoice.ts';
-import { pruneHistory, readHistory } from './history.ts';
+import { configurationObserver, pluginActivities } from './activity.ts';
+import { pruneHistory, readHistory, recordActivity } from './history.ts';
 import { applySkills, clearSwitch, restoreSkill, skillChange, skillFolders, skillFoundFile, skillPluginFile, skillVersion, skillVersionFile, skillsView, takeOver } from './skills.ts';
 import { agentTools, mcpTools, noteTools, pluginTools, presentTools, takesPlugins } from './presence.ts';
 import { forgetRefusals, installedPlugins, pluginRecordFiles, sameSource, unreadableRecordFiles } from './plugins.ts';
@@ -40,7 +41,7 @@ import { storedEntry } from './serverstore.ts';
 import { agentToolFile, agentVersion, agentsView, applyAgents, restoreAgent } from './agents.ts';
 import { agentsFolder } from './agentfiles.ts';
 import { isClearedSwitch, libraryEntry } from './historyactions.ts';
-import { applyBase, baseView, instructionsView, instructionVersion, repoBase, saveInstruction, undoBase } from './instructions.ts';
+import { applyBase, baseView, instructionFiles, instructionsView, instructionVersion, repoBase, saveInstruction, undoBase } from './instructions.ts';
 import { clearDraftFolders, draftSources, draftTools, promptNow, writeDraft } from './draftbase.ts';
 import { registerMarketplaces } from './marketplaces.ts';
 import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
@@ -67,7 +68,7 @@ import { deleteProfile, profilesWithLast, saveProfile, switchProfile, undoSwitch
 import { applyUndoRestoreId, consumeRestore, homeItems, inferredNow, inUse, nameNow, pluginLive, profileNow, switchable, switchOffer, switchPreview, type LiveItem, type PluginHome, type PluginLive } from './profileplan.ts';
 import { atMostEvery, defaultHistoryDays, historyDayChoices, holdingBuild, holdsUntil, oneTurn } from './model.ts';
 import { keepEntries, linuxPlaces, placeAutostart, readAutostart, signInArgs, signInLabel, signInState, whyNoSignIn } from './signin.ts';
-import type { ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
+import type { Activity, BaseWritten, ActionReport, Appearance, ApplyResult, BuildOutcome, OtherBuild, PartRef, AppPreferences, PluginActionResult, PluginUpdatesView, UpdateView, BaseApply, BaseDraft, BaseUndo, Change, DestinationResult, HarnessId, HistoryDays, HistoryList, HistoryPrune, HistoryWindowSaved, HomeMode, HomeView, PassResult as LibraryPass, ProfilesView, LogFolderOpened, LogTail, Snapshot, SyncNotice } from './types.ts';
 import { machineNames, writesRealHome } from './machine.ts';
 import { autoAddName, CHANGED, changedName, HOOK_SOURCE_UNREADABLE, pageNames, toolList, toolName } from './words.ts';
 import { buildTag, startUpdater, type PendingUpdate } from './updater.ts';
@@ -237,7 +238,7 @@ async function pluginUpdatesSwitched(on: boolean) {
 }
 
 /** Sends the page a message, when there is a window to send it to. */
-function send(channel: 'sync:changed' | 'sync:request' | 'settings:changed' | 'navigate' | 'updates:changed' | 'plugin-updates:changed' | 'plugin-text:changed' | 'session-costs:changed' | 'said' | 'window:shown' | 'search:published', ...args: unknown[]) {
+function send(channel: 'history:changed' | 'sync:changed' | 'sync:request' | 'settings:changed' | 'navigate' | 'updates:changed' | 'plugin-updates:changed' | 'plugin-text:changed' | 'session-costs:changed' | 'said' | 'window:shown' | 'search:published', ...args: unknown[]) {
   if (window && !window.isDestroyed()) window.webContents.send(channel, ...args);
 }
 
@@ -670,7 +671,8 @@ interface ServersAndAgentsResult { serverNotices: SyncNotice[]; agentNotices: Sy
  * (`results` and `unread`) of the pass, all three kinds, for a caller that says what it did (a tool's Manage switch). `kept`: a pass for a view whose every kind left the
  * home as it read it (homepass.ts HomePass untouched): each kind's read and the plugins it read, for that view (syncAndView).
  */
-interface BackgroundPass { synced?: HomePass['synced']; seen?: string; skills?: LibraryPass; serversAndAgents?: ServersAndAgentsResult; told?: ReturnType<typeof passTells>;
+const observeConfiguration = configurationObserver();
+interface BackgroundPass { activity?: boolean; synced?: HomePass['synced']; seen?: string; skills?: LibraryPass; serversAndAgents?: ServersAndAgentsResult; told?: ReturnType<typeof passTells>;
   done?: DestinationResult[]; kept?: Pick<ShareContext, 'kept' | 'reads'> }
 
 /** Each reason the move of plugin parts waited that the log has had this launch (pass). */
@@ -696,6 +698,7 @@ async function pass(snapshots: Snapshot[], explicit = false, forView = false): P
   // The tools seen before, seeded from the records before this pass adds a tool to them; then what this pass saw (arrivals.ts).
   const before = await toolsSeenBefore(shared, managed);
   const { synced, seen, seenFailed, profilesFailed, partsFailed, partsWait, untouched } = await homePass(shared, managed, syncOn || explicit, pluginNow);
+  const activity = await observeConfiguration(shared, snapshots, managed);
   if (before) await keepToolsSeen(await observe(shared, before, managed, since, synced));
   partsWaiting = partsWait;
   if (profilesFailed !== undefined) logFailure('moving profiles', profilesFailed);
@@ -704,11 +707,11 @@ async function pass(snapshots: Snapshot[], explicit = false, forView = false): P
   if (seenFailed !== undefined && !seenFailures.has(String(seenFailed))) { seenFailures.add(String(seenFailed)); logFailure('what the page sees', seenFailed); }
   // Why the move of plugin parts waits, once per launch and reason (a home can wait for good: its rows say only "waiting").
   if (partsWait && !partsWaitsLogged.has(partsWait)) { partsWaitsLogged.add(partsWait); log(`plugin parts: waiting to be moved to the library: ${partsWait}`); }
-  if (!synced) return {};
+  if (!synced) return { activity };
   const { skills, servers, agents } = synced;
   const done = ([['skills', skills], ['mcp', servers], ['agents', agents]] as const)
     .flatMap(([of, kind]) => [...(kind?.results ?? []), ...(kind?.unread ?? [])].map(result => ({ ...result, of })));
-  return { synced, seen, skills: skills ?? { results: [], writes: 0, reloads: [] }, done, told: passTells(synced), serversAndAgents: {
+  return { activity, synced, seen, skills: skills ?? { results: [], writes: 0, reloads: [] }, done, told: passTells(synced), serversAndAgents: {
     serverNotices: servers?.notices ?? [], agentNotices: agents?.notices ?? [], settling: !!(servers?.settling || agents?.settling),
     changed: !!(servers?.writes || servers?.notices?.length || agents?.writes || agents?.notices?.length) }, ...(untouched && forView ? { kept: { kept: shared.kept, reads: withoutFolderAnswers(shared.reads) } } : {}) };
 }
@@ -1172,7 +1175,7 @@ async function backgroundPass() {
   if (wrote || fromSettings) await refreshMenus(await managedNow(context(), snapshots));
   // Nobody saw it: the window is closed, gone or behind other windows (D-36).
   if (wrote && (window.isDestroyed() || !window.isVisible() || !window.isFocused())) { unseen = true; refreshTray(); }
-  if (changed || wrote) send('sync:changed');
+  if (changed || wrote || passed.activity) send('sync:changed');
 }
 
 const nudge = (settings = false) => { nudges++; touched = true; settingsTouched ||= settings; clearTimeout(soon); soon = setTimeout(queueBackgroundPass, DEBOUNCE_MS); };
@@ -1220,7 +1223,12 @@ async function startWatching() {
   const shared = context(), noSwitch = mcpFile(shared, 'claude-cli');
   const settings = [...new Set([...mcpTools.map(id => mcpFile(shared, id)), ...harnessIds.map(id => switchPath(shared, id))])];
   const records = pluginTools.flatMap(tool => pluginRecordFiles(shared, tool)).filter(file => !settings.includes(file));
-  const files = [...settings, ...records], quiet = [noSwitch, ...records];
+  // Reuse these non-recursive watches. The pass also catches edits in nested or newly created folders.
+  const observed = harnessIds.flatMap(tool => {
+    const root = toolConfigRoot(shared, tool);
+    return [...instructionFiles[tool], ...(tool === 'codex-cli' ? ['hooks.json'] : [])].map(file => join(root, file));
+  }).filter(file => !settings.includes(file));
+  const files = [...settings, ...records, ...observed], quiet = [noSwitch, ...records, ...observed];
   for (const folder of new Set(files.map(file => dirname(file)))) {
     const names = new Set(files.filter(file => dirname(file) === folder).map(file => basename(file)));
     try { watchers.push(watch(folder, { persistent: false }, (_event, name) => { if (!name || names.has(name)) nudge(!name || !quiet.includes(join(folder, name))); })); } catch {
@@ -1605,6 +1613,10 @@ app.whenReady().then(async () => {
     ...(harnessIds.includes(change.writeIn as HarnessId) ? { writeIn: change.writeIn } : {}),
     ...(typeof change.version === 'string' ? { version: change.version } : {}), ...(typeof change.deleted === 'boolean' ? { deleted: change.deleted } : {}),
     ...(change.giveBack && typeof change.giveBack === 'object' ? { giveBack: Object.fromEntries(Object.entries(change.giveBack).filter(([tool, hash]) => harnessIds.includes(tool as HarnessId) && typeof hash === 'string')) } : {}) }));
+  // Commands can outlive the page or home they started in. Only their recording takes a queue turn.
+  const completed = (opened: typeof current, facts: Activity[]) => queued(async () => {
+    if (opened && current === opened && await recordActivity(context(), facts)) send('history:changed', opened.home);
+  });
   // Marketplaces and plugins: their own module, given only what it needs from here.
   const markets = carriedMarket = registerMarketplaces({ handle, handleNow }, {
     home: () => (current ? { home: current.home, overrides: context().overrides, actual: current.mode === 'actual', ready: handoff.home === current.home } : undefined),
@@ -1615,6 +1627,12 @@ app.whenReady().then(async () => {
     pickFolder: async () => { const choice = await dialog.showOpenDialog(window, { title: 'Choose a marketplace folder', properties: ['openDirectory'] }); return choice.canceled ? undefined : choice.filePaths[0]; },
     openExternal: url => shell.openExternal(url),
     share: () => context(),
+    updated: async (home, run, done, stopped) => {
+      if (!current || current.home !== home) return;
+      const facts = pluginActivities(done, 'manual', run);
+      if (stopped) facts.push({ kind: 'plugin-check', stopped, unread: [] });
+      if (await recordActivity(context(), facts)) send('history:changed', home);
+    },
     log,
     partsWait: () => partsWaiting,
     // A change to a plugin that worked (an update, an uninstall) settles what failed there by itself before.
@@ -1665,6 +1683,14 @@ app.whenReady().then(async () => {
     pluginUpdates = autoUpdates({
       home: () => current?.home, on: pluginUpdatesOn, paused: () => !syncOn, log, now: Date.now, every,
       pending: home => queued(() => markets.pendingUpdates(home)),
+      finished: (home, asked, done, unread, stopped) => {
+        if (!current || current.home !== home) return;
+        const facts = pluginActivities(done, asked ? 'check' : 'automatic');
+        if ((asked && !facts.length) || (asked && unread.length) || (stopped && facts.length)) {
+          facts.push({ kind: 'plugin-check', stopped, unread });
+        }
+        if (facts.length) return completed(current, facts);
+      },
       api: {
         // An install a tool new here is owed runs as the page's own install does.
         install: (source, marketName, plugin, tools, home) => step('plugins:install', [source, marketName, plugin, tools, home], () => markets.install(source, marketName, plugin, onlyAllowed(tools, pluginTools), home)),
@@ -1764,6 +1790,7 @@ app.whenReady().then(async () => {
       { home: opened.home, actual: opened.mode === 'actual', toolsHome: homedir(), searchPath, copilotOverride, copilotVersion },
       tool, strings(names) ?? [], Number(process.env.CK_SIGNIN_LIMIT_MS), log,
     );
+    if (answer) await completed(opened, [{ kind: 'check', tool, names: strings(names) ?? [], answer }]);
     return current === opened ? answer ?? null : null;
   });
   // MCP sign-in started on a click (mcpsigninrun.ts startSignin), outside the queue, as it waits on the browser. What main has of
@@ -1781,8 +1808,20 @@ app.whenReady().then(async () => {
       openUrl: (url: string) => shell.openExternal(url),
     };
   };
-  handleNow('mcp-signin:start', async (tool, home, row, copy) => (current && isTool(tool) && typeof home === 'string' && typeof row === 'string' && typeof copy === 'string'
-    ? startSignin({ tool, home, row, copy }, signinNow, Number(process.env.CK_SIGNIN_START_LIMIT_MS), log) : { notStarted: 'Changed since the page showed it' }));
+  handleNow('mcp-signin:start', async (tool, home, row, copy) => {
+    const opened = current;
+    if (!opened || home !== opened.home || !isTool(tool) || typeof row !== 'string' || typeof copy !== 'string') {
+      return { notStarted: 'Changed since the page showed it' };
+    }
+    let name = row;
+    const end = await startSignin({ tool, home: opened.home, row, copy }, async () => {
+      const now = await signinNow();
+      name = now.rows.find(entry => entry.id === row)?.cells[tool]?.name ?? name;
+      return now;
+    }, Number(process.env.CK_SIGNIN_START_LIMIT_MS), log);
+    await completed(opened, [{ kind: 'signin', tool, name, end }]);
+    return end;
+  });
   handleNow('mcp-signin:stop', async home => { if (home === current?.home) stopSignin(); });
   // Compact per-home MCP sign-in outcomes persisted in userData/app-settings.json (skipped for Practice; never writes under `.central-knot/`).
   handleNow('mcp-signin:keep', (home, records) => {
@@ -1800,9 +1839,19 @@ app.whenReady().then(async () => {
     return (await agentToolFile(shared, await managedNow(shared, await readFor(handoff.id)), home, key, tool)) ?? null;
   });
   handle('instructions:view', async (readId, readOnly) => (current && (readOnly !== true || handoff.home === current.home) ? instructionsView(context(), await readFor(readId as number | undefined, readOnly === true), true, readOnly !== true) : null));
-  handle('instructions:save', async (tool, text, expected, home, restoring) => (home === current?.home && isTool(tool) && typeof text === 'string' && typeof expected === 'string'
-    ? saveInstruction(context(), await read(), tool, text, expected, restoring === true)
-    : { stopped: notOpenHome }));
+  handle('instructions:save', async (tool, text, expected, home, restoring) => {
+    if (!current || home !== current.home || !isTool(tool) || typeof text !== 'string' || typeof expected !== 'string') return { stopped: notOpenHome };
+    const shared = context(), snapshots = await read();
+    let file: BaseWritten | undefined;
+    const result = await saveInstruction(shared, snapshots, tool, text, expected, restoring === true, saved => { file = saved; });
+    if (file) {
+      const { before, ...written } = file;
+      await observeConfiguration(shared, snapshots, await managedNow(shared, snapshots), {
+        kind: 'instructions', tool, path: file.path, action: restoring ? 'restored' : 'saved', before, after: text, written: [written], problem: result.problem,
+      });
+    }
+    return result;
+  });
   handle('instructions:version', async (tool, id) => (current && (tool === 'base' || isTool(tool)) && typeof id === 'string' ? instructionVersion(context(), tool, id) : undefined));
   // The tools that can write a draft are this computer's own, whichever home is on screen: the draft is written from the text
   // it is given, so the tool never reads that home.
@@ -1832,8 +1881,19 @@ app.whenReady().then(async () => {
   });
   handleNow('instructions:cancel-draft', async () => { drafting?.abort(); });
   const otherHome = { stopped: notOpenHome, written: [], left: [] };
-  handle('instructions:apply-base', async (request, home) => (home === current?.home && isBaseApply(request) ? applyBase(context(), await read(), request) : otherHome));
-  handle('instructions:undo-base', async (undo, home) => (home === current?.home && isBaseUndo(undo) ? undoBase(context(), await read(), undo) : otherHome));
+  const sharedChange = async (request: BaseApply | BaseUndo) => {
+    const shared = context(), snapshots = await read(), undo = 'baseHash' in request;
+    const before = undo ? (await baseView(shared)).text : undefined;
+    const result = undo ? await undoBase(shared, snapshots, request) : await applyBase(shared, snapshots, request);
+    if (!result.stopped) await observeConfiguration(shared, snapshots, await managedNow(shared, snapshots), {
+      kind: 'instructions', action: undo ? 'undo' : 'shared', before: before ?? result.undo?.text ?? null, after: request.text,
+      tool: undo ? undefined : request.adopt, written: result.written.map(({ tool, path, afterHash }) => ({ tool, path, afterHash })),
+      left: result.left, problem: result.problem,
+    });
+    return result;
+  };
+  handle('instructions:apply-base', async (request, home) => (home === current?.home && isBaseApply(request) ? sharedChange(request) : otherHome));
+  handle('instructions:undo-base', async (undo, home) => (home === current?.home && isBaseUndo(undo) ? sharedChange(undo) : otherHome));
   handle('history:restore', async (eventId, home, choice) => (home === current?.home && typeof eventId === 'string'
     ? await (async () => {
       const history = await readHistory(context()), past = history.find(entry => entry.id === eventId);

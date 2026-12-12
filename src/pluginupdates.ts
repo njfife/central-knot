@@ -66,6 +66,8 @@ export interface AutoUpdateHost {
   paused(): boolean;
   /** What is due now: reads every marketplace again; `stopped` when nothing may be changed in this home. */
   pending(home: string): Promise<Pending>;
+  /** One check's completed operations, grouped across the native and linked-item steps. */
+  finished?(home: string, asked: boolean, done: PluginDone[], unread: string[], stopped?: string): Promise<void> | void;
   /** The calls an update makes, as the Plugins page makes them (an update without the reinstall route: see plugins.update; a plugin's items read again), and the install a tool new here is owed. */
   api: Required<Pick<PlanApi, 'update' | 'install' | 'items'>>;
   /** These tools are no longer new here: on the plugins record's `tools` from now on (marketplaces.ts noteJoined). */
@@ -162,6 +164,7 @@ export function autoUpdates(host: AutoUpdateHost) {
     if (due.stopped) {
       host.log(`plugin updates: not checked: ${due.stopped}`);
       mine.checked = { at, updated: 0, failed: open(mine), unread: [], stopped: due.stopped };
+      await host.finished?.(home, asked, [], due.unread, due.stopped);
       await save();
       return;
     }
@@ -186,6 +189,7 @@ export function autoUpdates(host: AutoUpdateHost) {
     // The version before's selections that waited (`seenTools`, `waiting`, `joins`) were read by this check's plugins record
     // (its first read: waitedBefore); once a check of this home has run through, they are not written again.
     if (!stopped) { const old = mine as UpdatesRecord & Partial<Record<'seenTools' | 'waiting' | 'joins', unknown>>; delete old.seenTools; delete old.waiting; delete old.joins; }
+    await host.finished?.(home, asked, done, due.unread, stopped);
     const news = keep(mine, ops, done, at);
     mine.checked = { at, updated: done.filter(entry => succeeded(entry.report) && entry.report.changed).length, failed: open(mine), unread: due.unread, ...(due.offline ? { offline: true as const } : {}), ...(stopped ? { stopped, partway: true as const } : {}) };
     await save(mine, news);

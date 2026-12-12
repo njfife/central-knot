@@ -1009,8 +1009,13 @@ async function syncItem(pass: Pass, item: LibraryItem) {
   const outThere = hadThroughShared.filter(harness => !made.throughShared?.[harness] && copies[harness]?.is === 'absent');
   for (const harness of [...made.forget, ...outThere]) await follow(pass, item, harness, false);
   const changed = pass.followed.get(item.key);
-  if (!changed) return;
-  for (const said of [...told.named.keys(), ...pass.takenIn.filter(taken => taken.key === item.key)]) said.settingsChanged = changed;
+  // Keep failed destinations on the change they belong to. A later pass with nothing new to tell
+  // produces no event. As for settings below, preserve the ids and recovery data written before the change.
+  const skipped = pass.results.slice(resultStart).flatMap(result => result.harness && (result.outcome === 'held' || result.outcome === 'failed')
+    ? [{ tool: result.harness, reason: result.message }] : []);
+  if (!changed && !skipped.length) return;
+  if (skipped.length) for (const event of told.events) event.skipped = skipped;
+  if (changed) for (const said of [...told.named.keys(), ...pass.takenIn.filter(taken => taken.key === item.key)]) said.settingsChanged = changed;
   const mine = new Map(told.events.map(event => [event.id, event]));
   if (mine.size) await replaceHistory(pass.context, (await readHistory(pass.context)).map(event => mine.get(event.id) ?? event));
 }
@@ -1133,6 +1138,7 @@ function logItem(pass: Pass, item: LibraryItem, made: Plan, slot: Partial<Record
    */
   const log = (fields: Omit<HistoryEvent, 'id' | 'at' | 'key' | 'item' | 'orderProved'> & { orderProved?: boolean }, writes: HarnessId[] = []) => {
     const event: HistoryEvent = { id: randomUUID(), at: now(), key, of: pass.kind.kind, item: item.name, orderProved: true, ...fields };
+    if ((event.kind === 'edit' || event.kind === 'conflict') && item.except.length) event.nowExcept = [...item.except];
     events.push(event);
     named.set(event, writes);
     return event.id;

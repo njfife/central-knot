@@ -357,6 +357,9 @@ test('An update follows: a changed skill updates in Pi, a new one arrives On, on
     assert.deepEqual(await box.lines(), { 'skill:notes': 'update', 'skill:fresh': 'new', 'skill:review': 'going', 'skill:tools': 'linked', 'agent:helper': 'linked', 'mcp:relay': 'linked', 'mcp:local': 'not-brought' });
     const ran = await box.update();
     assert.deepEqual(ran.reports.map(report => [report.tool, report.outcome, report.changed]), [['pi-cli', 'updated', true]]);
+    const change = ran.reports[0].linked?.find(item => item.kind === 'skill' && item.name === 'notes');
+    assert.ok(change?.history && (await readHistory(box.share)).some(e => e.id === change.history && e.key === 'notes'));
+    assert.ok(change.destinations.some(destination => destination.harness === 'pi-cli' && destination.outcome === 'written'));
     assert.equal(await readFile(box.pi('skills/notes/SKILL.md'), 'utf8'), skill('notes', 'v2'));
     assert.equal(await exists(box.pi('skills/fresh/SKILL.md')), true, 'new in the plugin: arrives with its On, in Pi where the plugin is');
     assert.equal(await exists(box.pi('skills/review')), false);

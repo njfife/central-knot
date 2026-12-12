@@ -66,7 +66,7 @@ test('History keeps the Keep selector reachable in empty/no-managed states via n
   state.home = makeHome(['claude-cli', 'codex-cli'], ['claude-cli', 'codex-cli']);
   const page = draw();
   assert.equal(textOf(findById(page, 'history-keep-label')), 'Keep history for');
-  assert.equal(textOf(findNode(page, el => el.classList.contains('empty-body'))), 'Changes by sync and by you appear here, with Undo.');
+  assert.equal(textOf(findNode(page, el => el.classList.contains('empty-body'))), 'Edits, sync results and tool checks will appear here.');
 });
 
 test('History folds all-tools and conflict losers, leaves unrecorded and zero-loser conflicts unfolded', () => {
@@ -480,9 +480,9 @@ test('History Find narrows by item name across days, clears on Escape/Clear/Clea
   const rowsIn = (page: FakeNode) => page.querySelectorAll('.history-row');
   const daysIn = (page: FakeNode) => page.querySelectorAll('.history-day').map(textOf);
 
-  // Example 1: 40 entries, 6 for legacy-skill; case-insensitive name-only match hides days with none and computes times on filtered rows.
+  // Example 1: 40 entries, 6 for legacy-skill; case-insensitive match hides days with none and computes times on filtered rows.
   let page = draw();
-  assert.equal(findById(page, 'history-find')?.attrs.placeholder, 'Find by item name');
+  assert.equal(findById(page, 'history-find')?.attrs.placeholder, 'Search events');
   const whenOf = (root: FakeNode, id: string) => textOf(findNode(findById(root, `history-row-${id}`), el => el.classList.contains('history-when')));
   const d3Time = whenOf(page, 'leg-d3-b');
   assert.notEqual(d3Time, whenOf(page, 'd0-7'));
@@ -494,9 +494,9 @@ test('History Find narrows by item name across days, clears on Escape/Clear/Clea
   assert.equal(daysIn(page).length, 2);
   assert.equal(daysIn(page).includes('Yesterday'), false);
   assert.equal(whenOf(page, 'leg-d3-b'), d3Time);
-  // Does not match sentence text or tool names.
-  assert.equal(rowsIn(type('Turned')).length, 0);
-  assert.equal(rowsIn(type('codex')).length, 0);
+  // Search also matches sentence text and affected tools.
+  assert.equal(rowsIn(type('Turned')).length, 38);
+  assert.equal(rowsIn(type('codex')).length, 40);
 
   // Example 2: Escape clears and keeps focus in the box; Escape when empty does not preventDefault; Clear button does the same.
   page = type('legacy');
@@ -826,4 +826,37 @@ test('Legacy Synchronize everything History entries display, label, filter, and 
     state.outcome = undefined;
     forgetHistoryFolds();
   }
+});
+
+test('Plugin outcomes find the exact linked change under Skills. Whole plugins and MCP reports never offer library Undo.', () => {
+  forgetHistoryFolds();
+  state.home = makeHome(six, six);
+  state.page = 'history';
+  const at = new Date().toISOString();
+  const event = { at, key: '', losers: [], kind: 'activity' as const, orderProved: true };
+  state.history.data = [
+    { ...event, id: 'linked', key: 'release-notes', item: 'release-notes', kind: 'edit', of: 'skill', cause: 'source', link: 'plugin:release-helper@team' },
+    { ...event, id: 'plugin', item: 'release-helper', activity: { kind: 'plugin', trigger: 'automatic', source: 'team', plugin: 'release-helper', run: 'r',
+      reports: [
+        { action: 'update', tool: 'claude-cli', outcome: 'updated', changed: true, previousVersion: '1', version: '2', message: 'Updated.' },
+        { action: 'update-items', tool: 'pi-cli', outcome: 'failed', message: 'Could not write.', linked: [
+          { kind: 'skill', name: 'release-notes', history: 'linked', destinations: [] },
+        ] },
+      ] } },
+    { ...event, id: 'check', item: 'Linear', activity: { kind: 'check', tool: 'codex-cli', names: ['Linear'], answer: { servers: { Linear: { is: 'not-known' } } } } },
+    { ...event, id: 'signin', item: 'Linear', activity: { kind: 'signin', tool: 'claude-cli', name: 'Linear', end: { failed: 'stopped' } } },
+  ];
+  const page = draw();
+  assert.equal(page.querySelectorAll('.history-row').length, 3);
+  assert.match(textOf(page), /Couldn’t tell/);
+  assert.match(textOf(page), /Stopped/);
+  assert.match(textOf(page), /Update incomplete · 1 → 2/);
+  for (const id of ['plugin', 'check', 'signin']) assert.equal(findById(page, 'history-' + id), undefined);
+  const selector = findById(page, 'history-kind') as unknown as { onchange(e: unknown): void };
+  selector.onchange({ target: { value: 'Skills' } });
+  assert.equal(rendered!.querySelectorAll('.history-row').length, 1);
+  findById(rendered, 'history-expand-plugin')!.click();
+  assert.match(textOf(findById(rendered, 'history-detail-plugin')), /Automatic update.*Pi.*Could not write/);
+  assert.ok(findById(rendered, 'history-row-linked'));
+  forgetHistoryFolds();
 });

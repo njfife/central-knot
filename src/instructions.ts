@@ -16,7 +16,7 @@ import { isPresent } from './presence.ts';
 import { onlyAllowed } from './values.ts';
 import { sessionSettings } from './pluginitems.ts';
 import { instructionParts } from './instructionparts.ts';
-import type { BaseApply, BaseHeld, BaseList, BaseResult, BaseUndo, BaseView, HarnessId, InstructionFile, InstructionSave, Snapshot } from './types.ts';
+import type { BaseApply, BaseHeld, BaseList, BaseResult, BaseUndo, BaseView, BaseWritten, HarnessId, InstructionFile, InstructionSave, Snapshot } from './types.ts';
 
 const readText = (path: string) => readFile(path, 'utf8').then(text => text, () => undefined);
 /** Every file a save can write in a tool's folder (Pi's CLAUDE.md: the file Pi reads when its folder has no AGENTS.md). */
@@ -179,7 +179,8 @@ export async function instructionsView(context: ShareContext, snapshots: Snapsho
 /** Saves one tool's file: only if it still holds what was opened, keeping the text it replaces first. `restoring`: an earlier
  *  version put back (or a save undone; a take-out passes false); when its base copy is a base text Central Knot kept, base-tools.json records it as that tool's copy, so it
  *  reads as an older base rather than an edit made there. */
-export async function saveInstruction(context: ShareContext, snapshots: Snapshot[], tool: HarnessId, text: string, expected: string, restoring = false): Promise<InstructionSave> {
+export async function saveInstruction(context: ShareContext, snapshots: Snapshot[], tool: HarnessId, text: string, expected: string,
+  restoring = false, written?: (file: BaseWritten) => void): Promise<InstructionSave> {
   const access = await writeAccess(context);
   if (!access.allowed) return { stopped: access.reason };
   // Only a tool managed in this home: a save never recreates the folder of a tool that has gone, nor writes in one left out.
@@ -198,6 +199,7 @@ export async function saveInstruction(context: ShareContext, snapshots: Snapshot
   }
   const copy = splitBase(text).copy;
   const problem = restoring && copy !== undefined ? await recordRestoredCopy(context, snapshots, tool, copy) : undefined;
+  written?.({ tool, path, before: current ?? null, afterHash: sha256(text) });
   return { saved: true, problem };
 }
 

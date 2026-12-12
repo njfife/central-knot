@@ -391,6 +391,15 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const done = named.map((tool): PluginDone => ({ ...op, tool, report: refused ? { tool, outcome: 'held', message: `${refused.name}: ${refused.held}`, runs: [], changed: false }
     : only && !landed(tool) ? { tool, outcome: 'held', message: onlyWhy(tool), runs: [], changed: wroteIn(results, tool) }
     : reportIn(tool, ask, before, after, results, why(tool), !!files.problem, on(tool), kinds(tool), [left(tool), ticks].filter(Boolean).join(' ')) }));
+  // An items step can write several tools even when one tool requested the read. Attribute only the
+  // source answers of this plugin and the corresponding destinations, retaining the library's recovery ids.
+  if ('read' in ask && done.length && sourced.length) {
+    done[0].report.linked = sourced.map(({ kind, said }) => ({
+      kind, name: said.name, history: said.history,
+      destinations: results.filter(step => step.kind === kind).flatMap(({ result }) => result.results
+        .filter(each => each.item === said.name).map(({ harness, outcome, message }) => ({ harness, outcome, message }))),
+    }));
+  }
   return { ...ran(done, results), ...(undo.length ? { back: undo } : {}), ...(created.length ? { created } : {}), ...(kept.length ? { kept } : {}) };
 }
 /** Whether a linked item is Put only's one item (ItemsAsk `only`), by its kind and key. */

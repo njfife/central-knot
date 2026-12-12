@@ -1,16 +1,18 @@
 // History: the log of what changed in a home, kept in `.central-knot/history.json`, newest last. Its writers: the library's
 // pass for skills, MCP servers and agents, and skills.ts's Clear the switch (and its Undo) and Take over; profiles.ts and
-// profilemigrate.ts; everything.ts; toolchoice.ts; gitrepo.ts (Pull, the base instructions' included). What an entry says and
+// profilemigrate.ts; everything.ts; toolchoice.ts; gitrepo.ts (Pull, the base instructions' included);
+// activity.ts and main.ts (recordActivity, completed actions and observed configuration changes). What an entry says and
 // offers is each kind's own (historyactions.ts for the library's kinds and Synchronize everything, historypage.ts for the
 // rest). History's days (Settings) are its only retention rule, applied on every read and by pruneHistory (main.ts, when the
 // days are shortened); after a write, a deleted skill's versions older than those days go too (skillstore.ts pruneDeleted), so
 // nothing History can no longer restore is kept for it.
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DAY_MS, defaultHistoryDays } from './model.ts';
-import { errorCode, keepUnreadable, storeDirectory, syncsHere, writeDurably, type ShareContext } from './share.ts';
+import { errorCode, keepUnreadable, storeDirectory, syncsHere, writeAccess, writeDurably, type ShareContext } from './share.ts';
 import { pruneDeleted } from './skillstore.ts';
-import type { HistoryEvent, HistoryPrune } from './types.ts';
+import type { Activity, HistoryEvent, HistoryPrune } from './types.ts';
 
 /** Now, as this home's context tells it (tests set it). */
 export const clock = (context: ShareContext) => context.now?.() ?? Date.now();
@@ -28,7 +30,7 @@ export async function readHistory(context: ShareContext): Promise<HistoryEvent[]
   let events: HistoryEvent[];
   try { const parsed = JSON.parse(await readFile(historyPath(context.home), 'utf8')); events = Array.isArray(parsed?.events) ? parsed.events : []; } catch { return []; }
   const cutoff = historyCutoff(context);
-  return events.filter(entry => Date.parse(entry.at) >= cutoff);
+  return events.filter(entry => entry && Date.parse(entry.at) >= cutoff);
 }
 
 /** Writes History as given (for marking an entry done alongside a new one). */
@@ -43,7 +45,7 @@ export async function appendHistory(context: ShareContext, events: HistoryEvent[
 async function writeHistory(home: string, events: HistoryEvent[]) {
   let sound = true;
   try { sound = Array.isArray(JSON.parse(await readFile(historyPath(home), 'utf8'))?.events); } catch (error) { sound = errorCode(error) === 'ENOENT'; }
-  if (!sound) await keepUnreadable(historyPath(home)).catch(() => undefined);
+  if (!sound) await keepUnreadable(historyPath(home));
   await writeDurably(historyPath(home), `${JSON.stringify({ events }, null, 2)}\n`);
 }
 
@@ -62,4 +64,38 @@ export async function pruneHistory(context: ShareContext): Promise<Exclude<Histo
   if (!(await syncsHere(context))) return 'later';
   await saveHistory(context, await readHistory(context));
   return 'done';
+}
+
+/**
+ * Main-process API for completed outcomes. Await inside main.ts's queued turn, after checking the initiating
+ * home is still open. Never enqueue from inside a turn. Recording is best effort, independent of the action.
+ * Steps of one plugin update share a run id. Only that run's exact source and plugin may extend its row.
+ */
+export async function recordActivity(context: ShareContext, facts: Activity[]): Promise<boolean> {
+  if (!facts.length) return false;
+  try {
+    if (!(await writeAccess(context)).allowed) return false;
+    const events = await readHistory(context);
+    for (const fact of facts) {
+      if (fact.kind === 'plugin') {
+        const previous = events.findLast(({ activity: a }) => a?.kind === 'plugin' && a.run === fact.run
+          && a.plugin === fact.plugin && a.source === fact.source && a.trigger === fact.trigger);
+        if (previous?.activity?.kind === 'plugin') {
+          previous.activity.reports.push(...fact.reports);
+          if (fact.stopped) previous.activity.stopped = fact.stopped;
+          continue;
+        }
+      }
+      const item = fact.kind === 'plugin' ? fact.plugin : fact.kind === 'hook' ? fact.event
+        : fact.kind === 'signin' ? fact.name : fact.kind === 'check' ? fact.names.join(', ')
+          : fact.kind === 'instructions' ? 'Instructions' : 'Plugin check';
+      events.push({ kind: 'activity', activity: fact, id: randomUUID(), at: new Date(clock(context)).toISOString(),
+        item, key: '', losers: [], orderProved: true });
+    }
+    await saveHistory(context, events);
+    return true;
+  } catch (error) {
+    context.log?.(`Recent events could not be saved: ${String(error)}`);
+    return false;
+  }
 }

@@ -176,6 +176,7 @@ export interface DesktopApi {
   quitOtherBuild(build: string): Promise<BuildOutcome & { view: HomeView | null }>;
   /** Quits this app (the held screen's Quit). */
   quit(): Promise<void>;
+  onActivity?(callback: (home: string) => void): void;
   onSyncChanged(callback: () => void): void;
   /** Main did something on the person's behalf outside any request (a bundled build added its marketplace to their tools): words for the status bar. */
   onSaid(callback: (text: string) => void): void;
@@ -315,7 +316,7 @@ export interface DesktopApi {
   pickMarketplaceFolder(): Promise<string | null>;
   installPlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
   uninstallPlugin(source: string, marketName: string, plugin: string, tool: HarnessId, home: string): Promise<PluginActionResult>;
-  updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
+  updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string, run?: string): Promise<PluginActionResult>;
   /**
    * A whole plugin's switch (`on`, `off`), Add, or one tool's box on its page (`keep-out`, `let-in`): recorded first, then run as its table
    * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here);
@@ -366,7 +367,7 @@ export interface DesktopApi {
   /** Turns a whole installed plugin off (`on` false) or back on in one tool, with that tool's own switch. */
   setPluginOn(source: string, marketName: string, plugin: string, tool: HarnessId, on: boolean, home: string): Promise<PluginActionResult>;
   /** A plugin's items in Pi, OpenCode and Antigravity brought up to date from its marketplace's copy (marketplaces.ts items). */
-  pluginItems(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
+  pluginItems(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string, run?: string): Promise<PluginActionResult>;
   /** One skill's or agent's file as each tool's installed copy of a plugin has it, read when its row is opened. */
   pluginItemTexts(plugin: string, marketName: string, kind: PartKind, name: string): Promise<{ tool: HarnessId; text: string }[]>;
   /** One hook's declaring entry and script, a Pi/OpenCode settings entry (plus local file), or an unreadable settings/hooks file main itself found, read on click (hooksource.ts). Nothing is run. */
@@ -653,8 +654,38 @@ export interface TookOver {
   addedId?: string;
 }
 
+/** One observed or completed action. Only library records, referenced by id, own library recovery. */
+export type Activity =
+  | { kind: 'hook'; tool: HarnessId; path: string; event: string; plugin?: string; before: string; after: string }
+  | InstructionActivity
+  | { kind: 'check'; tool: HarnessId; names: string[]; answer: SigninAnswer }
+  | { kind: 'signin'; tool: HarnessId; name: string; end: SigninEnd }
+  | { kind: 'plugin'; trigger: 'automatic' | 'check' | 'manual'; source: string; plugin: string; run: string;
+      reports: PluginActivityReport[]; stopped?: string }
+  | { kind: 'plugin-check'; stopped?: string; unread: string[] };
+
+/** `null` is a missing file. Written paths and hashes come from the writer, never from a subsequent scan. */
+export interface InstructionActivity {
+  kind: 'instructions'; action: 'observed' | 'saved' | 'restored' | 'shared' | 'undo' | 'automatic';
+  tool?: HarnessId; path?: string; before: string | null; after: string | null;
+  written?: Pick<BaseWritten, 'tool' | 'path' | 'afterHash'>[];
+  left?: BaseResult['left']; problem?: string;
+  /** Automatic sharing only. Recovery is revalidated by Instructions. */
+  recoveryId?: string; local?: HarnessId[];
+}
+export interface LinkedChange extends PartRef {
+  history?: string;
+  destinations: Pick<DestinationResult, 'harness' | 'outcome' | 'message'>[];
+}
+export type PluginActivityReport = Pick<ActionReport, 'tool' | 'outcome' | 'message' | 'changed' | 'version' | 'previousVersion' | 'notes' | 'linked'> &
+  { action: 'update' | 'update-items' | 'install' | 'install-items' };
+
 /** One entry in History: what changed, which content won, and what is kept to Undo or Restore it. */
 export interface HistoryEvent {
+  /** Non-library outcomes. An empty key keeps even older readers from offering a library restore. */
+  activity?: Activity;
+  /** Library destinations that could not take this change, captured by the pass that tried it. */
+  skipped?: { tool: HarnessId; reason: string }[];
   id: string;
   at: string;
   key: string;
@@ -683,7 +714,7 @@ export interface HistoryEvent {
    * 'managing': a tool's Manage switch was turned (`managing`; key `tool:<id>`, item the tool's name), which has no Undo.
    * 'everything': Add found items automatically switched on or off (`everything`; key `home:everything`, item `words.ts autoAddName`,
    *   older entries `'Synchronize everything'`, both shown by kind in `historypage.ts entryName`); everything.ts's header says what each offers. */
-  kind: 'edit' | 'conflict' | 'deleted' | 'kept-edit' | 'restored' | 'chosen' | 'added' | 'switched' | 'removed' | 'profile' | 'took-over' | 'written' | 'on' | 'off' | 'current' | 'managing' | 'everything';
+  kind: 'edit' | 'conflict' | 'deleted' | 'kept-edit' | 'restored' | 'chosen' | 'added' | 'switched' | 'removed' | 'profile' | 'took-over' | 'written' | 'on' | 'off' | 'current' | 'managing' | 'everything' | 'activity';
   /**
    * 'everything': `ruleOn`, whether Synchronize everything is on once this entry is made (a switch: which way it was switched). A
    * switch-on's one Undo is an 'everything' entry too, with `undo` (the switch-on's `undoneBy` names it): whether it switched the
@@ -922,7 +953,10 @@ export interface Outcome { component: string; result: 'works' | 'limited' | 'ign
 
 export interface NativeRun { tool: HarnessId; command: string; ok: boolean; output: string; changed: { path: string; before: string | null; after: string | null }[] }
 
-export interface ActionReport { tool: HarnessId; outcome: 'installed' | 'uninstalled' | 'updated' | 'skill-off' | 'skill-on' | 'part-off' | 'part-on' | 'plugin-off' | 'plugin-on' | 'held' | 'failed' | 'not-known'; message: string; runs: NativeRun[]; /** This action changed what the tool has (Undo reverses only these). */ changed?: boolean;
+export interface ActionReport {
+  /** Facts from this update, kept with its result for Recent events. */
+  previousVersion?: string; linked?: LinkedChange[];
+  tool: HarnessId; outcome: 'installed' | 'uninstalled' | 'updated' | 'skill-off' | 'skill-on' | 'part-off' | 'part-on' | 'plugin-off' | 'plugin-on' | 'held' | 'failed' | 'not-known'; message: string; runs: NativeRun[]; /** This action changed what the tool has (Undo reverses only these). */ changed?: boolean;
   /** An install: loaded live from its marketplace folder (plugins.ts install). */ live?: true;
   /** An install or update: the version the tool records now. */ version?: string;
   /** An update of a copy that differed at the same version: done by the tool's own update, or by uninstalling and installing again. */ byContent?: 'update' | 'reinstall';

@@ -74,7 +74,8 @@ export function extensionFilePath(name: string, home: string | undefined, settin
   return isAbsolute(name) ? name : /^\.\.?(?:[\\/]|$)/.test(name) ? resolve(dirname(settings), name) : undefined;
 }
 
-export async function sessionSettings(tool: HarnessId, root: string, home?: string): Promise<Pick<InstructionFile, 'ownHooks' | 'ownHooksUnread' | 'ownHooksDisabled' | 'extensions' | 'extensionsSettings' | 'extensionFiles'>> {
+export async function sessionSettings(tool: HarnessId, root: string, home?: string,
+  declarations?: (path: string, hooks: Record<string, unknown>) => void): Promise<Pick<InstructionFile, 'ownHooks' | 'ownHooksUnread' | 'ownHooksDisabled' | 'extensions' | 'extensionsSettings' | 'extensionFiles'>> {
   const unread: string[] = [];
   /** A file's text: '' where there is none; undefined, and named in `unread`, where it is there but can't be read. */
   const textOf = (file: string) => readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? '' : void unread.push(file)));
@@ -87,7 +88,9 @@ export async function sessionSettings(tool: HarnessId, root: string, home?: stri
   };
   const hooksIn = async (file: string) => {
     const settings = await parsedJson(file);
-    return { hooks: readHooks(tool, file, record(settings?.hooks) ?? {}), disabled: settings?.disableAllHooks === true };
+    const hooks = record(settings?.hooks) ?? {};
+    if (settings) declarations?.(file, hooks);
+    return { hooks: readHooks(tool, file, hooks), disabled: settings?.disableAllHooks === true };
   };
   switch (tool) {
     case 'claude-cli': {
@@ -112,14 +115,20 @@ export async function sessionSettings(tool: HarnessId, root: string, home?: stri
       const disabledBy = typeof hooksFlag === 'boolean'
         ? (hooksFlag ? undefined : '[features] hooks = false')
         : (flag('codex_hooks') === false ? '[features] codex_hooks = false' : undefined);
+      const hooks = tables ? tomlHooks(tables) : {};
+      if (tables) declarations?.(toml, hooks);
       return {
-        ownHooks: [...(await hooksIn(join(root, 'hooks.json'))).hooks, ...readHooks(tool, toml, tables ? tomlHooks(tables) : {})],
+        ownHooks: [...(await hooksIn(join(root, 'hooks.json'))).hooks, ...readHooks(tool, toml, hooks)],
         ownHooksUnread: unread,
         ...(disabledBy ? { ownHooksDisabled: disabledBy } : {}),
       };
     }
     case 'copilot-cli': {
-      const files = (await readdir(join(root, 'hooks')).catch(() => [])).filter(name => name.endsWith('.json')).sort().map(name => join(root, 'hooks', name));
+      const dir = join(root, 'hooks');
+      const files = (await readdir(dir).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') unread.push(dir);
+        return [];
+      })).filter(name => name.endsWith('.json')).sort().map(name => join(root, 'hooks', name));
       const ownHooks: DeclaredHook[] = [];
       for (const file of [join(root, 'settings.json'), ...files]) ownHooks.push(...(await hooksIn(file)).hooks);
       return { ownHooks, ownHooksUnread: unread };
