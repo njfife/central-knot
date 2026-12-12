@@ -27,7 +27,7 @@ const api: DesktopApi = {
   sweepSessions: home => ipcRenderer.invoke('sessions:sweep', home),
   setKeepSessionCosts: (home, on) => ipcRenderer.invoke('sessions:keep', home, on),
   onSessionCostsChanged: callback => { ipcRenderer.on('session-costs:changed', (_event, view) => callback(view)); },
-  checkSignin: (tool, home, names) => ipcRenderer.invoke('mcp-signin:check', tool, home, names),
+  checkSignin: (tool, home, names, off) => ipcRenderer.invoke('mcp-signin:check', tool, home, names, off),
   startSignin: (tool, home, row, copy) => ipcRenderer.invoke('mcp-signin:start', tool, home, row, copy),
   stopSignin: home => ipcRenderer.invoke('mcp-signin:stop', home),
   keepSignin: (home, records) => ipcRenderer.invoke('mcp-signin:keep', home, records),
@@ -61,6 +61,7 @@ const api: DesktopApi = {
   replaceOtherBuild: (path, build) => ipcRenderer.invoke('builds:replace', path, build),
   quitOtherBuild: build => ipcRenderer.invoke('builds:quit', build),
   quit: () => ipcRenderer.invoke('app:quit'),
+  onActivity: callback => { ipcRenderer.on('history:changed', (_, home) => callback(home)); },
   onSyncChanged: callback => { ipcRenderer.on('sync:changed', () => callback()); },
   onSaid: callback => { ipcRenderer.on('said', (_event, text) => callback(String(text))); },
   getSettings: () => ipcRenderer.invoke('settings:get'),
@@ -98,7 +99,7 @@ const api: DesktopApi = {
   pickMarketplaceFolder: () => ipcRenderer.invoke('plugins:pick-folder'),
   installPlugin: (source, marketName, plugin, tools, home) => ipcRenderer.invoke('plugins:install', source, marketName, plugin, tools, home),
   uninstallPlugin: (source, marketName, plugin, tool, home) => ipcRenderer.invoke('plugins:uninstall', source, marketName, plugin, tool, home),
-  updatePlugin: (source, marketName, plugin, tools, home) => ipcRenderer.invoke('plugins:update', source, marketName, plugin, tools, home),
+  updatePlugin: (source, marketName, plugin, tools, home, run) => ipcRenderer.invoke('plugins:update', source, marketName, plugin, tools, home, run),
   turnPlugin: (source, plugin, what, tool, home, only, confirm) => ipcRenderer.invoke('plugins:turn', source, plugin, what, tool ?? null, home, only ?? null, confirm ?? null),
   undoPluginTurn: (source, plugin, before, back, home) => ipcRenderer.invoke('plugins:undo-turn', source, plugin, before, back, home),
   takePluginItem: (source, plugin, item, tool, home) => ipcRenderer.invoke('plugins:take', source, plugin, item, tool, home),
@@ -130,6 +131,6 @@ const api: DesktopApi = {
   hookStop: (home, ref) => ipcRenderer.invoke('hook:stop', home, ref),
   hookLast: (home, refs) => ipcRenderer.invoke('hook:last', home, refs),
   hookForget: (home, ref) => ipcRenderer.invoke('hook:forget', home, ref),
-  pluginItems: (source, marketName, plugin, tools, home) => ipcRenderer.invoke('plugins:items', source, marketName, plugin, tools, home),
+  pluginItems: (source, marketName, plugin, tools, home, run) => ipcRenderer.invoke('plugins:items', source, marketName, plugin, tools, home, run),
 };
 contextBridge.exposeInMainWorld('centralKnot', api);

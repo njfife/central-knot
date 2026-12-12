@@ -374,6 +374,8 @@ test('Sync once reports an unreadable owed removal and counts it as done only wh
     const first = await claudeLeftOwed(box, pass);
     // What it did is its sentence, which says first that not everything was synced; what it couldn't do is a reason of its own.
     const result = syncOnceReport([first]);
+    const removal = (await readHistory(box.context)).findLast(e => e.key === 'mcp:docs' && e.kind === 'off');
+    assert.match(removal?.skipped?.find(row => row.tool === 'claude-cli')?.reason ?? '', /could not be read/);
     assert.equal(result.warn, true);
     assert.equal(result.text, 'Not everything was synced. Removed docs from Codex.');
     assert.equal(result.reasons.length, 1);
@@ -604,6 +606,8 @@ test('SSE can’t go to Codex, Pi or OpenCode: held with its reason; a tool hold
     const codex = (await box.files())['codex-cli'];
     await writeFile(box.path('copilot-cli'), JSON.stringify({ mcpServers: { live: { type: 'sse', url: 'https://example.com/sse' }, docs: { type: 'sse', url: 'https://example.com/docs' } } }));
     await applyServers(box.context, all, []);
+    const edit = (await readHistory(box.context)).findLast(e => e.key === 'mcp:docs' && e.kind === 'edit');
+    assert.match(edit?.skipped?.find(row => row.tool === 'codex-cli')?.reason ?? '', /SSE/);
     assert.equal((await box.files())['codex-cli'], codex, 'Codex keeps the copy it has');
     assert.match((await box.row('docs'))?.cannot['codex-cli'] ?? '', /has no SSE transport/);
   } finally { await box.cleanup(); }

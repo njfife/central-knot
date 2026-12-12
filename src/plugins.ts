@@ -1418,7 +1418,9 @@ async function updateKeptOff(context: PluginContext, catalog: Catalog, plugin: s
   const name = toolNames[tool];
   const id = `${plugin}@${catalog.name}`;
   const wasOff = await wholeOff(context, tool, id);
-  const report = await ownUpdate(context, catalog, plugin, tool, differs, { reinstall, stillOff: wasOff });
+  const before = await installState(context, tool, catalog.name, plugin);
+  const report = await ownUpdate(context, catalog, plugin, tool, differs, { reinstall, stillOff: wasOff }, before);
+  if (before.state === 'installed' && before.version) report.previousVersion = before.version;
   if (!wasOff || !report.runs.length || (await installState(context, tool, catalog.name, plugin)).state !== 'installed' || (await wholeOff(context, tool, id))) return report;
   const switched = await switchWhole(context, tool, id);
   if (switched) report.runs.push(switched);
@@ -1427,9 +1429,8 @@ async function updateKeptOff(context: PluginContext, catalog: Catalog, plugin: s
 }
 
 /** The update itself (see update): when `stillOff`, says it stays off instead of how to reload. */
-async function ownUpdate(context: PluginContext, catalog: Catalog, plugin: string, tool: PluginTool, differs: (() => Promise<boolean>) | undefined, { reinstall, stillOff }: { reinstall: boolean; stillOff: boolean }): Promise<ActionReport> {
+async function ownUpdate(context: PluginContext, catalog: Catalog, plugin: string, tool: PluginTool, differs: (() => Promise<boolean>) | undefined, { reinstall, stillOff }: { reinstall: boolean; stillOff: boolean }, before: InstallState): Promise<ActionReport> {
   const name = toolNames[tool];
-  const before = await installState(context, tool, catalog.name, plugin);
   if (before.state !== 'installed') return { tool, outcome: 'failed', message: `It isn’t installed in ${name} now.`, runs: [] };
   const offered = catalog.plugins.find(item => item.name === plugin)?.version;
   const current = (version?: string) => !!version && !!offered && compareVersions(version, offered) >= 0;

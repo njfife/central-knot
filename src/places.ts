@@ -7,6 +7,7 @@
 // app.ts placeNow is narrower: it names the table where an action's result belongs.
 import { absentKinds, claimWaitingOutcome, filesSkillAvailable, forgetHarnessInsUi, harnessManaged, harnessPresent, leaveFiles, takeMove, machine, noToolManaged, rerender, showPage, state,
   type HarnessTab } from './app.ts';
+import { historyVisit } from './historypage.ts';
 import { goHarness } from './harnesspage.ts';
 import { forgetManageQuestion } from './managecard.ts';
 import { hiddenFilesReaderScroll, openFiles } from './matrix.ts';
@@ -94,6 +95,7 @@ export function recordDraw(scrolled: Offsets) {
     if (heldBy(state.home)) return;
     const place = fullPlace(), back = moved === 'back' ? stepsBackTo(place) : 0;
     visits = back ? travel(visits, back, available) : recordPlace(visits, place, !!moved);
+    if (place.page === 'history') historyVisits.set(visits.entries[visits.cursor]!, historyVisit());
     if (!moved || !from || visits.entries[visits.cursor] === from) return;
     leftAt.set(from, left);
     putBackPlaceOf(back ? visits.entries[visits.cursor] : undefined);
@@ -111,6 +113,7 @@ export const offsetsNow = (): Offsets => {
 };
 /** Each visit's scroll place as the person left it, by its entry: an entry the list drops takes its place with it. */
 const leftAt = new WeakMap<Place, Offsets>();
+const historyVisits = new WeakMap<Place, ReturnType<typeof historyVisit>>();
 /**
  * The visit Back or Forward opened, while its place is put back after each draw: the offsets `wanted`, and where the last draw left
  * each area (`drawn`: as far as it went, while its page was still filling). Let go on a move (recordDraw), and area by area once
@@ -169,6 +172,7 @@ function goToPlace(p: Place) {
   if (p.page === 'plugins') return browse({ source: p.source, marketName: p.marketName, tab: p.marketTab ?? 'plugins', plugin: p.plugin });
   if (p.page === 'harnesses') { goHarness(p.tool, p.tab); return; }
   if (state.page !== p.page) showPage(p.page);
+  if (p.page === 'history') historyVisits.get(p)?.();
   if (p.skill) openFiles(p.skill, true);
   else if (state.libraryView === 'files') leaveFiles();
 }

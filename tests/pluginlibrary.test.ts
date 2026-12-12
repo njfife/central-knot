@@ -19,7 +19,7 @@ import { readPlugin, runItems } from '../src/pluginlibrary.ts';
 import { notUndone, resultLines, resultParts } from '../src/pluginplan.ts';
 import { entryOf as pluginEntryOf, readPluginRecord, type PluginEntry } from '../src/pluginrecord.ts';
 import { itemsAllIn, itemsOnWords, notInWhy } from '../src/pluginstatus.ts';
-import { readHistory } from '../src/history.ts';
+import { readHistory, recordActivity } from '../src/history.ts';
 import { homePass } from '../src/homepass.ts';
 import * as engine from '../src/plugins.ts';
 import { applyServers, restoreServer, serverKind, serversView } from '../src/servers.ts';
@@ -294,6 +294,8 @@ test('Arriving On writes over nothing: Pi’s own skill review keeps Pi out of t
     const items = (await box.library()).skill;
     assert.deepEqual([items.review!.except, items.review!.on, items.notes!.source], [['pi-cli'], true, undefined]);
     assert.deepEqual((await box.lines())['skill:notes'], 'alike', 'Its items says the name is his, the same as the plugin’s');
+    const answer = await box.update();
+    assert.ok(!answer.reports.some(report => report.linked?.some(link => link.name === 'notes')), 'the independent copy stays out of linked changes');
     await box.turn('off');
     assert.deepEqual([(await box.library()).skill.notes!.on, await exists(box.pi('skills/notes/SKILL.md'))], [true, true], 'his own notes stays On, in Pi');
     // A tick on one tool's box changes its except alone, and still not where Pi has a copy of its own.
@@ -357,6 +359,9 @@ test('An update follows: a changed skill updates in Pi, a new one arrives On, on
     assert.deepEqual(await box.lines(), { 'skill:notes': 'update', 'skill:fresh': 'new', 'skill:review': 'going', 'skill:tools': 'linked', 'agent:helper': 'linked', 'mcp:relay': 'linked', 'mcp:local': 'not-brought' });
     const ran = await box.update();
     assert.deepEqual(ran.reports.map(report => [report.tool, report.outcome, report.changed]), [['pi-cli', 'updated', true]]);
+    const change = ran.reports[0].linked?.find(item => item.kind === 'skill' && item.name === 'notes');
+    assert.ok(change?.history && (await readHistory(box.share)).some(e => e.id === change.history && e.key === 'notes'));
+    assert.ok(change.destinations.some(destination => destination.harness === 'pi-cli' && destination.outcome === 'written'));
     assert.equal(await readFile(box.pi('skills/notes/SKILL.md'), 'utf8'), skill('notes', 'v2'));
     assert.equal(await exists(box.pi('skills/fresh/SKILL.md')), true, 'new in the plugin: arrives with its On, in Pi where the plugin is');
     assert.equal(await exists(box.pi('skills/review')), false);
@@ -3485,11 +3490,13 @@ test('Catalog Install Undo removes genuinely fresh Library items (leaving versio
   const box = await kitHome({ tools: ['claude-cli', 'pi-cli', 'opencode-cli'] });
   try {
     await mkdir(join(box.home, '.config/opencode'), { recursive: true });
+    await recordActivity(box.share, [{ kind: 'plugin-check', unread: [] }]);
     const on = await box.turn('on');
     const libAfterOn = await box.library();
     assert.deepEqual(Object.keys(libAfterOn.skill).sort(), ['notes', 'review', 'tools']);
     assert.deepEqual(Object.keys(libAfterOn.agent).sort(), ['helper']);
     assert.deepEqual(Object.keys(libAfterOn.mcp).sort(), ['relay']);
+    await recordActivity(box.share, [{ kind: 'signin', tool: 'claude-cli', name: 'calendar', end: { failed: 'stopped' } }]);
     const historyBeforeUndo = (await readHistory(box.share)).length;
     const notesHash = libAfterOn.skill.notes!.hash;
 

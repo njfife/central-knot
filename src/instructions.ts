@@ -16,7 +16,7 @@ import { isPresent } from './presence.ts';
 import { onlyAllowed } from './values.ts';
 import { sessionSettings } from './pluginitems.ts';
 import { instructionParts } from './instructionparts.ts';
-import type { BaseApply, BaseHeld, BaseList, BaseResult, BaseUndo, BaseView, HarnessId, InstructionFile, InstructionSave, Snapshot } from './types.ts';
+import type { BaseApply, BaseHeld, BaseList, BaseResult, BaseUndo, BaseView, BaseWritten, HarnessId, InstructionFile, InstructionSave, Snapshot } from './types.ts';
 
 const readText = (path: string) => readFile(path, 'utf8').then(text => text, () => undefined);
 /** Every file a save can write in a tool's folder (Pi's CLAUDE.md: the file Pi reads when its folder has no AGENTS.md). */
@@ -179,7 +179,8 @@ export async function instructionsView(context: ShareContext, snapshots: Snapsho
 /** Saves one tool's file: only if it still holds what was opened, keeping the text it replaces first. `restoring`: an earlier
  *  version put back (or a save undone; a take-out passes false); when its base copy is a base text Central Knot kept, base-tools.json records it as that tool's copy, so it
  *  reads as an older base rather than an edit made there. */
-export async function saveInstruction(context: ShareContext, snapshots: Snapshot[], tool: HarnessId, text: string, expected: string, restoring = false): Promise<InstructionSave> {
+export async function saveInstruction(context: ShareContext, snapshots: Snapshot[], tool: HarnessId, text: string, expected: string,
+  restoring = false, written?: (file: BaseWritten) => void): Promise<InstructionSave> {
   const access = await writeAccess(context);
   if (!access.allowed) return { stopped: access.reason };
   // Only a tool managed in this home: a save never recreates the folder of a tool that has gone, nor writes in one left out.
@@ -198,6 +199,7 @@ export async function saveInstruction(context: ShareContext, snapshots: Snapshot
   }
   const copy = splitBase(text).copy;
   const problem = restoring && copy !== undefined ? await recordRestoredCopy(context, snapshots, tool, copy) : undefined;
+  written?.({ tool, path, before: current ?? null, afterHash: sha256(text) });
   return { saved: true, problem };
 }
 
@@ -259,7 +261,7 @@ const storeFailure = (error: unknown, ifChanged: BaseResult): BaseResult => (cha
  * destination: chosen together and written once. `changed` on a stop: the base or a file changed since the review, so the review
  * should be shown again.
  */
-export async function applyBase(context: ShareContext, snapshots: Snapshot[], request: BaseApply): Promise<BaseResult> {
+export async function applyBase(context: ShareContext, snapshots: Snapshot[], request: BaseApply, written = context.instructionWritten): Promise<BaseResult> {
   const access = await writeAccess(context);
   if (!access.allowed) return { stopped: access.reason, written: [], left: [] };
   const baseChanged = { stopped: 'The base instructions changed outside Central Knot since the review, so nothing was saved.', changed: true, written: [], left: [] };
@@ -291,7 +293,9 @@ export async function applyBase(context: ShareContext, snapshots: Snapshot[], re
       // A failed write keeps the tool's records, so a retry still knows what Central Knot wrote and left there.
       try { await keepAndWrite(context.home, tool, path, next, current); }
       catch (error) { result.left.push({ tool, why: changedMeanwhile(error) ? 'edited' : 'failed' }); continue; }
-      result.written.push({ tool, path, before: current ?? null, afterHash: sha256(next) });
+      const file = { tool, path, before: current ?? null, afterHash: sha256(next) };
+      result.written.push(file);
+      written?.({ ...file, readers, after: next });
     }
     // Taken off with nothing of its own: the base stays in the file as plain text (never emptied), and that text is remembered.
     const leftAsPlain = !isChosen && !unchanged && !splitBase(text).own.trim();
@@ -345,7 +349,7 @@ function recordHeld(list: BaseList, readers: HarnessId[], held: { copy: string }
  * (after the very first save, base.md stays as an empty file, which reads as no base), and each file the apply wrote, if not
  * changed since.
  */
-export async function undoBase(context: ShareContext, snapshots: Snapshot[], undo: BaseUndo): Promise<BaseResult> {
+export async function undoBase(context: ShareContext, snapshots: Snapshot[], undo: BaseUndo, written = context.instructionWritten): Promise<BaseResult> {
   const access = await writeAccess(context);
   if (!access.allowed) return { stopped: access.reason, written: [], left: [] };
   // The base edited since (in Central Knot or in base.md itself) stays: an Undo never overwrites newer work.
@@ -369,7 +373,10 @@ export async function undoBase(context: ShareContext, snapshots: Snapshot[], und
       if (file.before === null) { await keep(context.home, file.tool, current); await removeFileChecked(path, current); }
       else await keepAndWrite(context.home, file.tool, path, file.before, current);
     } catch { result.left.push({ tool: file.tool, why: 'failed' }); continue; }
-    result.written.push({ tool: file.tool, path, before: current, afterHash: file.before === null ? '' : sha256(file.before) });
+    const change = { tool: file.tool, path, before: current, afterHash: file.before === null ? '' : sha256(file.before) };
+    result.written.push(change);
+    const same = all.find(entry => entry.snapshot.harness === file.tool && entry.path === path)?.sameFile ?? [];
+    written?.({ ...change, readers: readersOfFile(file.tool, same), after: file.before });
   }
   // A file the undo left as it is keeps the records that describe it now, so its copy isn't taken for an edit made there.
   const list: BaseList = { tools: undo.list.tools, written: { ...undo.list.written }, leftPlain: { ...undo.list.leftPlain } };

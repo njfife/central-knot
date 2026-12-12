@@ -613,7 +613,11 @@ export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace) =
   const home = app.home!.home, place = from ?? placeNow();
   for (const op of ops) retire(op.plugin, { source: op.source, marketName: op.marketName });
   setProblem(undefined, place);
-  const planApi = { install: api().installPlugin, update: api().updatePlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, setPart: api().setPluginPart, items: api().pluginItems };
+  // All steps for one source/plugin within this click belong to the same event.
+  const run = crypto.randomUUID();
+  const planApi = { install: api().installPlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, setPart: api().setPluginPart,
+    update: (source: string, market: string, plugin: string, tools: HarnessId[]) => api().updatePlugin(source, market, plugin, tools, home, run),
+    items: (source: string, market: string, plugin: string, tools: HarnessId[]) => api().pluginItems(source, market, plugin, tools, home, run) };
   let result: Awaited<ReturnType<typeof runPlan>> = { done: [] };
   try {
     result = await runPlan(ops, planApi, home, step => { market.working = { source: step.source, plugin: step.plugin, tools: step.tools }; rerender(); });

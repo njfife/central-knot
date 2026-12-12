@@ -8,7 +8,7 @@ import { discover } from '../src/discovery.ts';
 import { applyBase, baseView, instructionsView, saveInstruction, undoBase } from '../src/instructions.ts';
 import { splitBase, withBase, withOwn, withoutBase } from '../src/basetext.ts';
 import type { ShareContext } from '../src/share.ts';
-import type { BaseApply, HarnessId } from '../src/types.ts';
+import type { BaseApply, HarnessId, InstructionWrite } from '../src/types.ts';
 
 test('The base block goes after a file’s own text (ending it with a line break), is replaced in place, and comes out leaving the own text', () => {
   const own = '# Mine\n- Keep this exactly.';
@@ -159,9 +159,13 @@ test('Tools reading one linked file are one destination: chosen together and wri
     await writeFile(claude, 'Mine.\n');
     await symlink(claude, codex);
     assert.deepEqual((await instructionsView(box.context, await box.snapshots())).find(file => file.tool === 'codex-cli')!.sameFile, ['claude-cli']);
+    const captured: InstructionWrite[] = [];
+    box.context.instructionWritten = file => captured.push(file);
     // Started from Codex's AGENTS.md (the second reader): the text moves into the block once, not repeated.
     const saved = await box.set('Mine.\n', ['claude-cli', 'codex-cli'], { adopt: 'codex-cli' });
     assert.deepEqual([saved.written.length, saved.left], [1, []]);
+    assert.deepEqual(captured.map(file => [file.readers, file.before, file.after]),
+      [[['claude-cli', 'codex-cli'], 'Mine.\n', await readFile(claude, 'utf8')]]);
     assert.deepEqual(splitBase(await readFile(claude, 'utf8')), { own: '', copy: 'Mine.\n' });
     // Unticking one of them leaves the file with the base, since the other still reads it; a base edit writes it once.
     await box.set('Shared.\n', ['codex-cli']);

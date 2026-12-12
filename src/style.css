@@ -695,9 +695,6 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
 @container table (width >= 1000px) {
   [role="rowgroup"] > .ov-row:nth-child(even of .ov-row):not(:hover):not(.open):not(.ov-file-anchored):not(.row-ticked):not(:has(:focus-visible)) { background: var(--row-stripe); }
 }
-@container content (width >= 1000px) {
-  .history-row:nth-child(even of .history-row):not(:hover):not(.file-anchored):not(.history-band-row):not(:has(:focus-visible)) { background: var(--row-stripe); }
-}
 /*
  * An opened row and its details under it are one block: one background, one 3px bar down the left of both (the warning colour
  * while its copy question is open: matrix.ts compareChoices) and no line between them; the block's line is under its details.
@@ -1488,11 +1485,11 @@ span.ins-confirm { margin-top: 0; }
 .info-box-files strong { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--ink); }
 
 /* ---------- History ---------- */
-/* History's top toolbar (Find by name, count, Keep history for) and Keep control above empty/no-managed states (settingspage.ts historyWindowControl). */
+/* History's top toolbar (search, count, filter, Keep history for) and Keep control above empty/no-managed states (settingspage.ts historyWindowControl). */
 .history-keep { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px var(--pad-end) 4px 16px; }
 .history-toolbar { padding: 6px 16px; }
 .history-toolbar > .history-keep-bar { display: flex; align-items: center; gap: 12px; width: 100%; }
-.history-toolbar .find { flex: 0 1 280px; min-width: 140px; }
+.history-toolbar .find { flex: 0 1 350px; min-width: 140px; }
 .history-toolbar .history-keep-row { margin-left: auto; flex: none; }
 .history-toolbar .result-count { font-size: 12.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .history-keep-row { display: inline-flex; align-items: center; gap: 8px; }
@@ -1500,16 +1497,43 @@ span.ins-confirm { margin-top: 0; }
 .history-keep > .setting-message, .history-keep > .setting-confirm { margin-top: 0; }
 .history-empty-scroll { display: flex; flex-direction: column; }
 .history-empty-scroll > .empty { min-height: 0; }
-/*
- * The list is the grid and each row a subgrid of it, so every row shares one set of columns: when, what changed (capped at
- * 300px, long names wrapping inside it), what happened (the free width), then the actions at the right edge (up to 220px).
- */
-.history-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(80px, max-content) fit-content(300px) minmax(0, 1fr) fit-content(220px); column-gap: 16px; }
-.history-day { grid-column: 1 / -1; list-style: none; padding: 14px 16px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
-/* In narrow content a row is its own grid: the name takes its line, with what happened and any actions beneath. */
-.history-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; row-gap: 12px; padding: 10px var(--pad-end) 10px 16px; box-shadow: inset 0 -1px 0 var(--line); }
-/* A sentence takes the free width of its column: History's rows are short, and wrapping one beside empty space reads worse. */
-.history-about { margin-left: -8px; }
+/* Recent events. Actions and file marks stay on the row, details and recovery expand in place. */
+.history-list { list-style: none; margin: 0; padding: 0 0 24px; }
+.history-day { display: flex; align-items: center; gap: 14px; padding: 18px 20px 4px; font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-soft); }
+.history-day::after { content: ''; height: 1px; background: var(--line); flex: 1; }
+.history-row {
+  display: grid; position: relative; align-items: start; gap: 4px 14px;
+  grid-template-columns: 34px minmax(0, 1fr) fit-content(280px) auto;
+  padding: 12px 16px 12px 20px; cursor: pointer; overflow-wrap: anywhere;
+}
+.history-row[data-linked] { margin-left: 42px; border-left: 2px solid var(--line); }
+.history-row:not([data-linked]):has(+ .history-row)::before { content: ''; position: absolute; top: 50px; left: 36px; bottom: -8px; width: 1px; background: var(--line); }
+.event-emblem {
+  grid-area: 1 / 1 / 3; width: 34px; height: 34px; margin-top: 3px; display: grid; place-items: center; border-radius: 10px;
+  color: var(--accent-ink); background: color-mix(in oklab, currentColor 12%, var(--surface));
+}
+[data-category="Skills"] > .event-emblem { color: var(--success); }
+[data-category="Hooks"] > .event-emblem { color: var(--warning); }
+[data-category="Plugins"] > .event-emblem { color: light-dark(#7040ba, #c5a5ff); }
+[data-category="MCP"] > .event-emblem { color: light-dark(#087790, #70d4e6); }
+.history-what { grid-area: 1 / 2; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.history-what > strong { min-width: 0; overflow-wrap: anywhere; font-weight: 600; font-size: 14px; }
+.history-row:has(> .event-detail) .history-what > strong { color: var(--accent-ink); }
+.history-kind { flex: none; font-size: 11.5px; color: var(--ink-soft); }
+.history-about { grid-area: 2 / 2; color: var(--ink-soft); min-width: 0; }
+.history-row > .history-actions { grid-area: 1 / 3 / 3; align-self: center; min-width: 0; }
+.history-row > .history-actions:not(:has(button, summary, .history-done)) { display: none; }
+.event-time { grid-area: 1 / 4 / 3; align-self: center; display: flex; gap: 6px; align-items: center; }
+.history-when, .event-metadata { font-size: 12px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.event-toggle { display: grid; place-items: center; width: 32px; height: 32px; margin: -6px 0; color: var(--ink-soft); cursor: pointer; background: none; border: none; border-radius: 7px; }
+.event-toggle:hover, .event-toggle[aria-expanded="true"] { color: var(--accent-ink); background: var(--hover); }
+.event-detail { grid-column: 2 / -1; min-width: 0; cursor: auto; padding: 12px 16px; margin-top: 6px; background: var(--hover); border-radius: 10px; display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.event-detail > .btn { justify-self: start; height: auto; min-height: 30px; text-align: left; white-space: normal; }
+.event-write > summary { cursor: pointer; min-height: 28px; padding: 4px; }
+.event-path { font-family: var(--mono); font-size: 12px; }
+.event-detail pre.event-code { margin: 6px 0; border-radius: 7px; background: var(--surface); white-space: pre-wrap; overflow-wrap: anywhere; padding: 6px; border: 1px solid var(--line); font: 12px/19px var(--mono); max-height: 34vh; overflow: auto; }
+.event-detail .ins-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.history-done { font-size: 12px; color: var(--ink-soft); }
 /* Inline tool-list fold inside a History row sentence (historypage.ts rowAbout): names open below the sentence. */
 .history-about > .fold { display: inline; }
 .history-about > .fold::details-content { display: none; }
@@ -1519,31 +1543,15 @@ span.ins-confirm { margin-top: 0; }
 .history-tools-names { font-size: 12px; color: var(--ink-soft); }
 .history-undone .history-tools-names { color: var(--ink-faint); }
 @container content (width < 880px) {
-  .history-list { display: block; }
-  .history-row { grid-template-columns: minmax(80px, max-content) minmax(0, 1fr); column-gap: 16px; row-gap: 2px; }
-  .history-about { grid-column: 2 / -1; grid-row: 2; margin-left: 22px; }
-  .history-row > .history-actions { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; margin: 2px 0 0 22px; text-align: left; }
-  .history-row > .history-actions:not(:has(button, summary, .history-done)) { display: none; }
+  .history-toolbar > .history-keep-bar { gap: 8px; }
+  .history-row { grid-template-columns: 34px minmax(0, 1fr) auto; gap: 4px 12px; }
+  .event-time { grid-area: 1 / 3; justify-self: end; }
+  .history-about { grid-area: 2 / 2 / auto / -1; }
+  .history-row > .history-actions { grid-column: 2 / -1; grid-row: 3; justify-content: flex-start; }
   .history-row > .history-actions .btn.link { text-align: left; }
-  .history-row > .history-versions { grid-column: 2 / -1; margin: 6px 0 0 22px; }
-  .history-row > .change-panel, .history-row > .manage-question, .history-row > .details-file-only { margin-top: 10px; }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-about { grid-column: 2; }
+  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-actions { grid-area: 2 / 3; align-self: start; justify-content: flex-end; max-width: 160px; }
 }
-/* Single-action and muted-status rows share row 2 with the sentence from 540 px up; multi-action/fold rows stay stacked. */
-@container content (width >= 540px) and (width < 880px) {
-  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) { grid-template-columns: minmax(80px, max-content) minmax(0, 1fr) fit-content(180px); }
-  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-what { grid-column: 2 / -1; }
-  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-about { grid-column: 2; min-width: 0; overflow-wrap: break-word; }
-  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-actions { grid-column: 3; grid-row: 2; justify-content: flex-end; align-self: start; margin: 0; min-width: 0; text-align: right; }
-  .history-row:has(> .history-actions > :only-child:is(button, .history-done)) > .history-actions .btn.link { text-align: right; }
-}
-.history-row > .history-when { padding-top: 2px; }
-.history-when { font-size: 12px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.history-what { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-.history-what > svg { flex: none; margin-top: 2px; }
-/* Long names wrap inside the capped name column instead of widening every row. */
-.history-what > strong { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
-.history-kind { flex: none; min-width: 6em; font-size: 11px; color: var(--ink-faint); }
-.history-done { font-size: 12px; color: var(--ink-faint); }
 .history-undone .history-what, .history-undone .history-about { color: var(--ink-faint); }
 .history-undone .history-what strong, .history-what > strong.history-gone { color: var(--ink-soft); }
 .history-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 12px; text-align: right; }
@@ -1554,7 +1562,7 @@ span.ins-confirm { margin-top: 0; }
 .history-actions > .fold > summary { margin: 0; padding: 0; gap: 2px; font: 500 13px/20px var(--sans); }
 .history-choice-one { display: inline-flex; align-items: center; gap: 6px; }
 .history-choice-one > .row-file-btn, .history-version > .row-file-btn { width: 20px; height: 20px; margin-left: 0; }
-.history-versions { grid-column: 3 / -1; list-style: none; margin: -4px 0 0 -8px; padding: 8px 0 2px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); }
+.history-versions { grid-column: 2 / -1; list-style: none; margin: 4px 0 0; padding: 8px 0 2px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); }
 .history-version { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; color: var(--ink); }
 .history-version > .btn.link { height: auto; padding: 0; margin-left: 4px; }
 /* The question before a tool left out is managed again, in its History row, Harnesses left-out page, or Overview tools sub-row (managecard.ts manageQuestion). */

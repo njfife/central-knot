@@ -641,6 +641,8 @@ export const UNCONFIRMED = 'To check, Central Knot made a Copilot CLI session. C
 /** A Copilot CLI version's reason: unread, or under COPILOT_MIN_VERSION, with what to do; none for a supported one. */
 const versionWhy = (version?: string) => (!version || !SEMVER.test(version) ? 'Couldn’t read Copilot CLI’s version. Refresh to try again.'
   : isSupportedCopilotVersion(version) ? undefined : `Central Knot needs Copilot CLI ${COPILOT_MIN_VERSION} or later; this one is ${version}. Update Copilot CLI, then Refresh.`);
+export const fallbackReason = (answer: { reason: string; version?: string }) => (answer.reason === 'unsupported-version'
+  ? versionWhy(answer.version) : FELL_BACK[answer.reason]) ?? FELL_BACK['unusable-reply'];
 /**
  * What Copilot CLI's head card says first, where it could otherwise check (this computer's home, copilotRunsOn): why it can't.
  * Its column's fallback (named with the version its own --version gave) and whether its session's removal was confirmed; else
@@ -651,7 +653,7 @@ export function inSessionWhy(tool: HarnessId, context: { home: Pick<HomeView, 'm
   if (tool !== 'copilot-cli' || context.home.mode !== 'actual' || !copilotRunsOn(context.platform)) return undefined;
   const answer = context.checks?.columns[tool]?.answer;
   if (answer && 'fallback' in answer) {
-    const said = answer.reason === 'unsupported-version' ? versionWhy(answer.version) : FELL_BACK[answer.reason] ?? FELL_BACK['unusable-reply'];
+    const said = fallbackReason(answer);
     return answer.unconfirmed ? `${said} ${UNCONFIRMED}` : said;
   }
   const probe = context.home.snapshots?.find(snapshot => snapshot.harness === tool)?.probe;

@@ -8261,6 +8261,19 @@ async function practiceFlow() {
   await notHidden.quit();
 }
 
+// The two homes have independent clocks and event UUIDs. Verify the activity identity before
+// normalizing its second occurrence in the key. Preserve every actual change and result.
+function parityHistory(home, raw) {
+  if (!raw) return [];
+  return JSON.parse(raw).events.map(({ id, at: _at, ...entry }) => {
+    if (entry.kind === 'activity') {
+      same('activity key agrees with its generated event id', entry.key, 'activity:' + id);
+      entry.key = 'activity:<ID>';
+    }
+    return JSON.parse(JSON.stringify(entry).replaceAll(home, '<HOME>'));
+  });
+}
+
 /**
  * End-to-end parity: identical made-up homes performing use-copy, replace, and multi-file update (+ Undo for each) on Instructions
  * vs. Harnesses' Instructions tab leave identical base.md, base-tools.json, tool files, version shelves, and history.json.
@@ -8301,7 +8314,7 @@ async function baseParityChecks() {
       shelves[slot] = existsSync(dir) ? readdirSync(dir).sort().map(name => readFileSync(join(dir, name), 'utf8')) : [];
     }
     const histRaw = readOpt(join(home, '.central-knot/history.json'));
-    const history = histRaw ? JSON.parse(histRaw).events.map(({ id: _id, at: _at, ...rest }) => JSON.parse(JSON.stringify(rest).replaceAll(home, '<HOME>'))) : [];
+    const history = parityHistory(home, histRaw);
     return {
       base: readOpt(join(home, '.central-knot/instructions/base.md')),
       tools: readOpt(join(home, '.central-knot/instructions/base-tools.json')),
@@ -8407,7 +8420,7 @@ async function blockingDraftParityChecks() {
       shelves[slot] = existsSync(dir) ? readdirSync(dir).sort().map(name => readFileSync(join(dir, name), 'utf8')) : [];
     }
     const histRaw = readOpt(join(home, '.central-knot/history.json'));
-    const history = histRaw ? JSON.parse(histRaw).events.map(({ id: _id, at: _at, ...rest }) => JSON.parse(JSON.stringify(rest).replaceAll(home, '<HOME>'))) : [];
+    const history = parityHistory(home, histRaw);
     return {
       base: readOpt(join(home, '.central-knot/instructions/base.md')),
       tools: readOpt(join(home, '.central-knot/instructions/base-tools.json')),
@@ -14308,12 +14321,15 @@ async function draftFlow() {
   await a.run(`(window.ckRealNow = Date.now, window.ckShift = Date.parse(${JSON.stringify(historyAt)}) - Date.now(),
     Date.now = () => window.ckRealNow() + window.ckShift, true)`);
   await a.click('#nav-history');
-  await untilThere('.history-when');
-  const drawnAt = await says('.history-when');
+  // Earlier instruction edits have timestamps too. Keep the original clock fixture in view by itself.
+  await untilThere('#history-kind');
+  await a.run(`(i => { i.value = 'Tools'; i.dispatchEvent(new Event('change')); })(document.getElementById('history-kind'))`);
+  const seededTime = '#history-row-managed-codex .history-when';
+  const drawnAt = await says(seededTime);
   await a.run(`(window.ckShift += 61 * 60000, true)`);
   await focusBack();
   same('on History, the clock moved on 61 minutes and the window given the focus: its row no longer says “just now”',
-    [drawnAt, (await says('.history-when')) !== 'just now'], ['just now', true]);
+    [drawnAt, !!(await says(seededTime)) && (await says(seededTime)) !== 'just now'], ['just now', true]);
   await a.run(`(Date.now = window.ckRealNow, true)`);
   await a.click('#nav-instructions');
   await until(async () => (await says(codexText)) === codex0.trimEnd());
@@ -18056,6 +18072,10 @@ esac
     && calls().length === before && codexCalls().length === 0, JSON.stringify({ ranAgain, checkedAt, seen, claude: calls(), codex: codexCalls() }));
   await a.quit();
 
+  const updates = jsonOrNothing(join(home, '.central-knot/history.json'))?.events.map(e => e.activity).filter(a => a?.kind === 'plugin') ?? [];
+  check('an automatic update retains the observed versions, exact source and tool without duplicate polls', updates.length === 2
+    && updates.some(e => e.plugin === 'issue-tracker' && e.trigger === 'automatic' && e.source === market
+      && e.reports.some(r => r.tool === 'claude-cli' && r.previousVersion === '1.9.0' && r.version === '2.0.0')), updates);
   // 2. After a restart, the note and the Settings row say what happened; the dropped plugin is marked.
   a = await launch(data, [], tools);
   await a.run(`(document.querySelector('#nav-plugins').click(), true)`);
@@ -20352,9 +20372,13 @@ process.stdin.on('data', chunk => {
   await a.click('#header-refresh');
   await foldLocal(false);
 
-  // Check on Codex, the pointer on calendar's row: one call, from an empty folder gone after; nothing of Central Knot's written.
+  // Check on Codex, the pointer on calendar's row: one call from an empty folder gone after, one event, everything else intact.
   // oauth comes to need a sign-in there, and no row moves while he is on the page, the one under the pointer included.
   const kept = tree(join(home, '.central-knot'));
+  const logPath = join(home, '.central-knot/history.json');
+  const recorded = () => jsonOrNothing(logPath)?.events ?? [];
+  const priorEvents = recorded();
+  const otherFiles = files => Object.entries(files).filter(([name]) => name !== 'history.json');
   const rowsBefore = await order(), calendar = await rowIdOf('calendar');
   const [x, y] = await a.run(`(box => [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)])(document.querySelector('tr[data-row="${calendar}"]').getBoundingClientRect())`);
   await a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -20365,7 +20389,11 @@ process.stdin.on('data', chunk => {
   const codexCalls = started().slice(before);
   same('Check runs Codex’s own command once', codexCalls.map(([, tool, , entries, args]) => [tool, entries, args]), [['codex', '0', 'mcp list --json']]);
   check('from a folder made for it and gone after', !!codexCalls[0] && codexCalls[0][2] !== home && !existsSync(codexCalls[0][2]), codexCalls[0]);
-  same('nothing of Central Knot’s written', tree(join(home, '.central-knot')), kept);
+  await a.run('window.centralKnot.history()'); // Drain the queued recording after the command answered.
+  const here = tree(join(home, '.central-knot')), afterCheck = recorded(), result = afterCheck.at(-1)?.activity;
+  same('only the check event was added, preserving the tool’s uncertainty and the previous log',
+    [otherFiles(here), afterCheck.slice(0, -1), result?.kind, result?.tool, result?.answer?.servers?.down?.is, result?.off?.includes('docs')],
+    [otherFiles(kept), priorEvents, 'check', 'codex-cli', 'not-known', true]);
   const codexWords = await column('codex-cli');
   same('Codex’s answers in words (quiet check icons for No sign-in needed and Signed in), its switched-off server Off, and Can’t tell carrying the full sentence on hover',
     [...['plain', 'oauth', 'down', 'silent', 'docs', 'calendar'].map(name => codexWords[name]), await hover('codex-cli', 'plain'), await hover('codex-cli', 'calendar'), await hover('codex-cli', 'down')],
@@ -20503,6 +20531,10 @@ process.stdin.on('data', chunk => {
   await a.click(await act(team));
   await until(async () => (await codexCell(team))[0].startsWith('Signed in'), 'the sign-in to end');
   const signedIn = await codexCell(team);
+  await a.run('window.centralKnot.history()');
+  const attempts = recorded().map(event => event.activity).filter(act => act?.kind === 'signin' && act.name === team && act.tool === 'codex-cli');
+  same('the feed records both the stop and the successful retry in Codex',
+    [attempts.at(-2)?.end.failed, attempts.at(-1)?.end.signedIn], ['stopped', true]);
   same('signed in: the time, no button, nothing to copy', [/^Signed in \d{1,2}:\d{2}/.test(signedIn[0]), ...signedIn.slice(1)], [true, null, null, null]);
   same('signed in renders the timestamp muted beside Signed in', await a.run(`(cell => { const words = cell.querySelector('.signin-words'), when = words?.querySelector('.signin-when');
     return !!when && /^\\d{1,2}:\\d{2}/.test(when.textContent) && getComputedStyle(when).color !== getComputedStyle(words).color; })(document.getElementById(${JSON.stringify(await cellId('codex-cli', team))}))`), true);
@@ -20799,6 +20831,8 @@ process.stdin.on('data', chunk => {
 
   // A check still running when another home opens: its late answer is dropped in both cross-home (dev Practice copy) and same-home
   // reopen (packaged). Reopening this home hydrates only prior matching saved results with 0 tool commands spawned and prunes changed/Off/removed entries.
+  const beforeReopen = tree(join(home, '.central-knot'));
+  same('later checks and sign-ins changed only History', otherFiles(beforeReopen), otherFiles(kept));
   const claudeEndsBefore = called().filter(([what, tool]) => what === 'end' && tool === 'claude').length;
   writeFileSync(join(said, 'claude.wait'), '2');
   await a.click('#signin-check-claude-cli');
@@ -20822,7 +20856,7 @@ process.stdin.on('data', chunk => {
   await wait(300);
   same('this home opened again hydrates unchanged saved results with 0 spawns, prunes changed URLs and switched-off servers, shows Last checked, and leaves .central-knot/ untouched',
     [(await column('claude-cli')).oauth, (await column('pi-cli')).plain, (await column('pi-cli')).oauth, (await column('pi-cli')).calendar, (await a.text('#signin-checked'))?.startsWith('Last checked '), started().length - reopenCalls, tree(join(home, '.central-knot'))],
-    ['Needs sign-in', 'Connected', 'Not checked', 'Off in Pi', true, 0, kept]);
+    ['Needs sign-in', 'Connected', 'Not checked', 'Off in Pi', true, 0, beforeReopen]);
   // Restoring Pi's original URL and turning `calendar` back On does NOT revive either pruned saved answer.
   write('.pi/agent/mcp.json', piFile());
   await a.click('#header-refresh');
@@ -24863,7 +24897,7 @@ async function libraryFlow() {
   await until(() => b.exists('.empty-title'));
   same('History’s empty state says No changes yet with its shorter body, no Library button, and still shows Keep',
     [await b.text('.empty-title'), await b.text('.empty-body'), await b.exists('#history-open-library'), await b.text('#history-keep-label'), await b.run(`document.querySelector('#history-days')?.value`)],
-    ['No changes yet', 'Changes by sync and by you appear here, with Undo.', false, 'Keep history for', '30']);
+    ['No changes yet', 'Edits, sync results and tool checks will appear here.', false, 'Keep history for', '30']);
   await openKind(b, 'all');
   await find(b, '');
   await pictures(b, 'from-history');
@@ -26297,10 +26331,13 @@ async function libraryFlow() {
   let o = await launch(O.data, [], O.real);
   await o.click('#nav-overview');
   await o.click('#setup-yes');
-  check('14a setup takes skill, agent and MCP server into Central Knot', await until(() =>
-    !!jsonOrNothing(join(O.home, '.central-knot/skills.json'))?.items['bench-runner']
-    && !!jsonOrNothing(join(O.home, '.central-knot/agents.json'))?.items['release-scribe']
-    && !!jsonOrNothing(join(O.home, '.central-knot/mcp.json'))?.items.docs));
+  // The pass may still be settling the last file when the first exists. Wait for every item used below.
+  check('setup takes all five skills, the agent and the MCP server into Central Knot', await until(() => {
+    const items = jsonOrNothing(join(O.home, '.central-knot/skills.json'))?.items;
+    return ['active-skill', 'bench-runner', 'legacy-skill', 'own-test', 'plain-off'].every(key => !!items?.[key])
+      && !!jsonOrNothing(join(O.home, '.central-knot/agents.json'))?.items['release-scribe']
+      && !!jsonOrNothing(join(O.home, '.central-knot/mcp.json'))?.items.docs;
+  }));
   await o.quit();
   // Prepare Off states with prior keep-outs, a plugin-sourced Off skill, an Everyday profile in use, and a pre-14a History entry.
   const oSkillRec = join(O.home, '.central-knot/skills.json');
@@ -26879,10 +26916,13 @@ async function libraryFlow() {
         const name = longWhat?.querySelector('strong');
         const clashAbout = document.querySelector('#history-row-fold-clash .history-about');
         const wr = longWhat?.getBoundingClientRect(), nr = name?.getBoundingClientRect(), ar = clashAbout?.getBoundingClientRect();
-        return { whatW: Math.round(wr?.width ?? 0), nameH: Math.round(nr?.height ?? 0), whole: !!(name && nr && name.scrollWidth <= name.clientWidth + 1), clashLines1: !!(ar && ar.height <= 28) };
+        const actions = document.querySelector('#history-row-fold-long .history-actions')?.getBoundingClientRect();
+        return { clear: !!(wr && actions && wr.right + 8 <= actions.left && actions.width && actions.right <= innerWidth),
+          whole: !!(name && nr && nr.height > 0 && name.scrollWidth <= name.clientWidth + 1 && name.scrollHeight <= name.clientHeight + 1),
+          wraps: getComputedStyle(name).overflowWrap === 'anywhere', clashLines1: !!(ar && ar.height <= 28) };
       })()`);
-      check('at 1316 a long History item name wraps inside a capped name column without widening every row',
-        cols1316.whatW <= 305 && cols1316.nameH > 24 && cols1316.whole && cols1316.clashLines1, cols1316);
+      check('at 1316 a long name fits the flexible title, can wrap and stays clear of its visible actions without affecting adjacent rows',
+        cols1316.clear && cols1316.wraps && cols1316.whole && cols1316.clashLines1, cols1316);
       if (shots) await minuteShot('dark', 'history-same-minute-1316-dark');
     }
   }
@@ -27305,7 +27345,7 @@ async function libraryFlow() {
   await historyShot('history-find-scrolled-860-light', 'light');
   same('at 860 with sidebar open, History Find and Keep sit on one row, nothing cut off, and stay pinned while the list scrolls',
     [bar860.oneRow, await o.run(`document.getElementById('history-find')?.placeholder`), scrolled860.scrollTop > 0, scrolled860.top === bar860.top, await o.run(CUT_OFF)],
-    [true, 'Find by item name', true, true, []]);
+    [true, 'Search events', true, true, []]);
   await hFind('legacy');
   const narrowed860 = await barFit();
   const legacyNames = await o.all('.history-row .history-what strong', 'e.textContent');
@@ -32951,7 +32991,12 @@ async function heldWholeInstallsPage() {
   await a.click('#pupdate-0-issue-tracker');
   await done();
   same('Update brings the second text into Pi', piText(), 'Second text.');
-  await a.click('#nav-history');
+  const update = '.history-row[data-activity="plugin"]';
+  await openHistory(a, '#nav-history', () => a.exists(update));
+  check('the manual plugin update names its linked skill', (await a.text(update))?.includes('triage'), await a.text(update));
+  await a.click(update + ' .event-toggle');
+  check('the update identifies the click and exposes the linked change for recovery',
+    (await a.text(update + ' .event-detail'))?.includes('Manual update') && await a.exists('.history-row[data-linked][data-kind="edit"]'));
   const undo = `[...document.querySelectorAll('.history-row[data-kind="edit"]')].find(row => row.textContent.includes('triage'))?.querySelector('.history-actions button[id^="history-"]')`;
   for (let tries = 0; tries < 50 && !(await a.run(`!!${undo}`)); tries++) await wait(100);
   await a.run(`${undo}.click()`);
@@ -43397,8 +43442,106 @@ async function takeApartFlow() {
   await c.quit();
 }
 
+// The feed stays open throughout. Only writes in a disposable home and completed actions can add rows.
+async function recentEventsFlow() {
+  const home = join(scratch, 'events'), data = join(scratch, 'events-data'), real = join(scratch, 'events-real');
+  for (const dir of [real, data, join(home, '.claude'), join(home, '.codex/skills')]) mkdirSync(dir, { recursive: true });
+  const settings = join(home, '.claude/settings.json'), instruction = join(home, '.claude/CLAUDE.md');
+  const saveHook = command => writeFileSync(settings, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } }));
+  const sentinel = join(home, 'unexpected-hook');
+  saveHook('echo preparing-session');
+  writeFileSync(instruction, 'Use a clean checkout.\n');
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home } }));
+  const name = 'review-checklist', baseline = text(name, 'Review tab order.');
+  const first = join(skill(join(home, '.claude/skills'), name, baseline), 'SKILL.md');
+  const other = join(home, '.codex/skills', name, 'SKILL.md');
+  const hook = '.history-row[data-activity="hook"]', edit = '.history-row[data-kind="edit"]';
+  const until = async read => {
+    for (let end = Date.now() + 15000; Date.now() < end; ) { if (await read()) return true; await wait(100); }
+    return false;
+  };
+  let a = await launch(data, [], real);
+  await openKind(a, 'skills');
+  await a.click('#' + rowPart('add', 'skills', name));
+  check('the skill is present in Codex', await until(() => readNow(other) === baseline));
+  await openHistory(a, '#nav-history', () => a.exists('.history-row'));
+  same('first observation is silent', await a.exists(hook), false);
+  saveHook('touch ' + sentinel);
+  check('a change in settings appears live', await until(() => a.exists(hook)));
+  await a.click(hook + ' .event-toggle');
+  const diff = await a.text(hook + ' .event-detail');
+  check('the declaration has both commands and its source', diff?.includes('echo preparing-session') && diff.includes('unexpected-hook') && diff.includes('settings.json'), diff);
+  await shotAt(a, 'events-hook-1316-light', [1316, 819], 'light');
+  await shotAt(a, 'events-hook-860-dark', [860, 560], 'dark');
+  const input = value => a.run(`(i => { i.focus(); i.value = ${JSON.stringify(value)}; i.dispatchEvent(new Event('input')); })(document.getElementById('history-find'))`);
+  await input('preparing-session');
+  same('search finds the previous command', (await a.all('.history-row')).length, 1);
+  writeFileSync(other, text(name, 'Review tab order.\nConfirm focus returns.'));
+  check('the edit reached the other tool', await until(() => readNow(first).includes('Confirm focus returns.')));
+  check('the live update preserves the active query and opened command', await until(() => a.text('#history-find-count').then(t => t === '1 of 3')),
+    await a.text('#history-find-count'));
+  same('search keeps focus and the open event', [await a.run('document.activeElement.id'), await a.exists(hook + ' .event-detail')], ['history-find', true]);
+  await input('');
+  await a.click(hook + ' .event-toggle');
+  await a.click(edit + ' .event-toggle');
+  check('the synchronized item edit has the new line and tool', await until(async () => (await a.text(edit + ' .event-detail'))?.includes('Confirm focus returns.'))
+    && (await a.text(edit)).includes('Codex'), await a.text(edit));
+  await shotAt(a, 'events-skill-1316-dark', [1316, 819], 'dark');
+  await shotAt(a, 'events-skill-860-light', [860, 560], 'light');
+  writeFileSync(instruction, 'Use a clean checkout.\nCheck the build.\n');
+  check('an instruction file change appears live', await until(() => a.exists('[data-activity="instructions"]')));
+  await a.run(`(i => { i.value = 'Skills'; i.dispatchEvent(new Event('change')); })(document.getElementById('history-kind'))`);
+  same('only skill rows remain with the edit expanded', [await a.exists(hook), await a.exists(edit + ' .event-detail')], [false, true]);
+  await a.click(edit + ' .history-actions button[aria-label^="Undo (review-checklist)"]');
+  check('Undo restores both original files', await until(() => readNow(first) === baseline && readNow(other) === baseline));
+  // The two-tool shared save produces one result even when both write watches wake the next pass.
+  const sharedSave = await a.run(`(async () => {
+    const api = window.centralKnot, files = await api.instructions();
+    const seen = Object.fromEntries(files.map(({ tool, path, hash }) => [tool, { path, hash }]));
+    const result = await api.applyBase({ expected: (await api.instructionBase()).hash, text: 'Check keyboard focus.\\n',
+      tools: files.map(file => file.tool), seen }, ${JSON.stringify(home)});
+    if (!result.undo) return result.stopped;
+    const undo = await api.undoBase(result.undo, ${JSON.stringify(home)});
+    await api.refresh();
+    return [result.written.length, undo.written.length, (await api.history()).events.filter(e => e.activity?.kind === 'instructions').map(e => e.activity.action)];
+  })()`);
+  same('shared save, Undo and prior file observation are separate, with no echoes', sharedSave, [2, 2, ['observed', 'shared', 'undo']]);
+  same('shared Undo leaves the current local instruction file as it was', readNow(instruction), 'Use a clean checkout.\nCheck the build.\n');
+  same('no page errors on the live feed', a.pageErrors, []);
+  await a.quit();
+  a = await launch(data, [], real);
+  await openHistory(a, '#nav-history', () => a.exists(hook));
+  same('reopening keeps exactly one hook change and the recovered edit', [(await a.all(hook)).length,
+    await a.exists(edit + '.history-undone'), existsSync(sentinel), a.pageErrors], [1, true, false, []]);
+  for (const [width, height] of [[1316, 819], [860, 560]]) {
+    await sizeTo(a, width, height);
+    same(`Recent events fits at ${width}`, await a.run(CUT_OFF), []);
+    for (const theme of ['light', 'dark']) await shotAt(a, `events-list-${width}-${theme}`, [width, height], theme);
+  }
+  await sizeTo(a, 860, 560);
+  await a.click(hook + ' .event-toggle');
+  const hookTop = () => a.run(`Math.round(document.querySelector('${hook}').getBoundingClientRect().top)`);
+  await a.run(`document.querySelector('${hook}').scrollIntoView({ block: 'center' })`);
+  await a.settle();
+  const top = await hookTop();
+  writeFileSync(instruction, 'A later local change.\n');
+  check('a live arrival keeps an open event in place', await until(() => a.exists('#history-new'))
+    && Math.abs(await hookTop() - top) <= 2 && await a.exists(hook + ' .event-detail'), [top, await hookTop()]);
+  await a.click('#history-new');
+  same('New events goes to the top', await a.run("document.getElementById('history-scroll').scrollTop"), 0);
+  await input('preparing-session');
+  await a.click(hook + ' .event-detail .btn');
+  same('the direct action opens hooks', await a.exists('#nav-hooks[aria-current]'), true);
+  const mac = process.platform === 'darwin';
+  for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: mac ? '[' : 'ArrowLeft', modifiers: mac ? 4 : 1 });
+  check('Back keeps the query and the expanded event', await until(() => a.exists(hook + ' .event-detail'))
+    && await a.run("document.getElementById('history-find')?.value === 'preparing-session'"));
+  same('no errors after live updates and Back', a.pageErrors, []);
+  await a.quit();
+}
+
 const groups = [
-  [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
+  [recentEventsFlow, practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
   [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],

@@ -999,6 +999,7 @@ async function syncItem(pass: Pass, item: LibraryItem) {
   }
   // Whole-home passes record remaining owed holds (unseen copies and locked folders) in `unread` (never `results`, keeping
   // 20 s polls quiet), skipping any harness this item already reported a real result for.
+  const unreadStart = pass.unread?.length;
   if (pass.unread) for (const harness of pass.managed) {
     if (pass.results.slice(resultStart).some(result => result.harness === harness)) continue;
     const message = blockedReason(item, harness, copies[harness]);
@@ -1009,8 +1010,14 @@ async function syncItem(pass: Pass, item: LibraryItem) {
   const outThere = hadThroughShared.filter(harness => !made.throughShared?.[harness] && copies[harness]?.is === 'absent');
   for (const harness of [...made.forget, ...outThere]) await follow(pass, item, harness, false);
   const changed = pass.followed.get(item.key);
-  if (!changed) return;
-  for (const said of [...told.named.keys(), ...pass.takenIn.filter(taken => taken.key === item.key)]) said.settingsChanged = changed;
+  // Keep failed destinations on the change they belong to. A later pass with nothing new to tell
+  // produces no event. As for settings below, preserve the ids and recovery data written before the change.
+  const outcomes = [...pass.results.slice(resultStart), ...(pass.unread?.slice(unreadStart) ?? [])];
+  const skipped = outcomes.flatMap(result => result.harness && (result.outcome === 'held' || result.outcome === 'failed')
+    ? [{ tool: result.harness, reason: result.message }] : []);
+  if (!changed && !skipped.length) return;
+  if (skipped.length) for (const event of told.events) event.skipped = skipped;
+  if (changed) for (const said of [...told.named.keys(), ...pass.takenIn.filter(taken => taken.key === item.key)]) said.settingsChanged = changed;
   const mine = new Map(told.events.map(event => [event.id, event]));
   if (mine.size) await replaceHistory(pass.context, (await readHistory(pass.context)).map(event => mine.get(event.id) ?? event));
 }
@@ -1133,6 +1140,10 @@ function logItem(pass: Pass, item: LibraryItem, made: Plan, slot: Partial<Record
    */
   const log = (fields: Omit<HistoryEvent, 'id' | 'at' | 'key' | 'item' | 'orderProved'> & { orderProved?: boolean }, writes: HarnessId[] = []) => {
     const event: HistoryEvent = { id: randomUUID(), at: now(), key, of: pass.kind.kind, item: item.name, orderProved: true, ...fields };
+    if (event.kind === 'edit' || event.kind === 'conflict') {
+      const excluded = item.except.filter(tool => pass.managed.includes(tool));
+      if (excluded.length) event.nowExcept = excluded;
+    }
     events.push(event);
     named.set(event, writes);
     return event.id;
@@ -1229,6 +1240,7 @@ async function untell(pass: Pass, told: Told, held: HarnessId[]) {
   if (JSON.stringify(told.events) === before) return;
   const gone = new Set(told.events.filter(event => event.cause === 'in-line' && !event.losers.length).map(event => event.id));
   const mine = new Map(told.events.map(event => [event.id, event]));
+  told.events = told.events.filter(event => !gone.has(event.id));
   const history = await readHistory(pass.context);
   await replaceHistory(pass.context, history.filter(event => !gone.has(event.id)).map(event => mine.get(event.id) ?? event));
 }

@@ -57,11 +57,16 @@ async function checkColumns(tools: HarnessId[], whole = false) {
     if (tool === 'copilot-cli' && signingIn()) { allComplete = false; continue; }
     ran = true;
     const names = checkedNames(state.home, tool);
+    // Some list commands need even disabled names for parsing. Preserve the request-time switch state.
+    const off = signinRows(state.home).flatMap(row => {
+      const cell = row.cells[tool];
+      return cell?.off && cell.name ? [cell.name] : [];
+    });
     const version = tool === 'copilot-cli' ? snapshotVersion(state.home, 'copilot-cli') : undefined;
     const checking: NonNullable<typeof checks.checking> = checks.checking = { tool, asked: askedNow(state.home, tool), ...(version ? { version } : {}) }, began = new Date().toISOString();
     rerender();
     let caught: string | undefined;
-    const answer = await window.centralKnot.checkSignin(tool, checks.home, names).catch((error: unknown) => {
+    const answer = await window.centralKnot.checkSignin(tool, checks.home, names, off).catch((error: unknown) => {
       caught = String(error instanceof Error ? error.message : error);
       return null;
     });
