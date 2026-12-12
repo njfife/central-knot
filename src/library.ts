@@ -377,7 +377,7 @@
 // tests/sourceservers.test.ts.
 import { linkLabel } from './sourcelink.ts';
 import type { HarnessId } from './types.ts';
-import { toolName } from './words.ts';
+import { harnessIds, toolName } from './words.ts';
 
 /** Every kind of item on the library. A new kind adds its name here first (librarypass.ts's header has the rest of the recipe). */
 export type ItemKind = 'skill' | 'agent' | 'mcp';
@@ -531,6 +531,10 @@ export function noteAgainst(item: Pick<LibraryItem, 'versions'>, version: Versio
 /** Whether the item should be in this harness: On, not deleted, and not kept out of it. */
 export const wantedIn = (item: Pick<LibraryItem, 'on' | 'deleted' | 'except'>, harness: HarnessId) =>
   item.on && !item.deleted && !item.except.includes(harness);
+
+/** Only in… excludes every other supported tool, including ones installed or managed later. All tools clears every exception. */
+export const exceptFor = (only: readonly HarnessId[] | 'all'): HarnessId[] =>
+  only === 'all' ? [] : harnessIds.filter(tool => !only.includes(tool));
 
 /** A version in words: "edited in Codex", "was in Copilot CLI", "from github.com/owner/repo", "made current again", "merged with …’s version". */
 export function originWords({ how, harness, link }: Origin): string {

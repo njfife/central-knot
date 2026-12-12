@@ -109,13 +109,14 @@ test('one found skill, its tools’ history read with nothing to tell: the (?) s
     state.home = await homeWithNotes(base);
     state.usage = { state: 'ready', gen: 1, data: { at: new Date().toISOString(), tools: [] } };
     draw();
-    assert.equal(textOf(findById(rendered, 'setup-question-title')), 'Add the items you already have to your other tools?');
-    assert.equal(textOf(findById(rendered, 'setup-yes')), 'Add found items automatically');
+    assert.equal(textOf(findById(rendered, 'setup-question-title')), 'Sync skills, MCP servers and agents');
+    assert.equal(textOf(findById(rendered, 'setup-yes')), 'Add found items automatically', 'the sync switch stays off');
+    assert.equal(textOf(findById(rendered, 'setup-destinations')), 'All compatible tools · Claude Code and Codex Manage tools');
     assert.equal(findById(rendered, 'setup-question-info')?.attrs['aria-label'], 'About Add found items automatically');
     assert.equal(findById(rendered, 'setup-explanation'), undefined);
     assert.equal(textOf(findById(rendered, 'setup-breakdown')), '1 of 1 ready to add');
     assert.equal(textOf(findById(rendered, 'overview-sync-off')), 'Automatic sync is off. If you choose ‘Add found items automatically’, nothing is added until you turn on Automatic sync or press Sync once.');
-    assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'New items are added too. You can undo this.');
+    assert.equal(textOf(findById(rendered, 'setup-undo-note')), 'Includes new items and tools. You can undo this.');
     assert.equal(textOf(findById(rendered, 'setup-question-info-card')), 'It goes to the tools that lack it and can take it. Items found later are added too; copies that differ wait for your choice. Undo takes back the items it added, but for any changed since.');
     assert.equal(textOf(findById(rendered, 'overview-skills-usage')), '');
     assert.equal(findById(rendered, 'overview-kept'), undefined);
@@ -202,7 +203,7 @@ async function onCopies(run: (base: string) => Promise<void>, more?: (base: stri
 
 test('Choose copies on the Overview: the walkthrough takes the line’s place, a copy’s file opens inside its question, a choice goes on to the next item’s latest copy, and the last chosen ends it, nothing waiting, the focus on the Overview’s button', () => onCopies(async () => {
   assert.deepEqual([textOf(findById(rendered, 'setup-question-title')), textOf(findById(rendered, 'setup-explanation')), findById(rendered, 'setup-choosing'), textOf(findById(rendered, 'setup-breakdown')), !!findById(findById(rendered, 'setup-breakdown'), 'setup-choose'), textOf(findById(rendered, 'setup-question-info-card'))],
-    ['Add new items to your tools as they turn up?', 'None of the items found is ready to add now. You can add items yourself.', undefined, '2 items found · 2 need a copy choice Choose copies', true,
+    ['Sync skills, MCP servers and agents', 'None of the items found is ready to add now. You can add items yourself.', undefined, '2 items found · 2 need a copy choice Choose copies', true,
       'Each item goes to the tools that lack it and can take it. Copies that differ wait for your choice. Undo takes back the items it added, but for any changed since; a copy you choose has its own Undo.']);
   press('setup-choose');
   assert.deepEqual([state.page, walkAt(), !!findById(band(), 'walk-use-skills-review-claude-cli'), findById(rendered, 'setup-choosing'), findById(rendered, 'setup-choose'), textOf(findById(rendered, 'setup-breakdown')), focused()],

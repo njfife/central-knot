@@ -19,12 +19,12 @@
 // What each harness's mark says is the library's plan for the item (library.ts plan), worked out by the kind's view
 // (agents.ts agentsView) from the same reading a pass makes (copiesOf), so a mark says what the next pass will do there and
 // never something of its own.
-import { originWords, theVersion, wantedIn, type LibraryItem, type Plan, type TakeInAnswer, type Version, type VersionChange } from './library.ts';
+import { exceptFor, originWords, theVersion, wantedIn, type LibraryItem, type Plan, type TakeInAnswer, type Version, type VersionChange } from './library.ts';
 import { clockTimesApart, dayAndTime } from './model.ts';
 import { agentsKeptIn, takesPlugins } from './presence.ts';
 import { linkLabel, pluginOf } from './sourcelink.ts';
 import type { Change, HarnessId, ItemNotice, LibraryFacts, PluginItemNotice, TakenInNotice } from './types.ts';
-import { andList, andParts, byToolOrder, deletedIn, harnessIds, kindNouns, pageNames, readsIt, sentence, toolName, toolShortNames, toolsPhrase } from './words.ts';
+import { andList, andParts, byToolOrder, deletedIn, kindNouns, pageNames, readsIt, sentence, toolName, toolShortNames, toolsPhrase } from './words.ts';
 
 /** One part of a sentence naming items (`sentences().takenInParts`): plain text, or an item's name with its index in `notice.items`. */
 export type SentencePart = string | { index: number; name: string };
@@ -310,6 +310,12 @@ export const asItIs = (key: string, item: LibraryItem | undefined): Change => ({
 const rowAsItIs = (row: LibraryRow, item: LibraryItem | undefined): Change =>
   ({ ...asItIs(row.key, inLibrary(item)), seenOn: !!inLibrary(item)?.on });
 
+// Guard a whole-item switch against changing an exception from a stale view, including a profile applied while Off.
+const switchFrom = (row: LibraryRow, item?: LibraryItem) => {
+  const now = rowAsItIs(row, item);
+  return inLibrary(item) ? { ...now, scopeFrom: now.except } : now;
+};
+
 /**
  * The clicks a row's controls send. Each is a types.ts Change, as every item list sends it, which main.ts's `changes`
  * sanitizer passes on field by field to the library's pass.
@@ -317,9 +323,16 @@ const rowAsItIs = (row: LibraryRow, item: LibraryItem | undefined): Change =>
 export const rowClicks = {
   /** The row's switch, On: a found item is taken in (`use`: the copy every harness takes, where they differ); one in the library is applied. */
   on: (row: LibraryRow, item: LibraryItem | undefined, use?: string): Change =>
-    ({ ...rowAsItIs(row, item), on: true, ...(use ? { use: use as HarnessId, useHash: row.hashes?.[use] } : {}) }),
+    ({ ...switchFrom(row, item), on: true, ...(use ? { use: use as HarnessId, useHash: row.hashes?.[use] } : {}) }),
+  /** Add directly to a subset, or change the standing destinations without turning an Off item on. */
+  scope(row: LibraryRow, item: LibraryItem | undefined, only: readonly HarnessId[] | 'all', use?: HarnessId): Change {
+    const current = inLibrary(item), answer = row.takeInAnswers?.click;
+    const expected = answer && 'take' in answer ? answer.take.hash : undefined;
+    return { ...rowAsItIs(row, current), on: current?.on ?? true, except: exceptFor(only), scopeFrom: current ? [...current.except] : null,
+      ...(!current ? { use, useHash: use ? row.hashes?.[use] : expected } : {}) };
+  },
   /** The row's switch, Off: out of every harness; Central Knot keeps it. */
-  off: (row: LibraryRow, item: LibraryItem | undefined): Change => ({ ...rowAsItIs(row, item), on: false }),
+  off: (row: LibraryRow, item: LibraryItem | undefined): Change => ({ ...switchFrom(row, item), on: false }),
   /** A harness's own switch in the opened row: kept out of it (`out`), or let in again. */
   inHarness: (row: LibraryRow, item: LibraryItem | undefined, tool: string, out: boolean): Change => {
     const now = rowAsItIs(row, item);
@@ -327,7 +340,7 @@ export const rowClicks = {
   },
   /** An Off item's tool switch: on in this tool only, kept out of every other tool so one managed later doesn't get it. */
   onOnly: (row: LibraryRow, item: LibraryItem | undefined, tool: string): Change =>
-    ({ ...rowAsItIs(row, item), on: true, except: harnessIds.filter(other => other !== tool) }),
+    ({ ...rowAsItIs(row, item), on: true, except: exceptFor([tool as HarnessId]) }),
   /** Make current, on an earlier version in the opened row. */
   makeCurrent: (row: LibraryRow, item: LibraryItem | undefined, version: string): Change => ({ ...rowAsItIs(row, item), version }),
   /** Delete from Central Knot. */
