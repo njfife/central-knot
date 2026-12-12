@@ -108,7 +108,11 @@ export type SyncGate =
 
 export interface DestinationResult { item: string; harness?: HarnessId; /** `switched`: disabled or enabled there with the tool's own switch. */ outcome: 'written' | 'kept' | 'held' | 'removed' | 'switched' | 'stayed' | 'failed'; message: string; /** A held or failed removal. */ removal?: boolean; replaced?: true; chooseAgain?: true; /** A refusal made before anything was changed, the record included: the click did nothing. */ unchanged?: true; /** `switched`: which way. */ disabled?: boolean; /** `held`: its copies differ, so it waits for a choice of copy (not a failure). */ differs?: true; /** `written`, but the tool's own settings keep it out there (librarypass.ts Kind.follow). */ switchedOff?: true; /** What the write or removal also changed in the tool's own settings, in words (Kind.follow). */ settingsChanged?: string; /** The kind of the item, where a pass of the whole home tells it (homepass.ts passTells), so two kinds' items of one name stay apart. */ of?: 'skills' | 'mcp' | 'agents'; }
 
-export interface HomeView { mode: HomeMode; label: string; home: string; snapshots: Snapshot[]; /** The home as a whole: its tools, access, its record's gate and what the background did. */ sync: SyncView; /** Skills: those in Central Knot's library (library.ts) and those found in a tool. */ skills: LibraryView; /** MCP servers: those in Central Knot's library (library.ts) and those found in a tool. */ mcp: LibraryView; /** Agents: those in Central Knot's library (library.ts) and those found in a harness. */ agents: LibraryView; /** The Sync switch (SYN-03): off stops background writes; explicit actions still run. */ syncOn: boolean; /** The plugins installed whole in this home's tools, with what each brings. */ pluginItems?: InstalledPlugin[]; /** The tools whose own record of their plugins can't be read (plugins.ts recordReadable): what they have installed isn't known. */ pluginRecordsUnread?: HarnessId[]; /** The specific plugin-record files that couldn't be read for each tool in `pluginRecordsUnread` (plugins.ts unreadableRecordFiles). */ pluginRecordUnreadPaths?: Partial<Record<HarnessId, string[]>>; /** The tools whose own settings currently turn hooks off (pluginitems.ts sessionSettings ownHooksDisabled). */ hooksDisabled?: HarnessId[]; /** This computer's home only: apps found here that run the tools or read their files (T3 Code, VS Code). */ otherApps?: OtherApp[]; /** Other builds of Central Knot on this Mac (otherbuilds.ts): while one is found this build is held (model.ts holdingBuild) and the window shows only the held screen. Unset where they aren't looked for (main.ts buildsContext: only an installed app on a Mac, or a test with its stand-ins) and where an Applications folder can't be read. */ otherBuilds?: OtherBuild[]; /** Where this copy of the app runs from, when that is not the top of an Applications folder (otherbuilds.ts runsOutside): it replaces no build from there. */ runsOutside?: string; /** What this build said on taking the home's record over at this view's look, where it carried the other build's choices (main.ts lookForOthers, takeOverHome): the page says it once. */ tookOver?: string; /** Central Knot's own settings file couldn't be read at this launch (main.ts loadAppSettings): the Overview and Settings say so this launch, until closed on Settings (settingspage.ts keptNote). `keptAs`: where it is kept aside; absent, it is still in place. */ settingsUnread?: { keptAs?: string }; /** Whether this build offers the Practice copy (dev builds and tests only). */ practice: boolean; /** The read this view was built from, to pass back for a request made right after (DesktopApi.plugins). */ readId: number; /** Profiles: named sets of library items to have On (profileplan.ts). */ profiles: ProfilesView; /** Whether session costs are kept for this home and whether a sweep runs (sessionkeep.ts). */ sessionCosts?: SessionCostsView; /** Saved MCP sign-in check outcomes for this home from app-settings.json (mcpsignin.ts); absent for Practice. */ signinKept?: SavedSigninRecord[] }
+export interface HomeView {
+  /** Changes even on a local-only file edit. Used to refresh an open editor without losing its draft. */
+  instructionSeen?: string;
+  instructionStatus?: 'compare' | 'updated' | 'blocked';
+  mode: HomeMode; label: string; home: string; snapshots: Snapshot[]; /** The home as a whole: its tools, access, its record's gate and what the background did. */ sync: SyncView; /** Skills: those in Central Knot's library (library.ts) and those found in a tool. */ skills: LibraryView; /** MCP servers: those in Central Knot's library (library.ts) and those found in a tool. */ mcp: LibraryView; /** Agents: those in Central Knot's library (library.ts) and those found in a harness. */ agents: LibraryView; /** The Sync switch (SYN-03): off stops background writes; explicit actions still run. */ syncOn: boolean; /** The plugins installed whole in this home's tools, with what each brings. */ pluginItems?: InstalledPlugin[]; /** The tools whose own record of their plugins can't be read (plugins.ts recordReadable): what they have installed isn't known. */ pluginRecordsUnread?: HarnessId[]; /** The specific plugin-record files that couldn't be read for each tool in `pluginRecordsUnread` (plugins.ts unreadableRecordFiles). */ pluginRecordUnreadPaths?: Partial<Record<HarnessId, string[]>>; /** The tools whose own settings currently turn hooks off (pluginitems.ts sessionSettings ownHooksDisabled). */ hooksDisabled?: HarnessId[]; /** This computer's home only: apps found here that run the tools or read their files (T3 Code, VS Code). */ otherApps?: OtherApp[]; /** Other builds of Central Knot on this Mac (otherbuilds.ts): while one is found this build is held (model.ts holdingBuild) and the window shows only the held screen. Unset where they aren't looked for (main.ts buildsContext: only an installed app on a Mac, or a test with its stand-ins) and where an Applications folder can't be read. */ otherBuilds?: OtherBuild[]; /** Where this copy of the app runs from, when that is not the top of an Applications folder (otherbuilds.ts runsOutside): it replaces no build from there. */ runsOutside?: string; /** What this build said on taking the home's record over at this view's look, where it carried the other build's choices (main.ts lookForOthers, takeOverHome): the page says it once. */ tookOver?: string; /** Central Knot's own settings file couldn't be read at this launch (main.ts loadAppSettings): the Overview and Settings say so this launch, until closed on Settings (settingspage.ts keptNote). `keptAs`: where it is kept aside; absent, it is still in place. */ settingsUnread?: { keptAs?: string }; /** Whether this build offers the Practice copy (dev builds and tests only). */ practice: boolean; /** The read this view was built from, to pass back for a request made right after (DesktopApi.plugins). */ readId: number; /** Profiles: named sets of library items to have On (profileplan.ts). */ profiles: ProfilesView; /** Whether session costs are kept for this home and whether a sweep runs (sessionkeep.ts). */ sessionCosts?: SessionCostsView; /** Saved MCP sign-in check outcomes for this home from app-settings.json (mcpsignin.ts); absent for Practice. */ signinKept?: SavedSigninRecord[] }
 
 /** Session-cost keeping state for the open home (sessionkeep.ts). */
 export interface SessionCostsView { home: string; on: boolean; collecting: boolean; refused?: string; /** Monotonic counter raised by `sessionkeep.ts` whenever published state changes; an older `seq` never replaces a newer one for the same home (`app.ts keepUnshown`, `applySessionCosts`). */ seq?: number }
@@ -287,7 +291,7 @@ export interface DesktopApi {
   openExternal(url: string): Promise<void>;
   /** `restoring`: an earlier version put back (or a save undone): its base copy is judged again, counting as one Central Knot
    *  wrote only when it matches a base text Central Knot kept; otherwise it stays protected as an edit. */
-  saveInstruction(tool: HarnessId, text: string, expected: string, home: string, restoring?: boolean): Promise<InstructionSave>;
+  saveInstruction(tool: HarnessId, text: string, expected: string, home: string, restoring?: boolean, path?: string): Promise<InstructionSave>;
   instructionVersion(tool: HarnessId | 'base', id: string): Promise<string | undefined>;
   /** The base instructions and the tools that get them (INS-03). */
   instructionBase(): Promise<BaseView | null>;
@@ -299,6 +303,8 @@ export interface DesktopApi {
   draftBase(tool: HarnessId, home: string, model: string, shown: string): Promise<BaseDraft>;
   /** Stops the draft being written, if one is. */
   cancelDraft(): Promise<void>;
+  instructionDraft(home: string, active: boolean): Promise<void>;
+  recoverInstruction(home: string, id: string, action: 'undo' | 'keep'): Promise<BaseResult>;
   undoBase(undo: BaseUndo, home: string): Promise<BaseResult>;
   /** Marketplaces and installs; `fresh` fetches every Git marketplace again, `readId` reuses that read when latest, and `local` reads only disk state without writing records, spawning CLIs or fetching catalogs. */
   plugins(fresh?: boolean, readId?: number, local?: boolean): Promise<PluginsView | null>;
@@ -1413,6 +1419,8 @@ export interface InstructionFile {
   text: string;
   /** Of the text opened, so a save writes only over what was seen. '' when there is no file yet. */
   hash: string;
+  /** An unreadable file or a link also read by an unmanaged tool cannot be written. */
+  blocked?: string;
   /** Who reads this file. */
   readers: string;
   notes: string[];
@@ -1457,6 +1465,8 @@ export interface BaseHeld {
   chosen: boolean;
   /** Its copy: the same as the base, the older base Central Knot last wrote there, edited in the file (anything else), or none. */
   state: 'same' | 'older' | 'edited' | 'missing';
+  /** Only a previously written, intact shared copy can supply an automatic edit. */
+  issue?: 'missing' | 'markers' | 'unknown' | 'restored' | 'competing';
   own: string;
   copy?: string;
   /** Its whole text is exactly the base text Central Knot left as plain text when the tool was taken off the list. Adding the
@@ -1469,15 +1479,25 @@ export interface InstructionVersion { id: string; at: string; firstLine: string;
 export interface InstructionSave { stopped?: string; saved?: boolean; problem?: string }
 
 /** The base instructions: one text Central Knot keeps in every chosen tool's file, after that tool's own text. */
-export interface BaseView { path: string; text: string; hash: string; tools: HarnessId[]; versions: InstructionVersion[];
+export interface BaseView {
+  /** A new shared editor starts with all present and future managed tools. Older lists are fixed. */
+  all?: boolean;
+  revision?: string;
+  last?: InstructionSync;
+  path: string; text: string; hash: string; tools: HarnessId[]; versions: InstructionVersion[];
   /** The tools on this computer that can write a draft of the base (INS-06): each has a CLI, or a desktop app carrying one. */
   drafters: HarnessId[] }
 /** Set the base and its tools. `expected`: the base's hash when opened. `adopt`: the tool whose own text became the base.
  *  `overwrite`: tools whose edited copy is replaced by the base. `own`: for a draft a tool wrote, each chosen tool's own text
  *  as the draft sorted it, which replaces that tool's own text. */
-export interface BaseApply { text: string; expected: string; tools: HarnessId[];
+export interface BaseApply {
+  all?: boolean;
+  revision?: string;
+  /** A shared draft being passed over in a comparison goes on the same shelf as other earlier versions. */
+  retainDraft?: string;
+  text: string; expected: string; tools: HarnessId[];
   /** The files the review showed, by tool: the path and the hash it held then ('' for no file). Only these are written. */
-  seen: Partial<Record<HarnessId, { path: string; hash: string }>>;
+  seen: Partial<Record<HarnessId, { path: string; hash: string; location?: string }>>;
   adopt?: HarnessId; overwrite?: HarnessId[]; own?: Partial<Record<HarnessId, string>> }
 /**
  * A draft of the base written by one of the person's tools (INS-06): `stopped` says why there is none, `cancelled` that the
@@ -1494,6 +1514,7 @@ export interface BaseResult { stopped?: string; /** Stopped because the base or 
   /** Not written: its copy was edited there (for an undo: the file changed since), the write failed, or (an undo) the tool is left out of Central Knot now. */
   left: { tool: HarnessId; why: 'edited' | 'failed' | 'left-out' }[];
   /** Something after the files were written could not be finished, said with the result. */ problem?: string;
+  activity?: InstructionSync;
   undo?: BaseUndo }
 /** One file written: where, the text before (null: the write created it) and the hash of the text after. */
 export interface BaseWritten { tool: HarnessId; path: string; before: string | null; afterHash: string }
@@ -1503,9 +1524,30 @@ export interface BaseWritten { tool: HarnessId; path: string; before: string | n
  * the list whose file then held nothing but the base, the hash of the plain text left there (only that exact text moves back
  * into the block when the tool is added again).
  */
-export interface BaseList { tools: HarnessId[]; written: Partial<Record<HarnessId, string>>; leftPlain: Partial<Record<HarnessId, string>> }
+export interface BaseList {
+  all?: boolean;
+  last?: InstructionSync;
+  /** Physical file identity when the copy was last saved. A newly bound override is a different source. */
+  locations?: Partial<Record<HarnessId, string>>;
+  /** A restored tool copy stays local until the next explicit update. */
+  restored?: Partial<Record<HarnessId, string>>;
+  tools: HarnessId[]; written: Partial<Record<HarnessId, string>>; leftPlain: Partial<Record<HarnessId, string>> }
+/** The actual outcome of an instruction pass. Keep the latest with the base for checked recovery across restarts.
+ * Recent events can retain earlier outcomes, but an older id can never recover over a subsequent change. */
+export interface InstructionSync {
+  id: string;
+  at: string;
+  trigger: 'outside' | 'catch-up' | 'undo' | 'keep';
+  before: string;
+  after: string;
+  origins: HarnessId[];
+  recipients: HarnessId[];
+  excluded: HarnessId[];
+  left: BaseResult['left'];
+  addition?: string;
+}
 /** Everything an apply changed, to put back: the base and its tools, and each file it wrote, by path. */
-export interface BaseUndo { text: string; list: BaseList;
+export interface BaseUndo { revision?: string; text: string; list: BaseList;
   /** The base's hash right after the apply: Undo runs only while it still holds that. */ baseHash: string; files: BaseWritten[] }
 
 /** How Central Knot looks: as macOS (or the system) is set, or always light or dark. */

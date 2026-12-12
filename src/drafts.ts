@@ -15,6 +15,8 @@ export interface InstructionDraft {
   hash: string;
   stage: 'edit' | 'review';
   /** A whole file to put back: an earlier version, or (`takeOut`) the file without its base block. */
+  /** Open in the page's Only in… editor. Otherwise the tool card or Harnesses owns this edit. */
+  addition?: boolean;
   restoring?: boolean;
   takeOut?: boolean;
   confirmDiscard?: boolean;

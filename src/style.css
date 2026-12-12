@@ -1394,7 +1394,7 @@ button.row-tag-opens:focus-visible { outline: 2px solid var(--focus); outline-of
 .overview-choosing-text .row-file-btn { width: 20px; height: 20px; margin: 0 2px 0 4px; vertical-align: -5px; text-indent: 0; }
 .overview-choosing .btn.outline { flex: none; }
 
-/* ---------- Instructions: the tools' cards first, then the base card across the page ---------- */
+/* ---------- Instructions: the shared editor and tool files ---------- */
 .cards-scroll { container: cards / inline-size; display: flex; flex-direction: column; gap: 16px; padding: 12px var(--pad-end) 16px 16px; }
 .cards-scroll > * { flex: none; }
 /* The tools' cards on the full Instructions page: one a row, and two a row from 2,000 inner px. */
@@ -3578,3 +3578,29 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-sync-wrap { display: inline-flex; align-items: center; gap: 2px; }
 .source-confirm { border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; }
 .source-confirm .btn { flex: none; height: 24px; padding: 0 10px; }
+
+/* Shared instructions. The scope switch stays in reach above the scrolling editor and file readers. */
+.ins-nav-bar { gap: 6px 12px; padding-block: 8px; }
+.ins-nav-bar > .ins-go-base { margin: 0; min-height: 30px; padding: 4px 10px; }
+.ins-go-base[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 12%, var(--surface)); color: var(--accent-ink); }
+.shared-options, .shared-picks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.shared-picks { flex-basis: 100%; }
+.ins-about-line { align-items: center; }
+.ins-about-line .tool-title { order: -1; }
+#instructions-scroll .base-card { gap: 10px; }
+#instructions-scroll .base-card:has(.shared-write) > .ins-head { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+#instructions-scroll .base-card:has(.shared-write) .ins-title > .path-text { display: none; }
+.shared-write > .ins-text { max-width: none; min-height: 120px; font-size: 13px; }
+.shared-write .ins-actions > #shared-events { margin-left: auto; }
+.shared-compare, .shared-choice, .shared-latest, .shared-preview { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.shared-compare { background: color-mix(in oklab, var(--warning) 7%, var(--surface)); }
+.shared-compare > .ins-actions, .shared-choice label { display: flex; align-items: center; gap: 10px; margin: 0; }
+.shared-compare > .ins-actions { justify-content: space-between; }
+.shared-compare > .ins-editor, .shared-preview + .shared-preview { margin-top: 10px; }
+.shared-choice { background: var(--surface); }
+.shared-choice label { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+.shared-file, .shared-latest { font-size: 12.5px; color: var(--ink-soft); }
+.shared-latest summary, .shared-file summary, .shared-preview summary { cursor: pointer; color: var(--accent-ink); font-weight: 550; }
+.shared-latest[open] summary, .shared-file[open] summary, .shared-preview[open] summary { margin-bottom: 8px; }
+.shared-preview .base-file { margin-left: 10px; overflow-wrap: anywhere; }
+.shared-compare pre, .shared-file pre, .shared-preview pre { white-space: pre-wrap; overflow-wrap: anywhere; }

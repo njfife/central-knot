@@ -138,6 +138,10 @@ export const outcomeOnPage = (outcome: Outcome) => outcome.page === state.page
 /** The kind whose table is on screen on a harness's page, if one is. */
 export const harnessKindShown = (): PageKind | undefined => { const tab = harnessTabShown(); return isKind(tab) ? tab : undefined; };
 export interface BaseEdit {
+  quick?: boolean;
+  allBeforeStop?: boolean;
+  all?: boolean;
+  revision?: string;
   text: string; hash: string; tools: HarnessId[]; stage: 'edit' | 'review';
   /** Where the draft came from: a tool's own instructions (they move into the base), a tool's edited copy (to use as the base),
    *  the base going back into one tool whose copy was edited, the base written again where it is missing or older, an earlier
@@ -217,6 +221,8 @@ export const state = {
   instructions: pageData<InstructionFile[]>(),
   /** The one instruction file being edited (InstructionDraft). */
   instructionEdit: undefined as InstructionDraft | undefined,
+  /** Only in… drafts survive switching tools and returning to shared text. Keyed by home and tool. */
+  additions: new Map<string, InstructionDraft>(),
   /** The base instructions and which tools get them, read with the instruction files. */
   base: undefined as BaseView | undefined,
   /** The base being edited: its text and tools so far, the hash it was opened at, and where the draft came from. */
@@ -325,7 +331,7 @@ export const keepingFocus = (draw: () => void) => {
   giveFocus(target, true, focused);
 };
 /** Re-renders (renderer.ts render, which keeps the focus where it was). */
-export const rerender = () => render();
+export const rerender = () => { reportInstructionDraft(); render(); };
 
 /** The practice copy's note on the Overview, shown until the person hides it (kept per viewer, in this window's storage). */
 const PRACTICE_NOTE = 'ck-practice-banner-dismissed';
@@ -485,6 +491,7 @@ export function setHome(view: HomeView | null | undefined, { reload = true, say,
   const before = state.home ? homeTools().join() : undefined;
   // Each notice's place in the order of arrival is given as its view is taken: the newest is the last to arrive, of any kind.
   for (const [, notices] of noticesByKind(view)) for (const notice of notices) noticeArrived(notice.history);
+  const newInstructions = view.instructionSeen && view.instructionSeen !== state.home?.instructionSeen;
   state.home = keepUnshown(state.home, view);
   // A cell an MCP sign-in check was asked about that this view shows gone, switched off or as another copy is held for no more.
   if (followView(state.mcpSignin, view, { refresh }) && view.mode !== 'fixture') {
@@ -499,7 +506,10 @@ export function setHome(view: HomeView | null | undefined, { reload = true, say,
   // A record taken over at this view's look (types.ts HomeView tookOver), after whatever the read itself said.
   if (view.tookOver) announce(view.tookOver);
   forgetLostHarness();
-  if (before !== undefined && homeTools().join() === before) return;
+  if (before !== undefined && homeTools().join() === before) {
+    if (reload && newInstructions && (state.page === 'instructions' || harnessTabShown() === 'instructions')) void loadInstructions(view.readId);
+    return;
+  }
   leaveAbsentPage();
   if (reload) void loadPageData(state.page, { readId: view.readId });
 }
@@ -1251,7 +1261,7 @@ export async function runSwitches(ops: PluginOp[], undo = false, turnsIn: TurnUn
   return { done, lines, failed: lines.filter(line => !line.ok), stale: lines.filter(line => line.staleMarketplace), failedIn, back: ownBack, turns: undo ? [] : [...turns].reverse(), stopped };
 }
 
-const readNothingChanged = (view: HomeView) => view.sync.managed.length > 0 && !caughtUpNames(view).items.length && ![view.skills.notices, view.mcp.notices, view.agents.notices].some(notices => notices.length > 0) && !noticesKept();
+const readNothingChanged = (view: HomeView) => !view.instructionStatus && view.sync.managed.length > 0 && !caughtUpNames(view).items.length && ![view.skills.notices, view.mcp.notices, view.agents.notices].some(notices => notices.length > 0) && !noticesKept();
 const emptyHome = (view: HomeView) => !view.skills.items.length && !view.mcp.items.length && !view.agents.items.length;
 const routineRead = (view: HomeView) => emptyHome(view) || readNothingChanged(view);
 /**
@@ -1293,6 +1303,7 @@ export function heldKindNames(count: 'all' | 'one' = 'all'): string {
 export const loadHome = (mode: HomeMode) => (baseDraftTyped() ? askBeforeLeaving() : openHome(mode));
 function askBeforeLeaving(): Promise<void> {
   if (state.page !== 'instructions') showPage('instructions');
+  if (state.instructionEdit?.addition) switchAddition();
   askAboutBaseDraft();
   announce('Save or discard your base instructions draft before opening another home.');
   return Promise.resolve();
@@ -1887,6 +1898,29 @@ const settleDraft = () => {
   Object.assign(edit, { from: { ...edit.from, path: file.path, text }, text, hash: file.hash });
 };
 
+const additionKey = (home: string, tool: HarnessId) => home + '/' + tool;
+export const parkedAdditions = () => [...state.additions.values()].filter(draft => draft.from.home === state.home?.home);
+
+/** Switch the primary editor. A background read never supplies the starting hash of a parked draft. */
+export function switchAddition(file?: InstructionFile) {
+  const home = state.home!.home;
+  const old = state.instructionEdit;
+  if (old && typedDraft(old)) {
+    if (old.from.home !== home) return;
+    state.additions.set(additionKey(home, old.tool), { ...old, addition: true });
+  }
+  state.instructionEdit = undefined;
+  if (file) {
+    const key = additionKey(home, file.tool), text = ownText(file);
+    state.instructionEdit = state.additions.get(key) ?? {
+      tool: file.tool, from: { home, path: file.path, text }, hash: file.hash, text, stage: 'edit', addition: true,
+    };
+    state.additions.delete(key);
+  }
+  rerender();
+  focusEditor(file ? `ins-text-${file.tool}` : ['shared-text', 'base-text', 'base-save'], 'base-head');
+}
+
 /** Reads each tool's instruction file into its slot; `readOnly` (the hooks page) skips base recovery and the base read. */
 export const loadInstructions = async (readId?: number, readOnly = false): Promise<void> => {
   const reading = readPageData(state.instructions, () => readInstructionsAndBase(readId, true, readOnly));
@@ -1902,9 +1936,18 @@ const rereadInstructions = async () => { const files = await readInstructionsAnd
 
 /** Each tool's instruction file, with the base read beside it (state.base, omitted when `readOnly`) and kept hook results staged before strips draw. */
 async function readInstructionsAndBase(readId?: number, hooks = false, readOnly = false) {
+  const home = state.home?.home, gen = state.instructions.gen;
   const [files, base] = await Promise.all([readOnly ? api().instructions(readId, true) : api().instructions(readId), readOnly ? Promise.resolve(undefined) : api().instructionBase()]);
-  if (!readOnly) state.base = base ?? undefined;
   if (hooks && files) await loadHookResults(files);
+  if (home !== state.home?.home || gen !== state.instructions.gen) return null;
+  if (!readOnly) {
+    // A newer automatic write invalidates the previous save's Undo, even when the window stayed open.
+    if (state.base?.revision !== base?.revision && base?.last) {
+      if (state.outcome?.act?.id === 'outcome-undo-base') state.outcome = undefined;
+      if (waitingOutcome?.outcome.act?.id === 'outcome-undo-base') waitingOutcome = undefined;
+    }
+    state.base = base ?? undefined;
+  }
   return files;
 }
 
@@ -1915,18 +1958,18 @@ export const saveInstructionText = (file: InstructionFile, own: string) => busy(
   // puts the whole file back as it was, base block included; a version put back has its base copy judged again (main process).
   const edit = state.instructionEdit;
   const text = file.base && !edit?.restoring ? withOwn(file.text, own) : own;
-  const result = await api().saveInstruction(file.tool, text, edit?.hash ?? file.hash, at.home!, !!edit?.restoring && !edit.takeOut);
+  const result = await api().saveInstruction(file.tool, text, edit?.hash ?? file.hash, at.home!, !!edit?.restoring && !edit.takeOut, edit?.from.path ?? file.path);
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   const here = atPlace(at), name = fileName(file.path);
   if (result.stopped) {
     const now = state.instructions.data?.find(entry => entry.tool === file.tool);
-    const conflict = !!state.instructionEdit && !!now && now.hash !== state.instructionEdit.hash;
+    const conflict = !!state.instructionEdit && !!now && (now.hash !== state.instructionEdit.hash || now.path !== state.instructionEdit.from.path);
     const stayInReview = conflict || otherTab || !!state.instructionEdit?.restoring;
     // Changed outside: the draft stays, now checked against the file as it is, and the review compares with that.
     if (conflict) {
-      Object.assign(state.instructionEdit!, { hash: now.hash, stage: 'review', conflict: true });
+      Object.assign(state.instructionEdit!, { hash: now.hash, from: { ...state.instructionEdit!.from, path: now.path }, stage: 'review', conflict: true });
       // Taking the block out applies to the file as it is now, so its own text changed outside is kept.
       if (state.instructionEdit!.takeOut) state.instructionEdit!.text = withoutBase(now.text);
     } else if (state.instructionEdit && !stayInReview) state.instructionEdit.stage = 'edit';
@@ -1954,7 +1997,7 @@ export const saveInstructionText = (file: InstructionFile, own: string) => busy(
 const undoInstruction = (file: InstructionFile, before: string) => busy('Undoing the save…', async () => {
   const at = actionPlace(), otherTab = at.page === 'harnesses' && at.tool !== file.tool;
   // Like putting back a version: the base copy it held is judged again against the base texts Central Knot kept.
-  const result = await api().saveInstruction(file.tool, before, file.hash, at.home!, true);
+  const result = await api().saveInstruction(file.tool, before, file.hash, at.home!, true, file.path);
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
@@ -1995,6 +2038,7 @@ export function focusEditor(ids: string | readonly string[], headId: string, car
 /** Opens one file in the editor, the caret at `caret` when a click on its text opened it; any earlier result band belongs to
  *  the last task, not this one. */
 export function startInstructionEdit(file: InstructionFile, caret?: number) {
+  if (state.additions.has(additionKey(state.home!.home, file.tool))) { switchAddition(file); return; }
   if (askAboutOpenDraft()) return;
   // A save on another card keeps its Undo there; any other result belongs to the last task.
   if (!(state.outcome?.kind === 'saved' && state.outcome.tool !== file.tool)) state.outcome = undefined;
@@ -2018,7 +2062,8 @@ const differsFromBase = (edit: BaseEdit) => {
   const saved = state.base?.text ?? '';
   if (!edit.text.trim() && !saved.trim()) return false;
   const tools = new Set(state.base?.tools ?? []);
-  return edit.text !== saved || edit.tools.length !== tools.size || edit.tools.some(tool => !tools.has(tool));
+  if (edit.all && state.base?.all) return edit.text !== saved;
+  return (edit.all !== undefined && edit.all !== !!state.base?.all) || edit.text !== saved || edit.tools.length !== tools.size || edit.tools.some(tool => !tools.has(tool));
 };
 /** Saving this base draft does something: it differs from the base, or it starts somewhere (a tool's text, a copy, a version). */
 export const baseSaveDoesSomething = (edit: BaseEdit) => differsFromBase(edit) || !!edit.source;
@@ -2027,6 +2072,18 @@ export const baseSaveDoesSomething = (edit: BaseEdit) => differsFromBase(edit) |
 export const baseDraftTyped = () => { const edit = state.baseEdit; return !!edit && (edit.source?.kind === 'draft' || ((!edit.source || edit.source.kind === 'own') && differsFromBase(edit))); };
 /** The open tool editor holds typed changes to that tool's own text (a stored version under review holds none). */
 export const toolDraftTyped = () => typedDraft(state.instructionEdit);
+
+/** Tell the queued pass on transitions only. Typing itself does not redraw the page. */
+let lastDraft = '';
+export function reportInstructionDraft() {
+  const home = state.home?.home;
+  if (!home) return;
+  const active = baseDraftTyped() || (toolDraftTyped() && state.instructionEdit?.from.home === home) || parkedAdditions().length > 0;
+  const next = home + '/' + active;
+  if (next === lastDraft) return;
+  lastDraft = next;
+  void api()?.instructionDraft?.(home, active);
+}
 /** Another tool's managed file currently holding a typed draft that blocks `tool`'s Harnesses Instructions tab. */
 export function blockingOtherDraft(tool = harnessTabShown() === 'instructions' ? state.harness : undefined): InstructionFile | undefined {
   const file = tool && toolDraftTyped() ? draftFile() : undefined;
@@ -2094,12 +2151,16 @@ function leftText(result: BaseResult, undoing = false) {
 /** Opens the base in its editor (the caret at `caret` when a click on its text opened it); a clean or restoring tool draft closes, since
  *  only one thing is edited at a time. */
 export function startBaseEdit(draft: Omit<BaseEdit, 'hash' | 'stage'> & { stage?: BaseEdit['stage'] }, caret?: number) {
+  if (state.baseEdit?.quick && !draft.source) {
+    state.baseEdit.quick = false;
+    rerender(); focusEditor('base-text', 'base-head'); return;
+  }
   if (askAboutOpenDraft()) return;
   if (state.outcome?.kind !== 'saved') state.outcome = undefined;
   if (!toolDraftTyped()) state.instructionEdit = undefined;
   state.draftPick = undefined;
   if (state.page === 'harnesses') harnessInsUi.review = 'base';
-  state.baseEdit = { stage: 'edit', ...draft, hash: state.base?.hash ?? '' };
+  state.baseEdit = { stage: 'edit', all: state.base?.all, revision: state.base?.revision, ...draft, hash: state.base?.hash ?? '' };
   rerender();
   focusEditor(state.baseEdit.stage === 'edit' ? 'base-text' : ['base-save', 'base-back'], 'base-head', caret);
 }
@@ -2111,7 +2172,7 @@ export function startBaseEdit(draft: Omit<BaseEdit, 'hash' | 'stage'> & { stage?
  * draft started from a tool's text and not edited since follows that text (`ownBefore`: the text it started from).
  */
 function resyncDraft(edit: BaseEdit, why: string, ownBefore: string | undefined) {
-  Object.assign(edit, { hash: state.base?.hash ?? '', stage: 'review', conflict: why });
+  Object.assign(edit, { hash: state.base?.hash ?? '', revision: state.base?.revision, stage: 'review', conflict: why });
   const { kind, tool } = edit.source ?? {};
   // Started from a tool's own text and not changed since: it follows that text as it is now (a line added outside is kept).
   const file = tool && fileOf(tool);
@@ -2137,7 +2198,11 @@ export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (wri
   const source = state.baseEdit?.source;
   const ownFile = source?.kind === 'own' && source.tool ? fileOf(source.tool) : undefined;
   const ownBefore = ownFile ? ownText(ownFile) : undefined;
-  const result = await api().applyBase({ ...request, expected: state.baseEdit?.hash ?? state.base?.hash ?? '' }, at.home!);
+  const all = state.baseEdit?.all ?? state.base?.all;
+  // A comparison explicitly shows the new base alongside the draft. Other saves still check the opening version.
+  const opened = request.retainDraft !== undefined ? state.base : state.baseEdit ?? state.base;
+  const revision = opened?.revision ?? state.base?.revision;
+  const result = await api().applyBase({ ...(revision !== undefined ? { revision, all } : {}), ...request, expected: opened?.hash ?? '' }, at.home!);
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
   await rereadInstructions();
   if (state.home?.home !== at.home) { focusEnabled([]); return; }
@@ -2160,6 +2225,16 @@ export const applyBaseChange = (request: Omit<BaseApply, 'expected'>, done: (wri
   const undoTitle = `Put the base instructions back as they were${written.length ? `, and ${fileNames(written)} as ${written.length === 1 ? 'it was' : 'they were'}` : ''}${created.length ? ` (${fileNames(created)}, which this save created, goes again)` : ''}`;
   tellAt(at, outcomeAt(at, { text: `${done(written.length ? fileNames(written) : '')}${leftText(result)}${sessions}`,
     act: result.undo ? { label: 'Undo', id: 'outcome-undo-base', title: undoTitle, run: () => void undoBaseChange(result.undo!) } : undefined }));
+});
+
+export const recoverShared = (id: string, action: 'undo' | 'keep') => busy('Updating shared instructions…', async () => {
+  const at = actionPlace();
+  const result = await api().recoverInstruction(at.home!, id, action);
+  if (state.home?.home !== at.home) return;
+  await rereadInstructions();
+  const what = result.left.length ? 'Some files could not be restored.' : action === 'keep' ? 'Moved the added line to its original file.' : 'Restored the earlier shared instructions.';
+  tellAt(at, result.stopped ? undefined : outcomeAt(at, { text: `${what}${leftText(result)} Start a new session to use the change.` }), result.stopped);
+  focusEnabled(['base-text', 'base-card']);
 });
 
 const undoBaseChange = (undo: BaseUndo) => busy('Undoing…', async () => {
@@ -2190,7 +2265,7 @@ export const loadBaseVersion = (id: string) => askAboutOpenDraft() ? undefined :
   if (text === undefined) { announce('That version is no longer kept.'); return; }
   state.outcome = undefined;
   if (!toolDraftTyped()) state.instructionEdit = undefined;
-  state.baseEdit = { text, hash: state.base?.hash ?? '', tools: state.base?.tools ?? [], stage: 'review', source: { kind: 'version' } };
+  state.baseEdit = { text, all: state.base?.all, revision: state.base?.revision, hash: state.base?.hash ?? '', tools: state.base?.tools ?? [], stage: 'review', source: { kind: 'version' } };
   announce('Review going back to the earlier base instructions, then save to put them back.', true);
 }, { readsOnly: true });
 
@@ -2270,12 +2345,11 @@ export const startDraft = () => {
         none(`${changed.length ? `${fileNames(changed)} changed` : 'The base instructions changed'} while the draft was being written, so the draft was dropped. Nothing was changed. ${'prompt' in now ? 'The prompt below is as it would be sent now: Start sends it.' : now.stopped}`);
         return;
       }
-      // Every tool gets a first base, as when one is written by hand; a later draft keeps the list and adds the tools it sorted.
-      const sorted = Object.keys(draft.own);
+      // Every tool gets a first base, as when one is written by hand; a later draft respects the standing scope.
       const absent = (base?.tools ?? []).filter(listed => !files.some(file => file.tool === listed));
-      const tools = base?.text.trim() ? [...absent, ...files.map(file => file.tool).filter(each => base.tools.includes(each) || sorted.includes(each))] : files.map(file => file.tool);
+      const tools = base?.text.trim() ? [...absent, ...files.map(file => file.tool).filter(each => base.all || base.tools.includes(each))] : files.map(file => file.tool);
       state.draftPick = undefined;
-      state.baseEdit = { text: draft.base, hash: base?.hash ?? '', tools, stage: 'review', source: { kind: 'draft', tool }, own: draft.own, read: draft.read, readBase: draft.baseHash };
+      state.baseEdit = { text: draft.base, all: base?.all, revision: base?.revision, hash: base?.hash ?? '', tools, stage: 'review', source: { kind: 'draft', tool }, own: draft.own, read: draft.read, readBase: draft.baseHash };
       focusAfterBusy = 'base-save';
       announce(`${namedTools[tool]} wrote a draft. Review it, then save to update the files.`, true);
     } finally { state.drafting = undefined; }

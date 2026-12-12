@@ -7111,22 +7111,22 @@ async function practiceFlow() {
   for (let tries = 0; tries < 40 && !(await a.exists('#ins-edit-claude-cli')); tries++) await wait(100);
   check('Instructions show Claude Code’s CLAUDE.md', (await a.text('#instructions-scroll')).includes('Explain the plan in two or three lines'), await a.text('#instructions-scroll'));
   // What explains the files waits closed inside #instructions-scroll while tool jumps and Base instructions live in the persistent .ins-nav-bar just above it.
-  check('what explains the files is one closed info box at the top of #instructions-scroll while Base instructions sits in .ins-nav-bar above it', await a.run(`(() => { const sc = document.querySelector('#instructions-scroll'), top = sc.firstElementChild, nav = document.querySelector('.ins-nav-bar'); return !!nav && nav.nextElementSibling === sc && top.classList.contains('ins-about-line') && top.firstElementChild.id === 'ins-about' && !document.querySelector('#ins-about').open && nav.contains(document.querySelector('#ins-go-base')) && document.querySelector('#ins-go-base')?.textContent === 'Base instructions ↓'; })()`));
+  check('a closed file info box sits inside the scroller and All tools is pinned above it', await a.run(`(() => { const sc = document.querySelector('#instructions-scroll'), top = sc.querySelector('.ins-about-line'), nav = document.querySelector('.ins-nav-bar'); return !!nav && nav.nextElementSibling === sc && top.classList.contains('ins-about-line') && top.firstElementChild.id === 'ins-about' && !document.querySelector('#ins-about').open && nav.contains(document.querySelector('#ins-go-base')) && document.querySelector('#ins-go-base')?.textContent === 'All tools'; })()`));
   await a.click('#ins-about summary');
   check('a click opens it, saying who reads each file', (await a.run(`document.querySelector('#ins-about').open ? document.querySelector('#ins-about').innerText : ''`)).includes('CLAUDE.md · Claude Code reads this in every session'), await a.text('#ins-about'));
   await openKind(a, 'skills'); await a.click('#nav-instructions');
   check('and it stays open when the page is drawn again', await a.run(`document.querySelector('#ins-about')?.open`));
   await a.click('#ins-about summary');
   const order = [...await a.all('#instructions-scroll > *', `e.id || e.className`), ...await a.all('.ins-tool-cards > *', `e.querySelector('h2').textContent`)];
-  same('the tools’ own cards come first, then the base card', order.slice(0, 6), ['ins-about-line', 'ins-tool-cards', 'base-card', 'Claude Code', 'Copilot CLI', 'Codex']);
+  same('the shared editor comes first, then local files', order.slice(0, 6), ['base-card', 'ins-about-line', 'ins-tool-cards', 'Claude Code', 'Copilot CLI', 'Codex']);
   same('persistent .ins-nav-bar lists each tool in .ins-jump-strip beside #ins-go-base above #instructions-scroll',
     await a.run(`(() => { const nav = document.querySelector('.ins-nav-bar'); return [[...nav.children].map(el => el.id || el.className), [...nav.querySelectorAll('.ins-jump-strip button')].map(b => b.id)]; })()`),
-    [['ins-jump-strip', 'ins-go-base'], ['ins-jump-claude-cli', 'ins-jump-copilot-cli', 'ins-jump-codex-cli']]);
+    [['ins-go-base', 'shared-options', 'ins-jump-strip', 'ins-hooks'], ['ins-jump-claude-cli', 'ins-jump-copilot-cli', 'ins-jump-codex-cli']]);
   await a.click('#ins-jump-codex-cli');
   check('clicking a tool jump link scrolls its head into view, keeps the header pinned, and focuses its heading',
     await a.run(`(() => { const sc = document.getElementById('instructions-scroll').getBoundingClientRect(), head = document.getElementById('ins-head-codex-cli'), r = head.getBoundingClientRect(), top = document.getElementById('header').getBoundingClientRect(), h2 = head.querySelector('h2.tool-title'); return top.top === 0 && sc.top >= top.bottom - 1 && r.top < sc.bottom && r.bottom > sc.top && document.activeElement === h2; })()`));
   await a.click('#ins-go-base');
-  check('clicking Base instructions brings the base card into view, keeps the header pinned, and focuses its primary action', await a.run(`(() => { const sc = document.getElementById('instructions-scroll').getBoundingClientRect(), card = document.getElementById('base-card').getBoundingClientRect(), head = document.getElementById('header').getBoundingClientRect(); return head.top === 0 && sc.top >= head.bottom - 1 && card.top < sc.bottom && card.bottom > sc.top && document.activeElement?.id === 'base-write'; })()`));
+  check('clicking Base instructions brings the base card into view, keeps the header pinned, and focuses its primary action', await a.run(`(() => { const sc = document.getElementById('instructions-scroll').getBoundingClientRect(), card = document.getElementById('base-card').getBoundingClientRect(), head = document.getElementById('header').getBoundingClientRect(); return head.top === 0 && sc.top >= head.bottom - 1 && card.top < sc.bottom && card.bottom > sc.top && document.activeElement?.id === 'shared-text'; })()`));
   check('a tool with no file says so, and its one action names it', (await a.text('#ins-head-copilot-cli')).includes('No file yet') && (await a.text('#ins-edit-copilot-cli')) === 'Add instructions for Copilot CLI', await a.text('#ins-head-copilot-cli'));
   await a.click('#ins-edit-claude-cli');
   await a.run(`(() => { const area = document.querySelector('#ins-text-claude-cli'); area.value = area.value + '- Edited in Central Knot.\\n'; area.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -7165,7 +7165,7 @@ async function practiceFlow() {
   const baseClaude0 = readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8'), baseCodex0 = readFileSync(join(practice, '.codex/AGENTS.md'), 'utf8');
   same('empty base card keeps its one short sentence behind its (?), and the removed standing note is absent',
     [await a.text('#base-info-card'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
-    ['Written once, added to each tool you choose, below its own text.', false]);
+    ['One marked section per file. Local text stays in place.', false]);
   await sizeTo(a, 860, 560);
   const startTops = await a.run(`[...document.querySelectorAll('#base-card .base-starts > *')].map(el => Math.round(el.getBoundingClientRect().top))`);
   check('at 860×560 “or start from:” and every file button sit on one line together', startTops.length >= 3 && Math.max(...startTops) - Math.min(...startTops) <= 6, startTops);
@@ -7188,40 +7188,37 @@ async function practiceFlow() {
       return [line?.tagName ?? null, line?.textContent?.trim() ?? null, !!line?.querySelector('summary'), rows, strips.some(s => /matches the base/.test(s))];
     })()`),
     ['P', '2 tools match the base', false, 0, false]);
-  // A click on the base's text opens its editor as Edit text or tools does, with the caret where the click landed.
-  const baseText = '#base-card pre.ins-preview';
-  await clickText(a, baseText, 'every tool.');
-  same('a click on the base’s text opens its editor, the caret where it landed', await caretAt(a), ['base-text', '- Shared by '.length]);
-  check('with its actions in the card’s head', await a.exists('#base-head #base-review') && await a.exists('#base-head #base-cancel'), await a.text('#base-head'));
-  await a.press('Escape');
-  // A redraw landing between the press and the release (as a background pass or a usage reading may) replaces the text under the
-  // button, and the browser then sends no click: the release opens the editor of the text now there, the caret where it was aimed.
-  // Dispatched via window focus (renderer.ts) so the redraw keeps the page's width instead of toggling the sidebar.
+  // The editor is ready for typing, including immediately after saving a nondefault scope.
+  const baseText = '#shared-text';
+  const cursor = await pointInArea(a, baseText, 'every tool.');
+  await mouse(a, 'mouseMoved', cursor, 0); await mouse(a, 'mousePressed', cursor, 1); await mouse(a, 'mouseReleased', cursor, 0);
+  const caret = await caretAt(a);
+  check('a click lands the caret inside the shared editor at the intended word', caret[0] === 'shared-text' && caret[1] >= 12 && caret[1] <= 23, caret);
+  check('the shared editor offers saving and preview', await a.exists('#shared-save') && await a.exists('#shared-preview'));
+  await mouse(a, 'mousePressed', cursor, 1);
+  await a.run(`document.querySelector('#shared-text').dataset.before = 'the redraw'; window.dispatchEvent(new Event('focus'))`);
+  await mouse(a, 'mouseReleased', cursor, 0);
+  same('a redraw between press and release preserves the shared editor’s caret', [await a.run(`!document.querySelector('#shared-text').dataset.before`), ...await caretAt(a)],
+    [true, ...caret]);
   let underPress;
-  await clickText(a, baseText, 'every tool.', async () => {
-    await a.run(`document.querySelector(${JSON.stringify(baseText)}).dataset.before = 'the redraw'`);
-    await a.run(`window.dispatchEvent(new Event('focus'))`);
-    underPress = await a.run(`(() => { const now = document.querySelector(${JSON.stringify(baseText)}); return [now.dataset.before !== 'the redraw', now.matches('.ins-editable')]; })()`);
-  });
-  same('a click on the base’s text with a redraw between its press and its release: the text was replaced, and its editor opens with the caret where it was aimed',
-    [...underPress, ...await caretAt(a)], [true, true, 'base-text', '- Shared by '.length]);
-  await a.press('Escape');
   // …on the same page in the same home only: a press on the base's text, then This Mac's home opened before the release, its base
   // the same text (written so here), editable, and the pointer following that same character there: the release opens nothing.
   const otherBase = join(HOME, '.central-knot/instructions/base.md'), hadInstructions = existsSync(dirname(otherBase));
   mkdirSync(dirname(otherBase), { recursive: true });
   writeFileSync(otherBase, '- Shared by every tool.\n');
-  const aimed = await pointAt(a, baseText, 'every tool.');
+  const aimed = await pointInArea(a, baseText, 'every tool.');
   await mouse(a, 'mouseMoved', aimed, 0); await mouse(a, 'mousePressed', aimed, 1);
   await a.run(`document.querySelector('#home-actual').click()`);
   for (let tries = 0; tries < 50 && (await a.text('#home-label')) === 'Practice copy'; tries++) await wait(100);
   await a.settle();
-  underPress = await a.run(`(() => { const text = document.querySelector('${baseText}'); return [document.querySelector('#home-label').textContent !== 'Practice copy', text?.textContent, !!text?.matches('.ins-editable')]; })()`);
-  const sameCharacter = await pointAt(a, baseText, 'every tool.');
+  underPress = await a.run(`(() => { const text = document.querySelector('${baseText}'); return [document.querySelector('#home-label').textContent !== 'Practice copy', text?.value, !text?.disabled]; })()`);
+  await a.run(`document.querySelector('#shared-text').scrollIntoView({block:'center'})`);
+  const sameCharacter = await pointInArea(a, baseText, 'every tool.');
   await mouse(a, 'mouseMoved', sameCharacter, 1); await mouse(a, 'mouseReleased', sameCharacter, 0);
   await a.settle();
   same('a press on the base’s text, then another home showing the same base text opened before the release, released on that same character: nothing opens there',
-    [...underPress, await a.exists('#base-text')], [true, '- Shared by every tool.', true, false]);
+    [...underPress, await a.run("document.activeElement?.id === 'shared-text'"), await a.run("document.getElementById('shared-save').disabled")],
+    [true, '- Shared by every tool.\n', true, false, true]);
   await a.click('#home-fixture');
   for (let tries = 0; tries < 50 && (await a.text('#home-label')) !== 'Practice copy'; tries++) await wait(100);
   rmSync(hadInstructions ? otherBase : dirname(otherBase), { recursive: true, force: true });
@@ -7240,6 +7237,9 @@ async function practiceFlow() {
   check('editing a tool’s own text keeps its base block after it, unchanged', ownEdited === baseClaude1.replace('\n\n<!-- Central Knot', '\n- Own line after the base.\n\n<!-- Central Knot') && readFileSync(join(practice, '.codex/AGENTS.md'), 'utf8') === baseCodex1, ownEdited);
   same('and the base itself as it was', readFileSync(join(practice, '.central-knot/instructions/base.md'), 'utf8'), baseMd1);
   await a.click('#outcome-undo-instruction');
+  // While paused an outside edit is compared manually. The active path is covered in sharedInstructionsFlow.
+  const resumeInstructions = await a.run("document.querySelector('#sync-switch').getAttribute('aria-checked') === 'true'");
+  if (resumeInstructions) await a.click('#sync-switch');
   writeFileSync(join(practice, '.codex/AGENTS.md'), baseCodex1.replace('- Shared by every tool.', '- Shared, edited in Codex.'));
   await a.click('#header-refresh');
   for (let tries = 0; tries < 40 && !(await a.exists('#base-restore-codex-cli')); tries++) await wait(100);
@@ -7248,7 +7248,7 @@ async function practiceFlow() {
     && await a.run(`(() => { const fold = document.querySelector('#base-matching'), sum = fold?.querySelector('summary'), chev = sum?.lastElementChild, explains = document.querySelectorAll('#base-card .base-choice .base-explain');
       const useBtn = document.querySelector('#base-usecopy-codex-cli'), putBtn = document.querySelector('#base-restore-codex-cli');
       const waitPill = document.querySelector('#ins-go-base .ins-go-wait.base-pill-warn');
-      return document.querySelector('#ins-go-base')?.textContent === 'Base instructions 1 edited copy ↓'
+      return document.querySelector('#ins-go-base')?.textContent === 'Selected tools 1 edited copy'
         && waitPill?.textContent === '1 edited copy'
         && useBtn?.textContent === 'Make Codex’s copy the base…' && putBtn?.textContent === 'Replace Codex’s copy with the base…'
         && !!fold && !fold.open && sum?.textContent === '1 tool matches the base' && !!chev?.classList.contains('base-matching-chevron') && !chev?.classList.contains('tone-faint')
@@ -7356,12 +7356,12 @@ async function practiceFlow() {
   await a.click('#ins-go-base');
   const dirtyAfterJump = await a.run(`(() => { const area = document.querySelector('#base-text'), sc = document.getElementById('instructions-scroll');
     const children = [...sc.children].map(el => el.id || el.className);
-    return [children.indexOf('base-card') > children.indexOf('ins-tool-cards'), document.activeElement?.id === 'base-text', area.value.includes('- Not saved.'), area.selectionStart, area.selectionEnd]; })()`);
+    return [children.indexOf('base-card') < children.indexOf('ins-tool-cards'), document.activeElement?.id === 'base-text', area.value.includes('- Not saved.'), area.selectionStart, area.selectionEnd]; })()`);
   await a.run(`(() => { document.querySelector('#base-text').dataset.before = 'the redraw'; for (let times = 0; times < 2; times++) document.querySelector('#sidebar-toggle').click(); })()`);
   await a.settle();
   const dirtyAfterRedraw = await a.run(`(() => { const area = document.querySelector('#base-text'), sc = document.getElementById('instructions-scroll');
     const children = [...sc.children].map(el => el.id || el.className);
-    return [area.dataset.before !== 'the redraw', children.indexOf('base-card') > children.indexOf('ins-tool-cards'), document.activeElement?.id === 'base-text', area.value.includes('- Not saved.'), area.selectionStart, area.selectionEnd]; })()`);
+    return [area.dataset.before !== 'the redraw', children.indexOf('base-card') < children.indexOf('ins-tool-cards'), document.activeElement?.id === 'base-text', area.value.includes('- Not saved.'), area.selectionStart, area.selectionEnd]; })()`);
   same('dirty base editor stays in place with its unsaved text and caret after the jump and after a redraw',
     [...dirtyAfterJump, ...dirtyAfterRedraw], [true, true, true, 10, 10, true, true, true, true, 10, 10]);
   // The click on a tool's text and its Edit share one lock. Typing doesn't redraw the page: until something else does (a
@@ -7386,6 +7386,7 @@ async function practiceFlow() {
   await a.click('#base-edit');
   await a.click('#base-tool-claude-cli'); await a.click('#base-tool-codex-cli');
   await a.click('#base-review'); await a.click('#base-save');
+  if (resumeInstructions) await a.click('#sync-switch');
   const codexAfter = readFileSync(join(practice, '.codex/AGENTS.md'), 'utf8');
   check('Taking every tool off restores Claude Code’s own text and leaves Codex’s hand-edited copy where it is', readFileSync(join(practice, '.claude/CLAUDE.md'), 'utf8') === baseClaude0 && codexAfter.startsWith(baseCodex0) && codexAfter.includes('- Shared, edited in Codex.'), codexAfter);
   // The keyboard way in: Enter on a tool's focused text opens its editor, the caret at the start.
@@ -10580,7 +10581,7 @@ async function antigravityFlow() {
     for (let tries = 0; tries < 40 && !(await a.exists('#base-card')); tries++) await wait(100);
     same('six-tool Instructions empty base sentence behind its (?) and no removed standing note',
       [await a.text('#base-info-card'), (await a.text('#instructions-scroll') ?? '').includes('Only that tool reads these.')],
-      ['Written once, added to each tool you choose, below its own text.', false]);
+      ['One marked section per file. Local text stays in place.', false]);
     same('base saved to all six tools', await a.run(`(async () => {
       const api = window.centralKnot, h = (await api.refresh()).home, b = await api.instructionBase();
       const files = await api.instructions();
@@ -10597,7 +10598,8 @@ async function antigravityFlow() {
         return [line?.tagName ?? null, line?.textContent?.trim() ?? null, !!line?.querySelector('summary'), rows, (document.querySelector('#instructions-scroll')?.textContent ?? '').includes('matches the base')];
       })()`),
       ['P', '6 tools match the base', false, 0, false]);
-    // Edit Codex's copy on disk: five matching fold, one edited stays unfolded and directly focusable from its tool card.
+    if (await a.run("document.querySelector('#sync-switch').getAttribute('aria-checked') === 'true'")) await a.click('#sync-switch');
+    // Edit Codex's copy on disk with automatic sync paused: five matching fold, one edited stays unfolded and directly focusable from its tool card.
     const codexMd = join(home, '.codex/AGENTS.md');
     writeFileSync(codexMd, readFileSync(codexMd, 'utf8').replace('- Shared across six tools.', '- Edited in Codex.'));
     await a.click('#header-refresh');
@@ -14055,6 +14057,89 @@ async function crashFlow() {
  * that fails says why, a slow one is stopped, and a draft is reviewed, changed and saved in one step, then undone. The tools
  * are stand-ins in the HOME the app is given: each notes the prompt it was sent and answers as `mode` says.
  */
+// Drive ordinary file writes through the watcher and the already-open editor. No refresh or private main-process access.
+async function sharedInstructionsFlow() {
+  const home = join(scratch, 'shared-home'), data = join(scratch, 'shared-data'), real = join(scratch, 'shared-real');
+  for (const folder of [real, data, join(home, '.claude'), join(home, '.codex')]) mkdirSync(folder, { recursive: true });
+  const claude = join(home, '.claude/CLAUDE.md'), codex = join(home, '.codex/AGENTS.md');
+  const read = path => readFileSync(path, 'utf8');
+  writeFileSync(claude, 'Claude only.\r\n');
+  writeFileSync(codex, 'Codex only.\n');
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home } }));
+  const a = await launch(data, [], real);
+  const until = async test => { for (let n = 0; n < 120 && !(await test()); n++) await wait(100); return test(); };
+  const type = (id, value) => a.run(`(() => { const area = document.getElementById('${id}'); area.value = ${JSON.stringify(value)};
+    area.dispatchEvent(new Event('input', {bubbles:true})); })()`);
+  const shown = () => a.run(`document.getElementById('shared-text')?.value`);
+  const pictures = async name => {
+    if (!shots) return;
+    for (const size of [[1316, 819], [860, 560]]) for (const theme of ['light', 'dark']) {
+      await shotAt(a, 'instructions-' + name + '-' + size[0] + '-' + theme, size, theme, async () => {
+        await a.run("document.querySelector('#instructions-scroll').scrollTop = 0");
+        same(name + ' fits at ' + size[0], await a.run(CUT_OFF), []);
+      });
+    }
+  };
+  try {
+    await a.click('#setup-yes');
+    await a.click('#nav-instructions');
+    await until(() => a.exists('#shared-text'));
+    same('All tools starts with a blank shared editor above local files', [await a.text('#ins-go-base'), await shown()], ['All tools', '']);
+    const shared = 'Keep changes small.\n';
+    await type('shared-text', shared);
+    await a.click('#shared-preview');
+    check('Preview names both local files and writes nothing', (await a.text('.shared-preview-box')).includes('Codex only.') && read(claude) === 'Claude only.\r\n');
+    await a.click('#ins-only'); await a.click('#ins-only-claude-cli');
+    await type('ins-text-claude-cli', 'Claude only.\nMy local draft.\n');
+    await pictures('local');
+    await a.click('#ins-go-base');
+    same('Changing editors retains the shared draft', await shown(), shared);
+    await a.click('#ins-only'); await a.click('#ins-only-claude-cli');
+    same('and the separate local draft', await a.run("document.getElementById('ins-text-claude-cli').value"), 'Claude only.\nMy local draft.\n');
+    await a.click('#addition-save');
+    same('Saving Only in leaves Codex alone and retains shared work', [read(claude), read(codex), await shown()], ['Claude only.\r\nMy local draft.\r\n', 'Codex only.\n', shared]);
+    await a.click('#shared-save');
+    const first = read(claude), second = read(codex);
+    check('one shared save preserves preexisting notes and creates a block in both files', first.includes(shared) && second.includes(shared) && !second.includes('My local'));
+    await pictures('shared');
+    const outside = shared + 'Run the formatter.\n';
+    writeFileSync(claude, first.replace(shared, outside) + 'Tail.\r\n');
+    check('ordinary disk edit arrives in Codex and open UI without Refresh', await until(async () => read(codex) === second.replace(shared, outside) && await shown() === outside));
+    await a.click('#shared-latest summary');
+    check('the recorded change names the exact line', (await a.text('#shared-auto-diff')).includes('Run the formatter.'));
+    await pictures('outside');
+    await a.click('#shared-undo');
+    same('Undo removes only the outside shared edit, keeping local tail', [read(claude), read(codex)], [first + 'Tail.\r\n', second]);
+    writeFileSync(claude, read(claude).replace(shared, outside));
+    await until(() => a.exists('#shared-keep'));
+    await a.click('#shared-latest summary'); await a.click('#shared-keep');
+    same('Keep only in Claude Code moves one line out of the shared section', [read(claude), read(codex)], [first + 'Tail.\r\nRun the formatter.\n', second]);
+    await a.click('#ins-only'); await a.click('#ins-only-claude-cli');
+    const own = await a.run("document.getElementById('ins-text-claude-cli').value");
+    await type('ins-text-claude-cli', own + 'After.\n');
+    await a.click('#ins-review-claude-cli');
+    const planned = await a.run("document.querySelector('#base-card details.shared-preview pre').textContent");
+    await a.click('#ins-save-claude-cli');
+    same('the full-file review and saved bytes keep both spans in their original positions', [planned, read(claude)],
+      [first + 'Tail.\r\nRun the formatter.\nAfter.\r\n', first + 'Tail.\r\nRun the formatter.\nAfter.\r\n']);
+    await type('shared-text', 'My unsaved version.\n');
+    writeFileSync(claude, read(claude).replace(shared, 'From Claude.\n'));
+    writeFileSync(codex, second.replace(shared, 'From Codex.\n'));
+    check('competing edits appear while typing', await until(() => a.exists('#shared-compare')));
+    await a.click('#shared-compare');
+    await until(() => a.exists('#shared-choice-3'));
+    await pictures('compare');
+    await a.click('#shared-compare');
+    same('Decide later keeps all three versions', [await shown(), read(codex).includes('From Codex.'), read(claude).includes('From Claude.')],
+      ['My unsaved version.\n', true, true]);
+    await a.click('#shared-compare'); await a.click('#shared-choice-1'); await a.click('#shared-resolve');
+    same('resolution reaches both copies and retains the losing draft as a version',
+      [await shown(), read(codex).includes('From Claude.'), await a.run("window.centralKnot.instructionBase().then(b=>b.versions.some(v=>v.firstLine==='My unsaved version.'))")],
+      ['From Claude.\n', true, true]);
+    same('automatic instructions raised no page errors', a.pageErrors, []);
+  } finally { await a.quit(); }
+}
+
 async function draftFlow() {
   const realHome = join(scratch, 'draft-real'), home = join(scratch, 'draft-home'), data = join(scratch, 'draft-data');
   const claudeMd = join(home, '.claude/CLAUDE.md'), agentsMd = join(home, '.codex/AGENTS.md'), copilotMd = join(home, '.copilot/copilot-instructions.md');
@@ -14457,7 +14542,7 @@ async function draftFlow() {
   same('a draft saved as written', [readNow(claudeMd), readNow(agentsMd), readNow(copilotMd)], files1);
   // A tool whose file holds only the base: its one action says it adds to them, and starts an editor.
   same('a tool with only the base offers to add instructions of its own, by name', await says('#ins-edit-copilot-cli'), 'Add additional instructions for Copilot CLI');
-  same('its strip says the base is all its file holds; after a tool’s own text it comes then', [await says('[aria-label="Copilot CLI instructions"] .base-strip-line strong'), await says('[aria-label="Claude Code instructions"] .base-strip-line strong')], ['Only the base instructions', 'Then the base instructions']);
+  same('the strip names a shared section without assuming its position', [await says('[aria-label="Copilot CLI instructions"] .base-strip-line strong'), await says('[aria-label="Claude Code instructions"] .base-strip-line strong')], ['Only the base instructions', 'Shared instructions']);
   await a.click('#ins-edit-copilot-cli');
   same('and a click opens its editor', await caretAt(a), ['ins-text-copilot-cli', 0]);
   await a.press('Escape');
@@ -43400,7 +43485,7 @@ async function takeApartFlow() {
 const groups = [
   [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
-  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
+  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedInstructionsFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.

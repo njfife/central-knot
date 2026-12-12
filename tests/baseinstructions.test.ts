@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { lockSkip, withLock } from './fslock.ts';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { discover } from '../src/discovery.ts';
 import { applyBase, baseView, instructionsView, saveInstruction, undoBase } from '../src/instructions.ts';
 import { splitBase, withBase, withOwn, withoutBase } from '../src/basetext.ts';
-import type { ShareContext } from '../src/share.ts';
+import { instructionPass, recoverInstruction } from '../src/instructionpass.ts';
+import { libraryGate, readRecord, saveRecord, type ShareContext } from '../src/share.ts';
 import type { BaseApply, HarnessId } from '../src/types.ts';
 
 test('The base block goes after a file’s own text (ending it with a line break), is replaced in place, and comes out leaving the own text', () => {
@@ -250,4 +251,155 @@ test('A save and its Undo act on the file the review named: an override that app
     await assert.rejects(stat(agents));
     assert.ok((await stat(override)).isFile());
   } finally { await box.cleanup(); }
+});
+
+test('Editing local lines preserves all untouched bytes on both sides of the original block', () => {
+  const block = withBase('', 'Shared.\n').replaceAll('\n', '\r\n');
+  const file = 'Before.\r\n\r\n' + block + 'Tail.\nLast line';
+  assert.equal(withOwn(file, splitBase(file).own), file);
+  assert.equal(withOwn(file, splitBase(file).own + '\nMore.'), file + '\nMore.');
+  assert.equal(withOwn(file, 'Changed.\r\nTail.\nLast line'), file.replace('Before.', 'Changed.'));
+  assert.equal(withOwn(file, 'Before.\r\nChanged.\nLast line'), file.replace('Tail.', 'Changed.'));
+  assert.equal(withOwn(block + 'Tail.', 'Tail.\nNew.'), block + 'Tail.\nNew.');
+  assert.equal(withBase(file, 'New.\n'), file.replace('Shared.\r\n', 'New.\n'));
+});
+
+const agedEdit = async (path: string, from: string, to: string) => {
+  await writeFile(path, (await readFile(path, 'utf8')).replace(from, to));
+  await utimes(path, new Date(0), new Date(0));
+};
+const noDraft = () => false;
+const pass = async (box: Awaited<ReturnType<typeof sandbox>>, active = true, draft = noDraft) =>
+  instructionPass(box.context, await box.snapshots(), active, draft);
+
+test('Automatic edits reach other managed tools, preserve local spans, and support checked Undo and keep only here', async t => {
+  const box = await sandbox();
+  t.after(box.cleanup);
+  const claude = box.file('.claude/CLAUDE.md'), codex = box.file('.codex/AGENTS.md'), local = box.file('.copilot/copilot-instructions.md');
+  await writeFile(claude, 'Before.\r\n');
+  await writeFile(codex, 'Mine.\n');
+  await writeFile(local, 'Excluded.\n');
+  await box.set('Rule.', ['claude-cli', 'codex-cli']);
+  const a = await readFile(claude, 'utf8') + 'Tail.\r\n', b = await readFile(codex, 'utf8');
+  await writeFile(claude, a);
+  await agedEdit(claude, 'Rule.', 'Rule.\nAdded.');
+  assert.equal((await pass(box)).outcome, undefined, 'a home without a sync record is left alone');
+  await libraryGate(box.context, { start: true });
+  assert.equal((await pass(box, false)).outcome, undefined);
+  assert.equal((await pass(box, true, () => true)).outcome, undefined);
+  assert.equal(await readFile(codex, 'utf8'), b);
+  const change = (await pass(box)).outcome!;
+  assert.deepEqual([change.origins, change.recipients, change.excluded, change.addition], [['claude-cli'], ['codex-cli'], ['copilot-cli'], 'Added.\n']);
+  assert.equal((await baseView(box.context)).last?.id, change.id);
+  assert.equal(await readFile(claude, 'utf8'), a.replace('Rule.', 'Rule.\nAdded.'));
+  assert.equal(await readFile(codex, 'utf8'), b.replace('Rule.', 'Rule.\nAdded.'));
+  assert.equal((await pass(box)).outcome, undefined);
+  const recover = async (id: string, action: 'undo' | 'keep') => recoverInstruction(box.context, await box.snapshots(), id, action, noDraft);
+  assert.equal((await recover(change.id, 'undo')).stopped, undefined);
+  assert.equal(await readFile(claude, 'utf8'), a);
+  assert.equal(await readFile(codex, 'utf8'), b);
+  assert.equal((await pass(box)).outcome, undefined, 'Undo sticks');
+  await agedEdit(claude, 'Rule.', 'Rule.\nAdded.');
+  const next = (await pass(box)).outcome!;
+  assert.ok((await recover(change.id, 'keep')).stopped, 'an older event id cannot change the files');
+  assert.equal((await recover(next.id, 'keep')).stopped, undefined);
+  assert.equal(await readFile(claude, 'utf8'), a + 'Added.\n');
+  assert.equal(await readFile(codex, 'utf8'), b);
+  assert.equal(await readFile(local, 'utf8'), 'Excluded.\n');
+  assert.equal((await pass(box)).outcome, undefined);
+});
+
+test('All tools follows a later managed tool, preserves old notes, handles an excluded linked reader and does not broaden legacy lists', async t => {
+  const present: HarnessId[] = ['claude-cli'];
+  const box = await sandbox(present);
+  t.after(box.cleanup);
+  await libraryGate(box.context, { start: true });
+  const codex = box.file('.codex/AGENTS.md'), claude = box.file('.claude/CLAUDE.md');
+  await box.set('One.', present);
+  present.push('codex-cli');
+  await writeFile(codex, 'Private note.\r\n');
+  assert.equal((await pass(box)).outcome, undefined);
+  present.pop();
+  await box.set('Shared.', present, { all: true });
+  present.push('codex-cli');
+  assert.deepEqual((await pass(box)).outcome?.recipients, ['codex-cli']);
+  assert.equal(await readFile(codex, 'utf8'), withBase('Private note.\r\n', 'Shared.'));
+  assert.equal((await pass(box)).outcome, undefined);
+  await saveRecord(box.home, { ...(await readRecord(box.home)).record!, leftOut: ['codex-cli'] });
+  await rm(codex);
+  await symlink(claude, codex);
+  await agedEdit(claude, 'Shared.', 'Only this file.');
+  assert.equal((await pass(box)).outcome, undefined);
+  assert.equal((await baseView(box.context)).text, 'Shared.');
+  assert.ok((await instructionsView(box.context, await box.snapshots()))[0].blocked);
+});
+
+test('Competing, partial, unknown and missing blocks wait for comparison. A stale decision cannot overwrite files or tool choices', async t => {
+  const box = await sandbox();
+  t.after(box.cleanup);
+  await libraryGate(box.context, { start: true });
+  const claude = box.file('.claude/CLAUDE.md'), codex = box.file('.codex/AGENTS.md');
+  await box.set('One.', tools, { all: true });
+  await agedEdit(claude, 'One.', 'Two.');
+  const old = await readFile(codex, 'utf8');
+  for (const text of [old.replace('One.', 'Three.'), old.split('One.')[0] + 'Half', old + old, 'Local only.', '', Buffer.from([0xff])]) {
+    await writeFile(codex, text);
+    await utimes(codex, new Date(0), new Date(0));
+    assert.equal((await pass(box)).outcome, undefined);
+    assert.equal((await baseView(box.context)).text, 'One.');
+    assert.deepEqual(await readFile(codex), Buffer.from(text));
+  }
+  await writeFile(codex, old);
+  const review = await box.seen(), revision = (await baseView(box.context)).revision;
+  await agedEdit(codex, 'One.', 'Three.');
+  assert.ok((await box.set('Two.', tools, { overwrite: tools, seen: review })).changed);
+  assert.equal((await box.set('Two.', tools, { overwrite: tools, retainDraft: 'Unsubmitted.' })).left.length, 0);
+  assert.ok((await baseView(box.context)).versions.some(v => v.firstLine === 'Unsubmitted.'));
+  assert.ok((await instructionsView(box.context, await box.snapshots())).find(f => f.tool === 'codex-cli')!.versions.some(v => v.firstLine.includes('Central Knot')));
+  assert.ok((await box.set('One.', tools, { revision })).changed);
+  assert.equal((await pass(box)).outcome, undefined);
+});
+
+test('A new override cannot claim the role of the known shared file, even with intact markers', async t => {
+  const box = await sandbox();
+  t.after(box.cleanup);
+  await libraryGate(box.context, { start: true });
+  await box.set('Old.', tools, { all: true });
+  const override = box.file('.codex/AGENTS.override.md');
+  await writeFile(override, withBase('Mine.', 'Unknown.'));
+  await utimes(override, new Date(0), new Date(0));
+  assert.equal((await pass(box)).outcome, undefined);
+  assert.equal((await baseView(box.context)).text, 'Old.');
+  assert.equal((await instructionsView(box.context, await box.snapshots())).find(file => file.tool === 'codex-cli')!.base?.issue, 'unknown');
+});
+
+test('Undo of accepting an edited copy keeps the returned version from being silently re-adopted', async t => {
+  const box = await sandbox();
+  t.after(box.cleanup);
+  await libraryGate(box.context, { start: true });
+  await box.set('Old.', tools, { all: true });
+  const claude = box.file('.claude/CLAUDE.md');
+  await agedEdit(claude, 'Old.', 'Outside.');
+  const accepted = await box.set('Outside.\n', tools, { overwrite: tools });
+  assert.ok(accepted.undo);
+  await undoBase(box.context, await box.snapshots(), accepted.undo);
+  assert.equal((await pass(box)).outcome, undefined);
+  assert.equal((await baseView(box.context)).text, 'Old.');
+  assert.equal(splitBase(await readFile(claude, 'utf8')).copy, 'Outside.\n');
+});
+
+test('An older restored copy stays put. A later external edit is never inferred from local text', async t => {
+  const box = await sandbox();
+  t.after(box.cleanup);
+  await libraryGate(box.context, { start: true });
+  await box.set('Old.', tools, { all: true });
+  const claude = box.file('.claude/CLAUDE.md');
+  const old = await readFile(claude, 'utf8');
+  await box.set('Current.', tools);
+  await saveInstruction(box.context, await box.snapshots(), 'claude-cli', old, (await box.seen())['claude-cli']!.hash, true);
+  assert.equal((await pass(box)).outcome, undefined);
+  await writeFile(claude, old + 'Local note.');
+  assert.equal((await pass(box)).outcome, undefined);
+  assert.equal(await readFile(claude, 'utf8'), old + 'Local note.');
+  assert.equal((await baseView(box.context)).text, 'Current.');
 });

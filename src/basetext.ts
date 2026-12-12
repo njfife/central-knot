@@ -1,7 +1,6 @@
-// Base instructions inside a tool's own instruction file: one marked block, after that tool's own text.
-// Everything outside the block is the tool's own text and is never rewritten here; only the block is added, replaced or taken out.
-// (Adding a block after own text that has no final line break gives it one, so the block starts on its own line; and when a tool's
-// own text is saved from its editor, own text someone put after the block moves before it.)
+// The shared block and its two local spans. Preview, save and automatic sync all splice the original file here.
+// Only a single intact pair of markers can identify an outside edit. Broken pairs require a deliberate repair.
+import { lineDiff } from './diff.ts';
 import type { BaseHeld, HarnessId } from './types.ts';
 import { PRODUCT } from './values.ts';
 
@@ -14,7 +13,16 @@ const isMarker = (line: string, which: 'start' | 'end') => line.trimStart().star
 export const blockText = (text: string) => (text && !text.endsWith('\n') ? `${text}\n` : text);
 const markedBlock = (base: string) => `${START}\n${blockText(base)}${END}\n`;
 
-interface Located { before: string; copy: string; after: string }
+interface Located { before: string; start: string; copy: string; end: string; after: string }
+
+/** An edit must have one complete pair, in order, with no partial, nested or repeated marker. */
+export function brokenBlock(text: string): boolean {
+  const marks = text.split('\n').filter(line => line.trimStart().startsWith(`<!-- ${PRODUCT} base instructions:`)).map(line => line.trim());
+  return !!marks.length && !(marks.length === 2 && (marks[0] === START || marks[0] === `<!-- ${PRODUCT} base instructions: start -->`) && marks[1] === END);
+}
+
+/** For an explicitly reviewed repair only. Preserve all uncertain text as local, removing just marker lines. */
+export const repairBlock = (text: string) => text.split('\n').filter(line => !isMarker(line, 'start') && !isMarker(line, 'end')).join('\n');
 
 /** Finds the block. A start marker with no end marker runs to the end of the file, so its text is never taken for the tool's own. */
 function locate(text: string): Located | undefined {
@@ -22,18 +30,22 @@ function locate(text: string): Located | undefined {
   for (const line of text.split('\n')) {
     const next = offset + line.length + 1;
     if (start < 0 && isMarker(line, 'start')) { start = offset; copyStart = Math.min(next, text.length); }
-    else if (start >= 0 && isMarker(line, 'end')) return { before: text.slice(0, start), copy: text.slice(copyStart, offset), after: text.slice(Math.min(next, text.length)) };
+    else if (start >= 0 && isMarker(line, 'end')) return {
+      before: text.slice(0, start), start: text.slice(start, copyStart), copy: text.slice(copyStart, offset), end: text.slice(offset, next), after: text.slice(next),
+    };
     offset = next;
   }
-  return start < 0 ? undefined : { before: text.slice(0, start), copy: text.slice(copyStart), after: '' };
+  return start < 0 ? undefined : { before: text.slice(0, start), start: text.slice(start, copyStart), copy: text.slice(copyStart), end: '', after: '' };
 }
+
+const ownBefore = ({ before }: Located) => before.replace(/(\r?\n)\r?\n$/, '$1');
 
 /** A file's own text and, if it has one, its copy of the base. */
 export function splitBase(text: string): { own: string; copy?: string } {
   const found = locate(text);
   if (!found) return { own: text };
   // The blank line put before the block when it was added belongs to neither side.
-  const before = found.before.endsWith('\n\n') ? found.before.slice(0, -1) : found.before;
+  const before = ownBefore(found);
   return { own: before + found.after, copy: found.copy };
 }
 
@@ -47,15 +59,37 @@ export const sameBase = (copy: string | undefined, base: string) => copy !== und
 export function withBase(text: string, base: string): string {
   if (!base.trim()) return withoutBase(text);
   const found = locate(text);
-  if (found) return found.before + markedBlock(base) + found.after;
-  return text.trim() ? `${blockText(text)}\n${markedBlock(base)}` : markedBlock(base);
+  if (found) return found.before + found.start + blockText(base) + (found.end || END + '\n') + found.after;
+  return text ? `${blockText(text)}\n${markedBlock(base)}` : markedBlock(base);
 }
 
-/** The file with its own text replaced and its block (if any) kept as it is, after the own text. */
+// Map the original boundary through local edits. Unchanged trailing lines always stay after the block,
+// including when a line is appended or the preceding paragraph is rewritten.
+function boundary(before: string, after: string, own: string): number {
+  if (!after) return own.length;
+  if (!before || own.startsWith(before)) return before.length;
+  if (own.endsWith(after)) return own.length - after.length;
+  const count = before.split('\n').length - 1;
+  let old = 0, now = 0;
+  for (const line of lineDiff(before + after, own)) {
+    if (line.kind === 'same' && old >= count) break;
+    if (line.kind !== 'added') old++;
+    if (line.kind !== 'removed') now += line.text.length + 1;
+    if (old > count) break;
+  }
+  return Math.min(now, own.length);
+}
+
+/** Replace local text, preserving the exact shared block, its position and existing separator. */
 export function withOwn(text: string, own: string): string {
   const found = locate(text);
   if (!found) return own;
-  return own.trim() ? `${blockText(own)}\n${markedBlock(found.copy)}` : markedBlock(found.copy);
+  const before = ownBefore(found);
+  if (own === before + found.after) return text;
+  const at = boundary(before, found.after, own);
+  const prefix = own.slice(0, at);
+  const gap = found.before ? found.before.slice(before.length) : '\n';
+  return (prefix ? blockText(prefix) + gap : '') + found.start + found.copy + found.end + own.slice(at);
 }
 
 /** The file without the block. If nothing of its own would be left, the base text stays as plain text, so the file is never emptied. */
@@ -75,11 +109,16 @@ export function withoutBase(text: string): string {
  * against the base as stored now, not `base`.
  */
 export function fileWithBase(text: string, base: string, { chosen, held, action = 'save', own }: { chosen: boolean; held?: BaseHeld; action?: 'save' | 'adopt' | 'putBack'; own?: string }): { next: string } | { left: 'edited' } {
+  if (brokenBlock(text)) {
+    if (action !== 'putBack') return { left: 'edited' };
+    text = repairBlock(text);
+  }
   const { copy } = splitBase(text);
   if (held?.state === 'edited' && !sameBase(copy, base) && action !== 'putBack') return { left: 'edited' };
   if (!chosen || !base.trim()) return { next: withoutBase(text) };
   // A draft's own text for this file is what it keeps. Otherwise, text that is (or was) the base moves into the block: what
   // the file had outside the block becomes nothing of its own.
+  if (own === undefined && action !== 'adopt' && sameBase(copy, base)) return { next: text };
   const ownAfter = own !== undefined ? own : action === 'adopt' || held?.leftPlain ? '' : undefined;
   return { next: withBase(ownAfter === undefined ? text : withOwn(text, ownAfter), base) };
 }
