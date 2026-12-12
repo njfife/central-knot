@@ -98,7 +98,7 @@ const api: DesktopApi = {
   pickMarketplaceFolder: () => ipcRenderer.invoke('plugins:pick-folder'),
   installPlugin: (source, marketName, plugin, tools, home) => ipcRenderer.invoke('plugins:install', source, marketName, plugin, tools, home),
   uninstallPlugin: (source, marketName, plugin, tool, home) => ipcRenderer.invoke('plugins:uninstall', source, marketName, plugin, tool, home),
-  updatePlugin: (source, marketName, plugin, tools, home) => ipcRenderer.invoke('plugins:update', source, marketName, plugin, tools, home),
+  updatePlugin: (source, marketName, plugin, tools, home, reviewed) => ipcRenderer.invoke('plugins:update', source, marketName, plugin, tools, home, reviewed),
   turnPlugin: (source, plugin, what, tool, home, only, confirm, scope) => ipcRenderer.invoke('plugins:turn', source, plugin, what, tool ?? null, home, only ?? null, confirm ?? null, scope ?? null),
   undoPluginTurn: (source, plugin, before, back, home) => ipcRenderer.invoke('plugins:undo-turn', source, plugin, before, back, home),
   takePluginItem: (source, plugin, item, tool, home) => ipcRenderer.invoke('plugins:take', source, plugin, item, tool, home),
@@ -130,6 +130,6 @@ const api: DesktopApi = {
   hookStop: (home, ref) => ipcRenderer.invoke('hook:stop', home, ref),
   hookLast: (home, refs) => ipcRenderer.invoke('hook:last', home, refs),
   hookForget: (home, ref) => ipcRenderer.invoke('hook:forget', home, ref),
-  pluginItems: (source, marketName, plugin, tools, home) => ipcRenderer.invoke('plugins:items', source, marketName, plugin, tools, home),
+  pluginItems: (source, marketName, plugin, tools, home, revision) => ipcRenderer.invoke('plugins:items', source, marketName, plugin, tools, home, revision),
 };
 contextBridge.exposeInMainWorld('centralKnot', api);

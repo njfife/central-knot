@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoUpdates, retryAfter, type AutoUpdateHost, type DueUpdate, type UpdatesRecord } from '../src/pluginupdates.ts';
+import { autoUpdates, retryAfter, type AutoUpdateHost, type PluginUpdateBatch, type DueUpdate, type UpdatesRecord } from '../src/pluginupdates.ts';
 import type { ActionReport, HarnessId, PluginUpdatesView } from '../src/types.ts';
 
 const HOUR = 60 * 60_000;
@@ -10,7 +10,7 @@ const due = (plugin: string, tool: HarnessId, action: DueUpdate['action'] = 'upd
 function setup(options: { on?: boolean; every?: number } = {}) {
   const box = {
     home: '/home/a' as string | undefined, on: options.on ?? true, paused: false, offline: false, clock: 1_000_000, due: [] as DueUpdate[], unread: [] as string[], stopped: undefined as string | undefined, newTools: undefined as HarnessId[] | undefined, joined: [] as HarnessId[][],
-    unreadSources: [] as string[], stops: new Set<string>(), answers: new Map<string, Partial<ActionReport>>(), calls: [] as string[], logs: [] as string[], said: [] as { view: PluginUpdatesView; news?: 'updated' | 'failed' }[], saved: undefined as UpdatesRecord[] | undefined,
+    events: [] as PluginUpdateBatch[], unreadSources: [] as string[], stops: new Set<string>(), answers: new Map<string, Partial<ActionReport>>(), calls: [] as string[], logs: [] as string[], said: [] as { view: PluginUpdatesView; news?: 'updated' | 'failed' }[], saved: undefined as UpdatesRecord[] | undefined,
     /** The saved record of the home that is open. */
     record: () => box.saved?.find(saved => saved.home === box.home),
   };
@@ -28,6 +28,7 @@ function setup(options: { on?: boolean; every?: number } = {}) {
       },
       items: async (_source, _market, plugin, tools) => { box.calls.push(`items ${plugin} ${tools.join(',')}`); return { reports: tools.map(tool => report(plugin, tool)) }; },
     },
+    completed: async batch => { box.events.push(batch); },
     load: async () => box.saved, save: async records => { box.saved = structuredClone(records); },
     changed: (view, news) => box.said.push({ view: structuredClone(view), news }),
   };
@@ -418,5 +419,21 @@ test('Check for updates compares only, even with auto off, paused, a linked chan
     await updates.tick();
     assert.equal(box.calls.length, 3, 'a comparison never postpones a scheduled update');
     assert.deepEqual(box.joined, [['codex-cli']]);
+    assert.deepEqual(box.events.map(batch => [batch.trigger, batch.done.length]), [['compare', 0], ['automatic', 3]]);
+    box.due = [];
+    await updates.check();
+    assert.equal(box.events.length, 2, 'an empty automatic poll is not a new event');
   }
+});
+
+test('A delayed step made ineligible by a new exclusion is never logged as a retryable failure', async () => {
+  const { box, updates } = setup();
+  box.due = [due('pdf', 'claude-cli'), due('notes', 'codex-cli')];
+  box.answers.set('pdf claude-cli', { outcome: 'held', skipped: true, changed: false });
+  const view = await updates.check();
+  assert.deepEqual(view.failed, []);
+  assert.deepEqual(view.updated.map(line => line.plugin), ['notes']);
+  await updates.compare();
+  await updates.settled('/market', 'notes', ['codex-cli']);
+  assert.equal((await updates.view()).checked?.changedSince, true);
 });

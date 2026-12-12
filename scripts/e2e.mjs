@@ -14617,9 +14617,16 @@ async function pluginJourneyFlow() {
   await a.click(skill + 'button[id$="-update"]');
   await shotPair(a, 'skill-review', () => a.run(`(document.querySelector('.plugin-skill').scrollIntoView({block:'center'}), true)`));
   same('Reviewing the supplier still has no effect', [readFileSync(pi, 'utf8'), existsSync(calls)], [original, false]);
+  writeFileSync(file, readFileSync(file, 'utf8') + 'Changed after review.\n');
+  await a.click(skill + 'button[id$="-apply"]');
+  await waitFor(skill + '[role="status"]');
+  check('a source change between Review and Apply leaves the file alone and the reason is visible on the skill',
+    /review the update again/i.test(await a.text(skill)) && readFileSync(pi, 'utf8') === original, await a.text(skill));
+  await a.click(skill + 'button[id$="-update"]');
   await a.click(skill + 'button[id$="-apply"]');
   await a.settle();
   same('Apply from the skill writes only the linked copy and stays in place', [readFileSync(pi, 'utf8'), existsSync(calls), await a.exists(skill)], [readFileSync(file, 'utf8'), false, true]);
+  check('the supplier result gives Pi’s reload step in place', /\/reload/.test(await a.text(skill) ?? ''), await a.text(skill));
   await shotPair(a, 'skill-updated');
   const previous = '#' + rowPart('version-current', 'skills', 'triage', '1');
   await waitFor(previous);
@@ -14636,6 +14643,16 @@ async function pluginJourneyFlow() {
   await waitFor(skill + 'button[id$="-file"]');
   await a.click(skill + 'button[id$="-file"]');
   check('the skill reader shows the new text', (await a.text('.page')).includes('Available from the new copy.'), await a.text('.page'));
+  await a.click('.file-to-details');
+  writeFileSync(pi, original + '\nMy independent edits.\n');
+  await a.click('#header-refresh');
+  const open = '#' + rowPart('open', 'skills', 'triage');
+  if (!(await a.exists('.plugin-skill'))) await a.click(open);
+  await waitFor('.plugin-skill');
+  check('edits belong to the independent skill, with no misleading follow or Apply action',
+    /Edited locally/.test(await a.text('.plugin-skill')) && !(await a.exists('.plugin-skill [id$="-apply"]')) && /My independent edits/.test(readFileSync(pi, 'utf8')),
+    await a.text('.details'));
+  await shotPair(a, 'skill-local');
   same('no page errors during the plugin journey', a.pageErrors, []);
   await a.quit();
 }

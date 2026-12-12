@@ -3360,7 +3360,8 @@ test('Only in sets one fixed subset before the first write, survives Off and upd
     assert.deepEqual([await at.pi(), await at.opencode(), at.claude(), (await at.entry()).except], [true, true, ['install pdf claude-cli'], []]);
     const narrow = await scope(['opencode-cli']);
     const late = await box.markets.installJoined(box.root, 'team', 'pdf', ['codex-cli'], box.home);
-    assert.match(late.stopped!, /destinations changed/);
+    assert.equal(late.reports[0]?.outcome, 'held');
+    assert.match(late.reports[0]!.message, /destinations changed/);
     assert.equal((await box.markets.update(box.root, 'team', 'pdf', ['claude-cli'], box.home)).reports[0]!.outcome, 'held');
     assert.deepEqual([await at.pi(), await at.opencode(), at.claude().at(-1)], [false, true, 'whole pdf@team claude-cli false']);
     await box.markets.undoTurn(box.root, 'pdf', narrow.before!, narrow.back!, box.home);
@@ -3383,5 +3384,86 @@ test('Comparing before first use reads changed files at the same version without
     assert.equal(result.compared?.marketplaces[0]?.source, root);
     assert.deepEqual(box.calls, []);
     assert.deepEqual(await treeBytes(box.home), before);
+  } finally { await box.cleanup(); }
+});
+
+test('Widening back to all after Only in keeps an overlapping per-skill exclusion', async () => {
+  const tools: HarnessId[] = ['pi-cli', 'opencode-cli'];
+  const box = await switchHome({ tools });
+  try {
+    for (const folder of ['.pi/agent', '.config/opencode']) await mkdir(join(box.home, folder), { recursive: true });
+    const at = fivePlaces(box);
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    await applySkills(box.host.share!(), tools, [{ key: 'pdf', on: true, except: ['opencode-cli'] }]);
+    assert.deepEqual([await at.pi(), await at.opencode()], [true, false]);
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, ['pi-cli']);
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, 'all');
+    assert.deepEqual([await at.pi(), await at.opencode(), (await at.entry()).except], [true, false, []]);
+  } finally { await box.cleanup(); }
+});
+
+test('Only in changes placement without applying an available linked update and keeps excluded future tools out', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  const box = await switchHome({ tools });
+  try {
+    for (const folder of ['.pi/agent', '.config/opencode']) await mkdir(join(box.home, folder), { recursive: true });
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    const original = await readFile(box.piSkill('pdf'), 'utf8');
+    await put(join(box.root, 'plugins/pdf/skills/pdf/SKILL.md'), original + '\nUpdated upstream\n');
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, ['pi-cli']);
+    assert.equal(await readFile(box.piSkill('pdf'), 'utf8'), original);
+    assert.ok((await box.markets.pendingUpdates(box.home, true)).ops.some(op => op.action === 'update-items'));
+  } finally { await box.cleanup(); }
+});
+
+test('Fixed selection with no managed items tool keeps previous links out of a later tool and has Undo', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli'];
+  const box = await switchHome({ tools });
+  try {
+    for (const folder of ['.pi/agent', '.config/opencode']) await mkdir(join(box.home, folder), { recursive: true });
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    tools.pop();
+    const only = await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, ['claude-cli']);
+    tools.push('opencode-cli');
+    await applySkills(box.host.share!(), tools, []);
+    assert.equal(await fivePlaces(box).opencode(), false);
+    await box.markets.undoTurn(box.root, 'pdf', only.before!, only.back!, box.home);
+    await applySkills(box.host.share!(), tools, []);
+    assert.equal(await fivePlaces(box).opencode(), true);
+  } finally { await box.cleanup(); }
+});
+
+test('An unregistered native install with competing marketplace listings cannot be updated from either one', async () => {
+  const box = await setup({ tools: ['claude-cli'] });
+  try {
+    for (const key of ['one', 'two']) {
+      const root = join(box.base, key);
+      await versioned(root, 'team', { pdf: { version: '2.0.0' } });
+      await box.markets.add(root);
+    }
+    await claudeHas(box.home, 'team', { pdf: { version: '1.0.0' } });
+    const pending = await box.markets.pendingUpdates(box.home, true);
+    assert.deepEqual(pending.ops, []);
+    for (const market of pending.compared!.marketplaces) assert.match(JSON.stringify(market.states.pdf), /ambiguous/i);
+    assert.equal((await box.markets.update(join(box.base, 'one'), 'team', 'pdf', ['claude-cli'], box.home)).reports[0]!.outcome, 'held');
+    assert.equal(box.calls.some(call => call.startsWith('update')), false);
+  } finally { await box.cleanup(); }
+});
+
+test('A changed supplier invalidates Apply even when its version string stays the same', async () => {
+  const box = await switchHome({ tools: ['pi-cli'] });
+  try {
+    await mkdir(join(box.home, '.pi/agent'), { recursive: true });
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    const original = await readFile(box.piSkill('pdf'), 'utf8');
+    const offered = join(box.root, 'plugins/pdf/skills/pdf/SKILL.md');
+    await put(offered, original + '\nOffered in review\n');
+    const preview = await box.markets.pendingUpdates(box.home, true);
+    const revision = preview.compared!.marketplaces.find(entry => entry.source === box.root)!.items!.pdf!.revision;
+    assert.ok(revision);
+    await put(offered, original + '\nChanged since review\n');
+    const run = await box.markets.items(box.root, 'team', 'pdf', ['pi-cli'], box.home, false, true, revision);
+    assert.match(run.stopped!, /review the update again/i);
+    assert.equal(await readFile(box.piSkill('pdf'), 'utf8'), original);
   } finally { await box.cleanup(); }
 });

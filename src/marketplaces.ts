@@ -13,7 +13,7 @@ import { searchPath } from './platform.ts';
 import { installedPartKey, installedStoppedParts, sameTakeApartConfirm, takeApartConfirm, takeApartSiblings } from './pluginline.ts';
 import { itemOffNow } from './pluginswitch.ts';
 import { failedFor, notUndone, reverse, runPlan, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
-import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, isAlone, isKeptOut, isSelective, newEntry, owedTo, readPluginRecord, savePluginRecord, withAlone, withEntry, withoutAloneTool, withoutKeptOut, withoutSelective, withSelective, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
+import { clickGoes, clickHeld, clickRuns, entryOf, firstEntry, firstRecord, isAlone, isKeptOut, isSelective, newEntry, owedTo, readPluginRecord, savePluginRecord, scopedEntry, withAlone, withEntry, withoutAloneTool, withoutKeptOut, withoutSelective, withSelective, type Holding, type Owed, type PluginEntry, type PluginRecord, type PluginSwitch, type WaitedBefore } from './pluginrecord.ts';
 import { findBinary, probeVersion } from './discovery.ts';
 import * as engine from './plugins.ts';
 import { suggestedMarketplaces, type SuggestedMarketplace } from './suggested.ts';
@@ -29,7 +29,7 @@ import { errorCode, liftFirst, syncGate, writeDurably, type ShareContext } from 
 import type { Pending } from './pluginupdates.ts';
 import type { Listed } from './plugintext.ts';
 import { readRecord as readPartsRecord, type PartsRecord, type PluginNow } from './partsmigrate.ts';
-import { MARKET_UNREAD, NO_LONGER_OFFERED, SKILL_SWITCH_TESTED_FROM, blocked, cantInstallAgain, copyDiffers, partWords, firstReadWaits, heldReason, inUseIn, installId, keptOff, keptReason, marketTitle, notCarried, recordUnread, stateOf, toolNow, unavailable, uninstallFacts, uninstallsWhole, updateItemTools, updateTools, validPartTarget, versionToCompare, waitsToMove } from './pluginstatus.ts';
+import { MARKET_UNREAD, NO_LONGER_OFFERED, SKILL_SWITCH_TESTED_FROM, blocked, cantInstallAgain, copyDiffers, partWords, firstReadWaits, heldReason, inUseIn, installId, keptOff, keptReason, marketTitle, notCarried, recordUnread, reviewOf, stateOf, toolNow, unavailable, uninstallFacts, uninstallsWhole, updateItemTools, updateTools, validPartTarget, versionToCompare, waitsToMove } from './pluginstatus.ts';
 import { readLink } from './sourcelink.ts';
 import { everySlot, isFolder, isHttps, onlyAllowed, record, shortBuild } from './values.ts';
 import { leftOutSentence, pageNames, toPluginsLabel, toolName } from './words.ts';
@@ -62,7 +62,8 @@ export interface MarketplaceHost {
   share?(): ShareContext;
   /** Why the move of parts from before the library waits, as the last pass gave it (main.ts pass); none when it doesn't. */
   partsWait?(): string | undefined;
-  /** A plugin was installed, updated or uninstalled in these tools, and it worked. */
+  /** A plugin was installed, updated or uninstalled successfully in these tools. An empty list only
+   * invalidates a comparison after a placement change, never clears a prior failure. */
   changed?(source: string, plugin: string, tools: HarnessId[]): void;
   /** The app's log, for what a tool's plugin command left running (plugins.ts PluginContext log). */
   log?(line: string): void;
@@ -196,6 +197,21 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const older = await engine.cachedCatalog(ctx, source);
     return { catalog: older, problem: read.problem, stale: !!older };
   }
+
+  // A native install records plugin@marketplace. Without a registered source, that id does not
+  // distinguish two listings under the same name. Never pick one based on the order of the list.
+  async function competingSource(ctx: engine.PluginContext, tool: PluginTool, source: string, marketName: string, plugin: string) {
+    if ((await engine.registeredMarketplaces(ctx, tool)).some(each => each.name === marketName && each.source)) return false;
+    const { known } = await listedSources(ctx, columns((await host.read(undefined, true)).tools));
+    for (const other of known) {
+      if (engine.sameSource(other.source, source)) continue;
+      const { catalog } = await catalogFor(ctx, other.source, { local: true, counts: false });
+      if (catalog?.name === marketName && catalog.plugins.some(each => each.name === plugin)) return true;
+    }
+    return false;
+  }
+
+  const ambiguousSource = (tool: HarnessId) => 'Source ambiguous in ' + toolName(tool) + '. More than one marketplace lists this plugin under the same name.';
 
   /** The tools' states for the given plugins of one marketplace. A tool holding another marketplace under this name is left alone. */
   async function statesFor(ctx: engine.PluginContext, tools: PluginTool[], catalog: Catalog, source: string, plugins = catalog.plugins): Promise<MarketplaceView['states']> {
@@ -416,7 +432,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       const reads = at.files && await readPlugin(at.files, entry, at.commitAt, recorded, [], [], at.parsed);
       looks ??= await lookAtKinds(share, tools);
       const shown = await itemsView(tools, looks, entry, reads || undefined, at.problem);
-      if (read.includes(entry) || shown.notIn || shown.yours) (market.items ??= {})[plugin.name] = shown;
+      if (read.includes(entry) || shown.notIn || shown.yours || shown.ready) (market.items ??= {})[plugin.name] = shown;
     }
   }
 
@@ -484,6 +500,24 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const listed = only ? known.filter(item => engine.sameSource(item.source, only)) : known;
     marketplaces.push(...await Promise.all(listed.map(({ source, origins }) => entryView(ctx, tools, source, origins, !local && fresh, recordRead.record?.plugins ?? [], local))));
     if (!only && !local) host.listed?.({ sources: known.map(item => item.source), complete }, fresh);
+    // For a full view, heldBy has already eliminated competitors when the tool knows the source.
+    // For a one-market turn, consult the other local listings as well.
+    for (const tool of tools.filter(takesPlugins)) {
+      const installs = new Map<string, { market: MarketplaceView; name: string }[]>();
+      for (const market of marketplaces) for (const { name } of market.plugins) {
+        const state = market.states[name]?.[tool];
+        if (state?.state !== 'installed' || state.directory) continue;
+        const key = installId(name, market.name);
+        const others = installs.get(key) ?? [];
+        if (others.length || (only && await competingSource(ctx, tool, market.source, market.name, name))) {
+          for (const duplicate of [...others, { market, name }]) {
+            duplicate.market.states[duplicate.name]![tool] = { state: 'not-known', reason: ambiguousSource(tool),
+              ambiguous: { id: key, version: state.version } };
+          }
+        }
+        installs.set(key, [...others, { market, name }]);
+      }
+    }
     for (const market of marketplaces) {
       const waiting = [...new Set(onRecord.filter(install => engine.sameSource(install.source, market.source)).map(install => install.plugin))];
       if (waiting.length) market.waiting = waiting;
@@ -702,14 +736,24 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * marketplace's is asked as the plugin page asks it (copyDiffers), from both copies read again each time.
    */
   async function update(source: string, marketName: string, plugin: string, tools: PluginTool[], home: unknown,
-    options?: { reinstall?: boolean; trigger?: 'automatic' | 'manual' }): Promise<PluginActionResult> {
+    options?: { reinstall?: boolean; trigger?: 'automatic' | 'manual'; reviewed?: string }): Promise<PluginActionResult> {
     const trigger = options?.trigger ?? 'manual';
+    if (options?.reviewed && !notOpen(home)) {
+      const { view } = await look(false, undefined, source, undefined, false, true);
+      const listed = view.marketplaces.find(entry => engine.sameSource(entry.source, source));
+      if (!listed || reviewOf(view, listed, plugin) !== options.reviewed) {
+        return { stopped: 'The plugin changed. Review the update again.', trigger, reports: [] };
+      }
+    }
     const result = await install(source, marketName, plugin, tools, home, async (ctx, catalog, name, tool) => {
       // A background plan or an open review may have waited behind a new scope choice.
       const { record, problem } = await readPluginRecord(ctx.home);
       const entry = entryOf(record, source, plugin);
-      if (problem || (entry && !wantedIn(entry, tool))) {
-        return { tool, outcome: 'held', runs: [], message: problem || 'This tool is now excluded or the plugin is off.' };
+      if (problem || entry?.except.includes(tool) || (trigger === 'automatic' && entry && !entry.on)) {
+        return { tool, outcome: 'held', runs: [], skipped: !problem, message: problem || 'This tool is now excluded or the plugin is off.' };
+      }
+      if (await competingSource(ctx, tool, source, marketName, name)) {
+        return { tool, outcome: 'held', runs: [], message: ambiguousSource(tool) };
       }
       const item = catalog.plugins.find(entry => entry.name === name);
       const differs = async () => {
@@ -742,6 +786,8 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const stopped = compareOnly ? notOpen(home) : await guard(home) ?? await waitsForResume();
     if (stopped) return { stopped, ops: [], unread: [], unreadSources: [] };
     const { view: shown, known } = await look(true, undefined, undefined, undefined, false, compareOnly);
+    if (compareOnly && !shown.canWrite) return { compared: shown, stopped: shown.reason ?? 'Preview only. Updates cannot be applied here.',
+      ops: [], unread: [], unreadSources: [] };
     const ops: Pending['ops'] = [];
     const unread: string[] = [], unreadSources: string[] = [];
     const { record } = known;
@@ -766,7 +812,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
         const op = (tool: HarnessId) => ({ source: entry.source, marketName: entry.name, plugin: plugin.name, tool, action: 'update' as const, ...(offered || plugin.version ? { offered: offered ?? plugin.version } : {}) });
         // A copy the record keeps off (row 9) stays as it is until it is turned on again.
         const kept = (tool: HarnessId) => { const state = entry.states[plugin.name]?.[tool]; return keptOff(entry.switches?.[plugin.name]?.entry, tool, state?.state === 'installed' && state.off); };
-        ops.push(...updateTools(shown, entry, plugin.name, offered, files).filter(tool => !kept(tool)).map(op));
+        ops.push(...updateTools(shown, entry, plugin.name, offered, files).filter(tool => compareOnly || (!kept(tool) && entry.switches?.[plugin.name]?.entry?.on !== false)).map(op));
       }
     }
     // Every Git marketplace failed to read: most likely this computer is offline just now.
@@ -787,6 +833,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     return step;
   };
 
+  const heldScope = (tools: HarnessId[]): ActionReport[] => tools.map(tool =>
+    ({ tool, outcome: 'held', skipped: true, message: 'The plugin’s destinations changed.', runs: [] }));
+
   /** Recheck the plugin choice inside the serialized step. A queued automatic install cannot
    * run after a scope change, an Off or the removal of the plugin's record. */
   async function installJoined(source: string, marketName: string, plugin: string, tools: PluginTool[], home: string): Promise<PluginActionResult> {
@@ -794,7 +843,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     const record = (await readPluginRecord(home)).record;
     const entry = entryOf(record, source, plugin);
     if (!record || !entry || tools.some(tool => !wantedIn(entry, tool) || record.tools.includes(tool))) {
-      return { stopped: 'The plugin’s destinations changed.', reports: [], trigger: 'automatic' };
+      return { reports: heldScope(tools), trigger: 'automatic' };
     }
     return { ...await install(source, marketName, plugin, tools, home), trigger: 'automatic' };
   }
@@ -815,16 +864,16 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
    * A plugin read and its items brought up to date (pluginlibrary.ts runItems, ItemsAsk `read`): the page's Update and Update all
    * (`click`), the automatic updates' check, and its install in a tool new here (`bring`).
    */
-  async function items(source: string, marketName: string, plugin: string, tools: HarnessId[], home: unknown, bring = false, click = false): Promise<PluginActionResult> {
+  async function items(source: string, marketName: string, plugin: string, tools: HarnessId[], home: unknown, bring = false, click = false, revision?: string): Promise<PluginActionResult> {
     const stopped = await guard(home, tools);
     if (stopped) return { stopped, reports: [] };
     const share = host.share?.(), entry = entryOf((await readPluginRecord(String(home))).record, source, plugin);
     if (!share || !entry) return { reports: failedFor(tools, 'It has no entry in the plugins record here, so its items aren’t read.') };
-    if (bring && tools.some(tool => !wantedIn(entry, tool))) return { stopped: 'The plugin’s destinations changed.', reports: [] };
+    if (bring && tools.some(tool => !wantedIn(entry, tool))) return { reports: heldScope(tools), trigger: 'automatic' };
     // A tool that takes plugins only where an item of it is placed alone (pluginrecord.ts `alone`), and never for its install there.
     const reach = tools.filter(tool => !takesPlugins(tool) || (!bring && aloneTools(entry.alone).includes(tool)));
     if (reach.length < tools.length) return { reports: failedFor(tools, 'That request was malformed, so nothing ran.') };
-    const ran = await runItems(share, (await host.read()).tools, entry, { read: tools, ...(bring ? { bring: true as const } : {}), ...(click ? { click: true as const } : {}) }, await itemFiles(await context(), source, plugin), { source, marketName, plugin, action: bring ? 'install-items' : 'update-items' });
+    const ran = await runItems(share, (await host.read()).tools, entry, { read: tools, revision, ...(bring ? { bring: true as const } : {}), ...(click ? { click: true as const } : {}) }, await itemFiles(await context(), source, plugin), { source, marketName, plugin, action: bring ? 'install-items' : 'update-items' });
     for (const told of ran.notices) host.notices?.(told.kind, told.notices);
     const result: PluginActionResult = { trigger: click ? 'manual' : 'automatic',
       ...(ran.stopped ? { stopped: ran.stopped } : {}), reports: ran.done.map(done => done.report) };
@@ -944,12 +993,10 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // destinations at once. Never briefly turn a plugin on everywhere before narrowing its scope.
     if (scope) {
       if (entry.stale || entry.problem || listed.gone) return { stopped: 'The plugin source is unavailable. Nothing changed.', done: [] };
-      if (scope !== 'all' && (!scope.length || scope.some(each => !shown.tools.includes(each)))) {
+      if (scope !== 'all' && (!scope.length || scope.some(each => !shown.tools.includes(each)) || new Set(scope).size !== scope.length)) {
         return { stopped: 'The selected tools changed. Review the destinations again.', done: [] };
       }
-      const { fixed: _fixed, ...base } = after;
-      after = scope === 'all' ? { ...base, except: [] }
-        : { ...base, fixed: true, except: harnessIds.filter(each => !scope.includes(each)) };
+      after = scopedEntry(after, scope, entry.items?.[plugin]?.lines);
     }
     if (!alone && tool && !takesPlugins(tool)) {
       if (only) {
@@ -994,8 +1041,9 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     if (offAll) itemsIn.push(...aloneTools(after.alone).filter(each => shown.tools.includes(each) && !itemsIn.includes(each)));
     // A scope also reaches existing links when the only change concerns a tool not managed yet.
     // Preserve item-only native placements outside an explicit whole-plugin promotion.
-    const itemScope = scope ? { out: after.except, added: before?.except.filter(each => !after!.except.includes(each)) ?? [],
-      wasOn: !!before?.on } : undefined;
+    const excluded = after.except;
+    const itemScope = scope ? { out: excluded, added: before?.except.filter(each => !excluded.includes(each)) ?? [],
+      wasOn: !!before?.on, itemExcept: before?.itemExcept } : undefined;
     if (itemScope && entry.items?.[plugin]) {
       for (const each of shown.tools) {
         if (itemsIn.includes(each) || (takesPlugins(each) && !after.alone?.[each])) continue;
@@ -1003,7 +1051,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
           || after.alone?.[each] && itemScope.out.includes(each)) itemsIn.push(each);
       }
       if (!itemsIn.length) {
-        const linked = itemTools(shown.tools).find(each => !after!.except.includes(each));
+        const linked = itemTools(shown.tools).find(each => !excluded.includes(each));
         if (linked) itemsIn.push(linked);
       }
     }
@@ -1027,12 +1075,17 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
     // A click that adds to one tool (a box ticked for it: a line's Put its <kinds> here, Put all of its items here or Put only, the
     // box on a plugin's page) or is that tool's own Off writes in that tool alone, its Undo too; Sync brings other tools' copies along.
     const heldTo = tool && (what === 'let-in' || what === 'tool-off') ? tool : undefined;
-    const items = itemsIn.length && !ran.stopped ? await turnItems(entry.source, marketName, after, offAll || (what === 'keep-out' && !after.on) ? 'off' : what, itemsIn, put, freshEligible, heldTo, itemScope) : undefined;
+    // Even without a managed items tool, the Library must remember the scope for the next tool.
+    const editLinks = !!itemScope && !!entry.items?.[plugin];
+    const itemTurn = offAll || (what === 'keep-out' && !after.on) ? 'off' : what;
+    const items = (itemsIn.length || editLinks) && !ran.stopped
+      ? await turnItems(entry.source, marketName, after, itemTurn, itemsIn, put, freshEligible, heldTo, itemScope) : undefined;
     // Put only whose item didn't land in its tool changes nothing: what its run did is put back (and proven transient rows settled locally),
     // and its entry isn't recorded. What couldn't be put back stays the click's: its entry recorded, its Undo offered, and why said.
     const hasCreated = freshEligible && !!items?.created?.length && !!items?.back;
     const createdToken = hasCreated && !collectFresh ? randomUUID() : undefined;
-    const itemsOp = { source: entry.source, marketName, plugin, tool: itemsIn[0]!, action: 'items-back' as const, items: items?.back ?? [], tools: itemsIn, ...(put ? { alone: true as const } : {}),
+    const itemsOp = { source: entry.source, marketName, plugin, tool: itemsIn[0] ?? shown.tools[0]!, action: 'items-back' as const,
+      items: items?.back ?? [], ...(itemsIn.length ? { tools: itemsIn } : {}), ...(put ? { alone: true as const } : {}),
       ...(what === 'tool-off' ? { toolOff: true as const } : {}), ...(heldTo ? { writeIn: heldTo } : {}), ...(createdToken ? { created: createdToken } : {}) };
     if (put && tool && !items?.done.some(step => step.tool === tool && succeeded(step.report))) {
       const share = host.share?.();
@@ -1113,6 +1166,7 @@ export function createMarketplaces(host: MarketplaceHost, use: MarketplaceEngine
       const cleanOp = registerCleanup(createdToken, String(home), entry.source, marketName, plugin, itemsOp.tool, after.id, before ?? null, back, items.created.map(initial => ({ initial, phase: 'pending' })), back, autoCleanup);
       if (autoCleanup) back.push(cleanOp);
     }
+    if (recorded.recorded) host.changed?.(source, plugin, []);
     const ended = ran.stopped ?? items?.stopped ?? saveError;
     return { done: [...ran.done, ...(items?.done ?? []), ...held], before: before ?? null, back, ...recorded, ...(ended ? { stopped: ended } : {}) };
   }
@@ -1684,11 +1738,15 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
   // A malformed step fails for its tools, so it never stops the rest of a run (an Update all, say).
   const refused = (tools: unknown) => ({ reports: failedFor(toolIds(Array.isArray(tools) ? tools : [tools]), 'That request was malformed, so nothing ran.') });
   handle('plugins:install', async (source, marketName, plugin, tools, home) => (open() && isText(source) && isName(marketName) && isName(plugin) ? markets.install(source, marketName, plugin, toolIds(tools), home) : refused(tools)));
-  handle('plugins:update', async (source, marketName, plugin, tools, home) => (open() && isText(source) && isName(marketName) && isName(plugin) ? markets.update(source, marketName, plugin, toolIds(tools), home) : refused(tools)));
+  handle('plugins:update', async (source, marketName, plugin, tools, home, reviewed) =>
+    open() && isText(source) && isName(marketName) && isName(plugin) && (reviewed == null || isText(reviewed, 1_000_000))
+      ? markets.update(source, marketName, plugin, toolIds(tools), home, reviewed ? { reviewed: String(reviewed) } : undefined)
+      : refused(tools));
   // A tool that takes plugins reaches items() only where an item of it is placed alone there (it checks).
-  handle('plugins:items', async (source, marketName, plugin, tools, home) => {
+  handle('plugins:items', async (source, marketName, plugin, tools, home, revision) => {
     const ids = onlyAllowed(tools, harnessIds);
-    return open() && isText(source) && isName(marketName) && isName(plugin) && ids.length ? markets.items(source, marketName, plugin, ids, home, false, true) : { reports: failedFor(ids, 'That request was malformed, so nothing ran.') };
+    return open() && isText(source) && isName(marketName) && isName(plugin) && ids.length && (revision == null || isText(revision, 64))
+      ? markets.items(source, marketName, plugin, ids, home, false, true, revision as string | undefined) : { reports: failedFor(ids, 'That request was malformed, so nothing ran.') };
   });
   handle('plugins:uninstall', async (source, marketplace, plugin, tool, home) => {
     const ids = toolIds([tool]);
@@ -1770,7 +1828,7 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
   const isEntry = (source: string, plugin: string) => (value: unknown): value is PluginEntry => {
     const entry = record(value);
     return !!entry && typeof entry.id === 'string' && engine.sameSource(String(entry.source), source) && entry.plugin === plugin && isName(entry.marketName) && typeof entry.on === 'boolean'
-      && (entry.fixed === undefined || entry.fixed === true) && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut) && isSelective(entry.selective);
+      && (entry.fixed === undefined || entry.fixed === true) && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut) && isKeptOut(entry.itemExcept) && isSelective(entry.selective);
   };
   handle('plugins:undo-turn', async (source, plugin, before, back, home) => (open() && isText(source) && isName(plugin) && (before === null || isEntry(source, plugin)(before)) && Array.isArray(back) && back.length <= 50
     && everySlot(back, isBack(source, plugin)) && !badCleanup(back as PluginOp[]) && !badToolOff(back as PluginOp[])

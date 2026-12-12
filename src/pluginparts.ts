@@ -554,6 +554,7 @@ export function clickWords(click: PluginClick): { text: string; failed: boolean 
   const tools = (list: HarnessId[]) => (list.length > 2 ? `${list.length} tools` : andList(list.map(tool => names[tool])));
   const missed = [...new Set(bad.flatMap(line => (line.tool ? [line.tool] : [])))].sort(byToolOrder);
   if (!ok.length) {
+    if (!failed && click.scope && click.ran.recorded) return { text: 'Destinations saved.', failed: false };
     return { text: click.only && click.tool ? (failed ? `Not put in ${names[click.tool]}` : 'Nothing changed')
       : missed.length ? `Didn’t go through in ${tools(missed)}.` : click.ran.stopped ? 'Not done' : 'Nothing changed', failed };
   }
@@ -665,10 +666,12 @@ export function updateLine(view: PluginsView, entry: MarketplaceView, plugin: Pl
   const differing = view.tools.filter(tool => copyStale(entry, plugin.name, tool, compareTo, detail)).map(tool => names[tool]);
   const behind = [others.length ? otherVersionsLine(others) : '', differing.length ? `${andList(differing)} ${differing.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : ''].filter(Boolean).join(', ');
   if (!behind && !updates.length) return null;
+  const excluded = !updates.length && entry.switches?.[plugin.name]?.entry?.except.some(tool =>
+    outdated(entry, plugin.name, tool, compareTo, detail));
   return h('span.plugin-row-update', {},
     behind ? versionNote(h('span', {}, behind.charAt(0).toUpperCase() + behind.slice(1)), '.plugin-row-warning') : null,
-    updates.length ? updateButton(updates, id, { row: true, icon: true }) : null,
-    updates.length ? h('span.plugin-recovery', {}, updateReach(updates).whole.length ? 'Whole-plugin updates can’t be undone.' : 'Saved item versions can be restored.') : null);
+    excluded ? h('span.plugin-recovery', {}, 'Excluded from updates') : null,
+    updates.length ? updateButton(updates, id, { row: true, icon: true }) : null);
 }
 
 /** The names over the two kinds of tool column, the list's head's and a plugin page's, with the list's titles. */

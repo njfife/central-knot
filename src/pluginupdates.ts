@@ -57,6 +57,18 @@ export interface UpdatesRecord {
  */
 export interface Pending { compared?: PluginsView; stopped?: string; ops: DueUpdate[]; unread: string[]; unreadSources: string[]; offline?: true; newTools?: HarnessId[] }
 
+/** The optional Recent events producer receives explicit comparisons and actual automatic operations.
+ * Group by source and plugin inside this batch. The event store owns persistence and recovery. */
+export interface PluginUpdateBatch {
+  home: string;
+  at: number;
+  trigger: 'compare' | 'automatic';
+  ops: DueUpdate[];
+  done: PluginDone[];
+  stopped?: string;
+  unread: string[];
+}
+
 /** What the automatic updates need from the app around them. */
 export interface AutoUpdateHost {
   /** The home open now, if one is. */
@@ -77,6 +89,7 @@ export interface AutoUpdateHost {
   log(line: string): void;
   /** The view changed. `news`: this check updated something, or else an update failed that the note doesn't already say. */
   changed(view: PluginUpdatesView, news?: 'updated' | 'failed'): void;
+  completed?(batch: PluginUpdateBatch): Promise<void>;
   now(): number;
   /** The time between checks (CHECK_EVERY_MS, shorter in tests). */
   every: number;
@@ -98,7 +111,12 @@ export function autoUpdates(host: AutoUpdateHost) {
   let runningAsked = false;
   // Comparisons are deliberately outside the schedule and its retry record. No background operation is
   // dispatched or settled, even if new tools or previously failed updates appear in the comparison.
-  let comparison: { home: string; checked: PluginUpdatesView['checked'] } | undefined;
+  let comparison: { home: string; checked: NonNullable<PluginUpdatesView['checked']> } | undefined;
+
+  async function completed(batch: PluginUpdateBatch) {
+    try { await host.completed?.(batch); }
+    catch (error) { host.log('The plugin outcome couldn’t be recorded. ' + String(error)); }
+  }
 
   async function compare(): Promise<PluginUpdatesView & { compared?: PluginsView }> {
     const home = host.home();
@@ -110,6 +128,7 @@ export function autoUpdates(host: AutoUpdateHost) {
     const available = new Set(ops.filter(op => !op.newHere).map(op => op.source + '\0' + op.plugin)).size;
     comparison = { home, checked: { trigger: 'compare', at: host.now(), updated: 0, failed: 0, available,
       waiting: ops.filter(op => op.newHere).length, unread, ...(stopped ? { stopped } : {}) } };
+    await completed({ home, at: comparison.checked.at, trigger: 'compare', ops, done: [], unread, stopped });
     return { ...shown(), compared };
   }
 
@@ -205,6 +224,9 @@ export function autoUpdates(host: AutoUpdateHost) {
     // (its first read: waitedBefore); once a check of this home has run through, they are not written again.
     if (!stopped) { const old = mine as UpdatesRecord & Partial<Record<'seenTools' | 'waiting' | 'joins', unknown>>; delete old.seenTools; delete old.waiting; delete old.joins; }
     const news = keep(mine, ops, done, at);
+    if (ops.length && (stopped || done.some(step => !step.report.skipped))) {
+      await completed({ home, at, trigger: 'automatic', ops, done, unread: due.unread, stopped });
+    }
     mine.checked = { at, updated: done.filter(entry => succeeded(entry.report) && entry.report.changed).length, failed: open(mine), unread: due.unread, ...(due.offline ? { offline: true as const } : {}), ...(stopped ? { stopped, partway: true as const } : {}) };
     await save(mine, news);
   }
@@ -218,7 +240,12 @@ export function autoUpdates(host: AutoUpdateHost) {
     const newHere = (entry: PluginDone) => ops.some(op => op.newHere && keyOf(op) === keyOf(entry) && op.action === entry.action);
     // The words the Plugins page uses, one line per plugin, as read afterwards (Settings says an update can't be undone); a note
     // (a server the update couldn't turn off again, say) is a line of its own to read. An install says why it happened: nobody clicked it.
-    const said = (entries: PluginDone[], why = '') => resultLines(entries, false, { after: true }).map(line => ({ at, source: line.source, plugin: line.plugin, text: line.ok && why ? `${line.text}${why}` : line.text, ...(line.ok ? {} : { warn: true as const }) }));
+    const said = (entries: PluginDone[], why = '') => resultLines(entries, false, { after: true }).map(line => {
+      const reloads = line.ok ? entries.filter(step => step.source === line.source && step.plugin === line.plugin && step.report.changed)
+        .flatMap(step => step.report.reloads ?? []) : [];
+      return { at, source: line.source, plugin: line.plugin, text: line.ok ? line.text + why : line.text,
+        ...(reloads.length ? { reloads } : {}), ...(line.ok ? {} : { warn: true as const }) };
+    });
     const lines = [...said(changed.filter(entry => !newHere(entry))), ...said(changed.filter(newHere), ' (new here; the plugin is on)')];
     mine.updated = [...mine.updated, ...lines].slice(-NOTE_LINES);
     let failedNew = false;
@@ -226,7 +253,7 @@ export function autoUpdates(host: AutoUpdateHost) {
       const key = keyOf(entry);
       const before = mine.failures.find(failure => failure.key === key);
       mine.failures = mine.failures.filter(failure => failure.key !== key);
-      if (succeeded(entry.report)) continue;
+      if (succeeded(entry.report) || entry.report.skipped) continue;
       const offered = ops.find(op => keyOf(op) === key)?.offered;
       // The tool's own words usually name it; where they don't, its name goes first. A tool new here is new for one check only.
       const once = ops.some(op => op.newHere && keyOf(op) === key && op.action === entry.action);
@@ -262,7 +289,10 @@ export function autoUpdates(host: AutoUpdateHost) {
     const home = host.home();
     if (!home) return;
     const mine = await recordFor(home);
-    if (comparison?.home === home) { comparison = undefined; host.changed(shown()); }
+    if (comparison?.home === home && !comparison.checked.changedSince) {
+      comparison.checked = { ...comparison.checked, changedSince: true };
+      host.changed(shown());
+    }
     const left = mine.failures.filter(failure => !(failure.source === source && failure.plugin === plugin && tools.includes(failure.tool)));
     if (left.length === mine.failures.length) return;
     mine.failures = left;

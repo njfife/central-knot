@@ -1,7 +1,8 @@
 // Plugin updates that arrive by themselves, on the page (pluginupdates.ts does the work): the note on the Plugins page of
 // what was updated and what couldn't be, what the Settings row says of the last check, and the read-only check.
-import { announce, rerender, showPage, state as app } from './app.ts';
+import { announce, rerender, showPage, state as app, toolWays } from './app.ts';
 import { closeButton, h, icon, type Child } from './dom.ts';
+import { reloadAdvice, settleReloads } from './reload.ts';
 import { dayAndTime, plural } from './model.ts';
 import { browse, loadPlugins, market, showComparison } from './pluginstate.ts';
 import type { PluginUpdateLine, PluginUpdatesView } from './types.ts';
@@ -25,11 +26,14 @@ export function checkedWords(view: PluginUpdatesView | undefined): { text: strin
   const checked = view.checked;
   if (checked?.trigger === 'compare') {
     const pause = view.on && view.paused ? 'Paused: Automatic sync is off. ' : '';
+    if (checked.changedSince) return { text: pause + 'Compared ' + at(checked.at) + '. Plugins changed since then. Check again.',
+      tone: view.failed.length ? 'attention' : 'info', note: !!view.failed.length };
     const count = checked.available ? plural(checked.available, 'plugin update') + ' available.' : 'No confirmed updates.';
     const wait = checked.waiting ? ' ' + plural(checked.waiting, 'new tool placement') + ' waiting.' : '';
     const unread = checked.unread.length ? ' Couldn’t read ' + andList(checked.unread) + '.' : '';
-    const text = pause + 'Checked ' + at(checked.at) + '. ' + (checked.stopped ?? count + wait + unread) + ' Nothing changed.';
-    return { text, tone: checked.stopped || unread ? 'attention' : 'info', note: !!(checked.available || unread || checked.waiting) };
+    const failed = view.failed.length ? ' ' + plural(view.failed.length, 'earlier failure') + '.' : '';
+    const text = pause + 'Checked ' + at(checked.at) + '. ' + (checked.stopped ?? count + wait + unread) + ' Nothing changed.' + failed;
+    return { text, tone: checked.stopped || unread || failed ? 'attention' : 'info', note: !!(checked.available || unread || failed || checked.waiting) };
   }
   if (!view.on) return undefined;
   // Off means Central Knot writes nothing to the tools in the background; a check the person asks for still runs.
@@ -113,7 +117,8 @@ function noteBand(what: 'updated' | 'failed', lines: PluginUpdateLine[], lead: s
       advice.map(note => h('span.problem-advice', {}, note)),
       shown.map((line, index) => h('span', {},
         leadAbove ? null : [h('span.plugin-auto-lead', {}, lead), ' '],
-        h('button.result-link', { type: 'button', id: `plugin-updates-${what}-${index}`, title: `Open ${line.plugin}`, onclick: () => open(line) }, line.plugin), `: ${line.text}`, h('span.plugin-auto-when', {}, ` · ${at(line.at)}${line.again ? ' · will be tried again' : ''}`))),
+        h('button.result-link', { type: 'button', id: `plugin-updates-${what}-${index}`, title: `Open ${line.plugin}`, onclick: () => open(line) }, line.plugin), `: ${line.text}`, h('span.plugin-auto-when', {}, ` · ${at(line.at)}${line.again ? ' · will be tried again' : ''}`),
+        line.reloads?.length ? ' ' + reloadAdvice(settleReloads(line.reloads), toolWays()).text : null)),
       newest.length > shown.length ? h('button.text-action', { type: 'button', id: `plugin-updates-${what}-all`, onclick: () => { pluginUpdates.all[what] = true; rerender(); } }, `Show all ${newest.length}`) : null,
       more),
     closeButton(() => void closeNote(what), { id: `plugin-updates-${what}-close`, label: 'Close this note' }));

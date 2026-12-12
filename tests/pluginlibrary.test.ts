@@ -4519,3 +4519,31 @@ test('itemsView marks unmaterialized offered lines create-eligible only when a n
     assert.deepEqual([scoutAgent.state, scoutAgent.canCreate], ['new', true]);
   } finally { await box.cleanup(); }
 });
+
+test('Only in names a failed linked removal and does not say it was uninstalled', { skip: lockSkip }, async () => {
+  const box = await kitHome({ tools: ['pi-cli', 'opencode-cli'] });
+  try {
+    await box.turn('on');
+    const skills = join(box.home, '.config/opencode/skills');
+    const changed = await withLock(skills, 'dir-readonly', () => box.markets.turn(box.root, 'kit', 'on', undefined, box.home, undefined, undefined, ['pi-cli']));
+    assert.equal(await exists(join(skills, 'notes/SKILL.md')), true);
+    assert.equal(changed.done.find(step => step.tool === 'opencode-cli')?.report.outcome, 'failed');
+  } finally { await box.cleanup(); }
+});
+
+test('A changed sibling reaches the full destination only, including after narrowing and widening a Put only placement', async () => {
+  const box = await kitHome({ tools: ['pi-cli', 'opencode-cli'] });
+  try {
+    await box.turn('let-in', 'opencode-cli');
+    await box.only('notes');
+    const choose = (scope: HarnessId[] | 'all') => box.markets.turn(box.root, 'kit', 'on', undefined, box.home, undefined, undefined, scope);
+    await choose(['opencode-cli']);
+    await choose('all');
+    assert.equal(await exists(box.pi('skills/notes/SKILL.md')), true);
+    assert.equal(await exists(box.pi('skills/review/SKILL.md')), false);
+    await put(join(box.kit, 'skills/review/SKILL.md'), skill('review', 'updated sibling'));
+    const compared = await box.markets.pendingUpdates(box.home, true);
+    assert.deepEqual(compared.ops.filter(op => op.action === 'update-items').map(op => op.tool), ['opencode-cli']);
+    assert.equal(await exists(box.pi('skills/review/SKILL.md')), false);
+  } finally { await box.cleanup(); }
+});

@@ -70,7 +70,7 @@ import { sameSource } from './plugins.ts';
 import { errorCode, libraryGate, storeDirectory, writeDurably, type ShareContext } from './share.ts';
 import { NOTHING_CHANGED } from './words.ts';
 import type { Kind, Seen } from './librarypass.ts';
-import type { HarnessId, PluginTurn } from './types.ts';
+import type { HarnessId, PluginItemLine, PluginScope, PluginTurn } from './types.ts';
 import { everySlot, onlyAllowed, plainRecord } from './values.ts';
 // "Wanted" means what it means for a library item (On, and not kept out of the tool): one rule, library.ts's.
 import { aloneId, aloneIn, itemKey, wantedIn, type ItemKind } from './library.ts';
@@ -89,6 +89,8 @@ export interface PluginEntry {
   except: HarnessId[];
   /** Explicit Only in, including when the selection happens to contain every known tool. */
   fixed?: true;
+  /** Individual exclusions already present when Only in excluded the entire tool. Restored on widening. */
+  itemExcept?: Partial<Record<HarnessId, string[]>>;
   /**
    * By a tool that takes plugins, its items placed alone there (`kind:key`, library.ts aloneId) by Put only <item> here while the
    * plugin isn't installed there: each is the library's there (library.ts A PLUGIN, PLACED ALONE). Absent: none. An earlier build
@@ -108,6 +110,21 @@ export interface PluginEntry {
    */
   selective?: HarnessId[];
 }
+/** Only in excludes every unselected tool, including ones not managed yet. The Library also needs
+ * those exclusions for its own passes. Remember the overlap so widening keeps individual choices. */
+export function scopedEntry(entry: PluginEntry, scope: PluginScope, lines: PluginItemLine[] = []): PluginEntry {
+  const { fixed: _fixed, itemExcept: saved, ...base } = entry;
+  if (scope === 'all') return { ...base, except: [] };
+  const except = harnessIds.filter(tool => !scope.includes(tool));
+  const itemExcept: PluginEntry['itemExcept'] = {};
+  for (const tool of except.filter(tool => !takesPlugins(tool))) {
+    const ids = entry.except.includes(tool) ? saved?.[tool] : lines
+      .filter(line => line.except?.includes(tool)).map(line => aloneId(line.kind, line.key));
+    if (ids?.length) itemExcept[tool] = ids;
+  }
+  return { ...base, fixed: true, except, ...(Object.keys(itemExcept).length ? { itemExcept } : {}) };
+}
+
 /** plugins.json. */
 export interface PluginRecord {
   /** The managed tools that are not new here (the header says who adds and takes away); one not here is owed each On plugin's install by the automatic updates (`background`). */
@@ -328,7 +345,7 @@ const recordPath = (home: string) => join(storeDirectory(home), 'plugins.json');
 const isEntry = (value: unknown): value is PluginEntry => {
   const entry = value as Partial<PluginEntry> | null;
   return !!entry && ['id', 'source', 'marketName', 'plugin'].every(field => typeof entry[field as keyof PluginEntry] === 'string')
-    && (entry.fixed === undefined || entry.fixed === true) && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut) && isSelective(entry.selective);
+    && (entry.fixed === undefined || entry.fixed === true) && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut) && isKeptOut(entry.itemExcept) && isSelective(entry.selective);
 };
 
 /**

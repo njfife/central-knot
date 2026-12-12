@@ -1407,6 +1407,9 @@ export async function update(context: PluginContext, catalog: Catalog, plugin: s
   report.previousVersion = before.state === 'installed' ? before.version : undefined;
   report.offeredVersion = catalog.plugins.find(item => item.name === plugin)?.version;
   report.version = observed.state === 'installed' ? observed.version : undefined;
+  if (report.outcome === 'updated' && observed.state !== 'installed') {
+    return { ...report, outcome: 'not-known', message: 'Couldn’t verify the updated copy in ' + toolNames[tool] + '.' };
+  }
   if (!serversOff.length || !report.runs.length) return report;
   const after = await copyNow();
   const lost = serversOff.filter(server => after?.contents?.mcpServers.some(candidate => candidate.name === server) && !after.serversOff?.includes(server));

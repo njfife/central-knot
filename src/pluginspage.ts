@@ -14,7 +14,7 @@ import { afterLayout, button, closeButton, emptyState, h, icon, infoCardId, info
 import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
-import { installedList, installedPage, placement, pluginBar, reviewUpdates } from './pluginjourney.ts';
+import { checkControl, installedList, installedPage, placement, pluginBar, pluginFacts, reviewUpdates } from './pluginjourney.ts';
 import { pluginPage } from './pluginpage.ts';
 import { COLUMN_GROUPS, addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateLine, updateOps, updateReach } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type ResultLine, type RunPlace } from './pluginplan.ts';
@@ -294,20 +294,19 @@ function pluginRow(
       (() => {
         const click = clickNote(entry, plugin.name, true);
         const rowCant = cant && cant !== left ? cant : undefined;
-        const meta = partsBtn || remoteFrom || left || library || click || rowCant
+        const meta = partsBtn || remoteFrom || left || library || click || rowCant || scope?.control
           ? h('span.plugin-row-meta', {},
             partsBtn,
             remoteFrom ? h('span.plugin-row-holds', { title: remoteFrom }, remoteFrom) : null,
             // The link sits beside the words: a long app name wraps cleanly, never clipping the link.
             left ? h('span.plugin-row-left', {}, h('span.plugin-row-holds', { title: `Can’t be installed from ${entry.bundled!.app}` }, `Can’t be installed from ${entry.bundled!.app}`), h('span.plugin-row-sep', { 'aria-hidden': 'true' }, '·'),
               h('button.text-action', { type: 'button', id: `pleft-${marketIndex}-${plugin.name}`, onclick: (event: Event) => { event.stopPropagation(); browse({ tab: 'about' }); } }, 'see why')) : null,
-            library,
+            library, scope?.control,
             click,
             rowCant ? h('span.plugin-row-cant-select', {}, rowCant) : null)
           : null;
         return h('span.plugin-row-line', {}, about ? h('span.plugin-row-about', { title: about }, about) : null, meta);
       })(),
-      scope?.control,
       // A tool on another version or with another copy, on its own line under that, with Update for every tool that is behind (omitted while selecting).
       updateLine(view, entry, plugin, compareTo, select ? [] : updates, `pupdate-${marketIndex}-${plugin.name}`)),
     view.tools.map(tool => {
@@ -316,7 +315,9 @@ function pluginRow(
       return cell;
     }),
     h('div.ov-cell.plugin-row-go', { role: 'cell', 'aria-hidden': 'true' }, select ? null : icon('chevron-right', 14, 'tone-faint')));
-  return [row, scope?.panel ?? null, foldOpen ? partsRow(view, entry, marketIndex, plugin, detail, parsed, panelId, left) : null];
+  const picker = scope?.panel ? h('div', { role: 'row' },
+    h('div', { role: 'cell', 'aria-colspan': String(view.tools.length + 3) }, scope.panel)) : null;
+  return [row, picker, foldOpen ? partsRow(view, entry, marketIndex, plugin, detail, parsed, panelId, left) : null];
 }
 
 // Bubble-phase Escape (after renderer.ts capture-phase info/header cards and handled inputs): close part file first, then fold, then exit Select mode, restoring focus.
@@ -437,6 +438,8 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
   const key = shown.length ? legend(view, entry, shown, !!sel) : null;
   const card = (lines: string[]) => [...lines.flatMap((line, at) => (at ? ['\n', h('span.info-line', {}, line)] : [h('span.info-line', {}, line)])),
     h('span.plugin-icons-only-note', {}, lines.length ? '\n' : '', h('span.info-line', {}, columnsInfo(view.tools))), key];
+  const behind = view.canWrite ? entry.plugins.filter(plugin => updateOps(view, entry, plugin).length) : [];
+  const nativeUpdate = behind.some(plugin => updateOps(view, entry, plugin).some(op => op.action === 'update'));
   const allState = sel ? headingState(eligible, sel) : 'false';
   const allHead = (label: string, describedBy?: string) => h('div.ov-managed.plugin-head-all', { role: 'columnheader', 'aria-label': label, 'aria-describedby': describedBy }, 'All');
   // In Select, or where no switch can act: shown wherever there is a key, else only where the heads show icons alone.
@@ -458,7 +461,8 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
       ]
       : someCan
         ? [allHead('All tools', infoCardId('plugin-switch-info')),
-          h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true }, 'Plugin', infoMark('plugin-switch-info', 'Plugin', card(SWITCH_LINES)))]
+          h('div.ov-name', { role: 'columnheader', 'aria-label': 'Plugin', 'data-info-block': true }, 'Plugin', infoMark('plugin-switch-info', 'Plugin', card(SWITCH_LINES)),
+            nativeUpdate ? h('span.plugin-recovery', {}, 'Whole-plugin updates can’t be undone.') : null)]
         : [allHead('On or off'), iconsHelp()],
     view.tools.map(tool => {
       const role = takesPlugins(tool) ? 'Installs plugin' : 'Puts items in';
@@ -483,7 +487,6 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
       toolRow)
     : toolRow;
   // Review all names the hidden rows too, before applying a single batch.
-  const behind = view.canWrite ? entry.plugins.filter(plugin => updateOps(view, entry, plugin).length) : [];
   const updateAll = !sel && behind.length > 1
     ? reviewUpdates(view, behind.map(plugin => ({ entry, plugin })), 'market-update-all-' + marketIndex, updateAllTitle(view, entry, behind, shown))
     : null;
@@ -842,7 +845,7 @@ const openPlugin = (entry: MarketplaceView) => (market.nav.plugin ? entry.plugin
  * The toolbar over the marketplace pane (beside the list of marketplaces, which runs the full height): where the person is,
  * the marketplace or inside a plugin (← team-tools › document-tools).
  */
-function toolbar(shown: { entry: MarketplaceView; index: number }) {
+function toolbar(view: PluginsView, shown: { entry: MarketplaceView; index: number }) {
   const plugin = openPlugin(shown.entry);
   const left = plugin
     ? h('nav.market-crumbs', { 'aria-label': 'You are here' },
@@ -850,7 +853,14 @@ function toolbar(shown: { entry: MarketplaceView; index: number }) {
       icon('chevron-right', 12, 'tone-faint'), h('span.crumb-here', {}, pluginTitle(plugin)))
     : titleLine(shown.entry);
   // In narrow content the marketplace strip already names it, so a toolbar with only the name isn't drawn (style.css).
-  return h(`div.toolbar.plugins-toolbar.fit-bar${!plugin ? '.toolbar-title-only' : ''}`, {}, left);
+  const entry = shown.entry;
+  const scope = plugin && placement(view, entry, plugin, 'scope-page-' + shown.index + '-' + plugin.name);
+  const actions = plugin ? h('div.plugin-actions.plugin-toolbar-actions', {},
+    scope?.control,
+    h('span.plugin-actions', {}, 'Source', infoMark('plugin-source-info', 'Source and versions',
+      [h('span.plugin-origin', {}, plugin.name + '@' + entry.name + ' · ' + entry.source), pluginFacts(view, { entry, plugin })])),
+    checkControl('plugin-page-check')) : null;
+  return { bar: h(`div.toolbar.plugins-toolbar.fit-bar${!plugin ? '.toolbar-title-only' : ''}`, {}, left, actions), panel: scope?.panel };
 }
 
 /**
@@ -900,6 +910,7 @@ export function pluginsPage() {
   const open = shown && openPlugin(shown.entry);
   const missingTarget = !shown && hasExplicitMarketTarget();
   const installedPlugins = installedList(view);
+  const controls = shown && toolbar(view, shown);
   return h('div.page.plugins-page', {},
     h('div.bands', {},
       view.canWrite ? null : h('div.band', { role: 'status' }, icon('eye', 14), h('span.band-text', {}, view.reason ?? 'Preview only here.')),
@@ -912,6 +923,6 @@ export function pluginsPage() {
       ? h('div.scroll.market-main', { id: 'plugins-scroll' }, pluginUpdateNotes(), installedPage(view, installedPlugins))
       : shown
       ? h(`div.market-layout${open ? '.market-plugin-open' : ''}`, {}, marketList(view, shown.entry, !open),
-        h('div.market-pane', {}, toolbar(shown), h('div.scroll.market-main', { id: 'plugins-scroll' }, open ? null : pluginUpdateNotes(), marketPage(view, shown.entry, shown.index))))
+        h('div.market-pane', {}, controls?.bar, h('div.scroll.market-main', { id: 'plugins-scroll' }, controls?.panel, open ? null : pluginUpdateNotes(), marketPage(view, shown.entry, shown.index))))
       : h('div.scroll.market-main', { id: 'plugins-scroll' }, ...(missingTarget ? [missingBody()] : [pluginUpdateNotes(), empty])));
 }

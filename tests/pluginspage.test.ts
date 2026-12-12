@@ -850,7 +850,8 @@ test('Marketplace outdated cell renders check glyph while inline Update button c
     const updateBtn = findById(page(), 'pupdate-0-issue-tracker')!;
     assert.ok(updateBtn.className.split(/\s+/).includes('plugin-row-update-btn'), 'marketplace row Update button carries warning icon class');
     const behind = findNode(page(), n => n.className.split(/\s+/).includes('plugin-row-update'))!;
-    assert.equal(textOf(behind), 'Claude Code has\u00a01.9.0Update in Claude CodeWhole-plugin updates can’t be undone.', 'the update line names the copy and warns before the click');
+    assert.equal(textOf(behind), 'Claude Code has\u00a01.9.0Update in Claude Code', 'the row’s update line: what is behind, then Update');
+    assert.match(textOf(page()), /Whole-plugin updates can’t be undone/);
     const updSvg = findNode(updateBtn, n => n.className.includes('icon')) as (FakeNode & { innerHTML?: string }) | undefined;
     assert.ok(updSvg && String(updSvg.innerHTML ?? '').includes('refresh-cw') || String(updSvg?.innerHTML ?? '').includes('M3 12a9'), 'marketplace row Update button contains refresh-cw icon');
     let stopped = false;
@@ -2831,4 +2832,29 @@ test('Installed keeps same-named sources separate and explains held, unavailable
   assert.match(shown, /notes@team · \/team\/b.*Source unavailable/);
   assert.ok(findById(page, 'installed-update-0-notes'));
   assert.equal(findById(page, 'installed-update-1-notes'), undefined);
+});
+
+test('Only in with no tool work still reports the saved choice and offers Undo', async () => {
+  const { turnPlugin, canUndo, lastLines, undoLast } = await import('../src/pluginstate.ts');
+  const entry: MarketplaceView = { source: '/team', name: 'team', kind: 'folder', origins: ['central-knot'], sourceLabel: 'Team',
+    plugins: [{ name: 'notes', description: '', folder: 'notes' }], states: { notes: { 'claude-cli': { state: 'installed', path: '/notes' } } } };
+  const view = makeView([entry], ['claude-cli']);
+  let undone = 0;
+  api.turnPlugin = async () => ({ done: [], recorded: true, before: null, back: [] });
+  api.undoPluginTurn = async () => { undone++; return { done: [] }; };
+  api.plugins = async () => view;
+  api.refresh = async () => state.home;
+  try {
+    setup(view);
+    turnPlugin(entry, 'notes', 'on', undefined, undefined, undefined, ['claude-cli']);
+    await flush(); await flush();
+    assert.equal(canUndo(), true);
+    assert.match(lastLines().map(line => line.text).join(' '), /destinations|Only in/i);
+    undoLast();
+    await flush(); await flush();
+    assert.equal(undone, 1);
+  } finally {
+    setRenderer(() => {});
+    delete api.turnPlugin; delete api.undoPluginTurn; delete api.plugins; delete api.refresh;
+  }
 });

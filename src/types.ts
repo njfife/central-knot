@@ -315,7 +315,7 @@ export interface DesktopApi {
   pickMarketplaceFolder(): Promise<string | null>;
   installPlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
   uninstallPlugin(source: string, marketName: string, plugin: string, tool: HarnessId, home: string): Promise<PluginActionResult>;
-  updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
+  updatePlugin(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string, reviewed?: string): Promise<PluginActionResult>;
   /**
    * A whole plugin's switch (`on`, `off`), Add, or one tool's box on its page (`keep-out`, `let-in`): recorded first, then run as its table
    * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here);
@@ -366,7 +366,7 @@ export interface DesktopApi {
   /** Turns a whole installed plugin off (`on` false) or back on in one tool, with that tool's own switch. */
   setPluginOn(source: string, marketName: string, plugin: string, tool: HarnessId, on: boolean, home: string): Promise<PluginActionResult>;
   /** A plugin's items in Pi, OpenCode and Antigravity brought up to date from its marketplace's copy (marketplaces.ts items). */
-  pluginItems(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string): Promise<PluginActionResult>;
+  pluginItems(source: string, marketName: string, plugin: string, tools: HarnessId[], home: string, revision?: string): Promise<PluginActionResult>;
   /** One skill's or agent's file as each tool's installed copy of a plugin has it, read when its row is opened. */
   pluginItemTexts(plugin: string, marketName: string, kind: PartKind, name: string): Promise<{ tool: HarnessId; text: string }[]>;
   /** One hook's declaring entry and script, a Pi/OpenCode settings entry (plus local file), or an unreadable settings/hooks file main itself found, read on click (hooksource.ts). Nothing is run. */
@@ -920,7 +920,9 @@ export type InstallState = { state: 'installed'; path: string; live?: boolean;
   /** The tool's own switch has the whole plugin turned off there (a mark: the plugin is still installed). */
   off?: true;
   /** The tool keeps settings of its own for it, which its uninstall deletes and an install doesn't bring back (`unknown` when its settings file couldn't be read: plugins.ts ownSettings). */
-  ownSettings?: true | 'unknown' } | { state: 'not-installed' } | { state: 'not-known'; reason: string; unreadable?: true }
+  ownSettings?: true | 'unknown' } | { state: 'not-installed' } | { state: 'not-known'; reason: string; unreadable?: true;
+    /** One native id matches multiple listings, with no known marketplace source. */
+    ambiguous?: { id: string; version?: string } }
   /** The tool has a different marketplace under the same name: Central Knot neither reads nor changes its plugins. */
   | { state: 'held'; reason: string };
 
@@ -934,6 +936,8 @@ export interface ActionReport { tool: HarnessId; outcome: 'installed' | 'uninsta
   /** An install or update: the version the tool records now. */ version?: string;
   /** Update facts for Recent events, including partial failures. Unreported versions remain unknown. */
   previousVersion?: string;
+  /** The requested automatic write became ineligible before its turn. No failure or retry. */
+  skipped?: boolean;
   offeredVersion?: string;
   itemChanges?: (DestinationResult & { kind: ItemKind; history?: string })[];
   /** An update of a copy that differed at the same version: done by the tool's own update, or by uninstalling and installing again. */ byContent?: 'update' | 'reinstall';
@@ -1053,7 +1057,10 @@ export interface PluginItemLine { kind: ItemKind; key: string; name: string; res
  * whatever else is so, said under that tool's box (pluginstatus.ts yourSaid).
  */
 export interface PluginItemClash { tool: HarnessId; kind: ItemKind; key: string; name: string; clash: 'own' | 'shared' }
-export interface PluginItemsView { lines: PluginItemLine[]; on: Partial<Record<HarnessId, number>>; /** Of those on, how many the tool's own settings keep out (it doesn't load them): the `keptOut` marks in `onNames`. */ keptOut?: Partial<Record<HarnessId, number>>; /** The items counted in `on`, in each tool, by name: his of the same content (`yours`), and those its own settings keep out (`keptOut`, so counted) marked. */ onNames: Partial<Record<HarnessId, { name: string; yours?: true; keptOut?: true }[]>>; /** Its items each tool holds the kind of (presence.ts holds). */ of: Partial<Record<HarnessId, number>>; ready?: true; due?: true; problem?: string; notIn?: Partial<Record<HarnessId, { reasons: string[]; tickHelps: boolean; nonClash?: string[] }>>; clashes?: PluginItemClash[]; yours?: Partial<Record<HarnessId, YourName[]>> }
+export interface PluginItemsView {
+  /** Compared source hashes and placement choices. A stale manual review cannot apply a different version. */
+  revision?: string;
+  lines: PluginItemLine[]; on: Partial<Record<HarnessId, number>>; /** Of those on, how many the tool's own settings keep out (it doesn't load them): the `keptOut` marks in `onNames`. */ keptOut?: Partial<Record<HarnessId, number>>; /** The items counted in `on`, in each tool, by name: his of the same content (`yours`), and those its own settings keep out (`keptOut`, so counted) marked. */ onNames: Partial<Record<HarnessId, { name: string; yours?: true; keptOut?: true }[]>>; /** Its items each tool holds the kind of (presence.ts holds). */ of: Partial<Record<HarnessId, number>>; ready?: true; due?: true; problem?: string; notIn?: Partial<Record<HarnessId, { reasons: string[]; tickHelps: boolean; nonClash?: string[] }>>; clashes?: PluginItemClash[]; yours?: Partial<Record<HarnessId, YourName[]>> }
 /**
  * A name of a plugin's he has his own of, in one tool (PluginItemsView yours): Use the plugin's is offered there, but where it is
  * the same content (`same`) or the take can't land there (`held`: why, librarypass.ts takeHeld; `shared`: his through the shared skills folder).
@@ -1543,7 +1550,7 @@ export interface AppPreferences { appearance: Appearance; signIn: SignIn; histor
  */
 export interface PluginTextView { read: number; of: number; elsewhere: number; reading: boolean; on: boolean }
 /** One line of what automatic plugin updates did: when, which plugin of which marketplace, and the words. `warn`: it needs reading (a step failed, or has a note). */
-export interface PluginUpdateLine { at: number; source: string; plugin: string; text: string; warn?: true; /** A failed update that is tried again by itself. */ again?: true }
+export interface PluginUpdateLine { at: number; source: string; plugin: string; text: string; reloads?: ReloadChange[]; warn?: true; /** A failed update that is tried again by itself. */ again?: true }
 /**
  * Automatic plugin updates as the main process has them, for the open home. `on`: the switch in Settings; `paused`:
  * Automatic sync is off, so nothing is updated by itself whatever the switch says. `checking`: a check is under way.
@@ -1557,7 +1564,7 @@ export interface PluginUpdateLine { at: number; source: string; plugin: string; 
 export interface PluginUpdatesView {
   on: boolean; paused: boolean; checking: boolean;
   checked?: { at: number; /** Manual comparisons count distinct plugins and pending new-tool placements separately. */
-    trigger?: 'compare'; available?: number; waiting?: number; updated: number; failed: number; unread: string[]; offline?: true; stopped?: string; partway?: true };
+    trigger?: 'compare'; changedSince?: true; available?: number; waiting?: number; updated: number; failed: number; unread: string[]; offline?: true; stopped?: string; partway?: true };
   updated: PluginUpdateLine[]; failed: PluginUpdateLine[]; failedAdvice?: string[]; first: boolean;
 }
 /** Why this copy can't update itself (see updates.ts for each one's words). */

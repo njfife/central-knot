@@ -2,13 +2,13 @@
 // it, whether it is installed there, how many plugins a tool has installed (pluginsInstalled; for one that takes none, takesItemsOnly)
 // and how many of a marketplace's are installed (installedFrom), whether it is installed in none (installedNowhere, for Find), and
 // a short summary of what it holds.
-import type { Components, HarnessId, HomeView, InstallState, InstalledCopy, MarketplaceView, Outcome, PartKind, PartRef, PluginContents, PluginDetail, PluginView, PluginsView, YourName } from './types.ts';
+import type { Components, HarnessId, HomeView, InstallState, InstalledCopy, MarketplaceView, Outcome, PartKind, PartRef, PluginItemLine, PluginContents, PluginDetail, PluginView, PluginsView, YourName } from './types.ts';
 import { groupBy, plural } from './model.ts';
 import { SAFE_NAME, compareVersions, isCommitHash, record } from './values.ts';
 import { andList, orList, toolNames as names } from './words.ts';
 import { holds, takesPlugins } from './presence.ts';
 import type { Owed, PluginEntry, ToolNow } from './pluginrecord.ts';
-import { aloneTools, wantedIn } from './library.ts';
+import { aloneIn, aloneTools, wantedIn } from './library.ts';
 
 /**
  * How many plugins a tool has installed, the one count the Overview's tools table and a tool's Plugins tab on Harnesses
@@ -483,8 +483,41 @@ export function outdated(entry: MarketplaceView, plugin: string, tool: HarnessId
 export function updateTools(view: PluginsView, entry: MarketplaceView, plugin: string, offered: string | undefined, detail?: PluginDetail | null): HarnessId[] {
   const recorded = entry.switches?.[plugin]?.entry;
   return !view.canWrite || entry.problem || entry.stale ? [] : view.tools.filter(tool =>
-    (!recorded || wantedIn(recorded, tool)) && outdated(entry, plugin, tool, offered, detail) && !cantUninstall(view, entry, plugin, tool));
+    (!recorded || !recorded.except.includes(tool)) && outdated(entry, plugin, tool, offered, detail) && !cantUninstall(view, entry, plugin, tool));
 }
+
+/**
+ * The effects reviewed before applying a whole-plugin update. Main checks these again in its own
+ * serialized step, before the first native command. The linked step validates its own file hashes.
+ */
+export function reviewOf(view: PluginsView, entry: MarketplaceView, name: string) {
+  const listed = entry.plugins.find(plugin => plugin.name === name);
+  return JSON.stringify([view.tools, entry.source, entry.name, name, listed?.version, listed?.gone, entry.stale,
+    entry.problem, entry.states[name], entry.switches?.[name]?.entry, entry.items?.[name]?.revision]);
+}
+
+/** Which placements a particular changed item reaches. Neither an unrelated sibling nor
+ * an independent file of the same name establishes a link. */
+export function itemRecipients(view: PluginsView, entry: MarketplaceView, plugin: string, line: PluginItemLine) {
+  const record = entry.switches?.[plugin]?.entry;
+  const individual = aloneIn(record?.alone, line.kind, line.key);
+  return view.tools.filter(tool => {
+    if (!holds(tool, line.kind) || line.localEdit || line.except?.includes(tool)) return false;
+    if (takesPlugins(tool)) return !!line.on && individual.includes(tool);
+    if (record && !wantedIn(record, tool)) return false;
+    const owed = entry.switches?.[plugin]?.tools[tool];
+    if (owed?.background && owed.act === 'install-items') return false;
+    const items = entry.items?.[plugin];
+    if (line.canCreate || line.state === 'deleted') return !record?.selective?.includes(tool);
+    const named = items?.onNames?.[tool];
+    const present = named ? named.some(item => item.name === line.name && !item.yours) : itemsIn(entry, plugin, tool);
+    return !!line.on && present && !items?.clashes?.some(c => c.tool === tool && c.kind === line.kind && c.key === line.key);
+  });
+}
+
+export const activeAlone = (entry: MarketplaceView, plugin: string, tool: HarnessId) =>
+  entry.items?.[plugin]?.lines?.some(line => line.on && !line.except?.includes(tool) &&
+    aloneIn(entry.switches?.[plugin]?.entry?.alone, line.kind, line.key).includes(tool)) ?? false;
 
 /** A single Library read reaches every linked placement. Report all its recipients, including native
  * tools with individual items, on both automatic and manual runs. A stored-only change needs one
@@ -493,10 +526,16 @@ export function updateItemTools(view: PluginsView, entry: MarketplaceView, plugi
   const items = entry.items?.[plugin], record = entry.switches?.[plugin]?.entry;
   if (!view.canWrite || entry.problem || entry.stale || !items || !(automatic ? items.due : items.ready)) return [];
   const alone = aloneTools(record?.alone);
-  const eligible = view.tools.filter(tool => takesPlugins(tool) ? alone.includes(tool) : !record || wantedIn(record, tool));
-  const recipients = eligible.filter(tool => alone.includes(tool) || itemsIn(entry, plugin, tool)
-    || (!record?.selective?.includes(tool) && items.lines?.some(line => line.canCreate && holds(tool, line.kind))));
-  return recipients.length ? recipients : eligible.slice(0, 1);
+  const eligible = view.tools.filter(tool => {
+    if (takesPlugins(tool)) return alone.includes(tool) && activeAlone(entry, plugin, tool);
+    // A new tool's install already reads its items. It must never be counted or run again as an update.
+    const owed = entry.switches?.[plugin]?.tools[tool];
+    return !(owed?.background && owed.act === 'install-items') && (!record || wantedIn(record, tool));
+  });
+  const changed = (items.lines ?? []).filter(line => line.canCreate || line.state === 'update' || line.state === 'going');
+  const recipients = new Set(changed.flatMap(line => itemRecipients(view, entry, plugin, line)));
+  const targets = eligible.filter(tool => changed.length ? recipients.has(tool) : itemsIn(entry, plugin, tool));
+  return targets.length ? targets : eligible.slice(0, 1);
 }
 
 // ---------- A whole plugin's one switch, as the pages say it (the answer is pluginrecord.ts owedTo's, in the view) ----------

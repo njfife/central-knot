@@ -32,7 +32,6 @@ import { harnessIs, loadsFrom, rowClicks, switchDrawn, toolSwitch, type ToolSwit
 import { groupBy } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileCopy, type FileGroupState, type FileKind, type FilePart, type RowExtras, type UpdateEffect } from './pluginfiles.ts';
 import { addsText, componentsFrom, hookEventLabel, limitsIn, outcomes, sessionHooksAbout } from './pluginoutcomes.ts';
-import { placement, checkControl, pluginFacts } from './pluginjourney.ts';
 import { COLUMN_GROUPS, boxVerdict, canTakeApartIn, claudeTakeApartIndex, clearPageTakeApart, clickNote, componentsOf, dotted, itemsThere, libraryLink, markOf, pluginSwitch, pluginTitle, readme, takeApartAskKey, takeApartControl, toolBox, uninstallControl, updateLine, updateOps, updateReach, updatesRun } from './pluginparts.ts';
 import { inlineMarkdown } from './markdown.ts';
 import { pluginKey, type PluginOp } from './pluginplan.ts';
@@ -260,17 +259,15 @@ function wholeRow(ctx: PageCtx, pageKey: string, components?: Components): { lea
   const behind = updateLine(view, entry, plugin, compareTo, updates, `pupdate-${marketIndex}-${plugin.name}`);
   const row = h('div.plugin-whole-row', { role: 'group', 'aria-labelledby': TITLE_ID, 'data-info-block': true },
     h('div.plugin-lead', {},
-      ...leadLines(entry, plugin, offeredVersion(plugin, detail), suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`)), behind),
+      ...leadLines(entry, plugin, offeredVersion(plugin, detail), suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`)), behind,
+      updates.length ? h('span.plugin-recovery', {}, updateReach(updates).whole.length ? 'Whole-plugin updates can’t be undone.' : 'Saved versions can be restored.') : null),
     cells.length ? h('div.skill-switches', {}, cells.map(cell => cell.cell),
       // Why no box can act in this view (a preview home, the plugins record's problem), and an instructions-only plugin's reason, is
       // the same for every tool: said once, first.
       rowReasonsSlot(`pwhy-whole-${marketIndex}-${plugin.name}`, pluginTitle(plugin), [viewStopped(view), cells.some(cell => cell.off === ONLY_INSTRUCTIONS) ? ONLY_INSTRUCTIONS : undefined,
         ...cells.map(cell => cell.why)].filter((line): line is string => !!line))) : null);
-  const scope = suppressBoxes ? {} : placement(view, entry, plugin, 'scope-page-' + marketIndex + '-' + plugin.name);
   const strip = [
     note,
-    h('div.plugin-context', {}, h('div.plugin-origin', {}, entry.name + ' · ' + entry.source), pluginFacts(view, { entry, plugin }),
-      h('div.plugin-actions', {}, scope.control, checkControl('plugin-page-check')), scope.panel),
     // A plugin a bundled build doesn't include says why here, on the page, once for every tool.
     notIncluded ? h('p.plugin-whole-hint', { id: 'plugin-not-included' }, notIncluded) : null,
     waiting.length ? h('p.plugin-whole-hint', { id: 'plugin-parts-waiting' }, waitingWords(view, entry, plugin.name, waiting)) : null,
