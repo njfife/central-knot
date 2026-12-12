@@ -124,6 +124,7 @@ export function configurationObserver() {
 export function pluginActivities(done: PluginDone[], trigger: 'manual' | 'automatic' | 'check', run: string = randomUUID(),
   stopped?: string, target?: { source: string; plugin: string }): Activity[] {
   const facts = done.flatMap(({ action, source, plugin, report }): Activity[] => {
+    if (report.skipped) return [];
     if (action !== 'update' && action !== 'update-items' && action !== 'install' && action !== 'install-items') return [];
     const { tool, outcome, changed, message, notes, previousVersion, version, linked } = report;
     const changedItem = linked?.some(item => item.history || item.destinations.some(d => ['written', 'removed', 'failed', 'held'].includes(d.outcome)));

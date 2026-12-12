@@ -1401,7 +1401,15 @@ export async function update(context: PluginContext, catalog: Catalog, plugin: s
   // that reinstalls would turn those servers back on, so the ones that were off are turned off again.
   const copyNow = async () => (await installedCopies({ ...context, reads: new Map() }, tool)).find(copy => copy.plugin === plugin && copy.marketplace === catalog.name);
   const serversOff = tool === 'codex-cli' ? (await copyNow())?.serversOff ?? [] : [];
+  const before = await installState(context, tool, catalog.name, plugin);
   const report = await updateKeptOff(context, catalog, plugin, tool, differs, options);
+  const observed = await installState({ ...context, reads: new Map() }, tool, catalog.name, plugin);
+  report.previousVersion = before.state === 'installed' ? before.version : undefined;
+  report.offeredVersion = catalog.plugins.find(item => item.name === plugin)?.version;
+  report.version = observed.state === 'installed' ? observed.version : undefined;
+  if (report.outcome === 'updated' && observed.state !== 'installed') {
+    return { ...report, outcome: 'not-known', message: 'Couldn’t verify the updated copy in ' + toolNames[tool] + '.' };
+  }
   if (!serversOff.length || !report.runs.length) return report;
   const after = await copyNow();
   const lost = serversOff.filter(server => after?.contents?.mcpServers.some(candidate => candidate.name === server) && !after.serversOff?.includes(server));
@@ -1420,7 +1428,6 @@ async function updateKeptOff(context: PluginContext, catalog: Catalog, plugin: s
   const wasOff = await wholeOff(context, tool, id);
   const before = await installState(context, tool, catalog.name, plugin);
   const report = await ownUpdate(context, catalog, plugin, tool, differs, { reinstall, stillOff: wasOff }, before);
-  if (before.state === 'installed' && before.version) report.previousVersion = before.version;
   if (!wasOff || !report.runs.length || (await installState(context, tool, catalog.name, plugin)).state !== 'installed' || (await wholeOff(context, tool, id))) return report;
   const switched = await switchWhole(context, tool, id);
   if (switched) report.runs.push(switched);

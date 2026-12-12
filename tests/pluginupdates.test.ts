@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoUpdates, retryAfter, type AutoUpdateHost, type DueUpdate, type UpdatesRecord } from '../src/pluginupdates.ts';
+import { autoUpdates, retryAfter, type AutoUpdateHost, type PluginUpdateBatch, type DueUpdate, type UpdatesRecord } from '../src/pluginupdates.ts';
 import type { ActionReport, HarnessId, PluginUpdatesView } from '../src/types.ts';
 
 const HOUR = 60 * 60_000;
@@ -10,7 +10,7 @@ const due = (plugin: string, tool: HarnessId, action: DueUpdate['action'] = 'upd
 function setup(options: { on?: boolean; every?: number } = {}) {
   const box = {
     home: '/home/a' as string | undefined, on: options.on ?? true, paused: false, offline: false, clock: 1_000_000, due: [] as DueUpdate[], unread: [] as string[], stopped: undefined as string | undefined, newTools: undefined as HarnessId[] | undefined, joined: [] as HarnessId[][],
-    unreadSources: [] as string[], stops: new Set<string>(), answers: new Map<string, Partial<ActionReport>>(), calls: [] as string[], logs: [] as string[], said: [] as { view: PluginUpdatesView; news?: 'updated' | 'failed' }[], saved: undefined as UpdatesRecord[] | undefined,
+    events: [] as PluginUpdateBatch[], unreadSources: [] as string[], stops: new Set<string>(), answers: new Map<string, Partial<ActionReport>>(), calls: [] as string[], logs: [] as string[], said: [] as { view: PluginUpdatesView; news?: 'updated' | 'failed' }[], saved: undefined as UpdatesRecord[] | undefined,
     /** The saved record of the home that is open. */
     record: () => box.saved?.find(saved => saved.home === box.home),
   };
@@ -28,6 +28,7 @@ function setup(options: { on?: boolean; every?: number } = {}) {
       },
       items: async (_source, _market, plugin, tools) => { box.calls.push(`items ${plugin} ${tools.join(',')}`); return { reports: tools.map(tool => report(plugin, tool)) }; },
     },
+    completed: async batch => { box.events.push(batch); },
     load: async () => box.saved, save: async records => { box.saved = structuredClone(records); },
     changed: (view, news) => box.said.push({ view: structuredClone(view), news }),
   };
@@ -98,7 +99,7 @@ test('A failed update is said with the tool’s own words and tried again later:
   await updates.tick();
   assert.deepEqual(box.calls, ['update document-tools codex-cli']);
   assert.deepEqual([1, 2, 3, 4, 9].map(tries => retryAfter(tries, 4 * HOUR) / HOUR), [4, 8, 16, 24, 24], 'never less often than once a day');
-  // Check now tries it whatever it is waiting for; once it works, the failure goes.
+  // Forced retry tries it whatever it is waiting for; once it works, the failure goes.
   box.calls.length = 0;
   box.answers.clear();
   view = await updates.check(true);
@@ -185,7 +186,7 @@ test('With Automatic sync off nothing is updated by itself, though a check the p
   await updates.tick();
   assert.deepEqual([box.calls, (await updates.view()).paused, (await updates.view()).checked], [[], true, undefined]);
   await updates.check(true);
-  assert.deepEqual(box.calls, ['update document-tools claude-cli'], 'Check now is the person’s own action');
+  assert.deepEqual(box.calls, ['update document-tools claude-cli'], 'Forced retry is an explicit apply request');
   box.calls.length = 0;
   box.due = [due('issue-tracker', 'claude-cli')];
   box.clock += 4 * HOUR;
@@ -223,7 +224,7 @@ test('The note says once that plugins update by themselves now: until a note is 
   assert.equal(box.record()?.told, true, 'kept across restarts');
 });
 
-test('A failure retrying can’t fix waits for the person: it is said once without a promise, and neither the schedule nor Check now runs it again', async () => {
+test('A failure retrying can’t fix waits for the person: it is said once without a promise, and neither the schedule nor Forced retry runs it again', async () => {
   const { box, updates } = setup();
   box.due = [due('document-tools', 'claude-cli')];
   box.answers.set('document-tools claude-cli', { outcome: 'failed', changed: undefined, kept: true, message: 'Claude Code’s own update kept the copy it had, which still differs from the marketplace’s. Update it on its page to reinstall it.' });
@@ -258,7 +259,7 @@ test('A marketplace that couldn’t be read settles nothing: its failures stay a
   assert.deepEqual([box.said.some(said => said.news), (await updates.view()).failed], [false, []]);
 });
 
-test('Check now during a check the schedule started is made after it, so the updates waiting for a later try are tried too; a check that stopped partway is made again soon', async () => {
+test('Forced retry during a check the schedule started is made after it, so the updates waiting for a later try are tried too; a check that stopped partway is made again soon', async () => {
   const { box, updates } = setup();
   box.due = [due('document-tools', 'codex-cli')];
   box.answers.set('document-tools codex-cli', { outcome: 'failed', changed: undefined, message: 'Codex said no.' });
@@ -327,7 +328,7 @@ test('The installs a tool new here is owed run only while plugins change by them
   box.due = [owed('issue-tracker', 'codex-cli'), due('document-tools', 'claude-cli')];
   box.paused = true;
   await updates.check(true);
-  assert.deepEqual([box.calls, box.joined], [['update document-tools claude-cli'], []], 'Check now still updates; the install waits');
+  assert.deepEqual([box.calls, box.joined], [['update document-tools claude-cli'], []], 'A forced retry still updates; the install waits');
   box.paused = false;
   box.on = false;
   box.calls.length = 0;
@@ -400,4 +401,39 @@ test('Background install failures emit marketplace-update advice once per tool a
     'Claude Code uses its own copy of team, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
     'Claude Code uses its own copy of other, which may be older than the one Central Knot reads: update it in Claude Code, then try again.',
   ]);
+});
+
+test('Check for updates compares only, even with auto off, paused, a linked change and a new tool waiting', async () => {
+  for (const [on, paused] of [[true, true], [false, false], [true, false]] as const) {
+    const { box, updates } = setup({ on });
+    box.paused = paused;
+    box.due = [due('pdf', 'claude-cli'), due('pdf', 'pi-cli', 'update-items'), { ...due('pdf', 'codex-cli', 'install'), newHere: true }];
+    box.newTools = ['codex-cli'];
+    box.unread = ['team-offline'];
+    const view = await updates.compare();
+    assert.deepEqual([box.calls, box.joined, box.saved, view.updated, view.failed], [[], [], undefined, [], []]);
+    assert.deepEqual(view.checked, { at: box.clock, updated: 0, failed: 0, unread: box.unread, available: 1, waiting: 1, trigger: 'compare' });
+    assert.equal((await updates.view()).checked?.trigger, 'compare');
+    box.on = true;
+    box.paused = false;
+    await updates.tick();
+    assert.equal(box.calls.length, 3, 'a comparison never postpones a scheduled update');
+    assert.deepEqual(box.joined, [['codex-cli']]);
+    assert.deepEqual(box.events.map(batch => [batch.trigger, batch.done.length]), [['compare', 0], ['automatic', 3]]);
+    box.due = [];
+    await updates.check();
+    assert.equal(box.events.length, 2, 'an empty automatic poll is not a new event');
+  }
+});
+
+test('A delayed step made ineligible by a new exclusion is never logged as a retryable failure', async () => {
+  const { box, updates } = setup();
+  box.due = [due('pdf', 'claude-cli'), due('notes', 'codex-cli')];
+  box.answers.set('pdf claude-cli', { outcome: 'held', skipped: true, changed: false });
+  const view = await updates.check();
+  assert.deepEqual(view.failed, []);
+  assert.deepEqual(view.updated.map(line => line.plugin), ['notes']);
+  await updates.compare();
+  await updates.settled('/market', 'notes', ['codex-cli']);
+  assert.equal((await updates.view()).checked?.changedSince, true);
 });

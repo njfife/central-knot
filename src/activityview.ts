@@ -95,8 +95,10 @@ export function activityWords(a: Activity): Description {
     }
     case 'plugin': return pluginResult(a);
     case 'plugin-check': return { glyph: 'puzzle', name: 'Plugin check',
-      text: a.stopped ? 'Stopped' : a.unread.length ? 'Some sources unavailable' : 'No updates applied',
-      details: a.stopped ? [a.stopped] : a.unread.map(source => 'Couldn’t read ' + source) };
+      text: a.stopped ? 'Stopped' : a.unread.length ? 'Some sources unavailable'
+        : a.available === undefined ? 'No updates applied' : a.available ? a.available + (a.available === 1 ? ' plugin update available' : ' plugin updates available') : 'No updates available',
+      details: a.stopped ? [a.stopped] : ['No updates applied', ...a.unread.map(source => 'Couldn’t read ' + source),
+        ...(a.waiting ? ['Pending placements for new tools · ' + a.waiting] : [])] };
     case 'signin': return { glyph: 'plug', name: `${a.name} sign-in`, text: toolName(a.tool) + ' · ' + signInResult(a.end),
       details: [...('unfinished' in a.end ? [a.end.unfinished] : []), ...(a.end.unconfirmed ? [UNCONFIRMED] : [])] };
     case 'check': {

@@ -37,8 +37,8 @@ import { pin, placeIn } from './itemrow.ts';
 import { wantedIn, type ItemKind } from './library.ts';
 import { failPageData, pageData, putPageData, readPageData, resetPageData } from './pagedata.ts';
 import { plural } from './model.ts';
-import { consequentialRun, noUndoNote, notUndone, restoredVersion, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, staleMarketplaceNotes, stoppedTool, succeeded, undoTitle, unreachedOps, type LastRun, type OnlyRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
-import { FIND_FROM, ONLY_INSTRUCTIONS, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, letInTargets, marketTitle, matches, pageOfPart, pluginOnlyInstructions, pluginPlace, recordUnread, samePart, type CatalogInstallPlan } from './pluginstatus.ts';
+import { consequentialRun, noUndoNote, notUndone, restoredVersion, resultLines, forSource, pluginKey, resultSentence, reverse, runPlan, shortOf, staleMarketplaceNotes, stoppedTool, succeeded, undoTitle, unreachedOps, type LastRun, type PlanApi, type OnlyRun, type PluginDone, type PluginOp, type PluginTurnUndo, type ResultLine, type RunPlace } from './pluginplan.ts';
+import { FIND_FROM, ONLY_INSTRUCTIONS, bulkPluginCheck, catalogInstallPlan, categoriesOf, copiesToCompare, foundIn, installedFrom, letInTargets, marketTitle, matches, pageOfPart, pluginOnlyInstructions, pluginPlace, recordUnread, reviewOf, samePart, type CatalogInstallPlan } from './pluginstatus.ts';
 import { lineBoxIn, listingIn, pluginLineFacts, pluginTargetKey, type PluginLineFact, type PluginTarget } from './pluginresolve.ts';
 import { turnTail, whyLines, type Listed, type TickState } from './selection.ts';
 import { counted, wholeAlso, type PluginItemAt } from './pluginswitch.ts';
@@ -46,7 +46,7 @@ import { yoursStay } from './pluginline.ts';
 import { takesPlugins } from './presence.ts';
 import type { PluginEntry } from './pluginrecord.ts';
 import { readInTurn, readInto, type Read } from './reads.ts';
-import type { HarnessId, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginDetail, PluginTurn, PluginTurnResult, PluginView, PluginsView, TakeApartConfirm, YourName } from './types.ts';
+import type { HarnessId, InstalledPlugin, MarketplaceView, PartKind, PartRef, PluginDetail, PluginScope, PluginTurn, PluginTurnResult, PluginView, PluginsView, TakeApartConfirm, YourName } from './types.ts';
 import { sameSource } from './values.ts';
 import { andList, toolNames } from './words.ts';
 
@@ -108,6 +108,11 @@ export const market = {
   get clicks(): PluginClick[] { return clickList.turns.filter(isPluginClick); },
   /** Where the person is: the marketplace shown, its tab, an open plugin page, and the filter. */
   nav: startNav(),
+  installed: false,
+  installedFind: '',
+  skillResult: undefined as { key: string; visit: number; text: string; readId?: number } | undefined,
+  scope: undefined as { key: string; id: string; visit: number; tools: Set<HarnessId> } | undefined,
+  review: undefined as { id: string; visit: number; signature: string } | undefined,
   /** Each marketplace's README, by source. */
   readmes: new Map<string, Read<string | undefined>>(),
   /** Each plugin's contents and README, by plugin key; null when its files couldn't be found. */
@@ -144,6 +149,7 @@ export function resetMarket(): void {
   results = [];
   resetPageData(market.read); runs.clear(); problems.clear(); market.working = undefined; market.addOpen = false; market.asking = undefined; market.fold = undefined; market.select = undefined;
   market.readmes.clear(); forgetDetails(); market.opened.clear(); market.nav = startNav();
+  market.installed = false; market.installedFind = ''; market.skillResult = undefined; market.scope = undefined; market.review = undefined;
 }
 
 /** The requested listing, including a tool's alternate spelling resolved by marketplace name. */
@@ -315,6 +321,15 @@ export function stopPluginSelect(): void {
   market.select = undefined;
 }
 
+export function showInstalled(installed: boolean) {
+  market.installed = installed;
+  market.scope = undefined; market.review = undefined;
+  market.fold = undefined; stopPluginSelect();
+  readShown();
+  rerender();
+  document.getElementById('plugins-scroll')?.scrollTo(0, 0);
+}
+
 /** Reads, in the background, what the place on screen shows and hasn't been read yet: a README or a plugin's contents. */
 function readShown(): void {
   const entry = current()?.entry;
@@ -341,7 +356,9 @@ function readShown(): void {
   // Then, while Plugins is open, the files of the plugins some tool has installed, a few at a time and only from disk, so
   // a copy that differs from the marketplace's shows on the list without its page being opened (pluginstatus.copyStale).
   const view = market.view;
-  comparing.set(app.page === 'plugins' && view ? copiesToCompare(view, entry).map(name => [pluginKey(source, name), () => api().pluginDetail(source, name, true).catch(() => null)]) : []);
+  const lists = view && market.installed && !market.nav.plugin ? view.marketplaces : [entry];
+  comparing.set(app.page === 'plugins' && view ? lists.flatMap(list => copiesToCompare(view, list).map(name =>
+    [pluginKey(list.source, name), () => api().pluginDetail(list.source, name, true).catch(() => null)] as [string, () => Promise<PluginDetail | null>])) : []);
 }
 
 /**
@@ -352,6 +369,20 @@ function readShown(): void {
 function showView(view?: PluginsView | null, local = false): void {
   if (view) { viewLocal = local; putPageData(market.read, view); }
   settleView();
+}
+
+/** A manual comparison invalidates even failed reads. Show the same snapshot on every plugin surface. */
+export function showComparison(view: PluginsView) {
+  forgetDetails();
+  viewFor = app.home?.readId;
+  showView(view);
+}
+
+/** A supplying skill compares the installed files even when the Plugins page has never opened. */
+export function compareSkillFiles(source: string, plugin: string) {
+  const key = pluginKey(source, plugin);
+  if (market.details.has(key) || !api().pluginDetail) return;
+  readInto(market.details, key, () => api().pluginDetail(source, plugin, true).catch(() => null), rerender, true);
 }
 
 /** After a new view: the place on screen is checked against it, and what it shows is read. */
@@ -440,7 +471,11 @@ function settleNav(): void {
 
 /** Moves within the page and reads what the new place shows. */
 export function browse(patch: Partial<typeof market.nav>): void {
-  if ('source' in patch || 'tab' in patch || 'plugin' in patch) noteMove();
+  if ('source' in patch || 'tab' in patch || 'plugin' in patch) {
+    noteMove();
+    market.scope = undefined; market.review = undefined;
+    if (!patch.plugin && ('source' in patch || 'tab' in patch)) market.installed = false;
+  }
   const changedSource = 'source' in patch
     && (patch.source !== (current()?.entry.source ?? market.nav.source) || ('marketName' in patch && patch.marketName !== market.nav.marketName));
   const base = changedSource ? startNav() : market.nav;
@@ -486,7 +521,7 @@ export async function loadPlugins(fresh = false, readId?: number, local = false)
  * (its Undo stays), never restated over a page that may differ. The app's own reads (the home read again after a change, a
  * background pass) leave every result standing.
  */
-export const markReread = () => { for (const [place, run] of runs) if (cleanInHeader(place)) clearRun(place); else runs.set(place, { ...run, reread: true, profileLine: undefined }); };
+export const markReread = () => { market.skillResult = undefined; for (const [place, run] of runs) if (cleanInHeader(place)) clearRun(place); else runs.set(place, { ...run, reread: true, profileLine: undefined }); };
 
 /** Runs an action with the page saying what it is doing; a returned string is a lastRun's announcement, with any ended-profile line attached. */
 function act(activity: MarketActivity, work: () => Promise<string | void>) {
@@ -604,20 +639,57 @@ export const pickMarketplaceFolder = () => api().pickMarketplaceFolder();
 /** Opens an https link in the browser. */
 export const openLink = (url: string) => void api().openExternal(url);
 
+/** Use the source snapshot shown on the row, never a different read that lands during a batch. */
+function manualApi(reviewed = false): PlanApi {
+  // Native updates and their linked item writes share one timeline entry for each plugin in this click.
+  const run = crypto.randomUUID();
+  const view = market.view;
+  return {
+    install: api().installPlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, setPart: api().setPluginPart,
+    update: (source, name, plugin, tools, home) => {
+      const entry = view?.marketplaces.find(each => each.source === source);
+      const revision = reviewed && view && entry ? reviewOf(view, entry, plugin) : undefined;
+      return api().updatePlugin(source, name, plugin, tools, home, revision, run);
+    },
+    items: (source, name, plugin, tools, home) => {
+      const revision = view?.marketplaces.find(entry => entry.source === source)?.items?.[plugin]?.revision;
+      return api().pluginItems(source, name, plugin, tools, home, revision, run);
+    },
+  };
+}
+
+/** A skill has a single supplier, its own result and reload advice. It never takes over the Plugins page's Undo. */
+export function updateSupplier(ops: PluginOp[]) {
+  const first = ops[0], home = app.home?.home, visit = app.visit;
+  if (!first || !home) return;
+  const key = pluginKey(first.source, first.plugin);
+  return busy('Updating plugin', async () => {
+    market.skillResult = undefined;
+    const { done, stopped } = await runPlan(ops, manualApi(true), home);
+    if (app.home?.home !== home) return;
+    if (done.some(each => each.report.changed)) retire(first.plugin, { source: first.source });
+    const verified = await readAgain();
+    const lines = resultLines(done);
+    const errors = lines.filter(line => !line.ok).map(line => line.text);
+    const reload = reloadAdvice(settleReloads(pluginReloads(done)), toolWays());
+    const text = [resultSentence(lines, false), ...errors, stopped,
+      !verified && 'Couldn’t verify the result. Refresh to read the tools again.', reload.text].filter(Boolean).join(' ');
+    market.skillResult = { key, visit, text, readId: app.home?.readId };
+    announce(text, false);
+    rerender();
+  });
+}
+
 /**
  * One click's plugin steps (Update, Update all, or an installed skill’s, MCP server’s, or agent’s switch), or the Undo of one, run at once
  * through each tool's own command. The run replaces market.lastRun. A run that stops leaves the rest unrun; the page, read
  * again, still offers their buttons.
  */
-export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace) => act(undo ? 'undoing' : 'applying', async () => {
+export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace, reviewed = false) => act(undo ? 'undoing' : 'applying', async () => {
   const home = app.home!.home, place = from ?? placeNow();
   for (const op of ops) retire(op.plugin, { source: op.source, marketName: op.marketName });
   setProblem(undefined, place);
-  // All steps for one source/plugin within this click belong to the same event.
-  const run = crypto.randomUUID();
-  const planApi = { install: api().installPlugin, uninstall: api().uninstallPlugin, setSkill: api().setPluginSkill, setPart: api().setPluginPart,
-    update: (source: string, market: string, plugin: string, tools: HarnessId[]) => api().updatePlugin(source, market, plugin, tools, home, run),
-    items: (source: string, market: string, plugin: string, tools: HarnessId[]) => api().pluginItems(source, market, plugin, tools, home, run) };
+  const planApi = manualApi(reviewed);
   let result: Awaited<ReturnType<typeof runPlan>> = { done: [] };
   try {
     result = await runPlan(ops, planApi, home, step => { market.working = { source: step.source, plugin: step.plugin, tools: step.tools }; rerender(); });
@@ -637,7 +709,7 @@ export const applyPluginOps = (ops: PluginOp[], undo = false, from?: RunPlace) =
     const otherUnrun = stop ? unrun.filter(name => name !== pluginLabel(stop.source, stop.plugin, unreached)) : unrun;
     setProblem(stop ? (otherUnrun.length ? `Stopped before ${andList(otherUnrun)}: ${result.stopped}` : undefined)
       : result.stopped && result.done.length && unrun.length ? `Stopped before ${andList(unrun)}: ${result.stopped}` : result.stopped, place);
-    await readAgain();
+    if (!await readAgain()) setProblem('The tools couldn’t be read again. Refresh to verify the result.', place);
   }
   return problems.get(place) ?? (resultSentence(resultLines(result.done, undo), undo, pluginLabeler(result.done)) || result.stopped || 'Nothing changed.');
 });
@@ -781,7 +853,7 @@ async function readAgain(): Promise<boolean> {
  * row says while it waits and while it runs (`said`: aimWords), and once main has answered, what it returned (`ran`; the view is
  * then read back before the click ends). `also`: parts turned off with it on the hooks page or Instructions, taken at the press.
  */
-export interface PluginClick extends Turn { place: RunPlace; source: string; plugin: string; what: PluginTurn; tool?: HarnessId; also?: string; only?: OnlyRun; said: { waiting: string; running: string }; ran?: PluginTurnResult }
+export interface PluginClick extends Turn { place: RunPlace; source: string; plugin: string; what: PluginTurn; scope?: PluginScope; tool?: HarnessId; also?: string; only?: OnlyRun; said: { waiting: string; running: string }; ran?: PluginTurnResult }
 const isPluginClick = (turn: Turn): turn is PluginClick => 'plugin' in turn;
 /** Appends the parts turned off with a plugin on the hooks page or Instructions to a successful turn-off line. */
 const withAlso = (lines: ResultLine[], also?: string): ResultLine[] =>
@@ -846,12 +918,12 @@ export function endListNews(place?: RunPlace): void {
  * unticked or ticked (`tool`), or a single part's Off switch (`only`). The click joins the page's list and waits its turn
  * there, in the run on its place (clicklist.ts runAt); a new run clears what the last one's stop and notice said.
  */
-export function turnPlugin(entry: MarketplaceView, plugin: string, what: PluginTurn, tool?: HarnessId, also?: string, only?: Omit<OnlyRun, 'tool'>): void {
+export function turnPlugin(entry: MarketplaceView, plugin: string, what: PluginTurn, tool?: HarnessId, also?: string, only?: Omit<OnlyRun, 'tool'>, scope?: PluginScope): void {
   const place = placeNow();
   const run = runAt(place === 'plugins' ? 'plugins' : `plugins:${place}`), home = app.home!.home;
   if (!clickList.turns.some(turn => turn.run === run)) { setProblem(undefined, place); clearNotice(); }
   const onlyRun: OnlyRun | undefined = only && tool ? { ...only, tool } : undefined;
-  const click: PluginClick = { state: 'waiting', run, place, work: () => runClick(click, home), ended: runEnded, source: entry.source, plugin, what, tool, ...(also ? { also } : {}), ...(onlyRun ? { only: onlyRun } : {}), said: aimWords(what, tool, onlyRun) };
+  const click: PluginClick = { state: 'waiting', run, place, work: () => runClick(click, home), ended: runEnded, source: entry.source, plugin, what, tool, ...(scope ? { scope } : {}), ...(also ? { also } : {}), ...(onlyRun ? { only: onlyRun } : {}), said: aimWords(what, tool, onlyRun) };
   // Its row is pinned where it is on the list (itemrow.ts Pinned), until another list or none is drawn, or Refresh (app.ts pinnedRows).
   if (market.view) pin(pinnedPlugins(entry), plugin, pluginPlace(market.view, entry, plugin));
   // The control clicked waits until it is read back; Add gives way to the switch then. The focus goes back to it at the
@@ -904,12 +976,12 @@ function runEnded(): void {
     const changedSame = ran.some(other => other !== click && other.source === click.source && other.plugin === click.plugin && (other.ran!.stopped || other.ran!.done.length > 0));
     return changedSame ? `${name}’s other tools` : name;
   };
-  const unchanged = [...new Set(ran.filter((click, at) => !click.ran!.stopped && !click.ran!.done.length
+  const unchanged = [...new Set(ran.filter((click, at) => !click.ran!.stopped && !click.ran!.done.length && !(click.scope && click.ran!.recorded)
     && !ran.slice(at + 1).some(later => later.source === click.source && later.plugin === click.plugin && (!click.tool || later.tool === click.tool)
       && supersedes(click, later) && (later.ran!.stopped || later.ran!.done.length > 0))).map(clickName))];
   const unchangedText = unchanged.length ? `Nothing changed for ${andList(unchanged)}.` : '';
   const oneClick = ran.length === 1 ? ran[0]! : undefined, one = oneClick?.ran;
-  const oneLines = one ? (oneClick?.only ? onlyLines(one.done, oneClick.only, false) : withAlso(resultLines(one.done, false), oneClick!.also)) : [];
+  const oneLines = oneClick?.scope && one?.recorded && !one.done.length ? lines : one ? (oneClick?.only ? onlyLines(one.done, oneClick.only, false) : withAlso(resultLines(one.done, false), oneClick!.also)) : [];
   const oneFailed = oneLines.filter(line => !line.ok).map(line => `${label(line)}: ${line.text}`).join(' ');
   const note = noUndoNote(last, canUndo(place));
   const changedText = [resultSentence(withNotIn(lines), false, label), failed.length ? `${andList(failed)} failed.` : ''].filter(Boolean).join(' ');
@@ -954,7 +1026,9 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   market.working = { source: click.source, plugin: click.plugin, tools: click.tool ? [click.tool] : view?.tools ?? [] };
   rerender();
   const onlyArg = click.only ? { kind: click.only.kind, key: click.only.key } : undefined;
-  const result = await api().turnPlugin(click.source, click.plugin, click.what, click.tool, home, onlyArg).catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
+  const pendingTurn = click.scope ? api().turnPlugin(click.source, click.plugin, click.what, click.tool, home, onlyArg, undefined, click.scope)
+    : api().turnPlugin(click.source, click.plugin, click.what, click.tool, home, onlyArg);
+  const result = await pendingTurn.catch((): PluginTurnResult => ({ stopped: 'That could not finish. Click Refresh to see where things stand.', done: [] }));
   if (!clickList.turns.includes(click)) return;
   // If × ended the run while this click was running, the new run it moved to still compares with before this click ran.
   click.run.before ??= before;
@@ -973,7 +1047,12 @@ async function runClick(click: PluginClick, home: string): Promise<void> {
   const keptTurn = !changed && !hasBack && !recorded && (refused || !!only) && prev && !prev.undo && prev.home === home && prev.turn?.back.length ? prev.turn : undefined;
   const madeTurn = !keptTurn && hasTurn ? { source: click.source, plugin: click.plugin, before: result.before ?? null, back: result.back!, ...(only ? { only } : {}) } : undefined;
   if (madeTurn) turnMeta.set(madeTurn, { click, tool: click.tool, libPrep: !only && hasLibPrepOnly(result.done, result.back!), madeDone: result.done });
-  const turn = keptTurn ? { turn: keptTurn } : madeTurn ? { turn: madeTurn } : {};
+  // Save a destinations-only change through the existing record-only Undo path. There may be no
+  // file action when the selection only changes what future tools should receive.
+  const onlyRecord = click.scope && recorded && !hasBack && !changed && madeTurn;
+  const turn = onlyRecord ? { turns: [onlyRecord], recordLines: [{ source: click.source, plugin: click.plugin,
+    ok: true, text: 'destinations saved', short: 'destinations saved' }] }
+    : keptTurn ? { turn: keptTurn } : madeTurn ? { turn: madeTurn } : {};
   const onlyStops = !hasTurn && only ? onlyLines(result.done, only, false) : [];
   const done = !hasTurn && only ? (keptTurn ? prev!.done : []) : result.done;
   setRun({ done, undo: false, home, place: click.place, ...(click.also ? { also: click.also } : {}), ...stop, ...(onlyStops.length ? { stops: onlyStops } : {}), ...turn }, click.place);
@@ -1009,10 +1088,10 @@ export function lastLines(place: RunPlace = placeNow()): ResultLine[] {
     ] : [];
   }
   // One clause a tool: a later whole-tool click supersedes earlier clicks in that tool, while isolated Put only clicks supersede only the same (kind, key).
-  return survivingClicks(ran).flatMap(({ click: { source, plugin, also, only, tool }, kept, stopped }) => [
+  return [...last.recordLines ?? [], ...survivingClicks(ran).flatMap(({ click: { source, plugin, also, only, tool }, kept, stopped }) => [
     ...(only ? onlyLines(kept, only, false) : withAlso(resultLines(kept), also)),
     ...(stopped ? [{ source, plugin, ...(only ? { only } : {}), ...(only?.tool ?? tool ? { tool: only?.tool ?? tool } : {}), ok: false, text: stopped, short: stopped }] : []),
-  ]);
+  ])];
 }
 
 /** Reload advice for the Plugins page's current run, settled chronologically so a later removal cancels an earlier write. */

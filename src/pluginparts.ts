@@ -13,13 +13,12 @@ import { findInstalledPlugin } from './plugincell.ts';
 import { installedPartKey, prepareTakeApart, stoppedPartsWords, takeApartAskLines, takeApartConfirm, takeApartPlan, type LineFacts, type SiblingFacts, type TakeApartPlan } from './pluginline.ts';
 import { pluginKey, resultLines, succeeded, type PluginOp } from './pluginplan.ts';
 import { addMarketplace, applyPluginOps, clickOn, declineMarketplace, lineBusy, market, onlyInstructionsNow, onlyLines, openLink, outcomeReplacesRun, pickMarketplaceFolder, pluginBusy, pluginsResultPlace, readAgainNow, runDisplay, shownDetail, turnPlugin, viewCurrent, type OutcomeCompletion, type PluginClick } from './pluginstate.ts';
-import { ONLY_INSTRUCTIONS, addWords, boxOf, cantInstallAgain, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, otherVersions, otherVersionsLine, outdated, pageOfPart, stateOf, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateTools, versionToCompare, viewStopped, waitsToMove, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
+import { ONLY_INSTRUCTIONS, addWords, boxOf, cantInstallAgain, cantUninstall, copyStale, foundIn, inUseIn, installId, installsIn, itemsAllIn, itemsIn, marketTitle, offersUninstall, otherVersions, otherVersionsLine, outdated, pageOfPart, stateOf, switchOn, switchPartial, switchWords, toolMark, uninstallAsk, uninstallFacts, updateItemTools, updateTools, versionToCompare, viewStopped, waitsToMove, type InstalledMarketPlugin, type MarketPlugin, type ToolMark } from './pluginstatus.ts';
 import type { PluginItemAt } from './pluginswitch.ts';
 import { pluginUpdates } from './pluginupdateview.ts';
 import { pluginLink } from './sourcelink.ts';
 import type { Components, HarnessId, HomeView, MarketplaceView, NamedPart, OfferedPart, PluginDetail, PluginView, PluginsView, TakeApartConfirm } from './types.ts';
 import { takesPlugins } from './presence.ts';
-import { aloneTools } from './library.ts';
 import { andList, byToolOrder, pageNames, toolNames as names } from './words.ts';
 import { pluginFrom, pluginsHere } from './origins.ts';
 import { openKind } from './matrix.ts';
@@ -555,6 +554,7 @@ export function clickWords(click: PluginClick): { text: string; failed: boolean 
   const tools = (list: HarnessId[]) => (list.length > 2 ? `${list.length} tools` : andList(list.map(tool => names[tool])));
   const missed = [...new Set(bad.flatMap(line => (line.tool ? [line.tool] : [])))].sort(byToolOrder);
   if (!ok.length) {
+    if (!failed && click.scope && click.ran.recorded) return { text: 'Destinations saved.', failed: false };
     return { text: click.only && click.tool ? (failed ? `Not put in ${names[click.tool]}` : 'Nothing changed')
       : missed.length ? `Didn’t go through in ${tools(missed)}.` : click.ran.stopped ? 'Not done' : 'Nothing changed', failed };
   }
@@ -601,11 +601,7 @@ export function updateOps(view: PluginsView, entry: MarketplaceView, plugin: Plu
   const detail = shownDetail(pluginKey(entry.source, plugin.name));
   const tools = updateTools(view, entry, plugin.name, versionToCompare(plugin, detail), detail);
   const op = (tool: PluginOp['tool'], action: PluginOp['action']): PluginOp => ({ source: entry.source, marketName: entry.name, plugin: plugin.name, tool, action });
-  // Its items, read again where the plugin has something for them (pluginlibrary.ts itemsView `ready`): in the tools with no installer
-  // that hold them, else one; with none managed, one an item is placed alone in (pluginrecord.ts PluginEntry `alone`).
-  const itemTools = view.tools.filter(tool => !takesPlugins(tool)), holding = itemTools.filter(tool => itemsIn(entry, plugin.name, tool));
-  const alone = aloneTools(entry.switches?.[plugin.name]?.entry?.alone).filter(tool => view.tools.includes(tool));
-  const items = view.canWrite && entry.items?.[plugin.name]?.ready ? (holding.length ? holding : itemTools.length ? itemTools.slice(0, 1) : alone.slice(0, 1)) : [];
+  const items = updateItemTools(view, entry, plugin.name);
   return [...tools.map(tool => op(tool, 'update')), ...items.map(tool => op(tool, 'update-items'))];
 }
 
@@ -670,8 +666,11 @@ export function updateLine(view: PluginsView, entry: MarketplaceView, plugin: Pl
   const differing = view.tools.filter(tool => copyStale(entry, plugin.name, tool, compareTo, detail)).map(tool => names[tool]);
   const behind = [others.length ? otherVersionsLine(others) : '', differing.length ? `${andList(differing)} ${differing.length > 1 ? 'differ' : 'differs'} from the marketplace’s copy` : ''].filter(Boolean).join(', ');
   if (!behind && !updates.length) return null;
+  const excluded = !updates.length && entry.switches?.[plugin.name]?.entry?.except.some(tool =>
+    outdated(entry, plugin.name, tool, compareTo, detail));
   return h('span.plugin-row-update', {},
     behind ? versionNote(h('span', {}, behind.charAt(0).toUpperCase() + behind.slice(1)), '.plugin-row-warning') : null,
+    excluded ? h('span.plugin-recovery', {}, 'Excluded from updates') : null,
     updates.length ? updateButton(updates, id, { row: true, icon: true }) : null);
 }
 

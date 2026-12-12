@@ -259,7 +259,8 @@ function wholeRow(ctx: PageCtx, pageKey: string, components?: Components): { lea
   const behind = updateLine(view, entry, plugin, compareTo, updates, `pupdate-${marketIndex}-${plugin.name}`);
   const row = h('div.plugin-whole-row', { role: 'group', 'aria-labelledby': TITLE_ID, 'data-info-block': true },
     h('div.plugin-lead', {},
-      ...leadLines(entry, plugin, offeredVersion(plugin, detail), suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`)), behind),
+      ...leadLines(entry, plugin, offeredVersion(plugin, detail), suppressBoxes ? null : pluginSwitch(view, entry, plugin, `pswitch-page-${marketIndex}-${plugin.name}`)), behind,
+      updates.length ? h('span.plugin-recovery', {}, updateReach(updates).whole.length ? 'Whole-plugin updates can’t be undone.' : 'Saved versions can be restored.') : null),
     cells.length ? h('div.skill-switches', {}, cells.map(cell => cell.cell),
       // Why no box can act in this view (a preview home, the plugins record's problem), and an instructions-only plugin's reason, is
       // the same for every tool: said once, first.

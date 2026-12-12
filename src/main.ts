@@ -1708,6 +1708,7 @@ app.whenReady().then(async () => {
     const recordPath = join(app.getPath('userData'), 'plugin-updates.json');
     const step = (channel: string, args: unknown[], work: () => Promise<PluginActionResult>): Promise<PluginActionResult> => queued(async () => {
       if (quitting) return { stopped: 'Central Knot was quitting.', reports: [] };
+      if (!pluginUpdatesOn() || !syncOn) return { stopped: 'Automatic plugin updates paused.', reports: [] };
       const running = pluginStep = work();
       try { const result = await running; logOutcome(`${channel} (by itself)`, args, result); return result; }
       finally { if (pluginStep === running) pluginStep = undefined; }
@@ -1718,17 +1719,18 @@ app.whenReady().then(async () => {
     const every = Number(paced) || CHECK_EVERY_MS;
     pluginUpdates = autoUpdates({
       home: () => current?.home, on: pluginUpdatesOn, paused: () => !syncOn, log, now: Date.now, every,
-      pending: home => queued(() => markets.pendingUpdates(home)),
-      finished: (home, asked, done, unread, stopped, target) => {
+      pending: (home, compareOnly) => queued(() => markets.pendingUpdates(home, compareOnly)),
+      completed: async ({ home, trigger, done, unread, stopped, stoppedStep, available, waiting }) => {
         if (!current || current.home !== home) return;
-        const facts = pluginActivities(done, asked ? 'check' : 'automatic', undefined, stopped, target);
-        if (asked && (!facts.length || unread.length)) facts.push({ kind: 'plugin-check', stopped: target ? undefined : stopped, unread });
-        if (facts.length) return completed(current, facts);
+        const facts: Activity[] = trigger === 'compare'
+          ? [{ kind: 'plugin-check', stopped, unread, available, waiting }]
+          : pluginActivities(done, 'automatic', undefined, stopped, stoppedStep);
+        if (facts.length) await completed(current, facts);
       },
       api: {
         // An install a tool new here is owed runs as the page's own install does.
-        install: (source, marketName, plugin, tools, home) => step('plugins:install', [source, marketName, plugin, tools, home], () => markets.install(source, marketName, plugin, onlyAllowed(tools, pluginTools), home)),
-        update: (source, marketName, plugin, tools, home) => step('plugins:update', [source, marketName, plugin, tools, home], () => markets.update(source, marketName, plugin, onlyAllowed(tools, pluginTools), home, { reinstall: false })),
+        install: (source, marketName, plugin, tools, home) => step('plugins:install', [source, marketName, plugin, tools, home], () => markets.installJoined(source, marketName, plugin, onlyAllowed(tools, pluginTools), home)),
+        update: (source, marketName, plugin, tools, home) => step('plugins:update', [source, marketName, plugin, tools, home], () => markets.update(source, marketName, plugin, onlyAllowed(tools, pluginTools), home, { reinstall: false, trigger: 'automatic' })),
         items: (source, marketName, plugin, tools, home, bring) => step('plugins:items', [source, marketName, plugin, tools, home, bring], () => markets.items(source, marketName, plugin, tools, home, bring)),
       },
       noteJoined: (tools, home) => queued(() => markets.noteJoined(tools, home)),
@@ -1754,7 +1756,7 @@ app.whenReady().then(async () => {
     }
   }
   handleNow('plugin-updates:view', async () => pluginUpdates?.view() ?? noPluginUpdates);
-  handleNow('plugin-updates:check', async () => pluginUpdates?.check(true) ?? noPluginUpdates);
+  handleNow('plugin-updates:check', async () => pluginUpdates?.compare() ?? noPluginUpdates);
   handleNow('plugin-updates:close', async what => (pluginUpdates && (what === 'updated' || what === 'failed') ? pluginUpdates.close(what) : noPluginUpdates));
   // One plugin item's file or server entry in each tool's copy, read on demand (the home's read leaves file text out).
   handleNow('plugin-items:texts', async (plugin, marketName, kind, name) => (current && [plugin, marketName, name].every(value => typeof value === 'string') && (kind === 'skill' || kind === 'agent' || kind === 'mcp')
