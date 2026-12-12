@@ -764,7 +764,7 @@ export function checkLine(rows: SigninRow[], checked: HarnessId[], openCode: str
 export function cannotRun(checks: SigninChecks, home: HomeView, tool: HarnessId): boolean {
   const answer = checks.columns[tool]?.answer;
   if (answer) return 'failed' in answer && answer.failed === 'missing';
-  return home.snapshots.find(snapshot => snapshot.harness === tool)?.probe.state === 'missing';
+  return home.snapshots.find(snapshot => snapshot.harness === tool)?.probe?.state === 'missing';
 }
 
 /** One literal argument a shell accepts: as it is with only letters, digits and `. _ : / @ -`, else in single quotes (one inside as '\''). */
