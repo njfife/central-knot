@@ -14,7 +14,9 @@ import { applySkills, skillsView } from '../src/skills.ts';
 import type { AppPreferences, HarnessId, HistoryDays, HistoryEvent, HistoryWindowSaved, HomeView, PluginTextView, PluginUpdatesView } from '../src/types.ts';
 import { findById, findNode, installDom, textOf, type FakeNode } from './domstub.ts';
 
-let onPluginText: ((view: PluginTextView) => void) | undefined;
+// preload.ts registers both the Library and Settings subscribers, in either module initialization order.
+const textListeners = new Set<(view: PluginTextView) => void>();
+const onPluginText = (view: PluginTextView) => textListeners.forEach(listener => listener(view));
 let rendered: FakeNode | undefined;
 let redraws = 0;
 let historyReads = 0;
@@ -55,7 +57,7 @@ const api = {
   undoAdded: async (...call: unknown[]) => { undoCalls.push(call); return undoAddedImpl ? undoAddedImpl(...call) : { results: [] as unknown[], harnessWrites: 0, reloads: [] as unknown[], undid: [] as { id: string; by: string }[], passed: [] as { id: string; why: string }[] }; },
   checkPluginUpdates: () => checkPluginUpdatesImpl(),
   pluginText: async (): Promise<PluginTextView> => ({ read: 0, of: 0, elsewhere: 0, reading: false, on: true }),
-  onPluginTextChanged: (listener: (view: PluginTextView) => void) => { onPluginText = listener; },
+  onPluginTextChanged: (listener: (view: PluginTextView) => void) => { textListeners.add(listener); },
   onUpdatesChanged() {},
   onPluginUpdatesChanged() {},
   onNavigate() {},
@@ -95,8 +97,8 @@ state.page = 'settings';
 await loadSettings();
 
 test('plugin text hint comes and goes once per transition and keeps aria-describedby live', () => {
-  assert.ok(onPluginText, 'onPluginTextChanged registered');
-  onPluginText!({ read: 2, of: 5, elsewhere: 0, reading: true, on: true });
+  assert.ok(textListeners.size, 'onPluginTextChanged registered');
+  onPluginText({ read: 2, of: 5, elsewhere: 0, reading: true, on: true });
   draw();
   const drawsBefore = redraws;
   assert.equal(findById(rendered, 'setting-plugin-text-hint'), undefined);
@@ -106,7 +108,7 @@ test('plugin text hint comes and goes once per transition and keeps aria-describ
   assert.equal(findById(rendered, 'plugin-text-on')?.attrs['aria-describedby'], 'setting-plugin-text-info-card setting-plugin-text-notice');
 
   // Hint appears when elsewhere grows from 0 to 2 (only the download estimate stays on the page; the refresh rule sits in the card).
-  onPluginText!({ read: 4, of: 5, elsewhere: 2, reading: true, on: true });
+  onPluginText({ read: 4, of: 5, elsewhere: 2, reading: true, on: true });
   assert.equal(redraws, drawsBefore + 1);
   assert.equal(textOf(findById(rendered, 'setting-plugin-text-hint')), 'The 2 outside their marketplace are downloaded once (under 1 MB).');
   assert.equal(findById(rendered, 'plugin-text-on')?.attrs['aria-describedby'], 'setting-plugin-text-info-card setting-plugin-text-hint setting-plugin-text-notice');
@@ -114,12 +116,12 @@ test('plugin text hint comes and goes once per transition and keeps aria-describ
     'Keeps plugin items’ names, descriptions and first lines, so Find can search them. After the first download, only changes are fetched (daily on a branch). Any plugin that can’t be read is tried again later.');
 
   // Changing count while hint stays visible updates in place with no redraw.
-  onPluginText!({ read: 4, of: 5, elsewhere: 1, reading: true, on: true });
+  onPluginText({ read: 4, of: 5, elsewhere: 1, reading: true, on: true });
   assert.equal(redraws, drawsBefore + 1);
   assert.equal(textOf(findById(rendered, 'setting-plugin-text-hint')), 'The one plugin outside its marketplace is downloaded once (under 1 MB).');
 
   // Hint disappears again when elsewhere drops back to 0.
-  onPluginText!({ read: 4, of: 5, elsewhere: 0, reading: true, on: true });
+  onPluginText({ read: 4, of: 5, elsewhere: 0, reading: true, on: true });
   assert.equal(redraws, drawsBefore + 2);
   assert.equal(findById(rendered, 'setting-plugin-text-hint'), undefined);
   assert.equal(textOf(findById(rendered, 'setting-plugin-text-title')), 'Read plugin items for Find');
@@ -129,37 +131,37 @@ test('plugin text hint comes and goes once per transition and keeps aria-describ
 });
 
 test('plugin text reading state transitions redraw once on each change and stay idle at zero counts', () => {
-  onPluginText!({ read: 4, of: 5, elsewhere: 0, reading: true, on: true });
+  onPluginText({ read: 4, of: 5, elsewhere: 0, reading: true, on: true });
   draw();
   const drawsBefore = redraws;
   assert.equal(findById(rendered, 'setting-plugin-text-notice')?.classList.contains('setting-progress'), true);
 
   // Reading finishes: redraws once to clear progress tone and role; unread count drops the standing retry tail.
-  onPluginText!({ read: 4, of: 5, elsewhere: 0, reading: false, on: true });
+  onPluginText({ read: 4, of: 5, elsewhere: 0, reading: false, on: true });
   assert.equal(redraws, drawsBefore + 1);
   assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 4 of 5 plugins. 1 couldn’t be read.');
   assert.equal(findById(rendered, 'setting-plugin-text-notice')?.classList.contains('setting-progress'), false);
   assert.equal(findById(rendered, 'setting-plugin-text-notice')?.attrs.role, undefined);
 
   // In-place update once all plugins read stays at one redraw.
-  onPluginText!({ read: 5, of: 5, elsewhere: 0, reading: false, on: true });
+  onPluginText({ read: 5, of: 5, elsewhere: 0, reading: false, on: true });
   assert.equal(redraws, drawsBefore + 1);
   assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Read 5 of 5 plugins.');
 
   // Reading resumes for a new plugin: redraws once to restore progress tone and role.
-  onPluginText!({ read: 5, of: 6, elsewhere: 0, reading: true, on: true });
+  onPluginText({ read: 5, of: 6, elsewhere: 0, reading: true, on: true });
   assert.equal(redraws, drawsBefore + 2);
   assert.equal(textOf(findById(rendered, 'setting-plugin-text-notice')), 'Reading: 5 of 6 plugins.');
   assert.equal(findById(rendered, 'setting-plugin-text-notice')?.classList.contains('setting-progress'), true);
   assert.equal(findById(rendered, 'setting-plugin-text-notice')?.attrs.role, 'status');
 
   // Counts clear to zero: redraws once, then a repeated zero update skips redraw.
-  onPluginText!({ read: 0, of: 0, elsewhere: 0, reading: false, on: true });
+  onPluginText({ read: 0, of: 0, elsewhere: 0, reading: false, on: true });
   assert.equal(redraws, drawsBefore + 3);
   assert.equal(findById(rendered, 'setting-plugin-text-notice'), undefined);
   assert.equal(findById(rendered, 'plugin-text-on')?.attrs['aria-describedby'], 'setting-plugin-text-info-card');
 
-  onPluginText!({ read: 0, of: 0, elsewhere: 0, reading: false, on: true });
+  onPluginText({ read: 0, of: 0, elsewhere: 0, reading: false, on: true });
   assert.equal(redraws, drawsBefore + 3);
 });
 

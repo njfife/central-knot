@@ -97,7 +97,7 @@ export async function recordActivity(context: ShareContext, facts: Activity[], a
     await saveHistory(context, events);
     return true;
   } catch (error) {
-    context.log?.(`Recent events could not be saved: ${String(error)}`);
+    context.log?.(`Activity could not be saved: ${String(error)}`);
     return false;
   }
 }

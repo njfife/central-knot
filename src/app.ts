@@ -2252,7 +2252,12 @@ export const recoverShared = (id: string, action: 'undo' | 'keep') => busy('Upda
   if (state.home?.home !== at.home) return;
   const what = result.left.length ? 'Some files could not be restored.' : action === 'keep' ? 'Moved the added line to its original file.' : 'Restored the earlier shared instructions.';
   tellAt(at, result.stopped ? undefined : outcomeAt(at, { text: `${what}${leftText(result)} Start a new session to use the change.` }), result.stopped);
-  focusEnabled(['shared-text', 'base-text', 'base-card']);
+  if (at.page === 'history') {
+    const scope = state.home?.instructionScope;
+    if (scope?.recovery?.id === id) delete scope.recovery;
+    await loadHistory();
+    focusEnabled(['history-find']);
+  } else focusEnabled(['shared-text', 'base-text', 'base-card']);
 });
 
 const undoBaseChange = (undo: BaseUndo) => busy('Undoing…', async () => {
@@ -2540,7 +2545,7 @@ api().onSessionCostsChanged(next => {
 // A background pass may change what differs from the git repo too: its page and sidebar count read again soon (no fetch).
 // The Sources page reads its view again too: a read by itself (the daily check) changes what each name there is to the library.
 function syncFollowUps() { loadRepoSoon(); if (state.page === 'sources') void loadSources(); }
-// A completed sign-in or plugin action can arrive after opening Recent events. Read just the log.
+// A completed sign-in or plugin action can arrive after opening the activity feed. Read just the log.
 api().onActivity?.(home => { if (state.home?.home === home && state.page === 'history') void loadHistory(); });
 api().onSyncChanged(() => { syncFollowUps(); void backgroundRefresh(); });
 api().onSaid(text => announce(text));

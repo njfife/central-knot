@@ -8,7 +8,7 @@ import { button, h } from './dom.ts';
 import { keepLineBreaks } from './drafts.ts';
 import { diffView, discardConfirm, legend } from './editparts.ts';
 import type { BaseView, InstructionFile } from './types.ts';
-import { fileName, toolList, toolNames } from './words.ts';
+import { fileName, pageNames, toolList, toolNames } from './words.ts';
 
 const readers = (file: InstructionFile) => readersOfFile(file.tool, file.sameFile);
 const distinct = (files: InstructionFile[]) => files.filter((file, index) => !files.slice(0, index).some(other => file.sameFile.includes(other.tool)));
@@ -78,6 +78,14 @@ export function comparison(files: InstructionFile[], base: BaseView) {
 }
 
 let openEvent: string | undefined;
+
+/** The timeline and the shared editor offer the same checked operation on the most recent eligible edit. */
+export function recoveryButtons(id: string, keep: InstructionFile['tool'] | undefined, prefix: string) {
+  return h('div.ins-actions', {}, keep
+    ? button({ label: `Keep this line only in ${toolNames[keep]}`, id: prefix + '-keep', disabled: acting(), onclick: () => void recoverShared(id, 'keep') }) : null,
+    button({ label: 'Undo', id: prefix + '-undo', disabled: acting(), onclick: () => void recoverShared(id, 'undo') }));
+}
+
 /** A durable recovery id refers to the last automatic edit, never to arbitrary text supplied by the page. */
 export function latestSync(base: BaseView, files: InstructionFile[]) {
   const last = base.last;
@@ -97,9 +105,7 @@ export function latestSync(base: BaseView, files: InstructionFile[]) {
     last.before !== last.after ? diffView('shared-auto-diff', lineDiff(last.before, last.after), true, () => {}) : null,
     last.excluded.length ? h('p.base-explain', {}, `Excluded · ${toolList(last.excluded)}`) : null,
     last.left.map(entry => h('p.ins-warn', {}, toolNames[entry.tool], entry.why === 'failed' ? ' could not be updated.' : ' was left unchanged.')),
-    h('div.ins-actions', {}, ready && last.addition && !current.find(file => file.tool === source)?.sameFile.length
-      ? button({ label: `Keep this line only in ${toolNames[source]}`, id: 'shared-keep', disabled: acting(), onclick: () => void recoverShared(last.id, 'keep') }) : null,
-    ready ? button({ label: 'Undo', id: 'shared-undo', disabled: acting(), onclick: () => void recoverShared(last.id, 'undo') }) : null));
+    ready ? recoveryButtons(last.id, last.addition && !current.find(file => file.tool === source)?.sameFile.length ? source : undefined, 'shared') : null);
 }
 
 let previewing: string | undefined;
@@ -145,7 +151,7 @@ export function sharedEditor(files: InstructionFile[], base: BaseView, locked: b
         button({ variant: 'primary', label: base.all ? 'Save & sync to all' : available.length ? 'Save & sync to selected' : 'Save here', id: 'shared-save', disabled: !canSave(), onclick: save }),
         button({ variant: 'ghost', label: 'Discard draft', id: 'shared-discard', attrs: { hidden: draft.text === base.text },
           onclick: () => { draft.confirmDiscard = true; rerender(); focusFirst('base-keep'); } }),
-        button({ variant: 'link', size: 'small', label: 'Recent events', id: 'shared-events', onclick: () => showPage('history') }),
+        button({ variant: 'link', size: 'small', label: pageNames.history, id: 'shared-events', onclick: () => showPage('history') }),
         button({ variant: 'link', size: 'small', label: 'Preview files', id: 'shared-preview', attrs: { 'aria-expanded': String(previewing === previewKey) },
           onclick: event => {
             previewBox.hidden = !previewBox.hidden;

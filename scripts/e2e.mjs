@@ -14262,7 +14262,17 @@ async function sharedInstructionsFlow() {
     check('the recorded change names the exact line', (await a.text('#shared-auto-diff')).includes('Run the formatter.'));
     await pictures('outside');
     check('the expanded event stays open through redraws', await a.run("document.getElementById('shared-latest').open"));
-    await a.click('#shared-undo');
+    await a.click('#nav-history');
+    const mostRecent = '.history-row[data-activity="instructions"]';
+    check('the feed includes the synchronized edit', await until(() => a.exists(mostRecent + ' .event-toggle')));
+    await a.click(mostRecent + ' .event-toggle');
+    const recover = mostRecent + ' .event-detail [id^="history-recover-"]';
+    check('the same recovery is available on the actual event', await until(() => a.exists(recover + '[id$="-keep"]')));
+    await a.click(recover + '[id$="-undo"]');
+    await until(() => read(codex) === second);
+    check('an old event cannot recover a second time', !(await a.exists(recover)));
+    await a.click('#nav-instructions');
+    await until(async () => await shown() === shared);
     same('Undo removes only the outside shared edit, keeping local tail', [read(claude), read(codex)], [first + 'Tail.\r\n', second]);
     writeFileSync(claude, read(claude).replace(shared, outside));
     await until(() => a.exists('#shared-keep'));
@@ -20230,6 +20240,17 @@ echo '${reply}'
     await see('#file-panel-mcpsignin pre.content', endpoint);
     await capture('entry');
     await a.click('#server-linear .row-file-btn');
+    // Scope changes on Connections use the same checked Library pass, without any check or sign-in.
+    const picker = '#connections-scope-mcp-linear';
+    await a.click(picker);
+    for (const tool of ['claude-cli', 'codex-cli', 'antigravity-cli']) await a.click(`.scope-tool input[value="${tool}"]`);
+    await a.click('#scope-save');
+    same('the Connections scope removes only the excluded destination without checking',
+      [readNow(pi).includes(endpoint), readNow(claude).includes(endpoint), readNow(codex).includes(endpoint), readNow(calls)], [false, true, true, '']);
+    await a.click(picker);
+    await a.click('#scope-all');
+    same('return to All from Connections restores the destination without checking',
+      [readNow(pi).includes(endpoint), readNow(calls)], [true, '']);
     const before = [readNow(claude), readNow(codex)];
     await a.click('#server-tools-linear');
     await a.click('#enable-mcp-linear-pi-cli');
@@ -21595,7 +21616,7 @@ process.stdin.on('data', chunk => {
   same('… on another page too', await badge(), ['1', 'MCP connections: 1 sign-in needed', false]);
   const starts = started().length;
   await a.click('#nav-history');
-  same('the same unresolved sign-in appears above the feed', await a.text('#events-signin'), 'MCP · 1 sign-in needed');
+  same('the same unresolved sign-in appears above the feed', await a.text('#events-signin'), 'oauth · Codex · 1 sign-in needed');
   await a.click('#events-signin');
   same('opening that sign-in takes no action on behalf of the user', [await a.text('#page-title'), started().length], ['MCP connections', starts]);
   await sizeTo(a, ...SMALLEST); await shape(true);

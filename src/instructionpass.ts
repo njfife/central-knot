@@ -7,13 +7,14 @@ import { blockText, brokenBlock, canRecoverShared, comparableBase, sameBase } fr
 import { applyBase, instructionFilesNow } from './instructions.ts';
 import { isPresent } from './presence.ts';
 import { sha256, syncsHere, type ShareContext } from './share.ts';
-import type { BaseApply, BaseResult, HarnessId, InstructionSync, Snapshot } from './types.ts';
+import type { BaseApply, BaseResult, HarnessId, HomeView, InstructionSync, Snapshot } from './types.ts';
 import { DEBOUNCE_MS } from './values.ts';
 
 type Reading = Awaited<ReturnType<typeof instructionFilesNow>>;
 type File = Reading['files'][number];
 
 export interface InstructionPass {
+  scope?: HomeView['instructionScope'];
   seen: string;
   status?: 'compare' | 'updated' | 'blocked';
   settling?: boolean;
@@ -55,6 +56,20 @@ function event(read: Reading, snapshots: Snapshot[], trigger: InstructionSync['t
     addition: trigger === 'outside' && origins.length === 1 ? addedLine(before, after) : undefined };
 }
 
+// Derive the feed’s action from the actual binding and file state. recoverInstruction repeats the
+// checks on the current files at click time. No second copy of the instruction text goes to HomeView.
+function scopeOf(read: Reading): HomeView['instructionScope'] {
+  const { base, files } = read;
+  const chosen = targets(read);
+  const last = base.list.last;
+  const local = files.filter(f => !f.blocked && !f.base?.leftPlain && (f.base?.own ?? f.text)?.trim()).map(f => f.tool);
+  const selected = !base.list.all && base.text.trim() ? chosen.map(f => f.tool) : undefined;
+  if (!last || base.problem || last.after !== base.text || !canRecoverShared(last, chosen)) return { local, selected };
+  const origin = chosen.find(file => file.tool === last.origins[0]);
+  const keep = last.addition && last.origins.length === 1 && !origin?.sameFile.length ? origin?.tool : undefined;
+  return { local, selected, recovery: { id: last.id, keep } };
+}
+
 /** Observe on paused passes too, for live local file updates. Only a known block may become the new base.
  * An intact but unrelated block (e.g. a new override) must be compared before any reconstruction. */
 export async function instructionPass(context: ShareContext, snapshots: Snapshot[], active: boolean, draft: () => boolean): Promise<InstructionPass> {
@@ -62,35 +77,37 @@ export async function instructionPass(context: ShareContext, snapshots: Snapshot
   const { base } = read;
   const signature = ({ base, files }: Reading) => sha256(JSON.stringify([context.home, base.revision, base.text, base.problem,
     files.map(file => [file.tool, file.path, file.location, file.hash, file.blocked, file.sameFile])]));
-  const seen = signature(read);
-  if (base.problem) return { seen, status: 'blocked', stopped: base.problem };
-  if (!active || !base.text.trim()) return { seen };
+  const seen = signature(read), current = { seen, scope: scopeOf(read) };
+  if (base.problem) return { ...current, status: 'blocked', stopped: base.problem };
+  if (!active || !base.text.trim()) return current;
   const chosen = targets(read);
-  if (!chosen.length) return { seen };
-  if (brokenBlock(base.text) || chosen.some(file => file.blocked && !file.leftOutReads)) return { seen, status: 'blocked' };
+  if (!chosen.length) return current;
+  if (brokenBlock(base.text) || chosen.some(file => file.blocked && !file.leftOutReads)) return { ...current, status: 'blocked' };
   const eligible = chosen.filter(file => !file.blocked);
   const edits = eligible.filter(edited);
   const copies = new Set(edits.map(file => comparableBase(file.base!.copy!)));
-  if (copies.size > 1 || eligible.some(needsChoice) || (edits.length && draft())) return { seen, status: 'compare' };
-  if (draft()) return { seen };
+  if (copies.size > 1 || eligible.some(needsChoice) || (edits.length && draft())) return { ...current, status: 'compare' };
+  if (draft()) return current;
   const waiting = eligible.some(file => !file.base?.issue && ((file.base?.state === 'same' && !base.list.locations?.[file.tool])
     || file.base?.state === 'older'
     || (file.base?.state === 'missing' && base.list.all) || (base.list.all && !base.list.tools.includes(file.tool))));
-  if (!edits.length && !waiting) return { seen };
-  if (!await syncsHere(context)) return { seen };
+  if (!edits.length && !waiting) return current;
+  if (!await syncsHere(context)) return current;
   // A view may read in the middle of a save, before the file watch's debounce. Use the pass's settle follow-up.
   for (const file of edits) {
     const modified = (await stat(file.path)).mtimeMs;
-    if (Math.abs(Date.now() - modified) < DEBOUNCE_MS) return { seen, settling: true };
+    if (Math.abs(Date.now() - modified) < DEBOUNCE_MS) return { ...current, settling: true };
   }
   const text = edits[0]?.base?.copy ?? base.text;
   const outcome = event(read, snapshots, edits.length ? 'outside' : 'catch-up', edits.map(file => file.tool), text);
   const request = requestFor(read, chosen, text);
   const result = await applyBase(context, snapshots, request, { outcome, draft });
   if (result.stopped) return { seen, stopped: result.stopped, status: 'blocked' };
-  const final = result.activity || !result.left.length ? await instructionFilesNow(context, snapshots).then(signature, () => 'unreadable') : seen;
-  if (!result.activity && !result.problem && !result.left.length) return { seen: final };
-  return { seen: final, outcome: result.activity, stopped: result.problem, status: result.problem || result.left.length ? 'blocked' : 'updated' };
+  const final = result.activity || !result.left.length
+    ? await instructionFilesNow(context, snapshots).then(next => ({ seen: signature(next), scope: scopeOf(next) }), () => ({ seen: 'unreadable' }))
+    : current;
+  if (!result.activity && !result.problem && !result.left.length) return final;
+  return { ...final, outcome: result.activity, stopped: result.problem, status: result.problem || result.left.length ? 'blocked' : 'updated' };
 }
 
 /** Recover only the current shared change. A later shared edit, draft, lost origin or changed link invalidates the action.

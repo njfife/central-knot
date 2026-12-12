@@ -1,7 +1,7 @@
-// MCP connections (mcpsignin route). One set of pinned, filterable servers, shown with their Library controls
+// Connection management (mcpsignin route). One set of pinned, filterable servers, shown with their Library controls
 // and one result per tool, or as a compact comparison grid. Both use mcpconnections.ts for explicit checks
 // and sign-in, mcpsignin.ts for each copy’s answer and filepanel.ts for the entries. No command runs on open.
-import { pinnedRows, rerender, state, whyKindReadOnly } from './app.ts';
+import { pinnedRows, rerender, showPage, state, whyKindReadOnly } from './app.ts';
 import { brandMark } from './brand.ts';
 import { afterLayout, button, emptyState, findInput, fold, h, icon, infoMark } from './dom.ts';
 import { itemFile, pagePlace, placePanel, pluginEntryFile, type FileMark } from './filepanel.ts';
@@ -52,6 +52,17 @@ function changeView() {
   rerender();
   document.getElementById('signin-compare')?.focus();
 }
+// Opening a pending sign-in must not hide it behind a search left from a previous visit.
+export function openPendingServers() {
+  const shown = rowsShownNow();
+  shown.find = '';
+  if (!comparing) {
+    shown.neededOnly = true;
+    shown.kept.clear();
+  }
+  showPage('mcpsignin');
+}
+
 /** Every row again (automatic fallback when held rows vanish). */
 const showAll = () => Object.assign(rowsShownNow(), { neededOnly: false, kept: new Set<string>(), find: '' });
 

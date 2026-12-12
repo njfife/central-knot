@@ -417,7 +417,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     : only && !landed(tool) ? { tool, outcome: 'held', message: onlyWhy(tool), runs: [], changed: wroteIn(results, tool) }
     : reportIn(tool, removing(tool) ? { outOf: [tool] } : ask, before, after, results, why(tool), !!files.problem, on(tool), kinds(tool), [left(tool), ticks].filter(Boolean).join(' ')) }));
   if ('read' in ask) for (const { tool, report } of done) {
-    // Preserve individual file outcomes and their existing history ids for Recent events.
+    // Preserve individual file outcomes and their existing history ids for the activity feed.
     report.itemChanges = results.flatMap(({ kind, result }) => result.results.filter(each => each.harness === tool
       && (each.outcome === 'written' || each.outcome === 'removed' || keptBack(each)))
       .map(each => ({ ...each, kind, history: result.sourced?.find(change => change.name === each.item)?.history })));

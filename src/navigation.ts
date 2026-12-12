@@ -10,6 +10,9 @@ import type { IconName } from './icons.ts';
 import { libraryPages } from './librarypages.ts';
 import { pagePlatform } from './machine.ts';
 import { backgroundProblems, noticeKindsShown, openKind, rowByKey, segment, unseenNotices } from './matrix.ts';
+import { pendingServer } from './mcpconnections.ts';
+import { openPendingServers } from './mcpsigninpage.ts';
+import { browse } from './pluginstate.ts';
 import { neededInHome } from './mcpsignin.ts';
 import { noticeNames, plural, timeOrDay } from './model.ts';
 import { heldBy } from './otherbuildview.ts';
@@ -140,7 +143,15 @@ export function eventActions(home: HomeView, needed: Needed) {
       document.getElementById(`overview-arrived-${names[0]}-leave`)?.focus();
     }));
   }
-  if (needed) links.push(action('events-signin', `MCP · ${signinWords(needed)}`, () => showPage('mcpsignin')));
+  if (home.instructionStatus === 'compare' || home.instructionStatus === 'blocked') {
+    links.push(action('events-instructions', home.instructionStatus === 'compare' ? 'Compare shared instructions' : 'Review instruction files', () => showPage('instructions')));
+  }
+  if (needed) {
+    const single = needed.count === 1 && pendingServer(home);
+    const label = single ? `${single.name} · ${toolNames[single.tool]} · ${signinWords(needed)}` : `MCP · ${signinWords(needed)}`;
+    links.push(action('events-signin', label, openPendingServers));
+    if (single && single.act) links.push(single.act);
+  }
   return links.length ? h('section.event-actions', { 'aria-label': 'Needs attention' }, icon('triangle-alert', 16), links) : null;
 }
 
@@ -177,6 +188,11 @@ function exceptionLink(home: HomeView, { kind, row, out }: ReturnType<typeof exc
 function renderScope(home: HomeView) {
   const panel = region('scope-panel');
   const items = exceptions(home);
+  const scope = home.instructionScope;
+  const plugins = home.pluginScopes ?? [];
+  const additions = scope?.local.length ? 'Local text · ' + toolList(scope.local) : undefined;
+  const selected = scope?.selected;
+  const limits = selected ? 'Shared text · ' + (toolList(selected) || 'No tools') : undefined;
   const automatic = home.sync.syncEverything;
   const setup = asksNow(home) === 'question';
   const rule = setup ? 'Review setup' : automatic === undefined ? 'Open Overview' : `Add found items · ${automatic ? 'On' : 'Off'}`;
@@ -192,6 +208,12 @@ function renderScope(home: HomeView) {
     ...home.sync.present.slice().sort(byToolOrder).map(tool => toolLink(tool, true)),
     h('button.scope-rule', { id: 'scope-rule', type: 'button', onclick: openRule }, rule, icon('arrow-right', 14)),
     h('p.scope-note', {}, 'Sync targets compatible managed tools. Each tool signs in to MCP separately.'),
+    ...(limits || additions ? [h('button.scope-item', { id: 'scope-instructions', type: 'button', onclick: () => showPage('instructions') },
+      h('strong', {}, titles.instructions), h('span', {}, [limits, additions].filter(Boolean).join(' · ')))] : []),
+    ...(plugins.length ? [h('h2.shell-label', {}, 'Plugin exceptions')] : []),
+    ...plugins.map(({ source, plugin, marketName, selected: tools }) =>
+      h('button.scope-item', { type: 'button', title: source, onclick: () => browse({ source, plugin, tab: 'plugins' }) },
+        h('strong', {}, plugin), h('span', {}, marketName + ' · ' + (toolList(tools) || 'No managed tools')))),
     ...(items.length ? [h('h2.shell-label', {}, 'Library exceptions')] : []),
     ...items.map(item => exceptionLink(home, item)),
   );
@@ -199,7 +221,7 @@ function renderScope(home: HomeView) {
 
 export function scopeButton(home: HomeView) {
   const count = home.sync.managed.length;
-  const limited = leftOutTools().length || exceptions(home).length;
+  const limited = leftOutTools().length || exceptions(home).length || home.pluginScopes?.length || home.instructionScope?.selected;
   const label = count ? `${plural(count, 'tool')}${limited ? ' · exceptions' : ' managed'}` : 'No tools managed';
   const title = `${label}. View managed tools and exceptions`;
   if (region('scope-panel').matches(':popover-open')) renderScope(home);
@@ -262,10 +284,12 @@ export function renderSidebar(needed: Needed) {
     return;
   }
   const absent = absentKinds();
+  const instructionsWaiting = home?.instructionStatus === 'compare' || home?.instructionStatus === 'blocked';
   const count = home && !absent.includes('skills') ? rowCount(home, 'skills') : undefined;
   region('primary-pages').replaceChildren(
     navRow('history', titles.history, 'history'),
-    ...(!absent.includes('instructions') ? [navRow('instructions', titles.instructions, 'file-text')] : []),
+    ...(!absent.includes('instructions') ? [navRow('instructions', titles.instructions, 'file-text',
+      instructionsWaiting ? 1 : undefined, instructionsWaiting ? 'Review shared instructions' : undefined, 'alert')] : []),
     ...(!absent.includes('skills') ? [navRow('library', kindNouns.skills.title, 'wand-sparkles', count, count === undefined ? undefined : plural(count, 'skill'))] : []),
     ...(!absent.includes('plugins') ? [navRow('plugins', titles.plugins, 'puzzle')] : []),
     ...(!absent.includes('mcp') ? [navRow('mcpsignin', titles.mcpsignin, 'plug', needed?.count, needed && signinWords(needed),

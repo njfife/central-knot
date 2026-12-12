@@ -1,4 +1,4 @@
-// Recent events on the history route. activityview.ts words observations and action results. Older records
+// The activity feed on the history route. activityview.ts words observations and action results. Older records
 // and library changes keep their recovery controls, newest first, with
 // Undo or Restore where kept content allows (CON-02, DEL-03), a collapsible version list under the row when two or more kept
 // versions can be made current (each with its file mark and Use), and a top toolbar with search, event kind and Keep (settingspage.ts historyWindowControl).
@@ -8,9 +8,10 @@
 // current version; of one it deleted, the last version kept; of a kept choice, versionFile; of a result band naming one to four items, bandMark, opening in .bands under the band, with its row tinted .history-band-row while the band stands). The name of one it no longer holds is muted and says so on its
 // hover (gone), a deleted one's mark beside it.
 import { DAY_MS, plural, timesApart } from './model.ts';
-import { absentKinds, acting, showPage, homeTools, noToolManaged, rerender, restoreEvent, shownPath, state, touchedToolsPhrase } from './app.ts';
+import { recoveryButtons } from './sharededitor.ts';
+import { absentKinds, baseDraftTyped, parkedAdditions, toolDraftTyped, acting, showPage, homeTools, noToolManaged, rerender, restoreEvent, shownPath, state, touchedToolsPhrase } from './app.ts';
 import { noToolsState } from './pages.ts';
-import { andList, autoAddName, sameTools, toolName, touchedTools } from './words.ts';
+import { andList, autoAddName, pageNames, sameTools, toolName, touchedTools } from './words.ts';
 import { changeWords, entryTurns, NO_PROFILE, undoOffered, undoWords, wholeCounts } from './profileplan.ts';
 import { linkLabel } from './sourcelink.ts';
 import { activityWords, changedText, eventDiff, linkedItems } from './activityview.ts';
@@ -433,7 +434,7 @@ function eventDetail(event: HistoryEvent) {
     : a?.kind === 'plugin-check' ? link('View plugins', () => showPage('plugins'))
     : a?.kind === 'hook' ? link('View hooks', () => showPage('hooks'))
     : a?.kind === 'instructions' || event.base ? link('View instructions', () => showPage('instructions'))
-    : a?.kind === 'check' || a?.kind === 'signin' ? link('MCP connections', () => showPage('mcpsignin'))
+    : a?.kind === 'check' || a?.kind === 'signin' ? link(pageNames.mcpsignin, () => showPage('mcpsignin'))
     : entry && !gone(event) ? link(entry.kind === 'mcp' ? 'View configuration' : 'View ' + kindOf(event).toLowerCase(), () => showRow(entry.kind, entry.key))
     : event.kind === 'profile' ? link('View profiles', () => showPage('profiles'))
     : event.kind === 'managing' ? link('View tools', () => showPage('harnesses'))
@@ -447,6 +448,10 @@ function eventDetail(event: HistoryEvent) {
   const paths = a && 'path' in a ? [...new Set([a.path, ...written])] : written;
   const compared = differences.get(event.id);
   const change = words?.change ?? compared;
+  const recovery = state.home?.instructionScope?.recovery;
+  const currentEdit = recovery && a?.kind === 'instructions' && recovery.id === a.recoveryId
+    && state.home?.sync.access.allowed && state.home.sync.gate.state === 'ready'
+    && !baseDraftTyped() && !toolDraftTyped() && !parkedAdditions().length;
   return h('div.event-detail', { id: `history-detail-${event.id}` },
     h('div.event-metadata', {}, new Date(event.at).toLocaleString()),
     paths.map(path => path ? h('div.event-path', { title: path }, shownPath(path)) : null),
@@ -464,9 +469,10 @@ function eventDetail(event: HistoryEvent) {
     a?.kind === 'hook' && (a.before.includes('"matcher"') || a.after.includes('"matcher"'))
       ? disclosure('history-declaration-' + event.id, 'Full declarations', h('div', {},
         a.before && h('pre.event-code', {}, a.before), a.after && h('pre.event-code', {}, a.after))) : null,
+    currentEdit ? recoveryButtons(recovery.id, recovery.keep, 'history-recover-' + event.id) : null,
     open,
     entry?.kind === 'mcp' && !absent.includes('mcp') ? button({ variant: 'link', size: 'small', icon: 'plug', id: `history-mcp-${event.id}`,
-      label: 'MCP connections', onclick: () => showPage('mcpsignin') }) : null);
+      label: pageNames.mcpsignin, onclick: () => showPage('mcpsignin') }) : null);
 }
 
 function detailControl(event: HistoryEvent) {

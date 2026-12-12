@@ -1,4 +1,4 @@
-// Words and differences for Recent events. Historical tool reports describe the action at that time.
+// Words and differences for the activity feed. Historical tool reports describe the action at that time.
 // Current actions, retained library versions and recovery eligibility belong to historypage.ts.
 import { folded, lineDiff, type Line } from './diff.ts';
 import { h } from './dom.ts';

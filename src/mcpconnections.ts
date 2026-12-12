@@ -148,6 +148,18 @@ export function reloadHelp(home: HomeView, rows: SigninRow[]) {
   return steps.length ? infoMark('connections-reload', 'how to reload MCP servers', steps, { face: 'How to reload', look: 'connection-help' }) : null;
 }
 
+// Only an unambiguous single pending action is offered directly on the feed. Opening the
+// Connections list is always possible, even on a platform where the user must act in a session.
+export function pendingServer(home: HomeView) {
+  const checks = state.mcpSignin, platform = pagePlatform(navigator.userAgent);
+  const rows = signinRows(home), { checked } = signinColumns(home, rows, checks, platform);
+  for (const row of rows) for (const tool of cellTools(checks, row)) {
+    const offer = offersSignin(tool, home.mode === 'actual' && home.sync.access.allowed, platform, { version: snapshotVersion(home, tool), checks });
+    const says = cellNow(checks, tool, row, offer, checked.includes(tool), undefined, platform);
+    if (says.need) return { name: row.name, tool, act: says.act && actButton(tool, row, says.act, 'events-signin-action', true) };
+  }
+}
+
 /** One set of tool-wide commands per render, even when the visible list is filtered down to one server. */
 export function connectionLines(home: HomeView, rows: SigninRow[]) {
   const checks = state.mcpSignin, platform = pagePlatform(navigator.userAgent);

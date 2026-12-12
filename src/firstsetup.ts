@@ -93,6 +93,7 @@ function question(home: HomeView) {
     h('h2.setup-title', {}, h('span', { id: 'setup-question-title' }, ask), ' ', infoMark('setup-question-info', autoAddName, yesInfo(takes, choosing > 0, sharedNames))),
     h('p.setup-destinations', { id: 'setup-destinations' }, `All compatible tools · ${managed} `,
       button({ variant: 'link', size: 'small', label: 'Manage tools', id: 'setup-manage', onclick: () => showPage('harnesses') })),
+    h('p.setup-explanation', { id: 'setup-shared' }, 'Shared instructions and plugins you turn on also default to all compatible tools. Existing exceptions stay in place.'),
     explanation ? h('p.setup-explanation', { id: 'setup-explanation' }, explanation) : null,
     breakdown.length ? h('p.setup-breakdown', { id: 'setup-breakdown' }, ...breakdown) : null,
     waits ? h('p.setup-text', {}, waits) : null,

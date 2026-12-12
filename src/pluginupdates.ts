@@ -57,7 +57,7 @@ export interface UpdatesRecord {
  */
 export interface Pending { compared?: PluginsView; stopped?: string; ops: DueUpdate[]; unread: string[]; unreadSources: string[]; offline?: true; newTools?: HarnessId[] }
 
-/** The optional Recent events producer receives explicit comparisons and actual automatic operations.
+/** The optional the activity feed producer receives explicit comparisons and actual automatic operations.
  * Group by source and plugin inside this batch. The event store owns persistence and recovery. */
 export interface PluginUpdateBatch {
   home: string;

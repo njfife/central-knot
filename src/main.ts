@@ -790,7 +790,7 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   const readId = handoff.id + 1;
   const signinKept = current!.mode === 'fixture' ? [] : await signinKeeper.load(current!.canonical);
   const made: HomeView = {
-    instructionSeen: passed?.instructions?.seen, instructionStatus: passed?.instructions?.status,
+    instructionSeen: passed?.instructions?.seen, instructionStatus: passed?.instructions?.status, instructionScope: passed?.instructions?.scope,
     mode: current!.mode, label: current!.label, home: current!.home, snapshots, syncOn, practice: practiceAvailable(), readId, profiles, ...(tookOver ? { tookOver } : {}), ...(settingsUnread ? { settingsUnread } : {}), ...(signinKept.length ? { signinKept } : {}),
     // Apps that run the tools or read their files are looked for only on this computer, like the tools' own apps.
     ...(current!.mode === 'actual' ? { otherApps: await findOtherApps(current!.home) } : {}),
@@ -803,6 +803,10 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   // What plugins installed whole bring, read with the home so the Library shows it without Plugins.
   // With the view's reads (its pass's, where it gives them), so each tool's installed plugins are read once for these rows and the boxes.
   made.pluginItems = await readPluginItems(pluginItemsContext(shared.overrides, shared.reads), managed);
+  // An explicit plugin selection may exclude only future tools and have no standalone Library item.
+  const pluginScope = (await readPluginRecord(shared.home)).record;
+  made.pluginScopes = pluginScope?.plugins.filter(p => p.on && p.fixed)
+    .map(({ source, plugin, marketName, except }) => ({ source, plugin, marketName, selected: managed.filter(tool => !except.includes(tool)) }));
   // Whose own record of its plugins can't be read, as the Plugins page finds it (marketplaces.ts look): what it has isn't known.
   const records = pluginItemsContext(shared.overrides, shared.reads);
   const unreadRec = await Promise.all(managed.filter(takesPlugins).map(async tool => [tool, await unreadableRecordFiles(records, tool)] as const));

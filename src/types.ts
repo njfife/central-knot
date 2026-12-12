@@ -112,6 +112,9 @@ export interface HomeView {
   /** Changes even on a local-only file edit. Used to refresh an open editor without losing its draft. */
   instructionSeen?: string;
   instructionStatus?: 'compare' | 'updated' | 'blocked';
+  /** Verified during the same pass as instructionSeen. These are scopes, never evidence of a completed write. */
+  instructionScope?: { selected?: HarnessId[]; local: HarnessId[]; recovery?: { id: string; keep?: HarnessId } };
+  pluginScopes?: { plugin: string; source: string; marketName: string; selected: HarnessId[] }[];
   mode: HomeMode; label: string; home: string; snapshots: Snapshot[]; /** The home as a whole: its tools, access, its record's gate and what the background did. */ sync: SyncView; /** Skills: those in Central Knot's library (library.ts) and those found in a tool. */ skills: LibraryView; /** MCP servers: those in Central Knot's library (library.ts) and those found in a tool. */ mcp: LibraryView; /** Agents: those in Central Knot's library (library.ts) and those found in a harness. */ agents: LibraryView; /** The Sync switch (SYN-03): off stops background writes; explicit actions still run. */ syncOn: boolean; /** The plugins installed whole in this home's tools, with what each brings. */ pluginItems?: InstalledPlugin[]; /** The tools whose own record of their plugins can't be read (plugins.ts recordReadable): what they have installed isn't known. */ pluginRecordsUnread?: HarnessId[]; /** The specific plugin-record files that couldn't be read for each tool in `pluginRecordsUnread` (plugins.ts unreadableRecordFiles). */ pluginRecordUnreadPaths?: Partial<Record<HarnessId, string[]>>; /** The tools whose own settings currently turn hooks off (pluginitems.ts sessionSettings ownHooksDisabled). */ hooksDisabled?: HarnessId[]; /** This computer's home only: apps found here that run the tools or read their files (T3 Code, VS Code). */ otherApps?: OtherApp[]; /** Other builds of Central Knot on this Mac (otherbuilds.ts): while one is found this build is held (model.ts holdingBuild) and the window shows only the held screen. Unset where they aren't looked for (main.ts buildsContext: only an installed app on a Mac, or a test with its stand-ins) and where an Applications folder can't be read. */ otherBuilds?: OtherBuild[]; /** Where this copy of the app runs from, when that is not the top of an Applications folder (otherbuilds.ts runsOutside): it replaces no build from there. */ runsOutside?: string; /** What this build said on taking the home's record over at this view's look, where it carried the other build's choices (main.ts lookForOthers, takeOverHome): the page says it once. */ tookOver?: string; /** Central Knot's own settings file couldn't be read at this launch (main.ts loadAppSettings): the Overview and Settings say so this launch, until closed on Settings (settingspage.ts keptNote). `keptAs`: where it is kept aside; absent, it is still in place. */ settingsUnread?: { keptAs?: string }; /** Whether this build offers the Practice copy (dev builds and tests only). */ practice: boolean; /** The read this view was built from, to pass back for a request made right after (DesktopApi.plugins). */ readId: number; /** Profiles: named sets of library items to have On (profileplan.ts). */ profiles: ProfilesView; /** Whether session costs are kept for this home and whether a sweep runs (sessionkeep.ts). */ sessionCosts?: SessionCostsView; /** Saved MCP sign-in check outcomes for this home from app-settings.json (mcpsignin.ts); absent for Practice. */ signinKept?: SavedSigninRecord[] }
 
 /** Session-cost keeping state for the open home (sessionkeep.ts). */
@@ -979,12 +982,12 @@ export interface Outcome { component: string; result: 'works' | 'limited' | 'ign
 export interface NativeRun { tool: HarnessId; command: string; ok: boolean; output: string; changed: { path: string; before: string | null; after: string | null }[] }
 
 export interface ActionReport {
-  /** Facts from this update, kept with its result for Recent events. */
+  /** Facts from this update, kept with its result for the activity feed. */
   linked?: LinkedChange[];
   tool: HarnessId; outcome: 'installed' | 'uninstalled' | 'updated' | 'skill-off' | 'skill-on' | 'part-off' | 'part-on' | 'plugin-off' | 'plugin-on' | 'held' | 'failed' | 'not-known'; message: string; runs: NativeRun[]; /** This action changed what the tool has (Undo reverses only these). */ changed?: boolean;
   /** An install: loaded live from its marketplace folder (plugins.ts install). */ live?: true;
   /** An install or update: the version the tool records now. */ version?: string;
-  /** Update facts for Recent events, including partial failures. Unreported versions remain unknown. */
+  /** Update facts for the activity feed, including partial failures. Unreported versions remain unknown. */
   previousVersion?: string;
   /** The requested automatic write became ineligible before its turn. No failure or retry. */
   skipped?: boolean;
@@ -1603,7 +1606,7 @@ export interface BaseList {
   restored?: Partial<Record<HarnessId, string>>;
   tools: HarnessId[]; written: Partial<Record<HarnessId, string>>; leftPlain: Partial<Record<HarnessId, string>> }
 /** The actual outcome of an instruction pass. Keep the latest with the base for checked recovery across restarts.
- * Recent events can retain earlier outcomes, but an older id can never recover over a subsequent change. */
+ * The activity feed can retain earlier outcomes, but an older id can never recover over a subsequent change. */
 export interface InstructionSync {
   id: string;
   /** Compatible with the configuration observer. The origin was observed, written contains only confirmed writes. */
