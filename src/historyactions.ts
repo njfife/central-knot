@@ -108,7 +108,7 @@ export function libraryKey(of: PartKind, key: string): { kind: 'agents' | 'skill
  * no item (a profile's, a tool's Manage switch's, Add found items automatically's, the base instructions'). An agent's Claude Code
  * settings change, from a Pull, is about the agent, though it has no library action (libraryEntry).
  */
-export const entryKind = (event: HistoryEvent): PartKind | undefined => (!event.key || event.base || ['profile', 'managing', 'everything'].includes(event.kind) ? undefined
+export const entryKind = (event: HistoryEvent): PartKind | undefined => (!event.key || event.base || ['profile', 'managing', 'everything', 'activity'].includes(event.kind) ? undefined
   : event.of ?? (event.key.startsWith('agent:') ? 'agent' : event.key.startsWith('mcp:') ? 'mcp' : 'skill'));
 
 /** Restore over an agent of the same name made since: what becomes of it, for Restore's result and its tooltip. */

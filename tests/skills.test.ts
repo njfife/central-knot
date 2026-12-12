@@ -82,6 +82,18 @@ test('Off takes the folder out of every tool and Central Knot keeps it; On puts 
   } finally { await box.cleanup(); }
 });
 
+test('A skill edit that only changes a companion file names it in Recent events', async () => {
+  const box = await sandbox();
+  try {
+    await put(box, 'claude-cli');
+    await turnOn(box);
+    await writeFile(join(folderOf(box, 'codex-cli'), 'extra.md'), 'new');
+    await pass(box);
+    const edit = (await historyOf(box)).find(event => event.kind === 'edit')!;
+    assert.deepEqual(await skillChange(box.context, edit.id), { before: skillText(), after: skillText(), files: ['extra.md'] });
+  } finally { await box.cleanup(); }
+});
+
 test('An edit in one tool becomes the current version and reaches the others; Undo makes the version before it current', async () => {
   const box = await sandbox();
   try {
@@ -92,7 +104,7 @@ test('An edit in one tool becomes the current version and reaches the others; Un
     assert.deepEqual(done.notices?.map(itemNotice).map(notice => [notice.kind, notice.winner]), [['edit', 'codex-cli']]);
     for (const tool of tools) assert.deepEqual(await bytes(folderOf(box, tool)), await bytes(folderOf(box, 'codex-cli')), tool);
     const edit = (await historyOf(box)).find(event => event.kind === 'edit')!;
-    assert.deepEqual(await skillChange(box.context, edit.id), { before: skillText(), after: skillText('Edited in Codex.') });
+    assert.deepEqual(await skillChange(box.context, edit.id), { before: skillText(), after: skillText('Edited in Codex.'), files: ['SKILL.md', 'extra.md'] });
     assert.deepEqual((await seen(box)).fact!.versionChanges?.[0], { changed: ['SKILL.md', 'extra.md'] }, 'its note names the files that changed');
     await restore(box, edit.id);
     for (const tool of tools) assert.equal(await readFile(join(folderOf(box, tool), 'SKILL.md'), 'utf8'), skillText(), tool);

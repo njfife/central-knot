@@ -374,6 +374,8 @@ test('Sync once reports an unreadable owed removal and counts it as done only wh
     const first = await claudeLeftOwed(box, pass);
     // What it did is its sentence, which says first that not everything was synced; what it couldn't do is a reason of its own.
     const result = syncOnceReport([first]);
+    const removal = (await readHistory(box.context)).findLast(e => e.key === 'mcp:docs' && e.kind === 'off');
+    assert.match(removal?.skipped?.find(row => row.tool === 'claude-cli')?.reason ?? '', /could not be read/);
     assert.equal(result.warn, true);
     assert.equal(result.text, 'Not everything was synced. Removed docs from Codex.');
     assert.equal(result.reasons.length, 1);

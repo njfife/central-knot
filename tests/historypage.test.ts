@@ -21,7 +21,7 @@ installDom({
 
 const { restoreEvent, saidInStatusBar, setRenderer, state } = await import('../src/app.ts');
 const { loadSettings } = await import('../src/settingspage.ts');
-const { forgetHistoryFolds, historyPage } = await import('../src/historypage.ts');
+const { forgetHistoryFolds, historyPage, historyVisit } = await import('../src/historypage.ts');
 
 const six: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli', 'opencode-cli', 'antigravity-cli'];
 const makeHome = (present: HarnessId[], managed: HarnessId[]): HomeView => {
@@ -859,4 +859,40 @@ test('Plugin outcomes find the exact linked change under Skills. Whole plugins a
   assert.match(textOf(findById(rendered, 'history-detail-plugin')), /Automatic update.*Pi.*Could not write/);
   assert.ok(findById(rendered, 'history-row-linked'));
   forgetHistoryFolds();
+});
+
+test('Back restores this feed visit. A new visit sees all events, including unfamiliar activity without library controls.', () => {
+  forgetHistoryFolds();
+  state.home = makeHome(six, six);
+  state.page = 'history';
+  state.history.state = 'ready';
+  const base = { at: new Date().toISOString(), kind: 'activity' as const, losers: [], orderProved: true };
+  state.history.data = [
+    { ...base, id: 'oldapp', key: 'activity:oldapp', item: 'New action', activity: { kind: 'future' } as unknown as HistoryEvent['activity'] },
+    { ...base, id: 'hook', key: 'activity:hook', item: 'SessionStart',
+      activity: { kind: 'hook', tool: 'claude-cli', path: 'settings.json', event: 'SessionStart', before: 'old line', after: 'new line' } },
+  ];
+  const initial = draw();
+  assert.match(textOf(initial), /newer version/);
+  assert.equal(findById(initial, 'history-oldapp'), undefined);
+  const input = findById(initial, 'history-find') as unknown as { oninput(e: unknown): void };
+  input.oninput({ target: { value: 'old line' } });
+  findById(rendered, 'history-expand-hook')!.click();
+  const back = historyVisit();
+  forgetHistoryFolds();
+  assert.equal(draw().querySelectorAll('.history-row').length, 2);
+  back();
+  const again = draw();
+  assert.equal(again.querySelectorAll('.history-row').length, 1);
+  assert.ok(findById(again, 'history-detail-hook'));
+  forgetHistoryFolds();
+});
+
+test('Long documents compare only their edited span. Empty file changes and a final newline remain distinguishable.', async () => {
+  const { changedText, eventDiff } = await import('../src/activityview.ts');
+  const edge = 'other line\n'.repeat(2000);
+  assert.equal(changedText({ before: edge + 'old\n' + edge, after: edge + 'new\n' + edge }), 'old\nnew');
+  assert.equal(textOf(eventDiff('d', { before: '', after: null })), 'Empty file removed');
+  assert.equal(textOf(eventDiff('c', { before: null, after: '' })), 'Empty file created');
+  assert.equal(textOf(eventDiff('n', { before: 'one', after: 'one\n' })), 'Final newline added');
 });

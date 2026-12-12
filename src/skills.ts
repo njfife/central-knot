@@ -908,12 +908,18 @@ export async function skillFolders(context: ShareContext, tools: HarnessId[]): P
   return Object.fromEntries(await Promise.all(tools.map(async tool => [tool, await folderOf(tool)] as const)));
 }
 
-/** An edit's SKILL.md before and after, for History's "See the change": both are versions of the skill. */
-export async function skillChange(context: ShareContext, eventId: string): Promise<{ before: string; after: string } | undefined> {
+/** The complete folder comparison and SKILL.md texts of this event's retained versions. */
+export async function skillChange(context: ShareContext, eventId: string) {
   const past = (await readHistory(context)).find(entry => entry.id === eventId);
-  const entry = past && libraryEntry(past);
-  if (!past?.previous || !past.winner?.hash || entry?.kind !== 'skills') return undefined;
-  const text = (hash: string) => readVersion(context, entry.key, hash).then(version => version && readFile(join(version.directory, 'SKILL.md'), 'utf8').catch(() => undefined));
-  const [before, after] = await Promise.all([text(past.previous), text(past.winner.hash)]);
-  return before !== undefined && after !== undefined ? { before, after } : undefined;
+  const entry = past && libraryEntry(past), afterHash = past?.winner?.hash || past?.version;
+  if (!past?.previous || !afterHash || entry?.kind !== 'skills') return undefined;
+  const read = async (hash: string) => {
+    const version = await readVersion(context, entry.key, hash);
+    if (!version) return;
+    const text = await readFile(join(version.directory, 'SKILL.md'), 'utf8').catch(() => undefined);
+    return { text, tree: await readTree(version.directory).catch(() => undefined) };
+  };
+  const [before, after] = await Promise.all([read(past.previous), read(afterHash)]);
+  if (before?.text === undefined || after?.text === undefined) return undefined;
+  return { before: before.text, after: after.text, files: before.tree && after.tree ? changedFiles(before.tree, after.tree) : undefined };
 }

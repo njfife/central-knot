@@ -262,7 +262,7 @@ export interface DesktopApi {
   /** Session-cost keeping or collection state changed for the open home (sessionkeep.ts). */
   onSessionCostsChanged(callback: (view: SessionCostsView) => void): void;
   /** Runs one tool's own MCP sign-in check for the open home of the servers `names` (mcpsigninrun.ts checkSignin); null for another home, cancellation, or a tool that cannot check here. */
-  checkSignin(tool: HarnessId, home: string, names: string[]): Promise<SigninAnswer | null>;
+  checkSignin(tool: HarnessId, home: string, names: string[], off?: string[]): Promise<SigninAnswer | null>;
   /** Starts `tool`'s own sign-in for row `row`'s server, the copy the cell showed (`copy`: mcpsignin.ts cellKey), and answers how it ended (mcpsigninrun.ts startSignin). */
   startSignin(tool: HarnessId, home: string, row: string, copy: string): Promise<SigninEnd>;
   /** Stops the sign-in under way, if the open home is `home` (mcpsigninrun.ts stopSignin). */
@@ -277,7 +277,7 @@ export interface DesktopApi {
   /** A search index was published: built or tagged again for a newer view of `home` (search.ts searchFollower). */
   onSearchPublished(callback: (home: string, readId: number) => void): void;
   /** A skill edit's SKILL.md before and after, for "See change". */
-  eventChange(eventId: string): Promise<{ before: string; after: string } | undefined>;
+  eventChange(eventId: string): Promise<{ before: string; after: string; files?: string[] } | undefined>;
   /** Shows a file in the system file manager (Finder, Explorer); nothing is opened or changed. */
   showFile(path: string): Promise<void>;
   /** A marketplace's own README, from the copy already read. */
@@ -658,7 +658,7 @@ export interface TookOver {
 export type Activity =
   | { kind: 'hook'; tool: HarnessId; path: string; event: string; plugin?: string; before: string; after: string }
   | InstructionActivity
-  | { kind: 'check'; tool: HarnessId; names: string[]; answer: SigninAnswer }
+  | { kind: 'check'; tool: HarnessId; names: string[]; off?: string[]; answer: SigninAnswer }
   | { kind: 'signin'; tool: HarnessId; name: string; end: SigninEnd }
   | { kind: 'plugin'; trigger: 'automatic' | 'check' | 'manual'; source: string; plugin: string; run: string;
       reports: PluginActivityReport[]; stopped?: string }
@@ -667,14 +667,19 @@ export type Activity =
 /** `null` is a missing file. Written paths and hashes come from the writer, never from a subsequent scan. */
 export interface InstructionActivity {
   kind: 'instructions'; action: 'observed' | 'saved' | 'restored' | 'shared' | 'undo' | 'automatic';
-  tool?: HarnessId; path?: string; before: string | null; after: string | null;
-  written?: Pick<BaseWritten, 'tool' | 'path' | 'afterHash'>[];
+  tool?: HarnessId; readers?: HarnessId[]; path?: string; before: string | null; after: string | null;
+  written?: InstructionWrite[];
   left?: BaseResult['left']; problem?: string;
   /** Automatic sharing only. Recovery is revalidated by Instructions. */
   recoveryId?: string; local?: HarnessId[];
+  /** Hash of the originating tool file already covered by an automatic change. */
+  sourceHash?: string;
 }
+export type InstructionWrite = Pick<BaseWritten, 'tool' | 'path' | 'afterHash'> & {
+  readers?: HarnessId[]; before?: string | null; after?: string | null;
+};
 export interface LinkedChange extends PartRef {
-  history?: string;
+  history?: string; answer?: SourceAnswer;
   destinations: Pick<DestinationResult, 'harness' | 'outcome' | 'message'>[];
 }
 export type PluginActivityReport = Pick<ActionReport, 'tool' | 'outcome' | 'message' | 'changed' | 'version' | 'previousVersion' | 'notes' | 'linked'> &
@@ -682,7 +687,7 @@ export type PluginActivityReport = Pick<ActionReport, 'tool' | 'outcome' | 'mess
 
 /** One entry in History: what changed, which content won, and what is kept to Undo or Restore it. */
 export interface HistoryEvent {
-  /** Non-library outcomes. An empty key keeps even older readers from offering a library restore. */
+  /** Non-library outcomes. The key is activity:<id>, distinguished by kind (historyactions.ts entryKind). */
   activity?: Activity;
   /** Library destinations that could not take this change, captured by the pass that tried it. */
   skipped?: { tool: HarnessId; reason: string }[];
@@ -1150,6 +1155,8 @@ export interface PluginContents {
   hooks: DeclaredHook[];
   /** The hooks each tool would run of this copy, by its own rule (catalogdetail.ts pluginHooks): every tool with plugins for a copy read for every tool, the one `ReadAs.tool` names otherwise. */
   hooksByTool: Partial<Record<HarnessId, DeclaredHook[]>>;
+  /** Raw declarations in a tool’s copy, for observing changes beyond the fields used at launch. */
+  hookDeclarations?: { file: string; entries: Record<string, unknown> }[];
   /** Each hooks file it has that couldn't be read as JSON: what those declare isn't known (catalogdetail.ts pluginHooks). */
   hooksUnread?: string[];
   /** Item kinds whose files or manifest couldn't be completely read: absence of an unfound item of that kind isn't known. */

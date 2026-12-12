@@ -11,7 +11,7 @@ import { installedCopies } from './plugins.ts';
 import { takesPlugins } from './presence.ts';
 import { sessionSettings } from './pluginitems.ts';
 import { errorCode, landingOf, sha256, type ShareContext } from './share.ts';
-import type { Activity, HarnessId, InstructionActivity, Snapshot } from './types.ts';
+import type { Activity, HarnessId, InstructionActivity, InstructionWrite, Snapshot } from './types.ts';
 
 type Declarations = Map<string, { path: string; event: string; text: string }>;
 type Files = Map<string, string | null>;
@@ -52,10 +52,12 @@ async function pluginHooks(ctx: ShareContext, tools: HarnessId[], previous: Map<
       const was = previous.get(id);
       if (!contents || contents.hooksUnread?.length) { if (was) seen.set(id, was); continue; }
       const current: Declarations = new Map();
-      for (const { declaredIn: path, event, ...declared } of contents.hooks) {
-        const key = JSON.stringify([path, event]);
-        const text = [current.get(key)?.text, asText(declared)].filter(Boolean).join('\n');
-        current.set(key, { path, event, text });
+      for (const { file: path, entries } of contents.hookDeclarations ?? []) {
+        for (const [event, value] of Object.entries(entries)) {
+          const key = JSON.stringify([path, event]);
+          const text = [current.get(key)?.text, asText(value)].filter(Boolean).join('\n');
+          current.set(key, { path, event, text });
+        }
       }
       hookChanges(tool, was, current, changes, plugin + '@' + marketplace);
       seen.set(id, current);
@@ -71,12 +73,17 @@ async function pluginHooks(ctx: ShareContext, tools: HarnessId[], previous: Map<
 export function configurationObserver() {
   let open: string | undefined, installed = new Map<string, Declarations>();
   let files: Files = new Map(), declarations = new Map<string, Declarations>();
-  return async (ctx: ShareContext, snapshots: Snapshot[], managed: HarnessId[], save?: InstructionActivity) => {
+  return async (ctx: ShareContext, snapshots: Snapshot[], managed: HarnessId[], save?: InstructionActivity, covered: InstructionWrite[] = []) => {
     if (open !== ctx.home) { files.clear(); declarations.clear(); installed.clear(); open = ctx.home; }
     const changes: Activity[] = save ? [save] : [];
     const next: Files = new Map(), seen = new Map<string, Declarations>();
     try {
-      const written = new Map(await Promise.all((save?.written ?? []).map(async file => [await landingOf(file.path) ?? file.path, file.afterHash] as const)));
+      const written = new Map(await Promise.all([...covered, ...save?.written ?? []].map(async file => [await landingOf(file.path) ?? file.path, file.afterHash] as const)));
+      if (save?.path && save.sourceHash !== undefined) {
+        const origin = await landingOf(save.path) ?? save.path;
+        if (!written.has(origin)) written.set(origin, save.sourceHash);
+      }
+      const observed = new Map<string, InstructionActivity>();
       for (const { harness: tool, root } of snapshots.filter(s => managed.includes(s.harness))) {
         for (const name of instructionFiles[tool]) {
           const path = join(root, name);
@@ -88,8 +95,15 @@ export function configurationObserver() {
           }
           next.set(path, after);
           if (before === undefined || after === before) continue;
-          if (written.size && written.get(await landingOf(path) ?? path) === (after === null ? '' : sha256(after))) continue;
-          changes.push({ kind: 'instructions', action: 'observed', path, tool, before, after });
+          const physical = await landingOf(path) ?? path;
+          if (written.get(physical) === (after === null ? '' : sha256(after))) continue;
+          const existing = observed.get(physical);
+          if (existing && existing.after === after && existing.before === before) existing.readers?.push(tool);
+          else {
+            const fact: InstructionActivity = { kind: 'instructions', action: 'observed', path, tool, readers: [tool], before, after };
+            observed.set(physical, fact);
+            changes.push(fact);
+          }
         }
         if (tool !== 'claude-cli' && tool !== 'copilot-cli' && tool !== 'codex-cli') continue;
         const key = JSON.stringify([tool, root]);
@@ -107,12 +121,16 @@ export function configurationObserver() {
 }
 
 /** The asked/automatic distinction comes from the caller, never from a translated message. */
-export function pluginActivities(done: PluginDone[], trigger: 'manual' | 'automatic' | 'check', run: string = randomUUID()): Activity[] {
-  return done.flatMap(({ action, source, plugin, report }): Activity[] => {
+export function pluginActivities(done: PluginDone[], trigger: 'manual' | 'automatic' | 'check', run: string = randomUUID(),
+  stopped?: string, target?: { source: string; plugin: string }): Activity[] {
+  const facts = done.flatMap(({ action, source, plugin, report }): Activity[] => {
     if (action !== 'update' && action !== 'update-items' && action !== 'install' && action !== 'install-items') return [];
     const { tool, outcome, changed, message, notes, previousVersion, version, linked } = report;
-    if (trigger === 'automatic' && !changed && !notes?.length && !linked?.length && (outcome === 'updated' || outcome === 'installed')) return [];
+    const changedItem = linked?.some(item => item.history || item.destinations.some(d => ['written', 'removed', 'failed', 'held'].includes(d.outcome)));
+    if (trigger === 'automatic' && !changed && !notes?.length && !changedItem && (outcome === 'updated' || outcome === 'installed')) return [];
     return [{ kind: 'plugin', trigger, run, source, plugin,
       reports: [{ action, tool, outcome, changed, message, notes, previousVersion, version, linked }] }];
   });
+  if (stopped && target) facts.push({ kind: 'plugin', trigger, run, source: target.source, plugin: target.plugin, reports: [], stopped });
+  return facts;
 }

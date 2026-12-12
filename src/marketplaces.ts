@@ -60,7 +60,7 @@ export interface MarketplaceHost {
    */
   share?(): ShareContext;
   /** A manual update step, in the same serialized turn. Automatic runs report through pluginupdates.ts. */
-  updated?(home: string, run: string, done: PluginDone[], stopped?: string): Promise<void>;
+  updated?(home: string, run: string, done: PluginDone[], stopped: string | undefined, target: { source: string; plugin: string }): Promise<void>;
   /** Why the move of parts from before the library waits, as the last pass gave it (main.ts pass); none when it doesn't. */
   partsWait?(): string | undefined;
   /** A plugin was installed, updated or uninstalled in these tools, and it worked. */
@@ -1634,7 +1634,7 @@ export function registerMarketplaces({ handle, handleNow }: { handle: Handle; ha
     const result = action === 'update' ? await markets.update(source, marketName, plugin, toolIds(tools), home)
       : await markets.items(source, marketName, plugin, ids, home, false, true);
     if (typeof home === 'string') await host.updated?.(home, typeof run === 'string' ? run : randomUUID(),
-      result.reports.map(report => ({ action, source, marketName, plugin, tool: report.tool, report })), result.stopped);
+      result.reports.map(report => ({ action, source, marketName, plugin, tool: report.tool, report })), result.stopped, { source, plugin });
     return result;
   };
   handle('plugins:update', updateStep('update'));

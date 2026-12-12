@@ -88,6 +88,8 @@ test('Activities share the retention window, preserve earlier Undo entries and n
   assert.deepEqual(history[0], past);
   assert.deepEqual(history[1].activity, entry);
   assert.equal(libraryEntry(history[1]), undefined);
+  const { readUndoHistory } = await import('../src/pluginlibrary.ts');
+  assert.deepEqual(await readUndoHistory(ctx), { events: history }, 'plugin cleanup accepts the whole log, including non-library outcomes');
   assert.deepEqual(await readHistory({ ...ctx, now: () => Date.now() + 400 * 86400000 }), []);
   const dir = join(ctx.home, '.central-knot');
   await writeFile(join(dir, 'history.json'), '{corrupt');
@@ -149,4 +151,71 @@ test('The existing pass also observes a command edited in an installed plugin wi
   assert.ok(list[0]?.kind === 'hook' && list[0].plugin === 'notes@team');
   assert.match(list[0].before, /original/);
   assert.match(list[0].after, /edited/);
+  const prompt = async (value: string) => writeFile(file, JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'prompt', prompt: value }] }] } }));
+  await prompt('review');
+  await pass();
+  await prompt('review carefully');
+  await pass();
+  const changed = (await events()).at(-1);
+  assert.ok(changed?.kind === 'hook');
+  assert.match(changed.after, /review carefully/);
+});
+
+test('A stop on the linked step belongs to its plugin and cannot turn a partial result into success', async t => {
+  const { ctx, events } = await sandbox(t);
+  const { pluginActivities } = await import('../src/activity.ts');
+  const { activityWords } = await import('../src/activityview.ts');
+  const tool = 'claude-cli', target = { source: '/market', plugin: 'kit' };
+  await recordActivity(ctx, pluginActivities([{ ...target, marketName: 'team', action: 'update', tool,
+    report: { tool, outcome: 'updated', message: 'Changed.', changed: true, runs: [] } }], 'manual', 'one'));
+  await recordActivity(ctx, pluginActivities([], 'manual', 'one', 'Could not read the items.', target));
+  const list = await events();
+  assert.equal(list.length, 1);
+  const words = activityWords(list[0]!);
+  assert.match(words.text, /incomplete.*Claude Code/);
+  assert.match(words.details.join(' '), /Could not read the items/);
+});
+
+test('A check keeps disabled entries off and names a Copilot fallback in words', async () => {
+  const { activityWords } = await import('../src/activityview.ts');
+  const words = activityWords({ kind: 'check', tool: 'codex-cli', names: ['docs'], off: ['docs'], answer: { servers: { docs: { is: 'no-sign-in' } } } });
+  assert.match(words.text, /Off in Codex/);
+  const manual = activityWords({ kind: 'check', tool: 'copilot-cli', names: ['calendar'], answer: { fallback: true, reason: 'unsupported-protocol' } });
+  assert.match(manual.text, /doesn’t support this version/);
+});
+
+test('A linked-item read never counts the requesting tool as a recipient', async () => {
+  const { activityWords } = await import('../src/activityview.ts');
+  const words = activityWords({ kind: 'plugin', run: 'item', source: 'team', plugin: 'kit', trigger: 'automatic', reports: [
+    { action: 'update-items', tool: 'pi-cli', outcome: 'updated', message: 'Nothing in Pi.', linked: [
+      { kind: 'skill', name: 'notes', destinations: [{ harness: 'opencode-cli', outcome: 'written', message: 'Added.' }] },
+    ] },
+  ] });
+  assert.match(words.text, /Updated.*OpenCode/);
+  assert.doesNotMatch(words.text, /Pi/);
+});
+
+test('Git writes and the source of a shared edit are already covered. Unrelated changes in the same pass remain visible.', async t => {
+  const { ctx, instructions, events } = await sandbox(t);
+  const { sha256 } = await import('../src/share.ts');
+  const observe = configurationObserver(), snapshots = await ctx.read();
+  await observe(ctx, snapshots, ['claude-cli']);
+  await writeFile(instructions, 'pulled');
+  await observe(ctx, snapshots, ['claude-cli'], undefined, [{ tool: 'claude-cli', path: instructions, afterHash: sha256('pulled') }]);
+  assert.deepEqual(await events(), []);
+  await writeFile(instructions, 'outside');
+  await observe(ctx, snapshots, ['claude-cli'], { kind: 'instructions', action: 'automatic', before: 'pulled', after: 'outside',
+    tool: 'claude-cli', path: instructions, sourceHash: sha256('outside') });
+  assert.equal((await events()).length, 1);
+  await writeFile(instructions, 'newer');
+  await observe(ctx, snapshots, ['claude-cli'], undefined, [{ tool: 'claude-cli', path: instructions, afterHash: sha256('older') }]);
+  assert.equal((await events()).length, 2);
+});
+
+test('An automatic item check that only found a waiting local edit adds no event', async () => {
+  const { pluginActivities } = await import('../src/activity.ts');
+  assert.deepEqual(pluginActivities([{ action: 'update-items', source: 'team', marketName: 'team', plugin: 'kit', tool: 'pi-cli',
+    report: { tool: 'pi-cli', outcome: 'updated', message: 'Waiting.', runs: [], linked: [
+      { kind: 'skill', name: 'notes', answer: 'wait', destinations: [] },
+    ] } }], 'automatic'), []);
 });

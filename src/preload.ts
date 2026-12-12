@@ -27,7 +27,7 @@ const api: DesktopApi = {
   sweepSessions: home => ipcRenderer.invoke('sessions:sweep', home),
   setKeepSessionCosts: (home, on) => ipcRenderer.invoke('sessions:keep', home, on),
   onSessionCostsChanged: callback => { ipcRenderer.on('session-costs:changed', (_event, view) => callback(view)); },
-  checkSignin: (tool, home, names) => ipcRenderer.invoke('mcp-signin:check', tool, home, names),
+  checkSignin: (tool, home, names, off) => ipcRenderer.invoke('mcp-signin:check', tool, home, names, off),
   startSignin: (tool, home, row, copy) => ipcRenderer.invoke('mcp-signin:start', tool, home, row, copy),
   stopSignin: home => ipcRenderer.invoke('mcp-signin:stop', home),
   keepSignin: (home, records) => ipcRenderer.invoke('mcp-signin:keep', home, records),

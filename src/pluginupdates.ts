@@ -7,7 +7,7 @@
 // uninstalls. What it did is kept for the page's
 // note and the Settings row; a failed update is tried again, less often each time. The steps are here, without Electron;
 // main.ts gives them the app's parts (AutoUpdateHost).
-import { resultLines, runPlan, staleMarketplaceNotes, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
+import { resultLines, runPlan, staleMarketplaceNotes, succeeded, type PlanApi, type PluginDone, type PluginOp, type Step } from './pluginplan.ts';
 import type { WaitedBefore } from './pluginrecord.ts';
 import type { HarnessId, PluginUpdateLine, PluginUpdatesView } from './types.ts';
 import { toolNames as names } from './words.ts';
@@ -67,7 +67,7 @@ export interface AutoUpdateHost {
   /** What is due now: reads every marketplace again; `stopped` when nothing may be changed in this home. */
   pending(home: string): Promise<Pending>;
   /** One check's completed operations, grouped across the native and linked-item steps. */
-  finished?(home: string, asked: boolean, done: PluginDone[], unread: string[], stopped?: string): Promise<void> | void;
+  finished?(home: string, asked: boolean, done: PluginDone[], unread: string[], stopped?: string, stoppedStep?: Step): Promise<void> | void;
   /** The calls an update makes, as the Plugins page makes them (an update without the reinstall route: see plugins.update; a plugin's items read again), and the install a tool new here is owed. */
   api: Required<Pick<PlanApi, 'update' | 'install' | 'items'>>;
   /** These tools are no longer new here: on the plugins record's `tools` from now on (marketplaces.ts noteJoined). */
@@ -180,7 +180,7 @@ export function autoUpdates(host: AutoUpdateHost) {
     const auto = host.on() && !host.paused();
     const ops = due.ops.filter(op => (auto || !op.newHere) && !waits(op));
     host.log(`plugin updates: checked${due.unread.length ? ` (couldn’t read ${due.unread.join(', ')})` : ''}: ${due.ops.length} due${due.ops.length > ops.length ? `, ${due.ops.length - ops.length} waiting` : ''}`);
-    const { done, stopped } = ops.length ? await runPlan(ops, api, home) : { done: [] as PluginDone[], stopped: undefined };
+    const { done, stopped, stoppedStep } = await runPlan(ops, api, home);
     if (stopped) host.log(`plugin updates: stopped: ${stopped}`);
     // A tool new here is new for this one check: it joins the record's `tools` whatever its installs came to. One that didn't
     // go in is said in the note, and on the plugin's page, where its tool's box puts it in; nothing tries it again by itself.
@@ -189,7 +189,7 @@ export function autoUpdates(host: AutoUpdateHost) {
     // The version before's selections that waited (`seenTools`, `waiting`, `joins`) were read by this check's plugins record
     // (its first read: waitedBefore); once a check of this home has run through, they are not written again.
     if (!stopped) { const old = mine as UpdatesRecord & Partial<Record<'seenTools' | 'waiting' | 'joins', unknown>>; delete old.seenTools; delete old.waiting; delete old.joins; }
-    await host.finished?.(home, asked, done, due.unread, stopped);
+    await host.finished?.(home, asked, done, due.unread, stopped, stoppedStep);
     const news = keep(mine, ops, done, at);
     mine.checked = { at, updated: done.filter(entry => succeeded(entry.report) && entry.report.changed).length, failed: open(mine), unread: due.unread, ...(due.offline ? { offline: true as const } : {}), ...(stopped ? { stopped, partway: true as const } : {}) };
     await save(mine, news);

@@ -45,7 +45,7 @@ export async function appendHistory(context: ShareContext, events: HistoryEvent[
 async function writeHistory(home: string, events: HistoryEvent[]) {
   let sound = true;
   try { sound = Array.isArray(JSON.parse(await readFile(historyPath(home), 'utf8'))?.events); } catch (error) { sound = errorCode(error) === 'ENOENT'; }
-  if (!sound) await keepUnreadable(historyPath(home));
+  if (!sound) await keepUnreadable(historyPath(home)).catch(() => undefined);
   await writeDurably(historyPath(home), `${JSON.stringify({ events }, null, 2)}\n`);
 }
 
@@ -71,7 +71,7 @@ export async function pruneHistory(context: ShareContext): Promise<Exclude<Histo
  * home is still open. Never enqueue from inside a turn. Recording is best effort, independent of the action.
  * Steps of one plugin update share a run id. Only that run's exact source and plugin may extend its row.
  */
-export async function recordActivity(context: ShareContext, facts: Activity[]): Promise<boolean> {
+export async function recordActivity(context: ShareContext, facts: Activity[], at = clock(context)): Promise<boolean> {
   if (!facts.length) return false;
   try {
     if (!(await writeAccess(context)).allowed) return false;
@@ -89,8 +89,10 @@ export async function recordActivity(context: ShareContext, facts: Activity[]): 
       const item = fact.kind === 'plugin' ? fact.plugin : fact.kind === 'hook' ? fact.event
         : fact.kind === 'signin' ? fact.name : fact.kind === 'check' ? fact.names.join(', ')
           : fact.kind === 'instructions' ? 'Instructions' : 'Plugin check';
-      events.push({ kind: 'activity', activity: fact, id: randomUUID(), at: new Date(clock(context)).toISOString(),
-        item, key: '', losers: [], orderProved: true });
+      // Keep a nonempty identity even for older plugin Undo readers that validate the whole log.
+      const id = randomUUID();
+      events.push({ kind: 'activity', activity: fact, id, at: new Date(at).toISOString(),
+        item, key: 'activity:' + id, losers: [], orderProved: true });
     }
     await saveHistory(context, events);
     return true;

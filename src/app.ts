@@ -1508,7 +1508,7 @@ export const loadHistory = async (): Promise<void> => {
   let restorePlace: (() => void) | undefined;
   const reading = readPageData(state.history, async () => { const list = await api().history(); days = list.days; return list.events; },
     events => { if (state.page === 'history') restorePlace = keepHistoryPlace(events); });
-  rerender();
+  if (!state.history.data) rerender();
   const result = await reading;
   if (result === 'dropped') return;
   if (result === 'ready') state.historyDays = days;
