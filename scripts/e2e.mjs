@@ -43471,6 +43471,20 @@ async function destinationsFlow() {
     await a.click('#scope-save');
     same('differing sources remain local when a copy is sent to a third tool',
       [claude, copilot, codex].map(dir => readNow(join(dir, 'sql-format/SKILL.md'))), [text('sql-format'), text('sql-format', 'Different.'), text('sql-format', 'Different.')]);
+    await a.click('#scope-skills-sql-format');
+    check('before Sync to all the picker names the different copy it would replace',
+      /replace the local copy in Claude Code.*version/.test(await a.text('.scope-effect') ?? ''), await a.text('.scope-effect'));
+    await a.click('#scope-all');
+    check('the result names the kept copy', /Claude Code.*kept as a version/.test(await a.text('[data-outcome] .band-text') ?? ''));
+    await a.click('#outcome-undo');
+    same('Undo returns the local original', readNow(join(claude, 'sql-format/SKILL.md')), text('sql-format'));
+    await a.click('#open-skills-release-notes');
+    await a.click('#enable-skills-release-notes-copilot-cli');
+    await a.click('#enable-skills-release-notes-codex-cli');
+    same('the scope after two manual exceptions names only the managed destination', await a.text('#scope-skills-release-notes'), 'Sync to Claude Code…');
+    await a.click('#scope-skills-release-notes');
+    check('opening the picker preserves prior choices outside the current list', await a.exists('#scope-save:disabled'));
+    await a.press('Escape');
     await openKind(a, 'mcp');
     await a.click('#scope-mcp-linear');
     await choose('claude');
@@ -43495,6 +43509,26 @@ async function destinationsFlow() {
     same('OpenCode receives the all-tools server but no separate copy of the restricted skill',
       [!!jsonOrNothing(join(oc, 'opencode.json'))?.mcp?.linear, existsSync(join(oc, 'skills/review-checklist'))], [true, false]);
     await a.press('Escape');
+    writeFileSync(join(home, '.codex/config.toml'), readNow(join(home, '.codex/config.toml')) + '\n[mcp_servers.quiet]\ncommand = "npx"\nenabled = false\n');
+    await a.click('#header-refresh');
+    await openKind(a, 'mcp');
+    await a.click('#add-mcp-quiet');
+    const added = await a.text('[data-outcome] .band-text');
+    check('ordinary Add does not count a disabled Codex entry as on', /on in/.test(added ?? '') && !/all 4 tools|on in .*Codex/.test(added ?? ''), added);
+    for (const [dir, from] of [[claude, 'A'], [copilot, 'B']]) {
+      const local = skill(join(home, 'links', from), 'linked', text('linked', from));
+      symlinkSync(local, join(dir, 'linked'), 'dir');
+    }
+    await a.click('#header-refresh');
+    await openKind(a, 'skills');
+    await a.click('#add-skills-linked');
+    check('ordinary comparison also offers both linked versions', await a.exists('#use-skills-linked-claude-cli') && await a.exists('#use-skills-linked-copilot-cli'));
+    await a.click('#scope-skills-linked');
+    same('the picker offers both linked versions', await a.all('[name="scope-source"]', 'e.value'), ['claude-cli', 'copilot-cli']);
+    await a.click('[name="scope-source"][value="copilot-cli"]');
+    await choose('codex');
+    await a.click('#scope-save');
+    same('Codex receives the chosen linked source only', readNow(join(codex, 'linked/SKILL.md')), text('linked', 'B'));
     same('no renderer errors in destinations', a.pageErrors, []);
   } finally { await a.quit(); }
 }

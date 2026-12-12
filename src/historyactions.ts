@@ -155,9 +155,11 @@ export function librarySentence(
   const overSaid = over.length ? ` ${overClause(over)}` : '';
   // A scope is an intent, independent of what could be written or which tools are managed now.
   if (event.scopeOn !== undefined && event.nowExcept) {
-    const selected = harnessIds.filter(tool => !event.nowExcept!.includes(tool));
+    const selected = homeTools.filter(tool => !event.nowExcept!.includes(tool as HarnessId));
     const where = !event.nowExcept.length ? 'all compatible tools' : selected.length ? andList(selected.map(toolName)) : 'no tools';
-    return { glyph: 'settings', text: `Set destinations to ${where}.${event.scopeOn ? '' : ' Left off.'}${gaveSaid}` };
+    const removed = event.losers.filter(copy => event.nowExcept!.includes(copy.tool)).map(copy => toolName(copy.tool));
+    const gone = removed.length ? ` Removed synced copies from ${andList(removed)}.` : '';
+    return { glyph: 'settings', text: `Set destinations to ${where}.${event.scopeOn ? '' : ' Left off.'}${overSaid}${gone}${gaveSaid}` };
   }
   // Several harnesses' keep-outs changed at once while it stayed On (a profile switch's Undo): each named.
   if (event.exceptOnly && event.wasExcept && event.nowExcept) {
@@ -348,7 +350,8 @@ export function libraryAction(event: HistoryEvent, item: LibraryItem | undefined
   // Once it is not (takeInHeld), an `on` one offers a plain Turn it off, which gives no copy back, and a `chosen` one nothing.
   if (tookIn(event)) {
     const held = takeInHeld(event, item, itemNow);
-    if (!held) return { label: 'Undo', help: `Take ${name} out of Central Knot again: the copies it put in tools go, and each tool it was found in keeps its own`, change: { ...now, deleted: true, ...givenBack(event, item) } };
+    if (!held) return { label: 'Undo', help: `Take ${name} out of Central Knot again: the copies it put in tools go, and each tool it was found in keeps its own`,
+      change: { ...now, deleted: true, ...(event.nowExcept ? { scopeFrom: now.except } : {}), ...givenBack(event, item) } };
     return event.kind === 'on' ? switchAction(false, undefined, item) : undefined;
   }
   if (event.exceptOnly && event.wasExcept && event.nowExcept) {
@@ -442,8 +445,8 @@ export function takeInHeld(event: HistoryEvent, item: LibraryItem | undefined, n
   const found = foundIn(event), took = (event.tookFrom ?? []).map(copy => copy.tool);
   if (found.some(tool => !now.managed.includes(tool))) return 'left-out';
   if (took.some(tool => item.except.includes(tool))) return 'kept-out';
-  // Automatic Add starts with no exceptions. Undoing setup must not turn a later selection back into an unrestricted find.
-  if (event.cause === 'sync-everything' && item.except.length) return 'changed';
+  // A later destination change can have taken over a local copy. Only that change knows how to give it back.
+  if (!sameTools(item.except, event.nowExcept ?? [])) return 'changed';
   if (found.some(tool => !took.includes(tool) && item.applied[tool] !== undefined)) return 'taken-over';
   return undefined;
 }
@@ -492,10 +495,11 @@ export const whoseVersion = (tools: readonly HarnessId[]) => `${andList(tools.ma
 /** The copies an entry says gave way, each of which is a version that can be made current now: one "Use <harness>’s" each, grouping tools that share a hash in `tools`. */
 export function versionChoices(event: HistoryEvent, item: LibraryItem | undefined): { tool: HarnessId; tools: HarnessId[]; hash: string }[] {
   // An On entry offers the copies of a tool's own its click wrote over (each kept as a version), as the others offer theirs.
-  if (!item || item.deleted || event.undoneBy || !['conflict', 'chosen', 'kept-edit', 'on'].includes(event.kind)) return [];
+  const scope = event.scopeOn !== undefined;
+  if (!item || item.deleted || event.undoneBy || (!scope && !['conflict', 'chosen', 'kept-edit', 'on'].includes(event.kind))) return [];
   const skip = new Set<string>([event.previous ?? '', event.winner?.hash ?? '']);
   const byHash = new Map<string, { tool: HarnessId; tools: HarnessId[]; hash: string }>();
-  const gaveWay = event.kind === 'on' ? event.losers.filter(loser => event.tookFrom?.some(copy => copy.tool === loser.tool)) : event.losers;
+  const gaveWay = scope || event.kind === 'on' ? event.losers.filter(loser => event.tookFrom?.some(copy => copy.tool === loser.tool)) : event.losers;
   for (const { tool, hash } of gaveWay) {
     if (!isVersion(item, hash) || skip.has(hash)) continue;
     const held = byHash.get(hash);

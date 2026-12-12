@@ -124,6 +124,13 @@ export async function readDisk(context: ShareContext, managed: HarnessId[]): Pro
     // A tool that won't take the skill (its shape, a name it reserves) keeps any copy it has.
     refuses: (item, tool) => disk.cannotTake(item, tool),
     lostShared: (item, tool) => lostShared(context, disk, item, tool),
+    differentCopy: (item, tool) => {
+      const source = disk.readsFrom[tool];
+      // A link or a reader of an excluded tool's own copy cannot be pointed at a different version by writing here.
+      const local = source && item.except.includes(source) && !item.applied[source] ? copyInRead(disk, item.key, tool) : undefined;
+      const held = disk.outside.get(item.key)?.[tool] ?? local;
+      return held && held.hash !== item.hash ? `${toolName(tool)} reads a different copy from ${held.skill.realDirectory}. Choose another destination.` : undefined;
+    },
     readers: (item, tool) => readers(context, disk, managed, item, tool),
     folderReaders: tool => managed.filter(each => disk.readsFrom[each] === tool),
   };
@@ -840,11 +847,14 @@ async function rowFacts(look: SkillLook, key: string, item: LibraryItem | undefi
   const description = disk.shapes.get(key)?.description ?? first?.skill.description ?? '';
   const edited = made ? pendingEdits(made) : [];
   const some = <T extends object>(field: string, value: T) => (Object.keys(value).length ? { [field]: value } : {});
+  const linked = !item ? foundCopies(look, key, []).filter(copy => !slot[copy.tool]) : [];
+  const linkedCopies = Object.fromEntries(linked.map(copy => [copy.tool, { ...toolCopy(copy), directory: copy.skill.realDirectory, writable: false }]));
   const folderHashes = Object.fromEntries([...entries, ...Object.values(outside).filter((copy): copy is SkillCopy => !!copy)].map(copy => [copy.skill.realDirectory, copy.hash]));
   return {
     key, name, description, copies, on: !!item?.on, except: item?.except ?? [], cannot: facts.cannot, edited,
     ...(made && item ? { plan: { ...made, keep: [...made.keep, ...(look.givingWay.get(key) ?? [])] }, versionChanges: await changesOf(look.context, item) }
-      : { ...foundFacts(look, key), choiceBlocks: choiceBlocksOf(entries), ...some('folderHashes', folderHashes) }),
+      : { ...foundFacts(look, key), choiceBlocks: choiceBlocksOf(entries, linked),
+        ...some('folderHashes', folderHashes), ...some('linkedCopies', linkedCopies) }),
     ...some('plugin', facts.plugin), ...some('unseen', facts.unseen), ...some('anotherWay', facts.anotherWay),
     ...some('readsFrom', facts.readsFrom), ...some('readBy', facts.readBy), ...some('takeOver', facts.takeOver),
     ...some('loads', facts.loads), ...some('alsoLoads', facts.alsoLoads), ...some('switchedOff', Object.keys(facts.loads).filter(tool => facts.loads[tool as HarnessId]!.switchedOff)), ...some('switchProblem', switchProblem),
@@ -899,7 +909,7 @@ const movedOn = (item: LibraryItem | undefined, hash: string) => !!item && !item
 const MOVED_ON = 'That copy differs from the current version, and isn’t one of its versions.';
 
 /** Found, its copies differing: a copy another tool holding a different one wouldn't load is no choice for that tool. */
-const choiceBlocksOf = (entries: SkillCopy[]) => Object.fromEntries(entries.map(chosen => [chosen.tool, entries.filter(other => other.hash !== chosen.hash)
+const choiceBlocksOf = (entries: SkillCopy[], linked: SkillCopy[]) => Object.fromEntries([...entries, ...linked].map(chosen => [chosen.tool, entries.filter(other => other.hash !== chosen.hash)
   .flatMap(other => { const reason = targetFor(other.tool, other.directory, chosen.skill).skipped; return reason ? [{ tool: other.tool, reason }] : []; })]));
 
 /** Where each tool keeps its skills, which other apps read that folder too, and why Central Knot doesn't write there, if it doesn't. */

@@ -40,7 +40,7 @@ export function waitingForChoice(home: HomeView): Waiting[] {
       const rule = fact.takeInAnswers?.rule;
       if (!rule || !('wait' in rule)) return [];
       // The copy question offers no tool that can't take the item (matrix.ts compareChoices): nor does the latest.
-      const tool = tools.find(each => rule.latest && fact.copies[each]?.hash === rule.latest && !fact.cannot[each]);
+      const tool = tools.find(each => rule.latest && (fact.copies[each] ?? fact.linkedCopies?.[each])?.hash === rule.latest && !fact.cannot[each]);
       return [{ kind, key: fact.key, name: fact.name, ...(tool ? { latest: { tool, hash: rule.latest! } } : {}) }];
     }).sort((first, second) => first.key.replace(/^\./, '').localeCompare(second.key.replace(/^\./, '')));
   });

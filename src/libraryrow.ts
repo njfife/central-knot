@@ -116,6 +116,8 @@ export interface LibraryRow {
   fromSource?: LibraryFacts['fromSource'];
   /** Each harness's copy, by its content. */
   hashes?: Partial<Record<string, string>>;
+  /** Unmanaged linked or shared copies usable as a source for Only in…. */
+  linkedCopies?: LibraryFacts['linkedCopies'];
   /** In the library: what the next pass does in each harness. */
   plan?: Plan;
   /** Why a harness the item should be in can't be given a copy, and why a harness's copy can't be seen for sure. */
@@ -329,7 +331,7 @@ export const rowClicks = {
     const current = inLibrary(item), answer = row.takeInAnswers?.click;
     const expected = answer && 'take' in answer ? answer.take.hash : undefined;
     return { ...rowAsItIs(row, current), on: current?.on ?? true, except: exceptFor(only), scopeFrom: current ? [...current.except] : null,
-      ...(!current ? { use, useHash: use ? row.hashes?.[use] : expected } : {}) };
+      ...(!current ? { use, useHash: use ? row.hashes?.[use] ?? row.linkedCopies?.[use]?.hash : expected } : {}) };
   },
   /** The row's switch, Off: out of every harness; Central Knot keeps it. */
   off: (row: LibraryRow, item: LibraryItem | undefined): Change => ({ ...switchFrom(row, item), on: false }),

@@ -61,7 +61,7 @@ function question(home: HomeView) {
   const held = heldKinds(home), fromPlugins = held.reduce((count, kind) => count + pluginItemCount(home, kind), 0);
   const found = foundIn(held) + fromPlugins;
   const stopped = KINDS.filter(kind => !ready.includes(kind) && home[kind].items.some(item => item.takeInAnswers)).map(kind => kindNouns[kind].many);
-  const ask = 'Sync skills, MCP servers and agents';
+  const ask = `Sync ${andList(held.map(kind => kindNouns[kind].many))}`;
   const managed = toolList(home.sync.managed);
   const explanation = takes ? ''
     : found ? 'None of the items found is ready to add now. You can add items yourself.'

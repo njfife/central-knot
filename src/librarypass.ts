@@ -169,6 +169,8 @@ export interface Disk<Entry extends Seen> {
    * plugin's stays the person's own, both ways.
    */
   viaPlugin?: ThroughWhichPlugin;
+  /** Skills: a destination that would read a different, independently owned version instead. */
+  differentCopy?(item: Wanted, harness: HarnessId): string | undefined;
   /** Skills: managed tools reading `harness`'s skills folder that would load `item` from there (skills.ts readers). */
   readers?(item: Wanted, harness: HarnessId): HarnessId[];
   /** Skills: every managed tool that reads `harness`'s skills folder, whatever it holds (skills.ts SkillDisk readsFrom). */
@@ -945,10 +947,14 @@ async function syncItem(pass: Pass, item: LibraryItem) {
     ? Object.fromEntries(Object.entries(copies).filter(([harness]) => pass.within!.includes(harness as HarnessId))) as Copies : copies);
   const outside = pass.within ? Object.entries(item.throughShared ?? {}).filter(([harness]) => !pass.within!.includes(harness as HarnessId)) : [];
   if (outside.length) made.throughShared = { ...Object.fromEntries(outside), ...made.throughShared };
-  const hadThroughShared = Object.keys(item.throughShared ?? {}) as HarnessId[], clicked = pass.asked.has(item.key);
+  const hadThroughShared = Object.keys(item.throughShared ?? {}) as HarnessId[], clicked = pass.asked.get(item.key);
+  const scoped = clicked?.scopeOn !== undefined || !!(clicked?.winner && clicked.nowExcept);
   // A copy a take-in took over beside a plugin (takeIn): this plan leaves it in place, as the tool's own, and it is on record as
   // Central Knot's before any file changes, so the next pass removes it (telling History) and an Undo meanwhile gives it back.
   for (const { tool, hash } of pass.asked.get(item.key)?.tookFrom ?? []) item.applied[tool] = hash;
+  // Moving the last synced copy must wait for a successful placement. The unchanged applied marker makes the
+  // same rule work on a retry after the click, without a second queue or a second destination record.
+  let placed = made.current.length > 0;
   let told: Told = { events: [], named: new Map() };
   const held = await carryOut(item, made, {
     ...pass.shelf,
@@ -961,11 +967,23 @@ async function syncItem(pass: Pass, item: LibraryItem) {
       }
     },
     log: async () => { told = logItem(pass, item, made, slot, copies); await appendHistory(context, told.events); },
-    write: harness => writeCopy(pass, item, harness, slot[harness]),
+    write: async harness => {
+      const written = await writeCopy(pass, item, harness, slot[harness]);
+      if (written) placed = true;
+      return written;
+    },
     // An Undo gives a harness back the copy its click took over, as that harness's own, instead of removing what is there;
     // if that write is refused, `applied` is released and saved at once so later syncs leave the copy it has alone.
     remove: async harness => {
-      if (!giveBack[harness]) return removeCopy(pass, item, slot[harness]!);
+      if (!giveBack[harness]) {
+        if (!placed && made.write.length && item.on && !item.deleted && item.except.includes(harness)
+          && !pass.within && !pass.told && kind.kind !== 'agent' && !pass.recorded.plugins.some(plugin => plugin.id === item.source)) {
+          pass.results.push({ item: item.name, harness, outcome: 'held', removal: true,
+            message: 'Kept the existing copy until a selected tool can take it.' });
+          return false;
+        }
+        return removeCopy(pass, item, slot[harness]!);
+      }
       if (await giveBackCopy(pass, item, harness, slot[harness], giveBack[harness]!)) { clearGiveBack(harness); return true; }
       pass.giveBackFailed = true;
       delete item.applied[harness];
@@ -996,7 +1014,11 @@ async function syncItem(pass: Pass, item: LibraryItem) {
     const had = copy?.is === 'absent' && !wanted && hadThroughShared.includes(harness) && !pass.disk.held(item, harness);
     const waits = copy?.is === 'unseen' || had ? pass.disk.lostShared?.(item, harness) : undefined;
     if (typeof waits === 'object') pass.results.push({ item: item.name, harness, outcome: 'held', message: waits.unseen });
-    else if (wanted && copy?.is === 'held' && copy.locked) pass.results.push({ item: item.name, harness, outcome: 'held', message: copy.why });
+    else if (wanted && copy?.is === 'held' && (copy.locked || (scoped && !copy.anotherWay && item.except.length))) {
+      pass.results.push({ item: item.name, harness, outcome: 'held', message: copy.why });
+    } else if (scoped && copy?.is === 'unseen' && (wanted || item.applied[harness])) {
+      pass.results.push({ item: item.name, harness, outcome: 'held', message: copy.why, removal: !wanted });
+    }
   }
   // Whole-home passes record remaining owed holds (unseen copies and locked folders) in `unread` (never `results`, keeping
   // 20 s polls quiet), skipping any harness this item already reported a real result for.
@@ -1336,6 +1358,12 @@ async function click(pass: Pass, asked: Change) {
   // An Undo that gives a harness its own copy back waits, as Add does, while that copy is held back (library.ts THE SHARED FOLDER).
   const waits = Object.keys(asked.giveBack ?? {}).map(harness => pass.disk.holdsBack?.get(`${harness}:${asked.key}`)).find(Boolean);
   if (waits) return refuse(`${waits} It can be undone once the folder is back.`);
+  if (asked.giveBack && before !== undefined) {
+    for (const tool of Object.keys(asked.giveBack) as HarnessId[]) {
+      const reason = !pass.managed.includes(tool) ? notManagedHere(tool) : unseenIn(pass.disk, tool, asked.key) ?? pass.disk.locked.get(tool)?.why;
+      if (reason) return refuse(`${reason} Undo can return ${toolName(tool)}’s own copy once it’s available.`);
+    }
+  }
   if (asked.giveBack) pass.giveBack.set(asked.key, asked.giveBack);
   if (asked.deleted === false) {
     if (!known?.deleted) return;
@@ -1403,6 +1431,10 @@ function selectionBlocked(pass: Pass, item: Wanted): string | undefined {
   if (!item.except.length) return undefined;
   const selected = pass.managed.filter(tool => !item.except.includes(tool));
   if (!selected.length) return 'Choose at least one managed tool.';
+  for (const tool of selected) {
+    const conflict = pass.disk.differentCopy?.(item, tool);
+    if (conflict) return conflict;
+  }
   const issues = selected.map(tool => unseenIn(pass.disk, tool, item.key)
     ?? pass.disk.refuses?.(item, tool) ?? pass.disk.locked.get(tool)?.why);
   return issues.every(Boolean) ? issues.join(' ') : undefined;

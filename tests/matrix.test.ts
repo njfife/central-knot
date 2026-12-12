@@ -10,6 +10,7 @@ import { applySkills, skillsView } from '../src/skills.ts';
 import type { ShareContext } from '../src/share.ts';
 import { dayWords, DAY_MS } from '../src/model.ts';
 import { newItem, type LibraryItem } from '../src/library.ts';
+import { destinationResult } from '../src/destinations.ts';
 import { switchDrawn } from '../src/libraryrow.ts';
 import { pin, type RowOrder } from '../src/itemrow.ts';
 import { copilotByName } from '../src/pluginswitch.ts';
@@ -13198,4 +13199,19 @@ test('defaultHeaderUndoTarget focuses rendered inline line-undo (partial retry) 
     pluginsView = null;
     retire('kit');
   }
+});
+
+test('Destination results distinguish a disabled entry, an incompatible server, a disabled plugin and a failed removal', () => {
+  const tools: HarnessId[] = ['claude-cli', 'copilot-cli', 'codex-cli', 'pi-cli'];
+  const change: Change = { key: 'docs', on: true, except: ['pi-cli'] };
+  const message = destinationResult('docs', change, {
+    ...change, kind: 'mcp', description: '', copies: { 'claude-cli': 'h', 'pi-cli': 'h' }, switchedOff: ['claude-cli'],
+    plugin: { 'copilot-cli': { plugin: 'docs', name: 'docs', marketplace: 'tools', off: true } },
+    cannot: { 'codex-cli': 'Codex has no SSE transport.' },
+  }, tools, ['claude-cli', 'pi-cli'], ['claude-cli']);
+  assert.match(message, /Off in Claude Code settings/);
+  assert.match(message, /Off in the plugin in Copilot CLI/);
+  assert.match(message, /Codex has no SSE transport/);
+  assert.match(message, /Removal pending in Pi/);
+  assert.doesNotMatch(message, /Not confirmed|Provided separately|Other copies/);
 });

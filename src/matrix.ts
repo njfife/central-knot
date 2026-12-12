@@ -1003,10 +1003,10 @@ const ago = (iso: string) => { const said = sinceThen(Date.parse(iso)); return s
 /** A kind's row in the shape the table works with (itemrow.ts ItemRow): the one place a row is given its kind. */
 const fromFacts = (kind: PageKind, facts: LibraryFacts): ItemRow => ({
   kind, key: facts.key, name: facts.name, description: facts.description, fromSource: facts.fromSource, unseen: facts.unseen, plan: facts.plan, takeInAnswers: facts.takeInAnswers, choiceWrites: facts.choiceWrites, versionChanges: facts.versionChanges, on: facts.on, except: facts.except, cannot: facts.cannot, plugin: facts.plugin, edited: facts.edited,
-  blocks: facts.choiceBlocks, hashes: hashesOf(facts.copies), folderHashes: facts.folderHashes, copies: hashesOf(facts.copies),
+  linkedCopies: facts.linkedCopies, blocks: facts.choiceBlocks, hashes: hashesOf(facts.copies), folderHashes: facts.folderHashes, copies: hashesOf(facts.copies),
   paths: Object.fromEntries(Object.entries(facts.copies).map(([tool, copy]) => [tool, copy!.directory])),
   // An MCP entry has no lines or edit time of its own: the copy question quotes its summary alone.
-  versions: Object.fromEntries(Object.entries(facts.copies).map(([tool, copy]) => [tool, copy!.lines ? { lines: `${copy!.lines} lines`, changed: ago(copy!.modified), at: copy!.modified, text: copy!.summary || facts.description, ...(copy!.body !== undefined ? { body: copy!.body } : {}) } : { lines: '', changed: '', text: copy!.summary }])),
+  versions: Object.fromEntries(Object.entries({ ...facts.linkedCopies, ...facts.copies }).map(([tool, copy]) => [tool, copy!.lines ? { lines: `${copy!.lines} lines`, changed: ago(copy!.modified), at: copy!.modified, text: copy!.summary || facts.description, ...(copy!.body !== undefined ? { body: copy!.body } : {}) } : { lines: '', changed: '', text: copy!.summary }])),
   ownPart: Object.fromEntries(Object.entries(facts.copies).flatMap(([tool, copy]) => (copy!.ownPart?.length ? [[tool, copy!.ownPart]] : []))),
   loads: facts.loads, alsoLoads: facts.alsoLoads, anotherWay: facts.anotherWay, readsFrom: facts.readsFrom, readBy: facts.readBy, takeOver: facts.takeOver, switchedOff: facts.switchedOff,
   namedIn: facts.namedIn,
@@ -1663,6 +1663,12 @@ const copyGroups = (t: Table, skill: ItemRow): Tool[][] => {
  * card-mark occurrences, title wording, and whether Read both copies is offered.
  */
 function compareChoices(t: Table, skill: ItemRow, inFiles = false, then?: () => void, surface: CopySurface = 'card', page?: { place: PagePlace; marks: (FileMark | undefined)[] }, extra?: Pick<Click, 'focus'>) {
+  // The picker and the normal copy comparison offer the same source versions. Include linked sources only
+  // for the comparison, so the row never counts them as managed copies.
+  if (skill.linkedCopies) {
+    const hashes = { ...hashesOf(skill.linkedCopies), ...skill.hashes };
+    skill = { ...skill, hashes, copies: hashes };
+  }
   const versions = skill.versions ?? {}, tools = toolsFor(t, skill.kind);
   // The copies that count: each tool's own, but where a tool can't take the item (it keeps its own copy).
   const groups = copyGroups(t, skill), compared = groups.flat();
@@ -3532,12 +3538,13 @@ function turnOn(t: Table, skill: ItemRow, use?: Tool, seen?: boolean): Click {
   const plugins = turnEvery(found && !use ? [] : throughItems(t, skill), true);
   const said = (notIn: HarnessId[]) => {
     const now = rowByKey(skill.kind, skill.key) ?? skill;
-    const left = [...plugins.leftIn, ...notIn, ...skill.except, ...(found && !use ? pluginOffIn(state.home, skill.kind, now) : [])];
-    const using = canHave(t, skill).filter(tool => !left.includes(tool));
+    const inactive = tools().filter(tool => now.unseen?.[tool] || now.switchedOff?.includes(tool));
+    const left = [...plugins.leftIn, ...notIn, ...now.except, ...inactive, ...(found && !use ? pluginOffIn(state.home, skill.kind, now) : [])];
+    const using = canHave(t, now).filter(tool => !left.includes(tool));
     // A tool that has it another way gets nothing of Central Knot's: said apart, never as on (a plugin's item is on through it).
     const another = using.filter(tool => now.anotherWay?.[tool] && now.copies[tool] === undefined && !throughPluginHere(now, tool));
     if (found) return lib.say.said.takenIn(name, using.filter(tool => !another.includes(tool)), tools(), use, another, now);
-    const where = onPhrase(t, skill, left);
+    const where = onPhrase(t, now, left);
     return where ? `${name} is on in ${where}${notIn.length ? `; not in ${toolsPhrase(notIn, tools())}` : ''}.` : `${name} is not on in any tool yet.`;
   };
   const change = rowClicks.on(skill, itemOf(skill), use);
@@ -3825,16 +3832,19 @@ export function foundAddButton(
   skill: ItemRow,
   item: LibraryItem | undefined,
   tools: readonly Tool[],
-  { id, question, disabled, whyDisabled, expanded, controls, onClick }: { id: string; question?: 'open' | 'closed'; disabled: boolean; whyDisabled?: string; expanded?: boolean; controls?: string; onClick: () => void },
+  { id, question, disabled, whyDisabled, expanded, controls, onClick, all, automatic }: {
+    id: string; question?: 'open' | 'closed'; disabled: boolean; whyDisabled?: string; expanded?: boolean; controls?: string; onClick: () => void;
+    all?: boolean; automatic?: boolean;
+  },
 ): HTMLElement {
-  const label = addLabel(skill, item, tools, question);
-  const name = question ? `Choose copy of ${nameOf(skill)}` : label;
-  return h(`button.btn.outline.small.add-item${question ? '.add-choose' : ''}`, {
+  const label = addLabel(skill, item, tools, question, automatic);
+  const name = question ? `Choose copy of ${nameOf(skill)}` : all ? `Add to all · ${label}` : label;
+  return h(`button.btn.outline.small.add-item${question ? '.add-choose' : all ? '.add-all' : ''}`, {
     type: 'button', id, title: label, 'aria-label': name, ...(question ? { 'aria-description': label } : {}),
     ...(expanded !== undefined ? { 'aria-expanded': String(expanded) } : {}), ...(controls ? { 'aria-controls': controls } : {}),
     disabled, ...whyOff(whyDisabled), ...(question || !canAdd(skill) ? {} : endsOnHover(label, () => switchClicks(skill))),
     onclick: (event: Event) => { event.stopPropagation(); onClick(); },
-  }, question ? 'Choose…' : 'Add');
+  }, question ? 'Choose…' : all ? 'Add to all' : 'Add');
 }
 
 /**
@@ -3853,16 +3863,15 @@ function destinations(row: ItemRow, prefix = '', table?: Table): HTMLElement | n
   return scopeButton({ id, row, item, tools, readsFrom: home[kind].readsFrom, disabled: writeOff(kindStops(kind)),
     preview: change => {
       const ending = endsOf([{ kind, changes: [change] }]);
-      return ending ? profileStops(ending) : '';
+      return ending ? `${sentence(profileStops(ending))}.` : '';
     },
     apply: change => {
-      if (state.home?.home !== home.home || writeOff(kindStops(kind))) {
-        announce('The home or its access changed. Choose destinations again.');
-        return;
-      }
+      if (acting()) return 'Central Knot is busy. Try again in a moment.';
+      if (state.home?.home !== home.home || writeOff(kindStops(kind))) return 'The home or its access changed. Choose destinations again.';
       if (table) pinRow(table, row);
       click({ kind, items: [name], rows: [rowKey(row)], changes: [change], focus: () => id,
-        said: failed => destinationResult(name, change, rowByKey(kind, key), tools, failed) });
+        said: (failed, wrote, recorded) => destinationResult(name, change, rowByKey(kind, key), state.home?.[kind].tools ?? [], failed, wrote, recorded?.[0]) });
+      return undefined;
     },
   });
 }
@@ -3871,20 +3880,10 @@ function destinations(row: ItemRow, prefix = '', table?: Table): HTMLElement | n
 function addButton(t: Table, skill: ItemRow, id: string) {
   const item = itemOf(skill), tools = toolsFor(t, skill.kind);
   const question = isDiffering(skill) ? (t.view.comparing === idOf(skill) ? 'open' : 'closed') : undefined;
-  const btn = foundAddButton(skill, item, tools, {
-    id, question, disabled: queueOff(kindStops(skill.kind)) || !canAdd(skill), onClick: () => flip(t, skill, true),
+  return foundAddButton(skill, item, tools, {
+    id, question, all: canAdd(skill) && skill.kind !== 'agents', automatic: !question && !!state.home?.sync.syncEverything,
+    disabled: queueOff(kindStops(skill.kind)) || !canAdd(skill), onClick: () => flip(t, skill, true),
   });
-  if (!question && canAdd(skill) && skill.kind !== 'agents') {
-    btn.textContent = 'Add to all';
-    btn.classList.add('add-all');
-  }
-  if (state.home?.sync.syncEverything && !question) {
-    const label = addLabel(skill, item, tools, undefined, true);
-    btn.setAttribute('title', label);
-    btn.setAttribute('aria-label', label);
-    if (canAdd(skill)) Object.assign(btn, endsOnHover(label, () => switchClicks(skill)));
-  }
-  return btn;
 }
 
 /**

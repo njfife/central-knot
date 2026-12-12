@@ -836,6 +836,7 @@ button.apply-state.apply-waiting.text-action { color: var(--warning); text-decor
    column, .ov-dated): scripts/e2e.mjs dockedListFlow finds a 30-letter name whole there beside five tools' marks and the Used
    column, under a toolbar on two lines, in every Sort at 1200 and 1260px of content. */
 .ov-page.docked.dock-wide { --list-keeps: 700px; grid-template-columns: minmax(0, 1fr) clamp(400px, min(50cqw, 100cqw - var(--list-keeps)), 1200px); }
+.ov-page.docked.dock-wide:has(.ov-destination) { --list-keeps: 774px; }
 .ov-page.docked.dock-wide:has(.ov-dated) { --list-keeps: 800px; }
 .dock-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .dock { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--line); background: var(--surface); }
@@ -3451,11 +3452,16 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .btn.small.add-item { width: 32px; height: 22px; padding: 0; font-size: 12px; }
 .btn.small.add-item:is(.add-choose, .add-all) { width: auto; min-width: 32px; height: 28px; padding: 0 7px; white-space: nowrap; }
 .ov-row.ov-switch-row:has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
-.ov-row.ov-switch-row:is(.ov-dated, .ov-usage):has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; }
-.ov-row.ov-switch-row.ov-dated.ov-usage:has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto auto; }
+.ov-row.ov-switch-row.ov-usage:has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) auto auto auto auto; }
+.ov-row.ov-switch-row.ov-dated:has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) minmax(6.5em, auto) auto auto auto; }
+.ov-row.ov-switch-row.ov-dated.ov-usage:has(> .ov-destination) { grid-template-columns: auto minmax(0, 1fr) minmax(6.5em, auto) auto auto auto auto; }
 .item-scope { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-size: 12px; color: var(--ink-soft); }
 .item-scope .btn { height: 32px; padding: 0 4px; font-size: 12px; }
-@container table (width < 960px) { .item-scope .scope-default { display: none; } }
+@container table (width < 960px) {
+  .item-scope .scope-default { display: none; }
+  /* Let short usage figures share their reserved space with the scope link, while long figures still use their full width. */
+  .ov-dated:has(> .ov-destination) > .ov-used { width: max-content; min-width: 10em; }
+}
 .destination-picker {
   margin: auto; width: min(420px, 92vw); max-height: 92vh; overflow: auto; padding: 20px;
   background: var(--surface); border: 1px solid var(--line); border-radius: 14px; color: var(--ink);

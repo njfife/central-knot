@@ -1316,6 +1316,8 @@ export interface LibraryFacts {
    * chosen: a plugin there brings one of the contents, or the tool can't hold one of them (an SSE server, in Codex).
    */
   choiceWrites?: Record<string, HarnessId[]>;
+  /** Additional readable link/shared-folder sources for a found skill. Never count these as tool-owned copies. */
+  linkedCopies?: Partial<Record<HarnessId, ToolCopy>>;
   /**
    * Skills: how a tool has it another way (a link, a folder Central Knot doesn't own, another tool's folder it reads, a plugin;
    * where a plugin's part is turned off there and the tool has no copy in its own folder, the fallback copy), as its line
