@@ -8261,6 +8261,19 @@ async function practiceFlow() {
   await notHidden.quit();
 }
 
+// The two homes have independent clocks and event UUIDs. Verify the activity identity before
+// normalizing its second occurrence in the key. Preserve every actual change and result.
+function parityHistory(home, raw) {
+  if (!raw) return [];
+  return JSON.parse(raw).events.map(({ id, at: _at, ...entry }) => {
+    if (entry.kind === 'activity') {
+      same('activity key agrees with its generated event id', entry.key, 'activity:' + id);
+      entry.key = 'activity:<ID>';
+    }
+    return JSON.parse(JSON.stringify(entry).replaceAll(home, '<HOME>'));
+  });
+}
+
 /**
  * End-to-end parity: identical made-up homes performing use-copy, replace, and multi-file update (+ Undo for each) on Instructions
  * vs. Harnesses' Instructions tab leave identical base.md, base-tools.json, tool files, version shelves, and history.json.
@@ -8301,7 +8314,7 @@ async function baseParityChecks() {
       shelves[slot] = existsSync(dir) ? readdirSync(dir).sort().map(name => readFileSync(join(dir, name), 'utf8')) : [];
     }
     const histRaw = readOpt(join(home, '.central-knot/history.json'));
-    const history = histRaw ? JSON.parse(histRaw).events.map(({ id: _id, at: _at, ...rest }) => JSON.parse(JSON.stringify(rest).replaceAll(home, '<HOME>'))) : [];
+    const history = parityHistory(home, histRaw);
     return {
       base: readOpt(join(home, '.central-knot/instructions/base.md')),
       tools: readOpt(join(home, '.central-knot/instructions/base-tools.json')),
@@ -8407,7 +8420,7 @@ async function blockingDraftParityChecks() {
       shelves[slot] = existsSync(dir) ? readdirSync(dir).sort().map(name => readFileSync(join(dir, name), 'utf8')) : [];
     }
     const histRaw = readOpt(join(home, '.central-knot/history.json'));
-    const history = histRaw ? JSON.parse(histRaw).events.map(({ id: _id, at: _at, ...rest }) => JSON.parse(JSON.stringify(rest).replaceAll(home, '<HOME>'))) : [];
+    const history = parityHistory(home, histRaw);
     return {
       base: readOpt(join(home, '.central-knot/instructions/base.md')),
       tools: readOpt(join(home, '.central-knot/instructions/base-tools.json')),
@@ -26318,10 +26331,13 @@ async function libraryFlow() {
   let o = await launch(O.data, [], O.real);
   await o.click('#nav-overview');
   await o.click('#setup-yes');
-  check('14a setup takes skill, agent and MCP server into Central Knot', await until(() =>
-    !!jsonOrNothing(join(O.home, '.central-knot/skills.json'))?.items['bench-runner']
-    && !!jsonOrNothing(join(O.home, '.central-knot/agents.json'))?.items['release-scribe']
-    && !!jsonOrNothing(join(O.home, '.central-knot/mcp.json'))?.items.docs));
+  // The pass may still be settling the last file when the first exists. Wait for every item used below.
+  check('setup takes all five skills, the agent and the MCP server into Central Knot', await until(() => {
+    const items = jsonOrNothing(join(O.home, '.central-knot/skills.json'))?.items;
+    return ['active-skill', 'bench-runner', 'legacy-skill', 'own-test', 'plain-off'].every(key => !!items?.[key])
+      && !!jsonOrNothing(join(O.home, '.central-knot/agents.json'))?.items['release-scribe']
+      && !!jsonOrNothing(join(O.home, '.central-knot/mcp.json'))?.items.docs;
+  }));
   await o.quit();
   // Prepare Off states with prior keep-outs, a plugin-sourced Off skill, an Everyday profile in use, and a pre-14a History entry.
   const oSkillRec = join(O.home, '.central-knot/skills.json');
