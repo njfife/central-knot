@@ -10055,8 +10055,17 @@ async function updateFlow() {
     await a.quit();
     a = await launch(join(scratch, 'update-untagged'), ['--practice-copy'], HOME, { CK_UPDATE_RELEASES: fixture.releasesUrl });
     await a.click('#nav-settings');
-    check('a build not made from a release says it doesn’t update itself', /(development build|wasn’t made from a release)/.test(await a.text('#setting-updates') ?? ''), await a.text('#setting-updates'));
-    same('and its sidebar control is the faint Updates, which never offers one', (await control())?.look, 'off');
+    // CI normally exercises the untagged build. The Linux release check names the exact tag it packaged.
+    const expectedTag = option('--expect-tag');
+    if (expectedTag && appImageRun) {
+      const actual = await a.run('window.centralKnot.updates()');
+      same('the AppImage identifies its release and offers explicit checks', [actual.tag, actual.reason?.key, (await control())?.look],
+        [expectedTag, 'linux', 'check']);
+      check('the release explains how to upgrade an AppImage', (await a.text('#setting-updates'))?.includes('AppImage'));
+    } else {
+      check('a build not made from a release says it doesn’t update itself', /(development build|wasn’t made from a release)/.test(await a.text('#setting-updates') ?? ''), await a.text('#setting-updates'));
+      same('and its sidebar control is the faint Updates, which never offers one', (await control())?.look, 'off');
+    }
     await a.quit();
   };
   try {
@@ -31279,7 +31288,11 @@ async function toolPageOffFlow() {
     return { paths: changed.filter(path => !native.includes(path) && path !== 'data/central-knot.log' && !(native.length && path === 'data/plugins')), native: [...new Set(native.flatMap(path => path.split('/')[3]?.match(/-([a-z]+-cli)-[0-9a-f]{8}$/)?.[1] ?? []))],
       logged: changed.includes('data/central-knot.log'), calls: calls().map((now, at) => now.slice(from.calls[at].length)) };
   };
-  const mark = () => ({ files: snap(), calls: calls() });
+  const events = () => jsonOrNothing(join(home, '.central-knot/history.json'))?.events ?? [];
+  const historyPath = '.central-knot/history.json';
+  const mark = () => ({ files: snap(), calls: calls(), historySize: events().length });
+  const recorded = from => events().slice(from.historySize).map(({ activity }) =>
+    [activity?.kind, activity?.plugin, activity?.change?.turn, activity?.reports?.map(r => r.tool)]);
   const enabled = () => JSON.parse(readNow(join(home, '.claude/settings.json')) || '{}').enabledPlugins?.[id];
   const said = async () => (await a.text('#plugins-result .toolbar-result-text')) ?? (await a.text('#plugins-result .band-text')) ?? '';
   const undoThen = async test => { await a.click('#plugins-undo'); await until(test, 300); await idle(); };
@@ -31335,7 +31348,7 @@ async function toolPageOffFlow() {
   same('set up: release-notes alone in Codex, pi-kit’s items in Pi, kit-a alone in Copilot CLI, release-helper on in Claude Code',
     [existsSync(codexNotes), existsSync(join(home, '.pi/agent/skills/kit-a/SKILL.md')), existsSync(copilotKit), enabled()], [true, true, true, true]);
 
-  // 1. Claude Code › Plugins: release-helper's switch Off turns it off by Claude Code's own setting alone, recording nothing.
+  // 1. Claude Code › Plugins: release-helper's switch Off turns it off by Claude Code's own setting alone, plus the event in Recent events.
   await harnessTab('claude-cli', 'plugins');
   const helperSwitch = tabSwitch(market, helper);
   await until(() => a.exists(`${helperSwitch}:not([disabled])`));
@@ -31346,16 +31359,18 @@ async function toolPageOffFlow() {
   await until(() => enabled() === false);
   await idle();
   const claudeOff = await said();
-  same('Claude Code’s Plugins tab Off: its own setting alone (one disable, recorded among its own commands), Codex’s copy and Central Knot’s records as they were',
-    since(from), { paths: ['.claude/settings.json'], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\n`, ''] });
+  same('the event names the plugin and tool without recording another change', recorded(from),
+    [['plugin', helper, 'tool-off', ['claude-cli']]]);
+  same('Claude Code’s Plugins tab Off: its own setting alone (one disable, recorded among its own commands), Codex’s copy unchanged and one event recorded',
+    since(from), { paths: [historyPath, '.claude/settings.json'], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\n`, ''] });
   same('its switch reads Off, kept installed; its hover turns it on there; the result and Undo say Claude Code', [await switchState(helperSwitch), await a.run(`document.querySelector(${JSON.stringify(helperSwitch)}).title`),
     /^release-helper: turned off in Claude Code/.test(claudeOff), /Codex/.test(claudeOff), await a.exists('#plugins-undo')],
   [['false', 'Off, kept installed'], 'Click to turn release-helper on in Claude Code. Undo turns it off again.', true, false, true]);
   await pictures('claude-plugins-tab-off');
   await undoThen(() => enabled() === true);
   const claudeBack = await said();
-  same('its Undo: on again in Claude Code alone, every folder as before', [since(from), await switchState(helperSwitch)],
-    [{ paths: [], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\nplugin enable ${id} --scope user\n`, ''] }, ['true', null]]);
+  same('its Undo: on again in Claude Code alone, all settings as before', [since(from), await switchState(helperSwitch)],
+    [{ paths: [historyPath], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\nplugin enable ${id} --scope user\n`, ''] }, ['true', null]]);
   console.log(`toolPageOffFlow: Claude Code › Plugins said ${JSON.stringify(claudeOff)}, its Undo ${JSON.stringify(claudeBack)}`);
 
   // 2. Instruction hooks: Turn off plugin on Claude Code's release-helper group, the same Off.
@@ -31370,11 +31385,11 @@ async function toolPageOffFlow() {
   await until(() => a.exists('#plugins-undo'), 300);
   await idle();
   const hooksOff = await said();
-  same('Instruction hooks’ Turn off plugin: the same Off, Claude Code’s own setting alone', since(from), { paths: ['.claude/settings.json'], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\n`, ''] });
+  same('Instruction hooks’ Turn off plugin: the same Off, Claude Code’s own setting alone', since(from), { paths: [historyPath, '.claude/settings.json'], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\n`, ''] });
   same('its result says Claude Code and its parts, with Undo', [/^release-helper: turned off in Claude Code, with its/.test(hooksOff), /Codex/.test(hooksOff), await a.exists('#plugins-undo')], [true, false, true]);
   await pictures('hooks-turned-off');
   await undoThen(() => enabled() === true);
-  same('its Undo: on again in Claude Code alone, every folder as before', since(from), { paths: [], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\nplugin enable ${id} --scope user\n`, ''] });
+  same('its Undo: on again in Claude Code alone, all settings as before', since(from), { paths: [historyPath], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\nplugin enable ${id} --scope user\n`, ''] });
   console.log(`toolPageOffFlow: Instruction hooks said ${JSON.stringify(hooksOff)}, its Undo ${JSON.stringify(await said())}`);
 
   // 3. Claude Code › Instructions, the hooks fold open: the same Off in place (a picture), then its Undo.
@@ -31387,10 +31402,10 @@ async function toolPageOffFlow() {
   await until(() => enabled() === false);
   await until(() => a.exists('#plugins-undo'), 300);
   await idle();
-  same('the fold’s Turn off plugin on Claude Code’s Instructions tab: the same Off', since(from), { paths: ['.claude/settings.json'], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\n`, ''] });
+  same('the fold’s Turn off plugin on Claude Code’s Instructions tab: the same Off', since(from), { paths: [historyPath, '.claude/settings.json'], native: ['claude-cli'], logged: true, calls: [`plugin disable ${id} --scope user\n`, ''] });
   await pictures('instructions-tab-hooks-fold-off');
   await undoThen(() => enabled() === true);
-  same('its Undo: every folder as before', since(from).paths, []);
+  same('its Undo restores all settings and leaves the two events', since(from).paths, [historyPath]);
 
   // 4. Pi › Plugins, Pi the last tool pi-kit is in: Off takes its items out of Pi alone; kit-a, alone in Copilot CLI, stays On
   // there, its copy there deleted by hand and waiting for the next pass (Automatic sync is off), which neither the Off nor its
@@ -31429,9 +31444,11 @@ async function toolPageOffFlow() {
     await idle();
     const off = await said();
     same(`${tool}’s Plugins tab Off of ${plugin}: its own setting alone, recorded among its own commands, its switch Off, kept installed`, [since(from), await switchState(sw), /^.+: turned off in /.test(off)],
-      [{ paths: [file], native: [tool], logged: true, calls: ['', call] }, ['false', 'Off, kept installed'], true]);
+      [{ paths: [historyPath, file], native: [tool], logged: true, calls: ['', call] }, ['false', 'Off, kept installed'], true]);
     await undoThen(async () => (await switchState(sw))?.[0] === 'true');
-    same(`its Undo: on again in ${tool} alone, every folder as before`, since(from), { paths: [], native: [tool], logged: true, calls: ['', call + back] });
+    same(`its Undo: on again in ${tool} alone, all settings as before`, since(from), { paths: [historyPath], native: [tool], logged: true, calls: ['', call + back] });
+    same(`Off and Undo each record ${plugin} in ${tool} once`, recorded(from),
+      [['plugin', plugin, 'tool-off', [tool]], ['plugin', plugin, 'undo', [tool]]]);
     console.log(`toolPageOffFlow: ${tool} › Plugins said ${JSON.stringify(off)}, its Undo ${JSON.stringify(await said())}`);
   }
 
@@ -31479,8 +31496,8 @@ async function toolPageOffFlow() {
   const syncOff = since(from);
   await undoThen(() => enabled() === true);
   console.log(`toolPageOffFlow: with Automatic sync on, a plain Refresh ${JSON.stringify(plain)}, the Off ${JSON.stringify(syncOff)}, after its Undo ${JSON.stringify(since(settled))}`);
-  same('with Automatic sync on, a plain Refresh writes nothing; the Off writes in .claude alone; its Undo leaves every folder as settled',
-    [plain, syncOff.paths, syncOff.native, since(settled).paths], [{ paths: [], native: [], logged: false, calls: ['', ''] }, ['.claude/settings.json'], ['claude-cli'], []]);
+  same('with Automatic sync on, a plain Refresh writes nothing; Off and Undo affect only the Claude setting and their own events',
+    [plain, syncOff.paths, syncOff.native, since(settled).paths], [{ paths: [], native: [], logged: false, calls: ['', ''] }, [historyPath, '.claude/settings.json'], ['claude-cli'], [historyPath]]);
 
   // 8. The Library keeps its Off: Claude Code's line on release-notes, Turn the plugin off, unticks its box in the last tool it is
   // in, turning release-helper Off with release-notes, put alone in Codex; its Undo puts it back.
