@@ -3093,7 +3093,7 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .status-profile-wrap:has(.status-changed) { min-width: 150px; }
 #status-facts .status-item:has(> .fact-short) { flex: none; }
 
-.status-profile { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; min-width: 0; height: 22px; padding: 0 6px; margin: 0 -6px; border-radius: 6px; color: var(--ink); font-weight: 500; }
+.status-profile { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 6px; min-width: 0; height: 22px; padding: 0 6px; margin-left: -6px; border-radius: 6px; color: var(--ink); font-weight: 500; }
 .status-profile:hover:not(:disabled) { background: var(--hover); }
 .status-profile:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .status-profile .icon { color: var(--accent-ink); flex: none; }

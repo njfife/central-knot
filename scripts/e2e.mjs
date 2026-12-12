@@ -4548,6 +4548,9 @@ async function practiceFlow() {
     // File mark after each item's name: one press opens its text under its row, a second moves it, menu/Find/Delete confirm claim Escape, next Escape closes it.
     if (shots) { await a.run(`document.activeElement?.blur?.()`); await a.run(`window.centralKnot.setAppearance('light')`); await wait(80); await a.shot('profiles-file-marks-860-light'); await a.run(`window.centralKnot.setAppearance('system')`); await wait(80); }
     same('at 860, every listed item has a file mark right after its name', await a.all('.pf-row[data-item]', `!!e.querySelector('.pf-title .row-file-btn')`), [true, true, true, true]);
+    same('the profile button stays inside the facts after moving Automatic sync into the header',
+      await a.run(`(() => { const facts = document.getElementById('status-facts');
+        return [!!facts.querySelector('#status-profile'), facts.scrollWidth - facts.clientWidth]; })()`), [true, 0]);
     const notesFile = await openPf('skill:notes', 'Keep the facts and the writer’s intent.');
     same('at 860, pressing notes’s mark opens its text under its row, nothing cut off', [notesFile.item, notesFile.anchored, notesFile.text.includes('Keep the facts and the writer’s intent.'), notesFile.boxes, ...await a.run(CUT_OFF), ...await a.run(SIDEBAR_CUT)], ['skill:notes', true, true, 1]);
     const standupFile = await openPf('skill:standup', 'Read the commits.');
@@ -15538,8 +15541,11 @@ esac
   await done();
   const switchSaid = `${await a.text('#header') ?? ''} ${await a.text('.bands') ?? ''}`;
   check('a profile switch says what it took out of his Pi list', /Switched to Only kept: [\s\S]*\+skills\/open-note\/SKILL\.md taken out of Pi’s skills list \(settings\.json\) with its copy\./.test(switchSaid), switchSaid);
-  // History's entry for the On says what it added to his Pi list.
+  // The skill's original On is grouped under the plugin change which added it.
   await a.click('#nav-history');
+  const triageGroup = `[...document.querySelectorAll('.history-row[data-activity="plugin"]')].find(row => row.textContent.includes('issue-tracker') && row.textContent.includes('triage'))`;
+  for (let tries = 0; tries < 50 && !(await a.run(`!!${triageGroup}`)); tries++) await wait(100);
+  await a.run(`${triageGroup}?.querySelector('.event-toggle')?.click()`);
   for (let tries = 0; tries < 50 && !/added to Pi’s skills list/.test(await a.text('.page') ?? ''); tries++) await wait(100);
   check('History says the On added triage to his Pi list', /\+skills\/triage\/SKILL\.md added to Pi’s skills list \(settings\.json\), where a pattern keeps skills out\./.test(await a.text('.page') ?? ''), (await a.text('.page'))?.slice(0, 600));
   // Turning two plugin skills off and on in Codex in another order than last-first keeps his [[skills.config]] blocks and comments.
@@ -16592,15 +16598,17 @@ esac
     for (let tries = 0; tries < 60 && !(await a.exists(`#${auditInstallId}`)); tries++) await wait(100);
     await a.click(`#${auditInstallId}`);
     await waitDone(a);
-    same('native Install on Claude Code Plugins tab focuses its newly installed switch and leaves zero History entries',
-      [await a.run(`document.activeElement?.id`), jsonOrNothing(join(sideA.home, '.central-knot/history.json'))?.events?.length ?? 0],
-      [auditSwitchId, 0]);
+    const nativeEvents = () => jsonOrNothing(join(sideA.home, '.central-knot/history.json'))?.events ?? [];
+    same('native Install focuses its switch and records one plugin event without a Library write',
+      [await a.run(`document.activeElement?.id`), nativeEvents().map(e => [e.activity?.kind, e.activity?.plugin])],
+      [auditSwitchId, [['plugin', 'audit-kit']]]);
     hNativeInstall = claudeSnap(sideA.home);
     await a.click('#plugins-undo');
     await waitDone(a);
     same('native Undo on Claude Code Plugins tab returns focus to harnessInstallId',
       await a.run(`document.activeElement?.id`), auditInstallId);
     hNativeUndo = claudeSnap(sideA.home);
+    same('native Undo has its own plugin event', [nativeEvents().length, nativeEvents().at(-1)?.activity?.change?.turn], [2, 'undo']);
 
     await a.click('#harness-pi-cli');
     await a.click('#harness-tab-plugins');
@@ -16738,8 +16746,8 @@ esac
   } finally {
     await b.quit();
   }
-  same('native Install parity: identical Claude Code files, plugins.json, and zero History entries', hNativeInstall, mNativeInstall);
-  same('native Undo parity: identical restored Claude Code files, plugins.json, and zero History entries', hNativeUndo, mNativeUndo);
+  same('native Install parity: identical Claude Code files, plugins.json, and event counts', hNativeInstall, mNativeInstall);
+  same('native Undo parity: identical restored Claude Code files, plugins.json, and event counts', hNativeUndo, mNativeUndo);
   same('item-only Put in Pi parity: identical Pi files, Library records, and normalized History', hPiInstall, mPiInstall);
   same('item-only Undo parity: identical restored Pi files, Library records, and normalized History', hPiUndo, mPiUndo);
 
@@ -32644,7 +32652,8 @@ async function profilePluginsFlow() {
     const infClaudeEnabled = () => JSON.parse(readNow(join(infHome, '.claude/settings.json')) || '{}').enabledPlugins?.[relId];
     const infClaudeInstalled = () => !!JSON.parse(readNow(join(infHome, '.claude/plugins/installed_plugins.json')) || '{}').plugins?.[relId]?.length;
     const infCopilotEnabled = () => JSON.parse(readNow(join(infHome, '.copilot/settings.json')) || '{}').enabledPlugins?.[relId];
-    const infHistoryEvents = async () => (await inf.run('window.centralKnot.history()')).events;
+    // These assertions check that toggling the plugin never writes a profile or Library switch.
+    const infHistoryEvents = async () => (await inf.run('window.centralKnot.history()')).events.filter(e => e.activity?.kind !== 'plugin');
     try {
       await inf.click('#nav-overview');
       await infDone();

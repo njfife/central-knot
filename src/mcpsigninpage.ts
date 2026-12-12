@@ -312,7 +312,7 @@ export function mcpSigninPage() {
   const toolbar = (legend?: HTMLElement | null) => h('div.signin-top', {},
     !grid ? findInput({ id: 'signin-find', label: 'Find servers', placeholder: 'Find servers', value: now.find,
       onInput: text => {
-        // A search starts a new task, including after a sign-in opened from Recent events.
+        // A search starts a new task, including after a sign-in opened from the event feed.
         if (text.trim() && now.neededOnly) exitNeededOnly();
         now.find = text;
         rerender();
