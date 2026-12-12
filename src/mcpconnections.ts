@@ -4,9 +4,10 @@
 import { rerender, state, toolWays } from './app.ts';
 import { brandMark } from './brand.ts';
 import { button, h, infoMark } from './dom.ts';
+import { harnessIs, hashesOf } from './libraryrow.ts';
 import { pagePlatform } from './machine.ts';
 import { applyCopilotFallback, askedNow, canCheckSignin, cellCheckable, cellNow, cellTools, checkedNames, checkLine,
-  columnUnconfirmed, IN_SESSION, inSessionWhy, offersSignin, reportedAt, SAID, signinColumns, signinKey, signinRows, signinsNeeded,
+  columnUnconfirmed, IN_SESSION, inSessionWhy, LOCAL_CARD, offersSignin, reportedAt, SAID, signinColumns, signinKey, signinRows, signinsNeeded,
   signinStarted, snapshotVersion, syncSaved, UNCONFIRMED, type CellSays, type SigninChecks, type SigninRow } from './mcpsignin.ts';
 import { dayAndTime, timeOrDay } from './model.ts';
 import { copyButton } from './pages.ts';
@@ -117,14 +118,34 @@ export function actButton(tool: HarnessId, row: SigninRow, act: NonNullable<Cell
     onclick: () => void (stop ? window.centralKnot.stopSignin(state.mcpSignin.home) : signIn(tool, row)) });
 }
 
-export function checkScope(home: HomeView) {
-  const codex = home.mcp.tools.includes('codex-cli') ? ' Codex only reports sign-in.' : '';
-  return `Each check covers a tool’s enabled servers and may contact them or start local processes.${codex}`;
+export function checkScope(checked: HarnessId[]) {
+  if (!checked.length) return null;
+  const codex = checked.includes('codex-cli') ? 'Codex only reports sign-in.' : '';
+  if (codex && checked.length === 1) return 'Check asks Codex about sign-in for all its enabled servers. The connection is untested.';
+  return ['Each check covers a tool’s enabled servers and may contact them or start local processes.', codex].filter(Boolean).join(' ');
+}
+
+/** Stop stays reachable if another server is opened, the tool is removed, or a filter hides the running row. */
+export function hiddenSignin(home: HomeView, rows: SigninRow[], visible: SigninRow[]) {
+  const waiting = Object.values(state.mcpSignin.signins ?? {}).find(run => !run.end);
+  if (!waiting || (home.mcp.tools.includes(waiting.tool) && visible.some(row => row.id === waiting.row))) return null;
+  const name = rows.find(row => row.id === waiting.row)?.name;
+  return h('div.band', { role: 'status' },
+    h('span.band-text', {}, `Signing in${name ? ` to ${name}` : ''} in ${toolNames[waiting.tool]}…`),
+    button({ label: 'Stop', id: 'connection-stop', onclick: () => void window.centralKnot.stopSignin(state.mcpSignin.home) }));
+}
+
+/** One place to look up the running tools' reload commands. A successful change also shows its own advice in outcomeBand. */
+export function reloadHelp(home: HomeView, rows: SigninRow[]) {
+  const ways = toolWays();
+  const steps = home.mcp.tools.filter(tool => rows.some(row => row.cells[tool] && !row.cells[tool]!.off))
+    .map(tool => reloadStep(tool, 'mcp', ways[tool]).text).filter(Boolean);
+  return steps.length ? infoMark('connections-reload', 'how to reload MCP servers', steps, { face: 'How to reload', look: 'connection-help' }) : null;
 }
 
 /** One set of tool-wide commands per render, even when the visible list is filtered down to one server. */
 export function connectionLines(home: HomeView, rows: SigninRow[]) {
-  const checks = state.mcpSignin, platform = pagePlatform(navigator.userAgent), ways = toolWays();
+  const checks = state.mcpSignin, platform = pagePlatform(navigator.userAgent);
   const { checked, runs } = signinColumns(home, rows, checks, platform);
   const tools = new Map(home.mcp.tools.map(tool => {
     const checkable = checked.includes(tool);
@@ -133,49 +154,54 @@ export function connectionLines(home: HomeView, rows: SigninRow[]) {
       : tool === 'copilot-cli' ? 'Check all eligible remote servers in Copilot CLI.' : `Check all enabled MCP servers in ${toolNames[tool]}.`;
     const effect = runs.includes(tool) && checkLine(rows, [tool], snapshotVersion(home, 'opencode-cli'));
     const why = inSessionWhy(tool, { home, platform, checks });
-    return [tool, { checkable, offer, title: effect ? `${scope} ${effect}` : scope, why, reload: reloadStep(tool, 'mcp', ways[tool]) }];
+    return [tool, { checkable, offer, title: effect ? `${scope} ${effect}` : scope, why }];
   }));
 
   function result(row: SigninRow, tool: HarnessId) {
-    const { checkable, offer, title, why, reload } = tools.get(tool)!;
+    const { checkable, offer, title, why } = tools.get(tool)!;
     const cell = row.cells[tool], id = `${tool}-${row.id}`;
     const says = cellNow(checks, tool, row, offer, checkable, undefined, platform);
     const stopping = says.act?.label === 'Stop';
     const eligible = !!cell && !cell.off && !cell.ambiguous && !stopping;
     const session = eligible && (!checkable || !cellCheckable(tool, row));
+    const local = session && (cell.transport ?? row.transport) === 'stdio';
     const canAsk = eligible && !session && cell.name !== undefined;
     const at = eligible && checkable ? reportedAt(checks, tool, row) : undefined;
-    const words = session ? 'Check in a session' : eligible && !cell.name && !says.heed ? 'Not reported' : says.words;
-    const command = says.command ?? says.act?.runs;
-    const manual = !says.act && (session || says.need) && tool === 'copilot-cli' && (cell?.transport ?? row.transport) !== 'stdio'
+    const unlisted = eligible && !session && !cell.name && (says.words === 'Not checked' || says.words === 'Not reported');
+    const words = local ? 'Local' : session ? 'Check in a session' : unlisted ? 'Not listed separately' : says.words;
+    // A retry may deliberately withhold Copy (OpenCode would hit the same occupied port).
+    const command = says.command ?? (says.act?.label === 'Sign in' ? says.act.runs : undefined);
+    const manual = !says.act && (session || says.need) && tool === 'copilot-cli' && !local
       ? IN_SESSION[tool]?.retry?.(cell?.name ?? row.name) : undefined;
-    const unconfirmed = checkable && columnUnconfirmed(checks, tool) && says.why !== UNCONFIRMED;
-    const note = says.note ?? (session ? why
+    const unconfirmed = canAsk && columnUnconfirmed(checks, tool) && says.why !== UNCONFIRMED;
+    const reason = says.heed ? says.why : undefined;
+    const note = says.note ?? reason ?? (local ? `${LOCAL_CARD} Central Knot doesn’t check this server here.`
+      : session ? why ?? (!manual && cell ? IN_SESSION[tool]?.hover(cell.name ?? row.name) : undefined)
       : !eligible ? undefined
-      : !cell.name ? `${toolNames[tool]} doesn’t list plugin servers separately.`
+      : unlisted ? undefined
       : words === SAID.connected ? 'Server answered'
       : words === SAID['signed-in'] || (tool === 'codex-cli' && words === SAID['no-sign-in']) ? 'Connection untested'
       : words === 'Not checked' && checks.columns[tool] ? 'Entry new or changed since last check'
       : says.title);
-    const tone = says.heed ? '.tone-warning' : Object.values(SAID).includes(words) ? '.tone-success' : '';
+    const tone = unlisted ? '.tone-muted' : says.heed ? '.tone-warning' : Object.values(SAID).includes(words) ? '.tone-success'
+      : says.tone === 'muted' || words === 'Can’t tell' ? '.tone-muted' : '';
     const waiting = checks.checking?.tool === tool;
     const label = `${at ? 'Recheck' : 'Check'} ${toolNames[tool]}`;
     return [
-      h('div.connection-result', { id: `connection-result-${id}`, role: 'status' },
+      h('div.connection-result', { id: `connection-result-${id}` },
         h(`strong${tone}`, {}, words),
         at ? h('time', { datetime: at, title: dayAndTime(at) }, timeOrDay(at)) : null,
-        says.why ? infoMark(`connection-why-${id}`, `What ${toolNames[tool]} said`, says.why) : null,
+        says.why && note !== says.why ? infoMark(`connection-why-${id}`, `What ${toolNames[tool]} said`, says.why) : null,
         unconfirmed ? infoMark(`connection-unconfirmed-${id}`, 'Copilot CLI’s last check', UNCONFIRMED) : null,
         note ? h('span.connection-note', {}, note) : null,
         says.line || manual ? h('code.connection-note', {}, says.line ?? manual) : null,
-        command && !says.act ? h('code.connection-note', {}, command) : null),
+        says.command ? h('code.connection-note', {}, says.command) : null),
       h('div.connection-actions', {},
-        command ? copyButton(command, command, `connection-copy-${id}`, says.act ? undefined : 'Copy', 'Copied: run it in a terminal') : null,
+        command ? copyButton(command, command, `connection-copy-${id}`, says.act ? 'Copy command' : 'Copy', 'Copied: run it in a terminal') : null,
         says.act ? actButton(tool, row, says.act, `connection-act-${id}`, true) : null,
         canAsk ? button({ label: waiting ? 'Checking…' : label, size: 'small', name: `${label} for ${row.name}. ${title}`,
           id: `connection-check-${id}`, attrs: { title }, disabled: waitsFor() || (tool === 'copilot-cli' && signingIn()),
-          onclick: () => void checkColumns([tool]) }) : null,
-        eligible && reload.text ? infoMark(`connection-reload-${id}`, `How to reload ${toolNames[tool]}`, reload.text, { face: 'How to reload', look: 'connection-help' }) : null),
+          onclick: () => void checkColumns([tool]) }) : null),
     ];
   }
 
@@ -190,8 +216,12 @@ export function connectionLines(home: HomeView, rows: SigninRow[]) {
       const absent = fact && fact.unseen?.[tool] ? 'Unreadable' : fact && fact.except.includes(tool) ? 'Excluded' : 'No entry';
       const cell = row.cells[tool];
       const through = fact && !fact.copies[tool] && fact.plugin?.[tool];
+      const stored = home.mcp.library[row.id], excluded = stored?.except.includes(tool);
+      const copy = fact && stored && !stored.deleted && (excluded || !stored.on)
+        ? harnessIs({ ...fact, hashes: hashesOf(fact.copies) }, stored, tool) : undefined;
       const configured = !cell ? undefined : through ? `Via ${through.plugin} · ${through.marketplace}`
-        : row.plugin ? 'Via plugin' : fact && fact.except.includes(tool) ? 'Excluded · Own copy' : cell.off ? 'Configured' : undefined;
+        : row.plugin ? 'Via plugin' : copy === 'leaving' ? 'Removal pending' : copy === 'own-copy' ? (excluded ? 'Excluded · Own copy' : 'Own copy')
+        : excluded ? 'Excluded · Entry present' : cell.off ? 'Configured' : undefined;
       return h('div.connection-line', { 'data-tool': tool },
         h('div.connection-tool', {}, brandMark(tool, 15), toolNames[tool],
           configured ? h('span.connection-note', {}, configured) : null),
@@ -206,18 +236,19 @@ let expanded: { checks: SigninChecks; visit: number; key: string } | undefined;
 export function inlineConnections(key: string) {
   const home = state.home;
   if (!home) return null;
-  const rows = signinRows(home), row = rows.find(each => each.id === key);
-  if (!row) return null;
+  const rows = signinRows(home, true), row = rows.find(each => each.id === key);
   const checks = state.mcpSignin, visit = state.visit;
+  if (!row || !cellTools(checks, row).length) return hiddenSignin(home, rows, []);
   const open = expanded?.checks === checks && expanded.visit === visit && expanded.key === key;
-  const { runs, checked } = signinColumns(home, rows, checks, pagePlatform(navigator.userAgent));
+  const { runs, checked } = signinColumns(home, [row], checks, pagePlatform(navigator.userAgent));
   const pending = signinsNeeded([row], checks, runs, checked);
   const label = pending ? `Connections · ${pending.words}` : 'Connections';
   return h('div.connection-inline', {},
     button({ id: `connections-${key}`, variant: 'link', size: 'small', label, icon: 'plug',
       name: `${label} for ${row.name}`, attrs: { 'aria-expanded': String(open) },
       onclick: () => { expanded = open ? undefined : { checks, visit, key }; rerender(); } }),
-    open ? h('div', {}, h('p.connection-scope', {}, checkScope(home)),
+    hiddenSignin(home, rows, open ? [row] : []),
+    open ? h('div', {}, h('div.connection-scope', {}, checkScope(checked), reloadHelp(home, [row])),
       cellTools(checks, row).map(tool => checks.failed?.[tool]
         ? h('p.tone-warning', { role: 'alert' }, `${toolNames[tool]} check failed. ${checks.failed[tool]}`) : null),
       connectionLines(home, rows)(row)) : null);

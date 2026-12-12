@@ -1440,3 +1440,112 @@ test('A folded plugin copy opens its own entry even when another tool still show
   assert.equal(textOf(findNode(entry, el => el.classList.contains('file-open-name'))), 'Claude Code’s copy');
   assert.match(textOf(findNode(entry, el => el.tag === 'pre')), /plugin.example\/tracker\/issues/);
 });
+
+test('A direct name shaped like a plugin key keeps its own entry, switch and command target', async () => {
+  const home = makeHome(), name = 'tracker@probe-market/issues';
+  home.mcp.items = [fact(name)];
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  const rows = signinRows(home), plugin = rows.find(row => row.plugin)!;
+  assert.equal(new Set(rows.map(row => row.id)).size, 2);
+  const page = byServer(), article = findById(page, `server-${plugin.id}`)!;
+  assert.ok(findById(article, `switch-mcp-${plugin.id}`));
+  assert.ok(findById(findById(page, `server-${name}`), `add-mcp-${name}`));
+  findNode(article, el => el.classList.contains('row-file-btn'))!.click();
+  await new Promise(done => setImmediate(done));
+  assert.match(textOf(findById(draw(), 'file-panel-mcpsignin')), /plugin.example\/tracker\/issues/);
+  assert.equal(plugin.cells['claude-cli']?.name, 'plugin:tracker:issues');
+});
+
+test('An exclusion whose removal is waiting still shows a configured entry, not an independent copy', () => {
+  const home = makeHome(), item = home.mcp.library.oauth, row = home.mcp.items[0];
+  item.except = row.except = ['codex-cli'];
+  row.plan = { current: ['claude-cli'], remove: ['codex-cli'], ownCopy: [], write: [] } as unknown as LibraryFacts['plan'];
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  const held = textOf(findById(byServer(), 'server-oauth'));
+  assert.match(held, /Removal pending/);
+  assert.doesNotMatch(held, /Own copy/);
+  row.plan = { ...row.plan!, remove: [], ownCopy: ['codex-cli'] };
+  home.mcp.items = [...home.mcp.items];
+  assert.match(textOf(findById(byServer(), 'server-oauth')), /Excluded · Own copy/);
+});
+
+test('Malformed MCP settings name the unreadable tool and explain how to try again, even with no rows', () => {
+  const home = makeHome(true);
+  home.mcp.unread = ['codex-cli'];
+  home.mcp.unreadReasons = { 'codex-cli': 'Broken TOML in config.toml' };
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  const words = textOf(byServer());
+  assert.match(words, /Codex/);
+  assert.match(words, /Broken TOML/);
+  assert.match(words, /Refresh/);
+  assert.doesNotMatch(words, /No MCP servers in your tools/);
+});
+
+test('OpenCode with an occupied sign-in port offers retry without the unusable command', () => {
+  const home = makeHome(true, ['opencode-cli']), tool = 'opencode-cli';
+  const server = fact('OAuth');
+  server.copies = { [tool]: server.copies['claude-cli'] };
+  home.mcp.items = [server];
+  state.home = home;
+  const row = signinRows(home)[0], copy = cellKey(row, row.cells[tool]!);
+  state.mcpSignin = { home: home.home, columns: {}, signins: {
+    [signinKey(tool, row.id)]: { row: row.id, tool, copy, at: '2026-12-09T10:02:00Z', end: { portInUse: 19876 } },
+  } };
+  const page = byServer();
+  assert.match(textOf(findById(page, 'connection-act-opencode-cli-oauth')), /Try again/);
+  assert.equal(findById(page, 'connection-copy-opencode-cli-oauth'), undefined);
+});
+
+test('A sign-in on one Library row still offers Stop in another row’s inline panel', async () => {
+  const { inlineConnections } = await import('../src/mcpconnections.ts');
+  const home = makeHome(), tool = 'claude-cli', row = 'tracker@probe-market/issues';
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {}, signins: { [signinKey(tool, row)]: { tool, row, copy: 'run' } } };
+  const other = () => inlineConnections('oauth') as unknown as FakeNode;
+  findById(other(), 'connections-oauth')!.click();
+  const panel = other();
+  assert.ok(findById(panel, 'connection-stop'));
+  assert.match(textOf(panel), /Signing in to issues in Claude Code/);
+  assert.doesNotMatch(textOf(panel), /tracker@probe-market/);
+});
+
+test('Only active destinations appear as exceptions, with no future tools promise for a restricted item', () => {
+  const home = makeHome(), stored = home.mcp.library.oauth;
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  const scope = () => findNode(findById(byServer(), 'server-oauth'), el => el.classList.contains('connection-rule'))!;
+  stored.except = ['codex-cli', 'pi-cli'];
+  assert.equal(textOf(scope()), 'Except Codex');
+  stored.except = ['pi-cli'];
+  assert.equal(textOf(scope()), 'Selected tools');
+  assert.equal(scope().attrs.title, undefined);
+});
+
+test('A session-only local server says Local and never suggests a remote login', () => {
+  const managed: HarnessId[] = ['copilot-cli', 'antigravity-cli'];
+  const home = makeHome(true, managed);
+  home.mcp.items = [localFact('helper', managed)];
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {} };
+  const page = byServer();
+  for (const tool of managed) {
+    const report = textOf(findById(page, `connection-result-${tool}-helper`));
+    assert.match(report, /Local.*Runs on this computer/);
+    assert.doesNotMatch(report, /auth|Check in a session/);
+  }
+});
+
+test('An inline sign-in keeps Stop after the last entry is removed', async () => {
+  const { inlineConnections } = await import('../src/mcpconnections.ts');
+  const home = makeHome(), row = 'oauth', tool = 'codex-cli';
+  home.mcp.items = [{ ...fact('OAuth'), copies: {}, on: false }];
+  state.home = home;
+  state.mcpSignin = { home: home.home, columns: {}, signins: { [signinKey(tool, row)]: { tool, row, copy: 'gone', gone: true } } };
+  const drawInline = () => inlineConnections(row) as unknown as FakeNode;
+  assert.ok(findById(drawInline(), 'connection-stop'));
+  findById(drawInline(), 'connections-oauth')!.click();
+  assert.equal(textOf(findById(drawInline(), 'connection-act-codex-cli-oauth')), 'Stop');
+});

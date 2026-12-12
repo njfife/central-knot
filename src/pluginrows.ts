@@ -20,7 +20,8 @@ type Page = keyof typeof partOfPage;
 /** One item of a plugin, by the plugin it comes with, and what each tool's installed copy of that plugin has of it. */
 export interface PluginRow {
   /**
-   * Unique beside the page's own keys: a folder or file name never holds "/". Not across kinds: a plugin's skill and MCP
+   * Unique beside the page's own keys. A file name never holds "/". A server name may, so pageRows
+   * disambiguates a plugin key that matches a direct server. Not across kinds: a plugin's skill and MCP
    * server of one name share it, so a row is known by its kind and key (itemrow.ts rowId).
    */
   key: string;
@@ -124,6 +125,17 @@ export function pageRows(home: Pick<HomeView, 'pluginItems' | Page>, page: Page)
     row.copies[install.tool] = item;
     row.description ||= itemDesc(item);
     byKey.set(id, row);
+  }
+  // A user can name an MCP server exactly like a plugin row (including the slash). Reserve both namespaces
+  // before the Library, its file marks and Connections use a key to find a target. Keep other row ids stable.
+  if (kind === 'mcp') {
+    const reserved = new Set([...facts.map(fact => fact.key), ...byKey.keys()]);
+    for (const fact of facts) {
+      const collision = byKey.get(fact.key);
+      if (!collision) continue;
+      do { collision.key = `Plugin:${collision.key}`; } while (reserved.has(collision.key));
+      reserved.add(collision.key);
+    }
   }
   // Every tool with the plugin, so a copy without this item (Codex and an agent, another version) says so in its cell.
   for (const row of byKey.values()) for (const install of home.pluginItems ?? []) if (install.plugin === row.plugin && install.marketName === row.marketName) row.installs[install.tool] = install;

@@ -888,6 +888,7 @@ export function cellNow(checks: SigninChecks, tool: HarnessId, row: SigninRow, o
     return { ...words, act: { label: 'Stop' }, heed: true, ...(need === undefined ? {} : { need }) };
   }
   const said = cellSays(tool, row, answerFor(checks, tool, row), checkable, colChecked), cell = row.cells[tool]!;
+  if (cell.ambiguous) return said;
   const run = checkable ? activeRun(checks, tool, row) : undefined;
   if (!run) {
     if ((said.command || (tool === 'copilot-cli' && said.need)) && offers) {

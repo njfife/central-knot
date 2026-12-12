@@ -19829,6 +19829,9 @@ echo '${reply}'
     await a.click('#signin-local-toggle');
     await a.click('#server-local .row-file-btn');
     await see('#file-panel-mcpsignin pre.content', 'local-docs');
+    await a.click('#server-local .row-file-btn');
+    await capture('local');
+    await a.click('#server-local .row-file-btn');
     await a.click('#signin-local-toggle');
     same('Local fold closes its panel and never starts a check', [await a.exists('#file-panel-mcpsignin'), readNow(calls)], [false, '']);
     await a.click('#add-mcp-linear');
@@ -19872,6 +19875,9 @@ echo '${reply}'
     await see(act, 'Stop');
     await a.click(act);
     await see(act, 'Try again');
+    await see(report, 'codex mcp login -- Linear');
+    same('The stopped sign-in keeps its manual fallback in words', await a.text('#connection-copy-codex-cli-linear'), 'Copy command');
+    await capture('retry');
     rmSync(hold);
     await a.click(act);
     await see(report, 'Signed in');
@@ -19905,6 +19911,29 @@ echo '${reply}'
     await a.click('#switch-mcp-linear');
     await see(report, 'Not checked');
     check('Re-enabling restores the endpoint', readNow(codex).includes(endpoint));
+    if (await a.exists('#outcome-dismiss')) await a.click('#outcome-dismiss');
+    await a.click('#signin-compare');
+    await capture('grid');
+    await a.click('#signin-compare');
+    // Two different collisions. One direct name is a plugin row id, the other is its CLI name.
+    const pluginKey = 'tracker@probe-market/issues', cliName = 'plugin:tracker:issues';
+    writeClaudeInstall(home, 'probe-market', 'tracker', '1.0.0', {
+      '.claude-plugin/plugin.json': '{"name":"tracker","version":"1.0.0"}',
+      '.mcp.json': JSON.stringify({ mcpServers: { issues: { type: 'http', url: 'https://plugin.example.test/mcp' } } }),
+    });
+    const settings = JSON.parse(readNow(claude));
+    settings.mcpServers[pluginKey] = { type: 'http', url: 'https://direct.example.test/mcp' };
+    settings.mcpServers[cliName] = { type: 'http', url: 'https://other.example.test/mcp' };
+    writeFileSync(claude, JSON.stringify(settings));
+    await a.click('#header-refresh');
+    await a.run(`(input => { input.value = 'issues'; input.dispatchEvent(new Event('input')); })(document.getElementById('signin-find'))`);
+    await a.settle();
+    same('Both indistinguishable CLI targets show the ambiguity and the literal direct entry keeps its own control',
+      [await a.all('.connection-result strong', 'e.textContent'), await a.exists(byId('add-mcp-' + pluginKey))],
+      [['Ambiguous name', 'Ambiguous name', 'Not checked'], true]);
+    await capture('plugin');
+    await a.click('.connection-server:has(.row-part) .connection-name .row-file-btn');
+    await see('#file-panel-mcpsignin pre.content', 'https://plugin.example.test/mcp');
     same('No page errors in Connections', a.pageErrors, []);
   } finally { await a.quit(); }
 }

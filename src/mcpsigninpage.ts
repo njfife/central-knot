@@ -14,7 +14,7 @@ import { isPluginRow, outcomeBand, pluginTag, rowOf, serverPlacement } from './m
 import { plural, timeOrDay } from './model.ts';
 import { copyButton, noToolsState, notRead } from './pages.ts';
 import { toolList, toolNames } from './words.ts';
-import { actButton, checkColumns, connectionLines, checkScope, signingIn, waitsFor } from './mcpconnections.ts';
+import { actButton, checkColumns, connectionLines, checkScope, hiddenSignin, reloadHelp, signingIn, waitsFor } from './mcpconnections.ts';
 import { pageRows } from './pluginrows.ts';
 import type { HarnessId, HomeView } from './types.ts';
 
@@ -232,14 +232,15 @@ function serverList(home: HomeView, rows: SigninRow[], visible: SigninRow[]) {
     const actual = Object.keys(row.cells).length;
     const unread = plugin ? [] : home.mcp.tools.filter(tool => target.unseen?.[tool]);
     const blocked = plugin ? [] : home.mcp.tools.filter(tool => target.cannot?.[tool] && !row.cells[tool] && !unread.includes(tool));
-    const exceptions = stored?.except.length ? `Except ${toolList(stored.except)}` : '';
+    const excluded = home.mcp.tools.filter(tool => stored?.except.includes(tool));
+    const exceptions = excluded.length ? `Except ${toolList(excluded)}` : stored?.except.length ? 'Selected tools' : '';
     const scope = plugin ? 'Installed plugin' : !stored ? asksWhichCopy(target) ? 'Copies differ' : 'Found'
       : !stored.on ? ['Off', exceptions].filter(Boolean).join(' · ') : exceptions || 'All tools';
     const coverage = actual ? `Configured in ${actual} of ${home.mcp.tools.length}` : unread.length ? '' : 'No configured copies';
     const summary = [coverage, isLocalRow(row) && 'Local', stored?.on && !home.syncOn && 'Automatic sync off',
       unread.length && `Can’t read ${toolList(unread)}`, blocked.length && `Unavailable in ${toolList(blocked)}`].filter(Boolean).join(' · ');
-    const tip = stored && !exceptions ? 'All compatible managed tools, including future tools' : undefined;
-    const render = (panel?: HTMLElement) => h('article.connection-server', { id: `server-${row.id}`, 'data-row': row.id, 'aria-label': row.name },
+    const tip = stored?.on && !exceptions ? 'All compatible managed tools, including future tools' : undefined;
+    const render = (panel?: HTMLElement) => h(`article.connection-server${panel ? '.file-anchored' : ''}`, { id: `server-${row.id}`, 'data-row': row.id, 'aria-label': row.name },
       h('div.connection-head', {},
         placement.control,
         h('h3.connection-name', {}, row.name, mark?.mark),
@@ -273,25 +274,26 @@ export function mcpSigninPage() {
   const visible = query ? [...groups.main, ...(groups.local ?? [])].filter(row => `${row.name} ${row.plugin ?? ''}`.toLowerCase().includes(query))
     : [...groups.main, ...(groups.local && now.localOpen ? groups.local : [])];
   const mark = localMark(), localCard = groups.local ? mark() : null;
-  const openCode = home.snapshots.find(snapshot => snapshot.harness === 'opencode-cli')?.probe.version, line = checkLine(rows, runs, openCode);
+  const openCode = snapshotVersion(home, 'opencode-cli'), line = checkLine(rows, runs, openCode);
   const lineCard = line && checked.some(tool => tool !== 'codex-cli' && tool !== 'antigravity-cli') ? [line, `Connected: ${connectedCard(checked)}`] : line;
   const needed = signinsNeeded(rows, state.mcpSignin, runs, checked), neededServers = rows.filter(row => rowNeedsSignin(state.mcpSignin, row, checked)).length;
   const summary = summaryCheckedAt(state.mcpSignin, checked, needed?.savedAt);
   const checkedLabel = summary ? `${summary.kind === 'all' ? 'Checked' : 'Last checked'} ${timeOrDay(summary.at)}` : undefined;
   const failedBands = tools.flatMap(tool => (state.mcpSignin.failed?.[tool]
     ? [h('div.band.band-danger', { id: `signin-failed-${tool}`, role: 'alert' }, icon('circle-alert', 14), h('span.band-text', {}, `Couldn’t run ${toolNames[tool]}’s check: ${state.mcpSignin.failed[tool]}`))] : []));
-  // A search, removal or Manage change can hide a running sign-in. Keep Stop available even for the last server.
-  const waiting = Object.values(state.mcpSignin.signins ?? {}).find(run => !run.end);
-  const hidden = waiting && (!tools.includes(waiting.tool) || !visible.some(row => row.id === waiting.row));
-  const stop = hidden ? h('div.band', { role: 'status' },
-    h('span.band-text', {}, `Signing in to ${waiting.row} in ${toolNames[waiting.tool]}…`),
-    button({ label: 'Stop', id: 'connection-stop', onclick: () => void window.centralKnot.stopSignin(state.mcpSignin.home) })) : null;
+  const stop = hiddenSignin(home, rows, visible);
   const blocked = whyKindReadOnly(home, 'mcp');
   const reason = blocked ? h('div.band.band-quiet', {}, h('span.band-text', {}, blocked)) : null;
-  const pageBands = band || stop || reason || failedBands.length ? h('div.bands', {}, band, stop, reason, ...failedBands) : null;
+  const unread = home.mcp.unread ?? [];
+  const unreadBand = unread.length ? h('div.band.band-danger', { role: 'alert' },
+    h('span.band-text', {}, `Couldn’t read MCP settings for ${toolList(unread)}. Fix the settings and press Refresh.`,
+      unread.map(tool => home.mcp.unreadReasons?.[tool] ? h('div', {}, home.mcp.unreadReasons[tool]) : null))) : null;
+  const notices = [band, stop, reason, unreadBand, ...failedBands];
+  const pageBands = notices.some(Boolean) ? h('div.bands', {}, notices) : null;
   if (!home.sync.managed.length || !rows.length) {
     placePanel(signinFiles, []);
-    return h('div.page', {}, pageBands, !home.sync.managed.length ? noToolsState('mcpsignin') : emptyState('plug', 'No MCP servers in your tools.', undefined));
+    const empty = blocked || unread.length ? 'Server list incomplete' : 'No MCP servers in your tools.';
+    return h('div.page', {}, pageBands, !home.sync.managed.length ? noToolsState('mcpsignin') : emptyState('plug', empty, undefined));
   }
   const focused = document.activeElement?.id;
   focusShowAll = now.neededOnly && (focused === 'signin-needed-filter' ? !needed : focused === 'signin-needed-mark' && !needed?.stillToCheck);
@@ -308,7 +310,7 @@ export function mcpSigninPage() {
   if (!grid) {
     const servers = serverList(home, rows, visible);
     return h('div.page', {}, pageBands, h('div.scroll.signin-scroll.connections', { id: 'mcpsignin-scroll' },
-      toolbar(), checked.length ? h('p.connection-scope', {}, checkScope(home)) : null,
+      toolbar(), h('div.connection-scope', {}, checkScope(checked), reloadHelp(home, rows)),
       servers.length ? servers.slice(0, groups.main.length) : h('p.tone-muted', {}, 'No matching servers.'),
       groups.local && !query ? h('div.signin-local-head', {},
         fold({ id: 'signin-local-fold', toggleId: 'signin-local-toggle', label: `Local servers (${groups.local.length})`, open: now.localOpen,

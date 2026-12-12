@@ -2393,3 +2393,14 @@ test('A report time belongs to the exact copy and the action whose answer is sho
   assert.equal(reportedAt(checks, tool, row), undefined);
   assert.equal(cellNow(checks, tool, row, true, true).words, 'Not checked');
 });
+
+test('An ambiguous tool name hides any finished sign-in overlay and preserves only a live Stop', () => {
+  const checks: SigninChecks = { home: '/h', columns: {} }, row = server('issues'), tool = 'claude-cli';
+  const run = signinStarted(checks, tool, row);
+  row.cells[tool]!.ambiguous = true;
+  const says = () => cellNow(checks, tool, row, true, true);
+  assert.equal(says().act?.label, 'Stop');
+  run.end = { failed: 'stopped' };
+  assert.equal(says().words, 'Ambiguous name');
+  assert.equal(says().act, undefined);
+});
