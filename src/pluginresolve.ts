@@ -101,12 +101,12 @@ function canonicalProvenance(view: PluginsView | undefined, row: Pick<ItemRow, '
     const linked = listed.filter(linksRow);
     if (linked.length === 1) proven = linked[0]!.source;
     else if (linked.length === 0 && item.source) {
-      const byId = listed.filter(entry => (entry.switches?.[plugin]?.entry as { id?: string } | undefined)?.id === item.source);
+      const byId = listed.filter(entry => (entry.switches?.[plugin]?.recordId ?? (entry.switches?.[plugin]?.entry as { id?: string } | undefined)?.id) === item.source);
       if (byId.length === 1) proven = byId[0]!.source;
     }
   }
   const sole = listed.length === 1 ? listed[0] : undefined;
-  const sw = sole?.switches?.[plugin], entryId = (sw?.entry as { id?: string } | undefined)?.id;
+  const sw = sole?.switches?.[plugin], entryId = sw?.recordId ?? (sw?.entry as { id?: string } | undefined)?.id;
   const fallbackCompatible = !!sole && (!item || (
     allNamed.length <= 1
     && !(sole.items?.[plugin] && !linksRow(sole))

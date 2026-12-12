@@ -52,6 +52,7 @@ import { addLabel, asksWhichCopy, canAdd, copiesDiffer, drawsLibrarySwitch, wait
 import { copilotClearName, libraryPages, type LibraryPage } from './librarypages.ts';
 import { versionList, type VersionText } from './versionlist.ts';
 import { aloneId, aloneTools, itemKey, listed, wantedIn, type ItemKind, type LibraryItem, type Version } from './library.ts';
+import { skillSupplier } from './pluginskill.ts';
 import { fileButton, filePanel, itemFile, keepOpenFile, namesMarked, setFile, settleFileBox, type CatalogTarget, type FileMark, type FilePlace, type OpenFile, type PagePlace } from './filepanel.ts';
 import { keptBack } from './clickplan.ts';
 import { addedUndo, entriesNow } from './historyactions.ts';
@@ -886,7 +887,8 @@ function pluginDetails(t: Table, row: PluginRow, placement: 'row' | 'dock' = 'ro
     h('div.details-head', {},
       row.kind === 'mcp' && row.description ? h('dl.details-definition', {}, h('dt', {}, 'Type'), h('dd', {}, type === 'Command' ? 'Command (stdio)' : type), h('dt', {}, type === 'Command' ? 'Command' : 'URL'), h('dd.mono', {}, rest.join(' · ')))
         : row.description ? h('p.details-description.details-description-whole', {}, row.description) : null,
-      excerptLine(t, row)),
+      excerptLine(t, row),
+      skillSupplier(t, row, elId('supplier', row))),
     h('div.details-tools-section', {},
       tools.length ? toolsHead(elId('shared', row), card, kind, hasItemsOnly) : null,
       h('div.details-tools.details-tools-plugin', {}, lines.map(({ tool, line }) => {
@@ -4873,6 +4875,7 @@ function details(t: Table, skill: ItemRow, placement: Placement = 'row', filesWh
       // Its description whole: the closed row cuts it.
       skill.description ? h('p.details-description.details-description-whole', {}, skill.description) : null,
       excerptLine(t, skill),
+      skillSupplier(t, skill, elId('supplier', skill), item),
       rowPlugins(skill).map(({ plugin: other, marketName, installs }) => pluginStrip(other, marketName, installs, elId('strip', skill, other)))),
     h('div.details-tools-section', {},
       // What every tool shares of it, any tool-own settings without a state card, and any plugin/Claude Code guidance.

@@ -1,13 +1,13 @@
 // Plugin updates that arrive by themselves, on the page (pluginupdates.ts does the work): the note on the Plugins page of
-// what was updated and what couldn't be, what the Settings row says of the last check, and Check now.
+// what was updated and what couldn't be, what the Settings row says of the last check, and the read-only check.
 import { announce, rerender, showPage, state as app } from './app.ts';
 import { closeButton, h, icon, type Child } from './dom.ts';
 import { dayAndTime, plural } from './model.ts';
-import { browse, loadPlugins, market } from './pluginstate.ts';
+import { browse, loadPlugins, market, showComparison } from './pluginstate.ts';
 import type { PluginUpdateLine, PluginUpdatesView } from './types.ts';
 import { andList, pageNames } from './words.ts';
 
-/** Automatic plugin updates as main last told them (undefined until read); `asked`: a Check now is under way; `all`: the note shows every line. */
+/** Automatic plugin updates as main last told them (undefined until read); `asked`: a comparison is under way; `all`: the note shows every line. */
 export const pluginUpdates = { view: undefined as PluginUpdatesView | undefined, asked: false, all: { updated: false, failed: false } };
 
 /** The note shows this many lines of each kind until "Show all". */
@@ -20,9 +20,18 @@ const at = (time: number) => dayAndTime(new Date(time).toISOString());
  * marketplaces it couldn't read, or why it did nothing. `note`: the Plugins page has more to read about it.
  */
 export function checkedWords(view: PluginUpdatesView | undefined): { text: string; tone: 'info' | 'attention' | 'progress'; note?: boolean } | undefined {
-  if (!view?.on) return undefined;
+  if (!view) return undefined;
   if (view.checking) return { text: 'Checking your marketplaces…', tone: 'progress' };
   const checked = view.checked;
+  if (checked?.trigger === 'compare') {
+    const pause = view.on && view.paused ? 'Paused: Automatic sync is off. ' : '';
+    const count = checked.available ? plural(checked.available, 'plugin update') + ' available.' : 'No confirmed updates.';
+    const wait = checked.waiting ? ' ' + plural(checked.waiting, 'new tool placement') + ' waiting.' : '';
+    const unread = checked.unread.length ? ' Couldn’t read ' + andList(checked.unread) + '.' : '';
+    const text = pause + 'Checked ' + at(checked.at) + '. ' + (checked.stopped ?? count + wait + unread) + ' Nothing changed.';
+    return { text, tone: checked.stopped || unread ? 'attention' : 'info', note: !!(checked.available || unread || checked.waiting) };
+  }
+  if (!view.on) return undefined;
   // Off means Central Knot writes nothing to the tools in the background; a check the person asks for still runs.
   if (view.paused) return { text: `Paused: Automatic sync is off.${checked ? ` Last checked ${at(checked.at)}.` : ''}`, tone: 'attention', note: !!(view.updated.length || view.failed.length) };
   if (!checked) return { text: 'Not checked yet in this home.', tone: 'info' };
@@ -49,7 +58,7 @@ function take(view: PluginUpdatesView, news?: 'updated' | 'failed') {
     // The list is read again either way: after a failure it shows the marketplace's newer version beside the note.
     if (market.view && !app.busy) void loadPlugins();
   }
-  if (app.page === 'plugins' || app.page === 'settings') rerender();
+  if (app.page === 'plugins' || app.page === 'settings' || (app.page === 'library' && market.view)) rerender();
 }
 
 /** Main tells the page when a check begins and ends; the page asks once when it opens, and again with each home. */
@@ -59,23 +68,27 @@ export function followPluginUpdates() {
 }
 export const loadPluginUpdates = () => window.centralKnot.pluginUpdates().then(view => take(view), () => undefined);
 
-/** Check now (Settings): checks the marketplaces and updates what is behind, then says what it came to. */
-export async function checkPluginsNow() {
+/** Compare without applying. Show the exact read used for the answer, even on a skill or with automation off. */
+export async function checkPluginsNow(id = 'check-plugin-updates') {
   if (pluginUpdates.asked) return;
+  const home = app.home?.home;
   pluginUpdates.asked = true;
   rerender();
   announce('Checking your marketplaces…', true);
   try {
-    take(await window.centralKnot.checkPluginUpdates());
+    const { compared, ...answer } = await window.centralKnot.checkPluginUpdates();
+    if (home !== app.home?.home || (compared && compared.home !== home)) return;
+    if (compared) showComparison(compared);
+    take(answer);
     const view = pluginUpdates.view;
     // While paused the Settings row keeps its Paused line, so announce what the check found visibly too.
-    announce(checkedWords(view ? { ...view, paused: false } : undefined)?.text ?? '', !view?.paused);
+    announce(checkedWords(view ? { ...view, paused: false } : undefined)?.text ?? '', app.page === 'settings' && !view?.paused);
   } catch { announce('Couldn’t check your marketplaces. Try again; the log file says why.'); }
   finally {
     pluginUpdates.asked = false;
     rerender();
     // The button was disabled under the focus; it takes it back unless the person has moved on.
-    if (document.activeElement === document.body) document.getElementById('check-plugin-updates')?.focus();
+    if (document.activeElement === document.body) document.getElementById(id)?.focus();
   }
 }
 
@@ -111,7 +124,7 @@ export function pluginUpdateNotes(): (HTMLElement | null)[] {
   const view = pluginUpdates.view;
   if (!view) return [];
   // Said once, until a note is first closed: this is new, and where it is turned off.
-  const isNew = view.first ? h('span.plugin-auto-new', { id: 'plugin-updates-new' }, 'Plugins now update by themselves. ',
+  const isNew = view.first && view.on && !view.paused ? h('span.plugin-auto-new', { id: 'plugin-updates-new' }, 'Plugins now update by themselves. ',
     h('button.text-action', { type: 'button', id: 'plugin-updates-settings', onclick: () => showPage('settings') }, 'Settings'), ' turns that off.') : undefined;
   return [
     noteBand('updated', view.updated, 'Updated automatically.', isNew),

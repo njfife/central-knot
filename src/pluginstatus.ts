@@ -8,7 +8,7 @@ import { SAFE_NAME, compareVersions, isCommitHash, record } from './values.ts';
 import { andList, orList, toolNames as names } from './words.ts';
 import { holds, takesPlugins } from './presence.ts';
 import type { Owed, PluginEntry, ToolNow } from './pluginrecord.ts';
-import { wantedIn } from './library.ts';
+import { aloneTools, wantedIn } from './library.ts';
 
 /**
  * How many plugins a tool has installed, the one count the Overview's tools table and a tool's Plugins tab on Harnesses
@@ -481,7 +481,22 @@ export function outdated(entry: MarketplaceView, plugin: string, tool: HarnessId
  * OpenCode and Antigravity come up to date apart (pluginlibrary.ts itemsView `ready`).
  */
 export function updateTools(view: PluginsView, entry: MarketplaceView, plugin: string, offered: string | undefined, detail?: PluginDetail | null): HarnessId[] {
-  return view.tools.filter(tool => outdated(entry, plugin, tool, offered, detail) && !cantUninstall(view, entry, plugin, tool));
+  const recorded = entry.switches?.[plugin]?.entry;
+  return !view.canWrite || entry.problem || entry.stale ? [] : view.tools.filter(tool =>
+    (!recorded || wantedIn(recorded, tool)) && outdated(entry, plugin, tool, offered, detail) && !cantUninstall(view, entry, plugin, tool));
+}
+
+/** A single Library read reaches every linked placement. Report all its recipients, including native
+ * tools with individual items, on both automatic and manual runs. A stored-only change needs one
+ * host for the Library pass even when nothing can be written to that tool. */
+export function updateItemTools(view: PluginsView, entry: MarketplaceView, plugin: string, automatic = false): HarnessId[] {
+  const items = entry.items?.[plugin], record = entry.switches?.[plugin]?.entry;
+  if (!view.canWrite || entry.problem || entry.stale || !items || !(automatic ? items.due : items.ready)) return [];
+  const alone = aloneTools(record?.alone);
+  const eligible = view.tools.filter(tool => takesPlugins(tool) ? alone.includes(tool) : !record || wantedIn(record, tool));
+  const recipients = eligible.filter(tool => alone.includes(tool) || itemsIn(entry, plugin, tool)
+    || (!record?.selective?.includes(tool) && items.lines?.some(line => line.canCreate && holds(tool, line.kind))));
+  return recipients.length ? recipients : eligible.slice(0, 1);
 }
 
 // ---------- A whole plugin's one switch, as the pages say it (the answer is pluginrecord.ts owedTo's, in the view) ----------
@@ -612,6 +627,9 @@ export const switchPartial = (view: PluginsView, entry: MarketplaceView, plugin:
  * plugin of instructions alone).
  */
 export const letInTargets = (view: PluginsView, entry: MarketplaceView, plugin: string, onlyIns: boolean) => (onlyIns ? [] : offHere(view, entry, plugin).filter(tool => {
+  // A bulk enable is never a request to widen an explicit Only in choice.
+  const record = entry.switches?.[plugin]?.entry;
+  if (record?.fixed && record.except.includes(tool)) return false;
   const box = boxOf(view, entry, plugin, tool, toolMark(view, entry, plugin, tool, entry.switches?.[plugin]?.tools[tool]));
   return !box.ticked && !box.held && !box.off;
 }));

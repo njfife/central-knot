@@ -805,7 +805,7 @@ const editedHere = (item: LibraryItem, base: string | undefined, copies: Copies)
  * what the plugin last gave (`seen`), was made current again (Origin `made-current`), and an earlier entry of that content came
  * from `link`. The one place it is decided.
  */
-const takenBack = (item: LibraryItem, link: string | undefined) => item.hash !== item.seen
+export const takenBack = (item: LibraryItem, link: string | undefined) => item.hash !== item.seen
   && item.versions[currentIndex(item)]?.from.how === 'made-current'
   && item.versions.some(version => version.hash === item.hash && version.from.how === 'source' && version.from.link === link);
 

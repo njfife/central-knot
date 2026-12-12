@@ -1,3 +1,4 @@
+// The renderer calls compare() for a read-only comparison. check() applies the automatic queue.
 // Plugin updates that arrive by themselves (PLG-09). Every few hours, with or without a window, Central Knot reads the
 // marketplaces again and runs what Update all would choose on the Plugins page, through each tool's own command: the same
 // route as the button, so a plugin turned off stays off, one a tool no longer has is not put back, and one its marketplace
@@ -9,7 +10,7 @@
 // main.ts gives them the app's parts (AutoUpdateHost).
 import { resultLines, runPlan, staleMarketplaceNotes, succeeded, type PlanApi, type PluginDone, type PluginOp } from './pluginplan.ts';
 import type { WaitedBefore } from './pluginrecord.ts';
-import type { HarnessId, PluginUpdateLine, PluginUpdatesView } from './types.ts';
+import type { HarnessId, PluginUpdateLine, PluginUpdatesView, PluginsView } from './types.ts';
 import { toolNames as names } from './words.ts';
 
 /** How often the marketplaces are checked: the app's own update rhythm. A plugin release is never urgent, and each check fetches every Git marketplace again. */
@@ -50,11 +51,11 @@ export interface UpdatesRecord {
 }
 
 /**
- * What a check found to do (marketplaces.pendingUpdates). `unread`: the marketplaces that couldn't be read, by name, and
+ * What a check found to do (marketplaces.pendingUpdates). Only compare() receives the fresh PluginsView as compared. `unread`: the marketplaces that couldn't be read, by name, and
  * `unreadSources`, as added. `newTools`: the tools new here whose owed installs are all among `ops`; each goes on the plugins
  * record's `tools` once every one of its installs is in.
  */
-export interface Pending { stopped?: string; ops: DueUpdate[]; unread: string[]; unreadSources: string[]; offline?: true; newTools?: HarnessId[] }
+export interface Pending { compared?: PluginsView; stopped?: string; ops: DueUpdate[]; unread: string[]; unreadSources: string[]; offline?: true; newTools?: HarnessId[] }
 
 /** What the automatic updates need from the app around them. */
 export interface AutoUpdateHost {
@@ -62,10 +63,10 @@ export interface AutoUpdateHost {
   home(): string | undefined;
   /** Whether the switch in Settings is on. */
   on(): boolean;
-  /** Automatic sync is off: Central Knot then writes nothing to the tools in the background, plugin updates included. A check the person asks for still runs. */
+  /** Automatic sync is off: Central Knot then writes nothing to the tools in the background, plugin updates included. The manual comparison still runs. */
   paused(): boolean;
   /** What is due now: reads every marketplace again; `stopped` when nothing may be changed in this home. */
-  pending(home: string): Promise<Pending>;
+  pending(home: string, compareOnly?: boolean): Promise<Pending>;
   /** The calls an update makes, as the Plugins page makes them (an update without the reinstall route: see plugins.update; a plugin's items read again), and the install a tool new here is owed. */
   api: Required<Pick<PlanApi, 'update' | 'install' | 'items'>>;
   /** These tools are no longer new here: on the plugins record's `tools` from now on (marketplaces.ts noteJoined). */
@@ -93,8 +94,24 @@ export function autoUpdates(host: AutoUpdateHost) {
   /** Each home's record, read from the file once. A note, its failures and the time of the last check are about one home's tools. */
   let records: Map<string, UpdatesRecord> | undefined;
   let running: Promise<PluginUpdatesView> | undefined;
-  /** The check under way was asked for (Check now): it tries every failed update. */
+  /** Forced retry of the apply queue (check(true), retained for programmatic callers). The UI only calls compare(). */
   let runningAsked = false;
+  // Comparisons are deliberately outside the schedule and its retry record. No background operation is
+  // dispatched or settled, even if new tools or previously failed updates appear in the comparison.
+  let comparison: { home: string; checked: PluginUpdatesView['checked'] } | undefined;
+
+  async function compare(): Promise<PluginUpdatesView & { compared?: PluginsView }> {
+    const home = host.home();
+    if (!home) return shown();
+    await recordFor(home);
+    const pending = await host.pending(home, true);
+    if (host.home() !== home) return shown();
+    const { ops, unread, compared, stopped } = pending;
+    const available = new Set(ops.filter(op => !op.newHere).map(op => op.source + '\0' + op.plugin)).size;
+    comparison = { home, checked: { trigger: 'compare', at: host.now(), updated: 0, failed: 0, available,
+      waiting: ops.filter(op => op.newHere).length, unread, ...(stopped ? { stopped } : {}) } };
+    return { ...shown(), compared };
+  }
 
   async function recordFor(home: string): Promise<UpdatesRecord> {
     records ??= new Map(((await host.load().catch(() => undefined)) ?? []).filter(saved => typeof saved?.home === 'string').map(saved => [saved.home, saved]));
@@ -104,7 +121,7 @@ export function autoUpdates(host: AutoUpdateHost) {
 
   const shown = (): PluginUpdatesView => {
     const mine = records?.get(host.home() ?? ''), open = (mine?.failures ?? []).filter(failure => !failure.closed), failedAdvice = staleMarketplaceNotes(open);
-    return { on: host.on(), paused: host.paused(), checking: !!running, checked: mine?.checked, updated: mine?.updated ?? [],
+    return { on: host.on(), paused: host.paused(), checking: !!running, checked: comparison && comparison.home === host.home() ? comparison.checked : mine?.checked, updated: mine?.updated ?? [],
       failed: open.map(({ at, source, plugin, text, manual }) => ({ at, source, plugin, text, ...(manual ? {} : { again: true as const }) })), ...(failedAdvice.length ? { failedAdvice } : {}), first: !mine?.told };
   };
 
@@ -159,6 +176,7 @@ export function autoUpdates(host: AutoUpdateHost) {
     }
     // The home was switched while the marketplaces were read: what is due was worked out for the other one.
     if (host.home() !== home) return;
+    if (comparison?.home === home) comparison = undefined;
     if (due.stopped) {
       host.log(`plugin updates: not checked: ${due.stopped}`);
       mine.checked = { at, updated: 0, failed: open(mine), unread: [], stopped: due.stopped };
@@ -244,6 +262,7 @@ export function autoUpdates(host: AutoUpdateHost) {
     const home = host.home();
     if (!home) return;
     const mine = await recordFor(home);
+    if (comparison?.home === home) { comparison = undefined; host.changed(shown()); }
     const left = mine.failures.filter(failure => !(failure.source === source && failure.plugin === plugin && tools.includes(failure.tool)));
     if (left.length === mine.failures.length) return;
     mine.failures = left;
@@ -285,5 +304,5 @@ export function autoUpdates(host: AutoUpdateHost) {
     return (Array.isArray(waiting) ? waiting : []).filter((wait): wait is WaitedBefore => typeof wait?.tool === 'string' && typeof wait.source === 'string' && typeof wait.plugin === 'string');
   }
 
-  return { view, check, tick, close, settled, underWay, toolJoined, waitedBefore };
+  return { view, compare, check, tick, close, settled, underWay, toolJoined, waitedBefore };
 }

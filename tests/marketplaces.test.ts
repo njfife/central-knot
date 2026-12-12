@@ -3335,3 +3335,53 @@ test('W23-R1 #6: Recorded version longer than 200 chars is omitted at issuance s
     assert.equal(undone.done[0]?.report.outcome, 'installed', 'plugin reinstalled cleanly on Undo');
   } finally { await b6.cleanup(); }
 });
+
+test('Only in sets one fixed subset before the first write, survives Off and updates, Sync to all includes later tools', async () => {
+  const tools: HarnessId[] = ['claude-cli', 'pi-cli', 'opencode-cli'];
+  const box = await switchHome({ tools });
+  try {
+    for (const folder of ['.pi/agent', '.config/opencode']) await mkdir(join(box.home, folder), { recursive: true });
+    const at = fivePlaces(box), scope = (only: HarnessId[] | 'all') => box.markets.turn(box.root, 'pdf', 'on', undefined, box.home, undefined, undefined, only);
+    await scope(['pi-cli']);
+    assert.deepEqual([await at.pi(), await at.opencode(), at.claude()], [true, false, []]);
+    assert.deepEqual((await box.record()).plugins.map(row => row.plugin), ['pdf']);
+    await box.markets.turn(box.root, 'pdf', 'off', undefined, box.home);
+    assert.equal(await at.pi(), false);
+    await box.markets.turn(box.root, 'pdf', 'on', undefined, box.home);
+    await put(join(box.root, 'plugins/pdf/skills/pdf/SKILL.md'), '---\nname: pdf\ndescription: revised\n---\nNew version');
+    const update = await box.markets.items(box.root, 'team', 'pdf', ['pi-cli'], box.home);
+    assert.equal(update.trigger, 'automatic');
+    assert.ok(update.reports[0]?.itemChanges?.some(change => change.item === 'pdf' && change.outcome === 'written' && change.kind === 'skill'));
+    assert.match(await readFile(box.piSkill('pdf'), 'utf8'), /New version/);
+    assert.deepEqual([await at.opencode(), at.claude()], [false, []]);
+    tools.push('codex-cli');
+    assert.equal((await box.switchOf('pdf')).tools['codex-cli']!.wanted, false);
+    await scope('all');
+    assert.deepEqual([await at.pi(), await at.opencode(), at.claude(), (await at.entry()).except], [true, true, ['install pdf claude-cli'], []]);
+    const narrow = await scope(['opencode-cli']);
+    const late = await box.markets.installJoined(box.root, 'team', 'pdf', ['codex-cli'], box.home);
+    assert.match(late.stopped!, /destinations changed/);
+    assert.equal((await box.markets.update(box.root, 'team', 'pdf', ['claude-cli'], box.home)).reports[0]!.outcome, 'held');
+    assert.deepEqual([await at.pi(), await at.opencode(), at.claude().at(-1)], [false, true, 'whole pdf@team claude-cli false']);
+    await box.markets.undoTurn(box.root, 'pdf', narrow.before!, narrow.back!, box.home);
+    assert.deepEqual([await at.pi(), await at.opencode(), at.claude().at(-1), (await at.entry()).except], [true, true, 'whole pdf@team claude-cli true', []]);
+  } finally { await box.cleanup(); }
+});
+
+test('Comparing before first use reads changed files at the same version without creating a plugins record or discovering new tools', async () => {
+  const box = await setup({ pi: true });
+  try {
+    const root = join(box.base, 'market');
+    await versioned(root, 'team', { pdf: { version: '1.0.0', text: 'new words' }, extra: { version: '2.0.0' } });
+    await put(join(box.base, 'data/marketplaces.json'), JSON.stringify([root]));
+    await claudeHas(box.home, 'team', { pdf: { version: '1.0.0', text: 'old words' } });
+    const original = box.host.read;
+    box.host.read = (id, local) => { assert.equal(local, true); return original(id, local); };
+    const before = await treeBytes(box.home);
+    const result = await box.markets.pendingUpdates(box.home, true);
+    assert.deepEqual(result.ops.map(op => [op.plugin, op.tool, op.offered]), [['pdf', 'claude-cli', '1.0.0']]);
+    assert.equal(result.compared?.marketplaces[0]?.source, root);
+    assert.deepEqual(box.calls, []);
+    assert.deepEqual(await treeBytes(box.home), before);
+  } finally { await box.cleanup(); }
+});

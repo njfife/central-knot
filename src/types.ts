@@ -203,8 +203,8 @@ export interface DesktopApi {
   setPluginUpdates(on: boolean): Promise<AppPreferences>;
   /** Automatic plugin updates: the last check, and the note of what was updated and what couldn't be. */
   pluginUpdates(): Promise<PluginUpdatesView>;
-  /** Checks the marketplaces now and updates what is behind, failed updates included; answers once it is done. */
-  checkPluginUpdates(): Promise<PluginUpdatesView>;
+  /** Compares the current home with fresh listings. No install, update, sync pass or change to the automatic schedule. */
+  checkPluginUpdates(): Promise<PluginUpdatesView & { compared?: PluginsView }>;
   /** Closes one half of the note of what automatic updates did: what was updated, or what couldn't be. */
   closePluginUpdates(what: 'updated' | 'failed'): Promise<PluginUpdatesView>;
   /** Automatic plugin updates changed (a check began or ended). `news`: it updated something, or else an update failed. */
@@ -321,7 +321,7 @@ export interface DesktopApi {
    * owes (marketplaces.ts turn). `only`: with one tool's `let-in` in Pi, OpenCode or Antigravity, that one item put in (Put only <item> here);
    * with `'take-apart'`, the skill to turn off alone, paired with `confirm` (confirmed material consequences checked before uninstall).
    */
-  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm): Promise<PluginTurnResult>;
+  turnPlugin(source: string, plugin: string, what: PluginTurn, tool: HarnessId | undefined, home: string, only?: Pick<YourName, 'kind' | 'key'>, confirm?: TakeApartConfirm, scope?: PluginScope): Promise<PluginTurnResult>;
   /** The Undo of a turn: its record put back, then `back` run (marketplaces.ts undoTurn). */
   undoPluginTurn(source: string, plugin: string, before: PluginEntry | null, back: PluginOp[], home: string): Promise<{ stopped?: string; done: PluginDone[] }>;
   /** Use the plugin's: one name he has, the plugin's taken over his in one tool (marketplaces.ts take); its Undo is a turn's (undoPluginTurn). */
@@ -381,7 +381,14 @@ export interface DesktopApi {
   hookForget(home: string, ref: HookSourceRef): Promise<void>;
 }
 
-export interface PluginActionResult { stopped?: string; reports: ActionReport[] }
+/** A deliberate placement for one plugin. A named subset excludes even tools not yet managed. */
+export type PluginScope = 'all' | HarnessId[];
+export interface PluginActionResult {
+  /** Set by the update route. Both routes report the source, plugin and tools through the original request. */
+  trigger?: 'automatic' | 'manual';
+  stopped?: string;
+  reports: ActionReport[];
+}
 /**
  * What a click on a whole plugin asks (DesktopApi.turnPlugin): its switch On or Off, Add, one tool's box on its page unticked
  * (`keep-out`: turned off there, kept installed where the tool can, and kept out) or ticked (`let-in`: let in, and turned on or
@@ -925,6 +932,10 @@ export interface NativeRun { tool: HarnessId; command: string; ok: boolean; outp
 export interface ActionReport { tool: HarnessId; outcome: 'installed' | 'uninstalled' | 'updated' | 'skill-off' | 'skill-on' | 'part-off' | 'part-on' | 'plugin-off' | 'plugin-on' | 'held' | 'failed' | 'not-known'; message: string; runs: NativeRun[]; /** This action changed what the tool has (Undo reverses only these). */ changed?: boolean;
   /** An install: loaded live from its marketplace folder (plugins.ts install). */ live?: true;
   /** An install or update: the version the tool records now. */ version?: string;
+  /** Update facts for Recent events, including partial failures. Unreported versions remain unknown. */
+  previousVersion?: string;
+  offeredVersion?: string;
+  itemChanges?: (DestinationResult & { kind: ItemKind; history?: string })[];
   /** An update of a copy that differed at the same version: done by the tool's own update, or by uninstalling and installing again. */ byContent?: 'update' | 'reinstall';
   /** A failed update with nobody watching: the tool's own update kept its copy, and only a reinstall (never made unasked) would change that. */ kept?: true;
   /** A failed install: the tool's own separate readable copy of this already-added marketplace doesn't list this plugin (plugins.ts install). */ staleMarketplace?: true;
@@ -1030,7 +1041,7 @@ export interface MarketplaceView {
  * and no longer linked (`removed`), one of its own he deleted (`deleted`), one not brought in, with why (`not-brought`), or one he
  * has of the same content, his as it is (`alike`).
  */
-export interface PluginItemLine { kind: ItemKind; key: string; name: string; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
+export interface PluginItemLine { kind: ItemKind; key: string; name: string; restored?: true; localEdit?: true; state: 'linked' | 'update' | 'going' | 'new' | 'removed' | 'deleted' | 'not-brought' | 'alike'; on?: boolean; except?: HarnessId[]; why?: string; stagedByPutOnly?: true; canCreate?: true }
 /**
  * A plugin's items as its page shows them: its lines; of its `of` items (those linked to it and the names he has), how many are
  * there in each tool with no installer, as the page's look reads them, his of the same content counting (`on`); whether Update has
@@ -1545,7 +1556,8 @@ export interface PluginUpdateLine { at: number; source: string; plugin: string; 
  */
 export interface PluginUpdatesView {
   on: boolean; paused: boolean; checking: boolean;
-  checked?: { at: number; updated: number; failed: number; unread: string[]; offline?: true; stopped?: string; partway?: true };
+  checked?: { at: number; /** Manual comparisons count distinct plugins and pending new-tool placements separately. */
+    trigger?: 'compare'; available?: number; waiting?: number; updated: number; failed: number; unread: string[]; offline?: true; stopped?: string; partway?: true };
   updated: PluginUpdateLine[]; failed: PluginUpdateLine[]; failedAdvice?: string[]; first: boolean;
 }
 /** Why this copy can't update itself (see updates.ts for each one's words). */

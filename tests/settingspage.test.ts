@@ -197,7 +197,7 @@ test('Update plugins automatically card says its schedule only while true, notes
   // Automatic sync off: when on, the page shows the short paused line and the card notes Check now; when off, the card says it waits while Automatic sync is off.
   pluginUpdates.view = { on: true, paused: true, checking: false, updated: [], failed: [], first: true };
   assert.equal(await setPrefs({ pluginUpdates: true, tray: true }),
-    'Check now still updates what is behind. A plugin you turned off stays off.');
+    'Check for updates compares versions and files. Apply updates separately. A plugin you turned off stays off.');
   assert.equal(await setPrefs({ pluginUpdates: false, tray: true }),
     'When on, checks every four hours (soon after opening when one is due), window closed too. It waits while Automatic sync is off. A plugin you turned off stays off.');
   assert.equal(await setPrefs({ pluginUpdates: false, tray: false }),
@@ -205,7 +205,7 @@ test('Update plugins automatically card says its schedule only while true, notes
   pluginUpdates.view = undefined;
   state.home = makeHome({ syncOn: false });
   assert.equal(await setPrefs({ pluginUpdates: true, tray: true }),
-    'Check now still updates what is behind. A plugin you turned off stays off.');
+    'Check for updates compares versions and files. Apply updates separately. A plugin you turned off stays off.');
 
   state.home = makeHome();
   settings = { ...settings, pluginUpdates: true, tray: true };
@@ -284,7 +284,7 @@ test('Add found items automatically omits the redundant subtitle in writable mod
   assert.equal(textOf(findById(rendered, 'setting-sync-everything-info-card')),
     'What turns up in a tool is turned on in every tool Central Knot manages that can take it; items whose copies differ wait for your choice. '
     + 'Automatic sync in the status bar keeps what’s already in Central Knot in step. When Automatic sync is off, Sync once takes new items in.');
-  assert.equal(textOf(findById(rendered, 'setting-plugin-updates-hint')), 'Updates can’t be undone.');
+  assert.equal(textOf(findById(rendered, 'setting-plugin-updates-hint')), 'Whole-plugin updates can’t be undone.');
 
   // Plural ready count while off.
   state.home = makeHome({

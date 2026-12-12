@@ -7834,7 +7834,7 @@ async function practiceFlow() {
   const pressTab = async (shift = false) => { for (const type of ['rawKeyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: shift ? 8 : 0 }); await wait(60); };
   const pressEsc = async () => { for (const type of ['keyDown', 'keyUp']) await a.send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }); await wait(60); };
   const moveTo = async at => a.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-  same('Settings has named info marks for all five explained rows, drops removed filler, keeps Updates can’t be undone., and every aria-describedby points at a drawn element', await a.run(`(() => {
+  same('Settings has named info marks for all five explained rows, drops removed filler, keeps Whole-plugin updates can’t be undone., and every aria-describedby points at a drawn element', await a.run(`(() => {
     const read = (id, full = false) => { const m = document.querySelector('#' + id), c = document.querySelector('#' + id + '-card'); return [m?.tagName, m?.getAttribute('aria-label'), m?.hasAttribute('title'), m?.getAttribute('aria-describedby'), c?.getAttribute('role'), c?.getAttribute('popover'), full ? c?.textContent : Boolean(c?.textContent?.trim())]; };
     const text = document.querySelector('#settings-scroll')?.textContent ?? '';
     const gone = ['System follows your computer’s light or dark setting.', 'Changes and deleted items stay in History, ready to restore, for this long.', 'checks GitHub for a newer release', 'A new release shows at the bottom of the sidebar.', 'For this home: a skill, MCP server or agent', 'Central Knot checks your marketplaces every four hours', 'Central Knot keeps the names, descriptions and first lines', 'Nothing is installed or run.'];
@@ -7850,7 +7850,7 @@ async function practiceFlow() {
     ['BUTTON', 'About Update plugins automatically', false, 'setting-plugin-updates-info-card', 'tooltip', 'manual', true],
     ['BUTTON', 'About Read plugin items for Find', false, 'setting-plugin-text-info-card', 'tooltip', 'manual', true],
     ['BUTTON', 'About Log', false, 'setting-log-info-card', 'tooltip', 'manual', logCardText],
-    false, false, false, null, 'Updates can’t be undone.', 'setting-log-info-card', 'setting-log-info-card', [], [],
+    false, false, false, null, 'Whole-plugin updates can’t be undone.', 'setting-log-info-card', 'setting-log-info-card', [], [],
   ]);
   for (const [id, pattern, label] of [['setting-sync-everything-info', /every tool Central Knot manages/, 'Add found items automatically card'], ['setting-plugin-updates-info', /every four hours/, 'Update plugins automatically card'], ['setting-plugin-text-info', /names, descriptions and first lines/, 'Read plugin items for Find card']]) {
     await a.run(`document.getElementById(${JSON.stringify(id)}).scrollIntoView({ block: 'center' })`);
@@ -7864,7 +7864,7 @@ async function practiceFlow() {
       await a.run(`document.getElementById('setting-plugin-updates-info').scrollIntoView({ block: 'center' })`);
       await a.click('#setting-plugin-updates-info');
       const clear = await a.run(`(() => { const h = document.getElementById('setting-plugin-updates-hint').getBoundingClientRect(), c = document.getElementById('setting-plugin-updates-info-card').getBoundingClientRect(), s = document.getElementById('status').getBoundingClientRect(); return (c.top >= h.bottom + 3 || c.bottom <= h.top - 3) && c.bottom <= s.top + 1; })()`);
-      same(`at ${width}×${height} with sidebar open, plugin updates card clears Updates can’t be undone. and the status bar, with nothing cut off`, [clear, await a.run(CUT_OFF)], [true, []]);
+      same(`at ${width}×${height} with sidebar open, plugin updates card clears Whole-plugin updates can’t be undone. and the status bar, with nothing cut off`, [clear, await a.run(CUT_OFF)], [true, []]);
       await pressEsc();
     });
   }
@@ -8587,7 +8587,7 @@ async function listDiffersFlow() {
   const known = Date.now() - started;
   await a.settle();
   same('after a fresh launch, with no plugin page opened, the list says which copies differ and offers Update', [await a.text(row('issue-tracker')), await a.text(row('document-tools')), await a.exists(row('release-helper')),
-    await a.text('#pupdate-0-issue-tracker'), await a.run(`document.querySelector('#pcell-0-issue-tracker-claude-cli')?.dataset.state`), /2 plugins have an update/.test(await a.text('#plugins-scroll') ?? ''), await a.exists('#plugin-back')],
+    await a.text('#pupdate-0-issue-tracker'), await a.run(`document.querySelector('#pcell-0-issue-tracker-claude-cli')?.dataset.state`), await a.text('#market-update-all-0') === 'Review all 2 updates', await a.exists('#plugin-back')],
   ['Claude Code differs from the marketplace’s copy', 'Claude Code differs from the marketplace’s copy', false, 'Update in Claude Code', 'outdated', true, false]);
   same('outdated cell renders check glyph while inline Update carries decorative refresh-cw SVG', await a.run(`(() => {
     const cell = document.getElementById('pcell-0-issue-tracker-claude-cli'), upd = document.getElementById('pupdate-0-issue-tracker');
@@ -8614,9 +8614,12 @@ async function listDiffersFlow() {
     await b.run(`(document.querySelector('#nav-plugins').click(), true)`);
     for (let tries = 0; tries < 200 && !(await b.exists(row('issue-tracker')) && await b.exists(row('document-tools')) && (!appUpdates || await look() === 'available')); tries++) await wait(100);
     same('Update all says before the click what it runs, the copies it replaces, and that it can’t be undone', await b.run(`document.querySelector('#market-update-all-0').title`),
-      'Updates document-tools in Claude Code and issue-tracker in Claude Code. It replaces the copies that differ from the marketplace’s: document-tools and issue-tracker. Runs now. An update can’t be undone.');
+      'Updates document-tools in Claude Code and issue-tracker in Claude Code. It replaces the copies that differ from the marketplace’s: document-tools and issue-tracker. Review before applying. An update can’t be undone.');
     // The release downloads in about 3 seconds; each plugin's update takes 3.
     await b.run(`(${appUpdates} && document.getElementById('update-control').click(), document.getElementById('market-update-all-0').click(), true)`);
+    check('Review names both plugins before Apply', /issue-tracker/.test(await b.text('#market-update-all-0-review')) &&
+      /document-tools/.test(await b.text('#market-update-all-0-review')) && !(await b.exists('.cell-working')));
+    await b.run(`(document.getElementById('market-update-all-0-apply').click(), true)`);
     // A restart in the middle (the stand-in's install quits the app) would leave the page unreachable: that is raced, not waited on.
     const quit = new Promise(done => b.child.once('exit', () => done('restarted mid-run')));
     const held = (async () => { for (let tries = 0; appUpdates && tries < 80 && await look() !== 'held'; tries++) await wait(250); return 'waited'; })();
@@ -14561,13 +14564,82 @@ async function draftFlow() {
   await a.quit();
 }
 
-/**
- * Plugin updates that arrive by themselves, in a folder home with stand-in tools. The schedule runs every two seconds here
- * (CK_PLUGIN_UPDATES_EVERY_MS). With the window closed, the marketplace moves on and drops a plugin: Claude Code's copies are
- * updated through its own command, the plugin turned off there is off afterwards, Codex (which never had them) gets nothing,
- * and the dropped plugin stays, marked. The note and the Settings row say so after a restart; a failure is said and tried
- * again; with the switch off, or Automatic sync off, nothing runs.
- */
+// A chosen plugin and its supplying skill. The app changes real files in disposable tools, with
+// the schedule disabled. A manual comparison or review must never reach the stand-in installer.
+async function pluginJourneyFlow() {
+  const home = join(scratch, 'journey-home'), data = join(scratch, 'journey-data'), tools = join(scratch, 'journey-tools');
+  const market = join(scratch, 'journey-market'), path = 'skills/triage/SKILL.md';
+  const file = join(market, 'plugins/issue-tracker', path), pi = join(home, '.pi/agent', path);
+  const calls = join(home, 'claude-calls');
+  writeMarket(market, 'team');
+  for (const folder of [data, join(tools, '.local/bin'), join(home, '.pi/agent'), join(home, '.claude')]) mkdirSync(folder, { recursive: true });
+  writeFileSync(join(data, 'app-settings.json'), JSON.stringify({ home: { mode: 'custom', path: home }, pluginUpdates: false }));
+  writeFileSync(join(tools, '.local/bin/claude'), '#!/bin/sh\n[ "$1" = "--version" ] && echo "2.1.322 (Claude Code)" && exit 0\necho "$*" >> "$HOME/claude-calls"\nexit 9\n', { mode: 0o755 });
+  const a = await launch(data, [], tools);
+  const waitFor = async selector => {
+    for (let tries = 0; tries < 100 && !(await a.exists(selector)); tries++) await wait(100);
+    check('available ' + selector, await a.exists(selector), [await a.text('.page'), a.pageErrors]);
+  };
+  await a.run(`window.centralKnot.addMarketplace(${JSON.stringify(market)}).then(result => result.problem ?? 'added')`);
+  await a.click('#nav-plugins');
+  const scope = '#scope-0-issue-tracker';
+  await waitFor(scope);
+  await a.click(scope);
+  await a.click(scope + '-claude-cli');
+  await shotPair(a, 'scope', () => a.run(`(document.querySelector('.plugin-review').scrollIntoView({block:'center'}), document.getElementById('plugins-scroll').scrollBy(0, -50), true)`));
+  await a.click(scope + '-save');
+  await waitFor('#plugins-undo');
+  const original = readFileSync(pi, 'utf8');
+  same('Pi only, never called Claude or installed a sibling plugin', [original, existsSync(calls), jsonOrNothing(join(home, '.central-knot/plugins.json')).plugins.map(p => p.plugin)],
+    [readFileSync(file, 'utf8'), false, ['issue-tracker']]);
+  writeFileSync(file, original + '\nAvailable from the new copy.\n');
+  await a.click('#nav-settings');
+  await a.click('#check-plugin-updates');
+  await waitFor('#setting-plugin-updates-notice-action');
+  same('Check works with automation off and does not change Pi', [readFileSync(pi, 'utf8'), existsSync(calls)], [original, false]);
+  await a.click('#nav-plugins');
+  await waitFor('#plugins-installed');
+  await a.click('#plugins-installed');
+  const update = '#installed-update-0-issue-tracker';
+  await waitFor(update);
+  await a.click(update);
+  check('Only the linked plugin is listed with its exact source, tool and update', (await a.text('.installed-plugin')).includes(market)
+    && /Linked items · Pi/.test(await a.text('.installed-plugin')) && await a.exists(update + '-apply'), await a.text('.installed-plugins'));
+  await shotPair(a, 'installed');
+  await a.click(update + '-cancel');
+  await openKind(a, 'skills');
+  await a.click('#' + rowPart('open', 'skills', 'triage'));
+  const skill = '.plugin-skill ';
+  await waitFor(skill + 'button[id$="-update"]');
+  check('the skill follows the supplier and can show its actual file', /Follows issue-tracker/.test(await a.text(skill)) && await a.exists(skill + 'button[id$="-file"]'), await a.text('.details'));
+  await a.click(skill + 'button[id$="-check"]');
+  await waitFor(skill + 'button[id$="-update"]');
+  await a.click(skill + 'button[id$="-update"]');
+  await shotPair(a, 'skill-review', () => a.run(`(document.querySelector('.plugin-skill').scrollIntoView({block:'center'}), true)`));
+  same('Reviewing the supplier still has no effect', [readFileSync(pi, 'utf8'), existsSync(calls)], [original, false]);
+  await a.click(skill + 'button[id$="-apply"]');
+  await a.settle();
+  same('Apply from the skill writes only the linked copy and stays in place', [readFileSync(pi, 'utf8'), existsSync(calls), await a.exists(skill)], [readFileSync(file, 'utf8'), false, true]);
+  await shotPair(a, 'skill-updated');
+  const previous = '#' + rowPart('version-current', 'skills', 'triage', '1');
+  await waitFor(previous);
+  await a.click(previous);
+  await waitFor(skill + 'button[id$="-update"]');
+  check('a restored earlier skill remains linked but the next comparison leaves it alone',
+    /Restored earlier version/.test(await a.text(skill)) && readFileSync(pi, 'utf8') === original, await a.text(skill));
+  await a.click(skill + 'button[id$="-check"]');
+  await waitFor(skill + 'button[id$="-update"]');
+  same('comparing keeps the restored version', readFileSync(pi, 'utf8'), original);
+  await shotPair(a, 'skill-restored');
+  await a.click(skill + 'button[id$="-update"]');
+  await a.click(skill + 'button[id$="-apply"]');
+  await waitFor(skill + 'button[id$="-file"]');
+  await a.click(skill + 'button[id$="-file"]');
+  check('the skill reader shows the new text', (await a.text('.page')).includes('Available from the new copy.'), await a.text('.page'));
+  same('no page errors during the plugin journey', a.pageErrors, []);
+  await a.quit();
+}
+
 /**
  * A plugin's one switch, on the list and on its page (pluginrecord.ts): On puts issue-tracker into Claude Code by its own
  * installer (a stand-in that writes its record as the real one does) and into Pi as its items; Pi's box on its page,
@@ -17969,6 +18041,13 @@ fs.writeFileSync(record, JSON.stringify(now));
   }
 }
 
+/**
+ * Plugin updates that arrive by themselves, in a folder home with stand-in tools. The schedule runs every two seconds here
+ * (CK_PLUGIN_UPDATES_EVERY_MS). With the window closed, the marketplace moves on and drops a plugin: Claude Code's copies are
+ * updated through its own command, the plugin turned off there is off afterwards, Codex (which never had them) gets nothing,
+ * and the dropped plugin stays, marked. The note and the Settings row say so after a restart; a failure is said and tried
+ * again; with the switch off, or Automatic sync off, nothing runs.
+ */
 async function pluginUpdatesFlow() {
   const home = join(scratch, 'home-auto'), data = join(scratch, 'auto-data'), market = join(scratch, 'market-auto'), tools = join(scratch, 'tools-auto'), stage = join(scratch, 'stage-auto');
   writeMarket(market, 'ck-test-market');
@@ -18025,11 +18104,11 @@ esac
   check('with nothing behind, the first check by itself changes nothing and says so', await until(() => noted().checked?.at) && noted().checked.updated === 0 && calls().length === 0 && versions()['issue-tracker'] === '1.9.0', JSON.stringify(noted()));
   await a.click('#nav-settings');
   for (let tries = 0; tries < 50 && !/Last checked/.test(await a.text('#setting-plugin-updates') ?? ''); tries++) await wait(100);
-  check('Settings has the switch, on, keeps Updates can’t be undone., names Check now for plugin updates and its mark with live aria-describedby, and says what the last check came to',
+  check('Settings has the switch, on, keeps Whole-plugin updates can’t be undone., names Check for plugin updates and its mark with live aria-describedby, and says what the last check came to',
     await a.run(`document.querySelector('#plugin-updates-on')?.getAttribute('aria-checked')`) === 'true'
-    && await a.text('#setting-plugin-updates-hint') === 'Updates can’t be undone.'
+    && await a.text('#setting-plugin-updates-hint') === 'Whole-plugin updates can’t be undone.'
     && await a.run(`document.getElementById('setting-plugin-updates-info')?.getAttribute('aria-label')`) === 'About Update plugins automatically'
-    && await a.run(`document.getElementById('check-plugin-updates')?.getAttribute('aria-label')`) === 'Check now for plugin updates'
+    && await a.run(`document.getElementById('check-plugin-updates')?.getAttribute('aria-label')`) === 'Check for plugin updates'
     && await a.run(`['check-plugin-updates', 'plugin-updates-on'].every(id => (document.getElementById(id)?.getAttribute('aria-describedby') ?? '').split(/\\s+/).filter(Boolean).every(ref => !!document.getElementById(ref)))`)
     && /Last checked today at .*\. Nothing needed updating\./.test(await a.text('#setting-plugin-updates-notice') ?? '') && await a.exists('#check-plugin-updates'), await a.text('#setting-plugin-updates'));
   await checkCard(a, 'setting-plugin-updates-info', /every four hours/, 'Update plugins automatically card');
@@ -18073,17 +18152,24 @@ esac
   await a.click('#plugin-updates-updated-close');
   check('closing the note takes it away, and it stays away', !(await a.exists('#plugin-updates-updated')) && noted().updated.length === 0, JSON.stringify(noted()));
 
-  // 3. A failure is said in the tool's own words, in the note and in Settings, and Check now tries it again.
+  // 3. A failure is said in the tool's own words, in the note and in Settings. Checking compares only, then the schedule tries it.
   publish({ 'issue-tracker': '3.0.0' });
   writeFileSync(join(home, 'issue-next'), '3.0.0');
   writeFileSync(join(home, 'issue-fails'), '');
   await a.click('#nav-settings');
   await a.run(`(() => { window.ckPluginChecking = []; const watch = () => { const n = document.getElementById('setting-plugin-updates-notice'); if (n && /Checking your marketplaces/.test(n.textContent ?? '')) window.ckPluginChecking.push([n.getAttribute('role'), n.textContent.trim()]); }; new MutationObserver(watch).observe(document.getElementById('page'), { subtree: true, childList: true, characterData: true, attributes: true }); return true; })()`);
+  const beforeCompare = calls();
   await a.click('#check-plugin-updates');
+  check('Check now compares only, with the way to review', await until(async () => /1 plugin update available/.test(await a.text('#setting-plugin-updates-notice') ?? '')),
+    await a.text('#setting-plugin-updates'));
+  same('the manual check never ran an update', calls(), beforeCompare);
+  check('Check takes the focus back', await a.run(`document.activeElement?.id`) === 'check-plugin-updates', await a.run(`document.activeElement?.id`));
+  check('Checking your marketplaces… announces through role="status"', await a.run(`window.ckPluginChecking.some(([role]) => role === 'status')`));
+  await a.quit();
+  a = await launch(data, [], tools, { CK_PLUGIN_UPDATES_EVERY_MS: '2000' });
+  await a.click('#nav-settings');
   for (let tries = 0; tries < 100 && !/couldn’t be made/.test(await a.text('#setting-plugin-updates-notice') ?? ''); tries++) await wait(100);
-  check('Checking your marketplaces… announces through role="status"', await a.run(`window.ckPluginChecking.some(([role]) => role === 'status')`), await a.run(`window.ckPluginChecking`));
-  check('Check now says what it came to: one update couldn’t be made, with the way to the note', /Last checked today at .*\. 1 update couldn’t be made\./.test(await a.text('#setting-plugin-updates-notice') ?? '') && (await a.text('#setting-plugin-updates-notice-action')) === 'See Plugin marketplaces', await a.text('#setting-plugin-updates'));
-  check('Check now takes the focus back once it can be pressed again', await a.run(`document.activeElement?.id`) === 'check-plugin-updates', await a.run(`document.activeElement?.id`));
+  check('The schedule says what it came to: one update couldn’t be made, with the way to the note', /Last checked today at .*\. 1 update couldn’t be made\./.test(await a.text('#setting-plugin-updates-notice') ?? '') && (await a.text('#setting-plugin-updates-notice-action')) === 'See Plugin marketplaces', await a.text('#setting-plugin-updates'));
   await a.click('#setting-plugin-updates-notice-action');
   for (let tries = 0; tries < 50 && !(await a.exists('#plugin-updates-failed')); tries++) await wait(100);
   check('the note says what couldn’t be updated, in the tool’s own words, and that it is tried again', /Couldn’t update automatically\./.test(await a.text('#plugin-updates-failed') ?? '') && /issue-tracker: Still 2\.0\.0 in Claude Code; the marketplace has 3\.0\.0\. Failed to update issue-tracker: the download stopped\. · today at .* · will be tried again/.test(await a.text('#plugin-updates-failed') ?? '')
@@ -18093,10 +18179,10 @@ esac
   await a.click('#nav-settings');
   await a.click('#plugin-updates-on');
   for (let tries = 0; tries < 50 && (await a.run(`document.querySelector('#plugin-updates-on')?.getAttribute('aria-checked')`)) !== 'false'; tries++) await wait(100);
-  check('the switch turns it off: saved, with no Check now and no status, keeping Updates can’t be undone. and live aria-describedby',
+  check('the switch turns it off: saved, with Check still available, keeping Whole-plugin updates can’t be undone. and live aria-describedby',
     JSON.parse(readFileSync(join(data, 'app-settings.json'), 'utf8')).pluginUpdates === false
-    && !(await a.exists('#check-plugin-updates')) && !(await a.exists('#setting-plugin-updates-notice'))
-    && await a.text('#setting-plugin-updates-hint') === 'Updates can’t be undone.'
+    && await a.exists('#check-plugin-updates') && !(await a.exists('#setting-plugin-updates-notice'))
+    && await a.text('#setting-plugin-updates-hint') === 'Whole-plugin updates can’t be undone.'
     && await a.run(`document.getElementById('plugin-updates-on')?.getAttribute('aria-describedby')`) === 'setting-plugin-updates-info-card setting-plugin-updates-hint', await a.text('#setting-plugin-updates'));
   same('no page errors, plugin updates', a.pageErrors, []);
   await a.quit();
@@ -18111,7 +18197,10 @@ esac
   await a.click('#plugin-updates-on');
   await wait(6000);
   check('turned on with Automatic sync off, it is paused and says so; nothing runs', calls().length === whileOff && versions()['issue-tracker'] === '2.0.0' && /^Paused: Automatic sync is off\.( Last checked .+\.)?$/.test(await a.text('#setting-plugin-updates-notice .setting-message-text') ?? ''), [calls(), await a.text('#setting-plugin-updates')]);
-  await checkCard(a, 'setting-plugin-updates-info', /Check now still updates what is behind\./, 'Update plugins automatically card while paused');
+  await checkCard(a, 'setting-plugin-updates-info', /Check for updates compares versions and files. Apply updates separately\./, 'Update plugins automatically card while paused');
+  await a.click('#check-plugin-updates');
+  check('Check while paused compares and keeps the pending update', await until(async () => /1 plugin update available/.test(await a.text('#setting-plugin-updates-notice') ?? ''))
+    && calls().length === whileOff && versions()['issue-tracker'] === '2.0.0', await a.text('#setting-plugin-updates'));
   await a.run(`window.centralKnot.setSync(true).then(() => true)`);
   check('with Automatic sync on again, the update that failed goes through by itself, and its note goes', await until(() => versions()['issue-tracker'] === '3.0.0' && noted().failures?.length === 0) && noted().updated.some(line => line.plugin === 'issue-tracker' && /updated to 3\.0\.0 in Claude Code/.test(line.text)), JSON.stringify([versions(), noted()]));
   await a.run(`(document.querySelector('#nav-plugins').click(), true)`);
@@ -18128,6 +18217,14 @@ esac
   await a.run(`window.centralKnot.setSync(false).then(() => true)`);
   await wait(2500);
   rmSync(join(home, 'issue-fails'));
+  await a.click('#plugins-installed');
+  await a.click('#installed-update-0-issue-tracker');
+  const review = await a.text('[data-installed-plugin="issue-tracker"]');
+  check('the review says which version is installed, available, excluded, paused and irreversible',
+    /Claude Code 3.0.0/.test(review) && /Available 4.0.0/.test(review) && /Codex excluded/.test(review)
+    && /can’t be undone/.test(review) && /paused/i.test(await a.text('.plugin-auto-control')), review);
+  await shotPair(a, 'whole-review', () => a.run(`(document.querySelector('[data-installed-plugin="issue-tracker"]').scrollIntoView({block:'center'}), true)`));
+  await a.click('#plugins-browse');
   for (let tries = 0; tries < 50 && !(await a.exists('#pupdate-0-issue-tracker')); tries++) await wait(100);
   same('outdated cell keeps check glyph while Update in Claude Code carries decorative refresh-cw SVG', await a.run(`(() => {
     const cell = document.getElementById('pcell-0-issue-tracker-claude-cli'), upd = document.getElementById('pupdate-0-issue-tracker');
@@ -43400,7 +43497,7 @@ async function takeApartFlow() {
 const groups = [
   [practiceFlow, suggestedFlow, pluginRowsFitFlow, dockedListFlow, realHomeFlow, libraryFlow, libraryToolbarFlow, selectFlow, sessionStripFlow, hookRunFlow, toolPageOffFlow, fromFlow, claudeWholeFlow],
   [releasedStartupFlow, updateFlow, otherAppsFlow, rowsKeepTheirPlacesFlow, headerResultFlow, pluginUpdatesFlow, pluginTextFlow, ownPartsFlow, overviewFlow, searchFlow, sessionsFlow, keepSessionCostsFlow, sessionsWeekFlow],
-  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
+  [fewToolsFlow, openCodeFlow, antigravityFlow, freedOtherWaysFlow, thisMacTakeOverFlow, pluginJourneyFlow, pluginSwitchFlow, pluginBulkResultFlow, pluginPageSaysLessFlow, pluginItemSwitchesFlow, pluginRecordHoldsFlow, renamedSkillFlow, profilePluginsFlow, stillLoadsFlow, sameNamePluginFlow, sourcesFlow, draftFlow, sharedCopiesFlow, syncEverythingFlow, staleFlow, clickReadsFlow],
   [backFlow, backPlaceFlow, libraryLinesFlow, pluginAloneFlow, tabWholeTurnFlow, takeApartFlow, harnessFlow, manageFlow, arrivalFlow, otherBuildFlow, listDiffersFlow, repoBaseFlow, usageFlow, mcpSigninFlow, mcpSigninPiOpenCodeFlow, firstSetupFlow, skillFileFlow, crashFlow],
 ];
 // crashFlow needs a home the app writes, and a round to kill in.

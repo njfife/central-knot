@@ -41,6 +41,9 @@
 // The first read (firstRecord) makes plugins.json for a home that has none, from what the tools hold now, writing nothing to
 // any tool: each plugin some managed tool has is On, kept out of every tool that lacks it while some managed tool lacks it.
 // What a click runs of the table's answer is clickRuns (On only installs or turns on, Off only turns off), beside it.
+// Only in and Sync to all set the whole selection before running this table in both directions (marketplaces.ts
+// turnInternal). A fixed selection keeps every unselected tool in except and new tool kinds out via bringForward.
+// The same turn applies the delta to linked items (pluginlibrary.ts clickOn), keeping the one Undo.
 // A TOOL'S BOX on the plugin's page (marketplaces.ts turnedEntry) changes the entry, then the table answers for that tool alone:
 //   On, ticked                → the tool leaves `except` (row 4 or 5 installs).
 //   On, unticked              → the tool joins `except` (row 9 or 10 turns it off there); where no other tool it is let into has it, the plugin's Off
@@ -84,6 +87,8 @@ export interface PluginEntry {
   on: boolean;
   /** The tools it is kept out of: those whose box he unticked, and those the first read's rule left out (the first read, and a tick on a plugin Off or with no entry: A TOOL'S BOX). */
   except: HarnessId[];
+  /** Explicit Only in, including when the selection happens to contain every known tool. */
+  fixed?: true;
   /**
    * By a tool that takes plugins, its items placed alone there (`kind:key`, library.ts aloneId) by Put only <item> here while the
    * plugin isn't installed there: each is the library's there (library.ts A PLUGIN, PLACED ALONE). Absent: none. An earlier build
@@ -144,7 +149,7 @@ export interface Owed {
  * recorded, so the plugin is found where a tool has it), with its items placed alone (the page's Update reaches them), and the
  * table's answer for each managed tool.
  */
-export interface PluginSwitch { entry?: Pick<PluginEntry, 'on' | 'except' | 'alone' | 'selective'>; tools: Partial<Record<HarnessId, Owed>> }
+export interface PluginSwitch { recordId?: string; entry?: Pick<PluginEntry, 'fixed' | 'on' | 'except' | 'alone' | 'selective'>; tools: Partial<Record<HarnessId, Owed>> }
 
 
 /** THE TABLE (the header's rows), for one tool. `seen`: the home's `tools`; `offSomewhere`: some tool has the plugin off by its own switch. */
@@ -305,7 +310,7 @@ export const keptOutOfNew = (except: HarnessId[], knows: readonly HarnessId[], k
 export async function bringForward(context: ShareContext, kinds: readonly Pick<Kind<unknown, Seen>, 'open' | 'save'>[]) {
   const { record } = await readPluginRecord(context.home), gate = await libraryGate(context);
   if (!record || harnessIds.every(tool => record.knows.includes(tool)) || 'refused' in gate || !gate.record) return;
-  const keeps = new Map(record.plugins.map(entry => [entry.id, entry.except.length > 0]));
+  const keeps = new Map(record.plugins.map(entry => [entry.id, !!entry.fixed || entry.except.length > 0]));
   for (const kind of kinds) {
     const { library, problem } = await kind.open(context, true), before = JSON.stringify(library);
     if (problem) return;
@@ -323,7 +328,7 @@ const recordPath = (home: string) => join(storeDirectory(home), 'plugins.json');
 const isEntry = (value: unknown): value is PluginEntry => {
   const entry = value as Partial<PluginEntry> | null;
   return !!entry && ['id', 'source', 'marketName', 'plugin'].every(field => typeof entry[field as keyof PluginEntry] === 'string')
-    && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut) && isSelective(entry.selective);
+    && (entry.fixed === undefined || entry.fixed === true) && typeof entry.on === 'boolean' && everySlot(entry.except, tool => harnessIds.includes(tool as HarnessId)) && isAlone(entry.alone) && isKeptOut(entry.keptOut) && isSelective(entry.selective);
 };
 
 /**
@@ -340,7 +345,7 @@ export async function readPluginRecord(home: string): Promise<{ record?: PluginR
     if ((read?.formatVersion ?? 0) > FORMAT_VERSION) return { problem: `The plugins record was written by a newer Central Knot. ${held}` };
     const tools = onlyAllowed(read?.tools, harnessIds), knows = read?.knows === undefined ? KNEW_FIVE : onlyAllowed(read.knows, harnessIds);
     if (read?.formatVersion === FORMAT_VERSION && Array.isArray(read.tools) && tools.length === read.tools.length && Array.isArray(read.plugins) && read.plugins.every(isEntry)) {
-      return { record: { tools, knows, plugins: read.plugins.map(entry => aloneRead({ ...entry, except: keptOutOfNew(entry.except, knows) })) } };
+      return { record: { tools, knows, plugins: read.plugins.map(entry => aloneRead({ ...entry, except: keptOutOfNew(entry.except, knows, entry.fixed || entry.except.length > 0) })) } };
     }
   } catch { /* said below */ }
   return { problem: `The plugins record is damaged. ${held}` };

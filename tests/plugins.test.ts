@@ -946,6 +946,7 @@ exit 0
     const context = { ...box.context, binaries: { 'codex-cli': join(bin, 'codex') } as PluginContext['binaries'] };
     const report = await update(context, catalog, 'full', 'codex-cli');
     assert.deepEqual([report.outcome, report.changed, report.version], ['updated', true, '2.0.0'], report.message);
+    assert.deepEqual([report.previousVersion, report.offeredVersion, report.version], ['1.0.0', '2.0.0', '2.0.0']);
     assert.deepEqual(report.runs.map(run => run.command), ['codex plugin marketplace upgrade ck-test-market', 'codex plugin add full@ck-test-market --json']);
     const again = await update(context, catalog, 'full', 'codex-cli');
     assert.deepEqual([again.outcome, again.changed, again.runs.length], ['updated', undefined, 0], 'up to date already runs nothing and changes nothing');
@@ -967,6 +968,7 @@ test('An update the tool says it ran but its record doesn’t show fails with wh
     // A folder marketplace has no copy of its own to refresh in the tool: only the update runs.
     const report = await update(context, await parseCatalog(root, root, 'folder'), 'full', 'claude-cli');
     assert.equal(report.outcome, 'failed');
+    assert.deepEqual([report.previousVersion, report.offeredVersion, report.version], ['0.9.0', '1.0.0', '0.9.0']);
     assert.match(report.message, /^Still 0\.9\.0 in Claude Code; the marketplace has 1\.0\.0\. .*already at the latest/);
     assert.equal(await readFile(join(box.home, 'calls.txt'), 'utf8'), 'plugin update full@ck-test-market --scope user\n');
   } finally { await box.cleanup(); }

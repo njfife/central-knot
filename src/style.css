@@ -3578,3 +3578,52 @@ details[open] > summary > .sessions-chevron { transform: rotate(90deg); }
 .source-sync-wrap { display: inline-flex; align-items: center; gap: 2px; }
 .source-confirm { border: 1px solid var(--line); border-radius: 8px; flex-wrap: wrap; }
 .source-confirm .btn { flex: none; height: 24px; padding: 0 10px; }
+
+/* Installed plugins, update review and the supplier of a skill. Keep all of a source readable at narrow widths. */
+.plugin-bar, .plugin-actions, .plugin-auto-control, .plugin-choices, .plugin-choices label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  min-width: 0;
+}
+.plugin-bar {
+  justify-content: space-between;
+  padding: 6px var(--market-gutter);
+  border-bottom: 1px solid var(--line);
+}
+.plugin-bar .market-tab { border-radius: 6px; border: 0; margin: 0; }
+.plugin-bar .market-tab.selected { background: var(--picked); color: var(--accent-ink); }
+.plugin-auto-control, .plugin-placement, .plugin-origin, .plugin-recovery, .installed-plugins > .plugin-actions {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.plugin-actions .btn, .plugin-review .btn { flex-shrink: 0; }
+.plugin-placement { display: inline-flex; gap: 2px 10px; overflow-wrap: anywhere; }
+.plugin-placement .btn { padding: 2px 0; }
+.plugin-choices label { cursor: pointer; padding: 5px 0; gap: 6px; }
+.plugin-choices label span { color: var(--ink-soft); font-size: 12px; }
+.plugin-choices input { margin: 0; accent-color: var(--accent); }
+.installed-plugins { padding-top: 14px; }
+.installed-plugin, .plugin-supplier, .plugin-context, .plugin-review, .plugin-skill, .plugin-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.installed-plugin { padding: 16px 0; border-bottom: 1px solid var(--line); }
+.installed-name { all: unset; font-weight: 600; cursor: pointer; font-size: 15px; overflow-wrap: anywhere; }
+.installed-name:hover { color: var(--accent-ink); }
+.installed-name:focus-visible, .plugin-review:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.plugin-exceptions { color: var(--warning); }
+.plugin-skill, .plugin-review { background: var(--hover); border-radius: 9px; padding: 10px 14px; margin-block: 7px; }
+.plugin-review { border: 1px solid var(--control-line); gap: 9px; scroll-margin: 70px; }
+.plugin-update-actions { min-width: 0; max-width: 100%; margin-block: 3px; }
+.plugin-update-actions:has(.plugin-review) { flex-basis: 100%; }
+.plugin-skill .plugin-actions, .plugin-review .plugin-actions { gap: 5px 8px; }
+.plugin-context { gap: 2px; width: 100%; }

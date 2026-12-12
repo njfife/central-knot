@@ -1401,7 +1401,12 @@ export async function update(context: PluginContext, catalog: Catalog, plugin: s
   // that reinstalls would turn those servers back on, so the ones that were off are turned off again.
   const copyNow = async () => (await installedCopies({ ...context, reads: new Map() }, tool)).find(copy => copy.plugin === plugin && copy.marketplace === catalog.name);
   const serversOff = tool === 'codex-cli' ? (await copyNow())?.serversOff ?? [] : [];
+  const before = await installState(context, tool, catalog.name, plugin);
   const report = await updateKeptOff(context, catalog, plugin, tool, differs, options);
+  const observed = await installState({ ...context, reads: new Map() }, tool, catalog.name, plugin);
+  report.previousVersion = before.state === 'installed' ? before.version : undefined;
+  report.offeredVersion = catalog.plugins.find(item => item.name === plugin)?.version;
+  report.version = observed.state === 'installed' ? observed.version : undefined;
   if (!serversOff.length || !report.runs.length) return report;
   const after = await copyNow();
   const lost = serversOff.filter(server => after?.contents?.mcpServers.some(candidate => candidate.name === server) && !after.serversOff?.includes(server));

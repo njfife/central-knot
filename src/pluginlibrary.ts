@@ -26,7 +26,7 @@ import { basename, join } from 'node:path';
 import { pluginItems, wasRead, type PluginKindRead } from './atlink.ts';
 import type { PluginFiles } from './catalogdetail.ts';
 import { keptBack } from './clickplan.ts';
-import { aloneId, aloneIn, earlierRootName, fromLinkSinceTakeIn, itemKey, linkedTo, sourceAnswers, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
+import { aloneId, aloneIn, earlierRootName, fromLinkSinceTakeIn, itemKey, linkedTo, sourceAnswers, takenBack, wantedIn, type ItemKind, type LibraryItem } from './library.ts';
 import { copiesOf, dropFreshItems, firstPlacedOut, lookFor, restoreAll, takeHeld, unseenIn, type KindLibrary, type Look, type Seen, type SourceRead } from './librarypass.ts';
 import type { PluginDone, PluginOp } from './pluginplan.ts';
 import type { PluginEntry } from './pluginrecord.ts';
@@ -225,7 +225,7 @@ const onThere = (looks: KindLooks, items: Linked[], tool: HarnessId) => items.fi
  * `writeIn`: the one tool the run writes in (PassOptions writeIn), its source pass and its clicks, each click's History entry held
  * there too; marketplaces.ts turn decides it.
  */
-export type ItemsAsk = { into: HarnessId[]; on?: true; letIn?: true; fresh?: true; take?: Pick<YourName, 'kind' | 'key'>; only?: Pick<YourName, 'kind' | 'key'>; writeIn?: HarnessId }
+export type ItemsAsk = { into: HarnessId[]; scope?: { out: HarnessId[]; added: HarnessId[]; wasOn: boolean }; on?: true; letIn?: true; fresh?: true; take?: Pick<YourName, 'kind' | 'key'>; only?: Pick<YourName, 'kind' | 'key'>; writeIn?: HarnessId }
   | { outOf: HarnessId[]; off?: true; toolOff?: true; writeIn?: HarnessId } | { read: HarnessId[]; bring?: true; click?: true };
 
 /**
@@ -293,7 +293,7 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
     // A tool let in (a tick, or the plugin's On back into an item an Off kept out of it: clickOn) stays out of each item it has a
     // copy of its own of (Central Knot never applied it there): never written over. An item placed in no tool is placed as the read
     // places a name it makes: out of `outOf` and of each tool that has that name or can't be seen for sure (librarypass.ts firstPlacedOut).
-    const placing = 'into' in ask && (ask.letIn || linked.some(({ item }) => item.unplaced || (ask.on && keptOut(item).length > 0)));
+    const placing = 'into' in ask && (ask.scope || ask.letIn || linked.some(({ item }) => item.unplaced || (ask.on && keptOut(item).length > 0)));
     const disk = placing ? (await lookFor(kind.kind, ctx, tools)).look.disk : undefined;
     const own = (item: LibraryItem) => (tool: HarnessId) => ownCopy(disk?.byKey, item.key, tool, item);
     const first = (item: LibraryItem) => [...outOf, ...(disk ? firstPlacedOut(disk, kind.kind.harnesses(tools), item.key) : [])];
@@ -388,9 +388,17 @@ export async function runItems(context: ShareContext, tools: HarnessId[], entry:
   const of = (tool: HarnessId) => kinds(tool).length;
   const on = (tool: HarnessId) => onThere(looks, [...after, ...(!('outOf' in ask) && entry.on && !entry.except.includes(tool) ? alike : [])], tool);
   const ticks = await movedTicks(context, entry, before, after, moved, folder);
-  const done = named.map((tool): PluginDone => ({ ...op, tool, report: refused ? { tool, outcome: 'held', message: `${refused.name}: ${refused.held}`, runs: [], changed: false }
+  const removing = (tool: HarnessId) => 'into' in ask && ask.scope?.out.includes(tool);
+  const done = named.map((tool): PluginDone => ({ ...op, tool, ...(removing(tool) ? { action: 'remove-items' as const } : {}), report: refused ? { tool, outcome: 'held', message: `${refused.name}: ${refused.held}`, runs: [], changed: false }
     : only && !landed(tool) ? { tool, outcome: 'held', message: onlyWhy(tool), runs: [], changed: wroteIn(results, tool) }
-    : reportIn(tool, ask, before, after, results, why(tool), !!files.problem, on(tool), kinds(tool), [left(tool), ticks].filter(Boolean).join(' ')) }));
+    : reportIn(tool, removing(tool) ? { outOf: [tool] } : ask, before, after, results, why(tool), !!files.problem, on(tool), kinds(tool), [left(tool), ticks].filter(Boolean).join(' ')) }));
+  if ('read' in ask) for (const { tool, report } of done) {
+    // Preserve individual file outcomes and their existing history ids for Recent events.
+    report.itemChanges = results.flatMap(({ kind, result }) => result.results.filter(each => each.harness === tool
+      && (each.outcome === 'written' || each.outcome === 'removed' || keptBack(each)))
+      .map(each => ({ ...each, kind, history: result.sourced?.find(change => change.name === each.item)?.history })));
+    if (report.itemChanges.some(each => each.outcome === 'failed')) report.outcome = 'failed';
+  }
   return { ...ran(done, results), ...(undo.length ? { back: undo } : {}), ...(created.length ? { created } : {}), ...(kept.length ? { kept } : {}) };
 }
 /** Whether a linked item is Put only's one item (ItemsAsk `only`), by its kind and key. */
@@ -507,6 +515,14 @@ function clickOn(ask: ItemsAsk, item: LibraryItem, own: (tool: HarnessId) => boo
   // The plugin's On lets each of its tools back into an item an Off from that tool's own page kept out of it, unless that tool has a
   // copy of his own of it by then; every keep-out he set himself stays.
   const back = 'into' in ask && ask.on && !ask.letIn ? at.keptOut.filter(tool => ask.into.includes(tool) && !own(tool)) : [];
+  if ('into' in ask && ask.scope) {
+    // Keep independent per-item exclusions and local files. Restore only tools the plugin itself
+    // previously excluded, and carry the new exclusions into the Library for later managed tools.
+    const { out, added, wasOn } = ask.scope;
+    const keep = (first ?? item.except).filter(tool => !added.includes(tool) || own(tool));
+    const except = [...new Set([...keep, ...out.filter(tool => !takesPlugins(tool) || at.marked.includes(tool))])];
+    return { key: item.key, on: wasOn && !item.unplaced ? item.on : on, except, forPlugin: id };
+  }
   const except = first ?? ('into' in ask && ask.letIn ? reach.filter(tool => !ask.into.includes(tool) || own(tool))
     : 'outOf' in ask && (!ask.off || elsewhere) ? [...new Set([...item.except, ...ask.outOf])] : item.except.filter(tool => !back.includes(tool)));
   return { key: item.key, on, except, forPlugin: id, ...('into' in ask && ask.only ? { putOnly: true as const } : {}) };
@@ -539,6 +555,7 @@ function reportIn(tool: HarnessId, ask: ItemsAsk, before: Linked[], after: Linke
   if ('outOf' in ask) return report(has ? 'failed' : 'uninstalled');
   if (!has && 'into' in ask) return report('held', held.size ? said : why);
   if (unread && 'read' in ask) return report('failed', why);
+  if ('read' in ask && held.size) return report('held');
   return report('read' in ask && !ask.bring ? 'updated' : 'installed', unread ? `${said} ${why}` : said);
 }
 
@@ -865,7 +882,10 @@ export async function itemsView(tools: readonly HarnessId[], looks: KindLooks, e
       const answer = background === 'nothing' && clicked.get(key) === 'update' ? 'update' : background;
       if (answer === 'update' || answer === 'drop' || (answer === 'make' && canCreate)) ready = true;
       if (background === 'update' || background === 'drop' || (background === 'make' && canCreate)) due = true;
-      lines.push(lineOf(kind, key, name, item, answer, there && 'unreadable' in there ? there.unreadable : undefined, canCreate));
+      const line = lineOf(kind, key, name, item, answer, there && 'unreadable' in there ? there.unreadable : undefined, canCreate);
+      if (item?.source === entry.id && takenBack(item, read!.link)) line.restored = true;
+      if (background === 'let-go') line.localEdit = true;
+      lines.push(line);
     }
     for (const item of Object.values(items)) {
       if (answers.has(item.key) || item.deleted) continue;

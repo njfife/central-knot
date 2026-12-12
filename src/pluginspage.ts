@@ -4,8 +4,8 @@
 // (pluginpage.ts). Each row's `<N> parts ›` disclosure button (`partsDisclosure`, `detailPartsOf`) expands a full-width sibling
 // panel row (`partsRow`) directly beneath it using shared part rendering (`pluginfiles.ts`) and a bubble-phase Escape listener
 // that closes an open part file first, then the fold, restoring focus. A switch's click waits its turn in the page's list
-// (pluginstate.ts turnPlugin), its row saying how it stands; Update, Update all and installed item switches under Items act at
-// once (pluginstate.ts applyPluginOps). Actionable tool boxes toggle that tool directly (held or disabled marks stay plain),
+// (pluginstate.ts turnPlugin), its row saying how it stands. Update and installed item switches act at once.
+// Bulk updates open pluginjourney.ts reviewUpdates before pluginstate.ts applyPluginOps. Actionable tool boxes toggle that tool directly (held or disabled marks stay plain),
 // and Select mode turns several plugins on or off in one batch with one Undo.
 import { absentKinds, acting, harnessManaged, homeTools, noteMove, noToolManaged, rerender, showPage, state as app } from './app.ts';
 import { goHarness } from './harnesspage.ts';
@@ -14,12 +14,13 @@ import { afterLayout, button, closeButton, emptyState, h, icon, infoCardId, info
 import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
+import { installedList, installedPage, placement, pluginBar, reviewUpdates } from './pluginjourney.ts';
 import { pluginPage } from './pluginpage.ts';
 import { COLUMN_GROUPS, addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateLine, updateOps, updateReach } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type ResultLine, type RunPlace } from './pluginplan.ts';
 import { FIND_FROM, NO_LONGER_OFFERED, blocked, bulkPluginCheck, categoriesOf, copyStale, foundIn, installed, installedFrom, marketTitle, noLongerOffered, offeredVersion, summaryOf, switchPartial, versionToCompare, viewStopped, whyNotCarried, type ToolMark } from './pluginstatus.ts';
 import { counted } from './pluginswitch.ts';
-import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, applyPluginOps, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, matchesOpenPlugin, onlyInstructionsNow, openLink, outcomeReplacesRun, overRun, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
+import { ACTIVITIES, activeFold, activeSelect, addCarriedTo, checkCarriedFeed, browse, canUndo, clearNotice, closeRun, current, forgetMarketplace, hasCurrentDetail, hasExplicitMarketTarget, isLibraryPrepTurn, lastLines, market, matchesOpenPlugin, onlyInstructionsNow, openLink, outcomeReplacesRun, overRun, pluginLabel, pluginLabeler, pluginsResultPlace, runDisplay, runReloads, shownDetail, shownPlugins, startPluginSelect, stopPluginSelect, togglePluginFold, turnPluginsBulk, undoLabel, undoLast, undoOps, type PluginFold, type PluginSelect } from './pluginstate.ts';
 import { headingState, selectedWords, tickHeading, tickRow, turnLabel } from './selection.ts';
 import { takesPlugins } from './presence.ts';
 import { listResult, problemLines, reloadLines, wholeToggle } from './matrix.ts';
@@ -271,6 +272,7 @@ function pluginRow(
       onclick: (event: MouseEvent) => { event.stopPropagation(); pick(event); },
     }, icon(ticked ? 'square-check' : 'square', 16)) : null)
     : pluginSwitch(view, entry, plugin, `pswitch-${marketIndex}-${plugin.name}`);
+  const scope = select ? undefined : placement(view, entry, plugin, 'scope-' + marketIndex + '-' + plugin.name);
   const cantSelect = !!select && !!cant;
   const row = h(`div.ov-row.plugin-row${foldOpen ? '.plugin-row-expanded' : ''}${ticked ? '.row-ticked' : ''}${cantSelect ? '.plugin-row-unselectable' : ''}`, { role: 'row', 'data-plugin': plugin.name, ...(cantSelect ? {} : { onclick: select ? pick : open }) },
     h('div.ov-managed.plugin-row-switch', { role: 'cell' }, leadControl),
@@ -305,6 +307,7 @@ function pluginRow(
           : null;
         return h('span.plugin-row-line', {}, about ? h('span.plugin-row-about', { title: about }, about) : null, meta);
       })(),
+      scope?.control,
       // A tool on another version or with another copy, on its own line under that, with Update for every tool that is behind (omitted while selecting).
       updateLine(view, entry, plugin, compareTo, select ? [] : updates, `pupdate-${marketIndex}-${plugin.name}`)),
     view.tools.map(tool => {
@@ -313,7 +316,7 @@ function pluginRow(
       return cell;
     }),
     h('div.ov-cell.plugin-row-go', { role: 'cell', 'aria-hidden': 'true' }, select ? null : icon('chevron-right', 14, 'tone-faint')));
-  return [row, foldOpen ? partsRow(view, entry, marketIndex, plugin, detail, parsed, panelId, left) : null];
+  return [row, scope?.panel ?? null, foldOpen ? partsRow(view, entry, marketIndex, plugin, detail, parsed, panelId, left) : null];
 }
 
 // Bubble-phase Escape (after renderer.ts capture-phase info/header cards and handled inputs): close part file first, then fold, then exit Select mode, restoring focus.
@@ -479,11 +482,11 @@ function pluginsTab(view: PluginsView, entry: MarketplaceView, marketIndex: numb
         h('div.ov-cell.plugin-row-go', { role: 'columnheader', 'aria-hidden': 'true' })),
       toolRow)
     : toolRow;
-  // With more than one plugin behind, one button runs every update in this marketplace at once, those the filter hides too.
+  // Review all names the hidden rows too, before applying a single batch.
   const behind = view.canWrite ? entry.plugins.filter(plugin => updateOps(view, entry, plugin).length) : [];
-  const updateAll = !sel && behind.length > 1 ? h('p.market-hint', {}, icon('refresh-cw', 13, 'tone-warning'), h('span', {}, `${behind.length} plugins have an update. `,
-    button({ variant: 'link', size: 'micro', id: `market-update-all-${marketIndex}`, label: 'Update all', disabled: acting(), attrs: { title: updateAllTitle(view, entry, behind, shown) },
-      onclick: () => void applyPluginOps(behind.flatMap(plugin => updateOps(view, entry, plugin))) }))) : null;
+  const updateAll = !sel && behind.length > 1
+    ? reviewUpdates(view, behind.map(plugin => ({ entry, plugin })), 'market-update-all-' + marketIndex, updateAllTitle(view, entry, behind, shown))
+    : null;
   const cantOf = (p: PluginView) => { const st = states.get(p.name)!; return !st.selectable && (sel || (someCan && !viewStopped(view) && !!entry.switches?.[p.name])) ? st.cant : undefined; };
   const table = shown.length
     ? withToolCount(h('div.ov.plugin-table', { role: 'table', 'aria-label': `Plugins in ${entry.name}` }, head,
@@ -527,7 +530,7 @@ function updateAllTitle(view: PluginsView, entry: MarketplaceView, behind: Plugi
     : `${inTools.length ? 'An update in a tool can’t be undone; History' : 'History'} can undo each Library item’s update.`;
   return [`Updates ${runs}.`, hidden ? `${plural(hidden, 'of them is', 'of them are')} hidden by the filter.` : '',
     replaced.length ? `It replaces the copies that differ from the marketplace’s: ${replaced.length > 5 ? plural(replaced.length, 'plugin') : andList(replaced)}.` : '',
-    `Runs now. ${undoes}`].filter(Boolean).join(' ');
+    `Review before applying. ${undoes}`].filter(Boolean).join(' ');
 }
 
 /** About a marketplace: every fact about it (who, where it comes from, when it was read), Remove, then its README. */
@@ -843,7 +846,7 @@ function toolbar(shown: { entry: MarketplaceView; index: number }) {
   const plugin = openPlugin(shown.entry);
   const left = plugin
     ? h('nav.market-crumbs', { 'aria-label': 'You are here' },
-      h('button.crumb-link', { type: 'button', id: 'plugin-back', onclick: () => { noteMove('back'); browse({ plugin: undefined }); } }, icon('arrow-left', 13), marketTitle(shown.entry)),
+      h('button.crumb-link', { type: 'button', id: 'plugin-back', onclick: () => { noteMove('back'); browse({ plugin: undefined }); } }, icon('arrow-left', 13), market.installed ? 'Installed' : marketTitle(shown.entry)),
       icon('chevron-right', 12, 'tone-faint'), h('span.crumb-here', {}, pluginTitle(plugin)))
     : titleLine(shown.entry);
   // In narrow content the marketplace strip already names it, so a toolbar with only the name isn't drawn (style.css).
@@ -896,14 +899,18 @@ export function pluginsPage() {
       suggestions(view, 'first')));
   const open = shown && openPlugin(shown.entry);
   const missingTarget = !shown && hasExplicitMarketTarget();
+  const installedPlugins = installedList(view);
   return h('div.page.plugins-page', {},
     h('div.bands', {},
       view.canWrite ? null : h('div.band', { role: 'status' }, icon('eye', 14), h('span.band-text', {}, view.reason ?? 'Preview only here.')),
       market.activity ? h('div.band', { role: 'status' }, icon('refresh-cw', 14, 'spin tone-muted'), h('span.band-text', {}, ACTIVITIES[market.activity].band))
         // Reading the marketplaces again (Git can take seconds) while the last read stays on screen, or that it failed.
         : rereadBand(market.read, 'Reading marketplaces… Nothing is installed by this.')),
-    // The note of what was updated by itself scrolls with the page, so the list is never squeezed; it heads a marketplace's list, never a plugin's own page.
-    shown
+    open || missingTarget ? null : pluginBar(installedPlugins.length),
+    // Automatic results scroll with the list across all marketplaces and in the comparison grid.
+    market.installed && !open && !missingTarget
+      ? h('div.scroll.market-main', { id: 'plugins-scroll' }, pluginUpdateNotes(), installedPage(view, installedPlugins))
+      : shown
       ? h(`div.market-layout${open ? '.market-plugin-open' : ''}`, {}, marketList(view, shown.entry, !open),
         h('div.market-pane', {}, toolbar(shown), h('div.scroll.market-main', { id: 'plugins-scroll' }, open ? null : pluginUpdateNotes(), marketPage(view, shown.entry, shown.index))))
       : h('div.scroll.market-main', { id: 'plugins-scroll' }, ...(missingTarget ? [missingBody()] : [pluginUpdateNotes(), empty])));
