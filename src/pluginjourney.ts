@@ -29,6 +29,17 @@ export function checkControl(id: string) {
     disabled: !!busy || acting(), onclick: () => void checkPluginsNow(id) });
 }
 
+// Failed requests and inactive item-only records stay in the list for recovery but never count as
+// confirmed. Count disabled whole installs, and individual items only while placed.
+export function hasPlacement(view: PluginsView, { entry, plugin }: MarketPlugin) {
+  return view.tools.some(tool => {
+    const state = stateOf(entry, plugin.name, tool);
+    if (state.state === 'installed' || (state.state === 'not-known' && state.ambiguous)) return true;
+    if (takesPlugins(tool)) return activeAlone(entry, plugin.name, tool);
+    return entry.items?.[plugin.name]?.onNames?.[tool]?.some(item => !item.yours);
+  });
+}
+
 /** Installed copies, uncertain installs and managed placements, including item-only and disabled plugins. */
 export function installedList(view: PluginsView): MarketPlugin[] {
   const seen = new Set<string>();
@@ -213,6 +224,8 @@ export function installedPage(view: PluginsView, all: MarketPlugin[]) {
   const shown = all.filter(pair => (identity(pair) + ' ' + pluginTitle(pair.plugin)).toLowerCase().includes(match));
   const checked = checkedWords(pluginUpdates.view);
   const updates = shown.filter(pair => updateOps(view, pair.entry, pair.plugin).length);
+  const confirmed = shown.filter(pair => hasPlacement(view, pair));
+  const other = shown.filter(pair => !hasPlacement(view, pair));
   return h('section.installed-plugins', {},
     h('div.plugin-actions', {},
       h('input.market-find', { type: 'search', id: 'installed-find', value: find, placeholder: 'Find installed plugins', 'aria-label': 'Find installed plugins',
@@ -220,7 +233,7 @@ export function installedPage(view: PluginsView, all: MarketPlugin[]) {
       checked ? h('span', { role: 'status' }, checked.text) : null),
     updates.length > 1 ? reviewUpdates(view, updates, 'installed-bulk') : null,
     view.listUnread || view.switchProblem ? h('div.plugin-exceptions', {}, view.switchProblem || 'Some marketplace lists couldn’t be read.') : null,
-    shown.map(pair => {
+    [...confirmed, ...other].map(pair => {
       const { entry, plugin } = pair, id = view.marketplaces.indexOf(entry) + '-' + plugin.name;
       const ambiguous = view.tools.some(tool => {
         const state = stateOf(entry, plugin.name, tool);
@@ -229,6 +242,7 @@ export function installedPage(view: PluginsView, all: MarketPlugin[]) {
       const scope = ambiguous ? {} : placement(view, entry, plugin, 'installed-scope-' + id);
       const failures = pluginUpdates.view?.failed.filter(line => line.source === entry.source && line.plugin === plugin.name) ?? [];
       return h('article.installed-plugin', { 'data-installed-plugin': plugin.name },
+        pair === other[0] ? h('strong', {}, 'Off or unconfirmed placements') : null,
         h('div.plugin-actions', {},
           ambiguous ? null : pluginSwitch(view, entry, plugin, 'pswitch-' + id),
           h('button.installed-name', { type: 'button', id: 'installed-open-' + id, onclick: () => browse({ source: entry.source, plugin: plugin.name }) }, pluginTitle(plugin), ' ›'),

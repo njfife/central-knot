@@ -18300,6 +18300,8 @@ esac
   same('automatic-updates note draws stale-marketplace advice straight after the lead, before failure lines and Show all 5',
     await a.run(`(() => { const kids = [...document.querySelectorAll('#plugin-updates-failed .band-lines > *')]; return [kids[0]?.classList.contains('plugin-auto-lead'), kids[1]?.classList.contains('problem-advice'), kids[1]?.textContent?.trim(), kids.at(-1)?.id, kids.at(-1)?.textContent?.trim()]; })()`),
     [true, true, expectedAdvice, 'plugin-updates-failed-all', 'Show all 5']);
+  same('five failed placements stay visible without inflating the count of installed copies',
+    await a.text('#plugins-installed'), 'Installed (3)');
   await shotAt(a, 'auto-updates-advice-1316-dark', [1316, 819], 'dark', async () => { await a.run(`document.activeElement?.blur?.()`); });
   same('no page errors, automatic-updates stale-marketplace note', a.pageErrors, []);
   await a.quit();

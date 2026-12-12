@@ -14,7 +14,7 @@ import { afterLayout, button, closeButton, emptyState, h, icon, infoCardId, info
 import { brandMark } from './brand.ts';
 import { plural, timeOrDay } from './model.ts';
 import { fileGroup, filePartsOf, mcpPartsOf, NAMED_FILE_KINDS, partIds, type FileGroupState, type FilePart, type NamedFileKind } from './pluginfiles.ts';
-import { checkControl, installedList, installedPage, placement, pluginBar, pluginFacts, reviewUpdates } from './pluginjourney.ts';
+import { checkControl, hasPlacement, installedList, installedPage, placement, pluginBar, pluginFacts, reviewUpdates } from './pluginjourney.ts';
 import { pluginPage } from './pluginpage.ts';
 import { COLUMN_GROUPS, addBox, clickNote, dotted, gridMarkOf, libraryLink, pluginSwitch, pluginTitle, readme, markCell, suggestions, updateLine, updateOps, updateReach } from './pluginparts.ts';
 import { noUndoNote, pluginKey, resultParts, resultSentence, shortOf, staleMarketplaceNotes, undoTitle, type LastRun, type ResultLine, type RunPlace } from './pluginplan.ts';
@@ -917,7 +917,7 @@ export function pluginsPage() {
       market.activity ? h('div.band', { role: 'status' }, icon('refresh-cw', 14, 'spin tone-muted'), h('span.band-text', {}, ACTIVITIES[market.activity].band))
         // Reading the marketplaces again (Git can take seconds) while the last read stays on screen, or that it failed.
         : rereadBand(market.read, 'Reading marketplaces… Nothing is installed by this.')),
-    open || missingTarget ? null : pluginBar(installedPlugins.length),
+    open || missingTarget ? null : pluginBar(installedPlugins.filter(pair => hasPlacement(view, pair)).length),
     // Automatic results scroll with the list across all marketplaces and in the comparison grid.
     market.installed && !open && !missingTarget
       ? h('div.scroll.market-main', { id: 'plugins-scroll' }, pluginUpdateNotes(), installedPage(view, installedPlugins))
