@@ -124,7 +124,7 @@ test('older and missing copies stay unfolded while matching tools fold', () => {
   const outsideText = textOf(rendered).replace(textOf(fold), '');
   assert.match(outsideText, /Has an older version/);
   assert.match(outsideText, /No file yet/);
-  assert.match(outsideText, /Not in the file yet/);
+  assert.match(outsideText, /Shared text missing/);
 });
 
 test('a matching fold opened by the user in a mixed state stays open through a redraw', () => {
@@ -144,7 +144,7 @@ test('a matching fold opened by the user in a mixed state stays open through a r
   assert.equal('open' in findById(rendered, 'base-matching')!.attrs, false);
 });
 
-test('Instructions leads with tool cards, keeps Base instructions reachable at top, and keeps a dirty base editor in place', () => {
+test('Instructions leads with a shared editor, keeps tool files reachable, and keeps a dirty base editor in place', () => {
   const files = [
     makeFile('claude-cli', 'same', {
       parts: [{ path: '/home/.claude/notes/style.md', from: 'imported by CLAUDE.md, line 1', text: 'Be brief.\n' }],
@@ -163,11 +163,11 @@ test('Instructions leads with tool cards, keeps Base instructions reachable at t
   const aboutIdx = children.findIndex(el => el.className.includes('ins-about-line'));
   const toolsIdx = children.findIndex(el => el.className.includes('ins-tool-cards'));
   const baseIdx = children.findIndex(el => el.attrs?.id === 'base-card');
-  assert.ok(aboutIdx >= 0 && toolsIdx > aboutIdx && baseIdx > toolsIdx, `expected about (${aboutIdx}) < tools (${toolsIdx}) < base (${baseIdx})`);
+  assert.ok(baseIdx === 0 && aboutIdx > baseIdx && toolsIdx > aboutIdx, `expected shared editor, about, tools`);
   assert.ok(findById(children[aboutIdx], 'ins-about'), 'How these files are read stays inside #instructions-scroll');
   const goBase = findById(navBar, 'ins-go-base')!;
   assert.ok(goBase && !scroll.contains(goBase), 'Base instructions jump control lives in persistent .ins-nav-bar above scroller');
-  assert.equal(textOf(goBase), 'Base instructions ↓');
+  assert.equal(textOf(goBase), 'Selected tools');
   // Inside a tool card while the head fold is shut: no .session-strip in body, and order stays own text (.ins-body) -> added files (.ins-parts) -> versions (.ins-versions).
   const claudeCard = findAll(rendered, el => el.attrs?.['aria-label'] === 'Claude Code instructions')[0]!;
   const inside = claudeCard.children as FakeNode[];
@@ -190,12 +190,12 @@ test('Instructions leads with tool cards, keeps Base instructions reachable at t
   rendered = instructionsPage() as unknown as FakeNode;
   const dirtyChildren = findById(rendered, 'instructions-scroll')!.children as FakeNode[];
   const dirtyBaseIdx = dirtyChildren.findIndex(el => el.attrs?.id === 'base-card');
-  assert.ok(dirtyBaseIdx > dirtyChildren.findIndex(el => el.className.includes('ins-tool-cards')), 'dirty base card stays in place after tools');
+  assert.ok(dirtyBaseIdx < dirtyChildren.findIndex(el => el.className.includes('ins-tool-cards')), 'dirty shared editor stays above tools');
   assert.equal((findById(dirtyChildren[dirtyBaseIdx], 'base-text') as FakeNode & { value?: string }).value, '- Shared edited draft.\n');
   app.baseEdit = undefined;
 });
 
-test('Base jump link carries actionable status with arrow and lands focus in locked, draft-panel, discard-confirm, and stale-save states', () => {
+test('Base jump link carries actionable status and lands focus in locked, draft-panel, discard-confirm, and stale-save states', () => {
   const editedFiles = [
     makeFile('claude-cli', 'same'),
     makeFile('codex-cli', 'edited', { sameFile: ['pi-cli'], base: { chosen: true, state: 'edited', own: 'Own.\n', copy: '- Edited.\n', leftPlain: false } }),
@@ -208,7 +208,7 @@ test('Base jump link carries actionable status with arrow and lands focus in loc
   const waitingBadge = findNode(waitingLink, el => el.className.split(/\s+/).includes('ins-go-wait'));
   assert.ok(waitingBadge?.className.split(/\s+/).includes('base-pill-warn'), 'waiting count carries amber pill mark');
   assert.equal(textOf(waitingBadge), '1 edited copy · 1 file to update');
-  assert.equal(textOf(waitingLink), 'Base instructions 1 edited copy · 1 file to update ↓');
+  assert.equal(textOf(waitingLink), 'Selected tools 1 edited copy · 1 file to update');
 
   const jumpFrom = () => {
     rendered = instructionsPage() as unknown as FakeNode;
@@ -289,14 +289,14 @@ test('Base matching fold puts its chevron after the label without tone-faint, an
   assert.match(piRestore.attrs.title, /Shows the change first, keeps the replaced text under Earlier versions, and can be undone\./);
 });
 
-test('An empty base reads Base instructions with its sentence behind a (?), and keeps "or start from:" with its file buttons in one group', () => {
+test('An empty base reads Shared instructions with its sentence behind a (?), and keeps "or start from:" with its file buttons in one group', () => {
   const own = (tool: HarnessId) => makeFile(tool, 'same', { base: { chosen: false, state: 'same', own: 'Own line.\n', copy: undefined, leftPlain: false } });
   const files = [own('claude-cli'), own('codex-cli')];
   setupBase(files);
   app.base!.text = '';
   rendered = baseCard(files) as unknown as FakeNode;
-  assert.equal(textOf(findAll(rendered, el => el.className.includes('tool-title'))[0]), 'Base instructions');
-  assert.equal(textOf(findById(rendered, 'base-info-card')), 'Written once, added to each tool you choose, below its own text.');
+  assert.equal(textOf(findAll(rendered, el => el.className.includes('tool-title'))[0]), 'Shared instructions');
+  assert.equal(textOf(findById(rendered, 'base-info-card')), 'One marked section per file. Local text stays in place.');
   assert.equal(findAll(rendered, el => el.className.includes('ins-readers')).length, 0, 'no standing sentence under the head');
   const starts = findAll(rendered, el => el.className.includes('base-starts'));
   assert.equal(starts.length, 1);
@@ -371,7 +371,7 @@ test('Instructions top jump strip scrolls to tool heads and focuses their headin
   rendered = instructionsPage() as unknown as FakeNode;
   const navBar = findNode(rendered, el => el.classList.contains('ins-nav-bar'))!;
   const scroll = findById(rendered, 'instructions-scroll')!;
-  const aboutLine = (scroll.children as FakeNode[])[0]!;
+  const aboutLine = (scroll.children as FakeNode[])[1]!;
   assert.equal((aboutLine.children[0] as FakeNode).attrs.id, 'ins-about', '#ins-about remains first child of .ins-about-line inside #instructions-scroll');
   const jumpStrip = findNode(navBar, el => el.classList.contains('ins-jump-strip'));
   assert.ok(jumpStrip && !scroll.contains(jumpStrip), 'compact .ins-jump-strip sits in persistent .ins-nav-bar above #instructions-scroll');
@@ -380,7 +380,7 @@ test('Instructions top jump strip scrolls to tool heads and focuses their headin
     ['ins-jump-codex-cli', 'Codex'],
     ['ins-jump-opencode-cli', 'OpenCode'],
   ]);
-  assert.equal(textOf(findById(navBar, 'ins-go-base')), 'Base instructions ↓');
+  assert.equal(textOf(findById(navBar, 'ins-go-base')), 'Selected tools');
 
   // Clicking #ins-jump-codex-cli scrolls #ins-head-codex-cli via scrollIntoBox and focuses its heading (id + tabindex="-1").
   scroll.rect = { top: 50, bottom: 550, height: 500 };
@@ -1930,4 +1930,36 @@ test('read-only acts preserve a waiting instruction result and its Undo, while m
     app.busy = undefined;
     setRenderer(() => {});
   }
+});
+
+test('All tools reviews include later readers, and a comparison is read-only until resolved', () => {
+  const files = [makeFile('claude-cli', 'same'), makeFile('codex-cli', 'missing')];
+  setupBase(files);
+  app.base!.all = true;
+  app.base!.tools = ['claude-cli'];
+  rendered = baseCard(files) as unknown as FakeNode;
+  assert.ok(findById(rendered, 'base-update'));
+  app.baseEdit = { stage: 'review', tools: ['claude-cli'], all: true, hash: 'base-h', text: 'Earlier.', source: { kind: 'version' } };
+  rendered = baseCard(files) as unknown as FakeNode;
+  assert.ok(findById(rendered, 'base-plan-codex-cli'));
+  app.baseEdit = undefined;
+  files[1] = makeFile('codex-cli', 'edited');
+  rendered = baseCard(files) as unknown as FakeNode;
+  assert.ok(findById(rendered, 'shared-compare'));
+  assert.ok('readonly' in findById(rendered, 'shared-text')!.attrs);
+});
+
+test('Only in parks one draft for a linked file, whichever reader reopens it', async () => {
+  const { switchAddition, startInstructionEdit } = await import('../src/app.ts');
+  const files = [makeFile('claude-cli', 'same', { sameFile: ['codex-cli'] }), makeFile('codex-cli', 'same', { sameFile: ['claude-cli'] })];
+  setupBase(files);
+  try {
+    switchAddition(files[0]);
+    app.instructionEdit!.text = 'Kept for both.';
+    switchAddition();
+    assert.equal(app.additions.size, 1);
+    startInstructionEdit(files[1]);
+    assert.equal(app.instructionEdit?.text, 'Kept for both.');
+    assert.equal(app.additions.size, 0);
+  } finally { app.additions.clear(); app.instructionEdit = undefined; }
 });

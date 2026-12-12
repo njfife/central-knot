@@ -41,7 +41,8 @@ import { storedEntry } from './serverstore.ts';
 import { agentToolFile, agentVersion, agentsView, applyAgents, restoreAgent } from './agents.ts';
 import { agentsFolder } from './agentfiles.ts';
 import { isClearedSwitch, libraryEntry } from './historyactions.ts';
-import { applyBase, baseView, instructionFiles, instructionsView, instructionVersion, repoBase, saveInstruction, undoBase } from './instructions.ts';
+import { instructionPass, recoverInstruction, type InstructionPass } from './instructionpass.ts';
+import { applyBase, instructionFiles, sharedInstructionFiles, baseView, instructionsView, instructionVersion, repoBase, saveInstruction, undoBase } from './instructions.ts';
 import { clearDraftFolders, draftSources, draftTools, promptNow, writeDraft } from './draftbase.ts';
 import { registerMarketplaces } from './marketplaces.ts';
 import { connectRepo, disconnectRepo, pullRepo, pushRepo, repoItemFile, repoView, undoPulledBase, undoSettingsChange } from './gitrepo.ts';
@@ -594,8 +595,9 @@ async function syncOnce(home: unknown) {
       const stopped = !access.allowed ? access.reason : 'reason' in gate ? gate.reason : undefined;
       const synced = passes.flatMap(pass => pass.synced ?? []);
       const runChanged = (run: { writes: number; notices?: unknown[] } | undefined) => !!run && (run.writes > 0 || !!run.notices?.length);
-      const did = synced.some(pass => runChanged(pass.skills) || runChanged(pass.servers) || runChanged(pass.agents));
-      return { view, did, ...syncOnceReport(synced, stopped) };
+      const instructions = passes.flatMap(pass => pass.instructions ?? []);
+      const did = instructions.some(pass => !!pass.outcome) || synced.some(pass => runChanged(pass.skills) || runChanged(pass.servers) || runChanged(pass.agents));
+      return { view, did, ...syncOnceReport(synced, stopped, instructions) };
     });
   } finally { syncOnceRunning = false; refreshTray(); }
 }
@@ -671,7 +673,7 @@ interface ServersAndAgentsResult { serverNotices: SyncNotice[]; agentNotices: Sy
  * (`results` and `unread`) of the pass, all three kinds, for a caller that says what it did (a tool's Manage switch). `kept`: a pass for a view whose every kind left the
  * home as it read it (homepass.ts HomePass untouched): each kind's read and the plugins it read, for that view (syncAndView).
  */
-interface BackgroundPass { activity?: boolean; synced?: HomePass['synced']; seen?: string; skills?: LibraryPass; serversAndAgents?: ServersAndAgentsResult; told?: ReturnType<typeof passTells>;
+interface BackgroundPass { activity?: boolean; instructions?: InstructionPass; synced?: HomePass['synced']; seen?: string; skills?: LibraryPass; serversAndAgents?: ServersAndAgentsResult; told?: ReturnType<typeof passTells>;
   done?: DestinationResult[]; kept?: Pick<ShareContext, 'kept' | 'reads'> }
 
 // Git Pull and its Undo already own the event. Exclude only their confirmed file writes at the next pass.
@@ -706,7 +708,12 @@ async function pass(snapshots: Snapshot[], explicit = false, forView = false): P
   // The tools seen before, seeded from the records before this pass adds a tool to them; then what this pass saw (arrivals.ts).
   const before = await toolsSeenBefore(shared, managed);
   const { synced, seen, seenFailed, profilesFailed, partsFailed, partsWait, untouched } = await homePass(shared, managed, syncOn || explicit, pluginNow);
-  const activity = await observeConfiguration(shared, snapshots, managed, undefined, gitWrites.get(shared.home));
+  const instructions = await instructionPass(shared, snapshots, !!synced, instructionDraftActive)
+    .catch((error: unknown): InstructionPass => {
+      logFailure('instruction sync', error);
+      return { seen: 'unreadable', status: 'blocked', stopped: plainError(error) };
+    });
+  const activity = await observeConfiguration(shared, snapshots, managed, instructions?.outcome, gitWrites.get(shared.home));
   gitWrites.delete(shared.home);
   if (before) await keepToolsSeen(await observe(shared, before, managed, since, synced));
   partsWaiting = partsWait;
@@ -716,11 +723,12 @@ async function pass(snapshots: Snapshot[], explicit = false, forView = false): P
   if (seenFailed !== undefined && !seenFailures.has(String(seenFailed))) { seenFailures.add(String(seenFailed)); logFailure('what the page sees', seenFailed); }
   // Why the move of plugin parts waits, once per launch and reason (a home can wait for good: its rows say only "waiting").
   if (partsWait && !partsWaitsLogged.has(partsWait)) { partsWaitsLogged.add(partsWait); log(`plugin parts: waiting to be moved to the library: ${partsWait}`); }
-  if (!synced) return { activity };
+  const observed = { instructions, activity, seen: [seen, instructions?.seen].join('/') };
+  if (!synced) return observed;
   const { skills, servers, agents } = synced;
   const done = ([['skills', skills], ['mcp', servers], ['agents', agents]] as const)
     .flatMap(([of, kind]) => [...(kind?.results ?? []), ...(kind?.unread ?? [])].map(result => ({ ...result, of })));
-  return { activity, synced, seen, skills: skills ?? { results: [], writes: 0, reloads: [] }, done, told: passTells(synced), serversAndAgents: {
+  return { synced, ...observed, skills: skills ?? { results: [], writes: 0, reloads: [] }, done, told: passTells(synced), serversAndAgents: {
     serverNotices: servers?.notices ?? [], agentNotices: agents?.notices ?? [], settling: !!(servers?.settling || agents?.settling),
     changed: !!(servers?.writes || servers?.notices?.length || agents?.writes || agents?.notices?.length) }, ...(untouched && forView ? { kept: { kept: shared.kept, reads: withoutFolderAnswers(shared.reads) } } : {}) };
 }
@@ -782,6 +790,7 @@ async function syncAndView(explicit = false, runPass = true): Promise<{ view: Ho
   const readId = handoff.id + 1;
   const signinKept = current!.mode === 'fixture' ? [] : await signinKeeper.load(current!.canonical);
   const made: HomeView = {
+    instructionSeen: passed?.instructions?.seen, instructionStatus: passed?.instructions?.status,
     mode: current!.mode, label: current!.label, home: current!.home, snapshots, syncOn, practice: practiceAvailable(), readId, profiles, ...(tookOver ? { tookOver } : {}), ...(settingsUnread ? { settingsUnread } : {}), ...(signinKept.length ? { signinKept } : {}),
     // Apps that run the tools or read their files are looked for only on this computer, like the tools' own apps.
     ...(current!.mode === 'actual' ? { otherApps: await findOtherApps(current!.home) } : {}),
@@ -1040,7 +1049,7 @@ function seenChanged({ seen }: BackgroundPass): boolean {
   return true;
 }
 const AFTER_SETTLE_MS = SETTLE_MS + 500;
-const settling = ({ skills, serversAndAgents }: BackgroundPass) => skills?.settling || serversAndAgents?.settling;
+const settling = ({ skills, serversAndAgents, instructions }: BackgroundPass) => instructions?.settling || skills?.settling || serversAndAgents?.settling;
 
 /** Only when a kind reports settling, Sync once waits out the window and reads afresh once. */
 async function explicitPass(snapshots: Snapshot[]): Promise<BackgroundPass[]> {
@@ -1180,7 +1189,7 @@ async function backgroundPass() {
   const stopped = (told?.stopped ?? []).map(stop => `${stop.item}: ${stop.message}`).join('\n');
   if (stopped && stopped !== lastStopped) changed = true;
   lastStopped = stopped;
-  const wrote = !!skills && !!(skills.writes || skills.notices?.length || serversAndAgents?.changed);
+  const wrote = !!passed.instructions?.outcome || !!skills && !!(skills.writes || skills.notices?.length || serversAndAgents?.changed);
   if (wrote || fromSettings) await refreshMenus(await managedNow(context(), snapshots));
   // Nobody saw it: the window is closed, gone or behind other windows (D-36).
   if (wrote && (window.isDestroyed() || !window.isVisible() || !window.isFocused())) { unseen = true; refreshTray(); }
@@ -1238,12 +1247,14 @@ async function startWatching() {
     const root = toolConfigRoot(shared, tool);
     return [...instructionFiles[tool], ...(tool === 'codex-cli' ? ['hooks.json'] : [])].map(file => join(root, file));
   }).filter(file => !settings.includes(file));
-  const files = [...settings, ...records, ...observed], quiet = [noSwitch, ...records, ...observed];
+  const controls = sharedInstructionFiles(shared.home);
+  const files = [...settings, ...records, ...observed, ...controls], quiet = [noSwitch, ...records, ...observed, ...controls];
   for (const folder of new Set(files.map(file => dirname(file)))) {
     const names = new Set(files.filter(file => dirname(file) === folder).map(file => basename(file)));
     try { watchers.push(watch(folder, { persistent: false }, (_event, name) => { if (!name || names.has(name)) nudge(!name || !quiet.includes(join(folder, name))); })); } catch {
       // Not there: polling covers it, and a plugin record's folder is watched for.
       if (records.some(file => dirname(file) === folder)) watchFor(folder);
+      if (controls.some(file => dirname(file) === folder)) { watchFor(folder); watchFor(dirname(folder)); }
     }
   }
   for (const root of roots) {
@@ -1327,6 +1338,8 @@ const ids = (value: unknown) => onlyAllowed(value, harnessIds);
 let drafting: AbortController | undefined;
 /** That draft's run once its turn in the queue has passed: what Quit waits for on Windows (before-quit). */
 let draftRun: Promise<BaseDraft> | undefined;
+const instructionDraftHomes = new Set<string>();
+const instructionDraftActive = () => !!draftRun || (!!current && instructionDraftHomes.has(current.home));
 /** What a write answers when the page shows another home than the one open here. */
 const elsewhere = 'The home on screen is not the one open. Nothing was written. Read it again.';
 
@@ -1380,6 +1393,9 @@ const isToolMap = <T>(value: unknown, valid: (entry: T) => boolean) => !!value &
 const isBaseApply = (value: unknown): value is BaseApply => {
   const request = value as BaseApply;
   return !!request && typeof request.text === 'string' && typeof request.expected === 'string' && isTools(request.tools)
+    && (request.all === undefined || typeof request.all === 'boolean')
+    && (request.revision === undefined || typeof request.revision === 'string')
+    && (request.retainDraft === undefined || typeof request.retainDraft === 'string')
     && isToolMap(request.seen, (seen: { path?: unknown; hash?: unknown }) => typeof seen?.path === 'string' && typeof seen.hash === 'string')
     && (request.adopt === undefined || isTool(request.adopt)) && (request.overwrite === undefined || isTools(request.overwrite))
     && (request.own === undefined || isToolMap(request.own, (text: unknown) => typeof text === 'string'));
@@ -1467,8 +1483,12 @@ function createWindow(show: boolean) {
       });
     } else leaveDock();
   });
-  window.on('closed', () => { log('window closed'); leaveDock(); });
-  window.webContents.on('render-process-gone', (_event, details) => log(`page process gone: ${details.reason}`));
+  window.on('closed', () => { instructionDraftHomes.clear(); log('window closed'); leaveDock(); });
+  window.webContents.on('did-start-loading', () => { instructionDraftHomes.clear(); });
+  window.webContents.on('render-process-gone', (_event, details) => {
+    instructionDraftHomes.clear();
+    log(`page process gone: ${details.reason}`);
+  });
   windowShown = show;
   window.webContents.on('did-finish-load', () => { log('page loaded'); if (windowShown) send('window:shown'); });
   // Coming back to the window is when a change made in the system's own settings (Login Items, Startup apps) shows: the menus
@@ -1850,11 +1870,12 @@ app.whenReady().then(async () => {
     return (await agentToolFile(shared, await managedNow(shared, await readFor(handoff.id)), home, key, tool)) ?? null;
   });
   handle('instructions:view', async (readId, readOnly) => (current && (readOnly !== true || handoff.home === current.home) ? instructionsView(context(), await readFor(readId as number | undefined, readOnly === true), true, readOnly !== true) : null));
-  handle('instructions:save', async (tool, text, expected, home, restoring) => {
+  handle('instructions:save', async (tool, text, expected, home, restoring, path, location) => {
     if (!current || home !== current.home || !isTool(tool) || typeof text !== 'string' || typeof expected !== 'string') return { stopped: notOpenHome };
     const shared = context(), snapshots = await read();
     let file: BaseWritten | undefined;
-    const result = await saveInstruction(shared, snapshots, tool, text, expected, restoring === true, saved => { file = saved; });
+    const result = await saveInstruction(shared, snapshots, tool, text, expected, restoring === true, saved => { file = saved; },
+      typeof path === 'string' ? path : undefined, typeof location === 'string' ? location : undefined);
     if (file) {
       const { before, ...written } = file;
       const changed = await observeConfiguration(shared, snapshots, await managedNow(shared, snapshots), {
@@ -1893,12 +1914,28 @@ app.whenReady().then(async () => {
   });
   handleNow('instructions:cancel-draft', async () => { drafting?.abort(); });
   const otherHome = { stopped: notOpenHome, written: [], left: [] };
+  // A keystroke can arrive while the pass is reading. Publish the lock immediately and check it again before writing.
+  handleNow('instructions:draft', async (home, active) => {
+    if (!current || home !== current.home) return;
+    const wasActive = instructionDraftActive();
+    if (active === true) instructionDraftHomes.add(current.home); else instructionDraftHomes.delete(current.home);
+    if (wasActive && !instructionDraftActive()) queueBackgroundPass();
+  });
+  handle('instructions:recover', async (home, id, action) => {
+    if (!current || home !== current.home || typeof id !== 'string' || (action !== 'undo' && action !== 'keep')) return otherHome;
+    const shared = context(), snapshots = await read();
+    const result = await recoverInstruction(shared, snapshots, id, action, instructionDraftActive);
+    if (result.activity && await observeConfiguration(shared, snapshots, await managedNow(shared, snapshots), result.activity)) {
+      send('history:changed', shared.home);
+    }
+    return result;
+  });
   const sharedChange = async (request: BaseApply | BaseUndo) => {
     const shared = context(), snapshots = await read(), undo = 'baseHash' in request;
     const before = undo ? (await baseView(shared)).text : undefined;
     const written: InstructionWrite[] = [];
     const rememberFile = (file: InstructionWrite) => written.push(file);
-    const result = undo ? await undoBase(shared, snapshots, request, rememberFile) : await applyBase(shared, snapshots, request, rememberFile);
+    const result = undo ? await undoBase(shared, snapshots, request, rememberFile) : await applyBase(shared, snapshots, request, undefined, rememberFile);
     if (result.stopped) return result;
     const changed = await observeConfiguration(shared, snapshots, await managedNow(shared, snapshots), {
       kind: 'instructions', action: undo ? 'undo' : 'shared', before: before ?? result.undo?.text ?? null, after: request.text,

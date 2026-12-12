@@ -10,11 +10,13 @@ import type { HarnessId } from './types.ts';
  */
 export interface InstructionDraft {
   tool: HarnessId;
-  from: { home: string; path: string; text: string };
+  from: { home: string; path: string; text: string; location?: string };
   text: string;
   hash: string;
   stage: 'edit' | 'review';
   /** A whole file to put back: an earlier version, or (`takeOut`) the file without its base block. */
+  /** Open in the page's Only in… editor. Otherwise the tool card or Harnesses owns this edit. */
+  addition?: boolean;
   restoring?: boolean;
   takeOut?: boolean;
   confirmDiscard?: boolean;
